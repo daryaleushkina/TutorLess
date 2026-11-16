@@ -7,6 +7,8 @@
   flex: 1; min-height: 0; min-width: 0; overflow-y: auto; overscroll-behavior-y: contain;
   padding: calc(var(--app-inset-top) + var(--space-20)) calc(var(--app-inset-right) + var(--layout-gutter)) 0 calc(var(--app-inset-left) + var(--layout-gutter));
 }
+/* Сколько низа прокрутки закрывает шторка калькулятора; во время показа значение пишет Calculator.tsx в style этого main. */
+.main { --calculator-cover: 0px; }
 /* WKWebView не учитывает нижний padding при прокрутке: место под панелью создаёт настоящий блок. */
 .main::after { content: ''; display: block; height: calc(var(--layout-main-bottom-nav) + var(--app-inset-bottom) + var(--space-24)); }
 .frame[data-nested] .main::after { height: calc(var(--app-inset-bottom) + var(--space-32)); }

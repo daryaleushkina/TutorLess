@@ -101,7 +101,8 @@ function ActiveSession({ incoming }: { incoming: StoredTraining }) {
     if (shell !== 'site') return;
     const key = (event: KeyboardEvent) => {
       const s = keyboard.current;
-      if (event.defaultPrevented || event.repeat || event.ctrlKey || event.altKey || event.metaKey || s.training.finish || s.overview || document.querySelector('dialog[open]')) return;
+      // Модальные шторки забирают клавиши целиком; немодальный калькулятор — только свои (проверка цели ниже).
+      if (event.defaultPrevented || event.repeat || event.ctrlKey || event.altKey || event.metaKey || s.training.finish || s.overview || document.querySelector('dialog[open]:not([data-calculator])')) return;
       if (event.target instanceof Element) {
         if (event.target.closest('input, textarea, select, [contenteditable="true"], a, [data-calculator]') || event.target.matches('[role="tab"]')) return;
         if (event.target.matches('[role="tabpanel"]') && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;

@@ -95,7 +95,21 @@ export async function calculatorKeyboard(page: Page) {
 export async function calculatorScreens(page: Page) {
   await startCalculator(page);
   await calculatorKeys(page, ['1', '8', '×', '1', '.', '2', '5', '=']);
-  await checkScreen(page, page.viewportSize()!.width >= 900 && !new URL(page.url()).pathname.startsWith('/tg/') ? 'calculator-window' : 'calculator-sheet');
+  const sheet = !(page.viewportSize()!.width >= 900 && !new URL(page.url()).pathname.startsWith('/tg/'));
+  await checkScreen(page, sheet ? 'calculator-sheet' : 'calculator-window');
+  if (sheet) {
+    // Свёрнутая шторка открывает вопрос целиком и на коротком телефоне (решение Даши 13.11.2026).
+    const dialog = page.getByRole('dialog', { name: 'Калькулятор', exact: true });
+    await dialog.getByRole('button', { name: 'Свернуть клавиши', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: 'Перенести в ответ', exact: true })).toBeVisible();
+    await expect.poll(async () => {
+      const field = await page.getByRole('textbox', { name: 'Ответ', exact: true }).boundingBox();
+      const box = await dialog.boundingBox();
+      return field && box ? box.y - (field.y + field.height) : -1;
+    }).toBeGreaterThanOrEqual(0);
+    await checkScreen(page, 'calculator-collapsed', { keepScroll: true });
+    await dialog.getByRole('button', { name: 'Показать клавиши', exact: true }).click();
+  }
   await calculatorKeys(page, ['C', '1', '÷', '0', '=']);
   await checkScreen(page, 'calculator-error');
   await calculatorKeys(page, ['2', '2', '.', '5']);

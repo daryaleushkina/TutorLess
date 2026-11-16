@@ -31,6 +31,7 @@ const topicCountEn = en('# topic', '# topics');
 
 const trainingRu = {
   calculator: 'Калькулятор', calculator_close: 'Закрыть калькулятор', calculator_transfer: 'Перенести в\u00a0ответ',
+  calculator_collapse: 'Свернуть клавиши', calculator_expand: 'Показать клавиши',
   calculator_empty: 'Сначала введите число', calculator_invalid: 'Исправьте ошибку перед переносом', calculator_long: 'Число длиннее лимита поля',
   calculator_drag: 'Перетащите за заголовок', calculator_move: 'Переместить окно', calculator_reset_position: 'Вернуть окно справа', calculator_memory: 'В\u00a0памяти есть число', calculator_result: 'Результат',
   calculator_keys: { '+': 'Плюс', '−': 'Минус', '×': 'Умножить', '÷': 'Разделить', '√': 'Корень', '±': 'Плюс-минус', 'MR': 'Память: вызвать', 'MC': 'Память: очистить', 'M+': 'Память: прибавить', 'C': 'Очистить всё', 'CE': 'Очистить последний ввод', '=': 'Равно', '.': 'Десятичный разделитель', '(': 'Открыть скобку', ')': 'Закрыть скобку' },
@@ -150,6 +151,7 @@ const trainingRu = {
 };
 const trainingEn = {
   calculator: 'Calculator', calculator_close: 'Close calculator', calculator_transfer: 'Transfer to answer',
+  calculator_collapse: 'Hide keys', calculator_expand: 'Show keys',
   calculator_empty: 'Enter a number first', calculator_invalid: 'Fix the error before transferring', calculator_long: 'The number exceeds the field limit',
   calculator_drag: 'Drag by the heading', calculator_move: 'Move window', calculator_reset_position: 'Return window to the right', calculator_memory: 'A number is stored in memory', calculator_result: 'Result',
   calculator_keys: { '+': 'Plus', '−': 'Minus', '×': 'Multiply', '÷': 'Divide', '√': 'Square root', '±': 'Change sign', 'MR': 'Memory: recall', 'MC': 'Memory: clear', 'M+': 'Memory: add', 'C': 'Clear all', 'CE': 'Clear last entry', '=': 'Equals', '.': 'Decimal separator', '(': 'Open parenthesis', ')': 'Close parenthesis' },

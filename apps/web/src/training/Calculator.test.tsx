@@ -79,6 +79,21 @@ test('ошибка, пустой дисплей, live только для рез
   expect(router.state.location.pathname).toContain('/training/');
 });
 
+// Калькулятор немодальный: открытое окно справа не должно отключать клавиши вопроса слева.
+test('открытый калькулятор глушит клавиши сессии только внутри себя', async () => {
+  const { screen } = await boot([questionFixture('multiple_choice')]);
+  const trigger = screen.getByRole('button', { name: 'Калькулятор', exact: true });
+  await trigger.click();
+  await expect.element(screen.getByRole('dialog', { name: 'Калькулятор', exact: true })).toHaveFocus();
+  await userEvent.keyboard('b');
+  await expect.element(screen.getByRole('button', { name: 'Проверить', exact: true })).toBeDisabled();
+  (screen.getByRole('heading', { level: 1 }).element() as HTMLElement).focus();
+  await userEvent.keyboard('b');
+  await expect.element(screen.getByRole('button', { name: 'Проверить', exact: true })).toBeEnabled();
+  await userEvent.keyboard('{Enter}');
+  await expect.element(trigger).not.toBeInTheDocument();
+});
+
 test('английский: клавиатура только внутри диалога, Enter считает, Esc возвращает фокус', async () => {
   const { screen } = await boot([number()], true, 'en');
   await screen.getByRole('button', { name: 'Calculator', exact: true }).click();
@@ -108,6 +123,47 @@ for (const question of [questionFixture('quantitative_comparison'), { ...number(
   await expect.element(screen.getByRole('button', { name: 'Калькулятор', exact: true })).not.toBeInTheDocument();
 });
 
+// На коротком телефоне шторка закрывает вопрос; свёрнутая оставляет число и перенос (решение Даши 13.11.2026).
+test('шторка сворачивается до дисплея и разворачивается; новое открытие — с клавишами', async () => {
+  // Короткий телефон: развёрнутая шторка закрывает поле ответа.
+  await page.viewport(390, 420);
+  try {
+    const { screen } = await boot();
+    const trigger = screen.getByRole('button', { name: 'Калькулятор', exact: true });
+    await trigger.click();
+    const dialog = screen.getByRole('dialog', { name: 'Калькулятор', exact: true });
+    await dialog.getByRole('button', { name: '7', exact: true }).click();
+    // Запас прокрутки под шторкой равен тому, сколько она закрывает, и уходит вместе с ней.
+    const main = document.querySelector('main')!;
+    const sheet = dialog.element() as HTMLElement;
+    const cover = () => main.style.getPropertyValue('--calculator-cover');
+    await expect.poll(cover).toBe(`${Math.max(0, main.getBoundingClientRect().bottom - sheet.offsetTop)}px`);
+    const expandedCover = parseFloat(cover());
+    const field = () => screen.getByRole('textbox', { name: 'Ответ', exact: true }).element().getBoundingClientRect();
+    expect(field().bottom).toBeGreaterThan(sheet.offsetTop);
+    const collapse = dialog.getByRole('button', { name: 'Свернуть клавиши', exact: true });
+    await expect.element(collapse).toHaveAttribute('aria-expanded', 'true');
+    await collapse.click();
+    await expect.element(dialog.getByRole('button', { name: '7', exact: true })).not.toBeInTheDocument();
+    await expect.poll(() => parseFloat(cover())).toBeLessThan(expandedCover);
+    // Свёрнутая шторка поднимает поле над собой.
+    expect(field().bottom).toBeLessThanOrEqual(sheet.offsetTop);
+    await expect.element(screen.getByTestId('calculator-display')).toHaveTextContent('7');
+    await expect.element(screen.getByRole('button', { name: 'Перенести в ответ', exact: true })).toBeEnabled();
+    const expand = dialog.getByRole('button', { name: 'Показать клавиши', exact: true });
+    await expect.element(expand).toHaveAttribute('aria-expanded', 'false');
+    await expect.element(expand).toHaveFocus();
+    await expand.click();
+    await expect.element(dialog.getByRole('button', { name: '7', exact: true })).toBeVisible();
+    await collapse.click();
+    await dialog.getByRole('button', { name: 'Закрыть калькулятор' }).click();
+    await expect.poll(cover).toBe('');
+    await trigger.click();
+    await expect.element(dialog.getByRole('button', { name: '7', exact: true })).toBeVisible();
+    await expect.element(screen.getByTestId('calculator-display')).toHaveTextContent('7');
+  } finally { await page.viewport(390, 844); }
+});
+
 test('широкое окно: перетаскивание, границы, альтернатива жесту и переход к шторке', async () => {
   await page.viewport(1280, 800);
   try {
@@ -116,6 +172,8 @@ test('широкое окно: перетаскивание, границы, а�
     const dialog = document.querySelector<HTMLDialogElement>('[data-calculator]')!;
     const heading = dialog.firstElementChild!;
     await expect.poll(() => dialog.dataset.mode).toBe('window');
+    // Окно не закрывает вопрос и не сворачивается.
+    await expect.element(screen.getByRole('button', { name: 'Свернуть клавиши', exact: true })).not.toBeInTheDocument();
     const rect = dialog.getBoundingClientRect();
     const pointer = (type: string, x: number, y: number, id = 1) => heading.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: id, isPrimary: true, clientX: x, clientY: y }));
     // Синтетический pointer не зарегистрирован браузером; захват проверяется настоящей мышью в e2e.

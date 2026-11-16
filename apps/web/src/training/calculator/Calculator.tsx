@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { ChevronDownIcon } from '../../components/icons';
 import { useI18n } from '../../i18n/i18n';
 import { useShell } from '../../shellContext';
 import { numericInputError } from '../answerFormats';
@@ -28,6 +29,9 @@ export function Calculator({ sessionId, open, onClose, onTransfer }: { sessionId
   const [stored, setStored] = useState(() => sessionCalculator(sessionId));
   const [moving, setMoving] = useState(false);
   const [dragging, setDragging] = useState(false);
+  // Свёрнутая шторка оставляет число и перенос, открывая вопрос на коротком телефоне (решение Даши 13.11.2026).
+  const [collapsed, setCollapsed] = useState(false);
+  const keysId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const drag = useRef<{ pointer: number; offset: Position } | null>(null);
   const positionRef = useRef(stored.position);
@@ -80,7 +84,19 @@ export function Calculator({ sessionId, open, onClose, onTransfer }: { sessionId
   useLayoutEffect(() => {
     if (!open) return;
     dialog.current?.focus({ preventScroll: true });
-    if (!windowMode) { dialog.current?.style.removeProperty('left'); dialog.current?.style.removeProperty('top'); return; }
+    if (!windowMode) {
+      const sheet = dialog.current!;
+      sheet.style.removeProperty('left'); sheet.style.removeProperty('top');
+      const main = document.querySelector('main');
+      if (!main) return;
+      // Шторка лежит поверх низа вопроса: внизу прокрутки столько же места, чтобы любую строку можно было поднять над ней.
+      // offsetTop не учитывает transform, поэтому въезд шторки снизу не искажает замер.
+      const cover = () => main.style.setProperty('--calculator-cover', `${Math.max(0, main.getBoundingClientRect().bottom - sheet.offsetTop)}px`);
+      cover();
+      const observer = new ResizeObserver(cover);
+      observer.observe(sheet); observer.observe(main);
+      return () => { observer.disconnect(); main.style.removeProperty('--calculator-cover'); };
+    }
     const fit = () => layout.current(positionRef.current);
     fit();
     const observer = new ResizeObserver(fit);
@@ -88,7 +104,18 @@ export function Calculator({ sessionId, open, onClose, onTransfer }: { sessionId
     window.addEventListener('resize', fit);
     return () => { observer.disconnect(); window.removeEventListener('resize', fit); };
   }, [open, windowMode]);
-  useEffect(() => { if (!open) { drag.current = null; setDragging(false); setMoving(false); } }, [open]);
+  useEffect(() => { if (!open) { drag.current = null; setDragging(false); setMoving(false); setCollapsed(false); } }, [open]);
+  const keysHidden = collapsed && !windowMode;
+  useLayoutEffect(() => {
+    const main = document.querySelector('main');
+    if (!keysHidden || !main) return;
+    // Шторку сворачивают ради поля ответа: оно поднимается над ней. Запас прокрутки ещё от развёрнутой шторки, его хватает.
+    const fields = [...main.querySelectorAll('input')];
+    if (fields.length === 0) return;
+    const gap = parseFloat(getComputedStyle(dialog.current!).getPropertyValue('--space-16'));
+    const hidden = Math.max(...fields.map((field) => field.getBoundingClientRect().bottom)) + gap - dialog.current!.offsetTop;
+    if (hidden > 0) main.scrollBy({ top: hidden });
+  }, [keysHidden]);
   return createPortal(<dialog ref={dialog} open={open} role="dialog" aria-label={text.calculator} tabIndex={-1} className={`${styles.dialog} ${windowMode ? styles.window : ''}`} data-calculator data-mode={windowMode ? 'window' : 'sheet'}
     onKeyDown={(event) => {
       // Событие не доходит до горячих клавиш сессии, включая буквы вариантов и Enter.
@@ -112,14 +139,18 @@ export function Calculator({ sessionId, open, onClose, onTransfer }: { sessionId
       drag.current = null; setDragging(false); event.currentTarget.releasePointerCapture(event.pointerId);
     }} onLostPointerCapture={() => { drag.current = null; setDragging(false); }}>
       <h2>{text.calculator}{windowMode && <small>{text.calculator_drag}</small>}</h2>
-      <button type="button" className={styles.close} aria-label={text.calculator_close} onClick={onClose}><Cross /></button>
+      <div className={styles.headActions}>
+        {!windowMode && <button type="button" className={styles.close} data-collapse aria-controls={keysId} aria-expanded={!keysHidden}
+          aria-label={keysHidden ? text.calculator_expand : text.calculator_collapse} onClick={() => setCollapsed(!collapsed)}><ChevronDownIcon /></button>}
+        <button type="button" className={styles.close} aria-label={text.calculator_close} onClick={onClose}><Cross /></button>
+      </div>
     </div>
     <div className={styles.display}>
       <small className={styles.expression}>{state.memory.n !== 0n && <span aria-label={text.calculator_memory}>M · </span>}{localNumber(state.expression, locale)}</small>
       <span className={styles.result} data-error={Boolean(state.error)} data-testid="calculator-display">{displayed || '\u00a0'}</span>
     </div>
     <span className="visually-hidden" aria-live="polite" aria-atomic="true">{announced.current && `${text.calculator_result}: ${announced.current}`}</span>
-    <div className={styles.keys}>{KEYS.map((key) => <button key={key} type="button" className={styles.key} data-function={!/^[0-9.=]$/.test(key)} data-equals={key === '='}
+    <div id={keysId} className={styles.keys} hidden={keysHidden}>{KEYS.map((key) => <button key={key} type="button" className={styles.key} data-function={!/^[0-9.=]$/.test(key)} data-equals={key === '='}
       aria-label={key in text.calculator_keys ? text.calculator_keys[key as keyof typeof text.calculator_keys] : key} onClick={() => press(key)}>{key === '.' && locale === 'ru' ? ',' : key}</button>)}</div>
     {onTransfer && <><button type="button" className={styles.transfer} disabled={Boolean(reason)} aria-describedby={reason ? reasonId : undefined} onClick={() => { if (answer !== undefined && !reason) onTransfer(localNumber(answer, locale)); }}>{text.calculator_transfer}</button>
       {reason && <p className={styles.reason} id={reasonId}>{reason}</p>}</>}
