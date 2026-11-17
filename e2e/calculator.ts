@@ -36,7 +36,8 @@ export async function calculatorFlow(page: Page, mode: 'practice' | 'check') {
   const trigger = page.getByRole('button', { name: 'Калькулятор', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Калькулятор', exact: true });
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-  await expect(dialog).not.toHaveAttribute('aria-modal', 'true');
+  // Немодальный: <dialog open>, а не showModal() — вопрос под ним доступен.
+  expect(await dialog.evaluate((element) => element.matches(':modal'))).toBe(false);
   await expect(page.getByRole('button', { name: 'Перенести в ответ', exact: true })).toBeDisabled();
   await calculatorKeys(page, ['(', '2', '+', '5', ')', '÷', '2', '=', 'M+', 'C', 'MR']);
   await expect(page.getByTestId('calculator-display')).toHaveText('3,5');
@@ -46,7 +47,8 @@ export async function calculatorFlow(page: Page, mode: 'practice' | 'check') {
     await page.mouse.move(box.x + 50, box.y + 22); await page.mouse.down();
     await page.mouse.move(box.x + 10, box.y + 70, { steps: 5 }); await page.mouse.up();
     const moved = (await dialog.boundingBox())!;
-    expect(moved.x).not.toBe(box.x); position = { x: moved.x, y: moved.y };
+    // Окно идёт ровно за указателем: −40 по x, +48 по y.
+    expect(moved.x).toBeCloseTo(box.x - 40, 0); expect(moved.y).toBeCloseTo(box.y + 48, 0); position = { x: moved.x, y: moved.y };
   }
   if (new URL(page.url()).pathname.startsWith('/tg/')) await page.locator('#tg-mock-back').click();
   else await dialog.getByRole('button', { name: 'Закрыть калькулятор' }).click();
@@ -100,6 +102,8 @@ export async function calculatorScreens(page: Page) {
   if (sheet) {
     // Свёрнутая шторка открывает вопрос целиком и на коротком телефоне (решение Даши 13.11.2026).
     const dialog = page.getByRole('dialog', { name: 'Калькулятор', exact: true });
+    // Подъём поля плавный; без анимации снимок не ловит середину прокрутки.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await dialog.getByRole('button', { name: 'Свернуть клавиши', exact: true }).click();
     await expect(dialog.getByRole('button', { name: 'Перенести в ответ', exact: true })).toBeVisible();
     await expect.poll(async () => {
@@ -112,7 +116,10 @@ export async function calculatorScreens(page: Page) {
   }
   await calculatorKeys(page, ['C', '1', '÷', '0', '=']);
   await checkScreen(page, 'calculator-error');
-  await calculatorKeys(page, ['2', '2', '.', '5']);
+  // Ошибку снимает только C — как на экзамене.
+  await calculatorKeys(page, ['2']);
+  await expect(page.getByTestId('calculator-display')).toHaveText('ERROR');
+  await calculatorKeys(page, ['C', '2', '2', '.', '5']);
   await page.evaluate(() => { document.documentElement.dataset.textSize = 'large'; });
   await checkScreen(page, 'calculator-large');
 }

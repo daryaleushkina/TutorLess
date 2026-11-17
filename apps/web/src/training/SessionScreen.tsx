@@ -155,10 +155,10 @@ function ActiveSession({ incoming }: { incoming: StoredTraining }) {
 
     </SessionFooter>
   }>
-    <div className={`${styles.session} ${styles.screen}`} data-shell={shell} data-section={s.training.session.section} data-calculator-open={calculatorOpen && calculatorAvailable}>
+    <div className={`${styles.session} ${styles.screen}`} data-shell={shell} data-section={s.training.session.section}>
       <SessionHeader section={s.training.session.section} label={s.checkMode ? text.mode_check : questionTitle(s.question, text)} position={s.position} total={total} remaining={s.remaining} busy={s.busy} onClose={close} onPrevious={!s.checkMode && s.position > 0 ? s.previous : undefined}
         calculator={calculatorAvailable && <CalculatorButton buttonRef={calculatorButton} open={calculatorOpen} onClick={() => calculatorOpen ? closeCalculator() : setCalculatorOpen(true)} />} />
-      {calculatorAvailable && <Calculator sessionId={s.training.session.id} open={calculatorOpen} onClose={closeCalculator}
+      {calculatorAvailable && <Calculator sessionId={s.training.session.id} questionId={s.question.id} open={calculatorOpen} onClose={closeCalculator}
         onTransfer={s.question.questionType === 'numeric_entry' && s.question.numericEntry?.format === 'number' ? (value) => {
           setExternalValue(value); setCalculatorOpen(false);
           document.querySelector<HTMLInputElement>('main input')?.focus();

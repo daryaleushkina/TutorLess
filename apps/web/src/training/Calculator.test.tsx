@@ -32,7 +32,8 @@ test('Quant: калькулятор немодальный, переносит �
   await screen.getByRole('button', { name: 'Калькулятор', exact: true }).click();
   const dialog = screen.getByRole('dialog', { name: 'Калькулятор', exact: true });
   await expect.element(dialog).toBeVisible();
-  expect(dialog.element().getAttribute('aria-modal')).not.toBe('true');
+  // Немодальный: открыт как <dialog open>, а не showModal() — вопрос под ним остаётся доступен.
+  expect(dialog.element().matches(':modal')).toBe(false);
   await expect.element(screen.getByRole('button', { name: 'Перенести в ответ', exact: true })).toBeDisabled();
   for (const name of ['0', 'Десятичный разделитель', '1', 'Плюс', '0', 'Десятичный разделитель', '2', 'Равно']) await dialog.getByRole('button', { name, exact: true }).click();
   await expect.element(screen.getByTestId('calculator-display')).toHaveTextContent('0,3');
@@ -48,11 +49,19 @@ test('ошибка, пустой дисплей, live только для рез
   await trigger.click();
   const dialog = screen.getByRole('dialog', { name: 'Калькулятор', exact: true });
   for (const name of ['1', 'Разделить', '0', 'Равно']) await dialog.getByRole('button', { name, exact: true }).click();
-  await expect.element(screen.getByTestId('calculator-display')).toHaveTextContent('На ноль делить нельзя');
-  await expect.element(screen.getByRole('button', { name: 'Перенести в ответ', exact: true })).toBeDisabled();
-  await expect.element(screen.getByText('Исправьте ошибку перед переносом')).toBeVisible();
+  // Как на экзамене: на дисплее ERROR, причина — строкой выше, снимает только C.
+  await expect.element(screen.getByTestId('calculator-display')).toHaveTextContent('ERROR');
+  expect(dialog.element().querySelector('bdi')?.textContent).toBe('На\u00a0ноль делить нельзя');
+  const transfer = screen.getByRole('button', { name: 'Перенести в ответ', exact: true });
+  await expect.element(transfer).toBeDisabled();
+  await expect.element(transfer).toHaveAccessibleDescription('Ошибку сбрасывает клавиша C');
+  expect(document.querySelector('[aria-live="polite"]')?.textContent).toBe('На\u00a0ноль делить нельзя');
   await dialog.getByRole('button', { name: '2', exact: true }).click();
-  expect(document.querySelector('[aria-live="polite"]')?.textContent).toContain('На\u00a0ноль');
+  await expect.element(screen.getByTestId('calculator-display')).toHaveTextContent('ERROR');
+  await dialog.getByRole('button', { name: 'Очистить всё' }).click();
+  await expect.element(screen.getByTestId('calculator-display')).toHaveTextContent('0');
+  await expect.element(transfer).toHaveAccessibleDescription('Сначала введите число');
+  await dialog.getByRole('button', { name: '2', exact: true }).click();
   await dialog.getByRole('button', { name: 'Память: прибавить', exact: true }).click();
   await dialog.getByRole('button', { name: 'Закрыть калькулятор' }).click();
   await expect.element(trigger).toHaveFocus();
@@ -92,6 +101,38 @@ test('открытый калькулятор глушит клавиши сес
   await expect.element(screen.getByRole('button', { name: 'Проверить', exact: true })).toBeEnabled();
   await userEvent.keyboard('{Enter}');
   await expect.element(trigger).not.toBeInTheDocument();
+});
+
+test('Enter на кнопке нажимает её, а не «=»; результат озвучивается', async () => {
+  const { screen } = await boot();
+  await screen.getByRole('button', { name: 'Калькулятор', exact: true }).click();
+  await userEvent.keyboard('2+3');
+  const transfer = screen.getByRole('button', { name: 'Перенести в ответ', exact: true });
+  (transfer.element() as HTMLElement).focus();
+  await userEvent.keyboard('{Enter}');
+  await expect.element(screen.getByRole('textbox', { name: 'Ответ', exact: true })).toHaveValue('3');
+  await screen.getByRole('button', { name: 'Калькулятор', exact: true }).click();
+  const dialog = screen.getByRole('dialog', { name: 'Калькулятор', exact: true });
+  (dialog.getByRole('button', { name: '7', exact: true }).element() as HTMLElement).focus();
+  await userEvent.keyboard('{Enter}');
+  await expect.element(screen.getByTestId('calculator-display')).toHaveTextContent('37');
+  (dialog.element() as HTMLElement).focus();
+  await userEvent.keyboard('{Enter}');
+  await expect.element(screen.getByTestId('calculator-display')).toHaveTextContent('39');
+  expect(document.querySelector('[aria-live="polite"]')?.textContent).toBe('Результат: 39');
+  // Нажатия мышью не уводят фокус на клавишу: Enter после них — «=», а не повтор последней клавиши.
+  for (const name of ['Очистить всё', '2', 'Плюс', '3']) await dialog.getByRole('button', { name, exact: true }).click();
+  await expect.element(dialog).toHaveFocus();
+  await userEvent.keyboard('{Enter}');
+  await expect.element(screen.getByTestId('calculator-display')).toHaveTextContent('5');
+});
+
+test('окно выхода из «Проверки» закрывает калькулятор', async () => {
+  const { screen } = await boot([number()], true);
+  await screen.getByRole('button', { name: 'Калькулятор', exact: true }).click();
+  await expect.element(screen.getByRole('dialog', { name: 'Калькулятор', exact: true })).toBeVisible();
+  await screen.getByRole('button', { name: 'Закрыть тренировку' }).click();
+  await expect.element(screen.getByRole('dialog', { name: 'Калькулятор', exact: true })).not.toBeInTheDocument();
 });
 
 test('английский: клавиатура только внутри диалога, Enter считает, Esc возвращает фокус', async () => {
@@ -146,8 +187,8 @@ test('шторка сворачивается до дисплея и разво�
     await collapse.click();
     await expect.element(dialog.getByRole('button', { name: '7', exact: true })).not.toBeInTheDocument();
     await expect.poll(() => parseFloat(cover())).toBeLessThan(expandedCover);
-    // Свёрнутая шторка поднимает поле над собой.
-    expect(field().bottom).toBeLessThanOrEqual(sheet.offsetTop);
+    // Свёрнутая шторка поднимает поле над собой (плавно, поэтому — ожиданием).
+    await expect.poll(() => field().bottom).toBeLessThanOrEqual(sheet.offsetTop);
     await expect.element(screen.getByTestId('calculator-display')).toHaveTextContent('7');
     await expect.element(screen.getByRole('button', { name: 'Перенести в ответ', exact: true })).toBeEnabled();
     const expand = dialog.getByRole('button', { name: 'Показать клавиши', exact: true });
@@ -172,6 +213,8 @@ test('широкое окно: перетаскивание, границы, а�
     const dialog = document.querySelector<HTMLDialogElement>('[data-calculator]')!;
     const heading = dialog.firstElementChild!;
     await expect.poll(() => dialog.dataset.mode).toBe('window');
+    // Встаёт к правому краю колонки ровно, хотя замер пришёлся на уменьшенное начало входной анимации.
+    await expect.poll(() => dialog.getBoundingClientRect().right).toBe(document.querySelector('main header')!.getBoundingClientRect().right);
     // Окно не закрывает вопрос и не сворачивается.
     await expect.element(screen.getByRole('button', { name: 'Свернуть клавиши', exact: true })).not.toBeInTheDocument();
     const rect = dialog.getBoundingClientRect();
@@ -183,14 +226,22 @@ test('широкое окно: перетаскивание, границы, а�
     pointer('pointerdown', rect.x, rect.y, 2);
     pointer('pointermove', rect.x, rect.y, 2);
     pointer('pointermove', -100, -100); pointer('pointerup', -100, -100, 2); pointer('pointerup', -100, -100);
-    await expect.poll(() => dialog.getBoundingClientRect().left).toBeGreaterThanOrEqual(16);
-    const field = screen.getByRole('textbox', { name: 'Ответ', exact: true }).element().getBoundingClientRect();
-    expect(dialog.getBoundingClientRect().left).toBeGreaterThanOrEqual(field.right);
+    // Перетаскивание ведёт окно ровно за указателем до края экрана — без обхода поля по пути.
+    await expect.poll(() => dialog.getBoundingClientRect().left).toBe(16);
     pointer('pointerdown', 20, 20); pointer('pointermove', 3000, 3000); pointer('lostpointercapture', 0, 0);
-    expect(dialog.getBoundingClientRect().right).toBeLessThanOrEqual(1280);
-    await screen.getByRole('button', { name: 'Переместить окно' }).click();
-    await screen.getByRole('button', { name: 'Вернуть окно справа' }).click();
-    await expect.poll(() => dialog.getBoundingClientRect().left).toBeGreaterThan(500);
+    expect(dialog.getBoundingClientRect().right).toBeLessThanOrEqual(1280 - 16);
+    // Окно не заходит на панель с «Проверить», пока над ней хватает места.
+    expect(dialog.getBoundingClientRect().bottom).toBeLessThanOrEqual(document.querySelector('footer[data-shell]')!.getBoundingClientRect().top - 16);
+    // Замена жесту одним нажатием: к другому краю колонки и обратно, поле ответа не закрывается.
+    const swap = screen.getByRole('button', { name: 'Переставить окно к другому краю', exact: true });
+    await swap.click();
+    const header = document.querySelector('main header')!.getBoundingClientRect();
+    const field = screen.getByRole('textbox', { name: 'Ответ', exact: true }).element().getBoundingClientRect();
+    await expect.poll(() => dialog.getBoundingClientRect().left).toBeLessThan(500);
+    const box = dialog.getBoundingClientRect();
+    expect(box.left >= field.right || box.right <= field.left || box.top >= field.bottom || box.bottom <= field.top).toBe(true);
+    await swap.click();
+    await expect.poll(() => dialog.getBoundingClientRect().right).toBe(header.right);
     await page.viewport(760, 400);
     await expect.poll(() => dialog.dataset.mode).toBe('sheet');
     expect(dialog.style.left).toBe('');

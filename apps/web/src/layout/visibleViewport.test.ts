@@ -39,12 +39,32 @@ test('поле с фокусом возвращается в прокрутку 
   }
   vi.stubGlobal('HTMLElement', Field);
   vi.stubGlobal('window', { visualViewport: visible });
-  vi.stubGlobal('document', { activeElement: new Field(), documentElement: { style: { setProperty() {}, removeProperty() {} } } });
+  vi.stubGlobal('document', { activeElement: new Field(), querySelector: () => null, documentElement: { style: { setProperty() {}, removeProperty() {} } } });
   const stop = bindVisibleViewport(); expect(main.scrollTop).toBe(149);
   bounds = { top: 50, bottom: 178 }; visible.dispatchEvent(new Event('resize'));
   expect(main.scrollTop).toBe(99);
   bounds = { top: 120, bottom: 248 }; visible.dispatchEvent(new Event('resize'));
   expect(main.scrollTop).toBe(99);
   inside = false; visible.dispatchEvent(new Event('scroll')); expect(main.scrollTop).toBe(99);
+  stop();
+});
+
+// Свёрнутый калькулятор лежит поверх низа main: поле поднимается над его верхом, а не над низом main.
+test('поле с фокусом поднимается над шторкой, которая закрывает низ прокрутки', () => {
+  const visible = Object.assign(new EventTarget(), { scale: 1, height: 414, offsetTop: 0 });
+  const main = { scrollTop: 0, getBoundingClientRect: () => ({ top: 100, bottom: 334 }) };
+  class Field {
+    closest() { return main; }
+    getBoundingClientRect() { return { top: 280, bottom: 324 }; }
+  }
+  let cover: { offsetTop: number } | null = { offsetTop: 194 };
+  vi.stubGlobal('HTMLElement', Field);
+  vi.stubGlobal('window', { visualViewport: visible });
+  vi.stubGlobal('document', { activeElement: new Field(), querySelector: (selector: string) => selector === '[data-covers-main][open]' ? cover : null,
+    documentElement: { style: { setProperty() {}, removeProperty() {} } } });
+  const stop = bindVisibleViewport();
+  expect(main.scrollTop).toBe(130);
+  cover = null; main.scrollTop = 0; visible.dispatchEvent(new Event('resize'));
+  expect(main.scrollTop).toBe(0);
   stop();
 });

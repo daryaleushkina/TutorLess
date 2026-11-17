@@ -14,7 +14,11 @@ export function bindVisibleViewport(): () => void {
     if (!main) return;
     // Фокус мог прокрутить поле до появления клавиатуры: после уменьшения области возвращаем его в видимую часть.
     const bounds = main.getBoundingClientRect(), input = field.getBoundingClientRect();
-    if (input.bottom > bounds.bottom) main.scrollTop += Math.ceil(input.bottom - bounds.bottom);
+    // Низ видимой части — верх шторки, которая лежит поверх main (калькулятор): иначе поле окажется под ней.
+    // offsetTop не учитывает transform шторки, а её новое место над клавиатурой уже посчитано чтением bounds.
+    const cover = document.querySelector<HTMLElement>('[data-covers-main][open]');
+    const bottom = cover ? Math.min(bounds.bottom, cover.offsetTop) : bounds.bottom;
+    if (input.bottom > bottom) main.scrollTop += Math.ceil(input.bottom - bottom);
     else if (input.top < bounds.top) main.scrollTop += Math.floor(input.top - bounds.top);
   };
   update();

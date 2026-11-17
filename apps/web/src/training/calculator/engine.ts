@@ -1,5 +1,9 @@
-const DISPLAY_DIGITS = 12;
-const MAX_EXPONENT = 99;
+// Поведение — как у калькулятора на экзамене GRE (решение Даши 17.11.2026: «всё как на реальном экзамене»).
+// Источник — ETS, «GRE Guidelines to Using the On-screen Calculator»: на дисплее до 8 цифр, результат больше
+// 99 999 999 — ошибка, результат меньше 0,0000001 — ноль, ошибку снимает только C, порядок действий
+// арифметический, √ и ± действуют на число на дисплее, память — как у обычного калькулятора.
+const DISPLAY_DIGITS = 8;
+const LIMIT = 10n ** BigInt(DISPLAY_DIGITS);
 const ROOT_DIGITS = 30;
 const MAX_TOKENS = 256;
 type Fraction = { n: bigint; d: bigint };
@@ -8,6 +12,8 @@ type Token = Fraction | Operator | '(' | ')';
 export type CalculatorError = 'division_zero' | 'negative_root' | 'overflow' | 'parentheses' | 'incomplete';
 export interface CalculatorState {
   tokens: Token[]; entry: string; value: Fraction | null; memory: Fraction;
+  /** Точное значение того, что сейчас на дисплее: с ним работают √, ± и M+, когда своего операнда ещё нет. */
+  shown: Fraction;
   display: string; expression: string; error: CalculatorError | null; evaluated: boolean;
   announcement: number;
 }
@@ -25,56 +31,46 @@ function fraction(n: bigint, d = 1n): Fraction {
   return { n: n / a, d: d / a };
 }
 function decimal(input: string): Fraction {
-  const [whole, part = ''] = input.split('.');
-  return fraction(BigInt(`${whole}${part}`), power(part.length));
+  const [whole, part = ''] = input.replace('-', '').split('.');
+  const value = fraction(BigInt(`${whole || '0'}${part}`), power(part.length));
+  return input.startsWith('-') ? { ...value, n: -value.n } : value;
 }
-function exponent(value: Fraction): number {
+/** Дисплей на 8 цифр: целая часть и знаки после точки делят их между собой; округление — половина от нуля. */
+function format(value: Fraction): string {
   const n = abs(value.n);
-  let exp = n.toString().length - value.d.toString().length;
-  if (exp >= 0 ? n < value.d * power(exp) : n * power(-exp) < value.d) exp--;
-  return exp;
-}
-/** Округление выполняется целыми; Number используется только для размеров строк и показателя степени. */
-function rounded(value: Fraction): { digits: string; exp: number; negative: boolean } {
-  if (!value.n) return { digits: '0', exp: 0, negative: false };
-  let exp = exponent(value);
-  if (Math.abs(exp) > MAX_EXPONENT) throw new CalculationError('overflow');
-  const shift = DISPLAY_DIGITS - 1 - exp;
-  const n = abs(value.n) * (shift >= 0 ? power(shift) : 1n);
-  const d = value.d * (shift < 0 ? power(-shift) : 1n);
-  let digits = ((n * 2n + d) / (d * 2n)).toString();
-  if (digits.length > DISPLAY_DIGITS) { exp++; digits = digits.slice(0, DISPLAY_DIGITS); }
-  if (exp > MAX_EXPONENT) throw new CalculationError('overflow');
-  return { digits: digits.replace(/0+$/, ''), exp, negative: value.n < 0n };
-}
-function format(value: Fraction, scientific = true): string {
-  const { digits, exp, negative } = rounded(value);
-  const sign = negative ? '-' : '';
-  if (digits === '0') return '0';
-  if (scientific && (exp < -6 || exp >= DISPLAY_DIGITS)) return `${sign}${digits[0]}${digits.length > 1 ? `.${digits.slice(1)}` : ''}e${exp >= 0 ? '+' : ''}${exp}`;
-  if (exp < 0) return `${sign}0.${'0'.repeat(-exp - 1)}${digits}`;
-  if (digits.length <= exp + 1) return sign + digits.padEnd(exp + 1, '0');
-  return `${sign}${digits.slice(0, exp + 1)}.${digits.slice(exp + 1)}`;
+  // Меньше 10⁻⁷ по модулю — ноль, как у ETS (и без «-0»).
+  if (n * power(DISPLAY_DIGITS - 1) < value.d) return '0';
+  // Больше 99 999 999 — ERROR, как у ETS, ещё до округления: 99 999 999,4 тоже больше.
+  if (n > (LIMIT - 1n) * value.d) throw new CalculationError('overflow');
+  const whole = n / value.d;
+  const decimals = Math.max(0, DISPLAY_DIGITS - (whole ? whole.toString().length : 1));
+  const scaled = (n * power(decimals) * 2n + value.d) / (value.d * 2n);
+  const digits = scaled.toString().padStart(decimals + 1, '0');
+  const integer = digits.slice(0, digits.length - decimals);
+  const tail = digits.slice(digits.length - decimals).replace(/0+$/, '');
+  return `${value.n < 0n ? '-' : ''}${integer}${tail ? `.${tail}` : ''}`;
 }
 function operation(a: Fraction, op: Operator, b: Fraction): Fraction {
-  const result = op === '+' ? fraction(a.n * b.d + b.n * a.d, a.d * b.d)
+  return op === '+' ? fraction(a.n * b.d + b.n * a.d, a.d * b.d)
     : op === '−' ? fraction(a.n * b.d - b.n * a.d, a.d * b.d)
     : op === '×' ? fraction(a.n * b.n, a.d * b.d) : fraction(a.n * b.d, a.d * b.n);
-  rounded(result);
-  return result;
+}
+function isqrt(n: bigint): bigint {
+  if (n < 2n) return n;
+  let root = 1n << BigInt(Math.ceil(n.toString(2).length / 2));
+  for (;;) {
+    const next = (root + n / root) / 2n;
+    if (next >= root) return root;
+    root = next;
+  }
 }
 function sqrt(value: Fraction): Fraction {
   if (value.n < 0n) throw new CalculationError('negative_root');
-  if (!value.n) return zero;
-  const shift = ROOT_DIGITS - Math.floor(exponent(value) / 2);
-  const scaled = shift >= 0 ? value.n * power(shift * 2) / value.d : value.n / (value.d * power(-shift * 2));
-  let root = 1n << BigInt(Math.ceil(scaled.toString(2).length / 2));
-  for (;;) {
-    const next = (root + scaled / root) / 2n;
-    if (next >= root) break;
-    root = next;
-  }
-  return shift >= 0 ? fraction(root, power(shift)) : fraction(root * power(-shift));
+  // Полные квадраты — точно: иначе (1 ÷ 9) √ × 3 − 1 оставляет хвост вместо нуля.
+  const [n, d] = [isqrt(value.n), isqrt(value.d)];
+  if (n * n === value.n && d * d === value.d) return fraction(n, d);
+  // Остальное — 30 верных знаков, намного больше 8 на дисплее.
+  return fraction(isqrt(value.n * value.d * power(ROOT_DIGITS * 2)), value.d * power(ROOT_DIGITS));
 }
 const isNumber = (token: Token | undefined): token is Fraction => typeof token === 'object';
 const isOperator = (token: Token | undefined): token is Operator => token === '+' || token === '−' || token === '×' || token === '÷';
@@ -116,56 +112,62 @@ function flush(state: CalculatorState): Token[] {
   const value = current(state);
   return value ? [...state.tokens, value] : [...state.tokens];
 }
+const digitCount = (entry: string) => entry.replace(/[-.]/g, '').length;
+/** Число встаёт на дисплей (format проверяет лимит) и озвучивается. */
+const showing = (state: CalculatorState, value: Fraction): CalculatorState =>
+  ({ ...state, entry: '', value, shown: value, display: format(value), announcement: state.announcement + 1 });
 export function initialCalculator(): CalculatorState {
-  return { tokens: [], entry: '', value: null, memory: zero, display: '', expression: '', error: null, evaluated: false, announcement: 0 };
+  return { tokens: [], entry: '', value: null, memory: zero, shown: zero, display: '', expression: '', error: null, evaluated: false, announcement: 0 };
 }
+const cleared = (state: CalculatorState): CalculatorState => ({ ...initialCalculator(), memory: state.memory, announcement: state.announcement });
 /** Копия состояния не содержит DOM, React и долговременного хранилища. */
 export function pressCalculator(previous: CalculatorState, input: string): CalculatorState {
   const key = input === ',' ? '.' : input === '*' ? '×' : input === '/' ? '÷' : input === '-' ? '−' : input;
+  if (key === 'C') return cleared(previous);
+  // Ошибку снимает только C — как на экзамене.
+  if (previous.error) return previous;
   let state = { ...previous, tokens: [...previous.tokens] };
   try {
     if (key === 'MC') return { ...state, memory: zero };
-    if (key === 'C') return { ...initialCalculator(), memory: state.memory, announcement: state.announcement };
-    if (state.error) {
-      if (!/^[0-9.]$/.test(key) && key !== 'CE' && key !== 'MR') return state;
-      state = { ...initialCalculator(), memory: state.memory, announcement: state.announcement };
-    }
     if (/^[0-9.]$/.test(key)) {
-      if (state.evaluated) state = { ...initialCalculator(), memory: state.memory, announcement: state.announcement };
+      if (state.evaluated) state = cleared(state);
       if (!state.entry && !state.value && state.tokens.at(-1) === ')') state.tokens.push('×');
       let entry = state.entry || (key === '.' ? '0' : '');
       if (key === '.' && entry.includes('.')) return state;
-      entry += key;
-      entry = entry.replace(/^(-?)0+(?=\d)/, '$1');
-      if (entry.replace(/[-.]/g, '').replace(/^0+/, '').length > DISPLAY_DIGITS) return state;
-      const value = decimal(entry);
-      if (value.n) rounded(value);
-      if (entry.length > MAX_EXPONENT + DISPLAY_DIGITS + 2) throw new CalculationError('overflow');
-      return { ...state, entry, value: null, display: entry, expression: expression(state.tokens) };
+      entry = (entry + key).replace(/^(-?)0+(?=\d)/, '$1');
+      if (digitCount(entry) > DISPLAY_DIGITS) return state;
+      return { ...state, entry, value: null, shown: decimal(entry), display: entry, expression: expression(state.tokens) };
     }
     if (key === 'CE') {
-      if (state.evaluated) return { ...initialCalculator(), memory: state.memory, announcement: state.announcement };
+      if (state.evaluated) return cleared(state);
       if (!current(state) && state.tokens.at(-1) === ')') removeGroup(state);
-      return { ...state, entry: '', value: null, display: '', expression: expression(state.tokens) };
+      return { ...state, entry: '', value: null, shown: zero, display: '', expression: expression(state.tokens) };
     }
     if (key === 'MR') {
-      if (state.tokens.at(-1) === ')') removeGroup(state);
-      return { ...state, entry: '', value: state.memory, display: format(state.memory), evaluated: false, announcement: state.announcement + 1 };
+      if (state.evaluated) state = cleared(state);
+      else if (state.tokens.at(-1) === ')') removeGroup(state);
+      return { ...showing(state, state.memory), expression: expression(state.tokens) };
     }
     if (key === 'M+') {
-      const value = current(state) ?? (state.tokens.at(-1) === ')' ? evaluate(state.tokens) : null);
-      return value ? { ...state, memory: operation(state.memory, '+', value) } : state;
+      // В память — число с дисплея; ввод на этом заканчивается, следующая цифра начинает новое число.
+      const value = current(state) ?? state.shown;
+      const memory = operation(state.memory, '+', value);
+      format(memory);
+      return state.entry ? { ...state, entry: '', value, memory } : { ...state, memory };
     }
     if (key === '±' || key === '√') {
       if (key === '±' && state.entry) {
+        // У нуля знака нет: «-0» не показывается и не уходит в ответ.
+        if (!decimal(state.entry).n) return state;
         const entry = state.entry.startsWith('-') ? state.entry.slice(1) : `-${state.entry}`;
-        return { ...state, entry, display: entry, announcement: state.announcement + 1 };
+        return { ...state, entry, shown: decimal(entry), display: entry, announcement: state.announcement + 1 };
       }
+      if (state.evaluated) state = { ...state, evaluated: false };
       let value = current(state);
       if (!value && state.tokens.at(-1) === ')') value = removeGroup(state);
-      if (!value) value = zero;
-      value = key === '±' ? { ...value, n: -value.n } : sqrt(value);
-      return { ...state, entry: '', value, display: format(value), expression: expression(state.tokens), announcement: state.announcement + 1 };
+      // После знака действия берётся число с дисплея: 9 + √ — это 9 + 3.
+      value ??= state.shown;
+      return { ...showing(state, key === '±' ? { ...value, n: -value.n } : sqrt(value)), expression: expression(state.tokens) };
     }
     if (key === '(') {
       const tokens = state.evaluated ? [] : flush(state);
@@ -176,22 +178,21 @@ export function pressCalculator(previous: CalculatorState, input: string): Calcu
       const tokens = flush(state);
       if (tokens.filter((token) => token === '(').length <= tokens.filter((token) => token === ')').length) throw new CalculationError('parentheses');
       tokens.push(')');
-      const start = lastGroupStart(tokens);
-      const display = format(evaluate(tokens.slice(start)));
-      state = { ...state, tokens, entry: '', value: null, display, expression: expression(tokens) };
+      const group = evaluate(tokens.slice(lastGroupStart(tokens)));
+      state = { ...state, tokens, entry: '', value: null, shown: group, display: format(group), expression: expression(tokens) };
     } else if (isOperator(key as Token)) {
       const tokens = state.evaluated ? [current(state) ?? zero] : flush(state);
       if (isOperator(tokens.at(-1))) tokens[tokens.length - 1] = key as Operator;
-      else if (!tokens.length || tokens.at(-1) === '(') {
-        if (key !== '−') return state;
-        return { ...state, entry: '-0', value: null, display: '-0' };
-      } else tokens.push(key as Operator);
+      else {
+        // Знак в начале или после «(» действует на ноль: «− (2 + 3)» — это 0 − 5.
+        if (!tokens.length || tokens.at(-1) === '(') tokens.push(zero);
+        tokens.push(key as Operator);
+      }
       state = { ...state, tokens, entry: '', value: null, evaluated: false, expression: expression(tokens) };
     } else if (key === '=') {
       if (state.evaluated || !state.tokens.length && !current(state)) return state;
       const tokens = flush(state);
-      const value = evaluate(tokens);
-      return { ...state, tokens: [], entry: '', value, display: format(value), expression: `${expression(tokens)} =`, evaluated: true, announcement: state.announcement + 1 };
+      return { ...showing({ ...state, tokens: [] }, evaluate(tokens)), expression: `${expression(tokens)} =`, evaluated: true };
     } else return state;
     if (state.tokens.length > MAX_TOKENS) throw new CalculationError('overflow');
     return state;
@@ -214,12 +215,8 @@ function removeGroup(state: CalculatorState): Fraction {
   state.tokens = state.tokens.slice(0, start);
   return value;
 }
-/** В ответ уходит именно округлённое число дисплея, развёрнутое без экспоненты. */
+/** В ответ уходит ровно то, что на дисплее (Transfer Display у ETS); точка в конце ввода не нужна. */
 export function calculatorAnswer(state: CalculatorState): string | undefined {
   if (state.error || !state.display) return;
-  const [mantissa, exp] = state.display.split('e');
-  if (!exp) return format(decimal(mantissa!), false);
-  const value = decimal(mantissa!);
-  const shift = Number(exp);
-  return format(shift >= 0 ? fraction(value.n * power(shift), value.d) : fraction(value.n, value.d * power(-shift)), false);
+  return state.display.replace(/\.$/, '');
 }
