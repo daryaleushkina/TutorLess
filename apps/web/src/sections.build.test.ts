@@ -2,7 +2,8 @@ import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { build } from 'vite';
 
-it('статические зависимости повторяемого пакета разделов загружены вместе с первым экраном', async () => {
+// Тест собирает приложение целиком: под нагрузкой покрытия сборка идёт дольше 5 с по умолчанию.
+it('статические зависимости повторяемого пакета разделов загружены вместе с первым экраном', { timeout: 60_000 }, async () => {
   const result = await build({
     root: resolve(import.meta.dirname, '..'),
     configFile: resolve(import.meta.dirname, '../vite.config.ts'),

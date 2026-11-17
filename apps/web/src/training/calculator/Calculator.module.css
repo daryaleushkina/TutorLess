@@ -1,0 +1,62 @@
+.trigger { display: inline-flex; justify-content: center; align-items: center; flex: none; width: var(--size-icon-button); height: var(--size-icon-button); border: 0; border-radius: var(--radius-full); background: transparent; color: var(--color-text); }
+/* Кнопка в шапке вопроса не раздвигает строку высотой в текст: иначе вопрос Quant ниже Verbal и прыгает,
+   когда кнопка исчезает после «Проверить». Касание остаётся 44 px. */
+.headerButton { composes: trigger; margin-block: calc(-1 * var(--space-12)); }
+.headerButton[aria-expanded='true'] { background: var(--color-surface-3); }
+.trigger svg { width: var(--size-icon); height: var(--size-icon); }
+/* Шторка только въезжает снизу, без прозрачности: полупрозрачная шторка поверх вопроса читается как сбой.
+   Тень — от тёмного --color-on-accent: в тёмной теме она не светится, глубину там дают слой и кромка (DESIGN.md). */
+.dialog { position: fixed; inset: auto 0 max(0px, calc(100dvh - var(--app-height) - var(--app-visible-top))); margin: 0; width: 100%; max-width: none;
+  /* На широкой шторке (планшет, сайт 600–899 px) содержимое — колонкой по центру, а не растянутыми клавишами. */
+  padding: var(--space-10) max(calc(var(--space-16) + var(--app-inset-right)), calc((100% - var(--layout-auth-column-max)) / 2)) max(var(--space-16), var(--app-inset-bottom)) max(calc(var(--space-16) + var(--app-inset-left)), calc((100% - var(--layout-auth-column-max)) / 2));
+  max-height: calc(var(--app-height) - var(--app-inset-top) - var(--size-button)); overflow: auto; overscroll-behavior: contain; border: var(--size-hairline) solid var(--color-line); border-radius: var(--radius-l) var(--radius-l) 0 0; background: var(--color-surface); color: var(--color-text);
+  box-shadow: 0 calc(-1 * var(--space-10)) var(--space-40) calc(-1 * var(--space-10)) rgb(from var(--color-on-accent) r g b / var(--opacity-disabled)); z-index: 6;
+  transform: translateY(100%); transition: transform var(--motion-duration-reveal) var(--motion-easing-out), display var(--motion-duration-reveal) allow-discrete; }
+.dialog[open] { display: flex; flex-direction: column; gap: var(--space-10); transform: none; }
+@starting-style { .dialog[open] { transform: translateY(100%); } }
+.heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); flex: none; }
+.heading h2 { margin: 0; font: var(--font-action); font-weight: var(--font-weight-bold); }
+.heading small { font: var(--font-caption); color: var(--color-text-3); }
+.close { composes: trigger; }
+.headActions { display: flex; gap: var(--space-8); }
+/* Стрелка вниз сворачивает клавиши, вверх — возвращает их. */
+.close[data-collapse] svg { transition: transform var(--motion-duration-press) var(--motion-easing-out); }
+.close[data-collapse][aria-expanded='false'] svg { transform: rotate(180deg); }
+.keys[hidden] { display: none; }
+/* Высота дисплея не меняется ни от длинного выражения, ни от ошибки: иначе клавиши в окне съезжают под курсором. */
+.display { display: grid; gap: var(--space-2); padding: var(--space-8) var(--space-14); border-radius: var(--radius-s); background: var(--color-bg); text-align: right; font-variant-numeric: tabular-nums; min-width: 0; }
+.expressionLine { display: flex; gap: var(--space-8); align-items: baseline; font: var(--font-caption); color: var(--color-text-3); height: 1lh; min-width: 0; }
+.memory { flex: none; font-weight: var(--font-weight-semibold); }
+/* Длинное выражение обрезается слева: видно последнее введённое, как на ленте калькулятора. */
+.expression { flex: 1; min-width: 0; font: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; }
+.expression[data-error='true'] { color: var(--color-wrong); }
+.result { display: block; font: var(--font-num-compact-base); letter-spacing: var(--tracking-num-compact); white-space: nowrap; }
+.result[data-error='true'] { color: var(--color-wrong); }
+/* Порядок клавиш — как у ETS; знаки действий крупнее подписей MR, C и CE, как в R13. */
+.keys { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-8); }
+.key { min-height: var(--size-tap-target); min-width: 0; border: 0; border-radius: var(--radius-s); background: var(--color-surface-2); color: var(--color-text); font: var(--font-opt); font-weight: var(--font-weight-semibold); touch-action: manipulation; transition: transform var(--motion-duration-press) var(--motion-easing-out); }
+.key[data-kind='operator'] { background: var(--color-surface-3); font: var(--font-num-label-base); }
+.key[data-kind='function'] { background: var(--color-surface-3); font: var(--font-action); }
+.key[data-kind='equals'] { background: var(--color-text); color: var(--color-bg); }
+/* При ошибке работает только C (как на экзамене) — она и выделена. */
+.keys[data-error='true'] .key[data-clear] { background: var(--color-text); color: var(--color-bg); }
+/* Перенос — вторичная капсула во всю ширину под клавишами, как Transfer Display у ETS. */
+.transfer { composes: secondaryAction from '../Training.module.css'; }
+.dialog .transfer { width: 100%; min-height: var(--size-tap-target); font: var(--font-action); letter-spacing: normal; }
+.dialog .transfer:disabled { color: var(--color-text-3); cursor: default; }
+/* Окно на сайте возникает на месте, лёгким увеличением от угла у кнопки калькулятора, и так же уходит. */
+.window { inset: auto; width: var(--layout-text-max); padding: var(--space-10) var(--space-14) var(--space-16); max-height: calc(100dvh - var(--space-32)); border-radius: var(--radius-l);
+  opacity: 0; transform: scale(var(--motion-press-scale)); transform-origin: top right;
+  transition: opacity var(--motion-duration-reveal) var(--motion-easing-out), transform var(--motion-duration-reveal) var(--motion-easing-out), display var(--motion-duration-reveal) allow-discrete; }
+.window[open] { opacity: 1; transform: none; }
+@starting-style { .window[open] { opacity: 0; transform: scale(var(--motion-press-scale)); } }
+.window .heading { cursor: grab; touch-action: none; user-select: none; }
+.window .heading[data-dragging='true'] { cursor: grabbing; }
+.window .heading h2 { display: grid; gap: var(--space-2); }
+/* Над шторкой — только шапка вопроса: на iPhone в Telegram калькулятор с переносом помещается целиком, без прокрутки. */
+.dialog:not(.window) { max-height: calc(var(--app-height) - var(--app-inset-top) - var(--space-72)); }
+.heading { position: sticky; top: calc(-1 * var(--space-10)); background: var(--color-surface); z-index: 1; }
+.keys, .display, .transfer { flex-shrink: 0; }
+.key:active, .trigger:active, .dialog .transfer:not(:disabled):active { transform: scale(var(--motion-press-scale)); }
+@media (hover: hover) and (pointer: fine) { .trigger:hover { background: var(--color-surface-2); } }
+@media (prefers-reduced-motion: reduce) { .dialog, .dialog[open], .window, .window[open], .key:active, .trigger:active, .dialog .transfer:not(:disabled):active { transform: none; } .close[data-collapse] svg { transition: none; } }

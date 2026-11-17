@@ -190,12 +190,13 @@ export function navLink(page: Page, name: string): Locator {
  * Проверка экрана: вёрстка (ничего шире экрана, поверх нижней капсулы — только она при любой прокрутке, последнее
  * видно над ней, длинное листается) и эталонный снимок.
  */
-export async function checkScreen(page: Page, name: string, opts: { mask?: Locator[] } = {}) {
+export async function checkScreen(page: Page, name: string, opts: { mask?: Locator[]; keepScroll?: boolean } = {}) {
   const horizontal = await page.evaluate(screenHorizontalIssues);
-  const issues = await page.evaluate(() => {
+  const issues = await page.evaluate((keepScroll) => {
     const out: string[] = [];
     const main = document.querySelector<HTMLElement>('main.app-shell');
     if (!main) return ['нет main.app-shell'];
+    const start = main.scrollTop;
     const label = (el: Element) => `${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]}`;
     const scrollable = main.scrollHeight > main.clientHeight + 4;
     if (scrollable) {
@@ -242,9 +243,10 @@ export async function checkScreen(page: Page, name: string, opts: { mask?: Locat
         if (last && last.getBoundingClientRect().bottom > b.top + 2) out.push(`последнее (${label(last)}) прячется под капсулой`);
       }
     }
-    main.scrollTop = 0;
+    // Снимок — с начала экрана; keepScroll — для состояния, которое само прокрутило экран (свёрнутая шторка поднимает поле).
+    main.scrollTop = keepScroll ? start : 0;
     return out;
-  });
+  }, Boolean(opts.keepScroll));
   expect([...horizontal, ...issues], `вёрстка «${name}»`).toEqual([]);
   await page.evaluate(() => document.fonts.ready);
   await expect(page).toHaveScreenshot(`${name}.png`, { ...(opts.mask && { mask: opts.mask }) });

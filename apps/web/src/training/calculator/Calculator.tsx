@@ -1,0 +1,207 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
+import { ChevronDownIcon } from '../../components/icons';
+import { useI18n } from '../../i18n/i18n';
+import { useShell } from '../../shellContext';
+import { Cross, SessionIcon } from '../QuestionContent';
+import { calculatorAnswer, pressCalculator } from './engine';
+import { saveSessionCalculator, sessionCalculator, type Position } from './store';
+import styles from './Calculator.module.css';
+
+export function CalculatorButton({ open, onClick, buttonRef }: { open: boolean; onClick: () => void; buttonRef: RefObject<HTMLButtonElement | null> }) {
+  const { t } = useI18n();
+  return <button ref={buttonRef} type="button" className={styles.headerButton} aria-label={t.training.calculator} aria-expanded={open} aria-haspopup="dialog" onClick={onClick}>
+    <SessionIcon><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M8 7h8M8 11h1m6 0h1m-8 4h1m6 0h1m-8 3h1m6 0h1" /></SessionIcon>
+  </button>;
+}
+
+// Раскладка — как у калькулятора на экзамене GRE (ETS), а не как в макете R13 (решение Даши 17.11.2026).
+const KEYS = ['MR', 'MC', 'M+', '(', ')', '7', '8', '9', '÷', 'C', '4', '5', '6', '×', 'CE', '1', '2', '3', '−', '√', '±', '0', '.', '+', '='] as const;
+const OPERATORS = new Set<string>(['÷', '×', '−', '+', '√', '±', '(', ')']);
+const localNumber = (value: string, locale: string) => locale === 'ru' ? value.replaceAll('.', ',') : value;
+const gutterOf = (element: Element) => parseFloat(getComputedStyle(element).getPropertyValue('--space-16'));
+/** Размер без transform: во входной анимации окно ещё уменьшено, а место ему нужно полное (offset* округляет до целых). */
+function untransformed(element: HTMLElement) {
+  const rect = element.getBoundingClientRect();
+  const transform = getComputedStyle(element).transform;
+  const matrix = transform === 'none' ? new DOMMatrixReadOnly() : new DOMMatrixReadOnly(transform);
+  return { width: rect.width / matrix.a, height: rect.height / matrix.d };
+}
+
+export function Calculator({ sessionId, questionId, open, onClose, onTransfer }: { sessionId: string; questionId: string; open: boolean; onClose: () => void; onTransfer?: (value: string) => void }) {
+  const { t, locale } = useI18n();
+  const text = t.training;
+  const { shell } = useShell();
+  // 900 — layout.breakpoint-wide; matchMedia не принимает CSS-переменные.
+  const [wide, setWide] = useState(() => matchMedia('(min-width: 900px)').matches);
+  const windowMode = shell === 'site' && wide;
+  const [stored, setStored] = useState(() => sessionCalculator(sessionId));
+  const [dragging, setDragging] = useState(false);
+  // Свёрнутая шторка оставляет число и перенос, открывая вопрос на коротком телефоне (решение Даши 13.11.2026).
+  const [collapsed, setCollapsed] = useState(false);
+  const keysId = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const drag = useRef<{ pointer: number; offset: Position } | null>(null);
+  const positionRef = useRef(stored.position);
+  const side = useRef<'left' | 'right' | null>(null);
+  const reasonId = useId();
+  const state = stored.calculator;
+  // Ошибка на дисплее — словом ERROR, как на экзамене; что случилось — строкой выше.
+  const displayed = state.error ? 'ERROR' : localNumber(state.display, locale) || '0';
+  const announced = useRef('');
+  const lastAnnouncement = useRef(state.announcement);
+  if (lastAnnouncement.current !== state.announcement) {
+    lastAnnouncement.current = state.announcement;
+    announced.current = state.error ? text.calculator_errors[state.error] : `${text.calculator_result}: ${displayed}`;
+  }
+  const answer = calculatorAnswer(state);
+  const reason = state.error ? text.calculator_clear_first : answer === undefined ? text.calculator_empty : undefined;
+  const press = (key: string) => setStored((previous) => {
+    const next = { ...previous, calculator: pressCalculator(previous.calculator, key) };
+    saveSessionCalculator(sessionId, next); return next;
+  });
+  useEffect(() => {
+    const media = matchMedia('(min-width: 900px)');
+    const changed = () => setWide(media.matches);
+    media.addEventListener('change', changed);
+    return () => media.removeEventListener('change', changed);
+  }, []);
+  /** Окно — в пределах экрана и над панелью действий; без avoid (перетаскивание) — ровно туда, куда тянут. */
+  const moveTo = (desired?: Position, avoid = true) => {
+    const element = dialog.current!;
+    const gutter = gutterOf(element);
+    const top = Math.max(gutter, parseFloat(getComputedStyle(element).getPropertyValue('--app-inset-top')) || 0);
+    const bounds = untransformed(element);
+    const header = document.querySelector('main header')?.getBoundingClientRect();
+    // «Проверить» и «Не знаю» не закрываются окном, пока над панелью хватает места.
+    const bottom = document.querySelector('footer[data-shell]')?.getBoundingClientRect().top ?? innerHeight;
+    const right = Math.min(innerWidth - gutter, header?.right ?? innerWidth - gutter);
+    let x = Math.max(gutter, Math.min(desired?.x ?? right - bounds.width, innerWidth - bounds.width - gutter));
+    let y = Math.max(top, Math.min(desired?.y ?? (header?.bottom ?? top) + gutter, bottom - bounds.height - gutter));
+    const fields = [...document.querySelectorAll('main input')].map((input) => input.getBoundingClientRect());
+    const field = fields.length ? fields.reduce((a, b) => new DOMRect(Math.min(a.left, b.left), Math.min(a.top, b.top),
+      Math.max(a.right, b.right) - Math.min(a.left, b.left), Math.max(a.bottom, b.bottom) - Math.min(a.top, b.top))) : undefined;
+    if (avoid && field && x < field.right && x + bounds.width > field.left && y < field.bottom && y + bounds.height > field.top) {
+      // Открытое или переставленное окно не прячет поле ответа (у дроби — оба поля).
+      if (field.right + gutter + bounds.width <= innerWidth - gutter) x = field.right + gutter;
+      else if (field.left - gutter - bounds.width >= gutter) x = field.left - gutter - bounds.width;
+      else if (field.top - gutter - bounds.height >= top) y = field.top - gutter - bounds.height;
+      else y = Math.min(bottom - bounds.height - gutter, field.bottom + gutter);
+    }
+    const position = { x, y };
+    element.style.left = `${x}px`; element.style.top = `${y}px`;
+    positionRef.current = position;
+    setStored((previous) => {
+      if (previous.position?.x === x && previous.position.y === y) return previous;
+      const next = { ...previous, position }; saveSessionCalculator(sessionId, next); return next;
+    });
+  };
+  /** Замена перетаскиванию одним нажатием (WCAG 2.5.7): окно встаёт к другому краю колонки. */
+  const swapSide = () => {
+    const element = dialog.current!;
+    const gutter = gutterOf(element);
+    // Место окна — то, что задано в style, без округления offset* и без transform.
+    const bounds = { ...untransformed(element), left: parseFloat(element.style.left) || element.offsetLeft, top: parseFloat(element.style.top) || element.offsetTop };
+    const header = document.querySelector('main header')?.getBoundingClientRect();
+    // Сторона запоминается: обход поля может сдвинуть «левое» окно в правую половину, и по центру его не узнать.
+    // После перетаскивания стороны нет — тогда к противоположной половине экрана.
+    const next = side.current ? side.current === 'right' ? 'left' : 'right' : bounds.left + bounds.width / 2 < innerWidth / 2 ? 'right' : 'left';
+    side.current = next;
+    moveTo({ x: next === 'right' ? Math.min(innerWidth - gutter, header?.right ?? innerWidth - gutter) - bounds.width : header?.left ?? gutter, y: bounds.top });
+  };
+  const layout = useRef(moveTo);
+  useLayoutEffect(() => { layout.current = moveTo; });
+  // Фокус — только при открытии: переход через 900 px не должен уводить его из поля ответа.
+  useLayoutEffect(() => { if (open) dialog.current?.focus({ preventScroll: true }); }, [open]);
+  useLayoutEffect(() => {
+    if (!open) return;
+    if (!windowMode) {
+      const sheet = dialog.current!;
+      sheet.style.removeProperty('left'); sheet.style.removeProperty('top');
+      const main = document.querySelector('main');
+      if (!main) return;
+      // Шторка лежит поверх низа вопроса: внизу прокрутки столько же места, чтобы любую строку можно было поднять над ней.
+      // offsetTop не учитывает transform, поэтому въезд шторки снизу не искажает замер.
+      const cover = () => main.style.setProperty('--calculator-cover', `${Math.max(0, main.getBoundingClientRect().bottom - sheet.offsetTop)}px`);
+      cover();
+      const observer = new ResizeObserver(cover);
+      observer.observe(sheet); observer.observe(main);
+      return () => { observer.disconnect(); main.style.removeProperty('--calculator-cover'); };
+    }
+    const fit = () => layout.current(positionRef.current);
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(dialog.current!);
+    window.addEventListener('resize', fit);
+    return () => { observer.disconnect(); window.removeEventListener('resize', fit); };
+  }, [open, windowMode]);
+  useEffect(() => { if (!open) { drag.current = null; setDragging(false); setCollapsed(false); } }, [open]);
+  // В «Проверке» окно остаётся открытым при «Дальше»: на новом вопросе оно заново обходит поле ответа.
+  useLayoutEffect(() => { if (open && windowMode) layout.current(positionRef.current); }, [questionId, open, windowMode]);
+  const keysHidden = collapsed && !windowMode;
+  useLayoutEffect(() => {
+    const main = document.querySelector('main');
+    if (!keysHidden || !main) return;
+    // Шторку сворачивают ради поля ответа: оно поднимается над ней. Запас прокрутки ещё от развёрнутой шторки, его хватает.
+    const fields = [...main.querySelectorAll('input')];
+    if (fields.length === 0) return;
+    const hidden = Math.max(...fields.map((field) => field.getBoundingClientRect().bottom)) + gutterOf(dialog.current!) - dialog.current!.offsetTop;
+    if (hidden > 0) main.scrollBy({ top: hidden, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+  }, [keysHidden]);
+  return createPortal(<dialog ref={dialog} open={open} role="dialog" aria-label={text.calculator} tabIndex={-1} className={`${styles.dialog} ${windowMode ? styles.window : ''}`}
+    data-calculator data-mode={windowMode ? 'window' : 'sheet'} data-covers-main={windowMode ? undefined : ''}
+    onKeyDown={(event) => {
+      // Событие не доходит до горячих клавиш сессии, включая буквы вариантов и Enter.
+      event.stopPropagation();
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      // Enter на кнопке нажимает её саму (перенос, закрыть, клавиша), а не «=».
+      if (event.key === 'Enter' && event.target instanceof HTMLButtonElement) return;
+      if (event.key === 'Escape') { event.preventDefault(); onClose(); }
+      else if (/^[0-9.,+−\-*/×÷()]$/.test(event.key) || ['Enter', 'Backspace', 'Delete'].includes(event.key)) {
+        event.preventDefault(); press(event.key === 'Enter' ? '=' : event.key === 'Backspace' ? 'CE' : event.key === 'Delete' ? 'C' : event.key);
+      }
+    }}>
+    <div className={styles.heading} data-dragging={dragging} onPointerDown={(event) => {
+      if (!windowMode || !event.isPrimary || event.button !== 0 || drag.current || event.target instanceof Element && event.target.closest('button')) return;
+      const bounds = dialog.current!.getBoundingClientRect();
+      drag.current = { pointer: event.pointerId, offset: { x: event.clientX - bounds.left, y: event.clientY - bounds.top } };
+      event.currentTarget.setPointerCapture(event.pointerId); setDragging(true);
+    }} onPointerMove={(event) => {
+      const active = drag.current;
+      if (active?.pointer === event.pointerId) moveTo({ x: event.clientX - active.offset.x, y: event.clientY - active.offset.y }, false);
+    }} onPointerUp={(event) => {
+      if (drag.current?.pointer !== event.pointerId) return;
+      drag.current = null; side.current = null; setDragging(false); event.currentTarget.releasePointerCapture(event.pointerId);
+    }} onLostPointerCapture={() => { drag.current = null; side.current = null; setDragging(false); }}>
+      <h2>{text.calculator}{windowMode && <small>{text.calculator_drag}</small>}</h2>
+      <div className={styles.headActions}>
+        {windowMode ? <button type="button" className={styles.close} aria-label={text.calculator_swap} onClick={swapSide}>
+          <SessionIcon><path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4" /></SessionIcon></button>
+          : <button type="button" className={styles.close} data-collapse aria-controls={keysId} aria-expanded={!keysHidden}
+            aria-label={keysHidden ? text.calculator_expand : text.calculator_collapse} onClick={() => setCollapsed(!collapsed)}><ChevronDownIcon /></button>}
+        <button type="button" className={styles.close} aria-label={text.calculator_close} onClick={onClose}><Cross /></button>
+      </div>
+    </div>
+    <div className={styles.display}>
+      <div className={styles.expressionLine}>
+        {state.memory.n !== 0n && <span className={styles.memory}><span aria-hidden="true">M</span><span className="visually-hidden">{text.calculator_memory}</span></span>}
+        <small className={styles.expression} data-error={Boolean(state.error)}><bdi dir="ltr">{state.error ? text.calculator_errors[state.error] : localNumber(state.expression, locale)}</bdi></small>
+      </div>
+      <span className={styles.result} data-error={Boolean(state.error)} data-testid="calculator-display">{displayed}</span>
+    </div>
+    <span className="visually-hidden" aria-live="polite" aria-atomic="true">{announced.current}</span>
+    {/* Клавиша не забирает фокус по нажатию указателем (Chrome иначе фокусирует кнопку, и Enter повторил бы её вместо «=»);
+        фокус уходит в окно, чтобы дальше считать с клавиатуры. С клавиатуры Tab по клавишам и Enter на них работают как обычно. */}
+    <div id={keysId} className={styles.keys} hidden={keysHidden} data-error={Boolean(state.error)} onMouseDown={(event) => {
+      if (!(event.target instanceof Element) || !event.target.closest('button')) return;
+      event.preventDefault();
+      if (!dialog.current?.contains(document.activeElement)) dialog.current?.focus({ preventScroll: true });
+    }}>{KEYS.map((key) => <button key={key} type="button" className={styles.key}
+      data-kind={/^[0-9.]$/.test(key) ? 'digit' : key === '=' ? 'equals' : OPERATORS.has(key) ? 'operator' : 'function'} data-clear={key === 'C' || undefined}
+      aria-label={key in text.calculator_keys ? text.calculator_keys[key as keyof typeof text.calculator_keys] : key} onClick={() => press(key)}>{key === '.' && locale === 'ru' ? ',' : key}</button>)}</div>
+    {onTransfer && <><button type="button" className={styles.transfer} disabled={Boolean(reason)} aria-describedby={reason ? reasonId : undefined}
+      onClick={() => { if (answer !== undefined && !reason) onTransfer(localNumber(answer, locale)); }}>{text.calculator_transfer}</button>
+      {/* Причина — для чтения с экрана: видимая строка появлялась бы и пропадала, сдвигая клавиши под пальцем. */}
+      <span className="visually-hidden" id={reasonId}>{reason}</span></>}
+  </dialog>, document.body);
+}
