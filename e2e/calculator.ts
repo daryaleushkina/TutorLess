@@ -24,7 +24,10 @@ export async function startCalculator(page: Page, mode: 'practice' | 'check' = '
   await page.route('**/api/trainings/*/answers', (route) => route.fulfill({ status: 204 }));
   await startSession(page, mode, 50, 'Quant', 'numeric_entry');
   await page.getByRole('button', { name: 'Калькулятор', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Калькулятор', exact: true })).toBeVisible();
+  const dialog = page.getByRole('dialog', { name: 'Калькулятор', exact: true });
+  await expect(dialog).toBeVisible();
+  // «Видно» наступает с первого кадра проявления; axe и снимки должны видеть окно уже в полном цвете.
+  await dialog.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
 }
 export async function calculatorKeys(page: Page, keys: string[]) {
   const labels = dictionaries.ru.training.calculator_keys;
