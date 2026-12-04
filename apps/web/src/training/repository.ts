@@ -248,7 +248,8 @@ export class TrainingRepository {
     const server = storedTraining(fetched.session, Date.parse(fetched.session.startedAt));
     let result: StoredTraining | undefined;
     try {
-      await this.store.update(fetched.owner, id, (t) => (result = t.finish ? t : { ...server, startedAtMillis: t.startedAtMillis }));
+      // Начало и конец — по одним часам, серверным: иначе длительность смешала бы часы устройства и сервера.
+      await this.store.update(fetched.owner, id, (t) => (result = t.finish ? t : server));
     } catch (error) { this.storageFailed(error); return undefined; }
     return result;
   }

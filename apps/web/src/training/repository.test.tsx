@@ -685,7 +685,7 @@ test('разбор из истории: копию здесь не законч�
   remote.items[1] = { ...remote.items[1]!, answer: givenAnswer({ position: 1 }) };
   m.api.get.mockResolvedValueOnce(remote);
   const refreshed = await m.repo.refresh(t.session.id);
-  expect(refreshed).toMatchObject({ startedAtMillis: t.startedAtMillis, finish: { finishedAt: '2026-10-06T09:05:00Z' }, unsent: [], answers: { 1: { position: 1 } } });
+  expect(refreshed).toMatchObject({ startedAtMillis: Date.parse(remote.startedAt), finish: { finishedAt: '2026-10-06T09:05:00Z' }, unsent: [], answers: { 1: { position: 1 } } });
   expect(await m.store.get(owner, t.session.id)).toEqual(refreshed);
 });
 

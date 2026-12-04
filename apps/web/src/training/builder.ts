@@ -10,6 +10,10 @@ export interface BuilderForm {
   topicIds: string[] | undefined; difficulty: Difficulty | undefined; mixed?: boolean;
 }
 export interface BuilderState { options: TrainingOptions; form: BuilderForm; preset: number | undefined }
+/** Тип каталога — пара «раздел + тип»: Multiple Choice и Multiple Answer есть и в Verbal, и в Quant, со своими темами. */
+function entryOf(options: TrainingOptions, section: Section, type: QuestionType) {
+  return options.types.find((t) => t.section === section && t.questionType === type);
+}
 export function presetsOf(options: TrainingOptions) { return options.presets.filter((p) => p.kind === 'last' || p.kind === 'timed'); }
 export function defaultForm(options: TrainingOptions, section: BuilderForm['section'], type?: QuestionType): BuilderForm {
   const types = options.types.filter((t) => t.section === section);
@@ -28,16 +32,16 @@ export function initialBuilder(options: TrainingOptions, section?: BuilderForm['
   const form = defaultForm(options, section ?? options.types[0]?.section ?? 'verbal', type);
   // «Потренировать» из «Прогресса» выбирает одну тему. Темы нет у выбранного типа (сняли с публикации, другой тип) —
   // молча открываем все темы: человек всё равно может начать.
-  const known = options.types.some((t) => t.questionType === form.type && t.topics.some((entry) => entry.id === topic));
+  const known = entryOf(options, form.section, form.type)?.topics.some((entry) => entry.id === topic) ?? false;
   return { options, form: known && topic ? { ...form, topicIds: [topic] } : form, preset: undefined };
 }
 /** Каталог обновляется независимо от формы: убираем только выбор, которого больше нет. */
 export function updateOptions(state: BuilderState, options: TrainingOptions): BuilderState {
   if (state.options === options) return state;
-  const typeExists = options.types.some((t) => t.questionType === state.form.type);
+  const typeExists = entryOf(options, state.form.section, state.form.type) !== undefined;
   const form = typeExists ? state.form : { ...defaultForm(options, state.form.section), countText: state.form.countText,
     mode: state.form.mode, difficulty: state.form.difficulty };
-  const ids = options.types.find((t) => t.questionType === form.type)?.topics.map((t) => t.id) ?? [];
+  const ids = entryOf(options, form.section, form.type)?.topics.map((t) => t.id) ?? [];
   const next = { ...state, options, form: { ...form, topicIds: form.topicIds?.filter((id) => ids.includes(id)) } };
   const old = presetsOf(state.options)[state.preset ?? -1];
   const index = old ? presetsOf(options).findIndex((p) => p.kind === old.kind && JSON.stringify(p.request) === JSON.stringify(old.request) &&
@@ -45,7 +49,7 @@ export function updateOptions(state: BuilderState, options: TrainingOptions): Bu
     (p.request.topicIds ?? []).every((id) => options.types.some((t) => p.request.questionTypes.includes(t.questionType) && t.topics.some((topic) => topic.id === id)))) : -1;
   return { ...next, preset: index < 0 ? undefined : index };
 }
-export function topicsOf({ options, form }: BuilderState) { return options.types.find((t) => t.questionType === form.type)?.topics ?? []; }
+export function topicsOf({ options, form }: BuilderState) { return entryOf(options, form.section, form.type)?.topics ?? []; }
 export function available(state: BuilderState): number {
   const { form } = state;
   const mixed = form.mode === 'check' && form.mixed;
@@ -72,7 +76,7 @@ export function requestOf(state: BuilderState, exam: Exam): TrainingRequest | un
     ...(form.topicIds && { topicIds: form.topicIds.filter((id) => topicsOf(state).some((topic) => topic.id === id)) }), ...(!(form.mode === 'check' && form.mixed) && form.difficulty && { difficulty: form.difficulty }) };
 }
 export function minutes(options: TrainingOptions, request: TrainingRequest): number {
-  const pace = options.types.find((t) => request.questionTypes.includes(t.questionType))?.paceSeconds ?? 0;
+  const pace = options.types.find((t) => t.section === request.section && request.questionTypes.includes(t.questionType))?.paceSeconds ?? 0;
   return Math.ceil(request.count * pace / 60);
 }
 export function toggleTopic(state: BuilderState, id: string): BuilderForm {
