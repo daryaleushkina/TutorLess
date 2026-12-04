@@ -61,7 +61,9 @@ const settingsRoute = createRoute({ getParentRoute: () => tabsRoute, path: 'sett
   .lazy(() => loadSections().then((m) => createLazyRoute('/app/tabs/settings')({ component: m.SettingsScreen })));
 
 const builderRoute = createRoute({ getParentRoute: () => appRoute, path: 'training/new',
-  validateSearch: z.object({ section: schemas.Section.optional().catch(undefined), type: schemas.QuestionType.optional().catch(undefined) }),
+  // topic — тема из «Слабее всего» в «Прогрессе»; та, которой нет у выбранного типа, отбрасывается в конструкторе.
+  validateSearch: z.object({ section: schemas.Section.optional().catch(undefined), type: schemas.QuestionType.optional().catch(undefined),
+    topic: z.string().min(1).max(64).optional().catch(undefined) }),
 }).lazy(() => import('./training/routes.lazy').then((m) => m.builderRoute));
 const trainingRoute = createRoute({ getParentRoute: () => appRoute, path: 'training/$trainingId', validateSearch: z.object({ language: z.enum(['ru', 'en']).optional().catch(undefined) }) })
   .lazy(() => import('./training/routes.lazy').then((m) => m.sessionRoute));

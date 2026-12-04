@@ -1,0 +1,311 @@
+import type { Progress, ProgressCalendar, ProgressWeek, TrainingHistory } from '@greprep/api-client';
+import { page } from 'vitest/browser';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { apiError, fakeServer, json, renderApp, user, type Handler } from '../../test/app';
+import { trainingOptions, trainingSession } from '../../test/training';
+import { storedTraining } from '../../training/model';
+import { trainingRepository } from '../../training/repository';
+
+// «Сегодня» — пятница 4 декабря 2026 (пояс браузера тестов — Москва): текущая неделя началась 30 ноября.
+const NOW = new Date(2026, 11, 4, 18, 0);
+const MONDAYS = ['2026-10-12', '2026-10-19', '2026-10-26', '2026-11-02', '2026-11-09', '2026-11-16', '2026-11-23', '2026-11-30'];
+const weekly = (values: readonly ([number, number] | null)[]): ProgressWeek[] => values.map((value, index) => ({ start: MONDAYS[index]!, correct: value?.[0] ?? 0, total: value?.[1] ?? 0 }));
+const none = { correct: 0, total: 0 };
+
+const PROGRESS: Progress = {
+  sections: [
+    { section: 'verbal', correct: 68, total: 100, before: { correct: 31, total: 50 }, weeks: weekly([null, null, [29, 50], [31, 50], [40, 70], [50, 80], [60, 90], [68, 100]]) },
+    { section: 'quant', correct: 20, total: 27, before: none, weeks: weekly([null, null, null, null, null, null, [10, 14], [20, 27]]) },
+    { section: 'essay', ...none, before: none, weeks: weekly(Array(8).fill(null)) },
+  ],
+  types: [
+    { section: 'verbal', questionType: 'text_completion', correct: 37, total: 60 },
+    { section: 'verbal', questionType: 'sentence_equivalence', correct: 31, total: 40 },
+    { section: 'quant', questionType: 'quantitative_comparison', correct: 20, total: 27 },
+  ],
+  weakTopic: { topicId: 'cause', title: { ru: 'Причина', en: 'Cause' }, section: 'verbal', questionType: 'sentence_equivalence', total: 12, accuracy: 52.9 },
+};
+const EMPTY: Progress = { sections: PROGRESS.sections.map((section) => ({ ...section, ...none, before: none, weeks: weekly(Array(8).fill(null)) })), types: [], weakTopic: null };
+const MONTHS: Record<string, ProgressCalendar> = {
+  '2026-12': { month: '2026-12', days: [1, 3, 4], minutes: 400, firstMonth: '2026-10' },
+  '2026-11': { month: '2026-11', days: [2, 9, 16, 23, 30], minutes: 135, firstMonth: '2026-10' },
+  '2026-10': { month: '2026-10', days: [12, 13], minutes: 45, firstMonth: '2026-10' },
+};
+const id = (n: number) => `00000000-0000-4000-8000-00000000020${n}`;
+const HISTORY: TrainingHistory = { next: null, items: [
+  { id: id(1), section: 'verbal', questionTypes: ['text_completion'], mode: 'practice', startedAt: new Date(2026, 11, 4, 14, 20).toISOString(), size: 10, answered: 4, correct: 3, resumable: true },
+  { id: id(2), section: 'quant', questionTypes: ['quantitative_comparison'], mode: 'practice', startedAt: new Date(2026, 11, 3, 9, 0).toISOString(), finishedAt: new Date(2026, 11, 3, 9, 15).toISOString(), durationSeconds: 900, size: 15, answered: 15, correct: 13, resumable: false },
+  { id: id(3), section: 'verbal', questionTypes: ['text_completion', 'sentence_equivalence'], mode: 'check', startedAt: new Date(2026, 9, 2, 10, 0).toISOString(), finishedAt: new Date(2026, 9, 2, 10, 18).toISOString(), durationSeconds: 1080, size: 12, answered: 12, correct: 9, resumable: false },
+] };
+
+const calendar: Handler = (req) => {
+  const month = new URL(req.url).searchParams.get('month') ?? '';
+  return MONTHS[month] ? json(MONTHS[month]) : json({ month, days: [], minutes: 0, firstMonth: '2026-10' });
+};
+const handlers = (over: Record<string, Handler> = {}) => ({
+  'GET /api/me': () => json(user()), 'GET /api/trainings/options': () => json(trainingOptions()),
+  'GET /api/progress': () => json(PROGRESS), 'GET /api/progress/calendar': calendar, 'GET /api/history': () => json(HISTORY), ...over,
+});
+
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });
+afterEach(() => { vi.useRealTimers(); });
+
+test('G1: точность разделов с ответами, изменение за 2 недели, типы, слабая тема, календарь и короткая история', async () => {
+  const server = fakeServer(handlers());
+  const { screen } = await renderApp({ path: '/progress' });
+  const accuracy = screen.getByRole('region', { name: 'Точность' });
+  await expect.element(accuracy).toBeVisible();
+  // Verbal: 68 % сейчас и 62 % две недели назад; у Quant тогда ответов не было — изменения нет. Эссе без ответов не показано.
+  await expect.element(accuracy.getByText('68 %', { exact: true }).first()).toBeVisible();
+  await expect.element(accuracy.getByText('+6 % за 2 недели')).toBeVisible();
+  await expect.element(accuracy.getByText('74 %', { exact: true }).first()).toBeVisible();
+  expect(accuracy.getByText(/за\s2\sнедели/).elements()).toHaveLength(1);
+  expect(accuracy.getByText('Эссе').elements()).toHaveLength(0);
+  await expect.element(accuracy.getByRole('list', { name: 'Типы заданий Verbal' }).getByRole('listitem').first()).toMatchTextContent(/Text Completion\s*62\s%/);
+  await expect.element(accuracy.getByRole('list', { name: 'Типы заданий Quant' })).toMatchTextContent(/Quantitative Comparison\s*74\s%/);
+  await expect.element(screen.getByRole('heading', { name: 'Слабее всего — Причина' })).toBeVisible();
+  await expect.element(screen.getByText('52 % верно за 30 дней')).toBeVisible();
+  await expect.element(screen.getByRole('heading', { name: 'Декабрь' })).toBeVisible();
+  await expect.element(screen.getByText('3 дня · 6 ч 40 мин')).toBeVisible();
+  const history = screen.getByRole('region', { name: 'История' }).getByRole('link');
+  // У незаконченной счёта нет: ход уже в подписи.
+  await expect.element(history.nth(0)).toMatchTextContent('Text CompletionСегодня, 14:20 · не закончена · 4 из 10');
+  await expect.element(history.nth(0)).not.toHaveAccessibleName(/верно/);
+  await expect.element(history.nth(1)).toMatchTextContent('Quantitative ComparisonВчера · 15 мин13/15');
+  await expect.element(history.nth(2)).toMatchTextContent('Verbal2 октября · 18 мин9/12');
+  expect(screen.getByRole('link', { name: /Вся история/ }).elements()).toHaveLength(0);
+  const query = (path: string) => new URL(server.requests.find((request) => new URL(request.url).pathname === path)!.url).searchParams;
+  expect(query('/api/progress').get('exam')).toBe('gre');
+  expect(query('/api/progress').get('tz')).toBe('Europe/Moscow');
+  expect(query('/api/progress').getAll('types')).toContain('select_in_passage');
+  expect(server.requests.find((request) => request.url.includes('/api/progress?'))!.headers.get('X-Training-Capabilities')).toContain('figure');
+  expect(query('/api/progress/calendar').get('month')).toBe('2026-12');
+  expect(query('/api/history').get('limit')).toBe('3');
+});
+
+test('график: неделя без ответов — разрыв, у диктора — таблица значений; одна неделя с ответами — без графика', async () => {
+  fakeServer(handlers());
+  const { screen } = await renderApp({ path: '/progress' });
+  const table = screen.getByRole('table', { name: 'Точность за всё время на конец каждой недели' });
+  await expect.element(table).toBeInTheDocument();
+  const rows = table.getByRole('row');
+  await expect.element(rows.nth(1)).toHaveTextContent('12 окт.ответов ещё нетответов ещё нет');
+  await expect.element(rows.nth(8)).toHaveTextContent('30 нояб.68 %74 %');
+  // Verbal — один отрезок без двух первых недель; у Quant — две последние недели.
+  await expect.poll(() => document.querySelectorAll('figure path').length).toBe(2);
+  await expect.element(screen.getByText('12 окт.', { exact: true }).first()).toBeVisible();
+});
+
+test('одна неделя с ответами — график не рисуется, числа остаются', async () => {
+  const single = { ...PROGRESS, sections: [{ ...PROGRESS.sections[0]!, before: none, weeks: weekly([...Array(7).fill(null), [68, 100]]) }] };
+  fakeServer(handlers({ 'GET /api/progress': () => json(single) }));
+  const { screen } = await renderApp({ path: '/progress' });
+  await expect.element(screen.getByText('68 %', { exact: true })).toBeVisible();
+  expect(document.querySelector('figure')).toBeNull();
+});
+
+test('«Потренировать» открывает конструктор с темой, и конструктор выбирает её', async () => {
+  const server = fakeServer(handlers({ 'POST /api/trainings': () => apiError(503, 'unavailable') }));
+  const { screen, router } = await renderApp({ path: '/progress' });
+  await screen.getByRole('link', { name: 'Потренировать' }).click();
+  await expect.poll(() => router.state.location.pathname).toBe('/training/new');
+  expect(router.state.location.search).toEqual({ section: 'verbal', type: 'sentence_equivalence', topic: 'cause' });
+  await expect.element(screen.getByRole('button', { name: /Темы и сложность.*1 из 2/ })).toBeVisible();
+  await screen.getByRole('button', { name: /^Начать ·/ }).click();
+  await expect.poll(() => server.requests.some((request) => request.method === 'POST')).toBe(true);
+  expect(await server.requests.find((request) => request.method === 'POST')!.json()).toMatchObject({ section: 'verbal', questionTypes: ['sentence_equivalence'], topicIds: ['cause'] });
+});
+
+test('тема, которой нет у типа, отбрасывается молча — открыты все темы', async () => {
+  fakeServer(handlers());
+  const { screen } = await renderApp({ path: '/training/new?section=verbal&type=sentence_equivalence&topic=deleted' });
+  await expect.element(screen.getByRole('button', { name: /Темы и сложность.*все/ })).toBeVisible();
+});
+
+test('нет слабой темы — нет и блока', async () => {
+  fakeServer(handlers({ 'GET /api/progress': () => json({ ...PROGRESS, weakTopic: null }) }));
+  const { screen } = await renderApp({ path: '/progress' });
+  await expect.element(screen.getByRole('heading', { name: 'Декабрь' })).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Потренировать' }).elements()).toHaveLength(0);
+});
+
+describe('календарь', () => {
+  test('назад — до месяца первого ответа, вперёд — до текущего; смена месяца объявляется', async () => {
+    const server = fakeServer(handlers());
+    const { screen } = await renderApp({ path: '/progress' });
+    const previous = screen.getByRole('button', { name: 'Предыдущий месяц, Ноябрь' });
+    await expect.element(previous).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: 'Следующий месяц, Январь 2027 г.' })).toHaveAttribute('aria-disabled', 'true');
+    // Playwright не нажимает aria-disabled сам: нажатие человека передаётся принудительно.
+    await screen.getByRole('button', { name: 'Следующий месяц, Январь 2027 г.' }).click({ force: true });
+    await expect.element(screen.getByRole('heading', { name: 'Декабрь' })).toBeVisible();
+    await previous.click();
+    await expect.element(screen.getByRole('heading', { name: 'Ноябрь' })).toBeVisible();
+    await expect.element(screen.getByText('5 дней · 2 ч 15 мин')).toBeVisible();
+    await expect.element(screen.getByRole('status').filter({ hasText: 'Ноябрь: 5 дней · 2 ч 15 мин' })).toBeInTheDocument();
+    await screen.getByRole('button', { name: 'Предыдущий месяц, Октябрь' }).click();
+    await expect.element(screen.getByRole('heading', { name: 'Октябрь' })).toBeVisible();
+    const first = screen.getByRole('button', { name: 'Предыдущий месяц, Сентябрь' });
+    await expect.element(first).toHaveAttribute('aria-disabled', 'true');
+    await first.click({ force: true });
+    await expect.element(screen.getByRole('heading', { name: 'Октябрь' })).toBeVisible();
+    // Фокус остаётся на выключенной стрелке: aria-disabled, а не disabled, не выбрасывает его в начало страницы.
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Предыдущий месяц, Сентябрь');
+    const months = server.requests.filter((request) => request.url.includes('/calendar')).map((request) => new URL(request.url).searchParams.get('month'));
+    expect(months).not.toContain('2026-09');
+    expect(months).not.toContain('2027-01');
+    await screen.getByRole('button', { name: 'Следующий месяц, Ноябрь' }).click();
+    await expect.element(screen.getByRole('heading', { name: 'Ноябрь' })).toBeVisible();
+  });
+
+  test('дни с занятиями и сегодня — в таблице месяца с понедельника', async () => {
+    fakeServer(handlers());
+    const { screen } = await renderApp({ path: '/progress' });
+    const month = screen.getByRole('table', { name: 'Дни с занятиями: 1, 3 и 4 декабря' });
+    await expect.element(month).toBeInTheDocument();
+    await expect.element(month.getByRole('columnheader').first()).toHaveTextContent('Пнпонедельник');
+    const cells = month.getByRole('cell');
+    // Декабрь 2026 начинается во вторник: первая клетка пустая.
+    expect(cells.nth(0).element().textContent).toBe('');
+    await expect.element(cells.nth(1)).toHaveTextContent('1, занимались');
+    await expect.element(cells.nth(2)).toHaveTextContent('2');
+    await expect.element(cells.nth(4)).toHaveAttribute('aria-current', 'date');
+  });
+
+  test('месяц не загрузился — сообщение и повтор внутри карточки, остальной экран на месте', async () => {
+    let fail = true;
+    fakeServer(handlers({ 'GET /api/progress/calendar': (req) => fail && req.url.includes('2026-11') ? apiError(500, 'internal') : calendar(req) }));
+    const { screen } = await renderApp({ path: '/progress' });
+    await screen.getByRole('button', { name: 'Предыдущий месяц, Ноябрь' }).click();
+    await expect.element(screen.getByRole('status').filter({ hasText: 'Не получилось загрузить месяц.' })).toBeVisible();
+    await expect.element(screen.getByRole('region', { name: 'Точность' })).toBeVisible();
+    fail = false;
+    await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+    await expect.element(screen.getByText('5 дней · 2 ч 15 мин')).toBeVisible();
+  });
+});
+
+test('история: продолжить незаконченную, остальное — разбор', async () => {
+  fakeServer(handlers());
+  const { screen, router } = await renderApp({ path: '/progress' });
+  await screen.getByRole('link', { name: /^Text Completion/ }).click();
+  await expect.poll(() => router.state.location.pathname).toBe(`/training/${id(1)}`);
+  await router.navigate({ to: '/progress' });
+  await screen.getByRole('link', { name: /^Quantitative Comparison/ }).click();
+  await expect.poll(() => router.state.location.pathname).toBe(`/training/${id(2)}/review`);
+});
+
+test('история: тренировки нет на устройстве — сессия берёт её с сервера; без сети — «Нет сети», а не «тренировки нет»', async () => {
+  const remote = trainingSession({ id: id(1) });
+  let online = false;
+  fakeServer(handlers({ [`GET /api/trainings/${id(1)}`]: () => online ? json(remote) : Promise.reject(new TypeError('Failed to fetch')) }));
+  const { screen } = await renderApp({ path: '/progress' });
+  await screen.getByRole('link', { name: /^Text Completion/ }).click();
+  await expect.element(screen.getByRole('heading', { name: 'Нет сети' })).toBeVisible();
+  await expect.element(screen.getByText('Тренировка загрузится, когда сеть вернётся.')).toBeVisible();
+  await expect.element(screen.getByRole('status').filter({ hasText: 'Нет сети' })).toBeVisible();
+  online = true;
+  await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+  await expect.element(screen.getByText('1 из 3', { exact: true })).toBeVisible();
+  await expect.element(screen.getByRole('heading', { name: 'Нет сети' })).not.toBeInTheDocument();
+});
+
+test('история: сбой сервера при загрузке тренировки — «Не получилось загрузить» с повтором, не «тренировки нет»', async () => {
+  let broken = true;
+  fakeServer(handlers({ [`GET /api/history`]: () => json({ items: [{ ...HISTORY.items[1]! }], next: null }),
+    [`GET /api/trainings/${id(2)}`]: () => broken ? apiError(500, 'internal') : json(trainingSession({ id: id(2), finishedAt: new Date(2026, 11, 3, 9, 15).toISOString() })) }));
+  const { screen } = await renderApp({ path: '/progress' });
+  await screen.getByRole('link', { name: /^Quantitative Comparison/ }).click();
+  await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить тренировку' })).toBeVisible();
+  broken = false;
+  await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+  await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить тренировку' })).not.toBeInTheDocument();
+});
+
+test('история: «Проверка» с вышедшим временем без конца открывается сессией — она закроется по лимиту и покажет итог', async () => {
+  const expired = { ...HISTORY.items[0]!, mode: 'check' as const, resumable: false };
+  fakeServer(handlers({ 'GET /api/history': () => json({ items: [expired], next: null }) }));
+  const { screen, router } = await renderApp({ path: '/progress' });
+  await screen.getByRole('link', { name: /^Text Completion/ }).click();
+  await expect.poll(() => router.state.location.pathname).toBe(`/training/${id(1)}`);
+});
+
+test('экран оставили на ночь: при возврате на него «сегодня» и текущий месяц — новые', async () => {
+  const { requests } = fakeServer(handlers());
+  const { screen } = await renderApp({ path: '/progress' });
+  await expect.element(screen.getByRole('heading', { name: 'Декабрь' })).toBeVisible();
+  vi.setSystemTime(new Date(2027, 0, 1, 9, 0));
+  window.dispatchEvent(new Event('focus'));
+  await expect.element(screen.getByRole('heading', { name: 'Январь' })).toBeVisible();
+  expect(requests.some((req) => new URL(req.url).searchParams.get('month') === '2027-01')).toBe(true);
+});
+
+test('очередь ответов ушла после возврата сети — статистика и история запрашиваются заново', async () => {
+  const { requests } = fakeServer(handlers());
+  const { screen } = await renderApp({ path: '/progress' });
+  await expect.element(screen.getByRole('region', { name: 'История' })).toBeVisible();
+  const count = (path: string) => requests.filter((req) => new URL(req.url).pathname === path).length;
+  const before = { progress: count('/api/progress'), history: count('/api/history') };
+  // Синхронизация, подтвердив ответы, переписывает запись тренировки — это и есть сигнал.
+  const owner = (await trainingRepository.store.currentOwner())!;
+  await trainingRepository.store.put(owner, storedTraining(trainingSession(), Date.now()));
+  await expect.poll(() => count('/api/progress')).toBeGreaterThan(before.progress);
+  await expect.poll(() => count('/api/history')).toBeGreaterThan(before.history);
+});
+
+describe('пусто, загрузка, ошибка', () => {
+  test('ни одного ответа — заголовок и одна строка, без кнопок (решение Даши 12.10.2026)', async () => {
+    fakeServer(handlers({ 'GET /api/progress': () => json(EMPTY) }));
+    const { screen } = await renderApp({ path: '/progress' });
+    await expect.element(screen.getByText('После первой тренировки здесь появятся точность по разделам, слабые темы и календарь занятий.')).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Точность' }).elements()).toHaveLength(0);
+    expect(screen.getByRole('heading', { level: 1, name: 'Прогресс' }).element().closest('section')!.querySelectorAll('a, button')).toHaveLength(0);
+  });
+
+  test('загрузка — скелет и статус для диктора, затем данные', async () => {
+    let release = (_response: Response) => {};
+    const held = new Promise<Response>((resolve) => { release = resolve; });
+    fakeServer(handlers({ 'GET /api/progress': () => held }));
+    const { screen } = await renderApp({ path: '/progress' });
+    await expect.element(screen.getByRole('status').filter({ hasText: 'Загружаем прогресс' })).toBeInTheDocument();
+    await expect.element(screen.getByRole('heading', { name: 'Прогресс' })).toBeVisible();
+    expect(document.querySelector('section[aria-busy="true"]')).not.toBeNull();
+    release(json(PROGRESS));
+    await expect.element(screen.getByRole('region', { name: 'Точность' })).toBeVisible();
+    expect(document.querySelector('section[aria-busy="true"]')).toBeNull();
+  });
+
+  test('ошибка сервера — объяснение и повтор, который восстанавливает экран', async () => {
+    let fail = true;
+    fakeServer(handlers({ 'GET /api/progress': () => fail ? apiError(500, 'internal') : json(PROGRESS) }));
+    const { screen } = await renderApp({ path: '/progress' });
+    await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить прогресс' })).toBeVisible();
+    fail = false;
+    await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+    await expect.element(screen.getByRole('region', { name: 'Точность' })).toBeVisible();
+  });
+
+  test('нет сети — своё состояние и повтор', async () => {
+    let fail = true;
+    fakeServer(handlers({ 'GET /api/history': () => { if (fail) throw new TypeError('network'); return json(HISTORY); } }));
+    const { screen } = await renderApp({ path: '/progress' });
+    await expect.element(screen.getByText('Прогресс загрузится, когда сеть вернётся.')).toBeVisible();
+    fail = false;
+    await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+    await expect.element(screen.getByRole('region', { name: 'История' })).toBeVisible();
+  });
+});
+
+test('широкий сайт: точность слева, календарь и история справа', async () => {
+  await page.viewport(1280, 800);
+  try {
+    fakeServer(handlers());
+    const { screen } = await renderApp({ path: '/progress' });
+    const accuracy = screen.getByRole('region', { name: 'Точность' });
+    await expect.element(accuracy).toBeVisible();
+    const left = accuracy.element().getBoundingClientRect();
+    const right = screen.getByRole('region', { name: 'Декабрь' }).element().getBoundingClientRect();
+    expect(right.left).toBeGreaterThan(left.right);
+    expect(Math.abs(right.top - left.top)).toBeLessThan(200);
+  } finally { await page.viewport(390, 844); }
+});

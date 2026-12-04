@@ -1,4 +1,4 @@
-import { ApiError, getTrainingOptions, startTraining, submitTrainingAnswers, finishTraining, reportQuestion, schemas, type Exam, type GivenAnswer, type QuestionReport, type TrainingRequest } from '@greprep/api-client';
+import { ApiError, getTraining, getTrainingOptions, startTraining, submitTrainingAnswers, finishTraining, reportQuestion, schemas, type Exam, type GivenAnswer, type QuestionReport, type TrainingRequest, type TrainingSession } from '@greprep/api-client';
 import { reportError } from '../errors/report';
 import { type ReportDraft, pendingReportSchema, storedTraining, type StoredTraining } from './model';
 import { TrainingRules } from './rules';
@@ -10,15 +10,20 @@ import { SUPPORTED_TYPES, TRAINING_HEADERS } from './capabilities';
 export { SUPPORTED_TYPES } from './capabilities';
 const PERMANENT = new Set([400, 404, 409, 410, 422]);
 export const SYNC_LOCK = 'greprep-training-sync';
+/** Тренировки нет на устройстве, а взять её с сервера не дала сеть. */
+export class TrainingOfflineError extends Error {
+  constructor() { super('training is not on this device and the network is unavailable'); this.name = 'TrainingOfflineError'; }
+}
 interface TrainingApi {
   options: typeof getTrainingOptions;
   start: typeof startTraining;
+  get: typeof getTraining;
   answers: typeof submitTrainingAnswers;
   finish: typeof finishTraining;
   report: typeof reportQuestion;
 }
 const TRAINING_API: TrainingApi = {
-  options: getTrainingOptions, start: startTraining,
+  options: getTrainingOptions, start: startTraining, get: getTraining,
   // Пачка ограничена договором (50 ответов, по три id до 16 знаков): keepalive переживает перезагрузку в WebKit.
   // Неотправленное остаётся на диске; повтор того же ответа после открытия подтверждается сервером идемпотентно.
   answers: (id, answers, options) => submitTrainingAnswers(id, answers, { ...options, headers: TRAINING_HEADERS, keepalive: true }),
@@ -208,6 +213,61 @@ export class TrainingRepository {
   async get(id: string): Promise<StoredTraining | undefined> {
     try { return this.owner && this.status !== 'unavailable' ? await this.store.get(this.owner, id) : undefined; }
     catch (error) { this.storageFailed(error); return undefined; }
+  }
+  /**
+   * Тренировки нет на устройстве: она старая, с другого устройства или из другой оболочки (мини-апп и сайт хранят
+   * своё). Строка истории «Прогресса» всё равно открывает её — сессия с ответами, уже дошедшими до сервера,
+   * читается по id и сохраняется как начатая здесь. Не прореживаем сразу: иначе старая законченная тут же
+   * удалилась бы; лишнее уберёт prune при следующем старте. Чужая или удалённая (404, 409) — undefined. Без
+   * сети — TrainingOfflineError, сбой сервера или ответ не по договору — та же ошибка API: экран скажет «нет
+   * сети» или «не получилось» с повтором, а не ложное «тренировки нет».
+   */
+  async load(id: string): Promise<StoredTraining | undefined> {
+    if (this.status === 'loading') await this.initializing;
+    const fetched = await this.fetchSession(id);
+    if (!fetched) return undefined;
+    const { owner, session } = fetched;
+    // Начало — по часам сервера: другого общего отсчёта с устройством, где тренировку начали, нет.
+    const loaded = storedTraining(session, Date.parse(session.startedAt));
+    // Продолжение — с первого вопроса без ответа, как на устройстве, где на них отвечали.
+    const next = session.items.findIndex((item) => !item.answer);
+    const stored = { ...loaded, position: next === -1 ? session.items.length - 1 : next, openedAtMillis: this.now() };
+    // Пока шёл запрос, тренировка могла появиться на устройстве (соседняя вкладка): её локальные ответы главнее.
+    try { return await this.store.add(owner, stored); }
+    catch (error) { this.storageFailed(error); return undefined; }
+  }
+
+  /**
+   * Разбор нужен законченной, а копия на устройстве не закончена: тренировку могли продолжить и закончить на
+   * другом устройстве из истории. Сервер говорит «закончена» — берём его ответы и конец; неотправленное здесь
+   * он уже не примет (409 training_finished). Не закончена и там — undefined, остаётся своя копия.
+   */
+  async refresh(id: string): Promise<StoredTraining | undefined> {
+    const fetched = await this.fetchSession(id);
+    if (!fetched?.session.finishedAt) return undefined;
+    const server = storedTraining(fetched.session, Date.parse(fetched.session.startedAt));
+    let result: StoredTraining | undefined;
+    try {
+      // Начало и конец — по одним часам, серверным: иначе длительность смешала бы часы устройства и сервера.
+      await this.store.update(fetched.owner, id, (t) => (result = t.finish ? t : server));
+    } catch (error) { this.storageFailed(error); return undefined; }
+    return result;
+  }
+
+  /** Сессия с сервера для своего владельца. 404 и 409 — undefined; без сети — TrainingOfflineError; остальное — ошибка API с отчётом. */
+  private async fetchSession(id: string): Promise<{ owner: TrainingOwner; session: TrainingSession } | undefined> {
+    const owner = this.current();
+    const generation = this.generation;
+    if (!owner || this.status !== 'ready') return undefined;
+    let session: TrainingSession;
+    try { session = await this.api.get(id, { headers: TRAINING_HEADERS }); }
+    catch (error) {
+      if (error instanceof ApiError && error.kind === 'network') throw new TrainingOfflineError();
+      if (error instanceof ApiError && PERMANENT.has(error.status)) return undefined;
+      if (generation === this.generation) this.handle(error);
+      throw error;
+    }
+    return this.isCurrent(owner, generation) ? { owner, session } : undefined;
   }
   async active(): Promise<StoredTraining | undefined> {
     if (this.activeKnown) {

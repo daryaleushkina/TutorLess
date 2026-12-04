@@ -640,6 +640,8 @@ func sessionOf(tr db.Training, rows []db.ListTrainingItemsRow) (*api.TrainingSes
 	}
 	if tr.FinishedAt != nil {
 		out.FinishedAt = api.NewOptDateTime(*tr.FinishedAt)
+		// Устройство, открывающее сессию из истории, считает итог по той же причине конца, что и здесь.
+		out.TimedOut = api.NewOptBool(tr.TimedOut)
 	}
 	return out, nil
 }

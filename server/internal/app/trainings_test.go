@@ -483,6 +483,15 @@ func TestCheckTrainingTimesOut(t *testing.T) {
 		num(sum.body["durationSeconds"]) != 3*105 {
 		t.Fatalf("timed-out summary: %d %s", sum.status, sum.raw)
 	}
+	// Другое устройство открывает её из истории: причина конца приходит с сессией, итог там тот же.
+	if r := e.do(t, call{method: "GET", path: "/api/trainings/" + id, bearer: token}); r.body["timedOut"] != true || r.body["finishedAt"] == nil {
+		t.Fatalf("finished session must carry timedOut: %s", r.raw)
+	}
+	// Незаконченная — без причины конца.
+	other := e.start(t, token, map[string]any{"exam": "gre", "section": "quant", "questionTypes": []string{"multiple_choice"}, "count": 1, "mode": "check"})
+	if _, ok := other["timedOut"]; ok {
+		t.Fatalf("unfinished session must not carry timedOut: %v", other)
+	}
 }
 
 // Ответы и завершение одной тренировки не перехлёстываются: если ответ принят, он есть в итоге; если

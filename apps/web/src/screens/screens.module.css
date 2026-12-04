@@ -65,3 +65,128 @@ li + li .wordsRow { border-top: var(--size-hairline) solid var(--color-line); }
 .wordsNotice { color: var(--color-text-2); font: var(--font-body); }
 @media (hover: hover) and (pointer: fine) { .wordsRow:hover { background: var(--color-surface-2); } }
 @media (prefers-reduced-motion: reduce) { .wordsRow { transition: none; } }
+
+/* Прогресс (G1): CSS разделов загружается с первым пакетом, как у словаря. Стиль B: карточки на surface с тонкой
+   кромкой, цвет раздела — только метка (точка, линия графика, полоска), томатного на «Прогрессе» нет. */
+.progress [data-section='verbal'] { --section-color: var(--color-verbal); }
+.progress [data-section='quant'] { --section-color: var(--color-quant); }
+.progress [data-section='essay'] { --section-color: var(--color-essay); }
+.progress [data-section='reading'] { --section-color: var(--color-reading); }
+.progress [data-section='listening'] { --section-color: var(--color-listening); }
+.progress [data-section='writing'] { --section-color: var(--color-writing); }
+.progress [data-section='speaking'] { --section-color: var(--color-speaking); }
+.progressGrid, .progressColumn { display: flex; flex-direction: column; gap: var(--space-14); min-width: 0; }
+.progressCard { display: flex; flex-direction: column; gap: var(--space-16); padding: var(--space-20); border-radius: var(--radius-l); background: var(--color-surface); border: var(--size-hairline) solid var(--color-line); }
+.progressCard h2 { font: var(--font-h3); letter-spacing: var(--tracking-h3); }
+.progressDot { flex: none; width: var(--size-section-mark); height: var(--size-section-mark); border-radius: var(--radius-full); background: var(--section-color, var(--color-text-3)); }
+
+/* Точность: число раздела и его изменение; значок рядом с названием — легенда линии графика (рисунок и маркер). */
+.progressMetrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-16) var(--space-12); margin: 0; }
+.progressMetric { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.progressMetric dd { margin: 0; }
+.progressMetric dt { display: inline-flex; align-items: center; gap: var(--space-8); font: var(--font-score-label); letter-spacing: var(--tracking-score-label); color: var(--color-text-2); }
+.progressNumber { font: var(--font-num-compact); letter-spacing: var(--tracking-num-compact); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.progressDelta { font: var(--font-caption); font-weight: var(--font-weight-semibold); letter-spacing: var(--tracking-caption); color: var(--color-text-2); font-variant-numeric: tabular-nums; }
+.progressDelta[data-trend='up'] { color: var(--color-right); }
+.progressSwatch { position: relative; flex: none; width: var(--space-20); border-top: calc(var(--size-hairline) * 2) solid var(--section-color); }
+.progressSwatch::after, .progressMarker { content: ''; position: absolute; width: var(--size-section-mark); height: var(--size-section-mark); border-radius: var(--radius-full); background: var(--section-color); }
+.progressSwatch::after { left: 50%; top: calc(var(--size-hairline) * -1); transform: translate(-50%, -50%); }
+/* Линии различаются не только цветом: рисунок линии и форма маркера — по порядку раздела. */
+.progressSwatch[data-series='1'] { border-top-style: dashed; }
+.progressSwatch[data-series='2'] { border-top-style: dotted; }
+[data-series='1'].progressSwatch::after, .progressMarker[data-series='1'] { border-radius: calc(var(--radius-s) / 6); }
+[data-series='2'].progressSwatch::after, .progressMarker[data-series='2'] { border-radius: calc(var(--radius-s) / 6); transform: translate(-50%, -50%) rotate(45deg); }
+[data-series='3'].progressSwatch::after, .progressMarker[data-series='3'] { background: var(--color-surface); border: calc(var(--size-hairline) * 2) solid var(--section-color); }
+
+/* График: подписи — HTML в ролях шрифта (растут с «Крупнее»), SVG только рисует сетку и линии в своих пикселях. */
+.progressTrend { --progress-plot-height: calc(var(--space-56) * 2); display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-8); margin: 0; }
+.progressAxis { display: flex; flex-direction: column; justify-content: space-between; height: calc(var(--progress-plot-height) + 1lh); margin-top: calc(1lh / -2); font: var(--font-caption); color: var(--color-text-3); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.progressPlot { position: relative; height: var(--progress-plot-height); margin-inline: var(--space-6); }
+.progressPlot svg { position: absolute; inset: 0; overflow: visible; }
+.progressPlot line { stroke: var(--color-line); stroke-width: var(--size-hairline); }
+.progressPlot path { fill: none; stroke: var(--section-color); stroke-width: calc(var(--size-hairline) * 2.5); stroke-linecap: round; stroke-linejoin: round; }
+.progressPlot [data-series='1'] path { stroke-dasharray: var(--space-6) var(--space-6); stroke-linecap: butt; }
+.progressPlot [data-series='2'] path { stroke-dasharray: 0 var(--space-6); }
+.progressMarker { box-shadow: 0 0 0 calc(var(--size-hairline) * 2) var(--color-surface); }
+.progressMarker:not([data-series='2']) { transform: translate(-50%, -50%); }
+.progressWeeks { grid-column: 2; display: flex; justify-content: space-between; gap: var(--space-8); margin-top: var(--space-8); font: var(--font-caption); color: var(--color-text-3); font-variant-numeric: tabular-nums; }
+
+/* Точность по типам: подсписки по разделам (близость, а не рубрики), название переносится, а не обрезается. */
+/* Между группами вдвое больше, чем внутри: без рубрик группы держатся только отступом. */
+.progressTypes { display: flex; flex-direction: column; gap: var(--space-20); }
+.progressTypes ul { display: flex; flex-direction: column; gap: var(--space-10); }
+.progressTypes li { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--space-64) + var(--space-16)) auto; align-items: center; gap: var(--space-10); font: var(--font-meta); letter-spacing: var(--tracking-meta); }
+.progressTypes li > span:first-child { overflow-wrap: anywhere; }
+.progressBar { height: var(--space-6); border-radius: var(--radius-full); background: var(--color-surface-2); overflow: hidden; }
+.progressBar > span { display: block; height: 100%; border-radius: inherit; background: var(--section-color); }
+.progressTypes b { min-width: calc(var(--space-40) + var(--space-4)); text-align: right; font-weight: var(--font-weight-bold); font-variant-numeric: tabular-nums; }
+
+/* «Слабее всего»: тема и одно действие — вторичная капсула, томатный остаётся у главной кнопки «Тренировки». */
+.progressWeak { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--space-12); padding: var(--space-16) var(--space-16) var(--space-16) var(--space-20); }
+.progressWeak > div { flex: 1 1 calc(var(--space-64) * 2); min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.progressCard.progressWeak h2 { font: var(--font-section-name); letter-spacing: var(--tracking-section-name); overflow-wrap: anywhere; }
+.progressWeak p { font: var(--font-meta); color: var(--color-text-3); }
+.progressAction { flex: none; margin-left: auto; display: inline-flex; align-items: center; min-height: var(--size-tap-target); padding: 0 var(--space-16); border-radius: var(--radius-full); background: var(--color-surface-2); color: var(--color-text); font: var(--font-action); letter-spacing: var(--tracking-action); text-decoration: none; }
+
+/* Календарь: таблица месяца с понедельника; шесть недель всегда, чтобы высота не прыгала при смене месяца. */
+/* Стрелки — у правого края сетки, которую листают, а не у края карточки. */
+.progressCalendarHead { display: flex; align-items: center; gap: var(--space-4); max-width: var(--layout-text-max); }
+.progressCalendarHead > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.progressCalendarHead small { min-height: 1lh; font: var(--font-caption); letter-spacing: var(--tracking-caption); color: var(--color-text-3); font-variant-numeric: tabular-nums; }
+.progressMonthButton { flex: none; display: grid; place-items: center; width: var(--size-tap-target); height: var(--size-tap-target); border: 0; border-radius: var(--radius-full); background: none; color: var(--color-text-2); }
+.progressMonthButton svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
+.progressMonthButton[aria-disabled='true'] { opacity: var(--opacity-disabled); cursor: default; }
+.progressMonthButton[aria-disabled='true']:active { transform: none; }
+/* Ширина сетки — как у колонки текста (макет: календарь не растягивается на всю карточку на 760 px и шире). */
+.progressMonth { width: calc(100% + var(--space-12)); max-width: calc(var(--layout-text-max) + var(--space-12)); margin: calc(var(--space-6) * -1); border-collapse: separate; border-spacing: var(--space-6); table-layout: fixed; }
+.progressMonth th { padding: 0; font: var(--font-caption); font-weight: var(--font-weight-semibold); color: var(--color-text-3); text-align: center; }
+.progressMonth td { padding: 0; }
+.progressDay { display: block; aspect-ratio: 1; border-radius: calc(var(--radius-s) / 2); background: var(--color-surface-2); }
+/* День с занятиями — тихой заливкой цвета текста (к пустой клетке не меньше 3 : 1); пропуски не отмечаются. */
+.progressDay[data-practiced] { background: var(--color-text-3); }
+.progressDay[data-future] { background: none; box-shadow: inset 0 0 0 var(--size-hairline) var(--color-line); }
+.progressDay[data-blank] { background: none; }
+[aria-current='date'] > .progressDay { box-shadow: 0 0 0 calc(var(--size-hairline) * 2) var(--color-surface), 0 0 0 calc(var(--size-hairline) * 4) var(--color-text); }
+.progressMonth[aria-busy='true'] .progressDay:not([data-future], [data-blank]) { animation: progressPulse var(--motion-duration-pulse) ease-in-out infinite; }
+.progressInline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-12); font: var(--font-meta); color: var(--color-text-2); }
+.progressInline button { min-height: var(--size-tap-target); padding: 0 var(--space-12); border: 0; border-radius: var(--radius-full); background: var(--color-surface-2); color: var(--color-text); font: var(--font-action); }
+
+/* История: строки — ссылки на всю ширину карточки, как строки разделов на главной. */
+.progressCard.progressHistory { padding: 0; gap: 0; overflow: hidden; }
+/* Карточка обрезает строки по радиусу (overflow), поэтому кольцо фокуса — внутри строки, иначе от него
+   остаются черты. */
+.progressRow:focus-visible { outline-offset: calc(var(--space-2) * -2); }
+.progressHistory h2 { padding: var(--space-20) var(--space-20) var(--space-6); }
+.progressRow { position: relative; display: flex; align-items: center; gap: var(--space-12); min-height: var(--size-section-row); padding: var(--space-12) var(--space-16) var(--space-12) var(--space-20); color: var(--color-text); text-decoration: none; transition: transform var(--motion-duration-press) var(--motion-easing-out), background-color var(--motion-duration-press) var(--motion-easing-out); }
+.progressHistory li + li .progressRow::before { content: ''; position: absolute; top: 0; left: var(--space-20); right: 0; height: var(--size-hairline); background: var(--color-line); }
+.progressRow > span:nth-child(2) { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.progressRow b { font: var(--font-section-name); letter-spacing: var(--tracking-section-name); overflow-wrap: anywhere; }
+.progressRow small { font: var(--font-caption); letter-spacing: var(--tracking-caption); color: var(--color-text-3); }
+.progressResult { flex: none; font: var(--font-section-stat); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.progressRow > svg { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--color-text-3); }
+
+/* Скелет повторяет геометрию готовых карточек: подмена данными ничего не сдвигает. */
+.progressSk { display: block; border-radius: var(--radius-full); background: var(--color-surface-2); animation: progressPulse var(--motion-duration-pulse) ease-in-out infinite; }
+.progressSkTitle { width: 32%; height: 1lh; font: var(--font-h3); }
+.progressSkNumber { width: 56%; height: 1lh; font: var(--font-num-compact); }
+.progressSkLine { width: 68%; height: 1lh; font: var(--font-caption); }
+.progressSkPlot { height: calc(var(--space-56) * 2); border-radius: var(--radius-s); }
+.progressSkMonth { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-6); max-width: var(--layout-text-max); }
+.progressSkMonth > span { aspect-ratio: 1; border-radius: calc(var(--radius-s) / 2); }
+@keyframes progressPulse { 50% { opacity: var(--opacity-disabled); } }
+
+@media (hover: hover) and (pointer: fine) {
+  .progressAction:hover { background: var(--color-surface-3); }
+  .progressRow:hover { background: var(--color-surface-2); }
+  .progressMonthButton:not([aria-disabled='true']):hover { background: var(--color-surface-2); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progressSk, .progressMonth[aria-busy='true'] .progressDay { animation: none; }
+  .progressRow { transition: background-color var(--motion-duration-press) var(--motion-easing-out); }
+}
+/* Широкий сайт: точность слева, «Слабее всего», календарь и история справа (макет G1). */
+@media (min-width: 900px) {
+  .progressGrid[data-two-columns] { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--space-20); align-items: start; max-width: var(--layout-session-max); }
+  .progressTrend { --progress-plot-height: calc(var(--space-72) * 2); }
+  .progressSkPlot { height: calc(var(--space-72) * 2); }
+}

@@ -213,6 +213,113 @@ paths:
               schema: { $ref: '#/components/schemas/Home' }
         default: { $ref: '#/components/responses/Error' }
 
+  /api/progress:
+    get:
+      operationId: getProgress
+      summary: «Прогресс» выбранного экзамена — точность, её изменение и слабая тема (макет G1)
+      description: >-
+        Только данные текущего пользователя и exam. Ответы считаются так же, как в getHome: сохранённые
+        позиции training_items с answeredAt, «Не знаю» и пустой ответ — неверные, позиции без answeredAt не
+        считаются, начатые и завершённые тренировки вместе, включая снятые с публикации задания.
+        Нет доступа к тренировкам — 403 forbidden.
+      tags: [trainings]
+      parameters:
+        - name: exam
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/Exam' }
+        - name: tz
+          in: query
+          required: true
+          description: IANA-зона клиента из базы зон сервера, включая UTC; неизвестная зона или Local — 400 bad_request
+          schema: { type: string, minLength: 1, maxLength: 100 }
+        - name: types
+          in: query
+          required: false
+          description: >-
+            Типы заданий, которые клиент умеет показывать: слабая тема ищется только среди них, чтобы
+            «Потренировать» запускало доступную тренировку. Точность разделов и типов общая.
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 20
+            items: { $ref: '#/components/schemas/QuestionType' }
+        - $ref: '#/components/parameters/TrainingCapabilities'
+      responses:
+        '200':
+          description: Точность разделов и типов, недельный тренд и слабая тема
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Progress' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/progress/calendar:
+    get:
+      operationId: getProgressCalendar
+      summary: Календарь месяца на «Прогрессе» — дни с занятиями и время (макет G1)
+      description: >-
+        Пропуски не отмечаются (PRODUCT.md, «Статистика»): приходят только дни с ответами. Время считается
+        так же, как WeekStats, но для календарного месяца в tz. Нет доступа к тренировкам — 403 forbidden.
+      tags: [trainings]
+      parameters:
+        - name: exam
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/Exam' }
+        - name: tz
+          in: query
+          required: true
+          description: IANA-зона клиента из базы зон сервера, включая UTC; неизвестная зона или Local — 400 bad_request
+          schema: { type: string, minLength: 1, maxLength: 100 }
+        - name: month
+          in: query
+          required: true
+          description: Календарный месяц в tz, ГГГГ-ММ
+          schema: { $ref: '#/components/schemas/Month' }
+      responses:
+        '200':
+          description: Дни месяца с ответами и время занятий
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProgressCalendar' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/history:
+    get:
+      operationId: getTrainingHistory
+      summary: История тренировок выбранного экзамена, новые сверху (макеты G1 и G7)
+      description: >-
+        Тренировки, где сохранён хотя бы один ответ или которые завершены; начатые и брошенные без ответа
+        не показываются. Порядок — startedAt по убыванию, при совпадении — id по убыванию. Страница —
+        limit строк; next — непрозрачный курсор следующей страницы, null — страниц больше нет. Курсор
+        чужого запроса или испорченный — 400 bad_request. Нет доступа к тренировкам — 403 forbidden.
+      tags: [trainings]
+      parameters:
+        - name: exam
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/Exam' }
+        - name: section
+          in: query
+          required: false
+          description: Только тренировки этого раздела
+          schema: { $ref: '#/components/schemas/Section' }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+        - name: cursor
+          in: query
+          required: false
+          schema: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        '200':
+          description: Страница истории
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TrainingHistory' }
+        default: { $ref: '#/components/responses/Error' }
+
   /api/exams:
     get:
       operationId: getExams
@@ -791,6 +898,183 @@ components:
         answers: { type: integer, minimum: 0 }
         minutes: { type: integer, minimum: 0 }
 
+    AnswerCounts:
+      type: object
+      additionalProperties: false
+      required: [total, correct]
+      properties:
+        total: { type: integer, minimum: 0 }
+        correct: { type: integer, minimum: 0 }
+
+    Progress:
+      type: object
+      additionalProperties: false
+      required: [sections, types, weakTopic]
+      properties:
+        sections:
+          type: array
+          maxItems: 8
+          description: >-
+            Все разделы экзамена в порядке справочника, как Home.sections; без ответов — нули. Точность —
+            correct / total за всё время, то же число, что на главной.
+          items: { $ref: '#/components/schemas/ProgressSection' }
+        types:
+          type: array
+          maxItems: 20
+          description: >-
+            Точность по типам заданий за всё время — только типы с ответами. Порядок — раздел по справочнику,
+            затем тип в порядке перечисления QuestionType.
+          items: { $ref: '#/components/schemas/ProgressType' }
+        weakTopic: { $ref: '#/components/schemas/WeakTopic' }
+
+    ProgressSection:
+      type: object
+      additionalProperties: false
+      required: [section, total, correct, before, weeks]
+      properties:
+        section: { $ref: '#/components/schemas/Section' }
+        total: { type: integer, minimum: 0 }
+        correct: { type: integer, minimum: 0 }
+        before:
+          $ref: '#/components/schemas/AnswerCounts'
+          description: >-
+            То же за всё время, но только ответы с answeredAt не позже «сейчас − 14 суток»: изменение
+            «за 2 недели» — точность сейчас минус точность тогда. before.total = 0 — изменения нет.
+        weeks:
+          type: array
+          minItems: 8
+          maxItems: 8
+          description: >-
+            Точность за всё время на конец каждой из последних восьми календарных недель в tz (понедельник
+            00:00 — следующий понедельник 00:00, с переходами часов), от старой к текущей; у текущей недели —
+            на «сейчас». Неделя без ответов до её конца — нули.
+          items: { $ref: '#/components/schemas/ProgressWeek' }
+
+    ProgressWeek:
+      type: object
+      additionalProperties: false
+      required: [start, total, correct]
+      properties:
+        start:
+          type: string
+          format: date
+          description: Понедельник недели — местная дата в tz
+        total: { type: integer, minimum: 0 }
+        correct: { type: integer, minimum: 0 }
+
+    ProgressType:
+      type: object
+      additionalProperties: false
+      required: [section, questionType, total, correct]
+      properties:
+        section: { $ref: '#/components/schemas/Section' }
+        questionType: { $ref: '#/components/schemas/QuestionType' }
+        total: { type: integer, minimum: 1 }
+        correct: { type: integer, minimum: 0 }
+
+    WeakTopic:
+      type: [object, 'null']
+      additionalProperties: false
+      required: [topicId, title, section, questionType, total, accuracy]
+      description: >-
+        Тема с наименьшей точностью среди тем с минимум 10 сохранёнными ответами за скользящие последние
+        30 суток и точностью строго ниже 70 процентов — пороги WeakSpot главной. Учитываются только формы,
+        которые клиент умеет показывать. При одинаковой точности — тема с меньшим id. Нет кандидата — null.
+      properties:
+        topicId: { type: string, maxLength: 64 }
+        title: { $ref: '#/components/schemas/LocalizedText' }
+        section: { $ref: '#/components/schemas/Section' }
+        questionType:
+          $ref: '#/components/schemas/QuestionType'
+          description: >-
+            Тип, по которому в теме больше всего ответов за те же 30 суток (при равенстве — первый в порядке
+            перечисления), — с ним «Потренировать» открывает конструктор.
+        total: { type: integer, minimum: 10 }
+        accuracy:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 100
+          description: Процент верных ответов, 100 * correct / total, без округления
+
+    Month:
+      type: string
+      pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
+      description: Календарный месяц ГГГГ-ММ
+
+    ProgressCalendar:
+      type: object
+      additionalProperties: false
+      required: [month, days, minutes, firstMonth]
+      properties:
+        month: { $ref: '#/components/schemas/Month' }
+        days:
+          type: array
+          maxItems: 31
+          uniqueItems: true
+          description: Числа месяца с хотя бы одним ответом в tz, по возрастанию
+          items: { type: integer, minimum: 1, maximum: 31 }
+        minutes:
+          type: integer
+          minimum: 0
+          description: >-
+            Время занятий за месяц по правилам WeekStats.minutes: интервалы между ответами до 300 секунд,
+            лимит сессии, только часть интервала внутри месяца; floor(секунды / 60).
+        firstMonth:
+          type: [string, 'null']
+          pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
+          description: Месяц первого ответа в tz — дальше назад листать нечего; ответов нет — null
+
+    TrainingHistory:
+      type: object
+      additionalProperties: false
+      required: [items, next]
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/TrainingHistoryItem' }
+        next:
+          type: [string, 'null']
+          maxLength: 200
+          description: Курсор следующей страницы; null — это последняя
+
+    TrainingHistoryItem:
+      type: object
+      additionalProperties: false
+      required: [id, section, questionTypes, mode, startedAt, size, answered, correct, resumable]
+      properties:
+        id: { type: string, format: uuid }
+        section: { $ref: '#/components/schemas/Section' }
+        questionTypes:
+          type: array
+          minItems: 1
+          maxItems: 7
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/QuestionType' }
+        mode: { $ref: '#/components/schemas/TrainingMode' }
+        startedAt: { type: string, format: date-time }
+        finishedAt:
+          type: string
+          format: date-time
+          description: Нет — тренировка не закончена
+        durationSeconds:
+          type: integer
+          minimum: 0
+          description: Только у законченной — как TrainingSummary.durationSeconds
+        size: { type: integer, minimum: 1, maximum: 50 }
+        answered:
+          type: integer
+          minimum: 0
+          maximum: 50
+          description: Позиции с answeredAt
+        correct: { type: integer, minimum: 0, maximum: 50 }
+        resumable:
+          type: boolean
+          description: >-
+            Не закончена и её можно продолжить: «Практика» — всегда, «Проверка» — пока не вышел timeLimitSeconds
+            от startedAt
+
     User:
       type: object
       additionalProperties: false
@@ -1280,6 +1564,11 @@ components:
           minimum: 1
           description: Только у «Проверки» — темп секции экзамена
         finishedAt: { type: string, format: date-time }
+        timedOut:
+          type: boolean
+          description: >-
+            Только у законченной: время «Проверки» вышло, оставшиеся вопросы — «не успел». Нужно устройству,
+            которое открывает чужую законченную сессию из истории: итог считается так же, как там, где закончили.
         items:
           type: array
           minItems: 1

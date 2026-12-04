@@ -204,6 +204,24 @@ export class TrainingStore {
     return written ?? false;
   }
 
+  /**
+   * Записывает, только если такой тренировки ещё нет, — проверка и запись в одной транзакции: копия с сервера
+   * не затирает ответы и очередь, которые соседняя вкладка успела сохранить между ними. Возвращает то, что
+   * лежит после записи; другой владелец — undefined.
+   */
+  async add(owner: TrainingOwner, training: StoredTraining): Promise<StoredTraining | undefined> {
+    const checked = storedTrainingSchema.parse(training);
+    const key = this.key(owner, checked.session.id);
+    const result = await this.edit(owner, async (tx) => {
+      const existing = storedTrainingSchema.safeParse(await tx.objectStore('trainings').get(key));
+      if (existing.success) return { training: existing.data, added: false };
+      await tx.objectStore('trainings').put(checked, key);
+      return { training: checked, added: true };
+    });
+    if (result?.added) this.changed({ kind: 'training', ids: [checked.session.id], activeChanged: true });
+    return result?.training;
+  }
+
   async update(owner: TrainingOwner, id: string, change: (t: StoredTraining) => StoredTraining): Promise<boolean> {
     const result = await this.edit(owner, async (tx) => {
       const raw = await tx.objectStore('trainings').get(this.key(owner, id));
@@ -221,7 +239,11 @@ export class TrainingStore {
   async prune(owner: TrainingOwner): Promise<void> {
     const all = (await this.list(owner)).sort((a, b) => b.startedAtMillis - a.startedAtMillis);
     const finished = all.filter((t) => t.finish && t.finishSent && t.unsent.length === 0).slice(KEEP_FINISHED);
-    const abandoned = all.filter((t) => !t.finish).slice(1).filter((t) => t.unsent.length === 0);
+    // Из незаконченных остаётся та, с которой работали последней (взяли с сервера, ответ или черновик), а не
+    // начатая последней: старую сессию можно продолжить из истории «Прогресса», а синхронизация с уборкой идёт
+    // и при первом выборе варианта, и при возврате в приложение — без этого открытая сессия удалилась бы.
+    const activity = (t: StoredTraining) => Math.max(t.startedAtMillis, t.openedAtMillis ?? 0, ...Object.values(t.editedAt ?? {}));
+    const abandoned = all.filter((t) => !t.finish).sort((a, b) => activity(b) - activity(a)).slice(1).filter((t) => t.unsent.length === 0);
     const candidates = [...finished, ...abandoned];
     if (!candidates.length) {
       if (await this.owns(owner)) this.reportDrafts.prune(owner.userId, all.map((t) => t.session.id));

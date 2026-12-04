@@ -1,6 +1,7 @@
 // Каждый экран мини-аппа: вёрстка (ничего не наезжает на капсулу, не шире экрана, последнее видно, листается) и
 // эталонный снимок. Новый экран или состояние — новая строка здесь (AGENTS.md, «Тесты»).
 import { checkScreen, expect, miniAppUrl, navLink, signInitData, test } from '../fixtures';
+import { openProgress, progressMasks, progressNumbers, seedProgress } from '../progress';
 
 test('«Тренировка»', async ({ miniApp: page }) => {
   await expect(page.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.', { exact: true })).toBeVisible();
@@ -12,7 +13,7 @@ test('пустые вкладки и настройки', async ({ miniApp: page
   await expect(page.getByText('Здесь будут пробные экзамены GRE и эссе с оценкой.')).toBeVisible();
   await checkScreen(page, 'exam');
   await navLink(page, 'Прогресс').click();
-  await expect(page.getByText('Здесь будет точность по разделам, история тренировок и примерный балл.')).toBeVisible();
+  await expect(page.getByText('После первой тренировки здесь появятся точность по\u00a0разделам, слабые темы и\u00a0календарь занятий.')).toBeVisible();
   await checkScreen(page, 'progress');
   await page.getByRole('link', { name: 'Профиль', exact: true }).click();
   await expect(page.getByText('Версия e2e')).toBeVisible();
@@ -133,3 +134,10 @@ test('словарь: список, пустой поиск и карточка'
 
 import { figureScreens } from '../figures';
 test('R12: bar, line, table и широкая таблица', async ({ miniApp }) => { await figureScreens(miniApp); });
+
+test('«Прогресс» G1 с данными', async ({ miniApp: page, me }) => {
+  await seedProgress(me);
+  await openProgress(page);
+  await checkScreen(page, 'progress-data', { mask: progressMasks(page) });
+  await progressNumbers(page);
+});

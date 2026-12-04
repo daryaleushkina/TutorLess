@@ -2,6 +2,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
+import { openProgress, seedProgress } from '../progress';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'];
 
@@ -62,4 +63,10 @@ test('словарь и карточка без нарушений', async ({ si
  await page.getByRole('link', { name: /^zorble\b/ }).click();
  await expect(page.getByRole('heading', { name: /^zorble\b/ })).toBeVisible();
  expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+});
+
+test('«Прогресс» с данными без нарушений', async ({ site: page, me }) => {
+  await seedProgress(me);
+  await openProgress(page);
+  expect(await violations(page)).toEqual([]);
 });

@@ -2,13 +2,18 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
 import { SESSION_KEY, useSession } from '../session/session';
 import type { StoredTraining } from './model';
-import { trainingRepository } from './repository';
+import { TrainingOfflineError, trainingRepository } from './repository';
+
+const STATS_KEYS = new Set(['home', 'progress', 'progress-calendar', 'history']);
 
 /** Обновления своей и соседней вкладки читаются заново: кэш никогда не служит подтверждением отправки. */
 export function useTrainingUpdates(): void {
   const client = useQueryClient();
   useEffect(() => trainingRepository.store.subscribe((change) => {
     if (change.kind === 'reports') return;
+    // Сервер принял ответы или конец из очереди — статистика главной и «Прогресса» и история уже другие. Экран мог
+    // запросить их раньше, чем ушла очередь (сеть вернулась), а сам staleTime: 0 повторного запроса не делает.
+    void client.invalidateQueries({ predicate: (query) => STATS_KEYS.has(String(query.queryKey[0])) });
     if (change.kind === 'owner') {
       if (change.remote) void client.invalidateQueries({ queryKey: SESSION_KEY });
       void client.invalidateQueries({ queryKey: ['training'] });
@@ -47,12 +52,25 @@ export function useActiveTraining() {
   return { ...query, data: storage === 'ready' ? query.data : null };
 }
 
-export function useStoredTraining(id: string, enabled = true) {
+/**
+ * Нет на устройстве — берётся с сервера: продолжение и разбор открываются и из истории «Прогресса». finished —
+ * экрану нужна законченная (разбор): незаконченную копию сверяем с сервером, её могли закончить на другом
+ * устройстве. Ключ разный, чтобы чтение без сверки не подменило собой результат со сверкой.
+ */
+export function useStoredTraining(id: string, enabled = true, finished = false) {
   const { session } = useSession();
   const storage = useTrainingStorage();
-  const query = useQuery({ queryKey: ['training', session.status === 'signedIn' ? session.user.id : null, id],
-    queryFn: async () => await trainingRepository.get(id) ?? null, enabled: enabled && session.status === 'signedIn' && storage === 'ready', networkMode: 'always' });
-  return { ...query, data: storage === 'ready' ? query.data : null };
+  const query = useQuery({ queryKey: ['training', session.status === 'signedIn' ? session.user.id : null, id, ...(finished ? ['finished'] : [])],
+    queryFn: async () => {
+      const local = await trainingRepository.get(id);
+      if (local) return finished && !local.finish ? await trainingRepository.refresh(id) ?? local : local;
+      return await trainingRepository.load(id) ?? null;
+    },
+    // load и refresh бросают без сети и при сбое сервера: экран показывает повтор. Без сети запрос повторится сам,
+    // когда она вернётся (при networkMode 'always' TanStack Query сам этого не делает), а не трижды подряд сейчас.
+    enabled: enabled && session.status === 'signedIn' && storage === 'ready', networkMode: 'always', retry: false, refetchOnReconnect: true });
+  const offline = query.error instanceof TrainingOfflineError;
+  return { ...query, data: storage === 'ready' ? query.data : null, offline, failed: query.isError && !offline };
 }
 
 export function useTrainingStorage() { return useSyncExternalStore(trainingRepository.subscribe, trainingRepository.storageStatus); }

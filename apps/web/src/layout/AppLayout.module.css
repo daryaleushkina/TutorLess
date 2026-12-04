@@ -125,7 +125,8 @@
 .tabBar { padding-top: var(--space-8); }
 .tab { padding-top: var(--space-4); }
 .tab svg { width: var(--size-icon); height: var(--size-icon); }
-@media (min-width: 900px) { .frame[data-tabs] .column:has([data-extras]) { max-width: none; } }
+/* Две колонки главной и «Прогресса» шире колонки текста; свою ширину они ограничивают сами. */
+@media (min-width: 900px) { .frame[data-tabs] .column:has([data-extras], [data-two-columns]) { max-width: none; } }
 
 /* Только RC занимает доступную высоту: у текста и вопроса собственные прокрутки. */
 .frame:has([data-passage-question]) { min-height: 0; }

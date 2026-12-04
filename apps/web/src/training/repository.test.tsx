@@ -2,7 +2,7 @@ import { ApiError, type QuestionReport } from '@greprep/api-client';
 import { deleteDB } from 'idb';
 import { afterEach, expect, test, vi } from 'vitest';
 import { givenAnswer, savedTraining, trainingOptions, trainingSession } from '../test/training';
-import { TrainingRepository } from './repository';
+import { TrainingOfflineError, TrainingRepository } from './repository';
 import { storedTraining } from './model';
 import { TrainingStore, TrainingStorageBlockedError } from './store';
 
@@ -11,7 +11,7 @@ const NOW = Date.parse('2026-10-06T09:00:00Z');
 const request = { exam: 'gre', section: 'verbal', questionTypes: ['text_completion'], count: 3, mode: 'practice' } as const;
 const make = (name = `queue-test-${crypto.randomUUID()}`, locks: LockManager | null = navigator.locks) => {
   const report = vi.fn(); const store = new TrainingStore(name, report); opened.push({ name, store });
-  const api = { options: vi.fn(async () => trainingOptions()), start: vi.fn(async () => trainingSession()), answers: vi.fn(async () => {}),
+  const api = { options: vi.fn(async () => trainingOptions()), start: vi.fn(async () => trainingSession()), get: vi.fn(async (_id: string) => trainingSession()), answers: vi.fn(async () => {}),
     finish: vi.fn(async () => ({ correct: 1, total: 3, unanswered: 2, durationSeconds: 90, review: [] })), report: vi.fn(async (_id: string, _body: QuestionReport) => {}) };
   const repo = new TrainingRepository(store, api, report, () => NOW, locks);
   const auto = vi.spyOn(repo, 'requestSync').mockImplementation(() => {});
@@ -603,4 +603,95 @@ test('позднее завершение записи старого экран
   await m.repo.draft(practice.id, 0, ['B'], NOW + 2);
   await m.repo.draft(practice.id, 0, ['A'], NOW + 1);
   expect((await m.repo.get(practice.id))?.drafts?.['0']).toEqual(['B']);
+});
+
+test('тренировки нет на устройстве: история открывает её с сервера с уже отправленными ответами и концом', async () => {
+  const m = make(); await m.repo.signedIn('a');
+  const id = '00000000-0000-4000-8000-000000000777';
+  const remote = trainingSession({ id, startedAt: '2026-09-01T08:00:00Z', finishedAt: '2026-09-01T08:12:00Z' });
+  remote.items[0] = { ...remote.items[0]!, answer: givenAnswer({ answeredAt: '2026-09-01T08:01:00Z' }) };
+  m.api.get.mockResolvedValueOnce(remote);
+  expect(await m.repo.get(id)).toBeUndefined();
+  const loaded = await m.repo.load(id);
+  expect(m.api.get).toHaveBeenCalledWith(id, expect.objectContaining({ headers: expect.any(Object) }));
+  expect(loaded).toMatchObject({ startedAtMillis: Date.parse('2026-09-01T08:00:00Z'), openedAtMillis: NOW, unsent: [], finishSent: true,
+    finish: { finishedAt: '2026-09-01T08:12:00Z' }, answers: { 0: { optionIds: ['A'] } } });
+  expect(await m.repo.get(id)).toEqual(loaded);
+});
+
+test('загрузка с сервера: своя запись, появившаяся во время запроса, главнее', async () => {
+  const m = make(); const { t } = await seed(m);
+  m.api.get.mockResolvedValueOnce(trainingSession());
+  expect(await m.repo.load(t.session.id)).toMatchObject({ unsent: [0] });
+});
+
+for (const status of [404, 409]) test(`загрузка с сервера: ${status} — тренировки нет, без отчёта об ошибке`, async () => {
+  const m = make(); await m.repo.signedIn('a');
+  m.api.get.mockRejectedValueOnce(fail(status));
+  expect(await m.repo.load(trainingSession().id)).toBeUndefined();
+  expect(m.report).not.toHaveBeenCalled();
+});
+
+test('загрузка с сервера: 500 и ответ не по договору — ошибка с отчётом, не «тренировки нет»; без сети — TrainingOfflineError без отчёта', async () => {
+  const m = make(); await m.repo.signedIn('a');
+  const server = fail(500);
+  m.api.get.mockRejectedValueOnce(server);
+  await expect(m.repo.load(trainingSession().id)).rejects.toBe(server);
+  expect(m.report).toHaveBeenCalledTimes(1);
+  m.api.get.mockRejectedValueOnce(fail(200, 'contract'));
+  await expect(m.repo.load(trainingSession().id)).rejects.toBeInstanceOf(ApiError);
+  expect(m.report).toHaveBeenCalledTimes(2);
+  m.api.get.mockRejectedValueOnce(fail(0, 'network'));
+  await expect(m.repo.load(trainingSession().id)).rejects.toBeInstanceOf(TrainingOfflineError);
+  expect(m.report).toHaveBeenCalledTimes(2);
+});
+
+test('загрузка с сервера продолжает с первого вопроса без ответа; все отвечены — с последнего', async () => {
+  const m = make(); await m.repo.signedIn('a');
+  const partial = trainingSession({ id: '00000000-0000-4000-8000-000000000778' });
+  partial.items[0] = { ...partial.items[0]!, answer: givenAnswer() };
+  partial.items[1] = { ...partial.items[1]!, answer: givenAnswer({ position: 1 }) };
+  m.api.get.mockResolvedValueOnce(partial);
+  expect((await m.repo.load(partial.id))?.position).toBe(2);
+  const done = trainingSession({ id: '00000000-0000-4000-8000-000000000779' });
+  done.items = done.items.map((item) => ({ ...item, answer: givenAnswer({ position: item.position }) }));
+  m.api.get.mockResolvedValueOnce(done);
+  expect((await m.repo.load(done.id))?.position).toBe(2);
+});
+
+test('add не затирает запись, сохранённую соседней вкладкой между запросом и записью', async () => {
+  const m = make(); const { owner, t } = await seed(m);
+  const server = storedTraining(trainingSession(), NOW);
+  expect(await m.store.add(owner, server)).toMatchObject({ unsent: [0] });
+  expect(await m.store.get(owner, t.session.id)).toMatchObject({ unsent: [0], answers: { 0: { optionIds: ['A'] } } });
+});
+
+test('загрузка с сервера без входа ничего не запрашивает', async () => {
+  const m = make();
+  expect(await m.repo.load(trainingSession().id)).toBeUndefined();
+  expect(m.api.get).not.toHaveBeenCalled();
+});
+
+test('законченная по таймеру с другого устройства: причина конца приходит с сессией — итог считает «не успел»', async () => {
+  const m = make(); await m.repo.signedIn('a');
+  const id = '00000000-0000-4000-8000-000000000780';
+  m.api.get.mockResolvedValueOnce(trainingSession({ id, mode: 'check', timeLimitSeconds: 270, finishedAt: '2026-10-06T09:04:30Z', timedOut: true }));
+  expect((await m.repo.load(id))?.finish).toEqual({ finishedAt: '2026-10-06T09:04:30Z', timedOut: true });
+});
+
+test('разбор из истории: копию здесь не закончили, а на другом устройстве закончили — берём конец и ответы сервера', async () => {
+  const m = make(); const { owner, t } = await seed(m);
+  const remote = trainingSession({ finishedAt: '2026-10-06T09:05:00Z', timedOut: false });
+  remote.items[1] = { ...remote.items[1]!, answer: givenAnswer({ position: 1 }) };
+  m.api.get.mockResolvedValueOnce(remote);
+  const refreshed = await m.repo.refresh(t.session.id);
+  expect(refreshed).toMatchObject({ startedAtMillis: Date.parse(remote.startedAt), finish: { finishedAt: '2026-10-06T09:05:00Z' }, unsent: [], answers: { 1: { position: 1 } } });
+  expect(await m.store.get(owner, t.session.id)).toEqual(refreshed);
+});
+
+test('разбор из истории: и на сервере не закончена — своя копия остаётся как была', async () => {
+  const m = make(); const { owner, t } = await seed(m);
+  m.api.get.mockResolvedValueOnce(trainingSession());
+  expect(await m.repo.refresh(t.session.id)).toBeUndefined();
+  expect(await m.store.get(owner, t.session.id)).toMatchObject({ unsent: [0] });
 });

@@ -8,6 +8,7 @@ import (
 	"time"
 	_ "time/tzdata" // База IANA доступна и в образе без системного пакета tzdata.
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/api"
@@ -18,8 +19,15 @@ import (
 
 const weakSpotWindow = 30 * 24 * time.Hour
 
+// Пороги слабого места — общие для типа на главной и темы на «Прогрессе»: не меньше 10 ответов за окно и
+// верных строго меньше 70 %.
+const (
+	weakMinAnswers   = 10
+	weakBelowPercent = 70
+)
+
 // пауза дольше — человек отошёл
-const maxHomeAnswerGap = 5 * time.Minute
+const maxAnswerGap = 5 * time.Minute
 
 // firstLocalDateInstant принимает календарную дату в UTC. Ищем по интервалам постоянного
 // смещения: time.Date для отсутствующей или повторной полуночи выбирает произвольную сторону перехода.
@@ -42,12 +50,17 @@ func firstLocalDateInstant(date time.Time, zone *time.Location) time.Time {
 	}
 }
 
+// mondayDate — местная дата понедельника текущей недели как полночь UTC. Дату вычисляем без зоны, чтобы
+// отсутствующая полночь не сместила её назад; момент начала даёт firstLocalDateInstant.
+func mondayDate(now time.Time, zone *time.Location) time.Time {
+	local := now.In(zone)
+	date := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
+	return date.AddDate(0, 0, -(int(local.Weekday())+6)%7)
+}
+
 // weekBounds считает календарные даты, а не 168 часов: неделя с переводом часов имеет другую длину.
 func weekBounds(now time.Time, zone *time.Location) (start, end time.Time, dayStarts []time.Time) {
-	local := now.In(zone)
-	// Дату понедельника вычисляем без зоны, чтобы отсутствующая полночь не сместила её назад.
-	date := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
-	monday := date.AddDate(0, 0, -(int(local.Weekday())+6)%7)
+	monday := mondayDate(now, zone)
 	dayStarts = make([]time.Time, 7)
 	for i := range dayStarts {
 		dayStarts[i] = firstLocalDateInstant(monday.AddDate(0, 0, i), zone)
@@ -64,24 +77,14 @@ func (s *Service) GetHome(ctx context.Context, params api.GetHomeParams) (*api.H
 	if err != nil {
 		return nil, err
 	}
-	// Local — настройка процесса, а не зона клиента; пустое имя LoadLocation трактует как UTC.
-	if params.Tz == "" || params.Tz == "Local" {
-		return nil, apperr.Invalid("unknown time zone", nil)
-	}
-	zone, err := s.zones.get(params.Tz)
+	zone, err := s.clientZone(params.Tz)
 	if err != nil {
-		return nil, apperr.Invalid("unknown time zone", err)
+		return nil, err
 	}
 	now := s.now()
 	start, end, dayStarts := weekBounds(now, zone)
-	// SQL получает границы суток из той же базы IANA. Его пакет зон может не знать старые имена
-	// (например, Asia/Saigon) или содержать другие правила перевода часов.
-	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
-	defer cancel()
 	var result api.Home
-	// Все части статистики видят один снимок базы, даже если одновременно пришла очередь ответов.
-	err = pgx.BeginTxFunc(qctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
+	err = s.readSnapshot(ctx, func(qctx context.Context, q *db.Queries) error {
 		result.LastTraining = api.NilLastTraining{Null: true}
 		result.WeakSpot = api.NilWeakSpot{Null: true}
 		last, err := q.GetHomeLastTraining(qctx, db.GetHomeLastTrainingParams{UserID: p.user.ID, ExamID: string(params.Exam), SupportedTypes: caps.strings(), WithPassage: caps.Passage, WithFigure: caps.Figure})
@@ -108,22 +111,63 @@ func (s *Service) GetHome(ctx context.Context, params api.GetHomeParams) (*api.H
 		if err != nil {
 			return fmt.Errorf("home mistakes: %w", err)
 		}
-		weak, err := q.GetHomeWeakSpot(qctx, db.GetHomeWeakSpotParams{UserID: p.user.ID, ExamID: string(params.Exam), Since: now.Add(-weakSpotWindow), Until: now, SupportedTypes: caps.strings(), WithPassage: caps.Passage, WithFigure: caps.Figure})
+		weak, err := q.GetHomeWeakSpot(qctx, db.GetHomeWeakSpotParams{
+			UserID: p.user.ID, ExamID: string(params.Exam), Since: now.Add(-weakSpotWindow), Until: now,
+			SupportedTypes: caps.strings(), WithPassage: caps.Passage, WithFigure: caps.Figure,
+			MinAnswers: weakMinAnswers, BelowPercent: weakBelowPercent,
+		})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("home weak spot: %w", err)
 		}
 		if err == nil {
 			result.WeakSpot.SetTo(api.WeakSpot{QuestionType: api.QuestionType(weak.QuestionType), Section: api.Section(weak.Section), Accuracy: weak.Accuracy})
 		}
-		week, err := q.GetHomeWeek(qctx, db.GetHomeWeekParams{UserID: p.user.ID, ExamID: string(params.Exam), DayStarts: dayStarts, WeekStart: start, WeekEnd: end, MaxGapSeconds: int(maxHomeAnswerGap / time.Second)})
+		week, err := q.GetActivity(qctx, activityParams(p.user.ID, params.Exam, start, end, dayStarts))
 		if err != nil {
 			return fmt.Errorf("home week: %w", err)
 		}
-		result.Week = api.WeekStats{Days: week.Days, Answers: week.Answers, Minutes: week.Minutes}
+		result.Week = api.WeekStats{Days: len(week.Days), Answers: week.Answers, Minutes: week.Minutes}
 		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("get home: %w", err)
 	}
 	return &result, nil
+}
+
+// clientZone — зона клиента из встроенной базы IANA Go. SQL получает готовые границы суток: пакет зон
+// Postgres может не знать старые имена (например, Asia/Saigon) или содержать другие правила перевода часов.
+func (s *Service) clientZone(name string) (*time.Location, error) {
+	// Local — настройка процесса, а не зона клиента; пустое имя LoadLocation трактует как UTC.
+	if name == "" || name == "Local" {
+		return nil, apperr.Invalid("unknown time zone", nil)
+	}
+	zone, err := s.zones.get(name)
+	if err != nil {
+		return nil, apperr.Invalid("unknown time zone", err)
+	}
+	return zone, nil
+}
+
+// readSnapshot — чтение статистики одним снимком базы: все части экрана сходятся между собой, даже если
+// одновременно пришла очередь ответов.
+func (s *Service) readSnapshot(ctx context.Context, read func(ctx context.Context, q *db.Queries) error) error {
+	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	err := pgx.BeginTxFunc(qctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		return read(qctx, s.q.WithTx(tx))
+	})
+	if err != nil {
+		return fmt.Errorf("read snapshot: %w", err)
+	}
+	return nil
+}
+
+// activityParams — дни и время занятий в окне [start, end) по правилам WeekStats: неделя главной и месяц
+// календаря.
+func activityParams(userID uuid.UUID, exam api.Exam, start, end time.Time, dayStarts []time.Time) db.GetActivityParams {
+	return db.GetActivityParams{
+		UserID: userID, ExamID: string(exam), DayStarts: dayStarts, WindowStart: start, WindowEnd: end,
+		MaxGapSeconds: int(maxAnswerGap / time.Second),
+	}
 }

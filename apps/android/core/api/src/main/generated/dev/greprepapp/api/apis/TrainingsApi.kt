@@ -11,9 +11,13 @@ import dev.greprepapp.api.models.AnswerBatch
 import dev.greprepapp.api.models.Error
 import dev.greprepapp.api.models.Exam
 import dev.greprepapp.api.models.Home
+import dev.greprepapp.api.models.Progress
+import dev.greprepapp.api.models.ProgressCalendar
 import dev.greprepapp.api.models.QuestionReport
 import dev.greprepapp.api.models.QuestionType
+import dev.greprepapp.api.models.Section
 import dev.greprepapp.api.models.TrainingFinish
+import dev.greprepapp.api.models.TrainingHistory
 import dev.greprepapp.api.models.TrainingOptions
 import dev.greprepapp.api.models.TrainingRequest
 import dev.greprepapp.api.models.TrainingSession
@@ -52,6 +56,38 @@ interface TrainingsApi {
     suspend fun getHome(@Query("exam") exam: Exam, @Query("tz") tz: kotlin.String, @Query("types") types: @JvmSuppressWildcards kotlin.collections.List<QuestionType>): Response<Home>
 
     /**
+     * GET api/progress
+     * «Прогресс» выбранного экзамена — точность, её изменение и слабая тема (макет G1)
+     * Только данные текущего пользователя и exam. Ответы считаются так же, как в getHome: сохранённые позиции training_items с answeredAt, «Не знаю» и пустой ответ — неверные, позиции без answeredAt не считаются, начатые и завершённые тренировки вместе, включая снятые с публикации задания. Нет доступа к тренировкам — 403 forbidden.
+     * Responses:
+     *  - 200: Точность разделов и типов, недельный тренд и слабая тема
+     *  - 0: Любая ошибка — машинный код, текст для журнала, id запроса
+     *
+     * @param exam 
+     * @param tz IANA-зона клиента из базы зон сервера, включая UTC; неизвестная зона или Local — 400 bad_request
+     * @param types Типы заданий, которые клиент умеет показывать: слабая тема ищется только среди них, чтобы «Потренировать» запускало доступную тренировку. Точность разделов и типов общая.
+     * @return [Progress]
+     */
+    @GET("api/progress")
+    suspend fun getProgress(@Query("exam") exam: Exam, @Query("tz") tz: kotlin.String, @Query("types") types: @JvmSuppressWildcards kotlin.collections.List<QuestionType>): Response<Progress>
+
+    /**
+     * GET api/progress/calendar
+     * Календарь месяца на «Прогрессе» — дни с занятиями и время (макет G1)
+     * Пропуски не отмечаются (PRODUCT.md, «Статистика»): приходят только дни с ответами. Время считается так же, как WeekStats, но для календарного месяца в tz. Нет доступа к тренировкам — 403 forbidden.
+     * Responses:
+     *  - 200: Дни месяца с ответами и время занятий
+     *  - 0: Любая ошибка — машинный код, текст для журнала, id запроса
+     *
+     * @param exam 
+     * @param tz IANA-зона клиента из базы зон сервера, включая UTC; неизвестная зона или Local — 400 bad_request
+     * @param month Календарный месяц в tz, ГГГГ-ММ
+     * @return [ProgressCalendar]
+     */
+    @GET("api/progress/calendar")
+    suspend fun getProgressCalendar(@Query("exam") exam: Exam, @Query("tz") tz: kotlin.String, @Query("month") month: kotlin.String): Response<ProgressCalendar>
+
+    /**
      * GET api/trainings/{trainingId}
      * Своя тренировка — продолжить с того же вопроса или посмотреть разбор
      * Чужая или несуществующая — 404 not_found, не 403, чтобы id чужих сессий не подтверждались.
@@ -64,6 +100,23 @@ interface TrainingsApi {
      */
     @GET("api/trainings/{trainingId}")
     suspend fun getTraining(@Path("trainingId") trainingId: kotlin.String): Response<TrainingSession>
+
+    /**
+     * GET api/history
+     * История тренировок выбранного экзамена, новые сверху (макеты G1 и G7)
+     * Тренировки, где сохранён хотя бы один ответ или которые завершены; начатые и брошенные без ответа не показываются. Порядок — startedAt по убыванию, при совпадении — id по убыванию. Страница — limit строк; next — непрозрачный курсор следующей страницы, null — страниц больше нет. Курсор чужого запроса или испорченный — 400 bad_request. Нет доступа к тренировкам — 403 forbidden.
+     * Responses:
+     *  - 200: Страница истории
+     *  - 0: Любая ошибка — машинный код, текст для журнала, id запроса
+     *
+     * @param exam 
+     * @param section Только тренировки этого раздела (optional)
+     * @param limit  (optional, default to 20)
+     * @param cursor  (optional)
+     * @return [TrainingHistory]
+     */
+    @GET("api/history")
+    suspend fun getTrainingHistory(@Query("exam") exam: Exam, @Query("section") section: Section? = null, @Query("limit") limit: kotlin.Int? = 20, @Query("cursor") cursor: kotlin.String? = null): Response<TrainingHistory>
 
     /**
      * GET api/trainings/options

@@ -50,3 +50,4 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#46](https://github.com/daryaleushkina/TutorLess/issues/46) Verdict and "why not" lines double the punctuation when an option ends with a period
 - [#47](https://github.com/daryaleushkina/TutorLess/issues/47) Numeric review shows " / " as the correct answer when the answer key is missing
 - [#49](https://github.com/daryaleushkina/TutorLess/issues/49) Web calculator: animate folding the sheet instead of a jump
+- [#50](https://github.com/daryaleushkina/TutorLess/issues/50) Продолжение тренировки попеременно на двух устройствах: сливать ответы сервера с локальной копией

@@ -28,9 +28,12 @@ import {
   ExamList,
   Health,
   Home,
+  Progress,
+  ProgressCalendar,
   ReviewQueue,
   Session,
   Today,
+  TrainingHistory,
   TrainingOptions,
   TrainingSession,
   TrainingSummary,
@@ -46,6 +49,9 @@ import type {
   Error,
   ExamChoice,
   GetHomeParams,
+  GetProgressCalendarParams,
+  GetProgressParams,
+  GetTrainingHistoryParams,
   GetTrainingOptionsParams,
   GetWordParams,
   GetWordsParams,
@@ -915,6 +921,344 @@ export function useGetHome<TData = Awaited<ReturnType<typeof getHome>>, TError =
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetHomeQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetProgressUrl = (params: GetProgressParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["types"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/progress?${stringifiedParams}` : `/api/progress`
+}
+
+/**
+ * Только данные текущего пользователя и exam. Ответы считаются так же, как в getHome: сохранённые позиции training_items с answeredAt, «Не знаю» и пустой ответ — неверные, позиции без answeredAt не считаются, начатые и завершённые тренировки вместе, включая снятые с публикации задания. Нет доступа к тренировкам — 403 forbidden.
+ * @summary «Прогресс» выбранного экзамена — точность, её изменение и слабая тема (макет G1)
+ */
+export const getProgress = async (params: GetProgressParams, options?: Parameters<typeof http>[1]): Promise<Progress> => {
+
+  return http<Progress>(getGetProgressUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+    ,
+    schema: Progress
+  }
+);}
+
+
+
+
+
+export const getGetProgressQueryKey = (params?: GetProgressParams,) => {
+    return [
+    `/api/progress`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetProgressQueryOptions = <TData = Awaited<ReturnType<typeof getProgress>>, TError = ErrorType<Error>>(params: GetProgressParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProgress>>, TError, TData>>, request?: SecondParameter<typeof http>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetProgressQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getProgress>>> = ({ signal }) => getProgress(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProgress>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetProgressQueryResult = NonNullable<Awaited<ReturnType<typeof getProgress>>>
+export type GetProgressQueryError = ErrorType<Error>
+
+
+export function useGetProgress<TData = Awaited<ReturnType<typeof getProgress>>, TError = ErrorType<Error>>(
+ params: GetProgressParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProgress>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProgress>>,
+          TError,
+          Awaited<ReturnType<typeof getProgress>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetProgress<TData = Awaited<ReturnType<typeof getProgress>>, TError = ErrorType<Error>>(
+ params: GetProgressParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProgress>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProgress>>,
+          TError,
+          Awaited<ReturnType<typeof getProgress>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetProgress<TData = Awaited<ReturnType<typeof getProgress>>, TError = ErrorType<Error>>(
+ params: GetProgressParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProgress>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary «Прогресс» выбранного экзамена — точность, её изменение и слабая тема (макет G1)
+ */
+
+export function useGetProgress<TData = Awaited<ReturnType<typeof getProgress>>, TError = ErrorType<Error>>(
+ params: GetProgressParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProgress>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetProgressQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetProgressCalendarUrl = (params: GetProgressCalendarParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/progress/calendar?${stringifiedParams}` : `/api/progress/calendar`
+}
+
+/**
+ * Пропуски не отмечаются (PRODUCT.md, «Статистика»): приходят только дни с ответами. Время считается так же, как WeekStats, но для календарного месяца в tz. Нет доступа к тренировкам — 403 forbidden.
+ * @summary Календарь месяца на «Прогрессе» — дни с занятиями и время (макет G1)
+ */
+export const getProgressCalendar = async (params: GetProgressCalendarParams, options?: Parameters<typeof http>[1]): Promise<ProgressCalendar> => {
+
+  return http<ProgressCalendar>(getGetProgressCalendarUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+    ,
+    schema: ProgressCalendar
+  }
+);}
+
+
+
+
+
+export const getGetProgressCalendarQueryKey = (params?: GetProgressCalendarParams,) => {
+    return [
+    `/api/progress/calendar`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetProgressCalendarQueryOptions = <TData = Awaited<ReturnType<typeof getProgressCalendar>>, TError = ErrorType<Error>>(params: GetProgressCalendarParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProgressCalendar>>, TError, TData>>, request?: SecondParameter<typeof http>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetProgressCalendarQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getProgressCalendar>>> = ({ signal }) => getProgressCalendar(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProgressCalendar>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetProgressCalendarQueryResult = NonNullable<Awaited<ReturnType<typeof getProgressCalendar>>>
+export type GetProgressCalendarQueryError = ErrorType<Error>
+
+
+export function useGetProgressCalendar<TData = Awaited<ReturnType<typeof getProgressCalendar>>, TError = ErrorType<Error>>(
+ params: GetProgressCalendarParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProgressCalendar>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProgressCalendar>>,
+          TError,
+          Awaited<ReturnType<typeof getProgressCalendar>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetProgressCalendar<TData = Awaited<ReturnType<typeof getProgressCalendar>>, TError = ErrorType<Error>>(
+ params: GetProgressCalendarParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProgressCalendar>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProgressCalendar>>,
+          TError,
+          Awaited<ReturnType<typeof getProgressCalendar>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetProgressCalendar<TData = Awaited<ReturnType<typeof getProgressCalendar>>, TError = ErrorType<Error>>(
+ params: GetProgressCalendarParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProgressCalendar>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Календарь месяца на «Прогрессе» — дни с занятиями и время (макет G1)
+ */
+
+export function useGetProgressCalendar<TData = Awaited<ReturnType<typeof getProgressCalendar>>, TError = ErrorType<Error>>(
+ params: GetProgressCalendarParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProgressCalendar>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetProgressCalendarQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetTrainingHistoryUrl = (params: GetTrainingHistoryParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/history?${stringifiedParams}` : `/api/history`
+}
+
+/**
+ * Тренировки, где сохранён хотя бы один ответ или которые завершены; начатые и брошенные без ответа не показываются. Порядок — startedAt по убыванию, при совпадении — id по убыванию. Страница — limit строк; next — непрозрачный курсор следующей страницы, null — страниц больше нет. Курсор чужого запроса или испорченный — 400 bad_request. Нет доступа к тренировкам — 403 forbidden.
+ * @summary История тренировок выбранного экзамена, новые сверху (макеты G1 и G7)
+ */
+export const getTrainingHistory = async (params: GetTrainingHistoryParams, options?: Parameters<typeof http>[1]): Promise<TrainingHistory> => {
+
+  return http<TrainingHistory>(getGetTrainingHistoryUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+    ,
+    schema: TrainingHistory
+  }
+);}
+
+
+
+
+
+export const getGetTrainingHistoryQueryKey = (params?: GetTrainingHistoryParams,) => {
+    return [
+    `/api/history`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetTrainingHistoryQueryOptions = <TData = Awaited<ReturnType<typeof getTrainingHistory>>, TError = ErrorType<Error>>(params: GetTrainingHistoryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrainingHistory>>, TError, TData>>, request?: SecondParameter<typeof http>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetTrainingHistoryQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getTrainingHistory>>> = ({ signal }) => getTrainingHistory(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTrainingHistory>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetTrainingHistoryQueryResult = NonNullable<Awaited<ReturnType<typeof getTrainingHistory>>>
+export type GetTrainingHistoryQueryError = ErrorType<Error>
+
+
+export function useGetTrainingHistory<TData = Awaited<ReturnType<typeof getTrainingHistory>>, TError = ErrorType<Error>>(
+ params: GetTrainingHistoryParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrainingHistory>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getTrainingHistory>>,
+          TError,
+          Awaited<ReturnType<typeof getTrainingHistory>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetTrainingHistory<TData = Awaited<ReturnType<typeof getTrainingHistory>>, TError = ErrorType<Error>>(
+ params: GetTrainingHistoryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrainingHistory>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getTrainingHistory>>,
+          TError,
+          Awaited<ReturnType<typeof getTrainingHistory>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetTrainingHistory<TData = Awaited<ReturnType<typeof getTrainingHistory>>, TError = ErrorType<Error>>(
+ params: GetTrainingHistoryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrainingHistory>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary История тренировок выбранного экзамена, новые сверху (макеты G1 и G7)
+ */
+
+export function useGetTrainingHistory<TData = Awaited<ReturnType<typeof getTrainingHistory>>, TError = ErrorType<Error>>(
+ params: GetTrainingHistoryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrainingHistory>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetTrainingHistoryQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

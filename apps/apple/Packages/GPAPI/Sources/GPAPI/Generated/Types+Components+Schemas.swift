@@ -505,6 +505,381 @@ extension Components {
                 case minutes
             }
         }
+        /// - Remark: Generated from `#/components/schemas/AnswerCounts`.
+        public struct AnswerCounts: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/AnswerCounts/total`.
+            public var total: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/AnswerCounts/correct`.
+            public var correct: Swift.Int
+            /// Creates a new `AnswerCounts`.
+            ///
+            /// - Parameters:
+            ///   - total:
+            ///   - correct:
+            public init(
+                total: Swift.Int,
+                correct: Swift.Int
+            ) {
+                self.total = total
+                self.correct = correct
+            }
+            public enum CodingKeys: String, CodingKey {
+                case total
+                case correct
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/Progress`.
+        public struct Progress: Codable, Hashable, Sendable {
+            /// Все разделы экзамена в порядке справочника, как Home.sections; без ответов — нули. Точность — correct / total за всё время, то же число, что на главной.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Progress/sections`.
+            public var sections: [Components.Schemas.ProgressSection]
+            /// Точность по типам заданий за всё время — только типы с ответами. Порядок — раздел по справочнику, затем тип в порядке перечисления QuestionType.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Progress/types`.
+            public var types: [Components.Schemas.ProgressType]
+            /// - Remark: Generated from `#/components/schemas/Progress/weakTopic`.
+            public var weakTopic: Components.Schemas.WeakTopic?
+            /// Creates a new `Progress`.
+            ///
+            /// - Parameters:
+            ///   - sections: Все разделы экзамена в порядке справочника, как Home.sections; без ответов — нули. Точность — correct / total за всё время, то же число, что на главной.
+            ///   - types: Точность по типам заданий за всё время — только типы с ответами. Порядок — раздел по справочнику, затем тип в порядке перечисления QuestionType.
+            ///   - weakTopic:
+            public init(
+                sections: [Components.Schemas.ProgressSection],
+                types: [Components.Schemas.ProgressType],
+                weakTopic: Components.Schemas.WeakTopic? = nil
+            ) {
+                self.sections = sections
+                self.types = types
+                self.weakTopic = weakTopic
+            }
+            public enum CodingKeys: String, CodingKey {
+                case sections
+                case types
+                case weakTopic
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/ProgressSection`.
+        public struct ProgressSection: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ProgressSection/section`.
+            public var section: Components.Schemas.Section
+            /// - Remark: Generated from `#/components/schemas/ProgressSection/total`.
+            public var total: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/ProgressSection/correct`.
+            public var correct: Swift.Int
+            /// То же за всё время, но только ответы с answeredAt не позже «сейчас − 14 суток»: изменение «за 2 недели» — точность сейчас минус точность тогда. before.total = 0 — изменения нет.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ProgressSection/before`.
+            public var before: Components.Schemas.AnswerCounts
+            /// Точность за всё время на конец каждой из последних восьми календарных недель в tz (понедельник 00:00 — следующий понедельник 00:00, с переходами часов), от старой к текущей; у текущей недели — на «сейчас». Неделя без ответов до её конца — нули.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ProgressSection/weeks`.
+            public var weeks: [Components.Schemas.ProgressWeek]
+            /// Creates a new `ProgressSection`.
+            ///
+            /// - Parameters:
+            ///   - section:
+            ///   - total:
+            ///   - correct:
+            ///   - before: То же за всё время, но только ответы с answeredAt не позже «сейчас − 14 суток»: изменение «за 2 недели» — точность сейчас минус точность тогда. before.total = 0 — изменения нет.
+            ///   - weeks: Точность за всё время на конец каждой из последних восьми календарных недель в tz (понедельник 00:00 — следующий понедельник 00:00, с переходами часов), от старой к текущей; у текущей недели — на «сейчас». Неделя без ответов до её конца — нули.
+            public init(
+                section: Components.Schemas.Section,
+                total: Swift.Int,
+                correct: Swift.Int,
+                before: Components.Schemas.AnswerCounts,
+                weeks: [Components.Schemas.ProgressWeek]
+            ) {
+                self.section = section
+                self.total = total
+                self.correct = correct
+                self.before = before
+                self.weeks = weeks
+            }
+            public enum CodingKeys: String, CodingKey {
+                case section
+                case total
+                case correct
+                case before
+                case weeks
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/ProgressWeek`.
+        public struct ProgressWeek: Codable, Hashable, Sendable {
+            /// Понедельник недели — местная дата в tz
+            ///
+            /// - Remark: Generated from `#/components/schemas/ProgressWeek/start`.
+            public var start: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ProgressWeek/total`.
+            public var total: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/ProgressWeek/correct`.
+            public var correct: Swift.Int
+            /// Creates a new `ProgressWeek`.
+            ///
+            /// - Parameters:
+            ///   - start: Понедельник недели — местная дата в tz
+            ///   - total:
+            ///   - correct:
+            public init(
+                start: Swift.String,
+                total: Swift.Int,
+                correct: Swift.Int
+            ) {
+                self.start = start
+                self.total = total
+                self.correct = correct
+            }
+            public enum CodingKeys: String, CodingKey {
+                case start
+                case total
+                case correct
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/ProgressType`.
+        public struct ProgressType: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ProgressType/section`.
+            public var section: Components.Schemas.Section
+            /// - Remark: Generated from `#/components/schemas/ProgressType/questionType`.
+            public var questionType: Components.Schemas.QuestionType
+            /// - Remark: Generated from `#/components/schemas/ProgressType/total`.
+            public var total: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/ProgressType/correct`.
+            public var correct: Swift.Int
+            /// Creates a new `ProgressType`.
+            ///
+            /// - Parameters:
+            ///   - section:
+            ///   - questionType:
+            ///   - total:
+            ///   - correct:
+            public init(
+                section: Components.Schemas.Section,
+                questionType: Components.Schemas.QuestionType,
+                total: Swift.Int,
+                correct: Swift.Int
+            ) {
+                self.section = section
+                self.questionType = questionType
+                self.total = total
+                self.correct = correct
+            }
+            public enum CodingKeys: String, CodingKey {
+                case section
+                case questionType
+                case total
+                case correct
+            }
+        }
+        /// Тема с наименьшей точностью среди тем с минимум 10 сохранёнными ответами за скользящие последние 30 суток и точностью строго ниже 70 процентов — пороги WeakSpot главной. Учитываются только формы, которые клиент умеет показывать. При одинаковой точности — тема с меньшим id. Нет кандидата — null.
+        ///
+        /// - Remark: Generated from `#/components/schemas/WeakTopic`.
+        public struct WeakTopic: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/WeakTopic/topicId`.
+            public var topicId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/WeakTopic/title`.
+            public var title: Components.Schemas.LocalizedText
+            /// - Remark: Generated from `#/components/schemas/WeakTopic/section`.
+            public var section: Components.Schemas.Section
+            /// Тип, по которому в теме больше всего ответов за те же 30 суток (при равенстве — первый в порядке перечисления), — с ним «Потренировать» открывает конструктор.
+            ///
+            /// - Remark: Generated from `#/components/schemas/WeakTopic/questionType`.
+            public var questionType: Components.Schemas.QuestionType
+            /// - Remark: Generated from `#/components/schemas/WeakTopic/total`.
+            public var total: Swift.Int
+            /// Процент верных ответов, 100 * correct / total, без округления
+            ///
+            /// - Remark: Generated from `#/components/schemas/WeakTopic/accuracy`.
+            public var accuracy: Swift.Double
+            /// Creates a new `WeakTopic`.
+            ///
+            /// - Parameters:
+            ///   - topicId:
+            ///   - title:
+            ///   - section:
+            ///   - questionType: Тип, по которому в теме больше всего ответов за те же 30 суток (при равенстве — первый в порядке перечисления), — с ним «Потренировать» открывает конструктор.
+            ///   - total:
+            ///   - accuracy: Процент верных ответов, 100 * correct / total, без округления
+            public init(
+                topicId: Swift.String,
+                title: Components.Schemas.LocalizedText,
+                section: Components.Schemas.Section,
+                questionType: Components.Schemas.QuestionType,
+                total: Swift.Int,
+                accuracy: Swift.Double
+            ) {
+                self.topicId = topicId
+                self.title = title
+                self.section = section
+                self.questionType = questionType
+                self.total = total
+                self.accuracy = accuracy
+            }
+            public enum CodingKeys: String, CodingKey {
+                case topicId
+                case title
+                case section
+                case questionType
+                case total
+                case accuracy
+            }
+        }
+        /// Календарный месяц ГГГГ-ММ
+        ///
+        /// - Remark: Generated from `#/components/schemas/Month`.
+        public typealias Month = Swift.String
+        /// - Remark: Generated from `#/components/schemas/ProgressCalendar`.
+        public struct ProgressCalendar: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ProgressCalendar/month`.
+            public var month: Components.Schemas.Month
+            /// Числа месяца с хотя бы одним ответом в tz, по возрастанию
+            ///
+            /// - Remark: Generated from `#/components/schemas/ProgressCalendar/days`.
+            public var days: [Swift.Int]
+            /// Время занятий за месяц по правилам WeekStats.minutes: интервалы между ответами до 300 секунд, лимит сессии, только часть интервала внутри месяца; floor(секунды / 60).
+            ///
+            /// - Remark: Generated from `#/components/schemas/ProgressCalendar/minutes`.
+            public var minutes: Swift.Int
+            /// Месяц первого ответа в tz — дальше назад листать нечего; ответов нет — null
+            ///
+            /// - Remark: Generated from `#/components/schemas/ProgressCalendar/firstMonth`.
+            public var firstMonth: Swift.String?
+            /// Creates a new `ProgressCalendar`.
+            ///
+            /// - Parameters:
+            ///   - month:
+            ///   - days: Числа месяца с хотя бы одним ответом в tz, по возрастанию
+            ///   - minutes: Время занятий за месяц по правилам WeekStats.minutes: интервалы между ответами до 300 секунд, лимит сессии, только часть интервала внутри месяца; floor(секунды / 60).
+            ///   - firstMonth: Месяц первого ответа в tz — дальше назад листать нечего; ответов нет — null
+            public init(
+                month: Components.Schemas.Month,
+                days: [Swift.Int],
+                minutes: Swift.Int,
+                firstMonth: Swift.String? = nil
+            ) {
+                self.month = month
+                self.days = days
+                self.minutes = minutes
+                self.firstMonth = firstMonth
+            }
+            public enum CodingKeys: String, CodingKey {
+                case month
+                case days
+                case minutes
+                case firstMonth
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/TrainingHistory`.
+        public struct TrainingHistory: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/TrainingHistory/items`.
+            public var items: [Components.Schemas.TrainingHistoryItem]
+            /// Курсор следующей страницы; null — это последняя
+            ///
+            /// - Remark: Generated from `#/components/schemas/TrainingHistory/next`.
+            public var next: Swift.String?
+            /// Creates a new `TrainingHistory`.
+            ///
+            /// - Parameters:
+            ///   - items:
+            ///   - next: Курсор следующей страницы; null — это последняя
+            public init(
+                items: [Components.Schemas.TrainingHistoryItem],
+                next: Swift.String? = nil
+            ) {
+                self.items = items
+                self.next = next
+            }
+            public enum CodingKeys: String, CodingKey {
+                case items
+                case next
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/TrainingHistoryItem`.
+        public struct TrainingHistoryItem: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/TrainingHistoryItem/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/TrainingHistoryItem/section`.
+            public var section: Components.Schemas.Section
+            /// - Remark: Generated from `#/components/schemas/TrainingHistoryItem/questionTypes`.
+            public var questionTypes: [Components.Schemas.QuestionType]
+            /// - Remark: Generated from `#/components/schemas/TrainingHistoryItem/mode`.
+            public var mode: Components.Schemas.TrainingMode
+            /// - Remark: Generated from `#/components/schemas/TrainingHistoryItem/startedAt`.
+            public var startedAt: Foundation.Date
+            /// Нет — тренировка не закончена
+            ///
+            /// - Remark: Generated from `#/components/schemas/TrainingHistoryItem/finishedAt`.
+            public var finishedAt: Foundation.Date?
+            /// Только у законченной — как TrainingSummary.durationSeconds
+            ///
+            /// - Remark: Generated from `#/components/schemas/TrainingHistoryItem/durationSeconds`.
+            public var durationSeconds: Swift.Int?
+            /// - Remark: Generated from `#/components/schemas/TrainingHistoryItem/size`.
+            public var size: Swift.Int
+            /// Позиции с answeredAt
+            ///
+            /// - Remark: Generated from `#/components/schemas/TrainingHistoryItem/answered`.
+            public var answered: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/TrainingHistoryItem/correct`.
+            public var correct: Swift.Int
+            /// Не закончена и её можно продолжить: «Практика» — всегда, «Проверка» — пока не вышел timeLimitSeconds от startedAt
+            ///
+            /// - Remark: Generated from `#/components/schemas/TrainingHistoryItem/resumable`.
+            public var resumable: Swift.Bool
+            /// Creates a new `TrainingHistoryItem`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - section:
+            ///   - questionTypes:
+            ///   - mode:
+            ///   - startedAt:
+            ///   - finishedAt: Нет — тренировка не закончена
+            ///   - durationSeconds: Только у законченной — как TrainingSummary.durationSeconds
+            ///   - size:
+            ///   - answered: Позиции с answeredAt
+            ///   - correct:
+            ///   - resumable: Не закончена и её можно продолжить: «Практика» — всегда, «Проверка» — пока не вышел timeLimitSeconds от startedAt
+            public init(
+                id: Swift.String,
+                section: Components.Schemas.Section,
+                questionTypes: [Components.Schemas.QuestionType],
+                mode: Components.Schemas.TrainingMode,
+                startedAt: Foundation.Date,
+                finishedAt: Foundation.Date? = nil,
+                durationSeconds: Swift.Int? = nil,
+                size: Swift.Int,
+                answered: Swift.Int,
+                correct: Swift.Int,
+                resumable: Swift.Bool
+            ) {
+                self.id = id
+                self.section = section
+                self.questionTypes = questionTypes
+                self.mode = mode
+                self.startedAt = startedAt
+                self.finishedAt = finishedAt
+                self.durationSeconds = durationSeconds
+                self.size = size
+                self.answered = answered
+                self.correct = correct
+                self.resumable = resumable
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case section
+                case questionTypes
+                case mode
+                case startedAt
+                case finishedAt
+                case durationSeconds
+                case size
+                case answered
+                case correct
+                case resumable
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/User`.
         public struct User: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/User/id`.
@@ -1591,6 +1966,10 @@ extension Components {
             public var timeLimitSeconds: Swift.Int?
             /// - Remark: Generated from `#/components/schemas/TrainingSession/finishedAt`.
             public var finishedAt: Foundation.Date?
+            /// Только у законченной: время «Проверки» вышло, оставшиеся вопросы — «не успел». Нужно устройству, которое открывает чужую законченную сессию из истории: итог считается так же, как там, где закончили.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TrainingSession/timedOut`.
+            public var timedOut: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/TrainingSession/items`.
             public var items: [Components.Schemas.TrainingItem]
             /// Creates a new `TrainingSession`.
@@ -1604,6 +1983,7 @@ extension Components {
             ///   - startedAt:
             ///   - timeLimitSeconds: Только у «Проверки» — темп секции экзамена
             ///   - finishedAt:
+            ///   - timedOut: Только у законченной: время «Проверки» вышло, оставшиеся вопросы — «не успел». Нужно устройству, которое открывает чужую законченную сессию из истории: итог считается так же, как там, где закончили.
             ///   - items:
             public init(
                 id: Swift.String,
@@ -1614,6 +1994,7 @@ extension Components {
                 startedAt: Foundation.Date,
                 timeLimitSeconds: Swift.Int? = nil,
                 finishedAt: Foundation.Date? = nil,
+                timedOut: Swift.Bool? = nil,
                 items: [Components.Schemas.TrainingItem]
             ) {
                 self.id = id
@@ -1624,6 +2005,7 @@ extension Components {
                 self.startedAt = startedAt
                 self.timeLimitSeconds = timeLimitSeconds
                 self.finishedAt = finishedAt
+                self.timedOut = timedOut
                 self.items = items
             }
             public enum CodingKeys: String, CodingKey {
@@ -1635,6 +2017,7 @@ extension Components {
                 case startedAt
                 case timeLimitSeconds
                 case finishedAt
+                case timedOut
                 case items
             }
         }

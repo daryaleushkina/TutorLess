@@ -43,41 +43,6 @@ WHERE tr.user_id = sqlc.arg(user_id) AND tr.exam_id = sqlc.arg(exam_id)
   AND (sqlc.arg(with_figure)::boolean OR q.figure_id IS NULL)
   AND i.answered_at >= sqlc.arg(since)::timestamptz AND i.answered_at <= sqlc.arg(until)::timestamptz
 GROUP BY q.question_type, tr.section
-HAVING count(*) >= 10 AND count(*) FILTER (WHERE i.correct) * 10 < count(*) * 7
+HAVING count(*) >= sqlc.arg(min_answers)::integer
+  AND count(*) FILTER (WHERE i.correct) * 100 < count(*) * sqlc.arg(below_percent)::integer
 ORDER BY accuracy, q.question_type LIMIT 1;
-
--- Предыдущий ответ и израсходованный лимит читаются до фильтра недели: иначе понедельник обнуляет сессию.
--- name: GetHomeWeek :one
-WITH intervals AS (
-  SELECT tr.id, tr.started_at, tr.time_limit_seconds, i.position, i.answered_at,
-         lag(i.answered_at) OVER (PARTITION BY tr.id ORDER BY i.answered_at, i.position) AS previous_answer
-  FROM trainings tr JOIN training_items i ON i.training_id = tr.id
-  WHERE tr.user_id = sqlc.arg(user_id) AND tr.exam_id = sqlc.arg(exam_id)
-    AND i.answered_at < sqlc.arg(week_end)::timestamptz
-    AND EXISTS (
-      SELECT 1 FROM training_items recent WHERE recent.training_id = tr.id
-        AND recent.answered_at >= sqlc.arg(week_start)::timestamptz
-        AND recent.answered_at < sqlc.arg(week_end)::timestamptz
-    )
-), activity AS (
-  SELECT *, greatest(0, least(sqlc.arg(max_gap_seconds)::integer,
-      extract(epoch FROM answered_at - coalesce(previous_answer, started_at)))) AS active_seconds,
-    CASE WHEN previous_answer IS NULL AND started_at < sqlc.arg(week_start)::timestamptz THEN 0
-      ELSE greatest(0, least(sqlc.arg(max_gap_seconds)::integer,
-        extract(epoch FROM answered_at - greatest(coalesce(previous_answer, started_at), sqlc.arg(week_start)::timestamptz))))
-    END AS week_seconds
-  FROM intervals
-), consumption AS (
-  SELECT *, coalesce(sum(active_seconds) OVER (
-    PARTITION BY id ORDER BY answered_at, position ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
-  ), 0) AS spent_before
-  FROM activity
-)
--- active_seconds - week_seconds — расход текущего интервала до недели; он тоже уменьшает остаток лимита.
-SELECT count(DISTINCT width_bucket(answered_at, sqlc.arg(day_starts)::timestamptz[]))::integer AS days,
-       count(*)::integer AS answers,
-       floor(coalesce(sum(greatest(0, least(week_seconds,
-         coalesce(time_limit_seconds - spent_before - (active_seconds - week_seconds), week_seconds)
-       ))), 0) / 60)::integer AS minutes
-FROM consumption
-WHERE answered_at >= sqlc.arg(week_start)::timestamptz;

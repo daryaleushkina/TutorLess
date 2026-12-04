@@ -16,7 +16,7 @@ export function ReadTraining({ id, finishedOnly = false, wide = false, backButto
 }) {
   const { t } = useI18n();
   const { shell } = useShell();
-  const training = useStoredTraining(id);
+  const training = useStoredTraining(id, true, finishedOnly);
   const storage = useTrainingStorage();
   const ready = storage === 'ready' && !training.isPending && Boolean(training.data && (!finishedOnly || training.data.finish));
   useBackButton(shell === 'telegram' && (backButton === true || backButton === 'fallback' && !ready) ? onBack : null);
@@ -25,7 +25,9 @@ export function ReadTraining({ id, finishedOnly = false, wide = false, backButto
       {shell === 'site' && (!backInContent || !ready) && back}
       <TrainingFeedback />
       {storage === 'blocked' ? <TrainingStorageBlocked /> : storage === 'unavailable' ? <StatusScreen title={t.training.training_storage_title} text={t.training.training_storage_message} /> :
-        training.isPending ? <p role="status">{t.home.loading}</p> : !training.data || finishedOnly && !training.data.finish ?
+        training.isPending ? <p role="status">{t.home.loading}</p> : training.offline || training.failed ? <StatusScreen live title={training.offline ? t.home.offlineTitle : t.home.failedTitle}
+          text={training.offline ? t.home.offlineText : t.home.failedText} action={{ label: t.home.retry, onClick: () => void training.refetch() }} /> :
+        !training.data || finishedOnly && !training.data.finish ?
           <StatusScreen title={t.training.training_missing_title} text={t.training.training_missing_message} /> : children(training.data)}
     </div>
   </FocusLayout>;

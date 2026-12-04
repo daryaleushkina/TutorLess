@@ -31,6 +31,6 @@ test('незагруженный раздел — «Нет сети»; повт�
   expect(await page.evaluate(() => document.documentElement.dataset.testDocument)).toBe(documentId);
   fail = false;
   await page.getByRole('button', { name: 'Попробовать снова', exact: true }).click();
-  await expect(page.getByText('Здесь будет точность по разделам, история тренировок и примерный балл.')).toBeVisible();
+  await expect(page.getByText('После первой тренировки здесь появятся точность по\u00a0разделам, слабые темы и\u00a0календарь занятий.')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.dataset.testDocument)).toBe(documentId);
 });

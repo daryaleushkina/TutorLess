@@ -1,0 +1,56 @@
+import { getProgressCalendar, isApiError, type Exam, type ProgressCalendar } from '@greprep/api-client';
+import { useQuery } from '@tanstack/react-query';
+import { useId, useState } from 'react';
+import { ChevronLeftIcon, ChevronRightIcon } from '../../components/icons';
+import { useI18n } from '../../i18n/i18n';
+import { useOnline } from '../../useOnline';
+import styles from '../screens.module.css';
+import { monthBounds, monthGrid, monthTitle, practiceDates, shiftMonth, weekdays } from './progress';
+
+export const calendarKey = (owner: string, exam: Exam, month: string) => ['progress-calendar', owner, exam, month] as const;
+
+/**
+ * Календарь месяца: текущий приходит с экраном (current), прошлые — по стрелке назад до месяца первого ответа.
+ * Сетка строится по месяцу сразу, дни с занятиями отмечаются, когда пришёл ответ: заголовок и стрелки не ждут сеть.
+ */
+export function MonthCalendar({ owner, exam, tz, today, current }: { owner: string; exam: Exam; tz: string; today: Date; current: ProgressCalendar }) {
+  const { t, locale } = useI18n();
+  const online = useOnline();
+  const heading = useId();
+  const [month, setMonth] = useState(current.month);
+  const [moved, setMoved] = useState(false);
+  const other = useQuery({ queryKey: calendarKey(owner, exam, month), queryFn: ({ signal }) => getProgressCalendar({ exam, tz, month }, { signal }), enabled: month !== current.month });
+  const data = month === current.month ? current : other.data;
+  // Месяц первого ответа не меняется от запроса к запросу; свежий ответ главнее, если человек только что начал.
+  const bounds = monthBounds(month, current.month, other.data?.firstMonth ?? current.firstMonth);
+  const offline = !data && (!online || other.fetchStatus === 'paused' || isApiError(other.error) && other.error.kind === 'network');
+  const failed = !data && !offline && other.isError;
+  const title = monthTitle(month, current.month, locale);
+  const summary = data && data.days.length > 0 ? [t.home.days(data.days.length), ...(data.minutes > 0 ? [t.home.duration(data.minutes)] : [])].join(' · ') : '';
+  const go = (step: number, allowed: boolean) => { if (allowed) { setMonth(shiftMonth(month, step)); setMoved(true); } };
+  const names = weekdays(locale);
+  return <section className={styles.progressCard} aria-labelledby={heading}>
+    <div className={styles.progressCalendarHead}>
+      <div><h2 id={heading}>{title}</h2><small>{summary}</small></div>
+      <button type="button" className={styles.progressMonthButton} aria-disabled={!bounds.previous} onClick={() => go(-1, bounds.previous)}
+        aria-label={t.progress.previousMonth(monthTitle(shiftMonth(month, -1), current.month, locale))}><ChevronLeftIcon /></button>
+      <button type="button" className={styles.progressMonthButton} aria-disabled={!bounds.next} onClick={() => go(1, bounds.next)}
+        aria-label={t.progress.nextMonth(monthTitle(shiftMonth(month, 1), current.month, locale))}><ChevronRightIcon /></button>
+    </div>
+    {/* Смена месяца объявляется одной фразой; первый показ экрана — нет: заголовок и так прочитан. */}
+    <p className="visually-hidden" role="status">{moved && data ? [title, summary || t.progress.noPracticeDays].join(': ') : ''}</p>
+    <table className={styles.progressMonth} aria-busy={!data && !offline && !failed}>
+      <caption className="visually-hidden">{data ? data.days.length ? t.progress.practiceDays(practiceDates(month, data.days, locale)) : t.progress.noPracticeDays : title}</caption>
+      <thead><tr>{names.map((name) => <th key={name.long} scope="col"><span aria-hidden="true">{name.short}</span><span className="visually-hidden">{name.long}</span></th>)}</tr></thead>
+      <tbody>{monthGrid(month, data?.days ?? [], today).map((week, index) => <tr key={`${month}-${index}`}>
+        {week.map((day, weekday) => day ? <td key={day.day} aria-current={day.today ? 'date' : undefined}>
+          <span className={styles.progressDay} data-practiced={day.practiced || undefined} data-future={day.future || undefined}>
+            <span className="visually-hidden">{day.practiced ? `${day.day}, ${t.progress.practiced}` : day.day}</span>
+          </span>
+        </td> : <td key={`empty-${weekday}`}><span className={styles.progressDay} data-blank /></td>)}
+      </tr>)}</tbody>
+    </table>
+    {(offline || failed) && <p className={styles.progressInline} role="status">{offline ? t.progress.monthOffline : t.progress.monthFailed}
+      {failed && <button type="button" onClick={() => void other.refetch()}>{t.home.retry}</button>}</p>}
+  </section>;
+}

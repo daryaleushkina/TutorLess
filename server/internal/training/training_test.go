@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestExamOf(t *testing.T) {
@@ -91,6 +92,33 @@ func TestTimedCountLimits(t *testing.T) {
 	}
 	if got := TimeLimitSeconds(Quant, TimedCount); got != 21*60 {
 		t.Errorf("quant timed limit = %d, want %d", got, 21*60)
+	}
+}
+
+func TestResumable(t *testing.T) {
+	start := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	limit := 105
+	finished := start.Add(time.Minute)
+	for _, tc := range []struct {
+		name     string
+		mode     Mode
+		finished *time.Time
+		limit    *int
+		now      time.Time
+		want     bool
+	}{
+		{"practice_days_later", Practice, nil, nil, start.AddDate(0, 0, 30), true},
+		{"practice_finished", Practice, &finished, nil, start.Add(2 * time.Minute), false},
+		{"check_within_limit", Check, nil, &limit, start.Add(104 * time.Second), true},
+		// Лимит вышел ровно сейчас: секунды на ответ не осталось.
+		{"check_at_limit", Check, nil, &limit, start.Add(105 * time.Second), false},
+		{"check_after_limit", Check, nil, &limit, start.Add(time.Hour), false},
+		{"check_without_limit", Check, nil, nil, start.Add(time.Hour), true},
+		{"check_finished", Check, &finished, &limit, start.Add(time.Second), false},
+	} {
+		if got := Resumable(tc.mode, start, tc.finished, tc.limit, tc.now); got != tc.want {
+			t.Errorf("%s: Resumable = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
 

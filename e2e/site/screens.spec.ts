@@ -1,6 +1,7 @@
 // Каждый экран сайта на ширине своего проекта: вёрстка и эталонный снимок (AGENTS.md, «Тесты»).
 import { schemas } from '../../packages/api-client/src';
 import { checkScreen, expect, navLink, test } from '../fixtures';
+import { openProgress, progressMasks, progressNumbers, seedProgress } from '../progress';
 
 // Имя аккаунта стенда уникально для изоляции; на эталонах отображаем одно синтетическое имя.
 test.beforeEach(async ({ page }) => {
@@ -36,7 +37,7 @@ test('главная T2, пустые вкладки и настройки', asy
   await expect(page.getByText('Здесь будут пробные экзамены GRE и эссе с оценкой.')).toBeVisible();
   await checkScreen(page, 'exam');
   await navLink(page, 'Прогресс').click();
-  await expect(page.getByText('Здесь будет точность по разделам, история тренировок и примерный балл.')).toBeVisible();
+  await expect(page.getByText('После первой тренировки здесь появятся точность по\u00a0разделам, слабые темы и\u00a0календарь занятий.')).toBeVisible();
   await checkScreen(page, 'progress');
   await page.goto('/settings');
   await expect(page.getByRole('button', { name: 'Выйти' })).toBeVisible();
@@ -122,3 +123,10 @@ test('словарь: список, пустой поиск и карточка'
 
 import { figureScreens } from '../figures';
 test('R12: bar, line, table и широкая таблица', async ({ site }) => { await figureScreens(site); });
+
+test('«Прогресс» G1 с данными', async ({ site: page, me }) => {
+  await seedProgress(me);
+  await openProgress(page);
+  await checkScreen(page, 'progress-data', { mask: progressMasks(page) });
+  await progressNumbers(page);
+});

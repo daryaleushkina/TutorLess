@@ -98,6 +98,11 @@ describe('все строки-функции отвечают текстом н�
     'home.approxShort': t.home.approxShort(3),
     'navigation.examSwitch': t.navigation.examSwitch('GRE'),
     'settings.version': t.settings.version('X'),
+    'progress.percent': t.progress.percent(68), 'progress.delta': t.progress.delta(-3), 'progress.sectionTypes': t.progress.sectionTypes('Verbal'),
+    'progress.weakest': t.progress.weakest('Inference'), 'progress.weakNote': t.progress.weakNote(52),
+    'progress.previousMonth': t.progress.previousMonth('ноябрь'), 'progress.nextMonth': t.progress.nextMonth('январь'),
+    'progress.practiceDays': t.progress.practiceDays('1, 3'), 'progress.today': t.progress.today('14:20'),
+    'progress.unfinished': t.progress.unfinished(4, 10), 'progress.result': t.progress.result(8, 10),
   });
   for (const locale of ['ru', 'en'] as const) it(locale, () => {
     const out = samples(dictionaries[locale]);
@@ -107,6 +112,15 @@ describe('все строки-функции отвечают текстом н�
 });
 
 it('длительность недели — часы и минуты без потери времени', () => { expect(dictionaries.ru.home.duration(18)).toBe('18 мин'); expect(dictionaries.ru.home.duration(130)).toBe('2 ч 10 мин'); expect(dictionaries.en.home.duration(18)).toBe('18 min'); expect(dictionaries.en.home.duration(130)).toBe('2 hr 10 min'); });
+it('ровные часы — без «0 мин»', () => { expect(dictionaries.ru.home.duration(120)).toBe('2 ч'); expect(dictionaries.en.home.duration(60)).toBe('1 hr'); });
+
+it('изменение точности: знак всегда, ноль — словами, проценты не отрываются от числа', () => {
+  expect(dictionaries.ru.progress.delta(6)).toBe('+6\u00a0% за\u00a02\u00a0недели');
+  expect(dictionaries.ru.progress.delta(-3)).toBe('−3\u00a0% за\u00a02\u00a0недели');
+  expect(dictionaries.ru.progress.delta(0)).toBe('без изменений за\u00a02\u00a0недели');
+  expect(dictionaries.en.progress.delta(6)).toBe('+6% in 2\u00a0weeks');
+  expect(dictionaries.en.progress.delta(-3)).toBe('−3% in 2\u00a0weeks');
+});
 
 it('числа в конструкторе склоняются на обоих языках', () => {
   expect(dictionaries.ru.training.topics_available(1, false)).toBe('Подходит 1 задание');

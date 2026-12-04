@@ -73,6 +73,32 @@ func (s *AnswerBatch) SetAnswers(val []GivenAnswer) {
 	s.Answers = val
 }
 
+// Ref: #/components/schemas/AnswerCounts
+type AnswerCounts struct {
+	Total   int `json:"total"`
+	Correct int `json:"correct"`
+}
+
+// GetTotal returns the value of Total.
+func (s *AnswerCounts) GetTotal() int {
+	return s.Total
+}
+
+// GetCorrect returns the value of Correct.
+func (s *AnswerCounts) GetCorrect() int {
+	return s.Correct
+}
+
+// SetTotal sets the value of Total.
+func (s *AnswerCounts) SetTotal(val int) {
+	s.Total = val
+}
+
+// SetCorrect sets the value of Correct.
+func (s *AnswerCounts) SetCorrect(val int) {
+	s.Correct = val
+}
+
 // Ref: #/components/schemas/AuthorizationCodeSignIn
 type AuthorizationCodeSignIn struct {
 	Provider IdentityProvider `json:"provider"`
@@ -1420,6 +1446,8 @@ func (s *LocalizedText) SetEn(val string) {
 	s.En = val
 }
 
+type Month string
+
 // NewNilActiveExam returns new NilActiveExam with value set to v.
 func NewNilActiveExam(v ActiveExam) NilActiveExam {
 	return NilActiveExam{
@@ -1510,6 +1538,51 @@ func (o NilLastTraining) Or(d LastTraining) LastTraining {
 	return d
 }
 
+// NewNilString returns new NilString with value set to v.
+func NewNilString(v string) NilString {
+	return NilString{
+		Value: v,
+	}
+}
+
+// NilString is nullable string.
+type NilString struct {
+	Value string
+	Null  bool
+}
+
+// SetTo sets value to v.
+func (o *NilString) SetTo(v string) {
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o NilString) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *NilString) SetToNull() {
+	o.Null = true
+	var v string
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o NilString) Get() (v string, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o NilString) Or(d string) string {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
 // NewNilWeakSpot returns new NilWeakSpot with value set to v.
 func NewNilWeakSpot(v WeakSpot) NilWeakSpot {
 	return NilWeakSpot{
@@ -1549,6 +1622,51 @@ func (o NilWeakSpot) Get() (v WeakSpot, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o NilWeakSpot) Or(d WeakSpot) WeakSpot {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewNilWeakTopic returns new NilWeakTopic with value set to v.
+func NewNilWeakTopic(v WeakTopic) NilWeakTopic {
+	return NilWeakTopic{
+		Value: v,
+	}
+}
+
+// NilWeakTopic is nullable WeakTopic.
+type NilWeakTopic struct {
+	Value WeakTopic
+	Null  bool
+}
+
+// SetTo sets value to v.
+func (o *NilWeakTopic) SetTo(v WeakTopic) {
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o NilWeakTopic) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *NilWeakTopic) SetToNull() {
+	o.Null = true
+	var v WeakTopic
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o NilWeakTopic) Get() (v WeakTopic, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o NilWeakTopic) Or(d WeakTopic) WeakTopic {
 	if v, ok := o.Get(); ok {
 		return v
 	}
@@ -2264,6 +2382,52 @@ func (o OptRole) Or(d Role) Role {
 	return d
 }
 
+// NewOptSection returns new OptSection with value set to v.
+func NewOptSection(v Section) OptSection {
+	return OptSection{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptSection is optional Section.
+type OptSection struct {
+	Value Section
+	Set   bool
+}
+
+// IsSet returns true if OptSection was set.
+func (o OptSection) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptSection) Reset() {
+	var v Section
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptSection) SetTo(v Section) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptSection) Get() (v Section, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptSection) Or(d Section) Section {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
 // NewOptString returns new OptString with value set to v.
 func NewOptString(v string) OptString {
 	return OptString{
@@ -2509,6 +2673,257 @@ func (s *PassageSentence) SetID(val string) {
 // SetText sets the value of Text.
 func (s *PassageSentence) SetText(val string) {
 	s.Text = val
+}
+
+// Ref: #/components/schemas/Progress
+type Progress struct {
+	// Все разделы экзамена в порядке справочника, как
+	// Home.sections; без ответов — нули. Точность — correct / total за всё
+	// время, то же число, что на главной.
+	Sections []ProgressSection `json:"sections"`
+	// Точность по типам заданий за всё время — только типы с
+	// ответами. Порядок — раздел по справочнику, затем тип в
+	// порядке перечисления QuestionType.
+	Types     []ProgressType `json:"types"`
+	WeakTopic NilWeakTopic   `json:"weakTopic"`
+}
+
+// GetSections returns the value of Sections.
+func (s *Progress) GetSections() []ProgressSection {
+	return s.Sections
+}
+
+// GetTypes returns the value of Types.
+func (s *Progress) GetTypes() []ProgressType {
+	return s.Types
+}
+
+// GetWeakTopic returns the value of WeakTopic.
+func (s *Progress) GetWeakTopic() NilWeakTopic {
+	return s.WeakTopic
+}
+
+// SetSections sets the value of Sections.
+func (s *Progress) SetSections(val []ProgressSection) {
+	s.Sections = val
+}
+
+// SetTypes sets the value of Types.
+func (s *Progress) SetTypes(val []ProgressType) {
+	s.Types = val
+}
+
+// SetWeakTopic sets the value of WeakTopic.
+func (s *Progress) SetWeakTopic(val NilWeakTopic) {
+	s.WeakTopic = val
+}
+
+// Ref: #/components/schemas/ProgressCalendar
+type ProgressCalendar struct {
+	Month Month `json:"month"`
+	// Числа месяца с хотя бы одним ответом в tz, по
+	// возрастанию.
+	Days []int `json:"days"`
+	// Время занятий за месяц по правилам WeekStats.minutes:
+	// интервалы между ответами до 300 секунд, лимит сессии,
+	// только часть интервала внутри месяца; floor(секунды / 60).
+	Minutes int `json:"minutes"`
+	// Месяц первого ответа в tz — дальше назад листать
+	// нечего; ответов нет — null.
+	FirstMonth NilString `json:"firstMonth"`
+}
+
+// GetMonth returns the value of Month.
+func (s *ProgressCalendar) GetMonth() Month {
+	return s.Month
+}
+
+// GetDays returns the value of Days.
+func (s *ProgressCalendar) GetDays() []int {
+	return s.Days
+}
+
+// GetMinutes returns the value of Minutes.
+func (s *ProgressCalendar) GetMinutes() int {
+	return s.Minutes
+}
+
+// GetFirstMonth returns the value of FirstMonth.
+func (s *ProgressCalendar) GetFirstMonth() NilString {
+	return s.FirstMonth
+}
+
+// SetMonth sets the value of Month.
+func (s *ProgressCalendar) SetMonth(val Month) {
+	s.Month = val
+}
+
+// SetDays sets the value of Days.
+func (s *ProgressCalendar) SetDays(val []int) {
+	s.Days = val
+}
+
+// SetMinutes sets the value of Minutes.
+func (s *ProgressCalendar) SetMinutes(val int) {
+	s.Minutes = val
+}
+
+// SetFirstMonth sets the value of FirstMonth.
+func (s *ProgressCalendar) SetFirstMonth(val NilString) {
+	s.FirstMonth = val
+}
+
+// Ref: #/components/schemas/ProgressSection
+type ProgressSection struct {
+	Section Section `json:"section"`
+	Total   int     `json:"total"`
+	Correct int     `json:"correct"`
+	// То же за всё время, но только ответы с answeredAt не позже
+	// «сейчас − 14 суток»: изменение «за 2 недели» — точность
+	// сейчас минус точность тогда. before.total = 0 — изменения нет.
+	Before AnswerCounts `json:"before"`
+	// Точность за всё время на конец каждой из последних
+	// восьми календарных недель в tz (понедельник 00:00 —
+	// следующий понедельник 00:00, с переходами часов), от
+	// старой к текущей; у текущей недели — на «сейчас».
+	// Неделя без ответов до её конца — нули.
+	Weeks []ProgressWeek `json:"weeks"`
+}
+
+// GetSection returns the value of Section.
+func (s *ProgressSection) GetSection() Section {
+	return s.Section
+}
+
+// GetTotal returns the value of Total.
+func (s *ProgressSection) GetTotal() int {
+	return s.Total
+}
+
+// GetCorrect returns the value of Correct.
+func (s *ProgressSection) GetCorrect() int {
+	return s.Correct
+}
+
+// GetBefore returns the value of Before.
+func (s *ProgressSection) GetBefore() AnswerCounts {
+	return s.Before
+}
+
+// GetWeeks returns the value of Weeks.
+func (s *ProgressSection) GetWeeks() []ProgressWeek {
+	return s.Weeks
+}
+
+// SetSection sets the value of Section.
+func (s *ProgressSection) SetSection(val Section) {
+	s.Section = val
+}
+
+// SetTotal sets the value of Total.
+func (s *ProgressSection) SetTotal(val int) {
+	s.Total = val
+}
+
+// SetCorrect sets the value of Correct.
+func (s *ProgressSection) SetCorrect(val int) {
+	s.Correct = val
+}
+
+// SetBefore sets the value of Before.
+func (s *ProgressSection) SetBefore(val AnswerCounts) {
+	s.Before = val
+}
+
+// SetWeeks sets the value of Weeks.
+func (s *ProgressSection) SetWeeks(val []ProgressWeek) {
+	s.Weeks = val
+}
+
+// Ref: #/components/schemas/ProgressType
+type ProgressType struct {
+	Section      Section      `json:"section"`
+	QuestionType QuestionType `json:"questionType"`
+	Total        int          `json:"total"`
+	Correct      int          `json:"correct"`
+}
+
+// GetSection returns the value of Section.
+func (s *ProgressType) GetSection() Section {
+	return s.Section
+}
+
+// GetQuestionType returns the value of QuestionType.
+func (s *ProgressType) GetQuestionType() QuestionType {
+	return s.QuestionType
+}
+
+// GetTotal returns the value of Total.
+func (s *ProgressType) GetTotal() int {
+	return s.Total
+}
+
+// GetCorrect returns the value of Correct.
+func (s *ProgressType) GetCorrect() int {
+	return s.Correct
+}
+
+// SetSection sets the value of Section.
+func (s *ProgressType) SetSection(val Section) {
+	s.Section = val
+}
+
+// SetQuestionType sets the value of QuestionType.
+func (s *ProgressType) SetQuestionType(val QuestionType) {
+	s.QuestionType = val
+}
+
+// SetTotal sets the value of Total.
+func (s *ProgressType) SetTotal(val int) {
+	s.Total = val
+}
+
+// SetCorrect sets the value of Correct.
+func (s *ProgressType) SetCorrect(val int) {
+	s.Correct = val
+}
+
+// Ref: #/components/schemas/ProgressWeek
+type ProgressWeek struct {
+	// Понедельник недели — местная дата в tz.
+	Start   time.Time `json:"start"`
+	Total   int       `json:"total"`
+	Correct int       `json:"correct"`
+}
+
+// GetStart returns the value of Start.
+func (s *ProgressWeek) GetStart() time.Time {
+	return s.Start
+}
+
+// GetTotal returns the value of Total.
+func (s *ProgressWeek) GetTotal() int {
+	return s.Total
+}
+
+// GetCorrect returns the value of Correct.
+func (s *ProgressWeek) GetCorrect() int {
+	return s.Correct
+}
+
+// SetStart sets the value of Start.
+func (s *ProgressWeek) SetStart(val time.Time) {
+	s.Start = val
+}
+
+// SetTotal sets the value of Total.
+func (s *ProgressWeek) SetTotal(val int) {
+	s.Total = val
+}
+
+// SetCorrect sets the value of Correct.
+func (s *ProgressWeek) SetCorrect(val int) {
+	s.Correct = val
 }
 
 // Ref: #/components/schemas/Question
@@ -3579,6 +3994,163 @@ func (s *TrainingFinish) SetTimedOut(val bool) {
 	s.TimedOut = val
 }
 
+// Ref: #/components/schemas/TrainingHistory
+type TrainingHistory struct {
+	Items []TrainingHistoryItem `json:"items"`
+	// Курсор следующей страницы; null — это последняя.
+	Next NilString `json:"next"`
+}
+
+// GetItems returns the value of Items.
+func (s *TrainingHistory) GetItems() []TrainingHistoryItem {
+	return s.Items
+}
+
+// GetNext returns the value of Next.
+func (s *TrainingHistory) GetNext() NilString {
+	return s.Next
+}
+
+// SetItems sets the value of Items.
+func (s *TrainingHistory) SetItems(val []TrainingHistoryItem) {
+	s.Items = val
+}
+
+// SetNext sets the value of Next.
+func (s *TrainingHistory) SetNext(val NilString) {
+	s.Next = val
+}
+
+// Ref: #/components/schemas/TrainingHistoryItem
+type TrainingHistoryItem struct {
+	ID            uuid.UUID      `json:"id"`
+	Section       Section        `json:"section"`
+	QuestionTypes []QuestionType `json:"questionTypes"`
+	Mode          TrainingMode   `json:"mode"`
+	StartedAt     time.Time      `json:"startedAt"`
+	// Нет — тренировка не закончена.
+	FinishedAt OptDateTime `json:"finishedAt"`
+	// Только у законченной — как TrainingSummary.durationSeconds.
+	DurationSeconds OptInt `json:"durationSeconds"`
+	Size            int    `json:"size"`
+	// Позиции с answeredAt.
+	Answered int `json:"answered"`
+	Correct  int `json:"correct"`
+	// Не закончена и её можно продолжить: «Практика» —
+	// всегда, «Проверка» — пока не вышел timeLimitSeconds от startedAt.
+	Resumable bool `json:"resumable"`
+}
+
+// GetID returns the value of ID.
+func (s *TrainingHistoryItem) GetID() uuid.UUID {
+	return s.ID
+}
+
+// GetSection returns the value of Section.
+func (s *TrainingHistoryItem) GetSection() Section {
+	return s.Section
+}
+
+// GetQuestionTypes returns the value of QuestionTypes.
+func (s *TrainingHistoryItem) GetQuestionTypes() []QuestionType {
+	return s.QuestionTypes
+}
+
+// GetMode returns the value of Mode.
+func (s *TrainingHistoryItem) GetMode() TrainingMode {
+	return s.Mode
+}
+
+// GetStartedAt returns the value of StartedAt.
+func (s *TrainingHistoryItem) GetStartedAt() time.Time {
+	return s.StartedAt
+}
+
+// GetFinishedAt returns the value of FinishedAt.
+func (s *TrainingHistoryItem) GetFinishedAt() OptDateTime {
+	return s.FinishedAt
+}
+
+// GetDurationSeconds returns the value of DurationSeconds.
+func (s *TrainingHistoryItem) GetDurationSeconds() OptInt {
+	return s.DurationSeconds
+}
+
+// GetSize returns the value of Size.
+func (s *TrainingHistoryItem) GetSize() int {
+	return s.Size
+}
+
+// GetAnswered returns the value of Answered.
+func (s *TrainingHistoryItem) GetAnswered() int {
+	return s.Answered
+}
+
+// GetCorrect returns the value of Correct.
+func (s *TrainingHistoryItem) GetCorrect() int {
+	return s.Correct
+}
+
+// GetResumable returns the value of Resumable.
+func (s *TrainingHistoryItem) GetResumable() bool {
+	return s.Resumable
+}
+
+// SetID sets the value of ID.
+func (s *TrainingHistoryItem) SetID(val uuid.UUID) {
+	s.ID = val
+}
+
+// SetSection sets the value of Section.
+func (s *TrainingHistoryItem) SetSection(val Section) {
+	s.Section = val
+}
+
+// SetQuestionTypes sets the value of QuestionTypes.
+func (s *TrainingHistoryItem) SetQuestionTypes(val []QuestionType) {
+	s.QuestionTypes = val
+}
+
+// SetMode sets the value of Mode.
+func (s *TrainingHistoryItem) SetMode(val TrainingMode) {
+	s.Mode = val
+}
+
+// SetStartedAt sets the value of StartedAt.
+func (s *TrainingHistoryItem) SetStartedAt(val time.Time) {
+	s.StartedAt = val
+}
+
+// SetFinishedAt sets the value of FinishedAt.
+func (s *TrainingHistoryItem) SetFinishedAt(val OptDateTime) {
+	s.FinishedAt = val
+}
+
+// SetDurationSeconds sets the value of DurationSeconds.
+func (s *TrainingHistoryItem) SetDurationSeconds(val OptInt) {
+	s.DurationSeconds = val
+}
+
+// SetSize sets the value of Size.
+func (s *TrainingHistoryItem) SetSize(val int) {
+	s.Size = val
+}
+
+// SetAnswered sets the value of Answered.
+func (s *TrainingHistoryItem) SetAnswered(val int) {
+	s.Answered = val
+}
+
+// SetCorrect sets the value of Correct.
+func (s *TrainingHistoryItem) SetCorrect(val int) {
+	s.Correct = val
+}
+
+// SetResumable sets the value of Resumable.
+func (s *TrainingHistoryItem) SetResumable(val bool) {
+	s.Resumable = val
+}
+
 // Ref: #/components/schemas/TrainingItem
 type TrainingItem struct {
 	Position int            `json:"position"`
@@ -3851,9 +4423,14 @@ type TrainingSession struct {
 	QuestionTypes []QuestionType `json:"questionTypes"`
 	StartedAt     time.Time      `json:"startedAt"`
 	// Только у «Проверки» — темп секции экзамена.
-	TimeLimitSeconds OptInt         `json:"timeLimitSeconds"`
-	FinishedAt       OptDateTime    `json:"finishedAt"`
-	Items            []TrainingItem `json:"items"`
+	TimeLimitSeconds OptInt      `json:"timeLimitSeconds"`
+	FinishedAt       OptDateTime `json:"finishedAt"`
+	// Только у законченной: время «Проверки» вышло,
+	// оставшиеся вопросы — «не успел». Нужно устройству,
+	// которое открывает чужую законченную сессию из
+	// истории: итог считается так же, как там, где закончили.
+	TimedOut OptBool        `json:"timedOut"`
+	Items    []TrainingItem `json:"items"`
 }
 
 // GetID returns the value of ID.
@@ -3894,6 +4471,11 @@ func (s *TrainingSession) GetTimeLimitSeconds() OptInt {
 // GetFinishedAt returns the value of FinishedAt.
 func (s *TrainingSession) GetFinishedAt() OptDateTime {
 	return s.FinishedAt
+}
+
+// GetTimedOut returns the value of TimedOut.
+func (s *TrainingSession) GetTimedOut() OptBool {
+	return s.TimedOut
 }
 
 // GetItems returns the value of Items.
@@ -3939,6 +4521,11 @@ func (s *TrainingSession) SetTimeLimitSeconds(val OptInt) {
 // SetFinishedAt sets the value of FinishedAt.
 func (s *TrainingSession) SetFinishedAt(val OptDateTime) {
 	s.FinishedAt = val
+}
+
+// SetTimedOut sets the value of TimedOut.
+func (s *TrainingSession) SetTimedOut(val OptBool) {
+	s.TimedOut = val
 }
 
 // SetItems sets the value of Items.
@@ -4248,6 +4835,86 @@ func (s *WeakSpot) SetSection(val Section) {
 
 // SetAccuracy sets the value of Accuracy.
 func (s *WeakSpot) SetAccuracy(val float64) {
+	s.Accuracy = val
+}
+
+// Тема с наименьшей точностью среди тем с минимум 10
+// сохранёнными ответами за скользящие последние 30 суток
+// и точностью строго ниже 70 процентов — пороги WeakSpot
+// главной. Учитываются только формы, которые клиент
+// умеет показывать. При одинаковой точности — тема с
+// меньшим id. Нет кандидата — null.
+// Ref: #/components/schemas/WeakTopic
+type WeakTopic struct {
+	TopicId string        `json:"topicId"`
+	Title   LocalizedText `json:"title"`
+	Section Section       `json:"section"`
+	// Тип, по которому в теме больше всего ответов за те же 30
+	// суток (при равенстве — первый в порядке перечисления),
+	// — с ним «Потренировать» открывает конструктор.
+	QuestionType QuestionType `json:"questionType"`
+	Total        int          `json:"total"`
+	// Процент верных ответов, 100 * correct / total, без округления.
+	Accuracy float64 `json:"accuracy"`
+}
+
+// GetTopicId returns the value of TopicId.
+func (s *WeakTopic) GetTopicId() string {
+	return s.TopicId
+}
+
+// GetTitle returns the value of Title.
+func (s *WeakTopic) GetTitle() LocalizedText {
+	return s.Title
+}
+
+// GetSection returns the value of Section.
+func (s *WeakTopic) GetSection() Section {
+	return s.Section
+}
+
+// GetQuestionType returns the value of QuestionType.
+func (s *WeakTopic) GetQuestionType() QuestionType {
+	return s.QuestionType
+}
+
+// GetTotal returns the value of Total.
+func (s *WeakTopic) GetTotal() int {
+	return s.Total
+}
+
+// GetAccuracy returns the value of Accuracy.
+func (s *WeakTopic) GetAccuracy() float64 {
+	return s.Accuracy
+}
+
+// SetTopicId sets the value of TopicId.
+func (s *WeakTopic) SetTopicId(val string) {
+	s.TopicId = val
+}
+
+// SetTitle sets the value of Title.
+func (s *WeakTopic) SetTitle(val LocalizedText) {
+	s.Title = val
+}
+
+// SetSection sets the value of Section.
+func (s *WeakTopic) SetSection(val Section) {
+	s.Section = val
+}
+
+// SetQuestionType sets the value of QuestionType.
+func (s *WeakTopic) SetQuestionType(val QuestionType) {
+	s.QuestionType = val
+}
+
+// SetTotal sets the value of Total.
+func (s *WeakTopic) SetTotal(val int) {
+	s.Total = val
+}
+
+// SetAccuracy sets the value of Accuracy.
+func (s *WeakTopic) SetAccuracy(val float64) {
 	s.Accuracy = val
 }
 

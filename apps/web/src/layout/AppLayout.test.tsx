@@ -2,7 +2,8 @@ import { page } from 'vitest/browser';
 import { describe, expect, it } from 'vitest';
 import { fakeServer, json, renderApp, OPTIONS, user } from '../test/app';
 
-const signedIn = { 'GET /api/words': () => json({ words: [] }), 'GET /api/me': () => json(user()), 'GET /api/trainings/options': () => json(OPTIONS) };
+const signedIn = { 'GET /api/words': () => json({ words: [] }), 'GET /api/me': () => json(user()), 'GET /api/trainings/options': () => json(OPTIONS),
+  'GET /api/progress': () => json({ sections: [], types: [], weakTopic: null }) };
 
 describe('разделы', () => {
   it.each([
@@ -35,7 +36,7 @@ describe('разделы', () => {
     await tabs.getByRole('link', { name: 'Экзамен' }).click();
     await expect.element(screen.getByText('Здесь будут пробные экзамены GRE и эссе с оценкой.')).toBeVisible();
     await tabs.getByRole('link', { name: 'Прогресс' }).click();
-    await expect.element(screen.getByText('Здесь будет точность по разделам, история тренировок и примерный балл.')).toBeVisible();
+    await expect.element(screen.getByText('После первой тренировки здесь появятся точность по разделам, слабые темы и календарь занятий.')).toBeVisible();
     await screen.getByRole('link', { name: 'Профиль' }).last().click();
     await expect.poll(() => router.state.location.pathname).toBe('/settings');
     // Скрытая панель выпадает из дерева доступности — её больше не найти по роли.

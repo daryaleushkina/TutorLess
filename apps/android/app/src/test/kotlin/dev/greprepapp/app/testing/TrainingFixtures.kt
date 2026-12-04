@@ -9,6 +9,8 @@ import dev.greprepapp.api.models.Home
 import dev.greprepapp.api.models.LocalizedText
 import dev.greprepapp.api.models.OptionExplanation
 import dev.greprepapp.api.models.OptionGroup
+import dev.greprepapp.api.models.Progress
+import dev.greprepapp.api.models.ProgressCalendar
 import dev.greprepapp.api.models.Question
 import dev.greprepapp.api.models.QuestionOption
 import dev.greprepapp.api.models.QuestionReport
@@ -16,6 +18,7 @@ import dev.greprepapp.api.models.QuestionType
 import dev.greprepapp.api.models.Section
 import dev.greprepapp.api.models.SectionStats
 import dev.greprepapp.api.models.TrainingFinish
+import dev.greprepapp.api.models.TrainingHistory
 import dev.greprepapp.api.models.TrainingItem
 import dev.greprepapp.api.models.TrainingMode
 import dev.greprepapp.api.models.TrainingOptions
@@ -319,6 +322,26 @@ class FakeTrainingsApi : TrainingsApi {
         homeGate?.await()
         return home.toResponse()
     }
+
+    // «Прогресса» на Android пока нет (веб — первым, решение Даши 17.11.2026): вызов — ошибка теста, а не тихий ответ.
+    override suspend fun getProgress(
+        exam: dev.greprepapp.api.models.Exam,
+        tz: String,
+        types: List<QuestionType>,
+    ): Response<Progress> = error("Android does not call getProgress yet")
+
+    override suspend fun getProgressCalendar(
+        exam: dev.greprepapp.api.models.Exam,
+        tz: String,
+        month: String,
+    ): Response<ProgressCalendar> = error("Android does not call getProgressCalendar yet")
+
+    override suspend fun getTrainingHistory(
+        exam: dev.greprepapp.api.models.Exam,
+        section: Section?,
+        limit: Int?,
+        cursor: String?,
+    ): Response<TrainingHistory> = error("Android does not call getTrainingHistory yet")
 
     override suspend fun getTrainingOptions(
         exam: dev.greprepapp.api.models.Exam,

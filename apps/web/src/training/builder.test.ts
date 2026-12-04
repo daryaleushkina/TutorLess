@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { trainingOptions } from '../test/training';
-import { available, defaultForm, formOf, initialBuilder, minutes, presetsOf, requestOf, toggleTopic, updateOptions } from './builder';
+import { available, defaultForm, formOf, initialBuilder, minutes, presetsOf, requestOf, toggleTopic, topicsOf, updateOptions } from './builder';
 
 const options = trainingOptions();
 describe('конструктор — поведение Android', () => {
@@ -40,6 +40,17 @@ describe('конструктор — поведение Android', () => {
     expect(initialBuilder(withLast)).toMatchObject({ preset: 0, form: { type: 'multiple_choice', countText: '7', topicIds: ['cause'], difficulty: 'hard' } });
     expect(initialBuilder(withLast, 'verbal', 'sentence_equivalence')).toMatchObject({ preset: undefined, form: { type: 'sentence_equivalence' } });
     expect(requestOf(initialBuilder(withLast), 'gre')).toEqual(withLast.presets[0]?.request);
+  });
+  test('тема из «Прогресса» выбирается одна; темы нет у выбранного типа — молча все темы', () => {
+    const withLast = trainingOptions({ presets: [{ kind: 'last', request: { exam: 'gre', section: 'quant', questionTypes: ['multiple_choice'], count: 7, mode: 'practice' } }] });
+    const chosen = initialBuilder(withLast, 'verbal', 'sentence_equivalence', 'cause');
+    expect(chosen).toMatchObject({ preset: undefined, form: { section: 'verbal', type: 'sentence_equivalence', topicIds: ['cause'] } });
+    expect(requestOf(chosen, 'gre')).toMatchObject({ section: 'verbal', questionTypes: ['sentence_equivalence'], topicIds: ['cause'] });
+    expect(initialBuilder(options, 'verbal', 'sentence_equivalence', 'deleted').form.topicIds).toBeUndefined();
+    const otherType = trainingOptions({ types: options.types.map((type) => type.questionType === 'text_completion' ? { ...type, topics: type.topics.filter((topic) => topic.id !== 'cause') } : type) });
+    expect(initialBuilder(otherType, 'verbal', 'text_completion', 'cause').form).toMatchObject({ type: 'text_completion', topicIds: undefined });
+    // Без раздела адрес ведёт к прошлому набору — тема из адреса его не меняет.
+    expect(initialBuilder(withLast, undefined, undefined, 'cause')).toMatchObject({ preset: 0, form: { topicIds: undefined } });
   });
   test('пустые типы и тип, которого сервер не прислал', () => {
     expect(defaultForm(trainingOptions({ types: [] }), 'quant').type).toBe('quantitative_comparison');
@@ -106,4 +117,28 @@ test('восстановленный смешанный набор очищае�
   expect(state.form.difficulty).toBeUndefined();
   expect(requestOf(state, 'gre')).not.toHaveProperty('difficulty');
   expect(original.difficulty).toBe('hard');
+});
+
+test('тип есть в обоих разделах: темы и доступность — от пары «раздел + тип», «Потренировать» тему Verbal не блокирует', () => {
+  const quant = { questionType: 'multiple_choice', section: 'quant', paceSeconds: 105,
+    topics: [{ id: 'percents', title: { ru: 'Проценты', en: 'Percents' }, available: { easy: 3, medium: 0, hard: 0 } }] } as const;
+  const verbal = { questionType: 'multiple_choice', section: 'verbal', paceSeconds: 90,
+    topics: [{ id: 'inference', title: { ru: 'Вывод', en: 'Inference' }, available: { easy: 0, medium: 4, hard: 0 } }] } as const;
+  // Каталог отдаёт Quant первым — как сервер для общего типа.
+  const options = trainingOptions({ presets: [], types: [{ ...quant, topics: [...quant.topics] }, { ...verbal, topics: [...verbal.topics] }] });
+  const state = initialBuilder(options, 'verbal', 'multiple_choice', 'inference');
+  expect(state.form).toMatchObject({ section: 'verbal', type: 'multiple_choice', topicIds: ['inference'] });
+  expect(topicsOf(state).map((topic) => topic.id)).toEqual(['inference']);
+  expect(available(state)).toBe(4);
+  expect(requestOf(state, 'gre')).toMatchObject({ section: 'verbal', questionTypes: ['multiple_choice'], topicIds: ['inference'], count: 4 });
+  // Тема Quant для Verbal — чужая: открываются все темы раздела.
+  expect(initialBuilder(options, 'verbal', 'multiple_choice', 'percents').form.topicIds).toBeUndefined();
+  expect(updateOptions(state, { ...options, types: [...options.types] }).form.topicIds).toEqual(['inference']);
+});
+
+test('оценка времени — по темпу своего раздела: Multiple Choice в Verbal — 90 с, в Quant — 105 с', () => {
+  const entry = (section: 'verbal' | 'quant', paceSeconds: number) => ({ questionType: 'multiple_choice' as const, section, paceSeconds, topics: [] });
+  const options = trainingOptions({ presets: [], types: [entry('quant', 105), entry('verbal', 90)] });
+  expect(minutes(options, { exam: 'gre', section: 'verbal', questionTypes: ['multiple_choice'], count: 10, mode: 'practice' })).toBe(15);
+  expect(minutes(options, { exam: 'gre', section: 'quant', questionTypes: ['multiple_choice'], count: 10, mode: 'practice' })).toBe(18);
 });
