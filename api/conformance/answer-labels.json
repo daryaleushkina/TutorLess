@@ -19,7 +19,10 @@
     { "name": "variable_factorial_stays", "text": "n!", "ru": "n!", "en": "n!" },
     { "name": "expression_factorial_stays", "text": "(n + 1)!", "ru": "«(n + 1)!»", "en": "“(n + 1)!”" },
     { "name": "formula_with_letters_keeps_factorial", "text": "x = 2n!", "ru": "«x = 2n!»", "en": "“x = 2n!”" },
-    { "name": "formula_period_is_dropped", "text": "x < 4.", "ru": "«x < 4»", "en": "“x < 4”" }
+    { "name": "formula_period_is_dropped", "text": "x < 4.", "ru": "«x < 4»", "en": "“x < 4”" },
+    { "name": "repeating_decimal_keeps_ellipsis", "text": "0.333…", "ru": "0.333…", "en": "0.333…" },
+    { "name": "repeating_decimal_keeps_dots", "text": "0.333...", "ru": "0.333...", "en": "0.333..." },
+    { "name": "sequence_keeps_ellipsis", "text": "1, 2, 3, …", "ru": "«1, 2, 3, …»", "en": "“1, 2, 3, …”" }
   ],
   "lists": [
     { "name": "one_word", "items": ["equivocal"], "ru": "equivocal", "en": "equivocal" },

@@ -330,6 +330,21 @@ test('длинные единицы на узком экране перенос�
   expect(field.right).toBeLessThanOrEqual(box.right + 0.5);
 });
 
+test('экран 320 px: вопрос с длинными единицами не шире экрана (#45)', async () => {
+  await page.viewport(320, 700);
+  const q = { ...numeric(), numericEntry: { format: 'number', unitBefore: 'USD', unitAfter: 'per square meter' } } satisfies Question;
+  const { screen } = await boot([q]);
+  const field = screen.getByRole('textbox', { name: 'Ответ', exact: true });
+  await expect.element(field).toBeVisible();
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320);
+  expect(field.element().getBoundingClientRect().width).toBeGreaterThanOrEqual(128);
+  for (const text of ['USD', 'per square meter']) {
+    const unit = screen.getByText(text, { exact: true }).element().getBoundingClientRect();
+    expect(unit.right).toBeLessThanOrEqual(320);
+    expect(unit.width).toBeGreaterThan(20);
+  }
+});
+
 test('русский разбор выводит десятичный ответ с запятой', async () => {
   const { screen } = await boot([numeric()]);
   await screen.getByRole('textbox', { name: 'Ответ', exact: true }).fill('22,5');

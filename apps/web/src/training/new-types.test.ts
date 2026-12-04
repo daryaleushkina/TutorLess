@@ -60,6 +60,10 @@ describe('числовой ключ в разборе использует то 
       expect(answerKeyMissing(broken)).toBe(true);
     }
     expect(answerKeyMissing({ ...q, questionType: 'multiple_choice' })).toBe(false);
+    // Годность — по исходному ключу: округление до 12 знаков удлиняет запись сверх предела ввода, но ключ цел.
+    const long = { ...q, numericEntry: { format: 'number' as const, decimalPlaces: 12 }, numericAnswer: { number: '9'.repeat(128) } };
+    expect(numericKey(long)).toEqual({ number: `${'9'.repeat(128)}.${'0'.repeat(12)}` });
+    expect(answerKeyMissing(long)).toBe(false);
   });
   test('повреждённое задание не превращается в числовой ответ', () => {
     const q = fixture.answers.find((c) => c.question.questionType === 'numeric_entry')!.question;

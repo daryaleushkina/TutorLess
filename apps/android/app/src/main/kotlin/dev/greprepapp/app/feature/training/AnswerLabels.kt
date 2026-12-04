@@ -8,14 +8,16 @@ import dev.greprepapp.api.models.NumericEntry
  */
 internal object AnswerLabels {
     private val proseEnd = Regex("[.!?…\\s]+$")
-    private val formulaEnd = Regex("[.?…\\s]+$")
+    private val formulaEnd = Regex("(?<![.…])[.?]+$")
+    private val formulaEllipsis = Regex("(\\.\\.\\.|…)$")
     private val word = Regex("\\p{L}{2,}")
     private const val NBSP = ' '
 
     /**
      * #46 (решение Даши 04.12.2026): конечный знак предложения срезается, иначе «…increase.?»; несколько слов —
-     * в кавычках, чтобы было видно, где кончается английский текст. Одно слово остаётся как есть. «!» срезается
-     * только у прозы: в Quant это факториал («5!»).
+     * в кавычках, чтобы было видно, где кончается английский текст. Одно слово остаётся как есть. У формулы
+     * срезается только одиночная «.» или «?»: «!» там — факториал («5!»), а многоточие — период или продолжение ряда
+     * («0.333…», «1, 2, 3, …»).
      */
     fun label(
         text: String,
@@ -23,7 +25,12 @@ internal object AnswerLabels {
     ): String {
         val trimmed = text.trim()
         val prose = word.findAll(trimmed).count() >= 2
-        val bare = trimmed.replace(if (prose) proseEnd else formulaEnd, "")
+        val bare =
+            when {
+                prose -> trimmed.replace(proseEnd, "")
+                formulaEllipsis.containsMatchIn(trimmed) -> trimmed
+                else -> trimmed.replace(formulaEnd, "")
+            }
         if (bare.none { it.isWhitespace() }) return bare
         return if (english) "“$bare”" else "«$bare»"
     }

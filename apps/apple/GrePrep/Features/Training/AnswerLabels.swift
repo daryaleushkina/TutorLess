@@ -2,14 +2,17 @@ import Foundation
 
 /// Подпись варианта внутри русской или английской фразы разбора (#46, решение Даши 04.12.2026): конечный знак
 /// предложения срезается, иначе «…increase.?»; несколько слов — в кавычках, чтобы было видно, где кончается
-/// английский текст. Одно слово остаётся как есть. «!» срезается только у прозы: в Quant это факториал («5!»).
+/// английский текст. Одно слово остаётся как есть. У формулы срезается только одиночная «.» или «?»: «!» там —
+/// факториал («5!»), а многоточие — период или продолжение ряда («0.333…», «1, 2, 3, …»).
 /// Правила общие для трёх клиентов — `api/conformance/answer-labels.json`.
 enum AnswerLabels {
     static func label(_ text: String, english: Bool) -> String {
         var bare = Substring(text.trimmingCharacters(in: .whitespacesAndNewlines))
         let prose = bare.split(whereSeparator: { !$0.isLetter }).filter { $0.count >= 2 }.count >= 2
-        while let last = bare.last, ".?…".contains(last) || (prose && last == "!") || last.isWhitespace {
-            bare.removeLast()
+        if prose {
+            while let last = bare.last, ".!?…".contains(last) || last.isWhitespace { bare.removeLast() }
+        } else if !bare.hasSuffix("...") && !bare.hasSuffix("…") {
+            while let last = bare.last, ".?".contains(last) { bare.removeLast() }
         }
         guard bare.contains(where: \.isWhitespace) else { return String(bare) }
         return english ? "“\(bare)”" : "«\(bare)»"

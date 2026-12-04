@@ -3,10 +3,11 @@ import type { Locale } from '../i18n/locale';
 
 // Подпись варианта внутри русской или английской фразы разбора (#46, решение Даши 04.12.2026): конечный знак
 // предложения срезается, иначе «…increase.?»; несколько слов — в кавычках, чтобы было видно, где кончается
-// английский текст. Одно слово остаётся как есть. «!» срезается только у прозы: в Quant это факториал («5!»).
+// английский текст. Одно слово остаётся как есть. У формулы срезается только одиночная «.» или «?»: «!» там —
+// факториал («5!»), а многоточие — период или продолжение ряда («0.333…», «1, 2, 3, …»).
 // Правила общие для трёх клиентов — api/conformance/answer-labels.json.
 const PROSE_END = /(?:[.!?…]|\s)+$/u;
-const FORMULA_END = /(?:[.?…]|\s)+$/u;
+const FORMULA_END = /(?<![.…])[.?]+$/u;
 const WORD = /\p{L}{2,}/gu;
 const QUOTES: Record<Locale, readonly [string, string]> = { ru: ['«', '»'], en: ['“', '”'] };
 const AND: Record<Locale, string> = { ru: 'и', en: 'and' };
@@ -15,7 +16,7 @@ const NBSP = ' ';
 export function answerLabel(text: string, locale: Locale): string {
   const trimmed = text.trim();
   const prose = (trimmed.match(WORD) ?? []).length >= 2;
-  const bare = trimmed.replace(prose ? PROSE_END : FORMULA_END, '');
+  const bare = prose ? trimmed.replace(PROSE_END, '') : /(?:\.\.\.|…)$/u.test(trimmed) ? trimmed : trimmed.replace(FORMULA_END, '');
   if (!/\s/u.test(bare)) return bare;
   const [open, close] = QUOTES[locale];
   return `${open}${bare}${close}`;

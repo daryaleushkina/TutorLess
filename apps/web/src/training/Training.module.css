@@ -225,8 +225,10 @@
 @media (min-width: 900px) { .sheetDialog { bottom: 0; } }
 
 .numericAnswer { display: grid; gap: var(--space-12); }
-.numericEntry { display: flex; align-items: center; gap: var(--space-12); margin-top: var(--space-8); }
-.numericField { display: inline-flex; align-items: center; gap: var(--space-12); max-width: 100%; }
+/* Обёртки поля сжимаются вместе с экраном: иначе их автоматический минимум — полная ширина поля с подписями. */
+.numericAnswer > *, .numericEntry > * { min-width: 0; }
+.numericEntry { display: flex; align-items: center; gap: var(--space-12); margin-top: var(--space-8); min-width: 0; }
+.numericField { display: inline-flex; align-items: center; gap: var(--space-12); max-width: 100%; min-width: 0; }
 .numericUnit { flex: 0 1 auto; color: var(--color-text-3); font: var(--font-opt); }
 /* Длинная единица (до 16 знаков, #45) переносится по словам, а поле не сжимается ниже двух клавиш. */
 .numericField .numericInput { min-width: calc(var(--space-64) * 2); }
