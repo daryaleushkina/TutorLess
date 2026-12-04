@@ -3,8 +3,8 @@
 import { getProgress, getProgressCalendar, getTrainingHistory, isApiError, type Progress, type ProgressSection, type TrainingHistoryItem } from '@greprep/api-client';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useEffect, useId, useState, type ReactNode } from 'react';
-import { AlertIcon, ChevronRightIcon, OfflineIcon } from '../../components/icons';
+import { useId } from 'react';
+import { AlertIcon, OfflineIcon } from '../../components/icons';
 import { useI18n } from '../../i18n/i18n';
 import { useAccount } from '../../session/session';
 import { TYPE_LABELS } from '../../training/builder';
@@ -17,28 +17,13 @@ import home from '../home/Home.module.css';
 import styles from '../screens.module.css';
 import { AccuracyTrend } from './AccuracyTrend';
 import { calendarKey, MonthCalendar } from './MonthCalendar';
-import { answeredSections, historyMeta, historyTitle, monthOf, sectionDelta, sectionNameLang } from './progress';
+import { HistoryRow } from './HistoryRow';
+import { answeredSections, historyMeta, monthOf, sectionDelta, sectionNameLang } from './progress';
+import { useToday } from './useToday';
 
-/** Короткая история G1; вся — экран G7 (вторая часть). */
+/** Короткая история G1; вся — экран G7 по ссылке «Вся история». */
 const HISTORY_LIMIT = 3;
 const networkFailure = (error: unknown) => isApiError(error) && error.kind === 'network';
-
-/**
- * Местная дата меняется в полночь и при возврате на экран на следующий день (вкладку оставили на ночь, мини-апп
- * свернули): иначе календарь выделял бы вчерашний день, а после конца месяца не пускал бы в новый.
- */
-function useToday(): Date {
-  const [today, setToday] = useState(() => new Date());
-  useEffect(() => {
-    const refresh = () => setToday((current) => { const now = new Date(); return now.toDateString() === current.toDateString() ? current : now; });
-    const midnight = new Date(today); midnight.setHours(24, 0, 0, 0);
-    const timer = setTimeout(refresh, midnight.getTime() - Date.now() + 1000);
-    document.addEventListener('visibilitychange', refresh);
-    window.addEventListener('focus', refresh);
-    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', refresh); window.removeEventListener('focus', refresh); };
-  }, [today]);
-  return today;
-}
 
 export function ProgressScreen() {
   const { t } = useI18n();
@@ -133,21 +118,9 @@ function HistoryCard({ items, today }: { items: readonly TrainingHistoryItem[]; 
   const heading = useId();
   return <section className={`${styles.progressCard} ${styles.progressHistory}`} aria-labelledby={heading}>
     <h2 id={heading}>{t.progress.history}</h2>
-    <ul>{items.map((item) => {
-      const single = item.questionTypes.length === 1;
-      const body: ReactNode = <>
-        <span className={styles.progressDot} aria-hidden="true" />
-        <span><b lang={single ? 'en' : sectionNameLang(item.section)}>{historyTitle(item, t)}</b><small>{historyMeta(item, today, locale, t)}</small></span>
-        {/* У незаконченной счёта нет: ход уже в подписи, а «3/10» рядом с «4 из 10» читалось бы как итог. */}
-        {item.finishedAt && <span className={styles.progressResult}><span aria-hidden="true">{item.correct}/{item.size}</span><span className="visually-hidden">{t.progress.result(item.correct, item.size)}</span></span>}
-        <ChevronRightIcon />
-      </>;
-      // Незаконченная открывается сессией (решение Даши 17.11.2026): ещё можно продолжить — продолжение, у «Проверки»
-      // вышло время — экран сессии сам закроет её по лимиту и покажет итог. Разбор есть только у законченной.
-      return <li key={item.id} data-section={item.section}>{!item.finishedAt
-        ? <Link to="/training/$trainingId" params={{ trainingId: item.id }} className={styles.progressRow}>{body}</Link>
-        : <Link to="/training/$trainingId/review" params={{ trainingId: item.id }} className={styles.progressRow}>{body}</Link>}</li>;
-    })}</ul>
+    <ul>{items.map((item) => <HistoryRow key={item.id} item={item} meta={historyMeta(item, today, locale, t)} />)}</ul>
+    {/* Вход во всю историю G7 — тихая ссылка под строками, как в макете стиля B (решение Даши 05.12.2026). */}
+    <Link to="/progress/history" className={styles.progressAll}>{t.progress.allHistory}</Link>
   </section>;
 }
 

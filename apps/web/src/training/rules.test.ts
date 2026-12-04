@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { schemas } from '@greprep/api-client';
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
-import { storedTraining } from './model';
+import { givenAnswer, trainingSession } from '../test/training';
+import { storedTraining, type StoredTraining } from './model';
 import { TrainingRules } from './rules';
 
 const review = z.object({ topicId: z.string(), title: schemas.LocalizedText, mistakes: z.number(), positions: z.array(z.number()) });
@@ -42,4 +43,42 @@ describe('общий договор правил тренировок', () => {
   });
   for (const c of fixture.minutes) test(c.name, () => expect(TrainingRules.summaryMinutes(c.durationSeconds, c.limitSeconds)).toEqual({ minutes: c.minutes, limitMinutes: c.limitMinutes }));
   for (const c of fixture.repeats) test(c.name, () => expect(TrainingRules.repeatCount(c.mistakes)).toBe(c.count));
+});
+
+describe('тренировка из истории (G8)', () => {
+  // Четыре вопроса двух тем: «Контраст» — 1 и 3, «Причина» — 2 и 4. Ключ у всех — A.
+  const session = trainingSession({ items: Array.from({ length: 4 }, (_, position) => {
+    const base = trainingSession().items[0]!;
+    const cause = position % 2 === 1;
+    return { position, question: { ...base.question, id: `00000000-0000-4000-8000-00000000001${position}`, topicId: cause ? 'cause' : 'contrast',
+      topicTitle: cause ? { ru: 'Причина', en: 'Cause' } : { ru: 'Контраст', en: 'Contrast' } } };
+  }) });
+  const answered = (picks: (string | null)[], over: Partial<StoredTraining> = {}): StoredTraining => ({ ...storedTraining(session, 0),
+    answers: Object.fromEntries(picks.flatMap((pick, position) => pick ? [[String(position), givenAnswer({ position, optionIds: [pick] })]] : [])), ...over });
+
+  test('темы со счётом «верных из всех вопросов темы»: больше ошибок — выше, равные — в порядке вопросов', () => {
+    expect(TrainingRules.topicScores(answered(['A', 'B', 'A', 'B']))).toEqual([
+      { topicId: 'cause', title: { ru: 'Причина', en: 'Cause' }, correct: 0, total: 2 },
+      { topicId: 'contrast', title: { ru: 'Контраст', en: 'Contrast' }, correct: 2, total: 2 },
+    ]);
+    // Без ответа — не верно; ничья — порядок первого вопроса темы.
+    expect(TrainingRules.topicScores(answered(['A', 'A', null, 'A'])).map((topic) => [topic.topicId, topic.correct, topic.total]))
+      .toEqual([['contrast', 1, 2], ['cause', 2, 2]]);
+    expect(TrainingRules.topicScores(answered(['B', 'B', 'B', 'B'])).map((topic) => topic.topicId)).toEqual(['contrast', 'cause']);
+  });
+
+  test('«Повторить ошибки» — новая «Практика» по темам ошибок, размер — как в итоге R15', () => {
+    expect(TrainingRules.repeatRequest(answered(['A', 'B', 'A', 'B']))).toEqual({ exam: 'gre', section: 'verbal', questionTypes: ['text_completion'],
+      mode: 'practice', count: TrainingRules.repeatCount(2), topicIds: ['cause'] });
+    expect(TrainingRules.repeatRequest(answered(['B', 'B', 'B', 'A']))?.topicIds).toEqual(['contrast', 'cause']);
+    // Старая запись без exam — GRE, как везде на устройстве.
+    const legacy = answered(['B', 'A', 'A', 'A']);
+    expect(TrainingRules.repeatRequest({ ...legacy, session: { ...legacy.session, exam: undefined } })?.exam).toBe('gre');
+  });
+
+  test('ошибок нет — повторять нечего; «Проверка» с вышедшим временем не считает неотвеченные ошибками', () => {
+    expect(TrainingRules.repeatRequest(answered(['A', 'A', 'A', 'A']))).toBeUndefined();
+    const timedOut = answered(['A', 'A', null, null], { session: { ...session, mode: 'check', timeLimitSeconds: 360 }, finish: { finishedAt: '2026-10-06T09:06:00Z', timedOut: true } });
+    expect(TrainingRules.repeatRequest(timedOut)).toBeUndefined();
+  });
 });

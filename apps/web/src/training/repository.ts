@@ -31,6 +31,43 @@ const TRAINING_API: TrainingApi = {
   report: (id, report, options) => reportQuestion(id, report, { ...options, keepalive: true }),
 };
 
+/**
+ * Слияние для reconcile (#50). Позиция переходит к первому вопросу без ответа, только если сервер принёс ответы,
+ * которых здесь не было, и копия не менялась, пока шёл запрос (settled): обычное продолжение на этом же устройстве
+ * открывается там, где его оставили. Ответ сервера, который заменил свой, уносит и свой черновик с отметкой правки: в
+ * «Проверке» черновик главнее ответа при показе вопроса, а старая отметка не должна спорить с ответом другого
+ * устройства. Сервер не принёс ничего нового — копия возвращается как есть, без записи.
+ */
+function mergeServerAnswers(local: StoredTraining, server: StoredTraining, settled: boolean, now: number): StoredTraining {
+  const answers = { ...local.answers };
+  const drafts = { ...local.drafts };
+  const editedAt = { ...local.editedAt };
+  const taken = new Set<number>();
+  let brought = false;
+  for (const remote of Object.values(server.answers)) {
+    const key = String(remote.position);
+    const own = answers[key];
+    if (own && local.session.mode === 'check' && Date.parse(own.answeredAt) > Date.parse(remote.answeredAt)) continue;
+    taken.add(remote.position);
+    if (JSON.stringify(own) === JSON.stringify(remote)) continue;
+    answers[key] = remote;
+    delete drafts[key];
+    delete editedAt[key];
+    brought = true;
+  }
+  const unsent = local.unsent.filter((item) => !taken.has(item));
+  if (!brought) return unsent.length === local.unsent.length ? local : { ...local, unsent };
+  const next = local.session.items.findIndex((item) => !answers[String(item.position)]);
+  const position = settled ? (next === -1 ? local.session.items.length - 1 : next) : local.position;
+  // Открыли сейчас — уборка не удалит её раньше первого ответа здесь (как после load).
+  const merged: StoredTraining = { ...local, answers, unsent, position, openedAtMillis: now };
+  if (local.drafts) merged.drafts = drafts;
+  if (local.editedAt) merged.editedAt = editedAt;
+  // Возврат «Практики» к прошлому вопросу относится к прежней позиции.
+  if (position !== local.position) delete merged.practiceReturnPosition;
+  return merged;
+}
+
 /** Одна отправка на все вкладки. Под замком данные перечитываются из IndexedDB, поэтому второй круг не дублирует первый. */
 export class TrainingRepository {
   private owner: TrainingOwner | undefined;
@@ -250,6 +287,37 @@ export class TrainingRepository {
     try {
       // Начало и конец — по одним часам, серверным: иначе длительность смешала бы часы устройства и сервера.
       await this.store.update(fetched.owner, id, (t) => (result = t.finish ? t : server));
+    } catch (error) { this.storageFailed(error); return undefined; }
+    return result;
+  }
+
+  /**
+   * #50: незаконченную копию на устройстве открыли снова, а тренировку могли продолжить на другом устройстве из
+   * истории. Один раз при открытии с сетью (экран сессии) ответы сервера сливаются с копией в одной транзакции:
+   * - неотправленное здесь (unsent) остаётся, если сервер на эту позицию не ответил;
+   * - где ответ есть на сервере, в «Практике» побеждает он: сервер хранит первый ответ (keep_first), и наш другой
+   *   ответ он уже не примет; в «Проверке» — более поздний по answeredAt, как решает сервер;
+   * - позиция — первый вопрос без ответа, если сервер принёс новые ответы и копию не меняли, пока шёл запрос: иначе
+   *   человек уже отвечает здесь, и экран не должен прыгнуть с открытого разбора; ничего нового — копия как была;
+   * - сервер говорит «закончена» — как refresh: его конец и ответы.
+   * Фоновая сверка ничего не бросает: тренировки нет на устройстве или она закончена здесь, нет сети, 404/409 или
+   * сбой сервера (он уже в отчёте fetchSession) — undefined, копия остаётся как была.
+   */
+  async reconcile(id: string): Promise<StoredTraining | undefined> {
+    const before = await this.get(id);
+    if (!before || before.finish) return undefined;
+    let fetched: Awaited<ReturnType<typeof this.fetchSession>>;
+    // Отказы уже обработаны в fetchSession: 401 — выход на вход, сбой сервера и ответ не по договору — в отчёте; без
+    // сети сверка просто не нужна — копия работает сама, ответы уйдут очередью.
+    try { fetched = await this.fetchSession(id); } catch { return undefined; }
+    if (!fetched) return undefined;
+    const { owner, session } = fetched;
+    const server = storedTraining(session, Date.parse(session.startedAt));
+    const now = this.now();
+    let result: StoredTraining | undefined;
+    try {
+      await this.store.update(owner, id, (t) => (result = t.finish ? t : session.finishedAt ? server
+        : mergeServerAnswers(t, server, JSON.stringify(t) === JSON.stringify(before), now)));
     } catch (error) { this.storageFailed(error); return undefined; }
     return result;
   }

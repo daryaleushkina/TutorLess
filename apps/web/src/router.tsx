@@ -1,6 +1,7 @@
 // Маршруты. Одно дерево на обе оболочки: мини-апп живёт под /tg (basepath), сайт — в корне.
 //   /                 «Тренировка»          (вкладка)
 //   /words /exam /progress               (вкладки)
+//   /progress/history[/$trainingId]       вся история G7 и тренировка из истории G8 (внутри вкладки «Прогресс»)
 //   /settings         настройки          (на компьютере — пункт панели, на телефоне — аватар в шапке)
 //   /training/new     конструктор        (ленивый маршрут)
 //   /training/$trainingId локальная сессия и итог
@@ -57,6 +58,12 @@ const examRoute = createRoute({ getParentRoute: () => tabsRoute, path: 'exam', e
   .lazy(() => loadSections().then((m) => createLazyRoute('/app/tabs/exam')({ component: m.ExamScreen })));
 const progressRoute = createRoute({ getParentRoute: () => tabsRoute, path: 'progress', errorComponent: SectionUnavailable })
   .lazy(() => loadSections().then((m) => createLazyRoute('/app/tabs/progress')({ component: m.ProgressScreen })));
+// section — фильтр «Всей истории»; тренировка из истории (G8) помнит его, чтобы «Назад» вернул тот же список.
+const historySearch = z.object({ section: schemas.Section.optional().catch(undefined) });
+const historyRoute = createRoute({ getParentRoute: () => tabsRoute, path: 'progress/history', validateSearch: historySearch, errorComponent: SectionUnavailable })
+  .lazy(() => loadSections().then((m) => createLazyRoute('/app/tabs/progress/history')({ component: m.HistoryScreen })));
+const historyItemRoute = createRoute({ getParentRoute: () => tabsRoute, path: 'progress/history/$trainingId', validateSearch: historySearch, errorComponent: SectionUnavailable })
+  .lazy(() => loadSections().then((m) => createLazyRoute('/app/tabs/progress/history/$trainingId')({ component: m.HistoryTrainingScreen })));
 const settingsRoute = createRoute({ getParentRoute: () => tabsRoute, path: 'settings', errorComponent: SectionUnavailable })
   .lazy(() => loadSections().then((m) => createLazyRoute('/app/tabs/settings')({ component: m.SettingsScreen })));
 
@@ -68,7 +75,9 @@ const builderRoute = createRoute({ getParentRoute: () => appRoute, path: 'traini
 const trainingRoute = createRoute({ getParentRoute: () => appRoute, path: 'training/$trainingId', validateSearch: z.object({ language: z.enum(['ru', 'en']).optional().catch(undefined) }) })
   .lazy(() => import('./training/routes.lazy').then((m) => m.sessionRoute));
 
-const reviewSearch = z.object({ filter: z.enum(['all', 'mistakes', 'flagged']).optional().catch(undefined), language: z.enum(['ru', 'en']).optional().catch(undefined) });
+// history — разбор открыт из тренировки истории (G8): «Назад» и «К итогу» ведут туда, значение — фильтр «Всей истории».
+const historyOrigin = z.union([z.literal('all'), schemas.Section]).optional().catch(undefined);
+const reviewSearch = z.object({ filter: z.enum(['all', 'mistakes', 'flagged']).optional().catch(undefined), language: z.enum(['ru', 'en']).optional().catch(undefined), history: historyOrigin });
 const reviewRoute = createRoute({ getParentRoute: () => appRoute, path: 'training/$trainingId/review', validateSearch: reviewSearch })
   .lazy(() => import('./training/routes.lazy').then((m) => m.reviewRoute));
 const trainingPosition = z.object({ trainingId: z.string(), position: z.string().regex(/^(0|[1-9]\d*)$/)
@@ -77,13 +86,13 @@ const positionParams = { parse: (params: Record<string, string>) => trainingPosi
 const reviewItemRoute = createRoute({ getParentRoute: () => appRoute, path: 'training/$trainingId/review/$position', params: positionParams, validateSearch: reviewSearch })
   .lazy(() => import('./training/routes.lazy').then((m) => m.reviewItemRoute));
 const reportRoute = createRoute({ getParentRoute: () => appRoute, path: 'training/$trainingId/report/$position', params: positionParams,
-  validateSearch: z.object({ returnTo: z.enum(['session', 'review']).catch('session').default('session'), language: z.enum(['ru', 'en']).optional().catch(undefined), filter: z.enum(['all', 'mistakes', 'flagged']).optional().catch(undefined) }),
+  validateSearch: z.object({ returnTo: z.enum(['session', 'review']).catch('session').default('session'), language: z.enum(['ru', 'en']).optional().catch(undefined), filter: z.enum(['all', 'mistakes', 'flagged']).optional().catch(undefined), history: historyOrigin }),
 }).lazy(() => import('./training/routes.lazy').then((m) => m.reportRoute));
 
 const routeTree = rootRoute.addChildren([
   signInRoute,
   callbackRoute,
-  appRoute.addChildren([tabsRoute.addChildren([homeRoute, wordsRoute, wordRoute, examRoute, progressRoute, settingsRoute]), builderRoute, trainingRoute, reviewRoute, reviewItemRoute, reportRoute]),
+  appRoute.addChildren([tabsRoute.addChildren([homeRoute, wordsRoute, wordRoute, examRoute, progressRoute, historyRoute, historyItemRoute, settingsRoute]), builderRoute, trainingRoute, reviewRoute, reviewItemRoute, reportRoute]),
 ]);
 
 /** history — для тестов (память вместо адресной строки); в приложении — адресная строка браузера. */

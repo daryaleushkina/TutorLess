@@ -81,15 +81,18 @@ const TABS = [
 export function TabsLayout(): ReactNode {
   const matchRoute = useMatchRoute();
   const nested = Boolean(matchRoute({ to: '/settings' }) || matchRoute({ to: '/words/$wordId' }));
-  return <ShellFrame nested={nested}><Outlet /></ShellFrame>;
+  // История «Прогресса» (G7, G8) — шаг внутри вкладки: вкладки остаются (макеты G7 и G8), а вместо шапки раздела —
+  // «Назад» (на сайте ссылка, в мини-аппе кнопка Telegram).
+  const inner = Boolean(matchRoute({ to: '/progress/history', fuzzy: true }));
+  return <ShellFrame nested={nested} header={!inner}><Outlet /></ShellFrame>;
 }
 
-function ShellFrame({ children, nested = false, wide = false, training = false, footer }: { children: ReactNode; nested?: boolean; wide?: boolean; training?: boolean; footer?: ReactNode }) {
+function ShellFrame({ children, nested = false, wide = false, training = false, header = true, footer }: { children: ReactNode; nested?: boolean; wide?: boolean; training?: boolean; header?: boolean; footer?: ReactNode }) {
   const { shell } = useShell();
   return <div className={styles.frame} data-shell={shell} data-tabs data-nested={nested || undefined} data-wide={wide || undefined} data-training={training || undefined}>
     {shell === 'site' && <SiteNav />}
     <main className={`app-shell ${styles.main}`} id="main"><div className={styles.column}>
-      {!nested && !training && <SectionHeader />}
+      {header && !nested && !training && <SectionHeader />}
       {children}
     </div></main>
     {footer}<TabBar />

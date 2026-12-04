@@ -238,3 +238,19 @@ for (const overlay of ['overview', 'exit'] as const) test(`таймаут с о�
   await expect.poll(() => sdk.visible()).toBe(true);
   back(); await expect.element(screen.getByRole('heading', { name: 'Тренировка', exact: true })).toBeVisible();
 });
+
+test('история «Прогресса»: родная «Назад» ведёт к родителю — из тренировки истории во всю историю с её фильтром, оттуда на «Прогресс»', async () => {
+  const finished = trainingSession({ finishedAt: '2026-10-06T09:10:00Z', timedOut: false });
+  fakeServer({ ...signedIn, 'GET /api/history': () => json({ items: [], next: null }), [`GET /api/trainings/${finished.id}`]: () => json(finished) });
+  const { screen, router } = await renderApp({ path: `/progress/history/${finished.id}?section=quant`, shell: 'telegram', launch });
+  await expect.element(screen.getByRole('heading', { level: 1, name: 'Text Completion' })).toBeVisible();
+  // В мини-аппе «Назад» — кнопка Telegram, своей ссылки на экране нет.
+  expect(screen.getByRole('link', { name: 'Назад' }).elements()).toHaveLength(0);
+  await expect.poll(() => sdk.visible()).toBe(true);
+  back();
+  await expect.poll(() => router.state.location.pathname).toBe('/progress/history');
+  expect(router.state.location.search).toEqual({ section: 'quant' });
+  await expect.element(screen.getByText('Тренировок по Quant пока нет.')).toBeVisible();
+  back();
+  await expect.poll(() => router.state.location.pathname).toBe('/progress');
+});

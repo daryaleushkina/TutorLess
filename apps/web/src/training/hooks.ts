@@ -1,8 +1,13 @@
+import { isApiError } from '@greprep/api-client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useSyncExternalStore } from 'react';
+import { useNavigate } from '@tanstack/react-router';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useI18n } from '../i18n/i18n';
 import { SESSION_KEY, useSession } from '../session/session';
+import { useOnline } from '../useOnline';
 import type { StoredTraining } from './model';
 import { TrainingOfflineError, trainingRepository } from './repository';
+import { TrainingRules } from './rules';
 
 const STATS_KEYS = new Set(['home', 'progress', 'progress-calendar', 'history']);
 
@@ -74,3 +79,31 @@ export function useStoredTraining(id: string, enabled = true, finished = false) 
 }
 
 export function useTrainingStorage() { return useSyncExternalStore(trainingRepository.subscribe, trainingRepository.storageStatus); }
+
+/**
+ * «Повторить ошибки» итога R15 и тренировки из истории G8 — одна логика: новая «Практика» по темам ошибок
+ * (TrainingRules.repeatRequest). request — undefined, когда повторять нечего. note — почему не начать: нет сети
+ * (кнопка тогда выключена) или отказ старта; экран показывает его рядом с кнопкой.
+ */
+export function useRepeatMistakes(training: StoredTraining) {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const online = useOnline();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const starting = useRef(false);
+  const request = TrainingRules.repeatRequest(training);
+  const start = async () => {
+    if (!request || starting.current || !online) return;
+    starting.current = true; setBusy(true); setProblem(undefined);
+    try {
+      const trainingId = await trainingRepository.start(request);
+      await navigate({ to: '/training/$trainingId', params: { trainingId } });
+    } catch (error) {
+      setProblem(isApiError(error) && error.kind === 'network' ? t.training.builder_start_offline
+        : isApiError(error) && error.code === 'no_questions' ? t.training.builder_no_questions : t.training.builder_start_failed);
+    } finally { starting.current = false; setBusy(false); }
+  };
+  const note = problem ?? (!online && request ? t.training.builder_start_offline : undefined);
+  return { request, busy, note, disabled: busy || !online, start };
+}

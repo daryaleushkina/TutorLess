@@ -73,7 +73,7 @@ test('G1: точность разделов с ответами, изменен�
   await expect.element(history.nth(0)).not.toHaveAccessibleName(/верно/);
   await expect.element(history.nth(1)).toMatchTextContent('Quantitative ComparisonВчера · 15 мин13/15');
   await expect.element(history.nth(2)).toMatchTextContent('Verbal2 октября · 18 мин9/12');
-  expect(screen.getByRole('link', { name: /Вся история/ }).elements()).toHaveLength(0);
+  await expect.element(screen.getByRole('region', { name: 'История' }).getByRole('link', { name: 'Вся история' })).toBeVisible();
   const query = (path: string) => new URL(server.requests.find((request) => new URL(request.url).pathname === path)!.url).searchParams;
   expect(query('/api/progress').get('exam')).toBe('gre');
   expect(query('/api/progress').get('tz')).toBe('Europe/Moscow');
@@ -185,14 +185,19 @@ describe('календарь', () => {
   });
 });
 
-test('история: продолжить незаконченную, остальное — разбор', async () => {
+test('история: продолжить незаконченную, законченная — тренировка из истории (G8), «Вся история» — G7', async () => {
   fakeServer(handlers());
   const { screen, router } = await renderApp({ path: '/progress' });
   await screen.getByRole('link', { name: /^Text Completion/ }).click();
   await expect.poll(() => router.state.location.pathname).toBe(`/training/${id(1)}`);
   await router.navigate({ to: '/progress' });
   await screen.getByRole('link', { name: /^Quantitative Comparison/ }).click();
-  await expect.poll(() => router.state.location.pathname).toBe(`/training/${id(2)}/review`);
+  await expect.poll(() => router.state.location.pathname).toBe(`/progress/history/${id(2)}`);
+  expect(router.state.location.search).toEqual({});
+  await router.navigate({ to: '/progress' });
+  await screen.getByRole('link', { name: 'Вся история' }).click();
+  await expect.poll(() => router.state.location.pathname).toBe('/progress/history');
+  await expect.element(screen.getByRole('heading', { level: 1, name: 'История' })).toBeVisible();
 });
 
 test('история: тренировки нет на устройстве — сессия берёт её с сервера; без сети — «Нет сети», а не «тренировки нет»', async () => {

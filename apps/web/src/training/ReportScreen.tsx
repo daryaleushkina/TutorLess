@@ -39,13 +39,13 @@ const failureKind = (error: unknown): Failure => error instanceof TrainingOwnerC
 export function ReportScreen() {
   useEffect(clearReportFeedback, []);
   const { trainingId, position } = useParams({ from: '/app/training/$trainingId/report/$position' });
-  const { returnTo, filter, language } = useSearch({ from: '/app/training/$trainingId/report/$position' });
+  const { returnTo, filter, language, history } = useSearch({ from: '/app/training/$trainingId/report/$position' });
   const navigate = useNavigate();
   const { t } = useI18n();
-  const back = () => void (returnTo === 'review' ? navigate({ to: '/training/$trainingId/review/$position', params: { trainingId, position }, search: { filter, language } }) : navigate({ to: '/training/$trainingId', params: { trainingId }, search: { language } }));
+  const back = () => void (returnTo === 'review' ? navigate({ to: '/training/$trainingId/review/$position', params: { trainingId, position }, search: { filter, language, history } }) : navigate({ to: '/training/$trainingId', params: { trainingId }, search: { language } }));
   const cancelRef = useRef<() => void>(back);
   const cancel = () => cancelRef.current();
-  const fallbackBack = returnTo === 'review' ? <Link to="/training/$trainingId/review/$position" params={{ trainingId, position }} search={{ filter, language }} className={styles.back}><BackIcon />{t.back}</Link> : <Link to="/training/$trainingId" params={{ trainingId }} search={{ language }} className={styles.back}><BackIcon />{t.back}</Link>;
+  const fallbackBack = returnTo === 'review' ? <Link to="/training/$trainingId/review/$position" params={{ trainingId, position }} search={{ filter, language, history }} className={styles.back}><BackIcon />{t.back}</Link> : <Link to="/training/$trainingId" params={{ trainingId }} search={{ language }} className={styles.back}><BackIcon />{t.back}</Link>;
   return <ReadTraining id={trainingId} back={fallbackBack} backInContent backButton="fallback" onBack={cancel}>
     {(training) => <>{training.session.items[position ?? -1]?.question.figure && <DataFigure figure={training.session.items[position!]!.question.figure!} />}{training.session.items[position ?? -1] && <QuestionPrompt question={training.session.items[position!]!.question} selection={training.answers[String(position)] ? answerFormat(training.session.items[position!]!.question)?.decode(training.answers[String(position)]!) ?? [] : []} />}<TrainingSheet title={t.training.question_report} onClose={cancel}><ReportForm key={`${trainingId}/${position}`} training={training} position={position} onBack={back} cancelRef={cancelRef} /></TrainingSheet></>}
   </ReadTraining>;

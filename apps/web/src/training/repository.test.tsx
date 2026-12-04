@@ -1,9 +1,9 @@
-import { ApiError, type QuestionReport } from '@greprep/api-client';
+import { ApiError, type GivenAnswer, type QuestionReport, type TrainingSession } from '@greprep/api-client';
 import { deleteDB } from 'idb';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { givenAnswer, savedTraining, trainingOptions, trainingSession } from '../test/training';
 import { TrainingOfflineError, TrainingRepository } from './repository';
-import { storedTraining } from './model';
+import { storedTraining, type StoredTraining } from './model';
 import { TrainingStore, TrainingStorageBlockedError } from './store';
 
 const opened: { name: string; store: TrainingStore }[] = [];
@@ -694,4 +694,122 @@ test('разбор из истории: и на сервере не законч
   m.api.get.mockResolvedValueOnce(trainingSession());
   expect(await m.repo.refresh(t.session.id)).toBeUndefined();
   expect(await m.store.get(owner, t.session.id)).toMatchObject({ unsent: [0] });
+});
+
+describe('#50: сверка копии на устройстве с сервером при открытии', () => {
+  const at = (minute: number) => `2026-10-06T09:${String(minute).padStart(2, '0')}:00Z`;
+  const remoteWith = (answers: GivenAnswer[], over: Partial<TrainingSession> = {}) => {
+    const remote = trainingSession(over);
+    for (const answer of answers) remote.items[answer.position] = { ...remote.items[answer.position]!, answer };
+    return remote;
+  };
+
+  test('тренировки нет на устройстве или она закончена здесь — сервер не спрашиваем', async () => {
+    const m = make(); const { t } = await seed(m, trainingSession().id, true);
+    expect(await m.repo.reconcile('00000000-0000-4000-8000-000000000901')).toBeUndefined();
+    expect(await m.repo.reconcile(t.session.id)).toBeUndefined();
+    expect(m.api.get).not.toHaveBeenCalled();
+  });
+
+  test('«Практика»: ответ сервера побеждает (keep_first), своё неотправленное на другие вопросы остаётся; позиция — первый вопрос без ответа', async () => {
+    const m = make(); await m.repo.signedIn('a'); const owner = await m.store.signIn('a');
+    const local: StoredTraining = { ...savedTraining(undefined, NOW), position: 1, practiceReturnPosition: 0, unsent: [0, 1],
+      answers: { 0: givenAnswer({ optionIds: ['B'] }), 1: givenAnswer({ position: 1, optionIds: ['B'], answeredAt: at(5) }) },
+      drafts: { 2: ['B'] }, editedAt: { 1: NOW - 1, 2: NOW - 1 } };
+    await m.store.put(owner, local);
+    // На другом устройстве на второй вопрос ответили раньше — сервер хранит тот ответ, наш он уже не примет.
+    m.api.get.mockResolvedValueOnce(remoteWith([givenAnswer({ position: 1, answeredAt: at(2) })]));
+    const merged = await m.repo.reconcile(local.session.id);
+    expect(merged).toMatchObject({ answers: { 0: { optionIds: ['B'] }, 1: { optionIds: ['A'], answeredAt: at(2) } }, unsent: [0], position: 2,
+      openedAtMillis: NOW, drafts: { 2: ['B'] }, editedAt: { 2: NOW - 1 } });
+    expect(merged?.editedAt).not.toHaveProperty('1');
+    expect(merged?.practiceReturnPosition).toBeUndefined();
+    expect(await m.store.get(owner, local.session.id)).toEqual(merged);
+    expect(m.report).not.toHaveBeenCalled();
+  });
+
+  test('«Проверка»: побеждает более поздний по answeredAt — в обе стороны; заменённый черновик уходит вместе с ответом', async () => {
+    const m = make(); await m.repo.signedIn('a'); const owner = await m.store.signIn('a');
+    const session = trainingSession({ mode: 'check', timeLimitSeconds: 3600 });
+    const local: StoredTraining = { ...storedTraining(session, NOW), unsent: [0],
+      answers: { 0: givenAnswer({ answeredAt: at(5) }), 1: givenAnswer({ position: 1, answeredAt: at(1) }) }, drafts: { 0: ['A'], 1: ['A'] } };
+    await m.store.put(owner, local);
+    m.api.get.mockResolvedValueOnce(remoteWith([givenAnswer({ optionIds: ['B'], answeredAt: at(2) }), givenAnswer({ position: 1, optionIds: ['B'], answeredAt: at(3) })], { mode: 'check', timeLimitSeconds: 3600 }));
+    const merged = await m.repo.reconcile(session.id);
+    expect(merged).toMatchObject({ answers: { 0: { optionIds: ['A'], answeredAt: at(5) }, 1: { optionIds: ['B'], answeredAt: at(3) } }, unsent: [0], drafts: { 0: ['A'] }, position: 2 });
+    expect(merged?.drafts).not.toHaveProperty('1');
+  });
+
+  test('сервер не принёс нового — позиция и запись как были; свой ответ уже на сервере — только уходит из очереди', async () => {
+    const m = make(); await m.repo.signedIn('a'); const owner = await m.store.signIn('a');
+    const answers = [0, 1].map((position) => givenAnswer({ position }));
+    // Продолжение на этом же устройстве: оставили на первом вопросе «Проверки», ответы уже ушли на сервер.
+    const session = trainingSession({ mode: 'check', timeLimitSeconds: 3600 });
+    const local: StoredTraining = { ...storedTraining(session, NOW), answers: Object.fromEntries(answers.map((answer) => [String(answer.position), answer])),
+      drafts: { 0: ['A'] }, unsent: [1] };
+    await m.store.put(owner, local);
+    m.api.get.mockResolvedValueOnce(remoteWith(answers.slice(0, 1), { mode: 'check', timeLimitSeconds: 3600 }));
+    expect(await m.repo.reconcile(session.id)).toEqual(local);
+    m.api.get.mockResolvedValueOnce(remoteWith(answers, { mode: 'check', timeLimitSeconds: 3600 }));
+    expect(await m.repo.reconcile(session.id)).toEqual({ ...local, unsent: [] });
+    expect(await m.store.get(owner, session.id)).toEqual({ ...local, unsent: [] });
+  });
+
+  test('все вопросы отвечены после слияния — позиция на последнем', async () => {
+    const m = make(); const { t } = await seed(m);
+    m.api.get.mockResolvedValueOnce(remoteWith([1, 2].map((position) => givenAnswer({ position }))));
+    expect(await m.repo.reconcile(t.session.id)).toMatchObject({ position: 2, unsent: [0] });
+  });
+
+  test('копию изменили, пока шёл запрос: ответы сливаются, а позиция остаётся там, где человек отвечает', async () => {
+    const m = make(); const { t } = await seed(m);
+    let release: (session: TrainingSession) => void = () => {};
+    m.api.get.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+    const pending = m.repo.reconcile(t.session.id);
+    await vi.waitFor(() => expect(m.api.get).toHaveBeenCalledTimes(1));
+    await m.repo.moveTo(t.session.id, 1);
+    // Первый вопрос без ответа после слияния — третий, но человек уже на втором: экран не прыгает.
+    release(remoteWith([givenAnswer({ position: 1 })]));
+    expect(await pending).toMatchObject({ position: 1, unsent: [0], answers: { 0: { position: 0 }, 1: { position: 1 } } });
+  });
+
+  test('на сервере закончена — как refresh: конец и ответы сервера, неотправленное здесь он уже не примет', async () => {
+    const m = make(); const { owner, t } = await seed(m);
+    const remote = remoteWith([givenAnswer({ position: 1 })], { finishedAt: at(7), timedOut: false });
+    m.api.get.mockResolvedValueOnce(remote);
+    const merged = await m.repo.reconcile(t.session.id);
+    expect(merged).toEqual(storedTraining(remote, Date.parse(remote.startedAt)));
+    expect(await m.store.get(owner, t.session.id)).toEqual(merged);
+  });
+
+  test('без сети, 404 и сбой сервера — копия как была; о сбое сервера — отчёт, о сети и 404 — нет', async () => {
+    const m = make(); const { owner, t } = await seed(m);
+    for (const failure of [fail(0, 'network'), fail(404), fail(409)]) {
+      m.api.get.mockRejectedValueOnce(failure);
+      expect(await m.repo.reconcile(t.session.id)).toBeUndefined();
+    }
+    expect(m.report).not.toHaveBeenCalled();
+    m.api.get.mockRejectedValueOnce(fail(500));
+    expect(await m.repo.reconcile(t.session.id)).toBeUndefined();
+    expect(m.report).toHaveBeenCalledTimes(1);
+    expect(await m.store.get(owner, t.session.id)).toEqual(t);
+  });
+
+  test('вход сменился, пока шёл запрос, — ничего не пишем; сбой записи отключает тренировки с отчётом', async () => {
+    const m = make(); const { owner, t } = await seed(m);
+    let release: (session: TrainingSession) => void = () => {};
+    m.api.get.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+    const pending = m.repo.reconcile(t.session.id);
+    await vi.waitFor(() => expect(m.api.get).toHaveBeenCalledTimes(1));
+    m.repo.pause();
+    release(remoteWith([givenAnswer({ position: 1 })]));
+    expect(await pending).toBeUndefined();
+    expect(await m.store.get(owner, t.session.id)).toEqual(t);
+    await m.repo.signedIn('a');
+    vi.spyOn(m.store, 'update').mockRejectedValueOnce(new DOMException('fixture', 'UnknownError'));
+    m.api.get.mockResolvedValueOnce(remoteWith([givenAnswer({ position: 1 })]));
+    expect(await m.repo.reconcile(t.session.id)).toBeUndefined();
+    expect(m.repo.storageStatus()).toBe('unavailable');
+    expect(m.report).toHaveBeenCalledWith(new Error('training storage failed: UnknownError'));
+  });
 });

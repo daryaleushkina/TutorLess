@@ -69,6 +69,9 @@ export const CheckIcon = (p: IconProps) => (
   </Icon>
 );
 
+export const CrossIcon = (p: IconProps) => <Icon strokeWidth={2.6} {...p}><path d="m7 7 10 10m0-10L7 17" /></Icon>;
+export const MinusIcon = (p: IconProps) => <Icon strokeWidth={2.6} {...p}><path d="M7 12h10" /></Icon>;
+
 export const BackIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M14.5 5.5L8 12l6.5 6.5" />
