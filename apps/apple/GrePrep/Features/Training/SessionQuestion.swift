@@ -94,8 +94,11 @@ enum TrainingText {
 
     static func answerList(_ q: Question, english: Bool) -> String {
         let options = q.groups.flatMap(\.options)
+        // Вариант-предложение — в кавычках и без своей точки (#46); склейка «a, b и c» — как у Android и веба.
         let words = q.answer.compactMap { id in
-            options.first { $0.id == id }.map { q.groups.count > 1 ? $0.text : "\($0.id), \($0.text)" }
+            options.first { $0.id == id }.map {
+                q.groups.count > 1 ? AnswerLabels.label($0.text, english: english) : "\($0.id), \(AnswerLabels.label($0.text, english: english))"
+            }
         }
         guard words.count > 1 else { return words.joined() }
         return words.dropLast().joined(separator: ", ") + (english ? " and " : " и ") + (words.last ?? "")
@@ -383,9 +386,10 @@ struct SessionExplanation: View {
 
     @ViewBuilder private func controls(wrongAvailable: Bool) -> some View {
         if wrongAvailable {
-            let words = screen.question.groups.flatMap(\.options)
-                .filter { screen.selection.contains($0.id) && !screen.question.answer.contains($0.id) }
-                .map(\.text).joined(separator: ", ")
+            let words = AnswerLabels.list(
+                screen.question.groups.flatMap(\.options)
+                    .filter { screen.selection.contains($0.id) && !screen.question.answer.contains($0.id) }.map(\.text),
+                english: english)
             Button {
                 model.whyNotOpen.toggle()
             } label: {

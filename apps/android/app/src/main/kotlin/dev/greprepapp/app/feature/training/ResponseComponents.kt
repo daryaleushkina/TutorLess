@@ -211,14 +211,28 @@ internal object NumericResponseComponent : ResponseComponent {
 
     fun zeroInteger(text: String): Boolean = integer(text) == BigInteger.ZERO
 
-    fun keyText(question: Question): String {
-        val value = question.numericAnswer ?: return ""
+    /** #47: ключ годен, только если его форма совпадает с полем; иначе ответ сохранён, но проверить его нечем. */
+    fun hasUsableKey(question: Question): Boolean {
+        val key = question.numericAnswer ?: return false
         val places = question.numericEntry?.decimalPlaces
-        if (places != null && places in 0..MAX_DECIMAL_PLACES) {
-            val exact = rational(value) ?: return ""
-            return BigDecimal(exact.first).divide(BigDecimal(exact.second), places, RoundingMode.HALF_UP).toPlainString()
-        }
-        return value.number ?: "${value.numerator}/${value.denominator}"
+        return (places == null || places in 0..MAX_DECIMAL_PLACES) && isComplete(question, Response.Numeric(key))
+    }
+
+    /** Ключ для вердикта с единицами поля; без годного ключа — пусто. */
+    fun keyText(
+        question: Question,
+        english: Boolean = false,
+    ): String {
+        val value = question.numericAnswer?.takeIf { hasUsableKey(question) } ?: return ""
+        val places = question.numericEntry?.decimalPlaces
+        val text =
+            if (places != null) {
+                val exact = rational(value) ?: return ""
+                BigDecimal(exact.first).divide(BigDecimal(exact.second), places, RoundingMode.HALF_UP).toPlainString()
+            } else {
+                value.number ?: "${value.numerator}/${value.denominator}"
+            }
+        return AnswerLabels.withUnits(text, question.numericEntry, english)
     }
 
     const val MAX_NUMERIC_LENGTH = 128

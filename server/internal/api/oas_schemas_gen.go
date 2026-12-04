@@ -1603,6 +1603,13 @@ type NumericEntry struct {
 	// Округлить итог до этого числа знаков, половину от нуля;
 	// ключ хранит исходное точное значение.
 	DecimalPlaces OptInt `json:"decimalPlaces"`
+	// Подпись единицы слева от поля («$»), только у format number.
+	// Без пробелов по краям и управляющих символов. Клиент
+	// показывает её у поля и рядом с числом в разборе.
+	UnitBefore OptString `json:"unitBefore"`
+	// Подпись единицы справа от поля («%», «cm»); те же правила,
+	// что у unitBefore.
+	UnitAfter OptString `json:"unitAfter"`
 }
 
 // GetFormat returns the value of Format.
@@ -1615,6 +1622,16 @@ func (s *NumericEntry) GetDecimalPlaces() OptInt {
 	return s.DecimalPlaces
 }
 
+// GetUnitBefore returns the value of UnitBefore.
+func (s *NumericEntry) GetUnitBefore() OptString {
+	return s.UnitBefore
+}
+
+// GetUnitAfter returns the value of UnitAfter.
+func (s *NumericEntry) GetUnitAfter() OptString {
+	return s.UnitAfter
+}
+
 // SetFormat sets the value of Format.
 func (s *NumericEntry) SetFormat(val NumericEntryFormat) {
 	s.Format = val
@@ -1623,6 +1640,16 @@ func (s *NumericEntry) SetFormat(val NumericEntryFormat) {
 // SetDecimalPlaces sets the value of DecimalPlaces.
 func (s *NumericEntry) SetDecimalPlaces(val OptInt) {
 	s.DecimalPlaces = val
+}
+
+// SetUnitBefore sets the value of UnitBefore.
+func (s *NumericEntry) SetUnitBefore(val OptString) {
+	s.UnitBefore = val
+}
+
+// SetUnitAfter sets the value of UnitAfter.
+func (s *NumericEntry) SetUnitAfter(val OptString) {
+	s.UnitAfter = val
 }
 
 type NumericEntryFormat string

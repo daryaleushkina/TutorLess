@@ -397,6 +397,44 @@ for (const fraction of [false, true]) for (const key of ['missing', 'broken'] as
   await expect.poll(async () => (await trainingRepository.get(training.session.id))?.answers['0']?.numericAnswer).toEqual(fraction ? { numerator: '9', denominator: '15' } : { number: '22.5' });
   await trainingRepository.sync();
   expect(sent).toEqual([expect.objectContaining({ answers: [expect.objectContaining({ numericAnswer: fraction ? { numerator: '9', denominator: '15' } : { number: '22.5' } })] })]);
+  // #47: без ключа разбор не выдумывает ни «Неверно», ни пустую дробь « / ».
+  await expect.element(screen.getByText('Ответ сохранён — проверить не удалось', { exact: true })).toBeVisible();
+  await expect.element(screen.getByText('Неверно.', { exact: true })).not.toBeInTheDocument();
+  await expect.element(screen.getByText('Верный ответ', { exact: true })).not.toBeInTheDocument();
+  await expect.element(screen.getByText('Ваш ответ', { exact: true })).toBeVisible();
+  await expect.element(screen.getByText(fraction ? '9 / 15' : '22,5', { exact: true })).toBeVisible();
+});
+
+test('единицы: подпись у поля, в разборе — у ответа человека и у верного (#45)', async () => {
+  const money = { ...numeric(), id: '00000000-0000-4000-8000-0000000000a1', numericEntry: { format: 'number', unitBefore: '$' } } satisfies Question;
+  const share = { ...numeric(), id: '00000000-0000-4000-8000-0000000000a2', numericEntry: { format: 'number', unitAfter: '%' }, numericAnswer: { number: '40' } } satisfies Question;
+  const { screen } = await boot([money, share]);
+  await expect.element(screen.getByText('$', { exact: true })).toBeVisible();
+  await screen.getByRole('textbox', { name: 'Ответ', exact: true }).fill('21');
+  await screen.getByRole('button', { name: 'Проверить', exact: true }).click();
+  await expect.element(screen.getByText('$21', { exact: true })).toBeVisible();
+  await expect.element(screen.getByText('$22,5', { exact: true })).toBeVisible();
+  await screen.getByRole('button', { name: 'Дальше', exact: true }).click();
+  await expect.element(screen.getByText('%', { exact: true })).toBeVisible();
+  await screen.getByRole('textbox', { name: 'Ответ', exact: true }).fill('40');
+  await screen.getByRole('button', { name: 'Проверить', exact: true }).click();
+  await expect.element(screen.getByText('40\u00a0%', { exact: true })).toBeVisible();
+  await expect.element(screen.getByText('Верный ответ', { exact: true })).not.toBeInTheDocument();
+});
+
+test('«Почему не …?» с вариантом-предложением: без двойного знака и в кавычках (#46)', async () => {
+  const q = rc();
+  q.groups = [{ options: [{ id: 'A', text: 'Loans increased in September.' }, { id: 'B', text: 'Longer hours were the sole cause of the increase.' }] }];
+  q.answer = ['A'];
+  q.explanation = { ...q.explanation, options: [{ optionId: 'B', text: { ru: 'Текст не называет причину.', en: 'The text names no cause.' } }] };
+  const { screen } = await boot([q]);
+  if (await screen.getByRole('tab', { name: 'Вопрос', exact: true }).query()) await screen.getByRole('tab', { name: 'Вопрос', exact: true }).click();
+  await screen.getByRole('radio', { name: /Longer hours/ }).click();
+  await screen.getByRole('button', { name: 'Проверить', exact: true }).click();
+  await screen.getByRole('button', { name: 'Почему не «Longer hours were the sole cause of the increase»?', exact: true }).click();
+  await expect.element(screen.getByTestId('explanation-option')).toHaveTextContent('Текст не называет причину.');
+  await screen.getByRole('button', { name: 'EN', exact: true }).click();
+  await expect.element(screen.getByRole('button', { name: 'Why not “Longer hours were the sole cause of the increase”?', exact: true })).toBeVisible();
 });
 
 test('журнал ухода не подменяет нового владельца и переживает отказ необязательной очистки', async () => {

@@ -1820,21 +1820,37 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/NumericEntry/decimalPlaces`.
             public var decimalPlaces: Swift.Int?
+            /// Подпись единицы слева от поля («$»), только у format number. Без пробелов по краям и управляющих символов. Клиент показывает её у поля и рядом с числом в разборе.
+            ///
+            /// - Remark: Generated from `#/components/schemas/NumericEntry/unitBefore`.
+            public var unitBefore: Swift.String?
+            /// Подпись единицы справа от поля («%», «cm»); те же правила, что у unitBefore
+            ///
+            /// - Remark: Generated from `#/components/schemas/NumericEntry/unitAfter`.
+            public var unitAfter: Swift.String?
             /// Creates a new `NumericEntry`.
             ///
             /// - Parameters:
             ///   - format:
             ///   - decimalPlaces: Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение
+            ///   - unitBefore: Подпись единицы слева от поля («$»), только у format number. Без пробелов по краям и управляющих символов. Клиент показывает её у поля и рядом с числом в разборе.
+            ///   - unitAfter: Подпись единицы справа от поля («%», «cm»); те же правила, что у unitBefore
             public init(
                 format: Components.Schemas.NumericEntry.FormatPayload,
-                decimalPlaces: Swift.Int? = nil
+                decimalPlaces: Swift.Int? = nil,
+                unitBefore: Swift.String? = nil,
+                unitAfter: Swift.String? = nil
             ) {
                 self.format = format
                 self.decimalPlaces = decimalPlaces
+                self.unitBefore = unitBefore
+                self.unitAfter = unitAfter
             }
             public enum CodingKeys: String, CodingKey {
                 case format
                 case decimalPlaces
+                case unitBefore
+                case unitAfter
             }
         }
         /// Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.

@@ -123,8 +123,9 @@ test('T2-offline: отказ старта внутри первой карточ
 
 test('проверка: все ответы, отмеченные и разбор Quant по фильтру', async ({ miniApp: page }) => { await stableCheckReviewScreens(page); });
 
-import { newTypesScreens } from '../training-types';
+import { newTypesScreens, numericUnitsAndMissingKey } from '../training-types';
 test('B новые: RC, предложения, несколько ответов, число и дробь', async ({ miniApp }) => { await newTypesScreens(miniApp); });
+test('B новые: единицы у числа и разбор без ключа', async ({ miniApp }) => { await numericUnitsAndMissingKey(miniApp); });
 
 import { wordsScreens } from '../words';
 import { calculatorScreens } from '../calculator';

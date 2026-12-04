@@ -125,6 +125,38 @@ export async function numericConformanceUi(page: Page) {
   }
 }
 
+// #45 и #47 (решения Даши 04.12.2026): единица у поля и у обоих ответов разбора; без ключа — нейтральный вердикт
+// и нет строки «Верный ответ». Задания — из общих примеров, поменяны только единицы и ключ.
+export async function numericUnitsAndMissingKey(page: Page) {
+  const base = conformance.answers.find((c) => c.question.numericEntry?.format === 'number' && c.question.numericEntry.decimalPlaces === undefined && !c.badAnswer)!.question;
+  const money: Question = { ...base, numericEntry: { format: 'number', unitBefore: '$' } };
+  const keyless: Question = { ...base, id: '00000000-0000-4000-8000-0000000000e1', numericEntry: { format: 'number', unitAfter: '%' }, numericAnswer: undefined };
+  await page.clock.setFixedTime(new Date('2026-10-12T09:00:00Z'));
+  await page.route('**/api/trainings', async (route) => {
+    const response = await route.fetch(); const session = schemas.TrainingSession.parse(await response.json());
+    await route.fulfill({ response, json: { ...session, items: [money, keyless].map((question, position) => ({ position, question })) } });
+  });
+  await page.route('**/api/trainings/*/answers', (route) => route.fulfill({ status: 204 }));
+  await page.route('**/api/trainings/*/finish', (route) => route.fulfill({ status: 200, json: { correct: 0, total: 2, unanswered: 0, durationSeconds: 0, review: [] } }));
+  await startSession(page, 'practice', 50, 'Quant', 'numeric_entry');
+  await expect(page.getByText('$', { exact: true })).toBeVisible();
+  await page.getByRole('textbox', { name: 'Ответ', exact: true }).fill('21');
+  await page.getByRole('button', { name: 'Проверить', exact: true }).click();
+  await expect(page.getByText('Неверно.', { exact: true })).toBeVisible();
+  await expect(page.getByText('$21', { exact: true })).toBeVisible();
+  await expect(page.getByText('$3,5', { exact: true })).toBeVisible();
+  await checkScreen(page, 'training-b-number-units');
+  await page.getByRole('button', { name: 'Дальше', exact: true }).click();
+  await expect(page.getByText('%', { exact: true })).toBeVisible();
+  await page.getByRole('textbox', { name: 'Ответ', exact: true }).fill('40');
+  await page.getByRole('button', { name: 'Проверить', exact: true }).click();
+  await expect(page.getByText('Ответ сохранён — проверить не удалось', { exact: true })).toBeVisible();
+  await expect(page.getByText('40\u00a0%', { exact: true })).toBeVisible();
+  await expect(page.getByText('Верный ответ', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Неверно.', { exact: true })).toHaveCount(0);
+  await checkScreen(page, 'training-b-number-unchecked');
+}
+
 async function pasteText(page: Page, field: Locator, value: string) {
   await field.fill('');
   await page.evaluate((value) => { const source = document.createElement('textarea'); source.id = 'clipboard-fixture'; source.value = value; document.body.append(source); source.focus(); source.select(); }, value);

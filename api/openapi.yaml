@@ -1367,6 +1367,18 @@ components:
           minimum: 0
           maximum: 12
           description: Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение
+        unitBefore:
+          type: string
+          minLength: 1
+          maxLength: 16
+          description: >-
+            Подпись единицы слева от поля («$»), только у format number. Без пробелов по краям и управляющих
+            символов. Клиент показывает её у поля и рядом с числом в разборе.
+        unitAfter:
+          type: string
+          minLength: 1
+          maxLength: 16
+          description: Подпись единицы справа от поля («%», «cm»); те же правила, что у unitBefore
 
     NumericAnswer:
       type: object

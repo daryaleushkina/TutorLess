@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
@@ -20,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -34,11 +36,13 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -100,8 +104,9 @@ internal fun NumericResponse(
     val errorId = numericDraftError(question, number, numerator, denominator)
     val errorText = errorId?.let { stringResource(it) }
     val correct = response.isCorrect(question)
+    // #47: без годного ключа свой ответ не красится ни в верный, ни в неверный.
     val feedbackColor =
-        if (revealed && !response.isEmpty) {
+        if (revealed && !response.isEmpty && !keyMissing(question)) {
             if (correct) {
                 Gp.colors.right
             } else {
@@ -150,6 +155,8 @@ internal fun NumericResponse(
                     onDone = { focus.clearFocus() },
                     feedbackColor = feedbackColor,
                     mark = mark,
+                    unitBefore = question.numericEntry?.unitBefore,
+                    unitAfter = question.numericEntry?.unitAfter,
                 )
             } else {
                 NumericField(
@@ -219,44 +226,53 @@ private fun NumericField(
     onDone: () -> Unit = {},
     feedbackColor: Color? = null,
     mark: String? = null,
+    unitBefore: String? = null,
+    unitAfter: String? = null,
 ) {
+    // #45: единицы — подписью снаружи по бокам поля, как в R11 и на вебе; чтение экрана слышит их в описании поля,
+    // а сами подписи от него скрыты, чтобы не звучать дважды.
+    val unitStyle = Gp.type.sessionCount.copy(fontFamily = MathFamily, color = Gp.colors.text2)
     Column(verticalArrangement = Arrangement.spacedBy(GpSpace.s4)) {
         // Подпись над полем может переноситься при 200%: плавающая Material-подпись обрезалась бы.
         Text(if (mark == null) label else "$label · $mark", style = Gp.type.meta, color = feedbackColor ?: Gp.colors.text2)
-        OutlinedTextField(
-            value,
-            onValueChange,
-            modifier =
-                modifier
-                    .fillMaxWidth()
-                    .testTag(tag)
-                    .onKeyEvent {
-                        // TextField обрабатывает KeyDown; его KeyUp тоже принадлежит полю, а не навигации.
-                        !readOnly && it.type == KeyEventType.KeyUp && it.key in listOf(Key.DirectionLeft, Key.DirectionRight)
-                    }.semantics {
-                        contentDescription = label
-                        if (errorText != null) error(errorText)
-                        if (mark != null) stateDescription = mark
-                    },
-            readOnly = readOnly,
-            singleLine = true,
-            isError = errorText != null,
-            textStyle = Gp.type.sessionCount.copy(fontFamily = MathFamily, textAlign = TextAlign.Center),
-            keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = imeAction),
-            keyboardActions = KeyboardActions(onNext = { onNext() }, onDone = { onDone() }),
-            shape = RoundedCornerShape(GpRadius.m),
-            colors =
-                OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = feedbackColor ?: Gp.colors.text,
-                    unfocusedBorderColor = feedbackColor ?: Gp.colors.lineStrong,
-                    errorBorderColor = Gp.colors.wrong,
-                    errorCursorColor = Gp.colors.wrong,
-                    cursorColor = Gp.colors.text,
-                    focusedContainerColor = Gp.colors.surface,
-                    unfocusedContainerColor = Gp.colors.surface,
-                    errorContainerColor = Gp.colors.surface,
-                ),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GpSpace.s8)) {
+            unitBefore?.let { UnitLabel(it, "numeric.unitBefore", unitStyle) }
+            OutlinedTextField(
+                value,
+                onValueChange,
+                modifier =
+                    modifier
+                        .weight(1f)
+                        .testTag(tag)
+                        .onKeyEvent {
+                            // TextField обрабатывает KeyDown; его KeyUp тоже принадлежит полю, а не навигации.
+                            !readOnly && it.type == KeyEventType.KeyUp && it.key in listOf(Key.DirectionLeft, Key.DirectionRight)
+                        }.semantics {
+                            contentDescription = listOfNotNull(label, unitBefore, unitAfter).joinToString(", ")
+                            if (errorText != null) error(errorText)
+                            if (mark != null) stateDescription = mark
+                        },
+                readOnly = readOnly,
+                singleLine = true,
+                isError = errorText != null,
+                textStyle = Gp.type.sessionCount.copy(fontFamily = MathFamily, textAlign = TextAlign.Center),
+                keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = imeAction),
+                keyboardActions = KeyboardActions(onNext = { onNext() }, onDone = { onDone() }),
+                shape = RoundedCornerShape(GpRadius.m),
+                colors =
+                    OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = feedbackColor ?: Gp.colors.text,
+                        unfocusedBorderColor = feedbackColor ?: Gp.colors.lineStrong,
+                        errorBorderColor = Gp.colors.wrong,
+                        errorCursorColor = Gp.colors.wrong,
+                        cursorColor = Gp.colors.text,
+                        focusedContainerColor = Gp.colors.surface,
+                        unfocusedContainerColor = Gp.colors.surface,
+                        errorContainerColor = Gp.colors.surface,
+                    ),
+            )
+            unitAfter?.let { UnitLabel(it, "numeric.unitAfter", unitStyle) }
+        }
     }
 }
 
@@ -308,3 +324,12 @@ internal fun numericDraftError(
 
 private val NUMBER_DRAFT = Regex("-?[0-9]*(?:[.,][0-9]*)?")
 private val INTEGER_DRAFT = Regex("-?[0-9]*")
+
+@Composable
+private fun UnitLabel(
+    text: String,
+    tag: String,
+    style: TextStyle,
+) {
+    Text(text, style = style, modifier = Modifier.testTag(tag).clearAndSetSemantics {})
+}

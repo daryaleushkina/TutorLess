@@ -33,6 +33,8 @@ import kotlinx.serialization.Contextual
  *
  * @param format 
  * @param decimalPlaces Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение
+ * @param unitBefore Подпись единицы слева от поля («$»), только у format number. Без пробелов по краям и управляющих символов. Клиент показывает её у поля и рядом с числом в разборе.
+ * @param unitAfter Подпись единицы справа от поля («%», «cm»); те же правила, что у unitBefore
  */
 @Serializable
 
@@ -43,7 +45,15 @@ data class NumericEntry (
 
     /* Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение */
     @SerialName(value = "decimalPlaces")
-    val decimalPlaces: kotlin.Int? = null
+    val decimalPlaces: kotlin.Int? = null,
+
+    /* Подпись единицы слева от поля («$»), только у format number. Без пробелов по краям и управляющих символов. Клиент показывает её у поля и рядом с числом в разборе. */
+    @SerialName(value = "unitBefore")
+    val unitBefore: kotlin.String? = null,
+
+    /* Подпись единицы справа от поля («%», «cm»); те же правила, что у unitBefore */
+    @SerialName(value = "unitAfter")
+    val unitAfter: kotlin.String? = null
 
 ) {
 

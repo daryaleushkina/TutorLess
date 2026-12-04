@@ -139,7 +139,7 @@ object NewQuestionFixtures {
             groups = emptyList(),
             selectCount = 0,
             answer = emptyList(),
-            numericEntry = NumericEntry(NumericEntry.Format.NUMBER),
+            numericEntry = NumericEntry(NumericEntry.Format.NUMBER, unitBefore = "$"),
             numericAnswer = NumericAnswer(number = "22.50"),
             explanation = Explanation(LocalizedText("18 × 1,25 = 22,5 доллара.", "18 × 1.25 = 22.5 dollars."), emptyList()),
         )

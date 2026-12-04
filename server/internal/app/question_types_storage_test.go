@@ -31,6 +31,36 @@ func TestNumericKeyFailureIsNotBadUserInput(t *testing.T) {
 	}
 }
 
+// #45: единицы у поля числа доходят до клиента; у задания без них полей нет вовсе.
+func TestNumericEntryUnitsReachClient(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	e.seed(t)
+	token, _ := e.devSignIn(t, "numeric-units", "")
+	e.exec(t, "UPDATE questions SET status='draft' WHERE id NOT IN ($1,$2)", "d3f00000-0000-4000-8000-000000000033", "d3f00000-0000-4000-8000-000000000034")
+	r := e.do(t, capableCall(call{method: "POST", path: "/api/trainings", bearer: token, body: practice("quant", 2, "numeric_entry")}))
+	if r.status != http.StatusCreated || len(items(t, r.body)) != 2 {
+		t.Fatalf("two numeric questions: %s", r.raw)
+	}
+	for _, it := range items(t, rSession(t, e, token, r.body["id"].(string)).body) {
+		q := question(t, it)
+		entry := q["numericEntry"].(map[string]any)
+		switch q["id"] {
+		case "d3f00000-0000-4000-8000-000000000033":
+			if entry["unitAfter"] != "meters" || entry["unitBefore"] != nil {
+				t.Fatalf("units of the seeded question: %v", entry)
+			}
+		default:
+			if _, ok := entry["unitBefore"]; ok {
+				t.Fatalf("question without units: %v", entry)
+			}
+			if _, ok := entry["unitAfter"]; ok {
+				t.Fatalf("question without units: %v", entry)
+			}
+		}
+	}
+}
+
 func TestNewQuestionStoredJSONFailures(t *testing.T) {
 	for _, c := range []struct {
 		name, qid, section, typ, corrupt string

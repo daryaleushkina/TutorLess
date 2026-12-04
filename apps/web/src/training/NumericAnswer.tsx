@@ -1,8 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef } from 'react';
-import { trainingNumericSolution } from '@greprep/api-client';
 import { useI18n } from '../i18n/i18n';
 import { useShell } from '../shellContext';
-import { answerFormat, draftAnswer, numericInputError } from './answerFormats';
+import { answerFormat, draftAnswer, numericInputError, numericKey } from './answerFormats';
+import { withUnits } from './answerLabel';
 import type { AnswerProps } from './QuestionContent';
 import styles from './Training.module.css';
 
@@ -61,18 +61,21 @@ export function NumericAnswer({ question, selection, revealed, onChange, onSubmi
   };
   if (revealed) {
     const correct = answerFormat(question)?.isCorrect(question, draftAnswer(question, selection)) ?? false;
-    const display = (value: string[]) => value.length === 2 ? `${value[0]} / ${value[1]}` : locale === 'ru' ? (value[0] ?? '').replaceAll('.', ',') : (value[0] ?? '').replaceAll(',', '.');
-    const key = trainingNumericSolution(question);
+    const display = (value: string[]) => value.length === 2 ? `${value[0]} / ${value[1]}`
+      : withUnits(locale === 'ru' ? (value[0] ?? '').replaceAll('.', ',') : (value[0] ?? '').replaceAll(',', '.'), question.numericEntry, locale);
+    // Нет годного ключа (#47) — строки «Верный ответ» нет, а свой ответ не красится как ошибка.
+    const key = numericKey(question);
     const expected = key?.number !== undefined ? [key.number] : [key?.numerator ?? '', key?.denominator ?? ''];
     return <div className={styles.answerTable}>
-      {selection.some(Boolean) && <div className={styles.answerRow}><div><span>{text.answer_yours}</span><span className={styles.answerPill} data-result={correct ? 'correct' : 'wrong'}>{display(selection)}</span></div></div>}
-      {!correct && <div className={styles.answerRow}><div><span>{text.answer_correct}</span><span className={styles.answerPill} data-result="correct">{display(expected)}</span></div></div>}
+      {selection.some(Boolean) && <div className={styles.answerRow}><div><span>{text.answer_yours}</span><span className={styles.answerPill} data-result={key ? correct ? 'correct' : 'wrong' : undefined}>{display(selection)}</span></div></div>}
+      {key && !correct && <div className={styles.answerRow}><div><span>{text.answer_correct}</span><span className={styles.answerPill} data-result="correct">{display(expected)}</span></div></div>}
     </div>;
   }
   return <div className={styles.numericAnswer}>
     <div className={fraction ? styles.fractionWrap : styles.numericEntry}>
       <div className={fraction ? styles.fraction : undefined}>
         <NumericInput value={selection[0] ?? ''} externalValue={fraction ? undefined : externalValue} onChange={(value) => change(0, value)} label={fraction ? text.numeric_numerator : text.numeric_answer}
+          unitBefore={fraction ? undefined : question.numericEntry?.unitBefore} unitAfter={fraction ? undefined : question.numericEntry?.unitAfter}
           integer={fraction} enterKeyHint={fraction ? 'next' : 'done'} invalid={Boolean(invalid)} describedBy={invalid ? errorId : undefined} onSubmit={fraction ? () => document.getElementById(`${errorId}-denominator`)?.querySelector('input')?.focus() : complete ? onSubmit : undefined} />
         {fraction && <><span className={styles.fractionLine} aria-hidden="true" /><div id={`${errorId}-denominator`}><NumericInput value={denominator} onChange={(value) => change(1, value)} label={text.numeric_denominator}
           integer invalid={Boolean(invalid)} describedBy={invalid ? errorId : undefined} onSubmit={complete ? onSubmit : undefined} /></div></>}

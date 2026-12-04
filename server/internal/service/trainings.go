@@ -671,6 +671,12 @@ func apiQuestion(r db.ListTrainingItemsRow, q training.Question) api.Question {
 		if p := q.Body.NumericEntry.DecimalPlaces; p != nil {
 			n.DecimalPlaces = api.NewOptInt(*p)
 		}
+		if u := q.Body.NumericEntry.UnitBefore; u != "" {
+			n.UnitBefore = api.NewOptString(u)
+		}
+		if u := q.Body.NumericEntry.UnitAfter; u != "" {
+			n.UnitAfter = api.NewOptString(u)
+		}
 		out.NumericEntry = api.NewOptNumericEntry(n)
 	}
 	if q.Body.Passage != nil {

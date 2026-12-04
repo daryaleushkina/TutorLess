@@ -6,13 +6,18 @@ import (
 	"math/big"
 	"regexp"
 	"slices"
+	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
-// NumericSpec — вид поля и требуемое округление результата (решение Даши 12.10.2026).
+// NumericSpec — вид поля и требуемое округление результата (решение Даши 12.10.2026); единицы у поля
+// числа — «$ ___», «___ %» (#45, решение Даши 04.12.2026: только у format number).
 type NumericSpec struct {
 	Format        string `json:"format"`
 	DecimalPlaces *int   `json:"decimalPlaces,omitempty"`
+	UnitBefore    string `json:"unitBefore,omitempty"`
+	UnitAfter     string `json:"unitAfter,omitempty"`
 }
 type NumericResponse struct {
 	Number      string `json:"number,omitempty"`
@@ -85,6 +90,24 @@ func ValidatePassage(p Passage) error {
 	return nil
 }
 func bounded(s string, n int) bool { return s != "" && utf8.RuneCountInString(s) <= n }
+
+// maxUnit — как у NumericEntry.unitBefore и unitAfter в договоре.
+const maxUnit = 16
+
+// validUnit — короткая видимая подпись: без пробелов по краям, переводов строки, управляющих и невидимых
+// символов, которые на экране не отличить от пустоты.
+func validUnit(s string) bool {
+	if !utf8.ValidString(s) || !bounded(s, maxUnit) || strings.TrimSpace(s) != s {
+		return false
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || (unicode.IsSpace(r) && r != ' ') {
+			return false
+		}
+	}
+	return true
+}
+
 func ValidateFigure(f Figure) error {
 	if !bounded(f.ID, 64) || !slices.Contains([]string{"bar", "line", "table"}, f.Kind) || !bounded(f.Title, 200) || !bounded(f.Description, 8000) {
 		return invalid("figure metadata")
@@ -123,6 +146,11 @@ func validateMaterials(q Question) error {
 		}
 		if p := b.NumericEntry.DecimalPlaces; p != nil && (*p < 0 || *p > 12 || b.NumericEntry.Format != "number") {
 			return invalid("rounding requires number format and 0..12 places")
+		}
+		for _, unit := range []string{b.NumericEntry.UnitBefore, b.NumericEntry.UnitAfter} {
+			if unit != "" && (b.NumericEntry.Format != "number" || !validUnit(unit)) {
+				return invalid("numeric unit %q", unit)
+			}
 		}
 	}
 	if b.Passage != nil {
