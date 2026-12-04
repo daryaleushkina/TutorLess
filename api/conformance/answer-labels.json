@@ -1,0 +1,47 @@
+{
+  "labels": [
+    { "name": "word_stays_bare", "text": "meticulous", "ru": "meticulous", "en": "meticulous" },
+    { "name": "word_loses_period", "text": "meticulous.", "ru": "meticulous", "en": "meticulous" },
+    { "name": "number_stays_bare", "text": "48", "ru": "48", "en": "48" },
+    { "name": "phrase_is_quoted", "text": "far from", "ru": "«far from»", "en": "“far from”" },
+    {
+      "name": "sentence_loses_period_and_is_quoted",
+      "text": "Longer hours were the sole cause of the increase.",
+      "ru": "«Longer hours were the sole cause of the increase»",
+      "en": "“Longer hours were the sole cause of the increase”"
+    },
+    { "name": "question_mark_is_dropped", "text": "Why did loans rise?", "ru": "«Why did loans rise»", "en": "“Why did loans rise”" },
+    { "name": "exclamation_is_dropped", "text": "It worked!", "ru": "«It worked»", "en": "“It worked”" },
+    { "name": "ellipsis_and_edge_spaces_are_dropped", "text": "  Loans rose...  ", "ru": "«Loans rose»", "en": "“Loans rose”" },
+    { "name": "unicode_ellipsis_is_dropped", "text": "Loans rose…", "ru": "«Loans rose»", "en": "“Loans rose”" },
+    { "name": "inner_period_stays", "text": "Loans rose 2.5 times.", "ru": "«Loans rose 2.5 times»", "en": "“Loans rose 2.5 times”" },
+    { "name": "factorial_stays", "text": "5!", "ru": "5!", "en": "5!" },
+    { "name": "variable_factorial_stays", "text": "n!", "ru": "n!", "en": "n!" },
+    { "name": "expression_factorial_stays", "text": "(n + 1)!", "ru": "«(n + 1)!»", "en": "“(n + 1)!”" },
+    { "name": "formula_with_letters_keeps_factorial", "text": "x = 2n!", "ru": "«x = 2n!»", "en": "“x = 2n!”" },
+    { "name": "formula_period_is_dropped", "text": "x < 4.", "ru": "«x < 4»", "en": "“x < 4”" },
+    { "name": "repeating_decimal_keeps_ellipsis", "text": "0.333…", "ru": "0.333…", "en": "0.333…" },
+    { "name": "repeating_decimal_keeps_dots", "text": "0.333...", "ru": "0.333...", "en": "0.333..." },
+    { "name": "sequence_keeps_ellipsis", "text": "1, 2, 3, …", "ru": "«1, 2, 3, …»", "en": "“1, 2, 3, …”" }
+  ],
+  "lists": [
+    { "name": "one_word", "items": ["equivocal"], "ru": "equivocal", "en": "equivocal" },
+    { "name": "two_words", "items": ["equivocal", "obdurate"], "ru": "equivocal и obdurate", "en": "equivocal and obdurate" },
+    { "name": "three_words", "items": ["equivocal", "mitigate", "obdurate"], "ru": "equivocal, mitigate и obdurate", "en": "equivocal, mitigate and obdurate" },
+    {
+      "name": "two_sentences",
+      "items": ["Loans increased in September.", "Student borrowers were not identified separately."],
+      "ru": "«Loans increased in September» и «Student borrowers were not identified separately»",
+      "en": "“Loans increased in September” and “Student borrowers were not identified separately”"
+    }
+  ],
+  "units": [
+    { "name": "currency_before_is_attached", "value": "22.5", "unitBefore": "$", "ru": "$22.5", "en": "$22.5" },
+    { "name": "word_before_is_spaced", "value": "25", "unitBefore": "USD", "ru": "USD\u00a025", "en": "USD\u00a025" },
+    { "name": "percent_after_ru_is_spaced_en_attached", "value": "40", "unitAfter": "%", "ru": "40\u00a0%", "en": "40%" },
+    { "name": "degree_after_is_attached", "value": "90", "unitAfter": "°", "ru": "90°", "en": "90°" },
+    { "name": "word_after_is_spaced", "value": "3.5", "unitAfter": "meters", "ru": "3.5\u00a0meters", "en": "3.5\u00a0meters" },
+    { "name": "both_sides", "value": "15", "unitBefore": "$", "unitAfter": "per hour", "ru": "$15\u00a0per hour", "en": "$15\u00a0per hour" },
+    { "name": "no_units", "value": "-0.25", "ru": "-0.25", "en": "-0.25" }
+  ]
+}

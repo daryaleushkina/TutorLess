@@ -16,6 +16,9 @@ func TestNewQuestionValidationRejectsInconsistentShapes(t *testing.T) {
 	multi := func() Question {
 		return question(MultipleChoiceMulti, "Select two.", 2, []string{"A", "C"}, opts("A", "B", "C"))
 	}
+	numeric := func() Question {
+		return Question{Type: NumericEntry, Body: Body{Prompt: "Enter a number.", Groups: []Group{}, NumericEntry: &NumericSpec{Format: "number", UnitBefore: "$", UnitAfter: "per hour"}}, NumericAnswer: &NumericResponse{Number: "22.5"}, Explanation: Explanation{Solution: Text{Ru: "Разбор.", En: "Solution."}}}
+	}
 	sentence := func() Question {
 		return Question{Type: SelectInPassage, Body: Body{Prompt: "Select a sentence.", Passage: passage()}, Answer: []string{"s1"}, Explanation: Explanation{Solution: Text{Ru: "Разбор.", En: "Solution."}}}
 	}
@@ -38,6 +41,18 @@ func TestNewQuestionValidationRejectsInconsistentShapes(t *testing.T) {
 		{"reading multi broken passage", multi, func(q *Question) { q.Body.Passage = passage(); q.Body.Passage.ID = "" }},
 		{"multi broken figure", multi, func(q *Question) { q.Body.Figure = figure(); q.Body.Figure.Series[0].Values = nil }},
 		{"multi both materials", multi, func(q *Question) { q.Body.Passage = passage(); q.Body.Figure = figure() }},
+		{"unit on fraction", numeric, func(q *Question) {
+			q.Body.NumericEntry.Format = "fraction"
+			q.NumericAnswer = &NumericResponse{Numerator: "1", Denominator: "2"}
+		}},
+		{"unit after on fraction", numeric, func(q *Question) {
+			q.Body.NumericEntry = &NumericSpec{Format: "fraction", UnitAfter: "%"}
+			q.NumericAnswer = &NumericResponse{Numerator: "1", Denominator: "2"}
+		}},
+		{"unit too long", numeric, func(q *Question) { q.Body.NumericEntry.UnitAfter = "square centimeters" }},
+		{"unit padded", numeric, func(q *Question) { q.Body.NumericEntry.UnitBefore = "$ " }},
+		{"unit line break", numeric, func(q *Question) { q.Body.NumericEntry.UnitAfter = "per\nhour" }},
+		{"unit control character", numeric, func(q *Question) { q.Body.NumericEntry.UnitBefore = "\u200e$" }},
 		{"sentence missing passage", sentence, func(q *Question) { q.Body.Passage = nil }},
 		{"sentence option group", sentence, func(q *Question) { q.Body.Groups = []Group{opts("A", "B")} }},
 		{"sentence select count", sentence, func(q *Question) { q.Body.SelectCount = 1 }},

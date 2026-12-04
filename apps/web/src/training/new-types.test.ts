@@ -4,6 +4,7 @@ import { schemas } from '@greprep/api-client';
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 import { answerFormat, draftAnswer } from './QuestionContent';
+import { answerKeyMissing, numericKey } from './answerFormats';
 import { storedTraining } from './model';
 import { TrainingRules } from './rules';
 
@@ -47,6 +48,22 @@ describe('числовой ключ в разборе использует то 
   for (const c of fixture.answers.filter((c) => c.question.questionType === 'numeric_entry')) test(c.name, () => {
     const numericAnswer = trainingNumericSolution(c.question);
     expect(gradeTrainingAnswer(c.question, { ...c.answer, optionIds: [], sentenceId: undefined, dontKnow: false, numericAnswer }).correct).toBe(true);
+  });
+  test('годный ключ ввода числа: нет ключа, битый ключ и чужой формат — не ключ (#47)', () => {
+    const q = fixture.answers.find((c) => c.question.questionType === 'numeric_entry' && c.question.numericEntry?.format === 'number')!.question;
+    const f = fixture.answers.find((c) => c.question.questionType === 'numeric_entry' && c.question.numericEntry?.format === 'fraction')!.question;
+    expect(numericKey(q)).toEqual(q.numericAnswer);
+    expect(answerKeyMissing(q)).toBe(false);
+    for (const broken of [{ ...q, numericAnswer: undefined }, { ...q, numericAnswer: { number: 'broken' } }, { ...q, numericAnswer: { numerator: '1', denominator: '2' } },
+      { ...f, numericAnswer: { numerator: '1', denominator: '0' } }, { ...f, numericAnswer: { number: '0.5' } }, { ...q, numericEntry: undefined }]) {
+      expect(numericKey(broken)).toBeUndefined();
+      expect(answerKeyMissing(broken)).toBe(true);
+    }
+    expect(answerKeyMissing({ ...q, questionType: 'multiple_choice' })).toBe(false);
+    // Годность — по исходному ключу: округление до 12 знаков удлиняет запись сверх предела ввода, но ключ цел.
+    const long = { ...q, numericEntry: { format: 'number' as const, decimalPlaces: 12 }, numericAnswer: { number: '9'.repeat(128) } };
+    expect(numericKey(long)).toEqual({ number: `${'9'.repeat(128)}.${'0'.repeat(12)}` });
+    expect(answerKeyMissing(long)).toBe(false);
   });
   test('повреждённое задание не превращается в числовой ответ', () => {
     const q = fixture.answers.find((c) => c.question.questionType === 'numeric_entry')!.question;

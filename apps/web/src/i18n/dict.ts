@@ -104,7 +104,7 @@ const trainingRu = {
   summary_done: 'Готово', summary_repeat: (count: string) => `Повторить · ${count}`, summary_perfect: 'Без ошибок — повторять нечего.',
   summary_ran_out: (count: string) => `Не успели: ${count}.`,
   summary_mistakes: ru({ one: '# ошибка', few: '# ошибки', many: '# ошибок', other: '# ошибки' }),
-  verdict_correct: 'Верно.', verdict_wrong: 'Неверно.', verdict_answer: (answer: string) => `Верный ответ — ${answer}.`,
+  verdict_correct: 'Верно.', verdict_wrong: 'Неверно.', verdict_unchecked: 'Ответ сохранён — проверить не удалось', verdict_answer: (answer: string) => `Верный ответ — ${answer}.`,
   verdict_answers: (answer: string) => `Верные ответы — ${answer}.`, why_not: (answer: string) => `Почему не ${answer}?`,
 
   training_new: "Новая тренировка",
@@ -223,7 +223,7 @@ const trainingEn = {
   summary_question: (positions: string) => `question ${positions}`, summary_questions: (positions: string) => `questions ${positions}`, summary_and: 'and',
   summary_done: 'Done', summary_repeat: (count: string) => `Repeat · ${count}`, summary_perfect: 'No mistakes — nothing to repeat.',
   summary_ran_out: (count: string) => `Ran out of time: ${count}.`, summary_mistakes: en('# mistake', '# mistakes'),
-  verdict_correct: 'Correct.', verdict_wrong: 'Incorrect.', verdict_answer: (answer: string) => `The answer is ${answer}.`,
+  verdict_correct: 'Correct.', verdict_wrong: 'Incorrect.', verdict_unchecked: 'Answer saved — we couldn’t check it', verdict_answer: (answer: string) => `The answer is ${answer}.`,
   verdict_answers: (answer: string) => `The answers are ${answer}.`, why_not: (answer: string) => `Why not ${answer}?`,
 
   training_new: "New practice",

@@ -134,6 +134,25 @@ struct TrainingTextTests {
         #expect(TrainingText.typeLabel(multiple).contains("два ответа"))
     }
 
+    /// #46: вариант-предложение не удваивает точку и стоит в кавычках, слово — как было.
+    @Test func sentenceOptionsAreQuotedWithoutDoublePunctuation() {
+        var q = TrainingFixture.question("se_correct_reordered")
+        q.groups = [
+            .init(options: [
+                .init(id: "A", text: "Loans increased in September."),
+                .init(id: "B", text: "Longer hours were the sole cause of the increase."),
+                .init(id: "C", text: "obdurate"),
+            ])
+        ]
+        q.answer = ["A", "C"]
+        #expect(
+            TrainingText.verdict(q, chosen: ["B"], english: false)
+                == "Неверно. Верные ответы — A, «Loans increased in September» и C, obdurate.")
+        #expect(
+            TrainingText.verdict(q, chosen: ["B"], english: true)
+                == "Incorrect. The answers are A, “Loans increased in September” and C, obdurate.")
+    }
+
     @Test func missingNamesOnlyUnfilledBlanksOrSecondAnswer() {
         var t = TrainingFixture.stored()
         let q = TrainingFixture.question("tc_three_blanks_correct_reordered")

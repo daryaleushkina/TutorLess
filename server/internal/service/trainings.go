@@ -588,6 +588,9 @@ func questionOf(r db.ListTrainingItemsRow) (training.Question, error) {
 	if err := json.Unmarshal(r.Explanation, &q.Explanation); err != nil {
 		return training.Question{}, fmt.Errorf("decode question %s explanation: %w", r.QuestionID, err)
 	}
+	if err := training.ValidateNumericKey(q); err != nil {
+		return training.Question{}, fmt.Errorf("question %s: %w", r.QuestionID, err)
+	}
 	return q, nil
 }
 
@@ -672,6 +675,12 @@ func apiQuestion(r db.ListTrainingItemsRow, q training.Question) api.Question {
 		n := api.NumericEntry{Format: api.NumericEntryFormat(q.Body.NumericEntry.Format)}
 		if p := q.Body.NumericEntry.DecimalPlaces; p != nil {
 			n.DecimalPlaces = api.NewOptInt(*p)
+		}
+		if u := q.Body.NumericEntry.UnitBefore; u != "" {
+			n.UnitBefore = api.NewOptString(u)
+		}
+		if u := q.Body.NumericEntry.UnitAfter; u != "" {
+			n.UnitAfter = api.NewOptString(u)
 		}
 		out.NumericEntry = api.NewOptNumericEntry(n)
 	}

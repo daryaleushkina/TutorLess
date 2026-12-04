@@ -1,4 +1,4 @@
-import { gradeTrainingAnswer, type GivenAnswer, type NumericAnswer, type Question } from '@greprep/api-client';
+import { gradeTrainingAnswer, trainingNumericSolution, type GivenAnswer, type NumericAnswer, type Question } from '@greprep/api-client';
 import type { Dict } from '../i18n/dict';
 import { ChoiceRules } from './choiceRules';
 import { TYPE_LABELS } from './builder';
@@ -89,3 +89,15 @@ const ANSWER_FORMATS: Partial<Record<Question['questionType'], AnswerFormat>> = 
 };
 export function answerFormat(question: Question) { return ANSWER_FORMATS[question.questionType]; }
 
+/**
+ * Ключ ввода числа для разбора — только годный по формату поля, иначе undefined. Годность — по исходному ключу:
+ * округлённая запись бывает длиннее предела ввода, а ключ при этом цел.
+ */
+export function numericKey(question: Question): NumericAnswer | undefined {
+  return question.numericAnswer && validNumeric(question, question.numericAnswer) ? trainingNumericSolution(question) : undefined;
+}
+
+/** #47: у ввода числа нет годного ключа — ответ сохранён и отправлен, но проверить его на устройстве нечем. */
+export function answerKeyMissing(question: Question): boolean {
+  return question.questionType === 'numeric_entry' && numericKey(question) === undefined;
+}

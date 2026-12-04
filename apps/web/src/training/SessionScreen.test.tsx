@@ -303,11 +303,11 @@ test('два верных ключа и неверный SE: второй уро
   await screen.getByRole('checkbox', { name: /B word/ }).click();
   await screen.getByRole('button', { name: 'Check answer', exact: true }).click();
   await expect.poll(() => screen.getByRole('checkbox', { name: /, correct$/ }).elements().length).toBe(2);
-  await screen.getByRole('button', { name: 'Why not B word 0?' }).click();
+  await screen.getByRole('button', { name: 'Why not “B word 0”?' }).click();
   await expect.element(screen.getByTestId('explanation-option')).toHaveTextContent('Wrong choice.');
   await screen.getByRole('button', { name: 'RU' }).click();
   await expect.element(screen.getByTestId('explanation')).toHaveAttribute('lang', 'ru');
-  await screen.getByRole('button', { name: 'Почему не B word 0?' }).click();
+  await screen.getByRole('button', { name: 'Почему не «B word 0»?' }).click();
   await expect.element(screen.getByTestId('explanation-option')).not.toBeInTheDocument();
 });
 

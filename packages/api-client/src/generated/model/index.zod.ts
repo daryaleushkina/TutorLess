@@ -1082,10 +1082,16 @@ export type ExplanationOutput = zod.output<typeof Explanation>;
 export const numericEntryDecimalPlacesMin = 0;
 export const numericEntryDecimalPlacesMax = 12;
 
+export const numericEntryUnitBeforeMax = 16;
+
+export const numericEntryUnitAfterMax = 16;
+
 
 export const NumericEntry = zod.object({
   "format": zod.enum(['number', 'fraction']),
-  "decimalPlaces": zod.int().min(numericEntryDecimalPlacesMin).max(numericEntryDecimalPlacesMax).optional().describe('Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение')
+  "decimalPlaces": zod.int().min(numericEntryDecimalPlacesMin).max(numericEntryDecimalPlacesMax).optional().describe('Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение'),
+  "unitBefore": zod.string().min(1).max(numericEntryUnitBeforeMax).optional().describe('Подпись единицы слева от поля («$»), только у format number. Без пробелов по краям и управляющих символов. Клиент показывает её у поля и рядом с числом в разборе.'),
+  "unitAfter": zod.string().min(1).max(numericEntryUnitAfterMax).optional().describe('Подпись единицы справа от поля («%», «cm»); те же правила, что у unitBefore')
 })
 
 export type NumericEntry = zod.input<typeof NumericEntry>;
@@ -1252,6 +1258,10 @@ export const questionAnswerMax = 10;
 export const questionNumericEntryDecimalPlacesMin = 0;
 export const questionNumericEntryDecimalPlacesMax = 12;
 
+export const questionNumericEntryUnitBeforeMax = 16;
+
+export const questionNumericEntryUnitAfterMax = 16;
+
 export const questionNumericAnswerNumberMax = 128;
 
 export const questionNumericAnswerNumeratorMax = 128;
@@ -1321,7 +1331,9 @@ export const Question = zod.object({
   "answer": zod.array(zod.string().max(questionAnswerItemMax)).min(questionAnswerMin).max(questionAnswerMax).describe('Верные варианты или один id предложения; у numeric_entry пусто. Приходит вместе с заданием: проверка без сети идёт на устройстве; сервер проверяет ответ сам и статистику клиенту не доверяет.'),
   "numericEntry": zod.object({
   "format": zod.enum(['number', 'fraction']),
-  "decimalPlaces": zod.int().min(questionNumericEntryDecimalPlacesMin).max(questionNumericEntryDecimalPlacesMax).optional().describe('Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение')
+  "decimalPlaces": zod.int().min(questionNumericEntryDecimalPlacesMin).max(questionNumericEntryDecimalPlacesMax).optional().describe('Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение'),
+  "unitBefore": zod.string().min(1).max(questionNumericEntryUnitBeforeMax).optional().describe('Подпись единицы слева от поля («$»), только у format number. Без пробелов по краям и управляющих символов. Клиент показывает её у поля и рядом с числом в разборе.'),
+  "unitAfter": zod.string().min(1).max(questionNumericEntryUnitAfterMax).optional().describe('Подпись единицы справа от поля («%», «cm»); те же правила, что у unitBefore')
 }).optional(),
   "numericAnswer": zod.object({
   "number": zod.string().min(1).max(questionNumericAnswerNumberMax).optional(),
@@ -1441,6 +1453,10 @@ export const trainingItemQuestionAnswerMax = 10;
 export const trainingItemQuestionNumericEntryDecimalPlacesMin = 0;
 export const trainingItemQuestionNumericEntryDecimalPlacesMax = 12;
 
+export const trainingItemQuestionNumericEntryUnitBeforeMax = 16;
+
+export const trainingItemQuestionNumericEntryUnitAfterMax = 16;
+
 export const trainingItemQuestionNumericAnswerNumberMax = 128;
 
 export const trainingItemQuestionNumericAnswerNumeratorMax = 128;
@@ -1530,7 +1546,9 @@ export const TrainingItem = zod.object({
   "answer": zod.array(zod.string().max(trainingItemQuestionAnswerItemMax)).min(trainingItemQuestionAnswerMin).max(trainingItemQuestionAnswerMax).describe('Верные варианты или один id предложения; у numeric_entry пусто. Приходит вместе с заданием: проверка без сети идёт на устройстве; сервер проверяет ответ сам и статистику клиенту не доверяет.'),
   "numericEntry": zod.object({
   "format": zod.enum(['number', 'fraction']),
-  "decimalPlaces": zod.int().min(trainingItemQuestionNumericEntryDecimalPlacesMin).max(trainingItemQuestionNumericEntryDecimalPlacesMax).optional().describe('Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение')
+  "decimalPlaces": zod.int().min(trainingItemQuestionNumericEntryDecimalPlacesMin).max(trainingItemQuestionNumericEntryDecimalPlacesMax).optional().describe('Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение'),
+  "unitBefore": zod.string().min(1).max(trainingItemQuestionNumericEntryUnitBeforeMax).optional().describe('Подпись единицы слева от поля («$»), только у format number. Без пробелов по краям и управляющих символов. Клиент показывает её у поля и рядом с числом в разборе.'),
+  "unitAfter": zod.string().min(1).max(trainingItemQuestionNumericEntryUnitAfterMax).optional().describe('Подпись единицы справа от поля («%», «cm»); те же правила, что у unitBefore')
 }).optional(),
   "numericAnswer": zod.object({
   "number": zod.string().min(1).max(trainingItemQuestionNumericAnswerNumberMax).optional(),
@@ -1631,6 +1649,10 @@ export const trainingSessionItemsItemQuestionAnswerMax = 10;
 
 export const trainingSessionItemsItemQuestionNumericEntryDecimalPlacesMin = 0;
 export const trainingSessionItemsItemQuestionNumericEntryDecimalPlacesMax = 12;
+
+export const trainingSessionItemsItemQuestionNumericEntryUnitBeforeMax = 16;
+
+export const trainingSessionItemsItemQuestionNumericEntryUnitAfterMax = 16;
 
 export const trainingSessionItemsItemQuestionNumericAnswerNumberMax = 128;
 
@@ -1733,7 +1755,9 @@ export const TrainingSession = zod.object({
   "answer": zod.array(zod.string().max(trainingSessionItemsItemQuestionAnswerItemMax)).min(trainingSessionItemsItemQuestionAnswerMin).max(trainingSessionItemsItemQuestionAnswerMax).describe('Верные варианты или один id предложения; у numeric_entry пусто. Приходит вместе с заданием: проверка без сети идёт на устройстве; сервер проверяет ответ сам и статистику клиенту не доверяет.'),
   "numericEntry": zod.object({
   "format": zod.enum(['number', 'fraction']),
-  "decimalPlaces": zod.int().min(trainingSessionItemsItemQuestionNumericEntryDecimalPlacesMin).max(trainingSessionItemsItemQuestionNumericEntryDecimalPlacesMax).optional().describe('Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение')
+  "decimalPlaces": zod.int().min(trainingSessionItemsItemQuestionNumericEntryDecimalPlacesMin).max(trainingSessionItemsItemQuestionNumericEntryDecimalPlacesMax).optional().describe('Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение'),
+  "unitBefore": zod.string().min(1).max(trainingSessionItemsItemQuestionNumericEntryUnitBeforeMax).optional().describe('Подпись единицы слева от поля («$»), только у format number. Без пробелов по краям и управляющих символов. Клиент показывает её у поля и рядом с числом в разборе.'),
+  "unitAfter": zod.string().min(1).max(trainingSessionItemsItemQuestionNumericEntryUnitAfterMax).optional().describe('Подпись единицы справа от поля («%», «cm»); те же правила, что у unitBefore')
 }).optional(),
   "numericAnswer": zod.object({
   "number": zod.string().min(1).max(trainingSessionItemsItemQuestionNumericAnswerNumberMax).optional(),

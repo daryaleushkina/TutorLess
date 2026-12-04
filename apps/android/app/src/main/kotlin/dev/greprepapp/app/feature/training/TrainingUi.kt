@@ -480,10 +480,15 @@ fun AnswerVerdict(
     english: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val correct = answer?.response?.let { it.isCorrect(question) } == true
+    val unanswered = answer?.response?.isEmpty != false
+    // #47: без годного ключа ответ не проверить — ни «Неверно», ни «Верно», нейтральная строка.
+    val unchecked = answer?.dontKnow != true && !unanswered && keyMissing(question)
+    val correct = !unchecked && answer?.response?.let { it.isCorrect(question) } == true
     Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(GpSpace.s12), verticalAlignment = Alignment.CenterVertically) {
         if (answer?.dontKnow == true) {
             Icon(painterResource(R.drawable.ic_tab_words), null, tint = Gp.colors.text2)
+        } else if (unchecked) {
+            Icon(painterResource(R.drawable.ic_info), null, tint = Gp.colors.text2)
         } else {
             MarkDot(correct, if (correct) Gp.colors.right else Gp.colors.wrong)
         }
@@ -491,8 +496,14 @@ fun AnswerVerdict(
             text =
                 if (answer?.dontKnow == true) {
                     buildAnnotatedString { append(stringResource(R.string.verdict_dont_know)) }
+                } else if (unchecked) {
+                    buildAnnotatedString {
+                        append(
+                            stringResource(if (english) R.string.verdict_unchecked_en else R.string.verdict_unchecked_ru),
+                        )
+                    }
                 } else {
-                    verdict(question, correct, answer?.response?.isEmpty != false, english)
+                    verdict(question, correct, unanswered, english)
                 },
             style = Gp.type.body,
             color = Gp.colors.text,
@@ -517,8 +528,7 @@ private fun verdict(
             unanswered -> null
             else -> stringResource(if (english) R.string.verdict_wrong_en else R.string.verdict_wrong_ru)
         }
-    val and = stringResource(if (english) R.string.verdict_and_en else R.string.verdict_and_ru)
-    val keys = answerList(question, and)
+    val keys = answerList(question, english)
     val key =
         stringResource(
             when {
@@ -529,34 +539,46 @@ private fun verdict(
             },
             keys,
         )
+    // Нечего назвать (ввод числа без годного ключа, #47) — без строки «Верный ответ — .»; без ответа — как в списке.
+    val named = keys.isNotEmpty()
+    val unansweredText = stringResource(R.string.review_unanswered)
     return buildAnnotatedString {
         if (lead != null) {
             withStyle(SpanStyle(fontWeight = Gp.type.sectionName.fontWeight)) { append(lead) }
         }
-        if (!correct) {
+        if (!correct && named) {
             if (lead != null) append(' ')
             append(key)
+        } else if (lead == null) {
+            append(unansweredText)
         }
     }
 }
 
-/** «equivocal», «A, intransigent и C, obdurate»; в Text Completion с пропусками — слова по порядку. */
+/** Ввод числа без годного ключа: проверить ответ нечем (#47). */
+internal fun keyMissing(question: Question): Boolean =
+    question.questionType == QuestionType.NUMERIC_ENTRY && !NumericResponseComponent.hasUsableKey(question)
+
+/**
+ * «equivocal», «equivocal и obdurate», «Loans increased» в кавычках и без своей точки (#46); в Text Completion с
+ * пропусками — слова по порядку.
+ */
 private fun answerList(
     question: Question,
-    and: String,
+    english: Boolean,
 ): String {
-    if (question.numericAnswer != null) return NumericResponseComponent.keyText(question)
+    if (question.questionType == QuestionType.NUMERIC_ENTRY) return NumericResponseComponent.keyText(question, english)
     if (question.questionType == QuestionType.SELECT_IN_PASSAGE) {
         return question.passage
             ?.paragraphs
             ?.flatMap { it.sentences }
             ?.firstOrNull { it.id in question.answer }
             ?.text
+            ?.let { AnswerLabels.label(it, english) }
             .orEmpty()
     }
     val options = question.groups.flatMap { it.options }.associateBy { it.id }
-    val items = question.answer.mapNotNull { id -> options[id]?.text }
-    return if (items.size <= 1) items.joinToString() else items.dropLast(1).joinToString(", ") + " $and " + items.last()
+    return AnswerLabels.list(question.answer.mapNotNull { id -> options[id]?.text }, english)
 }
 
 @Composable
@@ -566,7 +588,7 @@ private fun whyNotLabel(
     english: Boolean,
 ): String {
     val options = question.groups.flatMap { it.options }.associateBy { it.id }
-    val words = wrong.mapNotNull { options[it]?.text }.joinToString(", ")
+    val words = AnswerLabels.list(wrong.mapNotNull { options[it]?.text }, english)
     return stringResource(if (english) R.string.why_not_en else R.string.why_not_ru, words)
 }
 

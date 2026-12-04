@@ -200,8 +200,8 @@
     <string name="verdict_answer_en" translatable="false">The answer is %1$s.</string>
     <string name="verdict_answers_ru" translatable="false">Верные ответы — %1$s.</string>
     <string name="verdict_answers_en" translatable="false">The answers are %1$s.</string>
-    <string name="verdict_and_ru" translatable="false">и</string>
-    <string name="verdict_and_en" translatable="false">and</string>
+    <string name="verdict_unchecked_ru" translatable="false">Ответ сохранён — проверить не удалось</string>
+    <string name="verdict_unchecked_en" translatable="false">Answer saved — we couldn’t check it</string>
     <string name="why_not_ru" translatable="false">Почему не %1$s?</string>
     <string name="why_not_en" translatable="false">Why not %1$s?</string>
     <string name="language_ru" translatable="false">RU</string>

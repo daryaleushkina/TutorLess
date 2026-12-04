@@ -4,7 +4,8 @@ import { CheckIcon } from '../components/icons';
 import { dictionaries } from '../i18n/dict';
 import { useI18n } from '../i18n/i18n';
 import type { Locale } from '../i18n/locale';
-import { answerFormat, answerStateLabel } from './answerFormats';
+import { answerFormat, answerKeyMissing, answerStateLabel } from './answerFormats';
+import { answerList } from './answerLabel';
 import styles from './Training.module.css';
 import { NumericAnswer } from './NumericAnswer';
 import { Passage } from './Passage';
@@ -79,12 +80,14 @@ function ChoiceAnswer({ question: q, selection, revealed, onSelect, compact = fa
 export function Verdict({ question, answer, language }: { question: Question; answer?: GivenAnswer; language?: Locale }) {
   const { t } = useI18n();
   const text = language ? dictionaries[language].training : t.training;
-  const correct = answerFormat(question)?.isCorrect(question, answer) ?? false;
   const dontKnow = answer?.dontKnow ?? false;
   const hasValue = answer && answerFormat(question)?.decode(answer).some(Boolean);
-  return <div className={styles.verdict} data-correct={correct} data-dont-know={dontKnow} role="status">
-    <span className={styles.verdictDot} data-correct={correct} data-dont-know={dontKnow} aria-hidden="true">{dontKnow ? <SessionIcon><path d="M4 4h6l2 2 2-2h6v15h-6l-2 2-2-2H4zM12 6v15" /></SessionIcon> : correct ? <CheckIcon /> : <Cross />}</span>
-    <div><strong>{dontKnow ? text.verdict_dont_know : hasValue ? correct ? text.verdict_correct : text.verdict_wrong : t.training.review_unanswered}</strong>{dontKnow && <p className={styles.note}>{t.training.dont_know_note}</p>}</div>
+  // Без ключа ответ не проверить: ни «Неверно», ни «Верно» — нейтральная строка (#47, решение Даши 04.12.2026).
+  const unchecked = Boolean(hasValue && !dontKnow && answerKeyMissing(question));
+  const correct = !unchecked && (answerFormat(question)?.isCorrect(question, answer) ?? false);
+  return <div className={styles.verdict} data-correct={correct} data-dont-know={dontKnow} data-unchecked={unchecked} role="status">
+    <span className={styles.verdictDot} data-correct={correct} data-dont-know={dontKnow} data-unchecked={unchecked} aria-hidden="true">{dontKnow ? <SessionIcon><path d="M4 4h6l2 2 2-2h6v15h-6l-2 2-2-2H4zM12 6v15" /></SessionIcon> : unchecked ? <SessionIcon><path d="M12 8h.01M11 12h1v5h1" /></SessionIcon> : correct ? <CheckIcon /> : <Cross />}</span>
+    <div><strong>{dontKnow ? text.verdict_dont_know : hasValue ? unchecked ? text.verdict_unchecked : correct ? text.verdict_correct : text.verdict_wrong : t.training.review_unanswered}</strong>{dontKnow && <p className={styles.note}>{t.training.dont_know_note}</p>}</div>
   </div>;
 }
 
@@ -100,7 +103,7 @@ export function Explanation({ question: q, chosen, language, onLanguage }: { que
   const text = dictionaries[language].training;
   const wrong = q.explanation.options.filter((item) => chosen.includes(item.optionId) && !q.answer.includes(item.optionId));
   const options = q.groups.flatMap((group) => group.options);
-  const wrongLabel = options.filter((option) => wrong.some((item) => item.optionId === option.id)).map((option) => option.text).join(', ');
+  const wrongLabel = answerList(options.filter((option) => wrong.some((item) => item.optionId === option.id)).map((option) => option.text), language);
   return <section lang={language} className={styles.explanation} data-testid="explanation">
     <div className={styles.explanationBody}>
       <div className={styles.explainHeading}><h2>{text.explanation_title}</h2><div className={styles.segments} role="group" aria-label={dictionaries[locale].training.explanation_language}>{(['ru', 'en'] as const).map((lang) => <button key={lang} type="button" aria-pressed={language === lang} onClick={() => onLanguage(lang)}>{lang.toUpperCase()}</button>)}</div></div>

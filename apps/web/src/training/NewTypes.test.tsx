@@ -316,6 +316,36 @@ test('скрытый h1 числового задания совпадает с 
   await expect.element(screen.getByRole('heading', { level: 1 })).toHaveAttribute('lang', 'ru');
 });
 
+test('длинные единицы на узком экране переносятся, поле остаётся пригодным (#45)', async () => {
+  await render(<div style={{ width: 288 }} data-testid="narrow"><NumericInput label="Fixture long units" value="" onChange={() => {}} unitBefore="USD" unitAfter="per square meter" /></div>);
+  const box = page.getByTestId('narrow').element().getBoundingClientRect();
+  const field = page.getByRole('textbox', { name: 'Fixture long units', exact: true }).element().getBoundingClientRect();
+  const units = [...document.querySelectorAll('[data-testid="narrow"] span')].map((unit) => unit.getBoundingClientRect());
+  expect(field.width).toBeGreaterThanOrEqual(128);
+  for (const unit of units) {
+    expect(unit.left).toBeGreaterThanOrEqual(box.left);
+    expect(unit.right).toBeLessThanOrEqual(box.right + 0.5);
+    expect(unit.width).toBeGreaterThan(20);
+  }
+  expect(field.right).toBeLessThanOrEqual(box.right + 0.5);
+});
+
+for (const [size, after] of [['normal', 'per square meter'], ['large', 'per microsecond']] as const) test(`экран 320 px, текст ${size}: вопрос с длинными единицами не шире экрана (#45)`, async () => {
+  await page.viewport(320, 700);
+  document.documentElement.dataset.textSize = size;
+  const q = { ...numeric(), numericEntry: { format: 'number', unitBefore: 'USD', unitAfter: after } } satisfies Question;
+  const { screen } = await boot([q]);
+  const field = screen.getByRole('textbox', { name: 'Ответ', exact: true });
+  await expect.element(field).toBeVisible();
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320);
+  expect(field.element().getBoundingClientRect().width).toBeGreaterThanOrEqual(128);
+  for (const text of ['USD', after]) {
+    const unit = screen.getByText(text, { exact: true }).element().getBoundingClientRect();
+    expect(unit.right).toBeLessThanOrEqual(320);
+    expect(unit.width).toBeGreaterThan(20);
+  }
+});
+
 test('русский разбор выводит десятичный ответ с запятой', async () => {
   const { screen } = await boot([numeric()]);
   await screen.getByRole('textbox', { name: 'Ответ', exact: true }).fill('22,5');
@@ -397,6 +427,44 @@ for (const fraction of [false, true]) for (const key of ['missing', 'broken'] as
   await expect.poll(async () => (await trainingRepository.get(training.session.id))?.answers['0']?.numericAnswer).toEqual(fraction ? { numerator: '9', denominator: '15' } : { number: '22.5' });
   await trainingRepository.sync();
   expect(sent).toEqual([expect.objectContaining({ answers: [expect.objectContaining({ numericAnswer: fraction ? { numerator: '9', denominator: '15' } : { number: '22.5' } })] })]);
+  // #47: без ключа разбор не выдумывает ни «Неверно», ни пустую дробь « / ».
+  await expect.element(screen.getByText('Ответ сохранён — проверить не удалось', { exact: true })).toBeVisible();
+  await expect.element(screen.getByText('Неверно.', { exact: true })).not.toBeInTheDocument();
+  await expect.element(screen.getByText('Верный ответ', { exact: true })).not.toBeInTheDocument();
+  await expect.element(screen.getByText('Ваш ответ', { exact: true })).toBeVisible();
+  await expect.element(screen.getByText(fraction ? '9 / 15' : '22,5', { exact: true })).toBeVisible();
+});
+
+test('единицы: подпись у поля, в разборе — у ответа человека и у верного (#45)', async () => {
+  const money = { ...numeric(), id: '00000000-0000-4000-8000-0000000000a1', numericEntry: { format: 'number', unitBefore: '$' } } satisfies Question;
+  const share = { ...numeric(), id: '00000000-0000-4000-8000-0000000000a2', numericEntry: { format: 'number', unitAfter: '%' }, numericAnswer: { number: '40' } } satisfies Question;
+  const { screen } = await boot([money, share]);
+  await expect.element(screen.getByText('$', { exact: true })).toBeVisible();
+  await screen.getByRole('textbox', { name: 'Ответ', exact: true }).fill('21');
+  await screen.getByRole('button', { name: 'Проверить', exact: true }).click();
+  await expect.element(screen.getByText('$21', { exact: true })).toBeVisible();
+  await expect.element(screen.getByText('$22,5', { exact: true })).toBeVisible();
+  await screen.getByRole('button', { name: 'Дальше', exact: true }).click();
+  await expect.element(screen.getByText('%', { exact: true })).toBeVisible();
+  await screen.getByRole('textbox', { name: 'Ответ', exact: true }).fill('40');
+  await screen.getByRole('button', { name: 'Проверить', exact: true }).click();
+  await expect.element(screen.getByText('40\u00a0%', { exact: true })).toBeVisible();
+  await expect.element(screen.getByText('Верный ответ', { exact: true })).not.toBeInTheDocument();
+});
+
+test('«Почему не …?» с вариантом-предложением: без двойного знака и в кавычках (#46)', async () => {
+  const q = rc();
+  q.groups = [{ options: [{ id: 'A', text: 'Loans increased in September.' }, { id: 'B', text: 'Longer hours were the sole cause of the increase.' }] }];
+  q.answer = ['A'];
+  q.explanation = { ...q.explanation, options: [{ optionId: 'B', text: { ru: 'Текст не называет причину.', en: 'The text names no cause.' } }] };
+  const { screen } = await boot([q]);
+  if (await screen.getByRole('tab', { name: 'Вопрос', exact: true }).query()) await screen.getByRole('tab', { name: 'Вопрос', exact: true }).click();
+  await screen.getByRole('radio', { name: /Longer hours/ }).click();
+  await screen.getByRole('button', { name: 'Проверить', exact: true }).click();
+  await screen.getByRole('button', { name: 'Почему не «Longer hours were the sole cause of the increase»?', exact: true }).click();
+  await expect.element(screen.getByTestId('explanation-option')).toHaveTextContent('Текст не называет причину.');
+  await screen.getByRole('button', { name: 'EN', exact: true }).click();
+  await expect.element(screen.getByRole('button', { name: 'Why not “Longer hours were the sole cause of the increase”?', exact: true })).toBeVisible();
 });
 
 test('журнал ухода не подменяет нового владельца и переживает отказ необязательной очистки', async () => {

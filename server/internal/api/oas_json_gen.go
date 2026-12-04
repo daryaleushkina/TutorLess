@@ -3737,11 +3737,25 @@ func (s *NumericEntry) encodeFields(e *jx.Encoder) {
 			s.DecimalPlaces.Encode(e)
 		}
 	}
+	{
+		if s.UnitBefore.Set {
+			e.FieldStart("unitBefore")
+			s.UnitBefore.Encode(e)
+		}
+	}
+	{
+		if s.UnitAfter.Set {
+			e.FieldStart("unitAfter")
+			s.UnitAfter.Encode(e)
+		}
+	}
 }
 
-var jsonFieldsNameOfNumericEntry = [2]string{
+var jsonFieldsNameOfNumericEntry = [4]string{
 	0: "format",
 	1: "decimalPlaces",
+	2: "unitBefore",
+	3: "unitAfter",
 }
 
 // Decode decodes NumericEntry from json.
@@ -3772,6 +3786,26 @@ func (s *NumericEntry) Decode(d *jx.Decoder) error {
 				return nil
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"decimalPlaces\"")
+			}
+		case "unitBefore":
+			if err := func() error {
+				s.UnitBefore.Reset()
+				if err := s.UnitBefore.Decode(d); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"unitBefore\"")
+			}
+		case "unitAfter":
+			if err := func() error {
+				s.UnitAfter.Reset()
+				if err := s.UnitAfter.Decode(d); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"unitAfter\"")
 			}
 		default:
 			return errors.Errorf("unexpected field %q", k)

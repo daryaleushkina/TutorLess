@@ -82,10 +82,10 @@
 .verdict strong { font: var(--font-h3); }
 .verdict[data-correct='true'] strong { color: var(--color-right); }
 .verdict[data-correct='false'] strong { color: var(--color-wrong); }
-.verdict[data-dont-know='true'] strong { color: var(--color-text); }
+.verdict:is([data-dont-know='true'], [data-unchecked='true']) strong { color: var(--color-text); }
 .verdictDot { display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--space-32); height: var(--space-32); border-radius: var(--radius-full); background: var(--color-wrong-soft); color: var(--color-wrong); }
 .verdictDot[data-correct='true'] { background: var(--color-right-soft); color: var(--color-right); }
-.verdictDot[data-dont-know='true'] { background: var(--color-surface-2); color: var(--color-text-2); }
+.verdictDot:is([data-dont-know='true'], [data-unchecked='true']) { background: var(--color-surface-2); color: var(--color-text-2); }
 .verdictDot svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
 .answerTable { display: grid; gap: var(--space-12); }
 .answerRow { display: grid; gap: var(--space-8); }
@@ -93,6 +93,7 @@
 .answerPill { display: inline-flex; align-items: center; gap: var(--space-6); border-radius: var(--radius-full); padding: var(--space-6) var(--space-12); font: var(--font-answer); }
 .answerPill[data-result='correct'] { background: var(--color-right-soft); color: var(--color-right); }
 .answerPill[data-result='wrong'] { background: var(--color-wrong-soft); color: var(--color-wrong); }
+.answerPill:not([data-result]) { background: var(--color-surface-2); color: var(--color-text); }
 .answerPill svg { width: var(--size-icon-sm); height: var(--size-icon-sm); flex: none; }
 .explanation { border-top: var(--size-hairline) solid var(--color-line); padding-top: var(--space-24); }
 .explanationBody { display: grid; gap: var(--space-16); font: var(--font-explain-body); letter-spacing: var(--tracking-explain-body); }
@@ -224,9 +225,14 @@
 @media (min-width: 900px) { .sheetDialog { bottom: 0; } }
 
 .numericAnswer { display: grid; gap: var(--space-12); }
-.numericEntry { display: flex; align-items: center; gap: var(--space-12); margin-top: var(--space-8); }
-.numericField { display: inline-flex; align-items: center; gap: var(--space-12); max-width: 100%; }
-.numericUnit { flex: none; color: var(--color-text-3); font: var(--font-opt); }
+/* Обёртки поля сжимаются вместе с экраном: иначе их автоматический минимум — полная ширина поля с подписями. */
+.numericAnswer > *, .numericEntry > * { min-width: 0; }
+.numericEntry { display: flex; align-items: center; gap: var(--space-12); margin-top: var(--space-8); min-width: 0; }
+.numericField { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-12); max-width: 100%; min-width: 0; }
+/* Длинная единица (до 16 знаков, #45): не помещается рядом — уходит на следующую строку и переносится по словам,
+   а длинное слово при «Крупнее» — где придётся; поле не сжимается ниже двух клавиш. */
+.numericUnit { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; color: var(--color-text-3); font: var(--font-opt); }
+.numericField .numericInput { min-width: calc(var(--space-64) * 2); }
 .numericInput { min-width: 0; width: calc(var(--space-64) * 3 + var(--space-8)); max-width: 100%; min-height: calc(var(--size-opt) + var(--space-4)); padding: var(--space-12) var(--space-16); border: calc(var(--size-hairline) * 2) solid var(--color-line-strong); border-radius: var(--radius-m); background: var(--color-surface); color: var(--color-text); font: var(--font-h2); font-weight: var(--font-weight-semibold); letter-spacing: var(--tracking-h3); font-variant-numeric: tabular-nums; caret-color: var(--color-text); }
 .numericInput:focus { border-color: var(--color-text); }
 .numericInput:focus-visible { outline-color: var(--color-text); }

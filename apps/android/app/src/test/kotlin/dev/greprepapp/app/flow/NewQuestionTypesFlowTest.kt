@@ -287,6 +287,58 @@ class NewQuestionTypesFlowTest {
         compose.onNodeWithTag("summary.correct").assertTextEquals("1")
     }
 
+    /** #46: варианты-предложения — в кавычках и без своей точки, и в вердикте, и в «Почему не …?». */
+    @Test fun sentenceOptionsAreQuotedWithoutDoublePunctuation() {
+        start(Q.rcMulti)
+        click("reading.question")
+        click("option.B")
+        click("question.check")
+        waitFor("explanation")
+        compose
+            .onNodeWithTag("explanation.verdict")
+            .assertTextEquals(
+                "Неверно. Верные ответы — «Loans increased in September» и «Student borrowers were not identified separately».",
+            )
+        compose
+            .onNodeWithTag("explanation.whyNotToggle")
+            .performScrollTo()
+            .assertTextEquals("Почему не «Longer hours were the sole cause of the increase»?")
+    }
+
+    /** #45: единица — у поля и у ключа в вердикте. */
+    @Test fun numberUnitsShowAtTheFieldAndInTheVerdict() {
+        start(Q.number)
+        compose.onNodeWithTag("numeric.unitBefore", useUnmergedTree = true).assertIsDisplayed()
+        compose
+            .onNodeWithTag(
+                "numeric.number",
+            ).assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Ответ, $")))
+        compose.onNodeWithTag("numeric.number").performTextInput("21")
+        click("question.check")
+        waitFor("explanation")
+        compose.onNodeWithTag("explanation.verdict").assertTextEquals("Неверно. Верный ответ — $22.50.")
+    }
+
+    /** #47: без ключа ответ сохранён, но не назван ни верным, ни неверным, и пустого ключа нет. */
+    @Test fun numberWithoutAKeyIsSavedButNotGraded() = checkWithoutUsableKey(null)
+
+    @Test fun numberWithABrokenKeyIsSavedButNotGraded() =
+        checkWithoutUsableKey(
+            dev.greprepapp.api.models
+                .NumericAnswer(number = "broken"),
+        )
+
+    private fun checkWithoutUsableKey(key: dev.greprepapp.api.models.NumericAnswer?) {
+        start(Q.number.copy(numericAnswer = key))
+        compose.onNodeWithTag("numeric.number").performTextInput("22,5")
+        click("question.check")
+        waitFor("explanation")
+        compose.onNodeWithTag("explanation.verdict").assertTextEquals("Ответ сохранён — проверить не удалось")
+        compose
+            .onNodeWithTag("numeric.number")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+    }
+
     @Test fun longNumericPasteExplainsTheLengthLimit() {
         start(Q.number)
         compose.onNodeWithTag("numeric.number").performTextInput("2".repeat(129))
