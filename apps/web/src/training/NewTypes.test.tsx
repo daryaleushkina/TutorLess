@@ -330,15 +330,16 @@ test('длинные единицы на узком экране перенос�
   expect(field.right).toBeLessThanOrEqual(box.right + 0.5);
 });
 
-test('экран 320 px: вопрос с длинными единицами не шире экрана (#45)', async () => {
+for (const [size, after] of [['normal', 'per square meter'], ['large', 'per microsecond']] as const) test(`экран 320 px, текст ${size}: вопрос с длинными единицами не шире экрана (#45)`, async () => {
   await page.viewport(320, 700);
-  const q = { ...numeric(), numericEntry: { format: 'number', unitBefore: 'USD', unitAfter: 'per square meter' } } satisfies Question;
+  document.documentElement.dataset.textSize = size;
+  const q = { ...numeric(), numericEntry: { format: 'number', unitBefore: 'USD', unitAfter: after } } satisfies Question;
   const { screen } = await boot([q]);
   const field = screen.getByRole('textbox', { name: 'Ответ', exact: true });
   await expect.element(field).toBeVisible();
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320);
   expect(field.element().getBoundingClientRect().width).toBeGreaterThanOrEqual(128);
-  for (const text of ['USD', 'per square meter']) {
+  for (const text of ['USD', after]) {
     const unit = screen.getByText(text, { exact: true }).element().getBoundingClientRect();
     expect(unit.right).toBeLessThanOrEqual(320);
     expect(unit.width).toBeGreaterThan(20);
