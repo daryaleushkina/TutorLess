@@ -227,7 +227,9 @@
 .numericAnswer { display: grid; gap: var(--space-12); }
 .numericEntry { display: flex; align-items: center; gap: var(--space-12); margin-top: var(--space-8); }
 .numericField { display: inline-flex; align-items: center; gap: var(--space-12); max-width: 100%; }
-.numericUnit { flex: none; color: var(--color-text-3); font: var(--font-opt); }
+.numericUnit { flex: 0 1 auto; color: var(--color-text-3); font: var(--font-opt); }
+/* Длинная единица (до 16 знаков, #45) переносится по словам, а поле не сжимается ниже двух клавиш. */
+.numericField .numericInput { min-width: calc(var(--space-64) * 2); }
 .numericInput { min-width: 0; width: calc(var(--space-64) * 3 + var(--space-8)); max-width: 100%; min-height: calc(var(--size-opt) + var(--space-4)); padding: var(--space-12) var(--space-16); border: calc(var(--size-hairline) * 2) solid var(--color-line-strong); border-radius: var(--radius-m); background: var(--color-surface); color: var(--color-text); font: var(--font-h2); font-weight: var(--font-weight-semibold); letter-spacing: var(--tracking-h3); font-variant-numeric: tabular-nums; caret-color: var(--color-text); }
 .numericInput:focus { border-color: var(--color-text); }
 .numericInput:focus-visible { outline-color: var(--color-text); }

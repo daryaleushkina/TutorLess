@@ -316,6 +316,20 @@ test('скрытый h1 числового задания совпадает с 
   await expect.element(screen.getByRole('heading', { level: 1 })).toHaveAttribute('lang', 'ru');
 });
 
+test('длинные единицы на узком экране переносятся, поле остаётся пригодным (#45)', async () => {
+  await render(<div style={{ width: 288 }} data-testid="narrow"><NumericInput label="Fixture long units" value="" onChange={() => {}} unitBefore="USD" unitAfter="per square meter" /></div>);
+  const box = page.getByTestId('narrow').element().getBoundingClientRect();
+  const field = page.getByRole('textbox', { name: 'Fixture long units', exact: true }).element().getBoundingClientRect();
+  const units = [...document.querySelectorAll('[data-testid="narrow"] span')].map((unit) => unit.getBoundingClientRect());
+  expect(field.width).toBeGreaterThanOrEqual(128);
+  for (const unit of units) {
+    expect(unit.left).toBeGreaterThanOrEqual(box.left);
+    expect(unit.right).toBeLessThanOrEqual(box.right + 0.5);
+    expect(unit.width).toBeGreaterThan(20);
+  }
+  expect(field.right).toBeLessThanOrEqual(box.right + 0.5);
+});
+
 test('русский разбор выводит десятичный ответ с запятой', async () => {
   const { screen } = await boot([numeric()]);
   await screen.getByRole('textbox', { name: 'Ответ', exact: true }).fill('22,5');

@@ -38,7 +38,7 @@ export function NumericInput({ value, onChange, externalValue, integer = false, 
     autoComplete="off" spellCheck={false} aria-label={label} aria-invalid={invalid} aria-describedby={description}
     className={styles.numericInput} value={value} onChange={(event) => onChange(event.target.value)}
     onKeyDown={(event) => { if (event.key === 'Enter' && onSubmit) { event.preventDefault(); onSubmit(); } }} />;
-  // Подписи придут из договора в задаче #45; без явных значений поле сохраняет прежнюю разметку.
+  // Единицы — из договора (numericEntry.unitBefore/unitAfter, #45); без них поле сохраняет прежнюю разметку.
   return hasUnits ? <div className={styles.numericField}>
     {unitBefore && <span id={`${unitId}-before`} className={styles.numericUnit}>{unitBefore}</span>}
     {field}

@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -240,43 +241,52 @@ private fun NumericField(
     Column(verticalArrangement = Arrangement.spacedBy(GpSpace.s4)) {
         // Подпись над полем может переноситься при 200%: плавающая Material-подпись обрезалась бы.
         Text(if (mark == null) label else "$label · $mark", style = Gp.type.meta, color = feedbackColor ?: Gp.colors.text2)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GpSpace.s8)) {
-            unitBefore?.let { UnitLabel(it, "numeric.unitBefore", unitStyle, Modifier.widthIn(max = fieldMax / 2)) }
-            OutlinedTextField(
-                value,
-                onValueChange,
-                modifier =
-                    modifier
-                        .widthIn(max = fieldMax)
-                        .testTag(tag)
-                        .onKeyEvent {
-                            // TextField обрабатывает KeyDown; его KeyUp тоже принадлежит полю, а не навигации.
-                            !readOnly && it.type == KeyEventType.KeyUp && it.key in listOf(Key.DirectionLeft, Key.DirectionRight)
-                        }.semantics {
-                            contentDescription = listOfNotNull(label, unitBefore, unitAfter).joinToString(", ")
-                            if (errorText != null) error(errorText)
-                            if (mark != null) stateDescription = mark
-                        },
-                readOnly = readOnly,
-                singleLine = true,
-                isError = errorText != null,
-                textStyle = Gp.type.sessionCount.copy(fontFamily = MathFamily, textAlign = TextAlign.Center),
-                keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = imeAction),
-                keyboardActions = KeyboardActions(onNext = { onNext() }, onDone = { onDone() }),
-                shape = RoundedCornerShape(GpRadius.m),
-                colors =
-                    OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = feedbackColor ?: Gp.colors.text,
-                        unfocusedBorderColor = feedbackColor ?: Gp.colors.lineStrong,
-                        errorBorderColor = Gp.colors.wrong,
-                        errorCursorColor = Gp.colors.wrong,
-                        cursorColor = Gp.colors.text,
-                        focusedContainerColor = Gp.colors.surface,
-                        unfocusedContainerColor = Gp.colors.surface,
-                        errorContainerColor = Gp.colors.surface,
-                    ),
-            )
-            unitAfter?.let { UnitLabel(it, "numeric.unitAfter", unitStyle, Modifier.weight(1f, fill = false)) }
+        // Единица справа, которой не хватает места рядом с полем, уходит на следующую строку: поле не сжимается до
+        // нуля, а подпись не пропадает и при крупном шрифте (#45). Единица слева держится вместе с полем.
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(GpSpace.s8),
+            verticalArrangement = Arrangement.spacedBy(GpSpace.s4),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GpSpace.s8)) {
+                unitBefore?.let { UnitLabel(it, "numeric.unitBefore", unitStyle, Modifier.widthIn(max = fieldMax / 2)) }
+                OutlinedTextField(
+                    value,
+                    onValueChange,
+                    modifier =
+                        modifier
+                            .weight(1f, fill = false)
+                            .widthIn(max = fieldMax)
+                            .testTag(tag)
+                            .onKeyEvent {
+                                // TextField обрабатывает KeyDown; его KeyUp тоже принадлежит полю, а не навигации.
+                                !readOnly && it.type == KeyEventType.KeyUp && it.key in listOf(Key.DirectionLeft, Key.DirectionRight)
+                            }.semantics {
+                                contentDescription = listOfNotNull(label, unitBefore, unitAfter).joinToString(", ")
+                                if (errorText != null) error(errorText)
+                                if (mark != null) stateDescription = mark
+                            },
+                    readOnly = readOnly,
+                    singleLine = true,
+                    isError = errorText != null,
+                    textStyle = Gp.type.sessionCount.copy(fontFamily = MathFamily, textAlign = TextAlign.Center),
+                    keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = imeAction),
+                    keyboardActions = KeyboardActions(onNext = { onNext() }, onDone = { onDone() }),
+                    shape = RoundedCornerShape(GpRadius.m),
+                    colors =
+                        OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = feedbackColor ?: Gp.colors.text,
+                            unfocusedBorderColor = feedbackColor ?: Gp.colors.lineStrong,
+                            errorBorderColor = Gp.colors.wrong,
+                            errorCursorColor = Gp.colors.wrong,
+                            cursorColor = Gp.colors.text,
+                            focusedContainerColor = Gp.colors.surface,
+                            unfocusedContainerColor = Gp.colors.surface,
+                            errorContainerColor = Gp.colors.surface,
+                        ),
+                )
+            }
+            unitAfter?.let { UnitLabel(it, "numeric.unitAfter", unitStyle, Modifier) }
         }
     }
 }

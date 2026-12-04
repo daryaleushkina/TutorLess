@@ -53,5 +53,7 @@ class NumericUnitsLayoutTest {
         val width = field.right - field.left
         assertTrue("Поле сжалось до $width при масштабе $fontScale", width >= GpSize.button * 2)
         assertTrue("Подпись вылезла за экран: ${unit.right}", unit.right <= 320.dp)
+        // Пустая подпись тоже «внутри экрана»: её надо видеть хотя бы на слово.
+        assertTrue("Подпись сжалась до ${unit.right - unit.left} при масштабе $fontScale", unit.right - unit.left >= 40.dp * fontScale)
     }
 }
