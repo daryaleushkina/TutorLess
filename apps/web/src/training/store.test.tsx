@@ -218,3 +218,13 @@ test('уборка оставляет незаконченную, с котор�
   expect(await store.get(owner, older.session.id)).toMatchObject({ drafts: { 0: ['A'] } });
   expect(await store.get(owner, newer.session.id)).toBeUndefined();
 });
+
+test('уборка не удаляет сессию, только что взятую с сервера, хотя ответов в ней ещё нет', async () => {
+  const { store } = makeStore(); const owner = await store.signIn('a');
+  const newer = savedTraining('00000000-0000-4000-8000-000000000903', Date.parse('2026-12-04T10:00:00Z'));
+  const opened = { ...savedTraining('00000000-0000-4000-8000-000000000904', Date.parse('2026-12-01T10:00:00Z')), openedAtMillis: Date.parse('2026-12-04T12:00:00Z') };
+  await store.put(owner, newer); await store.put(owner, opened);
+  await store.prune(owner);
+  expect(await store.get(owner, opened.session.id)).toBeDefined();
+  expect(await store.get(owner, newer.session.id)).toBeUndefined();
+});

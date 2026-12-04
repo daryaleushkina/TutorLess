@@ -231,7 +231,7 @@ export class TrainingRepository {
     const loaded = storedTraining(session, Date.parse(session.startedAt));
     // Продолжение — с первого вопроса без ответа, как на устройстве, где на них отвечали.
     const next = session.items.findIndex((item) => !item.answer);
-    const stored = { ...loaded, position: next === -1 ? session.items.length - 1 : next };
+    const stored = { ...loaded, position: next === -1 ? session.items.length - 1 : next, openedAtMillis: this.now() };
     // Пока шёл запрос, тренировка могла появиться на устройстве (соседняя вкладка): её локальные ответы главнее.
     try { return await this.store.add(owner, stored); }
     catch (error) { this.storageFailed(error); return undefined; }

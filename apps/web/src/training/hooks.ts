@@ -4,11 +4,16 @@ import { SESSION_KEY, useSession } from '../session/session';
 import type { StoredTraining } from './model';
 import { TrainingOfflineError, trainingRepository } from './repository';
 
+const STATS_KEYS = new Set(['home', 'progress', 'progress-calendar', 'history']);
+
 /** Обновления своей и соседней вкладки читаются заново: кэш никогда не служит подтверждением отправки. */
 export function useTrainingUpdates(): void {
   const client = useQueryClient();
   useEffect(() => trainingRepository.store.subscribe((change) => {
     if (change.kind === 'reports') return;
+    // Сервер принял ответы или конец из очереди — статистика главной и «Прогресса» и история уже другие. Экран мог
+    // запросить их раньше, чем ушла очередь (сеть вернулась), а сам staleTime: 0 повторного запроса не делает.
+    void client.invalidateQueries({ predicate: (query) => STATS_KEYS.has(String(query.queryKey[0])) });
     if (change.kind === 'owner') {
       if (change.remote) void client.invalidateQueries({ queryKey: SESSION_KEY });
       void client.invalidateQueries({ queryKey: ['training'] });

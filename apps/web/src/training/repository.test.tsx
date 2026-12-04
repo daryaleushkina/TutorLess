@@ -614,7 +614,7 @@ test('тренировки нет на устройстве: история от
   expect(await m.repo.get(id)).toBeUndefined();
   const loaded = await m.repo.load(id);
   expect(m.api.get).toHaveBeenCalledWith(id, expect.objectContaining({ headers: expect.any(Object) }));
-  expect(loaded).toMatchObject({ startedAtMillis: Date.parse('2026-09-01T08:00:00Z'), unsent: [], finishSent: true,
+  expect(loaded).toMatchObject({ startedAtMillis: Date.parse('2026-09-01T08:00:00Z'), openedAtMillis: NOW, unsent: [], finishSent: true,
     finish: { finishedAt: '2026-09-01T08:12:00Z' }, answers: { 0: { optionIds: ['A'] } } });
   expect(await m.repo.get(id)).toEqual(loaded);
 });

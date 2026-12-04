@@ -19,6 +19,8 @@ export const storedTrainingSchema = z.object({
   drafts: z.record(z.string(), z.array(z.string())).optional(),
   // Не меняет устройство IndexedDB: старые записи без отметок всё ещё читаются.
   editedAt: z.record(z.string(), z.number().nonnegative()).optional(),
+  // Когда сессию взяли с сервера (история «Прогресса»): уборка не удаляет её, пока ответов здесь ещё нет.
+  openedAtMillis: z.number().int().nonnegative().optional(),
   unsent: z.array(z.number().int().nonnegative()),
   position: z.number().int().nonnegative(),
   practiceReturnPosition: z.number().int().nonnegative().optional(),
