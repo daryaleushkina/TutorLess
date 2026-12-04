@@ -26,6 +26,8 @@ func TestNumericKeyFailureIsNotBadUserInput(t *testing.T) {
 	if r.body["message"] != "internal error" {
 		t.Fatalf("numeric key failure leaked: %s", r.raw)
 	}
+	// Повреждённое задание не читается вовсе (#47); с исправленным ключом видно, что ответ не записался.
+	e.exec(t, `UPDATE questions SET numeric_answer='{"number":"3.5"}' WHERE id=$1`, "d3f00000-0000-4000-8000-000000000033")
 	if got := items(t, rSession(t, e, token, id).body)[0]; got["answer"] != nil || got["correct"] != nil {
 		t.Fatalf("failed answer was saved: %v", got)
 	}
@@ -67,6 +69,9 @@ func TestNewQuestionStoredJSONFailures(t *testing.T) {
 		storedAnswer                     bool
 	}{
 		{"numeric key", "d3f00000-0000-4000-8000-000000000033", "quant", "numeric_entry", `UPDATE questions SET numeric_answer='[]' WHERE id=$1`, false},
+		// #47: без годного ключа ответ не проверить — задание не уходит клиенту, как и битый текст или рисунок.
+		{"missing numeric key", "d3f00000-0000-4000-8000-000000000033", "quant", "numeric_entry", `UPDATE questions SET numeric_answer=NULL WHERE id=$1`, false},
+		{"numeric key of another shape", "d3f00000-0000-4000-8000-000000000033", "quant", "numeric_entry", `UPDATE questions SET numeric_answer='{"numerator":"1","denominator":"2"}' WHERE id=$1`, false},
 		{"passage", "d3f00000-0000-4000-8000-000000000039", "verbal", "select_in_passage", `UPDATE question_passages SET body='[]' WHERE id=(SELECT passage_id FROM questions WHERE id=$1)`, false},
 		{"figure", "d3f00000-0000-4000-8000-000000000043", "quant", "multiple_choice", `UPDATE question_figures SET body='[]' WHERE id=(SELECT figure_id FROM questions WHERE id=$1)`, false},
 		{"saved numeric answer", "d3f00000-0000-4000-8000-000000000033", "quant", "numeric_entry", `UPDATE training_items SET numeric_answer='[]', answered_at=now() WHERE question_id=$1`, true},

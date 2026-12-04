@@ -145,8 +145,12 @@ struct TrainingTextTests {
             ])
         ]
         q.answer = ["A", "C"]
-        #expect(TrainingText.verdict(q, chosen: ["B"], english: false) == "Неверно. Верные ответы — A, «Loans increased in September» и C, obdurate.")
-        #expect(TrainingText.verdict(q, chosen: ["B"], english: true) == "Incorrect. The answers are A, “Loans increased in September” and C, obdurate.")
+        #expect(
+            TrainingText.verdict(q, chosen: ["B"], english: false)
+                == "Неверно. Верные ответы — A, «Loans increased in September» и C, obdurate.")
+        #expect(
+            TrainingText.verdict(q, chosen: ["B"], english: true)
+                == "Incorrect. The answers are A, “Loans increased in September” and C, obdurate.")
     }
 
     @Test func missingNamesOnlyUnfilledBlanksOrSecondAnswer() {

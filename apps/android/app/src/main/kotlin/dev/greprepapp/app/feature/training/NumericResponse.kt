@@ -46,6 +46,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import dev.greprepapp.api.models.NumericAnswer
 import dev.greprepapp.api.models.NumericEntry
 import dev.greprepapp.api.models.Question
@@ -133,9 +134,11 @@ internal fun NumericResponse(
         )
     }
     PlainPrompt(question)
+    val fieldMax = minOf(GpLayout.textMax, GpSize.button * 3 * LocalDensity.current.fontScale.coerceAtLeast(1f))
     Column(verticalArrangement = Arrangement.spacedBy(GpSpace.s12), modifier = Modifier.fillMaxWidth()) {
+        // Ширину держит само поле: единицы у числа стоят снаружи и не должны его сжимать (#45); у дроби единиц нет.
         Column(
-            Modifier.widthIn(max = minOf(GpLayout.textMax, GpSize.button * 3 * LocalDensity.current.fontScale.coerceAtLeast(1f))),
+            if (format == NumericEntry.Format.NUMBER) Modifier.fillMaxWidth() else Modifier.widthIn(max = fieldMax),
             verticalArrangement = Arrangement.spacedBy(GpSpace.s8),
         ) {
             if (format == NumericEntry.Format.NUMBER) {
@@ -157,6 +160,7 @@ internal fun NumericResponse(
                     mark = mark,
                     unitBefore = question.numericEntry?.unitBefore,
                     unitAfter = question.numericEntry?.unitAfter,
+                    fieldMax = fieldMax,
                 )
             } else {
                 NumericField(
@@ -228,6 +232,7 @@ private fun NumericField(
     mark: String? = null,
     unitBefore: String? = null,
     unitAfter: String? = null,
+    fieldMax: Dp = Dp.Unspecified,
 ) {
     // #45: единицы — подписью снаружи по бокам поля, как в R11 и на вебе; чтение экрана слышит их в описании поля,
     // а сами подписи от него скрыты, чтобы не звучать дважды.
@@ -236,13 +241,13 @@ private fun NumericField(
         // Подпись над полем может переноситься при 200%: плавающая Material-подпись обрезалась бы.
         Text(if (mark == null) label else "$label · $mark", style = Gp.type.meta, color = feedbackColor ?: Gp.colors.text2)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GpSpace.s8)) {
-            unitBefore?.let { UnitLabel(it, "numeric.unitBefore", unitStyle) }
+            unitBefore?.let { UnitLabel(it, "numeric.unitBefore", unitStyle, Modifier.widthIn(max = fieldMax / 2)) }
             OutlinedTextField(
                 value,
                 onValueChange,
                 modifier =
                     modifier
-                        .weight(1f)
+                        .widthIn(max = fieldMax)
                         .testTag(tag)
                         .onKeyEvent {
                             // TextField обрабатывает KeyDown; его KeyUp тоже принадлежит полю, а не навигации.
@@ -271,7 +276,7 @@ private fun NumericField(
                         errorContainerColor = Gp.colors.surface,
                     ),
             )
-            unitAfter?.let { UnitLabel(it, "numeric.unitAfter", unitStyle) }
+            unitAfter?.let { UnitLabel(it, "numeric.unitAfter", unitStyle, Modifier.weight(1f, fill = false)) }
         }
     }
 }
@@ -330,6 +335,7 @@ private fun UnitLabel(
     text: String,
     tag: String,
     style: TextStyle,
+    modifier: Modifier,
 ) {
-    Text(text, style = style, modifier = Modifier.testTag(tag).clearAndSetSemantics {})
+    Text(text, style = style, modifier = modifier.testTag(tag).clearAndSetSemantics {})
 }

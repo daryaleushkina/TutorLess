@@ -7,18 +7,23 @@ import dev.greprepapp.api.models.NumericEntry
  * клиентов — `api/conformance/answer-labels.json`.
  */
 internal object AnswerLabels {
-    private val sentenceEnd = Regex("[.!?…\\s]+$")
+    private val proseEnd = Regex("[.!?…\\s]+$")
+    private val formulaEnd = Regex("[.?…\\s]+$")
+    private val word = Regex("\\p{L}{2,}")
     private const val NBSP = ' '
 
     /**
      * #46 (решение Даши 04.12.2026): конечный знак предложения срезается, иначе «…increase.?»; несколько слов —
-     * в кавычках, чтобы было видно, где кончается английский текст. Одно слово остаётся как есть.
+     * в кавычках, чтобы было видно, где кончается английский текст. Одно слово остаётся как есть. «!» срезается
+     * только у прозы: в Quant это факториал («5!»).
      */
     fun label(
         text: String,
         english: Boolean,
     ): String {
-        val bare = text.trim().replace(sentenceEnd, "")
+        val trimmed = text.trim()
+        val prose = word.findAll(trimmed).count() >= 2
+        val bare = trimmed.replace(if (prose) proseEnd else formulaEnd, "")
         if (bare.none { it.isWhitespace() }) return bare
         return if (english) "“$bare”" else "«$bare»"
     }

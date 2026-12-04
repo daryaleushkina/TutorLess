@@ -97,7 +97,9 @@ enum TrainingText {
         // Вариант-предложение — в кавычках и без своей точки (#46); склейка «a, b и c» — как у Android и веба.
         let words = q.answer.compactMap { id in
             options.first { $0.id == id }.map {
-                q.groups.count > 1 ? AnswerLabels.label($0.text, english: english) : "\($0.id), \(AnswerLabels.label($0.text, english: english))"
+                q.groups.count > 1
+                    ? AnswerLabels.label($0.text, english: english)
+                    : "\($0.id), \(AnswerLabels.label($0.text, english: english))"
             }
         }
         guard words.count > 1 else { return words.joined() }

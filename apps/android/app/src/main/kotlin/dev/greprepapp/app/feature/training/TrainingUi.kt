@@ -539,13 +539,18 @@ private fun verdict(
             },
             keys,
         )
+    // Нечего назвать (ввод числа без годного ключа, #47) — без строки «Верный ответ — .»; без ответа — как в списке.
+    val named = keys.isNotEmpty()
+    val unansweredText = stringResource(R.string.review_unanswered)
     return buildAnnotatedString {
         if (lead != null) {
             withStyle(SpanStyle(fontWeight = Gp.type.sectionName.fontWeight)) { append(lead) }
         }
-        if (!correct) {
+        if (!correct && named) {
             if (lead != null) append(' ')
             append(key)
+        } else if (lead == null) {
+            append(unansweredText)
         }
     }
 }

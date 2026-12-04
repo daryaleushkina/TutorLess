@@ -138,6 +138,21 @@ func ValidateFigure(f Figure) error {
 	return nil
 }
 
+// ValidateNumericKey — у ввода числа есть ключ той же формы, что поле. Без него ответ не проверить ни серверу, ни
+// устройству (#47), поэтому такое задание считается повреждённым при чтении, как битый текст или рисунок.
+func ValidateNumericKey(q Question) error {
+	if q.Type != NumericEntry {
+		return nil
+	}
+	if q.Body.NumericEntry == nil || q.NumericAnswer == nil {
+		return invalid("numeric key missing")
+	}
+	if _, err := numericValue(*q.NumericAnswer, q.Body.NumericEntry.Format); err != nil {
+		return invalid("numeric key does not match the field")
+	}
+	return nil
+}
+
 func validateMaterials(q Question) error {
 	b := q.Body
 	if b.NumericEntry != nil {

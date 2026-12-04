@@ -588,6 +588,9 @@ func questionOf(r db.ListTrainingItemsRow) (training.Question, error) {
 	if err := json.Unmarshal(r.Explanation, &q.Explanation); err != nil {
 		return training.Question{}, fmt.Errorf("decode question %s explanation: %w", r.QuestionID, err)
 	}
+	if err := training.ValidateNumericKey(q); err != nil {
+		return training.Question{}, fmt.Errorf("question %s: %w", r.QuestionID, err)
+	}
 	return q, nil
 }
 

@@ -14,7 +14,12 @@
     { "name": "exclamation_is_dropped", "text": "It worked!", "ru": "«It worked»", "en": "“It worked”" },
     { "name": "ellipsis_and_edge_spaces_are_dropped", "text": "  Loans rose...  ", "ru": "«Loans rose»", "en": "“Loans rose”" },
     { "name": "unicode_ellipsis_is_dropped", "text": "Loans rose…", "ru": "«Loans rose»", "en": "“Loans rose”" },
-    { "name": "inner_period_stays", "text": "Loans rose 2.5 times.", "ru": "«Loans rose 2.5 times»", "en": "“Loans rose 2.5 times”" }
+    { "name": "inner_period_stays", "text": "Loans rose 2.5 times.", "ru": "«Loans rose 2.5 times»", "en": "“Loans rose 2.5 times”" },
+    { "name": "factorial_stays", "text": "5!", "ru": "5!", "en": "5!" },
+    { "name": "variable_factorial_stays", "text": "n!", "ru": "n!", "en": "n!" },
+    { "name": "expression_factorial_stays", "text": "(n + 1)!", "ru": "«(n + 1)!»", "en": "“(n + 1)!”" },
+    { "name": "formula_with_letters_keeps_factorial", "text": "x = 2n!", "ru": "«x = 2n!»", "en": "“x = 2n!”" },
+    { "name": "formula_period_is_dropped", "text": "x < 4.", "ru": "«x < 4»", "en": "“x < 4”" }
   ],
   "lists": [
     { "name": "one_word", "items": ["equivocal"], "ru": "equivocal", "en": "equivocal" },
