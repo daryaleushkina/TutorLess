@@ -34,6 +34,7 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#28](https://github.com/daryaleushkina/TutorLess/issues/28) e2e: вход на сайте в WebKit нестабилен, когда Мак перегружен — гейт краснеет на «flaky»
 - [#38](https://github.com/daryaleushkina/TutorLess/issues/38) Агенты gp-explorer и gp-click-path: стенд под наш сервер вместо LifeCommit
 - [#48](https://github.com/daryaleushkina/TutorLess/issues/48) Android-гейт возвращает в src/test/snapshots 102 старых снимка удалённых тестов
+- [#53](https://github.com/daryaleushkina/TutorLess/issues/53) e2e: screenshot tolerance 0.2% lets small text changes pass (training-b-number lacks the new "meters" unit)
 
 ## Без метки
 
@@ -49,3 +50,4 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#49](https://github.com/daryaleushkina/TutorLess/issues/49) Web calculator: animate folding the sheet instead of a jump
 - [#50](https://github.com/daryaleushkina/TutorLess/issues/50) Продолжение тренировки попеременно на двух устройствах: сливать ответы сервера с локальной копией
 - [#51](https://github.com/daryaleushkina/TutorLess/issues/51) Android: the numeric key in the review keeps a dot and trailing zeros in Russian ($22.50 vs $22,5 on web)
+- [#52](https://github.com/daryaleushkina/TutorLess/issues/52) Разбор, открытый из «Прогресса», запоминается во вкладке «Тренировка»
