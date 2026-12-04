@@ -66,6 +66,32 @@ func (UnimplementedHandler) GetMe(ctx context.Context) (r *User, _ error) {
 	return r, ht.ErrNotImplemented
 }
 
+// GetProgress implements getProgress operation.
+//
+// Только данные текущего пользователя и exam. Ответы
+// считаются так же, как в getHome: сохранённые позиции
+// training_items с answeredAt, «Не знаю» и пустой ответ — неверные,
+// позиции без answeredAt не считаются, начатые и завершённые
+// тренировки вместе, включая снятые с публикации
+// задания. Нет доступа к тренировкам — 403 forbidden.
+//
+// GET /api/progress
+func (UnimplementedHandler) GetProgress(ctx context.Context, params GetProgressParams) (r *Progress, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// GetProgressCalendar implements getProgressCalendar operation.
+//
+// Пропуски не отмечаются (PRODUCT.md, «Статистика»): приходят
+// только дни с ответами. Время считается так же, как
+// WeekStats, но для календарного месяца в tz. Нет доступа к
+// тренировкам — 403 forbidden.
+//
+// GET /api/progress/calendar
+func (UnimplementedHandler) GetProgressCalendar(ctx context.Context, params GetProgressCalendarParams) (r *ProgressCalendar, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // GetReviewQueue implements getReviewQueue operation.
 //
 // Только роль admin; остальным — 403 forbidden.
@@ -91,6 +117,21 @@ func (UnimplementedHandler) GetToday(ctx context.Context) (r *Today, _ error) {
 //
 // GET /api/trainings/{trainingId}
 func (UnimplementedHandler) GetTraining(ctx context.Context, params GetTrainingParams) (r *TrainingSession, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// GetTrainingHistory implements getTrainingHistory operation.
+//
+// Тренировки, где сохранён хотя бы один ответ или
+// которые завершены; начатые и брошенные без ответа не
+// показываются. Порядок — startedAt по убыванию, при
+// совпадении — id по убыванию. Страница — limit строк; next —
+// непрозрачный курсор следующей страницы, null — страниц
+// больше нет. Курсор чужого запроса или испорченный — 400
+// bad_request. Нет доступа к тренировкам — 403 forbidden.
+//
+// GET /api/history
+func (UnimplementedHandler) GetTrainingHistory(ctx context.Context, params GetTrainingHistoryParams) (r *TrainingHistory, _ error) {
 	return r, ht.ErrNotImplemented
 }
 

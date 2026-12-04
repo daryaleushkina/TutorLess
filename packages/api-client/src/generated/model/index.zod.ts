@@ -366,6 +366,272 @@ export const Home = zod.object({
 export type Home = zod.input<typeof Home>;
 export type HomeOutput = zod.output<typeof Home>;
 
+export const answerCountsTotalMin = 0;
+
+export const answerCountsCorrectMin = 0;
+
+
+export const AnswerCounts = zod.object({
+  "total": zod.int().min(answerCountsTotalMin),
+  "correct": zod.int().min(answerCountsCorrectMin)
+})
+
+export type AnswerCounts = zod.input<typeof AnswerCounts>;
+export type AnswerCountsOutput = zod.output<typeof AnswerCounts>;
+
+export const progressWeekTotalMin = 0;
+
+export const progressWeekCorrectMin = 0;
+
+
+export const ProgressWeek = zod.object({
+  "start": zod.iso.date().describe('Понедельник недели — местная дата в tz'),
+  "total": zod.int().min(progressWeekTotalMin),
+  "correct": zod.int().min(progressWeekCorrectMin)
+})
+
+export type ProgressWeek = zod.input<typeof ProgressWeek>;
+export type ProgressWeekOutput = zod.output<typeof ProgressWeek>;
+
+export const progressSectionTotalMin = 0;
+
+export const progressSectionCorrectMin = 0;
+
+export const progressSectionBeforeTotalMin = 0;
+
+export const progressSectionBeforeCorrectMin = 0;
+
+export const progressSectionWeeksItemTotalMin = 0;
+
+export const progressSectionWeeksItemCorrectMin = 0;
+
+export const progressSectionWeeksMin = 8;
+export const progressSectionWeeksMax = 8;
+
+
+export const ProgressSection = zod.object({
+  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
+  "total": zod.int().min(progressSectionTotalMin),
+  "correct": zod.int().min(progressSectionCorrectMin),
+  "before": zod.object({
+  "total": zod.int().min(progressSectionBeforeTotalMin),
+  "correct": zod.int().min(progressSectionBeforeCorrectMin)
+}).describe('То же за всё время, но только ответы с answeredAt не позже «сейчас − 14 суток»: изменение «за 2 недели» — точность сейчас минус точность тогда. before.total = 0 — изменения нет.'),
+  "weeks": zod.array(zod.object({
+  "start": zod.iso.date().describe('Понедельник недели — местная дата в tz'),
+  "total": zod.int().min(progressSectionWeeksItemTotalMin),
+  "correct": zod.int().min(progressSectionWeeksItemCorrectMin)
+})).min(progressSectionWeeksMin).max(progressSectionWeeksMax).describe('Точность за всё время на конец каждой из последних восьми календарных недель в tz (понедельник 00:00 — следующий понедельник 00:00, с переходами часов), от старой к текущей; у текущей недели — на «сейчас». Неделя без ответов до её конца — нули.')
+})
+
+export type ProgressSection = zod.input<typeof ProgressSection>;
+export type ProgressSectionOutput = zod.output<typeof ProgressSection>;
+
+
+export const progressTypeCorrectMin = 0;
+
+
+export const ProgressType = zod.object({
+  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
+  "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
+  "total": zod.int().min(1),
+  "correct": zod.int().min(progressTypeCorrectMin)
+})
+
+export type ProgressType = zod.input<typeof ProgressType>;
+export type ProgressTypeOutput = zod.output<typeof ProgressType>;
+
+export const LocalizedText = zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+})
+
+export type LocalizedText = zod.input<typeof LocalizedText>;
+export type LocalizedTextOutput = zod.output<typeof LocalizedText>;
+
+export const weakTopicTopicIdMax = 64;
+
+export const weakTopicTotalMin = 10;
+
+export const weakTopicAccuracyMin = 0;
+export const weakTopicAccuracyMax = 100;
+
+
+export const WeakTopic = zod.object({
+  "topicId": zod.string().max(weakTopicTopicIdMax),
+  "title": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}),
+  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
+  "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Тип, по которому в теме больше всего ответов за те же 30 суток (при равенстве — первый в порядке перечисления), — с ним «Потренировать» открывает конструктор.'),
+  "total": zod.int().min(weakTopicTotalMin),
+  "accuracy": zod.number().min(weakTopicAccuracyMin).max(weakTopicAccuracyMax).describe('Процент верных ответов, 100 * correct / total, без округления')
+}).nullable().describe('Тема с наименьшей точностью среди тем с минимум 10 сохранёнными ответами за скользящие последние 30 суток и точностью строго ниже 70 процентов — пороги WeakSpot главной. Учитываются только формы, которые клиент умеет показывать. При одинаковой точности — тема с меньшим id. Нет кандидата — null.')
+
+export type WeakTopic = zod.input<typeof WeakTopic>;
+export type WeakTopicOutput = zod.output<typeof WeakTopic>;
+
+export const progressSectionsItemTotalMin = 0;
+
+export const progressSectionsItemCorrectMin = 0;
+
+export const progressSectionsItemBeforeTotalMin = 0;
+
+export const progressSectionsItemBeforeCorrectMin = 0;
+
+export const progressSectionsItemWeeksItemTotalMin = 0;
+
+export const progressSectionsItemWeeksItemCorrectMin = 0;
+
+export const progressSectionsItemWeeksMin = 8;
+export const progressSectionsItemWeeksMax = 8;
+
+export const progressSectionsMax = 8;
+
+
+export const progressTypesItemCorrectMin = 0;
+
+export const progressTypesMax = 20;
+
+export const progressWeakTopicTopicIdMax = 64;
+
+export const progressWeakTopicTotalMin = 10;
+
+export const progressWeakTopicAccuracyMin = 0;
+export const progressWeakTopicAccuracyMax = 100;
+
+
+export const Progress = zod.object({
+  "sections": zod.array(zod.object({
+  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
+  "total": zod.int().min(progressSectionsItemTotalMin),
+  "correct": zod.int().min(progressSectionsItemCorrectMin),
+  "before": zod.object({
+  "total": zod.int().min(progressSectionsItemBeforeTotalMin),
+  "correct": zod.int().min(progressSectionsItemBeforeCorrectMin)
+}).describe('То же за всё время, но только ответы с answeredAt не позже «сейчас − 14 суток»: изменение «за 2 недели» — точность сейчас минус точность тогда. before.total = 0 — изменения нет.'),
+  "weeks": zod.array(zod.object({
+  "start": zod.iso.date().describe('Понедельник недели — местная дата в tz'),
+  "total": zod.int().min(progressSectionsItemWeeksItemTotalMin),
+  "correct": zod.int().min(progressSectionsItemWeeksItemCorrectMin)
+})).min(progressSectionsItemWeeksMin).max(progressSectionsItemWeeksMax).describe('Точность за всё время на конец каждой из последних восьми календарных недель в tz (понедельник 00:00 — следующий понедельник 00:00, с переходами часов), от старой к текущей; у текущей недели — на «сейчас». Неделя без ответов до её конца — нули.')
+})).max(progressSectionsMax).describe('Все разделы экзамена в порядке справочника, как Home.sections; без ответов — нули. Точность — correct / total за всё время, то же число, что на главной.'),
+  "types": zod.array(zod.object({
+  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
+  "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
+  "total": zod.int().min(1),
+  "correct": zod.int().min(progressTypesItemCorrectMin)
+})).max(progressTypesMax).describe('Точность по типам заданий за всё время — только типы с ответами. Порядок — раздел по справочнику, затем тип в порядке перечисления QuestionType.'),
+  "weakTopic": zod.object({
+  "topicId": zod.string().max(progressWeakTopicTopicIdMax),
+  "title": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}),
+  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
+  "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Тип, по которому в теме больше всего ответов за те же 30 суток (при равенстве — первый в порядке перечисления), — с ним «Потренировать» открывает конструктор.'),
+  "total": zod.int().min(progressWeakTopicTotalMin),
+  "accuracy": zod.number().min(progressWeakTopicAccuracyMin).max(progressWeakTopicAccuracyMax).describe('Процент верных ответов, 100 * correct / total, без округления')
+}).nullable().describe('Тема с наименьшей точностью среди тем с минимум 10 сохранёнными ответами за скользящие последние 30 суток и точностью строго ниже 70 процентов — пороги WeakSpot главной. Учитываются только формы, которые клиент умеет показывать. При одинаковой точности — тема с меньшим id. Нет кандидата — null.')
+})
+
+export type Progress = zod.input<typeof Progress>;
+export type ProgressOutput = zod.output<typeof Progress>;
+
+export const MonthRegExp = new RegExp('^[0-9]{4}-(0[1-9]|1[0-2])$');
+
+export const Month = zod.string().regex(MonthRegExp).describe('Календарный месяц ГГГГ-ММ')
+
+export type Month = zod.input<typeof Month>;
+export type MonthOutput = zod.output<typeof Month>;
+
+export const progressCalendarMonthRegExp = new RegExp('^[0-9]{4}-(0[1-9]|1[0-2])$');
+export const progressCalendarDaysItemMax = 31;
+
+export const progressCalendarDaysMax = 31;
+
+export const progressCalendarMinutesMin = 0;
+
+export const progressCalendarFirstMonthRegExp = new RegExp('^[0-9]{4}-(0[1-9]|1[0-2])$');
+
+export const ProgressCalendar = zod.object({
+  "month": zod.string().regex(progressCalendarMonthRegExp).describe('Календарный месяц ГГГГ-ММ'),
+  "days": zod.array(zod.int().min(1).max(progressCalendarDaysItemMax)).max(progressCalendarDaysMax).describe('Числа месяца с хотя бы одним ответом в tz, по возрастанию'),
+  "minutes": zod.int().min(progressCalendarMinutesMin).describe('Время занятий за месяц по правилам WeekStats.minutes: интервалы между ответами до 300 секунд, лимит сессии, только часть интервала внутри месяца; floor(секунды / 60).'),
+  "firstMonth": zod.string().regex(progressCalendarFirstMonthRegExp).nullable().describe('Месяц первого ответа в tz — дальше назад листать нечего; ответов нет — null')
+})
+
+export type ProgressCalendar = zod.input<typeof ProgressCalendar>;
+export type ProgressCalendarOutput = zod.output<typeof ProgressCalendar>;
+
+export const trainingHistoryItemQuestionTypesMax = 7;
+
+export const trainingHistoryItemDurationSecondsMin = 0;
+
+export const trainingHistoryItemSizeMax = 50;
+
+export const trainingHistoryItemAnsweredMin = 0;
+export const trainingHistoryItemAnsweredMax = 50;
+
+export const trainingHistoryItemCorrectMin = 0;
+export const trainingHistoryItemCorrectMax = 50;
+
+
+export const TrainingHistoryItem = zod.object({
+  "id": zod.uuid(),
+  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
+  "questionTypes": zod.array(zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.')).min(1).max(trainingHistoryItemQuestionTypesMax),
+  "mode": zod.enum(['practice', 'check']).describe('practice — разбор после каждого вопроса, без таймера, вместо пропуска «Не знаю»; check — разбор в конце, таймер темпа экзамена, пропустить и вернуться можно, время вышло — сессия кончилась.'),
+  "startedAt": zod.iso.datetime({"offset":true}),
+  "finishedAt": zod.iso.datetime({"offset":true}).optional().describe('Нет — тренировка не закончена'),
+  "durationSeconds": zod.int().min(trainingHistoryItemDurationSecondsMin).optional().describe('Только у законченной — как TrainingSummary.durationSeconds'),
+  "size": zod.int().min(1).max(trainingHistoryItemSizeMax),
+  "answered": zod.int().min(trainingHistoryItemAnsweredMin).max(trainingHistoryItemAnsweredMax).describe('Позиции с answeredAt'),
+  "correct": zod.int().min(trainingHistoryItemCorrectMin).max(trainingHistoryItemCorrectMax),
+  "resumable": zod.boolean().describe('Не закончена и её можно продолжить: «Практика» — всегда, «Проверка» — пока не вышел timeLimitSeconds от startedAt')
+})
+
+export type TrainingHistoryItem = zod.input<typeof TrainingHistoryItem>;
+export type TrainingHistoryItemOutput = zod.output<typeof TrainingHistoryItem>;
+
+export const trainingHistoryItemsItemQuestionTypesMax = 7;
+
+export const trainingHistoryItemsItemDurationSecondsMin = 0;
+
+export const trainingHistoryItemsItemSizeMax = 50;
+
+export const trainingHistoryItemsItemAnsweredMin = 0;
+export const trainingHistoryItemsItemAnsweredMax = 50;
+
+export const trainingHistoryItemsItemCorrectMin = 0;
+export const trainingHistoryItemsItemCorrectMax = 50;
+
+export const trainingHistoryItemsMax = 50;
+
+export const trainingHistoryNextMax = 200;
+
+
+export const TrainingHistory = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
+  "questionTypes": zod.array(zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.')).min(1).max(trainingHistoryItemsItemQuestionTypesMax),
+  "mode": zod.enum(['practice', 'check']).describe('practice — разбор после каждого вопроса, без таймера, вместо пропуска «Не знаю»; check — разбор в конце, таймер темпа экзамена, пропустить и вернуться можно, время вышло — сессия кончилась.'),
+  "startedAt": zod.iso.datetime({"offset":true}),
+  "finishedAt": zod.iso.datetime({"offset":true}).optional().describe('Нет — тренировка не закончена'),
+  "durationSeconds": zod.int().min(trainingHistoryItemsItemDurationSecondsMin).optional().describe('Только у законченной — как TrainingSummary.durationSeconds'),
+  "size": zod.int().min(1).max(trainingHistoryItemsItemSizeMax),
+  "answered": zod.int().min(trainingHistoryItemsItemAnsweredMin).max(trainingHistoryItemsItemAnsweredMax).describe('Позиции с answeredAt'),
+  "correct": zod.int().min(trainingHistoryItemsItemCorrectMin).max(trainingHistoryItemsItemCorrectMax),
+  "resumable": zod.boolean().describe('Не закончена и её можно продолжить: «Практика» — всегда, «Проверка» — пока не вышел timeLimitSeconds от startedAt')
+})).max(trainingHistoryItemsMax),
+  "next": zod.string().max(trainingHistoryNextMax).nullable().describe('Курсор следующей страницы; null — это последняя')
+})
+
+export type TrainingHistory = zod.input<typeof TrainingHistory>;
+export type TrainingHistoryOutput = zod.output<typeof TrainingHistory>;
+
 export const wordListItemLemmaMax = 128;
 
 export const wordListItemPartOfSpeechMax = 128;
@@ -579,14 +845,6 @@ export const ReviewQueue = zod.object({
 
 export type ReviewQueue = zod.input<typeof ReviewQueue>;
 export type ReviewQueueOutput = zod.output<typeof ReviewQueue>;
-
-export const LocalizedText = zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-})
-
-export type LocalizedText = zod.input<typeof LocalizedText>;
-export type LocalizedTextOutput = zod.output<typeof LocalizedText>;
 
 export const difficultyCountsEasyMin = 0;
 
@@ -1758,6 +2016,59 @@ export const GetHomeHeaders = zod.object({
 
 export type GetHomeHeaders = zod.input<typeof GetHomeHeaders>;
 export type GetHomeHeadersOutput = zod.output<typeof GetHomeHeaders>;
+
+export const getProgressParamsTzMax = 100;
+
+export const getProgressParamsTypesMax = 20;
+
+
+export const GetProgressParams = zod.object({
+  "exam": zod.enum(['gre', 'toefl']),
+  "tz": zod.string().min(1).max(getProgressParamsTzMax),
+  "types": zod.array(zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.')).min(1).max(getProgressParamsTypesMax).optional()
+})
+
+export type GetProgressParams = zod.input<typeof GetProgressParams>;
+export type GetProgressParamsOutput = zod.output<typeof GetProgressParams>;
+
+export const getProgressHeadersXTrainingCapabilitiesMax = 512;
+
+
+export const GetProgressHeaders = zod.object({
+  "X-Training-Capabilities": zod.string().min(1).max(getProgressHeadersXTrainingCapabilitiesMax).optional()
+})
+
+export type GetProgressHeaders = zod.input<typeof GetProgressHeaders>;
+export type GetProgressHeadersOutput = zod.output<typeof GetProgressHeaders>;
+
+export const getProgressCalendarParamsTzMax = 100;
+
+export const getProgressCalendarParamsMonthRegExp = new RegExp('^[0-9]{4}-(0[1-9]|1[0-2])$');
+
+export const GetProgressCalendarParams = zod.object({
+  "exam": zod.enum(['gre', 'toefl']),
+  "tz": zod.string().min(1).max(getProgressCalendarParamsTzMax),
+  "month": zod.string().regex(getProgressCalendarParamsMonthRegExp).describe('Календарный месяц ГГГГ-ММ')
+})
+
+export type GetProgressCalendarParams = zod.input<typeof GetProgressCalendarParams>;
+export type GetProgressCalendarParamsOutput = zod.output<typeof GetProgressCalendarParams>;
+
+export const getTrainingHistoryParamsLimitDefault = 20;
+export const getTrainingHistoryParamsLimitMax = 50;
+
+export const getTrainingHistoryParamsCursorMax = 200;
+
+
+export const GetTrainingHistoryParams = zod.object({
+  "exam": zod.enum(['gre', 'toefl']),
+  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']).optional(),
+  "limit": zod.int().min(1).max(getTrainingHistoryParamsLimitMax).default(getTrainingHistoryParamsLimitDefault),
+  "cursor": zod.string().min(1).max(getTrainingHistoryParamsCursorMax).optional()
+})
+
+export type GetTrainingHistoryParams = zod.input<typeof GetTrainingHistoryParams>;
+export type GetTrainingHistoryParamsOutput = zod.output<typeof GetTrainingHistoryParams>;
 
 export const getWordsParamsQMax = 128;
 

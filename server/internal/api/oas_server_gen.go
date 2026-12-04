@@ -46,6 +46,26 @@ type Handler interface {
 	//
 	// GET /api/me
 	GetMe(ctx context.Context) (*User, error)
+	// GetProgress implements getProgress operation.
+	//
+	// Только данные текущего пользователя и exam. Ответы
+	// считаются так же, как в getHome: сохранённые позиции
+	// training_items с answeredAt, «Не знаю» и пустой ответ — неверные,
+	// позиции без answeredAt не считаются, начатые и завершённые
+	// тренировки вместе, включая снятые с публикации
+	// задания. Нет доступа к тренировкам — 403 forbidden.
+	//
+	// GET /api/progress
+	GetProgress(ctx context.Context, params GetProgressParams) (*Progress, error)
+	// GetProgressCalendar implements getProgressCalendar operation.
+	//
+	// Пропуски не отмечаются (PRODUCT.md, «Статистика»): приходят
+	// только дни с ответами. Время считается так же, как
+	// WeekStats, но для календарного месяца в tz. Нет доступа к
+	// тренировкам — 403 forbidden.
+	//
+	// GET /api/progress/calendar
+	GetProgressCalendar(ctx context.Context, params GetProgressCalendarParams) (*ProgressCalendar, error)
 	// GetReviewQueue implements getReviewQueue operation.
 	//
 	// Только роль admin; остальным — 403 forbidden.
@@ -65,6 +85,18 @@ type Handler interface {
 	//
 	// GET /api/trainings/{trainingId}
 	GetTraining(ctx context.Context, params GetTrainingParams) (*TrainingSession, error)
+	// GetTrainingHistory implements getTrainingHistory operation.
+	//
+	// Тренировки, где сохранён хотя бы один ответ или
+	// которые завершены; начатые и брошенные без ответа не
+	// показываются. Порядок — startedAt по убыванию, при
+	// совпадении — id по убыванию. Страница — limit строк; next —
+	// непрозрачный курсор следующей страницы, null — страниц
+	// больше нет. Курсор чужого запроса или испорченный — 400
+	// bad_request. Нет доступа к тренировкам — 403 forbidden.
+	//
+	// GET /api/history
+	GetTrainingHistory(ctx context.Context, params GetTrainingHistoryParams) (*TrainingHistory, error)
 	// GetTrainingOptions implements getTrainingOptions operation.
 	//
 	// Типы заданий с темами и числом доступных заданий
