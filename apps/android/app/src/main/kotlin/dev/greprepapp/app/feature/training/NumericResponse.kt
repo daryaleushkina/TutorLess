@@ -345,7 +345,7 @@ private fun UnitLabel(
     text: String,
     tag: String,
     style: TextStyle,
-    modifier: Modifier,
+    modifier: Modifier = Modifier,
 ) {
     Text(text, style = style, modifier = modifier.testTag(tag).clearAndSetSemantics {})
 }
