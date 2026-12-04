@@ -64,6 +64,27 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /api/home`.
     /// - Remark: Generated from `#/paths//api/home/get(getHome)`.
     func getHome(_ input: Operations.GetHome.Input) async throws -> Operations.GetHome.Output
+    /// «Прогресс» выбранного экзамена — точность, её изменение и слабая тема (макет G1)
+    ///
+    /// Только данные текущего пользователя и exam. Ответы считаются так же, как в getHome: сохранённые позиции training_items с answeredAt, «Не знаю» и пустой ответ — неверные, позиции без answeredAt не считаются, начатые и завершённые тренировки вместе, включая снятые с публикации задания. Нет доступа к тренировкам — 403 forbidden.
+    ///
+    /// - Remark: HTTP `GET /api/progress`.
+    /// - Remark: Generated from `#/paths//api/progress/get(getProgress)`.
+    func getProgress(_ input: Operations.GetProgress.Input) async throws -> Operations.GetProgress.Output
+    /// Календарь месяца на «Прогрессе» — дни с занятиями и время (макет G1)
+    ///
+    /// Пропуски не отмечаются (PRODUCT.md, «Статистика»): приходят только дни с ответами. Время считается так же, как WeekStats, но для календарного месяца в tz. Нет доступа к тренировкам — 403 forbidden.
+    ///
+    /// - Remark: HTTP `GET /api/progress/calendar`.
+    /// - Remark: Generated from `#/paths//api/progress/calendar/get(getProgressCalendar)`.
+    func getProgressCalendar(_ input: Operations.GetProgressCalendar.Input) async throws -> Operations.GetProgressCalendar.Output
+    /// История тренировок выбранного экзамена, новые сверху (макеты G1 и G7)
+    ///
+    /// Тренировки, где сохранён хотя бы один ответ или которые завершены; начатые и брошенные без ответа не показываются. Порядок — startedAt по убыванию, при совпадении — id по убыванию. Страница — limit строк; next — непрозрачный курсор следующей страницы, null — страниц больше нет. Курсор чужого запроса или испорченный — 400 bad_request. Нет доступа к тренировкам — 403 forbidden.
+    ///
+    /// - Remark: HTTP `GET /api/history`.
+    /// - Remark: Generated from `#/paths//api/history/get(getTrainingHistory)`.
+    func getTrainingHistory(_ input: Operations.GetTrainingHistory.Input) async throws -> Operations.GetTrainingHistory.Output
     /// Экзамены и разделы в порядке прохождения
     ///
     /// - Remark: HTTP `GET /api/exams`.
@@ -256,6 +277,51 @@ extension APIProtocol {
         headers: Operations.GetHome.Input.Headers = .init()
     ) async throws -> Operations.GetHome.Output {
         try await getHome(Operations.GetHome.Input(
+            query: query,
+            headers: headers
+        ))
+    }
+    /// «Прогресс» выбранного экзамена — точность, её изменение и слабая тема (макет G1)
+    ///
+    /// Только данные текущего пользователя и exam. Ответы считаются так же, как в getHome: сохранённые позиции training_items с answeredAt, «Не знаю» и пустой ответ — неверные, позиции без answeredAt не считаются, начатые и завершённые тренировки вместе, включая снятые с публикации задания. Нет доступа к тренировкам — 403 forbidden.
+    ///
+    /// - Remark: HTTP `GET /api/progress`.
+    /// - Remark: Generated from `#/paths//api/progress/get(getProgress)`.
+    public func getProgress(
+        query: Operations.GetProgress.Input.Query,
+        headers: Operations.GetProgress.Input.Headers = .init()
+    ) async throws -> Operations.GetProgress.Output {
+        try await getProgress(Operations.GetProgress.Input(
+            query: query,
+            headers: headers
+        ))
+    }
+    /// Календарь месяца на «Прогрессе» — дни с занятиями и время (макет G1)
+    ///
+    /// Пропуски не отмечаются (PRODUCT.md, «Статистика»): приходят только дни с ответами. Время считается так же, как WeekStats, но для календарного месяца в tz. Нет доступа к тренировкам — 403 forbidden.
+    ///
+    /// - Remark: HTTP `GET /api/progress/calendar`.
+    /// - Remark: Generated from `#/paths//api/progress/calendar/get(getProgressCalendar)`.
+    public func getProgressCalendar(
+        query: Operations.GetProgressCalendar.Input.Query,
+        headers: Operations.GetProgressCalendar.Input.Headers = .init()
+    ) async throws -> Operations.GetProgressCalendar.Output {
+        try await getProgressCalendar(Operations.GetProgressCalendar.Input(
+            query: query,
+            headers: headers
+        ))
+    }
+    /// История тренировок выбранного экзамена, новые сверху (макеты G1 и G7)
+    ///
+    /// Тренировки, где сохранён хотя бы один ответ или которые завершены; начатые и брошенные без ответа не показываются. Порядок — startedAt по убыванию, при совпадении — id по убыванию. Страница — limit строк; next — непрозрачный курсор следующей страницы, null — страниц больше нет. Курсор чужого запроса или испорченный — 400 bad_request. Нет доступа к тренировкам — 403 forbidden.
+    ///
+    /// - Remark: HTTP `GET /api/history`.
+    /// - Remark: Generated from `#/paths//api/history/get(getTrainingHistory)`.
+    public func getTrainingHistory(
+        query: Operations.GetTrainingHistory.Input.Query,
+        headers: Operations.GetTrainingHistory.Input.Headers = .init()
+    ) async throws -> Operations.GetTrainingHistory.Output {
+        try await getTrainingHistory(Operations.GetTrainingHistory.Input(
             query: query,
             headers: headers
         ))
