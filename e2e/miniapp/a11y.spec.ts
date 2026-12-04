@@ -9,11 +9,12 @@ test('«Тренировка» и настройки без нарушений',
   await expect(page.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.')).toBeVisible();
   expect((await axe(page).analyze()).violations).toEqual([]);
   await navLink(page, 'Прогресс').click();
-  await expect(page.getByText('Здесь будет точность по разделам, история тренировок и примерный балл.')).toBeVisible();
+  await expect(page.getByText('После первой тренировки здесь появятся точность по\u00a0разделам, слабые темы и\u00a0календарь занятий.')).toBeVisible();
   expect((await axe(page).analyze()).violations).toEqual([]);
 });
 
 import { startSession } from '../training';
+import { openProgress, seedProgress } from '../progress';
 import { startCalculator, calculatorKeys } from '../calculator';
 test('R13: калькулятор и ошибка без нарушений', async ({ miniApp }) => {
   await startCalculator(miniApp); expect((await axe(miniApp).analyze()).violations).toEqual([]);
@@ -53,4 +54,10 @@ test('словарь и карточка без нарушений', async ({ mi
  await page.getByRole('link', { name: /^zorble\b/ }).click();
  await expect(page.getByRole('heading', { name: /^zorble\b/ })).toBeVisible();
  expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+});
+
+test('«Прогресс» с данными без нарушений', async ({ miniApp: page, me }) => {
+  await seedProgress(me);
+  await openProgress(page);
+  expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
 });
