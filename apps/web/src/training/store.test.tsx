@@ -206,3 +206,15 @@ test('выход и смена человека стирают его черно
   await store.signIn('aa'); await store.signIn('b');
   expect(store.reportDrafts.get('aa', 'missing', 0)).toBeUndefined();
 });
+
+test('уборка оставляет незаконченную, с которой работали последней, а не начатую последней: открытая из истории старая сессия не удаляется', async () => {
+  const { store } = makeStore(); const owner = await store.signIn('a');
+  const newer = savedTraining('00000000-0000-4000-8000-000000000901', Date.parse('2026-12-04T10:00:00Z'));
+  // Старая открыта из «Прогресса», в ней только что выбран вариант — черновик со свежей отметкой.
+  const older = { ...savedTraining('00000000-0000-4000-8000-000000000902', Date.parse('2026-12-01T10:00:00Z')),
+    drafts: { 0: ['A'] }, editedAt: { 0: Date.parse('2026-12-04T12:00:00Z') } };
+  await store.put(owner, newer); await store.put(owner, older);
+  await store.prune(owner);
+  expect(await store.get(owner, older.session.id)).toMatchObject({ drafts: { 0: ['A'] } });
+  expect(await store.get(owner, newer.session.id)).toBeUndefined();
+});

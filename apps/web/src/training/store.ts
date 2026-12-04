@@ -239,7 +239,11 @@ export class TrainingStore {
   async prune(owner: TrainingOwner): Promise<void> {
     const all = (await this.list(owner)).sort((a, b) => b.startedAtMillis - a.startedAtMillis);
     const finished = all.filter((t) => t.finish && t.finishSent && t.unsent.length === 0).slice(KEEP_FINISHED);
-    const abandoned = all.filter((t) => !t.finish).slice(1).filter((t) => t.unsent.length === 0);
+    // Из незаконченных остаётся та, с которой работали последней (ответ или черновик), а не начатая последней:
+    // старую сессию можно продолжить из истории «Прогресса», и первый же выбор варианта запускает синхронизацию
+    // с уборкой — без этого открытая сессия удалилась бы вместе с черновиком.
+    const activity = (t: StoredTraining) => Math.max(t.startedAtMillis, ...Object.values(t.editedAt ?? {}));
+    const abandoned = all.filter((t) => !t.finish).sort((a, b) => activity(b) - activity(a)).slice(1).filter((t) => t.unsent.length === 0);
     const candidates = [...finished, ...abandoned];
     if (!candidates.length) {
       if (await this.owns(owner)) this.reportDrafts.prune(owner.userId, all.map((t) => t.session.id));

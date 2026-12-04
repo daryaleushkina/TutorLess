@@ -3,7 +3,7 @@
 import { getProgress, getProgressCalendar, getTrainingHistory, isApiError, type Progress, type ProgressSection, type TrainingHistoryItem } from '@greprep/api-client';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { AlertIcon, ChevronRightIcon, OfflineIcon } from '../../components/icons';
 import { useI18n } from '../../i18n/i18n';
 import { useAccount } from '../../session/session';
@@ -23,13 +23,30 @@ import { answeredSections, historyMeta, historyTitle, monthOf, sectionDelta, sec
 const HISTORY_LIMIT = 3;
 const networkFailure = (error: unknown) => isApiError(error) && error.kind === 'network';
 
+/**
+ * Местная дата меняется в полночь и при возврате на экран на следующий день (вкладку оставили на ночь, мини-апп
+ * свернули): иначе календарь выделял бы вчерашний день, а после конца месяца не пускал бы в новый.
+ */
+function useToday(): Date {
+  const [today, setToday] = useState(() => new Date());
+  useEffect(() => {
+    const refresh = () => setToday((current) => { const now = new Date(); return now.toDateString() === current.toDateString() ? current : now; });
+    const midnight = new Date(today); midnight.setHours(24, 0, 0, 0);
+    const timer = setTimeout(refresh, midnight.getTime() - Date.now() + 1000);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', refresh); window.removeEventListener('focus', refresh); };
+  }, [today]);
+  return today;
+}
+
 export function ProgressScreen() {
   const { t } = useI18n();
   const owner = useAccount().id;
   const exam = useActiveExam();
   const online = useOnline();
-  // «Сегодня» экрана: от него текущий месяц, выделенный день и «Сегодня, 14:20» — одно значение на весь показ.
-  const [today] = useState(() => new Date());
+  // «Сегодня» экрана: от него текущий месяц, выделенный день и «Сегодня, 14:20» — одно значение до смены суток.
+  const today = useToday();
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const month = monthOf(today);
   // Свежие данные при каждом входе на вкладку, как на главной: после тренировки цифры уже другие.

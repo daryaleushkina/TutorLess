@@ -228,6 +228,16 @@ test('история: «Проверка» с вышедшим временем 
   await expect.poll(() => router.state.location.pathname).toBe(`/training/${id(1)}`);
 });
 
+test('экран оставили на ночь: при возврате на него «сегодня» и текущий месяц — новые', async () => {
+  const { requests } = fakeServer(handlers());
+  const { screen } = await renderApp({ path: '/progress' });
+  await expect.element(screen.getByRole('heading', { name: 'Декабрь' })).toBeVisible();
+  vi.setSystemTime(new Date(2027, 0, 1, 9, 0));
+  window.dispatchEvent(new Event('focus'));
+  await expect.element(screen.getByRole('heading', { name: 'Январь' })).toBeVisible();
+  expect(requests.some((req) => new URL(req.url).searchParams.get('month') === '2027-01')).toBe(true);
+});
+
 describe('пусто, загрузка, ошибка', () => {
   test('ни одного ответа — заголовок и одна строка, без кнопок (решение Даши 12.10.2026)', async () => {
     fakeServer(handlers({ 'GET /api/progress': () => json(EMPTY) }));
