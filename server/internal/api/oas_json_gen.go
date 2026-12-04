@@ -8979,6 +8979,12 @@ func (s *TrainingSession) encodeFields(e *jx.Encoder) {
 		}
 	}
 	{
+		if s.TimedOut.Set {
+			e.FieldStart("timedOut")
+			s.TimedOut.Encode(e)
+		}
+	}
+	{
 		e.FieldStart("items")
 		e.ArrStart()
 		for _, elem := range s.Items {
@@ -8988,7 +8994,7 @@ func (s *TrainingSession) encodeFields(e *jx.Encoder) {
 	}
 }
 
-var jsonFieldsNameOfTrainingSession = [9]string{
+var jsonFieldsNameOfTrainingSession = [10]string{
 	0: "id",
 	1: "exam",
 	2: "mode",
@@ -8997,7 +9003,8 @@ var jsonFieldsNameOfTrainingSession = [9]string{
 	5: "startedAt",
 	6: "timeLimitSeconds",
 	7: "finishedAt",
-	8: "items",
+	8: "timedOut",
+	9: "items",
 }
 
 // Decode decodes TrainingSession from json.
@@ -9101,8 +9108,18 @@ func (s *TrainingSession) Decode(d *jx.Decoder) error {
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"finishedAt\"")
 			}
+		case "timedOut":
+			if err := func() error {
+				s.TimedOut.Reset()
+				if err := s.TimedOut.Decode(d); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"timedOut\"")
+			}
 		case "items":
-			requiredBitSet[1] |= 1 << 0
+			requiredBitSet[1] |= 1 << 1
 			if err := func() error {
 				s.Items = make([]TrainingItem, 0)
 				if err := d.Arr(func(d *jx.Decoder) error {
@@ -9130,7 +9147,7 @@ func (s *TrainingSession) Decode(d *jx.Decoder) error {
 	var failures []validate.FieldError
 	for i, mask := range [2]uint8{
 		0b00111101,
-		0b00000001,
+		0b00000010,
 	} {
 		if result := (requiredBitSet[i] & mask) ^ mask; result != 0 {
 			// Mask only required fields and check equality to mask using XOR.

@@ -1,4 +1,4 @@
-import { ApiError, getTraining, getTrainingOptions, startTraining, submitTrainingAnswers, finishTraining, reportQuestion, schemas, type Exam, type GivenAnswer, type QuestionReport, type TrainingRequest } from '@greprep/api-client';
+import { ApiError, getTraining, getTrainingOptions, startTraining, submitTrainingAnswers, finishTraining, reportQuestion, schemas, type Exam, type GivenAnswer, type QuestionReport, type TrainingRequest, type TrainingSession } from '@greprep/api-client';
 import { reportError } from '../errors/report';
 import { type ReportDraft, pendingReportSchema, storedTraining, type StoredTraining } from './model';
 import { TrainingRules } from './rules';
@@ -224,18 +224,9 @@ export class TrainingRepository {
    */
   async load(id: string): Promise<StoredTraining | undefined> {
     if (this.status === 'loading') await this.initializing;
-    const owner = this.current();
-    const generation = this.generation;
-    if (!owner || this.status !== 'ready') return undefined;
-    let session;
-    try { session = await this.api.get(id, { headers: TRAINING_HEADERS }); }
-    catch (error) {
-      if (error instanceof ApiError && error.kind === 'network') throw new TrainingOfflineError();
-      if (error instanceof ApiError && PERMANENT.has(error.status)) return undefined;
-      if (generation === this.generation) this.handle(error);
-      throw error;
-    }
-    if (!this.isCurrent(owner, generation)) return undefined;
+    const fetched = await this.fetchSession(id);
+    if (!fetched) return undefined;
+    const { owner, session } = fetched;
     // Начало — по часам сервера: другого общего отсчёта с устройством, где тренировку начали, нет.
     const loaded = storedTraining(session, Date.parse(session.startedAt));
     // Продолжение — с первого вопроса без ответа, как на устройстве, где на них отвечали.
@@ -244,6 +235,38 @@ export class TrainingRepository {
     // Пока шёл запрос, тренировка могла появиться на устройстве (соседняя вкладка): её локальные ответы главнее.
     try { return await this.store.add(owner, stored); }
     catch (error) { this.storageFailed(error); return undefined; }
+  }
+
+  /**
+   * Разбор нужен законченной, а копия на устройстве не закончена: тренировку могли продолжить и закончить на
+   * другом устройстве из истории. Сервер говорит «закончена» — берём его ответы и конец; неотправленное здесь
+   * он уже не примет (409 training_finished). Не закончена и там — undefined, остаётся своя копия.
+   */
+  async refresh(id: string): Promise<StoredTraining | undefined> {
+    const fetched = await this.fetchSession(id);
+    if (!fetched?.session.finishedAt) return undefined;
+    const server = storedTraining(fetched.session, Date.parse(fetched.session.startedAt));
+    let result: StoredTraining | undefined;
+    try {
+      await this.store.update(fetched.owner, id, (t) => (result = t.finish ? t : { ...server, startedAtMillis: t.startedAtMillis }));
+    } catch (error) { this.storageFailed(error); return undefined; }
+    return result;
+  }
+
+  /** Сессия с сервера для своего владельца. 404 и 409 — undefined; без сети — TrainingOfflineError; остальное — ошибка API с отчётом. */
+  private async fetchSession(id: string): Promise<{ owner: TrainingOwner; session: TrainingSession } | undefined> {
+    const owner = this.current();
+    const generation = this.generation;
+    if (!owner || this.status !== 'ready') return undefined;
+    let session: TrainingSession;
+    try { session = await this.api.get(id, { headers: TRAINING_HEADERS }); }
+    catch (error) {
+      if (error instanceof ApiError && error.kind === 'network') throw new TrainingOfflineError();
+      if (error instanceof ApiError && PERMANENT.has(error.status)) return undefined;
+      if (generation === this.generation) this.handle(error);
+      throw error;
+    }
+    return this.isCurrent(owner, generation) ? { owner, session } : undefined;
   }
   async active(): Promise<StoredTraining | undefined> {
     if (this.activeKnown) {

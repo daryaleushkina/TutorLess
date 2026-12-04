@@ -45,6 +45,7 @@ import kotlinx.serialization.Contextual
  * @param exam Необязательное только для чтения сохранённых сессий старого формата; сервер возвращает всегда
  * @param timeLimitSeconds Только у «Проверки» — темп секции экзамена
  * @param finishedAt 
+ * @param timedOut Только у законченной: время «Проверки» вышло, оставшиеся вопросы — «не успел». Нужно устройству, которое открывает чужую законченную сессию из истории: итог считается так же, как там, где закончили.
  */
 @Serializable
 
@@ -77,7 +78,11 @@ data class TrainingSession (
     val timeLimitSeconds: kotlin.Int? = null,
 
     @SerialName(value = "finishedAt")
-    val finishedAt: kotlin.String? = null
+    val finishedAt: kotlin.String? = null,
+
+    /* Только у законченной: время «Проверки» вышло, оставшиеся вопросы — «не успел». Нужно устройству, которое открывает чужую законченную сессию из истории: итог считается так же, как там, где закончили. */
+    @SerialName(value = "timedOut")
+    val timedOut: kotlin.Boolean? = null
 
 ) {
 

@@ -16,7 +16,7 @@ export function ReadTraining({ id, finishedOnly = false, wide = false, backButto
 }) {
   const { t } = useI18n();
   const { shell } = useShell();
-  const training = useStoredTraining(id);
+  const training = useStoredTraining(id, true, finishedOnly);
   const storage = useTrainingStorage();
   const ready = storage === 'ready' && !training.isPending && Boolean(training.data && (!finishedOnly || training.data.finish));
   useBackButton(shell === 'telegram' && (backButton === true || backButton === 'fallback' && !ready) ? onBack : null);

@@ -1706,6 +1706,7 @@ export const TrainingSession = zod.object({
   "startedAt": zod.iso.datetime({"offset":true}),
   "timeLimitSeconds": zod.int().min(1).optional().describe('Только у «Проверки» — темп секции экзамена'),
   "finishedAt": zod.iso.datetime({"offset":true}).optional(),
+  "timedOut": zod.boolean().optional().describe('Только у законченной: время «Проверки» вышло, оставшиеся вопросы — «не успел». Нужно устройству, которое открывает чужую законченную сессию из истории: итог считается так же, как там, где закончили.'),
   "items": zod.array(zod.object({
   "position": zod.int().min(trainingSessionItemsItemPositionMin).max(trainingSessionItemsItemPositionMax),
   "question": zod.object({

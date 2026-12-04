@@ -39,6 +39,6 @@ export function storedTraining(session: StoredTraining['session'], startedAtMill
   return storedTrainingSchema.parse({ session, startedAtMillis,
     answers: Object.fromEntries(session.items.flatMap((item) => item.answer ? [[String(item.position), item.answer]] : [])),
     unsent: [], position: 0, finishSent: Boolean(session.finishedAt),
-    ...(session.finishedAt && { finish: { finishedAt: session.finishedAt, timedOut: false } }),
+    ...(session.finishedAt && { finish: { finishedAt: session.finishedAt, timedOut: session.timedOut ?? false } }),
   });
 }

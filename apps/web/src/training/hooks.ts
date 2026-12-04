@@ -47,15 +47,23 @@ export function useActiveTraining() {
   return { ...query, data: storage === 'ready' ? query.data : null };
 }
 
-/** Нет на устройстве — берётся с сервера: продолжение и разбор открываются и из истории «Прогресса». */
-export function useStoredTraining(id: string, enabled = true) {
+/**
+ * Нет на устройстве — берётся с сервера: продолжение и разбор открываются и из истории «Прогресса». finished —
+ * экрану нужна законченная (разбор): незаконченную копию сверяем с сервером, её могли закончить на другом
+ * устройстве. Ключ разный, чтобы чтение без сверки не подменило собой результат со сверкой.
+ */
+export function useStoredTraining(id: string, enabled = true, finished = false) {
   const { session } = useSession();
   const storage = useTrainingStorage();
-  const query = useQuery({ queryKey: ['training', session.status === 'signedIn' ? session.user.id : null, id],
-    queryFn: async () => await trainingRepository.get(id) ?? await trainingRepository.load(id) ?? null,
-    // load бросает без сети и при сбое сервера: экран показывает повтор, без сети запрос ещё и повторится сам,
-    // когда она вернётся, — а не трижды подряд сейчас.
-    enabled: enabled && session.status === 'signedIn' && storage === 'ready', networkMode: 'always', retry: false });
+  const query = useQuery({ queryKey: ['training', session.status === 'signedIn' ? session.user.id : null, id, ...(finished ? ['finished'] : [])],
+    queryFn: async () => {
+      const local = await trainingRepository.get(id);
+      if (local) return finished && !local.finish ? await trainingRepository.refresh(id) ?? local : local;
+      return await trainingRepository.load(id) ?? null;
+    },
+    // load и refresh бросают без сети и при сбое сервера: экран показывает повтор. Без сети запрос повторится сам,
+    // когда она вернётся (при networkMode 'always' TanStack Query сам этого не делает), а не трижды подряд сейчас.
+    enabled: enabled && session.status === 'signedIn' && storage === 'ready', networkMode: 'always', retry: false, refetchOnReconnect: true });
   const offline = query.error instanceof TrainingOfflineError;
   return { ...query, data: storage === 'ready' ? query.data : null, offline, failed: query.isError && !offline };
 }

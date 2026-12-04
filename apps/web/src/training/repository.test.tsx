@@ -671,3 +671,27 @@ test('загрузка с сервера без входа ничего не з�
   expect(await m.repo.load(trainingSession().id)).toBeUndefined();
   expect(m.api.get).not.toHaveBeenCalled();
 });
+
+test('законченная по таймеру с другого устройства: причина конца приходит с сессией — итог считает «не успел»', async () => {
+  const m = make(); await m.repo.signedIn('a');
+  const id = '00000000-0000-4000-8000-000000000780';
+  m.api.get.mockResolvedValueOnce(trainingSession({ id, mode: 'check', timeLimitSeconds: 270, finishedAt: '2026-10-06T09:04:30Z', timedOut: true }));
+  expect((await m.repo.load(id))?.finish).toEqual({ finishedAt: '2026-10-06T09:04:30Z', timedOut: true });
+});
+
+test('разбор из истории: копию здесь не закончили, а на другом устройстве закончили — берём конец и ответы сервера', async () => {
+  const m = make(); const { owner, t } = await seed(m);
+  const remote = trainingSession({ finishedAt: '2026-10-06T09:05:00Z', timedOut: false });
+  remote.items[1] = { ...remote.items[1]!, answer: givenAnswer({ position: 1 }) };
+  m.api.get.mockResolvedValueOnce(remote);
+  const refreshed = await m.repo.refresh(t.session.id);
+  expect(refreshed).toMatchObject({ startedAtMillis: t.startedAtMillis, finish: { finishedAt: '2026-10-06T09:05:00Z' }, unsent: [], answers: { 1: { position: 1 } } });
+  expect(await m.store.get(owner, t.session.id)).toEqual(refreshed);
+});
+
+test('разбор из истории: и на сервере не закончена — своя копия остаётся как была', async () => {
+  const m = make(); const { owner, t } = await seed(m);
+  m.api.get.mockResolvedValueOnce(trainingSession());
+  expect(await m.repo.refresh(t.session.id)).toBeUndefined();
+  expect(await m.store.get(owner, t.session.id)).toMatchObject({ unsent: [0] });
+});

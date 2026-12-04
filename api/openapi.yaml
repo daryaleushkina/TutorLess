@@ -1564,6 +1564,11 @@ components:
           minimum: 1
           description: Только у «Проверки» — темп секции экзамена
         finishedAt: { type: string, format: date-time }
+        timedOut:
+          type: boolean
+          description: >-
+            Только у законченной: время «Проверки» вышло, оставшиеся вопросы — «не успел». Нужно устройству,
+            которое открывает чужую законченную сессию из истории: итог считается так же, как там, где закончили.
         items:
           type: array
           minItems: 1

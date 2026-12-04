@@ -4423,9 +4423,14 @@ type TrainingSession struct {
 	QuestionTypes []QuestionType `json:"questionTypes"`
 	StartedAt     time.Time      `json:"startedAt"`
 	// Только у «Проверки» — темп секции экзамена.
-	TimeLimitSeconds OptInt         `json:"timeLimitSeconds"`
-	FinishedAt       OptDateTime    `json:"finishedAt"`
-	Items            []TrainingItem `json:"items"`
+	TimeLimitSeconds OptInt      `json:"timeLimitSeconds"`
+	FinishedAt       OptDateTime `json:"finishedAt"`
+	// Только у законченной: время «Проверки» вышло,
+	// оставшиеся вопросы — «не успел». Нужно устройству,
+	// которое открывает чужую законченную сессию из
+	// истории: итог считается так же, как там, где закончили.
+	TimedOut OptBool        `json:"timedOut"`
+	Items    []TrainingItem `json:"items"`
 }
 
 // GetID returns the value of ID.
@@ -4466,6 +4471,11 @@ func (s *TrainingSession) GetTimeLimitSeconds() OptInt {
 // GetFinishedAt returns the value of FinishedAt.
 func (s *TrainingSession) GetFinishedAt() OptDateTime {
 	return s.FinishedAt
+}
+
+// GetTimedOut returns the value of TimedOut.
+func (s *TrainingSession) GetTimedOut() OptBool {
+	return s.TimedOut
 }
 
 // GetItems returns the value of Items.
@@ -4511,6 +4521,11 @@ func (s *TrainingSession) SetTimeLimitSeconds(val OptInt) {
 // SetFinishedAt sets the value of FinishedAt.
 func (s *TrainingSession) SetFinishedAt(val OptDateTime) {
 	s.FinishedAt = val
+}
+
+// SetTimedOut sets the value of TimedOut.
+func (s *TrainingSession) SetTimedOut(val OptBool) {
+	s.TimedOut = val
 }
 
 // SetItems sets the value of Items.

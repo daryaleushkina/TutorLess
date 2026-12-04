@@ -1966,6 +1966,10 @@ extension Components {
             public var timeLimitSeconds: Swift.Int?
             /// - Remark: Generated from `#/components/schemas/TrainingSession/finishedAt`.
             public var finishedAt: Foundation.Date?
+            /// Только у законченной: время «Проверки» вышло, оставшиеся вопросы — «не успел». Нужно устройству, которое открывает чужую законченную сессию из истории: итог считается так же, как там, где закончили.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TrainingSession/timedOut`.
+            public var timedOut: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/TrainingSession/items`.
             public var items: [Components.Schemas.TrainingItem]
             /// Creates a new `TrainingSession`.
@@ -1979,6 +1983,7 @@ extension Components {
             ///   - startedAt:
             ///   - timeLimitSeconds: Только у «Проверки» — темп секции экзамена
             ///   - finishedAt:
+            ///   - timedOut: Только у законченной: время «Проверки» вышло, оставшиеся вопросы — «не успел». Нужно устройству, которое открывает чужую законченную сессию из истории: итог считается так же, как там, где закончили.
             ///   - items:
             public init(
                 id: Swift.String,
@@ -1989,6 +1994,7 @@ extension Components {
                 startedAt: Foundation.Date,
                 timeLimitSeconds: Swift.Int? = nil,
                 finishedAt: Foundation.Date? = nil,
+                timedOut: Swift.Bool? = nil,
                 items: [Components.Schemas.TrainingItem]
             ) {
                 self.id = id
@@ -1999,6 +2005,7 @@ extension Components {
                 self.startedAt = startedAt
                 self.timeLimitSeconds = timeLimitSeconds
                 self.finishedAt = finishedAt
+                self.timedOut = timedOut
                 self.items = items
             }
             public enum CodingKeys: String, CodingKey {
@@ -2010,6 +2017,7 @@ extension Components {
                 case startedAt
                 case timeLimitSeconds
                 case finishedAt
+                case timedOut
                 case items
             }
         }
