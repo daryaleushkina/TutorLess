@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
 import { SESSION_KEY, useSession } from '../session/session';
 import type { StoredTraining } from './model';
-import { trainingRepository } from './repository';
+import { TrainingOfflineError, trainingRepository } from './repository';
 
 /** Обновления своей и соседней вкладки читаются заново: кэш никогда не служит подтверждением отправки. */
 export function useTrainingUpdates(): void {
@@ -53,8 +53,11 @@ export function useStoredTraining(id: string, enabled = true) {
   const storage = useTrainingStorage();
   const query = useQuery({ queryKey: ['training', session.status === 'signedIn' ? session.user.id : null, id],
     queryFn: async () => await trainingRepository.get(id) ?? await trainingRepository.load(id) ?? null,
-    enabled: enabled && session.status === 'signedIn' && storage === 'ready', networkMode: 'always' });
-  return { ...query, data: storage === 'ready' ? query.data : null };
+    // load бросает без сети и при сбое сервера: экран показывает повтор, без сети запрос ещё и повторится сам,
+    // когда она вернётся, — а не трижды подряд сейчас.
+    enabled: enabled && session.status === 'signedIn' && storage === 'ready', networkMode: 'always', retry: false });
+  const offline = query.error instanceof TrainingOfflineError;
+  return { ...query, data: storage === 'ready' ? query.data : null, offline, failed: query.isError && !offline };
 }
 
 export function useTrainingStorage() { return useSyncExternalStore(trainingRepository.subscribe, trainingRepository.storageStatus); }

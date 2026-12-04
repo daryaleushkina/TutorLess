@@ -152,7 +152,7 @@ describe('история', () => {
   });
   it('незаконченная — с пометкой и числом отвеченных', () => {
     const unfinished = item({ finishedAt: undefined, durationSeconds: undefined, answered: 4, correct: 3, resumable: true });
-    expect(historyMeta(unfinished, now, 'ru', ru)).toBe('Сегодня, 14:20 · не закончена · 4 из 10');
+    expect(historyMeta(unfinished, now, 'ru', ru)).toBe('Сегодня, 14:20 · не\u00a0закончена · 4\u00a0из\u00a010');
     expect(plain(historyMeta(unfinished, now, 'en', en))).toBe('Today, 2:20 PM · not finished · 4 of 10');
   });
   it('крупно — тип, а если типов несколько — раздел', () => {

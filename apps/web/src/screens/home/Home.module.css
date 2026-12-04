@@ -14,6 +14,8 @@
 .configure svg { width: var(--size-icon); height: var(--size-icon); }
 .subtitle { font: var(--font-h2); letter-spacing: var(--tracking-h2); margin-top: var(--space-8); }
 .list { background: var(--color-surface); border: var(--size-hairline) solid var(--color-line); border-radius: var(--radius-l); overflow: hidden; }
+/* Список обрезает строки по радиусу (overflow), поэтому кольцо фокуса — внутри строки, иначе от него остаются черты. */
+.row:focus-visible { outline-offset: calc(var(--space-2) * -2); }
 .list > li + li .row::before { content: ''; position: absolute; top: 0; left: var(--space-16); right: 0; height: var(--size-hairline); background: var(--color-line); }
 .row { position: relative; display: flex; align-items: center; gap: var(--space-14); width: 100%; min-height: var(--size-section-row); padding: var(--space-12) var(--space-16); color: var(--color-text); text-decoration: none; border: 0; background: var(--color-surface); text-align: left; }
 .primaryColumn > a.row { border: var(--size-hairline) solid var(--color-line); border-radius: var(--radius-l); }

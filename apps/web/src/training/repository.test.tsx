@@ -2,7 +2,7 @@ import { ApiError, type QuestionReport } from '@greprep/api-client';
 import { deleteDB } from 'idb';
 import { afterEach, expect, test, vi } from 'vitest';
 import { givenAnswer, savedTraining, trainingOptions, trainingSession } from '../test/training';
-import { TrainingRepository } from './repository';
+import { TrainingOfflineError, TrainingRepository } from './repository';
 import { storedTraining } from './model';
 import { TrainingStore, TrainingStorageBlockedError } from './store';
 
@@ -632,14 +632,38 @@ for (const status of [404, 409]) test(`загрузка с сервера: ${sta
   expect(m.report).not.toHaveBeenCalled();
 });
 
-test('загрузка с сервера: 500 — тренировки нет, ошибка уходит в отчёт; без сети — молча', async () => {
+test('загрузка с сервера: 500 и ответ не по договору — ошибка с отчётом, не «тренировки нет»; без сети — TrainingOfflineError без отчёта', async () => {
   const m = make(); await m.repo.signedIn('a');
-  m.api.get.mockRejectedValueOnce(fail(500));
-  expect(await m.repo.load(trainingSession().id)).toBeUndefined();
+  const server = fail(500);
+  m.api.get.mockRejectedValueOnce(server);
+  await expect(m.repo.load(trainingSession().id)).rejects.toBe(server);
   expect(m.report).toHaveBeenCalledTimes(1);
+  m.api.get.mockRejectedValueOnce(fail(200, 'contract'));
+  await expect(m.repo.load(trainingSession().id)).rejects.toBeInstanceOf(ApiError);
+  expect(m.report).toHaveBeenCalledTimes(2);
   m.api.get.mockRejectedValueOnce(fail(0, 'network'));
-  expect(await m.repo.load(trainingSession().id)).toBeUndefined();
-  expect(m.report).toHaveBeenCalledTimes(1);
+  await expect(m.repo.load(trainingSession().id)).rejects.toBeInstanceOf(TrainingOfflineError);
+  expect(m.report).toHaveBeenCalledTimes(2);
+});
+
+test('загрузка с сервера продолжает с первого вопроса без ответа; все отвечены — с последнего', async () => {
+  const m = make(); await m.repo.signedIn('a');
+  const partial = trainingSession({ id: '00000000-0000-4000-8000-000000000778' });
+  partial.items[0] = { ...partial.items[0]!, answer: givenAnswer() };
+  partial.items[1] = { ...partial.items[1]!, answer: givenAnswer({ position: 1 }) };
+  m.api.get.mockResolvedValueOnce(partial);
+  expect((await m.repo.load(partial.id))?.position).toBe(2);
+  const done = trainingSession({ id: '00000000-0000-4000-8000-000000000779' });
+  done.items = done.items.map((item) => ({ ...item, answer: givenAnswer({ position: item.position }) }));
+  m.api.get.mockResolvedValueOnce(done);
+  expect((await m.repo.load(done.id))?.position).toBe(2);
+});
+
+test('add не затирает запись, сохранённую соседней вкладкой между запросом и записью', async () => {
+  const m = make(); const { owner, t } = await seed(m);
+  const server = storedTraining(trainingSession(), NOW);
+  expect(await m.store.add(owner, server)).toMatchObject({ unsent: [0] });
+  expect(await m.store.get(owner, t.session.id)).toMatchObject({ unsent: [0], answers: { 0: { optionIds: ['A'] } } });
 });
 
 test('загрузка с сервера без входа ничего не запрашивает', async () => {

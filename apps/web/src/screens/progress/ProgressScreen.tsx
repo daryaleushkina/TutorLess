@@ -1,6 +1,6 @@
 // «Прогресс» (G1 в стиле B): насколько человек готов (точность Verbal и Quant и её ход), где проседает (с
 // «Потренировать») и что занимается регулярно (календарь, короткая история). Примерного балла до пробников нет.
-import { getProgress, getProgressCalendar, getTrainingHistory, isApiError, type Exam, type Progress, type ProgressSection, type TrainingHistoryItem } from '@greprep/api-client';
+import { getProgress, getProgressCalendar, getTrainingHistory, isApiError, type Progress, type ProgressSection, type TrainingHistoryItem } from '@greprep/api-client';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useId, useState, type ReactNode } from 'react';
@@ -10,9 +10,9 @@ import { useAccount } from '../../session/session';
 import { TYPE_LABELS } from '../../training/builder';
 import { TRAINING_HEADERS } from '../../training/capabilities';
 import { useActiveExam } from '../../training/exam';
-import { SUPPORTED_TYPES, trainingRepository } from '../../training/repository';
+import { SUPPORTED_TYPES } from '../../training/repository';
 import { useOnline } from '../../useOnline';
-import { accuracyPercent, homeSections } from '../home/home';
+import { accuracyPercent } from '../home/home';
 import home from '../home/Home.module.css';
 import styles from '../screens.module.css';
 import { AccuracyTrend } from './AccuracyTrend';
@@ -47,12 +47,13 @@ export function ProgressScreen() {
   const retry = () => { for (const query of queries) if (query.isError || !query.data) void query.refetch(); };
   return <section className={`${styles.screen} ${styles.progress}`} aria-busy={!ready && !offline && !unavailable}>
     <h1 className={styles.title}>{t.tabs.progress}</h1>
-    {ready && !empty && (offline || unavailable) && <p role="status" className={home.notice}>{offline ? <OfflineIcon /> : <AlertIcon />}{offline ? t.home.staleOffline : t.home.staleFailed}</p>}
-    {ready ? empty ? <ProgressEmpty owner={owner} exam={exam} /> : <div className={styles.progressGrid} data-two-columns>
+    {ready && !empty && (offline || unavailable) && <p role="status" className={home.notice}>{offline ? <OfflineIcon /> : <AlertIcon />}{offline ? t.progress.staleOffline : t.progress.staleFailed}</p>}
+    {ready ? empty ? <ProgressEmpty /> : <div className={styles.progressGrid} data-two-columns>
       <div className={styles.progressColumn}><AccuracyCard progress={progress.data!} /></div>
       <div className={styles.progressColumn}>
         {progress.data!.weakTopic && <WeakTopic topic={progress.data!.weakTopic} />}
-        <MonthCalendar owner={owner} exam={exam} tz={tz} today={today} current={calendar.data!} />
+        {/* Смена экзамена или месяца за полночь — календарь заново с текущего месяца, а не с пролистанного. */}
+        <MonthCalendar key={`${exam}:${calendar.data!.month}`} owner={owner} exam={exam} tz={tz} today={today} current={calendar.data!} />
         {history.data!.items.length > 0 && <HistoryCard items={history.data!.items} today={today} />}
       </div>
     </div> : offline || unavailable ? <div className={home.state} role="status">
@@ -103,7 +104,7 @@ function WeakTopic({ topic }: { topic: NonNullable<Progress['weakTopic']> }) {
   const heading = useId();
   const note = useId();
   return <section className={`${styles.progressCard} ${styles.progressWeak}`} aria-labelledby={heading}>
-    <div><h2 id={heading}>{t.progress.weakest(topic.title[locale])}</h2><p id={note}>{t.progress.weakNote(Math.round(topic.accuracy))}</p></div>
+    <div><h2 id={heading}>{t.progress.weakest(topic.title[locale])}</h2><p id={note}>{t.progress.weakNote(Math.floor(topic.accuracy))}</p></div>
     {/* Тренировка по этой теме: конструктор выбирает её из topic (решение Даши 04.12.2026). */}
     <Link to="/training/new" search={{ section: topic.section, type: topic.questionType, topic: topic.topicId }} className={styles.progressAction}
       aria-describedby={heading}>{t.progress.practice}</Link>
@@ -120,7 +121,8 @@ function HistoryCard({ items, today }: { items: readonly TrainingHistoryItem[]; 
       const body: ReactNode = <>
         <span className={styles.progressDot} aria-hidden="true" />
         <span><b lang={single ? 'en' : sectionNameLang(item.section)}>{historyTitle(item, t)}</b><small>{historyMeta(item, today, locale, t)}</small></span>
-        <span className={styles.progressResult}><span aria-hidden="true">{item.correct}/{item.size}</span><span className="visually-hidden">{t.progress.result(item.correct, item.size)}</span></span>
+        {/* У незаконченной счёта нет: ход уже в подписи, а «3/10» рядом с «4 из 10» читалось бы как итог. */}
+        {item.finishedAt && <span className={styles.progressResult}><span aria-hidden="true">{item.correct}/{item.size}</span><span className="visually-hidden">{t.progress.result(item.correct, item.size)}</span></span>}
         <ChevronRightIcon />
       </>;
       // Незаконченная открывается сессией (решение Даши 17.11.2026): ещё можно продолжить — продолжение, у «Проверки»
@@ -133,14 +135,11 @@ function HistoryCard({ items, today }: { items: readonly TrainingHistoryItem[]; 
 }
 
 /** Ответов ещё нет: заголовок и одна строка (G6) и путь в первую тренировку, если на главной есть что начать. */
-function ProgressEmpty({ owner, exam }: { owner: string; exam: Exam }) {
+// Пустая вкладка — заголовок и одна строка, без кнопок (решение Даши 12.10.2026, пояснение к G6): путь в
+// тренировку — соседняя вкладка «Тренировка».
+function ProgressEmpty() {
   const { t } = useI18n();
-  // Тот же каталог и ключ, что у главной: обычно он уже в кэше. Не загрузился — экран остаётся без кнопки.
-  const options = useQuery({ queryKey: ['training-options', owner, exam], queryFn: ({ signal }) => trainingRepository.options(exam, signal) });
-  return <>
-    <p className={styles.lead}>{t.progress.emptyText}</p>
-    {options.data && homeSections(options.data).length > 0 && <Link to="/" className={styles.progressStart}>{t.progress.first}</Link>}
-  </>;
+  return <p className={styles.lead}>{t.progress.emptyText}</p>;
 }
 
 function ProgressSkeleton() {

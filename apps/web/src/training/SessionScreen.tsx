@@ -48,6 +48,8 @@ export function SessionScreen() {
     <div className={styles.screen}>
       {shell === 'site' && <Link to="/" className={styles.back}>{t.training.question_close}</Link>}
       {storage === 'blocked' ? <TrainingStorageBlocked /> : storage === 'unavailable' ? <StatusScreen title={t.training.training_storage_title} text={t.training.training_storage_message} /> : training.isPending ? <p role="status">{t.home.loading}</p> :
+        training.offline || training.failed ? <StatusScreen live title={training.offline ? t.home.offlineTitle : t.home.failedTitle}
+          text={training.offline ? t.home.offlineText : t.home.failedText} action={{ label: t.home.retry, onClick: () => void training.refetch() }} /> :
         <StatusScreen title={t.training.training_missing_title} text={t.training.training_missing_message} />}
     </div>
   </FocusLayout>;

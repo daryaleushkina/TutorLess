@@ -10,6 +10,10 @@ import { SUPPORTED_TYPES, TRAINING_HEADERS } from './capabilities';
 export { SUPPORTED_TYPES } from './capabilities';
 const PERMANENT = new Set([400, 404, 409, 410, 422]);
 export const SYNC_LOCK = 'greprep-training-sync';
+/** Тренировки нет на устройстве, а взять её с сервера не дала сеть. */
+export class TrainingOfflineError extends Error {
+  constructor() { super('training is not on this device and the network is unavailable'); this.name = 'TrainingOfflineError'; }
+}
 interface TrainingApi {
   options: typeof getTrainingOptions;
   start: typeof startTraining;
@@ -214,7 +218,9 @@ export class TrainingRepository {
    * Тренировки нет на устройстве: она старая, с другого устройства или из другой оболочки (мини-апп и сайт хранят
    * своё). Строка истории «Прогресса» всё равно открывает её — сессия с ответами, уже дошедшими до сервера,
    * читается по id и сохраняется как начатая здесь. Не прореживаем сразу: иначе старая законченная тут же
-   * удалилась бы; лишнее уберёт prune при следующем старте. Чужая, удалённая или без сети — undefined.
+   * удалилась бы; лишнее уберёт prune при следующем старте. Чужая или удалённая (404, 409) — undefined. Без
+   * сети — TrainingOfflineError, сбой сервера или ответ не по договору — та же ошибка API: экран скажет «нет
+   * сети» или «не получилось» с повтором, а не ложное «тренировки нет».
    */
   async load(id: string): Promise<StoredTraining | undefined> {
     if (this.status === 'loading') await this.initializing;
@@ -223,15 +229,21 @@ export class TrainingRepository {
     if (!owner || this.status !== 'ready') return undefined;
     let session;
     try { session = await this.api.get(id, { headers: TRAINING_HEADERS }); }
-    catch (error) { if (generation === this.generation && !(error instanceof ApiError && PERMANENT.has(error.status))) this.handle(error); return undefined; }
+    catch (error) {
+      if (error instanceof ApiError && error.kind === 'network') throw new TrainingOfflineError();
+      if (error instanceof ApiError && PERMANENT.has(error.status)) return undefined;
+      if (generation === this.generation) this.handle(error);
+      throw error;
+    }
     if (!this.isCurrent(owner, generation)) return undefined;
-    try {
-      // Пока шёл запрос, тренировка могла появиться на устройстве (соседняя вкладка): её локальные ответы главнее.
-      const existing = await this.store.get(owner, id);
-      if (existing) return existing;
-      const stored = storedTraining(session, Date.parse(session.startedAt));
-      return await this.store.put(owner, stored) ? stored : undefined;
-    } catch (error) { this.storageFailed(error); return undefined; }
+    // Начало — по часам сервера: другого общего отсчёта с устройством, где тренировку начали, нет.
+    const loaded = storedTraining(session, Date.parse(session.startedAt));
+    // Продолжение — с первого вопроса без ответа, как на устройстве, где на них отвечали.
+    const next = session.items.findIndex((item) => !item.answer);
+    const stored = { ...loaded, position: next === -1 ? session.items.length - 1 : next };
+    // Пока шёл запрос, тренировка могла появиться на устройстве (соседняя вкладка): её локальные ответы главнее.
+    try { return await this.store.add(owner, stored); }
+    catch (error) { this.storageFailed(error); return undefined; }
   }
   async active(): Promise<StoredTraining | undefined> {
     if (this.activeKnown) {

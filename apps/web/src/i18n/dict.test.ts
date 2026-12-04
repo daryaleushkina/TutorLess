@@ -115,9 +115,9 @@ it('длительность недели — часы и минуты без п
 it('ровные часы — без «0 мин»', () => { expect(dictionaries.ru.home.duration(120)).toBe('2 ч'); expect(dictionaries.en.home.duration(60)).toBe('1 hr'); });
 
 it('изменение точности: знак всегда, ноль — словами, проценты не отрываются от числа', () => {
-  expect(dictionaries.ru.progress.delta(6)).toBe('+6\u00a0% за\u00a02 недели');
-  expect(dictionaries.ru.progress.delta(-3)).toBe('−3\u00a0% за\u00a02 недели');
-  expect(dictionaries.ru.progress.delta(0)).toBe('без изменений за\u00a02 недели');
+  expect(dictionaries.ru.progress.delta(6)).toBe('+6\u00a0% за\u00a02\u00a0недели');
+  expect(dictionaries.ru.progress.delta(-3)).toBe('−3\u00a0% за\u00a02\u00a0недели');
+  expect(dictionaries.ru.progress.delta(0)).toBe('без изменений за\u00a02\u00a0недели');
   expect(dictionaries.en.progress.delta(6)).toBe('+6% in 2\u00a0weeks');
   expect(dictionaries.en.progress.delta(-3)).toBe('−3% in 2\u00a0weeks');
 });

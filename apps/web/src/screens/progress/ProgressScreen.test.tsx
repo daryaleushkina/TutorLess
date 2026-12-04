@@ -2,7 +2,7 @@ import type { Progress, ProgressCalendar, ProgressWeek, TrainingHistory } from '
 import { page } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { apiError, fakeServer, json, renderApp, user, type Handler } from '../../test/app';
-import { trainingOptions } from '../../test/training';
+import { trainingOptions, trainingSession } from '../../test/training';
 
 // «Сегодня» — пятница 4 декабря 2026 (пояс браузера тестов — Москва): текущая неделя началась 30 ноября.
 const NOW = new Date(2026, 11, 4, 18, 0);
@@ -21,7 +21,7 @@ const PROGRESS: Progress = {
     { section: 'verbal', questionType: 'sentence_equivalence', correct: 31, total: 40 },
     { section: 'quant', questionType: 'quantitative_comparison', correct: 20, total: 27 },
   ],
-  weakTopic: { topicId: 'cause', title: { ru: 'Причина', en: 'Cause' }, section: 'verbal', questionType: 'sentence_equivalence', total: 12, accuracy: 51.6 },
+  weakTopic: { topicId: 'cause', title: { ru: 'Причина', en: 'Cause' }, section: 'verbal', questionType: 'sentence_equivalence', total: 12, accuracy: 52.9 },
 };
 const EMPTY: Progress = { sections: PROGRESS.sections.map((section) => ({ ...section, ...none, before: none, weeks: weekly(Array(8).fill(null)) })), types: [], weakTopic: null };
 const MONTHS: Record<string, ProgressCalendar> = {
@@ -66,8 +66,9 @@ test('G1: точность разделов с ответами, изменен�
   await expect.element(screen.getByRole('heading', { name: 'Декабрь' })).toBeVisible();
   await expect.element(screen.getByText('3 дня · 6 ч 40 мин')).toBeVisible();
   const history = screen.getByRole('region', { name: 'История' }).getByRole('link');
-  await expect.element(history.nth(0)).toMatchTextContent('Text CompletionСегодня, 14:20 · не закончена · 4 из 103/10');
-  await expect.element(history.nth(0)).toHaveAccessibleName(/3 из 10 верно/);
+  // У незаконченной счёта нет: ход уже в подписи.
+  await expect.element(history.nth(0)).toMatchTextContent('Text CompletionСегодня, 14:20 · не закончена · 4 из 10');
+  await expect.element(history.nth(0)).not.toHaveAccessibleName(/верно/);
   await expect.element(history.nth(1)).toMatchTextContent('Quantitative ComparisonВчера · 15 мин13/15');
   await expect.element(history.nth(2)).toMatchTextContent('Verbal2 октября · 18 мин9/12');
   expect(screen.getByRole('link', { name: /Вся история/ }).elements()).toHaveLength(0);
@@ -192,6 +193,33 @@ test('история: продолжить незаконченную, оста�
   await expect.poll(() => router.state.location.pathname).toBe(`/training/${id(2)}/review`);
 });
 
+test('история: тренировки нет на устройстве — сессия берёт её с сервера; без сети — «Нет сети», а не «тренировки нет»', async () => {
+  const remote = trainingSession({ id: id(1) });
+  let online = false;
+  fakeServer(handlers({ [`GET /api/trainings/${id(1)}`]: () => online ? json(remote) : Promise.reject(new TypeError('Failed to fetch')) }));
+  const { screen } = await renderApp({ path: '/progress' });
+  await screen.getByRole('link', { name: /^Text Completion/ }).click();
+  await expect.element(screen.getByRole('heading', { name: 'Нет сети' })).toBeVisible();
+  await expect.element(screen.getByText('Тренировка загрузится, когда сеть вернётся.')).toBeVisible();
+  await expect.element(screen.getByRole('status').filter({ hasText: 'Нет сети' })).toBeVisible();
+  online = true;
+  await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+  await expect.element(screen.getByText('1 из 3', { exact: true })).toBeVisible();
+  await expect.element(screen.getByRole('heading', { name: 'Нет сети' })).not.toBeInTheDocument();
+});
+
+test('история: сбой сервера при загрузке тренировки — «Не получилось загрузить» с повтором, не «тренировки нет»', async () => {
+  let broken = true;
+  fakeServer(handlers({ [`GET /api/history`]: () => json({ items: [{ ...HISTORY.items[1]! }], next: null }),
+    [`GET /api/trainings/${id(2)}`]: () => broken ? apiError(500, 'internal') : json(trainingSession({ id: id(2), finishedAt: new Date(2026, 11, 3, 9, 15).toISOString() })) }));
+  const { screen } = await renderApp({ path: '/progress' });
+  await screen.getByRole('link', { name: /^Quantitative Comparison/ }).click();
+  await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить тренировку' })).toBeVisible();
+  broken = false;
+  await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+  await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить тренировку' })).not.toBeInTheDocument();
+});
+
 test('история: «Проверка» с вышедшим временем без конца открывается сессией — она закроется по лимиту и покажет итог', async () => {
   const expired = { ...HISTORY.items[0]!, mode: 'check' as const, resumable: false };
   fakeServer(handlers({ 'GET /api/history': () => json({ items: [expired], next: null }) }));
@@ -201,22 +229,12 @@ test('история: «Проверка» с вышедшим временем 
 });
 
 describe('пусто, загрузка, ошибка', () => {
-  test('ни одного ответа — заголовок, одна строка и путь в первую тренировку', async () => {
+  test('ни одного ответа — заголовок и одна строка, без кнопок (решение Даши 12.10.2026)', async () => {
     fakeServer(handlers({ 'GET /api/progress': () => json(EMPTY) }));
-    const { screen, router } = await renderApp({ path: '/progress' });
+    const { screen } = await renderApp({ path: '/progress' });
     await expect.element(screen.getByText('После первой тренировки здесь появятся точность по разделам, слабые темы и календарь занятий.')).toBeVisible();
     expect(screen.getByRole('region', { name: 'Точность' }).elements()).toHaveLength(0);
-    await screen.getByRole('link', { name: 'Первая тренировка' }).click();
-    await expect.poll(() => router.state.location.pathname).toBe('/');
-  });
-
-  test('ответов нет и начать нечего — без кнопки', async () => {
-    const options = trainingOptions();
-    fakeServer(handlers({ 'GET /api/progress': () => json(EMPTY), 'GET /api/trainings/options': () => json({ ...options, types: options.types.map((type) => ({ ...type, topics: [] })) }) }));
-    const { screen, queryClient } = await renderApp({ path: '/progress' });
-    await expect.element(screen.getByText(/После первой тренировки/)).toBeVisible();
-    await expect.poll(() => queryClient.getQueryState(['training-options', user().id, 'gre'])?.status).toBe('success');
-    expect(screen.getByRole('link', { name: 'Первая тренировка' }).elements()).toHaveLength(0);
+    expect(screen.getByRole('heading', { level: 1, name: 'Прогресс' }).element().closest('section')!.querySelectorAll('a, button')).toHaveLength(0);
   });
 
   test('загрузка — скелет и статус для диктора, затем данные', async () => {

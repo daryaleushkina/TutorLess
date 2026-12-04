@@ -285,7 +285,7 @@ export interface Dict {
   words: { search: string; loading: string; offline: string; failed: string; moreFailed: string; cardFailed: string; missing: string; notFound: string; searchHint: string; empty: string; more: string; meaning: string; synonyms: string; antonyms: string };
   placeholder: { exam: string; toefl: string };
   progress: {
-    emptyTitle: string; emptyText: string; first: string; loading: string; offlineText: string; failedTitle: string;
+    emptyTitle: string; emptyText: string; loading: string; offlineText: string; failedTitle: string; staleOffline: string; staleFailed: string;
     accuracy: string; percent: (n: number) => string; delta: (n: number) => string; trendCaption: string; trendWeek: string; noAnswers: string;
     sectionTypes: (section: string) => string; weakest: (topic: string) => string; weakNote: (percent: number) => string; practice: string;
     previousMonth: (month: string) => string; nextMonth: (month: string) => string; practiceDays: (dates: string) => string; noPracticeDays: string; practiced: string;
@@ -345,18 +345,18 @@ const dictRu: Dict = {
   progress: {
     emptyTitle: 'Здесь появится ваш прогресс',
     emptyText: 'После первой тренировки здесь появятся точность по\u00a0разделам, слабые темы и\u00a0календарь занятий.',
-    first: 'Первая тренировка',
-    loading: 'Загружаем прогресс', offlineText: 'Прогресс загрузится, когда сеть вернётся.', failedTitle: 'Не получилось загрузить прогресс',
+    loading: 'Загружаем прогресс', staleOffline: 'Нет сети — обновим, когда она появится.',
+    staleFailed: 'Не получилось обновить — покажем свежее, как только сервер ответит.', offlineText: 'Прогресс загрузится, когда сеть вернётся.', failedTitle: 'Не получилось загрузить прогресс',
     accuracy: 'Точность', percent: (n) => `${n}\u00a0%`,
-    delta: (n) => n === 0 ? 'без изменений за\u00a02 недели' : `${n > 0 ? '+' : '−'}${Math.abs(n)}\u00a0% за\u00a02 недели`,
+    delta: (n) => n === 0 ? 'без изменений за\u00a02\u00a0недели' : `${n > 0 ? '+' : '−'}${Math.abs(n)}\u00a0% за\u00a02\u00a0недели`,
     trendCaption: 'Точность за всё время на конец каждой недели', trendWeek: 'Неделя с', noAnswers: 'ответов ещё нет',
     sectionTypes: (section) => `Типы заданий ${section}`,
-    weakest: (topic) => `Слабее всего — ${topic}`, weakNote: (percent) => `${percent}\u00a0% верно за\u00a030 дней`, practice: 'Потренировать',
+    weakest: (topic) => `Слабее всего\u00a0— ${topic}`, weakNote: (percent) => `${percent}\u00a0% верно за\u00a030\u00a0дней`, practice: 'Потренировать',
     previousMonth: (month) => `Предыдущий месяц, ${month}`, nextMonth: (month) => `Следующий месяц, ${month}`,
     practiceDays: (dates) => `Дни с занятиями: ${dates}`, noPracticeDays: 'Занятий в этом месяце не было', practiced: 'занимались',
     today: (time) => `Сегодня, ${time}`, yesterday: 'Вчера',
     monthFailed: 'Не получилось загрузить месяц.', monthOffline: 'Нет сети — месяц загрузится, когда она появится.',
-    history: 'История', unfinished: (answered, size) => `не закончена · ${answered}\u00a0из\u00a0${size}`, result: (correct, size) => `${correct} из ${size} верно`,
+    history: 'История', unfinished: (answered, size) => `не\u00a0закончена · ${answered}\u00a0из\u00a0${size}`, result: (correct, size) => `${correct} из ${size} верно`,
   },
   settings: {
     signOut: 'Выйти',
@@ -423,8 +423,9 @@ const dictEn: Dict = {
   progress: {
     emptyTitle: 'Your progress will appear here',
     emptyText: 'After your first practice, you’ll see your accuracy by section, weak topics and practice calendar here.',
-    first: 'First practice',
-    loading: 'Loading progress', offlineText: 'Your progress will load once you’re back online.', failedTitle: 'Couldn’t load your progress',
+    loading: 'Loading progress', staleOffline: 'No connection — your progress will update once it’s back.',
+    staleFailed: 'Couldn’t update your progress — we’ll show fresh data as soon as the server responds.',
+    offlineText: 'Your progress will load once you’re back online.', failedTitle: 'Couldn’t load your progress',
     accuracy: 'Accuracy', percent: (n) => `${n}%`,
     delta: (n) => n === 0 ? 'no change in 2\u00a0weeks' : `${n > 0 ? '+' : '−'}${Math.abs(n)}% in 2\u00a0weeks`,
     trendCaption: 'All-time accuracy at the end of each week', trendWeek: 'Week of', noAnswers: 'no answers yet',

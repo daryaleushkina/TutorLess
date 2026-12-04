@@ -204,6 +204,24 @@ export class TrainingStore {
     return written ?? false;
   }
 
+  /**
+   * Записывает, только если такой тренировки ещё нет, — проверка и запись в одной транзакции: копия с сервера
+   * не затирает ответы и очередь, которые соседняя вкладка успела сохранить между ними. Возвращает то, что
+   * лежит после записи; другой владелец — undefined.
+   */
+  async add(owner: TrainingOwner, training: StoredTraining): Promise<StoredTraining | undefined> {
+    const checked = storedTrainingSchema.parse(training);
+    const key = this.key(owner, checked.session.id);
+    const result = await this.edit(owner, async (tx) => {
+      const existing = storedTrainingSchema.safeParse(await tx.objectStore('trainings').get(key));
+      if (existing.success) return { training: existing.data, added: false };
+      await tx.objectStore('trainings').put(checked, key);
+      return { training: checked, added: true };
+    });
+    if (result?.added) this.changed({ kind: 'training', ids: [checked.session.id], activeChanged: true });
+    return result?.training;
+  }
+
   async update(owner: TrainingOwner, id: string, change: (t: StoredTraining) => StoredTraining): Promise<boolean> {
     const result = await this.edit(owner, async (tx) => {
       const raw = await tx.objectStore('trainings').get(this.key(owner, id));
