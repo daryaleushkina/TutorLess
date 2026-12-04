@@ -11,7 +11,7 @@ const NOW = Date.parse('2026-10-06T09:00:00Z');
 const request = { exam: 'gre', section: 'verbal', questionTypes: ['text_completion'], count: 3, mode: 'practice' } as const;
 const make = (name = `queue-test-${crypto.randomUUID()}`, locks: LockManager | null = navigator.locks) => {
   const report = vi.fn(); const store = new TrainingStore(name, report); opened.push({ name, store });
-  const api = { options: vi.fn(async () => trainingOptions()), start: vi.fn(async () => trainingSession()), answers: vi.fn(async () => {}),
+  const api = { options: vi.fn(async () => trainingOptions()), start: vi.fn(async () => trainingSession()), get: vi.fn(async (_id: string) => trainingSession()), answers: vi.fn(async () => {}),
     finish: vi.fn(async () => ({ correct: 1, total: 3, unanswered: 2, durationSeconds: 90, review: [] })), report: vi.fn(async (_id: string, _body: QuestionReport) => {}) };
   const repo = new TrainingRepository(store, api, report, () => NOW, locks);
   const auto = vi.spyOn(repo, 'requestSync').mockImplementation(() => {});
@@ -603,4 +603,47 @@ test('позднее завершение записи старого экран
   await m.repo.draft(practice.id, 0, ['B'], NOW + 2);
   await m.repo.draft(practice.id, 0, ['A'], NOW + 1);
   expect((await m.repo.get(practice.id))?.drafts?.['0']).toEqual(['B']);
+});
+
+test('тренировки нет на устройстве: история открывает её с сервера с уже отправленными ответами и концом', async () => {
+  const m = make(); await m.repo.signedIn('a');
+  const id = '00000000-0000-4000-8000-000000000777';
+  const remote = trainingSession({ id, startedAt: '2026-09-01T08:00:00Z', finishedAt: '2026-09-01T08:12:00Z' });
+  remote.items[0] = { ...remote.items[0]!, answer: givenAnswer({ answeredAt: '2026-09-01T08:01:00Z' }) };
+  m.api.get.mockResolvedValueOnce(remote);
+  expect(await m.repo.get(id)).toBeUndefined();
+  const loaded = await m.repo.load(id);
+  expect(m.api.get).toHaveBeenCalledWith(id, expect.objectContaining({ headers: expect.any(Object) }));
+  expect(loaded).toMatchObject({ startedAtMillis: Date.parse('2026-09-01T08:00:00Z'), unsent: [], finishSent: true,
+    finish: { finishedAt: '2026-09-01T08:12:00Z' }, answers: { 0: { optionIds: ['A'] } } });
+  expect(await m.repo.get(id)).toEqual(loaded);
+});
+
+test('загрузка с сервера: своя запись, появившаяся во время запроса, главнее', async () => {
+  const m = make(); const { t } = await seed(m);
+  m.api.get.mockResolvedValueOnce(trainingSession());
+  expect(await m.repo.load(t.session.id)).toMatchObject({ unsent: [0] });
+});
+
+for (const status of [404, 409]) test(`загрузка с сервера: ${status} — тренировки нет, без отчёта об ошибке`, async () => {
+  const m = make(); await m.repo.signedIn('a');
+  m.api.get.mockRejectedValueOnce(fail(status));
+  expect(await m.repo.load(trainingSession().id)).toBeUndefined();
+  expect(m.report).not.toHaveBeenCalled();
+});
+
+test('загрузка с сервера: 500 — тренировки нет, ошибка уходит в отчёт; без сети — молча', async () => {
+  const m = make(); await m.repo.signedIn('a');
+  m.api.get.mockRejectedValueOnce(fail(500));
+  expect(await m.repo.load(trainingSession().id)).toBeUndefined();
+  expect(m.report).toHaveBeenCalledTimes(1);
+  m.api.get.mockRejectedValueOnce(fail(0, 'network'));
+  expect(await m.repo.load(trainingSession().id)).toBeUndefined();
+  expect(m.report).toHaveBeenCalledTimes(1);
+});
+
+test('загрузка с сервера без входа ничего не запрашивает', async () => {
+  const m = make();
+  expect(await m.repo.load(trainingSession().id)).toBeUndefined();
+  expect(m.api.get).not.toHaveBeenCalled();
 });

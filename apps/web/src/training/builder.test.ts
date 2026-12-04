@@ -41,6 +41,17 @@ describe('конструктор — поведение Android', () => {
     expect(initialBuilder(withLast, 'verbal', 'sentence_equivalence')).toMatchObject({ preset: undefined, form: { type: 'sentence_equivalence' } });
     expect(requestOf(initialBuilder(withLast), 'gre')).toEqual(withLast.presets[0]?.request);
   });
+  test('тема из «Прогресса» выбирается одна; темы нет у выбранного типа — молча все темы', () => {
+    const withLast = trainingOptions({ presets: [{ kind: 'last', request: { exam: 'gre', section: 'quant', questionTypes: ['multiple_choice'], count: 7, mode: 'practice' } }] });
+    const chosen = initialBuilder(withLast, 'verbal', 'sentence_equivalence', 'cause');
+    expect(chosen).toMatchObject({ preset: undefined, form: { section: 'verbal', type: 'sentence_equivalence', topicIds: ['cause'] } });
+    expect(requestOf(chosen, 'gre')).toMatchObject({ section: 'verbal', questionTypes: ['sentence_equivalence'], topicIds: ['cause'] });
+    expect(initialBuilder(options, 'verbal', 'sentence_equivalence', 'deleted').form.topicIds).toBeUndefined();
+    const otherType = trainingOptions({ types: options.types.map((type) => type.questionType === 'text_completion' ? { ...type, topics: type.topics.filter((topic) => topic.id !== 'cause') } : type) });
+    expect(initialBuilder(otherType, 'verbal', 'text_completion', 'cause').form).toMatchObject({ type: 'text_completion', topicIds: undefined });
+    // Без раздела адрес ведёт к прошлому набору — тема из адреса его не меняет.
+    expect(initialBuilder(withLast, undefined, undefined, 'cause')).toMatchObject({ preset: 0, form: { topicIds: undefined } });
+  });
   test('пустые типы и тип, которого сервер не прислал', () => {
     expect(defaultForm(trainingOptions({ types: [] }), 'quant').type).toBe('quantitative_comparison');
     expect(defaultForm(trainingOptions({ types: [] }), 'verbal').type).toBe('text_completion');

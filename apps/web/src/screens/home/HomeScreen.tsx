@@ -11,7 +11,7 @@ import { TYPE_LABELS, minutes } from '../../training/builder';
 import { useActiveExam } from '../../training/exam';
 import { useTrainingStorage } from '../../training/hooks';
 import { SUPPORTED_TYPES, trainingRepository } from '../../training/repository';
-import { homeActive, homeSections, homeStart, SECTION_DESCRIPTIONS } from './home';
+import { accuracyPercent, homeActive, homeSections, homeStart, SECTION_DESCRIPTIONS } from './home';
 import styles from './Home.module.css';
 
 export function HomeScreen() {
@@ -83,7 +83,7 @@ export function HomeScreen() {
           const types = availableTypes.filter((type) => type.section === section);
           const available = types.length > 0;
           const stat = stats?.sections.find((entry) => entry.section === section);
-          const body = <><span className={styles.dot} aria-hidden="true" /><span className={styles.rowBody}><b lang={section === 'essay' && locale === 'ru' ? 'ru' : 'en'}>{t.sections[section]}</b><small>{available && exam === 'toefl' ? types.map((type) => TYPE_LABELS[type.questionType]).join(' · ') : SECTION_DESCRIPTIONS[section][locale]}</small></span>{stat && stat.total > 0 && <span className={styles.stat}><b>{Math.round(stat.correct / stat.total * 100)} %</b><small>{t.home.correct}</small></span>}{available && <ChevronRightIcon />}</>;
+          const body = <><span className={styles.dot} aria-hidden="true" /><span className={styles.rowBody}><b lang={section === 'essay' && locale === 'ru' ? 'ru' : 'en'}>{t.sections[section]}</b><small>{available && exam === 'toefl' ? types.map((type) => TYPE_LABELS[type.questionType]).join(' · ') : SECTION_DESCRIPTIONS[section][locale]}</small></span>{stat && stat.total > 0 && <span className={styles.stat}><b>{accuracyPercent(stat.correct, stat.total)} %</b><small>{t.home.correct}</small></span>}{available && <ChevronRightIcon />}</>;
           return <li key={section} data-section={section}>{available ? <Link to="/training/new" search={{ section }} className={styles.row}>{body}</Link> : <div className={`${styles.row} ${styles.disabled}`} aria-disabled="true">{body}</div>}</li>;
         })}
       </ul>

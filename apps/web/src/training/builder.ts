@@ -21,10 +21,15 @@ export function formOf(request: TrainingRequest, options: TrainingOptions): Buil
   return { ...defaultForm(options, request.section, request.questionTypes[0]),
     countText: String(request.count), mode: request.mode, mixed: request.questionTypes.length > 1, topicIds: request.topicIds?.length ? request.topicIds : undefined, difficulty: request.questionTypes.length > 1 ? undefined : request.difficulty };
 }
-export function initialBuilder(options: TrainingOptions, section?: BuilderForm['section'], type?: QuestionType): BuilderState {
+export function initialBuilder(options: TrainingOptions, section?: BuilderForm['section'], type?: QuestionType, topic?: string): BuilderState {
   const preset = section ? -1 : presetsOf(options).findIndex((p) => p.kind === 'last');
   const last = presetsOf(options)[preset];
-  return { options, form: last ? formOf(last.request, options) : defaultForm(options, section ?? options.types[0]?.section ?? 'verbal', type), preset: preset < 0 ? undefined : preset };
+  if (last) return { options, form: formOf(last.request, options), preset };
+  const form = defaultForm(options, section ?? options.types[0]?.section ?? 'verbal', type);
+  // «Потренировать» из «Прогресса» выбирает одну тему. Темы нет у выбранного типа (сняли с публикации, другой тип) —
+  // молча открываем все темы: человек всё равно может начать.
+  const known = options.types.some((t) => t.questionType === form.type && t.topics.some((entry) => entry.id === topic));
+  return { options, form: known && topic ? { ...form, topicIds: [topic] } : form, preset: undefined };
 }
 /** Каталог обновляется независимо от формы: убираем только выбор, которого больше нет. */
 export function updateOptions(state: BuilderState, options: TrainingOptions): BuilderState {

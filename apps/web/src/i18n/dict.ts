@@ -284,7 +284,14 @@ export interface Dict {
   };
   words: { search: string; loading: string; offline: string; failed: string; moreFailed: string; cardFailed: string; missing: string; notFound: string; searchHint: string; empty: string; more: string; meaning: string; synonyms: string; antonyms: string };
   placeholder: { exam: string; toefl: string };
-  progress: { emptyTitle: string; emptyText: string; first: string };
+  progress: {
+    emptyTitle: string; emptyText: string; first: string; loading: string; offlineText: string; failedTitle: string;
+    accuracy: string; percent: (n: number) => string; delta: (n: number) => string; trendCaption: string; trendWeek: string; noAnswers: string;
+    sectionTypes: (section: string) => string; weakest: (topic: string) => string; weakNote: (percent: number) => string; practice: string;
+    previousMonth: (month: string) => string; nextMonth: (month: string) => string; practiceDays: (dates: string) => string; noPracticeDays: string; practiced: string;
+    today: (time: string) => string; yesterday: string; monthFailed: string; monthOffline: string;
+    history: string; unfinished: (answered: number, size: number) => string; result: (correct: number, size: number) => string;
+  };
   settings: { signOut: string; signOutFailed: string; signOutOffline: string; version: (v: string) => string; language: string; theme: string; textSize: string; light: string; dark: string; normal: string; large: string; subscription: string; identities: string; contact: string; saveFailed: string; localeFailed: string; telegram: string };
   exams: { title: string; lead: string; gre: string; toefl: string; chooseFailed: string; changeFailed: string; offline: string; note: string };
   signIn: {
@@ -321,7 +328,7 @@ const dictRu: Dict = {
     chooseSection: 'Разделы', configure: 'Настроить тренировку', empty: 'Пока нет доступных заданий',
     start: 'Начать', starting: 'Начинаем…',
     minutes: ru({ one: '# минута', few: '# минуты', many: '# минут', other: '# минуты' }),
-    duration: (n) => n < 60 ? `${n} мин` : `${Math.floor(n / 60)} ч ${n % 60} мин`,
+    duration: (n) => n < 60 ? `${n} мин` : n % 60 ? `${Math.floor(n / 60)} ч ${n % 60} мин` : `${n / 60} ч`,
     approxShort: (n) => `~${n}\u00a0мин`,
     offlineTitle: 'Нет сети', offlineText: 'Тренировка загрузится, когда сеть вернётся.',
     failedTitle: 'Не получилось загрузить тренировку', failedText: 'Мы уже знаем об ошибке. Попробуйте ещё раз чуть позже.',
@@ -337,8 +344,19 @@ const dictRu: Dict = {
   },
   progress: {
     emptyTitle: 'Здесь появится ваш прогресс',
-    emptyText: 'Здесь будет точность по разделам, история тренировок и примерный балл.',
+    emptyText: 'После первой тренировки здесь появятся точность по\u00a0разделам, слабые темы и\u00a0календарь занятий.',
     first: 'Первая тренировка',
+    loading: 'Загружаем прогресс', offlineText: 'Прогресс загрузится, когда сеть вернётся.', failedTitle: 'Не получилось загрузить прогресс',
+    accuracy: 'Точность', percent: (n) => `${n}\u00a0%`,
+    delta: (n) => n === 0 ? 'без изменений за\u00a02 недели' : `${n > 0 ? '+' : '−'}${Math.abs(n)}\u00a0% за\u00a02 недели`,
+    trendCaption: 'Точность за всё время на конец каждой недели', trendWeek: 'Неделя с', noAnswers: 'ответов ещё нет',
+    sectionTypes: (section) => `Типы заданий ${section}`,
+    weakest: (topic) => `Слабее всего — ${topic}`, weakNote: (percent) => `${percent}\u00a0% верно за\u00a030 дней`, practice: 'Потренировать',
+    previousMonth: (month) => `Предыдущий месяц, ${month}`, nextMonth: (month) => `Следующий месяц, ${month}`,
+    practiceDays: (dates) => `Дни с занятиями: ${dates}`, noPracticeDays: 'Занятий в этом месяце не было', practiced: 'занимались',
+    today: (time) => `Сегодня, ${time}`, yesterday: 'Вчера',
+    monthFailed: 'Не получилось загрузить месяц.', monthOffline: 'Нет сети — месяц загрузится, когда она появится.',
+    history: 'История', unfinished: (answered, size) => `не закончена · ${answered}\u00a0из\u00a0${size}`, result: (correct, size) => `${correct} из ${size} верно`,
   },
   settings: {
     signOut: 'Выйти',
@@ -390,7 +408,7 @@ const dictEn: Dict = {
     firstNote: 'After each answer, get an explanation in your language: why it’s correct and where the other options mislead.',
     chooseSection: 'Sections', configure: 'Customize practice', empty: 'No questions available yet',
     start: 'Start', starting: 'Starting…',
-    minutes: en('# minute', '# minutes'), duration: (n) => n < 60 ? `${n} min` : `${Math.floor(n / 60)} hr ${n % 60} min`, approxShort: (n) => `~${n}\u00a0min`,
+    minutes: en('# minute', '# minutes'), duration: (n) => n < 60 ? `${n} min` : n % 60 ? `${Math.floor(n / 60)} hr ${n % 60} min` : `${n / 60} hr`, approxShort: (n) => `~${n}\u00a0min`,
     offlineTitle: 'No connection', offlineText: 'Practice will load once you’re back online.',
     failedTitle: 'Couldn’t load practice', failedText: 'We already know about the error. Please try again a bit later.',
     retry: 'Try again', staleOffline: 'No connection — practice will update by itself once it’s back.',
@@ -404,8 +422,19 @@ const dictEn: Dict = {
   },
   progress: {
     emptyTitle: 'Your progress will appear here',
-    emptyText: 'See what you do well and what needs more practice here.',
+    emptyText: 'After your first practice, you’ll see your accuracy by section, weak topics and practice calendar here.',
     first: 'First practice',
+    loading: 'Loading progress', offlineText: 'Your progress will load once you’re back online.', failedTitle: 'Couldn’t load your progress',
+    accuracy: 'Accuracy', percent: (n) => `${n}%`,
+    delta: (n) => n === 0 ? 'no change in 2\u00a0weeks' : `${n > 0 ? '+' : '−'}${Math.abs(n)}% in 2\u00a0weeks`,
+    trendCaption: 'All-time accuracy at the end of each week', trendWeek: 'Week of', noAnswers: 'no answers yet',
+    sectionTypes: (section) => `${section} question types`,
+    weakest: (topic) => `Weakest: ${topic}`, weakNote: (percent) => `${percent}% correct in the last 30\u00a0days`, practice: 'Practice this',
+    previousMonth: (month) => `Previous month, ${month}`, nextMonth: (month) => `Next month, ${month}`,
+    practiceDays: (dates) => `Practice days: ${dates}`, noPracticeDays: 'No practice this month', practiced: 'practiced',
+    today: (time) => `Today, ${time}`, yesterday: 'Yesterday',
+    monthFailed: 'Couldn’t load this month.', monthOffline: 'No connection — this month will load once it’s back.',
+    history: 'History', unfinished: (answered, size) => `not finished · ${answered}\u00a0of\u00a0${size}`, result: (correct, size) => `${correct} of ${size} correct`,
   },
   settings: {
     signOut: 'Sign out',

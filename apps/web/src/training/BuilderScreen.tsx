@@ -56,7 +56,7 @@ function ReadyBuilder({ options }: { options: TrainingOptions }) {
   const { shell } = useShell();
   const navigate = useNavigate();
   const search = useSearch({ from: '/app/training/new' });
-  const [savedState, setState, discardForm] = useTabDraft('builder-form', () => initialBuilder(options, search.section, search.type));
+  const [savedState, setState, discardForm] = useTabDraft('builder-form', () => initialBuilder(options, search.section, search.type, search.topic));
   const state = updateOptions(savedState, options);
   if (state !== savedState) setState(state);
   const [topics, setTopics, discardTopics] = useTabDraft('builder-topics', () => false);

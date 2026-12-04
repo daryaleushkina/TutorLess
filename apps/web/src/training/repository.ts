@@ -1,4 +1,4 @@
-import { ApiError, getTrainingOptions, startTraining, submitTrainingAnswers, finishTraining, reportQuestion, schemas, type Exam, type GivenAnswer, type QuestionReport, type TrainingRequest } from '@greprep/api-client';
+import { ApiError, getTraining, getTrainingOptions, startTraining, submitTrainingAnswers, finishTraining, reportQuestion, schemas, type Exam, type GivenAnswer, type QuestionReport, type TrainingRequest } from '@greprep/api-client';
 import { reportError } from '../errors/report';
 import { type ReportDraft, pendingReportSchema, storedTraining, type StoredTraining } from './model';
 import { TrainingRules } from './rules';
@@ -13,12 +13,13 @@ export const SYNC_LOCK = 'greprep-training-sync';
 interface TrainingApi {
   options: typeof getTrainingOptions;
   start: typeof startTraining;
+  get: typeof getTraining;
   answers: typeof submitTrainingAnswers;
   finish: typeof finishTraining;
   report: typeof reportQuestion;
 }
 const TRAINING_API: TrainingApi = {
-  options: getTrainingOptions, start: startTraining,
+  options: getTrainingOptions, start: startTraining, get: getTraining,
   // Пачка ограничена договором (50 ответов, по три id до 16 знаков): keepalive переживает перезагрузку в WebKit.
   // Неотправленное остаётся на диске; повтор того же ответа после открытия подтверждается сервером идемпотентно.
   answers: (id, answers, options) => submitTrainingAnswers(id, answers, { ...options, headers: TRAINING_HEADERS, keepalive: true }),
@@ -208,6 +209,29 @@ export class TrainingRepository {
   async get(id: string): Promise<StoredTraining | undefined> {
     try { return this.owner && this.status !== 'unavailable' ? await this.store.get(this.owner, id) : undefined; }
     catch (error) { this.storageFailed(error); return undefined; }
+  }
+  /**
+   * Тренировки нет на устройстве: она старая, с другого устройства или из другой оболочки (мини-апп и сайт хранят
+   * своё). Строка истории «Прогресса» всё равно открывает её — сессия с ответами, уже дошедшими до сервера,
+   * читается по id и сохраняется как начатая здесь. Не прореживаем сразу: иначе старая законченная тут же
+   * удалилась бы; лишнее уберёт prune при следующем старте. Чужая, удалённая или без сети — undefined.
+   */
+  async load(id: string): Promise<StoredTraining | undefined> {
+    if (this.status === 'loading') await this.initializing;
+    const owner = this.current();
+    const generation = this.generation;
+    if (!owner || this.status !== 'ready') return undefined;
+    let session;
+    try { session = await this.api.get(id, { headers: TRAINING_HEADERS }); }
+    catch (error) { if (generation === this.generation && !(error instanceof ApiError && PERMANENT.has(error.status))) this.handle(error); return undefined; }
+    if (!this.isCurrent(owner, generation)) return undefined;
+    try {
+      // Пока шёл запрос, тренировка могла появиться на устройстве (соседняя вкладка): её локальные ответы главнее.
+      const existing = await this.store.get(owner, id);
+      if (existing) return existing;
+      const stored = storedTraining(session, Date.parse(session.startedAt));
+      return await this.store.put(owner, stored) ? stored : undefined;
+    } catch (error) { this.storageFailed(error); return undefined; }
   }
   async active(): Promise<StoredTraining | undefined> {
     if (this.activeKnown) {

@@ -47,11 +47,13 @@ export function useActiveTraining() {
   return { ...query, data: storage === 'ready' ? query.data : null };
 }
 
+/** Нет на устройстве — берётся с сервера: продолжение и разбор открываются и из истории «Прогресса». */
 export function useStoredTraining(id: string, enabled = true) {
   const { session } = useSession();
   const storage = useTrainingStorage();
   const query = useQuery({ queryKey: ['training', session.status === 'signedIn' ? session.user.id : null, id],
-    queryFn: async () => await trainingRepository.get(id) ?? null, enabled: enabled && session.status === 'signedIn' && storage === 'ready', networkMode: 'always' });
+    queryFn: async () => await trainingRepository.get(id) ?? await trainingRepository.load(id) ?? null,
+    enabled: enabled && session.status === 'signedIn' && storage === 'ready', networkMode: 'always' });
   return { ...query, data: storage === 'ready' ? query.data : null };
 }
 

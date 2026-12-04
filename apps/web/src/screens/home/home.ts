@@ -2,6 +2,14 @@ import type { Exam, Home, Section, TrainingOptions, TrainingRequest } from '@gre
 import type { StoredTraining } from '../../training/model';
 import { TrainingRules } from '../../training/rules';
 
+/**
+ * Точность в целых процентах — одно число на главной и в «Прогрессе» (решение Даши 04.12.2026). Сначала умножение:
+ * correct / total * 100 даёт 28,499… вместо 28,5 и округлил бы 57 из 200 вниз. Ответов нет — точности нет.
+ */
+export function accuracyPercent(correct: number, total: number): number | null {
+  return total > 0 ? Math.round(100 * correct / total) : null;
+}
+
 export function homeSections(options: TrainingOptions) {
   return options.types.filter((type) => type.topics.some((topic) => topic.available.easy + topic.available.medium + topic.available.hard > 0));
 }
