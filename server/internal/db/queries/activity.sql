@@ -1,0 +1,39 @@
+-- Дни и время занятий в окне [window_start, window_end): неделя главной и месяц «Прогресса» считаются
+-- одним запросом, чтобы правила WeekStats.minutes не разошлись. day_starts — начала местных суток окна по
+-- порядку; номер суток ответа — width_bucket, то есть 1 для первых суток окна.
+-- Предыдущий ответ и израсходованный лимит читаются до фильтра окна: иначе начало окна обнуляет сессию.
+-- name: GetActivity :one
+WITH intervals AS (
+  SELECT tr.id, tr.started_at, tr.time_limit_seconds, i.position, i.answered_at,
+         lag(i.answered_at) OVER (PARTITION BY tr.id ORDER BY i.answered_at, i.position) AS previous_answer
+  FROM trainings tr JOIN training_items i ON i.training_id = tr.id
+  WHERE tr.user_id = sqlc.arg(user_id) AND tr.exam_id = sqlc.arg(exam_id)
+    AND i.answered_at < sqlc.arg(window_end)::timestamptz
+    AND EXISTS (
+      SELECT 1 FROM training_items recent WHERE recent.training_id = tr.id
+        AND recent.answered_at >= sqlc.arg(window_start)::timestamptz
+        AND recent.answered_at < sqlc.arg(window_end)::timestamptz
+    )
+), activity AS (
+  SELECT *, greatest(0, least(sqlc.arg(max_gap_seconds)::integer,
+      extract(epoch FROM answered_at - coalesce(previous_answer, started_at)))) AS active_seconds,
+    CASE WHEN previous_answer IS NULL AND started_at < sqlc.arg(window_start)::timestamptz THEN 0
+      ELSE greatest(0, least(sqlc.arg(max_gap_seconds)::integer,
+        extract(epoch FROM answered_at - greatest(coalesce(previous_answer, started_at), sqlc.arg(window_start)::timestamptz))))
+    END AS window_seconds
+  FROM intervals
+), consumption AS (
+  SELECT *, coalesce(sum(active_seconds) OVER (
+    PARTITION BY id ORDER BY answered_at, position ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+  ), 0) AS spent_before
+  FROM activity
+)
+-- active_seconds - window_seconds — расход текущего интервала до окна; он тоже уменьшает остаток лимита.
+SELECT coalesce(array_agg(DISTINCT width_bucket(answered_at, sqlc.arg(day_starts)::timestamptz[])
+         ORDER BY width_bucket(answered_at, sqlc.arg(day_starts)::timestamptz[])), '{}')::integer[] AS days,
+       count(*)::integer AS answers,
+       floor(coalesce(sum(greatest(0, least(window_seconds,
+         coalesce(time_limit_seconds - spent_before - (active_seconds - window_seconds), window_seconds)
+       ))), 0) / 60)::integer AS minutes
+FROM consumption
+WHERE answered_at >= sqlc.arg(window_start)::timestamptz;

@@ -139,7 +139,8 @@ WHERE tr.user_id = $1 AND tr.exam_id = $2
   AND ($5::boolean OR q.figure_id IS NULL)
   AND i.answered_at >= $6::timestamptz AND i.answered_at <= $7::timestamptz
 GROUP BY q.question_type, tr.section
-HAVING count(*) >= 10 AND count(*) FILTER (WHERE i.correct) * 10 < count(*) * 7
+HAVING count(*) >= $8::integer
+  AND count(*) FILTER (WHERE i.correct) * 100 < count(*) * $9::integer
 ORDER BY accuracy, q.question_type LIMIT 1
 `
 
@@ -151,6 +152,8 @@ type GetHomeWeakSpotParams struct {
 	WithFigure     bool
 	Since          time.Time
 	Until          time.Time
+	MinAnswers     int
+	BelowPercent   int
 }
 
 type GetHomeWeakSpotRow struct {
@@ -168,74 +171,10 @@ func (q *Queries) GetHomeWeakSpot(ctx context.Context, arg GetHomeWeakSpotParams
 		arg.WithFigure,
 		arg.Since,
 		arg.Until,
+		arg.MinAnswers,
+		arg.BelowPercent,
 	)
 	var i GetHomeWeakSpotRow
 	err := row.Scan(&i.QuestionType, &i.Section, &i.Accuracy)
-	return i, err
-}
-
-const getHomeWeek = `-- name: GetHomeWeek :one
-WITH intervals AS (
-  SELECT tr.id, tr.started_at, tr.time_limit_seconds, i.position, i.answered_at,
-         lag(i.answered_at) OVER (PARTITION BY tr.id ORDER BY i.answered_at, i.position) AS previous_answer
-  FROM trainings tr JOIN training_items i ON i.training_id = tr.id
-  WHERE tr.user_id = $3 AND tr.exam_id = $4
-    AND i.answered_at < $5::timestamptz
-    AND EXISTS (
-      SELECT 1 FROM training_items recent WHERE recent.training_id = tr.id
-        AND recent.answered_at >= $2::timestamptz
-        AND recent.answered_at < $5::timestamptz
-    )
-), activity AS (
-  SELECT id, started_at, time_limit_seconds, position, answered_at, previous_answer, greatest(0, least($6::integer,
-      extract(epoch FROM answered_at - coalesce(previous_answer, started_at)))) AS active_seconds,
-    CASE WHEN previous_answer IS NULL AND started_at < $2::timestamptz THEN 0
-      ELSE greatest(0, least($6::integer,
-        extract(epoch FROM answered_at - greatest(coalesce(previous_answer, started_at), $2::timestamptz))))
-    END AS week_seconds
-  FROM intervals
-), consumption AS (
-  SELECT id, started_at, time_limit_seconds, position, answered_at, previous_answer, active_seconds, week_seconds, coalesce(sum(active_seconds) OVER (
-    PARTITION BY id ORDER BY answered_at, position ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
-  ), 0) AS spent_before
-  FROM activity
-)
-SELECT count(DISTINCT width_bucket(answered_at, $1::timestamptz[]))::integer AS days,
-       count(*)::integer AS answers,
-       floor(coalesce(sum(greatest(0, least(week_seconds,
-         coalesce(time_limit_seconds - spent_before - (active_seconds - week_seconds), week_seconds)
-       ))), 0) / 60)::integer AS minutes
-FROM consumption
-WHERE answered_at >= $2::timestamptz
-`
-
-type GetHomeWeekParams struct {
-	DayStarts     []time.Time
-	WeekStart     time.Time
-	UserID        uuid.UUID
-	ExamID        string
-	WeekEnd       time.Time
-	MaxGapSeconds int
-}
-
-type GetHomeWeekRow struct {
-	Days    int
-	Answers int
-	Minutes int
-}
-
-// Предыдущий ответ и израсходованный лимит читаются до фильтра недели: иначе понедельник обнуляет сессию.
-// active_seconds - week_seconds — расход текущего интервала до недели; он тоже уменьшает остаток лимита.
-func (q *Queries) GetHomeWeek(ctx context.Context, arg GetHomeWeekParams) (GetHomeWeekRow, error) {
-	row := q.db.QueryRow(ctx, getHomeWeek,
-		arg.DayStarts,
-		arg.WeekStart,
-		arg.UserID,
-		arg.ExamID,
-		arg.WeekEnd,
-		arg.MaxGapSeconds,
-	)
-	var i GetHomeWeekRow
-	err := row.Scan(&i.Days, &i.Answers, &i.Minutes)
 	return i, err
 }

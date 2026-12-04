@@ -94,6 +94,18 @@ func DurationSeconds(startedAt, finishedAt time.Time, timeLimitSeconds *int) int
 	return int(duration / time.Second)
 }
 
+// Resumable — незаконченную тренировку можно продолжить: «Практику» всегда, «Проверку» — пока от начала не
+// прошёл её лимит. Без лимита продолжать можно в любом режиме.
+func Resumable(mode Mode, startedAt time.Time, finishedAt *time.Time, timeLimitSeconds *int, now time.Time) bool {
+	if finishedAt != nil {
+		return false
+	}
+	if mode == Practice || timeLimitSeconds == nil {
+		return true
+	}
+	return startedAt.Add(time.Duration(*timeLimitSeconds) * time.Second).After(now)
+}
+
 // MaxQuestions — больше вопросов в одной тренировке не бывает (TrainingRequest.count в договоре).
 const MaxQuestions = 50
 
