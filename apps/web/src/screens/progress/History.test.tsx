@@ -128,7 +128,21 @@ describe('G7 «Вся история»', () => {
     await screen.getByRole('group', { name: 'Раздел' }).getByRole('button', { name: 'Quant' }).click();
     await expect.element(screen.getByText('История загрузится, когда сеть вернётся.')).toBeVisible();
     expect(screen.getByRole('list', { name: 'Сегодня' }).elements()).toHaveLength(0);
+    // Фильтр остаётся: без сети можно вернуться к уже загруженному списку «Все».
+    await screen.getByRole('group', { name: 'Раздел' }).getByRole('button', { name: 'Все' }).click();
+    await expect.element(screen.getByRole('list', { name: 'Сегодня' })).toBeVisible();
+    await screen.getByRole('group', { name: 'Раздел' }).getByRole('button', { name: 'Quant' }).click();
     onlineManager.setOnline(true);
+    await expect.element(screen.getByRole('list', { name: 'Сегодня' })).toBeVisible();
+  });
+
+  test('первая страница раздела не загрузилась — фильтр на месте, к «Все» можно вернуться', async () => {
+    fakeServer(handlers({ 'GET /api/history': (req) => params(req).get('section') ? apiError(500, 'internal') : pages(req) }));
+    const { screen } = await renderApp({ path: '/progress/history' });
+    await expect.element(screen.getByRole('list', { name: 'Сегодня' })).toBeVisible();
+    await screen.getByRole('group', { name: 'Раздел' }).getByRole('button', { name: 'Quant' }).click();
+    await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить историю' })).toBeVisible();
+    await screen.getByRole('group', { name: 'Раздел' }).getByRole('button', { name: 'Все' }).click();
     await expect.element(screen.getByRole('list', { name: 'Сегодня' })).toBeVisible();
   });
 

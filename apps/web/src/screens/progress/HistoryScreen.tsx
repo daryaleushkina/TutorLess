@@ -64,8 +64,9 @@ export function HistoryScreen() {
   return <section className={`${styles.screen} ${styles.progress} ${styles.history}`} aria-busy={!ready && !offline && !history.isError || history.isPlaceholderData}>
     {shell === 'site' && <Link to="/progress" className={styles.wordsBack}><BackIcon />{t.back}</Link>}
     <h1 id={heading} className={styles.title}>{t.progress.history}</h1>
-    {/* Применённый фильтр видно всегда, даже без каталога: иначе его нельзя было бы снять. */}
-    {ready && (section || filters.length > 1) && <div className={`${styles.segment} ${styles.historyFilter}`} role="group" aria-label={t.progress.filter}>
+    {/* Применённый фильтр видно всегда, даже без каталога, без сети и после отказа страницы раздела: иначе его нельзя
+        было бы снять и вернуться к уже загруженному списку. Пока грузится первый раз — не появляется после списка. */}
+    {(ready || offline || history.isError) && (section || filters.length > 1) && <div className={`${styles.segment} ${styles.historyFilter}`} role="group" aria-label={t.progress.filter}>
       <button type="button" aria-pressed={!section} onClick={() => select(undefined)}>{t.progress.filterAll}</button>
       {filters.map((entry) => <button type="button" key={entry} lang={sectionNameLang(entry)} aria-pressed={section === entry} onClick={() => select(entry)}>{t.sections[entry]}</button>)}
     </div>}

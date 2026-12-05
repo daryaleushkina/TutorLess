@@ -37,7 +37,7 @@ const TRAINING_API: TrainingApi = {
  */
 const answerMeaning = (answer: GivenAnswer) => JSON.stringify([[...answer.optionIds].sort(), answer.numericAnswer?.number ?? null,
   answer.numericAnswer?.numerator ?? null, answer.numericAnswer?.denominator ?? null, answer.sentenceId ?? null, answer.dontKnow, answer.flagged]);
-/** Время ответа с точностью сервера — до целых секунд. */
+/** Время ответа с точностью, с какой его отдаёт сервер, — до целых секунд. */
 const answerSecond = (answer: GivenAnswer) => Math.floor(Date.parse(answer.answeredAt) / 1000);
 /** То, что меняет человек на экране: позиция, ответы и черновики. Очередь и отметки отправки меняет фоновая синхронизация. */
 const personalState = (training: StoredTraining) =>
@@ -61,8 +61,10 @@ function mergeServerAnswers(local: StoredTraining, server: StoredTraining, settl
     const own = answers[key];
     // Тот же ответ уже на сервере: здесь ничего не меняем, только не отправляем его снова.
     if (own && answerMeaning(own) === answerMeaning(remote)) { taken.add(remote.position); continue; }
-    // «Проверка»: сервер заменяет ответ более поздним или того же времени (до секунды) — в ту же секунду побеждает он.
-    if (own && local.session.mode === 'check' && answerSecond(own) > answerSecond(remote)) continue;
+    // «Проверка»: сервер хранит более поздний ответ, сравнивая время целиком, а отдаёт его до секунды. Свой неотправленный
+    // ответ в ту же секунду или позже остаётся: дойдёт — рассудит сервер, а следующая сверка возьмёт его решение.
+    // Отправленный сервер уже видел, и его ответ — итог, даже если часы устройства спешили (время он ограничивает своим).
+    if (own && local.session.mode === 'check' && local.unsent.includes(remote.position) && answerSecond(own) >= answerSecond(remote)) continue;
     taken.add(remote.position);
     answers[key] = remote;
     delete drafts[key];
