@@ -50,7 +50,12 @@ const personalState = (training: StoredTraining) =>
  * «Проверке» черновик главнее ответа при показе вопроса, а старая отметка не должна спорить с ответом другого
  * устройства. Сервер не принёс ничего нового — копия возвращается как есть, без записи.
  */
-function mergeServerAnswers(local: StoredTraining, server: StoredTraining, settled: boolean, now: number): StoredTraining {
+function mergeServerAnswers(local: StoredTraining, server: StoredTraining, before: StoredTraining, now: number): StoredTraining {
+  const settled = personalState(local) === personalState(before);
+  // Сервер рассудил только то, что ушло к нему до запроса и с тех пор не менялось: ответ, отправленный, пока шёл запрос,
+  // в его снимок мог не попасть.
+  const judged = (key: string) => !local.unsent.includes(Number(key)) && !before.unsent.includes(Number(key))
+    && JSON.stringify(before.answers[key]) === JSON.stringify(local.answers[key]);
   const answers = { ...local.answers };
   const drafts = { ...local.drafts };
   const editedAt = { ...local.editedAt };
@@ -61,10 +66,11 @@ function mergeServerAnswers(local: StoredTraining, server: StoredTraining, settl
     const own = answers[key];
     // Тот же ответ уже на сервере: здесь ничего не меняем, только не отправляем его снова.
     if (own && answerMeaning(own) === answerMeaning(remote)) { taken.add(remote.position); continue; }
-    // «Проверка»: сервер хранит более поздний ответ, сравнивая время целиком, а отдаёт его до секунды. Свой неотправленный
-    // ответ в ту же секунду или позже остаётся: дойдёт — рассудит сервер, а следующая сверка возьмёт его решение.
-    // Отправленный сервер уже видел, и его ответ — итог, даже если часы устройства спешили (время он ограничивает своим).
-    if (own && local.session.mode === 'check' && local.unsent.includes(remote.position) && answerSecond(own) >= answerSecond(remote)) continue;
+    // «Проверка»: сервер хранит более поздний ответ, сравнивая время целиком, а отдаёт его до секунды. Свой ответ, которого
+    // сервер ещё не рассудил, в ту же секунду или позже остаётся: дойдёт — рассудит сервер, а следующая сверка возьмёт
+    // его решение. Если сервер его уже рассудил, итог за сервером, даже если часы устройства спешили (время он
+    // ограничивает своим).
+    if (own && local.session.mode === 'check' && !judged(key) && answerSecond(own) >= answerSecond(remote)) continue;
     taken.add(remote.position);
     answers[key] = remote;
     delete drafts[key];
@@ -333,7 +339,7 @@ export class TrainingRepository {
     let result: StoredTraining | undefined;
     try {
       await this.store.update(owner, id, (t) => (result = t.finish ? t : session.finishedAt ? server
-        : mergeServerAnswers(t, server, personalState(t) === personalState(before), now)));
+        : mergeServerAnswers(t, server, before, now)));
     } catch (error) { this.storageFailed(error); return undefined; }
     return result;
   }

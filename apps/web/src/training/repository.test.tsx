@@ -793,6 +793,22 @@ describe('#50: сверка копии на устройстве с сервер
     expect(await m.repo.reconcile(session.id)).toMatchObject({ answers: { 0: { optionIds: ['B'] }, 1: { optionIds: ['B'] } }, unsent: [] });
   });
 
+  test('«Проверка»: ответ ушёл на сервер, пока шёл запрос сверки, — снимок сервера его не видел, свой ответ остаётся', async () => {
+    const m = make(); await m.repo.signedIn('a'); const owner = await m.store.signIn('a');
+    const session = trainingSession({ mode: 'check', timeLimitSeconds: 3600 });
+    const local: StoredTraining = { ...storedTraining(session, NOW), unsent: [0], drafts: { 0: ['A'] },
+      answers: { 0: givenAnswer({ answeredAt: '2026-10-06T09:02:00.900Z' }) } };
+    await m.store.put(owner, local);
+    let release: (session: TrainingSession) => void = () => {};
+    m.api.get.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+    const pending = m.repo.reconcile(session.id);
+    await vi.waitFor(() => expect(m.api.get).toHaveBeenCalledTimes(1));
+    // Очередь доставила ответ после того, как сервер отдал снимок со старым ответом другого устройства.
+    await m.store.update(owner, session.id, (training) => ({ ...training, unsent: [] }));
+    release(remoteWith([givenAnswer({ optionIds: ['B'], answeredAt: '2026-10-06T09:02:00Z' })], { mode: 'check', timeLimitSeconds: 3600 }));
+    expect(await pending).toEqual({ ...local, unsent: [] });
+  });
+
   test('фоновая отправка очереди во время запроса не отменяет перенос позиции: сравнивается только то, что меняет человек', async () => {
     const m = make(); const { owner, t } = await seed(m);
     let release: (session: TrainingSession) => void = () => {};
