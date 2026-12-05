@@ -43,13 +43,15 @@ export function HistoryScreen() {
     initialPageParam: undefined as string | undefined,
     queryFn: ({ signal, pageParam }) => getTrainingHistory({ exam, limit: HISTORY_PAGE, ...(section && { section }), ...(pageParam && { cursor: pageParam }) }, { signal }),
     getNextPageParam: (page) => page.next ?? undefined,
-    // Смена фильтра не мигает скелетом: прежний список остаётся под aria-busy, пока грузится новый.
-    placeholderData: keepPreviousData,
+    // Смена фильтра не мигает скелетом: прежний список остаётся под aria-busy, пока грузится новый. Без сети новый не
+    // придёт — тогда не показываем строки прежнего фильтра под новой кнопкой, а говорим «Нет сети».
+    placeholderData: (previous) => online ? keepPreviousData(previous) : undefined,
     staleTime: 0,
   });
   const offline = !online || history.fetchStatus === 'paused' || networkFailure(history.error ?? history.failureReason);
-  // Фильтр не появляется после списка: ждём каталог, если он не отказал и сеть есть.
-  const ready = Boolean(history.data) && (!options.isPending || offline);
+  // Фильтр не появляется после списка: ждём каталог, пока он грузится с первой попытки. Отказал, повторяет из-за
+  // сети или стоит на паузе — список его не ждёт (повторы занимают секунды).
+  const ready = Boolean(history.data) && (!options.isPending || offline || options.failureCount > 0 || options.fetchStatus === 'paused');
   const items = history.data?.pages.flatMap((page) => page.items) ?? [];
   const filters = historyFilters(options.data, section);
   // У placeholderData курсор — от прежнего фильтра: кнопка ждёт свою первую страницу.
@@ -62,17 +64,19 @@ export function HistoryScreen() {
   return <section className={`${styles.screen} ${styles.progress} ${styles.history}`} aria-busy={!ready && !offline && !history.isError || history.isPlaceholderData}>
     {shell === 'site' && <Link to="/progress" className={styles.wordsBack}><BackIcon />{t.back}</Link>}
     <h1 id={heading} className={styles.title}>{t.progress.history}</h1>
-    {ready && filters.length > 1 && <div className={`${styles.segment} ${styles.historyFilter}`} role="group" aria-label={t.progress.filter}>
+    {/* Применённый фильтр видно всегда, даже без каталога: иначе его нельзя было бы снять. */}
+    {ready && (section || filters.length > 1) && <div className={`${styles.segment} ${styles.historyFilter}`} role="group" aria-label={t.progress.filter}>
       <button type="button" aria-pressed={!section} onClick={() => select(undefined)}>{t.progress.filterAll}</button>
       {filters.map((entry) => <button type="button" key={entry} lang={sectionNameLang(entry)} aria-pressed={section === entry} onClick={() => select(entry)}>{t.sections[entry]}</button>)}
     </div>}
     {/* Как на G1: без сети или после неудачного обновления загруженное остаётся, сверху — тихая строка. */}
     {ready && (offline || history.isRefetchError) && <p role="status" className={home.notice}>{offline ? <OfflineIcon /> : <AlertIcon />}{offline ? t.progress.staleOffline : t.progress.staleFailed}</p>}
-    {ready ? items.length === 0 ? <p className={styles.lead}>{section ? t.progress.historyEmptySection(t.sections[section]) : t.progress.historyEmpty}</p> : <>
+    {ready ? items.length === 0 ? <p className={styles.lead}>{section ? <>{t.progress.historyEmptySection.before}<span lang={sectionNameLang(section)}>{t.sections[section]}</span>{t.progress.historyEmptySection.after}</>
+      : t.progress.historyEmpty}</p> : <>
       {historyDays(items, today, locale, t).map((day) => <div key={day.key} className={styles.historyDay}>
         <h2 id={`${heading}-${day.key}`}>{day.title}</h2>
         <ul className={styles.historyList} aria-labelledby={`${heading}-${day.key}`}>
-          {day.items.map((item) => <HistoryRow key={item.id} item={item} meta={historyRowMeta(item, locale, t)} filter={section} />)}
+          {day.items.map((item) => <HistoryRow key={item.id} item={item} meta={historyRowMeta(item, locale, t)} origin={section ? { section } : {}} />)}
         </ul>
       </div>)}
       {more && <div className={styles.historyMore}>

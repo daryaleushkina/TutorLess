@@ -25,10 +25,11 @@ export function HistoryTrainingScreen() {
   const { shell } = useShell();
   const navigate = useNavigate();
   const { trainingId } = useParams({ from: '/app/tabs/progress/history/$trainingId' });
-  const { section } = useSearch({ from: '/app/tabs/progress/history/$trainingId' });
-  // Родитель — «Вся история» с тем же фильтром (макет G8: «Назад — История»), а не шаг по истории браузера: туда же
-  // возвращает и разбор вопроса.
-  const back = { to: '/progress/history', search: section ? { section } : {} } as const;
+  const { section, from } = useSearch({ from: '/app/tabs/progress/history/$trainingId' });
+  // «Назад» — туда, откуда открыли: на «Прогресс» (G1) или во «Всю историю» с тем же фильтром (макет G8: «Назад —
+  // История»), а не шаг по истории браузера: туда же возвращает и разбор вопроса.
+  const back = from === 'progress' ? { to: '/progress', search: {} } as const : { to: '/progress/history', search: section ? { section } : {} } as const;
+  const origin = from ?? section ?? 'all';
   useBackButton(shell === 'telegram' ? () => void navigate(back) : null);
   // Законченную копию не сверяем; незаконченную здесь могли закончить на другом устройстве — refresh.
   const training = useStoredTraining(trainingId, true, true);
@@ -46,11 +47,11 @@ export function HistoryTrainingScreen() {
   if (!state && training.data && !training.data.finish) return <Navigate to="/training/$trainingId" params={{ trainingId }} replace />;
   return <div className={`${styles.progress} ${styles.historyItem}`}>
     {shell === 'site' && <Link {...back} className={styles.wordsBack}><BackIcon />{t.back}</Link>}
-    {state ?? (training.data && <HistoryTraining training={training.data} filter={section} />)}
+    {state ?? (training.data && <HistoryTraining training={training.data} origin={origin} />)}
   </div>;
 }
 
-function HistoryTraining({ training, filter }: { training: StoredTraining; filter: Section | undefined }) {
+function HistoryTraining({ training, origin }: { training: StoredTraining; origin: Section | 'all' | 'progress' }) {
   const { t, locale } = useI18n();
   const today = useToday();
   const topicsHeading = useId();
@@ -74,8 +75,12 @@ function HistoryTraining({ training, filter }: { training: StoredTraining; filte
       <p className={styles.historyMeta}><span className={styles.progressDot} aria-hidden="true" /><span>
         <span lang={sectionNameLang(session.section)}>{t.sections[session.section]}</span> · {meta}</span></p>
       <p className={styles.historyScore}><strong>{result.correct}</strong> <span>{t.training.summary_of(result.total)} {t.training.review_correct}</span></p>
-      {/* Ход по вопросам одной полосой — для глаза; диктору то же самое скажет список «Вопросы» ниже. */}
-      <ol className={styles.historyMarks} aria-hidden="true">{session.items.map((item) => <li key={item.position} data-outcome={outcome(item.position)} />)}</ol>
+      {/* Отметки по вопросам, как в итоге R15: галочка и крестик, а не только цвет («Правило двух цветов ответа»,
+          DESIGN.md главнее макета); без ответа — пустой контур. Для глаза: диктору то же скажет список «Вопросы». */}
+      <ol className={styles.historyMarks} aria-hidden="true">{session.items.map((item) => {
+        const state = outcome(item.position);
+        return <li key={item.position} data-outcome={state}>{state === 'correct' ? <CheckIcon /> : state === 'wrong' ? <CrossIcon /> : null}</li>;
+      })}</ol>
       <section className={styles.historyTopics} aria-labelledby={topicsHeading}>
         <h2 id={topicsHeading}>{t.training.topics_title}</h2>
         <ul>{TrainingRules.topicScores(training).map((topic) => <li key={topic.topicId}>
@@ -96,7 +101,7 @@ function HistoryTraining({ training, filter }: { training: StoredTraining; filte
       <ol>{session.items.map(({ position, question }) => {
         const state = outcome(position);
         return <li key={position}>
-          <Link to="/training/$trainingId/review/$position" params={{ trainingId: session.id, position }} search={{ filter: 'all', history: filter ?? 'all' }} className={styles.historyQuestion}>
+          <Link to="/training/$trainingId/review/$position" params={{ trainingId: session.id, position }} search={{ filter: 'all', history: origin }} className={styles.historyQuestion}>
             {/* Диктору — «Вопрос 3, неверно, Контраст»: номер и отметка видны глазу без слов. */}
             <span className={styles.historyNumber}><span className="visually-hidden">{t.training.review_question(position + 1)}</span><span aria-hidden="true">{position + 1}</span></span>
             <span className={styles.historyOutcome} data-outcome={state}>{state === 'correct' ? <CheckIcon /> : state === 'wrong' ? <CrossIcon /> : <MinusIcon />}

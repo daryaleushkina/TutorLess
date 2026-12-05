@@ -74,11 +74,12 @@ function ReviewList({ training }: { training: StoredTraining }) {
 
 /**
  * Куда возвращается разбор вопроса: к списку ответов итога или, если его открыли из тренировки истории (G8), — туда,
- * с фильтром «Всей истории», с которой пришли.
+ * с тем, откуда открыли саму G8 («Прогресс» или «Вся история» с фильтром).
  */
-function reviewParent(trainingId: string, search: { filter?: 'all' | 'mistakes' | 'flagged'; language?: 'ru' | 'en'; history?: Section | 'all' }) {
+function reviewParent(trainingId: string, search: { filter?: 'all' | 'mistakes' | 'flagged'; language?: 'ru' | 'en'; history?: Section | 'all' | 'progress' }) {
   const { filter = 'all', language, history } = search;
-  return history ? { to: '/progress/history/$trainingId', params: { trainingId }, search: history === 'all' ? {} : { section: history } } as const
+  return history ? { to: '/progress/history/$trainingId', params: { trainingId },
+    search: history === 'progress' ? { from: 'progress' } : history === 'all' ? {} : { section: history } } as const
     : { to: '/training/$trainingId/review', params: { trainingId }, search: { filter, language } } as const;
 }
 

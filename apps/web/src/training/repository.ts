@@ -32,8 +32,20 @@ const TRAINING_API: TrainingApi = {
 };
 
 /**
+ * Смысл ответа без времени: выбор (порядок вариантов не важен), число или дробь, предложение, «Не знаю», отметка.
+ * Сравнивать записи целиком нельзя: сервер отдаёт answeredAt в RFC3339 без миллисекунд, а устройство хранит их.
+ */
+const answerMeaning = (answer: GivenAnswer) => JSON.stringify([[...answer.optionIds].sort(), answer.numericAnswer?.number ?? null,
+  answer.numericAnswer?.numerator ?? null, answer.numericAnswer?.denominator ?? null, answer.sentenceId ?? null, answer.dontKnow, answer.flagged]);
+/** Время ответа с точностью сервера — до целых секунд. */
+const answerSecond = (answer: GivenAnswer) => Math.floor(Date.parse(answer.answeredAt) / 1000);
+/** То, что меняет человек на экране: позиция, ответы и черновики. Очередь и отметки отправки меняет фоновая синхронизация. */
+const personalState = (training: StoredTraining) =>
+  JSON.stringify([training.position, training.practiceReturnPosition ?? null, training.answers, training.drafts ?? {}]);
+
+/**
  * Слияние для reconcile (#50). Позиция переходит к первому вопросу без ответа, только если сервер принёс ответы,
- * которых здесь не было, и копия не менялась, пока шёл запрос (settled): обычное продолжение на этом же устройстве
+ * которых здесь не было, и человек не трогал копию, пока шёл запрос (settled): обычное продолжение на этом же устройстве
  * открывается там, где его оставили. Ответ сервера, который заменил свой, уносит и свой черновик с отметкой правки: в
  * «Проверке» черновик главнее ответа при показе вопроса, а старая отметка не должна спорить с ответом другого
  * устройства. Сервер не принёс ничего нового — копия возвращается как есть, без записи.
@@ -47,9 +59,11 @@ function mergeServerAnswers(local: StoredTraining, server: StoredTraining, settl
   for (const remote of Object.values(server.answers)) {
     const key = String(remote.position);
     const own = answers[key];
-    if (own && local.session.mode === 'check' && Date.parse(own.answeredAt) > Date.parse(remote.answeredAt)) continue;
+    // Тот же ответ уже на сервере: здесь ничего не меняем, только не отправляем его снова.
+    if (own && answerMeaning(own) === answerMeaning(remote)) { taken.add(remote.position); continue; }
+    // «Проверка»: сервер заменяет ответ более поздним или того же времени (до секунды) — в ту же секунду побеждает он.
+    if (own && local.session.mode === 'check' && answerSecond(own) > answerSecond(remote)) continue;
     taken.add(remote.position);
-    if (JSON.stringify(own) === JSON.stringify(remote)) continue;
     answers[key] = remote;
     delete drafts[key];
     delete editedAt[key];
@@ -317,7 +331,7 @@ export class TrainingRepository {
     let result: StoredTraining | undefined;
     try {
       await this.store.update(owner, id, (t) => (result = t.finish ? t : session.finishedAt ? server
-        : mergeServerAnswers(t, server, JSON.stringify(t) === JSON.stringify(before), now)));
+        : mergeServerAnswers(t, server, personalState(t) === personalState(before), now)));
     } catch (error) { this.storageFailed(error); return undefined; }
     return result;
   }

@@ -6,8 +6,13 @@ import { useI18n } from '../../i18n/i18n';
 import styles from '../screens.module.css';
 import { historyTitle, sectionNameLang } from './progress';
 
-/** filter — фильтр «Всей истории», с которой открыли тренировку: «Назад» из неё вернёт тот же список. */
-export function HistoryRow({ item, meta, filter }: { item: TrainingHistoryItem; meta: string; filter?: Section }) {
+/**
+ * Откуда открыли тренировку из истории: «Назад» из неё вернёт туда же — на «Прогресс» (G1) или во «Всю историю» с тем
+ * же фильтром (G7).
+ */
+export type HistoryOrigin = { from: 'progress' } | { section?: Section };
+
+export function HistoryRow({ item, meta, origin }: { item: TrainingHistoryItem; meta: string; origin: HistoryOrigin }) {
   const { t } = useI18n();
   const single = item.questionTypes.length === 1;
   const body = <>
@@ -22,5 +27,5 @@ export function HistoryRow({ item, meta, filter }: { item: TrainingHistoryItem; 
   // решение Даши 05.12.2026).
   return <li data-section={item.section}>{!item.finishedAt
     ? <Link to="/training/$trainingId" params={{ trainingId: item.id }} className={styles.progressRow}>{body}</Link>
-    : <Link to="/progress/history/$trainingId" params={{ trainingId: item.id }} search={filter ? { section: filter } : {}} className={styles.progressRow}>{body}</Link>}</li>;
+    : <Link to="/progress/history/$trainingId" params={{ trainingId: item.id }} search={origin} className={styles.progressRow}>{body}</Link>}</li>;
 }

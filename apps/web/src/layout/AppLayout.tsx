@@ -21,7 +21,7 @@ import { useTrainingSwipes } from '../telegram/hooks';
 import { useStoredTraining } from '../training/hooks';
 import styles from './AppLayout.module.css';
 import { TabHistoryProvider, useTabHistory } from './TabsContext';
-import { tabForPath } from './tabHistory';
+import { TAB_ROOTS, tabForHref } from './tabHistory';
 
 export function AppGate(): ReactNode {
   const { session } = useSession();
@@ -103,15 +103,18 @@ function TabLink({ tab, className }: { tab: typeof TABS[number]; className: stri
   const { t } = useI18n();
   const history = useTabHistory();
   const router = useRouter();
-  const path = useRouterState({ select: (state) => state.location.pathname });
+  const href = useRouterState({ select: (state) => state.location.href });
   const { shell } = useShell();
-  const localPath = shell === 'telegram' ? path.replace(/^\/tg(?=\/)/, '') : path;
-  const active = localPath === '/settings' ? undefined : tabForPath(localPath) ?? history.active;
+  const localHref = shell === 'telegram' ? href.replace(/^\/tg(?=[/?#]|$)/, '') || '/' : href;
+  const active = localHref.split(/[?#]/)[0] === '/settings' ? undefined : tabForHref(localHref) ?? history.active;
   return <Link to={tab.to} className={className} aria-current={active === tab.key ? 'page' : undefined}
     onClick={(e) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       e.preventDefault();
-      void router.navigate({ href: history.destination(tab.key) });
+      // Нажатие на уже выбранную вкладку возвращает к её началу, как в iOS, у всех вкладок (решение Даши 06.12.2026):
+      // «Прогресс» во всей истории — на «Прогресс», «Тренировка» в конструкторе — на главную. Другая вкладка
+      // открывает свой последний адрес.
+      void router.navigate({ href: active === tab.key ? TAB_ROOTS[tab.key] : history.destination(tab.key) });
     }}>
     <tab.Icon /><span>{t.tabs[tab.key]}</span>
   </Link>;

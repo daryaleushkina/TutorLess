@@ -755,6 +755,42 @@ describe('#50: сверка копии на устройстве с сервер
     expect(await m.store.get(owner, session.id)).toEqual({ ...local, unsent: [] });
   });
 
+  test('сервер отдаёт время без миллисекунд: тот же ответ — не новый, позиция и черновики на месте, записи нет', async () => {
+    const m = make(); await m.repo.signedIn('a'); const owner = await m.store.signIn('a');
+    // На устройстве время с миллисекундами, сервер (RFC3339) — до секунд; варианты SE — в другом порядке.
+    const own = givenAnswer({ optionIds: ['B', 'A'], answeredAt: '2026-10-06T09:01:00.537Z', elapsedMs: 1537 });
+    const local: StoredTraining = { ...savedTraining(undefined, NOW), answers: { 0: own }, unsent: [], position: 0, drafts: { 1: ['B'] }, editedAt: { 1: NOW - 1 } };
+    await m.store.put(owner, local);
+    const changes: unknown[] = [];
+    m.store.subscribe((change) => changes.push(change));
+    m.api.get.mockResolvedValueOnce(remoteWith([{ ...own, optionIds: ['A', 'B'], answeredAt: '2026-10-06T09:01:00Z', elapsedMs: 1000 }]));
+    expect(await m.repo.reconcile(local.session.id)).toEqual(local);
+    expect(await m.store.get(owner, local.session.id)).toEqual(local);
+    expect(changes).toEqual([]);
+  });
+
+  test('«Проверка»: время сравнивается до секунды, как на сервере, — в ту же секунду побеждает сервер, позже — устройство', async () => {
+    const m = make(); await m.repo.signedIn('a'); const owner = await m.store.signIn('a');
+    const session = trainingSession({ mode: 'check', timeLimitSeconds: 3600 });
+    const local: StoredTraining = { ...storedTraining(session, NOW), unsent: [0, 1],
+      answers: { 0: givenAnswer({ answeredAt: '2026-10-06T09:02:00.900Z' }), 1: givenAnswer({ position: 1, answeredAt: '2026-10-06T09:03:01.100Z' }) } };
+    await m.store.put(owner, local);
+    m.api.get.mockResolvedValueOnce(remoteWith([givenAnswer({ optionIds: ['B'], answeredAt: '2026-10-06T09:02:00Z' }),
+      givenAnswer({ position: 1, optionIds: ['B'], answeredAt: '2026-10-06T09:03:00Z' })], { mode: 'check', timeLimitSeconds: 3600 }));
+    expect(await m.repo.reconcile(session.id)).toMatchObject({ answers: { 0: { optionIds: ['B'] }, 1: { optionIds: ['A'] } }, unsent: [1] });
+  });
+
+  test('фоновая отправка очереди во время запроса не отменяет перенос позиции: сравнивается только то, что меняет человек', async () => {
+    const m = make(); const { owner, t } = await seed(m);
+    let release: (session: TrainingSession) => void = () => {};
+    m.api.get.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+    const pending = m.repo.reconcile(t.session.id);
+    await vi.waitFor(() => expect(m.api.get).toHaveBeenCalledTimes(1));
+    await m.store.update(owner, t.session.id, (training) => ({ ...training, unsent: [] }));
+    release(remoteWith([givenAnswer({ position: 1 })]));
+    expect(await pending).toMatchObject({ position: 2, unsent: [] });
+  });
+
   test('все вопросы отвечены после слияния — позиция на последнем', async () => {
     const m = make(); const { t } = await seed(m);
     m.api.get.mockResolvedValueOnce(remoteWith([1, 2].map((position) => givenAnswer({ position }))));

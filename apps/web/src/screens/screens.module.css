@@ -27,7 +27,7 @@ li + li .setting::before, li.setting + li.setting::before { position: absolute; 
 .error svg { width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--color-wrong); flex: none; }
 @media (min-width: 900px) { .profileTitle { position: static; width: auto; height: auto; overflow: visible; clip-path: none; } }
 html[data-text-size='large'] .setting { flex-wrap: wrap; }
-html[data-text-size='large'] .segment { margin-left: auto; }
+html[data-text-size='large'] .setting > .segment { margin-left: auto; }
 
 /* Словарь: общий CSS разделов загружается до ленивого импорта JS по URL. */
 .wordsSearch { display: flex; align-items: center; gap: var(--space-10); min-height: calc(var(--space-48) + var(--space-4)); padding: 0 var(--space-16); border-radius: var(--radius-m); background: var(--color-surface); box-shadow: inset 0 0 0 var(--size-hairline) var(--color-line); color: var(--color-text-3); }
@@ -170,7 +170,7 @@ li + li .wordsRow { border-top: var(--size-hairline) solid var(--color-line); }
 /* Вся история (G7): дни — подпись над карточкой со строками, как в макете; строки — те же, что на G1. */
 .history, .historyItem { padding-top: var(--space-10); }
 .historyFilter { align-self: flex-start; flex-wrap: wrap; max-width: 100%; }
-.historyFilter button { min-height: var(--size-tap-target); padding: 0 var(--space-16); transition: background-color var(--motion-duration-press) var(--motion-easing-out), color var(--motion-duration-press) var(--motion-easing-out); }
+.historyFilter button { min-height: var(--size-tap-target); padding: 0 var(--space-16); transition: transform var(--motion-duration-press) var(--motion-easing-out), background-color var(--motion-duration-press) var(--motion-easing-out), color var(--motion-duration-press) var(--motion-easing-out); }
 .historyDay { display: flex; flex-direction: column; gap: var(--space-8); }
 .historyDay > h2 { font: var(--font-meta); font-weight: var(--font-weight-semibold); letter-spacing: var(--tracking-meta); color: var(--color-text-3); }
 .historyList { display: flex; flex-direction: column; border-radius: var(--radius-l); background: var(--color-surface); border: var(--size-hairline) solid var(--color-line); overflow: hidden; }
@@ -186,16 +186,22 @@ li + li .wordsRow { border-top: var(--size-hairline) solid var(--color-line); }
 .historyItemGrid { --section-ink: var(--color-text); display: flex; flex-direction: column; gap: var(--space-28); }
 .historyItemGrid[data-section='verbal'] { --section-ink: var(--color-verbal-ink); }
 .historyItemGrid[data-section='quant'] { --section-ink: var(--color-quant-ink); }
+.historyItemGrid[data-section='essay'] { --section-ink: var(--color-essay-ink); }
+.historyItemGrid[data-section='reading'] { --section-ink: var(--color-reading-ink); }
+.historyItemGrid[data-section='listening'] { --section-ink: var(--color-listening-ink); }
+.historyItemGrid[data-section='writing'] { --section-ink: var(--color-writing-ink); }
+.historyItemGrid[data-section='speaking'] { --section-ink: var(--color-speaking-ink); }
 .historyHead { display: flex; flex-direction: column; gap: var(--space-12); min-width: 0; }
 .historyHead > h1 { overflow-wrap: anywhere; }
 .historyMeta { display: flex; align-items: center; gap: var(--space-8); font: var(--font-meta); letter-spacing: var(--tracking-meta); color: var(--color-text-2); }
 .historyScore { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-4) var(--space-10); margin-top: var(--space-4); }
 .historyScore strong { font: var(--font-num-xl); letter-spacing: var(--tracking-num-xl); font-variant-numeric: tabular-nums; color: var(--section-ink); }
 .historyScore span { font: var(--font-lead); letter-spacing: var(--tracking-lead); color: var(--color-text-2); }
-.historyMarks { display: flex; gap: var(--space-4); padding: 0; list-style: none; }
-.historyMarks li { flex: 1; height: var(--space-6); border-radius: var(--radius-full); background: var(--color-surface-3); }
-.historyMarks li[data-outcome='correct'] { background: var(--color-right); }
-.historyMarks li[data-outcome='wrong'] { background: var(--color-wrong); }
+.historyMarks { display: flex; flex-wrap: wrap; gap: var(--space-8); padding: 0; list-style: none; }
+.historyMarks li { display: grid; place-items: center; width: var(--space-28); height: var(--space-28); border-radius: var(--radius-full); box-shadow: inset 0 0 0 calc(var(--size-hairline) * 2) var(--color-text-3); }
+.historyMarks li[data-outcome='correct'] { box-shadow: none; background: var(--color-right-soft); color: var(--color-right); }
+.historyMarks li[data-outcome='wrong'] { box-shadow: none; background: var(--color-wrong-soft); color: var(--color-wrong); }
+.historyMarks svg { width: var(--space-16); height: var(--space-16); }
 .historyTopics { display: flex; flex-direction: column; gap: var(--space-10); margin-top: var(--space-8); padding: var(--space-16) var(--space-20); border-radius: var(--radius-l); background: var(--color-surface); border: var(--size-hairline) solid var(--color-line); }
 .historyTopics h2, .historyQuestions h2 { font: var(--font-h3); letter-spacing: var(--tracking-h3); }
 .historyTopics ul { display: flex; flex-direction: column; gap: var(--space-8); }
@@ -238,6 +244,7 @@ li + li .wordsRow { border-top: var(--size-hairline) solid var(--color-line); }
 @media (prefers-reduced-motion: reduce) {
   .progressSk, .progressMonth[aria-busy='true'] .progressDay { animation: none; }
   .progressRow, .historyQuestion { transition: background-color var(--motion-duration-press) var(--motion-easing-out); }
+  .historyFilter button { transition: background-color var(--motion-duration-press) var(--motion-easing-out), color var(--motion-duration-press) var(--motion-easing-out); }
 }
 /* Широкий сайт: точность слева, «Слабее всего», календарь и история справа (макет G1). */
 @media (min-width: 900px) {

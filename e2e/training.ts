@@ -35,7 +35,11 @@ export async function buildAndResume(page: Page) {
   const resume = page.getByRole('link', { name: /Продолжить тренировку/ });
   await expect(resume).toContainText(/Вопрос\s1\sиз\s\d · Text Completion/);
   expect(await resume.textContent()).toMatch(/Вопрос\u00a01\u00a0из\u00a0\d/);
-  await page.getByRole('link', { name: 'Настроить тренировку' }).click();
+  // Ссылка ведёт к последней сборке, только когда главная получила свежий /api/home: до этого в ней раздел и тип
+  // прежней главной, и конструктор открылся бы с умолчаниями.
+  const configure = page.getByRole('link', { name: 'Настроить тренировку' });
+  await expect(configure).not.toHaveAttribute('href', /[?&]section=/);
+  await configure.click();
   await expect(page.getByRole('button', { name: /^Тип/ })).toContainText('Text Completion');
   // В devseed одно лёгкое задание этого типа: последняя сборка хранит ограниченное доступностью число.
   await expect(page.getByRole('button', { name: /^(Начать ·|Начинаем…)/ })).toContainText('1\u00a0вопрос');

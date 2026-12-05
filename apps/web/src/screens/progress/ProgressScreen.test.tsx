@@ -193,7 +193,8 @@ test('история: продолжить незаконченную, зако�
   await router.navigate({ to: '/progress' });
   await screen.getByRole('link', { name: /^Quantitative Comparison/ }).click();
   await expect.poll(() => router.state.location.pathname).toBe(`/progress/history/${id(2)}`);
-  expect(router.state.location.search).toEqual({});
+  // Открыли с «Прогресса» — «Назад» вернёт сюда, а не во всю историю.
+  expect(router.state.location.search).toEqual({ from: 'progress' });
   await router.navigate({ to: '/progress' });
   await screen.getByRole('link', { name: 'Вся история' }).click();
   await expect.poll(() => router.state.location.pathname).toBe('/progress/history');

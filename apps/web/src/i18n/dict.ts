@@ -292,7 +292,7 @@ export interface Dict {
     today: (time: string) => string; yesterday: string; monthFailed: string; monthOffline: string;
     history: string; unfinished: (answered: number, size: number) => string; result: (correct: number, size: number) => string;
     allHistory: string; todayTitle: string; filter: string; filterAll: string; historyLoading: string; historyOfflineText: string; historyFailedTitle: string;
-    historyEmpty: string; historyEmptySection: (section: string) => string; moreLoading: string; moreOffline: string; moreFailed: string;
+    historyEmpty: string; historyEmptySection: { before: string; after: string }; moreLoading: string; moreOffline: string; moreFailed: string;
     questions: string; topicScore: (correct: number, total: number) => string; repeatMistakes: (count: string) => string;
   };
   settings: { signOut: string; signOutFailed: string; signOutOffline: string; version: (v: string) => string; language: string; theme: string; textSize: string; light: string; dark: string; normal: string; large: string; subscription: string; identities: string; contact: string; saveFailed: string; localeFailed: string; telegram: string };
@@ -362,7 +362,7 @@ const dictRu: Dict = {
     history: 'История', unfinished: (answered, size) => `не\u00a0закончена · ${answered}\u00a0из\u00a0${size}`, result: (correct, size) => `${correct} из ${size} верно`,
     allHistory: 'Вся история', todayTitle: 'Сегодня', filter: 'Раздел', filterAll: 'Все', historyLoading: 'Загружаем историю',
     historyOfflineText: 'История загрузится, когда сеть вернётся.', historyFailedTitle: 'Не получилось загрузить историю',
-    historyEmpty: 'Здесь появятся ваши тренировки.', historyEmptySection: (section) => `Тренировок по\u00a0${section} пока нет.`,
+    historyEmpty: 'Здесь появятся ваши тренировки.', historyEmptySection: { before: 'Тренировок по\u00a0', after: ' пока нет.' },
     moreLoading: 'Загружаем…', moreOffline: 'Нет сети — более ранние тренировки загрузятся, когда она появится.',
     moreFailed: 'Не получилось загрузить более ранние тренировки.',
     questions: 'Вопросы', topicScore: (correct, total) => `${correct}\u00a0из\u00a0${total}`, repeatMistakes: (count) => `Повторить ошибки · ${count}`,
@@ -447,7 +447,7 @@ const dictEn: Dict = {
     history: 'History', unfinished: (answered, size) => `not finished · ${answered}\u00a0of\u00a0${size}`, result: (correct, size) => `${correct} of ${size} correct`,
     allHistory: 'Full history', todayTitle: 'Today', filter: 'Section', filterAll: 'All', historyLoading: 'Loading history',
     historyOfflineText: 'Your history will load once you’re back online.', historyFailedTitle: 'Couldn’t load your history',
-    historyEmpty: 'Your practice sessions will appear here.', historyEmptySection: (section) => `No ${section} practice yet.`,
+    historyEmpty: 'Your practice sessions will appear here.', historyEmptySection: { before: 'No ', after: ' practice yet.' },
     moreLoading: 'Loading…', moreOffline: 'No connection — earlier practice will load once it’s back.',
     moreFailed: 'Couldn’t load earlier practice.',
     questions: 'Questions', topicScore: (correct, total) => `${correct}\u00a0of\u00a0${total}`, repeatMistakes: (count) => `Repeat mistakes · ${count}`,

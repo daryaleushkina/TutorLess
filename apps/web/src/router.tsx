@@ -62,7 +62,9 @@ const progressRoute = createRoute({ getParentRoute: () => tabsRoute, path: 'prog
 const historySearch = z.object({ section: schemas.Section.optional().catch(undefined) });
 const historyRoute = createRoute({ getParentRoute: () => tabsRoute, path: 'progress/history', validateSearch: historySearch, errorComponent: SectionUnavailable })
   .lazy(() => loadSections().then((m) => createLazyRoute('/app/tabs/progress/history')({ component: m.HistoryScreen })));
-const historyItemRoute = createRoute({ getParentRoute: () => tabsRoute, path: 'progress/history/$trainingId', validateSearch: historySearch, errorComponent: SectionUnavailable })
+// from=progress — тренировку открыли с «Прогресса» (G1): «Назад» возвращает туда, а не во всю историю.
+const historyItemSearch = historySearch.extend({ from: z.literal('progress').optional().catch(undefined) });
+const historyItemRoute = createRoute({ getParentRoute: () => tabsRoute, path: 'progress/history/$trainingId', validateSearch: historyItemSearch, errorComponent: SectionUnavailable })
   .lazy(() => loadSections().then((m) => createLazyRoute('/app/tabs/progress/history/$trainingId')({ component: m.HistoryTrainingScreen })));
 const settingsRoute = createRoute({ getParentRoute: () => tabsRoute, path: 'settings', errorComponent: SectionUnavailable })
   .lazy(() => loadSections().then((m) => createLazyRoute('/app/tabs/settings')({ component: m.SettingsScreen })));
@@ -75,8 +77,9 @@ const builderRoute = createRoute({ getParentRoute: () => appRoute, path: 'traini
 const trainingRoute = createRoute({ getParentRoute: () => appRoute, path: 'training/$trainingId', validateSearch: z.object({ language: z.enum(['ru', 'en']).optional().catch(undefined) }) })
   .lazy(() => import('./training/routes.lazy').then((m) => m.sessionRoute));
 
-// history — разбор открыт из тренировки истории (G8): «Назад» и «К итогу» ведут туда, значение — фильтр «Всей истории».
-const historyOrigin = z.union([z.literal('all'), schemas.Section]).optional().catch(undefined);
+// history — разбор открыт из тренировки истории (G8): «Назад» и «К итогу» ведут туда. Значение — откуда открыли G8:
+// фильтр «Всей истории» (all — без фильтра) или progress — с «Прогресса».
+const historyOrigin = z.union([z.literal('all'), z.literal('progress'), schemas.Section]).optional().catch(undefined);
 const reviewSearch = z.object({ filter: z.enum(['all', 'mistakes', 'flagged']).optional().catch(undefined), language: z.enum(['ru', 'en']).optional().catch(undefined), history: historyOrigin });
 const reviewRoute = createRoute({ getParentRoute: () => appRoute, path: 'training/$trainingId/review', validateSearch: reviewSearch })
   .lazy(() => import('./training/routes.lazy').then((m) => m.reviewRoute));

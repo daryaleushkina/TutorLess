@@ -118,7 +118,7 @@ function HistoryCard({ items, today }: { items: readonly TrainingHistoryItem[]; 
   const heading = useId();
   return <section className={`${styles.progressCard} ${styles.progressHistory}`} aria-labelledby={heading}>
     <h2 id={heading}>{t.progress.history}</h2>
-    <ul>{items.map((item) => <HistoryRow key={item.id} item={item} meta={historyMeta(item, today, locale, t)} />)}</ul>
+    <ul>{items.map((item) => <HistoryRow key={item.id} item={item} meta={historyMeta(item, today, locale, t)} origin={{ from: 'progress' }} />)}</ul>
     {/* Вход во всю историю G7 — тихая ссылка под строками, как в макете стиля B (решение Даши 05.12.2026). */}
     <Link to="/progress/history" className={styles.progressAll}>{t.progress.allHistory}</Link>
   </section>;

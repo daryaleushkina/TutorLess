@@ -42,8 +42,15 @@ export function SessionScreen() {
   useBackButton(shell === 'telegram' && !ready ? () => void navigate({ to: '/' }) : null);
   // #50: копию на устройстве могли продолжить на другом — один раз при открытии с сетью ответы сервера сливаются с
   // ней. Не в queryFn useStoredTraining: её перезапускает каждое изменение хранилища, и каждый ответ тянул бы всю
-  // сессию заново. Тренировки нет на устройстве или она закончена — сверка ничего не делает (load уже взял её с сервера).
-  useEffect(() => { if (onlineManager.isOnline()) void trainingRepository.reconcile(trainingId); }, [trainingId]);
+  // сессию заново. Ждём готового хранилища: при холодном старте (перезагрузка, прямая ссылка, повторный запуск мини-аппа)
+  // экран открывается раньше, и сверка тогда ничего бы не нашла. Ref — один раз на тренировку, и в StrictMode тоже.
+  // Тренировки нет на устройстве или она закончена — сверка ничего не делает (load уже взял её с сервера).
+  const reconciled = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (storage !== 'ready' || reconciled.current === trainingId || !onlineManager.isOnline()) return;
+    reconciled.current = trainingId;
+    void trainingRepository.reconcile(trainingId);
+  }, [storage, trainingId]);
   if (storage !== 'blocked' && storage !== 'unavailable' && !training.isPending && training.data) {
     return <ActiveSession key={trainingId} incoming={training.data} />;
   }

@@ -105,12 +105,19 @@ export async function historyFlow(page: Page) {
   await expect(page).toHaveURL(/\/review\/1\?.*history=all/);
   await back(page.getByRole('button', { name: 'Закрыть тренировку' }));
   await expect(page.getByRole('heading', { level: 1, name: 'Text Completion' })).toBeVisible();
+  // Разбор из истории — шаг «Прогресса» (#52): «Тренировка» ведёт на главную, а «Прогресс» — обратно в тренировку.
+  await navLink(page, 'Тренировка').click();
+  await expect(page.getByRole('heading', { name: 'Тренировка', exact: true })).toBeVisible();
+  await expect(page).not.toHaveURL(/\/review\//);
+  await navLink(page, 'Прогресс').click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Text Completion' })).toBeVisible();
   await back(page.getByRole('link', { name: 'Назад', exact: true }));
   await expect(page.getByRole('heading', { level: 1, name: 'История' })).toBeVisible();
   await page.getByRole('group', { name: 'Раздел' }).getByRole('button', { name: 'Quant' }).click();
   await expect(page.getByRole('list', { name: 'Сегодня' }).getByRole('listitem')).toHaveCount(1);
   await expect(page.getByRole('list', { name: 'Сегодня' })).toContainText('не закончена · 3 из 5');
-  await back(page.getByRole('link', { name: 'Назад', exact: true }));
+  // Нажатие на выбранную вкладку возвращает к её началу (решение Даши 06.12.2026).
+  await navLink(page, 'Прогресс').click();
   await expect(page.getByRole('heading', { name: /^Слабее всего/ })).toBeVisible();
 }
 

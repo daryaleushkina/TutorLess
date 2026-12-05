@@ -253,4 +253,9 @@ test('история «Прогресса»: родная «Назад» вед�
   await expect.element(screen.getByText('Тренировок по Quant пока нет.')).toBeVisible();
   back();
   await expect.poll(() => router.state.location.pathname).toBe('/progress');
+  // Открыли с «Прогресса» — родная «Назад» возвращает туда.
+  await router.navigate({ to: '/progress/history/$trainingId', params: { trainingId: finished.id }, search: { from: 'progress' } });
+  await expect.element(screen.getByRole('heading', { level: 1, name: 'Text Completion' })).toBeVisible();
+  back();
+  await expect.poll(() => router.state.location.href).toBe('/progress');
 });

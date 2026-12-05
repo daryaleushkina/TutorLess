@@ -99,6 +99,39 @@ describe('G7 «Вся история»', () => {
     expect(screen.getByRole('group', { name: 'Раздел' }).elements()).toHaveLength(0);
   });
 
+  test('применённый фильтр не пропадает, даже если каталога нет: его можно снять', async () => {
+    fakeServer(handlers({ 'GET /api/trainings/options': () => apiError(500, 'internal') }));
+    const { screen, router } = await renderApp({ path: '/progress/history?section=quant' });
+    const filter = screen.getByRole('group', { name: 'Раздел' });
+    await expect.element(filter.getByRole('button', { name: 'Quant' })).toHaveAttribute('aria-pressed', 'true');
+    await filter.getByRole('button', { name: 'Все' }).click();
+    await expect.poll(() => router.state.location.search).toEqual({});
+  });
+
+  test('каталог повторяет запрос из-за сети — список не ждёт его повторов', async () => {
+    let attempts = 0;
+    fakeServer(handlers({ 'GET /api/trainings/options': () => { attempts++; return Promise.reject(new TypeError('Failed to fetch')); } }));
+    const { queryClient, screen, router } = await renderApp({ path: '/settings' });
+    await expect.element(screen.getByRole('button', { name: 'Выйти' })).toBeVisible();
+    // Повторы — с паузой, как в бою (renderApp убирает её ради скорости): скелет не должен ждать их конца.
+    queryClient.setDefaultOptions({ queries: { ...queryClient.getDefaultOptions().queries, retryDelay: 60_000 } });
+    await router.navigate({ to: '/progress/history' });
+    await expect.poll(() => attempts).toBe(1);
+    await expect.element(screen.getByRole('list', { name: 'Сегодня' })).toBeVisible();
+  });
+
+  test('без сети смена фильтра не показывает строки прежнего фильтра — «Нет сети»', async () => {
+    fakeServer(handlers());
+    const { screen } = await renderApp({ path: '/progress/history' });
+    await expect.element(screen.getByRole('list', { name: 'Сегодня' })).toBeVisible();
+    onlineManager.setOnline(false);
+    await screen.getByRole('group', { name: 'Раздел' }).getByRole('button', { name: 'Quant' }).click();
+    await expect.element(screen.getByText('История загрузится, когда сеть вернётся.')).toBeVisible();
+    expect(screen.getByRole('list', { name: 'Сегодня' }).elements()).toHaveLength(0);
+    onlineManager.setOnline(true);
+    await expect.element(screen.getByRole('list', { name: 'Сегодня' })).toBeVisible();
+  });
+
   test('истории нет совсем — одна спокойная строка', async () => {
     fakeServer(handlers({ 'GET /api/history': () => json({ items: [], next: null }) }));
     const { screen } = await renderApp({ path: '/progress/history' });
@@ -240,6 +273,43 @@ describe('G8 «Тренировка из истории»', () => {
     expect(router.state.location.search).toEqual({ section: 'quant' });
   });
 
+  test('открыли с «Прогресса» — «Назад» из тренировки и из её разбора возвращает на «Прогресс»; вкладка «Тренировка» не ведёт в разбор', async () => {
+    fakeServer(handlers({ [`GET /api/trainings/${id(1)}`]: () => json(session()) }));
+    const { screen, router } = await renderApp({ path: `/progress/history/${id(1)}?from=progress` });
+    await screen.getByRole('region', { name: 'Вопросы' }).getByRole('link').nth(0).click();
+    await expect.poll(() => router.state.location.pathname).toBe(`/training/${id(1)}/review/0`);
+    expect(router.state.location.search).toMatchObject({ history: 'progress' });
+    await screen.getByRole('button', { name: /^Закрыть/ }).click();
+    await expect.poll(() => router.state.location.pathname).toBe(`/progress/history/${id(1)}`);
+    expect(router.state.location.search).toEqual({ from: 'progress' });
+    // Разбор из истории — шаг «Прогресса» (#52): «Тренировка» открывает главную, а не снова разбор.
+    await screen.getByRole('navigation', { name: 'Разделы' }).getByRole('link', { name: 'Тренировка', exact: true }).click();
+    await expect.poll(() => router.state.location.pathname).toBe('/');
+    await screen.getByRole('navigation', { name: 'Разделы' }).getByRole('link', { name: 'Прогресс' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe(`/progress/history/${id(1)}`);
+    await screen.getByRole('link', { name: 'Назад' }).click();
+    await expect.poll(() => router.state.location.href).toBe('/progress');
+  });
+
+  test('на устройстве незаконченная копия, а на другом устройстве тренировку закончили — открывается итог (refresh)', async () => {
+    fakeServer(handlers({ [`GET /api/trainings/${id(1)}`]: () => json(session()) }));
+    const { screen, router } = await renderApp({ path: '/progress' });
+    await stored(storedTraining(session({ finishedAt: undefined, timedOut: undefined }), Date.now()));
+    await router.navigate({ to: '/progress/history/$trainingId', params: { trainingId: id(1) } });
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'Text Completion' })).toBeVisible();
+    await expect.element(screen.getByText(/^3\s*из 4 верно$/)).toBeVisible();
+    expect(router.state.location.pathname).toBe(`/progress/history/${id(1)}`);
+  });
+
+  test('отметки хода — галочка и крестик, без ответа — пустой контур', async () => {
+    const partial = session();
+    partial.items[3] = { position: 3, question: partial.items[3]!.question };
+    fakeServer(handlers({ [`GET /api/trainings/${id(1)}`]: () => json(partial) }));
+    await renderApp({ path: `/progress/history/${id(1)}` });
+    await expect.poll(() => [...document.querySelectorAll('ol[aria-hidden="true"] > li')].map((mark) => `${mark.getAttribute('data-outcome')}:${mark.querySelectorAll('svg').length}`))
+      .toEqual(['correct:1', 'correct:1', 'wrong:1', 'unanswered:0']);
+  });
+
   test('«Повторить ошибки» — новая «Практика» по темам ошибок, как в итоге R15', async () => {
     const next = trainingSession({ id: id(9) });
     const server = fakeServer(handlers({ [`GET /api/trainings/${id(1)}`]: () => json(session()), 'POST /api/trainings': () => json(next) }));
@@ -331,6 +401,25 @@ describe('G8 «Тренировка из истории»', () => {
 });
 
 describe('#50: сессия, которая уже есть на устройстве', () => {
+  test('холодный старт по прямой ссылке: сверка ждёт готового хранилища и идёт один раз', async () => {
+    const remote = trainingSession({ id: id(8) });
+    remote.items[0] = { ...remote.items[0]!, answer: givenAnswer() };
+    remote.items[1] = { ...remote.items[1]!, answer: givenAnswer({ position: 1 }) };
+    const server = fakeServer(handlers({ [`GET /api/trainings/${id(8)}`]: () => json(remote) }));
+    // Копия уже на устройстве, как после прошлого запуска; вход в хранилище задерживаем — экран сессии успевает открыться.
+    const owner = await trainingRepository.store.signIn(user().id);
+    await trainingRepository.store.put(owner, storedTraining(trainingSession({ id: id(8) }), Date.now()));
+    let open = () => {};
+    const opened = new Promise<void>((resolve) => { open = resolve; });
+    const signIn = trainingRepository.store.signIn.bind(trainingRepository.store);
+    vi.spyOn(trainingRepository.store, 'signIn').mockImplementation(async (userId) => { await opened; return signIn(userId); });
+    const { screen } = await renderApp({ path: `/training/${id(8)}` });
+    await expect.element(screen.getByText('Загружаем тренировку')).toBeVisible();
+    open();
+    await expect.element(screen.getByText('3 из 3', { exact: true })).toBeVisible();
+    expect(server.requests.filter((request) => request.url.includes(`/api/trainings/${id(8)}`))).toHaveLength(1);
+  });
+
   test('при открытии с сетью ответы сервера сливаются с копией, позиция — первый вопрос без ответа; без сети сверки нет', async () => {
     const remote = trainingSession({ id: id(7) });
     remote.items[0] = { ...remote.items[0]!, answer: givenAnswer() };
