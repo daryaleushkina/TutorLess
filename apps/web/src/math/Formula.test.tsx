@@ -169,3 +169,11 @@ test('пара индексов: степень над базовой линие
   expect((sub!.top + sub!.bottom) / 2).toBeGreaterThan(middle);
   expect(sup!.bottom).toBeLessThanOrEqual(sub!.top + 1);
 });
+
+test('длинное число в узкой ячейке при крупном тексте не вылезает за край', async () => {
+  await render(<p data-testid="cell" style={{ width: 136, fontSize: 32 }}><TextWithMath text={'\\(\\sqrt{1,000,000,000}\\)'} lang="en" /></p>);
+  const cell = page.getByTestId('cell').element().getBoundingClientRect();
+  const range = document.createRange();
+  range.selectNodeContents(page.getByRole('math').element());
+  for (const rect of range.getClientRects()) expect(rect.right).toBeLessThanOrEqual(cell.right + 0.5);
+});

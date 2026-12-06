@@ -219,10 +219,23 @@ function isMixed(items: MathNode[], index: number): boolean {
 // √2·3, 2·³√8 (показатель корня иначе читается степенью). «2√8» остаётся как есть.
 // Дробь в строке «a/b» связывается слабее соседних «!», «%», «°», «′» и «/»: без скобок «6/3!» и «a/b/c» значили бы
 // другое. Озвучка ставит те же скобки.
+// Корень так же: «√9!» и «√b/c» читаются как корень из всего.
 const TIGHT = new Set(['!', '%', '°', '′', '/']);
 function fractionNeedsParens(items: MathNode[], index: number): boolean {
-  const prev = items[index - 1], next = items[index + 1];
-  return items[index]!.k === 'frac' && ((next?.k === 'op' && TIGHT.has(next.t)) || (prev?.k === 'op' && prev.t === '/'));
+  const prev = items[index - 1], next = items[index + 1], item = items[index]!;
+  if (item.k !== 'frac' && item.k !== 'sqrt' && item.k !== 'root') return false;
+  return (next?.k === 'op' && TIGHT.has(next.t)) || (item.k === 'frac' && prev?.k === 'op' && prev.t === '/');
+}
+
+// Озвучка не видит Unicode-индексов: после степени или индекса, кроме «в квадрате» и «в кубе», следующий множитель
+// отделяется «умножить на» — «x в степени n умножить на y».
+function speechNeedsTimes(items: MathNode[], index: number): boolean {
+  if (needsTimes(items, index)) return true;
+  const prev = items[index - 1], item = items[index]!;
+  if (!prev || startsWithOp(item) || (prev.k !== 'sup' && prev.k !== 'sub' && prev.k !== 'subsup')) return false;
+  const last = prev.c[prev.c.length - 1]!;
+  const value = last.k === 'row' && last.c.length === 1 && last.c[0]!.k === 'num' ? (last.c[0] as MathLeaf).t : undefined;
+  return prev.k === 'sub' || (value !== '2' && value !== '3');
 }
 
 // Скобка со степенью «)²» — всё ещё скобка: перед ней знак не нужен.
@@ -359,7 +372,7 @@ function speechOf(node: MathNode, w: Record<string, string>): Token[] {
       return [{ t: w[node.t] ?? node.t, kind: 'word' }];
     case 'row': return node.c.flatMap((item, index) => {
       const own = fractionNeedsParens(node.c, index) ? [{ t: '(', kind: 'open' } as Token, ...speechOf(item, w), { t: ')', kind: 'close' } as Token] : speechOf(item, w);
-      return isMixed(node.c, index) ? [word('and'), ...own] : needsTimes(node.c, index) ? [{ t: w['·']!, kind: 'word' } as Token, ...own] : own;
+      return isMixed(node.c, index) ? [word('and'), ...own] : speechNeedsTimes(node.c, index) ? [{ t: w['·']!, kind: 'word' } as Token, ...own] : own;
     });
     case 'frac': {
       const [a, b] = [node.c[0]!, node.c[1]!];

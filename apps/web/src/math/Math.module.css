@@ -8,9 +8,10 @@
   font-weight: 400;
   letter-spacing: 0;
   line-height: normal;
-  /* Пробелов внутри формулы нет: переносы — только там, где Formula ставит <wbr> (после знака операции и запятой). */
+  /* Пробелов внутри формулы нет: переносы — там, где Formula ставит <wbr> (после знака операции и запятой). Перенос
+     внутри числа — последнее средство, только если иначе формула вылезла бы за край узкой ячейки. */
   white-space: normal;
-  overflow-wrap: normal;
+  overflow-wrap: anywhere;
 }
 
 .math[data-whole] { display: inline-block; max-width: 100%; }

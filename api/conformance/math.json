@@ -2225,6 +2225,110 @@
       }
     },
     {
+      "name": "factorial_of_root",
+      "source": "\\sqrt{9}!",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "sqrt",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "9"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "k": "op",
+            "t": "!"
+          }
+        ]
+      },
+      "plain": "(√9)!",
+      "speech": {
+        "en": "(square root of 9) factorial",
+        "ru": "(корень из 9) факториал"
+      }
+    },
+    {
+      "name": "root_before_slash",
+      "source": "\\sqrt{b}/c",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "sqrt",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "b"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "k": "op",
+            "t": "/"
+          },
+          {
+            "k": "id",
+            "t": "c"
+          }
+        ]
+      },
+      "plain": "(√b)/c",
+      "speech": {
+        "en": "(square root of b) over c",
+        "ru": "(корень из b) делить на c"
+      }
+    },
+    {
+      "name": "letter_power_before_letter",
+      "source": "x^{n}y",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "sup",
+            "c": [
+              {
+                "k": "id",
+                "t": "x"
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "n"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "k": "id",
+            "t": "y"
+          }
+        ]
+      },
+      "plain": "xⁿy",
+      "speech": {
+        "en": "x to the power of n times y",
+        "ru": "x в степени n умножить на y"
+      }
+    },
+    {
       "name": "root_in_fraction",
       "source": "\\frac{\\sqrt{2}}{2}",
       "tree": {
