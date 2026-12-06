@@ -106,7 +106,7 @@ object NewQuestionFixtures {
         Fixtures.mc.copy(
             id = "00000000-0000-4000-8000-000000000033",
             questionType = QuestionType.MULTIPLE_CHOICE_MULTI,
-            prompt = "x is an integer, and 3 < x² < 30. Which of the following could be the value of x?",
+            prompt = "\\(x\\) is an integer, and \\(3 < x^2 < 30\\). Which of the following could be the value of \\(x\\)?",
             groups =
                 listOf(
                     OptionGroup(

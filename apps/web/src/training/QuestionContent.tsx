@@ -7,7 +7,7 @@ import type { Locale } from '../i18n/locale';
 import { answerFormat, answerKeyMissing, answerStateLabel } from './answerFormats';
 import { answerList } from './answerLabel';
 import { TextWithMath } from '../math/Formula';
-import { hasMath, plainText } from '../math/math';
+import { plainText } from '../math/math';
 import styles from './Training.module.css';
 import { NumericAnswer } from './NumericAnswer';
 import { Passage } from './Passage';
@@ -17,8 +17,8 @@ export const BLANKS = ['(i)', '(ii)', '(iii)'];
 export function QuestionPrompt({ question: q, selection, revealed = false }: { question: Question; selection: string[]; revealed?: boolean }) {
   const { t } = useI18n();
   if (q.questionType === 'quantitative_comparison') return <div className={styles.quantities}>
-    {q.condition && <p lang="en" className={styles.prompt}><QuantText text={q.condition} /></p>}
-    <div className={styles.quantityRow}>{[['Quantity A', q.quantityA], ['Quantity B', q.quantityB]].map(([label, value]) => <div key={label} className={styles.quantity}><span lang="en" className={styles.note}>{label}</span><strong lang="en"><QuantText text={value ?? ''} /></strong></div>)}</div>
+    {q.condition && <p lang="en" className={styles.prompt}><TextWithMath text={q.condition} lang="en" /></p>}
+    <div className={styles.quantityRow}>{[['Quantity A', q.quantityA], ['Quantity B', q.quantityB]].map(([label, value]) => <div key={label} className={styles.quantity}><span lang="en" className={styles.note}>{label}</span><strong lang="en"><TextWithMath text={value ?? ''} lang="en" /></strong></div>)}</div>
   </div>;
   return <p lang="en" className={styles.prompt}>{q.prompt.split('___').map((part, index) => {
     if (index === 0) return <span key={index}><TextWithMath text={part} lang="en" /></span>;
@@ -124,12 +124,3 @@ export function Explanation({ question: q, chosen, language, onLanguage }: { que
 
 export function SessionIcon({ children }: { children: ReactNode }) { return <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{children}</svg>; }
 export function Cross() { return <SessionIcon><path d="m8 8 8 8m0-8-8 8" /></SessionIcon>; }
-
-/** Условие и величины Quantitative Comparison: формулы \( … \); старые задания без разметки — курсив одиночных букв. */
-function QuantText({ text }: { text: string }) {
-  return hasMath(text) ? <TextWithMath text={text} lang="en" /> : <MathText text={text} />;
-}
-
-function MathText({ text }: { text: string }) {
-  return <>{text.split(/(\b[A-Za-z]\b)/).map((part, index) => /^[A-Za-z]$/.test(part) ? <i key={index}>{part}</i> : <span key={index}>{part}</span>)}</>;
-}

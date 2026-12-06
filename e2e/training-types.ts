@@ -3,6 +3,12 @@ import { readFileSync } from 'node:fs';
 import { schemas, trainingNumericSolution, type Question } from '../packages/api-client/src';
 import { checkScreen, expect } from './fixtures';
 import { pick, startSession, finishCheck } from './training';
+import { mathSpeech, segments } from '../apps/web/src/math/math';
+
+/** Имя варианта для чтения экрана: формула \( … \) звучит словами (role="math" с озвучкой), остальное — как набрано. */
+export function optionName(text: string) {
+  return segments(text).map((part) => 'math' in part ? mathSpeech(part.math, 'en') : part.text).join('');
+}
 
 const raw: unknown = JSON.parse(readFileSync(new URL('../api/conformance/question-types.json', import.meta.url), 'utf8'));
 if (!raw || typeof raw !== 'object' || !('answers' in raw) || !Array.isArray(raw.answers)) throw new Error('invalid conformance fixtures');
@@ -37,7 +43,7 @@ export async function chooseAnswer(page: Page, q: Question, partial = false) {
   }
   if (partial) {
     const option = q.groups[0]!.options.find((o) => q.answer.includes(o.id))!;
-    await page.getByRole('checkbox', { name: option.text, exact: true }).click();
+    await page.getByRole('checkbox', { name: optionName(option.text), exact: true }).click();
   } else await pick(page, q);
 }
 
@@ -395,7 +401,7 @@ export async function readingShortcuts(page: Page) {
     if (page.viewportSize()!.width < 900) await textTab.click();
     await text.focus(); await page.keyboard.press(String.fromCharCode(65 + index));
     if (page.viewportSize()!.width < 900) await questionTab.click();
-    await expect(page.getByRole('radio', { name: option.text, exact: true })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('radio', { name: optionName(option.text), exact: true })).toHaveAttribute('aria-checked', 'true');
   }
   if (page.viewportSize()!.width < 900) {
     await questionTab.focus(); await page.keyboard.press('Enter');

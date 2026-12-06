@@ -1500,38 +1500,38 @@
           }
         ],
         "selectCount": 1,
-        "condition": "0 < x < 1",
-        "quantityA": "x²",
-        "quantityB": "√x"
+        "condition": "\\(0 < x < 1\\)",
+        "quantityA": "\\(x^2\\)",
+        "quantityB": "\\(\\sqrt{x}\\)"
       },
       "answer": [
         "B"
       ],
       "explanation": {
         "solution": {
-          "ru": "Для числа между 0 и 1 квадрат его уменьшает, а корень увеличивает: x² < x < √x. Например, x = 0,25: x² = 0,0625, √x = 0,5. Больше величина B.",
-          "en": "For a number between 0 and 1, squaring makes it smaller and the square root makes it larger: x² < x < √x. With x = 0.25: x² = 0.0625, √x = 0.5. Quantity B is greater."
+          "ru": "Для числа между 0 и 1 квадрат его уменьшает, а корень увеличивает: \\(x^2 < x < \\sqrt{x}\\). Например, \\(x = 0{,}25\\): \\(x^2 = 0{,}0625\\), \\(\\sqrt{x} = 0{,}5\\). Больше величина B.",
+          "en": "For a number between 0 and 1, squaring makes it smaller and the square root makes it larger: \\(x^2 < x < \\sqrt{x}\\). With \\(x = 0.25\\): \\(x^2 = 0.0625\\), \\(\\sqrt{x} = 0.5\\). Quantity B is greater."
         },
         "options": [
           {
             "optionId": "A",
             "text": {
-              "ru": "Так было бы при x > 1: там квадрат больше корня. Но условие 0 < x < 1.",
-              "en": "That holds for x > 1, where the square beats the root. Here 0 < x < 1."
+              "ru": "Так было бы при \\(x > 1\\): там квадрат больше корня. Но условие \\(0 < x < 1\\).",
+              "en": "That holds for \\(x > 1\\), where the square beats the root. Here \\(0 < x < 1\\)."
             }
           },
           {
             "optionId": "C",
             "text": {
-              "ru": "Равны они только при x = 0 и x = 1, а условие их исключает.",
-              "en": "They are equal only at x = 0 and x = 1, which the condition rules out."
+              "ru": "Равны они только при \\(x = 0\\) и \\(x = 1\\), а условие их исключает.",
+              "en": "They are equal only at \\(x = 0\\) and \\(x = 1\\), which the condition rules out."
             }
           },
           {
             "optionId": "D",
             "text": {
-              "ru": "Кажется, что ответ зависит от x, но на всём промежутке 0 < x < 1 он один и тот же.",
-              "en": "It seems to depend on x, but the result is the same for every x between 0 and 1."
+              "ru": "Кажется, что ответ зависит от \\(x\\), но на всём промежутке \\(0 < x < 1\\) он один и тот же.",
+              "en": "It seems to depend on \\(x\\), but the result is the same for every \\(x\\) between 0 and 1."
             }
           }
         ]
@@ -1576,8 +1576,8 @@
       ],
       "explanation": {
         "solution": {
-          "ru": "Рост и снижение на 20% не гасят друг друга: 50 × 1,2 = 60, затем 60 × 0,8 = 48. Скидка считается от большей суммы, поэтому 48 < 50.",
-          "en": "A 20% rise and a 20% fall do not cancel: 50 × 1.2 = 60, then 60 × 0.8 = 48. The cut is taken from the larger amount, so 48 < 50."
+          "ru": "Рост и снижение на 20% не гасят друг друга: \\(50 \\times 1{,}2 = 60\\), затем \\(60 \\times 0{,}8 = 48\\). Скидка считается от большей суммы, поэтому \\(48 < 50\\).",
+          "en": "A 20% rise and a 20% fall do not cancel: \\(50 \\times 1.2 = 60\\), then \\(60 \\times 0.8 = 48\\). The cut is taken from the larger amount, so \\(48 < 50\\)."
         },
         "options": [
           {
@@ -1634,8 +1634,8 @@
           }
         ],
         "selectCount": 1,
-        "condition": "n is a positive integer.",
-        "quantityA": "The remainder when n² is divided by 4",
+        "condition": "\\(n\\) is a positive integer.",
+        "quantityA": "The remainder when \\(n^2\\) is divided by 4",
         "quantityB": "1"
       },
       "answer": [
@@ -1643,8 +1643,8 @@
       ],
       "explanation": {
         "solution": {
-          "ru": "Квадрат чётного числа делится на 4 (остаток 0), квадрат нечётного даёт остаток 1. n = 2: 0 < 1; n = 3: 1 = 1. Ответ зависит от n.",
-          "en": "An even square is divisible by 4 (remainder 0); an odd square leaves remainder 1. n = 2 gives 0 < 1; n = 3 gives 1 = 1. The answer depends on n."
+          "ru": "Квадрат чётного числа делится на 4 (остаток 0), квадрат нечётного даёт остаток 1. \\(n = 2\\): \\(0 < 1\\); \\(n = 3\\): \\(1 = 1\\). Ответ зависит от \\(n\\).",
+          "en": "An even square is divisible by 4 (remainder 0); an odd square leaves remainder 1. \\(n = 2\\) gives \\(0 < 1\\); \\(n = 3\\) gives \\(1 = 1\\). The answer depends on \\(n\\)."
         },
         "options": [
           {
@@ -1657,15 +1657,15 @@
           {
             "optionId": "B",
             "text": {
-              "ru": "Верно для чётных n, но для нечётных остаток равен 1.",
-              "en": "True for even n, but odd n leave remainder 1."
+              "ru": "Верно для чётных \\(n\\), но для нечётных остаток равен 1.",
+              "en": "True for even \\(n\\), but odd \\(n\\) leave remainder 1."
             }
           },
           {
             "optionId": "C",
             "text": {
-              "ru": "Верно для нечётных n, но для чётных остаток 0.",
-              "en": "True for odd n, but even n leave remainder 0."
+              "ru": "Верно для нечётных \\(n\\), но для чётных остаток 0.",
+              "en": "True for odd \\(n\\), but even \\(n\\) leave remainder 0."
             }
           }
         ]
@@ -1710,22 +1710,22 @@
       ],
       "explanation": {
         "solution": {
-          "ru": "Длина окружности 2πr = 6π, площадь πr² = 9π. 9π > 6π — больше B.",
-          "en": "The circumference is 2πr = 6π and the area is πr² = 9π. 9π > 6π, so B is greater."
+          "ru": "Длина окружности \\(2\\pi r = 6\\pi\\), площадь \\(\\pi r^2 = 9\\pi\\). \\(9\\pi > 6\\pi\\) — больше B.",
+          "en": "The circumference is \\(2\\pi r = 6\\pi\\) and the area is \\(\\pi r^2 = 9\\pi\\). \\(9\\pi > 6\\pi\\), so B is greater."
         },
         "options": [
           {
             "optionId": "A",
             "text": {
-              "ru": "Было бы так при r < 2: тогда длина окружности больше площади.",
-              "en": "That would be true for r < 2, where the circumference exceeds the area."
+              "ru": "Было бы так при \\(r < 2\\): тогда длина окружности больше площади.",
+              "en": "That would be true for \\(r < 2\\), where the circumference exceeds the area."
             }
           },
           {
             "optionId": "C",
             "text": {
-              "ru": "Равны они только при r = 2.",
-              "en": "They are equal only when r = 2."
+              "ru": "Равны они только при \\(r = 2\\).",
+              "en": "They are equal only when \\(r = 2\\)."
             }
           },
           {
@@ -1768,8 +1768,8 @@
           }
         ],
         "selectCount": 1,
-        "condition": "x < y < 0",
-        "quantityA": "x / y",
+        "condition": "\\(x < y < 0\\)",
+        "quantityA": "\\(\\frac{x}{y}\\)",
         "quantityB": "1"
       },
       "answer": [
@@ -1777,28 +1777,28 @@
       ],
       "explanation": {
         "solution": {
-          "ru": "Оба числа отрицательные, значит x / y положительно. x левее y, поэтому |x| > |y|, и частное больше 1. Например, x = −4, y = −2: x / y = 2.",
-          "en": "Both numbers are negative, so x / y is positive. x lies left of y, so |x| > |y| and the quotient exceeds 1. For example, x = −4, y = −2 gives 2."
+          "ru": "Оба числа отрицательные, значит \\(\\frac{x}{y}\\) положительно. \\(x\\) левее \\(y\\), поэтому \\(|x| > |y|\\), и частное больше 1. Например, \\(x = -4\\), \\(y = -2\\): \\(\\frac{x}{y} = 2\\).",
+          "en": "Both numbers are negative, so \\(\\frac{x}{y}\\) is positive. \\(x\\) lies left of \\(y\\), so \\(|x| > |y|\\) and the quotient exceeds 1. For example, \\(x = -4\\), \\(y = -2\\) gives 2."
         },
         "options": [
           {
             "optionId": "B",
             "text": {
-              "ru": "Так было бы для положительных x < y: тогда x / y < 1. Здесь оба отрицательны, и порядок модулей обратный.",
-              "en": "That holds for positive x < y. With negatives, the order of absolute values flips."
+              "ru": "Так было бы для положительных \\(x < y\\): тогда \\(\\frac{x}{y} < 1\\). Здесь оба отрицательны, и порядок модулей обратный.",
+              "en": "That holds for positive \\(x < y\\). With negatives, the order of absolute values flips."
             }
           },
           {
             "optionId": "C",
             "text": {
-              "ru": "x / y = 1 только при x = y, а условие говорит x < y.",
-              "en": "x / y = 1 needs x = y, but x < y."
+              "ru": "\\(\\frac{x}{y} = 1\\) только при \\(x = y\\), а условие говорит \\(x < y\\).",
+              "en": "\\(\\frac{x}{y} = 1\\) needs \\(x = y\\), but \\(x < y\\)."
             }
           },
           {
             "optionId": "D",
             "text": {
-              "ru": "Кажется, что знаки делают ответ неопределённым, но оба числа всегда отрицательны, и вывод верен при любых таких x и y.",
+              "ru": "Кажется, что знаки делают ответ неопределённым, но оба числа всегда отрицательны, и вывод верен при любых таких \\(x\\) и \\(y\\).",
               "en": "The signs look risky, but both numbers are always negative, so the result holds for every such pair."
             }
           }
@@ -1845,8 +1845,8 @@
       ],
       "explanation": {
         "solution": {
-          "ru": "15% от 40 — это 0,15 × 40 = 6. 40 − 6 = 34.",
-          "en": "15% of 40 is 0.15 × 40 = 6, and 40 − 6 = 34."
+          "ru": "15% от 40 — это \\(0{,}15 \\times 40 = 6\\). \\(40 - 6 = 34\\).",
+          "en": "15% of 40 is \\(0.15 \\times 40 = 6\\), and \\(40 - 6 = 34\\)."
         },
         "options": [
           {
@@ -1866,15 +1866,15 @@
           {
             "optionId": "D",
             "text": {
-              "ru": "Это скидка 10%: 40 − 4.",
-              "en": "This is a 10% discount: 40 − 4."
+              "ru": "Это скидка 10%: \\(40 - 4\\).",
+              "en": "This is a 10% discount: \\(40 - 4\\)."
             }
           },
           {
             "optionId": "E",
             "text": {
-              "ru": "Это цена с наценкой 15%: 40 + 6.",
-              "en": "This is a 15% markup: 40 + 6."
+              "ru": "Это цена с наценкой 15%: \\(40 + 6\\).",
+              "en": "This is a 15% markup: \\(40 + 6\\)."
             }
           }
         ]
@@ -1886,7 +1886,7 @@
       "topic": "exponents-roots",
       "difficulty": "medium",
       "body": {
-        "prompt": "If 2ˣ⁺¹ = 32, what is the value of x?",
+        "prompt": "If \\(2^{x+1} = 32\\), what is the value of \\(x\\)?",
         "groups": [
           {
             "options": [
@@ -1920,29 +1920,29 @@
       ],
       "explanation": {
         "solution": {
-          "ru": "32 = 2⁵, значит x + 1 = 5 и x = 4.",
-          "en": "32 = 2⁵, so x + 1 = 5 and x = 4."
+          "ru": "\\(32 = 2^5\\), значит \\(x + 1 = 5\\) и \\(x = 4\\).",
+          "en": "\\(32 = 2^5\\), so \\(x + 1 = 5\\) and \\(x = 4\\)."
         },
         "options": [
           {
             "optionId": "A",
             "text": {
-              "ru": "Так было бы при 2ˣ⁺¹ = 16.",
-              "en": "That would solve 2ˣ⁺¹ = 16."
+              "ru": "Так было бы при \\(2^{x+1} = 16\\).",
+              "en": "That would solve \\(2^{x+1} = 16\\)."
             }
           },
           {
             "optionId": "C",
             "text": {
-              "ru": "5 — это показатель x + 1, а не сам x.",
-              "en": "5 is the exponent x + 1, not x."
+              "ru": "5 — это показатель \\(x + 1\\), а не сам \\(x\\).",
+              "en": "5 is the exponent \\(x + 1\\), not \\(x\\)."
             }
           },
           {
             "optionId": "D",
             "text": {
-              "ru": "Ошибка в знаке: решили x − 1 = 5.",
-              "en": "A sign slip: this solves x − 1 = 5."
+              "ru": "Ошибка в знаке: решили \\(x - 1 = 5\\).",
+              "en": "A sign slip: this solves \\(x - 1 = 5\\)."
             }
           },
           {
@@ -2002,8 +2002,8 @@
           {
             "optionId": "A",
             "text": {
-              "ru": "Не учли само число 12: 1 + 2 + 3 + 4 + 6 = 16.",
-              "en": "This leaves out 12 itself: 1 + 2 + 3 + 4 + 6 = 16."
+              "ru": "Не учли само число 12: \\(1 + 2 + 3 + 4 + 6 = 16\\).",
+              "en": "This leaves out 12 itself: \\(1 + 2 + 3 + 4 + 6 = 16\\)."
             }
           },
           {
@@ -2023,8 +2023,8 @@
           {
             "optionId": "E",
             "text": {
-              "ru": "Это 1 + 2 + … + 8, а не сумма делителей.",
-              "en": "This is 1 + 2 + … + 8, not the sum of divisors."
+              "ru": "Это \\(1 + 2 + \\ldots + 8\\), а не сумма делителей.",
+              "en": "This is \\(1 + 2 + \\ldots + 8\\), not the sum of divisors."
             }
           }
         ]
@@ -2070,15 +2070,15 @@
       ],
       "explanation": {
         "solution": {
-          "ru": "Гипотенуза — 10. Площадь равна 6 × 8 / 2 = 24 и равна 10 × h / 2, откуда h = 4,8.",
-          "en": "The hypotenuse is 10. The area is 6 × 8 / 2 = 24, which also equals 10 × h / 2, so h = 4.8."
+          "ru": "Гипотенуза — 10. Площадь равна \\(\\frac{6 \\times 8}{2} = 24\\) и равна \\(\\frac{10 \\times h}{2}\\), откуда \\(h = 4{,}8\\).",
+          "en": "The hypotenuse is 10. The area is \\(\\frac{6 \\times 8}{2} = 24\\), which also equals \\(\\frac{10 \\times h}{2}\\), so \\(h = 4.8\\)."
         },
         "options": [
           {
             "optionId": "A",
             "text": {
-              "ru": "Похоже на округление: точно — 48 / 10 = 4,8.",
-              "en": "Looks like rounding; exactly it is 48 / 10 = 4.8."
+              "ru": "Похоже на округление: точно — \\(\\frac{48}{10} = 4{,}8\\).",
+              "en": "Looks like rounding; exactly it is \\(\\frac{48}{10} = 4.8\\)."
             }
           },
           {
@@ -2111,29 +2111,29 @@
       "topic": "inequalities",
       "difficulty": "medium",
       "body": {
-        "prompt": "Which of the following describes all solutions of 3 − 2x > 11?",
+        "prompt": "Which of the following describes all solutions of \\(3 - 2x > 11\\)?",
         "groups": [
           {
             "options": [
               {
                 "id": "A",
-                "text": "x > 4"
+                "text": "\\(x > 4\\)"
               },
               {
                 "id": "B",
-                "text": "x > −4"
+                "text": "\\(x > -4\\)"
               },
               {
                 "id": "C",
-                "text": "x < 4"
+                "text": "\\(x < 4\\)"
               },
               {
                 "id": "D",
-                "text": "x < −4"
+                "text": "\\(x < -4\\)"
               },
               {
                 "id": "E",
-                "text": "x < −7"
+                "text": "\\(x < -7\\)"
               }
             ]
           }
@@ -2145,8 +2145,8 @@
       ],
       "explanation": {
         "solution": {
-          "ru": "3 − 2x > 11 → −2x > 8. При делении на −2 знак неравенства меняется: x < −4.",
-          "en": "3 − 2x > 11 gives −2x > 8. Dividing by −2 flips the sign: x < −4."
+          "ru": "\\(3 - 2x > 11\\), отсюда \\(-2x > 8\\). При делении на \\(-2\\) знак неравенства меняется: \\(x < -4\\).",
+          "en": "\\(3 - 2x > 11\\) gives \\(-2x > 8\\). Dividing by \\(-2\\) flips the sign: \\(x < -4\\)."
         },
         "options": [
           {
@@ -2173,8 +2173,8 @@
           {
             "optionId": "E",
             "text": {
-              "ru": "Похоже на (11 + 3) / 2 = 7: перепутан знак у 3.",
-              "en": "Looks like (11 + 3) / 2 = 7: the sign of 3 was mixed up."
+              "ru": "Похоже на \\(\\frac{11 + 3}{2} = 7\\): перепутан знак у 3.",
+              "en": "Looks like \\(\\frac{11 + 3}{2} = 7\\): the sign of 3 was mixed up."
             }
           }
         ]
@@ -2364,8 +2364,8 @@
       ],
       "explanation": {
         "solution": {
-          "ru": "Разности по дням: 18 − 12 = 6, 24 − 20 = 4, 30 − 28 = 2. Подходит только понедельник.",
-          "en": "The daily differences are 18 − 12 = 6, 24 − 20 = 4, and 30 − 28 = 2. Only Monday qualifies."
+          "ru": "Разности по дням: \\(18 - 12 = 6\\), \\(24 - 20 = 4\\), \\(30 - 28 = 2\\). Подходит только понедельник.",
+          "en": "The daily differences are \\(18 - 12 = 6\\), \\(24 - 20 = 4\\), and \\(30 - 28 = 2\\). Only Monday qualifies."
         },
         "options": [
           {
@@ -2547,8 +2547,8 @@
       "answer": [],
       "explanation": {
         "solution": {
-          "ru": "Длина одного отрезка равна 14 / 4 = 3,5 м.",
-          "en": "Each piece is 14 / 4 = 3.5 meters long."
+          "ru": "Длина одного отрезка равна \\(\\frac{14}{4} = 3{,}5\\) м.",
+          "en": "Each piece is \\(\\frac{14}{4} = 3.5\\) meters long."
         },
         "options": []
       },
@@ -2573,8 +2573,8 @@
       "answer": [],
       "explanation": {
         "solution": {
-          "ru": "7 / 8 = 0,875. До сотых это 0,88: третий знак после запятой равен 5.",
-          "en": "7 / 8 = 0.875. The third decimal digit is 5, so the value rounded to the nearest hundredth is 0.88."
+          "ru": "\\(\\frac{7}{8} = 0{,}875\\). До сотых это 0,88: третий знак после запятой равен 5.",
+          "en": "\\(\\frac{7}{8} = 0.875\\). The third decimal digit is 5, so the value rounded to the nearest hundredth is 0.88."
         },
         "options": []
       },
@@ -2598,8 +2598,8 @@
       "answer": [],
       "explanation": {
         "solution": {
-          "ru": "Сумма равна 6 + 10 + 14 + 18 = 48 заказов.",
-          "en": "The total is 6 + 10 + 14 + 18 = 48 orders."
+          "ru": "Сумма равна \\(6 + 10 + 14 + 18 = 48\\) заказов.",
+          "en": "The total is \\(6 + 10 + 14 + 18 = 48\\) orders."
         },
         "options": []
       },
@@ -2624,8 +2624,8 @@
       "answer": [],
       "explanation": {
         "solution": {
-          "ru": "Всего 6 бусин, из них 3 синие. Доля равна 3/6 = 1/2; сокращать дробь для ответа не обязательно.",
-          "en": "There are 6 beads, of which 3 are blue. The fraction is 3/6 = 1/2; an equivalent unreduced fraction is also correct."
+          "ru": "Всего 6 бусин, из них 3 синие. Доля равна \\(\\frac{3}{6} = \\frac{1}{2}\\); сокращать дробь для ответа не обязательно.",
+          "en": "There are 6 beads, of which 3 are blue. The fraction is \\(\\frac{3}{6} = \\frac{1}{2}\\); an equivalent unreduced fraction is also correct."
         },
         "options": []
       },
@@ -2650,8 +2650,8 @@
       "answer": [],
       "explanation": {
         "solution": {
-          "ru": "Искомая доля равна 15/45 = 1/3.",
-          "en": "The required fraction is 15/45 = 1/3."
+          "ru": "Искомая доля равна \\(\\frac{15}{45} = \\frac{1}{3}\\).",
+          "en": "The required fraction is \\(\\frac{15}{45} = \\frac{1}{3}\\)."
         },
         "options": []
       },
@@ -2666,7 +2666,7 @@
       "topic": "numeric-values",
       "difficulty": "hard",
       "body": {
-        "prompt": "What is the exact value of 1/4 minus 5/8? Enter a fraction.",
+        "prompt": "What is the exact value of \\(\\frac{1}{4} - \\frac{5}{8}\\)? Enter a fraction.",
         "groups": [],
         "selectCount": 0,
         "numericEntry": {
@@ -2676,8 +2676,8 @@
       "answer": [],
       "explanation": {
         "solution": {
-          "ru": "1/4 = 2/8, поэтому 2/8 − 5/8 = −3/8.",
-          "en": "Since 1/4 = 2/8, the difference is 2/8 − 5/8 = −3/8."
+          "ru": "\\(\\frac{1}{4} = \\frac{2}{8}\\), поэтому \\(\\frac{2}{8} - \\frac{5}{8} = -\\frac{3}{8}\\).",
+          "en": "Since \\(\\frac{1}{4} = \\frac{2}{8}\\), the difference is \\(\\frac{2}{8} - \\frac{5}{8} = -\\frac{3}{8}\\)."
         },
         "options": []
       },
@@ -2868,8 +2868,8 @@
       ],
       "explanation": {
         "solution": {
-          "ru": "Заказов стало на 18 − 6 = 12 больше. Относительно исходных 6 это 12 / 6 × 100% = 200%.",
-          "en": "Orders increased by 18 − 6 = 12. Relative to the original 6, this is 12 / 6 × 100% = 200%."
+          "ru": "Заказов стало на \\(18 - 6 = 12\\) больше. Относительно исходных 6 это \\(\\frac{12}{6} \\times 100\\% = 200\\%\\).",
+          "en": "Orders increased by \\(18 - 6 = 12\\). Relative to the original 6, this is \\(\\frac{12}{6} \\times 100\\% = 200\\%\\)."
         },
         "options": [
           {

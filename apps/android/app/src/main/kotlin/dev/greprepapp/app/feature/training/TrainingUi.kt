@@ -62,7 +62,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
@@ -129,19 +128,6 @@ fun Question.typeLabel(): String {
 }
 
 fun LocalizedText.pick(english: Boolean): String = if (english) en else ru
-
-/** Отдельные латинские переменные курсивом; слова условия и числа остаются прямыми. */
-internal fun mathText(value: String): AnnotatedString =
-    buildAnnotatedString {
-        append(value)
-        Regex("(?<![A-Za-z])[A-Za-z](?![A-Za-z])").findAll(value).forEach {
-            addStyle(
-                SpanStyle(fontStyle = FontStyle.Italic, fontFamily = dev.greprepapp.design.MathFamily),
-                it.range.first,
-                it.range.last + 1,
-            )
-        }
-    }
 
 /** Как вариант отмечен на экране. */
 enum class OptionMark { None, Selected, Correct, Wrong }

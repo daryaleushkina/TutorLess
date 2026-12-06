@@ -572,17 +572,6 @@ internal fun PlainPrompt(question: Question) {
         color = Gp.colors.text,
         english = true,
         tag = "question.prompt",
-        // Старые задания Quant без разметки — прежний курсив одиночных букв до перевода примеров (#23).
-        fallback = {
-            if (question.section ==
-                dev.greprepapp.api.models.Section.QUANT
-            ) {
-                mathText(it)
-            } else {
-                androidx.compose.ui.text
-                    .AnnotatedString(it)
-            }
-        },
     )
 }
 
@@ -603,7 +592,6 @@ fun Quantities(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
                 tag = "question.condition",
-                fallback = ::mathText,
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(GpSpace.s12)) {
@@ -632,7 +620,6 @@ private fun Quantity(
                 color = Gp.colors.text,
                 english = true,
                 textAlign = TextAlign.Center,
-                fallback = ::mathText,
             )
         }
     }

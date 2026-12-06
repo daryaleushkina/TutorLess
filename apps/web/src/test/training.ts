@@ -28,7 +28,7 @@ export function questionFixture(type: import('@greprep/api-client').QuestionType
     groups: Array.from({ length: blanks }, (_, index) => ({ options: ['A', 'B', 'C'].map((letter) => ({ id: blanks === 1 ? letter : `${letter}${index}`, text: `${letter} word ${index}` })) })),
     selectCount: type === 'sentence_equivalence' ? 2 : 1,
     answer: type === 'sentence_equivalence' ? ['A', 'C'] : Array.from({ length: blanks }, (_, index) => blanks === 1 ? 'A' : `A${index}`),
-    ...(type === 'quantitative_comparison' && { condition: '0 < x < 1', quantityA: 'x', quantityB: 'x²' }),
+    ...(type === 'quantitative_comparison' && { condition: '\\(0 < x < 1\\)', quantityA: '\\(x\\)', quantityB: '\\(x^2\\)' }),
     explanation: { solution: { ru: '*Слово* помогает.', en: '*Word* helps.' }, options: [{ optionId: blanks === 1 ? 'B' : 'B0', text: { ru: 'Неверный выбор.', en: 'Wrong choice.' } }] },
   });
 }
