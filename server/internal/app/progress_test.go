@@ -500,7 +500,17 @@ func calendarDays(t *testing.T, r resp) []int {
 	}
 	var out []int
 	for _, d := range r.body["days"].([]any) {
-		out = append(out, num(d))
+		out = append(out, num(d.(map[string]any)["day"]))
+	}
+	return out
+}
+
+// calendarMinutes — минуты по дням календаря в порядке days.
+func calendarMinutes(t *testing.T, r resp) []int {
+	t.Helper()
+	var out []int
+	for _, d := range r.body["days"].([]any) {
+		out = append(out, num(d.(map[string]any)["minutes"]))
 	}
 	return out
 }
@@ -558,8 +568,14 @@ func TestProgressCalendar(t *testing.T) {
 	if days := calendarDays(t, r); !sameInts(days, []int{1, 4, 5, 10, 30}) || num(r.body["minutes"]) != 7 || r.body["month"] != "2026-11" || r.body["firstMonth"] != "2026-10" {
 		t.Fatalf("Tokyo November: want days 1 4 5 10 30, 7 minutes (120+30+30+210+60 s), first 2026-10: %s", r.raw)
 	}
+	// Минуты дня — те же правила с окном в местные сутки: 1-е — две минуты после полуночи, 4-е — 30 секунд,
+	// 5-е — 0 (старт до полуночи, ответ после — время до первого ответа из чужих суток не берётся), 10-е — лимит
+	// 210 секунд, 30-е — минута. Сумма дней может быть меньше месяца: округление и края суток.
+	if minutes := calendarMinutes(t, r); !sameInts(minutes, []int{2, 0, 0, 3, 1}) {
+		t.Fatalf("Tokyo November day minutes: want 2 0 0 3 1: %s", r.raw)
+	}
 	r = calendar(t, e, token, "Asia/Tokyo", "2026-10")
-	if days := calendarDays(t, r); !sameInts(days, []int{1, 31}) || num(r.body["minutes"]) != 2 {
+	if days := calendarDays(t, r); !sameInts(days, []int{1, 31}) || num(r.body["minutes"]) != 2 || !sameInts(calendarMinutes(t, r), []int{1, 1}) {
 		t.Fatalf("Tokyo October: %s", r.raw)
 	}
 	r = calendar(t, e, token, "UTC", "2026-11")
@@ -575,6 +591,26 @@ func TestProgressCalendar(t *testing.T) {
 		if r := calendar(t, e, token, "Asia/Tokyo", month); len(calendarDays(t, r)) != 0 || num(r.body["minutes"]) != 0 || r.body["firstMonth"] != "2026-10" {
 			t.Fatalf("month %s: %s", month, r.raw)
 		}
+	}
+}
+
+// Лимит «Проверки» кончился до полуночи, а интервал ответа идёт через неё: учтённая часть интервала — та, что до
+// конца лимита, поэтому новым суткам не достаётся ничего, хотя по часам ответ уже в них.
+func TestProgressCalendarDayLimitAcrossMidnight(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	e.seed(t)
+	token, user := e.devSignIn(t, "progress-calendar-day-limit", "")
+	verbal := e.questionIDs(t, "contrast-signals", "text_completion")
+	at := func(day, hour, minute int) time.Time { return time.Date(2026, 8, day, hour, minute, 0, 0, time.UTC) }
+	// Лимит 120 секунд со старта 23:58: ответ в 23:59 — минута, ответ в 00:02 — остаток лимита 60 секунд, весь до
+	// полуночи. Месяц — 120 секунд, 9-е — 60, 10-е — 0.
+	e.insertTraining(t, fixtureTraining{user: user, section: "verbal", mode: "check", limit: new(120), started: at(9, 23, 58), items: []fixtureItem{
+		{question: verbal[0], at: new(at(9, 23, 59))}, {question: verbal[1], at: new(at(10, 0, 2))},
+	}})
+	r := calendar(t, e, token, "UTC", "2026-08")
+	if days := calendarDays(t, r); !sameInts(days, []int{9, 10}) || !sameInts(calendarMinutes(t, r), []int{1, 0}) || num(r.body["minutes"]) != 2 {
+		t.Fatalf("want days 9 10 with 1 and 0 minutes, month 2: %s", r.raw)
 	}
 }
 

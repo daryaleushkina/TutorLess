@@ -27,9 +27,9 @@ const PROGRESS: Progress = {
 };
 const EMPTY: Progress = { sections: PROGRESS.sections.map((section) => ({ ...section, ...none, before: none, weeks: weekly(Array(8).fill(null)) })), types: [], weakTopic: null };
 const MONTHS: Record<string, ProgressCalendar> = {
-  '2026-12': { month: '2026-12', days: [1, 3, 4], minutes: 400, firstMonth: '2026-10' },
-  '2026-11': { month: '2026-11', days: [2, 9, 16, 23, 30], minutes: 135, firstMonth: '2026-10' },
-  '2026-10': { month: '2026-10', days: [12, 13], minutes: 45, firstMonth: '2026-10' },
+  '2026-12': { month: '2026-12', days: [{ day: 1, minutes: 10 }, { day: 3, minutes: 300 }, { day: 4, minutes: 30 }], minutes: 400, firstMonth: '2026-10' },
+  '2026-11': { month: '2026-11', days: [2, 9, 16, 23, 30].map((day) => ({ day, minutes: 27 })), minutes: 135, firstMonth: '2026-10' },
+  '2026-10': { month: '2026-10', days: [{ day: 12, minutes: 20 }, { day: 13, minutes: 25 }], minutes: 45, firstMonth: '2026-10' },
 };
 const id = (n: number) => `00000000-0000-4000-8000-00000000020${n}`;
 const HISTORY: TrainingHistory = { next: null, items: [
@@ -129,6 +129,19 @@ test('нет слабой темы — нет и блока', async () => {
   expect(screen.getByRole('link', { name: 'Потренировать' }).elements()).toHaveLength(0);
 });
 
+/** Контраст двух цветов getComputedStyle (rgb/rgba) по WCAG. */
+function contrast(a: string, b: string): number {
+  const luminance = (color: string) => {
+    const [r, g, bl] = color.match(/[\d.]+/g)!.slice(0, 3).map((part) => {
+      const c = Number(part) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    }) as [number, number, number];
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (high + 0.05) / (low + 0.05);
+}
+
 describe('календарь', () => {
   test('назад — до месяца первого ответа, вперёд — до текущего; смена месяца объявляется', async () => {
     const server = fakeServer(handlers());
@@ -167,9 +180,44 @@ describe('календарь', () => {
     const cells = month.getByRole('cell');
     // Декабрь 2026 начинается во вторник: первая клетка пустая.
     expect(cells.nth(0).element().textContent).toBe('');
-    await expect.element(cells.nth(1)).toHaveTextContent('1, занимались');
+    // Оттенок по минутам дня, и диктор слышит то же, что видно по оттенку и подписи под месяцем.
+    await expect.element(cells.nth(1)).toHaveTextContent('1, занимались, меньше 15 мин');
     await expect.element(cells.nth(2)).toHaveTextContent('2');
+    await expect.element(cells.nth(3)).toHaveTextContent('3, занимались, больше 45 мин');
+    expect(cells.nth(1).element().querySelector('[data-level]')?.getAttribute('data-level')).toBe('1');
+    expect(cells.nth(2).element().querySelector('[data-level]')).toBeNull();
+    expect(cells.nth(3).element().querySelector('[data-level]')?.getAttribute('data-level')).toBe('3');
+    await expect.element(screen.getByText('15–45', { exact: true })).toBeVisible();
     await expect.element(cells.nth(4)).toHaveAttribute('aria-current', 'date');
+  });
+
+  test('ступени видны: три разных цвета и размера, светлый к клетке не меньше 3 : 1, подпись такая же — в обеих темах', async () => {
+    fakeServer(handlers());
+    const { screen } = await renderApp({ path: '/progress' });
+    const cells = screen.getByRole('table', { name: 'Дни с занятиями: 1, 3 и 4 декабря' }).getByRole('cell');
+    await expect.element(cells.nth(1)).toHaveTextContent('1, занимались, меньше 15 мин');
+    // Ступень — квадрат ::after внутри клетки: его цвет и доля ширины клетки; у пустой клетки — только её фон.
+    const mark = (element: Element) => { const after = getComputedStyle(element, '::after');
+      return { color: after.backgroundColor, share: Number.parseFloat(after.width) / element.getBoundingClientRect().width }; };
+    const cell = (index: number) => cells.nth(index).element().firstElementChild!;
+    const day = (index: number) => mark(cell(index)).color;
+    const swatch = (label: string) => mark(screen.getByText(label, { exact: true }).element().querySelector('[data-level]')!);
+    try {
+      for (const theme of ['light', 'dark']) {
+        document.documentElement.dataset.theme = theme;
+        // 1-е — меньше 15 минут, 4-е — 15–45, 3-е — больше 45, 2-е — без занятий.
+        const [light, medium, dark] = [day(1), day(4), day(3)];
+        const empty = getComputedStyle(cell(2)).backgroundColor;
+        expect(new Set([light, medium, dark, empty]).size, theme).toBe(4);
+        expect(contrast(light, getComputedStyle(cell(1)).backgroundColor), theme).toBeGreaterThanOrEqual(3);
+        // Второй признак, кроме цвета: доля заливки растёт со ступенью — и в клетках, и в подписи.
+        const shares = [1, 4, 3].map((index) => mark(cell(index)).share);
+        expect(shares[0]! < shares[1]! && shares[1]! < shares[2]!, `${theme}: ${shares}`).toBe(true);
+        const legend = [swatch('меньше 15'), swatch('15–45'), swatch('больше 45 мин')];
+        expect(legend.map((entry) => entry.color), theme).toEqual([light, medium, dark]);
+        expect(legend[0]!.share < legend[1]!.share && legend[1]!.share < legend[2]!.share, theme).toBe(true);
+      }
+    } finally { delete document.documentElement.dataset.theme; }
   });
 
   test('месяц не загрузился — сообщение и повтор внутри карточки, остальной экран на месте', async () => {
@@ -296,8 +344,13 @@ describe('пусто, загрузка, ошибка', () => {
     fakeServer(handlers({ 'GET /api/history': () => { if (fail) throw new TypeError('network'); return json(HISTORY); } }));
     const { screen } = await renderApp({ path: '/progress' });
     await expect.element(screen.getByText('Прогресс загрузится, когда сеть вернётся.')).toBeVisible();
-    fail = false;
-    await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+    // Сеть «возвращается» нажатием кнопки, а не раньше (#56): запрос сам повторяется до трёх раз, в тестах без паузы,
+    // и на медленном раннере повтор успевал первым — экран загружался, кнопка пропадала до нажатия. Слушатель на самой
+    // кнопке срабатывает раньше обработчика React на корне, поэтому повтор из кнопки уже получает ответ.
+    const retry = screen.getByRole('button', { name: 'Попробовать снова' });
+    await expect.element(retry).toBeVisible();
+    retry.element().addEventListener('click', () => { fail = false; }, { once: true });
+    await retry.click();
     await expect.element(screen.getByRole('region', { name: 'История' })).toBeVisible();
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { trainingOptions } from '../test/training';
-import { available, defaultForm, formOf, initialBuilder, minutes, presetsOf, requestOf, toggleTopic, topicsOf, updateOptions } from './builder';
+import { available, defaultForm, formOf, initialBuilder, minutes, presetsOf, requestOf, restoreBuilder, toggleTopic, topicsOf, updateOptions } from './builder';
 
 const options = trainingOptions();
 describe('конструктор — поведение Android', () => {
@@ -40,6 +40,32 @@ describe('конструктор — поведение Android', () => {
     expect(initialBuilder(withLast)).toMatchObject({ preset: 0, form: { type: 'multiple_choice', countText: '7', topicIds: ['cause'], difficulty: 'hard' } });
     expect(initialBuilder(withLast, 'verbal', 'sentence_equivalence')).toMatchObject({ preset: undefined, form: { type: 'sentence_equivalence' } });
     expect(requestOf(initialBuilder(withLast), 'gre')).toEqual(withLast.presets[0]?.request);
+  });
+  test('без адреса — то же, что карточка главной: прошлый набор, если он доступен, иначе первый тип с заданиями', () => {
+    // Первый тип каталога без заданий: умолчание — первый тип, по которому есть что начать, как homeStart.
+    const firstEmpty = trainingOptions({ presets: [], types: options.types.map((type, index) => index === 0 ? { ...type, topics: type.topics.map((topic) => ({ ...topic, available: { easy: 0, medium: 0, hard: 0 } })) } : type) });
+    expect(initialBuilder(firstEmpty).form).toMatchObject({ section: 'verbal', type: 'sentence_equivalence' });
+    const quantOnly = trainingOptions({ presets: [], types: options.types.map((type) => type.section === 'verbal' ? { ...type, topics: [] } : type) });
+    expect(initialBuilder(quantOnly).form).toMatchObject({ section: 'quant', type: options.types.find((type) => type.section === 'quant')!.questionType });
+    // Прошлый набор, типов которого больше нет среди доступных, главная не предлагает — и конструктор тоже.
+    const lastGone = trainingOptions({ presets: [{ kind: 'last', request: { exam: 'gre', section: 'verbal', questionTypes: ['text_completion'], count: 5, mode: 'check' } }],
+      types: firstEmpty.types });
+    expect(initialBuilder(lastGone)).toMatchObject({ preset: undefined, form: { section: 'verbal', type: 'sentence_equivalence', mode: 'practice' } });
+  });
+  test('брошенная форма вкладки живёт, пока не началась новая тренировка: потом «Настроить» открывает новый прошлый набор', () => {
+    const last = (questionType: 'text_completion' | 'multiple_choice', section: 'verbal' | 'quant') =>
+      trainingOptions({ presets: [{ kind: 'last', request: { exam: 'gre', section, questionTypes: [questionType], count: 5, mode: 'practice' } }] });
+    const before = last('text_completion', 'verbal');
+    const draft = { ...initialBuilder(before), form: { ...initialBuilder(before).form, countText: '7' }, preset: undefined };
+    // Каталог тот же (перезапрос без новой тренировки) — правки формы на месте.
+    expect(restoreBuilder(draft, last('text_completion', 'verbal')).form.countText).toBe('7');
+    // С карточки главной началась другая тренировка — прошлый набор сервера другой, форма открывается заново.
+    expect(restoreBuilder(draft, last('multiple_choice', 'quant'))).toMatchObject({ preset: 0, form: { section: 'quant', type: 'multiple_choice', countText: '5' } });
+    // Первая тренировка вообще: прошлого набора не было, теперь есть.
+    const first = initialBuilder(trainingOptions({ presets: [] }));
+    expect(restoreBuilder(first, before)).toMatchObject({ preset: 0, form: { type: 'text_completion', countText: '5' } });
+    // Явный выбор из адреса («Потренировать») переживает сброс.
+    expect(restoreBuilder(draft, last('multiple_choice', 'quant'), 'verbal', 'sentence_equivalence').form).toMatchObject({ section: 'verbal', type: 'sentence_equivalence' });
   });
   test('тема из «Прогресса» выбирается одна; темы нет у выбранного типа — молча все темы', () => {
     const withLast = trainingOptions({ presets: [{ kind: 'last', request: { exam: 'gre', section: 'quant', questionTypes: ['multiple_choice'], count: 7, mode: 'practice' } }] });

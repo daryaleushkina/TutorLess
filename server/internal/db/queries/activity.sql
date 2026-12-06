@@ -1,6 +1,7 @@
 -- Дни и время занятий в окне [window_start, window_end): неделя главной и месяц «Прогресса» считаются
 -- одним запросом, чтобы правила WeekStats.minutes не разошлись. day_starts — начала местных суток окна по
--- порядку; номер суток ответа — width_bucket, то есть 1 для первых суток окна.
+-- порядку; номер суток ответа — width_bucket, то есть 1 для первых суток окна. day_minutes — минуты каждых
+-- суток из days, в том же порядке.
 -- Предыдущий ответ и израсходованный лимит читаются до фильтра окна: иначе начало окна обнуляет сессию.
 -- name: GetActivity :one
 WITH intervals AS (
@@ -27,13 +28,31 @@ WITH intervals AS (
     PARTITION BY id ORDER BY answered_at, position ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
   ), 0) AS spent_before
   FROM activity
+), windowed AS (
+  -- Сутки ответа (номер width_bucket, 1 — первые сутки окна) и их начало: минуты дня считаются теми же
+  -- правилами, только окно — эти местные сутки (CalendarDay.minutes).
+  SELECT *, (sqlc.arg(day_starts)::timestamptz[])[width_bucket(answered_at, sqlc.arg(day_starts)::timestamptz[])] AS day_start,
+    width_bucket(answered_at, sqlc.arg(day_starts)::timestamptz[]) AS day
+  FROM consumption
+  WHERE answered_at >= sqlc.arg(window_start)::timestamptz
+), daily AS (
+  SELECT *, CASE WHEN previous_answer IS NULL AND started_at < day_start THEN 0
+      ELSE greatest(0, least(sqlc.arg(max_gap_seconds)::integer,
+        extract(epoch FROM answered_at - greatest(coalesce(previous_answer, started_at), day_start))))
+    END AS day_seconds
+  FROM windowed
+), counted AS (
+  -- active_seconds - window_seconds — расход текущего интервала до окна; он тоже уменьшает остаток лимита.
+  SELECT day,
+    greatest(0, least(window_seconds,
+      coalesce(time_limit_seconds - spent_before - (active_seconds - window_seconds), window_seconds))) AS seconds,
+    greatest(0, least(day_seconds,
+      coalesce(time_limit_seconds - spent_before - (active_seconds - day_seconds), day_seconds))) AS day_seconds
+  FROM daily
+), per_day AS (
+  SELECT day, floor(sum(day_seconds) / 60)::integer AS minutes FROM counted GROUP BY day
 )
--- active_seconds - window_seconds — расход текущего интервала до окна; он тоже уменьшает остаток лимита.
-SELECT coalesce(array_agg(DISTINCT width_bucket(answered_at, sqlc.arg(day_starts)::timestamptz[])
-         ORDER BY width_bucket(answered_at, sqlc.arg(day_starts)::timestamptz[])), '{}')::integer[] AS days,
-       count(*)::integer AS answers,
-       floor(coalesce(sum(greatest(0, least(window_seconds,
-         coalesce(time_limit_seconds - spent_before - (active_seconds - window_seconds), window_seconds)
-       ))), 0) / 60)::integer AS minutes
-FROM consumption
-WHERE answered_at >= sqlc.arg(window_start)::timestamptz;
+SELECT coalesce((SELECT array_agg(day ORDER BY day) FROM per_day), '{}')::integer[] AS days,
+       coalesce((SELECT array_agg(minutes ORDER BY day) FROM per_day), '{}')::integer[] AS day_minutes,
+       (SELECT count(*) FROM counted)::integer AS answers,
+       (SELECT floor(coalesce(sum(seconds), 0) / 60) FROM counted)::integer AS minutes;

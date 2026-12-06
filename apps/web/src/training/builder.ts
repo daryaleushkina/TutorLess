@@ -25,15 +25,47 @@ export function formOf(request: TrainingRequest, options: TrainingOptions): Buil
   return { ...defaultForm(options, request.section, request.questionTypes[0]),
     countText: String(request.count), mode: request.mode, mixed: request.questionTypes.length > 1, topicIds: request.topicIds?.length ? request.topicIds : undefined, difficulty: request.questionTypes.length > 1 ? undefined : request.difficulty };
 }
+/** Типы, по которым есть что начать, в порядке каталога: первый из них предлагают и главная, и конструктор. */
+export function startableTypes(options: TrainingOptions) {
+  return options.types.filter((type) => type.topics.some((topic) => topic.available.easy + topic.available.medium + topic.available.hard > 0));
+}
+export function availableFor(options: TrainingOptions, request: TrainingRequest): number {
+  return options.types.filter((type) => type.section === request.section && request.questionTypes.includes(type.questionType)).flatMap((type) => type.topics)
+    .filter((topic) => !request.topicIds?.length || request.topicIds.includes(topic.id))
+    .reduce((sum, topic) => sum + (request.difficulty ? topic.available[request.difficulty] : topic.available.easy + topic.available.medium + topic.available.hard), 0);
+}
+/** Прошлый набор можно повторить: все его типы есть среди доступных в его разделе и под его фильтры есть задания. */
+export function repeatable(options: TrainingOptions, request: TrainingRequest): boolean {
+  const types = startableTypes(options);
+  return request.questionTypes.every((type) => types.some((entry) => entry.questionType === type && entry.section === request.section)) && availableFor(options, request) > 0;
+}
+/**
+ * Без раздела в адресе конструктор открывает то же, что карточка главной (homeStart): прошлый набор, если его можно
+ * повторить, иначе первый тип с заданиями. Главная поэтому не передаёт раздел и тип: её /api/home мог ещё не
+ * узнать о только что начатой тренировке, а каталог конструктора всегда свежий. Раздел в адресе — явный выбор
+ * («Потренировать» из «Прогресса»): прошлый набор его не перебивает.
+ */
 export function initialBuilder(options: TrainingOptions, section?: BuilderForm['section'], type?: QuestionType, topic?: string): BuilderState {
-  const preset = section ? -1 : presetsOf(options).findIndex((p) => p.kind === 'last');
-  const last = presetsOf(options)[preset];
+  const presets = presetsOf(options);
+  const preset = section ? -1 : presets.findIndex((p) => p.kind === 'last' && repeatable(options, p.request));
+  const last = presets[preset];
   if (last) return { options, form: formOf(last.request, options), preset };
-  const form = defaultForm(options, section ?? options.types[0]?.section ?? 'verbal', type);
+  const first = section ? undefined : startableTypes(options)[0];
+  const form = defaultForm(options, section ?? first?.section ?? options.types[0]?.section ?? 'verbal', type ?? first?.questionType);
   // «Потренировать» из «Прогресса» выбирает одну тему. Темы нет у выбранного типа (сняли с публикации, другой тип) —
   // молча открываем все темы: человек всё равно может начать.
   const known = entryOf(options, form.section, form.type)?.topics.some((entry) => entry.id === topic) ?? false;
   return { options, form: known && topic ? { ...form, topicIds: [topic] } : form, preset: undefined };
+}
+const lastRequest = (options: TrainingOptions) => JSON.stringify(presetsOf(options).find((p) => p.kind === 'last')?.request ?? null);
+/**
+ * Форма из черновика вкладки (ушли на другую вкладку и вернулись) годится, пока сервер не узнал о новой тренировке.
+ * Началась новая — с карточки главной, из истории, на другом устройстве — прошлый набор уже другой, и «Настроить»
+ * открывает его, а не брошенную раньше форму; явный выбор из адреса при этом сохраняется.
+ */
+export function restoreBuilder(saved: BuilderState, options: TrainingOptions, section?: BuilderForm['section'], type?: QuestionType, topic?: string): BuilderState {
+  if (lastRequest(saved.options) !== lastRequest(options)) return initialBuilder(options, section, type, topic);
+  return updateOptions(saved, options);
 }
 /** Каталог обновляется независимо от формы: убираем только выбор, которого больше нет. */
 export function updateOptions(state: BuilderState, options: TrainingOptions): BuilderState {

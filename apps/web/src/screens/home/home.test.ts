@@ -1,11 +1,12 @@
 import { expect, test } from 'vitest';
 import { trainingOptions, trainingSession } from '../../test/training';
 import { storedTraining } from '../../training/model';
-import { availableFor, homeActive, homeSections, homeStart } from './home';
+import { availableFor, startableTypes } from '../../training/builder';
+import { homeActive, homeStart } from './home';
 
 test('пустые типы не считаются доступными; первый набор ограничен каталогом', () => {
   const options = trainingOptions();
-  expect(homeSections(options).length).toBeGreaterThan(0);
+  expect(startableTypes(options).length).toBeGreaterThan(0);
   expect(homeStart({ ...options, types: [] }, 'toefl', null)).toBeUndefined();
   expect(homeStart(options, 'gre', null)?.request).toMatchObject({ exam: 'gre', count: 10, mode: 'practice' });
   expect(homeStart({ ...options, maxQuestions: 2 }, 'toefl', null)?.request).toMatchObject({ exam: 'toefl', count: 2 });

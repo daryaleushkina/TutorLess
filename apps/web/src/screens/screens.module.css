@@ -142,12 +142,24 @@ li + li .wordsRow { border-top: var(--size-hairline) solid var(--color-line); }
 .progressMonth th { padding: 0; font: var(--font-caption); font-weight: var(--font-weight-semibold); color: var(--color-text-3); text-align: center; }
 .progressMonth td { padding: 0; }
 .progressDay { display: block; aspect-ratio: 1; border-radius: calc(var(--radius-s) / 2); background: var(--color-surface-2); }
-/* День с занятиями — тихой заливкой цвета текста (к пустой клетке не меньше 3 : 1); пропуски не отмечаются. */
-.progressDay[data-practiced] { background: var(--color-text-3); }
+/* День с занятиями — квадрат цвета текста внутри клетки: чем дольше занимались, тем он темнее и больше (решения Даши
+   06.12.2026). Соседние оттенки токенов текста различаются меньше 3 : 1, поэтому размер — второй признак, чтобы
+   ступень читалась и без цвета; самый светлый оттенок к клетке не меньше 3 : 1. Отступ — доля клетки, а не токен:
+   клетка растягивается по ширине, и пропорция должна сохраниться. Пропуски не отмечаются. */
+.progressDay[data-level] { position: relative; }
+.progressDay[data-level]::after { content: ''; position: absolute; border-radius: inherit; }
+.progressDay[data-level='1']::after { inset: 30%; background: var(--color-text-3); }
+.progressDay[data-level='2']::after { inset: 15%; background: var(--color-text-2); }
+.progressDay[data-level='3']::after { inset: 0; background: var(--color-text); }
 .progressDay[data-future] { background: none; box-shadow: inset 0 0 0 var(--size-hairline) var(--color-line); }
 .progressDay[data-blank] { background: none; }
 [aria-current='date'] > .progressDay { box-shadow: 0 0 0 calc(var(--size-hairline) * 2) var(--color-surface), 0 0 0 calc(var(--size-hairline) * 4) var(--color-text); }
 .progressMonth[aria-busy='true'] .progressDay:not([data-future], [data-blank]) { animation: progressPulse var(--motion-duration-pulse) ease-in-out infinite; }
+.progressLegend { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-12); margin: 0; padding: 0; list-style: none;
+  font: var(--font-caption); letter-spacing: var(--tracking-caption); color: var(--color-text-3); }
+.progressLegend li { display: flex; align-items: center; gap: var(--space-6); }
+/* Образец — квадрат, как клетка дня: круг на этом экране значит раздел (точка истории, маркер графика). */
+.progressLegend .progressDay { width: var(--space-12); flex: none; border-radius: calc(var(--radius-s) / 6); }
 .progressInline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-12); font: var(--font-meta); color: var(--color-text-2); }
 .progressInline button { min-height: var(--size-tap-target); padding: 0 var(--space-12); border: 0; border-radius: var(--radius-full); background: var(--color-surface-2); color: var(--color-text); font: var(--font-action); }
 

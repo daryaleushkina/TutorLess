@@ -18,7 +18,8 @@ export function HistoryRow({ item, meta, origin }: { item: TrainingHistoryItem; 
   const body = <>
     <span className={styles.progressDot} aria-hidden="true" />
     <span><b lang={single ? 'en' : sectionNameLang(item.section)}>{historyTitle(item, t)}</b><small>{meta}</small></span>
-    {/* У незаконченной счёта нет: ход уже в подписи, а «3/10» рядом с «4 из 10» читалось бы как итог. */}
+    {/* У незаконченной счёта нет: ход уже в подписи, а «3/10» рядом с «4 из 10» читалось бы как итог (решение Даши
+        06.12.2026). */}
     {item.finishedAt && <span className={styles.progressResult}><span aria-hidden="true">{item.correct}/{item.size}</span><span className="visually-hidden">{t.progress.result(item.correct, item.size)}</span></span>}
     <ChevronRightIcon />
   </>;

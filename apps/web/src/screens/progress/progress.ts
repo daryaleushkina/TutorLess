@@ -1,10 +1,10 @@
 // «Прогресс» (G1): расчёты и подписи без React — их проверяют модульные тесты (progress.test.ts).
-import type { ProgressSection, ProgressWeek, Section, TrainingHistoryItem, TrainingOptions } from '@greprep/api-client';
+import type { CalendarDay, ProgressSection, ProgressWeek, Section, TrainingHistoryItem, TrainingOptions } from '@greprep/api-client';
 import type { Dict } from '../../i18n/dict';
 import type { Locale } from '../../i18n/locale';
-import { TYPE_LABELS } from '../../training/builder';
+import { startableTypes, TYPE_LABELS } from '../../training/builder';
 import { TrainingRules } from '../../training/rules';
-import { accuracyPercent, homeSections } from '../home/home';
+import { accuracyPercent } from '../home/home';
 
 /**
  * Названия разделов экзамена — английские и в русском интерфейсе, как training/sectionLang. Своя копия: пакет разделов
@@ -117,22 +117,33 @@ export function monthBounds(month: string, current: string, first: string | null
   return { previous: first !== null && month > first, next: month < current };
 }
 
-export interface CalendarDay { day: number; practiced: boolean; today: boolean; future: boolean }
+/** Оттенок дня с занятиями; 0 — занятий не было. */
+export type PracticeLevel = 0 | 1 | 2 | 3;
+
+/**
+ * Оттенок по минутам дня (решение Даши 06.12.2026, как в макете G1): меньше 15 минут, от 15 до 45 включительно,
+ * больше 45. День с ответами, но без учтённых минут (один ответ), — всё равно светлый оттенок, а не пустая клетка.
+ */
+export function practiceLevel(minutes: number): Exclude<PracticeLevel, 0> {
+  return minutes < 15 ? 1 : minutes <= 45 ? 2 : 3;
+}
+
+export interface MonthCell { day: number; level: PracticeLevel; today: boolean; future: boolean }
 
 /**
  * Сетка месяца с понедельника: всегда шесть недель, чтобы высота карточки не прыгала при смене месяца.
  * null — клетка вне месяца. Пропуски не отмечаются: у дня без занятий нет своего состояния (PRODUCT.md, «Статистика»).
  */
-export function monthGrid(month: string, days: readonly number[], today: Date): (CalendarDay | null)[][] {
+export function monthGrid(month: string, days: readonly CalendarDay[], today: Date): (MonthCell | null)[][] {
   const [year, number] = month.split('-').map(Number) as [number, number];
   const lead = (new Date(Date.UTC(year, number - 1, 1)).getUTCDay() + 6) % 7;
   const length = new Date(Date.UTC(year, number, 0)).getUTCDate();
   const current = monthOf(today);
-  const practiced = new Set(days);
+  const practiced = new Map(days.map((entry) => [entry.day, practiceLevel(entry.minutes)]));
   return Array.from({ length: 6 }, (_, week) => Array.from({ length: 7 }, (_, weekday) => {
     const day = week * 7 + weekday - lead + 1;
     if (day < 1 || day > length) return null;
-    return { day, practiced: practiced.has(day), today: month === current && day === today.getDate(), future: month > current || month === current && day > today.getDate() };
+    return { day, level: practiced.get(day) ?? 0, today: month === current && day === today.getDate(), future: month > current || month === current && day > today.getDate() };
   }));
 }
 
@@ -247,6 +258,6 @@ export function historyDays(items: readonly TrainingHistoryItem[], now: Date, lo
  * адреса остаётся в списке, даже если заданий в нём больше нет: иначе его нельзя было бы снять.
  */
 export function historyFilters(options: TrainingOptions | undefined, current: Section | undefined): Section[] {
-  const sections = [...new Set(options ? homeSections(options).map((type) => type.section) : [])];
+  const sections = [...new Set(options ? startableTypes(options).map((type) => type.section) : [])];
   return current && !sections.includes(current) ? [...sections, current] : sections;
 }

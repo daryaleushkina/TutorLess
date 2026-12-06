@@ -17,7 +17,7 @@ import { TrainingAction } from './Action';
 import { SessionFooter } from './SessionFooter';
 import { TrainingSheet } from './TrainingSheet';
 import { CheckIcon } from '../components/icons';
-import { TYPE_LABELS, available, defaultForm, initialBuilder, minutes, requestOf, toggleTopic, topicsOf, updateOptions, type BuilderForm } from './builder';
+import { TYPE_LABELS, available, defaultForm, initialBuilder, minutes, requestOf, restoreBuilder, toggleTopic, topicsOf, type BuilderForm } from './builder';
 import { useTrainingStorage } from './hooks';
 import { trainingRepository } from './repository';
 import styles from './Training.module.css';
@@ -57,7 +57,7 @@ function ReadyBuilder({ options }: { options: TrainingOptions }) {
   const navigate = useNavigate();
   const search = useSearch({ from: '/app/training/new' });
   const [savedState, setState, discardForm] = useTabDraft('builder-form', () => initialBuilder(options, search.section, search.type, search.topic));
-  const state = updateOptions(savedState, options);
+  const state = restoreBuilder(savedState, options, search.section, search.type, search.topic);
   if (state !== savedState) setState(state);
   const [topics, setTopics, discardTopics] = useTabDraft('builder-topics', () => false);
   const exam = useActiveExam();

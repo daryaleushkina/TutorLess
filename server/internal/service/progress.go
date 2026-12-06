@@ -169,7 +169,7 @@ func monthBounds(month api.Month, zone *time.Location) (dayStarts []time.Time, e
 	return dayStarts, firstLocalDateInstant(next, zone), nil
 }
 
-// GetProgressCalendar — дни месяца с ответами и время занятий по правилам WeekStats (G1). Пропуски не
+// GetProgressCalendar — дни месяца с ответами, минуты каждого дня и месяца по правилам WeekStats (G1). Пропуски не
 // отмечаются (PRODUCT.md, «Статистика»).
 func (s *Service) GetProgressCalendar(ctx context.Context, params api.GetProgressCalendarParams) (*api.ProgressCalendar, error) {
 	p, err := s.trainee(ctx)
@@ -184,14 +184,19 @@ func (s *Service) GetProgressCalendar(ctx context.Context, params api.GetProgres
 	if err != nil {
 		return nil, err
 	}
-	result := api.ProgressCalendar{Month: params.Month, Days: []int{}, FirstMonth: api.NilString{Null: true}}
+	result := api.ProgressCalendar{Month: params.Month, Days: []api.CalendarDay{}, FirstMonth: api.NilString{Null: true}}
 	err = s.readSnapshot(ctx, func(qctx context.Context, q *db.Queries) error {
 		month, err := q.GetActivity(qctx, activityParams(p.user.ID, params.Exam, dayStarts[0], end, dayStarts))
 		if err != nil {
 			return fmt.Errorf("calendar activity: %w", err)
 		}
 		// Номер корзины width_bucket — номер суток месяца: первая граница — начало первого числа.
-		result.Days = append(result.Days, month.Days...)
+		if len(month.DayMinutes) != len(month.Days) {
+			return fmt.Errorf("calendar activity: %d days, %d day minutes", len(month.Days), len(month.DayMinutes))
+		}
+		for i, day := range month.Days {
+			result.Days = append(result.Days, api.CalendarDay{Day: day, Minutes: month.DayMinutes[i]})
+		}
 		result.Minutes = month.Minutes
 		first, err := q.GetFirstAnswerAt(qctx, db.GetFirstAnswerAtParams{UserID: p.user.ID, ExamID: string(params.Exam)})
 		if errors.Is(err, pgx.ErrNoRows) {

@@ -546,8 +546,23 @@ export const Month = zod.string().regex(MonthRegExp).describe('Календар�
 export type Month = zod.input<typeof Month>;
 export type MonthOutput = zod.output<typeof Month>;
 
+export const calendarDayDayMax = 31;
+
+export const calendarDayMinutesMin = 0;
+
+
+export const CalendarDay = zod.object({
+  "day": zod.int().min(1).max(calendarDayDayMax),
+  "minutes": zod.int().min(calendarDayMinutesMin)
+}).describe('День календаря с ответами. minutes — по правилам WeekStats.minutes с окном в эти местные сутки: часть интервала до полуночи и время до первого ответа сессии, начатой накануне, в день не входят, поэтому сумма дней может быть меньше ProgressCalendar.minutes. День с ответами может иметь 0 минут. Клиенты красят день тремя оттенками: меньше 15 минут, от 15 до 45 включительно, больше 45 (решение Даши 06.12.2026). Верхнего предела нет: сессии на двух устройствах в одно время считаются каждая, и сумма дня может превысить сутки.')
+
+export type CalendarDay = zod.input<typeof CalendarDay>;
+export type CalendarDayOutput = zod.output<typeof CalendarDay>;
+
 export const progressCalendarMonthRegExp = new RegExp('^[0-9]{4}-(0[1-9]|1[0-2])$');
-export const progressCalendarDaysItemMax = 31;
+export const progressCalendarDaysItemDayMax = 31;
+
+export const progressCalendarDaysItemMinutesMin = 0;
 
 export const progressCalendarDaysMax = 31;
 
@@ -557,7 +572,10 @@ export const progressCalendarFirstMonthRegExp = new RegExp('^[0-9]{4}-(0[1-9]|1[
 
 export const ProgressCalendar = zod.object({
   "month": zod.string().regex(progressCalendarMonthRegExp).describe('Календарный месяц ГГГГ-ММ'),
-  "days": zod.array(zod.int().min(1).max(progressCalendarDaysItemMax)).max(progressCalendarDaysMax).describe('Числа месяца с хотя бы одним ответом в tz, по возрастанию'),
+  "days": zod.array(zod.object({
+  "day": zod.int().min(1).max(progressCalendarDaysItemDayMax),
+  "minutes": zod.int().min(progressCalendarDaysItemMinutesMin)
+}).describe('День календаря с ответами. minutes — по правилам WeekStats.minutes с окном в эти местные сутки: часть интервала до полуночи и время до первого ответа сессии, начатой накануне, в день не входят, поэтому сумма дней может быть меньше ProgressCalendar.minutes. День с ответами может иметь 0 минут. Клиенты красят день тремя оттенками: меньше 15 минут, от 15 до 45 включительно, больше 45 (решение Даши 06.12.2026). Верхнего предела нет: сессии на двух устройствах в одно время считаются каждая, и сумма дня может превысить сутки.')).max(progressCalendarDaysMax).describe('Дни месяца с хотя бы одним ответом в tz, по возрастанию числа, каждое число один раз'),
   "minutes": zod.int().min(progressCalendarMinutesMin).describe('Время занятий за месяц по правилам WeekStats.minutes: интервалы между ответами до 300 секунд, лимит сессии, только часть интервала внутри месяца; floor(секунды / 60).'),
   "firstMonth": zod.string().regex(progressCalendarFirstMonthRegExp).nullable().describe('Месяц первого ответа в tz — дальше назад листать нечего; ответов нет — null')
 })

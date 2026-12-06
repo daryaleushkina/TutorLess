@@ -1,10 +1,10 @@
-import type { ProgressWeek, TrainingHistoryItem } from '@greprep/api-client';
+import { schemas, type ProgressWeek, type TrainingHistoryItem } from '@greprep/api-client';
 import { trainingOptions } from '../../test/training';
 import { describe, expect, it } from 'vitest';
 import { dictionaries } from '../../i18n/dict';
 import { accuracyPercent } from '../home/home';
 import {
-  answeredSections, hasTrend, sectionNameLang, historyDays, historyFilters, historyMeta, historyRowMeta, historyTime, historyTitle, historyWhen, monthBounds, monthGrid, monthOf, monthTitle, practiceDates, sectionDelta,
+  answeredSections, hasTrend, sectionNameLang, historyDays, historyFilters, historyMeta, historyRowMeta, historyTime, historyTitle, historyWhen, monthBounds, monthGrid, monthOf, monthTitle, practiceDates, practiceLevel, sectionDelta,
   sectionTicks, shiftMonth, trendLayout, trendTicks, weekDate, weekdays, weekPoints,
 } from './progress';
 
@@ -84,14 +84,23 @@ describe('график', () => {
 describe('календарь месяца', () => {
   const today = new Date(2026, 11, 4, 15, 0);
   it('сетка с понедельника: декабрь 2026 начинается во вторник', () => {
-    const grid = monthGrid('2026-12', [1, 3, 4], today);
+    const grid = monthGrid('2026-12', [{ day: 1, minutes: 0 }, { day: 3, minutes: 30 }, { day: 4, minutes: 46 }], today);
     expect(grid).toHaveLength(6);
     expect(grid[0]!.map((day) => day?.day ?? null)).toEqual([null, 1, 2, 3, 4, 5, 6]);
-    expect(grid[0]![1]).toEqual({ day: 1, practiced: true, today: false, future: false });
-    expect(grid[0]![4]).toEqual({ day: 4, practiced: true, today: true, future: false });
-    expect(grid[0]![5]).toEqual({ day: 5, practiced: false, today: false, future: true });
+    expect(grid[0]![1]).toEqual({ day: 1, level: 1, today: false, future: false });
+    expect(grid[0]![2]).toEqual({ day: 2, level: 0, today: false, future: false });
+    expect(grid[0]![3]).toEqual({ day: 3, level: 2, today: false, future: false });
+    expect(grid[0]![4]).toEqual({ day: 4, level: 3, today: true, future: false });
+    expect(grid[0]![5]).toEqual({ day: 5, level: 0, today: false, future: true });
     expect(grid[4]!.map((day) => day?.day ?? null)).toEqual([28, 29, 30, 31, null, null, null]);
     expect(grid[5]!.every((day) => day === null)).toBe(true);
+  });
+  it('оттенок дня по минутам: меньше 15, от 15 до 45 включительно, больше 45 (решение Даши 06.12.2026)', () => {
+    expect([0, 14, 15, 45, 46, 1440].map(practiceLevel)).toEqual([1, 1, 2, 2, 3, 3]);
+  });
+  it('день длиннее суток (сессии на двух устройствах разом считаются каждая) — ответ сервера принимается', () => {
+    const month = schemas.ProgressCalendar.parse({ month: '2026-12', days: [{ day: 1, minutes: 1500 }], minutes: 1500, firstMonth: '2026-12' });
+    expect(monthGrid(month.month, month.days, new Date(2026, 11, 4))[0]![1]?.level).toBe(3);
   });
   it('месяц, который начинается в воскресенье, — шесть пустых клеток перед первым днём и шесть недель', () => {
     const grid = monthGrid('2026-11', [], today);
