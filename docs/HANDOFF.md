@@ -27,7 +27,7 @@ Apple (iPhone, iPad, Mac), приложение Android и веб (мини-ап
 | `compose.yaml`                         | локальный Postgres 18 на порту 55432; браузеры e2e (профиль `e2e`, порт 3556) |
 | `apps/apple/`                          | приложение на SwiftUI для iPhone, iPad и Mac (ниже, «Приложение Apple») |
 | `apps/android/`                        | приложение на Kotlin и Compose для телефонов и планшетов Android (ниже, «Приложение Android») |
-| `.github/workflows/deploy.yml`         | гейт и деплой для пушей из облака; выключен до переменной `DEPLOY_ENABLED=true`; пока в виде LifeCommit (pnpm, wrangler) — под Go переписывает каркас |
+| `.github/workflows/deploy.yml`         | автовыкладка: вливание в `main` → гейт → стенд → бой (ниже, «Сервер и выкладка»); включена с 07.12.2026 |
 | `scripts/setup-bot.mjs`, `set-bot-avatar.mjs` | настройка бота Telegram; имя и тексты не заданы (`TEXTS`)    |
 | `.oxlintrc.json`                       | линтер гейта: правила хуков React, висящие промисы                  |
 | `.mcp.json`                            | MCP `chrome-devtools` и `lazyweb` (описаны в README скиллов)        |
@@ -449,7 +449,11 @@ sh ../scripts/hooks/gate                          # всё, что провер�
   `sudo tutorless-activate prod <прошлый коммит>`. Проверка снаружи — `sh deploy/smoke.sh`.
 - **Автовыкладка:** `.github/workflows/deploy.yml` — вливание в `main` → гейт → стенд → smoke →
   бой → smoke. Включается переменной `DEPLOY_ENABLED=true`; нужны `DEPLOY_HOST`,
-  `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `STAGE_DEV_AUTH`.
+  `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `STAGE_DEV_AUTH`. Включена с 07.12.2026 (проверочные
+  прогоны 47680638513 и 47697883251 зелёные целиком). Красный гейт в CI ничего не выкладывает;
+  выключить — `gh variable set DEPLOY_ENABLED --body false`, тогда выкладывают вручную
+  (`release.sh`). Ручную выкладку новее коммита идущего прогона Deploy тот после гейта
+  перезапишет своим, более старым.
 - **Секреты:** токен бота — `sh deploy/put-secret.sh root@62.83.173.55 prod BOT_TOKEN` из буфера
   обмена, не через чат. Бот пока один, боевой @tutorlessbot (решение Даши 06.12.2026): на стенде
   `BOT_TOKEN` пуст, мини-апп стенда в Telegram не открывается, стенд проверяется в браузере.
@@ -457,8 +461,10 @@ sh ../scripts/hooks/gate                          # всё, что провер�
   `STAGE_DEV_AUTH`, на сервере — его bcrypt в `/etc/caddy/stage-dev-auth`: `security
   find-generic-password -s tutorless-stage-dev-auth -w | sh deploy/put-secret.sh root@62.83.173.55 stage
   STAGE_DEV_AUTH`. Кнопка меню бота открывает `https://tutorless.app/tg/`.
-- **Данные:** на стенде — `seed-dev` и 1000 слов GRE `approved`; в бою — только 1000 слов
-  `draft`, без набора для разработки и тестовых людей (решение Даши 05.12.2026). Ночная копия
+- **Данные:** на стенде — пакет заданий `pack-01` `approved` (выше, «Пакет заданий»), набор для
+  разработки снят с показа (`retire-dev-seed`; `seed-dev` на стенде не запускать — вернёт 43 задания,
+  решение Даши 07.12.2026) и 1000 слов GRE `approved`; в бою — только 1000 слов `draft`, без набора
+  для разработки и тестовых людей (решение Даши 05.12.2026). Ночная копия
   баз — `tutorless-backup.timer` (pg_dump в `/var/backups/tutorless`, 14 дней); копия у другого
   провайдера и внешний мониторинг — перед бетой.
 - **Грабли:** rsync на macOS (openrsync) не понимает `--chmod`, а на свежем Debian rsync нет —
