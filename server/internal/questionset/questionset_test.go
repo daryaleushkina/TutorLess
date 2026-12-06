@@ -3,6 +3,7 @@ package questionset
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"slices"
 	"strconv"
@@ -426,6 +427,286 @@ func TestApplyUsedInTrainings(t *testing.T) {
 	}
 	if got := statuses(t, it.pool); got != "approved,retired,approved,approved,approved" {
 		t.Fatalf("after the new version: %s", got)
+	}
+}
+
+// Тренировка, начатая во время импорта, — та же граница: импорт блокирует свои задания и задания на своих
+// текстах и рисунках и проверяет «уже в тренировках» после того, как незакоммиченная вставка training_items
+// завершится. Иначе он не увидел бы её и поменял ключ задания, по которому эта тренировка уже идёт.
+func TestApplyWaitsForTrainings(t *testing.T) {
+	t.Parallel()
+	it := newImport(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	s := parsed(t)
+	it.apply(parsed(t), "approved", 4)
+	before := snapshot(t, it.pool)
+
+	tx, err := it.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		// После Commit откат — пустая операция; нужен, только если тест упал раньше.
+		_ = tx.Rollback(context.WithoutCancel(ctx))
+	}()
+	q := db.New(tx)
+	u, err := q.CreateUser(ctx, db.CreateUserParams{Name: "Fixture", Role: "user", Locale: "ru"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := q.CreateTraining(ctx, db.CreateTrainingParams{
+		UserID: u.ID, Mode: "practice", Section: "verbal", QuestionTypes: []string{"text_completion"},
+		Request: []byte(`{}`), StartedAt: time.Now(), ExamID: "gre",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	used := s.Questions[0].ID
+	if err := q.CreateTrainingItems(ctx, db.CreateTrainingItemsParams{TrainingID: tr.ID, QuestionIds: []uuid.UUID{used}}); err != nil {
+		t.Fatal(err)
+	}
+
+	edited := parsed(t)
+	edited.Questions[0].Explanation.Solution.En += " Edited."
+	done := make(chan error, 1)
+	go func() {
+		_, err := Apply(ctx, it.pool, edited, "approved")
+		done <- err
+	}()
+	// Импорт должен встать в очередь за вставкой training_items.
+	it.waitForWaiters(ctx, 1, map[string]chan error{"import": done})
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	err = <-done
+	if err == nil || !strings.Contains(err.Error(), "question "+used.String()+" is already used in trainings") {
+		t.Fatalf("import after the training committed: %v", err)
+	}
+	if snapshot(t, it.pool) != before {
+		t.Fatal("refused import changed the database")
+	}
+}
+
+// У ввода числа ключ — numericAnswer, поле answer в файле можно не писать: в базе это пустой массив.
+func TestApplyWithoutAnswerField(t *testing.T) {
+	t.Parallel()
+	it := newImport(t)
+	var raw map[string]any
+	if err := json.Unmarshal(fixture(t), &raw); err != nil {
+		t.Fatal(err)
+	}
+	numeric, ok := raw["questions"].([]any)[3].(map[string]any)
+	if !ok || numeric["type"] != "numeric_entry" {
+		t.Fatalf("fixture question 4 is not numeric entry: %v", numeric["type"])
+	}
+	delete(numeric, "answer")
+	data, err := json.Marshal(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	it.apply(s, "draft", 4)
+	if err := Overwrite(context.Background(), it.pool, s, "approved"); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, it.pool, `SELECT cardinality(answer)::text FROM questions WHERE question_type = 'numeric_entry'`); got != "0" {
+		t.Fatalf("numeric entry answer: %s", got)
+	}
+}
+
+// waitForWaiters опрашивает pg_locks, пока в базе теста не наберётся n сеансов, ждущих блокировку. Каналы
+// mustWait — тех, кто обязан стоять в очереди: вернувшийся раньше значит, что блокировки нет.
+func (it importerTest) waitForWaiters(ctx context.Context, n int, mustWait map[string]chan error) {
+	it.t.Helper()
+	for waiting := 0; waiting < n; {
+		for name, done := range mustWait {
+			select {
+			case err := <-done:
+				it.t.Fatalf("%s did not wait: %v", name, err)
+			default:
+			}
+		}
+		err := it.pool.QueryRow(ctx, `SELECT count(DISTINCT l.pid)::integer FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+			WHERE NOT l.granted AND a.datname = current_database()`).Scan(&waiting)
+		if err != nil {
+			it.t.Fatal(err)
+		}
+	}
+}
+
+// pick — подбор заданий тренировки так же, как в StartTraining: первый оператор её транзакции.
+func pick(ctx context.Context, q *db.Queries, user uuid.UUID) ([]uuid.UUID, error) {
+	ids, err := q.PickQuestions(ctx, db.PickQuestionsParams{
+		ExamID: "gre", Section: "verbal", QuestionTypes: []string{"select_in_passage"}, TopicIds: []string{},
+		WithPassage: true, WithFigure: true, MaxCount: 10, UserID: user,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("pick questions: %w", err)
+	}
+	return ids, nil
+}
+
+// finishTraining — остаток транзакции StartTraining после подбора: тренировка, её строки и условия заданий.
+func finishTraining(ctx context.Context, q *db.Queries, user uuid.UUID, ids []uuid.UUID) ([]db.ListTrainingItemsRow, error) {
+	tr, err := q.CreateTraining(ctx, db.CreateTrainingParams{
+		UserID: user, Mode: "practice", Section: "verbal", QuestionTypes: []string{"select_in_passage"},
+		Request: []byte(`{}`), StartedAt: time.Now(), ExamID: "gre",
+	})
+	if err != nil {
+		return nil, fmt.Errorf("create training: %w", err)
+	}
+	if err := q.CreateTrainingItems(ctx, db.CreateTrainingItemsParams{TrainingID: tr.ID, QuestionIds: ids}); err != nil {
+		return nil, fmt.Errorf("create training items: %w", err)
+	}
+	rows, err := q.ListTrainingItems(ctx, tr.ID)
+	if err != nil {
+		return nil, fmt.Errorf("list training items: %w", err)
+	}
+	return rows, nil
+}
+
+func (it importerTest) user(ctx context.Context) uuid.UUID {
+	it.t.Helper()
+	u, err := db.New(it.pool).CreateUser(ctx, db.CreateUserParams{Name: "Fixture", Role: "user", Locale: "ru"})
+	if err != nil {
+		it.t.Fatal(err)
+	}
+	return u.ID
+}
+
+// Тренировка подобрала задание и ещё не записала свои строки: импорт ждёт её и после коммита видит задание
+// использованным, а не меняет ключ под уже выданным условием.
+func TestApplyWaitsForTrainingStart(t *testing.T) {
+	t.Parallel()
+	it := newImport(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	s := parsed(t)
+	it.apply(parsed(t), "approved", 4)
+	user := it.user(ctx)
+	before := snapshot(t, it.pool)
+
+	tx, err := it.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		// После Commit откат — пустая операция; нужен, только если тест упал раньше.
+		_ = tx.Rollback(context.WithoutCancel(ctx))
+	}()
+	ids, err := pick(ctx, db.New(tx), user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 1 || ids[0] != s.Questions[1].ID {
+		t.Fatalf("picked %v", ids)
+	}
+
+	edited := parsed(t)
+	edited.Questions[1].Explanation.Solution.En += " Edited."
+	done := make(chan error, 1)
+	go func() {
+		_, err := Apply(ctx, it.pool, edited, "approved")
+		done <- err
+	}()
+	it.waitForWaiters(ctx, 1, map[string]chan error{"import": done})
+	if _, err := finishTraining(ctx, db.New(tx), user, ids); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	err = <-done
+	if err == nil || !strings.Contains(err.Error(), "question "+ids[0].String()+" is already used in trainings") {
+		t.Fatalf("import after the training committed: %v", err)
+	}
+	if snapshot(t, it.pool) != before {
+		t.Fatal("refused import changed the database")
+	}
+}
+
+// Импорт держит задания: подбор тренировки ждёт его и после коммита выдаёт новое условие и новый текст, а не
+// смесь старого условия с новым ключом.
+func TestTrainingStartWaitsForApply(t *testing.T) {
+	t.Parallel()
+	it := newImport(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	s := parsed(t)
+	it.apply(parsed(t), "approved", 4)
+	user := it.user(ctx)
+
+	// Держим текст задания, чтобы импорт остановился посередине: задания он уже заблокировал, а текст ещё
+	// не записал.
+	holder, err := it.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		// После Commit откат — пустая операция; нужен, только если тест упал раньше.
+		_ = holder.Rollback(context.WithoutCancel(ctx))
+	}()
+	if _, err := holder.Exec(ctx, `SELECT id FROM question_passages WHERE id = $1 FOR SHARE`, s.Passages[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	edited := parsed(t)
+	edited.Passages[0].Paragraphs[0].Sentences[0].Text += " Edited."
+	edited.Questions[1].Explanation.Solution.En += " Edited."
+	imported := make(chan error, 1)
+	go func() {
+		_, err := Apply(ctx, it.pool, edited, "approved")
+		imported <- err
+	}()
+	it.waitForWaiters(ctx, 1, map[string]chan error{"import": imported})
+
+	// picked — подбор вернулся (ждать он обязан именно на нём, до вставки строк), finished — тренировка записана.
+	picked, finished := make(chan error, 1), make(chan error, 1)
+	var rows []db.ListTrainingItemsRow
+	go func() {
+		finished <- func() error {
+			tx, err := it.pool.Begin(ctx)
+			if err != nil {
+				picked <- err
+				return err
+			}
+			defer func() {
+				// После Commit откат — пустая операция; нужен, только если шаг ниже не удался.
+				_ = tx.Rollback(context.WithoutCancel(ctx))
+			}()
+			ids, err := pick(ctx, db.New(tx), user)
+			picked <- err
+			if err != nil {
+				return err
+			}
+			rows, err = finishTraining(ctx, db.New(tx), user, ids)
+			if err != nil {
+				return err
+			}
+			return tx.Commit(ctx)
+		}()
+	}()
+	it.waitForWaiters(ctx, 2, map[string]chan error{"import": imported, "training pick": picked})
+	if err := holder.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-imported; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-picked; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-finished; err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].QuestionID != s.Questions[1].ID {
+		t.Fatalf("training rows: %d", len(rows))
+	}
+	if !strings.Contains(string(rows[0].Passage), " Edited.") || !strings.Contains(string(rows[0].Explanation), " Edited.") {
+		t.Fatalf("training read the old version: %s %s", rows[0].Passage, rows[0].Explanation)
 	}
 }
 

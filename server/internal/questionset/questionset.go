@@ -184,8 +184,20 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, s Set, status string) (int64
 	var changed int64
 	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		im := importer{q: db.New(tx), status: status, pack: map[uuid.UUID]bool{}}
+		lock := db.LockImportQuestionsParams{Ids: []uuid.UUID{}, PassageIds: []string{}, FigureIds: []string{}}
 		for _, item := range s.Questions {
 			im.pack[item.ID] = true
+			lock.Ids = append(lock.Ids, item.ID)
+		}
+		for _, p := range s.Passages {
+			lock.PassageIds = append(lock.PassageIds, p.ID)
+		}
+		for _, f := range s.Figures {
+			lock.FigureIds = append(lock.FigureIds, f.ID)
+		}
+		// До проверок: иначе тренировка, начатая между проверкой и записью, получила бы изменённый ключ.
+		if _, err := im.q.LockImportQuestions(ctx, lock); err != nil {
+			return fmt.Errorf("lock questions: %w", err)
 		}
 		for _, t := range s.Topics {
 			if err := im.topic(ctx, t); err != nil {
@@ -238,6 +250,9 @@ func (im importer) topic(ctx context.Context, t Topic) error {
 		return fmt.Errorf("topic %s is in %s %s, the pack puts it in %s %s: a topic never changes its section", t.ID, cur.ExamID, cur.Section, t.Exam, t.Section)
 	case cur.TitleRu == t.Title.Ru && cur.TitleEn == t.Title.En && cur.Position == t.Position:
 		return nil
+	// В одобренном импорте тема переименовывается, даже если у неё есть одобренные задания не из пакета: темы
+	// общие для всех пакетов, их названия Даша видит и проверяет на стенде вместе с пакетом, а запрет требовал
+	// бы класть в каждый пакет все задания темы.
 	case im.status == "draft":
 		shown, err := im.q.TopicHasShownQuestions(ctx, t.ID)
 		if err != nil {
@@ -498,9 +513,14 @@ func questionRow(item Question, status string) (db.UpsertQuestionParams, error) 
 	if item.FigureID != "" {
 		figureID = &item.FigureID
 	}
+	// У ввода числа ключ — numericAnswer, и поля answer в файле может не быть; столбец — NOT NULL.
+	answer := item.Answer
+	if answer == nil {
+		answer = []string{}
+	}
 	return db.UpsertQuestionParams{
 		ID: item.ID, QuestionType: string(item.Type), TopicID: item.Topic, Difficulty: item.Difficulty,
-		Status: status, Body: body, Answer: item.Answer, Explanation: expl,
+		Status: status, Body: body, Answer: answer, Explanation: expl,
 		NumericAnswer: numeric, PassageID: passageID, FigureID: figureID,
 	}, nil
 }

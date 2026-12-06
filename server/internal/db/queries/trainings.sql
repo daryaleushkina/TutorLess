@@ -20,6 +20,11 @@ FROM trainings WHERE user_id = sqlc.arg(user_id) AND exam_id = sqlc.arg(exam_id)
 
 -- Подбор заданий: только проверенные, сначала те, что человек ещё не видел, внутри — случайно. Виденное —
 -- по тренировкам самого человека (индекс по user_id), а не по всем показам задания всем людям.
+-- FOR SHARE OF q держит выбранные задания до конца транзакции StartTraining (вставка training_items и чтение
+-- условий, текстов и рисунков): он конфликтует с FOR UPDATE импорта пакета (LockImportQuestions). Либо импорт
+-- ждёт тренировку и видит задание уже использованным, либо подбор ждёт импорт и перепроверяет условия отбора
+-- на новой версии строки — тренировка не получит задание, у которого между подбором и вставкой сменились
+-- тип, тема или ключ. Совместим с FOR SHARE и FOR KEY SHARE других тренировок.
 -- name: PickQuestions :many
 WITH seen AS (
   SELECT DISTINCT i.question_id
@@ -48,7 +53,8 @@ WHERE q.status = 'approved'
   AND (cardinality(sqlc.arg(topic_ids)::text[]) = 0 OR q.topic_id = ANY (sqlc.arg(topic_ids)::text[]))
   AND (sqlc.narg(difficulty)::text IS NULL OR q.difficulty = sqlc.narg(difficulty)::text)
 ORDER BY s.question_id IS NOT NULL, random()
-LIMIT sqlc.arg(max_count)::integer;
+LIMIT sqlc.arg(max_count)::integer
+FOR SHARE OF q;
 
 -- name: CreateTraining :one
 INSERT INTO trainings (user_id, mode, section, question_types, request, time_limit_seconds, started_at, exam_id)
@@ -157,6 +163,17 @@ WHERE (questions.question_type, questions.topic_id, questions.difficulty, questi
   IS DISTINCT FROM (excluded.question_type, excluded.topic_id, excluded.difficulty, excluded.body, excluded.answer,
     excluded.explanation, excluded.numeric_answer, excluded.passage_id, excluded.figure_id)
   OR (questions.status = 'draft' AND excluded.status = 'approved');
+
+-- Первым оператором импорта: блокирует задания пакета и все задания на его текстах и рисунках. FOR UPDATE
+-- конфликтует с FOR KEY SHARE, который берёт вставка training_items (внешний ключ): новая тренировка с этими
+-- заданиями ждёт импорт, а импорт — уже начатую вставку. Проверки «уже в тренировках» идут следующими
+-- операторами: в READ COMMITTED новый оператор видит закоммиченное за время ожидания, а этот — нет.
+-- name: LockImportQuestions :many
+SELECT id FROM questions
+WHERE id = ANY (sqlc.arg(ids)::uuid[]) OR passage_id = ANY (sqlc.arg(passage_ids)::text[])
+  OR figure_id = ANY (sqlc.arg(figure_ids)::text[])
+ORDER BY id
+FOR UPDATE;
 
 -- Задание пакета в базе: статус, изменилось ли содержимое и было ли оно в тренировках (тогда его ответы
 -- проверены по этому ключу, а прошлые тренировки показывают этот текст). Нет строки — задание новое.

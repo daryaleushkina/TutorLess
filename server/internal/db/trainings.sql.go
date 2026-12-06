@@ -468,6 +468,44 @@ func (q *Queries) ListTrainingItems(ctx context.Context, trainingID uuid.UUID) (
 	return items, nil
 }
 
+const lockImportQuestions = `-- name: LockImportQuestions :many
+SELECT id FROM questions
+WHERE id = ANY ($1::uuid[]) OR passage_id = ANY ($2::text[])
+  OR figure_id = ANY ($3::text[])
+ORDER BY id
+FOR UPDATE
+`
+
+type LockImportQuestionsParams struct {
+	Ids        []uuid.UUID
+	PassageIds []string
+	FigureIds  []string
+}
+
+// Первым оператором импорта: блокирует задания пакета и все задания на его текстах и рисунках. FOR UPDATE
+// конфликтует с FOR KEY SHARE, который берёт вставка training_items (внешний ключ): новая тренировка с этими
+// заданиями ждёт импорт, а импорт — уже начатую вставку. Проверки «уже в тренировках» идут следующими
+// операторами: в READ COMMITTED новый оператор видит закоммиченное за время ожидания, а этот — нет.
+func (q *Queries) LockImportQuestions(ctx context.Context, arg LockImportQuestionsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockImportQuestions, arg.Ids, arg.PassageIds, arg.FigureIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockTraining = `-- name: LockTraining :one
 SELECT id, user_id, mode, section, question_types, request, time_limit_seconds, started_at, finished_at, timed_out, exam_id FROM trainings WHERE id = $1 AND user_id = $2 FOR UPDATE
 `
@@ -592,6 +630,7 @@ WHERE q.status = 'approved'
   AND ($8::text IS NULL OR q.difficulty = $8::text)
 ORDER BY s.question_id IS NOT NULL, random()
 LIMIT $9::integer
+FOR SHARE OF q
 `
 
 type PickQuestionsParams struct {
@@ -609,6 +648,11 @@ type PickQuestionsParams struct {
 
 // Подбор заданий: только проверенные, сначала те, что человек ещё не видел, внутри — случайно. Виденное —
 // по тренировкам самого человека (индекс по user_id), а не по всем показам задания всем людям.
+// FOR SHARE OF q держит выбранные задания до конца транзакции StartTraining (вставка training_items и чтение
+// условий, текстов и рисунков): он конфликтует с FOR UPDATE импорта пакета (LockImportQuestions). Либо импорт
+// ждёт тренировку и видит задание уже использованным, либо подбор ждёт импорт и перепроверяет условия отбора
+// на новой версии строки — тренировка не получит задание, у которого между подбором и вставкой сменились
+// тип, тема или ключ. Совместим с FOR SHARE и FOR KEY SHARE других тренировок.
 func (q *Queries) PickQuestions(ctx context.Context, arg PickQuestionsParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, pickQuestions,
 		arg.MistakesOnly,
