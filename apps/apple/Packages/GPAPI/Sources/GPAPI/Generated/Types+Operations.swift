@@ -1496,7 +1496,7 @@ public enum Operations {
     }
     /// Календарь месяца на «Прогрессе» — дни с занятиями и время (макет G1)
     ///
-    /// Пропуски не отмечаются (PRODUCT.md, «Статистика»): приходят только дни с ответами. Время считается так же, как WeekStats, но для календарного месяца в tz. Нет доступа к тренировкам — 403 forbidden.
+    /// Пропуски не отмечаются (PRODUCT.md, «Статистика»): приходят только дни с ответами — в тренировках или в занятиях словами. Время считается так же, как WeekStats, но для календарного месяца в tz. Нет доступа к тренировкам — 403 forbidden.
     ///
     /// - Remark: HTTP `GET /api/progress/calendar`.
     /// - Remark: Generated from `#/paths//api/progress/calendar/get(getProgressCalendar)`.
@@ -2124,7 +2124,7 @@ public enum Operations {
     }
     /// Карточка одобренного слова своего экзамена
     ///
-    /// Платное содержимое доступно через права тренировок. Неодобренное слово, слово другого экзамена или неизвестный id — 404. Экзамен передаётся явно. Незаполненные поля отсутствуют, массивы могут быть пустыми.
+    /// Платное содержимое доступно через права тренировок. Неодобренное слово, слово другого экзамена или неизвестный id — 404. Экзамен передаётся явно. Незаполненные поля отсутствуют, массивы могут быть пустыми. inStudy — слово уже в изучении у этого человека: добавлено кнопкой «Учить» или было в занятии.
     ///
     /// - Remark: HTTP `GET /api/words/{wordId}`.
     /// - Remark: Generated from `#/paths//api/words/{wordId}/get(getWord)`.
@@ -2134,12 +2134,12 @@ public enum Operations {
             /// - Remark: Generated from `#/paths/api/words/{wordId}/GET/path`.
             public struct Path: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/api/words/{wordId}/GET/path/wordId`.
-                public var wordId: Swift.String
+                public var wordId: Components.Parameters.WordId
                 /// Creates a new `Path`.
                 ///
                 /// - Parameters:
                 ///   - wordId:
-                public init(wordId: Swift.String) {
+                public init(wordId: Components.Parameters.WordId) {
                     self.wordId = wordId
                 }
             }
@@ -2240,6 +2240,895 @@ public enum Operations {
             /// Любая ошибка — машинный код, текст для журнала, id запроса
             ///
             /// - Remark: Generated from `#/paths//api/words/{wordId}/get(getWord)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// «Учить» на карточке — слово первым среди новых (макет W7, карточка словаря)
+    ///
+    /// Добавленное слово приходит в следующем занятии раньше слов по рейтингу; добавленные между собой — по времени добавления. Повтор безопасен: время первого добавления не меняется. Слово, которое уже учится (было оценено в занятии), не меняется. Слово без карточки встаёт в очередь и попадёт в занятие, когда карточка появится. Неодобренное слово, слово другого экзамена или неизвестный id — 404. Доступ — права тренировок.
+    ///
+    /// - Remark: HTTP `POST /api/words/{wordId}/learn`.
+    /// - Remark: Generated from `#/paths//api/words/{wordId}/learn/post(learnWord)`.
+    public enum LearnWord {
+        public static let id: Swift.String = "learnWord"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/words/{wordId}/learn/POST/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/words/{wordId}/learn/POST/path/wordId`.
+                public var wordId: Components.Parameters.WordId
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - wordId:
+                public init(wordId: Components.Parameters.WordId) {
+                    self.wordId = wordId
+                }
+            }
+            public var path: Operations.LearnWord.Input.Path
+            /// - Remark: Generated from `#/paths/api/words/{wordId}/learn/POST/query`.
+            public struct Query: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/words/{wordId}/learn/POST/query/exam`.
+                public var exam: Components.Parameters.WordExam
+                /// Creates a new `Query`.
+                ///
+                /// - Parameters:
+                ///   - exam:
+                public init(exam: Components.Parameters.WordExam) {
+                    self.exam = exam
+                }
+            }
+            public var query: Operations.LearnWord.Input.Query
+            /// - Remark: Generated from `#/paths/api/words/{wordId}/learn/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.LearnWord.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.LearnWord.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.LearnWord.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - query:
+            ///   - headers:
+            public init(
+                path: Operations.LearnWord.Input.Path,
+                query: Operations.LearnWord.Input.Query,
+                headers: Operations.LearnWord.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.query = query
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct NoContent: Sendable, Hashable {
+                /// Creates a new `NoContent`.
+                public init() {}
+            }
+            /// Слово в очереди на изучение
+            ///
+            /// - Remark: Generated from `#/paths//api/words/{wordId}/learn/post(learnWord)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            case noContent(Operations.LearnWord.Output.NoContent)
+            /// Слово в очереди на изучение
+            ///
+            /// - Remark: Generated from `#/paths//api/words/{wordId}/learn/post(learnWord)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            public static var noContent: Self {
+                .noContent(.init())
+            }
+            /// The associated value of the enum case if `self` is `.noContent`.
+            ///
+            /// - Throws: An error if `self` is not `.noContent`.
+            /// - SeeAlso: `.noContent`.
+            public var noContent: Operations.LearnWord.Output.NoContent {
+                get throws {
+                    switch self {
+                    case let .noContent(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "noContent",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Любая ошибка — машинный код, текст для журнала, id запроса
+            ///
+            /// - Remark: Generated from `#/paths//api/words/{wordId}/learn/post(learnWord)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Сколько слов ждёт занятия (макет W1)
+    ///
+    /// due — «N слов на сегодня»: знакомые слова, срок повторения которых наступил. newAvailable — новые слова, которые можно учить (одобренные, с карточкой, ещё не оценённые). queued — сколько из них добавлено кнопкой «Учить». Режим скрыт, если due и newAvailable — нули. Сроков и дат клиент не получает: расписание человеку не показывается (PRODUCT.md, «Словарь»). Доступ — права тренировок.
+    ///
+    /// - Remark: HTTP `GET /api/words/today`.
+    /// - Remark: Generated from `#/paths//api/words/today/get(getWordsToday)`.
+    public enum GetWordsToday {
+        public static let id: Swift.String = "getWordsToday"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/words/today/GET/query`.
+            public struct Query: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/words/today/GET/query/exam`.
+                public var exam: Components.Parameters.WordExam
+                /// Creates a new `Query`.
+                ///
+                /// - Parameters:
+                ///   - exam:
+                public init(exam: Components.Parameters.WordExam) {
+                    self.exam = exam
+                }
+            }
+            public var query: Operations.GetWordsToday.Input.Query
+            /// - Remark: Generated from `#/paths/api/words/today/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.GetWordsToday.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.GetWordsToday.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.GetWordsToday.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - query:
+            ///   - headers:
+            public init(
+                query: Operations.GetWordsToday.Input.Query,
+                headers: Operations.GetWordsToday.Input.Headers = .init()
+            ) {
+                self.query = query
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/words/today/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/words/today/GET/responses/200/content/application\/json`.
+                    case json(Components.Schemas.WordsToday)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.WordsToday {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.GetWordsToday.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.GetWordsToday.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Счётчики слов
+            ///
+            /// - Remark: Generated from `#/paths//api/words/today/get(getWordsToday)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.GetWordsToday.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.GetWordsToday.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Любая ошибка — машинный код, текст для журнала, id запроса
+            ///
+            /// - Remark: Generated from `#/paths//api/words/today/get(getWordsToday)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Начать занятие «Учить слова» — карточки и все шаги с ключами сразу (макеты W9, W21)
+    ///
+    /// Всё нужное приходит одним ответом, чтобы начатое занятие дожило без сети, как тренировка. Состав — до 5 знакомых слов, срок которых наступил (раньше срок — раньше), и до 5 новых: сначала добавленные кнопкой «Учить», потом по рейтингу. Только одобренные слова с карточкой. Слова чередуются: новое, знакомое, новое… Шаги одного слова идут через шаги других слов. Новое слово: intro → один шаг «узнать» → assemble_letters → write_meaning → один шаг «перевести»; знакомое: «узнать» → write_meaning → «перевести». Шаг, невозможный по карточке (нет примера со словом, синонимов, лишних вариантов), не выдаётся. Нет ни одного слова — 409 no_words. Доступ — права тренировок. Новые виды шагов (диктант, «сказать вслух») появятся только по явному флагу запроса: установленные клиенты их не получат.
+    ///
+    /// - Remark: HTTP `POST /api/words/sessions`.
+    /// - Remark: Generated from `#/paths//api/words/sessions/post(startWordSession)`.
+    public enum StartWordSession {
+        public static let id: Swift.String = "startWordSession"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/words/sessions/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.StartWordSession.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.StartWordSession.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.StartWordSession.Input.Headers
+            /// - Remark: Generated from `#/paths/api/words/sessions/POST/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/words/sessions/POST/requestBody/content/application\/json`.
+                case json(Components.Schemas.WordSessionRequest)
+            }
+            public var body: Operations.StartWordSession.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            ///   - body:
+            public init(
+                headers: Operations.StartWordSession.Input.Headers = .init(),
+                body: Operations.StartWordSession.Input.Body
+            ) {
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Created: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/words/sessions/POST/responses/201/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/words/sessions/POST/responses/201/content/application\/json`.
+                    case json(Components.Schemas.WordSession)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.WordSession {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.StartWordSession.Output.Created.Body
+                /// Creates a new `Created`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.StartWordSession.Output.Created.Body) {
+                    self.body = body
+                }
+            }
+            /// Занятие создано
+            ///
+            /// - Remark: Generated from `#/paths//api/words/sessions/post(startWordSession)/responses/201`.
+            ///
+            /// HTTP response code: `201 created`.
+            case created(Operations.StartWordSession.Output.Created)
+            /// The associated value of the enum case if `self` is `.created`.
+            ///
+            /// - Throws: An error if `self` is not `.created`.
+            /// - SeeAlso: `.created`.
+            public var created: Operations.StartWordSession.Output.Created {
+                get throws {
+                    switch self {
+                    case let .created(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "created",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Любая ошибка — машинный код, текст для журнала, id запроса
+            ///
+            /// - Remark: Generated from `#/paths//api/words/sessions/post(startWordSession)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Своё занятие словами с ответами, которые дошли до сервера
+    ///
+    /// Для устройства, на котором занятия нет (второе устройство, очищенное хранилище), и для сверки очереди. Чужое или несуществующее — 404 not_found.
+    ///
+    /// - Remark: HTTP `GET /api/words/sessions/{sessionId}`.
+    /// - Remark: Generated from `#/paths//api/words/sessions/{sessionId}/get(getWordSession)`.
+    public enum GetWordSession {
+        public static let id: Swift.String = "getWordSession"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/words/sessions/{sessionId}/GET/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/words/sessions/{sessionId}/GET/path/sessionId`.
+                public var sessionId: Components.Parameters.WordSessionId
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - sessionId:
+                public init(sessionId: Components.Parameters.WordSessionId) {
+                    self.sessionId = sessionId
+                }
+            }
+            public var path: Operations.GetWordSession.Input.Path
+            /// - Remark: Generated from `#/paths/api/words/sessions/{sessionId}/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.GetWordSession.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.GetWordSession.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.GetWordSession.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            public init(
+                path: Operations.GetWordSession.Input.Path,
+                headers: Operations.GetWordSession.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/words/sessions/{sessionId}/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/words/sessions/{sessionId}/GET/responses/200/content/application\/json`.
+                    case json(Components.Schemas.WordSession)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.WordSession {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.GetWordSession.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.GetWordSession.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Занятие и сохранённые попытки
+            ///
+            /// - Remark: Generated from `#/paths//api/words/sessions/{sessionId}/get(getWordSession)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.GetWordSession.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.GetWordSession.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Любая ошибка — машинный код, текст для журнала, id запроса
+            ///
+            /// - Remark: Generated from `#/paths//api/words/sessions/{sessionId}/get(getWordSession)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Ответы занятия словами, накопленные на устройстве (в том числе без сети)
+    ///
+    /// Попытка — ответ на шаг; ошибка или «почти верно» возвращают шаг в конец занятия (клиент), и следующий ответ на тот же шаг — следующая попытка. Повторная отправка безопасна: попытка (position, attempt) заменяется более поздней по answeredAt, а не дублируется. Сервер сам проверяет ответ по ключу шага (api/conformance/word-answers.json) — клиенту для итога не верит. Время ответа — по часам устройства в пределах от начала занятия до «сейчас» сервера. Неверный ввод (шаг знакомства, позиция вне занятия, вариант не из списка, буквы или плашки не из шага) — 400 bad_request, вся пачка не записывается. После завершения — 409 word_session_finished. Чужое или несуществующее — 404.
+    ///
+    /// - Remark: HTTP `POST /api/words/sessions/{sessionId}/answers`.
+    /// - Remark: Generated from `#/paths//api/words/sessions/{sessionId}/answers/post(submitWordAnswers)`.
+    public enum SubmitWordAnswers {
+        public static let id: Swift.String = "submitWordAnswers"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/words/sessions/{sessionId}/answers/POST/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/words/sessions/{sessionId}/answers/POST/path/sessionId`.
+                public var sessionId: Components.Parameters.WordSessionId
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - sessionId:
+                public init(sessionId: Components.Parameters.WordSessionId) {
+                    self.sessionId = sessionId
+                }
+            }
+            public var path: Operations.SubmitWordAnswers.Input.Path
+            /// - Remark: Generated from `#/paths/api/words/sessions/{sessionId}/answers/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.SubmitWordAnswers.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.SubmitWordAnswers.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.SubmitWordAnswers.Input.Headers
+            /// - Remark: Generated from `#/paths/api/words/sessions/{sessionId}/answers/POST/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/words/sessions/{sessionId}/answers/POST/requestBody/content/application\/json`.
+                case json(Components.Schemas.WordAnswerBatch)
+            }
+            public var body: Operations.SubmitWordAnswers.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            ///   - body:
+            public init(
+                path: Operations.SubmitWordAnswers.Input.Path,
+                headers: Operations.SubmitWordAnswers.Input.Headers = .init(),
+                body: Operations.SubmitWordAnswers.Input.Body
+            ) {
+                self.path = path
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct NoContent: Sendable, Hashable {
+                /// Creates a new `NoContent`.
+                public init() {}
+            }
+            /// Записано
+            ///
+            /// - Remark: Generated from `#/paths//api/words/sessions/{sessionId}/answers/post(submitWordAnswers)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            case noContent(Operations.SubmitWordAnswers.Output.NoContent)
+            /// Записано
+            ///
+            /// - Remark: Generated from `#/paths//api/words/sessions/{sessionId}/answers/post(submitWordAnswers)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            public static var noContent: Self {
+                .noContent(.init())
+            }
+            /// The associated value of the enum case if `self` is `.noContent`.
+            ///
+            /// - Throws: An error if `self` is not `.noContent`.
+            /// - SeeAlso: `.noContent`.
+            public var noContent: Operations.SubmitWordAnswers.Output.NoContent {
+                get throws {
+                    switch self {
+                    case let .noContent(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "noContent",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Любая ошибка — машинный код, текст для журнала, id запроса
+            ///
+            /// - Remark: Generated from `#/paths//api/words/sessions/{sessionId}/answers/post(submitWordAnswers)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Закончить занятие словами — итог (макет W17); оценки уходят в расписание
+    ///
+    /// Первый вызов закрывает занятие и ставит оценку FSRS каждому слову с ответами: все задания слова верны с первой попытки и без подсказки — Good, хотя бы одно нет — Again; слово, до заданий которого не дошли или прошли не все без ошибок, не оценивается. Повторный вызов возвращает тот же итог и не оценивает снова. Конец — по часам устройства в пределах от начала до «сейчас» сервера. Чужое или несуществующее — 404.
+    ///
+    /// - Remark: HTTP `POST /api/words/sessions/{sessionId}/finish`.
+    /// - Remark: Generated from `#/paths//api/words/sessions/{sessionId}/finish/post(finishWordSession)`.
+    public enum FinishWordSession {
+        public static let id: Swift.String = "finishWordSession"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/words/sessions/{sessionId}/finish/POST/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/words/sessions/{sessionId}/finish/POST/path/sessionId`.
+                public var sessionId: Components.Parameters.WordSessionId
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - sessionId:
+                public init(sessionId: Components.Parameters.WordSessionId) {
+                    self.sessionId = sessionId
+                }
+            }
+            public var path: Operations.FinishWordSession.Input.Path
+            /// - Remark: Generated from `#/paths/api/words/sessions/{sessionId}/finish/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.FinishWordSession.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.FinishWordSession.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.FinishWordSession.Input.Headers
+            /// - Remark: Generated from `#/paths/api/words/sessions/{sessionId}/finish/POST/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/words/sessions/{sessionId}/finish/POST/requestBody/content/application\/json`.
+                case json(Components.Schemas.WordSessionFinish)
+            }
+            public var body: Operations.FinishWordSession.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            ///   - body:
+            public init(
+                path: Operations.FinishWordSession.Input.Path,
+                headers: Operations.FinishWordSession.Input.Headers = .init(),
+                body: Operations.FinishWordSession.Input.Body
+            ) {
+                self.path = path
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/words/sessions/{sessionId}/finish/POST/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/words/sessions/{sessionId}/finish/POST/responses/200/content/application\/json`.
+                    case json(Components.Schemas.WordSessionSummary)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.WordSessionSummary {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.FinishWordSession.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.FinishWordSession.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Итог
+            ///
+            /// - Remark: Generated from `#/paths//api/words/sessions/{sessionId}/finish/post(finishWordSession)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.FinishWordSession.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.FinishWordSession.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Любая ошибка — машинный код, текст для журнала, id запроса
+            ///
+            /// - Remark: Generated from `#/paths//api/words/sessions/{sessionId}/finish/post(finishWordSession)/responses/default`.
             ///
             /// HTTP response code: `default`.
             case `default`(statusCode: Swift.Int, Components.Responses._Error)

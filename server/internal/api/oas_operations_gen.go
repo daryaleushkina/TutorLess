@@ -7,6 +7,7 @@ type OperationName = string
 
 const (
 	FinishTrainingOperation              OperationName = "FinishTraining"
+	FinishWordSessionOperation           OperationName = "FinishWordSession"
 	GetExamsOperation                    OperationName = "GetExams"
 	GetHealthOperation                   OperationName = "GetHealth"
 	GetHomeOperation                     OperationName = "GetHome"
@@ -19,7 +20,10 @@ const (
 	GetTrainingHistoryOperation          OperationName = "GetTrainingHistory"
 	GetTrainingOptionsOperation          OperationName = "GetTrainingOptions"
 	GetWordOperation                     OperationName = "GetWord"
+	GetWordSessionOperation              OperationName = "GetWordSession"
 	GetWordsOperation                    OperationName = "GetWords"
+	GetWordsTodayOperation               OperationName = "GetWordsToday"
+	LearnWordOperation                   OperationName = "LearnWord"
 	ReportClientErrorOperation           OperationName = "ReportClientError"
 	ReportQuestionOperation              OperationName = "ReportQuestion"
 	SetActiveExamOperation               OperationName = "SetActiveExam"
@@ -30,5 +34,7 @@ const (
 	SignInWithTelegramMiniAppOperation   OperationName = "SignInWithTelegramMiniApp"
 	SignOutOperation                     OperationName = "SignOut"
 	StartTrainingOperation               OperationName = "StartTraining"
+	StartWordSessionOperation            OperationName = "StartWordSession"
 	SubmitTrainingAnswersOperation       OperationName = "SubmitTrainingAnswers"
+	SubmitWordAnswersOperation           OperationName = "SubmitWordAnswers"
 )

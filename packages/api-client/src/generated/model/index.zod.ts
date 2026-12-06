@@ -8,7 +8,7 @@
 import * as zod from 'zod';
 
 export const Error = zod.object({
-  "code": zod.string().describe('Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, internal. Клиент показывает текст по коду, а не message.'),
+  "code": zod.string().describe('Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words, word_session_finished, internal. Клиент показывает текст по коду, а не message.'),
   "message": zod.string().describe('Для журнала и разработчика, не для экрана'),
   "requestId": zod.string()
 })
@@ -299,7 +299,7 @@ export const WeekStats = zod.object({
   "days": zod.int().min(weekStatsDaysMin).max(weekStatsDaysMax),
   "answers": zod.int().min(weekStatsAnswersMin),
   "minutes": zod.int().min(weekStatsMinutesMin)
-}).describe('Текущая календарная неделя в tz: от понедельника 00:00 включительно до следующего понедельника 00:00 исключительно (учитываются переходы летнего времени). days — число местных дат с ответами, answers — число сохранённых ответов в этом интервале. Ответы сессии упорядочены по answeredAt, при совпадении — по позиции. Для каждого ответа интервал начинается с предыдущего answeredAt, для первого — со startedAt. Каждый интервал ограничен 300 секундами: пауза дольше — человек отошёл. Время сессии ограничено timeLimitSeconds, если лимит есть, включая расход до начала недели. Для ответов недели берётся только часть интервала после её начала; первый ответ учитывает время от startedAt только если старт тоже в неделе. minutes = floor(sum(учтённых секунд) / 60). Завершение без ответа и elapsedMs не добавляют времени. Сначала суммируются интервалы всех сессий, затем округляются минуты; лимит сессии не возобновляется с началом новой недели.')
+}).describe('Текущая календарная неделя в tz: от понедельника 00:00 включительно до следующего понедельника 00:00 исключительно (учитываются переходы летнего времени). Сессия — тренировка или занятие словами (решение Даши 07.12.2026: время слов входит в минуты дня и недели, точность — только по заданиям). days — число местных дат с ответами, answers — число сохранённых ответов в этом интервале: позиций тренировок и попыток занятий словами. Ответы сессии упорядочены по answeredAt, при совпадении — по позиции и попытке. Для каждого ответа интервал начинается с предыдущего answeredAt, для первого — со startedAt. Каждый интервал ограничен 300 секундами: пауза дольше — человек отошёл. Время сессии ограничено timeLimitSeconds, если лимит есть, включая расход до начала недели. Для ответов недели берётся только часть интервала после её начала; первый ответ учитывает время от startedAt только если старт тоже в неделе. minutes = floor(sum(учтённых секунд) / 60). Завершение без ответа и elapsedMs не добавляют времени. Сначала суммируются интервалы всех сессий, затем округляются минуты; лимит сессии не возобновляется с началом новой недели.')
 
 export type WeekStats = zod.input<typeof WeekStats>;
 export type WeekStatsOutput = zod.output<typeof WeekStats>;
@@ -360,7 +360,7 @@ export const Home = zod.object({
   "days": zod.int().min(homeWeekDaysMin).max(homeWeekDaysMax),
   "answers": zod.int().min(homeWeekAnswersMin),
   "minutes": zod.int().min(homeWeekMinutesMin)
-}).describe('Текущая календарная неделя в tz: от понедельника 00:00 включительно до следующего понедельника 00:00 исключительно (учитываются переходы летнего времени). days — число местных дат с ответами, answers — число сохранённых ответов в этом интервале. Ответы сессии упорядочены по answeredAt, при совпадении — по позиции. Для каждого ответа интервал начинается с предыдущего answeredAt, для первого — со startedAt. Каждый интервал ограничен 300 секундами: пауза дольше — человек отошёл. Время сессии ограничено timeLimitSeconds, если лимит есть, включая расход до начала недели. Для ответов недели берётся только часть интервала после её начала; первый ответ учитывает время от startedAt только если старт тоже в неделе. minutes = floor(sum(учтённых секунд) / 60). Завершение без ответа и elapsedMs не добавляют времени. Сначала суммируются интервалы всех сессий, затем округляются минуты; лимит сессии не возобновляется с началом новой недели.')
+}).describe('Текущая календарная неделя в tz: от понедельника 00:00 включительно до следующего понедельника 00:00 исключительно (учитываются переходы летнего времени). Сессия — тренировка или занятие словами (решение Даши 07.12.2026: время слов входит в минуты дня и недели, точность — только по заданиям). days — число местных дат с ответами, answers — число сохранённых ответов в этом интервале: позиций тренировок и попыток занятий словами. Ответы сессии упорядочены по answeredAt, при совпадении — по позиции и попытке. Для каждого ответа интервал начинается с предыдущего answeredAt, для первого — со startedAt. Каждый интервал ограничен 300 секундами: пауза дольше — человек отошёл. Время сессии ограничено timeLimitSeconds, если лимит есть, включая расход до начала недели. Для ответов недели берётся только часть интервала после её начала; первый ответ учитывает время от startedAt только если старт тоже в неделе. minutes = floor(sum(учтённых секунд) / 60). Завершение без ответа и elapsedMs не добавляют времени. Сначала суммируются интервалы всех сессий, затем округляются минуты; лимит сессии не возобновляется с началом новой недели.')
 })
 
 export type Home = zod.input<typeof Home>;
@@ -577,7 +577,7 @@ export const ProgressCalendar = zod.object({
   "minutes": zod.int().min(progressCalendarDaysItemMinutesMin)
 }).describe('День календаря с ответами. minutes — по правилам WeekStats.minutes с окном в эти местные сутки: часть интервала до полуночи и время до первого ответа сессии, начатой накануне, в день не входят, поэтому сумма дней может быть меньше ProgressCalendar.minutes. День с ответами может иметь 0 минут. Клиенты красят день тремя оттенками: меньше 15 минут, от 15 до 45 включительно, больше 45 (решение Даши 06.12.2026). Верхнего предела нет: сессии на двух устройствах в одно время считаются каждая, и сумма дня может превысить сутки.')).max(progressCalendarDaysMax).describe('Дни месяца с хотя бы одним ответом в tz, по возрастанию числа, каждое число один раз'),
   "minutes": zod.int().min(progressCalendarMinutesMin).describe('Время занятий за месяц по правилам WeekStats.minutes: интервалы между ответами до 300 секунд, лимит сессии, только часть интервала внутри месяца; floor(секунды / 60).'),
-  "firstMonth": zod.string().regex(progressCalendarFirstMonthRegExp).nullable().describe('Месяц первого ответа в tz — дальше назад листать нечего; ответов нет — null')
+  "firstMonth": zod.string().regex(progressCalendarFirstMonthRegExp).nullable().describe('Месяц первого ответа (тренировки или занятия словами) в tz — дальше назад листать нечего; ответов нет — null')
 })
 
 export type ProgressCalendar = zod.input<typeof ProgressCalendar>;
@@ -744,11 +744,388 @@ export const Word = zod.object({
   "exampleTranslation": zod.string().min(1).max(wordSensesItemExampleTranslationMax).optional()
 })).max(wordSensesMax),
   "synonyms": zod.array(zod.string().min(1).max(wordSynonymsItemMax)).max(wordSynonymsMax),
-  "antonyms": zod.array(zod.string().min(1).max(wordAntonymsItemMax)).max(wordAntonymsMax)
+  "antonyms": zod.array(zod.string().min(1).max(wordAntonymsItemMax)).max(wordAntonymsMax),
+  "inStudy": zod.boolean().describe('Слово уже учится у этого человека — кнопки «Учить» нет')
 })
 
 export type Word = zod.input<typeof Word>;
 export type WordOutput = zod.output<typeof Word>;
+
+export const wordsTodayDueMin = 0;
+
+export const wordsTodayNewAvailableMin = 0;
+
+export const wordsTodayQueuedMin = 0;
+
+
+export const WordsToday = zod.object({
+  "due": zod.int().min(wordsTodayDueMin).describe('Знакомые слова, срок повторения которых наступил, — «N слов на сегодня»'),
+  "newAvailable": zod.int().min(wordsTodayNewAvailableMin).describe('Новые слова, которые можно учить, включая queued'),
+  "queued": zod.int().min(wordsTodayQueuedMin).describe('Новые слова, добавленные кнопкой «Учить»; придут первыми')
+})
+
+export type WordsToday = zod.input<typeof WordsToday>;
+export type WordsTodayOutput = zod.output<typeof WordsToday>;
+
+export const WordSessionRequest = zod.object({
+  "exam": zod.enum(['gre', 'toefl'])
+})
+
+export type WordSessionRequest = zod.input<typeof WordSessionRequest>;
+export type WordSessionRequestOutput = zod.output<typeof WordSessionRequest>;
+
+export const wordCardLemmaMax = 128;
+
+export const wordCardPartOfSpeechMax = 128;
+
+export const wordCardIpaMax = 256;
+
+export const wordCardAudioKeyMax = 512;
+
+export const wordCardSensesItemDefinitionMax = 4096;
+
+export const wordCardSensesItemTranslationMax = 4096;
+
+export const wordCardSensesItemExampleMax = 4096;
+
+export const wordCardSensesItemExampleTranslationMax = 4096;
+
+export const wordCardSensesMax = 100;
+
+export const wordCardSynonymsItemMax = 128;
+
+export const wordCardSynonymsMax = 100;
+
+export const wordCardAntonymsItemMax = 128;
+
+export const wordCardAntonymsMax = 100;
+
+
+export const WordCard = zod.object({
+  "id": zod.uuid(),
+  "lemma": zod.string().min(1).max(wordCardLemmaMax),
+  "partOfSpeech": zod.string().min(1).max(wordCardPartOfSpeechMax).optional(),
+  "ipa": zod.string().min(1).max(wordCardIpaMax).optional(),
+  "audioKey": zod.string().min(1).max(wordCardAudioKeyMax).optional(),
+  "senses": zod.array(zod.object({
+  "definition": zod.string().min(1).max(wordCardSensesItemDefinitionMax),
+  "translation": zod.string().min(1).max(wordCardSensesItemTranslationMax),
+  "example": zod.string().min(1).max(wordCardSensesItemExampleMax).optional(),
+  "exampleTranslation": zod.string().min(1).max(wordCardSensesItemExampleTranslationMax).optional()
+})).min(1).max(wordCardSensesMax),
+  "synonyms": zod.array(zod.string().min(1).max(wordCardSynonymsItemMax)).max(wordCardSynonymsMax),
+  "antonyms": zod.array(zod.string().min(1).max(wordCardAntonymsItemMax)).max(wordCardAntonymsMax),
+  "isNew": zod.boolean().describe('Новое слово — со знакомством (макет W10) и сборкой из букв; иначе знакомое на повторении')
+}).describe('Карточка слова занятия — поля как у Word; у каждого слова есть хотя бы одно значение')
+
+export type WordCard = zod.input<typeof WordCard>;
+export type WordCardOutput = zod.output<typeof WordCard>;
+
+export const WordStepKind = zod.enum(['intro', 'choose_translation', 'choose_definition', 'fill_sentence', 'choose_synonym', 'assemble_letters', 'write_meaning', 'translate_to_ru', 'translate_to_en', 'assemble_phrase']).describe('intro — знакомство (W10), ответа не принимает. «Узнать» (W3–W6): choose_translation — выбрать перевод слова prompt; choose_definition — выбрать определение; fill_sentence — выбрать слово в пропуск gapSentence; choose_synonym — выбрать синоним слова prompt. assemble_letters — собрать слово из letters по переводу prompt (W11, только новые). write_meaning — написать слово по-английски по переводу prompt и определению значения sense (W12). «Перевести»: translate_to_ru — написать перевод слова prompt, верен любой из accepted (W18); translate_to_en — написать слово по переводу prompt (W19); assemble_phrase — собрать перевод примера prompt из плашек tiles (W20).')
+
+export type WordStepKind = zod.input<typeof WordStepKind>;
+export type WordStepKindOutput = zod.output<typeof WordStepKind>;
+
+export const wordStepPositionMin = 0;
+export const wordStepPositionMax = 49;
+
+export const wordStepSenseMin = 0;
+export const wordStepSenseMax = 99;
+
+export const wordStepPromptMax = 4096;
+
+export const wordStepGapSentenceMax = 4096;
+
+export const wordStepOptionsItemMax = 4096;
+
+export const wordStepOptionsMin = 4;
+export const wordStepOptionsMax = 4;
+
+export const wordStepAnswerIndexMin = 0;
+export const wordStepAnswerIndexMax = 3;
+
+export const wordStepLettersItemMax = 1;
+
+export const wordStepLettersMin = 3;
+export const wordStepLettersMax = 20;
+
+export const wordStepAcceptedItemMax = 4096;
+
+export const wordStepAcceptedMax = 400;
+
+export const wordStepTilesItemMax = 4096;
+
+export const wordStepTilesMin = 4;
+export const wordStepTilesMax = 14;
+
+export const wordStepTileOrderItemMin = 0;
+export const wordStepTileOrderItemMax = 13;
+
+export const wordStepTileOrderMin = 2;
+export const wordStepTileOrderMax = 12;
+
+
+export const WordStep = zod.object({
+  "position": zod.int().min(wordStepPositionMin).max(wordStepPositionMax),
+  "wordId": zod.uuid(),
+  "kind": zod.enum(['intro', 'choose_translation', 'choose_definition', 'fill_sentence', 'choose_synonym', 'assemble_letters', 'write_meaning', 'translate_to_ru', 'translate_to_en', 'assemble_phrase']).describe('intro — знакомство (W10), ответа не принимает. «Узнать» (W3–W6): choose_translation — выбрать перевод слова prompt; choose_definition — выбрать определение; fill_sentence — выбрать слово в пропуск gapSentence; choose_synonym — выбрать синоним слова prompt. assemble_letters — собрать слово из letters по переводу prompt (W11, только новые). write_meaning — написать слово по-английски по переводу prompt и определению значения sense (W12). «Перевести»: translate_to_ru — написать перевод слова prompt, верен любой из accepted (W18); translate_to_en — написать слово по переводу prompt (W19); assemble_phrase — собрать перевод примера prompt из плашек tiles (W20).'),
+  "sense": zod.int().min(wordStepSenseMin).max(wordStepSenseMax).optional().describe('Индекс значения слова в WordCard.senses, на котором построен шаг; нет — у intro и translate_to_ru'),
+  "prompt": zod.string().min(1).max(wordStepPromptMax).optional().describe('Что показать крупно — слово, перевод значения или пример (по виду шага)'),
+  "gapSentence": zod.string().min(1).max(wordStepGapSentenceMax).optional().describe('Только fill_sentence — пример, где слово заменено ровно одним «___»'),
+  "options": zod.array(zod.string().min(1).max(wordStepOptionsItemMax)).min(wordStepOptionsMin).max(wordStepOptionsMax).optional(),
+  "answerIndex": zod.int().min(wordStepAnswerIndexMin).max(wordStepAnswerIndexMax).optional(),
+  "letters": zod.array(zod.string().min(1).max(wordStepLettersItemMax)).min(wordStepLettersMin).max(wordStepLettersMax).optional().describe('По одной букве; ответ — все буквы подряд'),
+  "accepted": zod.array(zod.string().min(1).max(wordStepAcceptedItemMax)).min(1).max(wordStepAcceptedMax).optional(),
+  "tiles": zod.array(zod.string().min(1).max(wordStepTilesItemMax)).min(wordStepTilesMin).max(wordStepTilesMax).optional(),
+  "tileOrder": zod.array(zod.int().min(wordStepTileOrderItemMin).max(wordStepTileOrderItemMax)).min(wordStepTileOrderMin).max(wordStepTileOrderMax).optional()
+}).describe('Поля по видам. Выбор (choose_*, fill_sentence): options — ровно 4 разных варианта, answerIndex — верный; ответ — текст варианта как есть. assemble_letters: letters — перемешанные буквы слова, accepted — слово; ответ — все буквы подряд. write_meaning, translate_to_en, translate_to_ru: accepted — верные ответы; ответ — текст с клавиатуры. assemble_phrase: tiles — плашки фразы и две лишние вперемешку, tileOrder — индексы плашек верной фразы по порядку; ответ — выбранные плашки через один пробел. Пустой ответ — «Не знаю». Проверка (общая с клиентами, api/conformance/word-answers.json): ответы сравниваются в нормальной форме (Unicode NFC, нижний регистр, «ё» как «е», ’ и ‘ как \', неразрывные дефисы как -, пробелы схлопнуты, по краям нет пробелов и знаков .,;:!?…"«»“”„); у write_meaning, translate_to_en и translate_to_ru ответ на одну правку Дамерау–Левенштейна (вставка, удаление, замена, перестановка соседних букв) от принятого слова длиной от 5 букв — «почти верно», не засчитывается.')
+
+export type WordStep = zod.input<typeof WordStep>;
+export type WordStepOutput = zod.output<typeof WordStep>;
+
+export const WordVerdict = zod.enum(['correct', 'almost', 'wrong']).describe('almost — «почти верно» (W13), не засчитывается')
+
+export type WordVerdict = zod.input<typeof WordVerdict>;
+export type WordVerdictOutput = zod.output<typeof WordVerdict>;
+
+export const wordAnswerResultPositionMin = 0;
+export const wordAnswerResultPositionMax = 49;
+
+export const wordAnswerResultAttemptMax = 100;
+
+export const wordAnswerResultValueMax = 512;
+
+
+export const WordAnswerResult = zod.object({
+  "position": zod.int().min(wordAnswerResultPositionMin).max(wordAnswerResultPositionMax),
+  "attempt": zod.int().min(1).max(wordAnswerResultAttemptMax),
+  "value": zod.string().max(wordAnswerResultValueMax),
+  "hinted": zod.boolean(),
+  "answeredAt": zod.iso.datetime({"offset":true}),
+  "verdict": zod.enum(['correct', 'almost', 'wrong']).describe('almost — «почти верно» (W13), не засчитывается')
+})
+
+export type WordAnswerResult = zod.input<typeof WordAnswerResult>;
+export type WordAnswerResultOutput = zod.output<typeof WordAnswerResult>;
+
+export const wordSessionWordsItemLemmaMax = 128;
+
+export const wordSessionWordsItemPartOfSpeechMax = 128;
+
+export const wordSessionWordsItemIpaMax = 256;
+
+export const wordSessionWordsItemAudioKeyMax = 512;
+
+export const wordSessionWordsItemSensesItemDefinitionMax = 4096;
+
+export const wordSessionWordsItemSensesItemTranslationMax = 4096;
+
+export const wordSessionWordsItemSensesItemExampleMax = 4096;
+
+export const wordSessionWordsItemSensesItemExampleTranslationMax = 4096;
+
+export const wordSessionWordsItemSensesMax = 100;
+
+export const wordSessionWordsItemSynonymsItemMax = 128;
+
+export const wordSessionWordsItemSynonymsMax = 100;
+
+export const wordSessionWordsItemAntonymsItemMax = 128;
+
+export const wordSessionWordsItemAntonymsMax = 100;
+
+export const wordSessionWordsMax = 10;
+
+export const wordSessionStepsItemPositionMin = 0;
+export const wordSessionStepsItemPositionMax = 49;
+
+export const wordSessionStepsItemSenseMin = 0;
+export const wordSessionStepsItemSenseMax = 99;
+
+export const wordSessionStepsItemPromptMax = 4096;
+
+export const wordSessionStepsItemGapSentenceMax = 4096;
+
+export const wordSessionStepsItemOptionsItemMax = 4096;
+
+export const wordSessionStepsItemOptionsMin = 4;
+export const wordSessionStepsItemOptionsMax = 4;
+
+export const wordSessionStepsItemAnswerIndexMin = 0;
+export const wordSessionStepsItemAnswerIndexMax = 3;
+
+export const wordSessionStepsItemLettersItemMax = 1;
+
+export const wordSessionStepsItemLettersMin = 3;
+export const wordSessionStepsItemLettersMax = 20;
+
+export const wordSessionStepsItemAcceptedItemMax = 4096;
+
+export const wordSessionStepsItemAcceptedMax = 400;
+
+export const wordSessionStepsItemTilesItemMax = 4096;
+
+export const wordSessionStepsItemTilesMin = 4;
+export const wordSessionStepsItemTilesMax = 14;
+
+export const wordSessionStepsItemTileOrderItemMin = 0;
+export const wordSessionStepsItemTileOrderItemMax = 13;
+
+export const wordSessionStepsItemTileOrderMin = 2;
+export const wordSessionStepsItemTileOrderMax = 12;
+
+export const wordSessionStepsMax = 50;
+
+export const wordSessionAnswersItemPositionMin = 0;
+export const wordSessionAnswersItemPositionMax = 49;
+
+export const wordSessionAnswersItemAttemptMax = 100;
+
+export const wordSessionAnswersItemValueMax = 512;
+
+export const wordSessionAnswersMax = 5000;
+
+
+export const WordSession = zod.object({
+  "id": zod.uuid(),
+  "exam": zod.enum(['gre', 'toefl']),
+  "startedAt": zod.iso.datetime({"offset":true}),
+  "finishedAt": zod.iso.datetime({"offset":true}).optional().describe('Нет — занятие не закончено'),
+  "words": zod.array(zod.object({
+  "id": zod.uuid(),
+  "lemma": zod.string().min(1).max(wordSessionWordsItemLemmaMax),
+  "partOfSpeech": zod.string().min(1).max(wordSessionWordsItemPartOfSpeechMax).optional(),
+  "ipa": zod.string().min(1).max(wordSessionWordsItemIpaMax).optional(),
+  "audioKey": zod.string().min(1).max(wordSessionWordsItemAudioKeyMax).optional(),
+  "senses": zod.array(zod.object({
+  "definition": zod.string().min(1).max(wordSessionWordsItemSensesItemDefinitionMax),
+  "translation": zod.string().min(1).max(wordSessionWordsItemSensesItemTranslationMax),
+  "example": zod.string().min(1).max(wordSessionWordsItemSensesItemExampleMax).optional(),
+  "exampleTranslation": zod.string().min(1).max(wordSessionWordsItemSensesItemExampleTranslationMax).optional()
+})).min(1).max(wordSessionWordsItemSensesMax),
+  "synonyms": zod.array(zod.string().min(1).max(wordSessionWordsItemSynonymsItemMax)).max(wordSessionWordsItemSynonymsMax),
+  "antonyms": zod.array(zod.string().min(1).max(wordSessionWordsItemAntonymsItemMax)).max(wordSessionWordsItemAntonymsMax),
+  "isNew": zod.boolean().describe('Новое слово — со знакомством (макет W10) и сборкой из букв; иначе знакомое на повторении')
+}).describe('Карточка слова занятия — поля как у Word; у каждого слова есть хотя бы одно значение')).min(1).max(wordSessionWordsMax).describe('Слова в порядке занятия'),
+  "steps": zod.array(zod.object({
+  "position": zod.int().min(wordSessionStepsItemPositionMin).max(wordSessionStepsItemPositionMax),
+  "wordId": zod.uuid(),
+  "kind": zod.enum(['intro', 'choose_translation', 'choose_definition', 'fill_sentence', 'choose_synonym', 'assemble_letters', 'write_meaning', 'translate_to_ru', 'translate_to_en', 'assemble_phrase']).describe('intro — знакомство (W10), ответа не принимает. «Узнать» (W3–W6): choose_translation — выбрать перевод слова prompt; choose_definition — выбрать определение; fill_sentence — выбрать слово в пропуск gapSentence; choose_synonym — выбрать синоним слова prompt. assemble_letters — собрать слово из letters по переводу prompt (W11, только новые). write_meaning — написать слово по-английски по переводу prompt и определению значения sense (W12). «Перевести»: translate_to_ru — написать перевод слова prompt, верен любой из accepted (W18); translate_to_en — написать слово по переводу prompt (W19); assemble_phrase — собрать перевод примера prompt из плашек tiles (W20).'),
+  "sense": zod.int().min(wordSessionStepsItemSenseMin).max(wordSessionStepsItemSenseMax).optional().describe('Индекс значения слова в WordCard.senses, на котором построен шаг; нет — у intro и translate_to_ru'),
+  "prompt": zod.string().min(1).max(wordSessionStepsItemPromptMax).optional().describe('Что показать крупно — слово, перевод значения или пример (по виду шага)'),
+  "gapSentence": zod.string().min(1).max(wordSessionStepsItemGapSentenceMax).optional().describe('Только fill_sentence — пример, где слово заменено ровно одним «___»'),
+  "options": zod.array(zod.string().min(1).max(wordSessionStepsItemOptionsItemMax)).min(wordSessionStepsItemOptionsMin).max(wordSessionStepsItemOptionsMax).optional(),
+  "answerIndex": zod.int().min(wordSessionStepsItemAnswerIndexMin).max(wordSessionStepsItemAnswerIndexMax).optional(),
+  "letters": zod.array(zod.string().min(1).max(wordSessionStepsItemLettersItemMax)).min(wordSessionStepsItemLettersMin).max(wordSessionStepsItemLettersMax).optional().describe('По одной букве; ответ — все буквы подряд'),
+  "accepted": zod.array(zod.string().min(1).max(wordSessionStepsItemAcceptedItemMax)).min(1).max(wordSessionStepsItemAcceptedMax).optional(),
+  "tiles": zod.array(zod.string().min(1).max(wordSessionStepsItemTilesItemMax)).min(wordSessionStepsItemTilesMin).max(wordSessionStepsItemTilesMax).optional(),
+  "tileOrder": zod.array(zod.int().min(wordSessionStepsItemTileOrderItemMin).max(wordSessionStepsItemTileOrderItemMax)).min(wordSessionStepsItemTileOrderMin).max(wordSessionStepsItemTileOrderMax).optional()
+}).describe('Поля по видам. Выбор (choose_*, fill_sentence): options — ровно 4 разных варианта, answerIndex — верный; ответ — текст варианта как есть. assemble_letters: letters — перемешанные буквы слова, accepted — слово; ответ — все буквы подряд. write_meaning, translate_to_en, translate_to_ru: accepted — верные ответы; ответ — текст с клавиатуры. assemble_phrase: tiles — плашки фразы и две лишние вперемешку, tileOrder — индексы плашек верной фразы по порядку; ответ — выбранные плашки через один пробел. Пустой ответ — «Не знаю». Проверка (общая с клиентами, api/conformance/word-answers.json): ответы сравниваются в нормальной форме (Unicode NFC, нижний регистр, «ё» как «е», ’ и ‘ как \', неразрывные дефисы как -, пробелы схлопнуты, по краям нет пробелов и знаков .,;:!?…"«»“”„); у write_meaning, translate_to_en и translate_to_ru ответ на одну правку Дамерау–Левенштейна (вставка, удаление, замена, перестановка соседних букв) от принятого слова длиной от 5 букв — «почти верно», не засчитывается.')).min(1).max(wordSessionStepsMax).describe('Шаги по порядку; position — индекс в этом массиве'),
+  "answers": zod.array(zod.object({
+  "position": zod.int().min(wordSessionAnswersItemPositionMin).max(wordSessionAnswersItemPositionMax),
+  "attempt": zod.int().min(1).max(wordSessionAnswersItemAttemptMax),
+  "value": zod.string().max(wordSessionAnswersItemValueMax),
+  "hinted": zod.boolean(),
+  "answeredAt": zod.iso.datetime({"offset":true}),
+  "verdict": zod.enum(['correct', 'almost', 'wrong']).describe('almost — «почти верно» (W13), не засчитывается')
+})).max(wordSessionAnswersMax).describe('Попытки, дошедшие до сервера, по position, затем attempt; у нового занятия — пусто')
+}).describe('Занятие целиком: карточки слов на момент старта (правка словаря начатое занятие не меняет) и шаги с ключами — клиент без сети показывает вердикт сам по тем же правилам, что сервер.')
+
+export type WordSession = zod.input<typeof WordSession>;
+export type WordSessionOutput = zod.output<typeof WordSession>;
+
+export const wordAnswerPositionMin = 0;
+export const wordAnswerPositionMax = 49;
+
+export const wordAnswerAttemptMax = 100;
+
+export const wordAnswerValueMax = 512;
+
+export const wordAnswerHintedDefault = false;
+export const WordAnswer = zod.object({
+  "position": zod.int().min(wordAnswerPositionMin).max(wordAnswerPositionMax),
+  "attempt": zod.int().min(1).max(wordAnswerAttemptMax).describe('1 — первый ответ на шаг; шаг, вернувшийся в конец занятия, — 2, 3…'),
+  "value": zod.string().max(wordAnswerValueMax).describe('Ответ по правилам WordStep; пустая строка — «Не знаю»'),
+  "hinted": zod.boolean().default(wordAnswerHintedDefault).describe('Ответ с подсказкой буквы (W12) — с первой попытки не засчитывается'),
+  "answeredAt": zod.iso.datetime({"offset":true})
+})
+
+export type WordAnswer = zod.input<typeof WordAnswer>;
+export type WordAnswerOutput = zod.output<typeof WordAnswer>;
+
+export const wordAnswerBatchAnswersItemPositionMin = 0;
+export const wordAnswerBatchAnswersItemPositionMax = 49;
+
+export const wordAnswerBatchAnswersItemAttemptMax = 100;
+
+export const wordAnswerBatchAnswersItemValueMax = 512;
+
+export const wordAnswerBatchAnswersItemHintedDefault = false;
+export const wordAnswerBatchAnswersMax = 100;
+
+
+export const WordAnswerBatch = zod.object({
+  "answers": zod.array(zod.object({
+  "position": zod.int().min(wordAnswerBatchAnswersItemPositionMin).max(wordAnswerBatchAnswersItemPositionMax),
+  "attempt": zod.int().min(1).max(wordAnswerBatchAnswersItemAttemptMax).describe('1 — первый ответ на шаг; шаг, вернувшийся в конец занятия, — 2, 3…'),
+  "value": zod.string().max(wordAnswerBatchAnswersItemValueMax).describe('Ответ по правилам WordStep; пустая строка — «Не знаю»'),
+  "hinted": zod.boolean().default(wordAnswerBatchAnswersItemHintedDefault).describe('Ответ с подсказкой буквы (W12) — с первой попытки не засчитывается'),
+  "answeredAt": zod.iso.datetime({"offset":true})
+})).min(1).max(wordAnswerBatchAnswersMax)
+})
+
+export type WordAnswerBatch = zod.input<typeof WordAnswerBatch>;
+export type WordAnswerBatchOutput = zod.output<typeof WordAnswerBatch>;
+
+export const WordSessionFinish = zod.object({
+  "finishedAt": zod.iso.datetime({"offset":true})
+})
+
+export type WordSessionFinish = zod.input<typeof WordSessionFinish>;
+export type WordSessionFinishOutput = zod.output<typeof WordSessionFinish>;
+
+export const wordResultLemmaMax = 128;
+
+export const wordResultTranslationMax = 4096;
+
+
+export const WordResult = zod.object({
+  "wordId": zod.uuid(),
+  "lemma": zod.string().min(1).max(wordResultLemmaMax),
+  "translation": zod.string().min(1).max(wordResultTranslationMax).describe('Перевод первого значения'),
+  "result": zod.enum(['learned', 'again', 'unfinished']).describe('learned — все задания слова верны с первой попытки («в копилке»); again — была ошибка, слово вернётся; unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было')
+})
+
+export type WordResult = zod.input<typeof WordResult>;
+export type WordResultOutput = zod.output<typeof WordResult>;
+
+export const wordSessionSummaryWordsItemLemmaMax = 128;
+
+export const wordSessionSummaryWordsItemTranslationMax = 4096;
+
+export const wordSessionSummaryWordsMax = 10;
+
+export const wordSessionSummaryNewCountMin = 0;
+
+export const wordSessionSummaryReviewedCountMin = 0;
+
+export const wordSessionSummaryDurationSecondsMin = 0;
+
+
+export const WordSessionSummary = zod.object({
+  "words": zod.array(zod.object({
+  "wordId": zod.uuid(),
+  "lemma": zod.string().min(1).max(wordSessionSummaryWordsItemLemmaMax),
+  "translation": zod.string().min(1).max(wordSessionSummaryWordsItemTranslationMax).describe('Перевод первого значения'),
+  "result": zod.enum(['learned', 'again', 'unfinished']).describe('learned — все задания слова верны с первой попытки («в копилке»); again — была ошибка, слово вернётся; unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было')
+})).max(wordSessionSummaryWordsMax).describe('Слова в порядке занятия'),
+  "newCount": zod.int().min(wordSessionSummaryNewCountMin).describe('Новые слова занятия, получившие оценку, — теперь они в расписании'),
+  "reviewedCount": zod.int().min(wordSessionSummaryReviewedCountMin).describe('Знакомые слова занятия, получившие оценку'),
+  "durationSeconds": zod.int().min(wordSessionSummaryDurationSecondsMin).describe('Время занятия по правилам WeekStats — промежутки между ответами до 300 секунд, первый — от startedAt')
+})
+
+export type WordSessionSummary = zod.input<typeof WordSessionSummary>;
+export type WordSessionSummaryOutput = zod.output<typeof WordSessionSummary>;
 
 export const ExamChoice = zod.object({
   "exam": zod.enum(['gre', 'toefl'])
@@ -2137,6 +2514,58 @@ export const GetWordParams = zod.object({
 
 export type GetWordParams = zod.input<typeof GetWordParams>;
 export type GetWordParamsOutput = zod.output<typeof GetWordParams>;
+
+export const LearnWordParams = zod.object({
+  "exam": zod.enum(['gre', 'toefl'])
+})
+
+export type LearnWordParams = zod.input<typeof LearnWordParams>;
+export type LearnWordParamsOutput = zod.output<typeof LearnWordParams>;
+
+export const GetWordsTodayParams = zod.object({
+  "exam": zod.enum(['gre', 'toefl'])
+})
+
+export type GetWordsTodayParams = zod.input<typeof GetWordsTodayParams>;
+export type GetWordsTodayParamsOutput = zod.output<typeof GetWordsTodayParams>;
+
+export const StartWordSessionBody = zod.object({
+  "exam": zod.enum(['gre', 'toefl'])
+})
+
+export type StartWordSessionBody = zod.input<typeof StartWordSessionBody>;
+export type StartWordSessionBodyOutput = zod.output<typeof StartWordSessionBody>;
+
+export const submitWordAnswersBodyAnswersItemPositionMin = 0;
+export const submitWordAnswersBodyAnswersItemPositionMax = 49;
+
+export const submitWordAnswersBodyAnswersItemAttemptMax = 100;
+
+export const submitWordAnswersBodyAnswersItemValueMax = 512;
+
+export const submitWordAnswersBodyAnswersItemHintedDefault = false;
+export const submitWordAnswersBodyAnswersMax = 100;
+
+
+export const SubmitWordAnswersBody = zod.object({
+  "answers": zod.array(zod.object({
+  "position": zod.int().min(submitWordAnswersBodyAnswersItemPositionMin).max(submitWordAnswersBodyAnswersItemPositionMax),
+  "attempt": zod.int().min(1).max(submitWordAnswersBodyAnswersItemAttemptMax).describe('1 — первый ответ на шаг; шаг, вернувшийся в конец занятия, — 2, 3…'),
+  "value": zod.string().max(submitWordAnswersBodyAnswersItemValueMax).describe('Ответ по правилам WordStep; пустая строка — «Не знаю»'),
+  "hinted": zod.boolean().default(submitWordAnswersBodyAnswersItemHintedDefault).describe('Ответ с подсказкой буквы (W12) — с первой попытки не засчитывается'),
+  "answeredAt": zod.iso.datetime({"offset":true})
+})).min(1).max(submitWordAnswersBodyAnswersMax)
+})
+
+export type SubmitWordAnswersBody = zod.input<typeof SubmitWordAnswersBody>;
+export type SubmitWordAnswersBodyOutput = zod.output<typeof SubmitWordAnswersBody>;
+
+export const FinishWordSessionBody = zod.object({
+  "finishedAt": zod.iso.datetime({"offset":true})
+})
+
+export type FinishWordSessionBody = zod.input<typeof FinishWordSessionBody>;
+export type FinishWordSessionBodyOutput = zod.output<typeof FinishWordSessionBody>;
 
 export const SetActiveExamBody = zod.object({
   "exam": zod.enum(['gre', 'toefl'])

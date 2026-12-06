@@ -39,7 +39,10 @@ import {
   TrainingSummary,
   User,
   Word,
-  WordList
+  WordList,
+  WordSession,
+  WordSessionSummary,
+  WordsToday
 } from './model/index.zod';
 import type {
   AnswerBatch,
@@ -55,12 +58,17 @@ import type {
   GetTrainingOptionsParams,
   GetWordParams,
   GetWordsParams,
+  GetWordsTodayParams,
   IdTokenSignIn,
+  LearnWordParams,
   LocaleChoice,
   QuestionReport,
   TelegramMiniAppSignIn,
   TrainingFinish,
-  TrainingRequest
+  TrainingRequest,
+  WordAnswerBatch,
+  WordSessionFinish,
+  WordSessionRequest
 } from './model/index.zod';
 
 import { http } from '../http';
@@ -1067,7 +1075,7 @@ export const getGetProgressCalendarUrl = (params: GetProgressCalendarParams,) =>
 }
 
 /**
- * Пропуски не отмечаются (PRODUCT.md, «Статистика»): приходят только дни с ответами. Время считается так же, как WeekStats, но для календарного месяца в tz. Нет доступа к тренировкам — 403 forbidden.
+ * Пропуски не отмечаются (PRODUCT.md, «Статистика»): приходят только дни с ответами — в тренировках или в занятиях словами. Время считается так же, как WeekStats, но для календарного месяца в tz. Нет доступа к тренировкам — 403 forbidden.
  * @summary Календарь месяца на «Прогрессе» — дни с занятиями и время (макет G1)
  */
 export const getProgressCalendar = async (params: GetProgressCalendarParams, options?: Parameters<typeof http>[1]): Promise<ProgressCalendar> => {
@@ -1500,7 +1508,7 @@ export const getGetWordUrl = (wordId: string,
 }
 
 /**
- * Платное содержимое доступно через права тренировок. Неодобренное слово, слово другого экзамена или неизвестный id — 404. Экзамен передаётся явно. Незаполненные поля отсутствуют, массивы могут быть пустыми.
+ * Платное содержимое доступно через права тренировок. Неодобренное слово, слово другого экзамена или неизвестный id — 404. Экзамен передаётся явно. Незаполненные поля отсутствуют, массивы могут быть пустыми. inStudy — слово уже в изучении у этого человека: добавлено кнопкой «Учить» или было в занятии.
  * @summary Карточка одобренного слова своего экзамена
  */
 export const getWord = async (wordId: string,
@@ -1600,6 +1608,574 @@ export function useGetWord<TData = Awaited<ReturnType<typeof getWord>>, TError =
 
 
 
+
+export const getLearnWordUrl = (wordId: string,
+    params: LearnWordParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/words/${wordId}/learn?${stringifiedParams}` : `/api/words/${wordId}/learn`
+}
+
+/**
+ * Добавленное слово приходит в следующем занятии раньше слов по рейтингу; добавленные между собой — по времени добавления. Повтор безопасен: время первого добавления не меняется. Слово, которое уже учится (было оценено в занятии), не меняется. Слово без карточки встаёт в очередь и попадёт в занятие, когда карточка появится. Неодобренное слово, слово другого экзамена или неизвестный id — 404. Доступ — права тренировок.
+ * @summary «Учить» на карточке — слово первым среди новых (макет W7, карточка словаря)
+ */
+export const learnWord = async (wordId: string,
+    params: LearnWordParams, options?: Parameters<typeof http>[1]): Promise<void> => {
+
+  return http<void>(getLearnWordUrl(wordId,params),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getLearnWordMutationKey = () => ['learnWord'] as const;
+
+export const getLearnWordMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof learnWord>>, TError,LearnWordMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+): UseMutationOptions<Awaited<ReturnType<typeof learnWord>>, TError,LearnWordMutationVariables, TContext> => {
+
+const mutationKey = getLearnWordMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof learnWord>>, LearnWordMutationVariables> = (props) => {
+          const {wordId,params} = props ?? {};
+
+          return  learnWord(wordId,params,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type LearnWordMutationResult = NonNullable<Awaited<ReturnType<typeof learnWord>>>
+
+    export type LearnWordMutationError = ErrorType<Error>
+    export type LearnWordMutationVariables = {wordId: string;params: LearnWordParams}
+
+    /**
+ * @summary «Учить» на карточке — слово первым среди новых (макет W7, карточка словаря)
+ */
+export const useLearnWord = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof learnWord>>, TError,LearnWordMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof learnWord>>,
+        TError,
+        LearnWordMutationVariables,
+        TContext
+      > => {
+      return useMutation(getLearnWordMutationOptions(options), queryClient);
+    }
+
+export const getGetWordsTodayUrl = (params: GetWordsTodayParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/words/today?${stringifiedParams}` : `/api/words/today`
+}
+
+/**
+ * due — «N слов на сегодня»: знакомые слова, срок повторения которых наступил. newAvailable — новые слова, которые можно учить (одобренные, с карточкой, ещё не оценённые). queued — сколько из них добавлено кнопкой «Учить». Режим скрыт, если due и newAvailable — нули. Сроков и дат клиент не получает: расписание человеку не показывается (PRODUCT.md, «Словарь»). Доступ — права тренировок.
+ * @summary Сколько слов ждёт занятия (макет W1)
+ */
+export const getWordsToday = async (params: GetWordsTodayParams, options?: Parameters<typeof http>[1]): Promise<WordsToday> => {
+
+  return http<WordsToday>(getGetWordsTodayUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+    ,
+    schema: WordsToday
+  }
+);}
+
+
+
+
+
+export const getGetWordsTodayQueryKey = (params?: GetWordsTodayParams,) => {
+    return [
+    `/api/words/today`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetWordsTodayQueryOptions = <TData = Awaited<ReturnType<typeof getWordsToday>>, TError = ErrorType<Error>>(params: GetWordsTodayParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordsToday>>, TError, TData>>, request?: SecondParameter<typeof http>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetWordsTodayQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getWordsToday>>> = ({ signal }) => getWordsToday(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWordsToday>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetWordsTodayQueryResult = NonNullable<Awaited<ReturnType<typeof getWordsToday>>>
+export type GetWordsTodayQueryError = ErrorType<Error>
+
+
+export function useGetWordsToday<TData = Awaited<ReturnType<typeof getWordsToday>>, TError = ErrorType<Error>>(
+ params: GetWordsTodayParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordsToday>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWordsToday>>,
+          TError,
+          Awaited<ReturnType<typeof getWordsToday>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetWordsToday<TData = Awaited<ReturnType<typeof getWordsToday>>, TError = ErrorType<Error>>(
+ params: GetWordsTodayParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordsToday>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWordsToday>>,
+          TError,
+          Awaited<ReturnType<typeof getWordsToday>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetWordsToday<TData = Awaited<ReturnType<typeof getWordsToday>>, TError = ErrorType<Error>>(
+ params: GetWordsTodayParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordsToday>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Сколько слов ждёт занятия (макет W1)
+ */
+
+export function useGetWordsToday<TData = Awaited<ReturnType<typeof getWordsToday>>, TError = ErrorType<Error>>(
+ params: GetWordsTodayParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordsToday>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetWordsTodayQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getStartWordSessionUrl = () => {
+
+
+
+
+  return `/api/words/sessions`
+}
+
+/**
+ * Всё нужное приходит одним ответом, чтобы начатое занятие дожило без сети, как тренировка. Состав — до 5 знакомых слов, срок которых наступил (раньше срок — раньше), и до 5 новых: сначала добавленные кнопкой «Учить», потом по рейтингу. Только одобренные слова с карточкой. Слова чередуются: новое, знакомое, новое… Шаги одного слова идут через шаги других слов. Новое слово: intro → один шаг «узнать» → assemble_letters → write_meaning → один шаг «перевести»; знакомое: «узнать» → write_meaning → «перевести». Шаг, невозможный по карточке (нет примера со словом, синонимов, лишних вариантов), не выдаётся. Нет ни одного слова — 409 no_words. Доступ — права тренировок. Новые виды шагов (диктант, «сказать вслух») появятся только по явному флагу запроса: установленные клиенты их не получат.
+ * @summary Начать занятие «Учить слова» — карточки и все шаги с ключами сразу (макеты W9, W21)
+ */
+export const startWordSession = async (wordSessionRequest: WordSessionRequest, options?: Parameters<typeof http>[1]): Promise<WordSession> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return http<WordSession>(getStartWordSessionUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(wordSessionRequest),
+    schema: WordSession
+  }
+);}
+
+
+
+
+
+export const getStartWordSessionMutationKey = () => ['startWordSession'] as const;
+
+export const getStartWordSessionMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startWordSession>>, TError,StartWordSessionMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+): UseMutationOptions<Awaited<ReturnType<typeof startWordSession>>, TError,StartWordSessionMutationVariables, TContext> => {
+
+const mutationKey = getStartWordSessionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof startWordSession>>, StartWordSessionMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  startWordSession(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StartWordSessionMutationResult = NonNullable<Awaited<ReturnType<typeof startWordSession>>>
+    export type StartWordSessionMutationBody = WordSessionRequest
+    export type StartWordSessionMutationError = ErrorType<Error>
+    export type StartWordSessionMutationVariables = {data: WordSessionRequest}
+
+    /**
+ * @summary Начать занятие «Учить слова» — карточки и все шаги с ключами сразу (макеты W9, W21)
+ */
+export const useStartWordSession = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startWordSession>>, TError,StartWordSessionMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof startWordSession>>,
+        TError,
+        StartWordSessionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getStartWordSessionMutationOptions(options), queryClient);
+    }
+
+export const getGetWordSessionUrl = (sessionId: string,) => {
+
+
+
+
+  return `/api/words/sessions/${sessionId}`
+}
+
+/**
+ * Для устройства, на котором занятия нет (второе устройство, очищенное хранилище), и для сверки очереди. Чужое или несуществующее — 404 not_found.
+ * @summary Своё занятие словами с ответами, которые дошли до сервера
+ */
+export const getWordSession = async (sessionId: string, options?: Parameters<typeof http>[1]): Promise<WordSession> => {
+
+  return http<WordSession>(getGetWordSessionUrl(sessionId),
+  {
+    ...options,
+    method: 'GET'
+
+    ,
+    schema: WordSession
+  }
+);}
+
+
+
+
+
+export const getGetWordSessionQueryKey = (sessionId: string,) => {
+    return [
+    `/api/words/sessions/${sessionId}`
+    ] as const;
+    }
+
+
+export const getGetWordSessionQueryOptions = <TData = Awaited<ReturnType<typeof getWordSession>>, TError = ErrorType<Error>>(sessionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordSession>>, TError, TData>>, request?: SecondParameter<typeof http>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetWordSessionQueryKey(sessionId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getWordSession>>> = ({ signal }) => getWordSession(sessionId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: sessionId !== null && sessionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWordSession>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetWordSessionQueryResult = NonNullable<Awaited<ReturnType<typeof getWordSession>>>
+export type GetWordSessionQueryError = ErrorType<Error>
+
+
+export function useGetWordSession<TData = Awaited<ReturnType<typeof getWordSession>>, TError = ErrorType<Error>>(
+ sessionId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordSession>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWordSession>>,
+          TError,
+          Awaited<ReturnType<typeof getWordSession>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetWordSession<TData = Awaited<ReturnType<typeof getWordSession>>, TError = ErrorType<Error>>(
+ sessionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordSession>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWordSession>>,
+          TError,
+          Awaited<ReturnType<typeof getWordSession>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetWordSession<TData = Awaited<ReturnType<typeof getWordSession>>, TError = ErrorType<Error>>(
+ sessionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordSession>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Своё занятие словами с ответами, которые дошли до сервера
+ */
+
+export function useGetWordSession<TData = Awaited<ReturnType<typeof getWordSession>>, TError = ErrorType<Error>>(
+ sessionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordSession>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetWordSessionQueryOptions(sessionId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSubmitWordAnswersUrl = (sessionId: string,) => {
+
+
+
+
+  return `/api/words/sessions/${sessionId}/answers`
+}
+
+/**
+ * Попытка — ответ на шаг; ошибка или «почти верно» возвращают шаг в конец занятия (клиент), и следующий ответ на тот же шаг — следующая попытка. Повторная отправка безопасна: попытка (position, attempt) заменяется более поздней по answeredAt, а не дублируется. Сервер сам проверяет ответ по ключу шага (api/conformance/word-answers.json) — клиенту для итога не верит. Время ответа — по часам устройства в пределах от начала занятия до «сейчас» сервера. Неверный ввод (шаг знакомства, позиция вне занятия, вариант не из списка, буквы или плашки не из шага) — 400 bad_request, вся пачка не записывается. После завершения — 409 word_session_finished. Чужое или несуществующее — 404.
+ * @summary Ответы занятия словами, накопленные на устройстве (в том числе без сети)
+ */
+export const submitWordAnswers = async (sessionId: string,
+    wordAnswerBatch: WordAnswerBatch, options?: Parameters<typeof http>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return http<void>(getSubmitWordAnswersUrl(sessionId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(wordAnswerBatch)
+  }
+);}
+
+
+
+
+
+export const getSubmitWordAnswersMutationKey = () => ['submitWordAnswers'] as const;
+
+export const getSubmitWordAnswersMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof submitWordAnswers>>, TError,SubmitWordAnswersMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+): UseMutationOptions<Awaited<ReturnType<typeof submitWordAnswers>>, TError,SubmitWordAnswersMutationVariables, TContext> => {
+
+const mutationKey = getSubmitWordAnswersMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof submitWordAnswers>>, SubmitWordAnswersMutationVariables> = (props) => {
+          const {sessionId,data} = props ?? {};
+
+          return  submitWordAnswers(sessionId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SubmitWordAnswersMutationResult = NonNullable<Awaited<ReturnType<typeof submitWordAnswers>>>
+    export type SubmitWordAnswersMutationBody = WordAnswerBatch
+    export type SubmitWordAnswersMutationError = ErrorType<Error>
+    export type SubmitWordAnswersMutationVariables = {sessionId: string;data: WordAnswerBatch}
+
+    /**
+ * @summary Ответы занятия словами, накопленные на устройстве (в том числе без сети)
+ */
+export const useSubmitWordAnswers = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof submitWordAnswers>>, TError,SubmitWordAnswersMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof submitWordAnswers>>,
+        TError,
+        SubmitWordAnswersMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSubmitWordAnswersMutationOptions(options), queryClient);
+    }
+
+export const getFinishWordSessionUrl = (sessionId: string,) => {
+
+
+
+
+  return `/api/words/sessions/${sessionId}/finish`
+}
+
+/**
+ * Первый вызов закрывает занятие и ставит оценку FSRS каждому слову с ответами: все задания слова верны с первой попытки и без подсказки — Good, хотя бы одно нет — Again; слово, до заданий которого не дошли или прошли не все без ошибок, не оценивается. Повторный вызов возвращает тот же итог и не оценивает снова. Конец — по часам устройства в пределах от начала до «сейчас» сервера. Чужое или несуществующее — 404.
+ * @summary Закончить занятие словами — итог (макет W17); оценки уходят в расписание
+ */
+export const finishWordSession = async (sessionId: string,
+    wordSessionFinish: WordSessionFinish, options?: Parameters<typeof http>[1]): Promise<WordSessionSummary> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return http<WordSessionSummary>(getFinishWordSessionUrl(sessionId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(wordSessionFinish),
+    schema: WordSessionSummary
+  }
+);}
+
+
+
+
+
+export const getFinishWordSessionMutationKey = () => ['finishWordSession'] as const;
+
+export const getFinishWordSessionMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof finishWordSession>>, TError,FinishWordSessionMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+): UseMutationOptions<Awaited<ReturnType<typeof finishWordSession>>, TError,FinishWordSessionMutationVariables, TContext> => {
+
+const mutationKey = getFinishWordSessionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof finishWordSession>>, FinishWordSessionMutationVariables> = (props) => {
+          const {sessionId,data} = props ?? {};
+
+          return  finishWordSession(sessionId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type FinishWordSessionMutationResult = NonNullable<Awaited<ReturnType<typeof finishWordSession>>>
+    export type FinishWordSessionMutationBody = WordSessionFinish
+    export type FinishWordSessionMutationError = ErrorType<Error>
+    export type FinishWordSessionMutationVariables = {sessionId: string;data: WordSessionFinish}
+
+    /**
+ * @summary Закончить занятие словами — итог (макет W17); оценки уходят в расписание
+ */
+export const useFinishWordSession = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof finishWordSession>>, TError,FinishWordSessionMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof finishWordSession>>,
+        TError,
+        FinishWordSessionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getFinishWordSessionMutationOptions(options), queryClient);
+    }
 
 export const getSetActiveExamUrl = () => {
 

@@ -39,6 +39,7 @@ func findAuthorization(h http.Header, prefix string) (string, bool) {
 // operationRolesBearerAuth is a private map storing roles per operation.
 var operationRolesBearerAuth = map[string][]string{
 	FinishTrainingOperation:        []string{},
+	FinishWordSessionOperation:     []string{},
 	GetHomeOperation:               []string{},
 	GetMeOperation:                 []string{},
 	GetProgressOperation:           []string{},
@@ -49,14 +50,19 @@ var operationRolesBearerAuth = map[string][]string{
 	GetTrainingHistoryOperation:    []string{},
 	GetTrainingOptionsOperation:    []string{},
 	GetWordOperation:               []string{},
+	GetWordSessionOperation:        []string{},
 	GetWordsOperation:              []string{},
+	GetWordsTodayOperation:         []string{},
+	LearnWordOperation:             []string{},
 	ReportClientErrorOperation:     []string{},
 	ReportQuestionOperation:        []string{},
 	SetActiveExamOperation:         []string{},
 	SetLocaleOperation:             []string{},
 	SignOutOperation:               []string{},
 	StartTrainingOperation:         []string{},
+	StartWordSessionOperation:      []string{},
 	SubmitTrainingAnswersOperation: []string{},
+	SubmitWordAnswersOperation:     []string{},
 }
 
 // GetRolesForBearerAuth returns the required roles for the given operation.
@@ -83,6 +89,7 @@ func GetRolesForBearerAuth(operation string) []string {
 // operationRolesCookieAuth is a private map storing roles per operation.
 var operationRolesCookieAuth = map[string][]string{
 	FinishTrainingOperation:        []string{},
+	FinishWordSessionOperation:     []string{},
 	GetHomeOperation:               []string{},
 	GetMeOperation:                 []string{},
 	GetProgressOperation:           []string{},
@@ -93,14 +100,19 @@ var operationRolesCookieAuth = map[string][]string{
 	GetTrainingHistoryOperation:    []string{},
 	GetTrainingOptionsOperation:    []string{},
 	GetWordOperation:               []string{},
+	GetWordSessionOperation:        []string{},
 	GetWordsOperation:              []string{},
+	GetWordsTodayOperation:         []string{},
+	LearnWordOperation:             []string{},
 	ReportClientErrorOperation:     []string{},
 	ReportQuestionOperation:        []string{},
 	SetActiveExamOperation:         []string{},
 	SetLocaleOperation:             []string{},
 	SignOutOperation:               []string{},
 	StartTrainingOperation:         []string{},
+	StartWordSessionOperation:      []string{},
 	SubmitTrainingAnswersOperation: []string{},
+	SubmitWordAnswersOperation:     []string{},
 }
 
 // GetRolesForCookieAuth returns the required roles for the given operation.

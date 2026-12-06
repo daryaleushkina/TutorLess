@@ -10,13 +10,34 @@ import kotlinx.serialization.Serializable
 import dev.greprepapp.api.models.Error
 import dev.greprepapp.api.models.Exam
 import dev.greprepapp.api.models.Word
+import dev.greprepapp.api.models.WordAnswerBatch
 import dev.greprepapp.api.models.WordList
+import dev.greprepapp.api.models.WordSession
+import dev.greprepapp.api.models.WordSessionFinish
+import dev.greprepapp.api.models.WordSessionRequest
+import dev.greprepapp.api.models.WordSessionSummary
+import dev.greprepapp.api.models.WordsToday
 
 interface WordsApi {
     /**
+     * POST api/words/sessions/{sessionId}/finish
+     * Закончить занятие словами — итог (макет W17); оценки уходят в расписание
+     * Первый вызов закрывает занятие и ставит оценку FSRS каждому слову с ответами: все задания слова верны с первой попытки и без подсказки — Good, хотя бы одно нет — Again; слово, до заданий которого не дошли или прошли не все без ошибок, не оценивается. Повторный вызов возвращает тот же итог и не оценивает снова. Конец — по часам устройства в пределах от начала до «сейчас» сервера. Чужое или несуществующее — 404.
+     * Responses:
+     *  - 200: Итог
+     *  - 0: Любая ошибка — машинный код, текст для журнала, id запроса
+     *
+     * @param sessionId 
+     * @param wordSessionFinish 
+     * @return [WordSessionSummary]
+     */
+    @POST("api/words/sessions/{sessionId}/finish")
+    suspend fun finishWordSession(@Path("sessionId") sessionId: kotlin.String, @Body wordSessionFinish: WordSessionFinish): Response<WordSessionSummary>
+
+    /**
      * GET api/words/{wordId}
      * Карточка одобренного слова своего экзамена
-     * Платное содержимое доступно через права тренировок. Неодобренное слово, слово другого экзамена или неизвестный id — 404. Экзамен передаётся явно. Незаполненные поля отсутствуют, массивы могут быть пустыми.
+     * Платное содержимое доступно через права тренировок. Неодобренное слово, слово другого экзамена или неизвестный id — 404. Экзамен передаётся явно. Незаполненные поля отсутствуют, массивы могут быть пустыми. inStudy — слово уже в изучении у этого человека: добавлено кнопкой «Учить» или было в занятии.
      * Responses:
      *  - 200: Карточка слова
      *  - 0: Любая ошибка — машинный код, текст для журнала, id запроса
@@ -27,6 +48,20 @@ interface WordsApi {
      */
     @GET("api/words/{wordId}")
     suspend fun getWord(@Path("wordId") wordId: kotlin.String, @Query("exam") exam: Exam): Response<Word>
+
+    /**
+     * GET api/words/sessions/{sessionId}
+     * Своё занятие словами с ответами, которые дошли до сервера
+     * Для устройства, на котором занятия нет (второе устройство, очищенное хранилище), и для сверки очереди. Чужое или несуществующее — 404 not_found.
+     * Responses:
+     *  - 200: Занятие и сохранённые попытки
+     *  - 0: Любая ошибка — машинный код, текст для журнала, id запроса
+     *
+     * @param sessionId 
+     * @return [WordSession]
+     */
+    @GET("api/words/sessions/{sessionId}")
+    suspend fun getWordSession(@Path("sessionId") sessionId: kotlin.String): Response<WordSession>
 
     /**
      * GET api/words
@@ -44,5 +79,63 @@ interface WordsApi {
      */
     @GET("api/words")
     suspend fun getWords(@Query("exam") exam: Exam, @Query("q") q: kotlin.String? = null, @Query("limit") limit: kotlin.Int? = 50, @Query("after") after: kotlin.String? = null): Response<WordList>
+
+    /**
+     * GET api/words/today
+     * Сколько слов ждёт занятия (макет W1)
+     * due — «N слов на сегодня»: знакомые слова, срок повторения которых наступил. newAvailable — новые слова, которые можно учить (одобренные, с карточкой, ещё не оценённые). queued — сколько из них добавлено кнопкой «Учить». Режим скрыт, если due и newAvailable — нули. Сроков и дат клиент не получает: расписание человеку не показывается (PRODUCT.md, «Словарь»). Доступ — права тренировок.
+     * Responses:
+     *  - 200: Счётчики слов
+     *  - 0: Любая ошибка — машинный код, текст для журнала, id запроса
+     *
+     * @param exam 
+     * @return [WordsToday]
+     */
+    @GET("api/words/today")
+    suspend fun getWordsToday(@Query("exam") exam: Exam): Response<WordsToday>
+
+    /**
+     * POST api/words/{wordId}/learn
+     * «Учить» на карточке — слово первым среди новых (макет W7, карточка словаря)
+     * Добавленное слово приходит в следующем занятии раньше слов по рейтингу; добавленные между собой — по времени добавления. Повтор безопасен: время первого добавления не меняется. Слово, которое уже учится (было оценено в занятии), не меняется. Слово без карточки встаёт в очередь и попадёт в занятие, когда карточка появится. Неодобренное слово, слово другого экзамена или неизвестный id — 404. Доступ — права тренировок.
+     * Responses:
+     *  - 204: Слово в очереди на изучение
+     *  - 0: Любая ошибка — машинный код, текст для журнала, id запроса
+     *
+     * @param wordId 
+     * @param exam 
+     * @return [Unit]
+     */
+    @POST("api/words/{wordId}/learn")
+    suspend fun learnWord(@Path("wordId") wordId: kotlin.String, @Query("exam") exam: Exam): Response<Unit>
+
+    /**
+     * POST api/words/sessions
+     * Начать занятие «Учить слова» — карточки и все шаги с ключами сразу (макеты W9, W21)
+     * Всё нужное приходит одним ответом, чтобы начатое занятие дожило без сети, как тренировка. Состав — до 5 знакомых слов, срок которых наступил (раньше срок — раньше), и до 5 новых: сначала добавленные кнопкой «Учить», потом по рейтингу. Только одобренные слова с карточкой. Слова чередуются: новое, знакомое, новое… Шаги одного слова идут через шаги других слов. Новое слово: intro → один шаг «узнать» → assemble_letters → write_meaning → один шаг «перевести»; знакомое: «узнать» → write_meaning → «перевести». Шаг, невозможный по карточке (нет примера со словом, синонимов, лишних вариантов), не выдаётся. Нет ни одного слова — 409 no_words. Доступ — права тренировок. Новые виды шагов (диктант, «сказать вслух») появятся только по явному флагу запроса: установленные клиенты их не получат.
+     * Responses:
+     *  - 201: Занятие создано
+     *  - 0: Любая ошибка — машинный код, текст для журнала, id запроса
+     *
+     * @param wordSessionRequest 
+     * @return [WordSession]
+     */
+    @POST("api/words/sessions")
+    suspend fun startWordSession(@Body wordSessionRequest: WordSessionRequest): Response<WordSession>
+
+    /**
+     * POST api/words/sessions/{sessionId}/answers
+     * Ответы занятия словами, накопленные на устройстве (в том числе без сети)
+     * Попытка — ответ на шаг; ошибка или «почти верно» возвращают шаг в конец занятия (клиент), и следующий ответ на тот же шаг — следующая попытка. Повторная отправка безопасна: попытка (position, attempt) заменяется более поздней по answeredAt, а не дублируется. Сервер сам проверяет ответ по ключу шага (api/conformance/word-answers.json) — клиенту для итога не верит. Время ответа — по часам устройства в пределах от начала занятия до «сейчас» сервера. Неверный ввод (шаг знакомства, позиция вне занятия, вариант не из списка, буквы или плашки не из шага) — 400 bad_request, вся пачка не записывается. После завершения — 409 word_session_finished. Чужое или несуществующее — 404.
+     * Responses:
+     *  - 204: Записано
+     *  - 0: Любая ошибка — машинный код, текст для журнала, id запроса
+     *
+     * @param sessionId 
+     * @param wordAnswerBatch 
+     * @return [Unit]
+     */
+    @POST("api/words/sessions/{sessionId}/answers")
+    suspend fun submitWordAnswers(@Path("sessionId") sessionId: kotlin.String, @Body wordAnswerBatch: WordAnswerBatch): Response<Unit>
 
 }

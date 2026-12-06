@@ -35,7 +35,7 @@ import kotlinx.serialization.Contextual
  * @param month Календарный месяц ГГГГ-ММ
  * @param days Дни месяца с хотя бы одним ответом в tz, по возрастанию числа, каждое число один раз
  * @param minutes Время занятий за месяц по правилам WeekStats.minutes: интервалы между ответами до 300 секунд, лимит сессии, только часть интервала внутри месяца; floor(секунды / 60).
- * @param firstMonth Месяц первого ответа в tz — дальше назад листать нечего; ответов нет — null
+ * @param firstMonth Месяц первого ответа (тренировки или занятия словами) в tz — дальше назад листать нечего; ответов нет — null
  */
 @Serializable
 
@@ -53,7 +53,7 @@ data class ProgressCalendar (
     @SerialName(value = "minutes")
     val minutes: kotlin.Int,
 
-    /* Месяц первого ответа в tz — дальше назад листать нечего; ответов нет — null */
+    /* Месяц первого ответа (тренировки или занятия словами) в tz — дальше назад листать нечего; ответов нет — null */
     @SerialName(value = "firstMonth")
     val firstMonth: kotlin.String?
 

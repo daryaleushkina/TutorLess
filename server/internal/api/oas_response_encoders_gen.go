@@ -25,6 +25,19 @@ func encodeFinishTrainingResponse(response *TrainingSummary, w http.ResponseWrit
 	return nil
 }
 
+func encodeFinishWordSessionResponse(response *WordSessionSummary, w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(200)
+
+	e := new(jx.Encoder)
+	response.Encode(e)
+	if _, err := e.WriteTo(w); err != nil {
+		return errors.Wrap(err, "write")
+	}
+
+	return nil
+}
+
 func encodeGetExamsResponse(response *ExamList, w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(200)
@@ -181,6 +194,19 @@ func encodeGetWordResponse(response *Word, w http.ResponseWriter) error {
 	return nil
 }
 
+func encodeGetWordSessionResponse(response *WordSession, w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(200)
+
+	e := new(jx.Encoder)
+	response.Encode(e)
+	if _, err := e.WriteTo(w); err != nil {
+		return errors.Wrap(err, "write")
+	}
+
+	return nil
+}
+
 func encodeGetWordsResponse(response *WordList, w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(200)
@@ -190,6 +216,25 @@ func encodeGetWordsResponse(response *WordList, w http.ResponseWriter) error {
 	if _, err := e.WriteTo(w); err != nil {
 		return errors.Wrap(err, "write")
 	}
+
+	return nil
+}
+
+func encodeGetWordsTodayResponse(response *WordsToday, w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(200)
+
+	e := new(jx.Encoder)
+	response.Encode(e)
+	if _, err := e.WriteTo(w); err != nil {
+		return errors.Wrap(err, "write")
+	}
+
+	return nil
+}
+
+func encodeLearnWordResponse(response *LearnWordNoContent, w http.ResponseWriter) error {
+	w.WriteHeader(204)
 
 	return nil
 }
@@ -383,7 +428,26 @@ func encodeStartTrainingResponse(response *TrainingSession, w http.ResponseWrite
 	return nil
 }
 
+func encodeStartWordSessionResponse(response *WordSession, w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(201)
+
+	e := new(jx.Encoder)
+	response.Encode(e)
+	if _, err := e.WriteTo(w); err != nil {
+		return errors.Wrap(err, "write")
+	}
+
+	return nil
+}
+
 func encodeSubmitTrainingAnswersResponse(response *SubmitTrainingAnswersNoContent, w http.ResponseWriter) error {
+	w.WriteHeader(204)
+
+	return nil
+}
+
+func encodeSubmitWordAnswersResponse(response *SubmitWordAnswersNoContent, w http.ResponseWriter) error {
 	w.WriteHeader(204)
 
 	return nil

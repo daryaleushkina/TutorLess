@@ -14,7 +14,7 @@ extension Components {
     public enum Schemas {
         /// - Remark: Generated from `#/components/schemas/Error`.
         public struct _Error: Codable, Hashable, Sendable {
-            /// Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, internal. Клиент показывает текст по коду, а не message.
+            /// Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words, word_session_finished, internal. Клиент показывает текст по коду, а не message.
             ///
             /// - Remark: Generated from `#/components/schemas/Error/code`.
             public var code: Swift.String
@@ -27,7 +27,7 @@ extension Components {
             /// Creates a new `_Error`.
             ///
             /// - Parameters:
-            ///   - code: Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, internal. Клиент показывает текст по коду, а не message.
+            ///   - code: Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words, word_session_finished, internal. Клиент показывает текст по коду, а не message.
             ///   - message: Для журнала и разработчика, не для экрана
             ///   - requestId:
             public init(
@@ -474,7 +474,7 @@ extension Components {
                 case accuracy
             }
         }
-        /// Текущая календарная неделя в tz: от понедельника 00:00 включительно до следующего понедельника 00:00 исключительно (учитываются переходы летнего времени). days — число местных дат с ответами, answers — число сохранённых ответов в этом интервале. Ответы сессии упорядочены по answeredAt, при совпадении — по позиции. Для каждого ответа интервал начинается с предыдущего answeredAt, для первого — со startedAt. Каждый интервал ограничен 300 секундами: пауза дольше — человек отошёл. Время сессии ограничено timeLimitSeconds, если лимит есть, включая расход до начала недели. Для ответов недели берётся только часть интервала после её начала; первый ответ учитывает время от startedAt только если старт тоже в неделе. minutes = floor(sum(учтённых секунд) / 60). Завершение без ответа и elapsedMs не добавляют времени. Сначала суммируются интервалы всех сессий, затем округляются минуты; лимит сессии не возобновляется с началом новой недели.
+        /// Текущая календарная неделя в tz: от понедельника 00:00 включительно до следующего понедельника 00:00 исключительно (учитываются переходы летнего времени). Сессия — тренировка или занятие словами (решение Даши 07.12.2026: время слов входит в минуты дня и недели, точность — только по заданиям). days — число местных дат с ответами, answers — число сохранённых ответов в этом интервале: позиций тренировок и попыток занятий словами. Ответы сессии упорядочены по answeredAt, при совпадении — по позиции и попытке. Для каждого ответа интервал начинается с предыдущего answeredAt, для первого — со startedAt. Каждый интервал ограничен 300 секундами: пауза дольше — человек отошёл. Время сессии ограничено timeLimitSeconds, если лимит есть, включая расход до начала недели. Для ответов недели берётся только часть интервала после её начала; первый ответ учитывает время от startedAt только если старт тоже в неделе. minutes = floor(sum(учтённых секунд) / 60). Завершение без ответа и elapsedMs не добавляют времени. Сначала суммируются интервалы всех сессий, затем округляются минуты; лимит сессии не возобновляется с началом новой недели.
         ///
         /// - Remark: Generated from `#/components/schemas/WeekStats`.
         public struct WeekStats: Codable, Hashable, Sendable {
@@ -741,7 +741,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ProgressCalendar/minutes`.
             public var minutes: Swift.Int
-            /// Месяц первого ответа в tz — дальше назад листать нечего; ответов нет — null
+            /// Месяц первого ответа (тренировки или занятия словами) в tz — дальше назад листать нечего; ответов нет — null
             ///
             /// - Remark: Generated from `#/components/schemas/ProgressCalendar/firstMonth`.
             public var firstMonth: Swift.String?
@@ -751,7 +751,7 @@ extension Components {
             ///   - month:
             ///   - days: Дни месяца с хотя бы одним ответом в tz, по возрастанию числа, каждое число один раз
             ///   - minutes: Время занятий за месяц по правилам WeekStats.minutes: интервалы между ответами до 300 секунд, лимит сессии, только часть интервала внутри месяца; floor(секунды / 60).
-            ///   - firstMonth: Месяц первого ответа в tz — дальше назад листать нечего; ответов нет — null
+            ///   - firstMonth: Месяц первого ответа (тренировки или занятия словами) в tz — дальше назад листать нечего; ответов нет — null
             public init(
                 month: Components.Schemas.Month,
                 days: [Components.Schemas.CalendarDay],
@@ -1058,6 +1058,10 @@ extension Components {
             public var synonyms: [Swift.String]
             /// - Remark: Generated from `#/components/schemas/Word/antonyms`.
             public var antonyms: [Swift.String]
+            /// Слово уже учится у этого человека — кнопки «Учить» нет
+            ///
+            /// - Remark: Generated from `#/components/schemas/Word/inStudy`.
+            public var inStudy: Swift.Bool
             /// Creates a new `Word`.
             ///
             /// - Parameters:
@@ -1069,6 +1073,7 @@ extension Components {
             ///   - senses:
             ///   - synonyms:
             ///   - antonyms:
+            ///   - inStudy: Слово уже учится у этого человека — кнопки «Учить» нет
             public init(
                 id: Swift.String,
                 lemma: Swift.String,
@@ -1077,7 +1082,8 @@ extension Components {
                 audioKey: Swift.String? = nil,
                 senses: [Components.Schemas.WordSense],
                 synonyms: [Swift.String],
-                antonyms: [Swift.String]
+                antonyms: [Swift.String],
+                inStudy: Swift.Bool
             ) {
                 self.id = id
                 self.lemma = lemma
@@ -1087,6 +1093,7 @@ extension Components {
                 self.senses = senses
                 self.synonyms = synonyms
                 self.antonyms = antonyms
+                self.inStudy = inStudy
             }
             public enum CodingKeys: String, CodingKey {
                 case id
@@ -1097,6 +1104,519 @@ extension Components {
                 case senses
                 case synonyms
                 case antonyms
+                case inStudy
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/WordsToday`.
+        public struct WordsToday: Codable, Hashable, Sendable {
+            /// Знакомые слова, срок повторения которых наступил, — «N слов на сегодня»
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordsToday/due`.
+            public var due: Swift.Int
+            /// Новые слова, которые можно учить, включая queued
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordsToday/newAvailable`.
+            public var newAvailable: Swift.Int
+            /// Новые слова, добавленные кнопкой «Учить»; придут первыми
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordsToday/queued`.
+            public var queued: Swift.Int
+            /// Creates a new `WordsToday`.
+            ///
+            /// - Parameters:
+            ///   - due: Знакомые слова, срок повторения которых наступил, — «N слов на сегодня»
+            ///   - newAvailable: Новые слова, которые можно учить, включая queued
+            ///   - queued: Новые слова, добавленные кнопкой «Учить»; придут первыми
+            public init(
+                due: Swift.Int,
+                newAvailable: Swift.Int,
+                queued: Swift.Int
+            ) {
+                self.due = due
+                self.newAvailable = newAvailable
+                self.queued = queued
+            }
+            public enum CodingKeys: String, CodingKey {
+                case due
+                case newAvailable
+                case queued
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/WordSessionRequest`.
+        public struct WordSessionRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/WordSessionRequest/exam`.
+            public var exam: Components.Schemas.Exam
+            /// Creates a new `WordSessionRequest`.
+            ///
+            /// - Parameters:
+            ///   - exam:
+            public init(exam: Components.Schemas.Exam) {
+                self.exam = exam
+            }
+            public enum CodingKeys: String, CodingKey {
+                case exam
+            }
+        }
+        /// Занятие целиком: карточки слов на момент старта (правка словаря начатое занятие не меняет) и шаги с ключами — клиент без сети показывает вердикт сам по тем же правилам, что сервер.
+        ///
+        /// - Remark: Generated from `#/components/schemas/WordSession`.
+        public struct WordSession: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/WordSession/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/WordSession/exam`.
+            public var exam: Components.Schemas.Exam
+            /// - Remark: Generated from `#/components/schemas/WordSession/startedAt`.
+            public var startedAt: Foundation.Date
+            /// Нет — занятие не закончено
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordSession/finishedAt`.
+            public var finishedAt: Foundation.Date?
+            /// Слова в порядке занятия
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordSession/words`.
+            public var words: [Components.Schemas.WordCard]
+            /// Шаги по порядку; position — индекс в этом массиве
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordSession/steps`.
+            public var steps: [Components.Schemas.WordStep]
+            /// Попытки, дошедшие до сервера, по position, затем attempt; у нового занятия — пусто
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordSession/answers`.
+            public var answers: [Components.Schemas.WordAnswerResult]
+            /// Creates a new `WordSession`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - exam:
+            ///   - startedAt:
+            ///   - finishedAt: Нет — занятие не закончено
+            ///   - words: Слова в порядке занятия
+            ///   - steps: Шаги по порядку; position — индекс в этом массиве
+            ///   - answers: Попытки, дошедшие до сервера, по position, затем attempt; у нового занятия — пусто
+            public init(
+                id: Swift.String,
+                exam: Components.Schemas.Exam,
+                startedAt: Foundation.Date,
+                finishedAt: Foundation.Date? = nil,
+                words: [Components.Schemas.WordCard],
+                steps: [Components.Schemas.WordStep],
+                answers: [Components.Schemas.WordAnswerResult]
+            ) {
+                self.id = id
+                self.exam = exam
+                self.startedAt = startedAt
+                self.finishedAt = finishedAt
+                self.words = words
+                self.steps = steps
+                self.answers = answers
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case exam
+                case startedAt
+                case finishedAt
+                case words
+                case steps
+                case answers
+            }
+        }
+        /// Карточка слова занятия — поля как у Word; у каждого слова есть хотя бы одно значение
+        ///
+        /// - Remark: Generated from `#/components/schemas/WordCard`.
+        public struct WordCard: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/WordCard/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/WordCard/lemma`.
+            public var lemma: Swift.String
+            /// - Remark: Generated from `#/components/schemas/WordCard/partOfSpeech`.
+            public var partOfSpeech: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/WordCard/ipa`.
+            public var ipa: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/WordCard/audioKey`.
+            public var audioKey: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/WordCard/senses`.
+            public var senses: [Components.Schemas.WordSense]
+            /// - Remark: Generated from `#/components/schemas/WordCard/synonyms`.
+            public var synonyms: [Swift.String]
+            /// - Remark: Generated from `#/components/schemas/WordCard/antonyms`.
+            public var antonyms: [Swift.String]
+            /// Новое слово — со знакомством (макет W10) и сборкой из букв; иначе знакомое на повторении
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordCard/isNew`.
+            public var isNew: Swift.Bool
+            /// Creates a new `WordCard`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - lemma:
+            ///   - partOfSpeech:
+            ///   - ipa:
+            ///   - audioKey:
+            ///   - senses:
+            ///   - synonyms:
+            ///   - antonyms:
+            ///   - isNew: Новое слово — со знакомством (макет W10) и сборкой из букв; иначе знакомое на повторении
+            public init(
+                id: Swift.String,
+                lemma: Swift.String,
+                partOfSpeech: Swift.String? = nil,
+                ipa: Swift.String? = nil,
+                audioKey: Swift.String? = nil,
+                senses: [Components.Schemas.WordSense],
+                synonyms: [Swift.String],
+                antonyms: [Swift.String],
+                isNew: Swift.Bool
+            ) {
+                self.id = id
+                self.lemma = lemma
+                self.partOfSpeech = partOfSpeech
+                self.ipa = ipa
+                self.audioKey = audioKey
+                self.senses = senses
+                self.synonyms = synonyms
+                self.antonyms = antonyms
+                self.isNew = isNew
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case lemma
+                case partOfSpeech
+                case ipa
+                case audioKey
+                case senses
+                case synonyms
+                case antonyms
+                case isNew
+            }
+        }
+        /// intro — знакомство (W10), ответа не принимает. «Узнать» (W3–W6): choose_translation — выбрать перевод слова prompt; choose_definition — выбрать определение; fill_sentence — выбрать слово в пропуск gapSentence; choose_synonym — выбрать синоним слова prompt. assemble_letters — собрать слово из letters по переводу prompt (W11, только новые). write_meaning — написать слово по-английски по переводу prompt и определению значения sense (W12). «Перевести»: translate_to_ru — написать перевод слова prompt, верен любой из accepted (W18); translate_to_en — написать слово по переводу prompt (W19); assemble_phrase — собрать перевод примера prompt из плашек tiles (W20).
+        ///
+        /// - Remark: Generated from `#/components/schemas/WordStepKind`.
+        @frozen public enum WordStepKind: String, Codable, Hashable, Sendable, CaseIterable {
+            case intro = "intro"
+            case chooseTranslation = "choose_translation"
+            case chooseDefinition = "choose_definition"
+            case fillSentence = "fill_sentence"
+            case chooseSynonym = "choose_synonym"
+            case assembleLetters = "assemble_letters"
+            case writeMeaning = "write_meaning"
+            case translateToRu = "translate_to_ru"
+            case translateToEn = "translate_to_en"
+            case assemblePhrase = "assemble_phrase"
+        }
+        /// Поля по видам. Выбор (choose_*, fill_sentence): options — ровно 4 разных варианта, answerIndex — верный; ответ — текст варианта как есть. assemble_letters: letters — перемешанные буквы слова, accepted — слово; ответ — все буквы подряд. write_meaning, translate_to_en, translate_to_ru: accepted — верные ответы; ответ — текст с клавиатуры. assemble_phrase: tiles — плашки фразы и две лишние вперемешку, tileOrder — индексы плашек верной фразы по порядку; ответ — выбранные плашки через один пробел. Пустой ответ — «Не знаю». Проверка (общая с клиентами, api/conformance/word-answers.json): ответы сравниваются в нормальной форме (Unicode NFC, нижний регистр, «ё» как «е», ’ и ‘ как ', неразрывные дефисы как -, пробелы схлопнуты, по краям нет пробелов и знаков .,;:!?…"«»“”„); у write_meaning, translate_to_en и translate_to_ru ответ на одну правку Дамерау–Левенштейна (вставка, удаление, замена, перестановка соседних букв) от принятого слова длиной от 5 букв — «почти верно», не засчитывается.
+        ///
+        /// - Remark: Generated from `#/components/schemas/WordStep`.
+        public struct WordStep: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/WordStep/position`.
+            public var position: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/WordStep/wordId`.
+            public var wordId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/WordStep/kind`.
+            public var kind: Components.Schemas.WordStepKind
+            /// Индекс значения слова в WordCard.senses, на котором построен шаг; нет — у intro и translate_to_ru
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordStep/sense`.
+            public var sense: Swift.Int?
+            /// Что показать крупно — слово, перевод значения или пример (по виду шага)
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordStep/prompt`.
+            public var prompt: Swift.String?
+            /// Только fill_sentence — пример, где слово заменено ровно одним «___»
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordStep/gapSentence`.
+            public var gapSentence: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/WordStep/options`.
+            public var options: [Swift.String]?
+            /// - Remark: Generated from `#/components/schemas/WordStep/answerIndex`.
+            public var answerIndex: Swift.Int?
+            /// По одной букве; ответ — все буквы подряд
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordStep/letters`.
+            public var letters: [Swift.String]?
+            /// - Remark: Generated from `#/components/schemas/WordStep/accepted`.
+            public var accepted: [Swift.String]?
+            /// - Remark: Generated from `#/components/schemas/WordStep/tiles`.
+            public var tiles: [Swift.String]?
+            /// - Remark: Generated from `#/components/schemas/WordStep/tileOrder`.
+            public var tileOrder: [Swift.Int]?
+            /// Creates a new `WordStep`.
+            ///
+            /// - Parameters:
+            ///   - position:
+            ///   - wordId:
+            ///   - kind:
+            ///   - sense: Индекс значения слова в WordCard.senses, на котором построен шаг; нет — у intro и translate_to_ru
+            ///   - prompt: Что показать крупно — слово, перевод значения или пример (по виду шага)
+            ///   - gapSentence: Только fill_sentence — пример, где слово заменено ровно одним «___»
+            ///   - options:
+            ///   - answerIndex:
+            ///   - letters: По одной букве; ответ — все буквы подряд
+            ///   - accepted:
+            ///   - tiles:
+            ///   - tileOrder:
+            public init(
+                position: Swift.Int,
+                wordId: Swift.String,
+                kind: Components.Schemas.WordStepKind,
+                sense: Swift.Int? = nil,
+                prompt: Swift.String? = nil,
+                gapSentence: Swift.String? = nil,
+                options: [Swift.String]? = nil,
+                answerIndex: Swift.Int? = nil,
+                letters: [Swift.String]? = nil,
+                accepted: [Swift.String]? = nil,
+                tiles: [Swift.String]? = nil,
+                tileOrder: [Swift.Int]? = nil
+            ) {
+                self.position = position
+                self.wordId = wordId
+                self.kind = kind
+                self.sense = sense
+                self.prompt = prompt
+                self.gapSentence = gapSentence
+                self.options = options
+                self.answerIndex = answerIndex
+                self.letters = letters
+                self.accepted = accepted
+                self.tiles = tiles
+                self.tileOrder = tileOrder
+            }
+            public enum CodingKeys: String, CodingKey {
+                case position
+                case wordId
+                case kind
+                case sense
+                case prompt
+                case gapSentence
+                case options
+                case answerIndex
+                case letters
+                case accepted
+                case tiles
+                case tileOrder
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/WordAnswer`.
+        public struct WordAnswer: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/WordAnswer/position`.
+            public var position: Swift.Int
+            /// 1 — первый ответ на шаг; шаг, вернувшийся в конец занятия, — 2, 3…
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordAnswer/attempt`.
+            public var attempt: Swift.Int
+            /// Ответ по правилам WordStep; пустая строка — «Не знаю»
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordAnswer/value`.
+            public var value: Swift.String
+            /// Ответ с подсказкой буквы (W12) — с первой попытки не засчитывается
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordAnswer/hinted`.
+            public var hinted: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/WordAnswer/answeredAt`.
+            public var answeredAt: Foundation.Date
+            /// Creates a new `WordAnswer`.
+            ///
+            /// - Parameters:
+            ///   - position:
+            ///   - attempt: 1 — первый ответ на шаг; шаг, вернувшийся в конец занятия, — 2, 3…
+            ///   - value: Ответ по правилам WordStep; пустая строка — «Не знаю»
+            ///   - hinted: Ответ с подсказкой буквы (W12) — с первой попытки не засчитывается
+            ///   - answeredAt:
+            public init(
+                position: Swift.Int,
+                attempt: Swift.Int,
+                value: Swift.String,
+                hinted: Swift.Bool? = nil,
+                answeredAt: Foundation.Date
+            ) {
+                self.position = position
+                self.attempt = attempt
+                self.value = value
+                self.hinted = hinted
+                self.answeredAt = answeredAt
+            }
+            public enum CodingKeys: String, CodingKey {
+                case position
+                case attempt
+                case value
+                case hinted
+                case answeredAt
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/WordAnswerBatch`.
+        public struct WordAnswerBatch: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/WordAnswerBatch/answers`.
+            public var answers: [Components.Schemas.WordAnswer]
+            /// Creates a new `WordAnswerBatch`.
+            ///
+            /// - Parameters:
+            ///   - answers:
+            public init(answers: [Components.Schemas.WordAnswer]) {
+                self.answers = answers
+            }
+            public enum CodingKeys: String, CodingKey {
+                case answers
+            }
+        }
+        /// almost — «почти верно» (W13), не засчитывается
+        ///
+        /// - Remark: Generated from `#/components/schemas/WordVerdict`.
+        @frozen public enum WordVerdict: String, Codable, Hashable, Sendable, CaseIterable {
+            case correct = "correct"
+            case almost = "almost"
+            case wrong = "wrong"
+        }
+        /// - Remark: Generated from `#/components/schemas/WordAnswerResult`.
+        public struct WordAnswerResult: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/WordAnswerResult/position`.
+            public var position: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/WordAnswerResult/attempt`.
+            public var attempt: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/WordAnswerResult/value`.
+            public var value: Swift.String
+            /// - Remark: Generated from `#/components/schemas/WordAnswerResult/hinted`.
+            public var hinted: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/WordAnswerResult/answeredAt`.
+            public var answeredAt: Foundation.Date
+            /// - Remark: Generated from `#/components/schemas/WordAnswerResult/verdict`.
+            public var verdict: Components.Schemas.WordVerdict
+            /// Creates a new `WordAnswerResult`.
+            ///
+            /// - Parameters:
+            ///   - position:
+            ///   - attempt:
+            ///   - value:
+            ///   - hinted:
+            ///   - answeredAt:
+            ///   - verdict:
+            public init(
+                position: Swift.Int,
+                attempt: Swift.Int,
+                value: Swift.String,
+                hinted: Swift.Bool,
+                answeredAt: Foundation.Date,
+                verdict: Components.Schemas.WordVerdict
+            ) {
+                self.position = position
+                self.attempt = attempt
+                self.value = value
+                self.hinted = hinted
+                self.answeredAt = answeredAt
+                self.verdict = verdict
+            }
+            public enum CodingKeys: String, CodingKey {
+                case position
+                case attempt
+                case value
+                case hinted
+                case answeredAt
+                case verdict
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/WordSessionFinish`.
+        public struct WordSessionFinish: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/WordSessionFinish/finishedAt`.
+            public var finishedAt: Foundation.Date
+            /// Creates a new `WordSessionFinish`.
+            ///
+            /// - Parameters:
+            ///   - finishedAt:
+            public init(finishedAt: Foundation.Date) {
+                self.finishedAt = finishedAt
+            }
+            public enum CodingKeys: String, CodingKey {
+                case finishedAt
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/WordSessionSummary`.
+        public struct WordSessionSummary: Codable, Hashable, Sendable {
+            /// Слова в порядке занятия
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordSessionSummary/words`.
+            public var words: [Components.Schemas.WordResult]
+            /// Новые слова занятия, получившие оценку, — теперь они в расписании
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordSessionSummary/newCount`.
+            public var newCount: Swift.Int
+            /// Знакомые слова занятия, получившие оценку
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordSessionSummary/reviewedCount`.
+            public var reviewedCount: Swift.Int
+            /// Время занятия по правилам WeekStats — промежутки между ответами до 300 секунд, первый — от startedAt
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordSessionSummary/durationSeconds`.
+            public var durationSeconds: Swift.Int
+            /// Creates a new `WordSessionSummary`.
+            ///
+            /// - Parameters:
+            ///   - words: Слова в порядке занятия
+            ///   - newCount: Новые слова занятия, получившие оценку, — теперь они в расписании
+            ///   - reviewedCount: Знакомые слова занятия, получившие оценку
+            ///   - durationSeconds: Время занятия по правилам WeekStats — промежутки между ответами до 300 секунд, первый — от startedAt
+            public init(
+                words: [Components.Schemas.WordResult],
+                newCount: Swift.Int,
+                reviewedCount: Swift.Int,
+                durationSeconds: Swift.Int
+            ) {
+                self.words = words
+                self.newCount = newCount
+                self.reviewedCount = reviewedCount
+                self.durationSeconds = durationSeconds
+            }
+            public enum CodingKeys: String, CodingKey {
+                case words
+                case newCount
+                case reviewedCount
+                case durationSeconds
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/WordResult`.
+        public struct WordResult: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/WordResult/wordId`.
+            public var wordId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/WordResult/lemma`.
+            public var lemma: Swift.String
+            /// Перевод первого значения
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordResult/translation`.
+            public var translation: Swift.String
+            /// learned — все задания слова верны с первой попытки («в копилке»); again — была ошибка, слово вернётся; unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordResult/result`.
+            @frozen public enum ResultPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case learned = "learned"
+                case again = "again"
+                case unfinished = "unfinished"
+            }
+            /// learned — все задания слова верны с первой попытки («в копилке»); again — была ошибка, слово вернётся; unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordResult/result`.
+            public var result: Components.Schemas.WordResult.ResultPayload
+            /// Creates a new `WordResult`.
+            ///
+            /// - Parameters:
+            ///   - wordId:
+            ///   - lemma:
+            ///   - translation: Перевод первого значения
+            ///   - result: learned — все задания слова верны с первой попытки («в копилке»); again — была ошибка, слово вернётся; unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было
+            public init(
+                wordId: Swift.String,
+                lemma: Swift.String,
+                translation: Swift.String,
+                result: Components.Schemas.WordResult.ResultPayload
+            ) {
+                self.wordId = wordId
+                self.lemma = lemma
+                self.translation = translation
+                self.result = result
+            }
+            public enum CodingKeys: String, CodingKey {
+                case wordId
+                case lemma
+                case translation
+                case result
             }
         }
         /// - Remark: Generated from `#/components/schemas/WordSense`.

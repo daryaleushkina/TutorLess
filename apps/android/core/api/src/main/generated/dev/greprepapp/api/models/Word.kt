@@ -37,6 +37,7 @@ import kotlinx.serialization.Contextual
  * @param senses 
  * @param synonyms 
  * @param antonyms 
+ * @param inStudy Слово уже учится у этого человека — кнопки «Учить» нет
  * @param partOfSpeech 
  * @param ipa 
  * @param audioKey 
@@ -59,6 +60,10 @@ data class Word (
 
     @SerialName(value = "antonyms")
     val antonyms: kotlin.collections.List<kotlin.String>,
+
+    /* Слово уже учится у этого человека — кнопки «Учить» нет */
+    @SerialName(value = "inStudy")
+    val inStudy: kotlin.Boolean,
 
     @SerialName(value = "partOfSpeech")
     val partOfSpeech: kotlin.String? = null,

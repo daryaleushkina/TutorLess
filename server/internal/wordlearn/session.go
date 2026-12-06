@@ -2,7 +2,6 @@ package wordlearn
 
 import (
 	"cmp"
-	"math/rand/v2"
 	"regexp"
 	"slices"
 	"strings"
@@ -97,10 +96,18 @@ var (
 	translate = []Kind{TranslateToRu, TranslateToEn, AssemblePhrase}
 )
 
+// Random — источник случайности занятия: лишние варианты, порядок вариантов, букв и плашек. В бою — crypto/rand
+// (service), в тестах — *rand.Rand с постоянным зерном, чтобы прогон повторялся.
+type Random interface {
+	IntN(n int) int
+	Shuffle(n int, swap func(i, j int))
+	Perm(n int) []int
+}
+
 // Build собирает занятие: порядок слов (новое, знакомое, новое…) и шаги. Новое слово: знакомство → «узнать» →
 // собрать из букв → написать по значению → «перевести»; знакомое: «узнать» → написать → «перевести». Шаг,
 // невозможный по карточке, пропускается. pool — другие одобренные слова экзамена для лишних вариантов.
-func Build(news, familiar, pool []Card, rnd *rand.Rand) ([]Card, []Step) {
+func Build(news, familiar, pool []Card, rnd Random) ([]Card, []Step) {
 	words := make([]Card, 0, len(news)+len(familiar))
 	for i := range max(len(news), len(familiar)) {
 		if i < len(news) {
@@ -179,7 +186,7 @@ func hasOther(plans [][]Step, next []int, i int) bool {
 type builder struct {
 	words      []Card
 	candidates []Card
-	rnd        *rand.Rand
+	rnd        Random
 }
 
 func (b *builder) plan(i int, w Card) []Step {
@@ -364,7 +371,7 @@ func (b *builder) phrase(w Card) (Step, bool) {
 }
 
 // shuffleTiles перемешивает плашки; order[k] — где теперь k-я плашка фразы (первые n из tiles).
-func shuffleTiles(tiles []string, n int, rnd *rand.Rand) (shuffled []string, order []int) {
+func shuffleTiles(tiles []string, n int, rnd Random) (shuffled []string, order []int) {
 	perm := rnd.Perm(len(tiles))
 	shuffled = make([]string, len(tiles))
 	order = make([]int, n)

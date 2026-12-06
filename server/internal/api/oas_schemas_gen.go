@@ -781,8 +781,9 @@ func (s *DifficultyCounts) SetHard(val int) {
 // Ref: #/components/schemas/Error
 type Error struct {
 	// Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests,
-	// invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, internal.
-	// Клиент показывает текст по коду, а не message.
+	// invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words,
+	// word_session_finished, internal. Клиент показывает текст по коду, а не
+	// message.
 	Code string `json:"code"`
 	// Для журнала и разработчика, не для экрана.
 	Message   string `json:"message"`
@@ -1373,6 +1374,9 @@ func (s *LastTraining) SetRequest(val TrainingRequest) {
 func (s *LastTraining) SetSize(val int) {
 	s.Size = val
 }
+
+// LearnWordNoContent is response for LearnWord operation.
+type LearnWordNoContent struct{}
 
 // Ref: #/components/schemas/LinkedIdentity
 type LinkedIdentity struct {
@@ -2792,8 +2796,8 @@ type ProgressCalendar struct {
 	// интервалы между ответами до 300 секунд, лимит сессии,
 	// только часть интервала внутри месяца; floor(секунды / 60).
 	Minutes int `json:"minutes"`
-	// Месяц первого ответа в tz — дальше назад листать
-	// нечего; ответов нет — null.
+	// Месяц первого ответа (тренировки или занятия словами)
+	// в tz — дальше назад листать нечего; ответов нет — null.
 	FirstMonth NilString `json:"firstMonth"`
 }
 
@@ -3887,6 +3891,9 @@ func (s *StepState) UnmarshalText(data []byte) error {
 
 // SubmitTrainingAnswersNoContent is response for SubmitTrainingAnswers operation.
 type SubmitTrainingAnswersNoContent struct{}
+
+// SubmitWordAnswersNoContent is response for SubmitWordAnswers operation.
+type SubmitWordAnswersNoContent struct{}
 
 // Ref: #/components/schemas/TelegramMiniAppSignIn
 type TelegramMiniAppSignIn struct {
@@ -4993,16 +5000,20 @@ func (s *WeakTopic) SetAccuracy(val float64) {
 // Текущая календарная неделя в tz: от понедельника 00:00
 // включительно до следующего понедельника 00:00
 // исключительно (учитываются переходы летнего времени).
-// days — число местных дат с ответами, answers — число
-// сохранённых ответов в этом интервале. Ответы сессии
-// упорядочены по answeredAt, при совпадении — по позиции. Для
-// каждого ответа интервал начинается с предыдущего
-// answeredAt, для первого — со startedAt. Каждый интервал
-// ограничен 300 секундами: пауза дольше — человек отошёл.
-// Время сессии ограничено timeLimitSeconds, если лимит есть,
-// включая расход до начала недели. Для ответов недели
-// берётся только часть интервала после её начала; первый
-// ответ учитывает время от startedAt только если старт тоже в
+// Сессия — тренировка или занятие словами (решение Даши
+// 07.12.2026: время слов входит в минуты дня и недели,
+// точность — только по заданиям). days — число местных дат
+// с ответами, answers — число сохранённых ответов в этом
+// интервале: позиций тренировок и попыток занятий
+// словами. Ответы сессии упорядочены по answeredAt, при
+// совпадении — по позиции и попытке. Для каждого ответа
+// интервал начинается с предыдущего answeredAt, для первого
+// — со startedAt. Каждый интервал ограничен 300 секундами:
+// пауза дольше — человек отошёл. Время сессии
+// ограничено timeLimitSeconds, если лимит есть, включая расход
+// до начала недели. Для ответов недели берётся только
+// часть интервала после её начала; первый ответ
+// учитывает время от startedAt только если старт тоже в
 // неделе. minutes = floor(sum(учтённых секунд) / 60). Завершение без
 // ответа и elapsedMs не добавляют времени. Сначала
 // суммируются интервалы всех сессий, затем округляются
@@ -5055,6 +5066,8 @@ type Word struct {
 	Senses       []WordSense `json:"senses"`
 	Synonyms     []string    `json:"synonyms"`
 	Antonyms     []string    `json:"antonyms"`
+	// Слово уже учится у этого человека — кнопки «Учить» нет.
+	InStudy bool `json:"inStudy"`
 }
 
 // GetID returns the value of ID.
@@ -5097,6 +5110,11 @@ func (s *Word) GetAntonyms() []string {
 	return s.Antonyms
 }
 
+// GetInStudy returns the value of InStudy.
+func (s *Word) GetInStudy() bool {
+	return s.InStudy
+}
+
 // SetID sets the value of ID.
 func (s *Word) SetID(val uuid.UUID) {
 	s.ID = val
@@ -5135,6 +5153,267 @@ func (s *Word) SetSynonyms(val []string) {
 // SetAntonyms sets the value of Antonyms.
 func (s *Word) SetAntonyms(val []string) {
 	s.Antonyms = val
+}
+
+// SetInStudy sets the value of InStudy.
+func (s *Word) SetInStudy(val bool) {
+	s.InStudy = val
+}
+
+// Ref: #/components/schemas/WordAnswer
+type WordAnswer struct {
+	Position int `json:"position"`
+	// 1 — первый ответ на шаг; шаг, вернувшийся в конец
+	// занятия, — 2, 3….
+	Attempt int `json:"attempt"`
+	// Ответ по правилам WordStep; пустая строка — «Не знаю».
+	Value string `json:"value"`
+	// Ответ с подсказкой буквы (W12) — с первой попытки не
+	// засчитывается.
+	Hinted     OptBool   `json:"hinted"`
+	AnsweredAt time.Time `json:"answeredAt"`
+}
+
+// GetPosition returns the value of Position.
+func (s *WordAnswer) GetPosition() int {
+	return s.Position
+}
+
+// GetAttempt returns the value of Attempt.
+func (s *WordAnswer) GetAttempt() int {
+	return s.Attempt
+}
+
+// GetValue returns the value of Value.
+func (s *WordAnswer) GetValue() string {
+	return s.Value
+}
+
+// GetHinted returns the value of Hinted.
+func (s *WordAnswer) GetHinted() OptBool {
+	return s.Hinted
+}
+
+// GetAnsweredAt returns the value of AnsweredAt.
+func (s *WordAnswer) GetAnsweredAt() time.Time {
+	return s.AnsweredAt
+}
+
+// SetPosition sets the value of Position.
+func (s *WordAnswer) SetPosition(val int) {
+	s.Position = val
+}
+
+// SetAttempt sets the value of Attempt.
+func (s *WordAnswer) SetAttempt(val int) {
+	s.Attempt = val
+}
+
+// SetValue sets the value of Value.
+func (s *WordAnswer) SetValue(val string) {
+	s.Value = val
+}
+
+// SetHinted sets the value of Hinted.
+func (s *WordAnswer) SetHinted(val OptBool) {
+	s.Hinted = val
+}
+
+// SetAnsweredAt sets the value of AnsweredAt.
+func (s *WordAnswer) SetAnsweredAt(val time.Time) {
+	s.AnsweredAt = val
+}
+
+// Ref: #/components/schemas/WordAnswerBatch
+type WordAnswerBatch struct {
+	Answers []WordAnswer `json:"answers"`
+}
+
+// GetAnswers returns the value of Answers.
+func (s *WordAnswerBatch) GetAnswers() []WordAnswer {
+	return s.Answers
+}
+
+// SetAnswers sets the value of Answers.
+func (s *WordAnswerBatch) SetAnswers(val []WordAnswer) {
+	s.Answers = val
+}
+
+// Ref: #/components/schemas/WordAnswerResult
+type WordAnswerResult struct {
+	Position   int         `json:"position"`
+	Attempt    int         `json:"attempt"`
+	Value      string      `json:"value"`
+	Hinted     bool        `json:"hinted"`
+	AnsweredAt time.Time   `json:"answeredAt"`
+	Verdict    WordVerdict `json:"verdict"`
+}
+
+// GetPosition returns the value of Position.
+func (s *WordAnswerResult) GetPosition() int {
+	return s.Position
+}
+
+// GetAttempt returns the value of Attempt.
+func (s *WordAnswerResult) GetAttempt() int {
+	return s.Attempt
+}
+
+// GetValue returns the value of Value.
+func (s *WordAnswerResult) GetValue() string {
+	return s.Value
+}
+
+// GetHinted returns the value of Hinted.
+func (s *WordAnswerResult) GetHinted() bool {
+	return s.Hinted
+}
+
+// GetAnsweredAt returns the value of AnsweredAt.
+func (s *WordAnswerResult) GetAnsweredAt() time.Time {
+	return s.AnsweredAt
+}
+
+// GetVerdict returns the value of Verdict.
+func (s *WordAnswerResult) GetVerdict() WordVerdict {
+	return s.Verdict
+}
+
+// SetPosition sets the value of Position.
+func (s *WordAnswerResult) SetPosition(val int) {
+	s.Position = val
+}
+
+// SetAttempt sets the value of Attempt.
+func (s *WordAnswerResult) SetAttempt(val int) {
+	s.Attempt = val
+}
+
+// SetValue sets the value of Value.
+func (s *WordAnswerResult) SetValue(val string) {
+	s.Value = val
+}
+
+// SetHinted sets the value of Hinted.
+func (s *WordAnswerResult) SetHinted(val bool) {
+	s.Hinted = val
+}
+
+// SetAnsweredAt sets the value of AnsweredAt.
+func (s *WordAnswerResult) SetAnsweredAt(val time.Time) {
+	s.AnsweredAt = val
+}
+
+// SetVerdict sets the value of Verdict.
+func (s *WordAnswerResult) SetVerdict(val WordVerdict) {
+	s.Verdict = val
+}
+
+// Карточка слова занятия — поля как у Word; у каждого слова
+// есть хотя бы одно значение.
+// Ref: #/components/schemas/WordCard
+type WordCard struct {
+	ID           uuid.UUID   `json:"id"`
+	Lemma        string      `json:"lemma"`
+	PartOfSpeech OptString   `json:"partOfSpeech"`
+	Ipa          OptString   `json:"ipa"`
+	AudioKey     OptString   `json:"audioKey"`
+	Senses       []WordSense `json:"senses"`
+	Synonyms     []string    `json:"synonyms"`
+	Antonyms     []string    `json:"antonyms"`
+	// Новое слово — со знакомством (макет W10) и сборкой из
+	// букв; иначе знакомое на повторении.
+	IsNew bool `json:"isNew"`
+}
+
+// GetID returns the value of ID.
+func (s *WordCard) GetID() uuid.UUID {
+	return s.ID
+}
+
+// GetLemma returns the value of Lemma.
+func (s *WordCard) GetLemma() string {
+	return s.Lemma
+}
+
+// GetPartOfSpeech returns the value of PartOfSpeech.
+func (s *WordCard) GetPartOfSpeech() OptString {
+	return s.PartOfSpeech
+}
+
+// GetIpa returns the value of Ipa.
+func (s *WordCard) GetIpa() OptString {
+	return s.Ipa
+}
+
+// GetAudioKey returns the value of AudioKey.
+func (s *WordCard) GetAudioKey() OptString {
+	return s.AudioKey
+}
+
+// GetSenses returns the value of Senses.
+func (s *WordCard) GetSenses() []WordSense {
+	return s.Senses
+}
+
+// GetSynonyms returns the value of Synonyms.
+func (s *WordCard) GetSynonyms() []string {
+	return s.Synonyms
+}
+
+// GetAntonyms returns the value of Antonyms.
+func (s *WordCard) GetAntonyms() []string {
+	return s.Antonyms
+}
+
+// GetIsNew returns the value of IsNew.
+func (s *WordCard) GetIsNew() bool {
+	return s.IsNew
+}
+
+// SetID sets the value of ID.
+func (s *WordCard) SetID(val uuid.UUID) {
+	s.ID = val
+}
+
+// SetLemma sets the value of Lemma.
+func (s *WordCard) SetLemma(val string) {
+	s.Lemma = val
+}
+
+// SetPartOfSpeech sets the value of PartOfSpeech.
+func (s *WordCard) SetPartOfSpeech(val OptString) {
+	s.PartOfSpeech = val
+}
+
+// SetIpa sets the value of Ipa.
+func (s *WordCard) SetIpa(val OptString) {
+	s.Ipa = val
+}
+
+// SetAudioKey sets the value of AudioKey.
+func (s *WordCard) SetAudioKey(val OptString) {
+	s.AudioKey = val
+}
+
+// SetSenses sets the value of Senses.
+func (s *WordCard) SetSenses(val []WordSense) {
+	s.Senses = val
+}
+
+// SetSynonyms sets the value of Synonyms.
+func (s *WordCard) SetSynonyms(val []string) {
+	s.Synonyms = val
+}
+
+// SetAntonyms sets the value of Antonyms.
+func (s *WordCard) SetAntonyms(val []string) {
+	s.Antonyms = val
+}
+
+// SetIsNew sets the value of IsNew.
+func (s *WordCard) SetIsNew(val bool) {
+	s.IsNew = val
 }
 
 // Ref: #/components/schemas/WordList
@@ -5200,6 +5479,111 @@ func (s *WordListItem) SetPartOfSpeech(val OptString) {
 	s.PartOfSpeech = val
 }
 
+// Ref: #/components/schemas/WordResult
+type WordResult struct {
+	WordId uuid.UUID `json:"wordId"`
+	Lemma  string    `json:"lemma"`
+	// Перевод первого значения.
+	Translation string `json:"translation"`
+	// Learned — все задания слова верны с первой попытки («в
+	// копилке»); again — была ошибка, слово вернётся; unfinished — до
+	// заданий не дошли или прошли не все, без ошибок: слово
+	// без оценки, вернётся как было.
+	Result WordResultResult `json:"result"`
+}
+
+// GetWordId returns the value of WordId.
+func (s *WordResult) GetWordId() uuid.UUID {
+	return s.WordId
+}
+
+// GetLemma returns the value of Lemma.
+func (s *WordResult) GetLemma() string {
+	return s.Lemma
+}
+
+// GetTranslation returns the value of Translation.
+func (s *WordResult) GetTranslation() string {
+	return s.Translation
+}
+
+// GetResult returns the value of Result.
+func (s *WordResult) GetResult() WordResultResult {
+	return s.Result
+}
+
+// SetWordId sets the value of WordId.
+func (s *WordResult) SetWordId(val uuid.UUID) {
+	s.WordId = val
+}
+
+// SetLemma sets the value of Lemma.
+func (s *WordResult) SetLemma(val string) {
+	s.Lemma = val
+}
+
+// SetTranslation sets the value of Translation.
+func (s *WordResult) SetTranslation(val string) {
+	s.Translation = val
+}
+
+// SetResult sets the value of Result.
+func (s *WordResult) SetResult(val WordResultResult) {
+	s.Result = val
+}
+
+// Learned — все задания слова верны с первой попытки («в
+// копилке»); again — была ошибка, слово вернётся; unfinished — до
+// заданий не дошли или прошли не все, без ошибок: слово
+// без оценки, вернётся как было.
+type WordResultResult string
+
+const (
+	WordResultResultLearned    WordResultResult = "learned"
+	WordResultResultAgain      WordResultResult = "again"
+	WordResultResultUnfinished WordResultResult = "unfinished"
+)
+
+// AllValues returns all WordResultResult values.
+func (WordResultResult) AllValues() []WordResultResult {
+	return []WordResultResult{
+		WordResultResultLearned,
+		WordResultResultAgain,
+		WordResultResultUnfinished,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s WordResultResult) MarshalText() ([]byte, error) {
+	switch s {
+	case WordResultResultLearned:
+		return []byte(s), nil
+	case WordResultResultAgain:
+		return []byte(s), nil
+	case WordResultResultUnfinished:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *WordResultResult) UnmarshalText(data []byte) error {
+	switch WordResultResult(data) {
+	case WordResultResultLearned:
+		*s = WordResultResultLearned
+		return nil
+	case WordResultResultAgain:
+		*s = WordResultResultAgain
+		return nil
+	case WordResultResultUnfinished:
+		*s = WordResultResultUnfinished
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
 // Ref: #/components/schemas/WordSense
 type WordSense struct {
 	Definition         string    `json:"definition"`
@@ -5246,4 +5630,539 @@ func (s *WordSense) SetExample(val OptString) {
 // SetExampleTranslation sets the value of ExampleTranslation.
 func (s *WordSense) SetExampleTranslation(val OptString) {
 	s.ExampleTranslation = val
+}
+
+// Занятие целиком: карточки слов на момент старта
+// (правка словаря начатое занятие не меняет) и шаги с
+// ключами — клиент без сети показывает вердикт сам по
+// тем же правилам, что сервер.
+// Ref: #/components/schemas/WordSession
+type WordSession struct {
+	ID        uuid.UUID `json:"id"`
+	Exam      Exam      `json:"exam"`
+	StartedAt time.Time `json:"startedAt"`
+	// Нет — занятие не закончено.
+	FinishedAt OptDateTime `json:"finishedAt"`
+	// Слова в порядке занятия.
+	Words []WordCard `json:"words"`
+	// Шаги по порядку; position — индекс в этом массиве.
+	Steps []WordStep `json:"steps"`
+	// Попытки, дошедшие до сервера, по position, затем attempt; у
+	// нового занятия — пусто.
+	Answers []WordAnswerResult `json:"answers"`
+}
+
+// GetID returns the value of ID.
+func (s *WordSession) GetID() uuid.UUID {
+	return s.ID
+}
+
+// GetExam returns the value of Exam.
+func (s *WordSession) GetExam() Exam {
+	return s.Exam
+}
+
+// GetStartedAt returns the value of StartedAt.
+func (s *WordSession) GetStartedAt() time.Time {
+	return s.StartedAt
+}
+
+// GetFinishedAt returns the value of FinishedAt.
+func (s *WordSession) GetFinishedAt() OptDateTime {
+	return s.FinishedAt
+}
+
+// GetWords returns the value of Words.
+func (s *WordSession) GetWords() []WordCard {
+	return s.Words
+}
+
+// GetSteps returns the value of Steps.
+func (s *WordSession) GetSteps() []WordStep {
+	return s.Steps
+}
+
+// GetAnswers returns the value of Answers.
+func (s *WordSession) GetAnswers() []WordAnswerResult {
+	return s.Answers
+}
+
+// SetID sets the value of ID.
+func (s *WordSession) SetID(val uuid.UUID) {
+	s.ID = val
+}
+
+// SetExam sets the value of Exam.
+func (s *WordSession) SetExam(val Exam) {
+	s.Exam = val
+}
+
+// SetStartedAt sets the value of StartedAt.
+func (s *WordSession) SetStartedAt(val time.Time) {
+	s.StartedAt = val
+}
+
+// SetFinishedAt sets the value of FinishedAt.
+func (s *WordSession) SetFinishedAt(val OptDateTime) {
+	s.FinishedAt = val
+}
+
+// SetWords sets the value of Words.
+func (s *WordSession) SetWords(val []WordCard) {
+	s.Words = val
+}
+
+// SetSteps sets the value of Steps.
+func (s *WordSession) SetSteps(val []WordStep) {
+	s.Steps = val
+}
+
+// SetAnswers sets the value of Answers.
+func (s *WordSession) SetAnswers(val []WordAnswerResult) {
+	s.Answers = val
+}
+
+// Ref: #/components/schemas/WordSessionFinish
+type WordSessionFinish struct {
+	FinishedAt time.Time `json:"finishedAt"`
+}
+
+// GetFinishedAt returns the value of FinishedAt.
+func (s *WordSessionFinish) GetFinishedAt() time.Time {
+	return s.FinishedAt
+}
+
+// SetFinishedAt sets the value of FinishedAt.
+func (s *WordSessionFinish) SetFinishedAt(val time.Time) {
+	s.FinishedAt = val
+}
+
+// Ref: #/components/schemas/WordSessionRequest
+type WordSessionRequest struct {
+	Exam Exam `json:"exam"`
+}
+
+// GetExam returns the value of Exam.
+func (s *WordSessionRequest) GetExam() Exam {
+	return s.Exam
+}
+
+// SetExam sets the value of Exam.
+func (s *WordSessionRequest) SetExam(val Exam) {
+	s.Exam = val
+}
+
+// Ref: #/components/schemas/WordSessionSummary
+type WordSessionSummary struct {
+	// Слова в порядке занятия.
+	Words []WordResult `json:"words"`
+	// Новые слова занятия, получившие оценку, — теперь они в
+	// расписании.
+	NewCount int `json:"newCount"`
+	// Знакомые слова занятия, получившие оценку.
+	ReviewedCount int `json:"reviewedCount"`
+	// Время занятия по правилам WeekStats — промежутки между
+	// ответами до 300 секунд, первый — от startedAt.
+	DurationSeconds int `json:"durationSeconds"`
+}
+
+// GetWords returns the value of Words.
+func (s *WordSessionSummary) GetWords() []WordResult {
+	return s.Words
+}
+
+// GetNewCount returns the value of NewCount.
+func (s *WordSessionSummary) GetNewCount() int {
+	return s.NewCount
+}
+
+// GetReviewedCount returns the value of ReviewedCount.
+func (s *WordSessionSummary) GetReviewedCount() int {
+	return s.ReviewedCount
+}
+
+// GetDurationSeconds returns the value of DurationSeconds.
+func (s *WordSessionSummary) GetDurationSeconds() int {
+	return s.DurationSeconds
+}
+
+// SetWords sets the value of Words.
+func (s *WordSessionSummary) SetWords(val []WordResult) {
+	s.Words = val
+}
+
+// SetNewCount sets the value of NewCount.
+func (s *WordSessionSummary) SetNewCount(val int) {
+	s.NewCount = val
+}
+
+// SetReviewedCount sets the value of ReviewedCount.
+func (s *WordSessionSummary) SetReviewedCount(val int) {
+	s.ReviewedCount = val
+}
+
+// SetDurationSeconds sets the value of DurationSeconds.
+func (s *WordSessionSummary) SetDurationSeconds(val int) {
+	s.DurationSeconds = val
+}
+
+// Поля по видам. Выбор (choose_*, fill_sentence): options — ровно 4
+// разных варианта, answerIndex — верный; ответ — текст
+// варианта как есть. assemble_letters: letters — перемешанные буквы
+// слова, accepted — слово; ответ — все буквы подряд. write_meaning,
+// translate_to_en, translate_to_ru: accepted — верные ответы; ответ — текст
+// с клавиатуры. assemble_phrase: tiles — плашки фразы и две лишние
+// вперемешку, tileOrder — индексы плашек верной фразы по
+// порядку; ответ — выбранные плашки через один пробел.
+// Пустой ответ — «Не знаю». Проверка (общая с клиентами,
+// api/conformance/word-answers.json): ответы сравниваются в нормальной
+// форме (Unicode NFC, нижний регистр, «ё» как «е», ’ и ‘ как ',
+// неразрывные дефисы как -, пробелы схлопнуты, по краям
+// нет пробелов и знаков .,;:!?…"«»“”„); у write_meaning, translate_to_en
+// и translate_to_ru ответ на одну правку Дамерау–Левенштейна
+// (вставка, удаление, замена, перестановка соседних букв)
+// от принятого слова длиной от 5 букв — «почти верно», не
+// засчитывается.
+// Ref: #/components/schemas/WordStep
+type WordStep struct {
+	Position int          `json:"position"`
+	WordId   uuid.UUID    `json:"wordId"`
+	Kind     WordStepKind `json:"kind"`
+	// Индекс значения слова в WordCard.senses, на котором построен
+	// шаг; нет — у intro и translate_to_ru.
+	Sense OptInt `json:"sense"`
+	// Что показать крупно — слово, перевод значения или
+	// пример (по виду шага).
+	Prompt OptString `json:"prompt"`
+	// Только fill_sentence — пример, где слово заменено ровно
+	// одним «___».
+	GapSentence OptString `json:"gapSentence"`
+	Options     []string  `json:"options"`
+	AnswerIndex OptInt    `json:"answerIndex"`
+	// По одной букве; ответ — все буквы подряд.
+	Letters   []string `json:"letters"`
+	Accepted  []string `json:"accepted"`
+	Tiles     []string `json:"tiles"`
+	TileOrder []int    `json:"tileOrder"`
+}
+
+// GetPosition returns the value of Position.
+func (s *WordStep) GetPosition() int {
+	return s.Position
+}
+
+// GetWordId returns the value of WordId.
+func (s *WordStep) GetWordId() uuid.UUID {
+	return s.WordId
+}
+
+// GetKind returns the value of Kind.
+func (s *WordStep) GetKind() WordStepKind {
+	return s.Kind
+}
+
+// GetSense returns the value of Sense.
+func (s *WordStep) GetSense() OptInt {
+	return s.Sense
+}
+
+// GetPrompt returns the value of Prompt.
+func (s *WordStep) GetPrompt() OptString {
+	return s.Prompt
+}
+
+// GetGapSentence returns the value of GapSentence.
+func (s *WordStep) GetGapSentence() OptString {
+	return s.GapSentence
+}
+
+// GetOptions returns the value of Options.
+func (s *WordStep) GetOptions() []string {
+	return s.Options
+}
+
+// GetAnswerIndex returns the value of AnswerIndex.
+func (s *WordStep) GetAnswerIndex() OptInt {
+	return s.AnswerIndex
+}
+
+// GetLetters returns the value of Letters.
+func (s *WordStep) GetLetters() []string {
+	return s.Letters
+}
+
+// GetAccepted returns the value of Accepted.
+func (s *WordStep) GetAccepted() []string {
+	return s.Accepted
+}
+
+// GetTiles returns the value of Tiles.
+func (s *WordStep) GetTiles() []string {
+	return s.Tiles
+}
+
+// GetTileOrder returns the value of TileOrder.
+func (s *WordStep) GetTileOrder() []int {
+	return s.TileOrder
+}
+
+// SetPosition sets the value of Position.
+func (s *WordStep) SetPosition(val int) {
+	s.Position = val
+}
+
+// SetWordId sets the value of WordId.
+func (s *WordStep) SetWordId(val uuid.UUID) {
+	s.WordId = val
+}
+
+// SetKind sets the value of Kind.
+func (s *WordStep) SetKind(val WordStepKind) {
+	s.Kind = val
+}
+
+// SetSense sets the value of Sense.
+func (s *WordStep) SetSense(val OptInt) {
+	s.Sense = val
+}
+
+// SetPrompt sets the value of Prompt.
+func (s *WordStep) SetPrompt(val OptString) {
+	s.Prompt = val
+}
+
+// SetGapSentence sets the value of GapSentence.
+func (s *WordStep) SetGapSentence(val OptString) {
+	s.GapSentence = val
+}
+
+// SetOptions sets the value of Options.
+func (s *WordStep) SetOptions(val []string) {
+	s.Options = val
+}
+
+// SetAnswerIndex sets the value of AnswerIndex.
+func (s *WordStep) SetAnswerIndex(val OptInt) {
+	s.AnswerIndex = val
+}
+
+// SetLetters sets the value of Letters.
+func (s *WordStep) SetLetters(val []string) {
+	s.Letters = val
+}
+
+// SetAccepted sets the value of Accepted.
+func (s *WordStep) SetAccepted(val []string) {
+	s.Accepted = val
+}
+
+// SetTiles sets the value of Tiles.
+func (s *WordStep) SetTiles(val []string) {
+	s.Tiles = val
+}
+
+// SetTileOrder sets the value of TileOrder.
+func (s *WordStep) SetTileOrder(val []int) {
+	s.TileOrder = val
+}
+
+// Intro — знакомство (W10), ответа не принимает. «Узнать»
+// (W3–W6): choose_translation — выбрать перевод слова prompt; choose_definition
+// — выбрать определение; fill_sentence — выбрать слово в
+// пропуск gapSentence; choose_synonym — выбрать синоним слова prompt.
+// assemble_letters — собрать слово из letters по переводу prompt (W11,
+// только новые). write_meaning — написать слово по-английски по
+// переводу prompt и определению значения sense (W12).
+// «Перевести»: translate_to_ru — написать перевод слова prompt,
+// верен любой из accepted (W18); translate_to_en — написать слово по
+// переводу prompt (W19); assemble_phrase — собрать перевод примера
+// prompt из плашек tiles (W20).
+// Ref: #/components/schemas/WordStepKind
+type WordStepKind string
+
+const (
+	WordStepKindIntro             WordStepKind = "intro"
+	WordStepKindChooseTranslation WordStepKind = "choose_translation"
+	WordStepKindChooseDefinition  WordStepKind = "choose_definition"
+	WordStepKindFillSentence      WordStepKind = "fill_sentence"
+	WordStepKindChooseSynonym     WordStepKind = "choose_synonym"
+	WordStepKindAssembleLetters   WordStepKind = "assemble_letters"
+	WordStepKindWriteMeaning      WordStepKind = "write_meaning"
+	WordStepKindTranslateToRu     WordStepKind = "translate_to_ru"
+	WordStepKindTranslateToEn     WordStepKind = "translate_to_en"
+	WordStepKindAssemblePhrase    WordStepKind = "assemble_phrase"
+)
+
+// AllValues returns all WordStepKind values.
+func (WordStepKind) AllValues() []WordStepKind {
+	return []WordStepKind{
+		WordStepKindIntro,
+		WordStepKindChooseTranslation,
+		WordStepKindChooseDefinition,
+		WordStepKindFillSentence,
+		WordStepKindChooseSynonym,
+		WordStepKindAssembleLetters,
+		WordStepKindWriteMeaning,
+		WordStepKindTranslateToRu,
+		WordStepKindTranslateToEn,
+		WordStepKindAssemblePhrase,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s WordStepKind) MarshalText() ([]byte, error) {
+	switch s {
+	case WordStepKindIntro:
+		return []byte(s), nil
+	case WordStepKindChooseTranslation:
+		return []byte(s), nil
+	case WordStepKindChooseDefinition:
+		return []byte(s), nil
+	case WordStepKindFillSentence:
+		return []byte(s), nil
+	case WordStepKindChooseSynonym:
+		return []byte(s), nil
+	case WordStepKindAssembleLetters:
+		return []byte(s), nil
+	case WordStepKindWriteMeaning:
+		return []byte(s), nil
+	case WordStepKindTranslateToRu:
+		return []byte(s), nil
+	case WordStepKindTranslateToEn:
+		return []byte(s), nil
+	case WordStepKindAssemblePhrase:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *WordStepKind) UnmarshalText(data []byte) error {
+	switch WordStepKind(data) {
+	case WordStepKindIntro:
+		*s = WordStepKindIntro
+		return nil
+	case WordStepKindChooseTranslation:
+		*s = WordStepKindChooseTranslation
+		return nil
+	case WordStepKindChooseDefinition:
+		*s = WordStepKindChooseDefinition
+		return nil
+	case WordStepKindFillSentence:
+		*s = WordStepKindFillSentence
+		return nil
+	case WordStepKindChooseSynonym:
+		*s = WordStepKindChooseSynonym
+		return nil
+	case WordStepKindAssembleLetters:
+		*s = WordStepKindAssembleLetters
+		return nil
+	case WordStepKindWriteMeaning:
+		*s = WordStepKindWriteMeaning
+		return nil
+	case WordStepKindTranslateToRu:
+		*s = WordStepKindTranslateToRu
+		return nil
+	case WordStepKindTranslateToEn:
+		*s = WordStepKindTranslateToEn
+		return nil
+	case WordStepKindAssemblePhrase:
+		*s = WordStepKindAssemblePhrase
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+// Almost — «почти верно» (W13), не засчитывается.
+// Ref: #/components/schemas/WordVerdict
+type WordVerdict string
+
+const (
+	WordVerdictCorrect WordVerdict = "correct"
+	WordVerdictAlmost  WordVerdict = "almost"
+	WordVerdictWrong   WordVerdict = "wrong"
+)
+
+// AllValues returns all WordVerdict values.
+func (WordVerdict) AllValues() []WordVerdict {
+	return []WordVerdict{
+		WordVerdictCorrect,
+		WordVerdictAlmost,
+		WordVerdictWrong,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s WordVerdict) MarshalText() ([]byte, error) {
+	switch s {
+	case WordVerdictCorrect:
+		return []byte(s), nil
+	case WordVerdictAlmost:
+		return []byte(s), nil
+	case WordVerdictWrong:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *WordVerdict) UnmarshalText(data []byte) error {
+	switch WordVerdict(data) {
+	case WordVerdictCorrect:
+		*s = WordVerdictCorrect
+		return nil
+	case WordVerdictAlmost:
+		*s = WordVerdictAlmost
+		return nil
+	case WordVerdictWrong:
+		*s = WordVerdictWrong
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+// Ref: #/components/schemas/WordsToday
+type WordsToday struct {
+	// Знакомые слова, срок повторения которых наступил, — «N
+	// слов на сегодня».
+	Due int `json:"due"`
+	// Новые слова, которые можно учить, включая queued.
+	NewAvailable int `json:"newAvailable"`
+	// Новые слова, добавленные кнопкой «Учить»; придут
+	// первыми.
+	Queued int `json:"queued"`
+}
+
+// GetDue returns the value of Due.
+func (s *WordsToday) GetDue() int {
+	return s.Due
+}
+
+// GetNewAvailable returns the value of NewAvailable.
+func (s *WordsToday) GetNewAvailable() int {
+	return s.NewAvailable
+}
+
+// GetQueued returns the value of Queued.
+func (s *WordsToday) GetQueued() int {
+	return s.Queued
+}
+
+// SetDue sets the value of Due.
+func (s *WordsToday) SetDue(val int) {
+	s.Due = val
+}
+
+// SetNewAvailable sets the value of NewAvailable.
+func (s *WordsToday) SetNewAvailable(val int) {
+	s.NewAvailable = val
+}
+
+// SetQueued sets the value of Queued.
+func (s *WordsToday) SetQueued(val int) {
+	s.Queued = val
 }
