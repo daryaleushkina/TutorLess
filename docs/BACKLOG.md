@@ -48,6 +48,4 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#43](https://github.com/daryaleushkina/TutorLess/issues/43) Android: конструктор на 320 dp при шрифте 200 % — «Тип» рвётся на буквы, кнопка «Начать» обрезана
 - [#44](https://github.com/daryaleushkina/TutorLess/issues/44) Токены тени и затемнения для стиля B (шторка, всплывающее окно)
 - [#49](https://github.com/daryaleushkina/TutorLess/issues/49) Web calculator: animate folding the sheet instead of a jump
-- [#50](https://github.com/daryaleushkina/TutorLess/issues/50) Продолжение тренировки попеременно на двух устройствах: сливать ответы сервера с локальной копией
 - [#51](https://github.com/daryaleushkina/TutorLess/issues/51) Android: the numeric key in the review keeps a dot and trailing zeros in Russian ($22.50 vs $22,5 on web)
-- [#52](https://github.com/daryaleushkina/TutorLess/issues/52) Разбор, открытый из «Прогресса», запоминается во вкладке «Тренировка»
