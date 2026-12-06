@@ -47,7 +47,7 @@ import kotlinx.serialization.Contextual
  * @param topicId 
  * @param topicTitle 
  * @param difficulty 
- * @param prompt Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \\( … \\) (api/conformance/math.json), как и во всех полях задания и разбора, которые видит человек; сервер не пропускает битую запись.
+ * @param prompt Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \\( … \\) (api/conformance/math.json) здесь, в условии, величинах, вариантах и разборе; сервер не пропускает битую запись, а в подписях графика, единицах поля и тексте RC формулы отклоняет.
  * @param groups Группа — пропуск TC; одна у выбора вариантов, пусто у числа и выбора предложения
  * @param selectCount Число требуемых вариантов; 0 — все подходящие (multi), число или предложение
  * @param answer Верные варианты или один id предложения; у numeric_entry пусто. Приходит вместе с заданием: проверка без сети идёт на устройстве; сервер проверяет ответ сам и статистику клиенту не доверяет.
@@ -82,7 +82,7 @@ data class Question (
     @Contextual @SerialName(value = "difficulty")
     val difficulty: Difficulty,
 
-    /* Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \\( … \\) (api/conformance/math.json), как и во всех полях задания и разбора, которые видит человек; сервер не пропускает битую запись. */
+    /* Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \\( … \\) (api/conformance/math.json) здесь, в условии, величинах, вариантах и разборе; сервер не пропускает битую запись, а в подписях графика, единицах поля и тексте RC формулы отклоняет. */
     @SerialName(value = "prompt")
     val prompt: kotlin.String,
 

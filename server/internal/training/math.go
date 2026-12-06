@@ -3,9 +3,7 @@ package training
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -38,7 +36,6 @@ var (
 	mathCommandIDs = map[string]string{"pi": "π", "theta": "θ", "alpha": "α", "beta": "β"}
 	mathSpacing    = map[string]bool{",": true, ";": true, ":": true, "!": true, "quad": true, "qquad": true}
 	mathIgnored    = map[string]bool{"left": true, "right": true}
-	mathNumber     = regexp.MustCompile(`^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|^\.\d+`)
 )
 
 type mathParser struct {
@@ -73,29 +70,32 @@ func (p *mathParser) peek(offset int) rune {
 	return 0
 }
 
+// Пробелы — только ASCII: у разных платформ «пробел» шире или уже, а сервер и клиенты должны принимать одно и то же.
+func isMathSpace(r rune) bool { return r == ' ' || r == '\t' || r == '\n' || r == '\r' }
+
 func (p *mathParser) skipSpaces() {
-	for p.pos < len(p.src) && unicode.IsSpace(p.src[p.pos]) {
+	for p.pos < len(p.src) && isMathSpace(p.src[p.pos]) {
 		p.pos++
 	}
 }
 
+// startsWith сравнивает на месте: копия остатка на каждом шаге делала разбор длинного поля квадратичным.
 func (p *mathParser) startsWith(s string) bool {
-	return strings.HasPrefix(string(p.src[p.pos:]), s)
-}
-
-func (p *mathParser) isBar() bool {
-	return p.peek(0) == '|' || p.startsWith(`\lvert`) || p.startsWith(`\rvert`)
-}
-
-func (p *mathParser) consumeBar() {
-	if p.peek(0) == '|' {
-		p.pos++
-	} else {
-		p.pos += 6
+	i := p.pos
+	for _, r := range s {
+		if i >= len(p.src) || p.src[i] != r {
+			return false
+		}
+		i++
 	}
+	return true
 }
 
-// row читает элементы до stop: '}' — конец группы, ']' — показателя корня, '|' — модуля, 0 — записи.
+// stopRvert — модуль, открытый \lvert: его закрывает только \rvert, а «|» внутри открывает вложенный.
+const stopRvert = rune(-1)
+
+// row читает элементы до stop: '}' — конец группы, ']' — показателя корня, '|' — модуля из «|», stopRvert — модуля
+// из \lvert, 0 — записи.
 func (p *mathParser) row(stop rune) ([]MathNode, error) {
 	items := []MathNode{}
 	for {
@@ -111,8 +111,14 @@ func (p *mathParser) row(stop rune) ([]MathNode, error) {
 		case (stop == '}' && ch == '}') || (stop == ']' && ch == ']'):
 			p.pos++
 			return items, nil
-		case stop == '|' && p.isBar():
-			p.consumeBar()
+		case stop == '|' && ch == '|':
+			p.pos++
+			return items, nil
+		case p.startsWith(`\rvert`):
+			if stop != stopRvert {
+				return nil, mathErr(`"\rvert" without "\lvert"`)
+			}
+			p.pos += 6
 			return items, nil
 		case ch == '}':
 			return nil, mathErr(`unexpected "}"`)
@@ -130,13 +136,24 @@ func (p *mathParser) row(stop rune) ([]MathNode, error) {
 			p.skipSpaces()
 			// Группа перед ^ или _ — основание целиком, как в TeX; иначе она только группирует.
 			if next := p.peek(0); next == '^' || next == '_' {
+				if len(inner) == 0 {
+					return nil, mathErr("empty base")
+				}
 				items = append(items, MathNode{K: "row", C: inner})
 			} else {
 				items = append(items, inner...)
 			}
-		case p.isBar():
-			p.consumeBar()
-			inner, err := p.row('|')
+		case ch == '|' || p.startsWith(`\lvert`):
+			// «|» открывает модуль или закрывает модуль из «|»; \lvert только открывает, \rvert только закрывает —
+			// так пишется вложенный модуль.
+			closer := '|'
+			if ch == '|' {
+				p.pos++
+			} else {
+				p.pos += 6
+				closer = stopRvert
+			}
+			inner, err := p.row(closer)
 			if err != nil {
 				return nil, err
 			}
@@ -165,9 +182,9 @@ func (p *mathParser) atom(single bool) ([]MathNode, error) {
 			p.pos++
 			return []MathNode{{K: "num", T: string(ch)}}, nil
 		}
-		match := mathNumber.FindString(string(p.src[p.pos:]))
-		p.pos += utf8.RuneCountInString(match)
-		return []MathNode{{K: "num", T: match}}, nil
+		start := p.pos
+		p.scanNumber()
+		return []MathNode{{K: "num", T: string(p.src[start:p.pos])}}, nil
 	}
 	if isLatinLetter(ch) {
 		p.pos++
@@ -189,6 +206,33 @@ func (p *mathParser) atom(single bool) ([]MathNode, error) {
 		return []MathNode{{K: "id", T: string(ch)}}, nil
 	}
 	return nil, mathErr("unsupported character %q", ch)
+}
+
+// scanNumber — число как в общих примерах: группы тысяч «1,000» и «2,500,000» — без ведущего нуля и ровно по три
+// цифры; «(0,100)» и «(1, 250)» — пары чисел. Дальше — необязательная дробная часть.
+func (p *mathParser) scanNumber() {
+	n := len(p.src)
+	digitsEnd := func(i int) int {
+		for i < n && isDigit(p.src[i]) {
+			i++
+		}
+		return i
+	}
+	if p.src[p.pos] == '.' {
+		p.pos = digitsEnd(p.pos + 1)
+		return
+	}
+	end := digitsEnd(p.pos)
+	if end-p.pos <= 3 && p.src[p.pos] != '0' {
+		// Группа — запятая и ровно три цифры: четвёртая цифра значит, что это уже не группа тысяч.
+		for end < n && p.src[end] == ',' && digitsEnd(end+1) == end+4 {
+			end += 4
+		}
+	}
+	if end < n && p.src[end] == '.' {
+		end = digitsEnd(end + 1)
+	}
+	p.pos = end
 }
 
 func (p *mathParser) command(single bool) ([]MathNode, error) {

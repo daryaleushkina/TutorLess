@@ -1729,7 +1729,7 @@ extension Components {
             public var topicTitle: Components.Schemas.LocalizedText
             /// - Remark: Generated from `#/components/schemas/Question/difficulty`.
             public var difficulty: Components.Schemas.Difficulty
-            /// Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \( … \) (api/conformance/math.json), как и во всех полях задания и разбора, которые видит человек; сервер не пропускает битую запись.
+            /// Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \( … \) (api/conformance/math.json) здесь, в условии, величинах, вариантах и разборе; сервер не пропускает битую запись, а в подписях графика, единицах поля и тексте RC формулы отклоняет.
             ///
             /// - Remark: Generated from `#/components/schemas/Question/prompt`.
             public var prompt: Swift.String
@@ -1776,7 +1776,7 @@ extension Components {
             ///   - topicId:
             ///   - topicTitle:
             ///   - difficulty:
-            ///   - prompt: Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \( … \) (api/conformance/math.json), как и во всех полях задания и разбора, которые видит человек; сервер не пропускает битую запись.
+            ///   - prompt: Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \( … \) (api/conformance/math.json) здесь, в условии, величинах, вариантах и разборе; сервер не пропускает битую запись, а в подписях графика, единицах поля и тексте RC формулы отклоняет.
             ///   - condition: Условие над величинами Quantitative Comparison (например, «\(0 < x < 1\)»)
             ///   - quantityA: Величина A Quantitative Comparison; формулы — как в prompt
             ///   - quantityB: Величина B Quantitative Comparison; формулы — как в prompt

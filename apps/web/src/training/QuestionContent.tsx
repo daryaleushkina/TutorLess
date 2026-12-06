@@ -26,8 +26,8 @@ export function QuestionPrompt({ question: q, selection, revealed = false }: { q
     const punctuation = part.match(/^[,.;:!?…%)\]}»”’]+/)?.[0] ?? '';
     // WebKit иначе ставит запятую в начале новой строки. Длинный ответ переносится внутри blank.
     return <span key={index}><span className={styles.blankWithPunctuation}>
-      <span className={styles.blank} data-result={revealed ? chosen.every((option) => q.answer.includes(option.id)) ? 'correct' : 'wrong' : undefined} role="img" aria-label={`${t.training.question_blank} ${BLANKS[index - 1] ?? ''}${chosen.length ? ': ' + chosen.map((option) => option.text).join(', ') : ''}`}>
-        {chosen.map((option) => option.text).join(' / ') || '　　'}{q.groups.length > 1 && <small>{BLANKS[index - 1]}</small>}
+      <span className={styles.blank} data-result={revealed ? chosen.every((option) => q.answer.includes(option.id)) ? 'correct' : 'wrong' : undefined} role="img" aria-label={`${t.training.question_blank} ${BLANKS[index - 1] ?? ''}${chosen.length ? ': ' + chosen.map((option) => plainText(option.text)).join(', ') : ''}`}>
+        {chosen.map((option) => plainText(option.text)).join(' / ') || '　　'}{q.groups.length > 1 && <small>{BLANKS[index - 1]}</small>}
       </span>{punctuation}
     </span><TextWithMath text={part.slice(punctuation.length)} lang="en" /></span>;
   })}</p>;
@@ -56,8 +56,8 @@ function ChoiceAnswer({ question: q, selection, revealed, onSelect, compact = fa
       const right = yours.length > 0 && yours.every((o) => q.answer.includes(o.id));
       return <div key={index} className={styles.answerRow}>
         {many && <p className={styles.note}>{t.training.question_blank} {BLANKS[index]}</p>}
-        {yours.length > 0 && <div><span>{t.training.answer_yours}</span><span className={styles.answerPill} data-result={right ? 'correct' : 'wrong'}>{right ? <CheckIcon /> : <Cross />}<span lang="en">{yours.map((o) => o.text).join(' / ')}</span></span></div>}
-        {!right && <div><span>{t.training.answer_correct}</span><span className={styles.answerPill} data-result="correct"><CheckIcon /><span lang="en">{correct.map((o) => o.text).join(' / ')}</span></span></div>}
+        {yours.length > 0 && <div><span>{t.training.answer_yours}</span><span className={styles.answerPill} data-result={right ? 'correct' : 'wrong'}>{right ? <CheckIcon /> : <Cross />}<span lang="en">{yours.map((o) => plainText(o.text)).join(' / ')}</span></span></div>}
+        {!right && <div><span>{t.training.answer_correct}</span><span className={styles.answerPill} data-result="correct"><CheckIcon /><span lang="en">{correct.map((o) => plainText(o.text)).join(' / ')}</span></span></div>}
       </div>;
     })}
     {compact && <button className={styles.textButton} onClick={() => setAll(true)}>{t.training.all_options}</button>}
@@ -93,13 +93,11 @@ export function Verdict({ question, answer, language }: { question: Question; an
   </div>;
 }
 
-function marked(text: string): ReactNode {
-  return text.split(/(\*[^*]+\*)/).map((part, index) => part.startsWith('*') && part.endsWith('*') ? <mark key={index}>{part.slice(1, -1)}</mark> : <span key={index}>{part}</span>);
-}
-
-/** Разбор: *выделение* и формулы \( … \), озвучка — на языке разбора. */
+/** Разбор: *выделение* (оно может обнимать формулу) и формулы \( … \), озвучка — на языке разбора. */
 function RichText({ text, language }: { text: string; language: Locale }) {
-  return <TextWithMath text={text} lang={language} renderText={marked} />;
+  return <>{text.split(/(\*[^*]+\*)/).map((part, index) => part.startsWith('*') && part.endsWith('*')
+    ? <mark key={index}><TextWithMath text={part.slice(1, -1)} lang={language} /></mark>
+    : <span key={index}><TextWithMath text={part} lang={language} /></span>)}</>;
 }
 
 export function Explanation({ question: q, chosen, language, onLanguage }: { question: Question; chosen: string[]; language: Locale; onLanguage: (language: Locale) => void }) {

@@ -1317,7 +1317,7 @@ export const Question = zod.object({
   "en": zod.string()
 }),
   "difficulty": zod.enum(['easy', 'medium', 'hard']),
-  "prompt": zod.string().max(questionPromptMax).describe('Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \\( … \\) (api/conformance/math.json), как и во всех полях задания и разбора, которые видит человек; сервер не пропускает битую запись.'),
+  "prompt": zod.string().max(questionPromptMax).describe('Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \\( … \\) (api/conformance/math.json) здесь, в условии, величинах, вариантах и разборе; сервер не пропускает битую запись, а в подписях графика, единицах поля и тексте RC формулы отклоняет.'),
   "condition": zod.string().max(questionConditionMax).optional().describe('Условие над величинами Quantitative Comparison (например, «\\(0 < x < 1\\)»)'),
   "quantityA": zod.string().max(questionQuantityAMax).optional().describe('Величина A Quantitative Comparison; формулы — как в prompt'),
   "quantityB": zod.string().max(questionQuantityBMax).optional().describe('Величина B Quantitative Comparison; формулы — как в prompt'),
@@ -1532,7 +1532,7 @@ export const TrainingItem = zod.object({
   "en": zod.string()
 }),
   "difficulty": zod.enum(['easy', 'medium', 'hard']),
-  "prompt": zod.string().max(trainingItemQuestionPromptMax).describe('Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \\( … \\) (api/conformance/math.json), как и во всех полях задания и разбора, которые видит человек; сервер не пропускает битую запись.'),
+  "prompt": zod.string().max(trainingItemQuestionPromptMax).describe('Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \\( … \\) (api/conformance/math.json) здесь, в условии, величинах, вариантах и разборе; сервер не пропускает битую запись, а в подписях графика, единицах поля и тексте RC формулы отклоняет.'),
   "condition": zod.string().max(trainingItemQuestionConditionMax).optional().describe('Условие над величинами Quantitative Comparison (например, «\\(0 < x < 1\\)»)'),
   "quantityA": zod.string().max(trainingItemQuestionQuantityAMax).optional().describe('Величина A Quantitative Comparison; формулы — как в prompt'),
   "quantityB": zod.string().max(trainingItemQuestionQuantityBMax).optional().describe('Величина B Quantitative Comparison; формулы — как в prompt'),
@@ -1741,7 +1741,7 @@ export const TrainingSession = zod.object({
   "en": zod.string()
 }),
   "difficulty": zod.enum(['easy', 'medium', 'hard']),
-  "prompt": zod.string().max(trainingSessionItemsItemQuestionPromptMax).describe('Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \\( … \\) (api/conformance/math.json), как и во всех полях задания и разбора, которые видит человек; сервер не пропускает битую запись.'),
+  "prompt": zod.string().max(trainingSessionItemsItemQuestionPromptMax).describe('Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \\( … \\) (api/conformance/math.json) здесь, в условии, величинах, вариантах и разборе; сервер не пропускает битую запись, а в подписях графика, единицах поля и тексте RC формулы отклоняет.'),
   "condition": zod.string().max(trainingSessionItemsItemQuestionConditionMax).optional().describe('Условие над величинами Quantitative Comparison (например, «\\(0 < x < 1\\)»)'),
   "quantityA": zod.string().max(trainingSessionItemsItemQuestionQuantityAMax).optional().describe('Величина A Quantitative Comparison; формулы — как в prompt'),
   "quantityB": zod.string().max(trainingSessionItemsItemQuestionQuantityBMax).optional().describe('Величина B Quantitative Comparison; формулы — как в prompt'),

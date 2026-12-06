@@ -1109,6 +1109,236 @@
       }
     },
     {
+      "name": "nested_absolute_value",
+      "source": "\\lvert x - \\lvert y \\rvert \\rvert",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "abs",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "x"
+                  },
+                  {
+                    "k": "op",
+                    "t": "−"
+                  },
+                  {
+                    "k": "abs",
+                    "c": [
+                      {
+                        "k": "row",
+                        "c": [
+                          {
+                            "k": "id",
+                            "t": "y"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "|x − |y||",
+      "speech": {
+        "en": "absolute value of x minus absolute value of y, end absolute value",
+        "ru": "модуль x минус модуль y, конец модуля"
+      }
+    },
+    {
+      "name": "pipe_inside_lvert",
+      "source": "\\lvert |x| - 1 \\rvert",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "abs",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "abs",
+                    "c": [
+                      {
+                        "k": "row",
+                        "c": [
+                          {
+                            "k": "id",
+                            "t": "x"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "k": "op",
+                    "t": "−"
+                  },
+                  {
+                    "k": "num",
+                    "t": "1"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "||x| − 1|",
+      "speech": {
+        "en": "absolute value of absolute value of x minus 1, end absolute value",
+        "ru": "модуль модуль x минус 1, конец модуля"
+      }
+    },
+    {
+      "name": "point_with_leading_zero",
+      "source": "(0,100)",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "op",
+            "t": "("
+          },
+          {
+            "k": "num",
+            "t": "0"
+          },
+          {
+            "k": "op",
+            "t": ","
+          },
+          {
+            "k": "num",
+            "t": "100"
+          },
+          {
+            "k": "op",
+            "t": ")"
+          }
+        ]
+      },
+      "plain": "(0, 100)",
+      "speech": {
+        "en": "(0, 100)",
+        "ru": "(0, 100)"
+      }
+    },
+    {
+      "name": "point_with_space",
+      "source": "(1, 250)",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "op",
+            "t": "("
+          },
+          {
+            "k": "num",
+            "t": "1"
+          },
+          {
+            "k": "op",
+            "t": ","
+          },
+          {
+            "k": "num",
+            "t": "250"
+          },
+          {
+            "k": "op",
+            "t": ")"
+          }
+        ]
+      },
+      "plain": "(1, 250)",
+      "speech": {
+        "en": "(1, 250)",
+        "ru": "(1, 250)"
+      }
+    },
+    {
+      "name": "group_of_four_is_not_thousands",
+      "source": "1,0000",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "1"
+          },
+          {
+            "k": "op",
+            "t": ","
+          },
+          {
+            "k": "num",
+            "t": "0000"
+          }
+        ]
+      },
+      "plain": "1, 0000",
+      "speech": {
+        "en": "1, 0000",
+        "ru": "1, 0000"
+      }
+    },
+    {
+      "name": "millions",
+      "source": "2,500,000",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "2,500,000"
+          }
+        ]
+      },
+      "plain": "2,500,000",
+      "speech": {
+        "en": "2,500,000",
+        "ru": "2,500,000"
+      }
+    },
+    {
+      "name": "tab_and_newline_are_spaces",
+      "source": "x\t+\n1",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "id",
+            "t": "x"
+          },
+          {
+            "k": "op",
+            "t": "+"
+          },
+          {
+            "k": "num",
+            "t": "1"
+          }
+        ]
+      },
+      "plain": "x + 1",
+      "speech": {
+        "en": "x plus 1",
+        "ru": "x плюс 1"
+      }
+    },
+    {
       "name": "root_in_fraction",
       "source": "\\frac{\\sqrt{2}}{2}",
       "tree": {
@@ -2207,6 +2437,22 @@
     {
       "name": "spacing_as_argument",
       "source": "x^\\quad"
+    },
+    {
+      "name": "next_line_character",
+      "source": "x+1"
+    },
+    {
+      "name": "no_break_space",
+      "source": "x +1"
+    },
+    {
+      "name": "rvert_opens_nothing",
+      "source": "\\rvert x \\lvert"
+    },
+    {
+      "name": "empty_group_base",
+      "source": "{}^2"
     },
     {
       "name": "lone_backslash",

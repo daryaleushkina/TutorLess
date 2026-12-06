@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
-import { mathPlain, mathSpeech, parseMath, segments, type MathNode, type SpeechLanguage } from './math';
+import { parseMath, segments, treePlain, treeSpeech, type MathNode, type SpeechLanguage } from './math';
 import styles from './Math.module.css';
 
 const BINARY = new Set(['+', '−', '×', '÷', '·', '±', '=', '≠', '<', '>', '≤', '≥', '≈', '≅', '∼', '∥', '⊥']);
@@ -63,8 +63,10 @@ function top(tree: MathNode, breaks: boolean): ReactNode { return tree.k === 'ro
 
 /** Одна формула: вид — для глаз, озвучка словами — для чтения экрана (#23). */
 export function Formula({ source, lang }: { source: string; lang: SpeechLanguage }) {
-  return <span className={styles.math} role="math" aria-label={mathSpeech(source, lang)} data-whole={mathPlain(source).length <= WHOLE_UP_TO || undefined}>
-    <span aria-hidden="true">{top(parseMath(source), mathPlain(source).length > WHOLE_UP_TO)}</span>
+  const tree = parseMath(source);
+  const whole = treePlain(tree).length <= WHOLE_UP_TO;
+  return <span className={styles.math} role="math" aria-label={treeSpeech(tree, lang)} data-whole={whole || undefined}>
+    <span aria-hidden="true">{top(tree, !whole)}</span>
   </span>;
 }
 
@@ -72,8 +74,8 @@ export function Formula({ source, lang }: { source: string; lang: SpeechLanguage
  * Текст поля с формулами \( … \). Битая разметка (сервер её не пропускает, но на устройстве может лежать старая
  * копия) показывается как есть: человек увидит запись, а не пустое место.
  */
-export function TextWithMath({ text, lang, renderText = (value) => value }: { text: string; lang: SpeechLanguage; renderText?: (value: string) => ReactNode }) {
+export function TextWithMath({ text, lang }: { text: string; lang: SpeechLanguage }) {
   let parts: ReturnType<typeof segments>;
-  try { parts = segments(text); } catch { return <>{renderText(text)}</>; }
-  return <>{parts.map((part, index) => 'math' in part ? <Formula key={index} source={part.math} lang={lang} /> : <Fragment key={index}>{renderText(part.text)}</Fragment>)}</>;
+  try { parts = segments(text); } catch { return <>{text}</>; }
+  return <>{parts.map((part, index) => 'math' in part ? <Formula key={index} source={part.math} lang={lang} /> : <Fragment key={index}>{part.text}</Fragment>)}</>;
 }

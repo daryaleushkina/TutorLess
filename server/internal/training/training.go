@@ -247,6 +247,30 @@ func validateFormulas(q Question) error {
 			return fmt.Errorf("%w: %s: %w", ErrInvalid, f.name, err)
 		}
 	}
+	// Подписи графика, единицы у поля и текст RC клиенты рисуют простым текстом: формула там была бы сырой записью.
+	plain := []string{}
+	if f := q.Body.Figure; f != nil {
+		plain = append(plain, f.Title, f.XLabel, f.YLabel, f.Unit, f.Description)
+		plain = append(plain, f.Categories...)
+		for _, s := range f.Series {
+			plain = append(plain, s.Label)
+		}
+	}
+	if n := q.Body.NumericEntry; n != nil {
+		plain = append(plain, n.UnitBefore, n.UnitAfter)
+	}
+	if p := q.Body.Passage; p != nil {
+		for _, paragraph := range p.Paragraphs {
+			for _, s := range paragraph.Sentences {
+				plain = append(plain, s.Text)
+			}
+		}
+	}
+	for _, text := range plain {
+		if strings.Contains(text, `\(`) || strings.Contains(text, `\)`) {
+			return fmt.Errorf("%w: %w: formulas are not drawn in figure labels, units and passages", ErrInvalid, ErrMath)
+		}
+	}
 	return nil
 }
 

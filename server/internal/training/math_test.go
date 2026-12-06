@@ -128,3 +128,57 @@ func TestValidateRejectsBrokenFormulasInEveryField(t *testing.T) {
 		}
 	}
 }
+
+// Где клиенты формулы не рисуют (подписи графика, единицы у поля, текст RC), запись \( … \) отклоняется: иначе
+// человек увидел бы её сырой.
+func TestValidateRejectsFormulasWhereTheyAreNotDrawn(t *testing.T) {
+	t.Parallel()
+	figure := func() *Figure {
+		return &Figure{
+			ID: "f", Kind: "bar", Title: "Sales", XLabel: "Day", YLabel: "Orders", Unit: "items", Description: "Orders per day.",
+			Categories: []string{"Mon"}, Series: []Series{{ID: "s", Label: "Orders", Values: []float64{1}}},
+		}
+	}
+	chart := func() Question {
+		q := question(MultipleChoice, "Which day had the most orders?", 1, []string{"A"}, opts("A", "B", "C", "D", "E"))
+		q.Body.Figure = figure()
+		return q
+	}
+	number := func() Question {
+		return Question{
+			Type: NumericEntry, Body: Body{Prompt: "How long is it?", Groups: []Group{}, NumericEntry: &NumericSpec{Format: "number", UnitAfter: "cm"}},
+			NumericAnswer: &NumericResponse{Number: "2"}, Explanation: Explanation{Solution: Text{Ru: "Разбор.", En: "Solution."}},
+		}
+	}
+	reading := func() Question {
+		return Question{
+			Type: SelectInPassage, Body: Body{Prompt: "Select a sentence.", Passage: &Passage{ID: "p", Paragraphs: []Paragraph{{Sentences: []Sentence{{ID: "s1", Text: "First."}}}}}},
+			Answer: []string{"s1"}, Explanation: Explanation{Solution: Text{Ru: "Разбор.", En: "Solution."}},
+		}
+	}
+	const formula = `\(x^2\)`
+	for name, c := range map[string]struct {
+		make   func() Question
+		mutate func(*Question)
+	}{
+		"figure title":       {chart, func(q *Question) { q.Body.Figure.Title = formula }},
+		"figure x label":     {chart, func(q *Question) { q.Body.Figure.XLabel = formula }},
+		"figure y label":     {chart, func(q *Question) { q.Body.Figure.YLabel = formula }},
+		"figure unit":        {chart, func(q *Question) { q.Body.Figure.Unit = formula }},
+		"figure description": {chart, func(q *Question) { q.Body.Figure.Description = formula }},
+		"figure category":    {chart, func(q *Question) { q.Body.Figure.Categories[0] = formula }},
+		"figure series":      {chart, func(q *Question) { q.Body.Figure.Series[0].Label = formula }},
+		"unit after":         {number, func(q *Question) { q.Body.NumericEntry.UnitAfter = formula }},
+		"unit before":        {number, func(q *Question) { q.Body.NumericEntry.UnitBefore = formula }},
+		"passage sentence":   {reading, func(q *Question) { q.Body.Passage.Paragraphs[0].Sentences[0].Text = "It is " + formula + "." }},
+	} {
+		q := c.make()
+		if err := Validate(q); err != nil {
+			t.Fatalf("%s: valid fixture rejected: %v", name, err)
+		}
+		c.mutate(&q)
+		if err := Validate(q); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v, want ErrInvalid", name, err)
+		}
+	}
+}

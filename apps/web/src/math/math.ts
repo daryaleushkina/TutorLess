@@ -24,7 +24,11 @@ const COMMAND_OPS: Record<string, string> = {
 const COMMAND_IDS: Record<string, string> = { pi: 'π', theta: 'θ', alpha: 'α', beta: 'β' };
 const SPACING = new Set([',', ';', ':', '!', 'quad', 'qquad']);
 const IGNORED = new Set(['left', 'right']);
-const NUMBER = /^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|^\.\d+/;
+// Группы тысяч — «1,000», «2,500,000»: без ведущего нуля и ровно по три цифры. «(0,100)» и «(1, 250)» — пары чисел.
+const NUMBER = /^(?:[1-9]\d{0,2}(?:,\d{3})+(?!\d)|\d+)(?:\.\d*)?|^\.\d+/;
+// Пробелы — только ASCII: у разных платформ «\s» шире или уже, а сервер и клиенты должны принимать одно и то же.
+const SPACE = new Set([' ', '\t', '\n', '\r']);
+type Stop = '}' | ']' | '|' | 'rvert' | null;
 
 class Parser {
   private pos = 0;
@@ -37,10 +41,10 @@ class Parser {
     return { k: 'row', c: items };
   }
 
-  private skipSpaces() { while (this.pos < this.src.length && /\s/.test(this.src[this.pos]!)) this.pos++; }
+  private skipSpaces() { while (this.pos < this.src.length && SPACE.has(this.src[this.pos]!)) this.pos++; }
 
-  // stop: '}' — конец группы, ']' — конец показателя корня, '|' — конец модуля, null — конец записи.
-  private row(stop: '}' | ']' | '|' | null): MathNode[] {
+  // stop: '}' — конец группы, ']' — показателя корня, '|' — модуля из «|», 'rvert' — модуля из \lvert, null — записи.
+  private row(stop: Stop): MathNode[] {
     const items: MathNode[] = [];
     for (;;) {
       this.skipSpaces();
@@ -51,7 +55,12 @@ class Parser {
       const ch = this.src[this.pos]!;
       if (stop === '}' && ch === '}') { this.pos++; return items; }
       if (stop === ']' && ch === ']') { this.pos++; return items; }
-      if (stop === '|' && this.isBar()) { this.consumeBar(); return items; }
+      if (stop === '|' && ch === '|') { this.pos++; return items; }
+      if (this.src.startsWith('\\rvert', this.pos)) {
+        if (stop !== 'rvert') throw new MathError('"\\rvert" without "\\lvert"');
+        this.pos += 6;
+        return items;
+      }
       if (ch === '}') throw new MathError('unexpected "}"');
       if (ch === '^' || ch === '_') { this.script(items, ch); continue; }
       if (ch === '{') {
@@ -59,13 +68,18 @@ class Parser {
         const inner = this.row('}');
         this.skipSpaces();
         // Группа перед ^ или _ — основание целиком, как в TeX; иначе она только группирует.
-        if (this.src[this.pos] === '^' || this.src[this.pos] === '_') items.push({ k: 'row', c: inner });
-        else items.push(...inner);
+        if (this.src[this.pos] === '^' || this.src[this.pos] === '_') {
+          if (!inner.length) throw new MathError('empty base');
+          items.push({ k: 'row', c: inner });
+        } else items.push(...inner);
         continue;
       }
-      if (this.isBar()) {
-        this.consumeBar();
-        const inner = this.row('|');
+      // «|» открывает модуль или закрывает модуль из «|»; \lvert только открывает, \rvert только закрывает — так
+      // пишется вложенный модуль.
+      const lvert = this.src.startsWith('\\lvert', this.pos);
+      if (ch === '|' || lvert) {
+        this.pos += lvert ? 6 : 1;
+        const inner = this.row(lvert ? 'rvert' : '|');
         if (!inner.length) throw new MathError('empty absolute value');
         items.push({ k: 'abs', c: [{ k: 'row', c: inner }] });
         continue;
@@ -73,12 +87,6 @@ class Parser {
       items.push(...this.atom(false));
     }
   }
-
-  private isBar() {
-    return this.src[this.pos] === '|' || this.src.startsWith('\\lvert', this.pos) || this.src.startsWith('\\rvert', this.pos);
-  }
-
-  private consumeBar() { this.pos += this.src[this.pos] === '|' ? 1 : 6; }
 
   // Один элемент записи; single — аргумент без скобок: одна цифра, буква или команда (\frac12, x^2).
   private atom(single: boolean): MathNode[] {
@@ -255,6 +263,8 @@ function plainOf(node: MathNode): string {
 }
 
 export function mathPlain(source: string): string { return plainOf(parseMath(source)); }
+/** Строка без вёрстки по готовому дереву: экран разбирает формулу один раз. */
+export function treePlain(tree: MathNode): string { return plainOf(tree); }
 
 /** Текст поля, где формулы записаны строкой: для вердикта, подписей и подсказок. Битая разметка — как есть. */
 export function plainText(text: string): string {
@@ -364,6 +374,6 @@ function joinSpeech(tokens: Token[]): string {
   return out;
 }
 
-export function mathSpeech(source: string, language: SpeechLanguage): string {
-  return joinSpeech(speechOf(parseMath(source), WORDS[language]));
-}
+export function mathSpeech(source: string, language: SpeechLanguage): string { return treeSpeech(parseMath(source), language); }
+/** Озвучка по готовому дереву. */
+export function treeSpeech(tree: MathNode, language: SpeechLanguage): string { return joinSpeech(speechOf(tree, WORDS[language])); }
