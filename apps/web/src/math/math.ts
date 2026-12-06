@@ -237,6 +237,7 @@ function fractionNeedsParens(items: MathNode[], index: number): boolean {
 function speechNeedsTimes(items: MathNode[], index: number): boolean {
   if (needsTimes(items, index)) return true;
   const prev = items[index - 1], item = items[index]!;
+  if (prev?.k === 'abs' && !startsWithOp(item)) return true;
   if (!prev || startsWithOp(item) || (prev.k !== 'sup' && prev.k !== 'sub' && prev.k !== 'subsup')) return false;
   const last = prev.c[prev.c.length - 1]!;
   const value = last.k === 'row' && last.c.length === 1 && last.c[0]!.k === 'num' ? (last.c[0] as MathLeaf).t : undefined;
@@ -376,7 +377,10 @@ function speechOf(node: MathNode, w: Record<string, string>): Token[] {
       if (node.t === ':' || node.t === '.') return [{ t: node.t, kind: 'glue' }];
       return [{ t: w[node.t] ?? node.t, kind: 'word' }];
     case 'row': return node.c.flatMap((item, index) => {
-      const own = fractionNeedsParens(node.c, index) ? [{ t: '(', kind: 'open' } as Token, ...speechOf(item, w), { t: ')', kind: 'close' } as Token] : speechOf(item, w);
+      // Простой модуль, после которого формула продолжается, тоже закрывается вслух: иначе «модуль x y» — это и |x|·y,
+      // и |xy|.
+      const spoken = item.k === 'abs' && isSimple(item.c[0]!) && index < node.c.length - 1 ? [...speechOf(item, w), ...closing('endAbs')] : speechOf(item, w);
+      const own = fractionNeedsParens(node.c, index) ? [{ t: '(', kind: 'open' } as Token, ...spoken, { t: ')', kind: 'close' } as Token] : spoken;
       return isMixed(node.c, index) ? [word('and'), ...own] : speechNeedsTimes(node.c, index) ? [{ t: w['·']!, kind: 'word' } as Token, ...own] : own;
     });
     case 'frac': {

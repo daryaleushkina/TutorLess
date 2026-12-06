@@ -1196,8 +1196,40 @@
       },
       "plain": "||x| − 1|",
       "speech": {
-        "en": "absolute value of absolute value of x minus 1, end absolute value",
-        "ru": "модуль модуль x минус 1, конец модуля"
+        "en": "absolute value of absolute value of x, end absolute value, minus 1, end absolute value",
+        "ru": "модуль модуль x, конец модуля, минус 1, конец модуля"
+      }
+    },
+    {
+      "name": "absolute_times_letter",
+      "source": "|x|y",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "abs",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "x"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "k": "id",
+            "t": "y"
+          }
+        ]
+      },
+      "plain": "|x|y",
+      "speech": {
+        "en": "absolute value of x, end absolute value, times y",
+        "ru": "модуль x, конец модуля, умножить на y"
       }
     },
     {
