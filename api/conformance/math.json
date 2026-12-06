@@ -1640,6 +1640,96 @@
       }
     },
     {
+      "name": "coefficient_fraction",
+      "source": "2\\frac{x+1}{3}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "2"
+          },
+          {
+            "k": "frac",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "x"
+                  },
+                  {
+                    "k": "op",
+                    "t": "+"
+                  },
+                  {
+                    "k": "num",
+                    "t": "1"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "3"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "2·(x + 1)/3",
+      "speech": {
+        "en": "2 times fraction, numerator x plus 1, denominator 3, end fraction",
+        "ru": "2 умножить на дробь, числитель x плюс 1, знаменатель 3, конец дроби"
+      }
+    },
+    {
+      "name": "decimal_before_fraction",
+      "source": "0.5\\frac{1}{2}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "0.5"
+          },
+          {
+            "k": "frac",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "1"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "0.5·1/2",
+      "speech": {
+        "en": "0.5 times 1 over 2",
+        "ru": "0.5 умножить на 1 делить на 2"
+      }
+    },
+    {
       "name": "root_in_fraction",
       "source": "\\frac{\\sqrt{2}}{2}",
       "tree": {

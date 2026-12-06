@@ -55,13 +55,14 @@ function node(item: MathNode): ReactNode {
     case 'sup': return <>{scriptBase(item.c[0]!)}<span className={styles.sup}>{row(children(item.c[1]!))}</span></>;
     case 'sub': return <>{scriptBase(item.c[0]!)}<span className={styles.sub}>{row(children(item.c[1]!))}</span></>;
     case 'subsup': return <>{scriptBase(item.c[0]!)}<span className={styles.scripts}><span>{row(children(item.c[2]!))}</span><span>{row(children(item.c[1]!))}</span></span></>;
-    case 'over': return <span className={styles.over}>{row(children(item.c[0]!))}</span>;
-    case 'abs': return <span className={styles.abs}>{row(children(item.c[0]!))}</span>;
+    case 'over': return <span className={styles.over}>{row(children(item.c[0]!), true)}</span>;
+    case 'abs': return <span className={styles.abs}>{row(children(item.c[0]!), true)}</span>;
   }
 }
 
-// Короткую формулу («AB = 1») не рвём: «AB =» в конце строки и «1» в начале следующей читаются хуже, чем перенос
-// всей формулы целиком. Длинная переносится после знака операции.
+// Короткая формула («AB = 1») переезжает на новую строку целиком: «AB =» в конце строки и «1» в начале следующей
+// читаются хуже. Рвётся она, только если не помещается и в целую строку (узкая ячейка величины QC). Длинная
+// переносится после знака операции прямо в тексте.
 const WHOLE_UP_TO = 16;
 
 function top(tree: MathNode, breaks: boolean): ReactNode { return tree.k === 'row' ? row(tree.c, breaks) : node(tree); }
@@ -71,7 +72,7 @@ export function Formula({ source, lang }: { source: string; lang: SpeechLanguage
   const tree = parseMath(source);
   const whole = treePlain(tree).length <= WHOLE_UP_TO;
   return <span className={styles.math} role="math" aria-label={treeSpeech(tree, lang)} data-whole={whole || undefined}>
-    <span aria-hidden="true">{top(tree, !whole)}</span>
+    <span aria-hidden="true">{top(tree, true)}</span>
   </span>;
 }
 

@@ -209,6 +209,16 @@ const SUPERSCRIPT: Record<string, string> = Object.fromEntries([...'0123456789+�
 const SUBSCRIPT: Record<string, string> = Object.fromEntries([...'0123456789+−=()nikmx'].map((c, i) => [c, [...'₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₙᵢₖₘₓ'][i]!]));
 const UNWRAPPED = new Set(['num', 'id', 'abs', 'over', 'sqrt', 'root']);
 
+// Смешанное число — целое и числовая дробь рядом («3\frac{1}{2}» = 3½); число перед другой дробью — множитель.
+function isMixed(items: MathNode[], index: number): boolean {
+  const prev = items[index - 1], item = items[index]!;
+  const integer = (node: MathNode) => node.k === 'row' && node.c.length === 1 && node.c[0]!.k === 'num' && /^[\d,]+$/.test((node.c[0] as MathLeaf).t);
+  return item.k === 'frac' && prev?.k === 'num' && /^[\d,]+$/.test(prev.t) && integer(item.c[0]!) && integer(item.c[1]!);
+}
+function isCoefficient(items: MathNode[], index: number): boolean {
+  return items[index]!.k === 'frac' && items[index - 1]?.k === 'num' && !isMixed(items, index);
+}
+
 function isUnary(items: MathNode[], index: number): boolean {
   const prev = items[index - 1];
   return !prev || (prev.k === 'op' && !POSTFIX.has(prev.t));
@@ -252,7 +262,8 @@ function plainOf(node: MathNode): string {
       node.c.forEach((item, index) => {
         if (item.k === 'op' && BINARY.has(item.t) && !((item.t === '+' || item.t === '−') && isUnary(node.c, index))) out += ` ${item.t} `;
         else if (item.k === 'op' && item.t === ',') out += ', ';
-        else if (item.k === 'frac' && node.c[index - 1]?.k === 'num') out += ` ${plainOf(item)}`;
+        else if (isMixed(node.c, index)) out += ` ${plainOf(item)}`;
+        else if (isCoefficient(node.c, index)) out += `·${plainOf(item)}`;
         else out += plainOf(item);
       });
       return out.replace(/ {2,}/g, ' ').trim();
@@ -324,7 +335,8 @@ function speechOf(node: MathNode, w: Record<string, string>): Token[] {
       if (node.t === ',' || node.t === ';') return [{ t: node.t, kind: 'comma' }];
       if (node.t === ':' || node.t === '.') return [{ t: node.t, kind: 'glue' }];
       return [{ t: w[node.t] ?? node.t, kind: 'word' }];
-    case 'row': return node.c.flatMap((item, index) => item.k === 'frac' && node.c[index - 1]?.k === 'num' ? [word('and'), ...speechOf(item, w)] : speechOf(item, w));
+    case 'row': return node.c.flatMap((item, index) => isMixed(node.c, index) ? [word('and'), ...speechOf(item, w)]
+      : isCoefficient(node.c, index) ? [{ t: w['·']!, kind: 'word' }, ...speechOf(item, w)] : speechOf(item, w));
     case 'frac': {
       const [a, b] = [node.c[0]!, node.c[1]!];
       if (isSimple(a) && isSimple(b)) return [...speechOf(a, w), word('over'), ...speechOf(b, w)];

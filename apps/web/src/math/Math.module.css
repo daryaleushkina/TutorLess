@@ -13,7 +13,7 @@
   overflow-wrap: normal;
 }
 
-.math[data-whole] { white-space: nowrap; }
+.math[data-whole] { display: inline-block; max-width: 100%; }
 
 .id { font-style: italic; padding-inline-end: 0.04em; }
 .upright { font-style: normal; }
@@ -26,7 +26,8 @@
 .frac {
   display: inline-flex;
   flex-direction: column;
-  align-items: center;
+  /* Черта — во всю ширину дроби: по числителю или по знаменателю, смотря кто шире. */
+  align-items: stretch;
   /* Середина дроби — на середине строчных букв: черта встаёт на ось формулы, как у знаков + и =. */
   vertical-align: middle;
   margin-inline: 0.12em;

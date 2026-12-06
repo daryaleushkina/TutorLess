@@ -64,15 +64,18 @@ test('в строке текста черта дроби на уровне зн�
   expect(Math.abs(radicand.bottom - word.bottom)).toBeLessThan(6);
 });
 
-test('короткая формула не рвётся по строкам, длинная переносится после знака', async () => {
-  await render(<p>If <TextWithMath text={'\\(AB = 1\\) and \\(\\frac{a+b}{2} + \\frac{c+d}{3} = 10\\)'} lang="en" /></p>);
-  // В Chrome <wbr> разрешает перенос даже при nowrap: в короткой формуле точек переноса нет вовсе.
-  const short = page.getByRole('math', { name: 'A B equals 1' }).element();
-  const long = page.getByRole('math', { name: /^fraction, numerator a plus b/ }).element();
-  expect(getComputedStyle(short).whiteSpace).toBe('nowrap');
-  expect(short.querySelectorAll('wbr')).toHaveLength(0);
-  expect(getComputedStyle(long).whiteSpace).toBe('normal');
-  expect(long.querySelectorAll('wbr').length).toBeGreaterThan(0);
+test('короткая формула переезжает на строку целиком, а рвётся, только если не помещается и там', async () => {
+  // Поведение изменено после ревью: запрет переноса по числу знаков выводил «m+m+m+m» за узкую ячейку величины QC.
+  await render(<div>
+    <p>If <TextWithMath text={'\\(AB = 1\\) and \\(\\frac{a+b}{2} + \\frac{c+d}{3} = 10\\)'} lang="en" /></p>
+    <p data-testid="cell" style={{ width: 136, fontSize: 32 }}><TextWithMath text={'\\(m+m+m+m\\)'} lang="en" /></p>
+  </div>);
+  expect(getComputedStyle(page.getByRole('math', { name: 'A B equals 1' }).element()).display).toBe('inline-block');
+  expect(getComputedStyle(page.getByRole('math', { name: /^fraction, numerator a plus b/ }).element()).display).toBe('inline');
+  const cell = page.getByTestId('cell').element().getBoundingClientRect();
+  const range = document.createRange();
+  range.selectNodeContents(page.getByRole('math', { name: 'm plus m plus m plus m' }).element());
+  for (const rect of range.getClientRects()) expect(rect.right).toBeLessThanOrEqual(cell.right + 0.5);
 });
 
 test('дробь в показателе не сплющивается: числитель над чертой, знаменатель под ней', async () => {
@@ -119,4 +122,20 @@ test('модуль и черта охватывают дробь целиком'
   const overBox = over!.querySelector('[class*="over"]')!.getBoundingClientRect();
   const overFrac = over!.querySelector('[class*="frac_"], [class*="_frac"]')!.getBoundingClientRect();
   expect(overBox.top).toBeLessThanOrEqual(overFrac.top + 1);
+});
+
+test('черта дроби во всю ширину, когда знаменатель шире числителя', async () => {
+  await render(<p style={{ fontSize: 20 }}><TextWithMath text={'\\(\\frac{1}{x+1}\\)'} lang="en" /></p>);
+  const root = page.getByRole('math').element();
+  const numerator = root.querySelector('[class*="fracNum"]')!.getBoundingClientRect();
+  const denominator = root.querySelector('[class*="fracDen"]')!.getBoundingClientRect();
+  expect(numerator.width).toBeGreaterThanOrEqual(denominator.width - 1);
+});
+
+test('длинное содержимое модуля переносится внутри рамки', async () => {
+  await render(<p data-testid="box" style={{ width: 300, fontSize: 20 }}><TextWithMath text={'\\(|a+b+c+d+e+f+g+h+i+j+k+l+m+n|\\)'} lang="en" /></p>);
+  const box = page.getByTestId('box').element().getBoundingClientRect();
+  const range = document.createRange();
+  range.selectNodeContents(page.getByRole('math').element());
+  for (const rect of range.getClientRects()) expect(rect.right).toBeLessThanOrEqual(box.right + 0.5);
 });
