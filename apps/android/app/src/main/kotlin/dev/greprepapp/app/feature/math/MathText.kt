@@ -40,14 +40,16 @@ private const val WHOLE_UP_TO = 16
 // Кегль формулы — как на вебе: на 8 % крупнее окружающего текста.
 private const val MATH_SIZE = 1.08f
 
-/** Части верхней строки формулы для переноса: граница — после знака операции или запятой. */
+/** Части верхней строки формулы для переноса: граница — после знака операции или запятой, но не после знака числа. */
 internal fun pieces(tree: MathNode): List<List<MathNode>> {
     val items = (tree as? MathBox)?.takeIf { it.k == "row" }?.c ?: listOf(tree)
     val out = mutableListOf<MutableList<MathNode>>(mutableListOf())
     items.forEachIndexed { index, item ->
         out.last() += item
         val op = (item as? MathLeaf)?.takeIf { it.k == "op" }?.t
-        if (op != null && op in BREAKABLE && index > 0 && index < items.size - 1) out += mutableListOf<MathNode>()
+        if (op != null && op in BREAKABLE && !isUnarySign(items, index) && index > 0 && index < items.size - 1) {
+            out += mutableListOf<MathNode>()
+        }
     }
     return out.filter { it.isNotEmpty() }
 }
@@ -95,7 +97,7 @@ private fun fit(
     val box = layouter.row(items, 1f)
     if (box.width <= maxWidthPx) return Chunk(items, box, 1f)
     val scale = maxWidthPx / box.width
-    return Chunk(items, layouter.row(items, scale), scale)
+    return Chunk(items, box.scaledBy(scale), scale)
 }
 
 /**

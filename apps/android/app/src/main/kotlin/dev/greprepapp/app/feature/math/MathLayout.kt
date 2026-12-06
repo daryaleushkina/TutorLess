@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -31,6 +32,31 @@ internal class MathBoxLayout(
 private val BINARY = setOf("+", "−", "×", "÷", "·", "±", "=", "≠", "<", ">", "≤", "≥", "≈", "≅", "∼", "∥", "⊥")
 private val POSTFIX = setOf(")", "]", "}", "!", "%", "°", "′")
 private const val GREEK = "πθαβ"
+
+/**
+ * «+» и «−» в начале строки или сразу после другого знака — знак числа, а не операция: без отступов, как на вебе, и
+ * без переноса после него — минус не должен остаться на одной строке, а число на другой.
+ */
+internal fun isUnarySign(
+    items: List<MathNode>,
+    index: Int,
+): Boolean {
+    val item = items[index] as? MathLeaf ?: return false
+    if (item.k != "op" || (item.t != "+" && item.t != "−")) return false
+    val prev = items.getOrNull(index - 1)
+    return prev == null || (prev is MathLeaf && prev.k == "op" && prev.t !in POSTFIX)
+}
+
+/**
+ * Бокс, уменьшенный целиком преобразованием холста: ширина ровно в factor раз меньше. Повторная вёрстка в мелком
+ * кегле её не гарантирует — ширины букв округляются, а линия дроби не тоньше пикселя.
+ */
+internal fun MathBoxLayout.scaledBy(factor: Float): MathBoxLayout {
+    val original = this
+    return MathBoxLayout(width * factor, ascent * factor, descent * factor) { x, baseline ->
+        withTransform({ scale(factor, factor, Offset(x, baseline)) }) { original.draw(this, x, baseline) }
+    }
+}
 
 // Доли кегля — те же, что в стилях веба.
 private const val FRACTION_SCALE = 0.92f
@@ -147,10 +173,8 @@ internal class MathLayouter(
             items.mapIndexed { index, item ->
                 val box = layout(item, scale)
                 val op = (item as? MathLeaf)?.takeIf { it.k == "op" }?.t
-                val prev = items.getOrNull(index - 1)
-                val unary = (op == "+" || op == "−") && (prev == null || (prev is MathLeaf && prev.k == "op" && prev.t !in POSTFIX))
                 when {
-                    op != null && op in BINARY && !unary -> padded(box, binaryPad, binaryPad)
+                    op != null && op in BINARY && !isUnarySign(items, index) -> padded(box, binaryPad, binaryPad)
                     op == "," -> padded(box, 0f, 0.2f * em(scale))
                     else -> box
                 }

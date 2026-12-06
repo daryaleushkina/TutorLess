@@ -67,18 +67,30 @@ class MathTextTest {
         var short = emptyList<Chunk>()
         var narrow = emptyList<Chunk>()
         var wide = emptyList<Chunk>()
+        var bars = emptyList<Chunk>()
         withLayouter(32f) { layouter ->
             short = planChunks(parseMath("AB = 1"), layouter, 1000f)
             // Ячейка величины QC на телефоне при «Крупнее»: формула шире колонки делится по знакам и не вылезает.
             narrow = planChunks(parseMath("m+m+m+m"), layouter, 120f)
             wide = planChunks(parseMath("\\frac{a+b+c+d+e+f+g+h}{2}"), layouter, 120f)
+            // Шестнадцать модулей подряд: ни одного знака, где можно перенести.
+            bars = planChunks(parseMath("|x|".repeat(16)), layouter, 120f)
         }
         assertEquals(1, short.size)
         assertTrue(narrow.size > 1)
         assertTrue(narrow.all { it.box.width <= 120.5f })
         // Неделимая дробь шире колонки уменьшается до её ширины.
         assertEquals(1, wide.size)
-        assertTrue(wide[0].scale < 1f && wide[0].box.width <= 120.5f)
+        assertTrue(wide[0].scale < 1f && wide[0].box.width <= 120.01f)
+        assertEquals(1, bars.size)
+        assertTrue("scaled width ${bars[0].box.width}", bars[0].box.width <= 120.01f)
+    }
+
+    @Test fun unaryMinusStaysWithItsArgument() {
+        // x = −(a+b)/(c+d): перенос — после «=», но не после минуса числа.
+        val parts = pieces(parseMath("x=-\\frac{a+b}{c+d}"))
+        assertEquals(2, parts.size)
+        assertEquals(MathLeaf("op", "−"), parts[1].first())
     }
 
     @Test fun fractionalExponentSitsAboveTheBase() {
