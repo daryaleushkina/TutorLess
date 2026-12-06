@@ -1,14 +1,21 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/daryaleushkina/greprepapp/server/internal/config"
+	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/devseed"
 	"github.com/daryaleushkina/greprepapp/server/internal/testdb"
 )
 
@@ -23,15 +30,21 @@ func TestSeedDevRefusesProduction(t *testing.T) {
 	}
 }
 
-func TestImportWordsProduction(t *testing.T) {
-	t.Parallel()
+// testConfig — настройки команды для своей базы теста (testdb), как их читает config.Load на сервере.
+func testConfig(t *testing.T, env config.Env) (config.Config, *pgxpool.Pool) {
+	t.Helper()
 	pool := testdb.New(t)
 	address, err := url.Parse(os.Getenv("TEST_DATABASE_URL"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	address.Path = "/" + pool.Config().ConnConfig.Database
-	cfg := config.Config{Env: config.EnvProduction, DatabaseURL: address.String()}
+	return config.Config{Env: env, DatabaseURL: address.String()}, pool
+}
+
+func TestImportWordsProduction(t *testing.T) {
+	t.Parallel()
+	cfg, pool := testConfig(t, config.EnvProduction)
 	log := slog.New(slog.DiscardHandler)
 	args := []string{"--exam", "gre", "--file", "../../internal/words/testdata/words.csv", "--limit", "3"}
 	for range 2 {
@@ -80,5 +93,270 @@ func TestImportRecallsProduction(t *testing.T) {
 	}
 	if err := importRecalls(context.Background(), log, config.Config{DatabaseURL: "::bad"}, args); err == nil {
 		t.Fatal("bad database address must fail")
+	}
+}
+
+// read — одно значение из базы теста.
+func read(t *testing.T, pool *pgxpool.Pool, query string) string {
+	t.Helper()
+	var value string
+	if err := pool.QueryRow(context.Background(), query).Scan(&value); err != nil {
+		t.Fatal(err)
+	}
+	return value
+}
+
+const questionStatuses = `SELECT coalesce(string_agg(status, ',' ORDER BY id), '') FROM questions`
+
+// Пакет из приватного репозитория идёт в бой черновиками: в конструкторе его нет, пока Даша не одобрит.
+func TestImportQuestionsProduction(t *testing.T) {
+	t.Parallel()
+	cfg, pool := testConfig(t, config.EnvProduction)
+	ctx := context.Background()
+	log := slog.New(slog.DiscardHandler)
+	const file = "../../internal/questionset/testdata/set.json"
+	pack, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Второй раз — из stdin («--file -»), как пакет приходит на сервер через ssh.
+	for _, args := range [][]string{{"--file", file}, {"--file", "-"}} {
+		if err := importQuestions(ctx, log, cfg, args, bytes.NewReader(pack)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := read(t, pool, questionStatuses); got != "draft,draft,draft,draft" {
+		t.Fatalf("default draft: %s", got)
+	}
+	offered := func() int {
+		t.Helper()
+		options, err := db.New(pool).CountApprovedQuestions(ctx, db.CountApprovedQuestionsParams{
+			ExamID: "gre", SupportedTypes: []string{"text_completion", "select_in_passage", "numeric_entry"}, WithPassage: true, WithFigure: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(options)
+	}
+	if n := offered(); n != 0 {
+		t.Fatalf("drafts offered in the builder: %d", n)
+	}
+	const state = `SELECT jsonb_agg(to_jsonb(q) ORDER BY id)::text FROM questions q`
+	// В бой одобренным идёт только пакет, проверенный на стенде: без явного флага — отказ, база та же.
+	drafts := read(t, pool, state)
+	err = importQuestions(ctx, log, cfg, []string{"--status", "approved", "--file", file}, nil)
+	if err == nil || !strings.Contains(err.Error(), "needs --confirm-reviewed") {
+		t.Fatalf("approved without confirmation in production: %v", err)
+	}
+	if read(t, pool, state) != drafts {
+		t.Fatal("refused approved import changed questions")
+	}
+	if err := importQuestions(ctx, log, cfg, []string{"--status", "approved", "--confirm-reviewed", "--file", file}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, pool, questionStatuses); got != "approved,approved,approved,approved" {
+		t.Fatalf("approved: %s", got)
+	}
+	if n := offered(); n != 4 {
+		t.Fatalf("approved pack in the builder: %d topic rows, want 4", n)
+	}
+	// Повтор черновиком после одобрения не прячет задания.
+	if err := importQuestions(ctx, log, cfg, []string{"--file", file}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, pool, questionStatuses); got != "approved,approved,approved,approved" {
+		t.Fatalf("draft repeat downgraded: %s", got)
+	}
+
+	before := read(t, pool, state)
+	broken := t.TempDir() + "/broken.json"
+	if err := os.WriteFile(broken, []byte(`{"topics":[],"questions":[],"extra":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range [][]string{
+		{"--unknown"},
+		{},
+		{"--file", file, "extra"},
+		{"--file", "missing.json"},
+		{"--file", broken},
+		{"--file", "-"},
+		{"--file", file, "--status", "retired"},
+		{"--file", file, "--confirm-reviewed"},
+	} {
+		if err := importQuestions(ctx, log, cfg, bad, strings.NewReader("")); err == nil {
+			t.Fatalf("invalid command accepted: %v", bad)
+		}
+	}
+	// Ошибка о пакете из stdin называет stdin, а не «-».
+	err = importQuestions(ctx, log, cfg, []string{"--file", "-"}, strings.NewReader(`{"extra":1}`))
+	if err == nil || !strings.Contains(err.Error(), "question set stdin: ") {
+		t.Fatalf("stdin error: %v", err)
+	}
+	// Пакет с id заданий, текстов и рисунков набора разработки: seed-dev на стенде затёр бы его материалы.
+	err = importQuestions(ctx, log, cfg, []string{"--file", "-"}, bytes.NewReader(devPack(t)))
+	if err == nil || !strings.Contains(err.Error(), "question set stdin reuses dev seed ids (passage ") {
+		t.Fatalf("dev seed ids accepted: %v", err)
+	}
+	if read(t, pool, state) != before || read(t, pool, `SELECT count(*)::text FROM topics`) != "4" {
+		t.Fatal("rejected import changed the database")
+	}
+}
+
+func devPack(t *testing.T) []byte {
+	t.Helper()
+	data, err := os.ReadFile("../../internal/devseed/questions.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// Темы с id набора разработки — естественные (geometry и т. п.) — пакету можно: пересечением считаются только
+// задания, тексты и рисунки. Черновой импорт видимой темы с другим названием её не трогает и предупреждает.
+func TestImportQuestionsTopics(t *testing.T) {
+	t.Parallel()
+	cfg, pool := testConfig(t, config.EnvStaging)
+	ctx := context.Background()
+	data, err := os.ReadFile("../../internal/questionset/testdata/set.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var set map[string]any
+	if err := json.Unmarshal(data, &set); err != nil {
+		t.Fatal(err)
+	}
+	encode := func() *bytes.Reader {
+		t.Helper()
+		pack, err := json.Marshal(set)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return bytes.NewReader(pack)
+	}
+	topic, _ := set["topics"].([]any)[0].(map[string]any)
+	question, _ := set["questions"].([]any)[0].(map[string]any)
+	topic["id"], question["topic"] = "contrast-signals", "contrast-signals"
+	var logs bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&logs, nil))
+	if err := importQuestions(ctx, log, cfg, []string{"--status", "approved", "--file", "-"}, encode()); err != nil {
+		t.Fatal(err)
+	}
+	// Журнал считает отдельно задания, темы и материалы: правка одного текста — не «changed: 0».
+	if !strings.Contains(logs.String(), `"changed":4,"topics_changed":4,"materials_changed":2,"status":"approved"`) {
+		t.Fatalf("import log: %s", logs.String())
+	}
+	title, _ := topic["title"].(map[string]any)
+	title["en"] = "Renamed"
+	if err := importQuestions(ctx, log, cfg, []string{"--file", "-"}, encode()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), `"msg":"topic kept","topic":"contrast-signals"`) {
+		t.Fatalf("no warning about the kept topic: %s", logs.String())
+	}
+	if got := read(t, pool, `SELECT title_en FROM topics WHERE id = 'contrast-signals'`); got == "Renamed" {
+		t.Fatal("draft import renamed a live topic")
+	}
+
+	// Тема с id набора разработки, но в другом разделе: на чистом стенде импорт её бы принял, а следующий
+	// seed-dev отказал бы. Пакет не проходит сразу и ничего не пишет.
+	topic["id"], question["topic"] = "geometry", "geometry"
+	before := read(t, pool, `SELECT jsonb_agg(to_jsonb(x) ORDER BY id)::text FROM topics x`)
+	err = importQuestions(ctx, log, cfg, []string{"--status", "approved", "--file", "-"}, encode())
+	if err == nil || !strings.Contains(err.Error(), "question set stdin puts dev seed topics in another section (pack / dev seed — geometry: gre verbal / gre quant)") {
+		t.Fatalf("a dev seed topic in another section accepted: %v", err)
+	}
+	if read(t, pool, `SELECT jsonb_agg(to_jsonb(x) ORDER BY id)::text FROM topics x`) != before {
+		t.Fatal("refused import changed topics")
+	}
+}
+
+// Старая версия исправленного задания снимается по id; неизвестный id — отказ без изменений.
+func TestRetireQuestions(t *testing.T) {
+	t.Parallel()
+	cfg, pool := testConfig(t, config.EnvProduction)
+	ctx := context.Background()
+	log := slog.New(slog.DiscardHandler)
+	const file = "../../internal/questionset/testdata/set.json"
+	if err := importQuestions(ctx, log, cfg, []string{"--status", "approved", "--confirm-reviewed", "--file", file}, nil); err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{"a1000000-0000-4000-8000-000000000001", "a1000000-0000-4000-8000-000000000003"}
+	for range 2 {
+		if err := retireQuestions(ctx, log, cfg, ids); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(t, pool, questionStatuses); got != "retired,approved,retired,approved" {
+			t.Fatalf("retire: %s", got)
+		}
+	}
+	for _, bad := range [][]string{{}, {"not-a-uuid"}, {"a1000000-0000-4000-8000-000000000002", "a1000000-0000-4000-8000-0000000000ff"}} {
+		if err := retireQuestions(ctx, log, cfg, bad); err == nil {
+			t.Fatalf("invalid retire accepted: %v", bad)
+		}
+	}
+	if got := read(t, pool, questionStatuses); got != "retired,approved,retired,approved" {
+		t.Fatalf("refused retire changed statuses: %s", got)
+	}
+	if err := retireQuestions(ctx, log, config.Config{DatabaseURL: "://bad"}, ids); err == nil || !strings.Contains(err.Error(), "parse import database") {
+		t.Fatalf("retire with a bad address: %v", err)
+	}
+}
+
+// Ошибка базы после разбора — тоже отказ команды, без частичной записи.
+func TestImportQuestionsDatabaseFailure(t *testing.T) {
+	t.Parallel()
+	cfg := config.Config{Env: config.EnvProduction, DatabaseURL: "postgres://nobody@127.0.0.1:1/none?connect_timeout=1"}
+	err := importQuestions(context.Background(), slog.New(slog.DiscardHandler), cfg, []string{"--file", "../../internal/questionset/testdata/set.json"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "import question set") {
+		t.Fatalf("import without a database: %v", err)
+	}
+	err = retireDevSeed(context.Background(), slog.New(slog.DiscardHandler), config.Config{DatabaseURL: "://bad"})
+	if err == nil || !strings.Contains(err.Error(), "parse import database") {
+		t.Fatalf("retire with a bad address: %v", err)
+	}
+}
+
+// На стенде набор разработки снимается одной командой и возвращается seed-dev; темы остаются.
+func TestRetireDevSeed(t *testing.T) {
+	t.Parallel()
+	cfg, pool := testConfig(t, config.EnvStaging)
+	ctx := context.Background()
+	log := slog.New(slog.DiscardHandler)
+	set, err := devseed.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := strconv.Itoa(len(set.Questions))
+	const byStatus = `SELECT string_agg(status || ':' || n, ',' ORDER BY status) FROM (SELECT status, count(*) AS n FROM questions GROUP BY status) s`
+	if err := seedDev(ctx, log, cfg); err != nil {
+		t.Fatal(err)
+	}
+	topics := read(t, pool, `SELECT count(*)::text FROM topics`)
+	for range 2 {
+		if err := retireDevSeed(ctx, log, cfg); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(t, pool, byStatus); got != "retired:"+total {
+			t.Fatalf("retire: %s", got)
+		}
+	}
+	if got := read(t, pool, `SELECT count(*)::text FROM topics`); got != topics {
+		t.Fatalf("retire removed topics: %s, was %s", got, topics)
+	}
+	if err := seedDev(ctx, log, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, pool, byStatus); got != "approved:"+total {
+		t.Fatalf("seed-dev after retire: %s", got)
+	}
+	// Импорт пакета на стенд не трогает набор разработки, а снятие набора — пакет.
+	if err := importQuestions(ctx, log, cfg, []string{"--status", "approved", "--file", "../../internal/questionset/testdata/set.json"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := retireDevSeed(ctx, log, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, pool, byStatus); got != "approved:4,retired:"+total {
+		t.Fatalf("retire next to a pack: %s", got)
 	}
 }

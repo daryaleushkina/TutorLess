@@ -1,0 +1,251 @@
+{
+  "topics": [
+    {
+      "id": "fixture-contrast-signals",
+      "exam": "gre",
+      "section": "verbal",
+      "title": {
+        "ru": "Слова-сигналы контраста",
+        "en": "Contrast signal words"
+      },
+      "position": 0
+    },
+    {
+      "id": "fixture-reading-evidence",
+      "exam": "gre",
+      "section": "verbal",
+      "title": {
+        "ru": "Доказательства в тексте",
+        "en": "Evidence in passages"
+      },
+      "position": 10
+    },
+    {
+      "id": "fixture-numeric-values",
+      "exam": "gre",
+      "section": "quant",
+      "title": {
+        "ru": "Числа и дроби",
+        "en": "Numbers and fractions"
+      },
+      "position": 11
+    },
+    {
+      "id": "fixture-data-interpretation",
+      "exam": "gre",
+      "section": "quant",
+      "title": {
+        "ru": "Чтение данных",
+        "en": "Data interpretation"
+      },
+      "position": 12
+    }
+  ],
+  "passages": [
+    {
+      "id": "fixture-library-hours",
+      "paragraphs": [
+        {
+          "sentences": [
+            {
+              "id": "s1",
+              "text": "A town library recorded more loans in September after extending its Saturday opening hours."
+            },
+            {
+              "id": "s2",
+              "text": "The local school term also began that month."
+            },
+            {
+              "id": "s3",
+              "text": "The records did not distinguish student borrowers from other borrowers."
+            },
+            {
+              "id": "s4",
+              "text": "The increase therefore cannot be attributed solely to the longer opening hours."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "figures": [
+    {
+      "id": "fixture-daily-orders",
+      "kind": "line",
+      "title": "Orders received over four days",
+      "xLabel": "Day",
+      "yLabel": "Orders",
+      "unit": "orders",
+      "categories": [
+        "1",
+        "2",
+        "3",
+        "4"
+      ],
+      "series": [
+        {
+          "id": "orders",
+          "label": "Orders",
+          "values": [
+            6,
+            10,
+            14,
+            18
+          ]
+        }
+      ],
+      "description": "On days 1, 2, 3, and 4 the shop received 6, 10, 14, and 18 orders, respectively."
+    }
+  ],
+  "questions": [
+    {
+      "id": "a1000000-0000-4000-8000-000000000001",
+      "type": "text_completion",
+      "topic": "fixture-contrast-signals",
+      "difficulty": "medium",
+      "body": {
+        "prompt": "Although the committee’s report was praised for its thoroughness, critics noted that its conclusions were oddly ___, hedging on nearly every recommendation it made.",
+        "groups": [
+          {
+            "options": [
+              {
+                "id": "A",
+                "text": "equivocal"
+              },
+              {
+                "id": "B",
+                "text": "incisive"
+              },
+              {
+                "id": "C",
+                "text": "exhaustive"
+              },
+              {
+                "id": "D",
+                "text": "dogmatic"
+              },
+              {
+                "id": "E",
+                "text": "lucid"
+              }
+            ]
+          }
+        ],
+        "selectCount": 1
+      },
+      "answer": [
+        "A"
+      ],
+      "explanation": {
+        "solution": {
+          "ru": "Подсказка — *hedging on nearly every recommendation*: выводы уклончивы. Это и есть *equivocal* — двусмысленный, уклончивый.",
+          "en": "The clue is *hedging on nearly every recommendation*: the conclusions avoided commitment. That is what *equivocal* means — deliberately ambiguous."
+        },
+        "options": [
+          {
+            "optionId": "B",
+            "text": {
+              "ru": "*incisive* — «острый, чёткий»: прямая противоположность уклончивости.",
+              "en": "*incisive* (sharp, decisive) is the opposite of hedging."
+            }
+          },
+          {
+            "optionId": "C",
+            "text": {
+              "ru": "*exhaustive* — «исчерпывающий». Соблазняет, потому что рядом стоит *thoroughness*. Но *although* требует контраста с похвалой, а не её повтора.",
+              "en": "*exhaustive* (covering everything) is tempting because *thoroughness* appears nearby. But *although* signals a contrast with the praise, not a repeat of it."
+            }
+          },
+          {
+            "optionId": "D",
+            "text": {
+              "ru": "*dogmatic* — «безапелляционный». Кто оговаривается в каждой рекомендации, тот не догматичен.",
+              "en": "*dogmatic* (rigidly certain) clashes with hedging on every point."
+            }
+          },
+          {
+            "optionId": "E",
+            "text": {
+              "ru": "*lucid* — «ясный»: это похвала, а уклончивые выводы ясными не бывают.",
+              "en": "*lucid* (clear) is praise, and hedged conclusions are anything but clear."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000002",
+      "type": "select_in_passage",
+      "topic": "fixture-reading-evidence",
+      "difficulty": "easy",
+      "body": {
+        "prompt": "Select the sentence identifying a second change that could explain the increase in loans.",
+        "groups": [],
+        "selectCount": 0
+      },
+      "answer": [
+        "s2"
+      ],
+      "explanation": {
+        "solution": {
+          "ru": "Второе предложение указывает на начало школьного учебного периода. Оно произошло одновременно с продлением часов работы.",
+          "en": "The second sentence identifies the start of the school term, which coincided with the change in opening hours."
+        },
+        "options": []
+      },
+      "passageId": "fixture-library-hours"
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000003",
+      "type": "numeric_entry",
+      "topic": "fixture-data-interpretation",
+      "difficulty": "hard",
+      "body": {
+        "prompt": "According to the graph, how many orders were received over the four days in total?",
+        "groups": [],
+        "selectCount": 0,
+        "numericEntry": {
+          "format": "number"
+        }
+      },
+      "answer": [],
+      "explanation": {
+        "solution": {
+          "ru": "Сумма равна 6 + 10 + 14 + 18 = 48 заказов.",
+          "en": "The total is 6 + 10 + 14 + 18 = 48 orders."
+        },
+        "options": []
+      },
+      "numericAnswer": {
+        "number": "48"
+      },
+      "figureId": "fixture-daily-orders"
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000004",
+      "type": "numeric_entry",
+      "topic": "fixture-numeric-values",
+      "difficulty": "easy",
+      "body": {
+        "prompt": "A ribbon 14 meters long is cut into 4 equal pieces. What is the length, in meters, of each piece?",
+        "groups": [],
+        "selectCount": 0,
+        "numericEntry": {
+          "format": "number",
+          "unitAfter": "meters"
+        }
+      },
+      "answer": [],
+      "explanation": {
+        "solution": {
+          "ru": "Длина одного отрезка равна \\(\\frac{14}{4}\\) = 3,5 м.",
+          "en": "Each piece is \\(\\frac{14}{4} = 3.5\\) meters long."
+        },
+        "options": []
+      },
+      "numericAnswer": {
+        "number": "3.5"
+      }
+    }
+  ]
+}

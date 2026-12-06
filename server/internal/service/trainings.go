@@ -17,6 +17,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
 	"github.com/daryaleushkina/greprepapp/server/internal/httpx"
+	"github.com/daryaleushkina/greprepapp/server/internal/questionset"
 	"github.com/daryaleushkina/greprepapp/server/internal/training"
 )
 
@@ -242,6 +243,11 @@ func (s *Service) StartTraining(ctx context.Context, req *api.TrainingRequest, p
 	var session *api.TrainingSession
 	err = pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
+		// Подбор, строки тренировки и условия заданий — под разделяемой блокировкой содержимого: импорт пакета
+		// не поменяет ключ задания между подбором и выдачей, а начатый импорт тренировка дождётся.
+		if err := questionset.ShareContentLock(tctx, q); err != nil {
+			return err
+		}
 		valid, err := q.TrainingSelectionValid(tctx, db.TrainingSelectionValidParams{
 			ExamID: string(req.Exam), Section: string(req.Section), TopicIds: topicIDs,
 		})

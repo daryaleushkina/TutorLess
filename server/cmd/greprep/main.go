@@ -1,11 +1,14 @@
 // Команда greprep — сервер GrePrepApp.
 //
-//	greprep serve           — API на HTTP_ADDR (за Caddy)
-//	greprep migrate up      — применить новые миграции (выкладка делает это до переключения сборки)
-//	greprep migrate status  — какие миграции применены
-//	greprep import-words   — импорт приватного CSV словаря (--exam, --file, --limit, --status)
-//	greprep import-recalls — набор заданий экзамена со слов сдававших, внутренняя справка (--exam, --file)
-//	greprep seed-dev        — набор заданий для разработки (локально и на стенде; в бою запрещено)
+//	greprep serve             — API на HTTP_ADDR (за Caddy)
+//	greprep migrate up        — применить новые миграции (выкладка делает это до переключения сборки)
+//	greprep migrate status    — какие миграции применены
+//	greprep import-words      — импорт приватного CSV словаря (--exam, --file, --limit, --status)
+//	greprep import-recalls    — набор заданий экзамена со слов сдававших, внутренняя справка (--exam, --file)
+//	greprep import-questions  — импорт пакета заданий JSON из приватного репозитория контента (--file, --status, --confirm-reviewed)
+//	greprep seed-dev          — набор заданий для разработки (локально и на стенде; в бою запрещено)
+//	greprep retire-dev-seed   — снять набор для разработки с показа; вернуть — seed-dev
+//	greprep retire-questions  — снять с показа названные задания (старую версию исправленного)
 //
 // Настройки — переменные окружения (server/.env.example).
 package main
@@ -22,9 +25,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -35,6 +40,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
 	"github.com/daryaleushkina/greprepapp/server/internal/devseed"
 	"github.com/daryaleushkina/greprepapp/server/internal/migrations"
+	"github.com/daryaleushkina/greprepapp/server/internal/questionset"
 	"github.com/daryaleushkina/greprepapp/server/internal/recalls"
 	"github.com/daryaleushkina/greprepapp/server/internal/words"
 )
@@ -52,7 +58,7 @@ func main() {
 
 func run(ctx context.Context, log *slog.Logger, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: greprep serve | migrate up | migrate status | seed-dev | import-words --exam gre --file <csv> --limit 1000 [--status draft|approved] | import-recalls --exam gre --file <json>")
+		return errors.New("usage: greprep serve | migrate up | migrate status | seed-dev | retire-dev-seed | import-words --exam gre --file <csv> --limit 1000 [--status draft|approved] | import-recalls --exam gre --file <json> | import-questions --file <json|-> [--status draft|approved [--confirm-reviewed]] | retire-questions <uuid> [<uuid> ...]")
 	}
 	cfg, err := config.Load()
 	if err != nil {
@@ -63,6 +69,8 @@ func run(ctx context.Context, log *slog.Logger, args []string) error {
 		return importWords(ctx, log, cfg, args[1:])
 	case args[0] == "import-recalls":
 		return importRecalls(ctx, log, cfg, args[1:])
+	case args[0] == "import-questions":
+		return importQuestions(ctx, log, cfg, args[1:], os.Stdin)
 	case args[0] == "serve":
 		return serve(ctx, log, cfg)
 	case args[0] == "migrate" && len(args) == 2 && args[1] == "up":
@@ -71,6 +79,10 @@ func run(ctx context.Context, log *slog.Logger, args []string) error {
 		return migrateStatus(ctx, log, cfg)
 	case args[0] == "seed-dev" && len(args) == 1:
 		return seedDev(ctx, log, cfg)
+	case args[0] == "retire-dev-seed" && len(args) == 1:
+		return retireDevSeed(ctx, log, cfg)
+	case args[0] == "retire-questions":
+		return retireQuestions(ctx, log, cfg, args[1:])
 	default:
 		return fmt.Errorf("unknown command %q", args)
 	}
@@ -101,14 +113,9 @@ func importWords(ctx context.Context, log *slog.Logger, cfg config.Config, args 
 	}
 	ictx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	pcfg, err := pgxpool.ParseConfig(cfg.DatabaseURL)
+	pool, err := importPool(ictx, cfg)
 	if err != nil {
-		return fmt.Errorf("parse import database: %w", err)
-	}
-	pcfg.MaxConns = 2
-	pool, err := pgxpool.NewWithConfig(ictx, pcfg)
-	if err != nil {
-		return fmt.Errorf("connect import database: %w", err)
+		return err
 	}
 	defer pool.Close()
 	changed, err := words.Import(ictx, pool, *exam, entries, *status)
@@ -159,6 +166,88 @@ func importRecalls(ctx context.Context, log *slog.Logger, cfg config.Config, arg
 	}
 	log.Info("recall import", slog.String("exam", *exam), slog.Int("in_file", len(set)), slog.Int64("changed", res.Changed), slog.Int64("deleted", res.Deleted))
 	return nil
+}
+
+// importQuestions разрешён в бою, как import-words: пакет заданий приходит файлом из приватного репозитория
+// контента, мимо бинарника и публичного git. По умолчанию — черновики: новое людям не видно, пока его не
+// одобрит Даша, а видимое людям черновой импорт не меняет (questionset.Apply); approved — для стенда, где она
+// решает задания в приложении (решение Даши 07.12.2026). В бой одобренным идёт только пакет, который она
+// проверила на стенде, — поэтому там approved требует явного --confirm-reviewed.
+// «--file -» читает пакет из stdin: так он идёт на сервер через ssh и не остаётся на его диске.
+func importQuestions(ctx context.Context, log *slog.Logger, cfg config.Config, args []string, stdin io.Reader) error {
+	flags := flag.NewFlagSet("import-questions", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	file := flags.String("file", "", "JSON path or - for stdin")
+	status := flags.String("status", "draft", "draft or approved")
+	reviewed := flags.Bool("confirm-reviewed", false, "the pack was reviewed on stage")
+	if err := flags.Parse(args); err != nil {
+		return fmt.Errorf("import-questions arguments: %w", err)
+	}
+	if flags.NArg() != 0 || *file == "" || (*status != "draft" && *status != "approved") || (*reviewed && *status != "approved") {
+		return errors.New("usage: import-questions --file <json|-> [--status draft|approved [--confirm-reviewed]]")
+	}
+	if cfg.Env == config.EnvProduction && *status == "approved" && !*reviewed {
+		return errors.New("import-questions: --status approved in production needs --confirm-reviewed: only a pack reviewed on stage goes live as approved")
+	}
+	var data []byte
+	var err error
+	// В сообщениях об ошибке — «stdin», а не «-».
+	source := *file
+	if *file == "-" {
+		source = "stdin"
+		data, err = io.ReadAll(stdin)
+	} else {
+		data, err = os.ReadFile(*file)
+	}
+	if err != nil {
+		return fmt.Errorf("read question set %s: %w", source, err)
+	}
+	set, err := questionset.Parse(data)
+	if err != nil {
+		return fmt.Errorf("question set %s: %w", source, err)
+	}
+	dev, err := devseed.Load()
+	if err != nil {
+		return err
+	}
+	if shared := questionset.SharedIDs(set, dev); len(shared) > 0 {
+		return fmt.Errorf("question set %s reuses dev seed ids (%s): seed-dev on stage would overwrite them", source, strings.Join(shared[:min(len(shared), 5)], ", "))
+	}
+	if moved := questionset.MovedTopics(set, dev); len(moved) > 0 {
+		return fmt.Errorf("question set %s puts dev seed topics in another section (pack / dev seed — %s): a topic never changes its section, give the pack topic its own id", source, strings.Join(moved, "; "))
+	}
+	ictx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	pool, err := importPool(ictx, cfg)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	res, err := questionset.Apply(ictx, pool, set, *status)
+	if err != nil {
+		return err
+	}
+	for _, id := range res.KeptTopics {
+		log.Warn("topic kept", slog.String("topic", id), slog.String("reason", "people see its questions; a renamed or moved topic goes in with --status approved after review on stage"))
+	}
+	log.Info("question import", slog.Int("topics", len(set.Topics)), slog.Int("questions", len(set.Questions)),
+		slog.Int64("changed", res.Changed), slog.Int64("topics_changed", res.Topics), slog.Int64("materials_changed", res.Materials),
+		slog.String("status", *status))
+	return nil
+}
+
+// importPool — небольшой пул для разовой команды: Postgres на том же сервере обслуживает бой и стенд.
+func importPool(ctx context.Context, cfg config.Config) (*pgxpool.Pool, error) {
+	pcfg, err := pgxpool.ParseConfig(cfg.DatabaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("parse import database: %w", err)
+	}
+	pcfg.MaxConns = 2
+	pool, err := pgxpool.NewWithConfig(ctx, pcfg)
+	if err != nil {
+		return nil, fmt.Errorf("connect import database: %w", err)
+	}
+	return pool, nil
 }
 
 func openSQL(cfg config.Config) (*pgx.ConnConfig, error) {
@@ -223,6 +312,59 @@ func seedDev(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 		return err
 	}
 	log.Info("dev seed", slog.Int("topics", len(set.Topics)), slog.Int("questions", len(set.Questions)))
+	return nil
+}
+
+// retireDevSeed снимает задания набора для разработки с показа (retired): на стенде их место занимает настоящий
+// пакет (решение Даши 07.12.2026). Вернуть — seed-dev. Темы остаются: конструктор показывает только темы с
+// одобренными заданиями. В бою команда разрешена: она только прячет, а набора для разработки там нет.
+func retireDevSeed(ctx context.Context, log *slog.Logger, cfg config.Config) error {
+	set, err := devseed.Load()
+	if err != nil {
+		return err
+	}
+	rctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	pool, err := importPool(rctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	retired, err := questionset.Retire(rctx, pool, set)
+	if err != nil {
+		return err
+	}
+	log.Info("dev seed retired", slog.Int("questions", len(set.Questions)), slog.Int64("retired", retired))
+	return nil
+}
+
+// retireQuestions снимает с показа названные задания пакета (retired): исправленное задание приходит новым id,
+// а старая версия, уже попавшая в тренировки, уходит так. Разрешена в бою; неизвестный id — ошибка без
+// изменений, повтор — 0.
+func retireQuestions(ctx context.Context, log *slog.Logger, cfg config.Config, args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: retire-questions <uuid> [<uuid> ...]")
+	}
+	ids := make([]uuid.UUID, 0, len(args))
+	for _, arg := range args {
+		id, err := uuid.Parse(arg)
+		if err != nil {
+			return fmt.Errorf("retire-questions: %q is not a question id: %w", arg, err)
+		}
+		ids = append(ids, id)
+	}
+	rctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	pool, err := importPool(rctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	retired, err := questionset.RetireByID(rctx, pool, ids)
+	if err != nil {
+		return err
+	}
+	log.Info("questions retired", slog.Int("named", len(ids)), slog.Int64("retired", retired))
 	return nil
 }
 

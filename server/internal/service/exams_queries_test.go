@@ -90,8 +90,9 @@ func TestExamQueriesAndCapabilities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := counter.total(); got != 5 {
-		t.Errorf("start: %d queries, want 5", got)
+	// Шестой — разделяемая блокировка содержимого заданий (questionset.ShareContentLock) первым оператором.
+	if got := counter.total(); got != 6 {
+		t.Errorf("start: %d queries, want 6", got)
 	}
 	counter.reset()
 	user, err := s.SetActiveExam(ctx, &api.ExamChoice{Exam: api.ExamToefl})
