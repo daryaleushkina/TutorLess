@@ -3429,6 +3429,14 @@
       "source": "x^\\quad"
     },
     {
+      "name": "rvert_prefix_of_unknown",
+      "source": "\\lvert x\\rvertfoo"
+    },
+    {
+      "name": "lvert_prefix_of_unknown",
+      "source": "\\lvertx x\\rvert"
+    },
+    {
       "name": "next_line_character",
       "source": "x+1"
     },

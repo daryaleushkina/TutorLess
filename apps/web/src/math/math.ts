@@ -41,6 +41,11 @@ class Parser {
     return { k: 'row', c: items };
   }
 
+  // Команда целиком: «\rvertfoo» — не «\rvert» и «foo», а неизвестная команда.
+  private commandIs(name: string) {
+    return this.src.startsWith(`\\${name}`, this.pos) && !/[A-Za-z]/.test(this.src[this.pos + name.length + 1] ?? '');
+  }
+
   private skipSpaces() { while (this.pos < this.src.length && SPACE.has(this.src[this.pos]!)) this.pos++; }
 
   // stop: '}' — конец группы, ']' — показателя корня, '|' — модуля из «|», 'rvert' — модуля из \lvert, null — записи.
@@ -56,7 +61,7 @@ class Parser {
       if (stop === '}' && ch === '}') { this.pos++; return items; }
       if (stop === ']' && ch === ']') { this.pos++; return items; }
       if (stop === '|' && ch === '|') { this.pos++; return items; }
-      if (this.src.startsWith('\\rvert', this.pos)) {
+      if (this.commandIs('rvert')) {
         if (stop !== 'rvert') throw new MathError('"\\rvert" without "\\lvert"');
         this.pos += 6;
         return items;
@@ -76,7 +81,7 @@ class Parser {
       }
       // «|» открывает модуль или закрывает модуль из «|»; \lvert только открывает, \rvert только закрывает — так
       // пишется вложенный модуль.
-      const lvert = this.src.startsWith('\\lvert', this.pos);
+      const lvert = this.commandIs('lvert');
       if (ch === '|' || lvert) {
         this.pos += lvert ? 6 : 1;
         const inner = this.row(lvert ? 'rvert' : '|');

@@ -56,7 +56,8 @@
 .root .radical { min-width: 0; align-self: baseline; }
 .rootIndex { flex: none; font-size: 0.6em; line-height: 1; margin-inline-end: -0.45em; }
 
-.scripted { white-space: nowrap; }
+/* Основание с показателем — один блок: переезжает на строку целиком, а рвётся внутри, только если шире строки. */
+.scripted { display: inline-block; max-width: 100%; }
 .sup, .sub { font-size: 0.7em; line-height: 0; }
 .sup { vertical-align: 0.62em; }
 .sub { vertical-align: -0.3em; }

@@ -177,3 +177,11 @@ test('длинное число в узкой ячейке при крупном
   range.selectNodeContents(page.getByRole('math').element());
   for (const rect of range.getClientRects()) expect(rect.right).toBeLessThanOrEqual(cell.right + 0.5);
 });
+
+test('длинное основание со степенью в узкой ячейке не вылезает за край', async () => {
+  await render(<p data-testid="cell" style={{ width: 136, fontSize: 22 }}><TextWithMath text={'\\(1,000,000,000^2\\)'} lang="en" /></p>);
+  const cell = page.getByTestId('cell').element().getBoundingClientRect();
+  const range = document.createRange();
+  range.selectNodeContents(page.getByRole('math').element());
+  for (const rect of range.getClientRects()) expect(rect.right).toBeLessThanOrEqual(cell.right + 0.5);
+});

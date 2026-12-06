@@ -91,6 +91,11 @@ func (p *mathParser) startsWith(s string) bool {
 	return true
 }
 
+// commandIs — команда целиком: «\rvertfoo» — не «\rvert» и «foo», а неизвестная команда.
+func (p *mathParser) commandIs(name string) bool {
+	return p.startsWith(`\`+name) && !isLatinLetter(p.peek(len(name)+1))
+}
+
 // stopRvert — модуль, открытый \lvert: его закрывает только \rvert, а «|» внутри открывает вложенный.
 const stopRvert = rune(-1)
 
@@ -114,7 +119,7 @@ func (p *mathParser) row(stop rune) ([]MathNode, error) {
 		case stop == '|' && ch == '|':
 			p.pos++
 			return items, nil
-		case p.startsWith(`\rvert`):
+		case p.commandIs("rvert"):
 			if stop != stopRvert {
 				return nil, mathErr(`"\rvert" without "\lvert"`)
 			}
@@ -143,7 +148,7 @@ func (p *mathParser) row(stop rune) ([]MathNode, error) {
 			} else {
 				items = append(items, inner...)
 			}
-		case ch == '|' || p.startsWith(`\lvert`):
+		case ch == '|' || p.commandIs("lvert"):
 			// «|» открывает модуль или закрывает модуль из «|»; \lvert только открывает, \rvert только закрывает —
 			// так пишется вложенный модуль.
 			closer := '|'
