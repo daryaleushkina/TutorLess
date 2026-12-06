@@ -174,8 +174,10 @@ func TestApply(t *testing.T) {
 		t.Fatalf("approved import: %s", got)
 	}
 
-	// Одно задание снято, у снятого и у одобренного поправлено содержимое; повтор черновиками обновляет
-	// содержимое, но не понижает approved и не возвращает retired.
+	// Одно задание снято, у снятого и у одобренного поправлено содержимое. Повтор черновиками обновляет
+	// содержимое; снятое остаётся снятым, неизменённые одобренные — одобренными, а одобренное с новым
+	// содержимым возвращается в черновики: Даша одобряла прежний текст, новый к людям без её проверки
+	// не идёт (AGENTS.md, «Контент заданий»).
 	if _, err := pool.Exec(ctx, `UPDATE questions SET status = 'retired' WHERE id = $1`, s.Questions[0].ID); err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +186,7 @@ func TestApply(t *testing.T) {
 	edited.Questions[0].Difficulty = "hard"
 	edited.Questions[1].Explanation.Solution.En += " Edited."
 	apply(edited, "draft", 2)
-	if got := statuses(t, pool); got != "retired,approved,approved,approved" {
+	if got := statuses(t, pool); got != "retired,draft,approved,approved" {
 		t.Fatalf("draft over approved and retired: %s", got)
 	}
 	if got := read(t, pool, `SELECT difficulty || '|' || (explanation->'solution'->>'en') FROM questions ORDER BY id LIMIT 1`); got != "hard|"+s.Questions[0].Explanation.Solution.En {
@@ -193,9 +195,16 @@ func TestApply(t *testing.T) {
 	if got := read(t, pool, `SELECT explanation->'solution'->>'en' FROM questions ORDER BY id OFFSET 1 LIMIT 1`); !strings.HasSuffix(got, " Edited.") {
 		t.Fatalf("approved content not updated: %s", got)
 	}
-	apply(edited, "approved", 0)
+	// Повторное одобрение поднимает только поправленное, снятое не возвращается.
+	apply(edited, "approved", 1)
 	if got := statuses(t, pool); got != "retired,approved,approved,approved" {
 		t.Fatalf("approved import revived retired: %s", got)
+	}
+	// Стенд: правка, загруженная сразу одобренной, одобренной и остаётся.
+	edited.Questions[2].Explanation.Solution.Ru += " Правка."
+	apply(edited, "approved", 1)
+	if got := statuses(t, pool); got != "retired,approved,approved,approved" {
+		t.Fatalf("approved edit on stage: %s", got)
 	}
 }
 
