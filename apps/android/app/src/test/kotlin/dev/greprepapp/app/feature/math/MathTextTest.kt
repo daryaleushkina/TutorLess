@@ -31,7 +31,7 @@ class MathTextTest {
         english: Boolean = true,
         marks: Boolean = false,
     ) = GpTheme {
-        MathAwareText(text, Gp.type.qText, Gp.colors.text, english, Modifier.testTag("text"), marks = marks)
+        MathAwareText(text, Gp.type.qText, Gp.colors.text, english, marks = marks, tag = "text")
     }
 
     @Test fun talkBackHearsTheFormulaInWords() {
@@ -51,11 +51,44 @@ class MathTextTest {
         compose.onNodeWithTag("text").assertTextEquals("If \\(x > 1, then")
     }
 
-    @Test fun shortFormulasStayWholeAndLongOnesSplitAfterOperators() {
-        assertEquals(1, chunks(parseMath("AB = 1")).size)
-        val long = chunks(parseMath("\\frac{a+b}{2} + \\frac{c+d}{3} + \\frac{e+f}{4} = 10"))
-        assertEquals(4, long.size)
-        assertTrue(long.dropLast(1).all { (it.last() as MathLeaf).k == "op" })
+    private fun withLayouter(
+        fontSize: Float,
+        block: (MathLayouter) -> Unit,
+    ) {
+        compose.setContent {
+            val measurer = rememberTextMeasurer()
+            block(MathLayouter(measurer, Gp.type.qText.copy(fontSize = fontSize.sp), MathFamily, fontSize, Color.Black, 1f))
+            Text("")
+        }
+        compose.waitForIdle()
+    }
+
+    @Test fun formulasFitTheColumn() {
+        var short = emptyList<Chunk>()
+        var narrow = emptyList<Chunk>()
+        var wide = emptyList<Chunk>()
+        withLayouter(32f) { layouter ->
+            short = planChunks(parseMath("AB = 1"), layouter, 1000f)
+            // Ячейка величины QC на телефоне при «Крупнее»: формула шире колонки делится по знакам и не вылезает.
+            narrow = planChunks(parseMath("m+m+m+m"), layouter, 120f)
+            wide = planChunks(parseMath("\\frac{a+b+c+d+e+f+g+h}{2}"), layouter, 120f)
+        }
+        assertEquals(1, short.size)
+        assertTrue(narrow.size > 1)
+        assertTrue(narrow.all { it.box.width <= 120.5f })
+        // Неделимая дробь шире колонки уменьшается до её ширины.
+        assertEquals(1, wide.size)
+        assertTrue(wide[0].scale < 1f && wide[0].box.width <= 120.5f)
+    }
+
+    @Test fun fractionalExponentSitsAboveTheBase() {
+        var raise = 0f
+        withLayouter(20f) { layouter ->
+            val up = layouter.layout(parseMath("\\frac{2}{3}"), 0.7f)
+            raise = supRaise(layouter.layout(parseMath("27")).ascent, up.ascent, up.descent, 20f) - up.descent
+        }
+        // Низ дробного показателя — над серединой строчных букв основания (27^{2/3}).
+        assertTrue("bottom of the exponent above the baseline: $raise", raise >= 0.3f * 20f - 0.01f)
     }
 
     @Test fun exponentOverATallBaseRisesAboveIt() {

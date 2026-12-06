@@ -39,6 +39,17 @@ private const val INDEX_SCALE = 0.6f
 private const val AXIS = 0.25f
 private const val RULE = 0.06f
 
+/**
+ * Подъём показателя: от верха основания и не ниже доли кегля; весь показатель — и знаменатель дроби в нём
+ * (27^{2/3}) — стоит над серединой строчных букв основания.
+ */
+internal fun supRaise(
+    baseAscent: Float,
+    upAscent: Float,
+    upDescent: Float,
+    em: Float,
+): Float = maxOf(0.42f * em, baseAscent - 0.55f * upAscent, upDescent + 0.3f * em)
+
 internal class MathLayouter(
     private val measurer: TextMeasurer,
     private val style: TextStyle,
@@ -242,7 +253,7 @@ internal class MathLayouter(
         val em = em(scale)
         val up = sup?.let { layout(it, scale * SCRIPT_SCALE) }
         val down = sub?.let { layout(it, scale * SCRIPT_SCALE) }
-        var raise = up?.let { max(0.42f * em, base.ascent - 0.55f * it.ascent) } ?: 0f
+        var raise = up?.let { supRaise(base.ascent, it.ascent, it.descent, em) } ?: 0f
         val lower = down?.let { max(0.22f * em, base.descent - 0.2f * em) } ?: 0f
         if (up != null && down != null) {
             // Степень и индекс не наползают друг на друга.

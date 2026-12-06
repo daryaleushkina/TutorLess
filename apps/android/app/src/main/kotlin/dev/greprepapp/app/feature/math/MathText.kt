@@ -2,6 +2,7 @@ package dev.greprepapp.app.feature.math
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
@@ -9,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
@@ -38,10 +40,9 @@ private const val WHOLE_UP_TO = 16
 // Кегль формулы — как на вебе: на 8 % крупнее окружающего текста.
 private const val MATH_SIZE = 1.08f
 
-/** Куски верхней строки длинной формулы: перенос — только после знака операции или запятой. */
-internal fun chunks(tree: MathNode): List<List<MathNode>> {
+/** Части верхней строки формулы для переноса: граница — после знака операции или запятой. */
+internal fun pieces(tree: MathNode): List<List<MathNode>> {
     val items = (tree as? MathBox)?.takeIf { it.k == "row" }?.c ?: listOf(tree)
-    if (plainOf(tree).length <= WHOLE_UP_TO) return listOf(items)
     val out = mutableListOf<MutableList<MathNode>>(mutableListOf())
     items.forEachIndexed { index, item ->
         out.last() += item
@@ -49,6 +50,52 @@ internal fun chunks(tree: MathNode): List<List<MathNode>> {
         if (op != null && op in BREAKABLE && index > 0 && index < items.size - 1) out += mutableListOf<MathNode>()
     }
     return out.filter { it.isNotEmpty() }
+}
+
+/** Кусок формулы для одного места в тексте и его масштаб (меньше 1 — только если не помещается в колонку). */
+internal class Chunk(
+    val items: List<MathNode>,
+    val box: MathBoxLayout,
+    val scale: Float,
+)
+
+/**
+ * Раскладка по ширине колонки: части собираются обратно, пока помещаются, — короткая формула («AB = 1») остаётся
+ * целой и переезжает на строку целиком, длинная переносится после знаков. Часть шире колонки (длинная дробь в
+ * узкой ячейке QC при «Крупнее») уменьшается до её ширины: иначе её обрезал бы край карточки.
+ */
+internal fun planChunks(
+    tree: MathNode,
+    layouter: MathLayouter,
+    maxWidthPx: Float,
+): List<Chunk> {
+    val whole = (tree as? MathBox)?.takeIf { it.k == "row" }?.c ?: listOf(tree)
+    val wholeBox = layouter.row(whole, 1f)
+    if (plainOf(tree).length <= WHOLE_UP_TO && wholeBox.width <= maxWidthPx) return listOf(Chunk(whole, wholeBox, 1f))
+    val out = mutableListOf<Chunk>()
+    var current = mutableListOf<MathNode>()
+    for (piece in pieces(tree)) {
+        val joined = current + piece
+        if (current.isNotEmpty() && layouter.row(joined, 1f).width > maxWidthPx) {
+            out += fit(current, layouter, maxWidthPx)
+            current = piece.toMutableList()
+        } else {
+            current = joined.toMutableList()
+        }
+    }
+    if (current.isNotEmpty()) out += fit(current, layouter, maxWidthPx)
+    return out
+}
+
+private fun fit(
+    items: List<MathNode>,
+    layouter: MathLayouter,
+    maxWidthPx: Float,
+): Chunk {
+    val box = layouter.row(items, 1f)
+    if (box.width <= maxWidthPx) return Chunk(items, box, 1f)
+    val scale = maxWidthPx / box.width
+    return Chunk(items, layouter.row(items, scale), scale)
 }
 
 /**
@@ -62,10 +109,11 @@ fun rememberMathString(
     color: Color,
     english: Boolean,
     marks: Boolean = false,
+    maxWidthPx: Float = Float.MAX_VALUE,
 ): MathString {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    return remember(text, style, color, english, marks, density) {
+    return remember(text, style, color, english, marks, density, maxWidthPx) {
         // Выделение *…* разбирается раньше формул: оно может обнимать формулу, как на вебе.
         val pieces = if (marks) markedPieces(text) else listOf(text to false)
         val segmented =
@@ -100,8 +148,8 @@ fun rememberMathString(
                                     MathLayouter(measurer, style.copy(fontSize = style.fontSize * MATH_SIZE), MathFamily, emPx, color, 1f)
                                 val tree = parseMath(segment.source)
                                 val speech = treeSpeech(tree, english)
-                                chunks(tree).forEachIndexed { index, items ->
-                                    val box = layouter.row(items, 1f)
+                                planChunks(tree, layouter, maxWidthPx).forEachIndexed { index, chunk ->
+                                    val box = chunk.box
                                     val half = max(box.ascent - center, box.descent + center)
                                     tallest = max(tallest, 2 * half)
                                     val id = "math${content.size}"
@@ -172,13 +220,49 @@ fun MathAwareText(
     modifier: Modifier = Modifier,
     textAlign: androidx.compose.ui.text.style.TextAlign? = null,
     marks: Boolean = false,
+    /** Тег — на самом Text: размеры и вес строки остаются на modifier, а текст виден тестам и TalkBack. */
+    tag: String? = null,
     fallback: (String) -> AnnotatedString = { if (marks) marked(it) else AnnotatedString(it) },
 ) {
+    val tagged = if (tag != null) Modifier.testTag(tag) else Modifier
     if (!hasMath(text)) {
-        androidx.compose.material3.Text(fallback(text), style = style, color = color, modifier = modifier, textAlign = textAlign)
+        androidx.compose.material3.Text(
+            fallback(text),
+            style = style,
+            color = color,
+            modifier = modifier.then(tagged),
+            textAlign = textAlign,
+        )
         return
     }
-    val math = rememberMathString(text, style, color, english, marks)
+    // Ширина колонки нужна раскладке: формула шире неё делится или уменьшается, а не обрезается краем.
+    // Коробка без своей семантики: текст формулы склеивается в строку варианта и в узлы TalkBack как обычный Text.
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+        MathAwareTextIn(
+            text,
+            style,
+            color,
+            english,
+            textAlign,
+            marks,
+            if (constraints.hasBoundedWidth) constraints.maxWidth.toFloat() else Float.MAX_VALUE,
+            tagged,
+        )
+    }
+}
+
+@Composable
+private fun MathAwareTextIn(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    english: Boolean,
+    textAlign: androidx.compose.ui.text.style.TextAlign?,
+    marks: Boolean,
+    maxWidthPx: Float,
+    modifier: Modifier = Modifier,
+) {
+    val math = rememberMathString(text, style, color, english, marks, maxWidthPx)
     // Строка с дробью выше межстрочного интервала: при заданном интервале дробь налезала бы на соседние строки,
     // поэтому такой текст отпускает интервал, и строки растут по высоте формул.
     val lineHeightPx =
@@ -193,7 +277,7 @@ fun MathAwareText(
         math.text,
         style = if (math.tallestPx > lineHeightPx) style.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified) else style,
         color = color,
-        modifier = modifier,
+        modifier = (if (textAlign != null) modifier.fillMaxWidth() else modifier),
         textAlign = textAlign,
         inlineContent = math.inlineContent,
     )

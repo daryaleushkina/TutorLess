@@ -571,7 +571,7 @@ internal fun PlainPrompt(question: Question) {
         style = (if (Gp.isWide) Gp.type.qTextWide else Gp.type.qText).copy(localeList = English),
         color = Gp.colors.text,
         english = true,
-        modifier = Modifier.testTag("question.prompt"),
+        tag = "question.prompt",
         // Старые задания Quant без разметки — прежний курсив одиночных букв до перевода примеров (#23).
         fallback = {
             if (question.section ==
@@ -601,7 +601,8 @@ fun Quantities(
                 color = colors.text,
                 english = true,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().testTag("question.condition"),
+                modifier = Modifier.fillMaxWidth(),
+                tag = "question.condition",
                 fallback = ::mathText,
             )
         }

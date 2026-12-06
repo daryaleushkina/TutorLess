@@ -424,7 +424,7 @@ fun ExplanationPanel(
             color = colors.text,
             english = english,
             marks = true,
-            modifier = Modifier.testTag("explanation.solution"),
+            tag = "explanation.solution",
         )
         Row(
             horizontalArrangement = Arrangement.spacedBy(GpSpace.s8),
