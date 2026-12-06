@@ -15,7 +15,9 @@ private val SCRIPTS = setOf("sup", "sub", "subsup")
 
 // Дробь в строке «a/b» связывается слабее соседних «!», «%», «°», «′» и «/»; корень так же.
 private val TIGHT = setOf("!", "%", "°", "′", "/")
-private val INTEGER = Regex("""^[\d,]+$""")
+
+// Целое для смешанного числа — цифры или группы тысяч; «2{,}125» с дробной запятой сюда не подходит.
+private val INTEGER = Regex("""^(?:\d+|[1-9]\d{0,2}(?:,\d{3})+)$""")
 
 private fun children(node: MathNode): List<MathNode> = (node as? MathBox)?.takeIf { it.k == "row" }?.c ?: listOf(node)
 
@@ -125,7 +127,7 @@ internal fun wrapsBase(node: MathNode): Boolean =
 private fun base(node: MathNode) = if (wrapsBase(node)) "(${plainOf(node)})" else plainOf(node)
 
 internal fun plainOf(node: MathNode): String {
-    if (node is MathLeaf) return node.t
+    if (node is MathLeaf) return if (node.k == "num") numberText(node.t) else node.t
     node as MathBox
     return when (node.k) {
         "row" -> {
@@ -345,7 +347,7 @@ private class Speaker(
     fun of(node: MathNode): List<Token> {
         if (node is MathLeaf) {
             return when (node.k) {
-                "num" -> listOf(Token(node.t, Kind.Word))
+                "num" -> listOf(Token(numberText(node.t), Kind.Word))
                 "id" -> listOf(Token(w[node.t] ?: node.t, Kind.Id))
                 "text" -> if (node.t.isBlank()) emptyList() else listOf(Token(node.t.trim(), Kind.Word))
                 else -> op(node.t)

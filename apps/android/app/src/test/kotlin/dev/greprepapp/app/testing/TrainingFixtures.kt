@@ -148,9 +148,9 @@ object Fixtures {
             topicTitle = roots,
             difficulty = Difficulty.MEDIUM,
             prompt = "Compare Quantity A and Quantity B.",
-            condition = "0 < x < 1",
-            quantityA = "x²",
-            quantityB = "√x",
+            condition = "\\(0 < x < 1\\)",
+            quantityA = "\\(x^2\\)",
+            quantityB = "\\(\\sqrt{x}\\)",
             groups =
                 listOf(
                     group(
@@ -164,7 +164,11 @@ object Fixtures {
             answer = listOf("B"),
             explanation =
                 Explanation(
-                    solution = text("Для 0 < x < 1: x² < x < √x.", "For 0 < x < 1: x² < x < √x."),
+                    solution =
+                        text(
+                            "Для \\(0 < x < 1\\): \\(x^2 < x < \\sqrt{x}\\).",
+                            "For \\(0 < x < 1\\): \\(x^2 < x < \\sqrt{x}\\).",
+                        ),
                     options = whyNot("A", "C", "D"),
                 ),
         )
@@ -183,7 +187,11 @@ object Fixtures {
             answer = listOf("B"),
             explanation =
                 Explanation(
-                    solution = text("15% от 40 — это 6. 40 − 6 = 34.", "15% of 40 is 6, and 40 − 6 = 34."),
+                    solution =
+                        text(
+                            "15% от 40 — это 6. \\(40 - 6 = 34\\).",
+                            "15% of 40 is 6, and \\(40 - 6 = 34\\).",
+                        ),
                     options = whyNot("A", "C", "D", "E"),
                 ),
         )

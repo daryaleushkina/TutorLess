@@ -380,16 +380,25 @@ final class AppFlowTests: XCTestCase {
         XCTAssertEqual(entry.frame.midY, originalY, accuracy: 2)
     }
 
+    /// quantTopics — раздел Quant (тип по умолчанию — сравнение величин) и только эти темы, по заданию на тему.
     private func startSession(
-        _ app: XCUIApplication, check: Bool = false, threeBlanks: Bool = false, beforeKeyboardDismissal: () -> Void = {}
+        _ app: XCUIApplication, check: Bool = false, threeBlanks: Bool = false, quantTopics topics: [String]? = nil,
+        beforeKeyboardDismissal: () -> Void = {}
     ) {
         signIn(app)
         app.swipeUp()
         app.buttons["home.configure"].tap()
         XCTAssertTrue(app.buttons["builder.start"].waitForExistence(timeout: 10))
+        if topics != nil {
+            let quant = app.segmentedControls["builder.section"].buttons["Quant"]
+            quant.tap()
+            let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: quant)
+            XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed)
+        }
         let count = app.textFields["builder.count"]
         count.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-        count.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + (threeBlanks ? "1" : "3"))
+        let size = threeBlanks ? "1" : topics.map { String($0.count) } ?? "3"
+        count.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + size)
         beforeKeyboardDismissal()
         let done = app.buttons["builder.keyboardDone"]
         if done.waitForExistence(timeout: 2), done.isHittable { done.tap() }
@@ -403,9 +412,23 @@ final class AppFlowTests: XCTestCase {
         // Без экранной панели (аппаратная клавиатура) этот шаг также снимает фокус с количества.
         app.buttons["builder.topics"].tap()
         XCTAssertTrue(app.buttons["builder.topics.done"].waitForExistence(timeout: 5))
-        // Контраст: в открытом наборе все ответы — A, у двух пропусков — A и D.
-        app.switches[threeBlanks ? "builder.topic.contrast-signals" : "builder.topic.similarity-signals"].tap()
-        app.switches["builder.topic.cause-effect"].tap()
+        if let topics {
+            // Сначала выбраны все темы раздела: лишние выключаются.
+            let prefix = "builder.topic."
+            let all = app.switches.matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix))
+            for element in all.allElementsBoundByIndex where element.value as? String == "1" {
+                if !topics.contains(String(element.identifier.dropFirst(prefix.count))) { element.tap() }
+            }
+            // Иначе сессия молча взяла бы задание другой темы, и сценарий упал бы с непонятной причиной.
+            for element in all.allElementsBoundByIndex {
+                let wanted = topics.contains(String(element.identifier.dropFirst(prefix.count)))
+                XCTAssertEqual(element.value as? String, wanted ? "1" : "0", element.identifier)
+            }
+        } else {
+            // Контраст: в открытом наборе все ответы — A, у двух пропусков — A и D.
+            app.switches[threeBlanks ? "builder.topic.contrast-signals" : "builder.topic.similarity-signals"].tap()
+            app.switches["builder.topic.cause-effect"].tap()
+        }
         if threeBlanks { app.segmentedControls["builder.difficulty"].buttons["Трудная"].tap() }
         app.buttons["builder.topics.done"].tap()
         let start = app.buttons["builder.start"]
@@ -417,6 +440,38 @@ final class AppFlowTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
         start.tap()
         XCTAssertTrue(app.staticTexts["session.progress"].waitForExistence(timeout: 10))
+    }
+
+    /// Формулы Quant (#23) через интерфейс, на задании из набора для разработки: условие, величины и разбор приходят с
+    /// сервера записью \( … \), а VoiceOver читает их словами — в разборе по-русски, с десятичной запятой «0{,}25».
+    func testTrainingQuantFormulasAreSpokenInWords() throws {
+        let app = launch(reset: true)
+        startSession(app, quantTopics: ["exponents-roots"])
+        let condition = app.descendants(matching: .any)["question.condition"]
+        XCTAssertTrue(condition.waitForExistence(timeout: 10))
+        XCTAssertEqual(condition.label, "0 is less than x is less than 1")
+        // Подпись и значение величины VoiceOver читает одним элементом.
+        for quantity in ["Величина A, x squared", "Величина B, square root of x"] {
+            let element = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", quantity))
+            XCTAssertTrue(element.firstMatch.exists, quantity)
+        }
+        try capture("formula-question")
+        app.buttons["option.B"].tap()
+        app.buttons["question.check"].tap()
+        XCTAssertTrue(app.staticTexts["explanation.verdict"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["explanation.verdict"].label, "Верно.")
+        let solution = app.descendants(matching: .any)["explanation.solution"]
+        XCTAssertEqual(
+            solution.label,
+            "Для числа между 0 и 1 квадрат его уменьшает, а корень увеличивает: x в квадрате меньше x меньше корень из x. "
+                + "Например, x равно 0,25: x в квадрате равно 0,0625, корень из x равно 0,5. Больше величина B.")
+        if !solution.isHittable { app.swipeUp() }
+        try capture("formula-explanation")
+        app.segmentedControls["explanation.language"].buttons["EN"].tap()
+        let english = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label CONTAINS %@", "With x equals 0.25: x squared equals 0.0625"),
+            object: solution)
+        XCTAssertEqual(XCTWaiter.wait(for: [english], timeout: 5), .completed, solution.label)
     }
 
     private func choose(_ app: XCUIApplication, correct: Bool) {

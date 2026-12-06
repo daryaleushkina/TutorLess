@@ -14,8 +14,9 @@ private let scripts: Set<String> = ["sup", "sub", "subsup"]
 // Дробь в строке «a/b» связывается слабее соседних «!», «%», «°», «′» и «/»; корень так же.
 private let tight: Set<String> = ["!", "%", "°", "′", "/"]
 
+// Целое для смешанного числа — цифры или группы тысяч; «2{,}125» с дробной запятой сюда не подходит.
 private func isInteger(_ text: String) -> Bool {
-    !text.isEmpty && text.unicodeScalars.allSatisfy { ("0"..."9").contains($0) || $0 == "," }
+    text.wholeMatch(of: #/[0-9]+|[1-9][0-9]{0,2}(?:,[0-9]{3})+/#) != nil
 }
 
 private func items(_ node: MathNode) -> [MathNode] { node.kind == "row" ? node.children : [node] }
@@ -119,7 +120,7 @@ private func base(_ node: MathNode) -> String { mathWrapsBase(node) ? "(\(mathPl
 
 func mathPlainOf(_ node: MathNode) -> String {
     switch node {
-    case let .leaf(_, text): return text
+    case let .leaf(kind, text): return kind == "num" ? numberText(text) : text
     case let .box(kind, c):
         switch kind {
         case "row":
@@ -254,7 +255,7 @@ private struct Speaker {
         switch node {
         case let .leaf(kind, t):
             switch kind {
-            case "num": return [Token(t: t, kind: .word)]
+            case "num": return [Token(t: numberText(t), kind: .word)]
             case "id": return [Token(t: words[t] ?? t, kind: .id)]
             case "text":
                 let trimmed = t.trimmingCharacters(in: .whitespacesAndNewlines)

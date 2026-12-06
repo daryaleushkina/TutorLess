@@ -17,7 +17,6 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -68,20 +67,9 @@ class MathTextTest {
         compose.onNodeWithTag("text").assertTextEquals("If \\(x > 1, then")
     }
 
-    @Test fun brokenMarkupKeepsTheCallersFallbackStyle() {
-        compose.setContent {
-            GpTheme {
-                MathAwareText(
-                    "If \\(x > 1, then",
-                    Gp.type.qText,
-                    Gp.colors.text,
-                    english = true,
-                    tag = "text",
-                    fallback = { AnnotatedString("legacy: $it") },
-                )
-            }
-        }
-        compose.onNodeWithTag("text").assertTextEquals("legacy: If \\(x > 1, then")
+    @Test fun brokenMarkupInAnExplanationKeepsItsEmphasis() {
+        compose.setContent { Sample("*Hedging* \\(x > 1, then", marks = true) }
+        compose.onNodeWithTag("text").assertTextEquals("Hedging \\(x > 1, then")
     }
 
     @Test fun formulaChosenForABlankShowsAsThePlainLine() {

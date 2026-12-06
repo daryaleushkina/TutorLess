@@ -132,6 +132,7 @@ struct MathLayouter {
         case let .leaf(kind, t):
             switch kind {
             case "id": return leaf(t, italic: !t.contains(where: greek.contains), scale: scale)
+            case "num": return leaf(numberText(t), italic: false, scale: scale)
             // \text{…} с переводом строки рисуется одной строкой, как на вебе: иначе вторая строка пропала бы.
             case "text": return leaf(t.replacing(#/\s+/#, with: " "), italic: false, scale: scale)
             default: return leaf(t, italic: false, scale: scale)

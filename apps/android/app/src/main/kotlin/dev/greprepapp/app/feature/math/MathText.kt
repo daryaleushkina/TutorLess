@@ -118,6 +118,12 @@ private fun fit(
     return Chunk(items, box.scaledBy(scale), scale)
 }
 
+/** Текст без формул или с битой записью — как набран; в разборе — с выделением *…*. */
+private fun plainOrMarked(
+    text: String,
+    marks: Boolean,
+): AnnotatedString = if (marks) marked(text) else AnnotatedString(text)
+
 /**
  * Текст с формулами \( … \) для Text: каждая формула — место нужного размера на базовой линии строки, TalkBack читает её
  * озвучку (alternateText). marks — разметка разборов: *слово* курсивом. Битая разметка показывается как есть.
@@ -130,7 +136,6 @@ fun rememberMathString(
     english: Boolean,
     marks: Boolean = false,
     maxWidthPx: Float = Float.MAX_VALUE,
-    fallback: ((String) -> AnnotatedString)? = null,
 ): MathString {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -141,7 +146,7 @@ fun rememberMathString(
             try {
                 pieces.map { (piece, italic) -> mathSegments(piece) to italic }
             } catch (_: MathError) {
-                return@remember MathString(fallback?.invoke(text) ?: if (marks) marked(text) else AnnotatedString(text), emptyMap())
+                return@remember MathString(plainOrMarked(text, marks), emptyMap())
             }
         val emPx = with(density) { style.fontSize.toPx() } * MATH_SIZE
         val content = mutableMapOf<String, InlineTextContent>()
@@ -236,8 +241,8 @@ fun marked(text: String): AnnotatedString =
     }
 
 /**
- * Text, который рисует формулы \( … \) (#23); без формул — как обычный Text с fallback (курсив одиночных букв в
- * старых заданиях Quant или разметка разбора).
+ * Text, который рисует формулы \( … \) (#23); без формул — как обычный Text (с разметкой разбора, если marks).
+ * Переменные вне \( … \) прямые: курсив одиночных букв для старых заданий убран, когда примеры перевели на запись.
  */
 @Composable
 fun MathAwareText(
@@ -250,12 +255,11 @@ fun MathAwareText(
     marks: Boolean = false,
     /** Тег — на самом Text: размеры и вес строки остаются на modifier, а текст виден тестам и TalkBack. */
     tag: String? = null,
-    fallback: (String) -> AnnotatedString = { if (marks) marked(it) else AnnotatedString(it) },
 ) {
     val tagged = if (tag != null) Modifier.testTag(tag) else Modifier
     if (!hasMath(text)) {
         androidx.compose.material3.Text(
-            fallback(text),
+            plainOrMarked(text, marks),
             style = style,
             color = color,
             modifier = modifier.then(tagged),
@@ -275,7 +279,6 @@ fun MathAwareText(
             marks,
             if (constraints.hasBoundedWidth) constraints.maxWidth.toFloat() else Float.MAX_VALUE,
             tagged,
-            fallback,
         )
     }
 }
@@ -290,9 +293,8 @@ private fun MathAwareTextIn(
     marks: Boolean,
     maxWidthPx: Float,
     modifier: Modifier = Modifier,
-    fallback: ((String) -> AnnotatedString)? = null,
 ) {
-    val math = rememberMathString(text, style, color, english, marks, maxWidthPx, fallback)
+    val math = rememberMathString(text, style, color, english, marks, maxWidthPx)
     // Дробь или корень выше межстрочного интервала: при заданном интервале они налезли бы на соседние строки, поэтому
     // такой абзац переходит на естественный интервал, и строка с формулой растёт по её высоте. Вырастить одну строку
     // при заданном интервале Compose не умеет: LineHeightStyleSpan считает высоту раз на абзац, и Mode.Minimum тоже

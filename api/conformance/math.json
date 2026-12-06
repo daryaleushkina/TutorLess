@@ -2728,6 +2728,265 @@
       }
     },
     {
+      "name": "decimal_comma",
+      "source": "0{,}25",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "0{,}25"
+          }
+        ]
+      },
+      "plain": "0,25",
+      "speech": {
+        "en": "0,25",
+        "ru": "0,25"
+      }
+    },
+    {
+      "name": "decimal_comma_in_equation",
+      "source": "x = 0{,}0625",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "id",
+            "t": "x"
+          },
+          {
+            "k": "op",
+            "t": "="
+          },
+          {
+            "k": "num",
+            "t": "0{,}0625"
+          }
+        ]
+      },
+      "plain": "x = 0,0625",
+      "speech": {
+        "en": "x equals 0,0625",
+        "ru": "x равно 0,0625"
+      }
+    },
+    {
+      "name": "decimal_comma_product",
+      "source": "50 \\times 1{,}2 = 60",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "50"
+          },
+          {
+            "k": "op",
+            "t": "×"
+          },
+          {
+            "k": "num",
+            "t": "1{,}2"
+          },
+          {
+            "k": "op",
+            "t": "="
+          },
+          {
+            "k": "num",
+            "t": "60"
+          }
+        ]
+      },
+      "plain": "50 × 1,2 = 60",
+      "speech": {
+        "en": "50 times 1,2 equals 60",
+        "ru": "50 умножить на 1,2 равно 60"
+      }
+    },
+    {
+      "name": "decimal_comma_repeating",
+      "source": "0{,}\\overline{3}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "0{,}"
+          },
+          {
+            "k": "over",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "3"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "0,3̅",
+      "speech": {
+        "en": "0, 3 repeating",
+        "ru": "0, 3 в периоде"
+      }
+    },
+    {
+      "name": "decimal_comma_is_not_a_whole_part",
+      "source": "2{,}5\\frac{1}{2}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "2{,}5"
+          },
+          {
+            "k": "frac",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "1"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "2,5·1/2",
+      "speech": {
+        "en": "2,5 times 1 over 2",
+        "ru": "2,5 умножить на 1 делить на 2"
+      }
+    },
+    {
+      "name": "decimal_comma_with_three_digits_is_not_thousands",
+      "source": "2{,}125\\frac{1}{2}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "2{,}125"
+          },
+          {
+            "k": "frac",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "1"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "2,125·1/2",
+      "speech": {
+        "en": "2,125 times 1 over 2",
+        "ru": "2,125 умножить на 1 делить на 2"
+      }
+    },
+    {
+      "name": "thousands_whole_part",
+      "source": "1,000\\frac{1}{2}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "1,000"
+          },
+          {
+            "k": "frac",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "1"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "1,000 1/2",
+      "speech": {
+        "en": "1,000 and 1 over 2",
+        "ru": "1,000 и 1 делить на 2"
+      }
+    },
+    {
+      "name": "comma_group_without_digits",
+      "source": "a{,}b",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "id",
+            "t": "a"
+          },
+          {
+            "k": "op",
+            "t": ","
+          },
+          {
+            "k": "id",
+            "t": "b"
+          }
+        ]
+      },
+      "plain": "a, b",
+      "speech": {
+        "en": "a, b",
+        "ru": "a, b"
+      }
+    },
+    {
       "name": "segment",
       "source": "\\overline{AB}",
       "tree": {

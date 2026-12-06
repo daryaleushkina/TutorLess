@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
-import { parseMath, segments, treePlain, treeSpeech, type MathNode, type SpeechLanguage } from './math';
+import { numberText, parseMath, segments, treePlain, treeSpeech, type MathNode, type SpeechLanguage } from './math';
 import styles from './Math.module.css';
 
 const BINARY = new Set(['+', '−', '×', '÷', '·', '±', '=', '≠', '<', '>', '≤', '≥', '≈', '≅', '∼', '∥', '⊥']);
@@ -42,13 +42,14 @@ function scripted(base: MathNode, scripts: ReactNode): ReactNode {
   }
   // Длинное число в основании может переноситься внутри себя; последняя цифра держится с показателем.
   const leaf = base.k === 'row' && base.c.length === 1 ? base.c[0]! : base;
-  if (leaf.k === 'num' && leaf.t.length > 1) return <>{leaf.t.slice(0, -1)}<span className={styles.scripted}>{leaf.t.slice(-1)}{scripts}</span></>;
+  const digits = leaf.k === 'num' ? numberText(leaf.t) : '';
+  if (digits.length > 1) return <>{digits.slice(0, -1)}<span className={styles.scripted}>{digits.slice(-1)}{scripts}</span></>;
   return <span className={styles.scripted}>{node(base)}{scripts}</span>;
 }
 
 function node(item: MathNode): ReactNode {
   switch (item.k) {
-    case 'num': return item.t;
+    case 'num': return numberText(item.t);
     case 'id': return GREEK.has(item.t) ? <span className={styles.upright}>{item.t}</span> : <span className={styles.id}>{item.t}</span>;
     case 'op': return item.t;
     case 'text': return <span className={styles.text}>{item.t}</span>;

@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { gradeTrainingAnswer, schemas, type DataFigure, type GivenAnswer, type Question, type TrainingSession } from '../packages/api-client/src';
 import { checkScreen, expect } from './fixtures';
-import { chooseAnswer } from './training-types';
+import { chooseAnswer, optionName } from './training-types';
 import { finishCheck, startSession, trainingBack } from './training';
 
 const TYPES = ['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage'];
@@ -116,7 +116,7 @@ export async function allTypesSession(page: Page, mode: 'practice' | 'check') {
       if (q.passage && q.questionType !== 'select_in_passage' && page.viewportSize()!.width < 900) await page.getByRole('tab', { name: 'Вопрос', exact: true }).click();
       if (q.questionType === 'numeric_entry') await expect(page.getByRole('textbox').first()).not.toHaveValue('');
       else if (q.questionType === 'select_in_passage') await expect(page.getByRole('button', { name: q.passage!.paragraphs.flatMap((p) => p.sentences).find((s) => s.id === q.answer[0])!.text, exact: true })).toHaveAttribute('aria-pressed', 'true');
-      else for (const group of q.groups) for (const option of group.options.filter((o) => q.answer.includes(o.id))) await expect(page.getByRole(q.selectCount === 1 ? 'radio' : 'checkbox', { name: option.text, exact: true })).toHaveAttribute('aria-checked', 'true');
+      else for (const group of q.groups) for (const option of group.options.filter((o) => q.answer.includes(o.id))) await expect(page.getByRole(q.selectCount === 1 ? 'radio' : 'checkbox', { name: optionName(option.text), exact: true })).toHaveAttribute('aria-checked', 'true');
       if (item.position > 0) {
         await page.getByRole('button', { name: 'Предыдущий вопрос', exact: true }).click();
         if (mode === 'practice') await page.getByRole('button', { name: `К вопросу ${item.position + 1}`, exact: true }).click();

@@ -25,7 +25,11 @@ const COMMAND_IDS: Record<string, string> = { pi: 'π', theta: 'θ', alpha: 'α'
 const SPACING = new Set([',', ';', ':', '!', 'quad', 'qquad']);
 const IGNORED = new Set(['left', 'right']);
 // Группы тысяч — «1,000», «2,500,000»: без ведущего нуля и ровно по три цифры. «(0,100)» и «(1, 250)» — пары чисел.
-const NUMBER = /^(?:[1-9]\d{0,2}(?:,\d{3})+(?!\d)|\d+)(?:\.\d*)?|^\.\d+/;
+// Дробная часть — «3.25» или русская «0{,}25», как в TeX (решение Даши 07.12.2026); за «{,}» — цифры или период
+// «0{,}\overline{3}». В дереве число хранит запись как есть: «2{,}125» не спутать с тысячами «2,125».
+const NUMBER = /^(?:[1-9]\d{0,2}(?:,\d{3})+(?!\d)|\d+)(?:\.\d*|\{,\}(?:\d+|(?=\\overline(?![A-Za-z]))))?|^\.\d+/;
+// Целое для смешанного числа — цифры или группы тысяч; «2{,}125» с дробной запятой сюда не подходит.
+const INTEGER = /^(?:\d+|[1-9]\d{0,2}(?:,\d{3})+)$/;
 // Пробелы — только ASCII: у разных платформ «\s» шире или уже, а сервер и клиенты должны принимать одно и то же.
 const SPACE = new Set([' ', '\t', '\n', '\r']);
 type Stop = '}' | ']' | '|' | 'rvert' | null;
@@ -183,6 +187,9 @@ class Parser {
   }
 }
 
+/** Число на экране, в строке и в озвучке: дробная запятая «0{,}25» показывается как «0,25». */
+export function numberText(t: string): string { return t.replace('{,}', ','); }
+
 export function parseMath(source: string): MathNode { return new Parser(source).parse(); }
 
 /** Текст поля на куски: обычный текст и формулы \( … \). Битая формула или разметка — MathError. */
@@ -218,8 +225,8 @@ const UNWRAPPED = new Set(['num', 'id', 'abs', 'over', 'sqrt', 'root']);
 // Смешанное число — целое и числовая дробь рядом («3\frac{1}{2}» = 3½); число перед другой дробью — множитель.
 function isMixed(items: MathNode[], index: number): boolean {
   const prev = items[index - 1], item = items[index]!;
-  const integer = (node: MathNode) => node.k === 'row' && node.c.length === 1 && node.c[0]!.k === 'num' && /^[\d,]+$/.test((node.c[0] as MathLeaf).t);
-  return item.k === 'frac' && prev?.k === 'num' && /^[\d,]+$/.test(prev.t) && integer(item.c[0]!) && integer(item.c[1]!);
+  const integer = (node: MathNode) => node.k === 'row' && node.c.length === 1 && node.c[0]!.k === 'num' && INTEGER.test((node.c[0] as MathLeaf).t);
+  return item.k === 'frac' && prev?.k === 'num' && INTEGER.test(prev.t) && integer(item.c[0]!) && integer(item.c[1]!);
 }
 // Знак умножения в строке и «times» в озвучке — где соседи иначе слились бы: 2·(x + 1)/3, 1/2·3/4, x·1/2, x^k·y,
 // √2·3, 2·³√8 (показатель корня иначе читается степенью). «2√8» остаётся как есть.
@@ -296,7 +303,8 @@ function base(node: MathNode): string {
 
 function plainOf(node: MathNode): string {
   switch (node.k) {
-    case 'num': case 'id': case 'op': case 'text': return node.t;
+    case 'num': return numberText(node.t);
+    case 'id': case 'op': case 'text': return node.t;
     case 'row': {
       let out = '';
       node.c.forEach((item, index) => {
@@ -372,7 +380,7 @@ function speechOf(node: MathNode, w: Record<string, string>): Token[] {
   const comma: Token = { t: ',', kind: 'comma' };
   const closing = (key: string): Token[] => [comma, word(key), comma];
   switch (node.k) {
-    case 'num': return [{ t: node.t, kind: 'word' }];
+    case 'num': return [{ t: numberText(node.t), kind: 'word' }];
     case 'id': return [{ t: Object.hasOwn(w, node.t) ? w[node.t]! : node.t, kind: 'id' }];
     case 'text': return node.t.trim() ? [{ t: node.t.trim(), kind: 'word' }] : [];
     case 'op':
