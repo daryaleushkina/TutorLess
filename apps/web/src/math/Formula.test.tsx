@@ -139,3 +139,13 @@ test('длинное содержимое модуля переносится в
   range.selectNodeContents(page.getByRole('math').element());
   for (const rect of range.getClientRects()) expect(rect.right).toBeLessThanOrEqual(box.right + 0.5);
 });
+
+test('основание не отрывается от показателей при переносе', async () => {
+  await render(<p data-testid="box" style={{ width: 136, fontSize: 24 }}><TextWithMath text={'\\(x+y+z+a_1^2\\)'} lang="en" /></p>);
+  const scripted = page.getByRole('math').element().querySelector('[class*="scripted"]')!;
+  // На одной строке показатели стоят сразу справа от основания; после переноса они ушли бы в начало новой строки.
+  const base = scripted.querySelector('[class*="_id"]')!.getBoundingClientRect();
+  const scripts = scripted.querySelector('[class*="scripts"]')!.getBoundingClientRect();
+  expect(scripts.left).toBeGreaterThanOrEqual(base.right - 1);
+  expect(scripts.top).toBeLessThan(base.bottom);
+});

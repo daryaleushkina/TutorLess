@@ -52,9 +52,10 @@ function node(item: MathNode): ReactNode {
     case 'sqrt': return <Radical body={row(children(item.c[0]!), true)} />;
     // Показатель и знак корня — одно целое: при переносе показатель не остаётся на строке один.
     case 'root': return <span className={styles.root}><span className={styles.rootIndex}>{row(children(item.c[0]!))}</span><Radical body={row(children(item.c[1]!), true)} /></span>;
-    case 'sup': return <>{scriptBase(item.c[0]!)}<span className={styles.sup}>{row(children(item.c[1]!))}</span></>;
-    case 'sub': return <>{scriptBase(item.c[0]!)}<span className={styles.sub}>{row(children(item.c[1]!))}</span></>;
-    case 'subsup': return <>{scriptBase(item.c[0]!)}<span className={styles.scripts}><span>{row(children(item.c[2]!))}</span><span>{row(children(item.c[1]!))}</span></span></>;
+    // Основание и его показатели — одно целое при переносе строки.
+    case 'sup': return <span className={styles.scripted}>{scriptBase(item.c[0]!)}<span className={styles.sup}>{row(children(item.c[1]!))}</span></span>;
+    case 'sub': return <span className={styles.scripted}>{scriptBase(item.c[0]!)}<span className={styles.sub}>{row(children(item.c[1]!))}</span></span>;
+    case 'subsup': return <span className={styles.scripted}>{scriptBase(item.c[0]!)}<span className={styles.scripts}><span>{row(children(item.c[2]!))}</span><span>{row(children(item.c[1]!))}</span></span></span>;
     case 'over': return <span className={styles.over}>{row(children(item.c[0]!), true)}</span>;
     case 'abs': return <span className={styles.abs}>{row(children(item.c[0]!), true)}</span>;
   }

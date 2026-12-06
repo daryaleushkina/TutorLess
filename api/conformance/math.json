@@ -1730,6 +1730,220 @@
       }
     },
     {
+      "name": "product_of_fractions",
+      "source": "\\frac{1}{2}\\frac{3}{4}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "frac",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "1"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "k": "frac",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "3"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "4"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "1/2·3/4",
+      "speech": {
+        "en": "1 over 2 times 3 over 4",
+        "ru": "1 делить на 2 умножить на 3 делить на 4"
+      }
+    },
+    {
+      "name": "letter_before_fraction",
+      "source": "x\\frac{1}{2}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "id",
+            "t": "x"
+          },
+          {
+            "k": "frac",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "1"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "x·1/2",
+      "speech": {
+        "en": "x times 1 over 2",
+        "ru": "x умножить на 1 делить на 2"
+      }
+    },
+    {
+      "name": "fraction_before_letter",
+      "source": "\\frac{1}{2}x",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "frac",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "1"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "k": "id",
+            "t": "x"
+          }
+        ]
+      },
+      "plain": "1/2·x",
+      "speech": {
+        "en": "1 over 2 times x",
+        "ru": "1 делить на 2 умножить на x"
+      }
+    },
+    {
+      "name": "unmapped_power_before_letter",
+      "source": "x^{k}y",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "sup",
+            "c": [
+              {
+                "k": "id",
+                "t": "x"
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "k"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "k": "id",
+            "t": "y"
+          }
+        ]
+      },
+      "plain": "x^k·y",
+      "speech": {
+        "en": "x to the power of k times y",
+        "ru": "x в степени k умножить на y"
+      }
+    },
+    {
+      "name": "mapped_power_before_letter",
+      "source": "x^2y",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "sup",
+            "c": [
+              {
+                "k": "id",
+                "t": "x"
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "k": "id",
+            "t": "y"
+          }
+        ]
+      },
+      "plain": "x²y",
+      "speech": {
+        "en": "x squared y",
+        "ru": "x в квадрате y"
+      }
+    },
+    {
       "name": "root_in_fraction",
       "source": "\\frac{\\sqrt{2}}{2}",
       "tree": {
