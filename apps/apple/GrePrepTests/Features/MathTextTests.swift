@@ -1,0 +1,103 @@
+import CoreText
+import Foundation
+import Testing
+
+@testable import GrePrep
+
+/// Вёрстка формул (#23): те же правила, что на вебе и Android, — кусков для переноса, ширины колонки, подъёма
+/// показателя; картинка формулы — по чернилам, VoiceOver слышит слова.
+@Suite("Формулы: вёрстка и текст")
+struct MathTextTests {
+    private let layouter = MathLayouter(em: 32, minRule: 1.0 / 3)
+
+    @Test func formulasUseTheBundledSourceSerif() {
+        Fonts.register()
+        for name in [MathLayouter.romanFont, MathLayouter.italicFont] {
+            // Незарегистрированное имя CoreText молча заменяет системным шрифтом.
+            #expect(CTFontCopyPostScriptName(CTFontCreateWithName(name as CFString, 20, nil)) as String == name)
+        }
+    }
+
+    @Test func shortFormulasStayWholeAndUnarySignsStayWithTheirArgument() throws {
+        #expect(MathPieces.boxes(try Math.parse("AB = 1"), layouter: layouter, maxWidth: 1000).count == 1)
+        // x = −(a+b)/(c+d): перенос — после «=», но не после минуса числа.
+        let pieces = MathPieces.split(try Math.parse("x=-\\frac{a+b}{c+d}"))
+        #expect(pieces.count == 2)
+        #expect(pieces[1].first == .leaf("op", "−"))
+    }
+
+    @Test func formulasFitTheColumn() throws {
+        // Ячейка величины QC на телефоне при «Крупнее»: формула шире колонки делится по знакам и не вылезает.
+        let narrow = MathPieces.boxes(try Math.parse("m+m+m+m"), layouter: layouter, maxWidth: 120)
+        #expect(narrow.count > 1)
+        #expect(narrow.allSatisfy { $0.width <= 120.01 })
+        // Шестнадцать модулей подряд — ни одного знака для переноса: часть уменьшается ровно до колонки.
+        let bars = MathPieces.boxes(
+            try Math.parse(String(repeating: "|x|", count: 16)), layouter: layouter, maxWidth: 120)
+        #expect(bars.count == 1)
+        #expect(abs(bars[0].width - 120) < 0.01)
+    }
+
+    @Test func fractionalExponentSitsAboveTheBase() throws {
+        let up = layouter.layout(try Math.parse("\\frac{2}{3}"), scale: 0.7)
+        let raise = mathSupRaise(
+            baseAscent: layouter.layout(try Math.parse("27")).ascent, upAscent: up.ascent, upDescent: up.descent,
+            em: 32)
+        // Низ дробного показателя — над серединой строчных букв основания (27^{2/3}).
+        #expect(raise - up.descent >= 0.3 * 32 - 0.01)
+        // Над дробью показатель поднимается выше, чем над буквой.
+        let x = layouter.layout(try Math.parse("x"))
+        let xCubed = layouter.layout(try Math.parse("x^3"))
+        let fraction = layouter.layout(try Math.parse("\\frac{1}{2}"))
+        let fractionCubed = layouter.layout(try Math.parse("\\frac{1}{2}^3"))
+        #expect(xCubed.ascent > x.ascent)
+        #expect(fractionCubed.ascent > fraction.ascent)
+    }
+
+    @Test func pictureIsCutToTheInkAndKeepsTheBaseline() throws {
+        let em: CGFloat = 20 * 1.08
+        let small = MathLayouter(em: em, minRule: 0.5)
+        // Простая формула ниже строки текста роли qText (20 pt × 1,275): строка с ней не растёт.
+        let flat = try #require(small.layout(try Math.parse("x = 3")).picture(displayScale: 2, em: em))
+        #expect(flat.height < 20 * 1.275)
+        #expect(abs(flat.descent) < em * 0.1)
+        // Дробь уходит под базовую линию знаменателем и выше простой формулы.
+        let fraction = try #require(
+            small.layout(try Math.parse("\\frac{a+b}{c+d}")).picture(displayScale: 2, em: em))
+        #expect(fraction.descent > em * 0.3)
+        #expect(fraction.height > flat.height * 1.5)
+        // Хвост курсивной «f» выходит за ширину буквы — картинка его не обрезает.
+        let f = small.layout(try Math.parse("f"))
+        #expect(try #require(f.picture(displayScale: 2, em: em)).width >= f.width)
+    }
+
+    @Test func textWithALineBreakKeepsEveryWordAndTallSubscriptsStayInsideTheBox() throws {
+        let broken = layouter.layout(try Math.parse("\\text{is\nprime}"))
+        let spaced = layouter.layout(try Math.parse("\\text{is prime}"))
+        #expect(abs(broken.width - spaced.width) < 0.5)
+        let x = layouter.layout(try Math.parse("x"))
+        #expect(layouter.layout(try Math.parse("x_{\\frac{\\frac{\\frac{1}{2}}{3}}{4}}")).ascent > x.ascent)
+    }
+
+    @Test func voiceOverHearsWordsAndBrokenMarkupStaysAsTyped() {
+        #expect(
+            Math.spokenText("If \\(x^2 = 9\\) and \\(\\frac{x+1}{2} > 0\\), what is \\(x\\)?", english: true)
+                == "If x squared equals 9 and fraction, numerator x plus 1, denominator 2, end fraction, "
+                + "is greater than 0, what is x?")
+        #expect(
+            Math.spokenText("Корень: \\(\\sqrt[3]{8} = 2\\).", english: false)
+                == "Корень: кубический корень из 8 равно 2.")
+        #expect(Math.spokenText("If \\(x > 1, then", english: true) == "If \\(x > 1, then")
+    }
+
+    @Test func emphasisMayWrapAFormula() {
+        let pieces = TrainingText.emphasisPieces("Корень: *\\(\\sqrt[3]{8} = 2\\)*, а *x*y — нет.")
+        #expect(pieces.map(\.0) == ["Корень: ", "\\(\\sqrt[3]{8} = 2\\)", ", а *x*y — нет."])
+        #expect(pieces.map(\.1) == [false, true, false])
+    }
+
+    @Test func verdictAndWhyNotShowFormulasAsThePlainLine() {
+        let q = TrainingFixture.formulaChoice
+        #expect(TrainingText.verdict(q, chosen: ["A"], english: true) == "Incorrect. The answer is B, 2√2.")
+    }
+}

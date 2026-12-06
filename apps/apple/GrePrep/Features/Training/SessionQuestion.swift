@@ -14,12 +14,10 @@ enum TrainingText {
 
     static let blanks = ["(i)", "(ii)", "(iii)"]
 
-    static func explanation(_ text: String) -> AttributedString {
-        // В договоре курсив обозначен одиночными * вокруг слов. Остальная разметка и математика — текст.
+    /// Выделения разбора: в договоре курсив обозначен одиночными * вокруг слов, а не внутри слова.
+    private static func emphasis(_ text: String) -> [(range: Range<String.Index>, content: String)] {
         let pattern = #/\*([^\s*](?:[^*\n]*[^\s*])?)\*/#
-        var markdown = ""
-        var start = text.startIndex
-        for match in text.matches(of: pattern) {
+        return text.matches(of: pattern).compactMap { match in
             let before =
                 match.range.lowerBound == text.startIndex ? nil : text[text.index(before: match.range.lowerBound)]
             let after = match.range.upperBound == text.endIndex ? nil : text[match.range.upperBound]
@@ -27,10 +25,32 @@ enum TrainingText {
                 ![before, after].contains(where: { character in
                     character.map { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "*" } ?? false
                 })
-            else { continue }
-            markdown += escapedMarkdown(String(text[start..<match.range.lowerBound]))
-            markdown += "*" + escapedMarkdown(String(match.output.1)) + "*"
-            start = match.range.upperBound
+            else { return nil }
+            return (match.range, String(match.output.1))
+        }
+    }
+
+    /// Куски разбора: (текст, выделен ли) — для текста с формулами, где выделение может обнимать формулу.
+    static func emphasisPieces(_ text: String) -> [(String, Bool)] {
+        var out: [(String, Bool)] = []
+        var start = text.startIndex
+        for (range, content) in emphasis(text) {
+            if range.lowerBound > start { out.append((String(text[start..<range.lowerBound]), false)) }
+            out.append((content, true))
+            start = range.upperBound
+        }
+        if start < text.endIndex { out.append((String(text[start...]), false)) }
+        return out
+    }
+
+    static func explanation(_ text: String) -> AttributedString {
+        // В договоре курсив обозначен одиночными * вокруг слов. Остальная разметка и математика — текст.
+        var markdown = ""
+        var start = text.startIndex
+        for (range, content) in emphasis(text) {
+            markdown += escapedMarkdown(String(text[start..<range.lowerBound]))
+            markdown += "*" + escapedMarkdown(content) + "*"
+            start = range.upperBound
         }
         markdown += escapedMarkdown(String(text[start...]))
         do {
@@ -98,8 +118,8 @@ enum TrainingText {
         let words = q.answer.compactMap { id in
             options.first { $0.id == id }.map {
                 q.groups.count > 1
-                    ? AnswerLabels.label($0.text, english: english)
-                    : "\($0.id), \(AnswerLabels.label($0.text, english: english))"
+                    ? AnswerLabels.label(Math.plainText($0.text), english: english)
+                    : "\($0.id), \(AnswerLabels.label(Math.plainText($0.text), english: english))"
             }
         }
         guard words.count > 1 else { return words.joined() }
@@ -136,6 +156,9 @@ struct SessionQuestion: View {
             }
             if question.questionType == .quantitativeComparison {
                 quantities
+            } else if Math.hasMath(question.prompt), !hasBlanks {
+                MathAwareText(text: question.prompt, role: wide ? \.qTextWide : \.qText)
+                    .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("question.prompt")
             } else {
                 Text(prompt(scale: textScale)).gpText(wide ? \.qTextWide : \.qText).fixedSize(
                     horizontal: false, vertical: true
@@ -162,7 +185,7 @@ struct SessionQuestion: View {
                             } label: {
                                 optionRow(option, mark: screen.selection.contains(option.id) ? .selected : .none)
                             }.buttonStyle(PressScaleStyle())
-                                .accessibilityLabel(Text(verbatim: "\(option.id), \(option.text)"))
+                                .accessibilityLabel(Text(verbatim: "\(option.id), \(spoken(option.text))"))
                                 .accessibilityValue(
                                     screen.selection.contains(option.id) ? Text("Выбран") : Text("Не выбран")
                                 )
@@ -185,12 +208,20 @@ struct SessionQuestion: View {
         }
     }
 
+    private var hasBlanks: Bool {
+        TrainingText.promptParts(question).contains { if case .blank = $0 { true } else { false } }
+    }
+
+    /// Варианты и задание Quant — по-английски, как на экзамене: формулы VoiceOver читает английскими словами.
+    private func spoken(_ text: String) -> String { Math.spokenText(text, english: true) }
+
     func prompt(scale: CGFloat) -> AttributedString {
         let chosen = screen.revealed ? question.answer : screen.selection
         var text = AttributedString()
         for part in TrainingText.promptParts(question) {
             guard case let .blank(index) = part else {
-                if case let .text(literal) = part { text.append(AttributedString(literal)) }
+                // Формула в задании с пропусками — строкой без вёрстки, как на вебе и Android.
+                if case let .text(literal) = part { text.append(AttributedString(Math.plainText(literal))) }
                 continue
             }
             let many = question.groups.count > 1
@@ -203,7 +234,7 @@ struct SessionQuestion: View {
             let option =
                 question.groups.indices.contains(index)
                 ? question.groups[index].options.first { chosen.contains($0.id) } : nil
-            var blank = AttributedString(many ? option?.text ?? "_______" : "_______")
+            var blank = AttributedString(many ? option.map { Math.plainText($0.text) } ?? "_______" : "_______")
             blank.foregroundColor = many && option != nil ? Color(screen.revealed ? .right : .text) : Color(.text2)
             text.append(blank)
         }
@@ -213,10 +244,10 @@ struct SessionQuestion: View {
         let chosen = screen.revealed ? question.answer : screen.selection
         return TrainingText.promptParts(question).map { part in
             switch part {
-            case let .text(literal): return literal
+            case let .text(literal): return spoken(literal)
             case let .blank(index):
                 let option = question.groups[index].options.first { chosen.contains($0.id) }
-                return " " + (option?.text ?? String(interface: "Пропуск \(index + 1)")) + " "
+                return " " + (option.map { spoken($0.text) } ?? String(interface: "Пропуск \(index + 1)")) + " "
             }
         }.joined()
     }
@@ -224,7 +255,7 @@ struct SessionQuestion: View {
     private var quantities: some View {
         VStack(spacing: GPSpace.s16) {
             if let condition = question.condition {
-                Text(verbatim: condition).gpText(wide ? \.qTextWide : \.qText).multilineTextAlignment(.center)
+                MathAwareText(text: condition, role: wide ? \.qTextWide : \.qText).multilineTextAlignment(.center)
                     .accessibilityIdentifier("question.condition")
             }
             HStack(alignment: .top, spacing: GPSpace.s12) {
@@ -236,7 +267,7 @@ struct SessionQuestion: View {
     private func quantity(_ label: LocalizedStringKey, value: String) -> some View {
         VStack(spacing: GPSpace.s8) {
             Text(label).gpText(\.meta).foregroundStyle(Color(.text3))
-            Text(verbatim: value).gpMath(\.opt).fixedSize(horizontal: false, vertical: true)
+            MathAwareText(text: value, role: \.opt, serif: true).fixedSize(horizontal: false, vertical: true)
         }.multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(GPSpace.s16)
             .background(Color(.surface), in: RoundedRectangle(cornerRadius: GPRadius.l))
             .accessibilityElement(children: .combine)
@@ -248,7 +279,7 @@ struct SessionQuestion: View {
             Button {
                 onSelect(option.id)
             } label: {
-                Text(verbatim: option.text).gpText(\.opt).fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: Math.plainText(option.text)).gpText(\.opt).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, GPSpace.s14).padding(.vertical, GPSpace.s8)
                     .frame(minHeight: GPSize.tapTarget)
                     .background(
@@ -261,7 +292,7 @@ struct SessionQuestion: View {
                         }
                     }
             }.buttonStyle(PressScaleStyle())
-                .accessibilityLabel("Пропуск \(index + 1), \(option.text)")
+                .accessibilityLabel("Пропуск \(index + 1), \(spoken(option.text))")
                 .accessibilityValue(selected ? Text("Выбран") : Text("Не выбран"))
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .accessibilityIdentifier("option.\(option.id)")
@@ -280,7 +311,7 @@ struct SessionQuestion: View {
                     mark == .selected ? Color(.text) : mark == .correct ? Color(.surface) : Color(.surface2),
                     in: Capsule()
                 )
-            Text(verbatim: option.text).gpText(\.opt).frame(maxWidth: .infinity, alignment: .leading)
+            MathAwareText(text: option.text, role: \.opt).frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
             if mark == .correct || mark == .wrong {
                 ViewThatFits(in: .horizontal) {
@@ -321,7 +352,7 @@ struct SessionQuestion: View {
                     }
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: "\(option.id), \(option.text)"))
+                .accessibilityLabel(Text(verbatim: "\(option.id), \(spoken(option.text))"))
                 .accessibilityValue(
                     Text(
                         verbatim: [
@@ -331,9 +362,9 @@ struct SessionQuestion: View {
             }
             let rest = group.options.filter { !question.answer.contains($0.id) && !screen.selection.contains($0.id) }
             if !rest.isEmpty {
-                Text(verbatim: rest.map { "\($0.id) \($0.text)" }.joined(separator: "   "))
-                    .gpText(\.meta).foregroundStyle(Color(.text3)).padding(.horizontal, GPSpace.s12)
-                    .accessibilityLabel("Остальные варианты: \(rest.map(\.text).joined(separator: ", "))")
+                MathAwareText(text: rest.map { "\($0.id) \($0.text)" }.joined(separator: "   "), role: \.meta)
+                    .foregroundStyle(Color(.text3)).padding(.horizontal, GPSpace.s12)
+                    .accessibilityLabel("Остальные варианты: \(rest.map { spoken($0.text) }.joined(separator: ", "))")
             }
         }
     }
@@ -360,8 +391,10 @@ struct SessionExplanation: View {
                 Text(verbatim: TrainingText.verdict(q, chosen: chosen, english: english)).gpText(\.answer)
                     .fontWeight(.semibold).accessibilityAddTraits(.isHeader).accessibilityIdentifier(
                         "explanation.verdict")
-                rich(english ? q.explanation.solution.en : q.explanation.solution.ru).gpText(\.explainBody)
-                    .fixedSize(horizontal: false, vertical: true)
+                MathAwareText(
+                    text: english ? q.explanation.solution.en : q.explanation.solution.ru, role: \.explainBody,
+                    english: english, marks: true
+                ).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("explanation.solution")
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: GPSpace.s8) { controls(wrongAvailable: !wrong.isEmpty) }
@@ -369,8 +402,10 @@ struct SessionExplanation: View {
                 }
                 if model.whyNotOpen {
                     ForEach(wrong, id: \.optionId) { explanation in
-                        rich(english ? explanation.text.en : explanation.text.ru).gpText(\.explainBody)
-                            .fixedSize(horizontal: false, vertical: true)
+                        MathAwareText(
+                            text: english ? explanation.text.en : explanation.text.ru, role: \.explainBody,
+                            english: english, marks: true
+                        ).fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(GPSpace.s16)
                             .background(Color(.surface), in: RoundedRectangle(cornerRadius: GPRadius.l))
                             .accessibilityIdentifier("explanation.whyNot")
@@ -390,7 +425,8 @@ struct SessionExplanation: View {
         if wrongAvailable {
             let words = AnswerLabels.list(
                 screen.question.groups.flatMap(\.options)
-                    .filter { screen.selection.contains($0.id) && !screen.question.answer.contains($0.id) }.map(\.text),
+                    .filter { screen.selection.contains($0.id) && !screen.question.answer.contains($0.id) }
+                    .map { Math.plainText($0.text) },
                 english: english)
             Button {
                 model.whyNotOpen.toggle()
@@ -408,10 +444,5 @@ struct SessionExplanation: View {
             Text(verbatim: "RU").tag(false)
             Text(verbatim: "EN").tag(true)
         }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("explanation.language")
-    }
-
-    private func rich(_ text: String) -> Text {
-        // Разметка договора ограничена курсивом; пользовательский HTML сюда не попадает.
-        Text(TrainingText.explanation(text))
     }
 }

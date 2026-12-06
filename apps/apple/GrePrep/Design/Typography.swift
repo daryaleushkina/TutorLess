@@ -20,7 +20,10 @@ enum Fonts {
     }
 
     static func register() {
-        for name in ["Onest-Variable", "IBMPlexMono-Regular", "SourceSerif4-Variable", googleMediumName] {
+        // Курсив Source Serif — переменные в формулах (#23): у переменного файла шрифта только прямые начертания.
+        for name in [
+            "Onest-Variable", "IBMPlexMono-Regular", "SourceSerif4-Variable", "SourceSerif4-Italic", googleMediumName,
+        ] {
             guard let url = Bundle.main.url(forResource: name, withExtension: "ttf") else {
                 reportFailure("В наборе приложения нет \(name).ttf")
                 continue
@@ -68,7 +71,7 @@ extension Font {
 }
 
 /// Роль разрешается в окружении: экраны не выбирают тему и не хранят светлый вес цифр.
-private struct GPTextRoleModifier: ViewModifier {
+struct GPTextRoleModifier: ViewModifier {
     let role: KeyPath<GPType, GPTextStyle>
     var math = false
     @Environment(\.gpType) private var type

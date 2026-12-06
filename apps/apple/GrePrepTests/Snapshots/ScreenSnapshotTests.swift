@@ -356,6 +356,17 @@ struct ScreenSnapshotTests {
         }
     }
 
+    @Test("формулы Quant: сравнение, его разбор и выбор ответа")
+    func trainingFormulas() async throws {
+        let comparison = try await sessionModel(TrainingFixture.formulaComparison)
+        await assertSession(comparison, name: "training-formula-qc")
+        comparison.select("A")
+        comparison.check()
+        await assertSession(comparison, name: "training-formula-qc-review")
+        let choice = try await sessionModel(TrainingFixture.formulaChoice)
+        await assertSession(choice, name: "training-formula-choice")
+    }
+
     @Test("разбор: неверно, раскрыт, EN, верно, «Не знаю»")
     func trainingExplanation() async throws {
         let q = TrainingFixture.sample(.textCompletion)
