@@ -104,7 +104,7 @@ class Parser {
     }
     if (/[A-Za-z]/.test(ch)) { this.pos++; return [{ k: 'id', t: ch }]; }
     if (ch === '\\') return this.command(single);
-    if (ch in ASCII_OPS) { this.pos++; return [{ k: 'op', t: ASCII_OPS[ch]! }]; }
+    if (Object.hasOwn(ASCII_OPS, ch)) { this.pos++; return [{ k: 'op', t: ASCII_OPS[ch]! }]; }
     if (UNICODE_OPS.has(ch)) { this.pos++; return [{ k: 'op', t: ch }]; }
     if (UNICODE_IDS.has(ch)) { this.pos++; return [{ k: 'id', t: ch }]; }
     throw new MathError(`unsupported character "${ch}"`);
@@ -133,8 +133,9 @@ class Parser {
     if (single && (SPACING.has(name) || IGNORED.has(name))) throw new MathError(`"\\${name}" is not an argument`);
     if (SPACING.has(name)) return [];
     if (IGNORED.has(name)) return [];
-    if (name in COMMAND_OPS) return [{ k: 'op', t: COMMAND_OPS[name]! }];
-    if (name in COMMAND_IDS) return [{ k: 'id', t: COMMAND_IDS[name]! }];
+    // Только свои ключи: «in» нашёл бы унаследованные constructor и toString.
+    if (Object.hasOwn(COMMAND_OPS, name)) return [{ k: 'op', t: COMMAND_OPS[name]! }];
+    if (Object.hasOwn(COMMAND_IDS, name)) return [{ k: 'id', t: COMMAND_IDS[name]! }];
     throw new MathError(`unknown command "\\${name}"`);
   }
 
@@ -265,7 +266,7 @@ function isUnary(items: MathNode[], index: number): boolean {
 
 function mapped(value: string, table: Record<string, string>): string | undefined {
   const chars = [...value.replace(/\s/g, '')];
-  return chars.every((c) => c in table) ? chars.map((c) => table[c]).join('') : undefined;
+  return chars.every((c) => Object.hasOwn(table, c)) ? chars.map((c) => table[c]).join('') : undefined;
 }
 
 function group(node: MathNode): string {
@@ -368,14 +369,14 @@ function speechOf(node: MathNode, w: Record<string, string>): Token[] {
   const closing = (key: string): Token[] => [comma, word(key), comma];
   switch (node.k) {
     case 'num': return [{ t: node.t, kind: 'word' }];
-    case 'id': return [{ t: w[node.t] ?? node.t, kind: 'id' }];
+    case 'id': return [{ t: Object.hasOwn(w, node.t) ? w[node.t]! : node.t, kind: 'id' }];
     case 'text': return node.t.trim() ? [{ t: node.t.trim(), kind: 'word' }] : [];
     case 'op':
       if ('([{'.includes(node.t)) return [{ t: node.t, kind: 'open' }];
       if (')]}'.includes(node.t)) return [{ t: node.t, kind: 'close' }];
       if (node.t === ',' || node.t === ';') return [{ t: node.t, kind: 'comma' }];
       if (node.t === ':' || node.t === '.') return [{ t: node.t, kind: 'glue' }];
-      return [{ t: w[node.t] ?? node.t, kind: 'word' }];
+      return [{ t: Object.hasOwn(w, node.t) ? w[node.t]! : node.t, kind: 'word' }];
     case 'row': return node.c.flatMap((item, index) => {
       // Простой модуль, после которого формула продолжается, тоже закрывается вслух: иначе «модуль x y» — это и |x|·y,
       // и |xy|.
