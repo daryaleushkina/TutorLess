@@ -177,10 +177,15 @@ func ShareContentLock(ctx context.Context, q *db.Queries) error {
 	return nil
 }
 
-// Result — что сделал импорт.
+// Result — что сделал импорт; точный повтор — все счётчики 0.
 type Result struct {
-	// Changed — сколько заданий добавлено или изменено; точный повтор — 0.
+	// Changed — сколько заданий добавлено или изменено.
 	Changed int64
+	// Topics — сколько тем добавлено, переименовано или передвинуто.
+	Topics int64
+	// Materials — сколько общих текстов и рисунков добавлено или изменено: правка текста меняет все задания на
+	// нём, а Changed её не видит.
+	Materials int64
 	// KeptTopics — темы, которые черновой импорт оставил как в базе: в пакете у них другое название или место,
 	// а их задания люди уже видят. Переименовать — одобренным импортом после проверки на стенде.
 	KeptTopics []string
@@ -199,6 +204,10 @@ type Result struct {
 //   - В обоих режимах задание из тренировок и материалы под ним не меняются никогда: ответы проверены по
 //     прежнему ключу. Исправление — новым заданием с новым id, старое снимается (RetireByID).
 //   - Статус только повышается из draft в approved: approved и retired остаются. Тема не меняет раздел и экзамен.
+//
+// Импорт держит исключительную блокировку содержимого всю транзакцию, и старт тренировки ждёт его не дольше
+// своего срока (service.dbTimeout, 5 с). Замер 07.12.2026 на локальном Postgres: пакет из 500 заданий целиком,
+// с разбором файла, — 0,4 с, из 2000 — 1,3 с; пакеты у нас — 100–500 заданий.
 func Apply(ctx context.Context, pool *pgxpool.Pool, s Set, status string) (Result, error) {
 	if status != "draft" && status != "approved" {
 		return Result{}, errors.New("status must be draft or approved")
@@ -218,19 +227,25 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, s Set, status string) (Resul
 			im.pack[item.ID] = true
 		}
 		for _, t := range s.Topics {
-			if err := im.topic(ctx, t); err != nil {
+			n, err := im.topic(ctx, t)
+			if err != nil {
 				return err
 			}
+			res.Topics += n
 		}
 		for _, p := range s.Passages {
-			if err := im.passage(ctx, p); err != nil {
+			n, err := im.passage(ctx, p)
+			if err != nil {
 				return err
 			}
+			res.Materials += n
 		}
 		for _, f := range s.Figures {
-			if err := im.figure(ctx, f); err != nil {
+			n, err := im.figure(ctx, f)
+			if err != nil {
 				return err
 			}
+			res.Materials += n
 		}
 		for _, item := range s.Questions {
 			n, err := im.question(ctx, item)
@@ -260,38 +275,39 @@ type importer struct {
 // againOnStage — что делать с правкой, которую нельзя загрузить черновиком.
 const againOnStage = "review the pack on stage and import it with --status approved"
 
-func (im *importer) topic(ctx context.Context, t Topic) error {
+// topic записывает тему и возвращает 1, если добавила или изменила её.
+func (im *importer) topic(ctx context.Context, t Topic) (int64, error) {
 	cur, err := im.q.GetTopic(ctx, t.ID)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
-		return fmt.Errorf("read topic %s: %w", t.ID, err)
+		return 0, fmt.Errorf("read topic %s: %w", t.ID, err)
 	case cur.ExamID != t.Exam || cur.Section != t.Section:
-		return moved(cur, t, "the pack")
+		return 0, moved(cur, t, "the pack")
 	case cur.TitleRu == t.Title.Ru && cur.TitleEn == t.Title.En && cur.Position == t.Position:
-		return nil
+		return 0, nil
 	// В одобренном импорте тема переименовывается, даже если у неё есть одобренные задания не из пакета: темы
 	// общие для всех пакетов, их названия Даша видит и проверяет на стенде вместе с пакетом, а запрет требовал
 	// бы класть в каждый пакет все задания темы.
 	case im.status == "draft":
 		shown, err := im.q.TopicHasShownQuestions(ctx, t.ID)
 		if err != nil {
-			return fmt.Errorf("read questions of topic %s: %w", t.ID, err)
+			return 0, fmt.Errorf("read questions of topic %s: %w", t.ID, err)
 		}
 		if shown {
 			// Не отказ: старый пакет со старым названием темы должен ложиться черновиком, а видимое он и так
 			// не меняет. Тема остаётся как в базе, команда предупреждает (KeptTopics).
 			im.kept = append(im.kept, t.ID)
-			return nil
+			return 0, nil
 		}
 	}
 	err = im.q.UpsertTopic(ctx, db.UpsertTopicParams{
 		ID: t.ID, ExamID: t.Exam, Section: t.Section, TitleRu: t.Title.Ru, TitleEn: t.Title.En, Position: t.Position,
 	})
 	if err != nil {
-		return fmt.Errorf("write topic %s: %w", t.ID, err)
+		return 0, fmt.Errorf("write topic %s: %w", t.ID, err)
 	}
-	return nil
+	return 1, nil
 }
 
 // moved — отказ записать тему в другой раздел или экзамен: её задания, уже лежащие в базе, собрались бы в
@@ -300,44 +316,48 @@ func moved(cur db.Topic, t Topic, who string) error {
 	return fmt.Errorf("topic %s is in %s %s, %s puts it in %s %s: a topic never changes its section", t.ID, cur.ExamID, cur.Section, who, t.Exam, t.Section)
 }
 
-func (im *importer) passage(ctx context.Context, p training.Passage) error {
+// passage записывает общий текст и возвращает 1, если добавил или изменил его.
+func (im *importer) passage(ctx context.Context, p training.Passage) (int64, error) {
 	body, err := json.Marshal(p)
 	if err != nil {
-		return fmt.Errorf("encode passage %s: %w", p.ID, err)
+		return 0, fmt.Errorf("encode passage %s: %w", p.ID, err)
 	}
-	n, err := im.q.UpdatePassageIfChanged(ctx, db.UpdatePassageIfChangedParams{ID: p.ID, Body: body})
+	updated, err := im.q.UpdatePassageIfChanged(ctx, db.UpdatePassageIfChangedParams{ID: p.ID, Body: body})
 	if err != nil {
-		return fmt.Errorf("update passage %s: %w", p.ID, err)
+		return 0, fmt.Errorf("update passage %s: %w", p.ID, err)
 	}
-	if n > 0 {
+	if updated > 0 {
 		if err := im.edited(ctx, "passage", p.ID, db.MaterialQuestionsParams{PassageID: &p.ID}); err != nil {
-			return err
+			return 0, err
 		}
 	}
-	if err := im.q.InsertPassageIfMissing(ctx, db.InsertPassageIfMissingParams{ID: p.ID, Body: body}); err != nil {
-		return fmt.Errorf("insert passage %s: %w", p.ID, err)
+	inserted, err := im.q.InsertPassageIfMissing(ctx, db.InsertPassageIfMissingParams{ID: p.ID, Body: body})
+	if err != nil {
+		return 0, fmt.Errorf("insert passage %s: %w", p.ID, err)
 	}
-	return nil
+	return updated + inserted, nil
 }
 
-func (im *importer) figure(ctx context.Context, f training.Figure) error {
+// figure записывает рисунок и возвращает 1, если добавил или изменил его.
+func (im *importer) figure(ctx context.Context, f training.Figure) (int64, error) {
 	body, err := json.Marshal(f)
 	if err != nil {
-		return fmt.Errorf("encode figure %s: %w", f.ID, err)
+		return 0, fmt.Errorf("encode figure %s: %w", f.ID, err)
 	}
-	n, err := im.q.UpdateFigureIfChanged(ctx, db.UpdateFigureIfChangedParams{ID: f.ID, Body: body})
+	updated, err := im.q.UpdateFigureIfChanged(ctx, db.UpdateFigureIfChangedParams{ID: f.ID, Body: body})
 	if err != nil {
-		return fmt.Errorf("update figure %s: %w", f.ID, err)
+		return 0, fmt.Errorf("update figure %s: %w", f.ID, err)
 	}
-	if n > 0 {
+	if updated > 0 {
 		if err := im.edited(ctx, "figure", f.ID, db.MaterialQuestionsParams{FigureID: &f.ID}); err != nil {
-			return err
+			return 0, err
 		}
 	}
-	if err := im.q.InsertFigureIfMissing(ctx, db.InsertFigureIfMissingParams{ID: f.ID, Body: body}); err != nil {
-		return fmt.Errorf("insert figure %s: %w", f.ID, err)
+	inserted, err := im.q.InsertFigureIfMissing(ctx, db.InsertFigureIfMissingParams{ID: f.ID, Body: body})
+	if err != nil {
+		return 0, fmt.Errorf("insert figure %s: %w", f.ID, err)
 	}
-	return nil
+	return updated + inserted, nil
 }
 
 // edited решает, можно ли оставить правку общего текста или рисунка: отказ откатит её вместе со всем пакетом.
@@ -351,6 +371,9 @@ func (im *importer) edited(ctx context.Context, kind, id string, on db.MaterialQ
 		case r.Used:
 			return fmt.Errorf("%s %s changed, but question %s on it is already used in trainings: give the corrected %s a new id and retire the questions on the old one", kind, id, r.ID, kind)
 		case r.Status == "draft":
+		// Снятое и ни разу не выданное задание не видит никто, и импорт его не вернёт: статус retired остаётся.
+		// Так исправленный текст ложится вместе с новой версией задания, а старая, снятая до выдачи, не мешает.
+		case r.Status == "retired":
 		case im.status == "draft":
 			return fmt.Errorf("%s %s changed, but %s question %s uses it: %s", kind, id, r.Status, r.ID, againOnStage)
 		case !im.pack[r.ID]:

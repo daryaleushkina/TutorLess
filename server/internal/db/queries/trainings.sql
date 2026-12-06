@@ -221,13 +221,13 @@ SELECT (COALESCE(EXISTS (
 -- name: UpdatePassageIfChanged :execrows
 UPDATE question_passages SET body = $2 WHERE id = $1 AND body IS DISTINCT FROM $2::jsonb;
 
--- name: InsertPassageIfMissing :exec
+-- name: InsertPassageIfMissing :execrows
 INSERT INTO question_passages(id, body) VALUES($1, $2) ON CONFLICT(id) DO NOTHING;
 
 -- name: UpdateFigureIfChanged :execrows
 UPDATE question_figures SET body = $2 WHERE id = $1 AND body IS DISTINCT FROM $2::jsonb;
 
--- name: InsertFigureIfMissing :exec
+-- name: InsertFigureIfMissing :execrows
 INSERT INTO question_figures(id, body) VALUES($1, $2) ON CONFLICT(id) DO NOTHING;
 
 -- name: UpsertPassage :exec

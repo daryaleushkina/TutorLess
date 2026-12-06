@@ -174,7 +174,7 @@ func newImport(t *testing.T) importerTest {
 	return importerTest{t: t, pool: testdb.New(t)}
 }
 
-func (it importerTest) apply(set Set, status string, want int64) {
+func (it importerTest) apply(set Set, status string, want int64) Result {
 	it.t.Helper()
 	res, err := Apply(context.Background(), it.pool, set, status)
 	if err != nil {
@@ -183,6 +183,7 @@ func (it importerTest) apply(set Set, status string, want int64) {
 	if res.Changed != want {
 		it.t.Fatalf("%s: changed %d, want %d", status, res.Changed, want)
 	}
+	return res
 }
 
 func (it importerTest) refused(set Set, status, want string) {
@@ -285,9 +286,14 @@ func TestApplyMaterials(t *testing.T) {
 		return set
 	}
 
-	it.apply(parsed(t), "draft", 4)
+	// Счётчики тем и материалов: правка общего текста меняет задания на нём, хотя сами задания те же.
+	if res := it.apply(parsed(t), "draft", 4); res.Topics != 4 || res.Materials != 2 {
+		t.Fatalf("first import: %+v, want 4 topics and 2 materials", res)
+	}
 	// Под черновиком текст правится и черновым импортом.
-	it.apply(editPassage(parsed(t)), "draft", 0)
+	if res := it.apply(editPassage(parsed(t)), "draft", 0); res.Topics != 0 || res.Materials != 1 {
+		t.Fatalf("edited passage: %+v, want only 1 material", res)
+	}
 	if got := read(t, it.pool, `SELECT body->'paragraphs'->0->'sentences'->0->>'text' FROM question_passages`); !strings.HasSuffix(got, " Edited.") {
 		t.Fatalf("passage under a draft not updated: %s", got)
 	}
@@ -296,7 +302,9 @@ func TestApplyMaterials(t *testing.T) {
 	spare := parsed(t).Passages[0]
 	spare.ID = "fixture-spare"
 	withExtra.Passages = append(withExtra.Passages, spare)
-	it.apply(withExtra, "draft", 0)
+	if res := it.apply(withExtra, "draft", 0); res.Materials != 2 {
+		t.Fatalf("spare passage and the passage back: %+v, want 2 materials", res)
+	}
 	if got := read(t, it.pool, `SELECT string_agg(id, ',' ORDER BY id) FROM question_passages`); got != "fixture-library-hours,fixture-spare" {
 		t.Fatalf("passages: %s", got)
 	}
@@ -310,8 +318,18 @@ func TestApplyMaterials(t *testing.T) {
 	without := editPassage(parsed(t))
 	without.Questions = slices.Delete(without.Questions, 1, 2)
 	it.refused(without, "approved", "approved question "+passageQuestion+" on it is not in this pack")
+	// Снятое до выдачи задание не видит никто, и импорт его не вернёт: текст под ним правится и без него в
+	// пакете, и черновиком — так исправленный текст ложится вместе с новой версией задания.
 	it.exec(`UPDATE questions SET status = 'retired' WHERE id = $1`, passageQuestion)
-	it.refused(without, "approved", "retired question "+passageQuestion+" on it is not in this pack")
+	if res := it.apply(without, "draft", 0); res.Materials != 1 {
+		t.Fatalf("passage under a retired question: %+v", res)
+	}
+	if got := read(t, it.pool, `SELECT body->'paragraphs'->0->'sentences'->0->>'text' FROM question_passages WHERE id = 'fixture-library-hours'`); !strings.HasSuffix(got, " Edited.") {
+		t.Fatalf("passage under a retired question not updated: %s", got)
+	}
+	if res := it.apply(without, "approved", 0); res.Materials != 0 || res.Topics != 0 {
+		t.Fatalf("repeat: %+v", res)
+	}
 
 	// Стенд: правка вместе с заданием проходит, статусы те же.
 	it.apply(editFigure(parsed(t)), "approved", 0)
@@ -334,14 +352,18 @@ func TestApplyTopics(t *testing.T) {
 		set.Topics = append(set.Topics, Topic{ID: "fixture-spare", Exam: "gre", Section: "verbal", Title: training.Text{Ru: "Запасная", En: "Spare"}, Position: 99})
 		return set
 	}
-	it.apply(pack(), "draft", 4)
+	if res := it.apply(pack(), "draft", 4); res.Topics != 5 {
+		t.Fatalf("unused topic not counted: %+v", res)
+	}
 	if got := read(t, it.pool, `SELECT count(*)::text FROM topics`); got != "5" {
 		t.Fatalf("unused topic not inserted: %s", got)
 	}
 	// Тема только с черновиками переименовывается и черновым импортом.
 	renamed := pack()
 	renamed.Topics[0].Title.Ru += " (черновик)"
-	it.apply(renamed, "draft", 0)
+	if res := it.apply(renamed, "draft", 0); res.Topics != 1 || res.Materials != 0 {
+		t.Fatalf("renamed draft topic: %+v", res)
+	}
 	if got := read(t, it.pool, `SELECT title_ru FROM topics WHERE id = 'fixture-contrast-signals'`); got != renamed.Topics[0].Title.Ru {
 		t.Fatalf("draft topic not renamed: %s", got)
 	}
@@ -358,7 +380,7 @@ func TestApplyTopics(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Equal(res.KeptTopics, []string{"fixture-contrast-signals"}) || res.Changed != 0 {
+		if !slices.Equal(res.KeptTopics, []string{"fixture-contrast-signals"}) || res.Changed != 0 || res.Topics != 0 {
 			t.Fatalf("draft import of a renamed live topic: %+v", res)
 		}
 		if read(t, it.pool, topics) != before {
@@ -446,6 +468,8 @@ func TestApplyUsedInTrainings(t *testing.T) {
 	if got := statuses(t, it.pool); got != "approved,retired,approved,approved,approved" {
 		t.Fatalf("after the new version: %s", got)
 	}
+	// Снятое, но выданное задание держит свой текст: прошлые тренировки показывают его.
+	it.refused(passage, "approved", "passage fixture-library-hours changed, but question "+used.String()+" on it is already used in trainings")
 }
 
 // У ввода числа ключ — numericAnswer, поле answer в файле можно не писать: в базе это пустой массив.

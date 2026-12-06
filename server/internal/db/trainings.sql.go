@@ -327,7 +327,7 @@ func (q *Queries) ImportQuestion(ctx context.Context, arg ImportQuestionParams) 
 	return result.RowsAffected(), nil
 }
 
-const insertFigureIfMissing = `-- name: InsertFigureIfMissing :exec
+const insertFigureIfMissing = `-- name: InsertFigureIfMissing :execrows
 INSERT INTO question_figures(id, body) VALUES($1, $2) ON CONFLICT(id) DO NOTHING
 `
 
@@ -336,12 +336,15 @@ type InsertFigureIfMissingParams struct {
 	Body []byte
 }
 
-func (q *Queries) InsertFigureIfMissing(ctx context.Context, arg InsertFigureIfMissingParams) error {
-	_, err := q.db.Exec(ctx, insertFigureIfMissing, arg.ID, arg.Body)
-	return err
+func (q *Queries) InsertFigureIfMissing(ctx context.Context, arg InsertFigureIfMissingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertFigureIfMissing, arg.ID, arg.Body)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const insertPassageIfMissing = `-- name: InsertPassageIfMissing :exec
+const insertPassageIfMissing = `-- name: InsertPassageIfMissing :execrows
 INSERT INTO question_passages(id, body) VALUES($1, $2) ON CONFLICT(id) DO NOTHING
 `
 
@@ -350,9 +353,12 @@ type InsertPassageIfMissingParams struct {
 	Body []byte
 }
 
-func (q *Queries) InsertPassageIfMissing(ctx context.Context, arg InsertPassageIfMissingParams) error {
-	_, err := q.db.Exec(ctx, insertPassageIfMissing, arg.ID, arg.Body)
-	return err
+func (q *Queries) InsertPassageIfMissing(ctx context.Context, arg InsertPassageIfMissingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertPassageIfMissing, arg.ID, arg.Body)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const insertQuestionReport = `-- name: InsertQuestionReport :execrows

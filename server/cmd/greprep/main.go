@@ -184,7 +184,9 @@ func importQuestions(ctx context.Context, log *slog.Logger, cfg config.Config, a
 	for _, id := range res.KeptTopics {
 		log.Warn("topic kept", slog.String("topic", id), slog.String("reason", "people see its questions; a renamed or moved topic goes in with --status approved after review on stage"))
 	}
-	log.Info("question import", slog.Int("topics", len(set.Topics)), slog.Int("questions", len(set.Questions)), slog.Int64("changed", res.Changed), slog.String("status", *status))
+	log.Info("question import", slog.Int("topics", len(set.Topics)), slog.Int("questions", len(set.Questions)),
+		slog.Int64("changed", res.Changed), slog.Int64("topics_changed", res.Topics), slog.Int64("materials_changed", res.Materials),
+		slog.String("status", *status))
 	return nil
 }
 

@@ -211,6 +211,10 @@ func TestImportQuestionsTopics(t *testing.T) {
 	if err := importQuestions(ctx, log, cfg, []string{"--status", "approved", "--file", "-"}, encode()); err != nil {
 		t.Fatal(err)
 	}
+	// Журнал считает отдельно задания, темы и материалы: правка одного текста — не «changed: 0».
+	if !strings.Contains(logs.String(), `"changed":4,"topics_changed":4,"materials_changed":2,"status":"approved"`) {
+		t.Fatalf("import log: %s", logs.String())
+	}
 	title, _ := topic["title"].(map[string]any)
 	title["en"] = "Renamed"
 	if err := importQuestions(ctx, log, cfg, []string{"--file", "-"}, encode()); err != nil {
