@@ -419,6 +419,11 @@ final class AppFlowTests: XCTestCase {
             for element in all.allElementsBoundByIndex where element.value as? String == "1" {
                 if !topics.contains(String(element.identifier.dropFirst(prefix.count))) { element.tap() }
             }
+            // Иначе сессия молча взяла бы задание другой темы, и сценарий упал бы с непонятной причиной.
+            for element in all.allElementsBoundByIndex {
+                let wanted = topics.contains(String(element.identifier.dropFirst(prefix.count)))
+                XCTAssertEqual(element.value as? String, wanted ? "1" : "0", element.identifier)
+            }
         } else {
             // Контраст: в открытом наборе все ответы — A, у двух пропусков — A и D.
             app.switches[threeBlanks ? "builder.topic.contrast-signals" : "builder.topic.similarity-signals"].tap()
@@ -463,7 +468,10 @@ final class AppFlowTests: XCTestCase {
         if !solution.isHittable { app.swipeUp() }
         try capture("formula-explanation")
         app.segmentedControls["explanation.language"].buttons["EN"].tap()
-        XCTAssertTrue(solution.label.contains("With x equals 0.25: x squared equals 0.0625"), solution.label)
+        let english = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label CONTAINS %@", "With x equals 0.25: x squared equals 0.0625"),
+            object: solution)
+        XCTAssertEqual(XCTWaiter.wait(for: [english], timeout: 5), .completed, solution.label)
     }
 
     private func choose(_ app: XCUIApplication, correct: Bool) {

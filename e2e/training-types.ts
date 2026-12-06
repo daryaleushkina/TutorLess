@@ -92,7 +92,7 @@ export async function newTypesSession(page: Page, [type, section]: typeof NEW_TY
         await expect(page.getByLabel(`Вопрос 1 из ${session.items.length}`, { exact: true })).toBeVisible();
         if (type === 'numeric_entry') await expect(page.getByRole('textbox').first()).not.toHaveValue('');
         else if (type === 'select_in_passage') await expect(page.getByRole('button', { name: item.question.passage!.paragraphs.flatMap((p) => p.sentences).find((s) => item.question.answer.includes(s.id))!.text, exact: true })).toHaveAttribute('aria-pressed', 'true');
-        else await expect(page.getByRole(item.question.selectCount === 1 ? 'radio' : 'checkbox', { name: item.question.groups[0]!.options.find((o) => item.question.answer.includes(o.id))!.text, exact: true })).toHaveAttribute('aria-checked', 'true');
+        else await expect(page.getByRole(item.question.selectCount === 1 ? 'radio' : 'checkbox', { name: optionName(item.question.groups[0]!.options.find((o) => item.question.answer.includes(o.id))!.text), exact: true })).toHaveAttribute('aria-checked', 'true');
       }
       expect(delivered.size).toBe(0); await page.context().setOffline(true);
     }
@@ -300,8 +300,8 @@ export async function newTypesScreens(page: Page) {
     if (type === 'multiple_choice_multi') {
       const correct = q.groups[0]!.options.find((o) => q.answer.includes(o.id))!;
       const wrong = q.groups[0]!.options.find((o) => !q.answer.includes(o.id))!;
-      await page.getByRole('checkbox', { name: correct.text, exact: true }).click();
-      await page.getByRole('checkbox', { name: wrong.text, exact: true }).click();
+      await page.getByRole('checkbox', { name: optionName(correct.text), exact: true }).click();
+      await page.getByRole('checkbox', { name: optionName(wrong.text), exact: true }).click();
     } else if (type === 'select_in_passage') {
       const wrong = q.passage!.paragraphs.flatMap((p) => p.sentences).find((s) => !q.answer.includes(s.id))!;
       await page.getByRole('button', { name: wrong.text, exact: true }).click();

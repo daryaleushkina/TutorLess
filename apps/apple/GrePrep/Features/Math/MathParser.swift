@@ -57,8 +57,11 @@ private let ignored: Set<String> = ["left", "right"]
 
 // Группы тысяч — «1,000», «2,500,000»: без ведущего нуля и ровно по три цифры. «(0,100)» и «(1, 250)» — пары чисел.
 // Дробная часть — «3.25» или русская «0{,}25», как в TeX (решение Даши 07.12.2026); за «{,}» — цифры или период
-// «0{,}\overline{3}». В дереве запятая уже без скобок.
+// «0{,}\overline{3}». В дереве число хранит запись как есть: «2{,}125» не спутать с тысячами «2,125».
 // Цифры — только ASCII: \d в Swift ловит и арабские, и деванагари.
+/// Число на экране, в строке и в озвучке: дробная запятая «0{,}25» показывается как «0,25».
+func numberText(_ t: String) -> String { t.replacing("{,}", with: ",") }
+
 private func numberPrefix(_ text: String) -> Substring? {
     // Многострочный литерал — расширенный режим: пробелы и переводы строк в нём не значат ничего.
     let number =
@@ -166,7 +169,7 @@ private struct Parser {
             guard let match = numberPrefix(rest) else { throw MathError(message: "bad number") }
             let value = String(match)
             pos += value.unicodeScalars.count
-            return [.leaf("num", value.replacing("{,}", with: ","))]
+            return [.leaf("num", value)]
         }
         if isLatin(ch) {
             pos += 1

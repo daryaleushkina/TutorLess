@@ -189,7 +189,7 @@ func (p *mathParser) atom(single bool) ([]MathNode, error) {
 		}
 		start := p.pos
 		p.scanNumber()
-		return []MathNode{{K: "num", T: strings.ReplaceAll(string(p.src[start:p.pos]), "{,}", ",")}}, nil
+		return []MathNode{{K: "num", T: string(p.src[start:p.pos])}}, nil
 	}
 	if isLatinLetter(ch) {
 		p.pos++
@@ -216,7 +216,8 @@ func (p *mathParser) atom(single bool) ([]MathNode, error) {
 // scanNumber — число как в общих примерах: группы тысяч «1,000» и «2,500,000» — без ведущего нуля и ровно по три
 // цифры; «(0,100)» и «(1, 250)» — пары чисел. Дальше — необязательная дробная часть: «3.25» или русская «0{,}25»,
 // как в TeX (решение Даши 07.12.2026: десятичная запятая в русских разборах — внутри формулы). Голая запятая занята
-// тысячами, поэтому дробная запятая пишется в скобках; за ней — цифры или период «0{,}\overline{3}».
+// тысячами, поэтому дробная запятая пишется в скобках; за ней — цифры или период «0{,}\overline{3}». В дереве число
+// хранит запись как есть: «2{,}125» не спутать с тысячами «2,125», а показывают его клиенты как «2,125».
 func (p *mathParser) scanNumber() {
 	n := len(p.src)
 	digitsEnd := func(i int) int {

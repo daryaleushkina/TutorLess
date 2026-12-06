@@ -36,6 +36,7 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#48](https://github.com/daryaleushkina/TutorLess/issues/48) Android-гейт возвращает в src/test/snapshots 102 старых снимка удалённых тестов
 - [#53](https://github.com/daryaleushkina/TutorLess/issues/53) e2e: screenshot tolerance 0.2% lets small text changes pass (training-b-number lacks the new "meters" unit)
 - [#56](https://github.com/daryaleushkina/TutorLess/issues/56) Веб: тест «Прогресс — нет сети — своё состояние и повтор» нестабилен на раннере GitHub
+- [#57](https://github.com/daryaleushkina/TutorLess/issues/57) Гейт на ненулевом E2E_SLOT падает: тест «слот 0 сохраняет прежние адреса» читает E2E_SLOT из окружения
 
 ## Без метки
 
@@ -52,3 +53,4 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#51](https://github.com/daryaleushkina/TutorLess/issues/51) Android: the numeric key in the review keeps a dot and trailing zeros in Russian ($22.50 vs $22,5 on web)
 - [#54](https://github.com/daryaleushkina/TutorLess/issues/54) Formulas: exponents over tall bases and stretchy parentheses
 - [#55](https://github.com/daryaleushkina/TutorLess/issues/55) Android: a paragraph with a fraction loses its designed line spacing
+- [#58](https://github.com/daryaleushkina/TutorLess/issues/58) Формулы: период десятичной дроби озвучивается как список («0, 3 в периоде»)

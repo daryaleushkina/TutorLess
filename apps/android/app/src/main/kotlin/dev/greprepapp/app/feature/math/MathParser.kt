@@ -91,9 +91,12 @@ private val COMMAND_IDS = mapOf("pi" to "π", "theta" to "θ", "alpha" to "α", 
 private val SPACING = setOf(",", ";", ":", "!", "quad", "qquad")
 private val IGNORED = setOf("left", "right")
 
+/** Число на экране, в строке и в озвучке: дробная запятая «0{,}25» показывается как «0,25». */
+internal fun numberText(t: String): String = t.replace("{,}", ",")
+
 // Группы тысяч — «1,000», «2,500,000»: без ведущего нуля и ровно по три цифры. «(0,100)» и «(1, 250)» — пары чисел.
 // Дробная часть — «3.25» или русская «0{,}25», как в TeX (решение Даши 07.12.2026); за «{,}» — цифры или период
-// «0{,}\overline{3}». В дереве запятая уже без скобок.
+// «0{,}\overline{3}». В дереве число хранит запись как есть: «2{,}125» не спутать с тысячами «2,125».
 private val NUMBER = Regex("""^(?:[1-9]\d{0,2}(?:,\d{3})+(?!\d)|\d+)(?:\.\d*|\{,\}(?:\d+|(?=\\overline(?![A-Za-z]))))?|^\.\d+""")
 
 // Пробелы — только ASCII: у разных платформ «пробел» шире или уже, а сервер и клиенты должны принимать одно и то же.
@@ -193,7 +196,7 @@ private class Parser(
             }
             val match = NUMBER.find(src.substring(pos))!!.value
             pos += match.length
-            return listOf(MathLeaf("num", match.replace("{,}", ",")))
+            return listOf(MathLeaf("num", match))
         }
         if (isLatin(ch)) {
             pos++

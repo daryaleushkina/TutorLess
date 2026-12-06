@@ -26,9 +26,9 @@ const SPACING = new Set([',', ';', ':', '!', 'quad', 'qquad']);
 const IGNORED = new Set(['left', 'right']);
 // Группы тысяч — «1,000», «2,500,000»: без ведущего нуля и ровно по три цифры. «(0,100)» и «(1, 250)» — пары чисел.
 // Дробная часть — «3.25» или русская «0{,}25», как в TeX (решение Даши 07.12.2026); за «{,}» — цифры или период
-// «0{,}\overline{3}». В дереве запятая уже без скобок.
+// «0{,}\overline{3}». В дереве число хранит запись как есть: «2{,}125» не спутать с тысячами «2,125».
 const NUMBER = /^(?:[1-9]\d{0,2}(?:,\d{3})+(?!\d)|\d+)(?:\.\d*|\{,\}(?:\d+|(?=\\overline(?![A-Za-z]))))?|^\.\d+/;
-// Целое для смешанного числа — без дробной части: «0,25» с русской запятой — не целое, хоть и из цифр и запятой.
+// Целое для смешанного числа — цифры или группы тысяч; «2{,}125» с дробной запятой сюда не подходит.
 const INTEGER = /^(?:\d+|[1-9]\d{0,2}(?:,\d{3})+)$/;
 // Пробелы — только ASCII: у разных платформ «\s» шире или уже, а сервер и клиенты должны принимать одно и то же.
 const SPACE = new Set([' ', '\t', '\n', '\r']);
@@ -104,7 +104,7 @@ class Parser {
       if (single) { this.pos++; return [{ k: 'num', t: ch }]; }
       const match = NUMBER.exec(this.src.slice(this.pos))![0];
       this.pos += match.length;
-      return [{ k: 'num', t: match.replace('{,}', ',') }];
+      return [{ k: 'num', t: match }];
     }
     if (/[A-Za-z]/.test(ch)) { this.pos++; return [{ k: 'id', t: ch }]; }
     if (ch === '\\') return this.command(single);
@@ -186,6 +186,9 @@ class Parser {
     items.push({ k: mark === '^' ? 'sup' : 'sub', c: [base, value] });
   }
 }
+
+/** Число на экране, в строке и в озвучке: дробная запятая «0{,}25» показывается как «0,25». */
+export function numberText(t: string): string { return t.replace('{,}', ','); }
 
 export function parseMath(source: string): MathNode { return new Parser(source).parse(); }
 
@@ -300,7 +303,8 @@ function base(node: MathNode): string {
 
 function plainOf(node: MathNode): string {
   switch (node.k) {
-    case 'num': case 'id': case 'op': case 'text': return node.t;
+    case 'num': return numberText(node.t);
+    case 'id': case 'op': case 'text': return node.t;
     case 'row': {
       let out = '';
       node.c.forEach((item, index) => {
@@ -376,7 +380,7 @@ function speechOf(node: MathNode, w: Record<string, string>): Token[] {
   const comma: Token = { t: ',', kind: 'comma' };
   const closing = (key: string): Token[] => [comma, word(key), comma];
   switch (node.k) {
-    case 'num': return [{ t: node.t, kind: 'word' }];
+    case 'num': return [{ t: numberText(node.t), kind: 'word' }];
     case 'id': return [{ t: Object.hasOwn(w, node.t) ? w[node.t]! : node.t, kind: 'id' }];
     case 'text': return node.t.trim() ? [{ t: node.t.trim(), kind: 'word' }] : [];
     case 'op':

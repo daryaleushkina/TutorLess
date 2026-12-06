@@ -174,6 +174,8 @@ internal class MathLayouter(
                 when (node.k) {
                     "id" -> leaf(node.t, italic = node.t[0] !in GREEK, scale = scale)
 
+                    "num" -> leaf(numberText(node.t), italic = false, scale = scale)
+
                     // \text{…} с переводом строки рисуется одной строкой, как на вебе: иначе вторая строка пропала бы.
                     "text" -> leaf(node.t.replace(Regex("\\s+"), " "), italic = false, scale = scale)
 
