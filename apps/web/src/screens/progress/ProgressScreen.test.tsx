@@ -27,7 +27,7 @@ const PROGRESS: Progress = {
 };
 const EMPTY: Progress = { sections: PROGRESS.sections.map((section) => ({ ...section, ...none, before: none, weeks: weekly(Array(8).fill(null)) })), types: [], weakTopic: null };
 const MONTHS: Record<string, ProgressCalendar> = {
-  '2026-12': { month: '2026-12', days: [{ day: 1, minutes: 10 }, { day: 3, minutes: 300 }, { day: 4, minutes: 90 }], minutes: 400, firstMonth: '2026-10' },
+  '2026-12': { month: '2026-12', days: [{ day: 1, minutes: 10 }, { day: 3, minutes: 300 }, { day: 4, minutes: 30 }], minutes: 400, firstMonth: '2026-10' },
   '2026-11': { month: '2026-11', days: [2, 9, 16, 23, 30].map((day) => ({ day, minutes: 27 })), minutes: 135, firstMonth: '2026-10' },
   '2026-10': { month: '2026-10', days: [{ day: 12, minutes: 20 }, { day: 13, minutes: 25 }], minutes: 45, firstMonth: '2026-10' },
 };
@@ -129,6 +129,19 @@ test('нет слабой темы — нет и блока', async () => {
   expect(screen.getByRole('link', { name: 'Потренировать' }).elements()).toHaveLength(0);
 });
 
+/** Контраст двух цветов getComputedStyle (rgb/rgba) по WCAG. */
+function contrast(a: string, b: string): number {
+  const luminance = (color: string) => {
+    const [r, g, bl] = color.match(/[\d.]+/g)!.slice(0, 3).map((part) => {
+      const c = Number(part) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    }) as [number, number, number];
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (high + 0.05) / (low + 0.05);
+}
+
 describe('календарь', () => {
   test('назад — до месяца первого ответа, вперёд — до текущего; смена месяца объявляется', async () => {
     const server = fakeServer(handlers());
@@ -176,6 +189,26 @@ describe('календарь', () => {
     expect(cells.nth(3).element().querySelector('[data-level]')?.getAttribute('data-level')).toBe('3');
     await expect.element(screen.getByText('15–45 мин', { exact: true })).toBeVisible();
     await expect.element(cells.nth(4)).toHaveAttribute('aria-current', 'date');
+  });
+
+  test('оттенки видны: три разных цвета, светлый к пустой клетке не меньше 3 : 1, подпись того же цвета — в обеих темах', async () => {
+    fakeServer(handlers());
+    const { screen } = await renderApp({ path: '/progress' });
+    const cells = screen.getByRole('table', { name: 'Дни с занятиями: 1, 3 и 4 декабря' }).getByRole('cell');
+    await expect.element(cells.nth(1)).toHaveTextContent('1, занимались, меньше 15 мин');
+    const fill = (element: Element) => getComputedStyle(element).backgroundColor;
+    const day = (index: number) => fill(cells.nth(index).element().firstElementChild!);
+    const swatch = (label: string) => fill(screen.getByText(label, { exact: true }).element().querySelector('[data-level]')!);
+    try {
+      for (const theme of ['light', 'dark']) {
+        document.documentElement.dataset.theme = theme;
+        // 1-е — меньше 15 минут, 4-е — 15–45, 3-е — больше 45, 2-е — без занятий.
+        const [light, medium, dark, empty] = [day(1), day(4), day(3), day(2)];
+        expect(new Set([light, medium, dark, empty]).size, theme).toBe(4);
+        expect(contrast(light, empty), theme).toBeGreaterThanOrEqual(3);
+        expect([swatch('меньше 15 мин'), swatch('15–45 мин'), swatch('больше 45 мин')], theme).toEqual([light, medium, dark]);
+      }
+    } finally { delete document.documentElement.dataset.theme; }
   });
 
   test('месяц не загрузился — сообщение и повтор внутри карточки, остальной экран на месте', async () => {

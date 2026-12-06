@@ -594,6 +594,26 @@ func TestProgressCalendar(t *testing.T) {
 	}
 }
 
+// Лимит «Проверки» кончился до полуночи, а интервал ответа идёт через неё: учтённая часть интервала — та, что до
+// конца лимита, поэтому новым суткам не достаётся ничего, хотя по часам ответ уже в них.
+func TestProgressCalendarDayLimitAcrossMidnight(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	e.seed(t)
+	token, user := e.devSignIn(t, "progress-calendar-day-limit", "")
+	verbal := e.questionIDs(t, "contrast-signals", "text_completion")
+	at := func(day, hour, minute int) time.Time { return time.Date(2026, 8, day, hour, minute, 0, 0, time.UTC) }
+	// Лимит 120 секунд со старта 23:58: ответ в 23:59 — минута, ответ в 00:02 — остаток лимита 60 секунд, весь до
+	// полуночи. Месяц — 120 секунд, 9-е — 60, 10-е — 0.
+	e.insertTraining(t, fixtureTraining{user: user, section: "verbal", mode: "check", limit: new(120), started: at(9, 23, 58), items: []fixtureItem{
+		{question: verbal[0], at: new(at(9, 23, 59))}, {question: verbal[1], at: new(at(10, 0, 2))},
+	}})
+	r := calendar(t, e, token, "UTC", "2026-08")
+	if days := calendarDays(t, r); !sameInts(days, []int{9, 10}) || !sameInts(calendarMinutes(t, r), []int{1, 0}) || num(r.body["minutes"]) != 2 {
+		t.Fatalf("want days 9 10 with 1 and 0 minutes, month 2: %s", r.raw)
+	}
+}
+
 func TestProgressCalendarClockChanges(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
