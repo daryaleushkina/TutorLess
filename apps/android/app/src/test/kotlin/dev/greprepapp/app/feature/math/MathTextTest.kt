@@ -111,4 +111,19 @@ class MathTextTest {
         // Показатель над дробью поднимается выше её числителя, а не на высоту обычной степени (#54 на Android).
         assertTrue("tall base: $tall, plain base: $plain", tall > 0f && fractionAscent > 0f)
     }
+
+    @Test fun textWithALineBreakKeepsEveryWordAndTallSubscriptsStayInsideTheBox() {
+        var broken = 0f
+        var spaced = 0f
+        var plainX = 0f
+        var tallSub = 0f
+        withLayouter(20f) { layouter ->
+            broken = layouter.layout(parseMath("\\text{is\nprime}")).width
+            spaced = layouter.layout(parseMath("\\text{is prime}")).width
+            plainX = layouter.layout(parseMath("x")).ascent
+            tallSub = layouter.layout(parseMath("x_{\\frac{\\frac{\\frac{1}{2}}{3}}{4}}")).ascent
+        }
+        assertEquals(spaced, broken, 0.5f)
+        assertTrue("tall subscript ascent $tallSub, base $plainX", tallSub > plainX)
+    }
 }

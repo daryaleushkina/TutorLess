@@ -112,6 +112,10 @@ internal class MathLayouter(
             is MathLeaf -> {
                 when (node.k) {
                     "id" -> leaf(node.t, italic = node.t[0] !in GREEK, scale = scale)
+
+                    // \text{…} с переводом строки рисуется одной строкой, как на вебе: иначе вторая строка пропала бы.
+                    "text" -> leaf(node.t.replace(Regex("\\s+"), " "), italic = false, scale = scale)
+
                     else -> leaf(node.t, italic = false, scale = scale)
                 }
             }
@@ -262,7 +266,8 @@ internal class MathLayouter(
         }
         val gapX = 0.04f * em
         val scriptsWidth = max(up?.width ?: 0f, down?.width ?: 0f)
-        val ascent = max(base.ascent, up?.let { raise + it.ascent } ?: 0f)
+        // Высокий индекс (дробь в индексе) может подняться выше основания — бокс включает и его.
+        val ascent = maxOf(base.ascent, up?.let { raise + it.ascent } ?: 0f, down?.let { it.ascent - lower } ?: 0f)
         val descent = max(base.descent, down?.let { lower + it.descent } ?: 0f)
         return MathBoxLayout(base.width + gapX + scriptsWidth, ascent, descent) { x, baseline ->
             base.draw(this, x, baseline)
