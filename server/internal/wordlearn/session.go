@@ -242,7 +242,9 @@ func (b *builder) step(kind Kind, w Card) (Step, bool) {
 		return b.choice(w, kind, 0, w.Lemma, "", answer, func(c Card) string { return c.Lemma },
 			func(c Card) bool { return synonymous(w, c, answer) })
 	case TranslateToRu:
-		return Step{WordID: w.ID, Kind: kind, Prompt: w.Lemma, Accepted: translationList(w)}, true
+		// Перевод из одних знаков («,») вариантов не даёт: принимать нечего, шаг не выдаётся.
+		accepted := translationList(w)
+		return Step{WordID: w.ID, Kind: kind, Prompt: w.Lemma, Accepted: accepted}, len(accepted) > 0
 	case TranslateToEn:
 		return Step{WordID: w.ID, Kind: kind, Sense: new(0), Prompt: w.Senses[0].Translation, Accepted: []string{w.Lemma}}, true
 	case AssemblePhrase:

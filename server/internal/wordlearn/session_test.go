@@ -177,6 +177,13 @@ func TestBuildSkipsImpossibleSteps(t *testing.T) {
 	if got := kinds(steps, words[0].ID); !slices.Equal(got, []Kind{Intro, WriteMeaning, TranslateToRu}) {
 		t.Fatalf("lonely word kinds %v", got)
 	}
+	// Перевод без вариантов: «перевести на русский» невозможен, круг переходит к переводу на английский.
+	odd := w
+	odd.ID = uuid.New()
+	odd.Senses = []Sense{{Definition: "genuine", Translation: ","}}
+	if _, steps := Build([]Card{odd}, nil, nil, rand.New(rand.NewPCG(3, 4))); !slices.Equal(kinds(steps, odd.ID), []Kind{Intro, WriteMeaning, TranslateToEn}) {
+		t.Fatalf("translation without variants: %v", kinds(steps, odd.ID))
+	}
 	// С тремя другими словами «узнать» появляется, а вставка и синоним по-прежнему невозможны — круг идёт дальше.
 	pool := cards(40, 3, "verb")
 	_, steps = Build(nil, []Card{w}, pool, rand.New(rand.NewPCG(3, 4)))
