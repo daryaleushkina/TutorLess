@@ -740,7 +740,7 @@ describe('#50: сверка копии на устройстве с сервер
     expect(merged?.drafts).not.toHaveProperty('1');
   });
 
-  test('сервер не принёс нового — позиция и запись как были; свой ответ уже на сервере — только уходит из очереди', async () => {
+  test('сервер не принёс нового — позиция и запись как были; «Проверка»: тот же ответ уходит из очереди, только если у сервера версия новее', async () => {
     const m = make(); await m.repo.signedIn('a'); const owner = await m.store.signIn('a');
     const answers = [0, 1].map((position) => givenAnswer({ position }));
     // Продолжение на этом же устройстве: оставили на первом вопросе «Проверки», ответы уже ушли на сервер.
@@ -750,9 +750,29 @@ describe('#50: сверка копии на устройстве с сервер
     await m.store.put(owner, local);
     m.api.get.mockResolvedValueOnce(remoteWith(answers.slice(0, 1), { mode: 'check', timeLimitSeconds: 3600 }));
     expect(await m.repo.reconcile(session.id)).toEqual(local);
+    // «Проверка» хранит последнюю версию по времени: тот же выбор в ту же секунду уходит снова — сервер перепишет время,
+    // а из очереди уходит, только если у сервера версия новее.
     m.api.get.mockResolvedValueOnce(remoteWith(answers, { mode: 'check', timeLimitSeconds: 3600 }));
+    expect(await m.repo.reconcile(session.id)).toEqual(local);
+    m.api.get.mockResolvedValueOnce(remoteWith([answers[0]!, { ...answers[1]!, answeredAt: '2099-01-01T00:00:00Z' }], { mode: 'check', timeLimitSeconds: 3600 }));
     expect(await m.repo.reconcile(session.id)).toEqual({ ...local, unsent: [] });
     expect(await m.store.get(owner, session.id)).toEqual({ ...local, unsent: [] });
+  });
+
+  test('«Проверка»: тот же выбор, но здесь его дали позже, — версия не на сервере, ответ остаётся в очереди', async () => {
+    const m = make(); await m.repo.signedIn('a'); const owner = await m.store.signIn('a');
+    const session = trainingSession({ mode: 'check', timeLimitSeconds: 3600 });
+    const local: StoredTraining = { ...storedTraining(session, NOW), unsent: [0], answers: { 0: givenAnswer({ answeredAt: '2026-10-06T09:03:00Z' }) } };
+    await m.store.put(owner, local);
+    m.api.get.mockResolvedValueOnce(remoteWith([givenAnswer({ answeredAt: '2026-10-06T09:01:00Z' })], { mode: 'check', timeLimitSeconds: 3600 }));
+    expect(await m.repo.reconcile(session.id)).toEqual(local);
+  });
+
+  test('«Практика»: тот же ответ уже на сервере — уходит из очереди (сервер хранит первый)', async () => {
+    const m = make(); const { owner, t } = await seed(m);
+    m.api.get.mockResolvedValueOnce(remoteWith([{ ...t.answers['0']!, answeredAt: '2026-10-06T09:00:00Z' }]));
+    expect(await m.repo.reconcile(t.session.id)).toEqual({ ...t, unsent: [] });
+    expect(await m.store.get(owner, t.session.id)).toEqual({ ...t, unsent: [] });
   });
 
   test('сервер отдаёт время без миллисекунд: тот же ответ — не новый, позиция и черновики на месте, записи нет', async () => {
@@ -818,6 +838,19 @@ describe('#50: сверка копии на устройстве с сервер
     await m.store.update(owner, t.session.id, (training) => ({ ...training, unsent: [] }));
     release(remoteWith([givenAnswer({ position: 1 })]));
     expect(await pending).toMatchObject({ position: 2, unsent: [] });
+  });
+
+  test('человек вводит ответ, ещё не сохранённый, пока шёл запрос, — позиция не переносится', async () => {
+    const m = make(); const { t } = await seed(m);
+    let release: (session: TrainingSession) => void = () => {};
+    m.api.get.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+    const pending = m.repo.reconcile(t.session.id);
+    await vi.waitFor(() => expect(m.api.get).toHaveBeenCalledTimes(1));
+    // Набор числа: первые мгновения ввода живут в хуке сессии и держат синхронизацию, в хранилище их ещё нет.
+    const done = m.repo.holdSync(t.session.id);
+    release(remoteWith([givenAnswer({ position: 1 })]));
+    expect(await pending).toMatchObject({ position: t.position, answers: { 1: { position: 1 } } });
+    done();
   });
 
   test('все вопросы отвечены после слияния — позиция на последнем', async () => {
