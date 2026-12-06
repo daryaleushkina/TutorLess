@@ -1,6 +1,7 @@
 // Приложение целиком для тестов компонентов: настоящие маршруты, сессия, кэш и клиент API, а сервер подменён
 // (fetch по таблице «метод путь → ответ»). Ответы — по договору: их проверяет та же схема Zod, что в бою.
 import type { Home, ExamList, User } from '@greprep/api-client';
+import type { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { expect, vi } from 'vitest';
 import type { Locator } from 'vitest/browser';
@@ -11,6 +12,7 @@ import { makeRouter } from '../router';
 import type { Shell } from '../shell';
 import { setTelegramRuntime } from '../telegram/runtime';
 import type { TelegramLaunch } from '../telegram/sdk';
+import { trainingRepository } from '../training/repository';
 
 export type Handler = (req: Request) => Response | Promise<Response>;
 
@@ -59,14 +61,25 @@ export async function renderApp(opts: { path: string; shell?: Shell; launch?: Te
 }
 
 /**
- * Повтор после отказа: сервер «чинится» в момент нажатия, а не раньше. Иначе фоновый перезапрос между сменой флага
- * и нажатием успевает первым — свой повтор запроса при нехватке сети или обновление статистики после записи в
- * хранилище тренировок (на медленном раннере запись владельца приходит уже после ошибки). Экран загружается,
- * кнопка пропадает, и нажатие ждёт её до таймаута (#56). Слушатель на самой кнопке срабатывает раньше обработчика
- * React на корне, поэтому повтор из кнопки уже получает ответ.
+ * Хранилище тренировок заранее за этим человеком: вход приложения тогда не меняет владельца и не шлёт «owner».
+ * Иначе запись владельца, пришедшая на медленном раннере уже после первых ответов сервера, перезапрашивает
+ * статистику («Прогресс», история, главная) посреди теста — и повтор после отказа гоняется с этим перезапросом.
  */
-export async function clickRecovering(button: Locator, recover: () => void): Promise<void> {
+export async function claimTrainingStorage(userId = user().id): Promise<void> {
+  await trainingRepository.store.signIn(userId);
+}
+
+/**
+ * Повтор после отказа: сервер «чинится» в момент нажатия, а не раньше и не позже (#56).
+ * - Раньше нельзя: фоновый перезапрос между сменой флага и нажатием (свой повтор при нехватке сети, обновление
+ *   статистики) успевает первым — экран загружается, кнопка пропадает, и нажатие ждёт её до таймаута.
+ * - Позже нельзя: запрос, ушедший ещё к «сломанному» серверу, остаётся в полёте, нажатие к нему присоединяется
+ *   (без данных кэш не начинает новый) и получает тот же отказ. Поэтому сначала ждём, пока запросов в полёте нет.
+ * Слушатель на самой кнопке срабатывает раньше обработчика React на корне, поэтому повтор уже получает ответ.
+ */
+export async function clickRecovering(queryClient: QueryClient, button: Locator, recover: () => void): Promise<void> {
   await expect.element(button).toBeVisible();
+  await expect.poll(() => queryClient.isFetching()).toBe(0);
   button.element().addEventListener('click', recover, { once: true });
   await button.click();
 }

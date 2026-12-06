@@ -1,7 +1,7 @@
 import type { Progress, ProgressCalendar, ProgressWeek, TrainingHistory } from '@greprep/api-client';
 import { page } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { apiError, clickRecovering, fakeServer, json, renderApp, user, type Handler } from '../../test/app';
+import { apiError, claimTrainingStorage, clickRecovering, fakeServer, json, renderApp, user, type Handler } from '../../test/app';
 import { trainingOptions, trainingSession } from '../../test/training';
 import { storedTraining } from '../../training/model';
 import { trainingRepository } from '../../training/repository';
@@ -223,11 +223,12 @@ describe('календарь', () => {
   test('месяц не загрузился — сообщение и повтор внутри карточки, остальной экран на месте', async () => {
     let fail = true;
     fakeServer(handlers({ 'GET /api/progress/calendar': (req) => fail && req.url.includes('2026-11') ? apiError(500, 'internal') : calendar(req) }));
-    const { screen } = await renderApp({ path: '/progress' });
+    await claimTrainingStorage();
+    const { screen, queryClient } = await renderApp({ path: '/progress' });
     await screen.getByRole('button', { name: 'Предыдущий месяц, Ноябрь' }).click();
     await expect.element(screen.getByRole('status').filter({ hasText: 'Не получилось загрузить месяц.' })).toBeVisible();
     await expect.element(screen.getByRole('region', { name: 'Точность' })).toBeVisible();
-    await clickRecovering(screen.getByRole('button', { name: 'Попробовать снова' }), () => { fail = false; });
+    await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { fail = false; });
     await expect.element(screen.getByText('5 дней · 2 ч 15 мин')).toBeVisible();
   });
 });
@@ -331,18 +332,20 @@ describe('пусто, загрузка, ошибка', () => {
   test('ошибка сервера — объяснение и повтор, который восстанавливает экран', async () => {
     let fail = true;
     fakeServer(handlers({ 'GET /api/progress': () => fail ? apiError(500, 'internal') : json(PROGRESS) }));
-    const { screen } = await renderApp({ path: '/progress' });
+    await claimTrainingStorage();
+    const { screen, queryClient } = await renderApp({ path: '/progress' });
     await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить прогресс' })).toBeVisible();
-    await clickRecovering(screen.getByRole('button', { name: 'Попробовать снова' }), () => { fail = false; });
+    await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { fail = false; });
     await expect.element(screen.getByRole('region', { name: 'Точность' })).toBeVisible();
   });
 
   test('нет сети — своё состояние и повтор', async () => {
     let fail = true;
     fakeServer(handlers({ 'GET /api/history': () => { if (fail) throw new TypeError('network'); return json(HISTORY); } }));
-    const { screen } = await renderApp({ path: '/progress' });
+    await claimTrainingStorage();
+    const { screen, queryClient } = await renderApp({ path: '/progress' });
     await expect.element(screen.getByText('Прогресс загрузится, когда сеть вернётся.')).toBeVisible();
-    await clickRecovering(screen.getByRole('button', { name: 'Попробовать снова' }), () => { fail = false; });
+    await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { fail = false; });
     await expect.element(screen.getByRole('region', { name: 'История' })).toBeVisible();
   });
 });

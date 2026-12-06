@@ -2,7 +2,7 @@ import type { TrainingHistory, TrainingHistoryItem, TrainingSession } from '@gre
 import { onlineManager } from '@tanstack/react-query';
 import { page } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { apiError, clickRecovering, fakeServer, json, renderApp, user, type Handler } from '../../test/app';
+import { apiError, claimTrainingStorage, clickRecovering, fakeServer, json, renderApp, user, type Handler } from '../../test/app';
 import { givenAnswer, trainingOptions, trainingSession } from '../../test/training';
 import { storedTraining, type StoredTraining } from '../../training/model';
 import { trainingRepository } from '../../training/repository';
@@ -156,11 +156,12 @@ describe('G7 «Вся история»', () => {
   test('страница не загрузилась: строка и «Попробовать снова», загруженное остаётся', async () => {
     let fail = true;
     fakeServer(handlers({ 'GET /api/history': (req) => params(req).get('cursor') && fail ? apiError(500, 'internal') : pages(req) }));
-    const { screen } = await renderApp({ path: '/progress/history' });
+    await claimTrainingStorage();
+    const { screen, queryClient } = await renderApp({ path: '/progress/history' });
     await screen.getByRole('button', { name: 'Показать ещё' }).click();
     await expect.element(screen.getByRole('status').filter({ hasText: 'Не получилось загрузить более ранние тренировки.' })).toBeVisible();
     await expect.element(screen.getByRole('list', { name: 'Сегодня' })).toBeVisible();
-    await clickRecovering(screen.getByRole('button', { name: 'Попробовать снова' }), () => { fail = false; });
+    await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { fail = false; });
     await expect.element(screen.getByRole('list', { name: '2 октября' })).toBeVisible();
     expect(screen.getByRole('status').filter({ hasText: 'Не получилось' }).elements()).toHaveLength(0);
   });

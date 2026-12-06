@@ -43,9 +43,9 @@ test('TOEFL с поддержанным типом в Reading: активна т
 test('T5-offline: аккаунт известен, но загрузить главную не получилось из-за сети; повтор восстанавливает', async () => {
   let fail = true;
   fakeServer({ 'GET /api/me': () => json(user()), 'GET /api/trainings/options': () => { if (fail) throw new TypeError('network'); return json(trainingOptions()); } });
-  const { screen } = await renderApp({ path: '/' });
+  const { screen, queryClient } = await renderApp({ path: '/' });
   await expect.element(screen.getByText('Тренировка загрузится, когда сеть вернётся.')).toBeVisible();
-  await clickRecovering(screen.getByRole('button', { name: 'Попробовать снова' }), () => { fail = false; });
+  await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { fail = false; });
   await expect.element(screen.getByRole('button', { name: 'Начать', exact: true })).toBeVisible();
 });
 
