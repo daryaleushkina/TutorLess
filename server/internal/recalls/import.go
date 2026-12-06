@@ -21,7 +21,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
@@ -30,7 +29,18 @@ import (
 // MaxFileBytes ограничивает файл набора: весь TOEFL 2026 вместе с GRE занимает единицы мегабайт.
 const MaxFileBytes = 256 << 20
 
+// maxBodyBytes — предел задания в компактном JSON. Таблица держит запас (262144 байта нормализованного jsonb):
+// jsonb::text добавляет пробелы после «:» и «,».
 const maxBodyBytes = 65536
+
+// Ключи файла сверяются точно: encoding/json сопоставляет имена без учёта регистра, и «Id» молча заменил бы «id».
+var (
+	recallKeys = []string{
+		"id", "exam", "section", "task_type", "origin", "completeness", "topic_ru", "body",
+		"answer_source", "exam_dates", "reports", "sources", "note",
+	}
+	sourceKeys = []string{"url", "name", "region", "lang", "posted"}
+)
 
 var (
 	idPattern       = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
@@ -85,12 +95,12 @@ func text(name, value string, maxRunes int, multiline bool) error {
 	return nil
 }
 
-func date(name, value string) (time.Time, error) {
+func date(name, value string) error {
 	d, err := time.Parse(time.DateOnly, value)
 	if err != nil || d.Format(time.DateOnly) != value {
-		return time.Time{}, fmt.Errorf("%s must be a date YYYY-MM-DD", name)
+		return fmt.Errorf("%s must be a date YYYY-MM-DD", name)
 	}
-	return d, nil
+	return nil
 }
 
 func validateSource(s Source) error {
@@ -108,7 +118,7 @@ func validateSource(s Source) error {
 		return errors.New("source lang must be a short code like zh or ko")
 	}
 	if s.Posted != "" {
-		if _, err := date("source posted", s.Posted); err != nil {
+		if err := date("source posted", s.Posted); err != nil {
 			return err
 		}
 	}
@@ -144,18 +154,25 @@ func Validate(r Recall, exam string) error {
 	if err := text("note", r.Note, 4000, true); err != nil {
 		return err
 	}
-	var body map[string]json.RawMessage
-	if err := json.Unmarshal(r.Body, &body); err != nil || body == nil {
+	var body any
+	if err := json.Unmarshal(r.Body, &body); err != nil {
 		return errors.New("body must be a JSON object")
 	}
-	if len(r.Body) > maxBodyBytes {
-		return fmt.Errorf("body must be at most %d bytes", maxBodyBytes)
+	if _, ok := body.(map[string]any); !ok {
+		return errors.New("body must be a JSON object")
+	}
+	if hasNUL(body) {
+		return errors.New("body must not contain the NUL character: jsonb rejects it")
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, r.Body); err != nil || compact.Len() > maxBodyBytes {
+		return fmt.Errorf("body must be at most %d bytes of compact JSON", maxBodyBytes)
 	}
 	if len(r.ExamDates) > 500 {
 		return errors.New("at most 500 exam dates")
 	}
 	for i, d := range r.ExamDates {
-		if _, err := date("exam date", d); err != nil {
+		if err := date("exam date", d); err != nil {
 			return err
 		}
 		if i > 0 && d <= r.ExamDates[i-1] {
@@ -176,6 +193,53 @@ func Validate(r Recall, exam string) error {
 	return nil
 }
 
+func hasNUL(v any) bool {
+	switch v := v.(type) {
+	case string:
+		return strings.ContainsRune(v, 0)
+	case []any:
+		return slices.ContainsFunc(v, hasNUL)
+	case map[string]any:
+		for k, x := range v {
+			if strings.ContainsRune(k, 0) || hasNUL(x) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func exactKeys(raw json.RawMessage, allowed []string) error {
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &keys); err != nil {
+		return errors.New("must be a JSON object")
+	}
+	for k := range keys {
+		if !slices.Contains(allowed, k) {
+			return fmt.Errorf("unknown field %q", k)
+		}
+	}
+	return nil
+}
+
+func checkKeys(raw json.RawMessage) error {
+	if err := exactKeys(raw, recallKeys); err != nil {
+		return err
+	}
+	var r struct {
+		Sources []json.RawMessage `json:"sources"`
+	}
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return errors.New("sources must be an array of objects")
+	}
+	for _, s := range r.Sources {
+		if err := exactKeys(s, sourceKeys); err != nil {
+			return fmt.Errorf("source: %w", err)
+		}
+	}
+	return nil
+}
+
 // ReadJSON читает и проверяет весь файл; одна ошибка — и ничего не импортируется.
 func ReadJSON(reader io.Reader, exam string) ([]Recall, error) {
 	data, err := io.ReadAll(io.LimitReader(reader, MaxFileBytes+1))
@@ -186,19 +250,29 @@ func ReadJSON(reader io.Reader, exam string) ([]Recall, error) {
 		return nil, fmt.Errorf("recalls file is larger than %d bytes", MaxFileBytes)
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	var recalls []Recall
-	if err := dec.Decode(&recalls); err != nil {
+	var raws []json.RawMessage
+	if err := dec.Decode(&raws); err != nil {
 		return nil, fmt.Errorf("decode recalls: %w", err)
 	}
-	if dec.More() {
+	// Хвост после массива — только пробелы: More() не видит лишних «]» и «}», Token() их видит.
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return nil, errors.New("decode recalls: data after the array")
 	}
-	if len(recalls) == 0 {
+	if len(raws) == 0 {
 		return nil, errors.New("recalls file contains no recalls")
 	}
+	recalls := make([]Recall, len(raws))
 	seen := map[string]bool{}
-	for i, r := range recalls {
+	for i, raw := range raws {
+		if err := checkKeys(raw); err != nil {
+			return nil, fmt.Errorf("recall %d: %w", i+1, err)
+		}
+		strict := json.NewDecoder(bytes.NewReader(raw))
+		strict.DisallowUnknownFields()
+		if err := strict.Decode(&recalls[i]); err != nil {
+			return nil, fmt.Errorf("recall %d: %w", i+1, err)
+		}
+		r := recalls[i]
 		if err := Validate(r, exam); err != nil {
 			return nil, fmt.Errorf("recall %d (%s): %w", i+1, r.ID, err)
 		}
@@ -210,13 +284,6 @@ func ReadJSON(reader io.Reader, exam string) ([]Recall, error) {
 	return recalls, nil
 }
 
-func optional(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
-}
-
 // Import заменяет набор экзамена одной транзакцией: записи файла добавляются или обновляются, записи
 // экзамена, которых в файле нет, удаляются (повтор склеил их с другими или источник их больше не даёт).
 // Точный повтор ничего не меняет, даже метки времени.
@@ -225,8 +292,8 @@ func Import(ctx context.Context, pool *pgxpool.Pool, exam string, recalls []Reca
 		return Result{}, errors.New("no recalls to import")
 	}
 	ids := make([]string, 0, len(recalls))
+	rows := make([]Recall, 0, len(recalls))
 	seen := map[string]bool{}
-	params := make([]db.UpsertRecallParams, 0, len(recalls))
 	for i, r := range recalls {
 		if err := Validate(r, exam); err != nil {
 			return Result{}, fmt.Errorf("recall %d (%s): %w", i+1, r.ID, err)
@@ -236,25 +303,26 @@ func Import(ctx context.Context, pool *pgxpool.Pool, exam string, recalls []Reca
 		}
 		seen[r.ID] = true
 		ids = append(ids, r.ID)
-		dates := make([]pgtype.Date, 0, len(r.ExamDates))
-		for _, d := range r.ExamDates {
-			t, _ := date("exam date", d)
-			dates = append(dates, pgtype.Date{Time: t, Valid: true})
+		var body bytes.Buffer
+		if err := json.Compact(&body, r.Body); err != nil {
+			return Result{}, fmt.Errorf("recall %d (%s): compact body: %w", i+1, r.ID, err)
 		}
-		sources, err := json.Marshal(r.Sources)
-		if err != nil {
-			return Result{}, fmt.Errorf("recall %d: encode sources: %w", i+1, err)
+		r.Body = body.Bytes()
+		if r.ExamDates == nil {
+			r.ExamDates = []string{} // null дал бы NULL в NOT NULL столбце
 		}
-		params = append(params, db.UpsertRecallParams{
-			ID: r.ID, ExamID: exam, Section: r.Section, TaskType: r.TaskType, Origin: r.Origin,
-			Completeness: r.Completeness, TopicRu: optional(r.TopicRu), Body: r.Body,
-			AnswerSource: optional(r.AnswerSource), ExamDates: dates, Reports: r.Reports, Sources: sources,
-			Note: optional(r.Note),
-		})
+		rows = append(rows, r)
+	}
+	payload, err := json.Marshal(rows)
+	if err != nil {
+		return Result{}, fmt.Errorf("encode recalls: %w", err)
 	}
 	var res Result
-	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		q := db.New(tx)
+		if err := q.LockRecallImport(ctx, exam); err != nil {
+			return fmt.Errorf("wait for another import of %s: %w", exam, err)
+		}
 		exists, err := q.RecallExamExists(ctx, exam)
 		if err != nil {
 			return fmt.Errorf("find import exam: %w", err)
@@ -262,15 +330,10 @@ func Import(ctx context.Context, pool *pgxpool.Pool, exam string, recalls []Reca
 		if !exists {
 			return fmt.Errorf("unknown exam %q", exam)
 		}
-		for i, p := range params {
-			n, err := q.UpsertRecall(ctx, p)
-			if err != nil {
-				return fmt.Errorf("import recall %d (%s): %w", i+1, p.ID, err)
-			}
-			res.Changed += n
+		if res.Changed, err = q.UpsertRecalls(ctx, db.UpsertRecallsParams{ExamID: exam, Recalls: payload}); err != nil {
+			return fmt.Errorf("upsert recalls: %w", err)
 		}
-		res.Deleted, err = q.DeleteRecallsMissing(ctx, db.DeleteRecallsMissingParams{ExamID: exam, Keep: ids})
-		if err != nil {
+		if res.Deleted, err = q.DeleteRecallsMissing(ctx, db.DeleteRecallsMissingParams{ExamID: exam, Keep: ids}); err != nil {
 			return fmt.Errorf("delete recalls missing from the file: %w", err)
 		}
 		return nil

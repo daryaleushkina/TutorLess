@@ -99,8 +99,65 @@ func TestImport(t *testing.T) {
 	if read(state) != before {
 		t.Fatal("failed import left changes")
 	}
-	if _, err := Import(ctx, pool, "nope", []Recall{{ID: "nope-x"}}); err == nil {
-		t.Fatal("unknown exam must fail")
+	unknown := set[0]
+	unknown.ID, unknown.Exam = "nope-x", "nope"
+	if _, err := Import(ctx, pool, "nope", []Recall{unknown}); err == nil || !strings.Contains(err.Error(), "unknown exam") {
+		t.Fatalf("unknown exam must fail: %v", err)
+	}
+}
+
+// Экзамены с вложенными id (gre и gre-plus) не задевают строки друг друга, даже при одинаковом id записи.
+func TestImportKeepsOtherExams(t *testing.T) {
+	t.Parallel()
+	pool := testdb.New(t)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `INSERT INTO exams (id) VALUES ('gre-plus');
+		INSERT INTO exam_sections (exam_id, section, position) VALUES ('gre-plus', 'verbal', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	plus := fixture(t)[0]
+	plus.ID, plus.Exam, plus.TopicRu = "gre-plus-1", "gre-plus", "Чужой экзамен"
+	if _, err := Import(ctx, pool, "gre-plus", []Recall{plus}); err != nil {
+		t.Fatal(err)
+	}
+	same := fixture(t)[0]
+	same.ID = "gre-plus-1"
+	res, err := Import(ctx, pool, "gre", []Recall{same})
+	if err != nil || res != (Result{Changed: 1}) {
+		t.Fatalf("gre import: %+v %v", res, err)
+	}
+	var topics string
+	if err := pool.QueryRow(ctx, `SELECT string_agg(exam_id || '=' || coalesce(topic_ru, ''), ',' ORDER BY exam_id) FROM exam_recalls WHERE id = 'gre-plus-1'`).Scan(&topics); err != nil {
+		t.Fatal(err)
+	}
+	if topics != "gre=Тестовое задание,gre-plus=Чужой экзамен" {
+		t.Fatalf("rows: %s", topics)
+	}
+}
+
+// Два импорта одного экзамена разом: итог — один из файлов целиком, а не их объединение.
+func TestImportConcurrent(t *testing.T) {
+	t.Parallel()
+	pool := testdb.New(t)
+	ctx := context.Background()
+	set := fixture(t)
+	for range 10 {
+		errs := make(chan error, 2)
+		for _, r := range []Recall{set[0], set[1]} {
+			go func() {
+				_, err := Import(ctx, pool, "gre", []Recall{r})
+				errs <- err
+			}()
+		}
+		for range 2 {
+			if err := <-errs; err != nil {
+				t.Fatal(err)
+			}
+		}
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM exam_recalls`).Scan(&n); err != nil || n != 1 {
+			t.Fatalf("after two concurrent full imports: %d rows %v", n, err)
+		}
 	}
 }
 
@@ -144,6 +201,11 @@ func TestReadJSONRejects(t *testing.T) {
 		"note control":         func(r map[string]any) { r["note"] = "a\x00b" },
 		"unknown field":        func(r map[string]any) { r["status"] = "approved" },
 		"unknown source field": func(r map[string]any) { r["sources"] = []any{map[string]string{"url": "https://e.test", "x": "y"}} },
+		"key in other case":    func(r map[string]any) { r["Id"] = r["id"]; delete(r, "id") },
+		"source key in caps":   func(r map[string]any) { r["sources"] = []any{map[string]string{"URL": "https://e.test"}} },
+		"sources not objects":  func(r map[string]any) { r["sources"] = []string{"https://e.test"} },
+		"nul in body":          func(r map[string]any) { r["body"] = map[string]any{"text_en": "a\x00b"} },
+		"nul in body key":      func(r map[string]any) { r["body"] = map[string]any{"a\x00": []any{"b"}} },
 	}
 	for name, change := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -162,10 +224,29 @@ func TestReadJSONRejects(t *testing.T) {
 		})
 	}
 	data, _ := json.Marshal(append(slices.Clone(base), base[0]))
-	for name, input := range map[string]string{"empty": "[]", "not array": `{"id":"gre-x"}`, "trailing": string(raw) + "[]", "duplicate": string(data)} {
+	for name, input := range map[string]string{
+		"empty": "[]", "not array": `{"id":"gre-x"}`, "trailing": string(raw) + "[]", "duplicate": string(data),
+		"extra bracket": string(raw) + "]", "extra brace": string(raw) + "\n}", "not objects": `["gre-x"]`,
+	} {
 		if _, err := ReadJSON(strings.NewReader(input), "gre"); err == nil {
 			t.Fatalf("%s must be rejected", name)
 		}
+	}
+	if _, err := ReadJSON(strings.NewReader(string(raw)+"\n\n"), "gre"); err != nil {
+		t.Fatalf("trailing whitespace is fine: %v", err)
+	}
+	// Предел считается по компактному JSON: отступы сборщика не мешают.
+	var padded []map[string]any
+	if err := json.Unmarshal(raw, &padded); err != nil {
+		t.Fatal(err)
+	}
+	padded[0]["body"] = map[string]string{"text_en": strings.Repeat("z", maxBodyBytes-100)}
+	pretty, err := json.MarshalIndent(padded, "", strings.Repeat(" ", 200))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadJSON(bytes.NewReader(pretty), "gre"); err != nil {
+		t.Fatalf("indented body under the limit: %v", err)
 	}
 	if _, err := ReadJSON(strings.NewReader(string(raw)), "toefl"); err == nil {
 		t.Fatal("file of another exam must be rejected")

@@ -5,8 +5,8 @@
 
 -- +goose Up
 CREATE TABLE exam_recalls (
-  -- Ключ сборщика: одно и то же задание при повторном сборе получает тот же ключ.
-  id           text        PRIMARY KEY CHECK (id ~ '^[a-z0-9][a-z0-9-]{0,63}$'),
+  -- Ключ сборщика: одно и то же задание при повторном сборе получает тот же ключ. Уникален внутри экзамена.
+  id           text        NOT NULL CHECK (id ~ '^[a-z0-9][a-z0-9-]{0,63}$'),
   exam_id      text        NOT NULL,
   section      text        NOT NULL,
   -- Тип задания экзамена: text_completion, quantitative_comparison, email, listen_repeat…
@@ -30,11 +30,13 @@ CREATE TABLE exam_recalls (
   note         text        CHECK (char_length(note) BETWEEN 1 AND 4000),
   created_at   timestamptz NOT NULL DEFAULT now(),
   updated_at   timestamptz NOT NULL DEFAULT now(),
+  -- Ключ — пара (экзамен, id): импорт одного экзамена не задевает строки другого, даже если id экзаменов
+  -- вложены друг в друга (toefl и toefl-essentials). Префикс экзамена в id — для чтения глазами.
+  PRIMARY KEY (exam_id, id),
   FOREIGN KEY (exam_id, section) REFERENCES exam_sections (exam_id, section),
-  -- Ключ начинается с экзамена: импорт одного экзамена не может перезаписать строку другого.
   CHECK (starts_with(id, exam_id || '-'))
 );
-CREATE INDEX exam_recalls_exam_idx ON exam_recalls (exam_id, section, task_type);
+CREATE INDEX exam_recalls_type_idx ON exam_recalls (exam_id, section, task_type);
 COMMENT ON TABLE exam_recalls IS 'Задания со слов сдававших. Внутренняя справка: ученикам не показывать.';
 COMMENT ON COLUMN exam_recalls.seen_on_exam IS 'Кажется, было на настоящем экзамене — со слов сдававших, без гарантий.';
 
