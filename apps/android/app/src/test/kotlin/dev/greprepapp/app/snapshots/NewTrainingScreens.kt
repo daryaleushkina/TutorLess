@@ -27,13 +27,17 @@ object NewTrainingScreens {
                 "r11-bad" -> Q.number to Response.Numeric(NumericAnswer(number = "22,5,0"))
                 "r11-long" -> Q.number to Response.Numeric(NumericAnswer(number = "2".repeat(129)))
                 "r11b" -> Q.fraction to Response.Numeric(NumericAnswer(numerator = "9", denominator = "15"))
+                "formula-qc" -> Q.formulaComparison to Response.Options()
+                "formula-qc-review" -> Q.formulaComparison to Response.Options(listOf("A"))
+                "formula-choice" -> Q.formulaChoice to Response.Options()
+                "formula-number" -> Q.formulaNumber to Response.Numeric(NumericAnswer(number = "3"))
                 else -> error("Unknown training snapshot: $name")
             }
         SessionContent(
             state(
                 question,
                 response,
-                name in setOf("r7-review", "r7-multi-review", "r8-correct", "r8-wrong", "r10-checked", "r11-correct"),
+                name in setOf("r7-review", "r7-multi-review", "r8-correct", "r8-wrong", "r10-checked", "r11-correct", "formula-qc-review"),
             ),
             SessionViewModel.RepeatState(),
             SessionActions(),

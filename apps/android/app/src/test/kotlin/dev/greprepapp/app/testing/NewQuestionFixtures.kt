@@ -157,4 +157,49 @@ object NewQuestionFixtures {
                     emptyList(),
                 ),
         )
+
+    // Формулы Quant (#23) — те же задания, что в сквозном сценарии веба (e2e/training-types.ts, formulaScreens).
+    val formulaComparison =
+        Fixtures.qc.copy(
+            id = "00000000-0000-4000-8000-0000000000f1",
+            condition = "\\(0 < x < 1\\)",
+            quantityA = "\\(x^2\\)",
+            quantityB = "\\(\\sqrt{x}\\)",
+            explanation =
+                Explanation(
+                    LocalizedText(
+                        "При \\(0 < x < 1\\) степень уменьшает число: \\(x^2 < x < \\sqrt{x}\\).",
+                        "For \\(0 < x < 1\\), powers shrink the number: \\(x^2 < x < \\sqrt{x}\\).",
+                    ),
+                    Fixtures.qc.explanation.options,
+                ),
+        )
+    val formulaChoice =
+        Fixtures.mc.copy(
+            id = "00000000-0000-4000-8000-0000000000f2",
+            prompt = "If \\(\\frac{x+1}{2} = \\sqrt{x^2-4}\\) and \\(x > 0\\), which of the following is closest to \\(x\\)?",
+            groups =
+                listOf(
+                    OptionGroup(
+                        listOf("\\(\\frac{5}{3}\\)", "\\(2\\sqrt{2}\\)", "\\(3^{1.5}\\)", "\\(|{-2.5}|\\)", "\\(\\sqrt[3]{27}\\)")
+                            .mapIndexed { i, text -> QuestionOption("ABCDE"[i].toString(), text) },
+                    ),
+                ),
+            answer = listOf("B"),
+            explanation =
+                Explanation(
+                    LocalizedText(
+                        "Возведём в квадрат: \\(\\frac{(x+1)^2}{4} = x^2 - 4\\).",
+                        "Square both sides: \\(\\frac{(x+1)^2}{4} = x^2 - 4\\).",
+                    ),
+                    emptyList(),
+                ),
+        )
+    val formulaNumber =
+        number.copy(
+            id = "00000000-0000-4000-8000-0000000000f3",
+            prompt = "What is the value of \\(2^{3} \\times \\frac{1}{4} + \\overline{AB}\\) if \\(AB = 1\\)?",
+            numericEntry = NumericEntry(NumericEntry.Format.NUMBER),
+            numericAnswer = NumericAnswer(number = "3"),
+        )
 }

@@ -1,0 +1,293 @@
+package dev.greprepapp.app.feature.math
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.unit.sp
+import kotlin.math.max
+
+/*
+ * Вёрстка формул (#23, вид как на вебе — решение Даши 06.12.2026): дробь в два этажа на оси, корень со знаком на
+ * высоту выражения, степень и индекс от бокса основания, модуль и черта на всю высоту. Размеры — доли кегля (em),
+ * как на вебе (apps/web/src/math/Math.module.css): формула растёт вместе с текстом и режимом «Крупнее».
+ */
+
+/** Бокс формулы: ширина, высота над и под базовой линией и рисование от левого края на базовой линии. */
+internal class MathBoxLayout(
+    val width: Float,
+    val ascent: Float,
+    val descent: Float,
+    val draw: DrawScope.(x: Float, baseline: Float) -> Unit,
+)
+
+private val BINARY = setOf("+", "−", "×", "÷", "·", "±", "=", "≠", "<", ">", "≤", "≥", "≈", "≅", "∼", "∥", "⊥")
+private val POSTFIX = setOf(")", "]", "}", "!", "%", "°", "′")
+private const val GREEK = "πθαβ"
+
+// Доли кегля — те же, что в стилях веба.
+private const val FRACTION_SCALE = 0.92f
+private const val SCRIPT_SCALE = 0.7f
+private const val INDEX_SCALE = 0.6f
+private const val AXIS = 0.25f
+private const val RULE = 0.06f
+
+internal class MathLayouter(
+    private val measurer: TextMeasurer,
+    private val style: TextStyle,
+    private val family: FontFamily,
+    private val emPx: Float,
+    private val color: Color,
+    private val minRulePx: Float,
+) {
+    private fun em(scale: Float) = emPx * scale
+
+    private fun rule(scale: Float) = max(minRulePx, RULE * em(scale))
+
+    private fun leaf(
+        text: String,
+        italic: Boolean,
+        scale: Float,
+    ): MathBoxLayout {
+        val measured =
+            measurer.measure(
+                text,
+                style.copy(
+                    fontSize = style.fontSize * scale,
+                    fontFamily = family,
+                    fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
+                    color = color,
+                    letterSpacing = 0.sp,
+                ),
+                softWrap = false,
+                maxLines = 1,
+            )
+        val ascent = measured.firstBaseline
+        return MathBoxLayout(measured.size.width.toFloat(), ascent, measured.size.height - ascent) { x, baseline ->
+            drawText(measured, topLeft = Offset(x, baseline - ascent))
+        }
+    }
+
+    private fun padded(
+        box: MathBoxLayout,
+        left: Float,
+        right: Float,
+    ) = MathBoxLayout(box.width + left + right, box.ascent, box.descent) { x, baseline -> box.draw(this, x + left, baseline) }
+
+    private fun hstack(boxes: List<MathBoxLayout>): MathBoxLayout {
+        val ascent = boxes.maxOfOrNull { it.ascent } ?: 0f
+        val descent = boxes.maxOfOrNull { it.descent } ?: 0f
+        return MathBoxLayout(boxes.sumOf { it.width.toDouble() }.toFloat(), ascent, descent) { x, baseline ->
+            var at = x
+            for (box in boxes) {
+                box.draw(this, at, baseline)
+                at += box.width
+            }
+        }
+    }
+
+    fun layout(
+        node: MathNode,
+        scale: Float = 1f,
+    ): MathBoxLayout =
+        when (node) {
+            is MathLeaf -> {
+                when (node.k) {
+                    "id" -> leaf(node.t, italic = node.t[0] !in GREEK, scale = scale)
+                    else -> leaf(node.t, italic = false, scale = scale)
+                }
+            }
+
+            is MathBox -> {
+                when (node.k) {
+                    "row" -> row(node.c, scale)
+                    "frac" -> fraction(node.c[0], node.c[1], scale)
+                    "sqrt" -> radical(layout(node.c[0], scale), scale)
+                    "root" -> root(node.c[0], node.c[1], scale)
+                    "sup" -> scripted(node.c[0], sup = node.c[1], sub = null, scale = scale)
+                    "sub" -> scripted(node.c[0], sup = null, sub = node.c[1], scale = scale)
+                    "subsup" -> scripted(node.c[0], sup = node.c[2], sub = node.c[1], scale = scale)
+                    "over" -> overline(layout(node.c[0], scale), scale)
+                    "abs" -> absolute(layout(node.c[0], scale), scale)
+                    else -> error("unknown node ${node.k}")
+                }
+            }
+        }
+
+    /** Строка; перенос внутри формулы делает MathText, разбивая верхнюю строку на куски после знаков. */
+    fun row(
+        items: List<MathNode>,
+        scale: Float,
+    ): MathBoxLayout {
+        // В показателе, индексе и показателе корня знаки теснее, как в печатном наборе.
+        val binaryPad = em(scale) * if (scale < 0.8f) 0.08f else 0.22f
+        val boxes =
+            items.mapIndexed { index, item ->
+                val box = layout(item, scale)
+                val op = (item as? MathLeaf)?.takeIf { it.k == "op" }?.t
+                val prev = items.getOrNull(index - 1)
+                val unary = (op == "+" || op == "−") && (prev == null || (prev is MathLeaf && prev.k == "op" && prev.t !in POSTFIX))
+                when {
+                    op != null && op in BINARY && !unary -> padded(box, binaryPad, binaryPad)
+                    op == "," -> padded(box, 0f, 0.2f * em(scale))
+                    else -> box
+                }
+            }
+        return hstack(boxes)
+    }
+
+    private fun fraction(
+        numerator: MathNode,
+        denominator: MathNode,
+        scale: Float,
+    ): MathBoxLayout {
+        val inner = scale * FRACTION_SCALE
+        val num = layout(numerator, inner)
+        val den = layout(denominator, inner)
+        val em = em(scale)
+        val rule = rule(scale)
+        val pad = 0.18f * em(inner)
+        val gap = 0.1f * em
+        val margin = 0.12f * em
+        val axis = AXIS * em
+        val barWidth = max(num.width, den.width) + 2 * pad
+        val ascent = axis + rule / 2 + gap + num.descent + num.ascent
+        val descent = -axis + rule / 2 + gap + den.ascent + den.descent
+        return MathBoxLayout(barWidth + 2 * margin, ascent, descent) { x, baseline ->
+            val left = x + margin
+            val bar = baseline - axis
+            num.draw(this, left + (barWidth - num.width) / 2, bar - rule / 2 - gap - num.descent)
+            drawRect(color, topLeft = Offset(left, bar - rule / 2), size = Size(barWidth, rule))
+            den.draw(this, left + (barWidth - den.width) / 2, bar + rule / 2 + gap + den.ascent)
+        }
+    }
+
+    private fun radical(
+        body: MathBoxLayout,
+        scale: Float,
+    ): MathBoxLayout {
+        val em = em(scale)
+        val rule = rule(scale)
+        val sign = 0.62f * em
+        val padTop = 0.1f * em
+        val padLeft = 0.06f * em
+        val padRight = 0.12f * em
+        val ascent = body.ascent + padTop + rule
+        val width = sign + padLeft + body.width + padRight
+        return MathBoxLayout(width, ascent, body.descent) { x, baseline ->
+            val top = baseline - ascent
+            val height = ascent + body.descent
+            // Тот же знак, что на вебе (viewBox 10 × 20), растянутый на высоту выражения.
+            val path =
+                Path().apply {
+                    fun point(
+                        px: Float,
+                        py: Float,
+                    ) = Offset(x + px * sign / 10f, top + py * height / 20f)
+                    point(0.5f, 11.5f).let { moveTo(it.x, it.y) }
+                    point(2.6f, 10.4f).let { lineTo(it.x, it.y) }
+                    point(5f, 18.6f).let { lineTo(it.x, it.y) }
+                    point(9.6f, 0.6f).let { lineTo(it.x, it.y) }
+                    point(10f, 0.6f).let { lineTo(it.x, it.y) }
+                }
+            drawPath(path, color, style = Stroke(width = rule * 1.2f))
+            drawRect(color, topLeft = Offset(x + sign, top), size = Size(width - sign, rule))
+            body.draw(this, x + sign + padLeft, baseline)
+        }
+    }
+
+    private fun root(
+        indexNode: MathNode,
+        bodyNode: MathNode,
+        scale: Float,
+    ): MathBoxLayout {
+        val index = layout(indexNode, scale * INDEX_SCALE)
+        val radical = radical(layout(bodyNode, scale), scale)
+        val shift = max(0f, index.width - 0.3f * em(scale))
+        // Низ показателя — чуть выше середины знака, как в печатном наборе.
+        val indexBaseline = radical.descent - 0.55f * (radical.ascent + radical.descent) - index.descent
+        val ascent = max(radical.ascent, -indexBaseline + index.ascent)
+        return MathBoxLayout(shift + radical.width, ascent, radical.descent) { x, baseline ->
+            index.draw(this, x, baseline + indexBaseline)
+            radical.draw(this, x + shift, baseline)
+        }
+    }
+
+    // Основание из нескольких членов или со своим индексом — в скобках, как на вебе: иначе x²³ читается степенью 23.
+    private fun base(
+        node: MathNode,
+        scale: Float,
+    ): MathBoxLayout {
+        if (node is MathBox && node.k == "row" && (node.c.size > 1 || node.c[0].k in setOf("sup", "sub", "subsup"))) {
+            return row(listOf(MathLeaf("op", "(")) + node.c + MathLeaf("op", ")"), scale)
+        }
+        return layout(node, scale)
+    }
+
+    // Показатель и индекс считаются от бокса основания: над дробью или корнем степень поднимается выше (#54).
+    private fun scripted(
+        baseNode: MathNode,
+        sup: MathNode?,
+        sub: MathNode?,
+        scale: Float,
+    ): MathBoxLayout {
+        val base = base(baseNode, scale)
+        val em = em(scale)
+        val up = sup?.let { layout(it, scale * SCRIPT_SCALE) }
+        val down = sub?.let { layout(it, scale * SCRIPT_SCALE) }
+        var raise = up?.let { max(0.42f * em, base.ascent - 0.55f * it.ascent) } ?: 0f
+        val lower = down?.let { max(0.22f * em, base.descent - 0.2f * em) } ?: 0f
+        if (up != null && down != null) {
+            // Степень и индекс не наползают друг на друга.
+            val clash = (-raise + up.descent) - (lower - down.ascent) + 0.08f * em
+            if (clash > 0) raise += clash
+        }
+        val gapX = 0.04f * em
+        val scriptsWidth = max(up?.width ?: 0f, down?.width ?: 0f)
+        val ascent = max(base.ascent, up?.let { raise + it.ascent } ?: 0f)
+        val descent = max(base.descent, down?.let { lower + it.descent } ?: 0f)
+        return MathBoxLayout(base.width + gapX + scriptsWidth, ascent, descent) { x, baseline ->
+            base.draw(this, x, baseline)
+            up?.draw(this, x + base.width + gapX, baseline - raise)
+            down?.draw(this, x + base.width + gapX, baseline + lower)
+        }
+    }
+
+    private fun overline(
+        body: MathBoxLayout,
+        scale: Float,
+    ): MathBoxLayout {
+        val rule = rule(scale)
+        val gap = 0.06f * em(scale)
+        val ascent = body.ascent + gap + rule
+        return MathBoxLayout(body.width, ascent, body.descent) { x, baseline ->
+            drawRect(color, topLeft = Offset(x, baseline - ascent), size = Size(body.width, rule))
+            body.draw(this, x, baseline)
+        }
+    }
+
+    private fun absolute(
+        body: MathBoxLayout,
+        scale: Float,
+    ): MathBoxLayout {
+        val em = em(scale)
+        val rule = rule(scale)
+        val pad = 0.16f * em
+        val margin = 0.08f * em
+        val width = 2 * margin + 2 * rule + 2 * pad + body.width
+        return MathBoxLayout(width, body.ascent, body.descent) { x, baseline ->
+            val top = baseline - body.ascent
+            val height = body.ascent + body.descent
+            drawRect(color, topLeft = Offset(x + margin, top), size = Size(rule, height))
+            body.draw(this, x + margin + rule + pad, baseline)
+            drawRect(color, topLeft = Offset(x + width - margin - rule, top), size = Size(rule, height))
+        }
+    }
+}

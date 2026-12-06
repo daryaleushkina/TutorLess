@@ -98,6 +98,26 @@ class TabletSnapshotTest(
 
     @Test fun newType11Large() = snap("tablet-b-r11b-large", large = true) { NewTrainingScreens.Screen("r11b") }
 
+    @Test fun formulaQc() = snap("tablet-b-formula-qc", large = false) { NewTrainingScreens.Screen("formula-qc") }
+
+    @Test fun formulaQcLarge() = snap("tablet-b-formula-qc-large", large = true) { NewTrainingScreens.Screen("formula-qc") }
+
+    @Test fun formulaQcReview() = snap("tablet-b-formula-qc-review", large = false) { NewTrainingScreens.Screen("formula-qc-review") }
+
+    @Test fun formulaQcReviewLarge() =
+        snap(
+            "tablet-b-formula-qc-review-large",
+            large = true,
+        ) { NewTrainingScreens.Screen("formula-qc-review") }
+
+    @Test fun formulaChoice() = snap("tablet-b-formula-choice", large = false) { NewTrainingScreens.Screen("formula-choice") }
+
+    @Test fun formulaChoiceLarge() = snap("tablet-b-formula-choice-large", large = true) { NewTrainingScreens.Screen("formula-choice") }
+
+    @Test fun formulaNumber() = snap("tablet-b-formula-number", large = false) { NewTrainingScreens.Screen("formula-number") }
+
+    @Test fun formulaNumberLarge() = snap("tablet-b-formula-number-large", large = true) { NewTrainingScreens.Screen("formula-number") }
+
     @Test fun trainingB0() = snap("tablet-b-r1") { TrainingScreens.Builder() }
 
     @Test fun trainingBLarge0() = snap("tablet-b-r1-large", large = true) { TrainingScreens.Builder() }

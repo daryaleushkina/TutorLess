@@ -339,6 +339,24 @@ class NewQuestionTypesFlowTest {
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
     }
 
+    /** #23: формулы в задании, вариантах и разборе рисуются и слышны словами через весь путь тренировки. */
+    @Test fun formulasAreDrawnAndSpokenThroughTheTraining() {
+        start(Q.formulaChoice)
+        compose
+            .onNodeWithTag("question.prompt")
+            .assertTextContains("fraction, numerator x plus 1, denominator 2, end fraction, equals square root of", substring = true)
+        compose.onNodeWithTag("option.B").assertTextContains("2 square root of 2", substring = true)
+        click("option.B")
+        click("question.check")
+        waitFor("explanation")
+        compose
+            .onNodeWithTag("explanation.solution")
+            .assertTextContains(
+                "дробь, числитель (x плюс 1) в квадрате, знаменатель 4, конец дроби, равно x в квадрате минус 4",
+                substring = true,
+            )
+    }
+
     @Test fun longNumericPasteExplainsTheLengthLimit() {
         start(Q.number)
         compose.onNodeWithTag("numeric.number").performTextInput("2".repeat(129))

@@ -114,6 +114,22 @@ class ScreenSnapshotTest(
 
     @Test fun newType11Large() = snap("b-r11b-large", large = true) { NewTrainingScreens.Screen("r11b") }
 
+    @Test fun formulaQc() = snap("b-formula-qc", large = false) { NewTrainingScreens.Screen("formula-qc") }
+
+    @Test fun formulaQcLarge() = snap("b-formula-qc-large", large = true) { NewTrainingScreens.Screen("formula-qc") }
+
+    @Test fun formulaQcReview() = snap("b-formula-qc-review", large = false) { NewTrainingScreens.Screen("formula-qc-review") }
+
+    @Test fun formulaQcReviewLarge() = snap("b-formula-qc-review-large", large = true) { NewTrainingScreens.Screen("formula-qc-review") }
+
+    @Test fun formulaChoice() = snap("b-formula-choice", large = false) { NewTrainingScreens.Screen("formula-choice") }
+
+    @Test fun formulaChoiceLarge() = snap("b-formula-choice-large", large = true) { NewTrainingScreens.Screen("formula-choice") }
+
+    @Test fun formulaNumber() = snap("b-formula-number", large = false) { NewTrainingScreens.Screen("formula-number") }
+
+    @Test fun formulaNumberLarge() = snap("b-formula-number-large", large = true) { NewTrainingScreens.Screen("formula-number") }
+
     @Test
     fun home() = snap("home") { Home() }
 

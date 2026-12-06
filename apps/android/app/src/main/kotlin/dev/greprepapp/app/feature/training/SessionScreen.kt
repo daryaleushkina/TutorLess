@@ -63,6 +63,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.greprepapp.api.models.Question
 import dev.greprepapp.api.models.QuestionType
 import dev.greprepapp.app.R
+import dev.greprepapp.app.feature.math.MathAwareText
 import dev.greprepapp.app.feature.training.SessionViewModel.Screen
 import dev.greprepapp.app.feature.training.SessionViewModel.UiState
 import dev.greprepapp.app.ui.EmptyState
@@ -565,19 +566,23 @@ private fun QuestionBody(
 
 @Composable
 internal fun PlainPrompt(question: Question) {
-    Text(
-        text =
+    MathAwareText(
+        text = question.prompt,
+        style = (if (Gp.isWide) Gp.type.qTextWide else Gp.type.qText).copy(localeList = English),
+        color = Gp.colors.text,
+        english = true,
+        modifier = Modifier.testTag("question.prompt"),
+        // Старые задания Quant без разметки — прежний курсив одиночных букв до перевода примеров (#23).
+        fallback = {
             if (question.section ==
                 dev.greprepapp.api.models.Section.QUANT
             ) {
-                mathText(question.prompt)
+                mathText(it)
             } else {
                 androidx.compose.ui.text
-                    .AnnotatedString(question.prompt)
-            },
-        style = (if (Gp.isWide) Gp.type.qTextWide else Gp.type.qText).copy(localeList = English),
-        color = Gp.colors.text,
-        modifier = Modifier.testTag("question.prompt"),
+                    .AnnotatedString(it)
+            }
+        },
     )
 }
 
@@ -590,12 +595,14 @@ fun Quantities(
     val colors = Gp.colors
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(GpSpace.s16)) {
         question.condition?.let {
-            Text(
-                text = mathText(it),
+            MathAwareText(
+                text = it,
                 style = (if (Gp.isWide) Gp.type.senseEn else Gp.type.lead).copy(localeList = English, fontFamily = MathFamily),
                 color = colors.text,
+                english = true,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().testTag("question.condition"),
+                fallback = ::mathText,
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(GpSpace.s12)) {
@@ -618,11 +625,13 @@ private fun Quantity(
             verticalArrangement = Arrangement.spacedBy(GpSpace.s8),
         ) {
             Text(text = label, style = Gp.type.eyebrow, color = Gp.colors.text3)
-            Text(
-                text = mathText(value),
+            MathAwareText(
+                text = value,
                 style = (if (Gp.isWide) Gp.type.qTextWide else Gp.type.qText).copy(localeList = English, fontFamily = MathFamily),
                 color = Gp.colors.text,
+                english = true,
                 textAlign = TextAlign.Center,
+                fallback = ::mathText,
             )
         }
     }

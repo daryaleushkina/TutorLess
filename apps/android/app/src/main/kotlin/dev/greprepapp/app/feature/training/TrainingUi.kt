@@ -74,6 +74,9 @@ import dev.greprepapp.api.models.QuestionOption
 import dev.greprepapp.api.models.QuestionType
 import dev.greprepapp.api.models.Section
 import dev.greprepapp.app.R
+import dev.greprepapp.app.feature.math.MathAwareText
+import dev.greprepapp.app.feature.math.marked
+import dev.greprepapp.app.feature.math.plainText
 import dev.greprepapp.design.Gp
 import dev.greprepapp.design.StudySection
 import dev.greprepapp.design.pressScale
@@ -129,21 +132,7 @@ fun Question.typeLabel(): String {
 fun LocalizedText.pick(english: Boolean): String = if (english) en else ru
 
 /** Разметка разборов: *слово* — курсивом (английские слова в русском тексте, договор Explanation). */
-fun richText(text: String): AnnotatedString =
-    buildAnnotatedString {
-        var rest = text
-        while (true) {
-            val start = rest.indexOf('*')
-            val end = if (start >= 0) rest.indexOf('*', start + 1) else -1
-            if (start < 0 || end < 0) {
-                append(rest)
-                break
-            }
-            append(rest.substring(0, start))
-            withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(rest.substring(start + 1, end)) }
-            rest = rest.substring(end + 1)
-        }
-    }
+fun richText(text: String): AnnotatedString = marked(text)
 
 /** Отдельные латинские переменные курсивом; слова условия и числа остаются прямыми. */
 internal fun mathText(value: String): AnnotatedString =
@@ -270,11 +259,11 @@ fun OptionRow(
                     colors = RadioButtonDefaults.colors(selectedColor = colors.text, unselectedColor = colors.text3),
                 )
             }
-            Text(
+            MathAwareText(
                 text = option.text,
-                style =
-                    Gp.type.opt.copy(localeList = English),
+                style = Gp.type.opt.copy(localeList = English),
                 color = colors.text,
+                english = true,
                 modifier = Modifier.weight(1f),
             )
             if (markText != null) {
@@ -377,7 +366,7 @@ fun PromptText(
                     ?.options
                     ?.firstOrNull { it.id in selection }
                     ?.let { option ->
-                        option.text +
+                        plainText(option.text) +
                             if (revealed) {
                                 ", " +
                                     stringResource(
@@ -429,10 +418,12 @@ fun ExplanationPanel(
             Text(stringResource(R.string.explanation_title), style = Gp.type.h2, modifier = Modifier.weight(1f))
             LanguageSwitch(english = english, onChange = onLanguage)
         }
-        Text(
-            text = richText(question.explanation.solution.pick(english)),
+        MathAwareText(
+            text = question.explanation.solution.pick(english),
             style = Gp.type.explainBody.withLanguage(english),
             color = colors.text,
+            english = english,
+            marks = true,
             modifier = Modifier.testTag("explanation.solution"),
         )
         Row(
@@ -455,10 +446,12 @@ fun ExplanationPanel(
                     shape = RoundedCornerShape(GpRadius.l),
                     modifier = Modifier.fillMaxWidth().testTag("explanation.whyNot"),
                 ) {
-                    Text(
-                        text = richText(item.text.pick(english)),
+                    MathAwareText(
+                        text = item.text.pick(english),
                         style = Gp.type.meta.withLanguage(english),
                         color = colors.text,
+                        english = english,
+                        marks = true,
                         modifier = Modifier.padding(GpSpace.s16),
                     )
                 }
@@ -578,7 +571,7 @@ private fun answerList(
             .orEmpty()
     }
     val options = question.groups.flatMap { it.options }.associateBy { it.id }
-    return AnswerLabels.list(question.answer.mapNotNull { id -> options[id]?.text }, english)
+    return AnswerLabels.list(question.answer.mapNotNull { id -> options[id]?.text?.let(::plainText) }, english)
 }
 
 @Composable
@@ -588,7 +581,7 @@ private fun whyNotLabel(
     english: Boolean,
 ): String {
     val options = question.groups.flatMap { it.options }.associateBy { it.id }
-    val words = AnswerLabels.list(wrong.mapNotNull { options[it]?.text }, english)
+    val words = AnswerLabels.list(wrong.mapNotNull { options[it]?.text?.let(::plainText) }, english)
     return stringResource(if (english) R.string.why_not_en else R.string.why_not_ru, words)
 }
 
