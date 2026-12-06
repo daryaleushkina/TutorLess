@@ -141,7 +141,14 @@ object NewQuestionFixtures {
             answer = emptyList(),
             numericEntry = NumericEntry(NumericEntry.Format.NUMBER, unitBefore = "$"),
             numericAnswer = NumericAnswer(number = "22.50"),
-            explanation = Explanation(LocalizedText("18 × 1,25 = 22,5 доллара.", "18 × 1.25 = 22.5 dollars."), emptyList()),
+            explanation =
+                Explanation(
+                    LocalizedText(
+                        "\\(18 \\times 1{,}25 = 22{,}5\\) доллара.",
+                        "\\(18 \\times 1.25 = 22.5\\) dollars.",
+                    ),
+                    emptyList(),
+                ),
         )
     val fraction =
         number.copy(
@@ -153,7 +160,10 @@ object NewQuestionFixtures {
             numericAnswer = NumericAnswer(numerator = "3", denominator = "5"),
             explanation =
                 Explanation(
-                    LocalizedText("Не синих шаров 9 из 15: 9/15 = 3/5.", "9 of 15 marbles are not blue: 9/15 = 3/5."),
+                    LocalizedText(
+                        "Не синих шаров 9 из 15: \\(\\frac{9}{15} = \\frac{3}{5}\\).",
+                        "9 of 15 marbles are not blue: \\(\\frac{9}{15} = \\frac{3}{5}\\).",
+                    ),
                     emptyList(),
                 ),
         )

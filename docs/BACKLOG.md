@@ -54,3 +54,4 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#54](https://github.com/daryaleushkina/TutorLess/issues/54) Formulas: exponents over tall bases and stretchy parentheses
 - [#55](https://github.com/daryaleushkina/TutorLess/issues/55) Android: a paragraph with a fraction loses its designed line spacing
 - [#58](https://github.com/daryaleushkina/TutorLess/issues/58) Формулы: период десятичной дроби озвучивается как список («0, 3 в периоде»)
+- [#59](https://github.com/daryaleushkina/TutorLess/issues/59) Android: показатель степени висит выше строчной буквы (x²), не как на вебе

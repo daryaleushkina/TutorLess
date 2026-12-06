@@ -187,7 +187,11 @@ object Fixtures {
             answer = listOf("B"),
             explanation =
                 Explanation(
-                    solution = text("15% от 40 — это 6. 40 − 6 = 34.", "15% of 40 is 6, and 40 − 6 = 34."),
+                    solution =
+                        text(
+                            "15% от 40 — это 6. \\(40 - 6 = 34\\).",
+                            "15% of 40 is 6, and \\(40 - 6 = 34\\).",
+                        ),
                     options = whyNot("A", "C", "D", "E"),
                 ),
         )
