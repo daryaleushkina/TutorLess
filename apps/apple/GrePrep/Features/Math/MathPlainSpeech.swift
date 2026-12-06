@@ -14,8 +14,9 @@ private let scripts: Set<String> = ["sup", "sub", "subsup"]
 // Дробь в строке «a/b» связывается слабее соседних «!», «%», «°», «′» и «/»; корень так же.
 private let tight: Set<String> = ["!", "%", "°", "′", "/"]
 
+// Целое для смешанного числа — без дробной части: «0,25» с русской запятой — не целое, хоть и из цифр и запятой.
 private func isInteger(_ text: String) -> Bool {
-    !text.isEmpty && text.unicodeScalars.allSatisfy { ("0"..."9").contains($0) || $0 == "," }
+    text.wholeMatch(of: #/[0-9]+|[1-9][0-9]{0,2}(?:,[0-9]{3})+/#) != nil
 }
 
 private func items(_ node: MathNode) -> [MathNode] { node.kind == "row" ? node.children : [node] }

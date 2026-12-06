@@ -189,7 +189,7 @@ func (p *mathParser) atom(single bool) ([]MathNode, error) {
 		}
 		start := p.pos
 		p.scanNumber()
-		return []MathNode{{K: "num", T: string(p.src[start:p.pos])}}, nil
+		return []MathNode{{K: "num", T: strings.ReplaceAll(string(p.src[start:p.pos]), "{,}", ",")}}, nil
 	}
 	if isLatinLetter(ch) {
 		p.pos++
@@ -214,7 +214,9 @@ func (p *mathParser) atom(single bool) ([]MathNode, error) {
 }
 
 // scanNumber — число как в общих примерах: группы тысяч «1,000» и «2,500,000» — без ведущего нуля и ровно по три
-// цифры; «(0,100)» и «(1, 250)» — пары чисел. Дальше — необязательная дробная часть.
+// цифры; «(0,100)» и «(1, 250)» — пары чисел. Дальше — необязательная дробная часть: «3.25» или русская «0{,}25»,
+// как в TeX (решение Даши 07.12.2026: десятичная запятая в русских разборах — внутри формулы). Голая запятая занята
+// тысячами, поэтому дробная запятая пишется в скобках; за ней — цифры или период «0{,}\overline{3}».
 func (p *mathParser) scanNumber() {
 	n := len(p.src)
 	digitsEnd := func(i int) int {
@@ -234,10 +236,25 @@ func (p *mathParser) scanNumber() {
 			end += 4
 		}
 	}
-	if end < n && p.src[end] == '.' {
+	switch {
+	case end < n && p.src[end] == '.':
 		end = digitsEnd(end + 1)
+	case p.decimalCommaAt(end):
+		end = digitsEnd(end + 3)
 	}
 	p.pos = end
+}
+
+// decimalCommaAt — «{,}» с цифрой или «\overline» сразу за ним; иначе это просто запятая в группе.
+func (p *mathParser) decimalCommaAt(i int) bool {
+	if i+3 > len(p.src) || string(p.src[i:i+3]) != "{,}" {
+		return false
+	}
+	saved := p.pos
+	p.pos = i + 3
+	ok := isDigit(p.peek(0)) || p.commandIs("overline")
+	p.pos = saved
+	return ok
 }
 
 func (p *mathParser) command(single bool) ([]MathNode, error) {

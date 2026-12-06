@@ -15,7 +15,8 @@ private val SCRIPTS = setOf("sup", "sub", "subsup")
 
 // Дробь в строке «a/b» связывается слабее соседних «!», «%», «°», «′» и «/»; корень так же.
 private val TIGHT = setOf("!", "%", "°", "′", "/")
-private val INTEGER = Regex("""^[\d,]+$""")
+// Целое для смешанного числа — без дробной части: «0,25» с русской запятой — не целое, хоть и из цифр и запятой.
+private val INTEGER = Regex("""^(?:\d+|[1-9]\d{0,2}(?:,\d{3})+)$""")
 
 private fun children(node: MathNode): List<MathNode> = (node as? MathBox)?.takeIf { it.k == "row" }?.c ?: listOf(node)
 

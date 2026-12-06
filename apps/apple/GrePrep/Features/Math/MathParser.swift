@@ -56,9 +56,18 @@ private let spacing: Set<String> = [",", ";", ":", "!", "quad", "qquad"]
 private let ignored: Set<String> = ["left", "right"]
 
 // Группы тысяч — «1,000», «2,500,000»: без ведущего нуля и ровно по три цифры. «(0,100)» и «(1, 250)» — пары чисел.
+// Дробная часть — «3.25» или русская «0{,}25», как в TeX (решение Даши 07.12.2026); за «{,}» — цифры или период
+// «0{,}\overline{3}». В дереве запятая уже без скобок.
 // Цифры — только ASCII: \d в Swift ловит и арабские, и деванагари.
 private func numberPrefix(_ text: String) -> Substring? {
-    text.prefixMatch(of: #/^(?:[1-9][0-9]{0,2}(?:,[0-9]{3})+(?![0-9])|[0-9]+)(?:\.[0-9]*)?|^\.[0-9]+/#)?.output
+    // Многострочный литерал — расширенный режим: пробелы и переводы строк в нём не значат ничего.
+    let number =
+        #/
+        ^(?:[1-9][0-9]{0,2}(?:,[0-9]{3})+(?![0-9])|[0-9]+)
+        (?:\.[0-9]*|\{,\}(?:[0-9]+|(?=\\overline(?![A-Za-z]))))?
+        |^\.[0-9]+
+        /#
+    return text.prefixMatch(of: number)?.output
 }
 
 // Пробелы — только ASCII: у разных платформ «пробел» шире или уже, а сервер и клиенты должны принимать одно и то же.
@@ -157,7 +166,7 @@ private struct Parser {
             guard let match = numberPrefix(rest) else { throw MathError(message: "bad number") }
             let value = String(match)
             pos += value.unicodeScalars.count
-            return [.leaf("num", value)]
+            return [.leaf("num", value.replacing("{,}", with: ","))]
         }
         if isLatin(ch) {
             pos += 1

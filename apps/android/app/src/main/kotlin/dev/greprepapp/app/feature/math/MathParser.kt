@@ -92,7 +92,9 @@ private val SPACING = setOf(",", ";", ":", "!", "quad", "qquad")
 private val IGNORED = setOf("left", "right")
 
 // Группы тысяч — «1,000», «2,500,000»: без ведущего нуля и ровно по три цифры. «(0,100)» и «(1, 250)» — пары чисел.
-private val NUMBER = Regex("""^(?:[1-9]\d{0,2}(?:,\d{3})+(?!\d)|\d+)(?:\.\d*)?|^\.\d+""")
+// Дробная часть — «3.25» или русская «0{,}25», как в TeX (решение Даши 07.12.2026); за «{,}» — цифры или период
+// «0{,}\overline{3}». В дереве запятая уже без скобок.
+private val NUMBER = Regex("""^(?:[1-9]\d{0,2}(?:,\d{3})+(?!\d)|\d+)(?:\.\d*|\{,\}(?:\d+|(?=\\overline(?![A-Za-z]))))?|^\.\d+""")
 
 // Пробелы — только ASCII: у разных платформ «пробел» шире или уже, а сервер и клиенты должны принимать одно и то же.
 private fun isSpace(c: Char) = c == ' ' || c == '\t' || c == '\n' || c == '\r'
@@ -191,7 +193,7 @@ private class Parser(
             }
             val match = NUMBER.find(src.substring(pos))!!.value
             pos += match.length
-            return listOf(MathLeaf("num", match))
+            return listOf(MathLeaf("num", match.replace("{,}", ",")))
         }
         if (isLatin(ch)) {
             pos++
