@@ -49,3 +49,4 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#44](https://github.com/daryaleushkina/TutorLess/issues/44) Токены тени и затемнения для стиля B (шторка, всплывающее окно)
 - [#49](https://github.com/daryaleushkina/TutorLess/issues/49) Web calculator: animate folding the sheet instead of a jump
 - [#51](https://github.com/daryaleushkina/TutorLess/issues/51) Android: the numeric key in the review keeps a dot and trailing zeros in Russian ($22.50 vs $22,5 on web)
+- [#54](https://github.com/daryaleushkina/TutorLess/issues/54) Formulas: exponents over tall bases and stretchy parentheses
