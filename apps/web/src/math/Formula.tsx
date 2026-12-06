@@ -33,11 +33,14 @@ function Radical({ body }: { body: ReactNode }) {
 }
 
 // Основание из нескольких членов ({x+1}^2) или со своим индексом ({x^2}^3) — в скобках: иначе x²³ читается как
-// степень 23. Дробь и корень видны целиком и без скобок.
+// степень 23. Дробь и корень видны целиком и без скобок. Основание и показатель не разрываются переносом; у
+// составного основания перенос возможен внутри скобок, а «)²» держится вместе — так оно помещается в узкую ячейку.
 const SCRIPTS = new Set(['sup', 'sub', 'subsup']);
-function scriptBase(item: MathNode): ReactNode {
-  if (item.k !== 'row') return node(item);
-  return item.c.length > 1 || SCRIPTS.has(item.c[0]!.k) ? <>({row(item.c)})</> : node(item);
+function scripted(base: MathNode, scripts: ReactNode): ReactNode {
+  if (base.k === 'row' && (base.c.length > 1 || SCRIPTS.has(base.c[0]!.k))) {
+    return <>({row(base.c, true)}<span className={styles.scripted}>){scripts}</span></>;
+  }
+  return <span className={styles.scripted}>{node(base)}{scripts}</span>;
 }
 
 function node(item: MathNode): ReactNode {
@@ -53,9 +56,9 @@ function node(item: MathNode): ReactNode {
     // Показатель и знак корня — одно целое: при переносе показатель не остаётся на строке один.
     case 'root': return <span className={styles.root}><span className={styles.rootIndex}>{row(children(item.c[0]!))}</span><Radical body={row(children(item.c[1]!), true)} /></span>;
     // Основание и его показатели — одно целое при переносе строки.
-    case 'sup': return <span className={styles.scripted}>{scriptBase(item.c[0]!)}<span className={styles.sup}>{row(children(item.c[1]!))}</span></span>;
-    case 'sub': return <span className={styles.scripted}>{scriptBase(item.c[0]!)}<span className={styles.sub}>{row(children(item.c[1]!))}</span></span>;
-    case 'subsup': return <span className={styles.scripted}>{scriptBase(item.c[0]!)}<span className={styles.scripts}><span>{row(children(item.c[2]!))}</span><span>{row(children(item.c[1]!))}</span></span></span>;
+    case 'sup': return scripted(item.c[0]!, <span className={styles.sup}>{row(children(item.c[1]!))}</span>);
+    case 'sub': return scripted(item.c[0]!, <span className={styles.sub}>{row(children(item.c[1]!))}</span>);
+    case 'subsup': return scripted(item.c[0]!, <span className={styles.scripts}><span>{row(children(item.c[2]!))}</span><span>{row(children(item.c[1]!))}</span></span>);
     case 'over': return <span className={styles.over}>{row(children(item.c[0]!), true)}</span>;
     case 'abs': return <span className={styles.abs}>{row(children(item.c[0]!), true)}</span>;
   }

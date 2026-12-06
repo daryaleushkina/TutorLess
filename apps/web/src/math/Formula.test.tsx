@@ -149,3 +149,12 @@ test('основание не отрывается от показателей �
   expect(scripts.left).toBeGreaterThanOrEqual(base.right - 1);
   expect(scripts.top).toBeLessThan(base.bottom);
 });
+
+test('составное основание степени переносится внутри скобок и не вылезает из узкой ячейки', async () => {
+  await render(<p data-testid="cell" style={{ width: 136, fontSize: 22 }}><TextWithMath text={'\\({m+m+m+m}^2\\)'} lang="en" /></p>);
+  const cell = page.getByTestId('cell').element().getBoundingClientRect();
+  const range = document.createRange();
+  range.selectNodeContents(page.getByRole('math').element());
+  for (const rect of range.getClientRects()) expect(rect.right).toBeLessThanOrEqual(cell.right + 0.5);
+  expect(page.getByRole('math').element().textContent).toBe('(m+m+m+m)2');
+});

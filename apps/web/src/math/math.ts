@@ -215,7 +215,8 @@ function isMixed(items: MathNode[], index: number): boolean {
   const integer = (node: MathNode) => node.k === 'row' && node.c.length === 1 && node.c[0]!.k === 'num' && /^[\d,]+$/.test((node.c[0] as MathLeaf).t);
   return item.k === 'frac' && prev?.k === 'num' && /^[\d,]+$/.test(prev.t) && integer(item.c[0]!) && integer(item.c[1]!);
 }
-// Знак умножения в строке и «times» в озвучке — где соседи иначе слились бы: 2·(x + 1)/3, 1/2·3/4, x·1/2, x^k·y.
+// Знак умножения в строке и «times» в озвучке — где соседи иначе слились бы: 2·(x + 1)/3, 1/2·3/4, x·1/2, x^k·y,
+// √2·3, 2·³√8 (показатель корня иначе читается степенью). «2√8» остаётся как есть.
 // Скобка со степенью «)²» — всё ещё скобка: перед ней знак не нужен.
 function startsWithOp(node: MathNode): boolean {
   if (node.k === 'op') return true;
@@ -226,7 +227,7 @@ function startsWithOp(node: MathNode): boolean {
 function needsTimes(items: MathNode[], index: number): boolean {
   const prev = items[index - 1], item = items[index]!;
   if (!prev || prev.k === 'op' || startsWithOp(item) || isMixed(items, index)) return false;
-  if (item.k === 'frac' || prev.k === 'frac') return true;
+  if (item.k === 'frac' || prev.k === 'frac' || prev.k === 'sqrt' || prev.k === 'root' || item.k === 'root') return true;
   return (prev.k === 'sup' || prev.k === 'sub' || prev.k === 'subsup') && /[\^_]/.test(plainOf(prev));
 }
 

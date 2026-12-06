@@ -1944,6 +1944,111 @@
       }
     },
     {
+      "name": "root_before_number",
+      "source": "\\sqrt{2}3",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "sqrt",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "k": "num",
+            "t": "3"
+          }
+        ]
+      },
+      "plain": "√2·3",
+      "speech": {
+        "en": "square root of 2 times 3",
+        "ru": "корень из 2 умножить на 3"
+      }
+    },
+    {
+      "name": "coefficient_before_cube_root",
+      "source": "2\\sqrt[3]{8}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "2"
+          },
+          {
+            "k": "root",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "3"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "8"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "2·³√8",
+      "speech": {
+        "en": "2 times cube root of 8",
+        "ru": "2 умножить на кубический корень из 8"
+      }
+    },
+    {
+      "name": "coefficient_before_square_root",
+      "source": "2\\sqrt{8}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "2"
+          },
+          {
+            "k": "sqrt",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "8"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "2√8",
+      "speech": {
+        "en": "2 square root of 8",
+        "ru": "2 корень из 8"
+      }
+    },
+    {
       "name": "root_in_fraction",
       "source": "\\frac{\\sqrt{2}}{2}",
       "tree": {
