@@ -47,16 +47,9 @@ cp -R apps/web/dist "$out/web"
 printf 'APP_VERSION=%s\n' "$sha" > "$out/release.env"
 
 echo "release: $env $sha — загрузка и переключение" >&2
-# Загрузка — во временную папку рядом и перенос на место целиком: оборванная загрузка не оставит полусборку, а
-# повторная выкладка того же коммита не тронет действующую сборку (её папка остаётся как есть).
-rels="/opt/tutorless/$env/releases"
-rsync -az --delete "$out/" "$target:$rels/.upload-$sha/"
-ssh "$target" "set -eu
-  cd '$rels'
-  if [ \"\$(readlink -f ../current 2>/dev/null || true)\" = \"\$PWD/$sha\" ]; then
-    rm -rf -- '.upload-$sha'
-  else
-    rm -rf -- '$sha'
-    mv -T -- '.upload-$sha' '$sha'
-  fi"
-ssh "$target" sudo /usr/local/sbin/tutorless-activate "$env" "$sha"
+# Загрузка — в свою временную папку рядом (у каждой выкладки своя: ручная и CI одного коммита не мешают друг
+# другу); на место её переносит tutorless-activate под замком среды. Оборванная загрузка не оставит полусборку, а
+# повторная выкладка действующего коммита не тронет его папку.
+upload=".upload-$sha-$(date +%s)$$"
+rsync -az "$out/" "$target:/opt/tutorless/$env/releases/$upload/"
+ssh "$target" sudo /usr/local/sbin/tutorless-activate "$env" "$sha" "$upload"

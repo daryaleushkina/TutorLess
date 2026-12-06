@@ -4,19 +4,25 @@
 # прошлую сборку и ошибка (выкладка красная). Миграции не откатываются: по AGENTS.md они совместимы со старым кодом.
 #
 # Вызывает пользователь deploy через sudo (sudoers разрешает только эту команду):
-#   sudo /usr/local/sbin/tutorless-activate <prod|stage> <коммит>
+#   sudo /usr/local/sbin/tutorless-activate <prod|stage> <коммит> [.upload-<коммит>-<метка>]
+# С третьим аргументом сначала переносит загруженную папку (deploy/release.sh) на место releases/<коммит>.
 set -euo pipefail
 shopt -s nullglob
 
 env="${1:-}"
 sha="${2:-}"
+upload="${3:-}"
 case "$env" in
   prod) port=8090 ;;
   stage) port=8091 ;;
-  *) echo "usage: tutorless-activate <prod|stage> <sha>" >&2; exit 2 ;;
+  *) echo "usage: tutorless-activate <prod|stage> <sha> [upload]" >&2; exit 2 ;;
 esac
 if ! [[ "$sha" =~ ^[0-9a-f]{7,40}$ ]]; then
   echo "tutorless-activate: bad commit: $sha" >&2
+  exit 2
+fi
+if [ -n "$upload" ] && ! [[ "$upload" =~ ^\.upload-${sha}-[0-9]+$ ]]; then
+  echo "tutorless-activate: bad upload folder: $upload" >&2
   exit 2
 fi
 
@@ -30,6 +36,21 @@ fi
 
 base="/opt/tutorless/$env"
 rel="$base/releases/$sha"
+# Перенос загрузки — под замком: параллельная активация не увидит полупапку и не потеряет свою сборку.
+# Действующий коммит не перезаписывается — загрузка выбрасывается, активация идёт по живой папке.
+if [ -n "$upload" ]; then
+  up="$base/releases/$upload"
+  if [ ! -d "$up" ] || [ -L "$up" ]; then
+    echo "tutorless-activate: no upload folder $up" >&2
+    exit 1
+  fi
+  if [ "$(readlink -f "$base/current" 2>/dev/null || true)" = "$rel" ]; then
+    rm -rf -- "$up"
+  else
+    rm -rf -- "$rel"
+    mv -T -- "$up" "$rel"
+  fi
+fi
 for f in greprep web/index.html release.env; do
   if [ ! -e "$rel/$f" ]; then
     echo "tutorless-activate: release $rel has no $f" >&2
@@ -113,13 +134,23 @@ fi
 # Храним пять последних сборок (действующая не удаляется) — для отката одной командой.
 # Имена папок задаёт пользователь deploy, а удаляет root: берём только имена-коммиты и собираем путь сами —
 # имя с переводом строки или «/» не превратится в rm -rf за пределами releases.
+# Считаются только папки-коммиты: недогруженные .upload-* не занимают места откатных сборок.
 current="$(readlink -f "$base/current")"
-find "$base/releases" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %f\n' | sort -rn | tail -n +6 | cut -d' ' -f2- |
+find "$base/releases" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %f\n' | grep -E '^[0-9.]+ [0-9a-f]{7,40}$' |
+  sort -rn | tail -n +6 | cut -d' ' -f2- |
   while read -r name; do
     [[ "$name" =~ ^[0-9a-f]{7,40}$ ]] || continue
     dir="$base/releases/$name"
     [ "$(readlink -f "$dir")" = "$current" ] || rm -rf -- "$dir"
-  done
+  done || true
+# Оборванные загрузки старше суток — мусор (живая загрузка столько не идёт).
+for up in "$base"/releases/.upload-*; do
+  name="${up##*/}"
+  [[ "$name" =~ ^\.upload-[0-9a-f]{7,40}-[0-9]+$ ]] || continue
+  if [ -n "$(find "$up" -maxdepth 0 -mmin +1440)" ]; then
+    rm -rf -- "$base/releases/$name"
+  fi
+done
 
 # Из общей папки assets уходит то, чего нет ни в одной оставшейся сборке: файлы откатных сборок остаются.
 declare -A keep=()
