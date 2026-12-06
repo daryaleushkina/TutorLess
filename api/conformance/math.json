@@ -1339,6 +1339,150 @@
       }
     },
     {
+      "name": "fraction_base",
+      "source": "\\frac{3}{2}^2",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "sup",
+            "c": [
+              {
+                "k": "frac",
+                "c": [
+                  {
+                    "k": "row",
+                    "c": [
+                      {
+                        "k": "num",
+                        "t": "3"
+                      }
+                    ]
+                  },
+                  {
+                    "k": "row",
+                    "c": [
+                      {
+                        "k": "num",
+                        "t": "2"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "(3/2)²",
+      "speech": {
+        "en": "(3 over 2) squared",
+        "ru": "(3 делить на 2) в квадрате"
+      }
+    },
+    {
+      "name": "root_base",
+      "source": "\\sqrt{2}^2",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "sup",
+            "c": [
+              {
+                "k": "sqrt",
+                "c": [
+                  {
+                    "k": "row",
+                    "c": [
+                      {
+                        "k": "num",
+                        "t": "2"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "(√2)²",
+      "speech": {
+        "en": "(square root of 2) squared",
+        "ru": "(корень из 2) в квадрате"
+      }
+    },
+    {
+      "name": "fraction_exponent",
+      "source": "x^{\\frac{1}{2}}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "sup",
+            "c": [
+              {
+                "k": "id",
+                "t": "x"
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "frac",
+                    "c": [
+                      {
+                        "k": "row",
+                        "c": [
+                          {
+                            "k": "num",
+                            "t": "1"
+                          }
+                        ]
+                      },
+                      {
+                        "k": "row",
+                        "c": [
+                          {
+                            "k": "num",
+                            "t": "2"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "x^(1/2)",
+      "speech": {
+        "en": "x to the power of 1 over 2, end power",
+        "ru": "x в степени 1 делить на 2, конец степени"
+      }
+    },
+    {
       "name": "root_in_fraction",
       "source": "\\frac{\\sqrt{2}}{2}",
       "tree": {

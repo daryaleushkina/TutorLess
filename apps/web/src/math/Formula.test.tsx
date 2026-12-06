@@ -74,3 +74,23 @@ test('короткая формула не рвётся по строкам, д�
   expect(getComputedStyle(long).whiteSpace).toBe('normal');
   expect(long.querySelectorAll('wbr').length).toBeGreaterThan(0);
 });
+
+test('дробь в показателе не сплющивается: числитель над чертой, знаменатель под ней', async () => {
+  await render(<p style={{ fontSize: 20 }}><TextWithMath text={'\\(x^{\\frac{1}{2}}\\)'} lang="en" /></p>);
+  const root = page.getByRole('math', { name: 'x to the power of 1 over 2, end power' }).element();
+  const numerator = root.querySelector('[class*="fracNum"]')!.getBoundingClientRect();
+  const denominator = root.querySelector('[class*="fracDen"]')!.getBoundingClientRect();
+  expect(numerator.height).toBeGreaterThan(6);
+  expect(denominator.height).toBeGreaterThan(6);
+  expect(numerator.bottom).toBeLessThanOrEqual(denominator.top + 1);
+});
+
+test('длинная дробь и длинный корень на узком экране переносятся внутри, а не вылезают', async () => {
+  await render(<p data-testid="box" style={{ width: 300, fontSize: 20 }}><TextWithMath text={'\\(\\frac{a+b+c+d+e+f+g+h+i+j+k+l+m+n}{2}\\) and \\(\\sqrt{a+b+c+d+e+f+g+h+i+j+k+l+m+n}\\)'} lang="en" /></p>);
+  const box = page.getByTestId('box').element().getBoundingClientRect();
+  for (const formula of page.getByRole('math').elements()) {
+    const range = document.createRange();
+    range.selectNodeContents(formula);
+    for (const rect of range.getClientRects()) expect(rect.right).toBeLessThanOrEqual(box.right + 0.5);
+  }
+});

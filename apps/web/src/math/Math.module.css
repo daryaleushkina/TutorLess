@@ -29,9 +29,13 @@
   vertical-align: middle;
   margin-inline: 0.12em;
   font-size: 0.92em;
+  /* Свой интервал: в показателе степени line-height: 0 сплющил бы дробь. Не шире строки: длинный числитель
+     переносится внутри дроби, а не вылезает за экран или на соседнюю величину. */
+  line-height: 1.15;
+  max-width: 100%;
 }
 .frac .frac { font-size: 0.86em; }
-.fracNum, .fracDen { display: block; padding-inline: 0.18em; text-align: center; }
+.fracNum, .fracDen { display: block; max-width: 100%; padding-inline: 0.18em; text-align: center; white-space: normal; }
 .fracNum { border-bottom: var(--rule) solid currentColor; padding-bottom: 0.08em; }
 .fracDen { padding-top: 0.12em; }
 
@@ -39,9 +43,11 @@
   display: inline-flex;
   align-items: stretch;
   vertical-align: baseline;
+  max-width: 100%;
+  line-height: 1.15;
 }
 .radicalSign { width: 0.62em; flex: none; overflow: visible; }
-.radicand { align-self: baseline; border-top: var(--rule) solid currentColor; padding: 0.1em 0.12em 0 0.06em; } /* базовая линия корня — у выражения, знак тянется на его высоту */
+.radicand { min-width: 0; white-space: normal; align-self: baseline; border-top: var(--rule) solid currentColor; padding: 0.1em 0.12em 0 0.06em; } /* базовая линия корня — у выражения, знак тянется на его высоту */
 .rootIndex { font-size: 0.6em; margin-inline-end: -0.45em; vertical-align: 0.95em; }
 
 .sup, .sub { font-size: 0.7em; line-height: 0; }

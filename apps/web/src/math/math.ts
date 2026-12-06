@@ -233,9 +233,15 @@ function script(arg: MathNode, table: Record<string, string>, mark: string): str
   return items.length === 1 && (items[0]!.k === 'num' || items[0]!.k === 'id') ? `${mark}${text}` : `${mark}(${text})`;
 }
 
-// Основание степени или индекса из нескольких членов ({x+1}^2) — в скобках, иначе «x + 1²».
+// Основание степени или индекса — в скобках, если это не одно число, переменная, скобка, модуль или черта:
+// иначе «x + 1²», «3/2²» и «√2²» читались бы с другим значением.
+const BARE_BASE = new Set(['num', 'id', 'op', 'abs', 'over', 'text']);
+function wrapsBase(node: MathNode): boolean {
+  if (node.k === 'row') return node.c.length !== 1 || wrapsBase(node.c[0]!);
+  return !BARE_BASE.has(node.k);
+}
 function base(node: MathNode): string {
-  return node.k === 'row' && node.c.length > 1 ? `(${plainOf(node)})` : plainOf(node);
+  return wrapsBase(node) ? `(${plainOf(node)})` : plainOf(node);
 }
 
 function plainOf(node: MathNode): string {
@@ -345,7 +351,7 @@ function speechOf(node: MathNode, w: Record<string, string>): Token[] {
 
 function speechBase(node: MathNode, w: Record<string, string>): Token[] {
   const tokens = speechOf(node, w);
-  return node.k === 'row' && node.c.length > 1 ? [{ t: '(', kind: 'open' }, ...tokens, { t: ')', kind: 'close' }] : tokens;
+  return wrapsBase(node) ? [{ t: '(', kind: 'open' }, ...tokens, { t: ')', kind: 'close' }] : tokens;
 }
 
 function power(arg: MathNode, w: Record<string, string>): Token[] {
