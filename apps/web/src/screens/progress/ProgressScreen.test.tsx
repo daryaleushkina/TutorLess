@@ -187,26 +187,35 @@ describe('календарь', () => {
     expect(cells.nth(1).element().querySelector('[data-level]')?.getAttribute('data-level')).toBe('1');
     expect(cells.nth(2).element().querySelector('[data-level]')).toBeNull();
     expect(cells.nth(3).element().querySelector('[data-level]')?.getAttribute('data-level')).toBe('3');
-    await expect.element(screen.getByText('15–45 мин', { exact: true })).toBeVisible();
+    await expect.element(screen.getByText('15–45', { exact: true })).toBeVisible();
     await expect.element(cells.nth(4)).toHaveAttribute('aria-current', 'date');
   });
 
-  test('оттенки видны: три разных цвета, светлый к пустой клетке не меньше 3 : 1, подпись того же цвета — в обеих темах', async () => {
+  test('ступени видны: три разных цвета и размера, светлый к клетке не меньше 3 : 1, подпись такая же — в обеих темах', async () => {
     fakeServer(handlers());
     const { screen } = await renderApp({ path: '/progress' });
     const cells = screen.getByRole('table', { name: 'Дни с занятиями: 1, 3 и 4 декабря' }).getByRole('cell');
     await expect.element(cells.nth(1)).toHaveTextContent('1, занимались, меньше 15 мин');
-    const fill = (element: Element) => getComputedStyle(element).backgroundColor;
-    const day = (index: number) => fill(cells.nth(index).element().firstElementChild!);
-    const swatch = (label: string) => fill(screen.getByText(label, { exact: true }).element().querySelector('[data-level]')!);
+    // Ступень — квадрат ::after внутри клетки: его цвет и доля ширины клетки; у пустой клетки — только её фон.
+    const mark = (element: Element) => { const after = getComputedStyle(element, '::after');
+      return { color: after.backgroundColor, share: Number.parseFloat(after.width) / element.getBoundingClientRect().width }; };
+    const cell = (index: number) => cells.nth(index).element().firstElementChild!;
+    const day = (index: number) => mark(cell(index)).color;
+    const swatch = (label: string) => mark(screen.getByText(label, { exact: true }).element().querySelector('[data-level]')!);
     try {
       for (const theme of ['light', 'dark']) {
         document.documentElement.dataset.theme = theme;
         // 1-е — меньше 15 минут, 4-е — 15–45, 3-е — больше 45, 2-е — без занятий.
-        const [light, medium, dark, empty] = [day(1), day(4), day(3), day(2)];
+        const [light, medium, dark] = [day(1), day(4), day(3)];
+        const empty = getComputedStyle(cell(2)).backgroundColor;
         expect(new Set([light, medium, dark, empty]).size, theme).toBe(4);
-        expect(contrast(light, empty), theme).toBeGreaterThanOrEqual(3);
-        expect([swatch('меньше 15 мин'), swatch('15–45 мин'), swatch('больше 45 мин')], theme).toEqual([light, medium, dark]);
+        expect(contrast(light, getComputedStyle(cell(1)).backgroundColor), theme).toBeGreaterThanOrEqual(3);
+        // Второй признак, кроме цвета: доля заливки растёт со ступенью — и в клетках, и в подписи.
+        const shares = [1, 4, 3].map((index) => mark(cell(index)).share);
+        expect(shares[0]! < shares[1]! && shares[1]! < shares[2]!, `${theme}: ${shares}`).toBe(true);
+        const legend = [swatch('меньше 15'), swatch('15–45'), swatch('больше 45 мин')];
+        expect(legend.map((entry) => entry.color), theme).toEqual([light, medium, dark]);
+        expect(legend[0]!.share < legend[1]!.share && legend[1]!.share < legend[2]!.share, theme).toBe(true);
       }
     } finally { delete document.documentElement.dataset.theme; }
   });

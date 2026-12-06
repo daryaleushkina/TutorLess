@@ -288,7 +288,7 @@ export interface Dict {
     emptyTitle: string; emptyText: string; loading: string; offlineText: string; failedTitle: string; staleOffline: string; staleFailed: string;
     accuracy: string; percent: (n: number) => string; delta: (n: number) => string; trendCaption: string; trendWeek: string; noAnswers: string;
     sectionTypes: (section: string) => string; weakest: (topic: string) => string; weakNote: (percent: number) => string; practice: string;
-    previousMonth: (month: string) => string; nextMonth: (month: string) => string; practiceDays: (dates: string) => string; noPracticeDays: string; practiced: string; levels: readonly [string, string, string];
+    previousMonth: (month: string) => string; nextMonth: (month: string) => string; practiceDays: (dates: string) => string; noPracticeDays: string; practiced: string; levels: readonly [string, string, string]; legend: readonly [string, string, string];
     today: (time: string) => string; yesterday: string; monthFailed: string; monthOffline: string;
     history: string; unfinished: (answered: number, size: number) => string; result: (correct: number, size: number) => string;
     allHistory: string; todayTitle: string; filter: string; filterAll: string; historyLoading: string; historyOfflineText: string; historyFailedTitle: string;
@@ -357,7 +357,8 @@ const dictRu: Dict = {
     weakest: (topic) => `Слабее всего\u00a0— ${topic}`, weakNote: (percent) => `${percent}\u00a0% верно за\u00a030\u00a0дней`, practice: 'Потренировать',
     previousMonth: (month) => `Предыдущий месяц, ${month}`, nextMonth: (month) => `Следующий месяц, ${month}`,
     practiceDays: (dates) => `Дни с занятиями: ${dates}`, noPracticeDays: 'Занятий в этом месяце не было', practiced: 'занимались',
-    levels: ['меньше 15\u00a0мин', '15–45\u00a0мин', 'больше 45\u00a0мин'],
+    // Клетке диктор читает полную фразу, подписи под итогом хватает единицы один раз: на 320 px она в одну строку.
+    levels: ['меньше 15\u00a0мин', '15–45\u00a0мин', 'больше 45\u00a0мин'], legend: ['меньше 15', '15–45', 'больше 45\u00a0мин'],
     today: (time) => `Сегодня, ${time}`, yesterday: 'Вчера',
     monthFailed: 'Не получилось загрузить месяц.', monthOffline: 'Нет сети — месяц загрузится, когда она появится.',
     history: 'История', unfinished: (answered, size) => `не\u00a0закончена · ${answered}\u00a0из\u00a0${size}`, result: (correct, size) => `${correct} из ${size} верно`,
@@ -443,7 +444,7 @@ const dictEn: Dict = {
     weakest: (topic) => `Weakest: ${topic}`, weakNote: (percent) => `${percent}% correct in the last 30\u00a0days`, practice: 'Practice this',
     previousMonth: (month) => `Previous month, ${month}`, nextMonth: (month) => `Next month, ${month}`,
     practiceDays: (dates) => `Practice days: ${dates}`, noPracticeDays: 'No practice this month', practiced: 'practiced',
-    levels: ['under 15\u00a0min', '15–45\u00a0min', 'over 45\u00a0min'],
+    levels: ['under 15\u00a0min', '15–45\u00a0min', 'over 45\u00a0min'], legend: ['under 15', '15–45', 'over 45\u00a0min'],
     today: (time) => `Today, ${time}`, yesterday: 'Yesterday',
     monthFailed: 'Couldn’t load this month.', monthOffline: 'No connection — this month will load once it’s back.',
     history: 'History', unfinished: (answered, size) => `not finished · ${answered}\u00a0of\u00a0${size}`, result: (correct, size) => `${correct} of ${size} correct`,

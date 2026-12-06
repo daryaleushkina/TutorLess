@@ -37,6 +37,10 @@ export function MonthCalendar({ owner, exam, tz, today, current }: { owner: stri
       <button type="button" className={styles.progressMonthButton} aria-disabled={!bounds.next} onClick={() => go(1, bounds.next)}
         aria-label={t.progress.nextMonth(monthTitle(shiftMonth(month, 1), current.month, locale))}><ChevronRightIcon /></button>
     </div>
+    {/* Подпись оттенков (решение Даши 06.12.2026) — под итогом месяца, как подпись линий у графика точности: место не
+        зависит от числа недель. Для глаз: диктор слышит оттенок у каждого дня полной фразой (levels). */}
+    <ul className={styles.progressLegend} aria-hidden="true">{t.progress.legend.map((label, index) => <li key={label}>
+      <span className={styles.progressDay} data-level={index + 1} />{label}</li>)}</ul>
     {/* Смена месяца объявляется одной фразой; первый показ экрана — нет: заголовок и так прочитан. */}
     <p className="visually-hidden" role="status">{moved && data ? [title, summary || t.progress.noPracticeDays].join(': ') : ''}</p>
     <table className={styles.progressMonth} aria-busy={!data && !offline && !failed}>
@@ -50,10 +54,6 @@ export function MonthCalendar({ owner, exam, tz, today, current }: { owner: stri
         </td> : <td key={`empty-${weekday}`}><span className={styles.progressDay} data-blank /></td>)}
       </tr>)}</tbody>
     </table>
-    {/* Подпись оттенков (решение Даши 06.12.2026) — для глаз: диктор слышит то же у каждого дня. Видна и в месяце
-        без занятий, чтобы карточка не меняла высоту при листании. */}
-    <ul className={styles.progressLegend} aria-hidden="true">{t.progress.levels.map((label, index) => <li key={label}>
-      <span className={styles.progressDay} data-level={index + 1} />{label}</li>)}</ul>
     {(offline || failed) && <p className={styles.progressInline} role="status">{offline ? t.progress.monthOffline : t.progress.monthFailed}
       {failed && <button type="button" onClick={() => void other.refetch()}>{t.home.retry}</button>}</p>}
   </section>;
