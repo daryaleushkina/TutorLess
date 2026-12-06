@@ -23,11 +23,14 @@
 	# tutorless-activate): страница, открытая до выкладки, догружает свои ленивые экраны. Нет файла — 404, а не
 	# index.html: иначе браузер получил бы HTML вместо JS.
 	handle /assets/* {
-		root * /opt/tutorless/{args[0]}
-		# Файлы с хэшем не меняются никогда; остальное в assets — сверять каждый раз.
-		@hashed path_regexp ^/assets/.+-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$
+		# Файлы с хэшем не меняются никогда — из общей папки. Файл без хэша (лицензия шрифта) может поменяться
+		# при той же ссылке — из действующей сборки и со сверкой каждый раз. Шаблон — тот же, что в
+		# tutorless-activate.
+		@hashed path_regexp ^/assets/[A-Za-z0-9][A-Za-z0-9._-]*-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$
+		@other not path_regexp ^/assets/[A-Za-z0-9][A-Za-z0-9._-]*-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$
+		root @hashed /opt/tutorless/{args[0]}
+		root @other /opt/tutorless/{args[0]}/current/web
 		header @hashed Cache-Control "public, max-age=31536000, immutable"
-		@other not path_regexp ^/assets/.+-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$
 		header @other Cache-Control "no-cache"
 		file_server
 	}
