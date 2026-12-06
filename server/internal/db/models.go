@@ -156,6 +156,21 @@ type User struct {
 	ActiveExam *string
 }
 
+type UserWord struct {
+	UserID       uuid.UUID
+	WordID       uuid.UUID
+	ExamID       string
+	State        string
+	Stability    *float64
+	Difficulty   *float64
+	DueAt        *time.Time
+	Reps         int
+	Lapses       int
+	LastReviewAt *time.Time
+	QueuedAt     *time.Time
+	IntroducedAt *time.Time
+}
+
 type Word struct {
 	ID           uuid.UUID
 	ExamID       string
@@ -170,4 +185,25 @@ type Word struct {
 	Antonyms     []string
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+}
+
+type WordSession struct {
+	ID         uuid.UUID
+	UserID     uuid.UUID
+	ExamID     string
+	StartedAt  time.Time
+	FinishedAt *time.Time
+	Words      []byte
+	Steps      []byte
+}
+
+type WordSessionAnswer struct {
+	SessionID  uuid.UUID
+	Position   int
+	Attempt    int
+	Value      string
+	Correct    bool
+	Almost     bool
+	Hinted     bool
+	AnsweredAt time.Time
 }
