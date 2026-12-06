@@ -321,6 +321,50 @@ sh ../scripts/hooks/gate                          # всё, что провер�
   Postgres; у каждого теста своя база. Нет `TEST_DATABASE_URL` — тест падает, а не пропускается.
   Набор для разработки — `e.seed(t)` (`internal/app/trainings_test.go`).
 
+### Сервер и выкладка
+
+Поднято 06.12.2026. Бой — https://tutorless.app, стенд — https://stage.tutorless.app (в поиск не
+попадает), www перенаправляет на основной адрес.
+
+- **Сервер:** netcup VPS 1000 G12.5 (4 vCore, 8 ГБ, 128 ГБ SSD), Нюрнберг, Debian 13, 62.83.173.55.
+  DNS — у регистратора Spaceship: A и AAAA для `tutorless.app`, `www`, `stage`. Бэкапов у netcup нет.
+- **Вход:** только SSH по ключу, пароли выключены (`PermitRootLogin prohibit-password`). Ключи —
+  у `root` и `deploy` (ключ Мака Даши, у `deploy` ещё ключ GitHub Actions). Потерян ключ — панель
+  netcup (servercontrolpanel.de) и её REST API (`/scp-core/api/v1`, вход устройством по OpenID,
+  client_id `scp`): ключ в аккаунт и переустановка образа с ним (`POST /servers/{id}/image`).
+- **Настройка:** `sh deploy/bootstrap.sh root@62.83.173.55 "$(cat <ключ CI>.pub)"` копирует
+  `deploy/server/` и запускает `setup.sh`: пакеты, подкачка 2 ГБ, Postgres 18 из PGDG, Caddy,
+  пользователи `tutorless` и `deploy`, юниты, nftables (снаружи 22, 80, 443 и QUIC),
+  автообновления с ночной перезагрузкой в 01:00 UTC, вход только по ключу. Повтор безопасен:
+  пароли баз и `/etc/tutorless/*.env` не перезаписываются. Любая правка сервера — в `deploy/server/`
+  и повторным bootstrap, не руками.
+- **Раскладка:** `/opt/tutorless/<prod|stage>/releases/<коммит>/` (greprep, web/, release.env),
+  `current` — ссылка на действующую; настройки и секреты — `/etc/tutorless/<env>.env`
+  (root:tutorless 640); бой слушает 127.0.0.1:8090, стенд — 8091; базы `tutorless_prod` и
+  `tutorless_stage` на localhost.
+- **Выкладка:** `sh deploy/release.sh <stage|prod> deploy@62.83.173.55` собирает HEAD (Go под
+  linux/amd64 и веб; в сборке стенда виден вход подменой), кладёт на сервер и зовёт
+  `tutorless-activate`: миграции → переключение `current` → перезапуск → сверка версии в
+  `/api/health` 30 с, иначе откат на прошлую сборку. Хранятся пять сборок; ручной откат —
+  `sudo tutorless-activate prod <прошлый коммит>`. Проверка снаружи — `sh deploy/smoke.sh`.
+- **Автовыкладка:** `.github/workflows/deploy.yml` — вливание в `main` → гейт → стенд → smoke →
+  бой → smoke. Включается переменной `DEPLOY_ENABLED=true`; нужны `DEPLOY_HOST`,
+  `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `STAGE_DEV_AUTH`.
+- **Секреты:** токен бота — `sh deploy/put-secret.sh root@62.83.173.55 prod BOT_TOKEN` из буфера
+  обмена, не через чат. Бот пока один, боевой @tutorlessbot (решение Даши 06.12.2026): на стенде
+  `BOT_TOKEN` пуст, мини-апп стенда в Telegram не открывается, стенд проверяется в браузере.
+  Пароль входа подменой на стенде — в Связке ключей («tutorless-stage-dev-auth»), на сервере —
+  его bcrypt в `/etc/caddy/stage-dev-auth`. Кнопка меню бота открывает `https://tutorless.app/tg/`.
+- **Данные:** на стенде — `seed-dev` и 1000 слов GRE `approved`; в бою — только 1000 слов
+  `draft`, без набора для разработки и тестовых людей (решение Даши 05.12.2026). Ночная копия
+  баз — `tutorless-backup.timer` (pg_dump в `/var/backups/tutorless`, 14 дней); копия у другого
+  провайдера и внешний мониторинг — перед бетой.
+- **Грабли:** rsync на macOS (openrsync) не понимает `--chmod`, а на свежем Debian rsync нет —
+  bootstrap копирует tar поверх ssh. `mktemp -d` создаёт папку 700, rsync переносит её права на
+  папку сборки — release.sh открывает её до 755. SSH с Мака передаёт `LC_CTYPE=UTF-8`, которой в
+  Debian нет: setup.sh работает под `C.UTF-8`; в своих командах на сервере perl предупреждает —
+  это шум.
+
 ## Веб
 
 Одно приложение на мини-апп Telegram и сайт (`apps/web`): оболочка выбирается по адресу — `/tg/…` мини-апп

@@ -1,0 +1,14 @@
+#!/bin/bash
+# Ночная копия баз боя и стенда (pg_dump, свой формат — восстанавливается pg_restore), хранится 14 дней.
+# Копия на том же сервере спасает от ошибки в данных, но не от гибели сервера; копия у другого провайдера
+# (Backblaze B2, pgBackRest) — перед бетой (решение Даши 05.12.2026).
+set -euo pipefail
+
+dir=/var/backups/tutorless
+stamp="$(date -u +%Y%m%dT%H%MZ)"
+for db in tutorless_prod tutorless_stage; do
+  pg_dump --format=custom --file="$dir/$db-$stamp.dump.tmp" "$db"
+  mv "$dir/$db-$stamp.dump.tmp" "$dir/$db-$stamp.dump"
+done
+find "$dir" -name '*.dump' -mtime +14 -delete
+find "$dir" -name '*.dump.tmp' -mtime +1 -delete

@@ -1,0 +1,53 @@
+# Caddy на сервере Tutorless: сертификаты HTTPS получает и продлевает сам, отдаёт собранный веб и пускает /api
+# к серверу на Go. Ставит deploy/server/setup.sh; правка — здесь, в git, и повторный bootstrap.
+
+# Общее для боя и стенда: {args[0]} — среда (prod|stage), {args[1]} — порт сервера.
+(app) {
+	encode zstd gzip
+	header {
+		# .app и так в списке HSTS браузеров; заголовок — для поддоменов и старых клиентов.
+		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		# X-Frame-Options не ставим: мини-апп открывается во фрейме Telegram Web.
+		-Server
+	}
+	handle /api/* {
+		reverse_proxy 127.0.0.1:{args[1]} {
+			# Выкладка перезапускает сервер: Caddy повторяет соединение, и человек видит паузу, а не ошибку.
+			lb_try_duration 15s
+			lb_try_interval 250ms
+		}
+	}
+	handle {
+		root * /opt/tutorless/{args[0]}/current/web
+		# Файлы с хэшем в имени не меняются никогда; index.html и остальное — сверять каждый раз, иначе после
+		# выкладки браузер держит старую сборку.
+		@hashed path_regexp ^/assets/.+-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		@other not path_regexp ^/assets/.+-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$
+		header @other Cache-Control "no-cache"
+		# Одно приложение на сайт и мини-апп (/tg/…): любой путь без файла — index.html, маршрут решает роутер.
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+tutorless.app {
+	import app prod 8090
+}
+
+www.tutorless.app {
+	redir https://tutorless.app{uri} permanent
+}
+
+stage.tutorless.app {
+	header X-Robots-Tag "noindex, nofollow"
+	# Вход подменой (/api/auth/dev) пускает в любой аккаунт без проверки — на стенде он только за паролем.
+	# Сам стенд открыт: иначе мини-апп стенда не откроется в Telegram.
+	@devauth path /api/auth/dev /api/auth/dev/*
+	basic_auth @devauth {
+		import /etc/caddy/stage-dev-auth
+	}
+	import app stage 8091
+}

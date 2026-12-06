@@ -1,0 +1,191 @@
+#!/bin/bash
+# Подготовка сервера Tutorless (Debian 13) с нуля: пакеты, пользователи, Postgres, Caddy, юниты systemd,
+# файрвол, SSH только по ключу, обновления безопасности, ночные копии базы. Идемпотентна: повторный запуск
+# дописывает недостающее и ничего не ломает (пароли базы и файлы окружения не перезаписываются).
+#
+# Запуск с Мака (файлы deploy/server/* должны лежать рядом, их копирует deploy/bootstrap.sh):
+#   sh deploy/bootstrap.sh root@<адрес>
+#
+# Раскладка на сервере:
+#   /opt/tutorless/<prod|stage>/releases/<коммит>/   сборка: greprep, web/, release.env (APP_VERSION)
+#   /opt/tutorless/<prod|stage>/current               ссылка на действующую сборку (меняет tutorless-activate)
+#   /etc/tutorless/<prod|stage>.env                   настройки и секреты (root:tutorless 640, вне git)
+#   /var/backups/tutorless/                           ночные копии баз (pg_dump), 14 дней
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+export DEBIAN_FRONTEND=noninteractive
+# SSH с Мака передаёт LC_CTYPE=UTF-8, которой в Debian нет: perl сыплет предупреждениями, а кластер Postgres
+# создался бы с непредсказуемой локалью. C.UTF-8 есть в любой системе.
+export LANG=C.UTF-8 LC_ALL=C.UTF-8
+unset LANGUAGE LC_CTYPE
+
+log() { printf '\n== %s\n' "$*"; }
+
+# Ключ, которым GitHub Actions выкладывает сборки (публичная часть; закрытая — в секрете репозитория).
+deploy_pubkey="${DEPLOY_PUBKEY:-}"
+
+log "пакеты"
+apt-get update -q
+apt-get -y -q upgrade
+apt-get install -y -q --no-install-recommends \
+  ca-certificates curl gnupg nftables unattended-upgrades apt-listchanges rsync sudo \
+  debian-keyring debian-archive-keyring apt-transport-https
+
+# Postgres 18 — из репозитория PGDG: в Debian 13 своя версия 17, а локально и в тестах у нас 18.
+install -d /usr/share/postgresql-common/pgdg
+curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+  https://www.postgresql.org/media/keys/ACCC4CF8.asc
+echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt trixie-pgdg main" \
+  > /etc/apt/sources.list.d/pgdg.list
+# Caddy — из репозитория проекта Caddy: в Debian версия отстаёт, а TLS и HTTP/3 лучше брать свежие.
+curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key \
+  | gpg --batch --yes --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt \
+  > /etc/apt/sources.list.d/caddy-stable.list
+apt-get update -q
+apt-get install -y -q postgresql-18 caddy
+
+log "подкачка 2 ГБ"
+# У VPS netcup подкачки нет; без неё всплеск памяти (сборка индекса, два сервера и Postgres) убивает процесс.
+if ! swapon --show | grep -q /swapfile; then
+  if [ ! -f /swapfile ]; then
+    fallocate -l 2G /swapfile
+    chmod 600 /swapfile
+    mkswap /swapfile
+  fi
+  swapon /swapfile
+fi
+grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+printf 'vm.swappiness=10\n' > /etc/sysctl.d/90-tutorless.conf
+sysctl -q --system
+
+log "пользователи и папки"
+# tutorless — от него работает сервер, без входа; deploy — им GitHub Actions кладёт сборки и вызывает
+# tutorless-activate через sudo (только эту команду).
+id tutorless >/dev/null 2>&1 || useradd --system --home-dir /opt/tutorless --shell /usr/sbin/nologin tutorless
+id deploy >/dev/null 2>&1 || useradd --create-home --shell /bin/bash deploy
+install -d -m 755 -o root -g root /opt/tutorless
+for env in prod stage; do
+  install -d -m 755 -o deploy -g deploy "/opt/tutorless/$env" "/opt/tutorless/$env/releases"
+done
+install -d -m 750 -o root -g tutorless /etc/tutorless
+install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
+if [ -n "$deploy_pubkey" ]; then
+  touch /home/deploy/.ssh/authorized_keys
+  grep -qxF "$deploy_pubkey" /home/deploy/.ssh/authorized_keys || echo "$deploy_pubkey" >> /home/deploy/.ssh/authorized_keys
+  chown deploy:deploy /home/deploy/.ssh/authorized_keys
+  chmod 600 /home/deploy/.ssh/authorized_keys
+fi
+install -m 755 -o root -g root "$here/tutorless-activate" /usr/local/sbin/tutorless-activate
+install -m 755 -o root -g root "$here/tutorless-backup" /usr/local/sbin/tutorless-backup
+printf 'deploy ALL=(root) NOPASSWD: /usr/local/sbin/tutorless-activate\n' > /etc/sudoers.d/tutorless-deploy
+chmod 440 /etc/sudoers.d/tutorless-deploy
+visudo -cq
+
+log "Postgres: настройки, роли и базы"
+# Слушает только localhost (так по умолчанию в Debian). Память — с расчётом на две базы и два сервера на 8 ГБ.
+cat > /etc/postgresql/18/main/conf.d/tutorless.conf <<'EOF'
+listen_addresses = 'localhost'
+shared_buffers = 1GB
+effective_cache_size = 4GB
+work_mem = 16MB
+maintenance_work_mem = 256MB
+max_connections = 60
+password_encryption = scram-sha-256
+EOF
+systemctl restart postgresql
+
+for env in prod stage; do
+  role="tutorless_$env"
+  envfile="/etc/tutorless/$env.env"
+  if [ ! -f "$envfile" ]; then
+    pass="$(openssl rand -hex 24)"
+    if runuser -u postgres -- psql -tAc "select 1 from pg_roles where rolname = '$role'" | grep -q 1; then
+      runuser -u postgres -- psql -q -c "alter role $role with login password '$pass'"
+    else
+      runuser -u postgres -- psql -q -c "create role $role with login password '$pass'"
+    fi
+    if [ "$env" = prod ]; then
+      port=8090
+      extra=$'APP_ENV=production\n# Токен боевого бота (@tutorlessbot) — кладёт deploy/put-secret.sh, не руками в чат.\nBOT_TOKEN='
+    else
+      port=8091
+      extra=$'APP_ENV=staging\n# Вход подменой — только на стенде; /api/auth/dev закрыт паролем в Caddy.\nDEV_AUTH=1\nBOT_TOKEN='
+    fi
+    umask 027
+    cat > "$envfile" <<EOF
+# Настройки сервера Tutorless ($env). Секреты — только здесь; в git — server/.env.example.
+$extra
+HTTP_ADDR=127.0.0.1:$port
+DATABASE_URL=postgres://$role:$pass@127.0.0.1:5432/$role?sslmode=disable
+EOF
+    umask 022
+    chown root:tutorless "$envfile"
+    chmod 640 "$envfile"
+  fi
+  if ! runuser -u postgres -- psql -tAc "select 1 from pg_database where datname = '$role'" | grep -q 1; then
+    runuser -u postgres -- createdb -O "$role" "$role"
+  fi
+done
+
+log "systemd: сервер и ночные копии"
+install -m 644 "$here/tutorless@.service" /etc/systemd/system/tutorless@.service
+install -m 644 "$here/tutorless-backup.service" /etc/systemd/system/tutorless-backup.service
+install -m 644 "$here/tutorless-backup.timer" /etc/systemd/system/tutorless-backup.timer
+install -d -m 750 -o postgres -g postgres /var/backups/tutorless
+systemctl daemon-reload
+systemctl enable tutorless@prod tutorless@stage >/dev/null
+systemctl enable --now tutorless-backup.timer >/dev/null
+
+log "журналы"
+install -d /etc/systemd/journald.conf.d
+printf '[Journal]\nSystemMaxUse=500M\n' > /etc/systemd/journald.conf.d/tutorless.conf
+systemctl restart systemd-journald
+
+log "Caddy"
+install -m 644 "$here/Caddyfile" /etc/caddy/Caddyfile
+# Пароль входа подменой на стенде — вне git; файла нет — Caddy не стартует, поэтому заглушка, которая не
+# пускает никого (хэш случайной строки), пока deploy/put-secret.sh не положит настоящий.
+if [ ! -f /etc/caddy/stage-dev-auth ]; then
+  printf 'stage %s\n' "$(caddy hash-password --plaintext "$(openssl rand -hex 32)")" > /etc/caddy/stage-dev-auth
+  chown root:caddy /etc/caddy/stage-dev-auth
+  chmod 640 /etc/caddy/stage-dev-auth
+fi
+caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+systemctl enable caddy >/dev/null
+systemctl reload-or-restart caddy
+
+log "обновления безопасности"
+cat > /etc/apt/apt.conf.d/20auto-upgrades <<'EOF'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+EOF
+# Ядро и libc требуют перезагрузки: она ночью по Москве (04:00 MSK = 01:00 UTC), когда людей меньше всего.
+cat > /etc/apt/apt.conf.d/52tutorless-unattended <<'EOF'
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "01:00";
+EOF
+timedatectl set-timezone UTC
+
+log "SSH только по ключу"
+# Сюда приходят только с ключом: пароль root из письма netcup больше не работает.
+cat > /etc/ssh/sshd_config.d/10-tutorless.conf <<'EOF'
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin prohibit-password
+EOF
+sshd -t
+systemctl reload ssh
+
+log "файрвол"
+# Снаружи открыты только SSH, HTTP и HTTPS (TCP и QUIC для HTTP/3); Postgres и серверы — на localhost.
+install -m 644 "$here/nftables.conf" /etc/nftables.conf
+nft -c -f /etc/nftables.conf
+systemctl enable nftables >/dev/null
+systemctl restart nftables
+
+log "готово"
+for env in prod stage; do
+  printf '%s: ' "$env"; systemctl is-active "tutorless@$env" || true
+done

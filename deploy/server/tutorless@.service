@@ -1,0 +1,46 @@
+# Сервер Tutorless на Go: tutorless@prod (127.0.0.1:8090) и tutorless@stage (127.0.0.1:8091), за Caddy.
+# Сборку под ссылкой current меняет tutorless-activate; версия сборки — из её release.env.
+[Unit]
+Description=Tutorless API (%i)
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=tutorless
+Group=tutorless
+WorkingDirectory=/opt/tutorless/%i/current
+EnvironmentFile=/etc/tutorless/%i.env
+EnvironmentFile=/opt/tutorless/%i/current/release.env
+ExecStart=/opt/tutorless/%i/current/greprep serve
+Restart=on-failure
+RestartSec=2
+# Сервер дорабатывает текущие запросы до 20 с (cmd/greprep, serve) — даём ему время.
+TimeoutStopSec=30
+
+# Песочница: серверу нужны только сеть и чтение своей сборки; писать на диск ему некуда и незачем.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

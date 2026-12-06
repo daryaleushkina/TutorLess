@@ -1,0 +1,10 @@
+[Unit]
+Description=Tutorless nightly database dump (03:30 MSK)
+
+[Timer]
+OnCalendar=*-*-* 00:30:00 UTC
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

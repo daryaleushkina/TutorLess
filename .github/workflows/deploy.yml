@@ -1,5 +1,12 @@
 name: Deploy
 
+# Вливание в main выкладывает сначала на стенд, после зелёной проверки на нём — в бой (решение Даши 06.10.2026;
+# переписано под Go и свой сервер с согласия Даши 05.12.2026). Сервер, папки и ключи — deploy/ и docs/HANDOFF.md,
+# «Сервер и выкладка».
+#
+# Включается переменной репозитория DEPLOY_ENABLED=true. Нужны: переменная DEPLOY_HOST (адрес сервера), секреты
+# DEPLOY_SSH_KEY (закрытый ключ пользователя deploy), DEPLOY_KNOWN_HOSTS (ключ сервера) и STAGE_DEV_AUTH
+# (stage:<пароль> входа подменой на стенде — им smoke проверяет вход).
 on:
   push:
     branches: [main]
@@ -10,44 +17,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    # Каркаса и проекта Cloudflare пока нет (docs/ROADMAP.md, п. 1): задача пропускается, пока в репозитории
-    # не заведена переменная DEPLOY_ENABLED=true (Settings → Secrets and variables → Actions → Variables).
-    # Завести её — последний шаг задачи про каркас, вместе с секретами CLOUDFLARE_API_TOKEN и CLOUDFLARE_ACCOUNT_ID.
-    # Пуш с машины, где включён scripts/hooks/pre-push, уже задеплоен оттуда — задачу пропускаем
-    # (пропущенная задача не тратит минуты). Ручной запуск деплоит всегда.
-    if: vars.DEPLOY_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || vars.LOCAL_DEPLOYED_SHA != github.sha)
+  # Тот же гейт, что pre-push на Маке: пуш из облачной сессии не должен попасть в бой непроверенным.
+  # Apple и Android здесь не проверяются (нет macOS-раннера и эмулятора): их часть гейта проходит pre-push на
+  # Маке, поэтому база гейта — сам коммит, и apple-touched/android-touched видят пустую разницу.
+  gate:
+    if: vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - name: golangci-lint (та же версия, что в docs/HANDOFF.md)
+        run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.14.0
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .node-version
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      # Та же проверка, что в scripts/hooks/pre-push (решение Даши 03.10.2026, как в LifeCommit: пуш из облака
-      # деплоится, только если всё зелёное): локальная Supabase, тесты сервера и фронта, сквозные.
-      - run: pnpm db:start
-      - name: .dev.vars для локального Worker (токен бота ненастоящий — в Telegram тесты не пишут)
-        run: |
-          eval "$(pnpm exec supabase status -o env)"
-          cat > .dev.vars <<EOF
-          TELEGRAM_BOT_TOKEN=7000000001:CI-TOKEN
-          SUPABASE_URL=$API_URL
-          SUPABASE_SECRET_KEY=$SECRET_KEY
-          TELEGRAM_WEBHOOK_SECRET=ci-webhook-secret
-          DEV_AUTH_BYPASS=1
-          APP_URL=http://localhost:5173
-          EOF
-      - run: pnpm exec playwright install --with-deps chromium webkit
-      - run: pnpm typecheck
-      # правила хуков React и потерянные промисы (.oxlintrc.json)
-      - run: pnpm lint
-      # тесты vitest и порог покрытия (vitest.config.ts → thresholds)
-      - run: pnpm coverage
-      - run: pnpm e2e
+      - name: Гейт (scripts/hooks/gate)
+        env:
+          GATE_BASE: ${{ github.sha }}
+        run: sh scripts/hooks/gate
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -56,9 +49,39 @@ jobs:
             test-results/
             playwright-report/
           retention-days: 7
-      - run: pnpm build
-      # Секреты Worker'а (токен бота, ключ Supabase) живут в Cloudflare и деплоем не затрагиваются.
-      - run: pnpm exec wrangler deploy
+
+  release:
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Ключ выкладки
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Стенд — выкладка
+        run: sh deploy/release.sh stage "deploy@${{ vars.DEPLOY_HOST }}"
+      - name: Стенд — проверка
+        env:
+          STAGE_DEV_AUTH: ${{ secrets.STAGE_DEV_AUTH }}
+        run: sh deploy/smoke.sh stage https://stage.tutorless.app "$GITHUB_SHA"
+      - name: Бой — выкладка
+        run: sh deploy/release.sh prod "deploy@${{ vars.DEPLOY_HOST }}"
+      - name: Бой — проверка
+        run: sh deploy/smoke.sh prod https://tutorless.app "$GITHUB_SHA"

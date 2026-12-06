@@ -1,0 +1,80 @@
+#!/bin/bash
+# Переключение среды на новую сборку: миграции → ссылка current → перезапуск → сверка версии в /api/health.
+# Сервер не поднялся с новой версией за 30 с — откат на прошлую сборку и ошибка (выкладка красная).
+# Миграции не откатываются: по AGENTS.md они совместимы со старым кодом.
+#
+# Вызывает пользователь deploy через sudo (sudoers разрешает только эту команду):
+#   sudo /usr/local/sbin/tutorless-activate <prod|stage> <коммит>
+set -euo pipefail
+
+env="${1:-}"
+sha="${2:-}"
+case "$env" in
+  prod) port=8090 ;;
+  stage) port=8091 ;;
+  *) echo "usage: tutorless-activate <prod|stage> <sha>" >&2; exit 2 ;;
+esac
+if ! [[ "$sha" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "tutorless-activate: bad commit: $sha" >&2
+  exit 2
+fi
+
+base="/opt/tutorless/$env"
+rel="$base/releases/$sha"
+for f in greprep web/index.html release.env; do
+  if [ ! -e "$rel/$f" ]; then
+    echo "tutorless-activate: release $rel has no $f" >&2
+    exit 1
+  fi
+done
+if ! grep -qx "APP_VERSION=$sha" "$rel/release.env"; then
+  echo "tutorless-activate: $rel/release.env is not for $sha" >&2
+  exit 1
+fi
+
+# Команда сборки от имени tutorless с настройками среды — так же, как её запустит systemd.
+run_app() {
+  runuser -u tutorless -- /bin/sh -c 'set -a; . "/etc/tutorless/$1.env"; . "$2/release.env"; set +a; shift 2; exec "$@"' \
+    sh "$env" "$rel" "$@"
+}
+
+echo "tutorless-activate: $env → $sha: migrations"
+run_app "$rel/greprep" migrate up
+
+switch_to() {
+  ln -sfn "$1" "$base/current.tmp"
+  mv -T "$base/current.tmp" "$base/current"
+  systemctl restart "tutorless@$env"
+}
+
+healthy() {
+  local body
+  for _ in $(seq 1 30); do
+    body="$(curl -fsS --max-time 2 "http://127.0.0.1:$port/api/health" 2>/dev/null || true)"
+    case "$body" in
+      *"\"version\":\"$1\""*) return 0 ;;
+    esac
+    sleep 1
+  done
+  return 1
+}
+
+prev="$(readlink "$base/current" 2>/dev/null || true)"
+echo "tutorless-activate: $env → $sha: switch (previous: ${prev:-none})"
+switch_to "$rel"
+if ! healthy "$sha"; then
+  echo "tutorless-activate: $env did not come up with $sha — rolling back" >&2
+  journalctl -u "tutorless@$env" -n 40 --no-pager >&2 || true
+  if [ -n "$prev" ] && [ -d "$prev" ]; then
+    switch_to "$prev"
+  fi
+  exit 1
+fi
+
+# Храним пять последних сборок (действующая не удаляется) — для отката одной командой.
+current="$(readlink -f "$base/current")"
+find "$base/releases" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' | sort -rn | tail -n +6 | cut -d' ' -f2- |
+  while read -r dir; do
+    [ "$(readlink -f "$dir")" = "$current" ] || rm -rf -- "$dir"
+  done
+echo "tutorless-activate: $env is live on $sha"
