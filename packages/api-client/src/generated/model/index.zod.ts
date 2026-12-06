@@ -1019,7 +1019,7 @@ export const questionOptionTextMax = 500;
 
 export const QuestionOption = zod.object({
   "id": zod.string().max(questionOptionIdMax),
-  "text": zod.string().max(questionOptionTextMax)
+  "text": zod.string().max(questionOptionTextMax).describe('Текст варианта; формулы — как в Question.prompt')
 })
 
 export type QuestionOption = zod.input<typeof QuestionOption>;
@@ -1036,7 +1036,7 @@ export const optionGroupOptionsMax = 10;
 export const OptionGroup = zod.object({
   "options": zod.array(zod.object({
   "id": zod.string().max(optionGroupOptionsItemIdMax),
-  "text": zod.string().max(optionGroupOptionsItemTextMax)
+  "text": zod.string().max(optionGroupOptionsItemTextMax).describe('Текст варианта; формулы — как в Question.prompt')
 })).min(optionGroupOptionsMin).max(optionGroupOptionsMax)
 })
 
@@ -1074,7 +1074,7 @@ export const Explanation = zod.object({
   "en": zod.string()
 }).describe('Почему соблазняет и чем плох')
 })).max(explanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
-}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте).')
+}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.')
 
 export type Explanation = zod.input<typeof Explanation>;
 export type ExplanationOutput = zod.output<typeof Explanation>;
@@ -1317,14 +1317,14 @@ export const Question = zod.object({
   "en": zod.string()
 }),
   "difficulty": zod.enum(['easy', 'medium', 'hard']),
-  "prompt": zod.string().max(questionPromptMax).describe('Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов.'),
-  "condition": zod.string().max(questionConditionMax).optional().describe('Условие над величинами Quantitative Comparison (например, «0 < x < 1»)'),
-  "quantityA": zod.string().max(questionQuantityAMax).optional(),
-  "quantityB": zod.string().max(questionQuantityBMax).optional(),
+  "prompt": zod.string().max(questionPromptMax).describe('Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \\( … \\) (api/conformance/math.json), как и во всех полях задания и разбора, которые видит человек; сервер не пропускает битую запись.'),
+  "condition": zod.string().max(questionConditionMax).optional().describe('Условие над величинами Quantitative Comparison (например, «\\(0 < x < 1\\)»)'),
+  "quantityA": zod.string().max(questionQuantityAMax).optional().describe('Величина A Quantitative Comparison; формулы — как в prompt'),
+  "quantityB": zod.string().max(questionQuantityBMax).optional().describe('Величина B Quantitative Comparison; формулы — как в prompt'),
   "groups": zod.array(zod.object({
   "options": zod.array(zod.object({
   "id": zod.string().max(questionGroupsItemOptionsItemIdMax),
-  "text": zod.string().max(questionGroupsItemOptionsItemTextMax)
+  "text": zod.string().max(questionGroupsItemOptionsItemTextMax).describe('Текст варианта; формулы — как в Question.prompt')
 })).min(questionGroupsItemOptionsMin).max(questionGroupsItemOptionsMax)
 })).min(questionGroupsMin).max(questionGroupsMax).describe('Группа — пропуск TC; одна у выбора вариантов, пусто у числа и выбора предложения'),
   "selectCount": zod.int().min(questionSelectCountMin).max(questionSelectCountMax).describe('Число требуемых вариантов; 0 — все подходящие (multi), число или предложение'),
@@ -1376,7 +1376,7 @@ export const Question = zod.object({
   "en": zod.string()
 }).describe('Почему соблазняет и чем плох')
 })).max(questionExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
-}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте).')
+}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.')
 })
 
 export type Question = zod.input<typeof Question>;
@@ -1532,14 +1532,14 @@ export const TrainingItem = zod.object({
   "en": zod.string()
 }),
   "difficulty": zod.enum(['easy', 'medium', 'hard']),
-  "prompt": zod.string().max(trainingItemQuestionPromptMax).describe('Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов.'),
-  "condition": zod.string().max(trainingItemQuestionConditionMax).optional().describe('Условие над величинами Quantitative Comparison (например, «0 < x < 1»)'),
-  "quantityA": zod.string().max(trainingItemQuestionQuantityAMax).optional(),
-  "quantityB": zod.string().max(trainingItemQuestionQuantityBMax).optional(),
+  "prompt": zod.string().max(trainingItemQuestionPromptMax).describe('Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \\( … \\) (api/conformance/math.json), как и во всех полях задания и разбора, которые видит человек; сервер не пропускает битую запись.'),
+  "condition": zod.string().max(trainingItemQuestionConditionMax).optional().describe('Условие над величинами Quantitative Comparison (например, «\\(0 < x < 1\\)»)'),
+  "quantityA": zod.string().max(trainingItemQuestionQuantityAMax).optional().describe('Величина A Quantitative Comparison; формулы — как в prompt'),
+  "quantityB": zod.string().max(trainingItemQuestionQuantityBMax).optional().describe('Величина B Quantitative Comparison; формулы — как в prompt'),
   "groups": zod.array(zod.object({
   "options": zod.array(zod.object({
   "id": zod.string().max(trainingItemQuestionGroupsItemOptionsItemIdMax),
-  "text": zod.string().max(trainingItemQuestionGroupsItemOptionsItemTextMax)
+  "text": zod.string().max(trainingItemQuestionGroupsItemOptionsItemTextMax).describe('Текст варианта; формулы — как в Question.prompt')
 })).min(trainingItemQuestionGroupsItemOptionsMin).max(trainingItemQuestionGroupsItemOptionsMax)
 })).min(trainingItemQuestionGroupsMin).max(trainingItemQuestionGroupsMax).describe('Группа — пропуск TC; одна у выбора вариантов, пусто у числа и выбора предложения'),
   "selectCount": zod.int().min(trainingItemQuestionSelectCountMin).max(trainingItemQuestionSelectCountMax).describe('Число требуемых вариантов; 0 — все подходящие (multi), число или предложение'),
@@ -1591,7 +1591,7 @@ export const TrainingItem = zod.object({
   "en": zod.string()
 }).describe('Почему соблазняет и чем плох')
 })).max(trainingItemQuestionExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
-}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте).')
+}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.')
 }),
   "answer": zod.object({
   "position": zod.int().min(trainingItemAnswerPositionMin).max(trainingItemAnswerPositionMax),
@@ -1741,14 +1741,14 @@ export const TrainingSession = zod.object({
   "en": zod.string()
 }),
   "difficulty": zod.enum(['easy', 'medium', 'hard']),
-  "prompt": zod.string().max(trainingSessionItemsItemQuestionPromptMax).describe('Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов.'),
-  "condition": zod.string().max(trainingSessionItemsItemQuestionConditionMax).optional().describe('Условие над величинами Quantitative Comparison (например, «0 < x < 1»)'),
-  "quantityA": zod.string().max(trainingSessionItemsItemQuestionQuantityAMax).optional(),
-  "quantityB": zod.string().max(trainingSessionItemsItemQuestionQuantityBMax).optional(),
+  "prompt": zod.string().max(trainingSessionItemsItemQuestionPromptMax).describe('Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \\( … \\) (api/conformance/math.json), как и во всех полях задания и разбора, которые видит человек; сервер не пропускает битую запись.'),
+  "condition": zod.string().max(trainingSessionItemsItemQuestionConditionMax).optional().describe('Условие над величинами Quantitative Comparison (например, «\\(0 < x < 1\\)»)'),
+  "quantityA": zod.string().max(trainingSessionItemsItemQuestionQuantityAMax).optional().describe('Величина A Quantitative Comparison; формулы — как в prompt'),
+  "quantityB": zod.string().max(trainingSessionItemsItemQuestionQuantityBMax).optional().describe('Величина B Quantitative Comparison; формулы — как в prompt'),
   "groups": zod.array(zod.object({
   "options": zod.array(zod.object({
   "id": zod.string().max(trainingSessionItemsItemQuestionGroupsItemOptionsItemIdMax),
-  "text": zod.string().max(trainingSessionItemsItemQuestionGroupsItemOptionsItemTextMax)
+  "text": zod.string().max(trainingSessionItemsItemQuestionGroupsItemOptionsItemTextMax).describe('Текст варианта; формулы — как в Question.prompt')
 })).min(trainingSessionItemsItemQuestionGroupsItemOptionsMin).max(trainingSessionItemsItemQuestionGroupsItemOptionsMax)
 })).min(trainingSessionItemsItemQuestionGroupsMin).max(trainingSessionItemsItemQuestionGroupsMax).describe('Группа — пропуск TC; одна у выбора вариантов, пусто у числа и выбора предложения'),
   "selectCount": zod.int().min(trainingSessionItemsItemQuestionSelectCountMin).max(trainingSessionItemsItemQuestionSelectCountMax).describe('Число требуемых вариантов; 0 — все подходящие (multi), число или предложение'),
@@ -1800,7 +1800,7 @@ export const TrainingSession = zod.object({
   "en": zod.string()
 }).describe('Почему соблазняет и чем плох')
 })).max(trainingSessionItemsItemQuestionExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
-}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте).')
+}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.')
 }),
   "answer": zod.object({
   "position": zod.int().min(trainingSessionItemsItemAnswerPositionMin).max(trainingSessionItemsItemAnswerPositionMax),

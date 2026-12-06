@@ -218,7 +218,36 @@ func Validate(q Question) error {
 	if err := validateAnswer(q, ids); err != nil {
 		return err
 	}
-	return validateExplanation(q, ids)
+	if err := validateExplanation(q, ids); err != nil {
+		return err
+	}
+	return validateFormulas(q)
+}
+
+// validateFormulas — формулы \( … \) во всех полях, которые видит человек, записаны по правилам (#23).
+func validateFormulas(q Question) error {
+	fields := []struct{ name, text string }{
+		{"prompt", q.Body.Prompt},
+		{"condition", q.Body.Condition},
+		{"quantity A", q.Body.QuantityA},
+		{"quantity B", q.Body.QuantityB},
+		{"solution ru", q.Explanation.Solution.Ru},
+		{"solution en", q.Explanation.Solution.En},
+	}
+	for _, g := range q.Body.Groups {
+		for _, o := range g.Options {
+			fields = append(fields, struct{ name, text string }{"option " + o.ID, o.Text})
+		}
+	}
+	for _, o := range q.Explanation.Options {
+		fields = append(fields, struct{ name, text string }{"why not " + o.OptionID + " ru", o.Text.Ru}, struct{ name, text string }{"why not " + o.OptionID + " en", o.Text.En})
+	}
+	for _, f := range fields {
+		if _, err := MathSegments(f.text); err != nil {
+			return fmt.Errorf("%w: %s: %w", ErrInvalid, f.name, err)
+		}
+	}
+	return nil
 }
 
 // validateShape — число пропусков, групп, вариантов и ответов по типу, как в GRE.

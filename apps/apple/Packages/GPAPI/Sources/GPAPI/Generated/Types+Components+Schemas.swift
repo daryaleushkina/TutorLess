@@ -1625,13 +1625,15 @@ extension Components {
         public struct QuestionOption: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/QuestionOption/id`.
             public var id: Swift.String
+            /// Текст варианта; формулы — как в Question.prompt
+            ///
             /// - Remark: Generated from `#/components/schemas/QuestionOption/text`.
             public var text: Swift.String
             /// Creates a new `QuestionOption`.
             ///
             /// - Parameters:
             ///   - id:
-            ///   - text:
+            ///   - text: Текст варианта; формулы — как в Question.prompt
             public init(
                 id: Swift.String,
                 text: Swift.String
@@ -1684,7 +1686,7 @@ extension Components {
                 case text
             }
         }
-        /// Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте).
+        /// Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.
         ///
         /// - Remark: Generated from `#/components/schemas/Explanation`.
         public struct Explanation: Codable, Hashable, Sendable {
@@ -1727,16 +1729,20 @@ extension Components {
             public var topicTitle: Components.Schemas.LocalizedText
             /// - Remark: Generated from `#/components/schemas/Question/difficulty`.
             public var difficulty: Components.Schemas.Difficulty
-            /// Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов.
+            /// Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \( … \) (api/conformance/math.json), как и во всех полях задания и разбора, которые видит человек; сервер не пропускает битую запись.
             ///
             /// - Remark: Generated from `#/components/schemas/Question/prompt`.
             public var prompt: Swift.String
-            /// Условие над величинами Quantitative Comparison (например, «0 < x < 1»)
+            /// Условие над величинами Quantitative Comparison (например, «\(0 < x < 1\)»)
             ///
             /// - Remark: Generated from `#/components/schemas/Question/condition`.
             public var condition: Swift.String?
+            /// Величина A Quantitative Comparison; формулы — как в prompt
+            ///
             /// - Remark: Generated from `#/components/schemas/Question/quantityA`.
             public var quantityA: Swift.String?
+            /// Величина B Quantitative Comparison; формулы — как в prompt
+            ///
             /// - Remark: Generated from `#/components/schemas/Question/quantityB`.
             public var quantityB: Swift.String?
             /// Группа — пропуск TC; одна у выбора вариантов, пусто у числа и выбора предложения
@@ -1770,10 +1776,10 @@ extension Components {
             ///   - topicId:
             ///   - topicTitle:
             ///   - difficulty:
-            ///   - prompt: Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов.
-            ///   - condition: Условие над величинами Quantitative Comparison (например, «0 < x < 1»)
-            ///   - quantityA:
-            ///   - quantityB:
+            ///   - prompt: Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \( … \) (api/conformance/math.json), как и во всех полях задания и разбора, которые видит человек; сервер не пропускает битую запись.
+            ///   - condition: Условие над величинами Quantitative Comparison (например, «\(0 < x < 1\)»)
+            ///   - quantityA: Величина A Quantitative Comparison; формулы — как в prompt
+            ///   - quantityB: Величина B Quantitative Comparison; формулы — как в prompt
             ///   - groups: Группа — пропуск TC; одна у выбора вариантов, пусто у числа и выбора предложения
             ///   - selectCount: Число требуемых вариантов; 0 — все подходящие (multi), число или предложение
             ///   - answer: Верные варианты или один id предложения; у numeric_entry пусто. Приходит вместе с заданием: проверка без сети идёт на устройстве; сервер проверяет ответ сам и статистику клиенту не доверяет.

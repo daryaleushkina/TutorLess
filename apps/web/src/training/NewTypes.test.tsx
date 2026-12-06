@@ -346,6 +346,21 @@ for (const [size, after] of [['normal', 'per square meter'], ['large', 'per micr
   }
 });
 
+test('формулы в величинах, вариантах и разборе: вид, озвучка и «Почему не …?» строкой (#23)', async () => {
+  const q: Question = { ...questionFixture('quantitative_comparison'), condition: '\\(0 < x < 1\\)', quantityA: '\\(x^2\\)', quantityB: '\\(\\sqrt{x}\\)',
+    groups: [{ options: [{ id: 'A', text: 'Quantity A is greater.' }, { id: 'B', text: '\\(\\frac{x}{2}\\)' }, { id: 'C', text: 'The two quantities are equal.' }] }],
+    answer: ['A'], explanation: { solution: { ru: 'При \\(0 < x < 1\\) верно \\(x^2 < \\sqrt{x}\\).', en: 'For \\(0 < x < 1\\), \\(x^2 < \\sqrt{x}\\).' }, options: [{ optionId: 'B', text: { ru: 'Это не \\(x^2\\).', en: 'It is not \\(x^2\\).' } }] } };
+  const { screen } = await boot([q]);
+  await expect.element(screen.getByRole('math', { name: '0 is less than x is less than 1' })).toBeVisible();
+  await expect.element(screen.getByRole('math', { name: 'x squared', exact: true })).toBeVisible();
+  await expect.element(screen.getByRole('math', { name: 'square root of x' })).toBeVisible();
+  await screen.getByRole('radio', { name: /x over 2/ }).click();
+  await screen.getByRole('button', { name: 'Проверить', exact: true }).click();
+  await expect.element(screen.getByRole('math', { name: '0 меньше x меньше 1' })).toBeVisible();
+  await screen.getByRole('button', { name: 'Почему не x/2?', exact: true }).click();
+  await expect.element(screen.getByRole('math', { name: 'x в квадрате', exact: true })).toBeVisible();
+});
+
 test('русский разбор выводит десятичный ответ с запятой', async () => {
   const { screen } = await boot([numeric()]);
   await screen.getByRole('textbox', { name: 'Ответ', exact: true }).fill('22,5');

@@ -1,0 +1,76 @@
+import { expect, test } from 'vitest';
+import { page } from 'vitest/browser';
+import { render } from 'vitest-browser-react';
+import mathExamples from '../../../../api/conformance/math.json';
+import { TextWithMath } from './Formula';
+
+test('формула: чтение экрана слышит слова, глаз видит дробь в два этажа и корень над выражением (#23)', async () => {
+  await render(<p data-testid="text"><TextWithMath text={'If \\(\\frac{x+1}{2} = \\sqrt{x^2-4}\\), what is \\(x\\)?'} lang="en" /></p>);
+  const formula = page.getByRole('math', { name: 'fraction, numerator x plus 1, denominator 2, end fraction, equals square root of x squared minus 4, end root' });
+  await expect.element(formula).toBeVisible();
+  await expect.element(page.getByRole('math', { name: 'x', exact: true })).toBeVisible();
+  const root = formula.element();
+  const [numerator, denominator] = [...root.querySelectorAll('[class*="fracNum"], [class*="fracDen"]')].map((part) => part.getBoundingClientRect());
+  expect(numerator!.bottom).toBeLessThanOrEqual(denominator!.top + 1);
+  expect(Math.abs((numerator!.left + numerator!.right) / 2 - (denominator!.left + denominator!.right) / 2)).toBeLessThan(1);
+  const radicand = root.querySelector('[class*="radicand"]')!;
+  expect(getComputedStyle(radicand).borderTopStyle).toBe('solid');
+  expect(root.querySelector('svg')!.getBoundingClientRect().height).toBeGreaterThanOrEqual(radicand.getBoundingClientRect().height - 1);
+  const variable = [...root.querySelectorAll('span')].find((span) => span.textContent === 'x' && span.children.length === 0)!;
+  expect(getComputedStyle(variable).fontStyle).toBe('italic');
+  expect(page.getByTestId('text').element().textContent).toContain('what is');
+});
+
+test('русский разбор озвучивает формулу по-русски', async () => {
+  await render(<p><TextWithMath text={'Корень: \\(\\sqrt[3]{8} = 2\\).'} lang="ru" /></p>);
+  await expect.element(page.getByRole('math', { name: 'кубический корень из 8 равно 2' })).toBeVisible();
+});
+
+test('битая разметка видна как есть, а не пропадает', async () => {
+  await render(<p data-testid="broken"><TextWithMath text={'If \\(x > 1, then'} lang="en" /></p>);
+  await expect.element(page.getByTestId('broken')).toHaveTextContent('If \\(x > 1, then');
+  expect(page.getByRole('math').elements()).toHaveLength(0);
+});
+
+test('длинная формула на узком экране переносится после знака, а не вылезает и не рвёт дробь', async () => {
+  await render(<p data-testid="narrow" style={{ width: 90 }}><TextWithMath text={'\\(\\frac{a+b}{2} + \\frac{c+d}{3} + \\frac{e+f}{4} = 10\\)'} lang="en" /></p>);
+  const box = page.getByTestId('narrow').element().getBoundingClientRect();
+  const fractions = [...page.getByTestId('narrow').element().querySelectorAll('[class*="frac_"], [class*="_frac"]')].filter((el) => !/Num|Den/.test(el.className));
+  expect(fractions.length).toBe(3);
+  for (const fraction of fractions) expect(fraction.getBoundingClientRect().right).toBeLessThanOrEqual(box.right + 0.5);
+  expect(new Set(fractions.map((fraction) => Math.round(fraction.getBoundingClientRect().top))).size).toBeGreaterThan(1);
+});
+
+const examples: { name: string; source: string; speech: { en: string } }[] = mathExamples.formulas;
+
+test.each(examples)('пример $name рисуется и озвучивается', async (c) => {
+  await render(<p><TextWithMath text={`\\(${c.source}\\)`} lang="en" /></p>);
+  const formula = page.getByRole('math', { name: c.speech.en, exact: true });
+  await expect.element(formula).toBeVisible();
+  expect(formula.element().textContent).not.toContain('\\');
+});
+
+test('в строке текста черта дроби на уровне знака «=», корень стоит на той же базовой линии, что и текст', async () => {
+  await render(<p data-testid="line" style={{ width: 600, fontSize: 20 }}>If <TextWithMath text={'\\(\\frac{x+1}{2} = \\sqrt{x^2-4}\\)'} lang="en" /> and so on</p>);
+  const root = page.getByTestId('line').element();
+  const equals = [...root.querySelectorAll('span')].find((span) => span.textContent === '=')!.getBoundingClientRect();
+  const numerator = root.querySelector('[class*="fracNum"]')!.getBoundingClientRect();
+  const radicand = root.querySelector('[class*="radicand"]')!.getBoundingClientRect();
+  const sign = (equals.top + equals.bottom) / 2;
+  expect(Math.abs(numerator.bottom - sign)).toBeLessThan(6);
+  const text = document.createRange();
+  text.selectNodeContents(root.firstChild!);
+  const word = text.getBoundingClientRect();
+  expect(Math.abs(radicand.bottom - word.bottom)).toBeLessThan(6);
+});
+
+test('короткая формула не рвётся по строкам, длинная переносится после знака', async () => {
+  await render(<p>If <TextWithMath text={'\\(AB = 1\\) and \\(\\frac{a+b}{2} + \\frac{c+d}{3} = 10\\)'} lang="en" /></p>);
+  // В Chrome <wbr> разрешает перенос даже при nowrap: в короткой формуле точек переноса нет вовсе.
+  const short = page.getByRole('math', { name: 'A B equals 1' }).element();
+  const long = page.getByRole('math', { name: /^fraction, numerator a plus b/ }).element();
+  expect(getComputedStyle(short).whiteSpace).toBe('nowrap');
+  expect(short.querySelectorAll('wbr')).toHaveLength(0);
+  expect(getComputedStyle(long).whiteSpace).toBe('normal');
+  expect(long.querySelectorAll('wbr').length).toBeGreaterThan(0);
+});

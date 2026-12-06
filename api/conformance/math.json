@@ -1,0 +1,2310 @@
+{
+  "description": "Формулы Quant (#23): запись — подмножество TeX внутри \\( … \\) в строковых полях задания и разбора. Деревья, строка без вёрстки (plain) и озвучка (speech) — общие для сервера, веба, Android и Apple.",
+  "formulas": [
+    {
+      "name": "sum",
+      "source": "x + 1",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "id",
+            "t": "x"
+          },
+          {
+            "k": "op",
+            "t": "+"
+          },
+          {
+            "k": "num",
+            "t": "1"
+          }
+        ]
+      },
+      "plain": "x + 1",
+      "speech": {
+        "en": "x plus 1",
+        "ru": "x плюс 1"
+      }
+    },
+    {
+      "name": "unary_minus",
+      "source": "-3",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "op",
+            "t": "−"
+          },
+          {
+            "k": "num",
+            "t": "3"
+          }
+        ]
+      },
+      "plain": "−3",
+      "speech": {
+        "en": "minus 3",
+        "ru": "минус 3"
+      }
+    },
+    {
+      "name": "binary_minus",
+      "source": "x-y",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "id",
+            "t": "x"
+          },
+          {
+            "k": "op",
+            "t": "−"
+          },
+          {
+            "k": "id",
+            "t": "y"
+          }
+        ]
+      },
+      "plain": "x − y",
+      "speech": {
+        "en": "x minus y",
+        "ru": "x минус y"
+      }
+    },
+    {
+      "name": "minus_after_relation",
+      "source": "x \\geq -2",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "id",
+            "t": "x"
+          },
+          {
+            "k": "op",
+            "t": "≥"
+          },
+          {
+            "k": "op",
+            "t": "−"
+          },
+          {
+            "k": "num",
+            "t": "2"
+          }
+        ]
+      },
+      "plain": "x ≥ −2",
+      "speech": {
+        "en": "x is greater than or equal to minus 2",
+        "ru": "x больше или равно минус 2"
+      }
+    },
+    {
+      "name": "simple_fraction",
+      "source": "\\frac{3}{4}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "frac",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "3"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "4"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "3/4",
+      "speech": {
+        "en": "3 over 4",
+        "ru": "3 делить на 4"
+      }
+    },
+    {
+      "name": "fraction_single_tokens",
+      "source": "\\frac12",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "frac",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "1"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "1/2",
+      "speech": {
+        "en": "1 over 2",
+        "ru": "1 делить на 2"
+      }
+    },
+    {
+      "name": "compound_fraction",
+      "source": "\\frac{x+1}{2}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "frac",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "x"
+                  },
+                  {
+                    "k": "op",
+                    "t": "+"
+                  },
+                  {
+                    "k": "num",
+                    "t": "1"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "(x + 1)/2",
+      "speech": {
+        "en": "fraction, numerator x plus 1, denominator 2, end fraction",
+        "ru": "дробь, числитель x плюс 1, знаменатель 2, конец дроби"
+      }
+    },
+    {
+      "name": "dfrac_is_frac",
+      "source": "\\dfrac{a}{b}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "frac",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "a"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "b"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "a/b",
+      "speech": {
+        "en": "a over b",
+        "ru": "a делить на b"
+      }
+    },
+    {
+      "name": "mixed_number",
+      "source": "3\\frac{1}{2}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "3"
+          },
+          {
+            "k": "frac",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "1"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "3 1/2",
+      "speech": {
+        "en": "3 and 1 over 2",
+        "ru": "3 и 1 делить на 2"
+      }
+    },
+    {
+      "name": "square",
+      "source": "x^2",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "sup",
+            "c": [
+              {
+                "k": "id",
+                "t": "x"
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "x²",
+      "speech": {
+        "en": "x squared",
+        "ru": "x в квадрате"
+      }
+    },
+    {
+      "name": "cube",
+      "source": "a^3",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "sup",
+            "c": [
+              {
+                "k": "id",
+                "t": "a"
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "3"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "a³",
+      "speech": {
+        "en": "a cubed",
+        "ru": "a в кубе"
+      }
+    },
+    {
+      "name": "power_of_letter",
+      "source": "2^n",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "sup",
+            "c": [
+              {
+                "k": "num",
+                "t": "2"
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "n"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "2ⁿ",
+      "speech": {
+        "en": "2 to the power of n",
+        "ru": "2 в степени n"
+      }
+    },
+    {
+      "name": "compound_power",
+      "source": "2^{n+1}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "sup",
+            "c": [
+              {
+                "k": "num",
+                "t": "2"
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "n"
+                  },
+                  {
+                    "k": "op",
+                    "t": "+"
+                  },
+                  {
+                    "k": "num",
+                    "t": "1"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "2ⁿ⁺¹",
+      "speech": {
+        "en": "2 to the power of n plus 1, end power",
+        "ru": "2 в степени n плюс 1, конец степени"
+      }
+    },
+    {
+      "name": "power_without_unicode",
+      "source": "3^{k}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "sup",
+            "c": [
+              {
+                "k": "num",
+                "t": "3"
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "k"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "3^k",
+      "speech": {
+        "en": "3 to the power of k",
+        "ru": "3 в степени k"
+      }
+    },
+    {
+      "name": "script_takes_one_token",
+      "source": "x^23",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "sup",
+            "c": [
+              {
+                "k": "id",
+                "t": "x"
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "k": "num",
+            "t": "3"
+          }
+        ]
+      },
+      "plain": "x²3",
+      "speech": {
+        "en": "x squared 3",
+        "ru": "x в квадрате 3"
+      }
+    },
+    {
+      "name": "power_of_parenthesis",
+      "source": "(x+1)^2",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "op",
+            "t": "("
+          },
+          {
+            "k": "id",
+            "t": "x"
+          },
+          {
+            "k": "op",
+            "t": "+"
+          },
+          {
+            "k": "num",
+            "t": "1"
+          },
+          {
+            "k": "sup",
+            "c": [
+              {
+                "k": "op",
+                "t": ")"
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "(x + 1)²",
+      "speech": {
+        "en": "(x plus 1) squared",
+        "ru": "(x плюс 1) в квадрате"
+      }
+    },
+    {
+      "name": "square_root",
+      "source": "\\sqrt{x}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "sqrt",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "x"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "√x",
+      "speech": {
+        "en": "square root of x",
+        "ru": "корень из x"
+      }
+    },
+    {
+      "name": "compound_root",
+      "source": "\\sqrt{x^2-4}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "sqrt",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "sup",
+                    "c": [
+                      {
+                        "k": "id",
+                        "t": "x"
+                      },
+                      {
+                        "k": "row",
+                        "c": [
+                          {
+                            "k": "num",
+                            "t": "2"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "k": "op",
+                    "t": "−"
+                  },
+                  {
+                    "k": "num",
+                    "t": "4"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "√(x² − 4)",
+      "speech": {
+        "en": "square root of x squared minus 4, end root",
+        "ru": "корень из x в квадрате минус 4, конец корня"
+      }
+    },
+    {
+      "name": "cube_root",
+      "source": "\\sqrt[3]{8}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "root",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "3"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "8"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "³√8",
+      "speech": {
+        "en": "cube root of 8",
+        "ru": "кубический корень из 8"
+      }
+    },
+    {
+      "name": "nth_root",
+      "source": "\\sqrt[n]{a}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "root",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "n"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "a"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "ⁿ√a",
+      "speech": {
+        "en": "root of degree n of a",
+        "ru": "корень степени n из a"
+      }
+    },
+    {
+      "name": "root_of_power",
+      "source": "\\sqrt{x^2}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "sqrt",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "sup",
+                    "c": [
+                      {
+                        "k": "id",
+                        "t": "x"
+                      },
+                      {
+                        "k": "row",
+                        "c": [
+                          {
+                            "k": "num",
+                            "t": "2"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "√(x²)",
+      "speech": {
+        "en": "square root of x squared, end root",
+        "ru": "корень из x в квадрате, конец корня"
+      }
+    },
+    {
+      "name": "fraction_in_fraction",
+      "source": "\\frac{\\frac{1}{2}}{3}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "frac",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "frac",
+                    "c": [
+                      {
+                        "k": "row",
+                        "c": [
+                          {
+                            "k": "num",
+                            "t": "1"
+                          }
+                        ]
+                      },
+                      {
+                        "k": "row",
+                        "c": [
+                          {
+                            "k": "num",
+                            "t": "2"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "3"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "(1/2)/3",
+      "speech": {
+        "en": "fraction, numerator 1 over 2, denominator 3, end fraction",
+        "ru": "дробь, числитель 1 делить на 2, знаменатель 3, конец дроби"
+      }
+    },
+    {
+      "name": "compound_fraction_in_equation",
+      "source": "\\frac{x+1}{2} = 1",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "frac",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "x"
+                  },
+                  {
+                    "k": "op",
+                    "t": "+"
+                  },
+                  {
+                    "k": "num",
+                    "t": "1"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "k": "op",
+            "t": "="
+          },
+          {
+            "k": "num",
+            "t": "1"
+          }
+        ]
+      },
+      "plain": "(x + 1)/2 = 1",
+      "speech": {
+        "en": "fraction, numerator x plus 1, denominator 2, end fraction, equals 1",
+        "ru": "дробь, числитель x плюс 1, знаменатель 2, конец дроби, равно 1"
+      }
+    },
+    {
+      "name": "root_unmapped_index",
+      "source": "\\sqrt[k]{x}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "root",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "k"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "x"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "(k)√x",
+      "speech": {
+        "en": "root of degree k of x",
+        "ru": "корень степени k из x"
+      }
+    },
+    {
+      "name": "compound_cube_root",
+      "source": "\\sqrt[3]{x+1}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "root",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "3"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "x"
+                  },
+                  {
+                    "k": "op",
+                    "t": "+"
+                  },
+                  {
+                    "k": "num",
+                    "t": "1"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "³√(x + 1)",
+      "speech": {
+        "en": "cube root of x plus 1, end root",
+        "ru": "кубический корень из x плюс 1, конец корня"
+      }
+    },
+    {
+      "name": "power_unmapped_compound",
+      "source": "x^{k+1}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "sup",
+            "c": [
+              {
+                "k": "id",
+                "t": "x"
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "k"
+                  },
+                  {
+                    "k": "op",
+                    "t": "+"
+                  },
+                  {
+                    "k": "num",
+                    "t": "1"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "x^(k + 1)",
+      "speech": {
+        "en": "x to the power of k plus 1, end power",
+        "ru": "x в степени k плюс 1, конец степени"
+      }
+    },
+    {
+      "name": "sub_unmapped",
+      "source": "a_b",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "sub",
+            "c": [
+              {
+                "k": "id",
+                "t": "a"
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "b"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "a_b",
+      "speech": {
+        "en": "a sub b",
+        "ru": "a с индексом b"
+      }
+    },
+    {
+      "name": "group_base",
+      "source": "{x+1}^2",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "sup",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "x"
+                  },
+                  {
+                    "k": "op",
+                    "t": "+"
+                  },
+                  {
+                    "k": "num",
+                    "t": "1"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "(x + 1)²",
+      "speech": {
+        "en": "(x plus 1) squared",
+        "ru": "(x плюс 1) в квадрате"
+      }
+    },
+    {
+      "name": "leading_decimal",
+      "source": ".5",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": ".5"
+          }
+        ]
+      },
+      "plain": ".5",
+      "speech": {
+        "en": ".5",
+        "ru": ".5"
+      }
+    },
+    {
+      "name": "greek_letters",
+      "source": "\\theta + \\alpha + \\beta",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "id",
+            "t": "θ"
+          },
+          {
+            "k": "op",
+            "t": "+"
+          },
+          {
+            "k": "id",
+            "t": "α"
+          },
+          {
+            "k": "op",
+            "t": "+"
+          },
+          {
+            "k": "id",
+            "t": "β"
+          }
+        ]
+      },
+      "plain": "θ + α + β",
+      "speech": {
+        "en": "theta plus alpha plus beta",
+        "ru": "тета плюс альфа плюс бета"
+      }
+    },
+    {
+      "name": "root_in_fraction",
+      "source": "\\frac{\\sqrt{2}}{2}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "frac",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "sqrt",
+                    "c": [
+                      {
+                        "k": "row",
+                        "c": [
+                          {
+                            "k": "num",
+                            "t": "2"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "√2/2",
+      "speech": {
+        "en": "fraction, numerator square root of 2, denominator 2, end fraction",
+        "ru": "дробь, числитель корень из 2, знаменатель 2, конец дроби"
+      }
+    },
+    {
+      "name": "subscripts",
+      "source": "a_1 + a_n",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "sub",
+            "c": [
+              {
+                "k": "id",
+                "t": "a"
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "1"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "k": "op",
+            "t": "+"
+          },
+          {
+            "k": "sub",
+            "c": [
+              {
+                "k": "id",
+                "t": "a"
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "n"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "a₁ + aₙ",
+      "speech": {
+        "en": "a sub 1 plus a sub n",
+        "ru": "a с индексом 1 плюс a с индексом n"
+      }
+    },
+    {
+      "name": "compound_subscript",
+      "source": "a_{n+1}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "sub",
+            "c": [
+              {
+                "k": "id",
+                "t": "a"
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "n"
+                  },
+                  {
+                    "k": "op",
+                    "t": "+"
+                  },
+                  {
+                    "k": "num",
+                    "t": "1"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "aₙ₊₁",
+      "speech": {
+        "en": "a sub n plus 1, end sub",
+        "ru": "a с индексом n плюс 1, конец индекса"
+      }
+    },
+    {
+      "name": "sub_and_sup",
+      "source": "x_1^2",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "subsup",
+            "c": [
+              {
+                "k": "id",
+                "t": "x"
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "1"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "x₁²",
+      "speech": {
+        "en": "x sub 1 squared",
+        "ru": "x с индексом 1 в квадрате"
+      }
+    },
+    {
+      "name": "sup_then_sub",
+      "source": "x^2_1",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "subsup",
+            "c": [
+              {
+                "k": "id",
+                "t": "x"
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "1"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "x₁²",
+      "speech": {
+        "en": "x sub 1 squared",
+        "ru": "x с индексом 1 в квадрате"
+      }
+    },
+    {
+      "name": "absolute_value",
+      "source": "|x-3| \\le 5",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "abs",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "x"
+                  },
+                  {
+                    "k": "op",
+                    "t": "−"
+                  },
+                  {
+                    "k": "num",
+                    "t": "3"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "k": "op",
+            "t": "≤"
+          },
+          {
+            "k": "num",
+            "t": "5"
+          }
+        ]
+      },
+      "plain": "|x − 3| ≤ 5",
+      "speech": {
+        "en": "absolute value of x minus 3, end absolute value, is less than or equal to 5",
+        "ru": "модуль x минус 3, конец модуля, меньше или равно 5"
+      }
+    },
+    {
+      "name": "simple_absolute_value",
+      "source": "\\lvert x \\rvert",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "abs",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "x"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "|x|",
+      "speech": {
+        "en": "absolute value of x",
+        "ru": "модуль x"
+      }
+    },
+    {
+      "name": "repeating_decimal",
+      "source": "0.\\overline{3}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "0."
+          },
+          {
+            "k": "over",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "3"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "0.3̅",
+      "speech": {
+        "en": "0. 3 repeating",
+        "ru": "0. 3 в периоде"
+      }
+    },
+    {
+      "name": "segment",
+      "source": "\\overline{AB}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "over",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "A"
+                  },
+                  {
+                    "k": "id",
+                    "t": "B"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "A̅B̅",
+      "speech": {
+        "en": "segment A B",
+        "ru": "отрезок A B"
+      }
+    },
+    {
+      "name": "angle_degrees",
+      "source": "\\angle ABC = 90^\\circ",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "op",
+            "t": "∠"
+          },
+          {
+            "k": "id",
+            "t": "A"
+          },
+          {
+            "k": "id",
+            "t": "B"
+          },
+          {
+            "k": "id",
+            "t": "C"
+          },
+          {
+            "k": "op",
+            "t": "="
+          },
+          {
+            "k": "num",
+            "t": "90"
+          },
+          {
+            "k": "op",
+            "t": "°"
+          }
+        ]
+      },
+      "plain": "∠ABC = 90°",
+      "speech": {
+        "en": "angle A B C equals 90 degrees",
+        "ru": "угол A B C равно 90 градусов"
+      }
+    },
+    {
+      "name": "degree_command",
+      "source": "45\\degree",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "45"
+          },
+          {
+            "k": "op",
+            "t": "°"
+          }
+        ]
+      },
+      "plain": "45°",
+      "speech": {
+        "en": "45 degrees",
+        "ru": "45 градусов"
+      }
+    },
+    {
+      "name": "factorial",
+      "source": "5!",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "5"
+          },
+          {
+            "k": "op",
+            "t": "!"
+          }
+        ]
+      },
+      "plain": "5!",
+      "speech": {
+        "en": "5 factorial",
+        "ru": "5 факториал"
+      }
+    },
+    {
+      "name": "percent",
+      "source": "40\\%",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "40"
+          },
+          {
+            "k": "op",
+            "t": "%"
+          }
+        ]
+      },
+      "plain": "40%",
+      "speech": {
+        "en": "40 percent",
+        "ru": "40 процентов"
+      }
+    },
+    {
+      "name": "pi",
+      "source": "\\pi r^2",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "id",
+            "t": "π"
+          },
+          {
+            "k": "sup",
+            "c": [
+              {
+                "k": "id",
+                "t": "r"
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "πr²",
+      "speech": {
+        "en": "pi r squared",
+        "ru": "пи r в квадрате"
+      }
+    },
+    {
+      "name": "times_and_divide",
+      "source": "3 \\times 4 \\div 2",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "3"
+          },
+          {
+            "k": "op",
+            "t": "×"
+          },
+          {
+            "k": "num",
+            "t": "4"
+          },
+          {
+            "k": "op",
+            "t": "÷"
+          },
+          {
+            "k": "num",
+            "t": "2"
+          }
+        ]
+      },
+      "plain": "3 × 4 ÷ 2",
+      "speech": {
+        "en": "3 times 4 divided by 2",
+        "ru": "3 умножить на 4 разделить на 2"
+      }
+    },
+    {
+      "name": "cdot",
+      "source": "2 \\cdot 5",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "2"
+          },
+          {
+            "k": "op",
+            "t": "·"
+          },
+          {
+            "k": "num",
+            "t": "5"
+          }
+        ]
+      },
+      "plain": "2 · 5",
+      "speech": {
+        "en": "2 times 5",
+        "ru": "2 умножить на 5"
+      }
+    },
+    {
+      "name": "not_equal",
+      "source": "x \\ne 0",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "id",
+            "t": "x"
+          },
+          {
+            "k": "op",
+            "t": "≠"
+          },
+          {
+            "k": "num",
+            "t": "0"
+          }
+        ]
+      },
+      "plain": "x ≠ 0",
+      "speech": {
+        "en": "x is not equal to 0",
+        "ru": "x не равно 0"
+      }
+    },
+    {
+      "name": "plus_minus",
+      "source": "x \\pm 1",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "id",
+            "t": "x"
+          },
+          {
+            "k": "op",
+            "t": "±"
+          },
+          {
+            "k": "num",
+            "t": "1"
+          }
+        ]
+      },
+      "plain": "x ± 1",
+      "speech": {
+        "en": "x plus or minus 1",
+        "ru": "x плюс-минус 1"
+      }
+    },
+    {
+      "name": "function",
+      "source": "f(x) = 2x",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "id",
+            "t": "f"
+          },
+          {
+            "k": "op",
+            "t": "("
+          },
+          {
+            "k": "id",
+            "t": "x"
+          },
+          {
+            "k": "op",
+            "t": ")"
+          },
+          {
+            "k": "op",
+            "t": "="
+          },
+          {
+            "k": "num",
+            "t": "2"
+          },
+          {
+            "k": "id",
+            "t": "x"
+          }
+        ]
+      },
+      "plain": "f(x) = 2x",
+      "speech": {
+        "en": "f(x) equals 2 x",
+        "ru": "f(x) равно 2 x"
+      }
+    },
+    {
+      "name": "thousands",
+      "source": "1,000",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "1,000"
+          }
+        ]
+      },
+      "plain": "1,000",
+      "speech": {
+        "en": "1,000",
+        "ru": "1,000"
+      }
+    },
+    {
+      "name": "decimal",
+      "source": "3.25",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "3.25"
+          }
+        ]
+      },
+      "plain": "3.25",
+      "speech": {
+        "en": "3.25",
+        "ru": "3.25"
+      }
+    },
+    {
+      "name": "sequence",
+      "source": "1, 2, 3, \\ldots",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "1"
+          },
+          {
+            "k": "op",
+            "t": ","
+          },
+          {
+            "k": "num",
+            "t": "2"
+          },
+          {
+            "k": "op",
+            "t": ","
+          },
+          {
+            "k": "num",
+            "t": "3"
+          },
+          {
+            "k": "op",
+            "t": ","
+          },
+          {
+            "k": "op",
+            "t": "…"
+          }
+        ]
+      },
+      "plain": "1, 2, 3, …",
+      "speech": {
+        "en": "1, 2, 3, and so on",
+        "ru": "1, 2, 3, и так далее"
+      }
+    },
+    {
+      "name": "parallel",
+      "source": "AB \\parallel CD",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "id",
+            "t": "A"
+          },
+          {
+            "k": "id",
+            "t": "B"
+          },
+          {
+            "k": "op",
+            "t": "∥"
+          },
+          {
+            "k": "id",
+            "t": "C"
+          },
+          {
+            "k": "id",
+            "t": "D"
+          }
+        ]
+      },
+      "plain": "AB ∥ CD",
+      "speech": {
+        "en": "A B is parallel to C D",
+        "ru": "A B параллельна C D"
+      }
+    },
+    {
+      "name": "text_unit",
+      "source": "5\\text{ cm}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "5"
+          },
+          {
+            "k": "text",
+            "t": " cm"
+          }
+        ]
+      },
+      "plain": "5 cm",
+      "speech": {
+        "en": "5 cm",
+        "ru": "5 cm"
+      }
+    },
+    {
+      "name": "less_greater",
+      "source": "0 < x < 1",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "0"
+          },
+          {
+            "k": "op",
+            "t": "<"
+          },
+          {
+            "k": "id",
+            "t": "x"
+          },
+          {
+            "k": "op",
+            "t": "<"
+          },
+          {
+            "k": "num",
+            "t": "1"
+          }
+        ]
+      },
+      "plain": "0 < x < 1",
+      "speech": {
+        "en": "0 is less than x is less than 1",
+        "ru": "0 меньше x меньше 1"
+      }
+    },
+    {
+      "name": "approx",
+      "source": "\\pi \\approx 3.14",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "id",
+            "t": "π"
+          },
+          {
+            "k": "op",
+            "t": "≈"
+          },
+          {
+            "k": "num",
+            "t": "3.14"
+          }
+        ]
+      },
+      "plain": "π ≈ 3.14",
+      "speech": {
+        "en": "pi is approximately 3.14",
+        "ru": "пи примерно равно 3.14"
+      }
+    },
+    {
+      "name": "unicode_operators",
+      "source": "x ≤ 3 × y",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "id",
+            "t": "x"
+          },
+          {
+            "k": "op",
+            "t": "≤"
+          },
+          {
+            "k": "num",
+            "t": "3"
+          },
+          {
+            "k": "op",
+            "t": "×"
+          },
+          {
+            "k": "id",
+            "t": "y"
+          }
+        ]
+      },
+      "plain": "x ≤ 3 × y",
+      "speech": {
+        "en": "x is less than or equal to 3 times y",
+        "ru": "x меньше или равно 3 умножить на y"
+      }
+    },
+    {
+      "name": "ratio",
+      "source": "3:4",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "3"
+          },
+          {
+            "k": "op",
+            "t": ":"
+          },
+          {
+            "k": "num",
+            "t": "4"
+          }
+        ]
+      },
+      "plain": "3:4",
+      "speech": {
+        "en": "3:4",
+        "ru": "3:4"
+      }
+    },
+    {
+      "name": "left_right_ignored",
+      "source": "\\left(\\frac{1}{2}\\right)^2",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "op",
+            "t": "("
+          },
+          {
+            "k": "frac",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "1"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "k": "sup",
+            "c": [
+              {
+                "k": "op",
+                "t": ")"
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "(1/2)²",
+      "speech": {
+        "en": "(1 over 2) squared",
+        "ru": "(1 делить на 2) в квадрате"
+      }
+    },
+    {
+      "name": "spacing_ignored",
+      "source": "x\\,y\\;z\\quad w",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "id",
+            "t": "x"
+          },
+          {
+            "k": "id",
+            "t": "y"
+          },
+          {
+            "k": "id",
+            "t": "z"
+          },
+          {
+            "k": "id",
+            "t": "w"
+          }
+        ]
+      },
+      "plain": "xyzw",
+      "speech": {
+        "en": "x y z w",
+        "ru": "x y z w"
+      }
+    },
+    {
+      "name": "prime",
+      "source": "f'(x)",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "id",
+            "t": "f"
+          },
+          {
+            "k": "op",
+            "t": "′"
+          },
+          {
+            "k": "op",
+            "t": "("
+          },
+          {
+            "k": "id",
+            "t": "x"
+          },
+          {
+            "k": "op",
+            "t": ")"
+          }
+        ]
+      },
+      "plain": "f′(x)",
+      "speech": {
+        "en": "f prime(x)",
+        "ru": "f штрих(x)"
+      }
+    }
+  ],
+  "invalidFormulas": [
+    {
+      "name": "frac_missing_argument",
+      "source": "\\frac{x}"
+    },
+    {
+      "name": "script_without_argument",
+      "source": "x^"
+    },
+    {
+      "name": "script_without_base",
+      "source": "^2"
+    },
+    {
+      "name": "double_superscript",
+      "source": "x^2^3"
+    },
+    {
+      "name": "unknown_command",
+      "source": "\\foo{x}"
+    },
+    {
+      "name": "unclosed_group",
+      "source": "{x + 1"
+    },
+    {
+      "name": "stray_close_group",
+      "source": "x + 1}"
+    },
+    {
+      "name": "unclosed_absolute_value",
+      "source": "|x + 1"
+    },
+    {
+      "name": "unicode_superscript",
+      "source": "x²"
+    },
+    {
+      "name": "unicode_root",
+      "source": "√x"
+    },
+    {
+      "name": "empty_root_index",
+      "source": "\\sqrt[]{x}"
+    },
+    {
+      "name": "empty_math",
+      "source": ""
+    },
+    {
+      "name": "blank_math",
+      "source": "   "
+    },
+    {
+      "name": "text_unclosed",
+      "source": "\\text{cm"
+    },
+    {
+      "name": "cyrillic",
+      "source": "x = у"
+    },
+    {
+      "name": "spacing_as_argument",
+      "source": "x^\\quad"
+    },
+    {
+      "name": "lone_backslash",
+      "source": "x\\"
+    },
+    {
+      "name": "text_without_braces",
+      "source": "\\text cm"
+    },
+    {
+      "name": "blank_text",
+      "source": "\\text{ }"
+    },
+    {
+      "name": "script_on_close_brace",
+      "source": "{x^}"
+    }
+  ],
+  "texts": [
+    {
+      "name": "plain_text",
+      "text": "No formulas here: 3 < 4.",
+      "segments": [
+        {
+          "text": "No formulas here: 3 < 4."
+        }
+      ],
+      "plain": "No formulas here: 3 < 4."
+    },
+    {
+      "name": "inline_formulas",
+      "text": "If \\(x^2 = 9\\) and \\(x > 0\\), what is \\(x\\)?",
+      "segments": [
+        {
+          "text": "If "
+        },
+        {
+          "math": "x^2 = 9"
+        },
+        {
+          "text": " and "
+        },
+        {
+          "math": "x > 0"
+        },
+        {
+          "text": ", what is "
+        },
+        {
+          "math": "x"
+        },
+        {
+          "text": "?"
+        }
+      ],
+      "plain": "If x² = 9 and x > 0, what is x?"
+    },
+    {
+      "name": "formula_only",
+      "text": "\\(\\frac{x+1}{2}\\)",
+      "segments": [
+        {
+          "math": "\\frac{x+1}{2}"
+        }
+      ],
+      "plain": "(x + 1)/2"
+    },
+    {
+      "name": "dollar_stays_text",
+      "text": "A pen costs $1.25.",
+      "segments": [
+        {
+          "text": "A pen costs $1.25."
+        }
+      ],
+      "plain": "A pen costs $1.25."
+    }
+  ],
+  "invalidTexts": [
+    {
+      "name": "unclosed_formula",
+      "text": "If \\(x > 1, then"
+    },
+    {
+      "name": "stray_close",
+      "text": "a \\) b"
+    },
+    {
+      "name": "nested_formula",
+      "text": "\\( a \\(x\\) \\)"
+    },
+    {
+      "name": "empty_formula",
+      "text": "Value: \\(\\)"
+    },
+    {
+      "name": "broken_formula_inside",
+      "text": "Find \\(\\frac{x}\\)."
+    }
+  ]
+}

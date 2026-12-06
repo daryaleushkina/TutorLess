@@ -1,0 +1,79 @@
+import { Fragment, type ReactNode } from 'react';
+import { mathPlain, mathSpeech, parseMath, segments, type MathNode, type SpeechLanguage } from './math';
+import styles from './Math.module.css';
+
+const BINARY = new Set(['+', '−', '×', '÷', '·', '±', '=', '≠', '<', '>', '≤', '≥', '≈', '≅', '∼', '∥', '⊥']);
+const POSTFIX = new Set([')', ']', '}', '!', '%', '°', '′']);
+const GREEK = new Set(['π', 'θ', 'α', 'β']);
+
+// breaks — можно ли переносить после знака: только в верхней строке длинной формулы.
+function row(items: MathNode[], breaks = false): ReactNode {
+  return items.map((item, index) => {
+    const prev = items[index - 1];
+    if (item.k === 'op') {
+      const unary = (item.t === '+' || item.t === '−') && (!prev || (prev.k === 'op' && !POSTFIX.has(prev.t)));
+      // Перенос — только после знака операции или запятой: дробь, корень и степень не рвутся.
+      if (BINARY.has(item.t) && !unary) return <Fragment key={index}><span className={styles.bin}>{item.t}</span>{breaks && <wbr />}</Fragment>;
+      if (item.t === ',') return <Fragment key={index}><span className={styles.comma}>,</span>{breaks && <wbr />}</Fragment>;
+    }
+    return <Fragment key={index}>{node(item)}</Fragment>;
+  });
+}
+
+function children(item: MathNode): MathNode[] { return item.k === 'row' ? item.c : [item]; }
+
+function Radical({ body }: { body: ReactNode }) {
+  // Знак корня растягивается на высоту выражения: под ним бывает дробь.
+  return <span className={styles.radical}>
+    <svg className={styles.radicalSign} viewBox="0 0 10 20" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M0.5 11.5 L2.6 10.4 L5 18.6 L9.6 0.6 L10 0.6" fill="none" stroke="currentColor" strokeWidth="1.1" vectorEffect="non-scaling-stroke" />
+    </svg>
+    <span className={styles.radicand}>{body}</span>
+  </span>;
+}
+
+// Основание из нескольких членов ({x+1}^2) — в скобках, как в строке без вёрстки.
+function scriptBase(item: MathNode): ReactNode {
+  return item.k === 'row' && item.c.length > 1 ? <>({row(item.c)})</> : node(item);
+}
+
+function node(item: MathNode): ReactNode {
+  switch (item.k) {
+    case 'num': return item.t;
+    case 'id': return GREEK.has(item.t) ? <span className={styles.upright}>{item.t}</span> : <span className={styles.id}>{item.t}</span>;
+    case 'op': return item.t;
+    case 'text': return <span className={styles.text}>{item.t}</span>;
+    case 'row': return row(item.c);
+    case 'frac': return <span className={styles.frac}><span className={styles.fracNum}>{row(children(item.c[0]!))}</span><span className={styles.fracDen}>{row(children(item.c[1]!))}</span></span>;
+    case 'sqrt': return <Radical body={row(children(item.c[0]!))} />;
+    case 'root': return <><span className={styles.rootIndex}>{row(children(item.c[0]!))}</span><Radical body={row(children(item.c[1]!))} /></>;
+    case 'sup': return <>{scriptBase(item.c[0]!)}<span className={styles.sup}>{row(children(item.c[1]!))}</span></>;
+    case 'sub': return <>{scriptBase(item.c[0]!)}<span className={styles.sub}>{row(children(item.c[1]!))}</span></>;
+    case 'subsup': return <>{scriptBase(item.c[0]!)}<span className={styles.scripts}><span>{row(children(item.c[2]!))}</span><span>{row(children(item.c[1]!))}</span></span></>;
+    case 'over': return <span className={styles.over}>{row(children(item.c[0]!))}</span>;
+    case 'abs': return <span className={styles.abs}>{row(children(item.c[0]!))}</span>;
+  }
+}
+
+// Короткую формулу («AB = 1») не рвём: «AB =» в конце строки и «1» в начале следующей читаются хуже, чем перенос
+// всей формулы целиком. Длинная переносится после знака операции.
+const WHOLE_UP_TO = 16;
+
+function top(tree: MathNode, breaks: boolean): ReactNode { return tree.k === 'row' ? row(tree.c, breaks) : node(tree); }
+
+/** Одна формула: вид — для глаз, озвучка словами — для чтения экрана (#23). */
+export function Formula({ source, lang }: { source: string; lang: SpeechLanguage }) {
+  return <span className={styles.math} role="math" aria-label={mathSpeech(source, lang)} data-whole={mathPlain(source).length <= WHOLE_UP_TO || undefined}>
+    <span aria-hidden="true">{top(parseMath(source), mathPlain(source).length > WHOLE_UP_TO)}</span>
+  </span>;
+}
+
+/**
+ * Текст поля с формулами \( … \). Битая разметка (сервер её не пропускает, но на устройстве может лежать старая
+ * копия) показывается как есть: человек увидит запись, а не пустое место.
+ */
+export function TextWithMath({ text, lang, renderText = (value) => value }: { text: string; lang: SpeechLanguage; renderText?: (value: string) => ReactNode }) {
+  let parts: ReturnType<typeof segments>;
+  try { parts = segments(text); } catch { return <>{renderText(text)}</>; }
+  return <>{parts.map((part, index) => 'math' in part ? <Formula key={index} source={part.math} lang={lang} /> : <Fragment key={index}>{renderText(part.text)}</Fragment>)}</>;
+}

@@ -47,14 +47,14 @@ import kotlinx.serialization.Contextual
  * @param topicId 
  * @param topicTitle 
  * @param difficulty 
- * @param prompt Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов.
+ * @param prompt Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \\( … \\) (api/conformance/math.json), как и во всех полях задания и разбора, которые видит человек; сервер не пропускает битую запись.
  * @param groups Группа — пропуск TC; одна у выбора вариантов, пусто у числа и выбора предложения
  * @param selectCount Число требуемых вариантов; 0 — все подходящие (multi), число или предложение
  * @param answer Верные варианты или один id предложения; у numeric_entry пусто. Приходит вместе с заданием: проверка без сети идёт на устройстве; сервер проверяет ответ сам и статистику клиенту не доверяет.
  * @param explanation 
- * @param condition Условие над величинами Quantitative Comparison (например, «0 < x < 1»)
- * @param quantityA 
- * @param quantityB 
+ * @param condition Условие над величинами Quantitative Comparison (например, «\\(0 < x < 1\\)»)
+ * @param quantityA Величина A Quantitative Comparison; формулы — как в prompt
+ * @param quantityB Величина B Quantitative Comparison; формулы — как в prompt
  * @param numericEntry 
  * @param numericAnswer 
  * @param passage 
@@ -82,7 +82,7 @@ data class Question (
     @Contextual @SerialName(value = "difficulty")
     val difficulty: Difficulty,
 
-    /* Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. */
+    /* Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \\( … \\) (api/conformance/math.json), как и во всех полях задания и разбора, которые видит человек; сервер не пропускает битую запись. */
     @SerialName(value = "prompt")
     val prompt: kotlin.String,
 
@@ -101,13 +101,15 @@ data class Question (
     @SerialName(value = "explanation")
     val explanation: Explanation,
 
-    /* Условие над величинами Quantitative Comparison (например, «0 < x < 1») */
+    /* Условие над величинами Quantitative Comparison (например, «\\(0 < x < 1\\)») */
     @SerialName(value = "condition")
     val condition: kotlin.String? = null,
 
+    /* Величина A Quantitative Comparison; формулы — как в prompt */
     @SerialName(value = "quantityA")
     val quantityA: kotlin.String? = null,
 
+    /* Величина B Quantitative Comparison; формулы — как в prompt */
     @SerialName(value = "quantityB")
     val quantityB: kotlin.String? = null,
 

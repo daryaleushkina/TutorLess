@@ -21,4 +21,9 @@ it('семейства моноширинного текста и формул �
     expect(faces.length).toBeGreaterThanOrEqual(2);
     expect(faces.every((face) => face.family.replaceAll('"', '') === family && face.status === 'loaded')).toBe(true);
   }
+  // Переменные формул — настоящий курсив, π — греческое начертание того же семейства (#23).
+  for (const [style, text] of [['italic', 'x'], ['normal', 'π']] as const) {
+    const faces = await document.fonts.load(`${style} 400 16px "Source Serif 4"`, text);
+    expect(faces.some((face) => face.style === style && face.status === 'loaded')).toBe(true);
+  }
 });

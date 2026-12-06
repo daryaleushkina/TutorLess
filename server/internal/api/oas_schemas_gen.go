@@ -910,7 +910,8 @@ func (s *ExamList) SetExams(val []ExamInfo) {
 // Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему
 // верен ключ и почему соблазняет и не подходит каждый
 // неверный вариант. Текст простой; слово — выделение
-// (английские слова в русском тексте).
+// (английские слова в русском тексте), формулы — как в
+// Question.prompt, озвучиваются на языке текста.
 // Ref: #/components/schemas/Explanation
 type Explanation struct {
 	// Почему верен ключ — под «Верно / Неверно. Верный ответ
@@ -2962,11 +2963,17 @@ type Question struct {
 	TopicTitle   LocalizedText `json:"topicTitle"`
 	Difficulty   Difficulty    `json:"difficulty"`
 	// Текст задания на английском. Пропуски Text Completion и Sentence
-	// Equivalence — «___» по порядку групп вариантов.
+	// Equivalence — «___» по порядку групп вариантов. Формулы —
+	// подмножество TeX внутри \( … \) (api/conformance/math.json), как и во
+	// всех полях задания и разбора, которые видит человек;
+	// сервер не пропускает битую запись.
 	Prompt string `json:"prompt"`
-	// Условие над величинами Quantitative Comparison (например, «0 < x < 1»).
+	// Условие над величинами Quantitative Comparison (например, «\(0 < x <
+	// 1\)»).
 	Condition OptString `json:"condition"`
+	// Величина A Quantitative Comparison; формулы — как в prompt.
 	QuantityA OptString `json:"quantityA"`
+	// Величина B Quantitative Comparison; формулы — как в prompt.
 	QuantityB OptString `json:"quantityB"`
 	// Группа — пропуск TC; одна у выбора вариантов, пусто у
 	// числа и выбора предложения.
@@ -3168,7 +3175,8 @@ func (s *Question) SetExplanation(val Explanation) {
 
 // Ref: #/components/schemas/QuestionOption
 type QuestionOption struct {
-	ID   string `json:"id"`
+	ID string `json:"id"`
+	// Текст варианта; формулы — как в Question.prompt.
 	Text string `json:"text"`
 }
 

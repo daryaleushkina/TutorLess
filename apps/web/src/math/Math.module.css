@@ -1,0 +1,59 @@
+/* Формулы Quant (#23): вид как на экзамене — дробь в два этажа, корень со знаком над выражением, степень надстрочно.
+   Размеры — доли кегля окружающего текста (em): формула растёт и мельчает вместе с ним, в отличие от отступов
+   интерфейса, которые берутся из токенов. Шрифт — токен font.family.math, переменные курсивом. */
+.math {
+  --rule: max(var(--size-hairline), 0.06em);
+  font-family: var(--font-family-math);
+  font-size: 1.08em;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: normal;
+  /* Пробелов внутри формулы нет: переносы — только там, где Formula ставит <wbr> (после знака операции и запятой). */
+  white-space: normal;
+  overflow-wrap: normal;
+}
+
+.math[data-whole] { white-space: nowrap; }
+
+.id { font-style: italic; padding-inline-end: 0.04em; }
+.upright { font-style: normal; }
+.text { font-family: var(--font-family-math); }
+.bin { padding-inline: 0.22em; }
+.comma { padding-inline-end: 0.2em; }
+
+.frac {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  /* Середина дроби — на середине строчных букв: черта встаёт на ось формулы, как у знаков + и =. */
+  vertical-align: middle;
+  margin-inline: 0.12em;
+  font-size: 0.92em;
+}
+.frac .frac { font-size: 0.86em; }
+.fracNum, .fracDen { display: block; padding-inline: 0.18em; text-align: center; }
+.fracNum { border-bottom: var(--rule) solid currentColor; padding-bottom: 0.08em; }
+.fracDen { padding-top: 0.12em; }
+
+.radical {
+  display: inline-flex;
+  align-items: stretch;
+  vertical-align: baseline;
+}
+.radicalSign { width: 0.62em; flex: none; overflow: visible; }
+.radicand { align-self: baseline; border-top: var(--rule) solid currentColor; padding: 0.1em 0.12em 0 0.06em; } /* базовая линия корня — у выражения, знак тянется на его высоту */
+.rootIndex { font-size: 0.6em; margin-inline-end: -0.45em; vertical-align: 0.95em; }
+
+.sup, .sub { font-size: 0.7em; line-height: 0; }
+.sup { vertical-align: 0.62em; }
+.sub { vertical-align: -0.3em; }
+.scripts {
+  display: inline-flex;
+  flex-direction: column;
+  vertical-align: -0.35em;
+  font-size: 0.7em;
+  line-height: 1.05;
+}
+
+.over { border-top: var(--rule) solid currentColor; padding-top: 0.06em; }
+.abs { border-inline: var(--rule) solid currentColor; padding-inline: 0.16em; margin-inline: 0.08em; }

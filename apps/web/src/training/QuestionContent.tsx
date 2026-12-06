@@ -6,6 +6,8 @@ import { useI18n } from '../i18n/i18n';
 import type { Locale } from '../i18n/locale';
 import { answerFormat, answerKeyMissing, answerStateLabel } from './answerFormats';
 import { answerList } from './answerLabel';
+import { TextWithMath } from '../math/Formula';
+import { hasMath, plainText } from '../math/math';
 import styles from './Training.module.css';
 import { NumericAnswer } from './NumericAnswer';
 import { Passage } from './Passage';
@@ -15,11 +17,11 @@ export const BLANKS = ['(i)', '(ii)', '(iii)'];
 export function QuestionPrompt({ question: q, selection, revealed = false }: { question: Question; selection: string[]; revealed?: boolean }) {
   const { t } = useI18n();
   if (q.questionType === 'quantitative_comparison') return <div className={styles.quantities}>
-    {q.condition && <p lang="en" className={styles.prompt}><MathText text={q.condition} /></p>}
-    <div className={styles.quantityRow}>{[['Quantity A', q.quantityA], ['Quantity B', q.quantityB]].map(([label, value]) => <div key={label} className={styles.quantity}><span lang="en" className={styles.note}>{label}</span><strong lang="en"><MathText text={value ?? ''} /></strong></div>)}</div>
+    {q.condition && <p lang="en" className={styles.prompt}><QuantText text={q.condition} /></p>}
+    <div className={styles.quantityRow}>{[['Quantity A', q.quantityA], ['Quantity B', q.quantityB]].map(([label, value]) => <div key={label} className={styles.quantity}><span lang="en" className={styles.note}>{label}</span><strong lang="en"><QuantText text={value ?? ''} /></strong></div>)}</div>
   </div>;
   return <p lang="en" className={styles.prompt}>{q.prompt.split('___').map((part, index) => {
-    if (index === 0) return <span key={index}>{part}</span>;
+    if (index === 0) return <span key={index}><TextWithMath text={part} lang="en" /></span>;
     const chosen = q.groups[index - 1]?.options.filter((option) => selection.includes(option.id)) ?? [];
     const punctuation = part.match(/^[,.;:!?…%)\]}»”’]+/)?.[0] ?? '';
     // WebKit иначе ставит запятую в начале новой строки. Длинный ответ переносится внутри blank.
@@ -27,7 +29,7 @@ export function QuestionPrompt({ question: q, selection, revealed = false }: { q
       <span className={styles.blank} data-result={revealed ? chosen.every((option) => q.answer.includes(option.id)) ? 'correct' : 'wrong' : undefined} role="img" aria-label={`${t.training.question_blank} ${BLANKS[index - 1] ?? ''}${chosen.length ? ': ' + chosen.map((option) => option.text).join(', ') : ''}`}>
         {chosen.map((option) => option.text).join(' / ') || '　　'}{q.groups.length > 1 && <small>{BLANKS[index - 1]}</small>}
       </span>{punctuation}
-    </span>{part.slice(punctuation.length)}</span>;
+    </span><TextWithMath text={part.slice(punctuation.length)} lang="en" /></span>;
   })}</p>;
 }
 
@@ -68,7 +70,7 @@ function ChoiceAnswer({ question: q, selection, revealed, onSelect, compact = fa
         const checked = selection.includes(option.id);
         const correct = revealed && q.answer.includes(option.id);
         const wrong = revealed && checked && !correct;
-        const content = <><span className={styles.choiceIndicator} data-many={q.selectCount !== 1} aria-hidden="true">{q.selectCount !== 1 && <CheckIcon />}</span><span lang="en" className={styles.optionText}>{option.text}</span>{revealed && multiple && <span lang={locale} className="visually-hidden">{answerStateLabel(t.training, checked, correct)}</span>}{revealed && (correct || wrong) && <span lang={locale} aria-hidden={multiple || undefined} className={styles.optionMark}>{correct ? t.training.question_correct_mark : t.training.question_yours_mark}</span>}</>;
+        const content = <><span className={styles.choiceIndicator} data-many={q.selectCount !== 1} aria-hidden="true">{q.selectCount !== 1 && <CheckIcon />}</span><span lang="en" className={styles.optionText}><TextWithMath text={option.text} lang="en" /></span>{revealed && multiple && <span lang={locale} className="visually-hidden">{answerStateLabel(t.training, checked, correct)}</span>}{revealed && (correct || wrong) && <span lang={locale} aria-hidden={multiple || undefined} className={styles.optionMark}>{correct ? t.training.question_correct_mark : t.training.question_yours_mark}</span>}</>;
         return <button key={option.id} className={styles.option} type="button" role={q.selectCount === 1 ? 'radio' : 'checkbox'}
           disabled={revealed} aria-checked={checked} data-result={correct ? checked ? 'correct' : 'missed' : wrong ? 'wrong' : undefined}
           onClick={() => onSelect(option.id)}>{content}</button>;
@@ -91,8 +93,13 @@ export function Verdict({ question, answer, language }: { question: Question; an
   </div>;
 }
 
-function RichText({ text }: { text: string }) {
-  return <>{text.split(/(\*[^*]+\*)/).map((part, index) => part.startsWith('*') && part.endsWith('*') ? <mark key={index}>{part.slice(1, -1)}</mark> : <span key={index}>{part}</span>)}</>;
+function marked(text: string): ReactNode {
+  return text.split(/(\*[^*]+\*)/).map((part, index) => part.startsWith('*') && part.endsWith('*') ? <mark key={index}>{part.slice(1, -1)}</mark> : <span key={index}>{part}</span>);
+}
+
+/** Разбор: *выделение* и формулы \( … \), озвучка — на языке разбора. */
+function RichText({ text, language }: { text: string; language: Locale }) {
+  return <TextWithMath text={text} lang={language} renderText={marked} />;
 }
 
 export function Explanation({ question: q, chosen, language, onLanguage }: { question: Question; chosen: string[]; language: Locale; onLanguage: (language: Locale) => void }) {
@@ -103,22 +110,27 @@ export function Explanation({ question: q, chosen, language, onLanguage }: { que
   const text = dictionaries[language].training;
   const wrong = q.explanation.options.filter((item) => chosen.includes(item.optionId) && !q.answer.includes(item.optionId));
   const options = q.groups.flatMap((group) => group.options);
-  const wrongLabel = answerList(options.filter((option) => wrong.some((item) => item.optionId === option.id)).map((option) => option.text), language);
+  const wrongLabel = answerList(options.filter((option) => wrong.some((item) => item.optionId === option.id)).map((option) => plainText(option.text)), language);
   return <section lang={language} className={styles.explanation} data-testid="explanation">
     <div className={styles.explanationBody}>
       <div className={styles.explainHeading}><h2>{text.explanation_title}</h2><div className={styles.segments} role="group" aria-label={dictionaries[locale].training.explanation_language}>{(['ru', 'en'] as const).map((lang) => <button key={lang} type="button" aria-pressed={language === lang} onClick={() => onLanguage(lang)}>{lang.toUpperCase()}</button>)}</div></div>
-      <p className={styles.solution}><RichText text={q.explanation.solution[language]} /></p>
+      <p className={styles.solution}><RichText text={q.explanation.solution[language]} language={language} /></p>
       <div className={styles.explanationTools}>
         {wrong.length > 0 && <button className={styles.whyNot} aria-expanded={open} aria-controls={whyNotId} onClick={() => setOpen(!open)}>{text.why_not(wrongLabel)}</button>}
 
       </div>
-      {open && <div id={whyNotId} className={styles.whyNotBody}>{wrong.map((item) => <p key={item.optionId} data-testid="explanation-option"><RichText text={item.text[language]} /></p>)}</div>}
+      {open && <div id={whyNotId} className={styles.whyNotBody}>{wrong.map((item) => <p key={item.optionId} data-testid="explanation-option"><RichText text={item.text[language]} language={language} /></p>)}</div>}
     </div>
   </section>;
 }
 
 export function SessionIcon({ children }: { children: ReactNode }) { return <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{children}</svg>; }
 export function Cross() { return <SessionIcon><path d="m8 8 8 8m0-8-8 8" /></SessionIcon>; }
+
+/** Условие и величины Quantitative Comparison: формулы \( … \); старые задания без разметки — курсив одиночных букв. */
+function QuantText({ text }: { text: string }) {
+  return hasMath(text) ? <TextWithMath text={text} lang="en" /> : <MathText text={text} />;
+}
 
 function MathText({ text }: { text: string }) {
   return <>{text.split(/(\b[A-Za-z]\b)/).map((part, index) => /^[A-Za-z]$/.test(part) ? <i key={index}>{part}</i> : <span key={index}>{part}</span>)}</>;

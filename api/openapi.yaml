@@ -1417,7 +1417,7 @@ components:
       required: [id, text]
       properties:
         id: { type: string, maxLength: 16 }
-        text: { type: string, maxLength: 500 }
+        text: { type: string, maxLength: 500, description: Текст варианта; формулы — как в Question.prompt }
 
     OptionGroup:
       type: object
@@ -1446,7 +1446,8 @@ components:
       required: [solution, options]
       description: >-
         Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит
-        каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте).
+        каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы —
+        как в Question.prompt, озвучиваются на языке текста.
       properties:
         solution:
           $ref: '#/components/schemas/LocalizedText'
@@ -1473,13 +1474,14 @@ components:
           maxLength: 4000
           description: >-
             Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку
-            групп вариантов.
+            групп вариантов. Формулы — подмножество TeX внутри \( … \) (api/conformance/math.json), как и во всех
+            полях задания и разбора, которые видит человек; сервер не пропускает битую запись.
         condition:
           type: string
           maxLength: 500
-          description: Условие над величинами Quantitative Comparison (например, «0 < x < 1»)
-        quantityA: { type: string, maxLength: 500 }
-        quantityB: { type: string, maxLength: 500 }
+          description: Условие над величинами Quantitative Comparison (например, «\(0 < x < 1\)»)
+        quantityA: { type: string, maxLength: 500, description: Величина A Quantitative Comparison; формулы — как в prompt }
+        quantityB: { type: string, maxLength: 500, description: Величина B Quantitative Comparison; формулы — как в prompt }
         groups:
           type: array
           minItems: 0

@@ -32,7 +32,7 @@ import kotlinx.serialization.Contextual
  * 
  *
  * @param id 
- * @param text 
+ * @param text Текст варианта; формулы — как в Question.prompt
  */
 @Serializable
 
@@ -41,6 +41,7 @@ data class QuestionOption (
     @SerialName(value = "id")
     val id: kotlin.String,
 
+    /* Текст варианта; формулы — как в Question.prompt */
     @SerialName(value = "text")
     val text: kotlin.String
 

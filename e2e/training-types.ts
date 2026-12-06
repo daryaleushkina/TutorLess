@@ -161,6 +161,45 @@ export async function numericUnitsAndMissingKey(page: Page) {
   await checkScreen(page, 'training-b-number-unchecked');
 }
 
+// #23 (решения Даши 05.12.2026): формулы как на экзамене — в величинах QC, тексте задания, вариантах и разборе.
+export async function formulaScreens(page: Page) {
+  const base = conformance.answers.find((c) => c.question.questionType === 'numeric_entry' && !c.question.figure && !c.badAnswer)!.question;
+  const qc = ['Quantity A is greater.', 'Quantity B is greater.', 'The two quantities are equal.', 'The relationship cannot be determined from the information given.'];
+  const comparison: Question = { ...base, id: '00000000-0000-4000-8000-0000000000f1', questionType: 'quantitative_comparison', prompt: 'Compare Quantity A and Quantity B.',
+    condition: '\\(0 < x < 1\\)', quantityA: '\\(x^2\\)', quantityB: '\\(\\sqrt{x}\\)', groups: [{ options: qc.map((text, i) => ({ id: 'ABCD'[i]!, text })) }], selectCount: 1,
+    answer: ['B'], numericEntry: undefined, numericAnswer: undefined,
+    explanation: { solution: { ru: 'При \\(0 < x < 1\\) степень уменьшает число: \\(x^2 < x < \\sqrt{x}\\).', en: 'For \\(0 < x < 1\\), powers shrink the number: \\(x^2 < x < \\sqrt{x}\\).' },
+      options: [{ optionId: 'A', text: { ru: 'Так было бы при \\(x > 1\\).', en: 'That holds for \\(x > 1\\).' } }] } };
+  const choice: Question = { ...base, id: '00000000-0000-4000-8000-0000000000f2', questionType: 'multiple_choice', prompt: 'If \\(\\frac{x+1}{2} = \\sqrt{x^2-4}\\) and \\(x > 0\\), which of the following is closest to \\(x\\)?',
+    groups: [{ options: ['\\(\\frac{5}{3}\\)', '\\(2\\sqrt{2}\\)', '\\(3^{1.5}\\)', '\\(|{-2.5}|\\)', '\\(\\sqrt[3]{27}\\)'].map((text, i) => ({ id: 'ABCDE'[i]!, text })) }], selectCount: 1,
+    answer: ['B'], numericEntry: undefined, numericAnswer: undefined,
+    explanation: { solution: { ru: 'Возведём в квадрат: \\(\\frac{(x+1)^2}{4} = x^2 - 4\\).', en: 'Square both sides: \\(\\frac{(x+1)^2}{4} = x^2 - 4\\).' }, options: [] } };
+  const number: Question = { ...base, id: '00000000-0000-4000-8000-0000000000f3', prompt: 'What is the value of \\(2^{3} \\times \\frac{1}{4} + \\overline{AB}\\) if \\(AB = 1\\)?', numericEntry: { format: 'number' }, numericAnswer: { number: '3' } };
+  await page.clock.setFixedTime(new Date('2026-10-12T09:00:00Z'));
+  await page.route('**/api/trainings', async (route) => {
+    const response = await route.fetch(); const session = schemas.TrainingSession.parse(await response.json());
+    await route.fulfill({ response, json: { ...session, questionTypes: ['quantitative_comparison', 'multiple_choice', 'numeric_entry'], items: [comparison, choice, number].map((question, position) => ({ position, question })) } });
+  });
+  await page.route('**/api/trainings/*/answers', (route) => route.fulfill({ status: 204 }));
+  await page.route('**/api/trainings/*/finish', (route) => route.fulfill({ status: 200, json: { correct: 0, total: 3, unanswered: 0, durationSeconds: 0, review: [] } }));
+  await startSession(page, 'practice', 50, 'Quant', 'numeric_entry');
+  await expect(page.getByRole('math', { name: 'x squared', exact: true })).toBeVisible();
+  await expect(page.getByRole('math', { name: 'square root of x', exact: true })).toBeVisible();
+  await checkScreen(page, 'training-formulas-qc');
+  await page.getByRole('radio', { name: 'Quantity A is greater.' }).click();
+  await page.getByRole('button', { name: 'Проверить', exact: true }).click();
+  await expect(page.getByRole('math', { name: 'x в квадрате меньше x меньше корень из x' })).toBeVisible();
+  await checkScreen(page, 'training-formulas-qc-review');
+  await page.getByRole('button', { name: 'Дальше', exact: true }).click();
+  await expect(page.getByRole('math', { name: /^fraction, numerator x plus 1/ })).toBeVisible();
+  await checkScreen(page, 'training-formulas-choice');
+  await page.getByRole('radio', { name: /2 square root of 2/ }).click();
+  await page.getByRole('button', { name: 'Проверить', exact: true }).click();
+  await page.getByRole('button', { name: 'Дальше', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Ответ', exact: true }).fill('3');
+  await checkScreen(page, 'training-formulas-number');
+}
+
 async function pasteText(page: Page, field: Locator, value: string) {
   await field.fill('');
   await page.evaluate((value) => { const source = document.createElement('textarea'); source.id = 'clipboard-fixture'; source.value = value; document.body.append(source); source.focus(); source.select(); }, value);
