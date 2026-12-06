@@ -217,6 +217,14 @@ function isMixed(items: MathNode[], index: number): boolean {
 }
 // Знак умножения в строке и «times» в озвучке — где соседи иначе слились бы: 2·(x + 1)/3, 1/2·3/4, x·1/2, x^k·y,
 // √2·3, 2·³√8 (показатель корня иначе читается степенью). «2√8» остаётся как есть.
+// Дробь в строке «a/b» связывается слабее соседних «!», «%», «°», «′» и «/»: без скобок «6/3!» и «a/b/c» значили бы
+// другое. Озвучка ставит те же скобки.
+const TIGHT = new Set(['!', '%', '°', '′', '/']);
+function fractionNeedsParens(items: MathNode[], index: number): boolean {
+  const prev = items[index - 1], next = items[index + 1];
+  return items[index]!.k === 'frac' && ((next?.k === 'op' && TIGHT.has(next.t)) || (prev?.k === 'op' && prev.t === '/'));
+}
+
 // Скобка со степенью «)²» — всё ещё скобка: перед ней знак не нужен.
 function startsWithOp(node: MathNode): boolean {
   if (node.k === 'op') return true;
@@ -276,6 +284,7 @@ function plainOf(node: MathNode): string {
         else if (item.k === 'op' && item.t === ',') out += ', ';
         else if (isMixed(node.c, index)) out += ` ${plainOf(item)}`;
         else if (needsTimes(node.c, index)) out += `·${plainOf(item)}`;
+        else if (fractionNeedsParens(node.c, index)) out += `(${plainOf(item)})`;
         else out += plainOf(item);
       });
       return out.replace(/ {2,}/g, ' ').trim();
@@ -348,7 +357,8 @@ function speechOf(node: MathNode, w: Record<string, string>): Token[] {
       if (node.t === ':' || node.t === '.') return [{ t: node.t, kind: 'glue' }];
       return [{ t: w[node.t] ?? node.t, kind: 'word' }];
     case 'row': return node.c.flatMap((item, index) => isMixed(node.c, index) ? [word('and'), ...speechOf(item, w)]
-      : needsTimes(node.c, index) ? [{ t: w['·']!, kind: 'word' }, ...speechOf(item, w)] : speechOf(item, w));
+      : needsTimes(node.c, index) ? [{ t: w['·']!, kind: 'word' }, ...speechOf(item, w)]
+      : fractionNeedsParens(node.c, index) ? [{ t: '(', kind: 'open' }, ...speechOf(item, w), { t: ')', kind: 'close' }] : speechOf(item, w));
     case 'frac': {
       const [a, b] = [node.c[0]!, node.c[1]!];
       if (isSimple(a) && isSimple(b)) return [...speechOf(a, w), word('over'), ...speechOf(b, w)];

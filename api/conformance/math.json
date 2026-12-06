@@ -2049,6 +2049,137 @@
       }
     },
     {
+      "name": "factorial_of_fraction",
+      "source": "\\frac{6}{3}!",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "frac",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "6"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "3"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "k": "op",
+            "t": "!"
+          }
+        ]
+      },
+      "plain": "(6/3)!",
+      "speech": {
+        "en": "(6 over 3) factorial",
+        "ru": "(6 делить на 3) факториал"
+      }
+    },
+    {
+      "name": "slash_before_fraction",
+      "source": "a/\\frac{b}{c}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "id",
+            "t": "a"
+          },
+          {
+            "k": "op",
+            "t": "/"
+          },
+          {
+            "k": "frac",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "b"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "c"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "a/(b/c)",
+      "speech": {
+        "en": "a over (b over c)",
+        "ru": "a делить на (b делить на c)"
+      }
+    },
+    {
+      "name": "fraction_before_slash",
+      "source": "\\frac{a}{b}/c",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "frac",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "a"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "b"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "k": "op",
+            "t": "/"
+          },
+          {
+            "k": "id",
+            "t": "c"
+          }
+        ]
+      },
+      "plain": "(a/b)/c",
+      "speech": {
+        "en": "(a over b) over c",
+        "ru": "(a делить на b) делить на c"
+      }
+    },
+    {
       "name": "root_in_fraction",
       "source": "\\frac{\\sqrt{2}}{2}",
       "tree": {

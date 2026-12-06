@@ -158,3 +158,14 @@ test('составное основание степени переноситс�
   for (const rect of range.getClientRects()) expect(rect.right).toBeLessThanOrEqual(cell.right + 0.5);
   expect(page.getByRole('math').element().textContent).toBe('(m+m+m+m)2');
 });
+
+test('пара индексов: степень над базовой линией основания, индекс под ней', async () => {
+  await render(<p style={{ fontSize: 24 }}><TextWithMath text={'\\(x_1^2\\)'} lang="en" /></p>);
+  const root = page.getByRole('math').element();
+  const base = root.querySelector('[class*="_id"]')!.getBoundingClientRect();
+  const [sup, sub] = [...root.querySelectorAll('[class*="scripts"] > span')].map((span) => span.getBoundingClientRect());
+  const middle = (base.top + base.bottom) / 2;
+  expect((sup!.top + sup!.bottom) / 2).toBeLessThan(middle);
+  expect((sub!.top + sub!.bottom) / 2).toBeGreaterThan(middle);
+  expect(sup!.bottom).toBeLessThanOrEqual(sub!.top + 1);
+});

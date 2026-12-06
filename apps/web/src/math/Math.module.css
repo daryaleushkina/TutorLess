@@ -59,13 +59,15 @@
 .sup, .sub { font-size: 0.7em; line-height: 0; }
 .sup { vertical-align: 0.62em; }
 .sub { vertical-align: -0.3em; }
+/* Пара x_1^2: строчный блок в две строки, его базовая линия — у нижней строки (индекса). Сдвиг вниз опускает индекс
+   под базовую линию основания, а степень оказывается над ним. */
 .scripts {
-  display: inline-flex;
-  flex-direction: column;
-  vertical-align: -0.35em;
+  display: inline-block;
+  vertical-align: -0.38em;
   font-size: 0.7em;
   line-height: 1.05;
 }
+.scripts > span { display: block; }
 
 /* Рамки — по всей высоте содержимого: у строчного элемента черта и границы были бы высотой в строку, а не в дробь. */
 .over { display: inline-block; max-width: 100%; border-top: var(--rule) solid currentColor; padding-top: 0.06em; }
