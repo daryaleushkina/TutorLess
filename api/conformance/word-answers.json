@@ -1,0 +1,174 @@
+{
+  "normalize": [
+    { "name": "edge_spaces_and_case", "input": "  Laconic ", "output": "laconic" },
+    { "name": "yo_is_ye", "input": "Ёмкий", "output": "емкий" },
+    { "name": "decomposed_yo_is_ye", "input": "ёмкий", "output": "емкий" },
+    { "name": "decomposed_accent_is_composed", "input": "cafe\u0301", "output": "caf\u00e9" },
+    { "name": "typographic_apostrophe", "input": "don\u2019t", "output": "don't" },
+    { "name": "non_breaking_hyphen", "input": "self\u2011made", "output": "self-made" },
+    { "name": "trailing_period", "input": "laconic.", "output": "laconic" },
+    { "name": "russian_quotes", "input": "«лаконичный»", "output": "лаконичный" },
+    { "name": "inner_spaces_collapse_inner_comma_stays", "input": "  двусмысленный,   уклончивый ", "output": "двусмысленный, уклончивый" },
+    { "name": "tabs_and_newlines_are_spaces", "input": "laconic\t\n reply", "output": "laconic reply" },
+    { "name": "only_punctuation_is_empty", "input": " ... ", "output": "" },
+    { "name": "empty", "input": "", "output": "" }
+  ],
+  "checks": [
+    {
+      "name": "write_exact",
+      "step": { "position": 3, "wordId": "d3f00000-0000-4000-8000-000000000001", "kind": "write_meaning", "sense": 0, "prompt": "вездесущий", "accepted": ["ubiquitous"] },
+      "value": "Ubiquitous ",
+      "verdict": "correct"
+    },
+    {
+      "name": "write_missing_letter_is_almost",
+      "step": { "position": 3, "wordId": "d3f00000-0000-4000-8000-000000000001", "kind": "write_meaning", "sense": 0, "prompt": "вездесущий", "accepted": ["ubiquitous"] },
+      "value": "ubiquitus",
+      "verdict": "almost"
+    },
+    {
+      "name": "write_extra_letter_is_almost",
+      "step": { "position": 3, "wordId": "d3f00000-0000-4000-8000-000000000001", "kind": "write_meaning", "sense": 0, "prompt": "вездесущий", "accepted": ["ubiquitous"] },
+      "value": "ubiquittous",
+      "verdict": "almost"
+    },
+    {
+      "name": "write_swapped_neighbours_is_almost",
+      "step": { "position": 3, "wordId": "d3f00000-0000-4000-8000-000000000001", "kind": "write_meaning", "sense": 0, "prompt": "вездесущий", "accepted": ["ubiquitous"] },
+      "value": "ubiqiutous",
+      "verdict": "almost"
+    },
+    {
+      "name": "write_one_substitution_is_almost",
+      "step": { "position": 3, "wordId": "d3f00000-0000-4000-8000-000000000001", "kind": "write_meaning", "sense": 0, "prompt": "вездесущий", "accepted": ["ubiquitous"] },
+      "value": "ubiquittus",
+      "verdict": "almost"
+    },
+    {
+      "name": "write_two_edits_is_wrong",
+      "step": { "position": 3, "wordId": "d3f00000-0000-4000-8000-000000000001", "kind": "write_meaning", "sense": 0, "prompt": "вездесущий", "accepted": ["ubiquitous"] },
+      "value": "ubikuitus",
+      "verdict": "wrong"
+    },
+    {
+      "name": "write_dont_know_is_wrong",
+      "step": { "position": 3, "wordId": "d3f00000-0000-4000-8000-000000000001", "kind": "write_meaning", "sense": 0, "prompt": "вездесущий", "accepted": ["ubiquitous"] },
+      "value": "",
+      "verdict": "wrong"
+    },
+    {
+      "name": "short_word_typo_is_wrong",
+      "step": { "position": 3, "wordId": "d3f00000-0000-4000-8000-000000000002", "kind": "translate_to_en", "sense": 0, "prompt": "рвение", "accepted": ["zeal"] },
+      "value": "zeel",
+      "verdict": "wrong"
+    },
+    {
+      "name": "five_letter_word_typo_is_almost",
+      "step": { "position": 3, "wordId": "d3f00000-0000-4000-8000-000000000003", "kind": "translate_to_en", "sense": 0, "prompt": "догма", "accepted": ["dogma"] },
+      "value": "dgoma",
+      "verdict": "almost"
+    },
+    {
+      "name": "russian_any_variant",
+      "step": { "position": 5, "wordId": "d3f00000-0000-4000-8000-000000000004", "kind": "translate_to_ru", "prompt": "equivocal", "accepted": ["двусмысленный", "уклончивый", "неоднозначный"] },
+      "value": "Уклончивый.",
+      "verdict": "correct"
+    },
+    {
+      "name": "russian_yo_variant",
+      "step": { "position": 5, "wordId": "d3f00000-0000-4000-8000-000000000005", "kind": "translate_to_ru", "prompt": "candid", "accepted": ["откровенный", "искренний"] },
+      "value": "искрённий",
+      "verdict": "correct"
+    },
+    {
+      "name": "russian_typo_is_almost",
+      "step": { "position": 5, "wordId": "d3f00000-0000-4000-8000-000000000004", "kind": "translate_to_ru", "prompt": "equivocal", "accepted": ["двусмысленный", "уклончивый", "неоднозначный"] },
+      "value": "двусмысленый",
+      "verdict": "almost"
+    },
+    {
+      "name": "russian_other_form_is_wrong",
+      "step": { "position": 5, "wordId": "d3f00000-0000-4000-8000-000000000004", "kind": "translate_to_ru", "prompt": "equivocal", "accepted": ["двусмысленный", "уклончивый", "неоднозначный"] },
+      "value": "уклончиво",
+      "verdict": "wrong"
+    },
+    {
+      "name": "choice_right",
+      "step": { "position": 1, "wordId": "d3f00000-0000-4000-8000-000000000004", "kind": "choose_translation", "sense": 0, "prompt": "equivocal", "options": ["справедливый", "двусмысленный, уклончивый", "болтливый", "невозмутимый"], "answerIndex": 1 },
+      "value": "двусмысленный, уклончивый",
+      "verdict": "correct"
+    },
+    {
+      "name": "choice_wrong",
+      "step": { "position": 1, "wordId": "d3f00000-0000-4000-8000-000000000004", "kind": "choose_translation", "sense": 0, "prompt": "equivocal", "options": ["справедливый", "двусмысленный, уклончивый", "болтливый", "невозмутимый"], "answerIndex": 1 },
+      "value": "болтливый",
+      "verdict": "wrong"
+    },
+    {
+      "name": "choice_dont_know",
+      "step": { "position": 1, "wordId": "d3f00000-0000-4000-8000-000000000004", "kind": "fill_sentence", "sense": 0, "gapSentence": "The answer was so ___ that nobody knew what she meant.", "options": ["equitable", "equivocal", "garrulous", "ephemeral"], "answerIndex": 1 },
+      "value": "",
+      "verdict": "wrong"
+    },
+    {
+      "name": "choice_not_an_option",
+      "step": { "position": 1, "wordId": "d3f00000-0000-4000-8000-000000000004", "kind": "choose_synonym", "sense": 0, "prompt": "equivocal", "options": ["ambiguous", "candid", "frugal", "tenacious"], "answerIndex": 0 },
+      "value": "Ambiguous",
+      "badAnswer": true
+    },
+    {
+      "name": "letters_right",
+      "step": { "position": 2, "wordId": "d3f00000-0000-4000-8000-000000000006", "kind": "assemble_letters", "sense": 0, "prompt": "лаконичный", "letters": ["c", "i", "n", "o", "l", "a", "c"], "accepted": ["laconic"] },
+      "value": "laconic",
+      "verdict": "correct"
+    },
+    {
+      "name": "letters_swapped_is_wrong_not_almost",
+      "step": { "position": 2, "wordId": "d3f00000-0000-4000-8000-000000000006", "kind": "assemble_letters", "sense": 0, "prompt": "лаконичный", "letters": ["c", "i", "n", "o", "l", "a", "c"], "accepted": ["laconic"] },
+      "value": "lacoinc",
+      "verdict": "wrong"
+    },
+    {
+      "name": "letters_must_use_all_given",
+      "step": { "position": 2, "wordId": "d3f00000-0000-4000-8000-000000000006", "kind": "assemble_letters", "sense": 0, "prompt": "лаконичный", "letters": ["c", "i", "n", "o", "l", "a", "c"], "accepted": ["laconic"] },
+      "value": "laconi",
+      "badAnswer": true
+    },
+    {
+      "name": "phrase_right",
+      "step": { "position": 9, "wordId": "d3f00000-0000-4000-8000-000000000006", "kind": "assemble_phrase", "sense": 0, "prompt": "His laconic reply ended the discussion.", "tiles": ["ответ", "Его", "многословный", "лаконичный", "начал", "закончил", "разговор"], "tileOrder": [1, 3, 0, 5, 6] },
+      "value": "Его лаконичный ответ закончил разговор",
+      "verdict": "correct"
+    },
+    {
+      "name": "phrase_wrong_tile",
+      "step": { "position": 9, "wordId": "d3f00000-0000-4000-8000-000000000006", "kind": "assemble_phrase", "sense": 0, "prompt": "His laconic reply ended the discussion.", "tiles": ["ответ", "Его", "многословный", "лаконичный", "начал", "закончил", "разговор"], "tileOrder": [1, 3, 0, 5, 6] },
+      "value": "Его многословный ответ закончил разговор",
+      "verdict": "wrong"
+    },
+    {
+      "name": "phrase_tile_used_twice",
+      "step": { "position": 9, "wordId": "d3f00000-0000-4000-8000-000000000006", "kind": "assemble_phrase", "sense": 0, "prompt": "His laconic reply ended the discussion.", "tiles": ["ответ", "Его", "многословный", "лаконичный", "начал", "закончил", "разговор"], "tileOrder": [1, 3, 0, 5, 6] },
+      "value": "Его Его",
+      "badAnswer": true
+    },
+    {
+      "name": "phrase_tiles_joined_by_one_space",
+      "step": { "position": 9, "wordId": "d3f00000-0000-4000-8000-000000000006", "kind": "assemble_phrase", "sense": 0, "prompt": "His laconic reply ended the discussion.", "tiles": ["ответ", "Его", "многословный", "лаконичный", "начал", "закончил", "разговор"], "tileOrder": [1, 3, 0, 5, 6] },
+      "value": "Его  лаконичный",
+      "badAnswer": true
+    },
+    {
+      "name": "intro_takes_no_answer",
+      "step": { "position": 0, "wordId": "d3f00000-0000-4000-8000-000000000006", "kind": "intro" },
+      "value": "",
+      "badAnswer": true
+    },
+    {
+      "name": "control_character",
+      "step": { "position": 3, "wordId": "d3f00000-0000-4000-8000-000000000001", "kind": "write_meaning", "sense": 0, "prompt": "вездесущий", "accepted": ["ubiquitous"] },
+      "value": "ubiq\u0000uitous",
+      "badAnswer": true
+    }
+  ]
+}
