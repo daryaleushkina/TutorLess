@@ -42,7 +42,6 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 
 - [#17](https://github.com/daryaleushkina/TutorLess/issues/17) Сайт: после входа и конца сессии теряется адрес, с которого пришли
 - [#20](https://github.com/daryaleushkina/TutorLess/issues/20) Веб: разбить сборку по экранам — один пакет 528 КБ (165 КБ gzip)
-- [#23](https://github.com/daryaleushkina/TutorLess/issues/23) Задания Quant: формулы сверх Unicode — дроби, степени, корни
 - [#24](https://github.com/daryaleushkina/TutorLess/issues/24) Админка: правка проверенного задания — новой версией, не на месте; очередь жалоб
 - [#32](https://github.com/daryaleushkina/TutorLess/issues/32) Сайт: «Назад» (BackLink) перехватывает Cmd/Ctrl-клик и среднюю кнопку
 - [#41](https://github.com/daryaleushkina/TutorLess/issues/41) Apple: снимок training-report-failed-ipad-dark нестабилен — фон системной кнопки «Отмена»
