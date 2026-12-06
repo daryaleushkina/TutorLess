@@ -312,7 +312,11 @@ function plainOf(node: MathNode): string {
     }
     case 'frac': return `${group(node.c[0]!)}/${group(node.c[1]!)}`;
     case 'sqrt': return `√${group(node.c[0]!)}`;
-    case 'root': return `${mapped(plainOf(node.c[0]!), SUPERSCRIPT) ?? `(${plainOf(node.c[0]!)})`}√${group(node.c[1]!)}`;
+    // Показатель без надстрочного знака — «√[k]x», как в TeX: «(k)√x» читалось бы как произведение.
+    case 'root': {
+      const index = mapped(plainOf(node.c[0]!), SUPERSCRIPT);
+      return index ? `${index}√${group(node.c[1]!)}` : `√[${plainOf(node.c[0]!)}]${group(node.c[1]!)}`;
+    }
     case 'sup': return base(node.c[0]!) + script(node.c[1]!, SUPERSCRIPT, '^');
     case 'sub': return base(node.c[0]!) + script(node.c[1]!, SUBSCRIPT, '_');
     case 'subsup': return base(node.c[0]!) + script(node.c[1]!, SUBSCRIPT, '_') + script(node.c[2]!, SUPERSCRIPT, '^');

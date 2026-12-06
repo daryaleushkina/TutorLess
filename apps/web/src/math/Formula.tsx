@@ -40,6 +40,9 @@ function scripted(base: MathNode, scripts: ReactNode): ReactNode {
   if (base.k === 'row' && (base.c.length > 1 || SCRIPTS.has(base.c[0]!.k))) {
     return <>({row(base.c, true)}<span className={styles.scripted}>){scripts}</span></>;
   }
+  // Длинное число в основании может переноситься внутри себя; последняя цифра держится с показателем.
+  const leaf = base.k === 'row' && base.c.length === 1 ? base.c[0]! : base;
+  if (leaf.k === 'num' && leaf.t.length > 1) return <>{leaf.t.slice(0, -1)}<span className={styles.scripted}>{leaf.t.slice(-1)}{scripts}</span></>;
   return <span className={styles.scripted}>{node(base)}{scripts}</span>;
 }
 

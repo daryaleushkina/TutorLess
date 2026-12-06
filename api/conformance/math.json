@@ -888,7 +888,7 @@
           }
         ]
       },
-      "plain": "(k)√x",
+      "plain": "√[k]x",
       "speech": {
         "en": "root of degree k of x",
         "ru": "корень степени k из x"
@@ -2358,6 +2358,46 @@
       "speech": {
         "en": "x to the power of n times y",
         "ru": "x в степени n умножить на y"
+      }
+    },
+    {
+      "name": "product_before_root",
+      "source": "(k)\\sqrt{x}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "op",
+            "t": "("
+          },
+          {
+            "k": "id",
+            "t": "k"
+          },
+          {
+            "k": "op",
+            "t": ")"
+          },
+          {
+            "k": "sqrt",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "id",
+                    "t": "x"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "(k)√x",
+      "speech": {
+        "en": "(k) square root of x",
+        "ru": "(k) корень из x"
       }
     },
     {
