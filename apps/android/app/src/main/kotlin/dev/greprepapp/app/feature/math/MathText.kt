@@ -23,13 +23,16 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.isSpecified
 import dev.greprepapp.design.MathFamily
 import kotlin.math.max
+import kotlin.math.min
 
 /** Текст поля с формулами: строка для Text и места под формулы. */
 class MathString(
     val text: AnnotatedString,
     val inlineContent: Map<String, InlineTextContent>,
-    /** Высота самого высокого места под формулу, px: выше межстрочного интервала — строке нужно расти. */
+    /** Высота самого высокого места под формулу, px: выше межстрочного интервала — абзацу нужен свой интервал. */
     val tallestPx: Float = 0f,
+    /** Ширины мест под формулы по порядку, px: по ним тесты сверяют раскладку Text. */
+    val placesPx: List<Float> = emptyList(),
 )
 
 private val BREAKABLE = setOf("+", "−", "×", "÷", "·", "±", "=", "≠", "<", ">", "≤", "≥", "≈", "≅", "∼", "∥", "⊥", ",")
@@ -39,6 +42,21 @@ private const val WHOLE_UP_TO = 16
 
 // Кегль формулы — как на вебе: на 8 % крупнее окружающего текста.
 private const val MATH_SIZE = 1.08f
+
+// Между кусками длинной формулы — место переноса (U+200B). Текст для TalkBack у кусков после первого — невидимый
+// «не пробел» (U+2060): пробел в конце строки Android не считает в её ширину, и строка по центру уезжала за край.
+private const val BREAK = "\u200B"
+private const val JOINER = "\u2060"
+
+/** Межстрочный интервал стиля в px; не задан — бесконечность (строка и так растёт по содержимому). */
+private fun TextStyle.lineHeightPx(density: androidx.compose.ui.unit.Density): Float =
+    with(density) {
+        when {
+            !lineHeight.isSpecified -> Float.MAX_VALUE
+            lineHeight.isSp -> lineHeight.toPx()
+            else -> lineHeight.value * fontSize.toPx()
+        }
+    }
 
 /** Части верхней строки формулы для переноса: граница — после знака операции или запятой, но не после знака числа. */
 internal fun pieces(tree: MathNode): List<List<MathNode>> {
@@ -112,6 +130,7 @@ fun rememberMathString(
     english: Boolean,
     marks: Boolean = false,
     maxWidthPx: Float = Float.MAX_VALUE,
+    fallback: ((String) -> AnnotatedString)? = null,
 ): MathString {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -122,13 +141,15 @@ fun rememberMathString(
             try {
                 pieces.map { (piece, italic) -> mathSegments(piece) to italic }
             } catch (_: MathError) {
-                return@remember MathString(if (marks) marked(text) else AnnotatedString(text), emptyMap())
+                return@remember MathString(fallback?.invoke(text) ?: if (marks) marked(text) else AnnotatedString(text), emptyMap())
             }
         val emPx = with(density) { style.fontSize.toPx() } * MATH_SIZE
         val content = mutableMapOf<String, InlineTextContent>()
+        val places = mutableListOf<Float>()
         var tallest = 0f
-        // Середина строки окружающего текста над базовой линией: место формулы центрируется по ней.
-        val probe = measurer.measure("x", style)
+        val lineHeightPx = style.lineHeightPx(density)
+        // Середина букв окружающего текста над базовой линией (без интервала): место формулы центрируется по ней.
+        val probe = measurer.measure("x", style.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified))
         val center = probe.firstBaseline - probe.size.height / 2f
         val string =
             buildAnnotatedString {
@@ -152,8 +173,12 @@ fun rememberMathString(
                                 val speech = treeSpeech(tree, english)
                                 planChunks(tree, layouter, maxWidthPx).forEachIndexed { index, chunk ->
                                     val box = chunk.box
-                                    val half = max(box.ascent - center, box.descent + center)
+                                    val needed = max(box.ascent - center, box.descent + center)
+                                    // Простая формула — буквы почти того же кегля, что текст: место не выше строки, и
+                                    // интервал абзаца не меняется. Дробь, корень, степень занимают свою высоту.
+                                    val half = if (chunk.items.all { it is MathLeaf }) min(needed, lineHeightPx / 2) else needed
                                     tallest = max(tallest, 2 * half)
+                                    places += box.width
                                     val id = "math${content.size}"
                                     content[id] =
                                         with(density) {
@@ -164,14 +189,15 @@ fun rememberMathString(
                                             }
                                         }
                                     // Озвучка всей формулы — на первом куске; остальные куски чтение экрана пропускает.
-                                    appendInlineContent(id, if (index == 0) speech else " ")
+                                    if (index > 0) append(BREAK)
+                                    appendInlineContent(id, if (index == 0) speech else JOINER)
                                 }
                             }
                         }
                     }
                 }
             }
-        MathString(string, content, tallest)
+        MathString(string, content, tallest, places)
     }
 }
 
@@ -249,6 +275,7 @@ fun MathAwareText(
             marks,
             if (constraints.hasBoundedWidth) constraints.maxWidth.toFloat() else Float.MAX_VALUE,
             tagged,
+            fallback,
         )
     }
 }
@@ -263,21 +290,22 @@ private fun MathAwareTextIn(
     marks: Boolean,
     maxWidthPx: Float,
     modifier: Modifier = Modifier,
+    fallback: ((String) -> AnnotatedString)? = null,
 ) {
-    val math = rememberMathString(text, style, color, english, marks, maxWidthPx)
-    // Строка с дробью выше межстрочного интервала: при заданном интервале дробь налезала бы на соседние строки,
-    // поэтому такой текст отпускает интервал, и строки растут по высоте формул.
-    val lineHeightPx =
-        with(LocalDensity.current) {
-            when {
-                !style.lineHeight.isSpecified -> Float.MAX_VALUE
-                style.lineHeight.isSp -> style.lineHeight.toPx()
-                else -> style.lineHeight.value * style.fontSize.toPx()
-            }
+    val math = rememberMathString(text, style, color, english, marks, maxWidthPx, fallback)
+    // Дробь или корень выше межстрочного интервала: при заданном интервале они налезли бы на соседние строки, поэтому
+    // такой абзац переходит на естественный интервал, и строка с формулой растёт по её высоте. Вырастить одну строку
+    // при заданном интервале Compose не умеет: LineHeightStyleSpan считает высоту раз на абзац, и Mode.Minimum тоже
+    // (#54). Простые формулы место по строке не превышают и интервал не трогают.
+    val shown =
+        if (math.tallestPx > style.lineHeightPx(LocalDensity.current) + 0.5f) {
+            style.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified)
+        } else {
+            style
         }
     androidx.compose.material3.Text(
         math.text,
-        style = if (math.tallestPx > lineHeightPx) style.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified) else style,
+        style = shown,
         color = color,
         modifier = (if (textAlign != null) modifier.fillMaxWidth() else modifier),
         textAlign = textAlign,

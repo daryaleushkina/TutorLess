@@ -58,12 +58,36 @@ internal fun MathBoxLayout.scaledBy(factor: Float): MathBoxLayout {
     }
 }
 
-// Доли кегля — те же, что в стилях веба.
-private const val FRACTION_SCALE = 0.92f
-private const val SCRIPT_SCALE = 0.7f
-private const val INDEX_SCALE = 0.6f
-private const val AXIS = 0.25f
-private const val RULE = 0.06f
+// Доли кегля — те же, что в apps/web/src/math/Math.module.css; в скобках — класс или свойство стиля веба.
+private const val FRACTION_SCALE = 0.92f // .frac
+private const val SCRIPT_SCALE = 0.7f // .sup, .sub
+private const val INDEX_SCALE = 0.6f // .rootIndex
+private const val AXIS = 0.25f // математическая ось: середина знаков «+» и «=», по ней — черта дроби
+private const val RULE = 0.06f // --rule
+private const val BINARY_PAD = 0.22f // .bin
+private const val BINARY_PAD_SCRIPT = 0.08f // .sup .bin: в показателях знаки теснее
+private const val SCRIPT_LEVEL = 0.8f // кегль, ниже которого строка — показатель или индекс
+private const val COMMA_PAD = 0.2f // .comma
+private const val FRACTION_PAD = 0.18f // .fracNum, .fracDen
+private const val FRACTION_GAP = 0.1f // от черты до числителя и знаменателя
+private const val FRACTION_MARGIN = 0.12f // .frac
+private const val RADICAL_SIGN = 0.62f // .radicalSign
+private const val RADICAND_PAD_TOP = 0.1f // .radicand
+private const val RADICAND_PAD_LEFT = 0.06f
+private const val RADICAND_PAD_RIGHT = 0.12f
+private const val RADICAL_STROKE = 1.2f // знак корня чуть толще линии над выражением
+private const val INDEX_TUCK = 0.3f // показатель корня заходит на знак
+private const val INDEX_HEIGHT = 0.55f // низ показателя корня — на этой доле высоты знака
+private const val SUP_RAISE_MIN = 0.42f
+private const val SUP_RAISE_TOP = 0.55f // доля показателя, что выше верха основания
+private const val SUP_CLEARANCE = 0.3f // низ показателя — не ниже середины строчных букв
+private const val SUB_LOWER_MIN = 0.22f
+private const val SUB_LOWER_BOTTOM = 0.2f
+private const val SCRIPTS_CLEARANCE = 0.08f // между показателем и индексом
+private const val SCRIPT_GAP = 0.04f // .id: от основания до показателя
+private const val OVERLINE_GAP = 0.06f // .over
+private const val ABS_PAD = 0.16f // .abs
+private const val ABS_MARGIN = 0.08f // .abs
 
 /**
  * Подъём показателя: от верха основания и не ниже доли кегля; весь показатель — и знаменатель дроби в нём
@@ -74,7 +98,7 @@ internal fun supRaise(
     upAscent: Float,
     upDescent: Float,
     em: Float,
-): Float = maxOf(0.42f * em, baseAscent - 0.55f * upAscent, upDescent + 0.3f * em)
+): Float = maxOf(SUP_RAISE_MIN * em, baseAscent - SUP_RAISE_TOP * upAscent, upDescent + SUP_CLEARANCE * em)
 
 internal class MathLayouter(
     private val measurer: TextMeasurer,
@@ -168,14 +192,14 @@ internal class MathLayouter(
         scale: Float,
     ): MathBoxLayout {
         // В показателе, индексе и показателе корня знаки теснее, как в печатном наборе.
-        val binaryPad = em(scale) * if (scale < 0.8f) 0.08f else 0.22f
+        val binaryPad = em(scale) * if (scale < SCRIPT_LEVEL) BINARY_PAD_SCRIPT else BINARY_PAD
         val boxes =
             items.mapIndexed { index, item ->
                 val box = layout(item, scale)
                 val op = (item as? MathLeaf)?.takeIf { it.k == "op" }?.t
                 when {
                     op != null && op in BINARY && !isUnarySign(items, index) -> padded(box, binaryPad, binaryPad)
-                    op == "," -> padded(box, 0f, 0.2f * em(scale))
+                    op == "," -> padded(box, 0f, COMMA_PAD * em(scale))
                     else -> box
                 }
             }
@@ -192,9 +216,9 @@ internal class MathLayouter(
         val den = layout(denominator, inner)
         val em = em(scale)
         val rule = rule(scale)
-        val pad = 0.18f * em(inner)
-        val gap = 0.1f * em
-        val margin = 0.12f * em
+        val pad = FRACTION_PAD * em(inner)
+        val gap = FRACTION_GAP * em
+        val margin = FRACTION_MARGIN * em
         val axis = AXIS * em
         val barWidth = max(num.width, den.width) + 2 * pad
         val ascent = axis + rule / 2 + gap + num.descent + num.ascent
@@ -214,10 +238,10 @@ internal class MathLayouter(
     ): MathBoxLayout {
         val em = em(scale)
         val rule = rule(scale)
-        val sign = 0.62f * em
-        val padTop = 0.1f * em
-        val padLeft = 0.06f * em
-        val padRight = 0.12f * em
+        val sign = RADICAL_SIGN * em
+        val padTop = RADICAND_PAD_TOP * em
+        val padLeft = RADICAND_PAD_LEFT * em
+        val padRight = RADICAND_PAD_RIGHT * em
         val ascent = body.ascent + padTop + rule
         val width = sign + padLeft + body.width + padRight
         return MathBoxLayout(width, ascent, body.descent) { x, baseline ->
@@ -236,7 +260,7 @@ internal class MathLayouter(
                     point(9.6f, 0.6f).let { lineTo(it.x, it.y) }
                     point(10f, 0.6f).let { lineTo(it.x, it.y) }
                 }
-            drawPath(path, color, style = Stroke(width = rule * 1.2f))
+            drawPath(path, color, style = Stroke(width = rule * RADICAL_STROKE))
             drawRect(color, topLeft = Offset(x + sign, top), size = Size(width - sign, rule))
             body.draw(this, x + sign + padLeft, baseline)
         }
@@ -249,9 +273,9 @@ internal class MathLayouter(
     ): MathBoxLayout {
         val index = layout(indexNode, scale * INDEX_SCALE)
         val radical = radical(layout(bodyNode, scale), scale)
-        val shift = max(0f, index.width - 0.3f * em(scale))
+        val shift = max(0f, index.width - INDEX_TUCK * em(scale))
         // Низ показателя — чуть выше середины знака, как в печатном наборе.
-        val indexBaseline = radical.descent - 0.55f * (radical.ascent + radical.descent) - index.descent
+        val indexBaseline = radical.descent - INDEX_HEIGHT * (radical.ascent + radical.descent) - index.descent
         val ascent = max(radical.ascent, -indexBaseline + index.ascent)
         return MathBoxLayout(shift + radical.width, ascent, radical.descent) { x, baseline ->
             index.draw(this, x, baseline + indexBaseline)
@@ -282,13 +306,13 @@ internal class MathLayouter(
         val up = sup?.let { layout(it, scale * SCRIPT_SCALE) }
         val down = sub?.let { layout(it, scale * SCRIPT_SCALE) }
         var raise = up?.let { supRaise(base.ascent, it.ascent, it.descent, em) } ?: 0f
-        val lower = down?.let { max(0.22f * em, base.descent - 0.2f * em) } ?: 0f
+        val lower = down?.let { max(SUB_LOWER_MIN * em, base.descent - SUB_LOWER_BOTTOM * em) } ?: 0f
         if (up != null && down != null) {
             // Степень и индекс не наползают друг на друга.
-            val clash = (-raise + up.descent) - (lower - down.ascent) + 0.08f * em
+            val clash = (-raise + up.descent) - (lower - down.ascent) + SCRIPTS_CLEARANCE * em
             if (clash > 0) raise += clash
         }
-        val gapX = 0.04f * em
+        val gapX = SCRIPT_GAP * em
         val scriptsWidth = max(up?.width ?: 0f, down?.width ?: 0f)
         // Высокий индекс (дробь в индексе) может подняться выше основания — бокс включает и его.
         val ascent = maxOf(base.ascent, up?.let { raise + it.ascent } ?: 0f, down?.let { it.ascent - lower } ?: 0f)
@@ -305,7 +329,7 @@ internal class MathLayouter(
         scale: Float,
     ): MathBoxLayout {
         val rule = rule(scale)
-        val gap = 0.06f * em(scale)
+        val gap = OVERLINE_GAP * em(scale)
         val ascent = body.ascent + gap + rule
         return MathBoxLayout(body.width, ascent, body.descent) { x, baseline ->
             drawRect(color, topLeft = Offset(x, baseline - ascent), size = Size(body.width, rule))
@@ -319,8 +343,8 @@ internal class MathLayouter(
     ): MathBoxLayout {
         val em = em(scale)
         val rule = rule(scale)
-        val pad = 0.16f * em
-        val margin = 0.08f * em
+        val pad = ABS_PAD * em
+        val margin = ABS_MARGIN * em
         val width = 2 * margin + 2 * rule + 2 * pad + body.width
         return MathBoxLayout(width, body.ascent, body.descent) { x, baseline ->
             val top = baseline - body.ascent

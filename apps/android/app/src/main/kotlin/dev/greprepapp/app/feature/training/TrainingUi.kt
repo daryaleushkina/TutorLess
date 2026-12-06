@@ -75,7 +75,6 @@ import dev.greprepapp.api.models.QuestionType
 import dev.greprepapp.api.models.Section
 import dev.greprepapp.app.R
 import dev.greprepapp.app.feature.math.MathAwareText
-import dev.greprepapp.app.feature.math.marked
 import dev.greprepapp.app.feature.math.plainText
 import dev.greprepapp.design.Gp
 import dev.greprepapp.design.StudySection
@@ -130,9 +129,6 @@ fun Question.typeLabel(): String {
 }
 
 fun LocalizedText.pick(english: Boolean): String = if (english) en else ru
-
-/** Разметка разборов: *слово* — курсивом (английские слова в русском тексте, договор Explanation). */
-fun richText(text: String): AnnotatedString = marked(text)
 
 /** Отдельные латинские переменные курсивом; слова условия и числа остаются прямыми. */
 internal fun mathText(value: String): AnnotatedString =
@@ -315,7 +311,8 @@ fun PromptText(
     val text =
         buildAnnotatedString {
             parts.forEachIndexed { i, part ->
-                append(part)
+                // Формула в задании с пропусками — строкой без вёрстки, как на вебе (plainText).
+                append(plainText(part))
                 if (i == parts.lastIndex) return@forEachIndexed
                 if (many) {
                     withStyle(SpanStyle(fontSize = Gp.type.caption.fontSize, color = colors.text2)) {
@@ -351,7 +348,7 @@ fun PromptText(
                             textDecoration = if (revealed && chosen.id !in question.answer) TextDecoration.LineThrough else null,
                             fontWeight = Gp.type.opt.fontWeight,
                         ),
-                    ) { append(chosen.text) }
+                    ) { append(plainText(chosen.text)) }
                 } else {
                     withStyle(SpanStyle(textDecoration = TextDecoration.Underline, color = colors.text2)) { append(BLANK_GAP) }
                 }
@@ -382,7 +379,7 @@ fun PromptText(
                                 ""
                             }
                     }
-            acc + part + if (i < parts.lastIndex) " ${chosen ?: blank} " else ""
+            acc + plainText(part) + if (i < parts.lastIndex) " ${chosen ?: blank} " else ""
         }
     Text(
         text = text,

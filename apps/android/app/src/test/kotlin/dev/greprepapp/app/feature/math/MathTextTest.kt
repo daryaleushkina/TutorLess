@@ -1,14 +1,31 @@
 package dev.greprepapp.app.feature.math
 
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
+import dev.greprepapp.app.feature.training.PromptText
+import dev.greprepapp.app.testing.Fixtures
 import dev.greprepapp.app.testing.createAppComposeRule
 import dev.greprepapp.design.Gp
 import dev.greprepapp.design.GpTheme
@@ -49,6 +66,46 @@ class MathTextTest {
     @Test fun brokenMarkupStaysReadableAsTyped() {
         compose.setContent { Sample("If \\(x > 1, then") }
         compose.onNodeWithTag("text").assertTextEquals("If \\(x > 1, then")
+    }
+
+    @Test fun brokenMarkupKeepsTheCallersFallbackStyle() {
+        compose.setContent {
+            GpTheme {
+                MathAwareText(
+                    "If \\(x > 1, then",
+                    Gp.type.qText,
+                    Gp.colors.text,
+                    english = true,
+                    tag = "text",
+                    fallback = { AnnotatedString("legacy: $it") },
+                )
+            }
+        }
+        compose.onNodeWithTag("text").assertTextEquals("legacy: If \\(x > 1, then")
+    }
+
+    @Test fun formulaChosenForABlankShowsAsThePlainLine() {
+        val group = Fixtures.tc1.groups[0]
+        val question =
+            Fixtures.tc1.copy(
+                groups =
+                    listOf(
+                        group.copy(
+                            options =
+                                group.options.map {
+                                    if (it.id ==
+                                        "A"
+                                    ) {
+                                        it.copy(text = "\\(x^2\\)")
+                                    } else {
+                                        it
+                                    }
+                                },
+                        ),
+                    ),
+            )
+        compose.setContent { GpTheme { PromptText(question, listOf("A")) } }
+        compose.onNodeWithTag("question.prompt").assertTextContains("were oddly x², hedging", substring = true)
     }
 
     private fun withLayouter(
@@ -137,5 +194,117 @@ class MathTextTest {
         }
         assertEquals(spaced, broken, 0.5f)
         assertTrue("tall subscript ascent $tallSub, base $plainX", tallSub > plainX)
+    }
+
+    private class Laid(
+        val layout: TextLayoutResult,
+        val placesPx: List<Float>,
+        val density: Density,
+        val lineHeightPx: Float,
+    )
+
+    /**
+     * Раскладка MathAwareText в колонке ширины widthPx — та, что видит человек (из семантики Text). fontScale — системный
+     * масштаб шрифта: на Android 14+ он нелинейный.
+     */
+    private fun layOut(
+        text: String,
+        widthPx: Int,
+        textAlign: TextAlign? = null,
+        fontScale: Float = 1f,
+        style: @Composable () -> TextStyle = { Gp.type.qText },
+    ): Laid {
+        var places = emptyList<Float>()
+        var used: Density? = null
+        var lineHeight = 0f
+        compose.setContent {
+            GpTheme {
+                val context = LocalContext.current
+                val density =
+                    if (fontScale == 1f) {
+                        LocalDensity.current
+                    } else {
+                        val config = Configuration(LocalConfiguration.current).apply { this.fontScale = fontScale }
+                        Density(context.createConfigurationContext(config))
+                    }
+                CompositionLocalProvider(LocalDensity provides density) {
+                    val style = style()
+                    used = density
+                    lineHeight = with(density) { style.lineHeight.toPx() }
+                    // Те же места, что строит MathAwareText: по ним сверяется раскладка.
+                    places = rememberMathString(text, style, Gp.colors.text, english = true, maxWidthPx = widthPx.toFloat()).placesPx
+                    Box(Modifier.width(with(density) { widthPx.toDp() })) {
+                        MathAwareText(text, style, Gp.colors.text, english = true, textAlign = textAlign, tag = "text")
+                    }
+                }
+            }
+        }
+        val results = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithTag("text").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        return Laid(results.single(), places, used!!, lineHeight)
+    }
+
+    private fun assertWrapsInside(align: TextAlign?) {
+        val laid = layOut("\\(a+b+c+d+e+f+g+h+i+j+k+l+m+n+p\\)", 220, textAlign = align)
+        assertTrue("places: ${laid.placesPx}", laid.placesPx.size > 1)
+        assertTrue("lines: ${laid.layout.lineCount}", laid.layout.lineCount > 1)
+        laid.layout.placeholderRects.forEach { rect ->
+            assertTrue("$align: place $rect outside 0..220", rect != null && rect.left >= -0.5f && rect.right <= 220.5f)
+        }
+    }
+
+    @Test fun longFormulaWrapsBetweenItsPiecesInsideTheColumn() = assertWrapsInside(null)
+
+    // Ячейка величины QC: текст по центру. Кусок формулы в начале строки не должен уезжать за край.
+    @Test fun centeredLongFormulaWrapsInsideTheColumn() = assertWrapsInside(TextAlign.Center)
+
+    @Test fun formulaPlaceMatchesItsBoxAtLargeSystemFont() {
+        val laid = layOut("If \\(\\frac{a+b}{2} = 3\\)", 2000, fontScale = 2f)
+        // Проверка имеет смысл, только если пересчёт sp в пиксели нелинейный.
+        val linear = 40f * laid.density.density * laid.density.fontScale
+        assertTrue("40 sp is ${with(laid.density) { 40.sp.toPx() }} px, linear $linear", with(laid.density) { 40.sp.toPx() } < linear - 1f)
+        assertEquals(
+            laid.placesPx.single(),
+            laid.layout.placeholderRects
+                .single()!!
+                .width,
+            1f,
+        )
+    }
+
+    private fun assertDesignedLineHeight(style: @Composable () -> TextStyle) {
+        val text = "$PROSE \\(x = 3\\), $PROSE"
+        val laid = layOut(text, 300, style = style)
+        val layout = laid.layout
+        assertTrue("lines: ${layout.lineCount}", layout.lineCount > 5)
+        // Средние строки абзаца — ровно расчётного интервала, с простой формулой или без.
+        for (line in 1 until layout.lineCount - 1) {
+            assertEquals("line $line", laid.lineHeightPx, layout.getLineBottom(line) - layout.getLineTop(line), 1f)
+        }
+    }
+
+    @Test fun optionWithAFlatFormulaKeepsTheDesignedLineHeight() = assertDesignedLineHeight { Gp.type.opt }
+
+    @Test fun explanationWithAFlatFormulaKeepsTheDesignedLineHeight() = assertDesignedLineHeight { Gp.type.explainBody }
+
+    @Test fun fractionGetsALineTallEnoughForIt() {
+        val text = "$PROSE \\(\\frac{a+b}{c+d}\\), $PROSE"
+        val laid = layOut(text, 300, style = { Gp.type.explainBody })
+        val layout = laid.layout
+        val rect = layout.placeholderRects.single()!!
+        val line = layout.getLineForVerticalPosition(rect.center.y)
+        // Дробь целиком в своей строке: не налезает на соседние строки.
+        assertTrue(
+            "fraction $rect, line ${layout.getLineTop(line)}..${layout.getLineBottom(line)}",
+            rect.top >= layout.getLineTop(line) - 0.5f,
+        )
+        assertTrue(
+            "fraction $rect, line ${layout.getLineTop(line)}..${layout.getLineBottom(line)}",
+            rect.bottom <= layout.getLineBottom(line) + 0.5f,
+        )
+    }
+
+    private companion object {
+        const val PROSE = "Long words of a paragraph wrap here and there and keep wrapping across several lines of plain text,"
     }
 }
