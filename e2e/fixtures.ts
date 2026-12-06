@@ -132,7 +132,18 @@ export const test = base.extend<Fixtures>({
   watch: async ({}, use, testInfo) => {
     const problems: string[] = [];
     await use((page) => {
-      page.on('pageerror', (e) => problems.push(`ошибка страницы: ${e.message}`));
+      page.on('pageerror', (e) => {
+        // WebKit отдаёт как «ошибку страницы» и своё консольное сообщение о сбое загрузки («<адрес> due to access
+        // control checks.»), даже когда приложение этот fetch поймало (проверено на голом WebKit: перехваченный
+        // fetch с отказом соединения даёт pageerror, Chromium — нет). Это сеть стенда под нагрузкой, а не исключение
+        // страницы (Issue #28): не падаем, но оставляем след в отчёте. Настоящее необработанное исключение WebKit
+        // пишет иначе и по-прежнему валит тест.
+        if (/^\S+ due to access control checks\.$/.test(e.message)) {
+          testInfo.annotations.push({ type: 'webkit-network-failure', description: e.message });
+          return;
+        }
+        problems.push(`ошибка страницы: ${e.message}`);
+      });
       page.on('response', (r) => {
         if (r.url().includes('/api/') && r.status() >= 500 && !testInfo.annotations.some((a) => a.type === 'expects-5xx')) {
           problems.push(`сервер ${r.status()}: ${r.request().method()} ${new URL(r.url()).pathname}`);
