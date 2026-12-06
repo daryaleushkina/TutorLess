@@ -1,4 +1,4 @@
-import type { ProgressWeek, TrainingHistoryItem } from '@greprep/api-client';
+import { schemas, type ProgressWeek, type TrainingHistoryItem } from '@greprep/api-client';
 import { trainingOptions } from '../../test/training';
 import { describe, expect, it } from 'vitest';
 import { dictionaries } from '../../i18n/dict';
@@ -97,6 +97,10 @@ describe('календарь месяца', () => {
   });
   it('оттенок дня по минутам: меньше 15, от 15 до 45 включительно, больше 45 (решение Даши 06.12.2026)', () => {
     expect([0, 14, 15, 45, 46, 1440].map(practiceLevel)).toEqual([1, 1, 2, 2, 3, 3]);
+  });
+  it('день длиннее суток (сессии на двух устройствах разом считаются каждая) — ответ сервера принимается', () => {
+    const month = schemas.ProgressCalendar.parse({ month: '2026-12', days: [{ day: 1, minutes: 1500 }], minutes: 1500, firstMonth: '2026-12' });
+    expect(monthGrid(month.month, month.days, new Date(2026, 11, 4))[0]![1]?.level).toBe(3);
   });
   it('месяц, который начинается в воскресенье, — шесть пустых клеток перед первым днём и шесть недель', () => {
     const grid = monthGrid('2026-11', [], today);

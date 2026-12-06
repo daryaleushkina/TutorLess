@@ -57,6 +57,16 @@ export function initialBuilder(options: TrainingOptions, section?: BuilderForm['
   const known = entryOf(options, form.section, form.type)?.topics.some((entry) => entry.id === topic) ?? false;
   return { options, form: known && topic ? { ...form, topicIds: [topic] } : form, preset: undefined };
 }
+const lastRequest = (options: TrainingOptions) => JSON.stringify(presetsOf(options).find((p) => p.kind === 'last')?.request ?? null);
+/**
+ * Форма из черновика вкладки (ушли на другую вкладку и вернулись) годится, пока сервер не узнал о новой тренировке.
+ * Началась новая — с карточки главной, из истории, на другом устройстве — прошлый набор уже другой, и «Настроить»
+ * открывает его, а не брошенную раньше форму; явный выбор из адреса при этом сохраняется.
+ */
+export function restoreBuilder(saved: BuilderState, options: TrainingOptions, section?: BuilderForm['section'], type?: QuestionType, topic?: string): BuilderState {
+  if (lastRequest(saved.options) !== lastRequest(options)) return initialBuilder(options, section, type, topic);
+  return updateOptions(saved, options);
+}
 /** Каталог обновляется независимо от формы: убираем только выбор, которого больше нет. */
 export function updateOptions(state: BuilderState, options: TrainingOptions): BuilderState {
   if (state.options === options) return state;

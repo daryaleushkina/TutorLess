@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { trainingOptions } from '../test/training';
-import { available, defaultForm, formOf, initialBuilder, minutes, presetsOf, requestOf, toggleTopic, topicsOf, updateOptions } from './builder';
+import { available, defaultForm, formOf, initialBuilder, minutes, presetsOf, requestOf, restoreBuilder, toggleTopic, topicsOf, updateOptions } from './builder';
 
 const options = trainingOptions();
 describe('конструктор — поведение Android', () => {
@@ -51,6 +51,21 @@ describe('конструктор — поведение Android', () => {
     const lastGone = trainingOptions({ presets: [{ kind: 'last', request: { exam: 'gre', section: 'verbal', questionTypes: ['text_completion'], count: 5, mode: 'check' } }],
       types: firstEmpty.types });
     expect(initialBuilder(lastGone)).toMatchObject({ preset: undefined, form: { section: 'verbal', type: 'sentence_equivalence', mode: 'practice' } });
+  });
+  test('брошенная форма вкладки живёт, пока не началась новая тренировка: потом «Настроить» открывает новый прошлый набор', () => {
+    const last = (questionType: 'text_completion' | 'multiple_choice', section: 'verbal' | 'quant') =>
+      trainingOptions({ presets: [{ kind: 'last', request: { exam: 'gre', section, questionTypes: [questionType], count: 5, mode: 'practice' } }] });
+    const before = last('text_completion', 'verbal');
+    const draft = { ...initialBuilder(before), form: { ...initialBuilder(before).form, countText: '7' }, preset: undefined };
+    // Каталог тот же (перезапрос без новой тренировки) — правки формы на месте.
+    expect(restoreBuilder(draft, last('text_completion', 'verbal')).form.countText).toBe('7');
+    // С карточки главной началась другая тренировка — прошлый набор сервера другой, форма открывается заново.
+    expect(restoreBuilder(draft, last('multiple_choice', 'quant'))).toMatchObject({ preset: 0, form: { section: 'quant', type: 'multiple_choice', countText: '5' } });
+    // Первая тренировка вообще: прошлого набора не было, теперь есть.
+    const first = initialBuilder(trainingOptions({ presets: [] }));
+    expect(restoreBuilder(first, before)).toMatchObject({ preset: 0, form: { type: 'text_completion', countText: '5' } });
+    // Явный выбор из адреса («Потренировать») переживает сброс.
+    expect(restoreBuilder(draft, last('multiple_choice', 'quant'), 'verbal', 'sentence_equivalence').form).toMatchObject({ section: 'verbal', type: 'sentence_equivalence' });
   });
   test('тема из «Прогресса» выбирается одна; темы нет у выбранного типа — молча все темы', () => {
     const withLast = trainingOptions({ presets: [{ kind: 'last', request: { exam: 'gre', section: 'quant', questionTypes: ['multiple_choice'], count: 7, mode: 'practice' } }] });
