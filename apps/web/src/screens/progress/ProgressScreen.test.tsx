@@ -1,7 +1,7 @@
 import type { Progress, ProgressCalendar, ProgressWeek, TrainingHistory } from '@greprep/api-client';
 import { page } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { apiError, fakeServer, json, renderApp, user, type Handler } from '../../test/app';
+import { apiError, clickRecovering, fakeServer, json, renderApp, user, type Handler } from '../../test/app';
 import { trainingOptions, trainingSession } from '../../test/training';
 import { storedTraining } from '../../training/model';
 import { trainingRepository } from '../../training/repository';
@@ -227,8 +227,7 @@ describe('календарь', () => {
     await screen.getByRole('button', { name: 'Предыдущий месяц, Ноябрь' }).click();
     await expect.element(screen.getByRole('status').filter({ hasText: 'Не получилось загрузить месяц.' })).toBeVisible();
     await expect.element(screen.getByRole('region', { name: 'Точность' })).toBeVisible();
-    fail = false;
-    await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+    await clickRecovering(screen.getByRole('button', { name: 'Попробовать снова' }), () => { fail = false; });
     await expect.element(screen.getByText('5 дней · 2 ч 15 мин')).toBeVisible();
   });
 });
@@ -334,8 +333,7 @@ describe('пусто, загрузка, ошибка', () => {
     fakeServer(handlers({ 'GET /api/progress': () => fail ? apiError(500, 'internal') : json(PROGRESS) }));
     const { screen } = await renderApp({ path: '/progress' });
     await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить прогресс' })).toBeVisible();
-    fail = false;
-    await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+    await clickRecovering(screen.getByRole('button', { name: 'Попробовать снова' }), () => { fail = false; });
     await expect.element(screen.getByRole('region', { name: 'Точность' })).toBeVisible();
   });
 
@@ -344,13 +342,7 @@ describe('пусто, загрузка, ошибка', () => {
     fakeServer(handlers({ 'GET /api/history': () => { if (fail) throw new TypeError('network'); return json(HISTORY); } }));
     const { screen } = await renderApp({ path: '/progress' });
     await expect.element(screen.getByText('Прогресс загрузится, когда сеть вернётся.')).toBeVisible();
-    // Сеть «возвращается» нажатием кнопки, а не раньше (#56): запрос сам повторяется до трёх раз, в тестах без паузы,
-    // и на медленном раннере повтор успевал первым — экран загружался, кнопка пропадала до нажатия. Слушатель на самой
-    // кнопке срабатывает раньше обработчика React на корне, поэтому повтор из кнопки уже получает ответ.
-    const retry = screen.getByRole('button', { name: 'Попробовать снова' });
-    await expect.element(retry).toBeVisible();
-    retry.element().addEventListener('click', () => { fail = false; }, { once: true });
-    await retry.click();
+    await clickRecovering(screen.getByRole('button', { name: 'Попробовать снова' }), () => { fail = false; });
     await expect.element(screen.getByRole('region', { name: 'История' })).toBeVisible();
   });
 });

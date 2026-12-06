@@ -2,7 +2,7 @@ import type { TrainingHistory, TrainingHistoryItem, TrainingSession } from '@gre
 import { onlineManager } from '@tanstack/react-query';
 import { page } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { apiError, fakeServer, json, renderApp, user, type Handler } from '../../test/app';
+import { apiError, clickRecovering, fakeServer, json, renderApp, user, type Handler } from '../../test/app';
 import { givenAnswer, trainingOptions, trainingSession } from '../../test/training';
 import { storedTraining, type StoredTraining } from '../../training/model';
 import { trainingRepository } from '../../training/repository';
@@ -160,8 +160,7 @@ describe('G7 «Вся история»', () => {
     await screen.getByRole('button', { name: 'Показать ещё' }).click();
     await expect.element(screen.getByRole('status').filter({ hasText: 'Не получилось загрузить более ранние тренировки.' })).toBeVisible();
     await expect.element(screen.getByRole('list', { name: 'Сегодня' })).toBeVisible();
-    fail = false;
-    await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+    await clickRecovering(screen.getByRole('button', { name: 'Попробовать снова' }), () => { fail = false; });
     await expect.element(screen.getByRole('list', { name: '2 октября' })).toBeVisible();
     expect(screen.getByRole('status').filter({ hasText: 'Не получилось' }).elements()).toHaveLength(0);
   });

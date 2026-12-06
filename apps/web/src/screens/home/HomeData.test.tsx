@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { apiError, fakeServer, HOME, json, renderApp, user } from '../../test/app';
+import { apiError, clickRecovering, fakeServer, HOME, json, renderApp, user } from '../../test/app';
 import { trainingOptions, trainingSession } from '../../test/training';
 
 const history = { ...HOME, mistakes: 3, weakSpot: { section: 'quant' as const, questionType: 'multiple_choice' as const, accuracy: 52 }, week: { days: 4, answers: 86, minutes: 130 }, sections: [{ section: 'quant' as const, total: 50, correct: 37 }] };
@@ -45,8 +45,7 @@ test('T5-offline: аккаунт известен, но загрузить гл�
   fakeServer({ 'GET /api/me': () => json(user()), 'GET /api/trainings/options': () => { if (fail) throw new TypeError('network'); return json(trainingOptions()); } });
   const { screen } = await renderApp({ path: '/' });
   await expect.element(screen.getByText('Тренировка загрузится, когда сеть вернётся.')).toBeVisible();
-  fail = false;
-  await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+  await clickRecovering(screen.getByRole('button', { name: 'Попробовать снова' }), () => { fail = false; });
   await expect.element(screen.getByRole('button', { name: 'Начать', exact: true })).toBeVisible();
 });
 
