@@ -23,13 +23,13 @@
 	# tutorless-activate): страница, открытая до выкладки, догружает свои ленивые экраны. Нет файла — 404, а не
 	# index.html: иначе браузер получил бы HTML вместо JS.
 	handle /assets/* {
-		# Файлы с хэшем не меняются никогда — из общей папки. Файл без хэша (лицензия шрифта) может поменяться
-		# при той же ссылке — из действующей сборки и со сверкой каждый раз. Шаблон — тот же, что в
-		# tutorless-activate.
-		@hashed path_regexp ^/assets/[A-Za-z0-9][A-Za-z0-9._-]*-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$
-		@other not path_regexp ^/assets/[A-Za-z0-9][A-Za-z0-9._-]*-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$
-		root @hashed /opt/tutorless/{args[0]}
-		root @other /opt/tutorless/{args[0]}/current/web
+		root * /opt/tutorless/{args[0]}
+		# Сначала действующая сборка — у файла без хэша (лицензия шрифта) там свежая версия; потом общая папка с
+		# файлами прошлых сборок. По имени их не разделить: в хэше Vite бывает дефис, и «mono-OFL» похоже на хэш.
+		try_files /current/web{path} {path}
+		# Навсегда кэшируются только файлы сборки с хэшем Vite (8 знаков); лицензии и карты кода — сверять.
+		@hashed path_regexp ^/assets/.+-[A-Za-z0-9_-]{8}\.(js|css|woff2?|ttf|svg|png|jpe?g|webp|avif|gif|ico|wasm)$
+		@other not path_regexp ^/assets/.+-[A-Za-z0-9_-]{8}\.(js|css|woff2?|ttf|svg|png|jpe?g|webp|avif|gif|ico|wasm)$
 		header @hashed Cache-Control "public, max-age=31536000, immutable"
 		header @other Cache-Control "no-cache"
 		file_server

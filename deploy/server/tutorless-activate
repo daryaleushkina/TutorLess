@@ -55,15 +55,17 @@ run_app "$rel/greprep" migrate up
 # Файлы кладутся до переключения — новая index.html сразу находит свои; не скопировался хоть один — выкладка
 # останавливается, current не трогается. Папку сборки пишет deploy, поэтому читает её nobody: через ссылку в
 # любом месте пути он достанет только то, что и так открыто всем. Пишет root — в свою папку assets.
-# В общую папку идут только файлы с хэшем в имени (их содержимое не меняется); файл без хэша Caddy отдаёт из
-# действующей сборки. Шаблон — тот же, что @hashed в Caddyfile.
-hashed='^[A-Za-z0-9][A-Za-z0-9._-]*-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$'
+# Caddy ищет файл сначала в действующей сборке, потом здесь, поэтому старая версия файла без хэша в общей папке
+# никого не подменит: она нужна, только если новая сборка этот файл удалила.
 publish_assets() {
   local src name tmp
   install -d -m 755 -o root -g root "$base/assets" || return 1
   for src in "$1"/web/assets/*; do
     name="${src##*/}"
-    [[ "$name" =~ $hashed ]] || continue
+    if ! [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+      echo "tutorless-activate: unexpected file in $1/web/assets: $name" >&2
+      return 1
+    fi
     [ -e "$base/assets/$name" ] && continue
     tmp="$base/assets/.incoming-$name"
     if ! runuser -u nobody -- cat -- "$src" > "$tmp" || ! chmod 644 "$tmp" || ! mv -f -- "$tmp" "$base/assets/$name"; then
@@ -119,16 +121,12 @@ find "$base/releases" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %f\n' | sort 
     [ "$(readlink -f "$dir")" = "$current" ] || rm -rf -- "$dir"
   done
 
-# Из общей папки assets уходит то, чего нет ни в одной оставшейся сборке (файлы откатных сборок остаются), и всё
-# без хэша в имени — его отдаёт действующая сборка.
+# Из общей папки assets уходит то, чего нет ни в одной оставшейся сборке: файлы откатных сборок остаются.
 declare -A keep=()
 for src in "$base"/releases/*/web/assets/*; do
   keep["${src##*/}"]=1
 done
 for f in "$base"/assets/*; do
-  name="${f##*/}"
-  if ! [[ "$name" =~ $hashed ]] || [ -z "${keep["$name"]:-}" ]; then
-    rm -f -- "$f"
-  fi
+  [ -n "${keep["${f##*/}"]:-}" ] || rm -f -- "$f"
 done
 echo "tutorless-activate: $env is live on $sha"

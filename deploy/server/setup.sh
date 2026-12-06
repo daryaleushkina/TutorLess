@@ -161,8 +161,7 @@ for env in prod stage; do
   install -d -m 755 -o root -g root "/opt/tutorless/$env/assets"
   for src in "/opt/tutorless/$env/current/web/assets"/*; do
     name="${src##*/}"
-    # Только файлы с хэшем в имени — шаблон тот же, что в tutorless-activate и Caddyfile.
-    [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$ ]] || continue
+    [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || continue
     dst="/opt/tutorless/$env/assets/$name"
     [ -e "$dst" ] && continue
     runuser -u nobody -- cat -- "$src" > "$dst.incoming"
