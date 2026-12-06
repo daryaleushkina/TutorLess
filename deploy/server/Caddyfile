@@ -34,6 +34,12 @@
 		header @other Cache-Control "no-cache"
 		file_server
 	}
+	# Ошибка файла (нет такого в assets) не кэшируется: заголовок «на год» выше ставится до ответа, и без этого
+	# браузер запомнил бы 404 на чанк, пропавший на миг во время выкладки.
+	handle_errors {
+		header Cache-Control "no-store"
+		respond "{err.status_code} {err.status_text}" {err.status_code}
+	}
 	handle {
 		root * /opt/tutorless/{args[0]}/current/web
 		# index.html и остальное — сверять каждый раз, иначе после выкладки браузер держит старую сборку.
