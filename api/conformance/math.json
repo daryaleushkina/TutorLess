@@ -2180,6 +2180,51 @@
       }
     },
     {
+      "name": "coefficient_and_factorial",
+      "source": "x\\frac{6}{3}!",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "id",
+            "t": "x"
+          },
+          {
+            "k": "frac",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "6"
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "3"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "k": "op",
+            "t": "!"
+          }
+        ]
+      },
+      "plain": "x·(6/3)!",
+      "speech": {
+        "en": "x times (6 over 3) factorial",
+        "ru": "x умножить на (6 делить на 3) факториал"
+      }
+    },
+    {
       "name": "root_in_fraction",
       "source": "\\frac{\\sqrt{2}}{2}",
       "tree": {

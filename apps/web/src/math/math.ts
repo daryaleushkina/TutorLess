@@ -282,10 +282,11 @@ function plainOf(node: MathNode): string {
       node.c.forEach((item, index) => {
         if (item.k === 'op' && BINARY.has(item.t) && !((item.t === '+' || item.t === '−') && isUnary(node.c, index))) out += ` ${item.t} `;
         else if (item.k === 'op' && item.t === ',') out += ', ';
-        else if (isMixed(node.c, index)) out += ` ${plainOf(item)}`;
-        else if (needsTimes(node.c, index)) out += `·${plainOf(item)}`;
-        else if (fractionNeedsParens(node.c, index)) out += `(${plainOf(item)})`;
-        else out += plainOf(item);
+        else {
+          // Знак умножения и скобки дроби — независимо: x·(6/3)!.
+          const text = fractionNeedsParens(node.c, index) ? `(${plainOf(item)})` : plainOf(item);
+          out += isMixed(node.c, index) ? ` ${text}` : needsTimes(node.c, index) ? `·${text}` : text;
+        }
       });
       return out.replace(/ {2,}/g, ' ').trim();
     }
@@ -356,9 +357,10 @@ function speechOf(node: MathNode, w: Record<string, string>): Token[] {
       if (node.t === ',' || node.t === ';') return [{ t: node.t, kind: 'comma' }];
       if (node.t === ':' || node.t === '.') return [{ t: node.t, kind: 'glue' }];
       return [{ t: w[node.t] ?? node.t, kind: 'word' }];
-    case 'row': return node.c.flatMap((item, index) => isMixed(node.c, index) ? [word('and'), ...speechOf(item, w)]
-      : needsTimes(node.c, index) ? [{ t: w['·']!, kind: 'word' }, ...speechOf(item, w)]
-      : fractionNeedsParens(node.c, index) ? [{ t: '(', kind: 'open' }, ...speechOf(item, w), { t: ')', kind: 'close' }] : speechOf(item, w));
+    case 'row': return node.c.flatMap((item, index) => {
+      const own = fractionNeedsParens(node.c, index) ? [{ t: '(', kind: 'open' } as Token, ...speechOf(item, w), { t: ')', kind: 'close' } as Token] : speechOf(item, w);
+      return isMixed(node.c, index) ? [word('and'), ...own] : needsTimes(node.c, index) ? [{ t: w['·']!, kind: 'word' } as Token, ...own] : own;
+    });
     case 'frac': {
       const [a, b] = [node.c[0]!, node.c[1]!];
       if (isSimple(a) && isSimple(b)) return [...speechOf(a, w), word('over'), ...speechOf(b, w)];
