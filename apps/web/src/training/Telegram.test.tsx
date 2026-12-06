@@ -94,7 +94,11 @@ test('два нажатия нашей кнопки в одном кадре с�
   const { screen } = await renderApp({ path: '/training/new', shell: 'telegram', launch });
   try {
     await expect.element(screen.getByRole('group', { name: 'Вопросов', exact: true })).toBeVisible();
-    const button = screen.getByRole('button', { name: /^Начать ·/ }).element();
+    // Прямой click() не ждёт, пока кнопка станет доступной, а она недоступна, пока хранилище тренировок не готово
+    // (на медленном раннере вход в него приходит позже формы): оба нажатия ушли бы в выключенную кнопку.
+    const start = screen.getByRole('button', { name: /^Начать ·/ });
+    await expect.element(start).toBeEnabled();
+    const button = start.element();
     if (!(button instanceof HTMLButtonElement)) throw new Error('fixture button missing');
     button.click(); button.click();
     expect(sdk.mainButton.setParams.ifAvailable).not.toHaveBeenCalled();
