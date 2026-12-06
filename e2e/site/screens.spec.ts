@@ -1,7 +1,7 @@
 // Каждый экран сайта на ширине своего проекта: вёрстка и эталонный снимок (AGENTS.md, «Тесты»).
 import { schemas } from '../../packages/api-client/src';
 import { checkScreen, expect, navLink, test } from '../fixtures';
-import { openProgress, progressMasks, progressNumbers, seedProgress } from '../progress';
+import { historyMasks, historyTrainingMasks, openHistory, openHistoryTraining, openProgress, progressMasks, progressNumbers, seedProgress } from '../progress';
 
 // Имя аккаунта стенда уникально для изоляции; на эталонах отображаем одно синтетическое имя.
 test.beforeEach(async ({ page }) => {
@@ -130,4 +130,13 @@ test('«Прогресс» G1 с данными', async ({ site: page, me }) => 
   await openProgress(page);
   await checkScreen(page, 'progress-data', { mask: progressMasks(page) });
   await progressNumbers(page);
+});
+
+test('«Вся история» G7 и тренировка из истории G8', async ({ site: page, me }) => {
+  await seedProgress(me);
+  await openProgress(page);
+  await openHistory(page);
+  await checkScreen(page, 'progress-history', { mask: historyMasks(page) });
+  await openHistoryTraining(page);
+  await checkScreen(page, 'progress-history-item', { mask: historyTrainingMasks(page) });
 });

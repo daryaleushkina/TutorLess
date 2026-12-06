@@ -1,10 +1,10 @@
 // «Прогресс» (G1): расчёты и подписи без React — их проверяют модульные тесты (progress.test.ts).
-import type { ProgressSection, ProgressWeek, Section, TrainingHistoryItem } from '@greprep/api-client';
+import type { ProgressSection, ProgressWeek, Section, TrainingHistoryItem, TrainingOptions } from '@greprep/api-client';
 import type { Dict } from '../../i18n/dict';
 import type { Locale } from '../../i18n/locale';
 import { TYPE_LABELS } from '../../training/builder';
 import { TrainingRules } from '../../training/rules';
-import { accuracyPercent } from '../home/home';
+import { accuracyPercent, homeSections } from '../home/home';
 
 /**
  * Названия разделов экзамена — английские и в русском интерфейсе, как training/sectionLang. Своя копия: пакет разделов
@@ -176,21 +176,77 @@ export function historyTitle(item: Pick<TrainingHistoryItem, 'section' | 'questi
   return item.questionTypes.length === 1 ? TYPE_LABELS[item.questionTypes[0]!] : t.sections[item.section];
 }
 
+const localDate = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+
+/** Сегодня или вчера по местным датам устройства, а не «меньше 24 часов назад»; иначе null. */
+function relativeDay(date: Date, now: Date): 'today' | 'yesterday' | null {
+  if (localDate(date) === localDate(now)) return 'today';
+  return localDate(date) === new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime() ? 'yesterday' : null;
+}
+
+const longDate = (date: Date, now: Date, locale: Locale) =>
+  new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', ...(date.getFullYear() !== now.getFullYear() && { year: 'numeric' }) }).format(date);
+
+/** Время начала по часам устройства: «14:20», “2:20 PM”. */
+export function historyTime(startedAt: string, locale: Locale): string {
+  return new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(new Date(startedAt));
+}
+
 /** Когда: «Сегодня, 14:20», «Вчера», дата; другой год — с годом. Сравниваются местные даты, а не 24 часа. */
 export function historyWhen(startedAt: string, now: Date, locale: Locale, t: Dict): string {
   const started = new Date(startedAt);
-  const day = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-  if (day(started) === day(now)) return t.progress.today(new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(started));
-  if (day(started) === new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime()) return t.progress.yesterday;
-  return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', ...(started.getFullYear() !== now.getFullYear() && { year: 'numeric' }) }).format(started);
+  const day = relativeDay(started, now);
+  if (day === 'today') return t.progress.today(historyTime(startedAt, locale));
+  return day === 'yesterday' ? t.progress.yesterday : longDate(started, now, locale);
 }
+
+/** Сколько длилась законченная: минуты — как в итоге тренировки (TrainingRules.summaryMinutes), не меньше одной. */
+const historyDuration = (item: TrainingHistoryItem, t: Dict) =>
+  item.durationSeconds === undefined ? undefined : t.home.duration(TrainingRules.summaryMinutes(item.durationSeconds).minutes);
 
 /**
  * Подпись под строкой истории: когда · сколько длилась. Незаконченная — с пометкой «не закончена · 4 из 10»
- * (решение Даши 17.11.2026). Минуты — как в итоге тренировки (TrainingRules.summaryMinutes), не меньше одной.
+ * (решение Даши 17.11.2026).
  */
 export function historyMeta(item: TrainingHistoryItem, now: Date, locale: Locale, t: Dict): string {
   const when = historyWhen(item.startedAt, now, locale, t);
   if (!item.finishedAt) return `${when} · ${t.progress.unfinished(item.answered, item.size)}`;
-  return item.durationSeconds === undefined ? when : `${when} · ${t.home.duration(TrainingRules.summaryMinutes(item.durationSeconds).minutes)}`;
+  const duration = historyDuration(item, t);
+  return duration === undefined ? when : `${when} · ${duration}`;
+}
+
+/** Строка «Всей истории» (G7): день уже в заголовке над строками, поэтому время · режим · длительность или ход. */
+export function historyRowMeta(item: TrainingHistoryItem, locale: Locale, t: Dict): string {
+  const mode = item.mode === 'check' ? t.training.mode_check : t.training.mode_practice;
+  const tail = item.finishedAt ? historyDuration(item, t) : t.progress.unfinished(item.answered, item.size);
+  return [historyTime(item.startedAt, locale), mode, tail].filter(Boolean).join(' · ');
+}
+
+export interface HistoryDay { key: string; title: string; items: TrainingHistoryItem[] }
+
+/**
+ * Строки G7 по местным дням: «Сегодня», «Вчера», дата (другой год — с годом). Порядок сервера (новые сверху)
+ * сохраняется; день, разорванный страницами «Показать ещё», остаётся одним.
+ */
+export function historyDays(items: readonly TrainingHistoryItem[], now: Date, locale: Locale, t: Dict): HistoryDay[] {
+  const days = new Map<number, HistoryDay>();
+  for (const item of items) {
+    const started = new Date(item.startedAt);
+    const key = localDate(started);
+    const day = days.get(key);
+    if (day) { day.items.push(item); continue; }
+    const relative = relativeDay(started, now);
+    const title = relative === 'today' ? t.progress.todayTitle : relative === 'yesterday' ? t.progress.yesterday : longDate(started, now, locale);
+    days.set(key, { key: String(key), title, items: [item] });
+  }
+  return [...days.values()];
+}
+
+/**
+ * Фильтр истории — только разделы, где есть задания (решение Даши 05.12.2026): эссе и пробников пока нет. Раздел из
+ * адреса остаётся в списке, даже если заданий в нём больше нет: иначе его нельзя было бы снять.
+ */
+export function historyFilters(options: TrainingOptions | undefined, current: Section | undefined): Section[] {
+  const sections = [...new Set(options ? homeSections(options).map((type) => type.section) : [])];
+  return current && !sections.includes(current) ? [...sections, current] : sections;
 }

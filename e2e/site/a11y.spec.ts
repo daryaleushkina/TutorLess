@@ -2,7 +2,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
-import { openProgress, seedProgress } from '../progress';
+import { openHistory, openHistoryTraining, openProgress, seedProgress } from '../progress';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'];
 
@@ -65,8 +65,12 @@ test('словарь и карточка без нарушений', async ({ si
  expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
 });
 
-test('«Прогресс» с данными без нарушений', async ({ site: page, me }) => {
+test('«Прогресс» с данными, вся история и тренировка из истории без нарушений', async ({ site: page, me }) => {
   await seedProgress(me);
   await openProgress(page);
+  expect(await violations(page)).toEqual([]);
+  await openHistory(page);
+  expect(await violations(page)).toEqual([]);
+  await openHistoryTraining(page);
   expect(await violations(page)).toEqual([]);
 });

@@ -56,3 +56,85 @@ export async function progressNumbers(page: Page) {
   await page.getByRole('link', { name: 'Потренировать' }).click();
   await expect(page).toHaveURL(/\/training\/new\?.*topic=cause-effect/);
 }
+
+/** «Вся история» (G7) из «Прогресса»: засеянные пять тренировок — все сегодня, новые сверху. */
+export async function openHistory(page: Page) {
+  await page.getByRole('region', { name: 'История' }).getByRole('link', { name: 'Вся история' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'История' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Сегодня' }).getByRole('listitem')).toHaveCount(5);
+  await expect(page.getByRole('group', { name: 'Раздел' }).getByRole('button')).toHaveText(['Все', 'Verbal', 'Quant']);
+}
+
+/** Время начала в строках меняется от прогона к прогону; «Сегодня» и длительность «1 мин» — нет. */
+export function historyMasks(page: Page): Locator[] {
+  return [page.getByRole('main').locator('li small')];
+}
+
+/**
+ * Тренировка из истории (G8) — Text Completion по одной теме, «1 из 4»: вид не зависит от того, какие задания выдал
+ * сервер и в каком порядке (у Sentence Equivalence от порядка зависели бы темы ошибок).
+ */
+export async function openHistoryTraining(page: Page) {
+  await page.getByRole('list', { name: 'Сегодня' }).getByRole('link', { name: /^Text Completion/ }).first().click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Text Completion' })).toBeVisible();
+  await expect(page.getByText(/^1\s*из 4 верно$/)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Темы' }).getByRole('listitem')).toHaveText(['Причина и следствие1 из 4']);
+  await expect(page.getByRole('button', { name: 'Повторить ошибки · 6 вопросов' })).toBeEnabled();
+}
+
+/** Строка «раздел · когда · режим · длительность» содержит время начала. */
+export function historyTrainingMasks(page: Page): Locator[] {
+  return [page.getByRole('main').locator('p').filter({ hasText: /· Практика ·/ })];
+}
+
+/**
+ * Через интерфейс, как человек: «Прогресс» → «Вся история» → строка → тренировка из истории → вопрос → разбор, и
+ * обратно по «Назад» — в мини-аппе это кнопка Telegram, на сайте — ссылка и крестик разбора.
+ */
+export async function historyFlow(page: Page) {
+  const telegram = new URL(page.url()).pathname.startsWith('/tg/');
+  const back = (site: Locator) => telegram ? page.locator('#tg-mock-back').click() : site.click();
+  await openProgress(page);
+  await openHistory(page);
+  await openHistoryTraining(page);
+  const questions = page.getByRole('region', { name: 'Вопросы' }).getByRole('link');
+  await expect(questions).toHaveCount(4);
+  await expect(questions.nth(0)).toHaveAccessibleName(/^Вопрос 1\s*, верно, Причина и следствие$/);
+  await questions.nth(1).click();
+  await expect(page.getByRole('heading', { name: 'Вопрос 2' })).toBeVisible();
+  await expect(page).toHaveURL(/\/review\/1\?.*history=all/);
+  await back(page.getByRole('button', { name: 'Закрыть тренировку' }));
+  await expect(page.getByRole('heading', { level: 1, name: 'Text Completion' })).toBeVisible();
+  // Разбор из истории — шаг «Прогресса» (#52): «Тренировка» ведёт на главную, а «Прогресс» — обратно в тренировку.
+  await navLink(page, 'Тренировка').click();
+  await expect(page.getByRole('heading', { name: 'Тренировка', exact: true })).toBeVisible();
+  await expect(page).not.toHaveURL(/\/review\//);
+  await navLink(page, 'Прогресс').click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Text Completion' })).toBeVisible();
+  await back(page.getByRole('link', { name: 'Назад', exact: true }));
+  await expect(page.getByRole('heading', { level: 1, name: 'История' })).toBeVisible();
+  await page.getByRole('group', { name: 'Раздел' }).getByRole('button', { name: 'Quant' }).click();
+  await expect(page.getByRole('list', { name: 'Сегодня' }).getByRole('listitem')).toHaveCount(1);
+  await expect(page.getByRole('list', { name: 'Сегодня' })).toContainText('не закончена · 3 из 5');
+  // Нажатие на выбранную вкладку возвращает к её началу (решение Даши 06.12.2026).
+  await navLink(page, 'Прогресс').click();
+  await expect(page.getByRole('heading', { name: /^Слабее всего/ })).toBeVisible();
+}
+
+/** «Показать ещё» на настоящем сервере: страница сужена до двух строк, курсор сервера ведёт к следующим. */
+export async function historyPages(page: Page) {
+  await page.route('**/api/history?**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get('limit') === '20') url.searchParams.set('limit', '2');
+    await route.fulfill({ response: await route.fetch({ url: url.toString() }) });
+  });
+  await openProgress(page);
+  await page.getByRole('region', { name: 'История' }).getByRole('link', { name: 'Вся история' }).click();
+  const rows = page.getByRole('list', { name: 'Сегодня' }).getByRole('listitem');
+  await expect(rows).toHaveCount(2);
+  await page.getByRole('button', { name: 'Показать ещё' }).click();
+  await expect(rows).toHaveCount(4);
+  await page.getByRole('button', { name: 'Показать ещё' }).click();
+  await expect(rows).toHaveCount(5);
+  await expect(page.getByRole('button', { name: 'Показать ещё' })).toHaveCount(0);
+}

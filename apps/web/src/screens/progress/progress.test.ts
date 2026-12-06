@@ -1,9 +1,10 @@
 import type { ProgressWeek, TrainingHistoryItem } from '@greprep/api-client';
+import { trainingOptions } from '../../test/training';
 import { describe, expect, it } from 'vitest';
 import { dictionaries } from '../../i18n/dict';
 import { accuracyPercent } from '../home/home';
 import {
-  answeredSections, hasTrend, sectionNameLang, historyMeta, historyTitle, historyWhen, monthBounds, monthGrid, monthOf, monthTitle, practiceDates, sectionDelta,
+  answeredSections, hasTrend, sectionNameLang, historyDays, historyFilters, historyMeta, historyRowMeta, historyTime, historyTitle, historyWhen, monthBounds, monthGrid, monthOf, monthTitle, practiceDates, sectionDelta,
   sectionTicks, shiftMonth, trendLayout, trendTicks, weekDate, weekdays, weekPoints,
 } from './progress';
 
@@ -158,5 +159,42 @@ describe('история', () => {
   it('крупно — тип, а если типов несколько — раздел', () => {
     expect(historyTitle(item(), ru)).toBe('Text Completion');
     expect(historyTitle(item({ questionTypes: ['text_completion', 'sentence_equivalence'] }), ru)).toBe('Verbal');
+  });
+  it('строка всей истории: время, режим и длительность; незаконченная — ход вместо длительности', () => {
+    expect(historyRowMeta(item(), 'ru', ru)).toBe('14:20 · Практика · 12 мин');
+    expect(historyRowMeta(item({ mode: 'check', durationSeconds: 900 }), 'ru', ru)).toBe('14:20 · Проверка · 15 мин');
+    expect(historyRowMeta(item({ durationSeconds: undefined }), 'ru', ru)).toBe('14:20 · Практика');
+    const unfinished = item({ finishedAt: undefined, durationSeconds: undefined, answered: 4, resumable: true });
+    expect(historyRowMeta(unfinished, 'ru', ru)).toBe('14:20 · Практика · не\u00a0закончена · 4\u00a0из\u00a010');
+    expect(plain(historyRowMeta(unfinished, 'en', en))).toBe('2:20 PM · Practice · not finished · 4 of 10');
+    expect(plain(historyTime(new Date(2026, 11, 4, 9, 5).toISOString(), 'en'))).toBe('9:05 AM');
+  });
+  it('дни: «Сегодня», «Вчера», дата; граница — местная полночь, а не 24 часа', () => {
+    const at = (date: Date, id: number) => item({ id: `00000000-0000-4000-8000-0000000003${String(id).padStart(2, '0')}`, startedAt: date.toISOString() });
+    const items = [at(new Date(2026, 11, 4, 0, 0), 1), at(new Date(2026, 11, 3, 23, 59), 2), at(new Date(2026, 11, 3, 0, 1), 3),
+      at(new Date(2026, 11, 2, 23, 59, 59), 4), at(new Date(2025, 11, 31, 12, 0), 5)];
+    const days = historyDays(items, now, 'ru', ru);
+    expect(days.map((day) => day.title)).toEqual(['Сегодня', 'Вчера', '2 декабря', '31 декабря 2025 г.']);
+    expect(days.map((day) => day.items.map((entry) => entry.id.slice(-2)))).toEqual([['01'], ['02', '03'], ['04'], ['05']]);
+    expect(new Set(days.map((day) => day.key)).size).toBe(4);
+    expect(historyDays(items, now, 'en', en).map((day) => day.title)).toEqual(['Today', 'Yesterday', 'December 2', 'December 31, 2025']);
+    // Новый год: 31 декабря — вчера, а не «31 декабря».
+    expect(historyDays([at(new Date(2026, 11, 31, 22, 0), 6)], new Date(2027, 0, 1, 0, 30), 'ru', ru)[0]!.title).toBe('Вчера');
+  });
+  it('дни: день, разорванный страницами «Показать ещё», остаётся одним', () => {
+    const first = item({ startedAt: new Date(2026, 9, 2, 18, 0).toISOString() });
+    const second = item({ id: '00000000-0000-4000-8000-000000000399', startedAt: new Date(2026, 9, 2, 9, 0).toISOString() });
+    expect(historyDays([first, second], now, 'ru', ru)).toEqual([{ key: expect.any(String), title: '2 октября', items: [first, second] }]);
+    expect(historyDays([], now, 'ru', ru)).toEqual([]);
+  });
+  it('фильтр — разделы, где есть задания, по порядку каталога; раздел из адреса не пропадает', () => {
+    const options = trainingOptions();
+    expect(historyFilters(options, undefined)).toEqual(['verbal', 'quant']);
+    expect(historyFilters(options, 'quant')).toEqual(['verbal', 'quant']);
+    const verbalOnly = { ...options, types: options.types.map((type) => type.section === 'quant' ? { ...type, topics: type.topics.map((topic) => ({ ...topic, available: { easy: 0, medium: 0, hard: 0 } })) } : type) };
+    expect(historyFilters(verbalOnly, undefined)).toEqual(['verbal']);
+    expect(historyFilters(verbalOnly, 'quant')).toEqual(['verbal', 'quant']);
+    expect(historyFilters(undefined, undefined)).toEqual([]);
+    expect(historyFilters(undefined, 'essay')).toEqual(['essay']);
   });
 });

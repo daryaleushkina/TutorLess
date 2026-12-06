@@ -1,9 +1,10 @@
-import type { LocalizedText } from '@greprep/api-client';
+import type { LocalizedText, TrainingRequest } from '@greprep/api-client';
 import type { StoredTraining } from './model';
 import { answerFormat } from './answerFormats';
 import { ChoiceRules } from './choiceRules';
 
 export interface TopicReview { topicId: string; title: LocalizedText; mistakes: number; positions: number[] }
+export interface TopicScore { topicId: string; title: LocalizedText; correct: number; total: number }
 
 export const TrainingRules = {
   repeatCount: (mistakes: number) => Math.min(10, Math.max(5, mistakes * 2)),
@@ -42,5 +43,31 @@ export const TrainingRules = {
     // Равные темы остаются в порядке вопросов, как в Android и общем договоре.
     const review = [...byTopic.values()].sort((a, b) => b.mistakes - a.mistakes).slice(0, 3);
     return { correct, total: training.session.items.length, unanswered, durationSeconds: this.durationSeconds(training), review };
+  },
+  /**
+   * Все темы тренировки со счётом «2 из 4» (G8): верных из всех вопросов темы. Сначала темы с бо́льшим числом
+   * неверных, равные — в порядке вопросов, как «Что повторить» в итоге.
+   */
+  topicScores(training: StoredTraining): TopicScore[] {
+    const topics = new Map<string, TopicScore>();
+    for (const item of training.session.items) {
+      const q = item.question;
+      const topic = topics.get(q.topicId) ?? { topicId: q.topicId, title: q.topicTitle, correct: 0, total: 0 };
+      topic.total++;
+      if (answerFormat(q)?.isCorrect(q, training.answers[String(item.position)])) topic.correct++;
+      topics.set(q.topicId, topic);
+    }
+    return [...topics.values()].sort((a, b) => (b.total - b.correct) - (a.total - a.correct));
+  },
+  /**
+   * «Повторить ошибки»: новая «Практика» по темам ошибок этой тренировки (итог R15 и тренировка из истории G8).
+   * Ошибок для повторения нет — undefined.
+   */
+  repeatRequest(training: StoredTraining): TrainingRequest | undefined {
+    const { review } = this.result(training);
+    if (!review.length) return undefined;
+    const { session } = training;
+    return { exam: session.exam ?? 'gre', section: session.section, questionTypes: session.questionTypes, mode: 'practice',
+      count: this.repeatCount(review.reduce((sum, topic) => sum + topic.mistakes, 0)), topicIds: review.map((topic) => topic.topicId) };
   },
 };

@@ -29,3 +29,25 @@ test('широкий сайт: экзамен аккаунта сверху, п�
     await expect.element(screen.getByRole('heading', { name: 'Профиль' })).toBeInTheDocument();
   } finally { await page.viewport(390, 844); }
 });
+
+// Решение Даши 06.12.2026: нажатие на уже выбранную вкладку возвращает к её началу, как в iOS, — у всех вкладок.
+test('нажатие на выбранную вкладку возвращает к её началу: конструктор → «Тренировка», вся история → «Прогресс»', async () => {
+  fakeServer({ ...signedIn, 'GET /api/history': () => json({ items: [], next: null }) });
+  const { screen, router } = await renderApp({ path: '/training/new?section=quant' });
+  const tabs = screen.getByRole('navigation', { name: 'Разделы' });
+  await expect.element(screen.getByRole('group', { name: 'Вопросов', exact: true })).toBeVisible();
+  await expect.element(tabs.getByRole('link', { name: 'Тренировка', exact: true })).toHaveAttribute('aria-current', 'page');
+  await tabs.getByRole('link', { name: 'Тренировка', exact: true }).click();
+  await expect.poll(() => router.state.location.href).toBe('/');
+  await router.navigate({ to: '/progress/history', search: { section: 'quant' } });
+  await expect.element(tabs.getByRole('link', { name: 'Прогресс' })).toHaveAttribute('aria-current', 'page');
+  await tabs.getByRole('link', { name: 'Прогресс' }).click();
+  await expect.poll(() => router.state.location.href).toBe('/progress');
+  // Другая вкладка по-прежнему открывает свой последний адрес.
+  await router.navigate({ to: '/words', search: { q: 'zor' } });
+  await tabs.getByRole('link', { name: 'Прогресс' }).click();
+  await tabs.getByRole('link', { name: 'Слова' }).click();
+  await expect.poll(() => router.state.location.href).toBe('/words?q=zor');
+  await tabs.getByRole('link', { name: 'Слова' }).click();
+  await expect.poll(() => router.state.location.href).toBe('/words');
+});

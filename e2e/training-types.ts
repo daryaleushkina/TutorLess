@@ -96,8 +96,12 @@ export async function newTypesSession(page: Page, [type, section]: typeof NEW_TY
   await expect(page.getByRole('heading', { name: `${correct} из ${session.items.length} верно`, exact: true })).toBeVisible();
   const result = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/api/trainings/${session.id}/finish`));
   sync = true; await page.context().setOffline(false);
-  expect(schemas.TrainingSummary.parse(await (await result).json()).correct).toBe(correct);
-  await expect.poll(() => delivered.size).toBe(session.items.length);
+  const summary = schemas.TrainingSummary.parse(await (await result).json());
+  expect(summary.correct).toBe(correct);
+  // Все ответы — на сервере: итог считает их сервер, а конец уходит только после очереди. Считать только запросы,
+  // прошедшие через page.route, нельзя: keepalive-запрос при перезагрузке может пройти мимо перехвата, и тогда сверка
+  // #50 при открытии видит ответ на сервере и не отправляет его снова.
+  expect(summary.unanswered).toBe(0);
   expect([...announced].sort()).toEqual(['answers', 'finish', 'home', 'start']);
 }
 

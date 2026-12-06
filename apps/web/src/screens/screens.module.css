@@ -27,7 +27,7 @@ li + li .setting::before, li.setting + li.setting::before { position: absolute; 
 .error svg { width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--color-wrong); flex: none; }
 @media (min-width: 900px) { .profileTitle { position: static; width: auto; height: auto; overflow: visible; clip-path: none; } }
 html[data-text-size='large'] .setting { flex-wrap: wrap; }
-html[data-text-size='large'] .segment { margin-left: auto; }
+html[data-text-size='large'] .setting > .segment { margin-left: auto; }
 
 /* Словарь: общий CSS разделов загружается до ленивого импорта JS по URL. */
 .wordsSearch { display: flex; align-items: center; gap: var(--space-10); min-height: calc(var(--space-48) + var(--space-4)); padding: 0 var(--space-16); border-radius: var(--radius-m); background: var(--color-surface); box-shadow: inset 0 0 0 var(--size-hairline) var(--color-line); color: var(--color-text-3); }
@@ -158,12 +158,72 @@ li + li .wordsRow { border-top: var(--size-hairline) solid var(--color-line); }
 .progressRow:focus-visible { outline-offset: calc(var(--space-2) * -2); }
 .progressHistory h2 { padding: var(--space-20) var(--space-20) var(--space-6); }
 .progressRow { position: relative; display: flex; align-items: center; gap: var(--space-12); min-height: var(--size-section-row); padding: var(--space-12) var(--space-16) var(--space-12) var(--space-20); color: var(--color-text); text-decoration: none; transition: transform var(--motion-duration-press) var(--motion-easing-out), background-color var(--motion-duration-press) var(--motion-easing-out); }
-.progressHistory li + li .progressRow::before { content: ''; position: absolute; top: 0; left: var(--space-20); right: 0; height: var(--size-hairline); background: var(--color-line); }
+.progressHistory li + li .progressRow::before, .historyList li + li .progressRow::before { content: ''; position: absolute; top: 0; left: var(--space-20); right: 0; height: var(--size-hairline); background: var(--color-line); }
 .progressRow > span:nth-child(2) { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .progressRow b { font: var(--font-section-name); letter-spacing: var(--tracking-section-name); overflow-wrap: anywhere; }
 .progressRow small { font: var(--font-caption); letter-spacing: var(--tracking-caption); color: var(--color-text-3); }
 .progressResult { flex: none; font: var(--font-section-stat); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .progressRow > svg { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--color-text-3); }
+/* «Вся история» — тихая ссылка под строками (макет G1 стиля B): текст без стрелки, касание не меньше 44. */
+.progressAll { align-self: flex-start; display: inline-flex; align-items: center; min-height: var(--size-tap-target); margin: 0 var(--space-8) var(--space-8); padding: 0 var(--space-12); border-radius: var(--radius-full); color: var(--color-text-2); font: var(--font-meta); font-weight: var(--font-weight-semibold); letter-spacing: var(--tracking-meta); text-decoration: none; }
+
+/* Вся история (G7): дни — подпись над карточкой со строками, как в макете; строки — те же, что на G1. */
+.history, .historyItem { padding-top: var(--space-10); }
+.historyFilter { align-self: flex-start; flex-wrap: wrap; max-width: 100%; }
+.historyFilter button { min-height: var(--size-tap-target); padding: 0 var(--space-16); transition: transform var(--motion-duration-press) var(--motion-easing-out), background-color var(--motion-duration-press) var(--motion-easing-out), color var(--motion-duration-press) var(--motion-easing-out); }
+.historyDay { display: flex; flex-direction: column; gap: var(--space-8); }
+.historyDay > h2 { font: var(--font-meta); font-weight: var(--font-weight-semibold); letter-spacing: var(--tracking-meta); color: var(--color-text-3); }
+.historyList { display: flex; flex-direction: column; border-radius: var(--radius-l); background: var(--color-surface); border: var(--size-hairline) solid var(--color-line); overflow: hidden; }
+.historyMore { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-8); }
+.historyMore p { font: var(--font-meta); color: var(--color-text-2); }
+.historySkeleton { display: flex; flex-direction: column; gap: calc(var(--space-24) - var(--space-2)); }
+.historySkeleton .progressRow > span:nth-child(2) { gap: var(--space-6); }
+.historySkDot { flex: none; width: var(--size-section-mark); height: var(--size-section-mark); }
+
+/* Тренировка из истории (G8): итог как R15 — крупная цифра цветом раздела, ход по вопросам, темы и одна томатная
+   кнопка; справа на широком экране — вопросы. Текст цветом раздела — только *-ink (AA). */
+.historyItem { display: flex; flex-direction: column; gap: var(--space-16); }
+.historyItemGrid { --section-ink: var(--color-text); display: flex; flex-direction: column; gap: var(--space-28); }
+.historyItemGrid[data-section='verbal'] { --section-ink: var(--color-verbal-ink); }
+.historyItemGrid[data-section='quant'] { --section-ink: var(--color-quant-ink); }
+.historyItemGrid[data-section='essay'] { --section-ink: var(--color-essay-ink); }
+.historyItemGrid[data-section='reading'] { --section-ink: var(--color-reading-ink); }
+.historyItemGrid[data-section='listening'] { --section-ink: var(--color-listening-ink); }
+.historyItemGrid[data-section='writing'] { --section-ink: var(--color-writing-ink); }
+.historyItemGrid[data-section='speaking'] { --section-ink: var(--color-speaking-ink); }
+.historyHead { display: flex; flex-direction: column; gap: var(--space-12); min-width: 0; }
+.historyHead > h1 { overflow-wrap: anywhere; }
+.historyMeta { display: flex; align-items: center; gap: var(--space-8); font: var(--font-meta); letter-spacing: var(--tracking-meta); color: var(--color-text-2); }
+.historyScore { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-4) var(--space-10); margin-top: var(--space-4); }
+.historyScore strong { font: var(--font-num-xl); letter-spacing: var(--tracking-num-xl); font-variant-numeric: tabular-nums; color: var(--section-ink); }
+.historyScore span { font: var(--font-lead); letter-spacing: var(--tracking-lead); color: var(--color-text-2); }
+.historyMarks { display: flex; flex-wrap: wrap; gap: var(--space-8); padding: 0; list-style: none; }
+.historyMarks li { display: grid; place-items: center; width: var(--space-28); height: var(--space-28); border-radius: var(--radius-full); box-shadow: inset 0 0 0 calc(var(--size-hairline) * 2) var(--color-text-3); }
+.historyMarks li[data-outcome='correct'] { box-shadow: none; background: var(--color-right-soft); color: var(--color-right); }
+.historyMarks li[data-outcome='wrong'] { box-shadow: none; background: var(--color-wrong-soft); color: var(--color-wrong); }
+.historyMarks svg { width: var(--space-16); height: var(--space-16); }
+.historyTopics { display: flex; flex-direction: column; gap: var(--space-10); margin-top: var(--space-8); padding: var(--space-16) var(--space-20); border-radius: var(--radius-l); background: var(--color-surface); border: var(--size-hairline) solid var(--color-line); }
+.historyTopics h2, .historyQuestions h2 { font: var(--font-h3); letter-spacing: var(--tracking-h3); }
+.historyTopics ul { display: flex; flex-direction: column; gap: var(--space-8); }
+.historyTopics li { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-12); font: var(--font-body); }
+.historyTopics li > span { min-width: 0; overflow-wrap: anywhere; }
+.historyTopics b { flex: none; font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.historyNote { font: var(--font-meta); letter-spacing: var(--tracking-meta); color: var(--color-text-2); }
+.historyRepeat { display: flex; flex-direction: column; gap: var(--space-10); margin-top: var(--space-4); }
+.historyAction { display: inline-flex; align-items: center; justify-content: center; min-height: var(--size-button); padding: 0 var(--space-24); border: 0; border-radius: var(--radius-full); background: var(--color-accent); color: var(--color-on-accent); font: var(--font-button); letter-spacing: var(--tracking-button); text-align: center; }
+.historyAction:disabled { background: var(--color-surface-2); color: var(--color-text-3); }
+.historyQuestions { display: flex; flex-direction: column; gap: var(--space-10); min-width: 0; }
+.historyQuestions ol { display: flex; flex-direction: column; padding: 0; list-style: none; border-radius: var(--radius-l); background: var(--color-surface); border: var(--size-hairline) solid var(--color-line); overflow: hidden; }
+.historyQuestion { position: relative; display: flex; align-items: center; gap: var(--space-12); min-height: calc(var(--space-48) + var(--space-4)); padding: var(--space-8) var(--space-16) var(--space-8) var(--space-20); color: var(--color-text); text-decoration: none; transition: transform var(--motion-duration-press) var(--motion-easing-out), background-color var(--motion-duration-press) var(--motion-easing-out); }
+.historyQuestion:focus-visible { outline-offset: calc(var(--space-2) * -2); }
+.historyQuestions li + li .historyQuestion::before { content: ''; position: absolute; top: 0; left: var(--space-20); right: 0; height: var(--size-hairline); background: var(--color-line); }
+.historyNumber { flex: none; min-width: var(--space-24); font: var(--font-meta); font-variant-numeric: tabular-nums; color: var(--color-text-3); }
+.historyOutcome { flex: none; display: grid; place-items: center; width: calc(var(--space-24) + var(--space-2)); height: calc(var(--space-24) + var(--space-2)); border-radius: var(--radius-full); background: var(--color-surface-2); color: var(--color-text-3); }
+.historyOutcome[data-outcome='correct'] { background: var(--color-right-soft); color: var(--color-right); }
+.historyOutcome[data-outcome='wrong'] { background: var(--color-wrong-soft); color: var(--color-wrong); }
+.historyOutcome svg { width: var(--space-14); height: var(--space-14); }
+.historyTopic { flex: 1; min-width: 0; font: var(--font-body); overflow-wrap: anywhere; }
+.historyQuestion > svg { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--color-text-3); }
 
 /* Скелет повторяет геометрию готовых карточек: подмена данными ничего не сдвигает. */
 .progressSk { display: block; border-radius: var(--radius-full); background: var(--color-surface-2); animation: progressPulse var(--motion-duration-pulse) ease-in-out infinite; }
@@ -177,15 +237,21 @@ li + li .wordsRow { border-top: var(--size-hairline) solid var(--color-line); }
 
 @media (hover: hover) and (pointer: fine) {
   .progressAction:hover { background: var(--color-surface-3); }
-  .progressRow:hover { background: var(--color-surface-2); }
+  .progressRow:hover, .historyQuestion:hover, .progressAll:hover { background: var(--color-surface-2); }
+  .historyFilter button[aria-pressed='false']:hover { color: var(--color-text); }
   .progressMonthButton:not([aria-disabled='true']):hover { background: var(--color-surface-2); }
 }
 @media (prefers-reduced-motion: reduce) {
   .progressSk, .progressMonth[aria-busy='true'] .progressDay { animation: none; }
-  .progressRow { transition: background-color var(--motion-duration-press) var(--motion-easing-out); }
+  .progressRow, .historyQuestion { transition: background-color var(--motion-duration-press) var(--motion-easing-out); }
+  .historyFilter button { transition: background-color var(--motion-duration-press) var(--motion-easing-out), color var(--motion-duration-press) var(--motion-easing-out); }
 }
 /* Широкий сайт: точность слева, «Слабее всего», календарь и история справа (макет G1). */
 @media (min-width: 900px) {
+  /* G8 на широком экране: итог слева, вопросы справа (макет G8); кнопка — по содержимому, не на всю колонку. */
+  .historyItemGrid { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr); gap: var(--space-40); align-items: start; max-width: var(--layout-session-max); }
+  .historyRepeat { align-items: flex-start; }
+  .history { max-width: var(--layout-content-max); }
   .progressGrid[data-two-columns] { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--space-20); align-items: start; max-width: var(--layout-session-max); }
   .progressTrend { --progress-plot-height: calc(var(--space-72) * 2); }
   .progressSkPlot { height: calc(var(--space-72) * 2); }

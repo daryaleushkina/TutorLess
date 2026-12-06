@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { TAB_ROOTS, TabHistory, tabForPath } from './tabHistory';
+import { TAB_ROOTS, TabHistory, tabForHref, tabForPath } from './tabHistory';
 
 test('начальные адреса и принадлежность маршрутов', () => {
   const history = new TabHistory();
@@ -23,4 +23,19 @@ test('каждая вкладка сохраняет полный адрес, п
   history.visit('/');
   expect(history.destination('train')).toBe('/');
   expect(new TabHistory().destination('words')).toBe('/words');
+});
+
+test('разбор и жалоба, открытые из тренировки истории (?history=…), — шаг «Прогресса», а не «Тренировки» (#52)', () => {
+  expect(tabForHref('/training/id/review/2?filter=all&history=all')).toBe('progress');
+  expect(tabForHref('/training/id/report/2?returnTo=review&history=verbal#form')).toBe('progress');
+  expect(tabForHref('/training/id/review/2?filter=all')).toBe('train');
+  expect(tabForHref('/progress/history?section=quant')).toBe('progress');
+  const history = new TabHistory();
+  history.visit('/training/new?section=quant');
+  history.visit('/progress/history/id?section=verbal');
+  history.visit('/training/id/review/1?filter=all&history=verbal');
+  expect(history.active).toBe('progress');
+  // «Тренировка» не возвращает в разбор: иначе все выходы из него вели бы снова в историю — петля.
+  expect(history.destination('train')).toBe('/training/new?section=quant');
+  expect(history.destination('progress')).toBe('/training/id/review/1?filter=all&history=verbal');
 });

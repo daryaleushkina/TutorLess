@@ -1,7 +1,7 @@
 // Каждый экран мини-аппа: вёрстка (ничего не наезжает на капсулу, не шире экрана, последнее видно, листается) и
 // эталонный снимок. Новый экран или состояние — новая строка здесь (AGENTS.md, «Тесты»).
 import { checkScreen, expect, miniAppUrl, navLink, signInitData, test } from '../fixtures';
-import { openProgress, progressMasks, progressNumbers, seedProgress } from '../progress';
+import { historyMasks, historyTrainingMasks, openHistory, openHistoryTraining, openProgress, progressMasks, progressNumbers, seedProgress } from '../progress';
 
 test('«Тренировка»', async ({ miniApp: page }) => {
   await expect(page.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.', { exact: true })).toBeVisible();
@@ -141,4 +141,13 @@ test('«Прогресс» G1 с данными', async ({ miniApp: page, me }) 
   await openProgress(page);
   await checkScreen(page, 'progress-data', { mask: progressMasks(page) });
   await progressNumbers(page);
+});
+
+test('«Вся история» G7 и тренировка из истории G8', async ({ miniApp: page, me }) => {
+  await seedProgress(me);
+  await openProgress(page);
+  await openHistory(page);
+  await checkScreen(page, 'progress-history', { mask: historyMasks(page) });
+  await openHistoryTraining(page);
+  await checkScreen(page, 'progress-history-item', { mask: historyTrainingMasks(page) });
 });

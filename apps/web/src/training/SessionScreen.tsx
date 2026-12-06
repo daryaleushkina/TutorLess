@@ -1,6 +1,5 @@
 import { sectionLang } from './sectionLang';
-import type { TrainingRequest } from '@greprep/api-client';
-import { isApiError } from '@greprep/api-client';
+import { onlineManager } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BackIcon, OfflineIcon, ChevronRightIcon } from '../components/icons';
@@ -13,7 +12,7 @@ import { useBackButton } from '../telegram/hooks';
 import { useOnline } from '../useOnline';
 import { TrainingActions } from './Action';
 import { TYPE_LABELS } from './builder';
-import { useStoredTraining, useTrainingStorage } from './hooks';
+import { useRepeatMistakes, useStoredTraining, useTrainingStorage } from './hooks';
 import type { StoredTraining } from './model';
 import { trainingRepository } from './repository';
 import { TrainingRules } from './rules';
@@ -41,6 +40,17 @@ export function SessionScreen() {
   const storage = useTrainingStorage();
   const ready = storage !== 'blocked' && storage !== 'unavailable' && !training.isPending && Boolean(training.data);
   useBackButton(shell === 'telegram' && !ready ? () => void navigate({ to: '/' }) : null);
+  // #50: копию на устройстве могли продолжить на другом — один раз при открытии с сетью ответы сервера сливаются с
+  // ней. Не в queryFn useStoredTraining: её перезапускает каждое изменение хранилища, и каждый ответ тянул бы всю
+  // сессию заново. Ждём готового хранилища: при холодном старте (перезагрузка, прямая ссылка, повторный запуск мини-аппа)
+  // экран открывается раньше, и сверка тогда ничего бы не нашла. Ref — один раз на тренировку, и в StrictMode тоже.
+  // Тренировки нет на устройстве или она закончена — сверка ничего не делает (load уже взял её с сервера).
+  const reconciled = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (storage !== 'ready' || reconciled.current === trainingId || !onlineManager.isOnline()) return;
+    reconciled.current = trainingId;
+    void trainingRepository.reconcile(trainingId);
+  }, [storage, trainingId]);
   if (storage !== 'blocked' && storage !== 'unavailable' && !training.isPending && training.data) {
     return <ActiveSession key={trainingId} incoming={training.data} />;
   }
@@ -192,13 +202,9 @@ function Summary({ training }: { training: StoredTraining }) {
   const { t, locale } = useI18n();
   const { shell } = useShell();
   const navigate = useNavigate();
-  const online = useOnline();
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string>();
-  const starting = useRef(false);
+  const repeat = useRepeatMistakes(training);
   const result = TrainingRules.result(training);
   const text = t.training;
-  const count = TrainingRules.repeatCount(result.review.reduce((sum, topic) => sum + topic.mistakes, 0));
   const time = TrainingRules.summaryMinutes(result.durationSeconds, training.session.mode === 'check' ? training.session.timeLimitSeconds : undefined);
   const duration = t.home.minutes(time.minutes).replaceAll(' ', '\u00a0');
   const section = <span lang={sectionLang(training.session.section)}>{t.sections[training.session.section]}</span>;
@@ -206,20 +212,12 @@ function Summary({ training }: { training: StoredTraining }) {
     ? <>{section}{' · '}{[...training.session.questionTypes.map((type) => TYPE_LABELS[type]), duration].join(' · ')}</>
     : <>{text.mode_check}{' · '}{section}{' · '}{text.summary_of_limit(duration, time.limitMinutes)}</>;
   const close = () => void navigate({ to: '/' });
-  const repeat = async () => {
-    if (starting.current || !online) return;
-    starting.current = true; setBusy(true); setProblem(undefined);
-    const request: TrainingRequest = { exam: training.session.exam ?? 'gre', section: training.session.section, questionTypes: training.session.questionTypes, count, mode: 'practice', topicIds: result.review.map((topic) => topic.topicId) };
-    try {
-      const trainingId = await trainingRepository.start(request);
-      await navigate({ to: '/training/$trainingId', params: { trainingId } });
-    } catch (error) { setProblem(isApiError(error) && error.kind === 'network' ? text.builder_start_offline : isApiError(error) && error.code === 'no_questions' ? text.builder_no_questions : text.builder_start_failed); }
-    finally { starting.current = false; setBusy(false); }
-  };
   return <FocusLayout training session footer={
     <SessionFooter>
-      {(problem || !online && result.review.length > 0) && <p role="status" className={styles.note}>{problem ?? text.builder_start_offline}</p>}
-      <div className={styles.summaryActions}><TrainingActions secondary={result.review.length > 0 ? { text: text.summary_done, disabled: busy, onClick: close } : undefined} primary={{ text: result.review.length ? text.summary_repeat(text.questionsCount(count)) : text.summary_done, disabled: busy || Boolean(result.review.length && !online), busy, onClick: result.review.length ? () => void repeat() : close }} /></div>
+      {repeat.note && <p role="status" className={styles.note}>{repeat.note}</p>}
+      <div className={styles.summaryActions}><TrainingActions secondary={repeat.request ? { text: text.summary_done, disabled: repeat.busy, onClick: close } : undefined} primary={repeat.request
+        ? { text: text.summary_repeat(text.questionsCount(repeat.request.count)), disabled: repeat.disabled, busy: repeat.busy, onClick: () => void repeat.start() }
+        : { text: text.summary_done, disabled: false, onClick: close }} /></div>
     </SessionFooter>
   }>
     <div className={`${styles.screen} ${styles.session} ${styles.summary}`} data-shell={shell} data-section={training.session.section}>

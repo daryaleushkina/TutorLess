@@ -14,7 +14,7 @@ test('«Тренировка» и настройки без нарушений',
 });
 
 import { startSession } from '../training';
-import { openProgress, seedProgress } from '../progress';
+import { openHistory, openHistoryTraining, openProgress, seedProgress } from '../progress';
 import { startCalculator, calculatorKeys } from '../calculator';
 test('R13: калькулятор и ошибка без нарушений', async ({ miniApp }) => {
   await startCalculator(miniApp); expect((await axe(miniApp).analyze()).violations).toEqual([]);
@@ -56,8 +56,12 @@ test('словарь и карточка без нарушений', async ({ mi
  expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
 });
 
-test('«Прогресс» с данными без нарушений', async ({ miniApp: page, me }) => {
+test('«Прогресс» с данными, вся история и тренировка из истории без нарушений', async ({ miniApp: page, me }) => {
   await seedProgress(me);
   await openProgress(page);
-  expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+  expect((await axe(page).analyze()).violations).toEqual([]);
+  await openHistory(page);
+  expect((await axe(page).analyze()).violations).toEqual([]);
+  await openHistoryTraining(page);
+  expect((await axe(page).analyze()).violations).toEqual([]);
 });

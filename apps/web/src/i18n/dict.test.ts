@@ -103,6 +103,8 @@ describe('все строки-функции отвечают текстом н�
     'progress.previousMonth': t.progress.previousMonth('ноябрь'), 'progress.nextMonth': t.progress.nextMonth('январь'),
     'progress.practiceDays': t.progress.practiceDays('1, 3'), 'progress.today': t.progress.today('14:20'),
     'progress.unfinished': t.progress.unfinished(4, 10), 'progress.result': t.progress.result(8, 10),
+    'progress.topicScore': t.progress.topicScore(2, 4),
+    'progress.repeatMistakes': t.progress.repeatMistakes(t.training.questionsCount(6)),
   });
   for (const locale of ['ru', 'en'] as const) it(locale, () => {
     const out = samples(dictionaries[locale]);
@@ -128,4 +130,13 @@ it('числа в конструкторе склоняются на обоих 
   expect(dictionaries.ru.training.topics_done_count(3, 4)).toBe('Готово · 3 темы из 4');
   expect(dictionaries.en.training.topics_available(1, false)).toBe('1 question available');
   expect(dictionaries.en.training.topics_done_count(1, 1)).toBe('Done · 1 of 1 topic');
+});
+
+it('история: счёт темы не разрывается, количество вопросов на кнопке — неразрывная группа', () => {
+  expect(dictionaries.ru.progress.topicScore(2, 4)).toBe('2\u00a0из\u00a04');
+  expect(dictionaries.en.progress.topicScore(2, 4)).toBe('2\u00a0of\u00a04');
+  expect(dictionaries.ru.progress.repeatMistakes(dictionaries.ru.training.questionsCount(6))).toBe('Повторить ошибки · 6\u00a0вопросов');
+  // Название раздела — отдельным элементом с lang="en" (G7), поэтому строка разделена вокруг него.
+  const empty = dictionaries.ru.progress.historyEmptySection;
+  expect(`${empty.before}Verbal${empty.after}`).toBe('Тренировок по\u00a0Verbal пока нет.');
 });
