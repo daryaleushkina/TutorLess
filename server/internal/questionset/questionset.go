@@ -76,7 +76,14 @@ func Validate(s Set) error {
 	}
 	sections := map[string]string{}
 	exams := map[string]string{}
+	// Неиспользуемые темы допустимы: пакет объявляет все темы раздела, а задания есть не у каждой.
 	for _, t := range s.Topics {
+		if t.ID == "" || t.Exam == "" || t.Title.Ru == "" || t.Title.En == "" {
+			return fmt.Errorf("topic %q: id, exam and both titles are required", t.ID)
+		}
+		if sec := training.Section(t.Section); sec != training.Verbal && sec != training.Quant {
+			return fmt.Errorf("topic %s: section %q", t.ID, t.Section)
+		}
 		if _, ok := exams[t.ID]; ok {
 			return fmt.Errorf("duplicate topic %s", t.ID)
 		}
@@ -152,25 +159,248 @@ func Validate(s Set) error {
 	return nil
 }
 
-// Apply записывает набор одной транзакцией и возвращает, сколько заданий добавлено или изменено (точный
-// повтор — 0). Новое задание получает status; у существующего обновляется содержимое. Снятое (retired) не
-// возвращается, черновик получает status, одобренное остаётся одобренным, пока его содержимое не изменилось:
-// изменённое получает status, и черновиком уходит на повторную проверку Даши (AGENTS.md, «Контент заданий»).
-// То же при импорте черновиком с изменённым общим текстом или рисунком: одобренные задания на нём — в draft.
+// Apply записывает пакет одной транзакцией и возвращает, сколько заданий добавлено или изменено (точный
+// повтор — 0). Ошибка проверки или записи оставляет базу как была. Правила — от того, что видят люди:
+// ListTrainingItems показывает задание, текст, рисунок и тему по живым строкам без учёта статуса, поэтому
+// правка на месте видна и в начатых, и в прошлых тренировках.
+//
+//   - status draft (бой): ничего видимого людям не меняется. Новое — черновиком, черновики обновляются;
+//     изменённое одобренное или снятое задание, изменённый текст или рисунок под таким заданием,
+//     переименованная или передвинутая тема с такими заданиями — отказ всего пакета.
+//   - status approved (стенд, или бой после проверки Даши на стенде): черновики пакета становятся
+//     одобренными, содержимое обновляется; текст или рисунок под одобренным или снятым заданием не из этого
+//     пакета — отказ: его с новым материалом никто не проверял.
+//   - В обоих режимах задание из тренировок и материалы под ним не меняются никогда: ответы проверены по
+//     прежнему ключу. Исправление — новым заданием с новым id, старое снимается (RetireByID).
+//   - Статус только повышается из draft в approved: approved и retired остаются. Тема не меняет раздел и экзамен.
 func Apply(ctx context.Context, pool *pgxpool.Pool, s Set, status string) (int64, error) {
-	return write(ctx, pool, s, status, false)
+	if status != "draft" && status != "approved" {
+		return 0, errors.New("status must be draft or approved")
+	}
+	// Проверка и здесь, а не только в Parse: набор, собранный в коде, тоже не пройдёт в базу непроверенным.
+	if err := Validate(s); err != nil {
+		return 0, err
+	}
+	var changed int64
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		im := importer{q: db.New(tx), status: status, pack: map[uuid.UUID]bool{}}
+		for _, item := range s.Questions {
+			im.pack[item.ID] = true
+		}
+		for _, t := range s.Topics {
+			if err := im.topic(ctx, t); err != nil {
+				return err
+			}
+		}
+		for _, p := range s.Passages {
+			if err := im.passage(ctx, p); err != nil {
+				return err
+			}
+		}
+		for _, f := range s.Figures {
+			if err := im.figure(ctx, f); err != nil {
+				return err
+			}
+		}
+		for _, item := range s.Questions {
+			n, err := im.question(ctx, item)
+			if err != nil {
+				return err
+			}
+			changed += n
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("import question set: %w", err)
+	}
+	return changed, nil
 }
 
-// Overwrite — то же, но каждое задание набора получает ровно status, в том числе снятое. Только для набора
-// разработки: так seed-dev возвращает задания, снятые командой retire-dev-seed.
+// importer — одна транзакция Apply: какой статус у импорта и какие задания есть в пакете.
+type importer struct {
+	q      *db.Queries
+	status string
+	pack   map[uuid.UUID]bool
+}
+
+// againOnStage — что делать с правкой, которую нельзя загрузить черновиком.
+const againOnStage = "review the pack on stage and import it with --status approved"
+
+func (im importer) topic(ctx context.Context, t Topic) error {
+	cur, err := im.q.GetTopic(ctx, t.ID)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return fmt.Errorf("read topic %s: %w", t.ID, err)
+	case cur.ExamID != t.Exam || cur.Section != t.Section:
+		// Тема с заданиями в другом разделе собрала бы в конструкторе задания не своего раздела.
+		return fmt.Errorf("topic %s is in %s %s, the pack puts it in %s %s: a topic never changes its section", t.ID, cur.ExamID, cur.Section, t.Exam, t.Section)
+	case cur.TitleRu == t.Title.Ru && cur.TitleEn == t.Title.En && cur.Position == t.Position:
+		return nil
+	case im.status == "draft":
+		shown, err := im.q.TopicHasShownQuestions(ctx, t.ID)
+		if err != nil {
+			return fmt.Errorf("read questions of topic %s: %w", t.ID, err)
+		}
+		if shown {
+			return fmt.Errorf("topic %s title or position changed, but people see its questions: %s", t.ID, againOnStage)
+		}
+	}
+	err = im.q.UpsertTopic(ctx, db.UpsertTopicParams{
+		ID: t.ID, ExamID: t.Exam, Section: t.Section, TitleRu: t.Title.Ru, TitleEn: t.Title.En, Position: t.Position,
+	})
+	if err != nil {
+		return fmt.Errorf("write topic %s: %w", t.ID, err)
+	}
+	return nil
+}
+
+func (im importer) passage(ctx context.Context, p training.Passage) error {
+	body, err := json.Marshal(p)
+	if err != nil {
+		return fmt.Errorf("encode passage %s: %w", p.ID, err)
+	}
+	n, err := im.q.UpdatePassageIfChanged(ctx, db.UpdatePassageIfChangedParams{ID: p.ID, Body: body})
+	if err != nil {
+		return fmt.Errorf("update passage %s: %w", p.ID, err)
+	}
+	if n > 0 {
+		if err := im.edited(ctx, "passage", p.ID, db.MaterialQuestionsParams{PassageID: &p.ID}); err != nil {
+			return err
+		}
+	}
+	if err := im.q.InsertPassageIfMissing(ctx, db.InsertPassageIfMissingParams{ID: p.ID, Body: body}); err != nil {
+		return fmt.Errorf("insert passage %s: %w", p.ID, err)
+	}
+	return nil
+}
+
+func (im importer) figure(ctx context.Context, f training.Figure) error {
+	body, err := json.Marshal(f)
+	if err != nil {
+		return fmt.Errorf("encode figure %s: %w", f.ID, err)
+	}
+	n, err := im.q.UpdateFigureIfChanged(ctx, db.UpdateFigureIfChangedParams{ID: f.ID, Body: body})
+	if err != nil {
+		return fmt.Errorf("update figure %s: %w", f.ID, err)
+	}
+	if n > 0 {
+		if err := im.edited(ctx, "figure", f.ID, db.MaterialQuestionsParams{FigureID: &f.ID}); err != nil {
+			return err
+		}
+	}
+	if err := im.q.InsertFigureIfMissing(ctx, db.InsertFigureIfMissingParams{ID: f.ID, Body: body}); err != nil {
+		return fmt.Errorf("insert figure %s: %w", f.ID, err)
+	}
+	return nil
+}
+
+// edited решает, можно ли оставить правку общего текста или рисунка: отказ откатит её вместе со всем пакетом.
+func (im importer) edited(ctx context.Context, kind, id string, on db.MaterialQuestionsParams) error {
+	rows, err := im.q.MaterialQuestions(ctx, on)
+	if err != nil {
+		return fmt.Errorf("read questions on %s %s: %w", kind, id, err)
+	}
+	for _, r := range rows {
+		switch {
+		case r.Used:
+			return fmt.Errorf("%s %s changed, but question %s on it is already used in trainings: give the corrected %s a new id and retire the questions on the old one", kind, id, r.ID, kind)
+		case r.Status == "draft":
+		case im.status == "draft":
+			return fmt.Errorf("%s %s changed, but %s question %s uses it: %s", kind, id, r.Status, r.ID, againOnStage)
+		case !im.pack[r.ID]:
+			return fmt.Errorf("%s %s changed, but %s question %s on it is not in this pack: nobody reviewed it with the new %s", kind, id, r.Status, r.ID, kind)
+		}
+	}
+	return nil
+}
+
+func (im importer) question(ctx context.Context, item Question) (int64, error) {
+	row, err := questionRow(item, im.status)
+	if err != nil {
+		return 0, err
+	}
+	state, err := im.q.QuestionImportState(ctx, db.QuestionImportStateParams{
+		ID: row.ID, QuestionType: row.QuestionType, TopicID: row.TopicID, Difficulty: row.Difficulty, Body: row.Body,
+		Answer: row.Answer, Explanation: row.Explanation, NumericAnswer: row.NumericAnswer, PassageID: row.PassageID, FigureID: row.FigureID,
+	})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return 0, fmt.Errorf("read question %s: %w", item.ID, err)
+	case !state.Changed:
+	case state.Used:
+		return 0, fmt.Errorf("question %s is already used in trainings: give the corrected version a new id and retire the old one", item.ID)
+	case state.Status != "draft" && im.status == "draft":
+		return 0, fmt.Errorf("question %s is %s and its content changed: %s", item.ID, state.Status, againOnStage)
+	}
+	n, err := im.q.ImportQuestion(ctx, db.ImportQuestionParams(row))
+	if err != nil {
+		return 0, fmt.Errorf("import question %s: %w", item.ID, err)
+	}
+	return n, nil
+}
+
+// Overwrite записывает набор разработки: каждое задание получает ровно status, в том числе снятое, а темы,
+// тексты и рисунки — содержимое из файла. Так seed-dev возвращает задания, снятые retire-dev-seed. Для
+// пакетов из репозитория контента — только Apply.
 func Overwrite(ctx context.Context, pool *pgxpool.Pool, s Set, status string) error {
-	_, err := write(ctx, pool, s, status, true)
-	return err
+	if status != "draft" && status != "approved" {
+		return errors.New("status must be draft or approved")
+	}
+	if err := Validate(s); err != nil {
+		return err
+	}
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		q := db.New(tx)
+		for _, t := range s.Topics {
+			err := q.UpsertTopic(ctx, db.UpsertTopicParams{
+				ID: t.ID, ExamID: t.Exam, Section: t.Section, TitleRu: t.Title.Ru, TitleEn: t.Title.En, Position: t.Position,
+			})
+			if err != nil {
+				return fmt.Errorf("upsert topic %s: %w", t.ID, err)
+			}
+		}
+		for _, p := range s.Passages {
+			body, err := json.Marshal(p)
+			if err != nil {
+				return fmt.Errorf("encode passage %s: %w", p.ID, err)
+			}
+			if err := q.UpsertPassage(ctx, db.UpsertPassageParams{ID: p.ID, Body: body}); err != nil {
+				return fmt.Errorf("upsert passage %s: %w", p.ID, err)
+			}
+		}
+		for _, f := range s.Figures {
+			body, err := json.Marshal(f)
+			if err != nil {
+				return fmt.Errorf("encode figure %s: %w", f.ID, err)
+			}
+			if err := q.UpsertFigure(ctx, db.UpsertFigureParams{ID: f.ID, Body: body}); err != nil {
+				return fmt.Errorf("upsert figure %s: %w", f.ID, err)
+			}
+		}
+		for _, item := range s.Questions {
+			row, err := questionRow(item, status)
+			if err != nil {
+				return err
+			}
+			if err := q.UpsertQuestion(ctx, row); err != nil {
+				return fmt.Errorf("upsert question %s: %w", item.ID, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("write question set: %w", err)
+	}
+	return nil
 }
 
-// Retire снимает задания набора с показа (статус retired) и возвращает, сколько заданий снято сейчас. Темы,
-// тексты и рисунки остаются: конструктор показывает только темы с одобренными заданиями, а прошлые тренировки
-// и жалобы ссылаются на задания.
+// Retire снимает задания набора с показа (статус retired) и возвращает, сколько заданий снято сейчас; заданий
+// набора, которых нет в базе, не замечает (retire-dev-seed там, где набора разработки нет). Темы, тексты и
+// рисунки остаются: конструктор показывает только темы с одобренными заданиями, а прошлые тренировки и жалобы
+// ссылаются на задания.
 func Retire(ctx context.Context, pool *pgxpool.Pool, s Set) (int64, error) {
 	ids := make([]uuid.UUID, 0, len(s.Questions))
 	for _, q := range s.Questions {
@@ -183,105 +413,66 @@ func Retire(ctx context.Context, pool *pgxpool.Pool, s Set) (int64, error) {
 	return n, nil
 }
 
-func write(ctx context.Context, pool *pgxpool.Pool, s Set, status string, overwrite bool) (int64, error) {
-	if status != "draft" && status != "approved" {
-		return 0, errors.New("status must be draft or approved")
+// RetireByID снимает с показа названные задания (greprep retire-questions): так уходит старая версия
+// исправленного задания. Неизвестный id — ошибка без изменений; уже снятое — не изменение.
+func RetireByID(ctx context.Context, pool *pgxpool.Pool, ids []uuid.UUID) (int64, error) {
+	if len(ids) == 0 {
+		return 0, errors.New("no questions to retire")
 	}
-	// Проверка и здесь, а не только в Parse: набор, собранный в коде, тоже не пройдёт в базу непроверенным.
-	if err := Validate(s); err != nil {
-		return 0, err
-	}
-	var changed int64
+	var n int64
 	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		q := db.New(tx)
-		for _, t := range s.Topics {
-			err := q.UpsertTopic(ctx, db.UpsertTopicParams{
-				ID: t.ID, ExamID: t.Exam, Section: t.Section, TitleRu: t.Title.Ru, TitleEn: t.Title.En, Position: t.Position,
-			})
-			if err != nil {
-				return fmt.Errorf("upsert topic %s: %w", t.ID, err)
-			}
+		missing, err := q.MissingQuestions(ctx, ids)
+		if err != nil {
+			return fmt.Errorf("find questions: %w", err)
 		}
-		// Изменённые общие тексты и рисунки: при импорте черновиком одобренные задания на них снова ждут
-		// проверки Даши, как и задания с изменённым содержимым.
-		editedPassages, editedFigures := []string{}, []string{}
-		for _, p := range s.Passages {
-			body, err := json.Marshal(p)
-			if err != nil {
-				return fmt.Errorf("encode passage %s: %w", p.ID, err)
-			}
-			if overwrite {
-				if err := q.UpsertPassage(ctx, db.UpsertPassageParams{ID: p.ID, Body: body}); err != nil {
-					return fmt.Errorf("upsert passage %s: %w", p.ID, err)
-				}
-				continue
-			}
-			n, err := q.UpdatePassageIfChanged(ctx, db.UpdatePassageIfChangedParams{ID: p.ID, Body: body})
-			if err != nil {
-				return fmt.Errorf("update passage %s: %w", p.ID, err)
-			}
-			if n > 0 {
-				editedPassages = append(editedPassages, p.ID)
-			}
-			if err := q.InsertPassageIfMissing(ctx, db.InsertPassageIfMissingParams{ID: p.ID, Body: body}); err != nil {
-				return fmt.Errorf("insert passage %s: %w", p.ID, err)
-			}
+		if len(missing) > 0 {
+			return fmt.Errorf("unknown questions: %v", missing)
 		}
-		for _, f := range s.Figures {
-			body, err := json.Marshal(f)
-			if err != nil {
-				return fmt.Errorf("encode figure %s: %w", f.ID, err)
-			}
-			if overwrite {
-				if err := q.UpsertFigure(ctx, db.UpsertFigureParams{ID: f.ID, Body: body}); err != nil {
-					return fmt.Errorf("upsert figure %s: %w", f.ID, err)
-				}
-				continue
-			}
-			n, err := q.UpdateFigureIfChanged(ctx, db.UpdateFigureIfChangedParams{ID: f.ID, Body: body})
-			if err != nil {
-				return fmt.Errorf("update figure %s: %w", f.ID, err)
-			}
-			if n > 0 {
-				editedFigures = append(editedFigures, f.ID)
-			}
-			if err := q.InsertFigureIfMissing(ctx, db.InsertFigureIfMissingParams{ID: f.ID, Body: body}); err != nil {
-				return fmt.Errorf("insert figure %s: %w", f.ID, err)
-			}
-		}
-		for _, item := range s.Questions {
-			row, err := questionRow(item, status)
-			if err != nil {
-				return err
-			}
-			if overwrite {
-				if err := q.UpsertQuestion(ctx, row); err != nil {
-					return fmt.Errorf("upsert question %s: %w", item.ID, err)
-				}
-				changed++
-				continue
-			}
-			n, err := q.ImportQuestion(ctx, db.ImportQuestionParams(row))
-			if err != nil {
-				return fmt.Errorf("import question %s: %w", item.ID, err)
-			}
-			changed += n
-		}
-		if status == "draft" && len(editedPassages)+len(editedFigures) > 0 {
-			n, err := q.DemoteApprovedByMaterials(ctx, db.DemoteApprovedByMaterialsParams{
-				PassageIds: editedPassages, FigureIds: editedFigures,
-			})
-			if err != nil {
-				return fmt.Errorf("return questions on edited materials to draft: %w", err)
-			}
-			changed += n
+		n, err = q.RetireQuestions(ctx, ids)
+		if err != nil {
+			return fmt.Errorf("retire questions: %w", err)
 		}
 		return nil
 	})
 	if err != nil {
-		return 0, fmt.Errorf("write question set: %w", err)
+		return 0, fmt.Errorf("retire questions by id: %w", err)
 	}
-	return changed, nil
+	return n, nil
+}
+
+// SharedIDs — id тем, текстов, рисунков и заданий, которые есть в обоих наборах. Пакет не должен делить id с
+// набором разработки: seed-dev на стенде переписал бы материалы пакета своими.
+func SharedIDs(a, b Set) []string {
+	inB := map[string]bool{}
+	for _, k := range keys(b) {
+		inB[k] = true
+	}
+	var shared []string
+	for _, k := range keys(a) {
+		if inB[k] {
+			shared = append(shared, k)
+		}
+	}
+	return shared
+}
+
+// keys — все id набора с видом: у темы и текста id могут совпасть, и это не пересечение.
+func keys(s Set) []string {
+	out := make([]string, 0, len(s.Topics)+len(s.Passages)+len(s.Figures)+len(s.Questions))
+	for _, t := range s.Topics {
+		out = append(out, "topic "+t.ID)
+	}
+	for _, p := range s.Passages {
+		out = append(out, "passage "+p.ID)
+	}
+	for _, f := range s.Figures {
+		out = append(out, "figure "+f.ID)
+	}
+	for _, q := range s.Questions {
+		out = append(out, "question "+q.ID.String())
+	}
+	return out
 }
 
 func questionRow(item Question, status string) (db.UpsertQuestionParams, error) {

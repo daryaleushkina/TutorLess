@@ -135,27 +135,6 @@ func (q *Queries) CreateTrainingItems(ctx context.Context, arg CreateTrainingIte
 	return err
 }
 
-const demoteApprovedByMaterials = `-- name: DemoteApprovedByMaterials :execrows
-UPDATE questions SET status = 'draft', updated_at = now()
-WHERE status = 'approved'
-  AND (passage_id = ANY ($1::text[]) OR figure_id = ANY ($2::text[]))
-`
-
-type DemoteApprovedByMaterialsParams struct {
-	PassageIds []string
-	FigureIds  []string
-}
-
-// Изменился общий текст или рисунок — одобренные задания на нём, в том числе из прежних пакетов, снова ждут
-// проверки Даши: человек увидел бы непроверенный материал (AGENTS.md, «Контент заданий»).
-func (q *Queries) DemoteApprovedByMaterials(ctx context.Context, arg DemoteApprovedByMaterialsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, demoteApprovedByMaterials, arg.PassageIds, arg.FigureIds)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const finishTraining = `-- name: FinishTraining :exec
 UPDATE trainings SET finished_at = $2, timed_out = $3 WHERE id = $1 AND finished_at IS NULL
 `
@@ -236,6 +215,24 @@ func (q *Queries) GetQuestionReport(ctx context.Context, arg GetQuestionReportPa
 	return i, err
 }
 
+const getTopic = `-- name: GetTopic :one
+SELECT id, section, title_ru, title_en, position, exam_id FROM topics WHERE id = $1
+`
+
+func (q *Queries) GetTopic(ctx context.Context, id string) (Topic, error) {
+	row := q.db.QueryRow(ctx, getTopic, id)
+	var i Topic
+	err := row.Scan(
+		&i.ID,
+		&i.Section,
+		&i.TitleRu,
+		&i.TitleEn,
+		&i.Position,
+		&i.ExamID,
+	)
+	return i, err
+}
+
 const getTopicSection = `-- name: GetTopicSection :one
 SELECT section FROM topics WHERE id = $1
 `
@@ -283,17 +280,7 @@ ON CONFLICT (id) DO UPDATE SET question_type = excluded.question_type, topic_id 
   difficulty = excluded.difficulty, body = excluded.body, answer = excluded.answer,
   explanation = excluded.explanation, numeric_answer = excluded.numeric_answer,
   passage_id = excluded.passage_id, figure_id = excluded.figure_id,
-  -- Одобренное с новым содержимым получает статус импорта: черновиком — снова на проверку Даши, ведь она
-  -- одобряла прежний текст (AGENTS.md, «Контент заданий»); на стенде (approved) остаётся одобренным.
-  status = CASE
-    WHEN questions.status = 'retired' THEN 'retired'
-    WHEN questions.status = 'draft' THEN excluded.status
-    WHEN (questions.question_type, questions.topic_id, questions.difficulty, questions.body, questions.answer,
-        questions.explanation, questions.numeric_answer, questions.passage_id, questions.figure_id)
-      IS DISTINCT FROM (excluded.question_type, excluded.topic_id, excluded.difficulty, excluded.body, excluded.answer,
-        excluded.explanation, excluded.numeric_answer, excluded.passage_id, excluded.figure_id) THEN excluded.status
-    ELSE questions.status
-  END,
+  status = CASE WHEN questions.status = 'draft' THEN excluded.status ELSE questions.status END,
   updated_at = now()
 WHERE (questions.question_type, questions.topic_id, questions.difficulty, questions.body, questions.answer,
     questions.explanation, questions.numeric_answer, questions.passage_id, questions.figure_id)
@@ -316,9 +303,10 @@ type ImportQuestionParams struct {
 	FigureID      *string
 }
 
-// Пакет заданий из приватного репозитория контента (greprep import-questions). Содержимое обновляется; снятое
-// (retired) не возвращается, черновик принимает статус импорта, одобренное остаётся одобренным, пока его
-// содержимое не изменилось. Точный повтор строку не трогает (0 строк, updated_at прежний).
+// Пакет заданий из приватного репозитория контента (greprep import-questions). Что можно менять, решает
+// questionset.Apply до записи (черновой импорт не трогает видимое людям, использованное в тренировках не
+// меняется никогда); здесь статус только повышается из draft, approved и retired остаются. Точный повтор
+// строку не трогает (0 строк, updated_at прежний).
 func (q *Queries) ImportQuestion(ctx context.Context, arg ImportQuestionParams) (int64, error) {
 	result, err := q.db.Exec(ctx, importQuestion,
 		arg.ID,
@@ -509,6 +497,72 @@ func (q *Queries) LockTraining(ctx context.Context, arg LockTrainingParams) (Tra
 	return i, err
 }
 
+const materialQuestions = `-- name: MaterialQuestions :many
+SELECT q.id, q.status, EXISTS (SELECT 1 FROM training_items i WHERE i.question_id = q.id) AS used
+FROM questions q
+WHERE q.passage_id = $1::text OR q.figure_id = $2::text
+ORDER BY q.id
+`
+
+type MaterialQuestionsParams struct {
+	PassageID *string
+	FigureID  *string
+}
+
+type MaterialQuestionsRow struct {
+	ID     uuid.UUID
+	Status string
+	Used   bool
+}
+
+// Задания на общем тексте или рисунке — чтобы решить, можно ли его править (questionset.Apply).
+func (q *Queries) MaterialQuestions(ctx context.Context, arg MaterialQuestionsParams) ([]MaterialQuestionsRow, error) {
+	rows, err := q.db.Query(ctx, materialQuestions, arg.PassageID, arg.FigureID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MaterialQuestionsRow{}
+	for rows.Next() {
+		var i MaterialQuestionsRow
+		if err := rows.Scan(&i.ID, &i.Status, &i.Used); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const missingQuestions = `-- name: MissingQuestions :many
+SELECT u.id::uuid AS id FROM unnest($1::uuid[]) AS u(id)
+WHERE NOT EXISTS (SELECT 1 FROM questions q WHERE q.id = u.id)
+ORDER BY u.id
+`
+
+// id, которых нет в базе: retire-questions с опечаткой — ошибка, а не тихий ноль.
+func (q *Queries) MissingQuestions(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, missingQuestions, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pickQuestions = `-- name: PickQuestions :many
 WITH seen AS (
   SELECT DISTINCT i.question_id
@@ -586,6 +640,55 @@ func (q *Queries) PickQuestions(ctx context.Context, arg PickQuestionsParams) ([
 	return items, nil
 }
 
+const questionImportState = `-- name: QuestionImportState :one
+SELECT status,
+  (question_type, topic_id, difficulty, body, answer, explanation, numeric_answer, passage_id, figure_id)
+    IS DISTINCT FROM ($1::text, $2::text, $3::text,
+      $4::jsonb, $5::text[], $6::jsonb, $7::jsonb,
+      $8::text, $9::text) AS changed,
+  EXISTS (SELECT 1 FROM training_items i WHERE i.question_id = questions.id) AS used
+FROM questions WHERE id = $10
+`
+
+type QuestionImportStateParams struct {
+	QuestionType  string
+	TopicID       string
+	Difficulty    string
+	Body          []byte
+	Answer        []string
+	Explanation   []byte
+	NumericAnswer []byte
+	PassageID     *string
+	FigureID      *string
+	ID            uuid.UUID
+}
+
+type QuestionImportStateRow struct {
+	Status  string
+	Changed bool
+	Used    bool
+}
+
+// Задание пакета в базе: статус, изменилось ли содержимое и было ли оно в тренировках (тогда его ответы
+// проверены по этому ключу, а прошлые тренировки показывают этот текст). Нет строки — задание новое.
+func (q *Queries) QuestionImportState(ctx context.Context, arg QuestionImportStateParams) (QuestionImportStateRow, error) {
+	row := q.db.QueryRow(ctx, questionImportState,
+		arg.QuestionType,
+		arg.TopicID,
+		arg.Difficulty,
+		arg.Body,
+		arg.Answer,
+		arg.Explanation,
+		arg.NumericAnswer,
+		arg.PassageID,
+		arg.FigureID,
+		arg.ID,
+	)
+	var i QuestionImportStateRow
+	err := row.Scan(&i.Status, &i.Changed, &i.Used)
+	return i, err
+}
+
 const questionReportable = `-- name: QuestionReportable :one
 SELECT EXISTS (
   SELECT 1 FROM questions q
@@ -616,7 +719,7 @@ UPDATE questions SET status = 'retired', updated_at = now()
 WHERE id = ANY ($1::uuid[]) AND status <> 'retired'
 `
 
-// Снять задания с показа (greprep retire-dev-seed). Удалять нельзя — на задания ссылаются ответы.
+// Снять задания с показа (greprep retire-dev-seed, retire-questions). Удалять нельзя — на задания ссылаются ответы.
 func (q *Queries) RetireQuestions(ctx context.Context, ids []uuid.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, retireQuestions, ids)
 	if err != nil {
@@ -674,6 +777,19 @@ func (q *Queries) SaveTrainingAnswer(ctx context.Context, arg SaveTrainingAnswer
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const topicHasShownQuestions = `-- name: TopicHasShownQuestions :one
+SELECT EXISTS (SELECT 1 FROM questions WHERE topic_id = $1 AND status <> 'draft')
+`
+
+// Есть ли у темы задания, которые люди видят или видели (не черновики): тогда её название и место — уже не
+// черновик.
+func (q *Queries) TopicHasShownQuestions(ctx context.Context, topicID string) (bool, error) {
+	row := q.db.QueryRow(ctx, topicHasShownQuestions, topicID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const trainingHasQuestion = `-- name: TrainingHasQuestion :one
@@ -742,8 +858,8 @@ type UpdatePassageIfChangedParams struct {
 	Body []byte
 }
 
-// Пакет заданий: текст и рисунок обновляются, только если изменились, и запрос говорит об этом — правка
-// материала возвращает одобренные задания на нём на проверку (DemoteApprovedByMaterials).
+// Пакет заданий: текст и рисунок обновляются, только если изменились, и запрос говорит об этом — правку
+// проверяет questionset.Apply (MaterialQuestions) в той же транзакции.
 func (q *Queries) UpdatePassageIfChanged(ctx context.Context, arg UpdatePassageIfChangedParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updatePassageIfChanged, arg.ID, arg.Body)
 	if err != nil {

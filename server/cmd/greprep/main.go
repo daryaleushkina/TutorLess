@@ -4,9 +4,10 @@
 //	greprep migrate up        — применить новые миграции (выкладка делает это до переключения сборки)
 //	greprep migrate status    — какие миграции применены
 //	greprep import-words      — импорт приватного CSV словаря (--exam, --file, --limit, --status)
-//	greprep import-questions  — импорт пакета заданий JSON из приватного репозитория контента (--file, --status)
+//	greprep import-questions  — импорт пакета заданий JSON из приватного репозитория контента (--file, --status, --confirm-reviewed)
 //	greprep seed-dev          — набор заданий для разработки (локально и на стенде; в бою запрещено)
 //	greprep retire-dev-seed   — снять набор для разработки с показа; вернуть — seed-dev
+//	greprep retire-questions  — снять с показа названные задания (старую версию исправленного)
 //
 // Настройки — переменные окружения (server/.env.example).
 package main
@@ -23,9 +24,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -53,7 +56,7 @@ func main() {
 
 func run(ctx context.Context, log *slog.Logger, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: greprep serve | migrate up | migrate status | seed-dev | retire-dev-seed | import-words --exam gre --file <csv> --limit 1000 [--status draft|approved] | import-questions --file <json|-> [--status draft|approved]")
+		return errors.New("usage: greprep serve | migrate up | migrate status | seed-dev | retire-dev-seed | import-words --exam gre --file <csv> --limit 1000 [--status draft|approved] | import-questions --file <json|-> [--status draft|approved [--confirm-reviewed]] | retire-questions <uuid> [<uuid> ...]")
 	}
 	cfg, err := config.Load()
 	if err != nil {
@@ -74,6 +77,8 @@ func run(ctx context.Context, log *slog.Logger, args []string) error {
 		return seedDev(ctx, log, cfg)
 	case args[0] == "retire-dev-seed" && len(args) == 1:
 		return retireDevSeed(ctx, log, cfg)
+	case args[0] == "retire-questions":
+		return retireQuestions(ctx, log, cfg, args[1:])
 	default:
 		return fmt.Errorf("unknown command %q", args)
 	}
@@ -118,19 +123,25 @@ func importWords(ctx context.Context, log *slog.Logger, cfg config.Config, args 
 }
 
 // importQuestions разрешён в бою, как import-words: пакет заданий приходит файлом из приватного репозитория
-// контента, мимо бинарника и публичного git. По умолчанию — черновики: людям задание не видно, пока его не
-// одобрит Даша; approved — для стенда, где она решает задания в приложении (решение Даши 07.12.2026).
+// контента, мимо бинарника и публичного git. По умолчанию — черновики: новое людям не видно, пока его не
+// одобрит Даша, а видимое людям черновой импорт не меняет (questionset.Apply); approved — для стенда, где она
+// решает задания в приложении (решение Даши 07.12.2026). В бой одобренным идёт только пакет, который она
+// проверила на стенде, — поэтому там approved требует явного --confirm-reviewed.
 // «--file -» читает пакет из stdin: так он идёт на сервер через ssh и не остаётся на его диске.
 func importQuestions(ctx context.Context, log *slog.Logger, cfg config.Config, args []string, stdin io.Reader) error {
 	flags := flag.NewFlagSet("import-questions", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	file := flags.String("file", "", "JSON path or - for stdin")
 	status := flags.String("status", "draft", "draft or approved")
+	reviewed := flags.Bool("confirm-reviewed", false, "the pack was reviewed on stage")
 	if err := flags.Parse(args); err != nil {
 		return fmt.Errorf("import-questions arguments: %w", err)
 	}
-	if flags.NArg() != 0 || *file == "" || (*status != "draft" && *status != "approved") {
-		return errors.New("usage: import-questions --file <json|-> [--status draft|approved]")
+	if flags.NArg() != 0 || *file == "" || (*status != "draft" && *status != "approved") || (*reviewed && *status != "approved") {
+		return errors.New("usage: import-questions --file <json|-> [--status draft|approved [--confirm-reviewed]]")
+	}
+	if cfg.Env == config.EnvProduction && *status == "approved" && !*reviewed {
+		return errors.New("import-questions: --status approved in production needs --confirm-reviewed: only a pack reviewed on stage goes live as approved")
 	}
 	var data []byte
 	var err error
@@ -145,6 +156,13 @@ func importQuestions(ctx context.Context, log *slog.Logger, cfg config.Config, a
 	set, err := questionset.Parse(data)
 	if err != nil {
 		return fmt.Errorf("question set %s: %w", *file, err)
+	}
+	dev, err := devseed.Load()
+	if err != nil {
+		return err
+	}
+	if shared := questionset.SharedIDs(set, dev); len(shared) > 0 {
+		return fmt.Errorf("question set %s reuses dev seed ids (%s): seed-dev on stage would overwrite them", *file, strings.Join(shared[:min(len(shared), 5)], ", "))
 	}
 	ictx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
@@ -260,6 +278,36 @@ func retireDevSeed(ctx context.Context, log *slog.Logger, cfg config.Config) err
 		return err
 	}
 	log.Info("dev seed retired", slog.Int("questions", len(set.Questions)), slog.Int64("retired", retired))
+	return nil
+}
+
+// retireQuestions снимает с показа названные задания пакета (retired): исправленное задание приходит новым id,
+// а старая версия, уже попавшая в тренировки, уходит так. Разрешена в бою; неизвестный id — ошибка без
+// изменений, повтор — 0.
+func retireQuestions(ctx context.Context, log *slog.Logger, cfg config.Config, args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: retire-questions <uuid> [<uuid> ...]")
+	}
+	ids := make([]uuid.UUID, 0, len(args))
+	for _, arg := range args {
+		id, err := uuid.Parse(arg)
+		if err != nil {
+			return fmt.Errorf("retire-questions: %q is not a question id: %w", arg, err)
+		}
+		ids = append(ids, id)
+	}
+	rctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	pool, err := importPool(rctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	retired, err := questionset.RetireByID(rctx, pool, ids)
+	if err != nil {
+		return err
+	}
+	log.Info("questions retired", slog.Int("named", len(ids)), slog.Int64("retired", retired))
 	return nil
 }
 

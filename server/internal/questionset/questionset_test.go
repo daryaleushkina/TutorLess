@@ -5,12 +5,17 @@ import (
 	"encoding/json"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/db"
 	"github.com/daryaleushkina/greprepapp/server/internal/testdb"
+	"github.com/daryaleushkina/greprepapp/server/internal/training"
 )
 
 // testdata/set.json — малый набор всех видов материалов: текст, рисунок, ввод числа и формула в разборе.
@@ -108,6 +113,15 @@ func TestParseRejects(t *testing.T) {
 		"material outside section": {mutate(func(_ map[string]any, q func(int) map[string]any) {
 			q(3)["passageId"] = "fixture-library-hours"
 		}), "do not fit"},
+		"topic without title": {mutate(func(set map[string]any, _ func(int) map[string]any) {
+			first(set, "topics")["title"] = map[string]any{"ru": "", "en": "Contrast"}
+		}), "both titles are required"},
+		"topic without id": {mutate(func(set map[string]any, _ func(int) map[string]any) {
+			first(set, "topics")["id"] = ""
+		}), "both titles are required"},
+		"topic in unknown section": {mutate(func(set map[string]any, _ func(int) map[string]any) {
+			first(set, "topics")["section"] = "essay"
+		}), `section "essay"`},
 		"invalid question body": {mutate(func(_ map[string]any, q func(int) map[string]any) { q(0)["answer"] = []any{"Z"} }), "invalid question"},
 		"broken formula": {mutate(func(_ map[string]any, q func(int) map[string]any) {
 			explanation, _ := q(3)["explanation"].(map[string]any)
@@ -137,119 +151,322 @@ func statuses(t *testing.T, pool *pgxpool.Pool) string {
 	return read(t, pool, `SELECT coalesce(string_agg(status, ',' ORDER BY id), '') FROM questions`)
 }
 
-func TestApply(t *testing.T) {
-	t.Parallel()
-	pool := testdb.New(t)
-	ctx := context.Background()
-	s := parsed(t)
-	apply := func(set Set, status string, want int64) {
-		t.Helper()
-		changed, err := Apply(ctx, pool, set, status)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if changed != want {
-			t.Fatalf("%s: changed %d, want %d", status, changed, want)
-		}
-	}
+// snapshot — всё, что пишет импорт: после отказа оно обязано совпасть с прежним до байта.
+func snapshot(t *testing.T, pool *pgxpool.Pool) string {
+	t.Helper()
+	return read(t, pool, `SELECT concat_ws('|',
+		(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY id), '[]') FROM topics x),
+		(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY id), '[]') FROM question_passages x),
+		(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY id), '[]') FROM question_figures x),
+		(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY id), '[]') FROM questions x))`)
+}
 
-	// Бой: пакет ложится черновиками, конструктор их не видит.
-	apply(s, "draft", 4)
-	if got := statuses(t, pool); got != "draft,draft,draft,draft" {
-		t.Fatalf("draft import: %s", got)
-	}
-	if got := read(t, pool, `SELECT count(*)::text FROM topics`); got != "4" {
-		t.Fatalf("topics: %s", got)
-	}
-	// Точный повтор не трогает ни содержимое, ни метки времени.
-	const state = `SELECT jsonb_agg(to_jsonb(q) ORDER BY id)::text FROM questions q`
-	before := read(t, pool, state)
-	apply(s, "draft", 0)
-	if read(t, pool, state) != before {
-		t.Fatal("repeat changed questions")
-	}
-	// approved поднимает черновики.
-	apply(s, "approved", 4)
-	if got := statuses(t, pool); got != "approved,approved,approved,approved" {
-		t.Fatalf("approved import: %s", got)
-	}
+// importerTest — Apply на базе теста: удачный импорт с ожидаемым числом изменений и отказ по своей причине,
+// после которого база та же, что до него.
+type importerTest struct {
+	t    *testing.T
+	pool *pgxpool.Pool
+}
 
-	// Одно задание снято, у снятого и у одобренного поправлено содержимое. Повтор черновиками обновляет
-	// содержимое; снятое остаётся снятым, неизменённые одобренные — одобренными, а одобренное с новым
-	// содержимым возвращается в черновики: Даша одобряла прежний текст, новый к людям без её проверки
-	// не идёт (AGENTS.md, «Контент заданий»).
-	if _, err := pool.Exec(ctx, `UPDATE questions SET status = 'retired' WHERE id = $1`, s.Questions[0].ID); err != nil {
-		t.Fatal(err)
+func newImport(t *testing.T) importerTest {
+	t.Helper()
+	return importerTest{t: t, pool: testdb.New(t)}
+}
+
+func (it importerTest) apply(set Set, status string, want int64) {
+	it.t.Helper()
+	changed, err := Apply(context.Background(), it.pool, set, status)
+	if err != nil {
+		it.t.Fatal(err)
 	}
-	edited := s
-	edited.Questions = slices.Clone(s.Questions)
-	edited.Questions[0].Difficulty = "hard"
-	edited.Questions[1].Explanation.Solution.En += " Edited."
-	apply(edited, "draft", 2)
-	if got := statuses(t, pool); got != "retired,draft,approved,approved" {
-		t.Fatalf("draft over approved and retired: %s", got)
-	}
-	if got := read(t, pool, `SELECT difficulty || '|' || (explanation->'solution'->>'en') FROM questions ORDER BY id LIMIT 1`); got != "hard|"+s.Questions[0].Explanation.Solution.En {
-		t.Fatalf("retired content not updated: %s", got)
-	}
-	if got := read(t, pool, `SELECT explanation->'solution'->>'en' FROM questions ORDER BY id OFFSET 1 LIMIT 1`); !strings.HasSuffix(got, " Edited.") {
-		t.Fatalf("approved content not updated: %s", got)
-	}
-	// Повторное одобрение поднимает только поправленное, снятое не возвращается.
-	apply(edited, "approved", 1)
-	if got := statuses(t, pool); got != "retired,approved,approved,approved" {
-		t.Fatalf("approved import revived retired: %s", got)
-	}
-	// Стенд: правка, загруженная сразу одобренной, одобренной и остаётся.
-	edited.Questions[2].Explanation.Solution.Ru += " Правка."
-	apply(edited, "approved", 1)
-	if got := statuses(t, pool); got != "retired,approved,approved,approved" {
-		t.Fatalf("approved edit on stage: %s", got)
+	if changed != want {
+		it.t.Fatalf("%s: changed %d, want %d", status, changed, want)
 	}
 }
 
-// Общий текст Reading и данные рисунка — тоже то, что видит человек: их правка возвращает одобренные задания
-// на этом материале в черновики так же, как правка самого задания. Задания без него не трогаются.
+func (it importerTest) refused(set Set, status, want string) {
+	it.t.Helper()
+	before := snapshot(it.t, it.pool)
+	_, err := Apply(context.Background(), it.pool, set, status)
+	if err == nil || !strings.Contains(err.Error(), want) {
+		it.t.Fatalf("%s import: %v, want a refusal with %q", status, err, want)
+	}
+	if snapshot(it.t, it.pool) != before {
+		it.t.Fatalf("refused %s import changed the database", status)
+	}
+}
+
+func (it importerTest) exec(sql string, args ...any) {
+	it.t.Helper()
+	if _, err := it.pool.Exec(context.Background(), sql, args...); err != nil {
+		it.t.Fatal(err)
+	}
+}
+
+// Бой — черновиком: новое ложится черновиком, черновики правятся, а видимое людям не меняется — правка
+// одобренного или снятого задания отклоняет весь пакет. Стенд — approved: правка проходит, статус остаётся.
+func TestApply(t *testing.T) {
+	t.Parallel()
+	it := newImport(t)
+	it.apply(parsed(t), "draft", 4)
+	if got := statuses(t, it.pool); got != "draft,draft,draft,draft" {
+		t.Fatalf("draft import: %s", got)
+	}
+	if got := read(t, it.pool, `SELECT count(*)::text FROM topics`); got != "4" {
+		t.Fatalf("topics: %s", got)
+	}
+	// Точный повтор не трогает ни содержимое, ни метки времени.
+	before := snapshot(t, it.pool)
+	it.apply(parsed(t), "draft", 0)
+	if snapshot(t, it.pool) != before {
+		t.Fatal("repeat changed the database")
+	}
+	// Черновик правится черновым импортом.
+	draft := parsed(t)
+	draft.Questions[0].Difficulty = "hard"
+	it.apply(draft, "draft", 1)
+	if got := read(t, it.pool, `SELECT difficulty || '|' || status FROM questions ORDER BY id LIMIT 1`); got != "hard|draft" {
+		t.Fatalf("draft edit: %s", got)
+	}
+	it.apply(parsed(t), "draft", 1)
+	it.apply(parsed(t), "approved", 4)
+	if got := statuses(t, it.pool); got != "approved,approved,approved,approved" {
+		t.Fatalf("approved import: %s", got)
+	}
+	s := parsed(t)
+	it.exec(`UPDATE questions SET status = 'retired' WHERE id = $1`, s.Questions[0].ID)
+	// Точный повтор одобренного и снятого черновиком — не ошибка и не изменение.
+	it.apply(parsed(t), "draft", 0)
+
+	approved := parsed(t)
+	approved.Questions[1].Explanation.Solution.En += " Edited."
+	it.refused(approved, "draft", "question "+s.Questions[1].ID.String()+" is approved and its content changed")
+	retired := parsed(t)
+	retired.Questions[0].Difficulty = "hard"
+	it.refused(retired, "draft", "question "+s.Questions[0].ID.String()+" is retired and its content changed")
+
+	// Стенд (и бой после проверки на стенде): правка проходит, approved и retired не меняются.
+	both := parsed(t)
+	both.Questions[0].Difficulty = "hard"
+	both.Questions[1].Explanation.Solution.En += " Edited."
+	it.apply(both, "approved", 2)
+	if got := statuses(t, it.pool); got != "retired,approved,approved,approved" {
+		t.Fatalf("approved import over approved and retired: %s", got)
+	}
+	if got := read(t, it.pool, `SELECT string_agg(difficulty || '|' || (explanation->'solution'->>'en'), ';' ORDER BY id) FROM questions WHERE id IN ('a1000000-0000-4000-8000-000000000001', 'a1000000-0000-4000-8000-000000000002')`); got != "hard|"+s.Questions[0].Explanation.Solution.En+";"+s.Questions[1].Difficulty+"|"+s.Questions[1].Explanation.Solution.En+" Edited." {
+		t.Fatalf("approved import content: %s", got)
+	}
+
+	// Новое задание рядом с одобренными ложится черновиком, одобренные не трогаются.
+	extra := both
+	added := both.Questions[3]
+	added.ID = uuid.MustParse("a1000000-0000-4000-8000-000000000005")
+	extra.Questions = append(slices.Clone(both.Questions), added)
+	it.apply(extra, "draft", 1)
+	if got := statuses(t, it.pool); got != "retired,approved,approved,approved,draft" {
+		t.Fatalf("new question next to approved: %s", got)
+	}
+}
+
+// Общий текст Reading и данные рисунка — тоже то, что видит человек: черновой импорт меняет их только под
+// черновиками, одобренный — только вместе со всеми видимыми заданиями на них.
 func TestApplyMaterials(t *testing.T) {
 	t.Parallel()
-	pool := testdb.New(t)
-	ctx := context.Background()
-	apply := func(set Set, status string, want int64) {
-		t.Helper()
-		changed, err := Apply(ctx, pool, set, status)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if changed != want {
-			t.Fatalf("%s: changed %d, want %d", status, changed, want)
-		}
+	it := newImport(t)
+	s := parsed(t)
+	passageQuestion, figureQuestion := s.Questions[1].ID.String(), s.Questions[2].ID.String()
+	editPassage := func(set Set) Set {
+		set.Passages[0].Paragraphs[0].Sentences[0].Text += " Edited."
+		return set
 	}
-	apply(parsed(t), "approved", 4)
+	editFigure := func(set Set) Set {
+		set.Figures[0].Series[0].Values[0]++
+		return set
+	}
 
-	text := parsed(t)
-	text.Passages[0].Paragraphs[0].Sentences[0].Text += " Edited."
-	apply(text, "draft", 1)
-	if got := statuses(t, pool); got != "approved,draft,approved,approved" {
-		t.Fatalf("draft import of an edited passage: %s", got)
+	it.apply(parsed(t), "draft", 4)
+	// Под черновиком текст правится и черновым импортом.
+	it.apply(editPassage(parsed(t)), "draft", 0)
+	if got := read(t, it.pool, `SELECT body->'paragraphs'->0->'sentences'->0->>'text' FROM question_passages`); !strings.HasSuffix(got, " Edited.") {
+		t.Fatalf("passage under a draft not updated: %s", got)
 	}
-	if got := read(t, pool, `SELECT body->'paragraphs'->0->'sentences'->0->>'text' FROM question_passages`); !strings.HasSuffix(got, " Edited.") {
-		t.Fatalf("passage not updated: %s", got)
+	// Новый материал — вставка, даже если ни одно задание пакета его не использует.
+	withExtra := parsed(t)
+	spare := parsed(t).Passages[0]
+	spare.ID = "fixture-spare"
+	withExtra.Passages = append(withExtra.Passages, spare)
+	it.apply(withExtra, "draft", 0)
+	if got := read(t, it.pool, `SELECT string_agg(id, ',' ORDER BY id) FROM question_passages`); got != "fixture-library-hours,fixture-spare" {
+		t.Fatalf("passages: %s", got)
 	}
-	apply(text, "draft", 0)
-	apply(text, "approved", 1)
+	it.apply(parsed(t), "approved", 4)
 
-	// Стенд: правка рисунка, загруженная одобренной, статусы не меняет; бой: черновиком — снимает с показа.
-	figure := parsed(t)
-	figure.Passages = text.Passages
-	figure.Figures[0].Series[0].Values[0]++
-	apply(figure, "approved", 0)
-	if got := statuses(t, pool); got != "approved,approved,approved,approved" {
+	// Бой: черновой импорт не меняет текст и рисунок под одобренным заданием.
+	it.refused(editPassage(parsed(t)), "draft", "passage fixture-library-hours changed, but approved question "+passageQuestion+" uses it")
+	it.refused(editFigure(parsed(t)), "draft", "figure fixture-daily-orders changed, but approved question "+figureQuestion+" uses it")
+
+	// Стенд: правка материала без видимого задания на нём — отказ: с новым текстом его никто не проверял.
+	without := editPassage(parsed(t))
+	without.Questions = slices.Delete(without.Questions, 1, 2)
+	it.refused(without, "approved", "approved question "+passageQuestion+" on it is not in this pack")
+	it.exec(`UPDATE questions SET status = 'retired' WHERE id = $1`, passageQuestion)
+	it.refused(without, "approved", "retired question "+passageQuestion+" on it is not in this pack")
+
+	// Стенд: правка вместе с заданием проходит, статусы те же.
+	it.apply(editFigure(parsed(t)), "approved", 0)
+	if got := statuses(t, it.pool); got != "approved,retired,approved,approved" {
 		t.Fatalf("approved import of an edited figure: %s", got)
 	}
+	if got := read(t, it.pool, `SELECT body->'series'->0->'values'->>0 FROM question_figures`); got != strconv.FormatFloat(s.Figures[0].Series[0].Values[0]+1, 'f', -1, 64) {
+		t.Fatalf("figure not updated: %s", got)
+	}
+}
+
+// Тема с видимыми заданиями — тоже видимое: черновой импорт её не переименовывает и не передвигает; раздел и
+// экзамен темы не меняет никакой импорт. Неиспользуемая тема в пакете допустима.
+func TestApplyTopics(t *testing.T) {
+	t.Parallel()
+	it := newImport(t)
+	pack := func() Set {
+		set := parsed(t)
+		set.Topics = append(set.Topics, Topic{ID: "fixture-spare", Exam: "gre", Section: "verbal", Title: training.Text{Ru: "Запасная", En: "Spare"}, Position: 99})
+		return set
+	}
+	it.apply(pack(), "draft", 4)
+	if got := read(t, it.pool, `SELECT count(*)::text FROM topics`); got != "5" {
+		t.Fatalf("unused topic not inserted: %s", got)
+	}
+	// Тема только с черновиками переименовывается и черновым импортом.
+	renamed := pack()
+	renamed.Topics[0].Title.Ru += " (черновик)"
+	it.apply(renamed, "draft", 0)
+	if got := read(t, it.pool, `SELECT title_ru FROM topics WHERE id = 'fixture-contrast-signals'`); got != renamed.Topics[0].Title.Ru {
+		t.Fatalf("draft topic not renamed: %s", got)
+	}
+	it.apply(pack(), "approved", 4)
+
+	live := pack()
+	live.Topics[0].Title.En += " edited"
+	it.refused(live, "draft", "topic fixture-contrast-signals title or position changed, but people see its questions")
+	moved := pack()
+	moved.Topics[0].Position++
+	it.refused(moved, "draft", "topic fixture-contrast-signals title or position changed")
+	// Тема без видимых заданий — можно и черновиком.
+	spare := pack()
+	spare.Topics[4].Title.En = "Spare topic"
+	it.apply(spare, "draft", 0)
+
+	section := pack()
+	section.Topics[4].Section = "quant"
+	it.refused(section, "draft", "topic fixture-spare is in gre verbal, the pack puts it in gre quant")
+	it.refused(section, "approved", "a topic never changes its section")
+	exam := pack()
+	exam.Topics[4].Exam = "toefl"
+	it.refused(exam, "approved", "the pack puts it in toefl verbal")
+
+	// Стенд переименовывает видимую тему.
+	it.apply(live, "approved", 0)
+	if got := read(t, it.pool, `SELECT title_en FROM topics WHERE id = 'fixture-contrast-signals'`); got != live.Topics[0].Title.En {
+		t.Fatalf("approved import did not rename: %s", got)
+	}
+}
+
+// По ключу задания из тренировок уже проверены ответы (и ещё придут офлайн-ответы), а прошлые тренировки
+// показывают его текст. Никакой импорт его и его материалы не меняет; исправление — новым
+// заданием с новым id, старое снимается.
+func TestApplyUsedInTrainings(t *testing.T) {
+	t.Parallel()
+	it := newImport(t)
+	ctx := context.Background()
+	s := parsed(t)
+	it.apply(parsed(t), "approved", 4)
+	q := db.New(it.pool)
+	u, err := q.CreateUser(ctx, db.CreateUserParams{Name: "Fixture", Role: "user", Locale: "ru"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := q.CreateTraining(ctx, db.CreateTrainingParams{
+		UserID: u.ID, Mode: "practice", Section: "verbal", QuestionTypes: []string{"select_in_passage"},
+		Request: []byte(`{}`), StartedAt: time.Now(), ExamID: "gre",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	used, onFigure := s.Questions[1].ID, s.Questions[2].ID
+	if err := q.CreateTrainingItems(ctx, db.CreateTrainingItemsParams{TrainingID: tr.ID, QuestionIds: []uuid.UUID{used, onFigure}}); err != nil {
+		t.Fatal(err)
+	}
+
+	edited := parsed(t)
+	edited.Questions[1].Explanation.Solution.En += " Edited."
+	for _, status := range []string{"draft", "approved"} {
+		it.refused(edited, status, "question "+used.String()+" is already used in trainings: give the corrected version a new id")
+	}
+	passage := parsed(t)
+	passage.Passages[0].Paragraphs[0].Sentences[0].Text += " Edited."
+	figure := parsed(t)
 	figure.Figures[0].Series[0].Values[0]++
-	apply(figure, "draft", 1)
-	if got := statuses(t, pool); got != "approved,approved,draft,approved" {
-		t.Fatalf("draft import of an edited figure: %s", got)
+	for _, status := range []string{"draft", "approved"} {
+		it.refused(passage, status, "passage fixture-library-hours changed, but question "+used.String()+" on it is already used in trainings")
+		it.refused(figure, status, "figure fixture-daily-orders changed, but question "+onFigure.String()+" on it is already used in trainings")
+	}
+	// Точный повтор — не ошибка.
+	it.apply(parsed(t), "draft", 0)
+	it.apply(parsed(t), "approved", 0)
+
+	// Исправление — новым id; старое уходит RetireByID, прошлые тренировки видят прежний текст.
+	fixed := parsed(t)
+	next := fixed.Questions[1]
+	next.ID = uuid.MustParse("a1000000-0000-4000-8000-000000000012")
+	next.Explanation.Solution.En += " Edited."
+	fixed.Questions = append(fixed.Questions, next)
+	it.apply(fixed, "approved", 1)
+	if n, err := RetireByID(ctx, it.pool, []uuid.UUID{used}); err != nil || n != 1 {
+		t.Fatalf("retire the old version: %d %v", n, err)
+	}
+	if got := statuses(t, it.pool); got != "approved,retired,approved,approved,approved" {
+		t.Fatalf("after the new version: %s", got)
+	}
+}
+
+func TestRetireByID(t *testing.T) {
+	t.Parallel()
+	it := newImport(t)
+	ctx := context.Background()
+	s := parsed(t)
+	it.apply(s, "approved", 4)
+	for _, want := range []int64{2, 0} {
+		n, err := RetireByID(ctx, it.pool, []uuid.UUID{s.Questions[0].ID, s.Questions[1].ID})
+		if err != nil || n != want {
+			t.Fatalf("retire: %d %v, want %d", n, err, want)
+		}
+	}
+	if got := statuses(t, it.pool); got != "retired,retired,approved,approved" {
+		t.Fatalf("retire: %s", got)
+	}
+	unknown := uuid.MustParse("a1000000-0000-4000-8000-0000000000ff")
+	before := snapshot(t, it.pool)
+	if _, err := RetireByID(ctx, it.pool, []uuid.UUID{s.Questions[2].ID, unknown}); err == nil || !strings.Contains(err.Error(), unknown.String()) {
+		t.Fatalf("unknown id: %v", err)
+	}
+	if _, err := RetireByID(ctx, it.pool, nil); err == nil {
+		t.Fatal("empty retire accepted")
+	}
+	if snapshot(t, it.pool) != before {
+		t.Fatal("refused retire changed the database")
+	}
+}
+
+func TestSharedIDs(t *testing.T) {
+	t.Parallel()
+	s := parsed(t)
+	if got := SharedIDs(s, s); len(got) != 10 {
+		t.Fatalf("a set shares every id with itself: %v", got)
+	}
+	other := Set{Topics: s.Topics[:1], Questions: s.Questions[3:], Passages: []training.Passage{{ID: s.Topics[1].ID}}}
+	want := []string{"topic fixture-contrast-signals", "question a1000000-0000-4000-8000-000000000004"}
+	if got := SharedIDs(s, other); !slices.Equal(got, want) {
+		t.Fatalf("shared: %v, want %v", got, want)
 	}
 }
 
@@ -340,6 +557,23 @@ func TestWriteRejects(t *testing.T) {
 
 	if err := Overwrite(ctx, pool, s, "approved"); err != nil {
 		t.Fatal(err)
+	}
+	// Сбой на правке уже записанных строк — тоже без следа.
+	edited := parsed(t)
+	edited.Topics[0].Title.En += " edited"
+	edited.Passages[0].Paragraphs[0].Sentences[0].Text += " Edited."
+	edited.Figures[0].Series[0].Values[0]++
+	edited.Questions[3].Explanation.Solution.En += " Edited."
+	before := snapshot(t, pool)
+	for _, table := range []string{"topics", "question_passages", "question_figures", "questions"} {
+		exec(`CREATE TRIGGER fail_write BEFORE UPDATE ON ` + table + ` FOR EACH ROW EXECUTE FUNCTION fail_write()`)
+		if _, err := Apply(ctx, pool, edited, "approved"); err == nil || !strings.Contains(err.Error(), "fixture failure") {
+			t.Errorf("%s update: %v", table, err)
+		}
+		exec(`DROP TRIGGER fail_write ON ` + table)
+	}
+	if snapshot(t, pool) != before {
+		t.Fatal("failed updates changed the database")
 	}
 	exec(`CREATE TRIGGER fail_write BEFORE UPDATE ON questions FOR EACH ROW EXECUTE FUNCTION fail_write()`)
 	if _, err := Retire(ctx, pool, s); err == nil {

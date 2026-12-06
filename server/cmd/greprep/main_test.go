@@ -110,7 +110,17 @@ func TestImportQuestionsProduction(t *testing.T) {
 	if n := offered(); n != 0 {
 		t.Fatalf("drafts offered in the builder: %d", n)
 	}
-	if err := importQuestions(ctx, log, cfg, []string{"--status", "approved", "--file", file}, nil); err != nil {
+	const state = `SELECT jsonb_agg(to_jsonb(q) ORDER BY id)::text FROM questions q`
+	// В бой одобренным идёт только пакет, проверенный на стенде: без явного флага — отказ, база та же.
+	drafts := read(t, pool, state)
+	err = importQuestions(ctx, log, cfg, []string{"--status", "approved", "--file", file}, nil)
+	if err == nil || !strings.Contains(err.Error(), "needs --confirm-reviewed") {
+		t.Fatalf("approved without confirmation in production: %v", err)
+	}
+	if read(t, pool, state) != drafts {
+		t.Fatal("refused approved import changed questions")
+	}
+	if err := importQuestions(ctx, log, cfg, []string{"--status", "approved", "--confirm-reviewed", "--file", file}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, pool, questionStatuses); got != "approved,approved,approved,approved" {
@@ -127,7 +137,7 @@ func TestImportQuestionsProduction(t *testing.T) {
 		t.Fatalf("draft repeat downgraded: %s", got)
 	}
 
-	before := read(t, pool, `SELECT jsonb_agg(to_jsonb(q) ORDER BY id)::text FROM questions q`)
+	before := read(t, pool, state)
 	broken := t.TempDir() + "/broken.json"
 	if err := os.WriteFile(broken, []byte(`{"topics":[],"questions":[],"extra":1}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -140,13 +150,51 @@ func TestImportQuestionsProduction(t *testing.T) {
 		{"--file", broken},
 		{"--file", "-"},
 		{"--file", file, "--status", "retired"},
+		{"--file", file, "--confirm-reviewed"},
 	} {
 		if err := importQuestions(ctx, log, cfg, bad, strings.NewReader("")); err == nil {
 			t.Fatalf("invalid command accepted: %v", bad)
 		}
 	}
-	if read(t, pool, `SELECT jsonb_agg(to_jsonb(q) ORDER BY id)::text FROM questions q`) != before {
-		t.Fatal("rejected import changed questions")
+	// Пакет с id набора разработки: seed-dev на стенде затёр бы его материалы своими.
+	err = importQuestions(ctx, log, cfg, []string{"--file", "../../internal/devseed/questions.json"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "reuses dev seed ids (topic contrast-signals") {
+		t.Fatalf("dev seed ids accepted: %v", err)
+	}
+	if read(t, pool, state) != before || read(t, pool, `SELECT count(*)::text FROM topics`) != "4" {
+		t.Fatal("rejected import changed the database")
+	}
+}
+
+// Старая версия исправленного задания снимается по id; неизвестный id — отказ без изменений.
+func TestRetireQuestions(t *testing.T) {
+	t.Parallel()
+	cfg, pool := testConfig(t, config.EnvProduction)
+	ctx := context.Background()
+	log := slog.New(slog.DiscardHandler)
+	const file = "../../internal/questionset/testdata/set.json"
+	if err := importQuestions(ctx, log, cfg, []string{"--status", "approved", "--confirm-reviewed", "--file", file}, nil); err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{"a1000000-0000-4000-8000-000000000001", "a1000000-0000-4000-8000-000000000003"}
+	for range 2 {
+		if err := retireQuestions(ctx, log, cfg, ids); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(t, pool, questionStatuses); got != "retired,approved,retired,approved" {
+			t.Fatalf("retire: %s", got)
+		}
+	}
+	for _, bad := range [][]string{{}, {"not-a-uuid"}, {"a1000000-0000-4000-8000-000000000002", "a1000000-0000-4000-8000-0000000000ff"}} {
+		if err := retireQuestions(ctx, log, cfg, bad); err == nil {
+			t.Fatalf("invalid retire accepted: %v", bad)
+		}
+	}
+	if got := read(t, pool, questionStatuses); got != "retired,approved,retired,approved" {
+		t.Fatalf("refused retire changed statuses: %s", got)
+	}
+	if err := retireQuestions(ctx, log, config.Config{DatabaseURL: "://bad"}, ids); err == nil || !strings.Contains(err.Error(), "parse import database") {
+		t.Fatalf("retire with a bad address: %v", err)
 	}
 }
 
@@ -155,7 +203,7 @@ func TestImportQuestionsDatabaseFailure(t *testing.T) {
 	t.Parallel()
 	cfg := config.Config{Env: config.EnvProduction, DatabaseURL: "postgres://nobody@127.0.0.1:1/none?connect_timeout=1"}
 	err := importQuestions(context.Background(), slog.New(slog.DiscardHandler), cfg, []string{"--file", "../../internal/questionset/testdata/set.json"}, nil)
-	if err == nil || !strings.Contains(err.Error(), "write question set") {
+	if err == nil || !strings.Contains(err.Error(), "import question set") {
 		t.Fatalf("import without a database: %v", err)
 	}
 	err = retireDevSeed(context.Background(), slog.New(slog.DiscardHandler), config.Config{DatabaseURL: "://bad"})
