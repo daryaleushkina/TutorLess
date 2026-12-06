@@ -27,9 +27,9 @@ const PROGRESS: Progress = {
 };
 const EMPTY: Progress = { sections: PROGRESS.sections.map((section) => ({ ...section, ...none, before: none, weeks: weekly(Array(8).fill(null)) })), types: [], weakTopic: null };
 const MONTHS: Record<string, ProgressCalendar> = {
-  '2026-12': { month: '2026-12', days: [1, 3, 4], minutes: 400, firstMonth: '2026-10' },
-  '2026-11': { month: '2026-11', days: [2, 9, 16, 23, 30], minutes: 135, firstMonth: '2026-10' },
-  '2026-10': { month: '2026-10', days: [12, 13], minutes: 45, firstMonth: '2026-10' },
+  '2026-12': { month: '2026-12', days: [{ day: 1, minutes: 10 }, { day: 3, minutes: 300 }, { day: 4, minutes: 90 }], minutes: 400, firstMonth: '2026-10' },
+  '2026-11': { month: '2026-11', days: [2, 9, 16, 23, 30].map((day) => ({ day, minutes: 27 })), minutes: 135, firstMonth: '2026-10' },
+  '2026-10': { month: '2026-10', days: [{ day: 12, minutes: 20 }, { day: 13, minutes: 25 }], minutes: 45, firstMonth: '2026-10' },
 };
 const id = (n: number) => `00000000-0000-4000-8000-00000000020${n}`;
 const HISTORY: TrainingHistory = { next: null, items: [
@@ -167,8 +167,14 @@ describe('календарь', () => {
     const cells = month.getByRole('cell');
     // Декабрь 2026 начинается во вторник: первая клетка пустая.
     expect(cells.nth(0).element().textContent).toBe('');
-    await expect.element(cells.nth(1)).toHaveTextContent('1, занимались');
+    // Оттенок по минутам дня, и диктор слышит то же, что видно по оттенку и подписи под месяцем.
+    await expect.element(cells.nth(1)).toHaveTextContent('1, занимались, меньше 15 мин');
     await expect.element(cells.nth(2)).toHaveTextContent('2');
+    await expect.element(cells.nth(3)).toHaveTextContent('3, занимались, больше 45 мин');
+    expect(cells.nth(1).element().querySelector('[data-level]')?.getAttribute('data-level')).toBe('1');
+    expect(cells.nth(2).element().querySelector('[data-level]')).toBeNull();
+    expect(cells.nth(3).element().querySelector('[data-level]')?.getAttribute('data-level')).toBe('3');
+    await expect.element(screen.getByText('15–45 мин', { exact: true })).toBeVisible();
     await expect.element(cells.nth(4)).toHaveAttribute('aria-current', 'date');
   });
 

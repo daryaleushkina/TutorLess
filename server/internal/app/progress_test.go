@@ -500,7 +500,17 @@ func calendarDays(t *testing.T, r resp) []int {
 	}
 	var out []int
 	for _, d := range r.body["days"].([]any) {
-		out = append(out, num(d))
+		out = append(out, num(d.(map[string]any)["day"]))
+	}
+	return out
+}
+
+// calendarMinutes — минуты по дням календаря в порядке days.
+func calendarMinutes(t *testing.T, r resp) []int {
+	t.Helper()
+	var out []int
+	for _, d := range r.body["days"].([]any) {
+		out = append(out, num(d.(map[string]any)["minutes"]))
 	}
 	return out
 }
@@ -558,8 +568,14 @@ func TestProgressCalendar(t *testing.T) {
 	if days := calendarDays(t, r); !sameInts(days, []int{1, 4, 5, 10, 30}) || num(r.body["minutes"]) != 7 || r.body["month"] != "2026-11" || r.body["firstMonth"] != "2026-10" {
 		t.Fatalf("Tokyo November: want days 1 4 5 10 30, 7 minutes (120+30+30+210+60 s), first 2026-10: %s", r.raw)
 	}
+	// Минуты дня — те же правила с окном в местные сутки: 1-е — две минуты после полуночи, 4-е — 30 секунд,
+	// 5-е — 0 (старт до полуночи, ответ после — время до первого ответа из чужих суток не берётся), 10-е — лимит
+	// 210 секунд, 30-е — минута. Сумма дней может быть меньше месяца: округление и края суток.
+	if minutes := calendarMinutes(t, r); !sameInts(minutes, []int{2, 0, 0, 3, 1}) {
+		t.Fatalf("Tokyo November day minutes: want 2 0 0 3 1: %s", r.raw)
+	}
 	r = calendar(t, e, token, "Asia/Tokyo", "2026-10")
-	if days := calendarDays(t, r); !sameInts(days, []int{1, 31}) || num(r.body["minutes"]) != 2 {
+	if days := calendarDays(t, r); !sameInts(days, []int{1, 31}) || num(r.body["minutes"]) != 2 || !sameInts(calendarMinutes(t, r), []int{1, 1}) {
 		t.Fatalf("Tokyo October: %s", r.raw)
 	}
 	r = calendar(t, e, token, "UTC", "2026-11")

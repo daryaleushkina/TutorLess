@@ -1,5 +1,6 @@
 import type { Exam, Home, Section, TrainingOptions, TrainingRequest } from '@greprep/api-client';
 import type { StoredTraining } from '../../training/model';
+import { availableFor, repeatable, startableTypes } from '../../training/builder';
 import { TrainingRules } from '../../training/rules';
 
 /**
@@ -10,14 +11,13 @@ export function accuracyPercent(correct: number, total: number): number | null {
   return total > 0 ? Math.round(100 * correct / total) : null;
 }
 
-export function homeSections(options: TrainingOptions) {
-  return options.types.filter((type) => type.topics.some((topic) => topic.available.easy + topic.available.medium + topic.available.hard > 0));
-}
-
-/** Последний набор ограничен текущими заданиями; фактический размер важнее прежнего пожелания. */
+/**
+ * Последний набор ограничен текущими заданиями; фактический размер важнее прежнего пожелания. Что можно повторить и
+ * что предложить первым, решает общий с конструктором код: «Настроить» открывает то же, что показывает карточка.
+ */
 export function homeStart(options: TrainingOptions, exam: Exam, last: Home['lastTraining']): { request: TrainingRequest; previous: boolean } | undefined {
-  const types = homeSections(options);
-  const previous = last?.request.exam === exam && last.request.questionTypes.every((type) => types.some((entry) => entry.questionType === type && entry.section === last.request.section));
+  const types = startableTypes(options);
+  const previous = last?.request.exam === exam && repeatable(options, last.request);
   const first = types[0];
   if (!first) return undefined;
   const request: TrainingRequest = previous ? { ...last.request, count: last.size } : { exam, section: first.section, questionTypes: [first.questionType], count: 10, mode: 'practice' };
@@ -27,11 +27,6 @@ export function homeStart(options: TrainingOptions, exam: Exam, last: Home['last
   return undefined;
 }
 
-export function availableFor(options: TrainingOptions, request: TrainingRequest): number {
-  return options.types.filter((type) => type.section === request.section && request.questionTypes.includes(type.questionType)).flatMap((type) => type.topics)
-    .filter((topic) => !request.topicIds?.length || request.topicIds.includes(topic.id))
-    .reduce((sum, topic) => sum + (request.difficulty ? topic.available[request.difficulty] : topic.available.easy + topic.available.medium + topic.available.hard), 0);
-}
 
 export function homeActive(history: readonly StoredTraining[], now: number, exam: Exam): StoredTraining | undefined {
   return history.filter((training) => (training.session.exam ?? 'gre') === exam && !training.finish && TrainingRules.remainingSeconds(training, now) !== 0)

@@ -23,6 +23,7 @@
 
 package dev.greprepapp.api.models
 
+import dev.greprepapp.api.models.CalendarDay
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -32,7 +33,7 @@ import kotlinx.serialization.Contextual
  * 
  *
  * @param month Календарный месяц ГГГГ-ММ
- * @param days Числа месяца с хотя бы одним ответом в tz, по возрастанию
+ * @param days Дни месяца с хотя бы одним ответом в tz, по возрастанию числа, каждое число один раз
  * @param minutes Время занятий за месяц по правилам WeekStats.minutes: интервалы между ответами до 300 секунд, лимит сессии, только часть интервала внутри месяца; floor(секунды / 60).
  * @param firstMonth Месяц первого ответа в tz — дальше назад листать нечего; ответов нет — null
  */
@@ -44,9 +45,9 @@ data class ProgressCalendar (
     @SerialName(value = "month")
     val month: kotlin.String,
 
-    /* Числа месяца с хотя бы одним ответом в tz, по возрастанию */
+    /* Дни месяца с хотя бы одним ответом в tz, по возрастанию числа, каждое число один раз */
     @SerialName(value = "days")
-    val days: kotlin.collections.Set<kotlin.Int>,
+    val days: kotlin.collections.List<CalendarDay>,
 
     /* Время занятий за месяц по правилам WeekStats.minutes: интервалы между ответами до 300 секунд, лимит сессии, только часть интервала внутри месяца; floor(секунды / 60). */
     @SerialName(value = "minutes")

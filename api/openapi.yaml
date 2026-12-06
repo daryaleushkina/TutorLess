@@ -1011,9 +1011,8 @@ components:
         days:
           type: array
           maxItems: 31
-          uniqueItems: true
-          description: Числа месяца с хотя бы одним ответом в tz, по возрастанию
-          items: { type: integer, minimum: 1, maximum: 31 }
+          description: Дни месяца с хотя бы одним ответом в tz, по возрастанию числа, каждое число один раз
+          items: { $ref: '#/components/schemas/CalendarDay' }
         minutes:
           type: integer
           minimum: 0
@@ -1024,6 +1023,19 @@ components:
           type: [string, 'null']
           pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
           description: Месяц первого ответа в tz — дальше назад листать нечего; ответов нет — null
+
+    CalendarDay:
+      type: object
+      additionalProperties: false
+      required: [day, minutes]
+      description: >-
+        День календаря с ответами. minutes — по правилам WeekStats.minutes с окном в эти местные сутки: часть
+        интервала до полуночи и время до первого ответа сессии, начатой накануне, в день не входят, поэтому сумма
+        дней может быть меньше ProgressCalendar.minutes. День с ответами может иметь 0 минут. Клиенты красят день
+        тремя оттенками: меньше 15 минут, от 15 до 45 включительно, больше 45 (решение Даши 06.12.2026).
+      properties:
+        day: { type: integer, minimum: 1, maximum: 31 }
+        minutes: { type: integer, minimum: 0, maximum: 1440 }
 
     TrainingHistory:
       type: object

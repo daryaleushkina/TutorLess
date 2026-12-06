@@ -78,9 +78,22 @@ test.each(['practice', 'check'] as const)('прошлый набор: режим
 test('первый доступный раздел Quant открывает соответствующий конструктор', async () => {
   const options = trainingOptions(); options.types = options.types.filter((type) => type.section === 'quant');
   fakeServer({ ...signedIn, 'GET /api/trainings/options': () => json(options) });
-  const { screen, router } = await renderApp({ path: '/' });
+  const { screen } = await renderApp({ path: '/' });
   await screen.getByRole('link', { name: 'Настроить тренировку' }).click();
-  await expect.poll(() => router.state.location.search).toEqual({ section: 'quant', type: 'quantitative_comparison' });
+  await expect.element(screen.getByRole('button', { name: /^Тип/ })).toHaveTextContent('ТипQuantitative Comparison');
+});
+
+test('главная ещё не знает о прошлом наборе — конструктор всё равно открывает его, а не умолчания', async () => {
+  // Человек вернулся из тренировки, а /api/home ещё прежний (lastTraining: null): каталог конструктора свежий и
+  // уже знает прошлый набор. Ссылка не должна навязывать конструктору раздел и тип старой карточки.
+  const options = trainingOptions();
+  options.presets.unshift({ kind: 'last', request: { exam: 'gre', section: 'quant', questionTypes: ['multiple_choice'], count: 3, mode: 'check' } });
+  fakeServer({ ...signedIn, 'GET /api/trainings/options': () => json(options), 'GET /api/home': () => json({ ...HOME, lastTraining: null }) });
+  const { screen } = await renderApp({ path: '/' });
+  await expect.element(screen.getByText('Как в прошлый раз', { exact: true })).not.toBeInTheDocument();
+  await screen.getByRole('link', { name: 'Настроить тренировку' }).click();
+  await expect.element(screen.getByRole('button', { name: /^Тип/ })).toHaveTextContent('ТипMultiple Choice');
+  await expect.element(screen.getByRole('button', { name: 'Проверка', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test.each([

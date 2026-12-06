@@ -222,6 +222,40 @@ func (s *BearerAuth) SetRoles(val []string) {
 	s.Roles = val
 }
 
+// День календаря с ответами. minutes — по правилам WeekStats.minutes
+// с окном в эти местные сутки: часть интервала до
+// полуночи и время до первого ответа сессии, начатой
+// накануне, в день не входят, поэтому сумма дней может
+// быть меньше ProgressCalendar.minutes. День с ответами может иметь 0
+// минут. Клиенты красят день тремя оттенками: меньше 15
+// минут, от 15 до 45 включительно, больше 45 (решение Даши
+// 06.12.2026).
+// Ref: #/components/schemas/CalendarDay
+type CalendarDay struct {
+	Day     int `json:"day"`
+	Minutes int `json:"minutes"`
+}
+
+// GetDay returns the value of Day.
+func (s *CalendarDay) GetDay() int {
+	return s.Day
+}
+
+// GetMinutes returns the value of Minutes.
+func (s *CalendarDay) GetMinutes() int {
+	return s.Minutes
+}
+
+// SetDay sets the value of Day.
+func (s *CalendarDay) SetDay(val int) {
+	s.Day = val
+}
+
+// SetMinutes sets the value of Minutes.
+func (s *CalendarDay) SetMinutes(val int) {
+	s.Minutes = val
+}
+
 // Ref: #/components/schemas/ClientError
 type ClientError struct {
 	Message string    `json:"message"`
@@ -2749,9 +2783,9 @@ func (s *Progress) SetWeakTopic(val NilWeakTopic) {
 // Ref: #/components/schemas/ProgressCalendar
 type ProgressCalendar struct {
 	Month Month `json:"month"`
-	// Числа месяца с хотя бы одним ответом в tz, по
-	// возрастанию.
-	Days []int `json:"days"`
+	// Дни месяца с хотя бы одним ответом в tz, по возрастанию
+	// числа, каждое число один раз.
+	Days []CalendarDay `json:"days"`
 	// Время занятий за месяц по правилам WeekStats.minutes:
 	// интервалы между ответами до 300 секунд, лимит сессии,
 	// только часть интервала внутри месяца; floor(секунды / 60).
@@ -2767,7 +2801,7 @@ func (s *ProgressCalendar) GetMonth() Month {
 }
 
 // GetDays returns the value of Days.
-func (s *ProgressCalendar) GetDays() []int {
+func (s *ProgressCalendar) GetDays() []CalendarDay {
 	return s.Days
 }
 
@@ -2787,7 +2821,7 @@ func (s *ProgressCalendar) SetMonth(val Month) {
 }
 
 // SetDays sets the value of Days.
-func (s *ProgressCalendar) SetDays(val []int) {
+func (s *ProgressCalendar) SetDays(val []CalendarDay) {
 	s.Days = val
 }
 

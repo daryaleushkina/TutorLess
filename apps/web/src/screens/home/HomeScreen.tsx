@@ -7,11 +7,11 @@ import { ChevronRightIcon, OfflineIcon, SlidersIcon, AlertIcon, RepeatIcon, Targ
 import { useI18n } from '../../i18n/i18n';
 import { useAccount } from '../../session/session';
 import { useOnline } from '../../useOnline';
-import { TYPE_LABELS, minutes } from '../../training/builder';
+import { TYPE_LABELS, minutes, startableTypes } from '../../training/builder';
 import { useActiveExam } from '../../training/exam';
 import { useTrainingStorage } from '../../training/hooks';
 import { SUPPORTED_TYPES, trainingRepository } from '../../training/repository';
-import { accuracyPercent, homeActive, homeSections, homeStart, SECTION_DESCRIPTIONS } from './home';
+import { accuracyPercent, homeActive, homeStart, SECTION_DESCRIPTIONS } from './home';
 import styles from './Home.module.css';
 
 export function HomeScreen() {
@@ -35,7 +35,7 @@ export function HomeScreen() {
   useEffect(() => { if (online) setProblem((previous) => previous === 'offline' ? null : previous); }, [online]);
   const data = options.data && home.data && exams.data ? { options: options.data, home: home.data, exam: exams.data.exams.find((entry) => entry.id === exam) } : undefined;
   const start = data ? homeStart(data.options, exam, data.home.lastTraining) : undefined;
-  const availableTypes = data ? homeSections(data.options) : [];
+  const availableTypes = data ? startableTypes(data.options) : [];
   const stats = data?.home;
   const extras = Boolean(stats && (stats.mistakes > 0 || stats.weakSpot || stats.week.answers > 0));
   const begin = async (request: TrainingRequest) => {
@@ -73,7 +73,7 @@ export function HomeScreen() {
         <p className={styles.meta}><span className={styles.dot} aria-hidden="true" /><span>{t.sections[start.request.section]} · {t.training.questionsCount(start.request.count)} · {start.previous && `${start.request.mode === 'practice' ? t.training.mode_practice : t.training.mode_check} · `}{t.home.approxShort(minutes(data.options, start.request))}</span></p>
         <p className={styles.note}>{start.previous ? t.training.builder_preset_last : t.home.firstNote}</p>
         <div className={styles.actions}><button type="button" className={styles.startButton} disabled={busy || storage !== 'ready'} onClick={() => void begin(start.request)}>{busy ? t.home.starting : t.home.start}</button>
-          <Link to="/training/new" search={start.previous ? {} : { section: start.request.section, type: start.request.questionTypes[0] }} aria-label={t.home.configure} className={styles.configure}><SlidersIcon /></Link></div>
+          <Link to="/training/new" search={{}} aria-label={t.home.configure} className={styles.configure}><SlidersIcon /></Link></div>
         {startProblem}
       </article> : <p className={styles.lead}>{exam === 'toefl' ? t.home.toeflEmpty : t.home.empty}</p>}
       {!start && startProblem}

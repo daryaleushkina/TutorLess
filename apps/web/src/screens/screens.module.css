@@ -142,12 +142,19 @@ li + li .wordsRow { border-top: var(--size-hairline) solid var(--color-line); }
 .progressMonth th { padding: 0; font: var(--font-caption); font-weight: var(--font-weight-semibold); color: var(--color-text-3); text-align: center; }
 .progressMonth td { padding: 0; }
 .progressDay { display: block; aspect-ratio: 1; border-radius: calc(var(--radius-s) / 2); background: var(--color-surface-2); }
-/* День с занятиями — тихой заливкой цвета текста (к пустой клетке не меньше 3 : 1); пропуски не отмечаются. */
-.progressDay[data-practiced] { background: var(--color-text-3); }
+/* День с занятиями — тихой заливкой цвета текста, темнее с минутами дня (решение Даши 06.12.2026): самый светлый
+   оттенок к пустой клетке не меньше 3 : 1; пропуски не отмечаются. */
+.progressDay[data-level='1'] { background: var(--color-text-3); }
+.progressDay[data-level='2'] { background: var(--color-text-2); }
+.progressDay[data-level='3'] { background: var(--color-text); }
 .progressDay[data-future] { background: none; box-shadow: inset 0 0 0 var(--size-hairline) var(--color-line); }
 .progressDay[data-blank] { background: none; }
 [aria-current='date'] > .progressDay { box-shadow: 0 0 0 calc(var(--size-hairline) * 2) var(--color-surface), 0 0 0 calc(var(--size-hairline) * 4) var(--color-text); }
 .progressMonth[aria-busy='true'] .progressDay:not([data-future], [data-blank]) { animation: progressPulse var(--motion-duration-pulse) ease-in-out infinite; }
+.progressLegend { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-12); margin: 0; padding: 0; list-style: none;
+  font: var(--font-caption); letter-spacing: var(--tracking-caption); color: var(--color-text-3); }
+.progressLegend li { display: flex; align-items: center; gap: var(--space-6); }
+.progressLegend .progressDay { width: var(--space-12); flex: none; }
 .progressInline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-12); font: var(--font-meta); color: var(--color-text-2); }
 .progressInline button { min-height: var(--size-tap-target); padding: 0 var(--space-12); border: 0; border-radius: var(--radius-full); background: var(--color-surface-2); color: var(--color-text); font: var(--font-action); }
 

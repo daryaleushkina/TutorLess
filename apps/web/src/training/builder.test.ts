@@ -41,6 +41,17 @@ describe('конструктор — поведение Android', () => {
     expect(initialBuilder(withLast, 'verbal', 'sentence_equivalence')).toMatchObject({ preset: undefined, form: { type: 'sentence_equivalence' } });
     expect(requestOf(initialBuilder(withLast), 'gre')).toEqual(withLast.presets[0]?.request);
   });
+  test('без адреса — то же, что карточка главной: прошлый набор, если он доступен, иначе первый тип с заданиями', () => {
+    // Первый тип каталога без заданий: умолчание — первый тип, по которому есть что начать, как homeStart.
+    const firstEmpty = trainingOptions({ presets: [], types: options.types.map((type, index) => index === 0 ? { ...type, topics: type.topics.map((topic) => ({ ...topic, available: { easy: 0, medium: 0, hard: 0 } })) } : type) });
+    expect(initialBuilder(firstEmpty).form).toMatchObject({ section: 'verbal', type: 'sentence_equivalence' });
+    const quantOnly = trainingOptions({ presets: [], types: options.types.map((type) => type.section === 'verbal' ? { ...type, topics: [] } : type) });
+    expect(initialBuilder(quantOnly).form).toMatchObject({ section: 'quant', type: options.types.find((type) => type.section === 'quant')!.questionType });
+    // Прошлый набор, типов которого больше нет среди доступных, главная не предлагает — и конструктор тоже.
+    const lastGone = trainingOptions({ presets: [{ kind: 'last', request: { exam: 'gre', section: 'verbal', questionTypes: ['text_completion'], count: 5, mode: 'check' } }],
+      types: firstEmpty.types });
+    expect(initialBuilder(lastGone)).toMatchObject({ preset: undefined, form: { section: 'verbal', type: 'sentence_equivalence', mode: 'practice' } });
+  });
   test('тема из «Прогресса» выбирается одна; темы нет у выбранного типа — молча все темы', () => {
     const withLast = trainingOptions({ presets: [{ kind: 'last', request: { exam: 'gre', section: 'quant', questionTypes: ['multiple_choice'], count: 7, mode: 'practice' } }] });
     const chosen = initialBuilder(withLast, 'verbal', 'sentence_equivalence', 'cause');

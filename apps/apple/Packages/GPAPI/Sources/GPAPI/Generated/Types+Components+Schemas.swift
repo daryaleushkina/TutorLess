@@ -733,10 +733,10 @@ extension Components {
         public struct ProgressCalendar: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/ProgressCalendar/month`.
             public var month: Components.Schemas.Month
-            /// Числа месяца с хотя бы одним ответом в tz, по возрастанию
+            /// Дни месяца с хотя бы одним ответом в tz, по возрастанию числа, каждое число один раз
             ///
             /// - Remark: Generated from `#/components/schemas/ProgressCalendar/days`.
-            public var days: [Swift.Int]
+            public var days: [Components.Schemas.CalendarDay]
             /// Время занятий за месяц по правилам WeekStats.minutes: интервалы между ответами до 300 секунд, лимит сессии, только часть интервала внутри месяца; floor(секунды / 60).
             ///
             /// - Remark: Generated from `#/components/schemas/ProgressCalendar/minutes`.
@@ -749,12 +749,12 @@ extension Components {
             ///
             /// - Parameters:
             ///   - month:
-            ///   - days: Числа месяца с хотя бы одним ответом в tz, по возрастанию
+            ///   - days: Дни месяца с хотя бы одним ответом в tz, по возрастанию числа, каждое число один раз
             ///   - minutes: Время занятий за месяц по правилам WeekStats.minutes: интервалы между ответами до 300 секунд, лимит сессии, только часть интервала внутри месяца; floor(секунды / 60).
             ///   - firstMonth: Месяц первого ответа в tz — дальше назад листать нечего; ответов нет — null
             public init(
                 month: Components.Schemas.Month,
-                days: [Swift.Int],
+                days: [Components.Schemas.CalendarDay],
                 minutes: Swift.Int,
                 firstMonth: Swift.String? = nil
             ) {
@@ -768,6 +768,31 @@ extension Components {
                 case days
                 case minutes
                 case firstMonth
+            }
+        }
+        /// День календаря с ответами. minutes — по правилам WeekStats.minutes с окном в эти местные сутки: часть интервала до полуночи и время до первого ответа сессии, начатой накануне, в день не входят, поэтому сумма дней может быть меньше ProgressCalendar.minutes. День с ответами может иметь 0 минут. Клиенты красят день тремя оттенками: меньше 15 минут, от 15 до 45 включительно, больше 45 (решение Даши 06.12.2026).
+        ///
+        /// - Remark: Generated from `#/components/schemas/CalendarDay`.
+        public struct CalendarDay: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/CalendarDay/day`.
+            public var day: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/CalendarDay/minutes`.
+            public var minutes: Swift.Int
+            /// Creates a new `CalendarDay`.
+            ///
+            /// - Parameters:
+            ///   - day:
+            ///   - minutes:
+            public init(
+                day: Swift.Int,
+                minutes: Swift.Int
+            ) {
+                self.day = day
+                self.minutes = minutes
+            }
+            public enum CodingKeys: String, CodingKey {
+                case day
+                case minutes
             }
         }
         /// - Remark: Generated from `#/components/schemas/TrainingHistory`.
