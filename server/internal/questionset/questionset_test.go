@@ -697,6 +697,59 @@ func TestSharedIDs(t *testing.T) {
 	}
 }
 
+// Раздел и экзамен общей темы: пакет на чистом стенде мог бы объявить тему с id набора разработки в другом
+// разделе, а следующий seed-dev перенёс бы её обратно (находка обзора 07.12.2026).
+func TestMovedTopics(t *testing.T) {
+	t.Parallel()
+	s := parsed(t)
+	if got := MovedTopics(s, s); len(got) != 0 {
+		t.Fatalf("a set moves no topic against itself: %v", got)
+	}
+	other := parsed(t)
+	other.Topics[0].Section = "quant"
+	other.Topics[2].Exam = "toefl"
+	other.Topics[3].Title.En = "Renamed"
+	other.Topics = append(other.Topics[:1], other.Topics[2:]...)
+	want := []string{"fixture-contrast-signals: gre verbal / gre quant", "fixture-numeric-values: gre quant / toefl quant"}
+	if got := MovedTopics(s, other); !slices.Equal(got, want) {
+		t.Fatalf("moved: %v, want %v", got, want)
+	}
+}
+
+// seed-dev тоже не переносит тему в другой раздел: импортированная тема пакета с тем же id остаётся, где была,
+// а seed-dev отказывает без следа — иначе задания пакета выпали бы из конструктора, а прошлые тренировки
+// показали бы их под чужим разделом.
+func TestOverwriteKeepsTopicSection(t *testing.T) {
+	t.Parallel()
+	it := newImport(t)
+	it.apply(parsed(t), "approved", 4)
+	dev := parsed(t)
+	dev.Topics[0].Section = "quant"
+	dev.Questions = dev.Questions[1:]
+	before := snapshot(t, it.pool)
+	err := Overwrite(context.Background(), it.pool, dev, "approved")
+	if err == nil || !strings.Contains(err.Error(), "topic fixture-contrast-signals is in gre verbal, the set puts it in gre quant: a topic never changes its section") {
+		t.Fatalf("overwrite moved a topic: %v", err)
+	}
+	if snapshot(t, it.pool) != before {
+		t.Fatal("refused overwrite changed the database")
+	}
+	dev.Topics[0].Exam = "toefl"
+	dev.Topics[0].Section = "verbal"
+	if err := Overwrite(context.Background(), it.pool, dev, "approved"); err == nil || !strings.Contains(err.Error(), "the set puts it in toefl verbal") {
+		t.Fatalf("overwrite changed a topic's exam: %v", err)
+	}
+	// Название и место seed-dev по-прежнему переписывает.
+	same := parsed(t)
+	same.Topics[0].Title.En = "Renamed by the seed"
+	if err := Overwrite(context.Background(), it.pool, same, "approved"); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, it.pool, `SELECT title_en FROM topics WHERE id = 'fixture-contrast-signals'`); got != same.Topics[0].Title.En {
+		t.Fatalf("overwrite did not rename: %s", got)
+	}
+}
+
 // Overwrite — путь seed-dev: каждое задание набора снова approved, даже снятое Retire.
 func TestOverwriteAndRetire(t *testing.T) {
 	t.Parallel()

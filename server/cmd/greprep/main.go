@@ -167,6 +167,9 @@ func importQuestions(ctx context.Context, log *slog.Logger, cfg config.Config, a
 	if shared := questionset.SharedIDs(set, dev); len(shared) > 0 {
 		return fmt.Errorf("question set %s reuses dev seed ids (%s): seed-dev on stage would overwrite them", source, strings.Join(shared[:min(len(shared), 5)], ", "))
 	}
+	if moved := questionset.MovedTopics(set, dev); len(moved) > 0 {
+		return fmt.Errorf("question set %s puts dev seed topics in another section (pack / dev seed — %s): a topic never changes its section, give the pack topic its own id", source, strings.Join(moved, "; "))
+	}
 	ictx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	pool, err := importPool(ictx, cfg)

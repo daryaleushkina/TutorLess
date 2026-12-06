@@ -222,6 +222,18 @@ func TestImportQuestionsTopics(t *testing.T) {
 	if got := read(t, pool, `SELECT title_en FROM topics WHERE id = 'contrast-signals'`); got == "Renamed" {
 		t.Fatal("draft import renamed a live topic")
 	}
+
+	// Тема с id набора разработки, но в другом разделе: на чистом стенде импорт её бы принял, а следующий
+	// seed-dev отказал бы. Пакет не проходит сразу и ничего не пишет.
+	topic["id"], question["topic"] = "geometry", "geometry"
+	before := read(t, pool, `SELECT jsonb_agg(to_jsonb(x) ORDER BY id)::text FROM topics x`)
+	err = importQuestions(ctx, log, cfg, []string{"--status", "approved", "--file", "-"}, encode())
+	if err == nil || !strings.Contains(err.Error(), "question set stdin puts dev seed topics in another section (pack / dev seed — geometry: gre verbal / gre quant)") {
+		t.Fatalf("a dev seed topic in another section accepted: %v", err)
+	}
+	if read(t, pool, `SELECT jsonb_agg(to_jsonb(x) ORDER BY id)::text FROM topics x`) != before {
+		t.Fatal("refused import changed topics")
+	}
 }
 
 // Старая версия исправленного задания снимается по id; неизвестный id — отказ без изменений.

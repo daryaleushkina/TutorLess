@@ -267,8 +267,7 @@ func (im *importer) topic(ctx context.Context, t Topic) error {
 	case err != nil:
 		return fmt.Errorf("read topic %s: %w", t.ID, err)
 	case cur.ExamID != t.Exam || cur.Section != t.Section:
-		// Тема с заданиями в другом разделе собрала бы в конструкторе задания не своего раздела.
-		return fmt.Errorf("topic %s is in %s %s, the pack puts it in %s %s: a topic never changes its section", t.ID, cur.ExamID, cur.Section, t.Exam, t.Section)
+		return moved(cur, t, "the pack")
 	case cur.TitleRu == t.Title.Ru && cur.TitleEn == t.Title.En && cur.Position == t.Position:
 		return nil
 	// В одобренном импорте тема переименовывается, даже если у неё есть одобренные задания не из пакета: темы
@@ -293,6 +292,12 @@ func (im *importer) topic(ctx context.Context, t Topic) error {
 		return fmt.Errorf("write topic %s: %w", t.ID, err)
 	}
 	return nil
+}
+
+// moved — отказ записать тему в другой раздел или экзамен: её задания, уже лежащие в базе, собрались бы в
+// конструкторе не в своём разделе, а прошлые тренировки показали бы задания под чужим разделом.
+func moved(cur db.Topic, t Topic, who string) error {
+	return fmt.Errorf("topic %s is in %s %s, %s puts it in %s %s: a topic never changes its section", t.ID, cur.ExamID, cur.Section, who, t.Exam, t.Section)
 }
 
 func (im *importer) passage(ctx context.Context, p training.Passage) error {
@@ -398,7 +403,17 @@ func Overwrite(ctx context.Context, pool *pgxpool.Pool, s Set, status string) er
 			return fmt.Errorf("lock question content: %w", err)
 		}
 		for _, t := range s.Topics {
-			err := q.UpsertTopic(ctx, db.UpsertTopicParams{
+			// Как у импорта: тема не меняет раздел. Иначе seed-dev на стенде молча перенёс бы тему пакета с тем же
+			// id в раздел набора разработки, и задания пакета выпали бы из конструктора.
+			cur, err := q.GetTopic(ctx, t.ID)
+			switch {
+			case errors.Is(err, pgx.ErrNoRows):
+			case err != nil:
+				return fmt.Errorf("read topic %s: %w", t.ID, err)
+			case cur.ExamID != t.Exam || cur.Section != t.Section:
+				return moved(cur, t, "the set")
+			}
+			err = q.UpsertTopic(ctx, db.UpsertTopicParams{
 				ID: t.ID, ExamID: t.Exam, Section: t.Section, TitleRu: t.Title.Ru, TitleEn: t.Title.En, Position: t.Position,
 			})
 			if err != nil {
@@ -485,8 +500,9 @@ func RetireByID(ctx context.Context, pool *pgxpool.Pool, ids []uuid.UUID) (int64
 }
 
 // SharedIDs — id текстов, рисунков и заданий, которые есть в обоих наборах. Пакет не должен делить их с набором
-// разработки: seed-dev на стенде переписал бы материалы пакета своими. Темы не сравниваются: у контента
+// разработки: seed-dev на стенде переписал бы материалы пакета своими. Темы здесь не сравниваются: у контента
 // естественные id тем (geometry и т. п.), и повтор seed-dev на стенде самое большее перепишет название темы.
+// Раздел и экзамен общей темы сверяет MovedTopics.
 func SharedIDs(a, b Set) []string {
 	inB := map[string]bool{}
 	for _, k := range keys(b) {
@@ -499,6 +515,23 @@ func SharedIDs(a, b Set) []string {
 		}
 	}
 	return shared
+}
+
+// MovedTopics — темы с общим id, которые наборы кладут в разные разделы или экзамены, в виде
+// «id: экзамен раздел / экзамен раздел». Импорт пакета на чистый стенд такую тему принял бы, а следующий
+// seed-dev отказал бы (тема не меняет раздел) — поэтому пакет с ней не проходит сразу.
+func MovedTopics(a, b Set) []string {
+	inB := map[string]Topic{}
+	for _, t := range b.Topics {
+		inB[t.ID] = t
+	}
+	var out []string
+	for _, t := range a.Topics {
+		if o, ok := inB[t.ID]; ok && (o.Exam != t.Exam || o.Section != t.Section) {
+			out = append(out, fmt.Sprintf("%s: %s %s / %s %s", t.ID, t.Exam, t.Section, o.Exam, o.Section))
+		}
+	}
+	return out
 }
 
 // keys — id текстов, рисунков и заданий с видом: у текста и рисунка id могут совпасть, и это не пересечение.
