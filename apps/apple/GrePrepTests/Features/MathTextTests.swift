@@ -35,7 +35,43 @@ struct MathTextTests {
         let bars = MathPieces.boxes(
             try Math.parse(String(repeating: "|x|", count: 16)), layouter: layouter, maxWidth: 120)
         #expect(bars.count == 1)
-        #expect(abs(bars[0].width - 120) < 0.01)
+        // Доля — в тысячных (решение кэшируется): часть ровно в колонку или на долю процента уже.
+        #expect(bars[0].width <= 120 && bars[0].width > 119)
+    }
+
+    @Test func columnWidthChangesRedrawOnlyWhenTheLayoutDecisionChanges() throws {
+        // Окно Mac тянут за край: пока части помещаются, решение то же — картинки берутся из кэша.
+        let parts = MathPieces.Parts(try Math.parse("a+b+c+d+e+f+g+h+i+j+k+l+m+n+p"), layouter: layouter)
+        #expect(parts.plan(maxWidth: 300) == parts.plan(maxWidth: 301))
+        let short = MathPieces.Parts(try Math.parse("AB = 1"), layouter: layouter)
+        #expect(short.plan(maxWidth: 1000) == short.plan(maxWidth: 999))
+        // Нулевая ширина в переходе или у свёрнутого окна — ширина ещё не известна, а не колонка в точку.
+        #expect(parts.plan(maxWidth: 0) == parts.plan(maxWidth: .infinity))
+    }
+
+    @Test func narrowColumnsAndItalicTailsStillFit() throws {
+        // Крупный Dynamic Type в узком окне iPad: колонка уже двух кеглей, и формула уменьшается до неё самой.
+        let large = MathPieces.Parts(
+            try Math.parse(String(repeating: "|x|", count: 16)), layouter: MathLayouter(em: 64, minRule: 1.0 / 3))
+        #expect(large.plan(maxWidth: 120).allSatisfy { large.box($0).width <= 120 })
+        // Хвосты курсивных «f» выходят за бокс: подгоняется сама картинка, с выступами и пикселями экрана.
+        let tails = MathPieces.Parts(try Math.parse("ffffffffffffffff"), layouter: layouter)
+        let pictures = try #require(tails.pictures(maxWidth: 120) { tails.box($0).picture(displayScale: 3, em: 32) })
+        #expect(pictures.allSatisfy { $0.width <= 120 })
+    }
+
+    @Test func signsAreTightOnlyInScriptsAndNestedFractionsShrinkLikeTheWeb() throws {
+        // \frac{\frac{\frac{a+b}{2}}{1}}{1}: третий уровень — 0,92 · 0,86 · 0,86 кегля (.frac .frac на вебе), а «+»
+        // в нём с обычными отступами: тесные — только в показателе и индексе.
+        func width(_ inner: String) throws -> CGFloat {
+            layouter.layout(try Math.parse("\\frac{\\frac{\\frac{\(inner)}{2}}{1}}{1}")).width
+        }
+        let scale: CGFloat = 0.92 * 0.86 * 0.86
+        let plus = layouter.layout(.leaf("op", "+"), scale: scale).width
+        #expect(abs(try width("a+b") - width("ab") - (plus + 2 * 0.22 * 32 * scale)) < 0.01)
+        // В показателе — тесные.
+        let tight = layouter.layout(try Math.parse("x^{a+b}")).width - layouter.layout(try Math.parse("x^{ab}")).width
+        #expect(abs(tight - (layouter.layout(.leaf("op", "+"), scale: 0.7).width + 2 * 0.08 * 32 * 0.7)) < 0.01)
     }
 
     @Test func fractionalExponentSitsAboveTheBase() throws {

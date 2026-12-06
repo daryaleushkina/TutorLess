@@ -169,7 +169,7 @@ extension Math {
             return try segments(text).map {
                 switch $0 {
                 case let .text(text): text
-                case let .math(source): (try? plain(source)) ?? source
+                case let .math(source): try plain(source)
                 }
             }.joined()
         } catch {
@@ -185,7 +185,7 @@ extension Math {
             return try segments(text).map {
                 switch $0 {
                 case let .text(text): text
-                case let .math(source): (try? speech(source, english: english)) ?? source
+                case let .math(source): try speech(source, english: english)
                 }
             }.joined()
         } catch {

@@ -150,6 +150,25 @@ class MathTextTest {
         assertEquals(MathLeaf("op", "−"), parts[1].first())
     }
 
+    @Test fun signsAreTightOnlyInScriptsAndNestedFractionsShrinkLikeTheWeb() {
+        var nested = 0f
+        var expectedNested = 0f
+        var tight = 0f
+        var expectedTight = 0f
+        withLayouter(32f) { layouter ->
+            // \frac{\frac{\frac{a+b}{2}}{1}}{1}: третий уровень — 0,92 · 0,86 · 0,86 кегля (.frac .frac на вебе), а «+»
+            // в нём с обычными отступами: тесные — только в показателе и индексе.
+            fun width(inner: String) = layouter.layout(parseMath("\\frac{\\frac{\\frac{$inner}{2}}{1}}{1}")).width
+            val scale = 0.92f * 0.86f * 0.86f
+            nested = width("a+b") - width("ab")
+            expectedNested = layouter.layout(MathLeaf("op", "+"), scale).width + 2 * 0.22f * 32f * scale
+            tight = layouter.layout(parseMath("x^{a+b}")).width - layouter.layout(parseMath("x^{ab}")).width
+            expectedTight = layouter.layout(MathLeaf("op", "+"), 0.7f).width + 2 * 0.08f * 32f * 0.7f
+        }
+        assertEquals(expectedNested, nested, 0.01f)
+        assertEquals(expectedTight, tight, 0.01f)
+    }
+
     @Test fun fractionalExponentSitsAboveTheBase() {
         var raise = 0f
         withLayouter(20f) { layouter ->

@@ -60,13 +60,13 @@ internal fun MathBoxLayout.scaledBy(factor: Float): MathBoxLayout {
 
 // Доли кегля — те же, что в apps/web/src/math/Math.module.css; в скобках — класс или свойство стиля веба.
 private const val FRACTION_SCALE = 0.92f // .frac
+private const val NESTED_FRACTION_SCALE = 0.86f // .frac .frac
 private const val SCRIPT_SCALE = 0.7f // .sup, .sub
 private const val INDEX_SCALE = 0.6f // .rootIndex
 private const val AXIS = 0.25f // математическая ось: середина знаков «+» и «=», по ней — черта дроби
 private const val RULE = 0.06f // --rule
 private const val BINARY_PAD = 0.22f // .bin
 private const val BINARY_PAD_SCRIPT = 0.08f // .sup .bin: в показателях знаки теснее
-private const val SCRIPT_LEVEL = 0.8f // кегль, ниже которого строка — показатель или индекс
 private const val COMMA_PAD = 0.2f // .comma
 private const val FRACTION_PAD = 0.18f // .fracNum, .fracDen
 private const val FRACTION_GAP = 0.1f // от черты до числителя и знаменателя
@@ -99,6 +99,16 @@ internal fun supRaise(
     upDescent: Float,
     em: Float,
 ): Float = maxOf(SUP_RAISE_MIN * em, baseAscent - SUP_RAISE_TOP * upAscent, upDescent + SUP_CLEARANCE * em)
+
+/**
+ * Где стоит часть формулы — как классы-предки на вебе: в показателе или индексе знаки теснее
+ * (`:is(.sup, .sub, .rootIndex) .bin`), дробь внутри дроби мельче (`.frac .frac`). По кеглю это не угадать: третий
+ * уровень дроби (0,92³ ≈ 0,78) мельче порога и получил бы тесные знаки показателя.
+ */
+internal data class MathPlace(
+    val script: Boolean = false,
+    val fraction: Boolean = false,
+)
 
 internal class MathLayouter(
     private val measurer: TextMeasurer,
@@ -157,6 +167,7 @@ internal class MathLayouter(
     fun layout(
         node: MathNode,
         scale: Float = 1f,
+        place: MathPlace = MathPlace(),
     ): MathBoxLayout =
         when (node) {
             is MathLeaf -> {
@@ -172,15 +183,15 @@ internal class MathLayouter(
 
             is MathBox -> {
                 when (node.k) {
-                    "row" -> row(node.c, scale)
-                    "frac" -> fraction(node.c[0], node.c[1], scale)
-                    "sqrt" -> radical(layout(node.c[0], scale), scale)
-                    "root" -> root(node.c[0], node.c[1], scale)
-                    "sup" -> scripted(node.c[0], sup = node.c[1], sub = null, scale = scale)
-                    "sub" -> scripted(node.c[0], sup = null, sub = node.c[1], scale = scale)
-                    "subsup" -> scripted(node.c[0], sup = node.c[2], sub = node.c[1], scale = scale)
-                    "over" -> overline(layout(node.c[0], scale), scale)
-                    "abs" -> absolute(layout(node.c[0], scale), scale)
+                    "row" -> row(node.c, scale, place)
+                    "frac" -> fraction(node.c[0], node.c[1], scale, place)
+                    "sqrt" -> radical(layout(node.c[0], scale, place), scale)
+                    "root" -> root(node.c[0], node.c[1], scale, place)
+                    "sup" -> scripted(node.c[0], sup = node.c[1], sub = null, scale = scale, place = place)
+                    "sub" -> scripted(node.c[0], sup = null, sub = node.c[1], scale = scale, place = place)
+                    "subsup" -> scripted(node.c[0], sup = node.c[2], sub = node.c[1], scale = scale, place = place)
+                    "over" -> overline(layout(node.c[0], scale, place), scale)
+                    "abs" -> absolute(layout(node.c[0], scale, place), scale)
                     else -> error("unknown node ${node.k}")
                 }
             }
@@ -190,12 +201,13 @@ internal class MathLayouter(
     fun row(
         items: List<MathNode>,
         scale: Float,
+        place: MathPlace = MathPlace(),
     ): MathBoxLayout {
         // В показателе, индексе и показателе корня знаки теснее, как в печатном наборе.
-        val binaryPad = em(scale) * if (scale < SCRIPT_LEVEL) BINARY_PAD_SCRIPT else BINARY_PAD
+        val binaryPad = em(scale) * if (place.script) BINARY_PAD_SCRIPT else BINARY_PAD
         val boxes =
             items.mapIndexed { index, item ->
-                val box = layout(item, scale)
+                val box = layout(item, scale, place)
                 val op = (item as? MathLeaf)?.takeIf { it.k == "op" }?.t
                 when {
                     op != null && op in BINARY && !isUnarySign(items, index) -> padded(box, binaryPad, binaryPad)
@@ -210,10 +222,12 @@ internal class MathLayouter(
         numerator: MathNode,
         denominator: MathNode,
         scale: Float,
+        place: MathPlace,
     ): MathBoxLayout {
-        val inner = scale * FRACTION_SCALE
-        val num = layout(numerator, inner)
-        val den = layout(denominator, inner)
+        val inner = scale * if (place.fraction) NESTED_FRACTION_SCALE else FRACTION_SCALE
+        val nested = place.copy(fraction = true)
+        val num = layout(numerator, inner, nested)
+        val den = layout(denominator, inner, nested)
         val em = em(scale)
         val rule = rule(scale)
         val pad = FRACTION_PAD * em(inner)
@@ -270,9 +284,10 @@ internal class MathLayouter(
         indexNode: MathNode,
         bodyNode: MathNode,
         scale: Float,
+        place: MathPlace,
     ): MathBoxLayout {
-        val index = layout(indexNode, scale * INDEX_SCALE)
-        val radical = radical(layout(bodyNode, scale), scale)
+        val index = layout(indexNode, scale * INDEX_SCALE, place.copy(script = true))
+        val radical = radical(layout(bodyNode, scale, place), scale)
         val shift = max(0f, index.width - INDEX_TUCK * em(scale))
         // Низ показателя — чуть выше середины знака, как в печатном наборе.
         val indexBaseline = radical.descent - INDEX_HEIGHT * (radical.ascent + radical.descent) - index.descent
@@ -287,11 +302,12 @@ internal class MathLayouter(
     private fun base(
         node: MathNode,
         scale: Float,
+        place: MathPlace,
     ): MathBoxLayout {
         if (node is MathBox && node.k == "row" && (node.c.size > 1 || node.c[0].k in setOf("sup", "sub", "subsup"))) {
-            return row(listOf(MathLeaf("op", "(")) + node.c + MathLeaf("op", ")"), scale)
+            return row(listOf(MathLeaf("op", "(")) + node.c + MathLeaf("op", ")"), scale, place)
         }
-        return layout(node, scale)
+        return layout(node, scale, place)
     }
 
     // Показатель и индекс считаются от бокса основания: над дробью или корнем степень поднимается выше (#54).
@@ -300,11 +316,13 @@ internal class MathLayouter(
         sup: MathNode?,
         sub: MathNode?,
         scale: Float,
+        place: MathPlace,
     ): MathBoxLayout {
-        val base = base(baseNode, scale)
+        val base = base(baseNode, scale, place)
         val em = em(scale)
-        val up = sup?.let { layout(it, scale * SCRIPT_SCALE) }
-        val down = sub?.let { layout(it, scale * SCRIPT_SCALE) }
+        val script = place.copy(script = true)
+        val up = sup?.let { layout(it, scale * SCRIPT_SCALE, script) }
+        val down = sub?.let { layout(it, scale * SCRIPT_SCALE, script) }
         var raise = up?.let { supRaise(base.ascent, it.ascent, it.descent, em) } ?: 0f
         val lower = down?.let { max(SUB_LOWER_MIN * em, base.descent - SUB_LOWER_BOTTOM * em) } ?: 0f
         if (up != null && down != null) {

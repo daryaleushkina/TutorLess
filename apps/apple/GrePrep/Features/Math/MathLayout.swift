@@ -32,13 +32,13 @@ private let greek = Set("πθαβ")
 // Доли кегля — те же, что в apps/web/src/math/Math.module.css; в скобках — класс или свойство стиля веба.
 private enum Ratio {
     static let fractionScale: CGFloat = 0.92  // .frac
+    static let nestedFractionScale: CGFloat = 0.86  // .frac .frac
     static let scriptScale: CGFloat = 0.7  // .sup, .sub
     static let indexScale: CGFloat = 0.6  // .rootIndex
     static let axis: CGFloat = 0.25  // математическая ось: середина знаков «+» и «=», по ней — черта дроби
     static let rule: CGFloat = 0.06  // --rule
     static let binaryPad: CGFloat = 0.22  // .bin
     static let binaryPadScript: CGFloat = 0.08  // .sup .bin: в показателях знаки теснее
-    static let scriptLevel: CGFloat = 0.8  // кегль, ниже которого строка — показатель или индекс
     static let commaPad: CGFloat = 0.2  // .comma
     static let fractionPad: CGFloat = 0.18  // .fracNum, .fracDen
     static let fractionGap: CGFloat = 0.1  // от черты до числителя и знаменателя
@@ -66,6 +66,14 @@ private enum Ratio {
 /// (27^{2/3}) — стоит над серединой строчных букв основания.
 func mathSupRaise(baseAscent: CGFloat, upAscent: CGFloat, upDescent: CGFloat, em: CGFloat) -> CGFloat {
     max(Ratio.supRaiseMin * em, baseAscent - Ratio.supRaiseTop * upAscent, upDescent + Ratio.supClearance * em)
+}
+
+/// Где стоит часть формулы — как классы-предки на вебе: в показателе или индексе знаки теснее
+/// (`:is(.sup, .sub, .rootIndex) .bin`), дробь внутри дроби мельче (`.frac .frac`). По кеглю это не угадать:
+/// третий уровень дроби (0,92³ ≈ 0,78) мельче порога и получил бы тесные знаки показателя.
+struct MathPlace {
+    var script = false
+    var fraction = false
 }
 
 struct MathLayouter {
@@ -119,7 +127,7 @@ struct MathLayouter {
         }
     }
 
-    func layout(_ node: MathNode, scale: CGFloat = 1) -> MathBoxLayout {
+    func layout(_ node: MathNode, scale: CGFloat = 1, place: MathPlace = MathPlace()) -> MathBoxLayout {
         switch node {
         case let .leaf(kind, t):
             switch kind {
@@ -130,27 +138,27 @@ struct MathLayouter {
             }
         case let .box(kind, c):
             switch kind {
-            case "row": return row(c, scale: scale)
-            case "frac": return fraction(c[0], c[1], scale: scale)
-            case "sqrt": return radical(layout(c[0], scale: scale), scale: scale)
-            case "root": return root(c[0], c[1], scale: scale)
-            case "sup": return scripted(c[0], sup: c[1], sub: nil, scale: scale)
-            case "sub": return scripted(c[0], sup: nil, sub: c[1], scale: scale)
-            case "subsup": return scripted(c[0], sup: c[2], sub: c[1], scale: scale)
-            case "over": return overline(layout(c[0], scale: scale), scale: scale)
-            case "abs": return absolute(layout(c[0], scale: scale), scale: scale)
+            case "row": return row(c, scale: scale, place: place)
+            case "frac": return fraction(c[0], c[1], scale: scale, place: place)
+            case "sqrt": return radical(layout(c[0], scale: scale, place: place), scale: scale)
+            case "root": return root(c[0], c[1], scale: scale, place: place)
+            case "sup": return scripted(c[0], sup: c[1], sub: nil, scale: scale, place: place)
+            case "sub": return scripted(c[0], sup: nil, sub: c[1], scale: scale, place: place)
+            case "subsup": return scripted(c[0], sup: c[2], sub: c[1], scale: scale, place: place)
+            case "over": return overline(layout(c[0], scale: scale, place: place), scale: scale)
+            case "abs": return absolute(layout(c[0], scale: scale, place: place), scale: scale)
             default: preconditionFailure("unknown node \(kind)")
             }
         }
     }
 
     /// Строка; перенос внутри формулы делает MathText, разбивая верхнюю строку на куски после знаков.
-    func row(_ items: [MathNode], scale: CGFloat) -> MathBoxLayout {
+    func row(_ items: [MathNode], scale: CGFloat, place: MathPlace = MathPlace()) -> MathBoxLayout {
         // В показателе, индексе и показателе корня знаки теснее, как в печатном наборе.
-        let binaryPad = em(scale) * (scale < Ratio.scriptLevel ? Ratio.binaryPadScript : Ratio.binaryPad)
+        let binaryPad = em(scale) * (place.script ? Ratio.binaryPadScript : Ratio.binaryPad)
         return hstack(
             items.indices.map { index in
-                let box = layout(items[index], scale: scale)
+                let box = layout(items[index], scale: scale, place: place)
                 guard case let .leaf("op", op) = items[index] else { return box }
                 if mathBinary.contains(op) && !mathIsUnarySign(items, index) {
                     return padded(box, left: binaryPad, right: binaryPad)
@@ -159,10 +167,14 @@ struct MathLayouter {
             })
     }
 
-    private func fraction(_ numerator: MathNode, _ denominator: MathNode, scale: CGFloat) -> MathBoxLayout {
-        let inner = scale * Ratio.fractionScale
-        let num = layout(numerator, scale: inner)
-        let den = layout(denominator, scale: inner)
+    private func fraction(_ numerator: MathNode, _ denominator: MathNode, scale: CGFloat, place: MathPlace)
+        -> MathBoxLayout
+    {
+        let inner = scale * (place.fraction ? Ratio.nestedFractionScale : Ratio.fractionScale)
+        var nested = place
+        nested.fraction = true
+        let num = layout(numerator, scale: inner, place: nested)
+        let den = layout(denominator, scale: inner, place: nested)
         let em = em(scale)
         let rule = rule(scale)
         let pad = Ratio.fractionPad * self.em(inner)
@@ -211,9 +223,11 @@ struct MathLayouter {
         }
     }
 
-    private func root(_ indexNode: MathNode, _ bodyNode: MathNode, scale: CGFloat) -> MathBoxLayout {
-        let index = layout(indexNode, scale: scale * Ratio.indexScale)
-        let radical = radical(layout(bodyNode, scale: scale), scale: scale)
+    private func root(_ indexNode: MathNode, _ bodyNode: MathNode, scale: CGFloat, place: MathPlace) -> MathBoxLayout {
+        var script = place
+        script.script = true
+        let index = layout(indexNode, scale: scale * Ratio.indexScale, place: script)
+        let radical = radical(layout(bodyNode, scale: scale, place: place), scale: scale)
         let shift = max(0, index.width - Ratio.indexTuck * em(scale))
         // Низ показателя — чуть выше середины знака, как в печатном наборе.
         let indexBaseline = radical.descent - Ratio.indexHeight * (radical.ascent + radical.descent) - index.descent
@@ -226,20 +240,24 @@ struct MathLayouter {
     }
 
     // Основание из нескольких членов или со своим индексом — в скобках, как на вебе: иначе x²³ читается степенью 23.
-    private func base(_ node: MathNode, scale: CGFloat) -> MathBoxLayout {
+    private func base(_ node: MathNode, scale: CGFloat, place: MathPlace) -> MathBoxLayout {
         let c = node.children
         if node.kind == "row" && (c.count > 1 || ["sup", "sub", "subsup"].contains(c[0].kind)) {
-            return row([.leaf("op", "(")] + c + [.leaf("op", ")")], scale: scale)
+            return row([.leaf("op", "(")] + c + [.leaf("op", ")")], scale: scale, place: place)
         }
-        return layout(node, scale: scale)
+        return layout(node, scale: scale, place: place)
     }
 
     // Показатель и индекс считаются от бокса основания: над дробью или корнем степень поднимается выше (#54).
-    private func scripted(_ baseNode: MathNode, sup: MathNode?, sub: MathNode?, scale: CGFloat) -> MathBoxLayout {
-        let base = base(baseNode, scale: scale)
+    private func scripted(_ baseNode: MathNode, sup: MathNode?, sub: MathNode?, scale: CGFloat, place: MathPlace)
+        -> MathBoxLayout
+    {
+        let base = base(baseNode, scale: scale, place: place)
+        var script = place
+        script.script = true
         let em = em(scale)
-        let up = sup.map { layout($0, scale: scale * Ratio.scriptScale) }
-        let down = sub.map { layout($0, scale: scale * Ratio.scriptScale) }
+        let up = sup.map { layout($0, scale: scale * Ratio.scriptScale, place: script) }
+        let down = sub.map { layout($0, scale: scale * Ratio.scriptScale, place: script) }
         var raise =
             up.map { mathSupRaise(baseAscent: base.ascent, upAscent: $0.ascent, upDescent: $0.descent, em: em) } ?? 0
         let lower = down.map { _ in max(Ratio.subLowerMin * em, base.descent - Ratio.subLowerBottom * em) } ?? 0

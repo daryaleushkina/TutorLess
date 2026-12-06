@@ -31,43 +31,107 @@ enum MathPieces {
         return out.filter { !$0.isEmpty }
     }
 
-    /// Боксы картинок формулы для колонки ширины maxWidth: короткая формула целиком, длинная — частями после знаков;
-    /// часть шире колонки (длинная дробь в узкой ячейке QC при «Крупнее») уменьшается до неё, а не обрезается.
-    static func boxes(_ tree: MathNode, layouter: MathLayouter, maxWidth: CGFloat) -> [MathBoxLayout] {
-        let whole = layouter.row(tree.kind == "row" ? tree.children : [tree], scale: 1)
-        if mathPlainOf(tree).utf16.count <= wholeUpTo && whole.width <= maxWidth { return [whole] }
-        return split(tree).map { items in
-            let box = layouter.row(items, scale: 1)
-            return box.width <= maxWidth ? box : box.scaled(by: maxWidth / box.width)
+    /// Формула целиком и по частям — считаются раз на формулу и кегль; под ширину колонки выбирается только решение.
+    struct Parts {
+        /// Часть раскладки: -1 — формула целиком; permille — во сколько тысячных уменьшена (1000 — как есть).
+        struct Step: Equatable, Hashable {
+            let part: Int
+            let permille: Int
         }
+
+        let whole: MathBoxLayout
+        let short: Bool
+        let pieces: [MathBoxLayout]
+
+        init(_ tree: MathNode, layouter: MathLayouter) {
+            whole = layouter.row(tree.kind == "row" ? tree.children : [tree], scale: 1)
+            short = mathPlainOf(tree).utf16.count <= wholeUpTo
+            pieces = split(tree).map { layouter.row($0, scale: 1) }
+        }
+
+        /// Короткая формула целиком, длинная — частями после знаков; часть шире колонки (длинная дробь в узкой ячейке
+        /// QC при «Крупнее») уменьшается до неё, а не обрезается. Доля — в тысячных: картинки кэшируются по решению,
+        /// и окно, которое тянут за край, не перерисовывает формулы на каждом шаге.
+        func plan(maxWidth: CGFloat) -> [Step] {
+            // Ширина 0 в переходе или у свёрнутого окна — ещё не известна, а не колонка в точку.
+            let width = maxWidth > 0 ? maxWidth : .infinity
+            if short && whole.width <= width { return [Step(part: -1, permille: 1000)] }
+            return pieces.indices.map { index in
+                let box = pieces[index].width
+                return Step(
+                    part: index, permille: box <= width ? 1000 : max(1, Int((width / box * 1000).rounded(.down))))
+            }
+        }
+
+        func box(_ step: Step) -> MathBoxLayout {
+            let box = step.part < 0 ? whole : pieces[step.part]
+            return step.permille == 1000 ? box : box.scaled(by: CGFloat(step.permille) / 1000)
+        }
+
+        /// Картинки под колонку. Бокс — типографский, а картинка шире него на выступы курсива («f» в конце) и
+        /// пиксели экрана: такая часть уменьшается ещё, по самой картинке, — за три шага сходится и с округлением.
+        func pictures(maxWidth: CGFloat, render: (Step) -> MathPicture?) -> [MathPicture]? {
+            var out: [MathPicture] = []
+            for planned in plan(maxWidth: maxWidth) {
+                var step = planned
+                guard var picture = render(step) else { return nil }
+                var attempts = 0
+                while maxWidth > 0, picture.width > maxWidth, attempts < 3 {
+                    let permille = Int((CGFloat(step.permille) * maxWidth / picture.width).rounded(.down))
+                    step = Step(part: step.part, permille: max(1, min(step.permille - 1, permille)))
+                    guard let smaller = render(step) else { return nil }
+                    picture = smaller
+                    attempts += 1
+                }
+                out.append(picture)
+            }
+            return out
+        }
+    }
+
+    static func boxes(_ tree: MathNode, layouter: MathLayouter, maxWidth: CGFloat) -> [MathBoxLayout] {
+        let parts = Parts(tree, layouter: layouter)
+        return parts.plan(maxWidth: maxWidth).map(parts.box)
     }
 }
 
-/// Готовые картинки формул: одна и та же формула рисуется заново только при смене кегля, экрана или ширины.
+/// Готовые формулы: раскладка — раз на формулу, кегль и экран; картинка — раз на часть и долю уменьшения.
 @MainActor
 private enum MathPictureCache {
-    struct Key: Hashable {
+    private struct LayoutKey: Hashable {
         let source: String
         let em: CGFloat
         let scale: CGFloat
-        let width: CGFloat
     }
-    private static var store: [Key: [MathPicture]] = [:]
-    private static let limit = 300
+    private struct PictureKey: Hashable {
+        let layout: LayoutKey
+        let step: MathPieces.Parts.Step
+    }
+    private static var layouts: [LayoutKey: MathPieces.Parts] = [:]
+    private static var pictures: [PictureKey: MathPicture] = [:]
+    // Экран тренировки держит десятки формул; потолок — чтобы долгая сессия не копила картинки без конца.
+    private static let limit = 500
 
     static func pictures(_ source: String, tree: MathNode, em: CGFloat, scale: CGFloat, width: CGFloat)
         -> [MathPicture]?
     {
-        let key = Key(source: source, em: em, scale: scale, width: width)
-        if let hit = store[key] { return hit }
-        let layouter = MathLayouter(em: em, minRule: 1 / scale)
-        let pictures = MathPieces.boxes(tree, layouter: layouter, maxWidth: width).compactMap {
-            $0.picture(displayScale: scale, em: em)
+        let layoutKey = LayoutKey(source: source, em: em, scale: scale)
+        let parts =
+            layouts[layoutKey]
+            ?? {
+                let parts = MathPieces.Parts(tree, layouter: MathLayouter(em: em, minRule: 1 / scale))
+                if layouts.count >= limit { layouts.removeAll(keepingCapacity: true) }
+                layouts[layoutKey] = parts
+                return parts
+            }()
+        return parts.pictures(maxWidth: width) { step in
+            let key = PictureKey(layout: layoutKey, step: step)
+            if let hit = pictures[key] { return hit }
+            guard let picture = parts.box(step).picture(displayScale: scale, em: em) else { return nil }
+            if pictures.count >= limit { pictures.removeAll(keepingCapacity: true) }
+            pictures[key] = picture
+            return picture
         }
-        guard !pictures.isEmpty else { return nil }
-        if store.count >= limit { store.removeAll(keepingCapacity: true) }
-        store[key] = pictures
-        return pictures
     }
 }
 
@@ -109,17 +173,28 @@ private struct MathTextBody: View {
     }
 
     var body: some View {
-        if Math.hasMath(text), let built = build() {
-            built.text.accessibilityLabel(Text(verbatim: built.spoken)).modifier(GPTextModifier(style))
-                .frame(maxWidth: .infinity, alignment: frameAlignment)
-                .onGeometryChange(for: CGFloat.self) {
-                    $0.size.width
-                } action: {
-                    width = $0
+        if Math.hasMath(text) {
+            // Ширина меряется и у запасного текста: иначе формула, не собранная в переходе, так и осталась бы TeX.
+            Group {
+                if let built = build() {
+                    built.text.accessibilityLabel(Text(verbatim: built.spoken)).modifier(GPTextModifier(style))
+                } else {
+                    plain
                 }
+            }
+            .frame(maxWidth: .infinity, alignment: frameAlignment)
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.width
+            } action: {
+                if $0 > 0 { width = $0 }
+            }
         } else {
-            (marks ? Text(TrainingText.explanation(text)) : Text(verbatim: text)).modifier(GPTextModifier(style))
+            plain
         }
+    }
+
+    private var plain: some View {
+        (marks ? Text(TrainingText.explanation(text)) : Text(verbatim: text)).modifier(GPTextModifier(style))
     }
 
     private var frameAlignment: Alignment {
