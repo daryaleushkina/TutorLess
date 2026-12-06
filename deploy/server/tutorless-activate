@@ -52,24 +52,25 @@ run_app "$rel/greprep" migrate up
 
 # Файлы веба с хэшем в имени Caddy отдаёт из общей папки assets, а не из сборки: у человека, открывшего сайт до
 # выкладки, ленивый экран просит файл старой сборки, и он должен найтись (иначе вместо JS придёт index.html).
-# Файлы кладутся до переключения — новая index.html сразу находит свои. Папку сборки пишет deploy, копирует root:
-# только обычные файлы с безопасным именем; cp -P не идёт по ссылкам, а подменённое на ссылку отбрасывается.
+# Файлы кладутся до переключения — новая index.html сразу находит свои; не скопировался хоть один — выкладка
+# останавливается, current не трогается. Папку сборки пишет deploy, поэтому читает её nobody: через ссылку в
+# любом месте пути он достанет только то, что и так открыто всем. Пишет root — в свою папку assets.
 publish_assets() {
   local src name tmp
-  install -d -m 755 "$base/assets"
+  install -d -m 755 -o root -g root "$base/assets" || return 1
   for src in "$1"/web/assets/*; do
     name="${src##*/}"
-    [[ "$name" =~ ^[A-Za-z0-9._-]+$ && "$name" != .* ]] || continue
+    if ! [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+      echo "tutorless-activate: unexpected file in $1/web/assets: $name" >&2
+      return 1
+    fi
     [ -e "$base/assets/$name" ] && continue
     tmp="$base/assets/.incoming-$name"
-    cp -P -- "$src" "$tmp" || { rm -f -- "$tmp"; continue; }
-    if [ -L "$tmp" ] || [ ! -f "$tmp" ]; then
+    if ! runuser -u nobody -- cat -- "$src" > "$tmp" || ! chmod 644 "$tmp" || ! mv -f -- "$tmp" "$base/assets/$name"; then
       rm -f -- "$tmp"
-      continue
+      echo "tutorless-activate: could not publish asset $name" >&2
+      return 1
     fi
-    chown root:root "$tmp"
-    chmod 644 "$tmp"
-    mv -f -- "$tmp" "$base/assets/$name"
   done
 }
 
@@ -91,7 +92,10 @@ healthy() {
   return 1
 }
 
-publish_assets "$rel"
+if ! publish_assets "$rel"; then
+  echo "tutorless-activate: $env stays on the previous release" >&2
+  exit 1
+fi
 prev="$(readlink "$base/current" 2>/dev/null || true)"
 echo "tutorless-activate: $env → $sha: switch (previous: ${prev:-none})"
 # Перезапуск, упавший с ошибкой, ведёт в тот же откат, что и сервер, не ответивший новой версией.

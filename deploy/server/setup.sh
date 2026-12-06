@@ -66,8 +66,18 @@ log "пользователи и папки"
 id tutorless >/dev/null 2>&1 || useradd --system --home-dir /opt/tutorless --shell /usr/sbin/nologin tutorless
 id deploy >/dev/null 2>&1 || useradd --create-home --shell /bin/bash deploy
 install -d -m 755 -o root -g root /opt/tutorless
+# Папка среды — root: в ней current и assets, которые пишет root (tutorless-activate). Будь она у deploy, он
+# подменил бы assets ссылкой на /etc и через sudo писал бы туда от root. deploy пишет только в releases.
 for env in prod stage; do
-  install -d -m 755 -o deploy -g deploy "/opt/tutorless/$env" "/opt/tutorless/$env/releases"
+  install -d -m 755 -o root -g root "/opt/tutorless/$env"
+  install -d -m 755 -o deploy -g deploy "/opt/tutorless/$env/releases"
+  # Что могло остаться от владения deploy: assets, current.tmp — не ссылки, current — только ссылка.
+  [ ! -L "/opt/tutorless/$env/assets" ] || rm -f -- "/opt/tutorless/$env/assets"
+  rm -f -- "/opt/tutorless/$env/current.tmp"
+  if [ -e "/opt/tutorless/$env/current" ] && [ ! -L "/opt/tutorless/$env/current" ]; then
+    echo "setup: /opt/tutorless/$env/current is not a link" >&2
+    exit 1
+  fi
 done
 install -d -m 750 -o root -g tutorless /etc/tutorless
 install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
@@ -146,16 +156,18 @@ systemctl restart systemd-journald
 log "Caddy"
 # Файлы веба Caddy берёт из общей папки assets (её ведёт tutorless-activate). Сборка, выложенная до появления
 # папки, кладёт туда свои файлы сейчас — до новой настройки Caddy, иначе действующий сайт остался бы без JS.
+# Читает nobody, как в tutorless-activate: папку сборки пишет deploy.
 for env in prod stage; do
   install -d -m 755 -o root -g root "/opt/tutorless/$env/assets"
   for src in "/opt/tutorless/$env/current/web/assets"/*; do
     name="${src##*/}"
-    [[ -f "$src" && ! -L "$src" && "$name" =~ ^[A-Za-z0-9._-]+$ && "$name" != .* ]] || continue
-    [ -e "/opt/tutorless/$env/assets/$name" ] || cp -P -- "$src" "/opt/tutorless/$env/assets/$name"
+    [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || continue
+    dst="/opt/tutorless/$env/assets/$name"
+    [ -e "$dst" ] && continue
+    runuser -u nobody -- cat -- "$src" > "$dst.incoming"
+    chmod 644 "$dst.incoming"
+    mv -f -- "$dst.incoming" "$dst"
   done
-  chown -R root:root "/opt/tutorless/$env/assets"
-  find "/opt/tutorless/$env/assets" -type f -exec chmod 644 {} +
-  find "/opt/tutorless/$env/assets" -type l -delete
 done
 install -m 644 "$here/Caddyfile" /etc/caddy/Caddyfile
 # Пароль входа подменой на стенде — вне git; файла нет — Caddy не стартует, поэтому заглушка, которая не
