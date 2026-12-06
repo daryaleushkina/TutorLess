@@ -110,6 +110,8 @@ export class TrainingRepository {
   private generation = 0;
   private running: Promise<void> | undefined;
   private again = false;
+  private refreshing = false;
+  private refreshAgain = false;
   private unauthorized: (error: ApiError) => void = () => {};
   private edits = new Map<string, number>();
 
@@ -118,7 +120,7 @@ export class TrainingRepository {
     private now: () => number = () => Date.now(), private locks: LockManager | null | undefined = globalThis.navigator?.locks) {
     store.subscribe((change) => {
       if (change.kind === 'owner' || change.kind === 'training' && change.activeChanged) this.activeKnown = false;
-      if (change.remote) void this.refreshOwner().catch((error: unknown) => this.storageFailed(error));
+      if (change.remote) this.refreshOwner();
     });
   }
 
@@ -131,7 +133,24 @@ export class TrainingRepository {
     for (const listener of this.listeners) listener();
   }
 
-  private async refreshOwner() {
+  /**
+   * Сигналы другой вкладки перечитывают владельца по очереди, и последнее чтение начинается после последнего сигнала.
+   * Иначе чтения шли бы наперегонки: чтение по раннему сигналу (выход) видело бы «никого», отвечало раньше чтения по
+   * следующему (вход тем же аккаунтом), меняло поколение — и верный ответ отбрасывался бы как устаревший. Вкладка
+   * осталась бы без владельца, пока не придёт ещё один сигнал.
+   */
+  private refreshOwner(): void {
+    if (this.refreshing) { this.refreshAgain = true; return; }
+    this.refreshing = true;
+    void (async () => {
+      try {
+        do { this.refreshAgain = false; await this.readOwner(); } while (this.refreshAgain);
+      } catch (error: unknown) { this.storageFailed(error); }
+      finally { this.refreshing = false; }
+    })();
+  }
+
+  private async readOwner() {
     const generation = this.generation;
     const current = await this.store.currentOwner();
     if (generation !== this.generation || !this.userId) return;

@@ -171,6 +171,28 @@ test('после выхода и входа того же аккаунта в д
   expect(await other.store.get(next, trainingSession().id)).toMatchObject({ position: 2, unsent: [0], finish: { timedOut: false } });
 });
 
+test('ранний сигнал другой вкладки не вытесняет поздний: после выхода и входа тем же аккаунтом вкладка принимает вход', async () => {
+  const m = make(); await seed(m);
+  // Чтение по сигналу выхода видит «никого» и отвечает, когда сигналы входа и записи уже пришли, а их чтения —
+  // только после него: так на медленной машине ранний ответ опережает поздний.
+  const real = m.store.currentOwner.bind(m.store); const gate = deferred(); const firstDone = deferred(); let calls = 0;
+  vi.spyOn(m.store, 'currentOwner').mockImplementation(async () => {
+    if (++calls === 1) { const stale = await real(); await gate.promise; firstDone.resolve(); return stale; }
+    await firstDone.promise; await new Promise((resolve) => setTimeout(resolve, 0)); return real();
+  });
+  const other = make(m.name); await other.repo.signedIn('a'); await other.repo.signOut();
+  await expect.poll(() => calls).toBe(1);
+  await other.repo.signedIn('a'); const next = await other.store.signIn('a');
+  await other.store.put(next, savedTraining(trainingSession().id, NOW));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  gate.resolve();
+  await expect.poll(async () => {
+    try { await m.repo.moveTo(trainingSession().id, 2); return (await m.repo.get(trainingSession().id))?.position; }
+    catch { return undefined; }
+  }).toBe(2);
+  expect(m.repo.storageStatus()).toBe('ready');
+});
+
 test('непринятая запись из-за другой ревизии бросает ошибку и сообщает её', async () => {
   const m = make(); await seed(m); const other = make(m.name);
   await other.repo.signedIn('b');
