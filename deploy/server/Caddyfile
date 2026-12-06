@@ -19,14 +19,22 @@
 			lb_try_interval 250ms
 		}
 	}
-	handle {
-		root * /opt/tutorless/{args[0]}/current/web
-		# Файлы с хэшем в имени не меняются никогда; index.html и остальное — сверять каждый раз, иначе после
-		# выкладки браузер держит старую сборку.
+	# Файлы сборки с хэшем в имени — из общей папки, где лежат и файлы прошлых сборок (её наполняет и чистит
+	# tutorless-activate): страница, открытая до выкладки, догружает свои ленивые экраны. Нет файла — 404, а не
+	# index.html: иначе браузер получил бы HTML вместо JS.
+	handle /assets/* {
+		root * /opt/tutorless/{args[0]}
+		# Файлы с хэшем не меняются никогда; остальное в assets — сверять каждый раз.
 		@hashed path_regexp ^/assets/.+-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$
 		header @hashed Cache-Control "public, max-age=31536000, immutable"
 		@other not path_regexp ^/assets/.+-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$
 		header @other Cache-Control "no-cache"
+		file_server
+	}
+	handle {
+		root * /opt/tutorless/{args[0]}/current/web
+		# index.html и остальное — сверять каждый раз, иначе после выкладки браузер держит старую сборку.
+		header Cache-Control "no-cache"
 		# Одно приложение на сайт и мини-апп (/tg/…): любой путь без файла — index.html, маршрут решает роутер.
 		try_files {path} /index.html
 		file_server

@@ -18,9 +18,11 @@ esac
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 sha="$(git rev-parse HEAD)"
-# Собранное должно совпадать с коммитом: иначе в бою окажется то, чего нет в истории.
-if [ -z "${CI:-}" ] && [ -n "$(git status --porcelain -- server apps packages api design deploy)" ]; then
+# Собранное должно совпадать с коммитом: иначе в бою окажется то, чего нет в истории. Проверяется всё дерево:
+# сборку меняют и корневые package.json, pnpm-lock.yaml, pnpm-workspace.yaml, tsconfig.
+if [ -z "${CI:-}" ] && [ -n "$(git status --porcelain)" ]; then
   echo "release: есть незакоммиченные изменения — выкладывается только закоммиченное" >&2
+  git status --short >&2
   exit 1
 fi
 

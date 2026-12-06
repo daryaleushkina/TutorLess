@@ -339,13 +339,16 @@ sh ../scripts/hooks/gate                          # всё, что провер�
   пароли баз и `/etc/tutorless/*.env` не перезаписываются. Любая правка сервера — в `deploy/server/`
   и повторным bootstrap, не руками.
 - **Раскладка:** `/opt/tutorless/<prod|stage>/releases/<коммит>/` (greprep, web/, release.env),
-  `current` — ссылка на действующую; настройки и секреты — `/etc/tutorless/<env>.env`
+  `current` — ссылка на действующую, `assets/` — файлы веба с хэшем всех хранимых сборок (Caddy отдаёт
+  `/assets/*` отсюда: страница, открытая до выкладки, догружает свои ленивые экраны; нет файла — 404, а не
+  index.html); настройки и секреты — `/etc/tutorless/<env>.env`
   (root:tutorless 640); бой слушает 127.0.0.1:8090, стенд — 8091; базы `tutorless_prod` и
   `tutorless_stage` на localhost.
 - **Выкладка:** `sh deploy/release.sh <stage|prod> deploy@62.83.173.55` собирает HEAD (Go под
   linux/amd64 и веб; в сборке стенда виден вход подменой), кладёт на сервер и зовёт
-  `tutorless-activate`: миграции → переключение `current` → перезапуск → сверка версии в
-  `/api/health` 30 с, иначе откат на прошлую сборку. Хранятся пять сборок; ручной откат —
+  `tutorless-activate` (одна активация среды за раз — `flock`): миграции → файлы веба в `assets/` →
+  переключение `current` → перезапуск → сверка версии в `/api/health` 30 с; упал перезапуск или версия
+  не та — откат на прошлую сборку. Хранятся пять сборок и их файлы веба; ручной откат —
   `sudo tutorless-activate prod <прошлый коммит>`. Проверка снаружи — `sh deploy/smoke.sh`.
 - **Автовыкладка:** `.github/workflows/deploy.yml` — вливание в `main` → гейт → стенд → smoke →
   бой → smoke. Включается переменной `DEPLOY_ENABLED=true`; нужны `DEPLOY_HOST`,
@@ -353,8 +356,10 @@ sh ../scripts/hooks/gate                          # всё, что провер�
 - **Секреты:** токен бота — `sh deploy/put-secret.sh root@62.83.173.55 prod BOT_TOKEN` из буфера
   обмена, не через чат. Бот пока один, боевой @tutorlessbot (решение Даши 06.12.2026): на стенде
   `BOT_TOKEN` пуст, мини-апп стенда в Telegram не открывается, стенд проверяется в браузере.
-  Пароль входа подменой на стенде — в Связке ключей («tutorless-stage-dev-auth»), на сервере —
-  его bcrypt в `/etc/caddy/stage-dev-auth`. Кнопка меню бота открывает `https://tutorless.app/tg/`.
+  Пароль входа подменой на стенде — в Связке ключей («tutorless-stage-dev-auth») и в секрете
+  `STAGE_DEV_AUTH`, на сервере — его bcrypt в `/etc/caddy/stage-dev-auth`: `security
+  find-generic-password -s tutorless-stage-dev-auth -w | sh deploy/put-secret.sh root@62.83.173.55 stage
+  STAGE_DEV_AUTH`. Кнопка меню бота открывает `https://tutorless.app/tg/`.
 - **Данные:** на стенде — `seed-dev` и 1000 слов GRE `approved`; в бою — только 1000 слов
   `draft`, без набора для разработки и тестовых людей (решение Даши 05.12.2026). Ночная копия
   баз — `tutorless-backup.timer` (pg_dump в `/var/backups/tutorless`, 14 дней); копия у другого

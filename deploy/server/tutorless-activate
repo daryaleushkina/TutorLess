@@ -1,11 +1,12 @@
 #!/bin/bash
-# Переключение среды на новую сборку: миграции → ссылка current → перезапуск → сверка версии в /api/health.
-# Сервер не поднялся с новой версией за 30 с — откат на прошлую сборку и ошибка (выкладка красная).
-# Миграции не откатываются: по AGENTS.md они совместимы со старым кодом.
+# Переключение среды на новую сборку: миграции → файлы веба в общую папку → ссылка current → перезапуск →
+# сверка версии в /api/health. Сервер не поднялся с новой версией за 30 с (или не перезапустился) — откат на
+# прошлую сборку и ошибка (выкладка красная). Миграции не откатываются: по AGENTS.md они совместимы со старым кодом.
 #
 # Вызывает пользователь deploy через sudo (sudoers разрешает только эту команду):
 #   sudo /usr/local/sbin/tutorless-activate <prod|stage> <коммит>
 set -euo pipefail
+shopt -s nullglob
 
 env="${1:-}"
 sha="${2:-}"
@@ -17,6 +18,14 @@ esac
 if ! [[ "$sha" =~ ^[0-9a-f]{7,40}$ ]]; then
   echo "tutorless-activate: bad commit: $sha" >&2
   exit 2
+fi
+
+# Одна активация среды за раз: ручная выкладка или откат, пересёкшись с GitHub Actions, иначе подменили бы друг
+# другу current.tmp и откатили чужую сборку. Замок держится до выхода, вместе с проверкой и уборкой.
+exec 9>"/run/lock/tutorless-activate-$env.lock"
+if ! flock -w 900 9; then
+  echo "tutorless-activate: $env: another activation is still running" >&2
+  exit 1
 fi
 
 base="/opt/tutorless/$env"
@@ -41,10 +50,33 @@ run_app() {
 echo "tutorless-activate: $env → $sha: migrations"
 run_app "$rel/greprep" migrate up
 
+# Файлы веба с хэшем в имени Caddy отдаёт из общей папки assets, а не из сборки: у человека, открывшего сайт до
+# выкладки, ленивый экран просит файл старой сборки, и он должен найтись (иначе вместо JS придёт index.html).
+# Файлы кладутся до переключения — новая index.html сразу находит свои. Папку сборки пишет deploy, копирует root:
+# только обычные файлы с безопасным именем; cp -P не идёт по ссылкам, а подменённое на ссылку отбрасывается.
+publish_assets() {
+  local src name tmp
+  install -d -m 755 "$base/assets"
+  for src in "$1"/web/assets/*; do
+    name="${src##*/}"
+    [[ "$name" =~ ^[A-Za-z0-9._-]+$ && "$name" != .* ]] || continue
+    [ -e "$base/assets/$name" ] && continue
+    tmp="$base/assets/.incoming-$name"
+    cp -P -- "$src" "$tmp" || { rm -f -- "$tmp"; continue; }
+    if [ -L "$tmp" ] || [ ! -f "$tmp" ]; then
+      rm -f -- "$tmp"
+      continue
+    fi
+    chown root:root "$tmp"
+    chmod 644 "$tmp"
+    mv -f -- "$tmp" "$base/assets/$name"
+  done
+}
+
 switch_to() {
-  ln -sfn "$1" "$base/current.tmp"
-  mv -T "$base/current.tmp" "$base/current"
-  systemctl restart "tutorless@$env"
+  ln -sfn "$1" "$base/current.tmp" &&
+    mv -T "$base/current.tmp" "$base/current" &&
+    systemctl restart "tutorless@$env"
 }
 
 healthy() {
@@ -59,22 +91,36 @@ healthy() {
   return 1
 }
 
+publish_assets "$rel"
 prev="$(readlink "$base/current" 2>/dev/null || true)"
 echo "tutorless-activate: $env → $sha: switch (previous: ${prev:-none})"
-switch_to "$rel"
-if ! healthy "$sha"; then
+# Перезапуск, упавший с ошибкой, ведёт в тот же откат, что и сервер, не ответивший новой версией.
+if ! switch_to "$rel" || ! healthy "$sha"; then
   echo "tutorless-activate: $env did not come up with $sha — rolling back" >&2
   journalctl -u "tutorless@$env" -n 40 --no-pager >&2 || true
   if [ -n "$prev" ] && [ -d "$prev" ]; then
-    switch_to "$prev"
+    switch_to "$prev" || echo "tutorless-activate: $env: rollback to $prev failed too" >&2
   fi
   exit 1
 fi
 
 # Храним пять последних сборок (действующая не удаляется) — для отката одной командой.
+# Имена папок задаёт пользователь deploy, а удаляет root: берём только имена-коммиты и собираем путь сами —
+# имя с переводом строки или «/» не превратится в rm -rf за пределами releases.
 current="$(readlink -f "$base/current")"
-find "$base/releases" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' | sort -rn | tail -n +6 | cut -d' ' -f2- |
-  while read -r dir; do
+find "$base/releases" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %f\n' | sort -rn | tail -n +6 | cut -d' ' -f2- |
+  while read -r name; do
+    [[ "$name" =~ ^[0-9a-f]{7,40}$ ]] || continue
+    dir="$base/releases/$name"
     [ "$(readlink -f "$dir")" = "$current" ] || rm -rf -- "$dir"
   done
+
+# Из общей папки assets уходит то, чего нет ни в одной оставшейся сборке: файлы откатных сборок остаются.
+declare -A keep=()
+for src in "$base"/releases/*/web/assets/*; do
+  keep["${src##*/}"]=1
+done
+for f in "$base"/assets/*; do
+  [ -n "${keep["${f##*/}"]:-}" ] || rm -f -- "$f"
+done
 echo "tutorless-activate: $env is live on $sha"
