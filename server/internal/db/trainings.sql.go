@@ -135,6 +135,27 @@ func (q *Queries) CreateTrainingItems(ctx context.Context, arg CreateTrainingIte
 	return err
 }
 
+const demoteApprovedByMaterials = `-- name: DemoteApprovedByMaterials :execrows
+UPDATE questions SET status = 'draft', updated_at = now()
+WHERE status = 'approved'
+  AND (passage_id = ANY ($1::text[]) OR figure_id = ANY ($2::text[]))
+`
+
+type DemoteApprovedByMaterialsParams struct {
+	PassageIds []string
+	FigureIds  []string
+}
+
+// Изменился общий текст или рисунок — одобренные задания на нём, в том числе из прежних пакетов, снова ждут
+// проверки Даши: человек увидел бы непроверенный материал (AGENTS.md, «Контент заданий»).
+func (q *Queries) DemoteApprovedByMaterials(ctx context.Context, arg DemoteApprovedByMaterialsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, demoteApprovedByMaterials, arg.PassageIds, arg.FigureIds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const finishTraining = `-- name: FinishTraining :exec
 UPDATE trainings SET finished_at = $2, timed_out = $3 WHERE id = $1 AND finished_at IS NULL
 `
@@ -316,6 +337,34 @@ func (q *Queries) ImportQuestion(ctx context.Context, arg ImportQuestionParams) 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const insertFigureIfMissing = `-- name: InsertFigureIfMissing :exec
+INSERT INTO question_figures(id, body) VALUES($1, $2) ON CONFLICT(id) DO NOTHING
+`
+
+type InsertFigureIfMissingParams struct {
+	ID   string
+	Body []byte
+}
+
+func (q *Queries) InsertFigureIfMissing(ctx context.Context, arg InsertFigureIfMissingParams) error {
+	_, err := q.db.Exec(ctx, insertFigureIfMissing, arg.ID, arg.Body)
+	return err
+}
+
+const insertPassageIfMissing = `-- name: InsertPassageIfMissing :exec
+INSERT INTO question_passages(id, body) VALUES($1, $2) ON CONFLICT(id) DO NOTHING
+`
+
+type InsertPassageIfMissingParams struct {
+	ID   string
+	Body []byte
+}
+
+func (q *Queries) InsertPassageIfMissing(ctx context.Context, arg InsertPassageIfMissingParams) error {
+	_, err := q.db.Exec(ctx, insertPassageIfMissing, arg.ID, arg.Body)
+	return err
 }
 
 const insertQuestionReport = `-- name: InsertQuestionReport :execrows
@@ -665,6 +714,42 @@ func (q *Queries) TrainingSelectionValid(ctx context.Context, arg TrainingSelect
 	var valid bool
 	err := row.Scan(&valid)
 	return valid, err
+}
+
+const updateFigureIfChanged = `-- name: UpdateFigureIfChanged :execrows
+UPDATE question_figures SET body = $2 WHERE id = $1 AND body IS DISTINCT FROM $2::jsonb
+`
+
+type UpdateFigureIfChangedParams struct {
+	ID   string
+	Body []byte
+}
+
+func (q *Queries) UpdateFigureIfChanged(ctx context.Context, arg UpdateFigureIfChangedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateFigureIfChanged, arg.ID, arg.Body)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updatePassageIfChanged = `-- name: UpdatePassageIfChanged :execrows
+UPDATE question_passages SET body = $2 WHERE id = $1 AND body IS DISTINCT FROM $2::jsonb
+`
+
+type UpdatePassageIfChangedParams struct {
+	ID   string
+	Body []byte
+}
+
+// Пакет заданий: текст и рисунок обновляются, только если изменились, и запрос говорит об этом — правка
+// материала возвращает одобренные задания на нём на проверку (DemoteApprovedByMaterials).
+func (q *Queries) UpdatePassageIfChanged(ctx context.Context, arg UpdatePassageIfChangedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updatePassageIfChanged, arg.ID, arg.Body)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const upsertFigure = `-- name: UpsertFigure :exec

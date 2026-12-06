@@ -156,6 +156,7 @@ func Validate(s Set) error {
 // повтор — 0). Новое задание получает status; у существующего обновляется содержимое. Снятое (retired) не
 // возвращается, черновик получает status, одобренное остаётся одобренным, пока его содержимое не изменилось:
 // изменённое получает status, и черновиком уходит на повторную проверку Даши (AGENTS.md, «Контент заданий»).
+// То же при импорте черновиком с изменённым общим текстом или рисунком: одобренные задания на нём — в draft.
 func Apply(ctx context.Context, pool *pgxpool.Pool, s Set, status string) (int64, error) {
 	return write(ctx, pool, s, status, false)
 }
@@ -201,13 +202,29 @@ func write(ctx context.Context, pool *pgxpool.Pool, s Set, status string, overwr
 				return fmt.Errorf("upsert topic %s: %w", t.ID, err)
 			}
 		}
+		// Изменённые общие тексты и рисунки: при импорте черновиком одобренные задания на них снова ждут
+		// проверки Даши, как и задания с изменённым содержимым.
+		editedPassages, editedFigures := []string{}, []string{}
 		for _, p := range s.Passages {
 			body, err := json.Marshal(p)
 			if err != nil {
 				return fmt.Errorf("encode passage %s: %w", p.ID, err)
 			}
-			if err := q.UpsertPassage(ctx, db.UpsertPassageParams{ID: p.ID, Body: body}); err != nil {
-				return fmt.Errorf("upsert passage %s: %w", p.ID, err)
+			if overwrite {
+				if err := q.UpsertPassage(ctx, db.UpsertPassageParams{ID: p.ID, Body: body}); err != nil {
+					return fmt.Errorf("upsert passage %s: %w", p.ID, err)
+				}
+				continue
+			}
+			n, err := q.UpdatePassageIfChanged(ctx, db.UpdatePassageIfChangedParams{ID: p.ID, Body: body})
+			if err != nil {
+				return fmt.Errorf("update passage %s: %w", p.ID, err)
+			}
+			if n > 0 {
+				editedPassages = append(editedPassages, p.ID)
+			}
+			if err := q.InsertPassageIfMissing(ctx, db.InsertPassageIfMissingParams{ID: p.ID, Body: body}); err != nil {
+				return fmt.Errorf("insert passage %s: %w", p.ID, err)
 			}
 		}
 		for _, f := range s.Figures {
@@ -215,8 +232,21 @@ func write(ctx context.Context, pool *pgxpool.Pool, s Set, status string, overwr
 			if err != nil {
 				return fmt.Errorf("encode figure %s: %w", f.ID, err)
 			}
-			if err := q.UpsertFigure(ctx, db.UpsertFigureParams{ID: f.ID, Body: body}); err != nil {
-				return fmt.Errorf("upsert figure %s: %w", f.ID, err)
+			if overwrite {
+				if err := q.UpsertFigure(ctx, db.UpsertFigureParams{ID: f.ID, Body: body}); err != nil {
+					return fmt.Errorf("upsert figure %s: %w", f.ID, err)
+				}
+				continue
+			}
+			n, err := q.UpdateFigureIfChanged(ctx, db.UpdateFigureIfChangedParams{ID: f.ID, Body: body})
+			if err != nil {
+				return fmt.Errorf("update figure %s: %w", f.ID, err)
+			}
+			if n > 0 {
+				editedFigures = append(editedFigures, f.ID)
+			}
+			if err := q.InsertFigureIfMissing(ctx, db.InsertFigureIfMissingParams{ID: f.ID, Body: body}); err != nil {
+				return fmt.Errorf("insert figure %s: %w", f.ID, err)
 			}
 		}
 		for _, item := range s.Questions {
@@ -234,6 +264,15 @@ func write(ctx context.Context, pool *pgxpool.Pool, s Set, status string, overwr
 			n, err := q.ImportQuestion(ctx, db.ImportQuestionParams(row))
 			if err != nil {
 				return fmt.Errorf("import question %s: %w", item.ID, err)
+			}
+			changed += n
+		}
+		if status == "draft" && len(editedPassages)+len(editedFigures) > 0 {
+			n, err := q.DemoteApprovedByMaterials(ctx, db.DemoteApprovedByMaterialsParams{
+				PassageIds: editedPassages, FigureIds: editedFigures,
+			})
+			if err != nil {
+				return fmt.Errorf("return questions on edited materials to draft: %w", err)
 			}
 			changed += n
 		}

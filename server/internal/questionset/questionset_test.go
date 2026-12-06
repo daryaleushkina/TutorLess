@@ -208,6 +208,51 @@ func TestApply(t *testing.T) {
 	}
 }
 
+// Общий текст Reading и данные рисунка — тоже то, что видит человек: их правка возвращает одобренные задания
+// на этом материале в черновики так же, как правка самого задания. Задания без него не трогаются.
+func TestApplyMaterials(t *testing.T) {
+	t.Parallel()
+	pool := testdb.New(t)
+	ctx := context.Background()
+	apply := func(set Set, status string, want int64) {
+		t.Helper()
+		changed, err := Apply(ctx, pool, set, status)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if changed != want {
+			t.Fatalf("%s: changed %d, want %d", status, changed, want)
+		}
+	}
+	apply(parsed(t), "approved", 4)
+
+	text := parsed(t)
+	text.Passages[0].Paragraphs[0].Sentences[0].Text += " Edited."
+	apply(text, "draft", 1)
+	if got := statuses(t, pool); got != "approved,draft,approved,approved" {
+		t.Fatalf("draft import of an edited passage: %s", got)
+	}
+	if got := read(t, pool, `SELECT body->'paragraphs'->0->'sentences'->0->>'text' FROM question_passages`); !strings.HasSuffix(got, " Edited.") {
+		t.Fatalf("passage not updated: %s", got)
+	}
+	apply(text, "draft", 0)
+	apply(text, "approved", 1)
+
+	// Стенд: правка рисунка, загруженная одобренной, статусы не меняет; бой: черновиком — снимает с показа.
+	figure := parsed(t)
+	figure.Passages = text.Passages
+	figure.Figures[0].Series[0].Values[0]++
+	apply(figure, "approved", 0)
+	if got := statuses(t, pool); got != "approved,approved,approved,approved" {
+		t.Fatalf("approved import of an edited figure: %s", got)
+	}
+	figure.Figures[0].Series[0].Values[0]++
+	apply(figure, "draft", 1)
+	if got := statuses(t, pool); got != "approved,approved,draft,approved" {
+		t.Fatalf("draft import of an edited figure: %s", got)
+	}
+}
+
 // Overwrite — путь seed-dev: каждое задание набора снова approved, даже снятое Retire.
 func TestOverwriteAndRetire(t *testing.T) {
 	t.Parallel()

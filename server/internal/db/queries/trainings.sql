@@ -185,6 +185,27 @@ SELECT (COALESCE(EXISTS (
     AND t.exam_id = sqlc.arg(exam_id) AND t.section = sqlc.arg(section)
 ) = cardinality(sqlc.arg(topic_ids)::text[]), false))::boolean AS valid;
 
+-- Пакет заданий: текст и рисунок обновляются, только если изменились, и запрос говорит об этом — правка
+-- материала возвращает одобренные задания на нём на проверку (DemoteApprovedByMaterials).
+-- name: UpdatePassageIfChanged :execrows
+UPDATE question_passages SET body = $2 WHERE id = $1 AND body IS DISTINCT FROM $2::jsonb;
+
+-- name: InsertPassageIfMissing :exec
+INSERT INTO question_passages(id, body) VALUES($1, $2) ON CONFLICT(id) DO NOTHING;
+
+-- name: UpdateFigureIfChanged :execrows
+UPDATE question_figures SET body = $2 WHERE id = $1 AND body IS DISTINCT FROM $2::jsonb;
+
+-- name: InsertFigureIfMissing :exec
+INSERT INTO question_figures(id, body) VALUES($1, $2) ON CONFLICT(id) DO NOTHING;
+
+-- Изменился общий текст или рисунок — одобренные задания на нём, в том числе из прежних пакетов, снова ждут
+-- проверки Даши: человек увидел бы непроверенный материал (AGENTS.md, «Контент заданий»).
+-- name: DemoteApprovedByMaterials :execrows
+UPDATE questions SET status = 'draft', updated_at = now()
+WHERE status = 'approved'
+  AND (passage_id = ANY (sqlc.arg(passage_ids)::text[]) OR figure_id = ANY (sqlc.arg(figure_ids)::text[]));
+
 -- name: UpsertPassage :exec
 INSERT INTO question_passages(id, body) VALUES($1, $2)
 ON CONFLICT(id) DO UPDATE SET body = excluded.body;
