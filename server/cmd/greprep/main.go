@@ -1,10 +1,12 @@
 // Команда greprep — сервер GrePrepApp.
 //
-//	greprep serve           — API на HTTP_ADDR (за Caddy)
-//	greprep migrate up      — применить новые миграции (выкладка делает это до переключения сборки)
-//	greprep migrate status  — какие миграции применены
-//	greprep import-words   — импорт приватного CSV словаря (--exam, --file, --limit, --status)
-//	greprep seed-dev        — набор заданий для разработки (локально и на стенде; в бою запрещено)
+//	greprep serve             — API на HTTP_ADDR (за Caddy)
+//	greprep migrate up        — применить новые миграции (выкладка делает это до переключения сборки)
+//	greprep migrate status    — какие миграции применены
+//	greprep import-words      — импорт приватного CSV словаря (--exam, --file, --limit, --status)
+//	greprep import-questions  — импорт пакета заданий JSON из приватного репозитория контента (--file, --status)
+//	greprep seed-dev          — набор заданий для разработки (локально и на стенде; в бою запрещено)
+//	greprep retire-dev-seed   — снять набор для разработки с показа; вернуть — seed-dev
 //
 // Настройки — переменные окружения (server/.env.example).
 package main
@@ -34,6 +36,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
 	"github.com/daryaleushkina/greprepapp/server/internal/devseed"
 	"github.com/daryaleushkina/greprepapp/server/internal/migrations"
+	"github.com/daryaleushkina/greprepapp/server/internal/questionset"
 	"github.com/daryaleushkina/greprepapp/server/internal/words"
 )
 
@@ -50,7 +53,7 @@ func main() {
 
 func run(ctx context.Context, log *slog.Logger, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: greprep serve | migrate up | migrate status | seed-dev | import-words --exam gre --file <csv> --limit 1000 [--status draft|approved]")
+		return errors.New("usage: greprep serve | migrate up | migrate status | seed-dev | retire-dev-seed | import-words --exam gre --file <csv> --limit 1000 [--status draft|approved] | import-questions --file <json|-> [--status draft|approved]")
 	}
 	cfg, err := config.Load()
 	if err != nil {
@@ -59,6 +62,8 @@ func run(ctx context.Context, log *slog.Logger, args []string) error {
 	switch {
 	case args[0] == "import-words":
 		return importWords(ctx, log, cfg, args[1:])
+	case args[0] == "import-questions":
+		return importQuestions(ctx, log, cfg, args[1:], os.Stdin)
 	case args[0] == "serve":
 		return serve(ctx, log, cfg)
 	case args[0] == "migrate" && len(args) == 2 && args[1] == "up":
@@ -67,6 +72,8 @@ func run(ctx context.Context, log *slog.Logger, args []string) error {
 		return migrateStatus(ctx, log, cfg)
 	case args[0] == "seed-dev" && len(args) == 1:
 		return seedDev(ctx, log, cfg)
+	case args[0] == "retire-dev-seed" && len(args) == 1:
+		return retireDevSeed(ctx, log, cfg)
 	default:
 		return fmt.Errorf("unknown command %q", args)
 	}
@@ -97,14 +104,9 @@ func importWords(ctx context.Context, log *slog.Logger, cfg config.Config, args 
 	}
 	ictx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	pcfg, err := pgxpool.ParseConfig(cfg.DatabaseURL)
+	pool, err := importPool(ictx, cfg)
 	if err != nil {
-		return fmt.Errorf("parse import database: %w", err)
-	}
-	pcfg.MaxConns = 2
-	pool, err := pgxpool.NewWithConfig(ictx, pcfg)
-	if err != nil {
-		return fmt.Errorf("connect import database: %w", err)
+		return err
 	}
 	defer pool.Close()
 	changed, err := words.Import(ictx, pool, *exam, entries, *status)
@@ -113,6 +115,64 @@ func importWords(ctx context.Context, log *slog.Logger, cfg config.Config, args 
 	}
 	log.Info("word import", slog.Int("selected", len(entries)), slog.Int64("changed", changed), slog.String("exam", *exam), slog.String("status", *status))
 	return nil
+}
+
+// importQuestions разрешён в бою, как import-words: пакет заданий приходит файлом из приватного репозитория
+// контента, мимо бинарника и публичного git. По умолчанию — черновики: людям задание не видно, пока его не
+// одобрит Даша; approved — для стенда, где она решает задания в приложении (решение Даши 07.12.2026).
+// «--file -» читает пакет из stdin: так он идёт на сервер через ssh и не остаётся на его диске.
+func importQuestions(ctx context.Context, log *slog.Logger, cfg config.Config, args []string, stdin io.Reader) error {
+	flags := flag.NewFlagSet("import-questions", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	file := flags.String("file", "", "JSON path or - for stdin")
+	status := flags.String("status", "draft", "draft or approved")
+	if err := flags.Parse(args); err != nil {
+		return fmt.Errorf("import-questions arguments: %w", err)
+	}
+	if flags.NArg() != 0 || *file == "" || (*status != "draft" && *status != "approved") {
+		return errors.New("usage: import-questions --file <json|-> [--status draft|approved]")
+	}
+	var data []byte
+	var err error
+	if *file == "-" {
+		data, err = io.ReadAll(stdin)
+	} else {
+		data, err = os.ReadFile(*file)
+	}
+	if err != nil {
+		return fmt.Errorf("read question set: %w", err)
+	}
+	set, err := questionset.Parse(data)
+	if err != nil {
+		return fmt.Errorf("question set %s: %w", *file, err)
+	}
+	ictx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	pool, err := importPool(ictx, cfg)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	changed, err := questionset.Apply(ictx, pool, set, *status)
+	if err != nil {
+		return err
+	}
+	log.Info("question import", slog.Int("topics", len(set.Topics)), slog.Int("questions", len(set.Questions)), slog.Int64("changed", changed), slog.String("status", *status))
+	return nil
+}
+
+// importPool — небольшой пул для разовой команды: Postgres на том же сервере обслуживает бой и стенд.
+func importPool(ctx context.Context, cfg config.Config) (*pgxpool.Pool, error) {
+	pcfg, err := pgxpool.ParseConfig(cfg.DatabaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("parse import database: %w", err)
+	}
+	pcfg.MaxConns = 2
+	pool, err := pgxpool.NewWithConfig(ctx, pcfg)
+	if err != nil {
+		return nil, fmt.Errorf("connect import database: %w", err)
+	}
+	return pool, nil
 }
 
 func openSQL(cfg config.Config) (*pgx.ConnConfig, error) {
@@ -177,6 +237,29 @@ func seedDev(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 		return err
 	}
 	log.Info("dev seed", slog.Int("topics", len(set.Topics)), slog.Int("questions", len(set.Questions)))
+	return nil
+}
+
+// retireDevSeed снимает задания набора для разработки с показа (retired): на стенде их место занимает настоящий
+// пакет (решение Даши 07.12.2026). Вернуть — seed-dev. Темы остаются: конструктор показывает только темы с
+// одобренными заданиями. В бою команда разрешена: она только прячет, а набора для разработки там нет.
+func retireDevSeed(ctx context.Context, log *slog.Logger, cfg config.Config) error {
+	set, err := devseed.Load()
+	if err != nil {
+		return err
+	}
+	rctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	pool, err := importPool(rctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	retired, err := questionset.Retire(rctx, pool, set)
+	if err != nil {
+		return err
+	}
+	log.Info("dev seed retired", slog.Int("questions", len(set.Questions)), slog.Int64("retired", retired))
 	return nil
 }
 

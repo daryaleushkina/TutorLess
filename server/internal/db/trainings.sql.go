@@ -255,6 +255,59 @@ func (q *Queries) GetTraining(ctx context.Context, arg GetTrainingParams) (Train
 	return i, err
 }
 
+const importQuestion = `-- name: ImportQuestion :execrows
+INSERT INTO questions (id, question_type, topic_id, difficulty, status, body, answer, explanation, numeric_answer, passage_id, figure_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+ON CONFLICT (id) DO UPDATE SET question_type = excluded.question_type, topic_id = excluded.topic_id,
+  difficulty = excluded.difficulty, body = excluded.body, answer = excluded.answer,
+  explanation = excluded.explanation, numeric_answer = excluded.numeric_answer,
+  passage_id = excluded.passage_id, figure_id = excluded.figure_id,
+  status = CASE WHEN questions.status = 'draft' THEN excluded.status ELSE questions.status END,
+  updated_at = now()
+WHERE (questions.question_type, questions.topic_id, questions.difficulty, questions.body, questions.answer,
+    questions.explanation, questions.numeric_answer, questions.passage_id, questions.figure_id)
+  IS DISTINCT FROM (excluded.question_type, excluded.topic_id, excluded.difficulty, excluded.body, excluded.answer,
+    excluded.explanation, excluded.numeric_answer, excluded.passage_id, excluded.figure_id)
+  OR (questions.status = 'draft' AND excluded.status = 'approved')
+`
+
+type ImportQuestionParams struct {
+	ID            uuid.UUID
+	QuestionType  string
+	TopicID       string
+	Difficulty    string
+	Status        string
+	Body          []byte
+	Answer        []string
+	Explanation   []byte
+	NumericAnswer []byte
+	PassageID     *string
+	FigureID      *string
+}
+
+// Пакет заданий из приватного репозитория контента (greprep import-questions). Содержимое обновляется, а статус
+// только повышается из draft: одобренное Дашей не уходит обратно в черновики, снятое (retired) не возвращается.
+// Точный повтор строку не трогает (0 строк, updated_at прежний).
+func (q *Queries) ImportQuestion(ctx context.Context, arg ImportQuestionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, importQuestion,
+		arg.ID,
+		arg.QuestionType,
+		arg.TopicID,
+		arg.Difficulty,
+		arg.Status,
+		arg.Body,
+		arg.Answer,
+		arg.Explanation,
+		arg.NumericAnswer,
+		arg.PassageID,
+		arg.FigureID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const insertQuestionReport = `-- name: InsertQuestionReport :execrows
 INSERT INTO question_reports (user_id, question_id, training_id, kind, text, report_id)
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -497,6 +550,20 @@ func (q *Queries) QuestionReportable(ctx context.Context, arg QuestionReportable
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const retireQuestions = `-- name: RetireQuestions :execrows
+UPDATE questions SET status = 'retired', updated_at = now()
+WHERE id = ANY ($1::uuid[]) AND status <> 'retired'
+`
+
+// Снять задания с показа (greprep retire-dev-seed). Удалять нельзя — на задания ссылаются ответы.
+func (q *Queries) RetireQuestions(ctx context.Context, ids []uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, retireQuestions, ids)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const saveTrainingAnswer = `-- name: SaveTrainingAnswer :execrows
