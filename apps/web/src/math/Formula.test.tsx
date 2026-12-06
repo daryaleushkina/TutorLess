@@ -185,3 +185,22 @@ test('длинное основание со степенью в узкой яч
   range.selectNodeContents(page.getByRole('math').element());
   for (const rect of range.getClientRects()) expect(rect.right).toBeLessThanOrEqual(cell.right + 0.5);
 });
+
+test('дробный показатель целиком над серединой основания', async () => {
+  await render(<p style={{ fontSize: 24 }}><TextWithMath text={'\\(27^{\\frac{2}{3}}\\)'} lang="en" /></p>);
+  const root = page.getByRole('math').element();
+  const base = [...root.querySelectorAll('[class*="scripted"]')][0]!.firstChild as Text;
+  const range = document.createRange();
+  range.selectNodeContents(base);
+  const digits = range.getBoundingClientRect();
+  const denominator = root.querySelector('[class*="fracDen"]')!.getBoundingClientRect();
+  expect(denominator.bottom).toBeLessThanOrEqual((digits.top + digits.bottom) / 2 + 1);
+});
+
+test('показатель не рвётся внутри при переносе', async () => {
+  await render(<p data-testid="cell" style={{ width: 136, fontSize: 32 }}><TextWithMath text={'\\(2^{(n+1)(n+2)}\\)'} lang="en" /></p>);
+  const sup = page.getByRole('math').element().querySelector('[class*="sup"]')!;
+  const range = document.createRange();
+  range.selectNodeContents(sup);
+  expect(new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size).toBe(1);
+});
