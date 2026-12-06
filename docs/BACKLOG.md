@@ -35,6 +35,7 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#38](https://github.com/daryaleushkina/TutorLess/issues/38) Агенты gp-explorer и gp-click-path: стенд под наш сервер вместо LifeCommit
 - [#48](https://github.com/daryaleushkina/TutorLess/issues/48) Android-гейт возвращает в src/test/snapshots 102 старых снимка удалённых тестов
 - [#53](https://github.com/daryaleushkina/TutorLess/issues/53) e2e: screenshot tolerance 0.2% lets small text changes pass (training-b-number lacks the new "meters" unit)
+- [#56](https://github.com/daryaleushkina/TutorLess/issues/56) Веб: тест «Прогресс — нет сети — своё состояние и повтор» нестабилен на раннере GitHub
 
 ## Без метки
 
