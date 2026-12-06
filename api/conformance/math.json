@@ -1483,6 +1483,163 @@
       }
     },
     {
+      "name": "power_of_power",
+      "source": "{x^2}^3",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "sup",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "sup",
+                    "c": [
+                      {
+                        "k": "id",
+                        "t": "x"
+                      },
+                      {
+                        "k": "row",
+                        "c": [
+                          {
+                            "k": "num",
+                            "t": "2"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "3"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "(x²)³",
+      "speech": {
+        "en": "(x squared) cubed",
+        "ru": "(x в квадрате) в кубе"
+      }
+    },
+    {
+      "name": "index_of_index",
+      "source": "{a_1}_2",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "sub",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "sub",
+                    "c": [
+                      {
+                        "k": "id",
+                        "t": "a"
+                      },
+                      {
+                        "k": "row",
+                        "c": [
+                          {
+                            "k": "num",
+                            "t": "1"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "2"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "(a₁)₂",
+      "speech": {
+        "en": "(a sub 1) sub 2",
+        "ru": "(a с индексом 1) с индексом 2"
+      }
+    },
+    {
+      "name": "absolute_fraction",
+      "source": "|\\frac{x+1}{2}|",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "abs",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "frac",
+                    "c": [
+                      {
+                        "k": "row",
+                        "c": [
+                          {
+                            "k": "id",
+                            "t": "x"
+                          },
+                          {
+                            "k": "op",
+                            "t": "+"
+                          },
+                          {
+                            "k": "num",
+                            "t": "1"
+                          }
+                        ]
+                      },
+                      {
+                        "k": "row",
+                        "c": [
+                          {
+                            "k": "num",
+                            "t": "2"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "|(x + 1)/2|",
+      "speech": {
+        "en": "absolute value of fraction, numerator x plus 1, denominator 2, end fraction, end absolute value",
+        "ru": "модуль дробь, числитель x плюс 1, знаменатель 2, конец дроби, конец модуля"
+      }
+    },
+    {
       "name": "root_in_fraction",
       "source": "\\frac{\\sqrt{2}}{2}",
       "tree": {

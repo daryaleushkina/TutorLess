@@ -32,9 +32,12 @@ function Radical({ body }: { body: ReactNode }) {
   </span>;
 }
 
-// Основание из нескольких членов ({x+1}^2) — в скобках; дробь и корень видны целиком и без скобок.
+// Основание из нескольких членов ({x+1}^2) или со своим индексом ({x^2}^3) — в скобках: иначе x²³ читается как
+// степень 23. Дробь и корень видны целиком и без скобок.
+const SCRIPTS = new Set(['sup', 'sub', 'subsup']);
 function scriptBase(item: MathNode): ReactNode {
-  return item.k === 'row' && item.c.length > 1 ? <>({row(item.c)})</> : node(item);
+  if (item.k !== 'row') return node(item);
+  return item.c.length > 1 || SCRIPTS.has(item.c[0]!.k) ? <>({row(item.c)})</> : node(item);
 }
 
 function node(item: MathNode): ReactNode {
@@ -47,7 +50,8 @@ function node(item: MathNode): ReactNode {
     // Внутри дроби и корня переносы срабатывают, только когда сама конструкция упёрлась в ширину строки.
     case 'frac': return <span className={styles.frac}><span className={styles.fracNum}>{row(children(item.c[0]!), true)}</span><span className={styles.fracDen}>{row(children(item.c[1]!), true)}</span></span>;
     case 'sqrt': return <Radical body={row(children(item.c[0]!), true)} />;
-    case 'root': return <><span className={styles.rootIndex}>{row(children(item.c[0]!))}</span><Radical body={row(children(item.c[1]!), true)} /></>;
+    // Показатель и знак корня — одно целое: при переносе показатель не остаётся на строке один.
+    case 'root': return <span className={styles.root}><span className={styles.rootIndex}>{row(children(item.c[0]!))}</span><Radical body={row(children(item.c[1]!), true)} /></span>;
     case 'sup': return <>{scriptBase(item.c[0]!)}<span className={styles.sup}>{row(children(item.c[1]!))}</span></>;
     case 'sub': return <>{scriptBase(item.c[0]!)}<span className={styles.sub}>{row(children(item.c[1]!))}</span></>;
     case 'subsup': return <>{scriptBase(item.c[0]!)}<span className={styles.scripts}><span>{row(children(item.c[2]!))}</span><span>{row(children(item.c[1]!))}</span></span></>;

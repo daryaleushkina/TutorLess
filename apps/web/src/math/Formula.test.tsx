@@ -94,3 +94,29 @@ test('длинная дробь и длинный корень на узком �
     for (const rect of range.getClientRects()) expect(rect.right).toBeLessThanOrEqual(box.right + 0.5);
   }
 });
+
+test('степень степени видна со скобками: (x²)³, а не x²³', async () => {
+  await render(<p><TextWithMath text={'\\({x^2}^3\\)'} lang="en" /></p>);
+  expect(page.getByRole('math', { name: '(x squared) cubed' }).element().textContent).toBe('(x2)3');
+});
+
+test('показатель корня не отрывается от знака при переносе', async () => {
+  await render(<p data-testid="box" style={{ width: 200, fontSize: 20 }}>Root: <TextWithMath text={'\\(\\sqrt[3]{a+b+c+d+e+f+g+h+i}\\)'} lang="en" /></p>);
+  const root = page.getByRole('math').element();
+  const index = root.querySelector('[class*="rootIndex"]')!.getBoundingClientRect();
+  const sign = root.querySelector('svg')!.getBoundingClientRect();
+  expect(index.bottom).toBeGreaterThan(sign.top);
+  expect(index.top).toBeLessThan(sign.bottom);
+});
+
+test('модуль и черта охватывают дробь целиком', async () => {
+  await render(<p style={{ fontSize: 20 }}><TextWithMath text={'\\(|\\frac{x+1}{2}|\\) and \\(\\overline{\\frac{x+1}{2}}\\)'} lang="en" /></p>);
+  const [abs, over] = page.getByRole('math').elements();
+  const absBox = abs!.querySelector('[class*="abs"]')!.getBoundingClientRect();
+  const absFrac = abs!.querySelector('[class*="frac_"], [class*="_frac"]')!.getBoundingClientRect();
+  expect(absBox.top).toBeLessThanOrEqual(absFrac.top + 1);
+  expect(absBox.bottom).toBeGreaterThanOrEqual(absFrac.bottom - 1);
+  const overBox = over!.querySelector('[class*="over"]')!.getBoundingClientRect();
+  const overFrac = over!.querySelector('[class*="frac_"], [class*="_frac"]')!.getBoundingClientRect();
+  expect(overBox.top).toBeLessThanOrEqual(overFrac.top + 1);
+});
