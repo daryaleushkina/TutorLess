@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/url"
 	"os"
@@ -156,13 +157,70 @@ func TestImportQuestionsProduction(t *testing.T) {
 			t.Fatalf("invalid command accepted: %v", bad)
 		}
 	}
-	// Пакет с id набора разработки: seed-dev на стенде затёр бы его материалы своими.
-	err = importQuestions(ctx, log, cfg, []string{"--file", "../../internal/devseed/questions.json"}, nil)
-	if err == nil || !strings.Contains(err.Error(), "reuses dev seed ids (topic contrast-signals") {
+	// Ошибка о пакете из stdin называет stdin, а не «-».
+	err = importQuestions(ctx, log, cfg, []string{"--file", "-"}, strings.NewReader(`{"extra":1}`))
+	if err == nil || !strings.Contains(err.Error(), "question set stdin: ") {
+		t.Fatalf("stdin error: %v", err)
+	}
+	// Пакет с id заданий, текстов и рисунков набора разработки: seed-dev на стенде затёр бы его материалы.
+	err = importQuestions(ctx, log, cfg, []string{"--file", "-"}, bytes.NewReader(devPack(t)))
+	if err == nil || !strings.Contains(err.Error(), "question set stdin reuses dev seed ids (passage ") {
 		t.Fatalf("dev seed ids accepted: %v", err)
 	}
 	if read(t, pool, state) != before || read(t, pool, `SELECT count(*)::text FROM topics`) != "4" {
 		t.Fatal("rejected import changed the database")
+	}
+}
+
+func devPack(t *testing.T) []byte {
+	t.Helper()
+	data, err := os.ReadFile("../../internal/devseed/questions.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// Темы с id набора разработки — естественные (geometry и т. п.) — пакету можно: пересечением считаются только
+// задания, тексты и рисунки. Черновой импорт видимой темы с другим названием её не трогает и предупреждает.
+func TestImportQuestionsTopics(t *testing.T) {
+	t.Parallel()
+	cfg, pool := testConfig(t, config.EnvStaging)
+	ctx := context.Background()
+	data, err := os.ReadFile("../../internal/questionset/testdata/set.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var set map[string]any
+	if err := json.Unmarshal(data, &set); err != nil {
+		t.Fatal(err)
+	}
+	encode := func() *bytes.Reader {
+		t.Helper()
+		pack, err := json.Marshal(set)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return bytes.NewReader(pack)
+	}
+	topic, _ := set["topics"].([]any)[0].(map[string]any)
+	question, _ := set["questions"].([]any)[0].(map[string]any)
+	topic["id"], question["topic"] = "contrast-signals", "contrast-signals"
+	var logs bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&logs, nil))
+	if err := importQuestions(ctx, log, cfg, []string{"--status", "approved", "--file", "-"}, encode()); err != nil {
+		t.Fatal(err)
+	}
+	title, _ := topic["title"].(map[string]any)
+	title["en"] = "Renamed"
+	if err := importQuestions(ctx, log, cfg, []string{"--file", "-"}, encode()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), `"msg":"topic kept","topic":"contrast-signals"`) {
+		t.Fatalf("no warning about the kept topic: %s", logs.String())
+	}
+	if got := read(t, pool, `SELECT title_en FROM topics WHERE id = 'contrast-signals'`); got == "Renamed" {
+		t.Fatal("draft import renamed a live topic")
 	}
 }
 

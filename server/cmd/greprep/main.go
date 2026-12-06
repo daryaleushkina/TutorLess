@@ -145,24 +145,27 @@ func importQuestions(ctx context.Context, log *slog.Logger, cfg config.Config, a
 	}
 	var data []byte
 	var err error
+	// В сообщениях об ошибке — «stdin», а не «-».
+	source := *file
 	if *file == "-" {
+		source = "stdin"
 		data, err = io.ReadAll(stdin)
 	} else {
 		data, err = os.ReadFile(*file)
 	}
 	if err != nil {
-		return fmt.Errorf("read question set: %w", err)
+		return fmt.Errorf("read question set %s: %w", source, err)
 	}
 	set, err := questionset.Parse(data)
 	if err != nil {
-		return fmt.Errorf("question set %s: %w", *file, err)
+		return fmt.Errorf("question set %s: %w", source, err)
 	}
 	dev, err := devseed.Load()
 	if err != nil {
 		return err
 	}
 	if shared := questionset.SharedIDs(set, dev); len(shared) > 0 {
-		return fmt.Errorf("question set %s reuses dev seed ids (%s): seed-dev on stage would overwrite them", *file, strings.Join(shared[:min(len(shared), 5)], ", "))
+		return fmt.Errorf("question set %s reuses dev seed ids (%s): seed-dev on stage would overwrite them", source, strings.Join(shared[:min(len(shared), 5)], ", "))
 	}
 	ictx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
@@ -171,11 +174,14 @@ func importQuestions(ctx context.Context, log *slog.Logger, cfg config.Config, a
 		return err
 	}
 	defer pool.Close()
-	changed, err := questionset.Apply(ictx, pool, set, *status)
+	res, err := questionset.Apply(ictx, pool, set, *status)
 	if err != nil {
 		return err
 	}
-	log.Info("question import", slog.Int("topics", len(set.Topics)), slog.Int("questions", len(set.Questions)), slog.Int64("changed", changed), slog.String("status", *status))
+	for _, id := range res.KeptTopics {
+		log.Warn("topic kept", slog.String("topic", id), slog.String("reason", "people see its questions; a renamed or moved topic goes in with --status approved after review on stage"))
+	}
+	log.Info("question import", slog.Int("topics", len(set.Topics)), slog.Int("questions", len(set.Questions)), slog.Int64("changed", res.Changed), slog.String("status", *status))
 	return nil
 }
 

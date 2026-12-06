@@ -159,45 +159,63 @@ func Validate(s Set) error {
 	return nil
 }
 
-// Apply записывает пакет одной транзакцией и возвращает, сколько заданий добавлено или изменено (точный
-// повтор — 0). Ошибка проверки или записи оставляет базу как была. Правила — от того, что видят люди:
+// contentLockKey — ключ транзакционной рекомендательной блокировки содержимого заданий: импорт пакета и
+// seed-dev берут её исключительно, старт тренировки — разделяемо (ShareContentLock). Старты не мешают друг
+// другу, импорт ждёт идущие старты и проверяет «уже в тренировках» после них, новые старты ждут импорт и
+// подбирают уже новое. Блокировки строк (FOR SHARE в подборе, FOR UPDATE в импорте) брались бы в разном
+// порядке — подбор идёт по random() — и давали бы взаимную блокировку, а FOR SHARE на каждом старте писал бы
+// в заголовки строк ради редкой ручной команды. Число — «tutor» в ASCII; любое, лишь бы не ключ миграций
+// goose (4097083626).
+const contentLockKey int64 = 0x7475746f72
+
+// ShareContentLock — первый оператор транзакции, которая подбирает задания и записывает тренировку
+// (StartTraining): до её конца импорт пакета не начнётся, а начатый импорт она дождётся.
+func ShareContentLock(ctx context.Context, q *db.Queries) error {
+	if err := q.ShareQuestionContent(ctx, contentLockKey); err != nil {
+		return fmt.Errorf("share question content lock: %w", err)
+	}
+	return nil
+}
+
+// Result — что сделал импорт.
+type Result struct {
+	// Changed — сколько заданий добавлено или изменено; точный повтор — 0.
+	Changed int64
+	// KeptTopics — темы, которые черновой импорт оставил как в базе: в пакете у них другое название или место,
+	// а их задания люди уже видят. Переименовать — одобренным импортом после проверки на стенде.
+	KeptTopics []string
+}
+
+// Apply записывает пакет одной транзакцией. Ошибка проверки или записи оставляет базу как была. Правила — от того, что видят люди:
 // ListTrainingItems показывает задание, текст, рисунок и тему по живым строкам без учёта статуса, поэтому
 // правка на месте видна и в начатых, и в прошлых тренировках.
 //
 //   - status draft (бой): ничего видимого людям не меняется. Новое — черновиком, черновики обновляются;
-//     изменённое одобренное или снятое задание, изменённый текст или рисунок под таким заданием,
-//     переименованная или передвинутая тема с такими заданиями — отказ всего пакета.
+//     изменённое одобренное или снятое задание, изменённый текст или рисунок под таким заданием — отказ
+//     всего пакета; тема с такими заданиями и другим названием или местом остаётся как в базе (KeptTopics).
 //   - status approved (стенд, или бой после проверки Даши на стенде): черновики пакета становятся
 //     одобренными, содержимое обновляется; текст или рисунок под одобренным или снятым заданием не из этого
 //     пакета — отказ: его с новым материалом никто не проверял.
 //   - В обоих режимах задание из тренировок и материалы под ним не меняются никогда: ответы проверены по
 //     прежнему ключу. Исправление — новым заданием с новым id, старое снимается (RetireByID).
 //   - Статус только повышается из draft в approved: approved и retired остаются. Тема не меняет раздел и экзамен.
-func Apply(ctx context.Context, pool *pgxpool.Pool, s Set, status string) (int64, error) {
+func Apply(ctx context.Context, pool *pgxpool.Pool, s Set, status string) (Result, error) {
 	if status != "draft" && status != "approved" {
-		return 0, errors.New("status must be draft or approved")
+		return Result{}, errors.New("status must be draft or approved")
 	}
 	// Проверка и здесь, а не только в Parse: набор, собранный в коде, тоже не пройдёт в базу непроверенным.
 	if err := Validate(s); err != nil {
-		return 0, err
+		return Result{}, err
 	}
-	var changed int64
+	var res Result
 	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		im := importer{q: db.New(tx), status: status, pack: map[uuid.UUID]bool{}}
-		lock := db.LockImportQuestionsParams{Ids: []uuid.UUID{}, PassageIds: []string{}, FigureIds: []string{}}
+		im := &importer{q: db.New(tx), status: status, pack: map[uuid.UUID]bool{}}
+		// До проверок: иначе тренировка, начатая между проверкой и записью, получила бы изменённый ключ.
+		if err := im.q.LockQuestionContent(ctx, contentLockKey); err != nil {
+			return fmt.Errorf("lock question content: %w", err)
+		}
 		for _, item := range s.Questions {
 			im.pack[item.ID] = true
-			lock.Ids = append(lock.Ids, item.ID)
-		}
-		for _, p := range s.Passages {
-			lock.PassageIds = append(lock.PassageIds, p.ID)
-		}
-		for _, f := range s.Figures {
-			lock.FigureIds = append(lock.FigureIds, f.ID)
-		}
-		// До проверок: иначе тренировка, начатая между проверкой и записью, получила бы изменённый ключ.
-		if _, err := im.q.LockImportQuestions(ctx, lock); err != nil {
-			return fmt.Errorf("lock questions: %w", err)
 		}
 		for _, t := range s.Topics {
 			if err := im.topic(ctx, t); err != nil {
@@ -219,27 +237,30 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, s Set, status string) (int64
 			if err != nil {
 				return err
 			}
-			changed += n
+			res.Changed += n
 		}
+		res.KeptTopics = im.kept
 		return nil
 	})
 	if err != nil {
-		return 0, fmt.Errorf("import question set: %w", err)
+		return Result{}, fmt.Errorf("import question set: %w", err)
 	}
-	return changed, nil
+	return res, nil
 }
 
-// importer — одна транзакция Apply: какой статус у импорта и какие задания есть в пакете.
+// importer — одна транзакция Apply: какой статус у импорта, какие задания есть в пакете и какие темы черновой
+// импорт оставил как были.
 type importer struct {
 	q      *db.Queries
 	status string
 	pack   map[uuid.UUID]bool
+	kept   []string
 }
 
 // againOnStage — что делать с правкой, которую нельзя загрузить черновиком.
 const againOnStage = "review the pack on stage and import it with --status approved"
 
-func (im importer) topic(ctx context.Context, t Topic) error {
+func (im *importer) topic(ctx context.Context, t Topic) error {
 	cur, err := im.q.GetTopic(ctx, t.ID)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -259,7 +280,10 @@ func (im importer) topic(ctx context.Context, t Topic) error {
 			return fmt.Errorf("read questions of topic %s: %w", t.ID, err)
 		}
 		if shown {
-			return fmt.Errorf("topic %s title or position changed, but people see its questions: %s", t.ID, againOnStage)
+			// Не отказ: старый пакет со старым названием темы должен ложиться черновиком, а видимое он и так
+			// не меняет. Тема остаётся как в базе, команда предупреждает (KeptTopics).
+			im.kept = append(im.kept, t.ID)
+			return nil
 		}
 	}
 	err = im.q.UpsertTopic(ctx, db.UpsertTopicParams{
@@ -271,7 +295,7 @@ func (im importer) topic(ctx context.Context, t Topic) error {
 	return nil
 }
 
-func (im importer) passage(ctx context.Context, p training.Passage) error {
+func (im *importer) passage(ctx context.Context, p training.Passage) error {
 	body, err := json.Marshal(p)
 	if err != nil {
 		return fmt.Errorf("encode passage %s: %w", p.ID, err)
@@ -291,7 +315,7 @@ func (im importer) passage(ctx context.Context, p training.Passage) error {
 	return nil
 }
 
-func (im importer) figure(ctx context.Context, f training.Figure) error {
+func (im *importer) figure(ctx context.Context, f training.Figure) error {
 	body, err := json.Marshal(f)
 	if err != nil {
 		return fmt.Errorf("encode figure %s: %w", f.ID, err)
@@ -312,7 +336,7 @@ func (im importer) figure(ctx context.Context, f training.Figure) error {
 }
 
 // edited решает, можно ли оставить правку общего текста или рисунка: отказ откатит её вместе со всем пакетом.
-func (im importer) edited(ctx context.Context, kind, id string, on db.MaterialQuestionsParams) error {
+func (im *importer) edited(ctx context.Context, kind, id string, on db.MaterialQuestionsParams) error {
 	rows, err := im.q.MaterialQuestions(ctx, on)
 	if err != nil {
 		return fmt.Errorf("read questions on %s %s: %w", kind, id, err)
@@ -331,7 +355,7 @@ func (im importer) edited(ctx context.Context, kind, id string, on db.MaterialQu
 	return nil
 }
 
-func (im importer) question(ctx context.Context, item Question) (int64, error) {
+func (im *importer) question(ctx context.Context, item Question) (int64, error) {
 	row, err := questionRow(item, im.status)
 	if err != nil {
 		return 0, err
@@ -369,6 +393,10 @@ func Overwrite(ctx context.Context, pool *pgxpool.Pool, s Set, status string) er
 	}
 	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		q := db.New(tx)
+		// Как у импорта: seed-dev тоже переписывает содержимое заданий.
+		if err := q.LockQuestionContent(ctx, contentLockKey); err != nil {
+			return fmt.Errorf("lock question content: %w", err)
+		}
 		for _, t := range s.Topics {
 			err := q.UpsertTopic(ctx, db.UpsertTopicParams{
 				ID: t.ID, ExamID: t.Exam, Section: t.Section, TitleRu: t.Title.Ru, TitleEn: t.Title.En, Position: t.Position,
@@ -456,8 +484,9 @@ func RetireByID(ctx context.Context, pool *pgxpool.Pool, ids []uuid.UUID) (int64
 	return n, nil
 }
 
-// SharedIDs — id тем, текстов, рисунков и заданий, которые есть в обоих наборах. Пакет не должен делить id с
-// набором разработки: seed-dev на стенде переписал бы материалы пакета своими.
+// SharedIDs — id текстов, рисунков и заданий, которые есть в обоих наборах. Пакет не должен делить их с набором
+// разработки: seed-dev на стенде переписал бы материалы пакета своими. Темы не сравниваются: у контента
+// естественные id тем (geometry и т. п.), и повтор seed-dev на стенде самое большее перепишет название темы.
 func SharedIDs(a, b Set) []string {
 	inB := map[string]bool{}
 	for _, k := range keys(b) {
@@ -472,12 +501,9 @@ func SharedIDs(a, b Set) []string {
 	return shared
 }
 
-// keys — все id набора с видом: у темы и текста id могут совпасть, и это не пересечение.
+// keys — id текстов, рисунков и заданий с видом: у текста и рисунка id могут совпасть, и это не пересечение.
 func keys(s Set) []string {
-	out := make([]string, 0, len(s.Topics)+len(s.Passages)+len(s.Figures)+len(s.Questions))
-	for _, t := range s.Topics {
-		out = append(out, "topic "+t.ID)
-	}
+	out := make([]string, 0, len(s.Passages)+len(s.Figures)+len(s.Questions))
 	for _, p := range s.Passages {
 		out = append(out, "passage "+p.ID)
 	}
