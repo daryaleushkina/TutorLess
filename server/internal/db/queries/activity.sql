@@ -2,11 +2,13 @@
 -- одним запросом, чтобы правила WeekStats.minutes не разошлись. day_starts — начала местных суток окна по
 -- порядку; номер суток ответа — width_bucket, то есть 1 для первых суток окна. day_minutes — минуты каждых
 -- суток из days, в том же порядке.
+-- Сессия — тренировка или занятие словами (решение Даши 07.12.2026: время слов входит в минуты дня и недели).
+-- У занятия словами лимита нет, попытка — отдельный ответ; source разделяет сессии двух таблиц.
 -- Предыдущий ответ и израсходованный лимит читаются до фильтра окна: иначе начало окна обнуляет сессию.
 -- name: GetActivity :one
-WITH intervals AS (
-  SELECT tr.id, tr.started_at, tr.time_limit_seconds, i.position, i.answered_at,
-         lag(i.answered_at) OVER (PARTITION BY tr.id ORDER BY i.answered_at, i.position) AS previous_answer
+WITH answers AS (
+  SELECT 'training'::text AS source, tr.id, tr.started_at, tr.time_limit_seconds, i.position::integer AS position,
+         0 AS attempt, i.answered_at
   FROM trainings tr JOIN training_items i ON i.training_id = tr.id
   WHERE tr.user_id = sqlc.arg(user_id) AND tr.exam_id = sqlc.arg(exam_id)
     AND i.answered_at < sqlc.arg(window_end)::timestamptz
@@ -15,6 +17,19 @@ WITH intervals AS (
         AND recent.answered_at >= sqlc.arg(window_start)::timestamptz
         AND recent.answered_at < sqlc.arg(window_end)::timestamptz
     )
+  UNION ALL
+  SELECT 'words'::text, ws.id, ws.started_at, NULL::integer, a.position::integer, a.attempt::integer, a.answered_at
+  FROM word_sessions ws JOIN word_session_answers a ON a.session_id = ws.id
+  WHERE ws.user_id = sqlc.arg(user_id) AND ws.exam_id = sqlc.arg(exam_id)
+    AND a.answered_at < sqlc.arg(window_end)::timestamptz
+    AND EXISTS (
+      SELECT 1 FROM word_session_answers recent WHERE recent.session_id = ws.id
+        AND recent.answered_at >= sqlc.arg(window_start)::timestamptz
+        AND recent.answered_at < sqlc.arg(window_end)::timestamptz
+    )
+), intervals AS (
+  SELECT *, lag(answered_at) OVER (PARTITION BY source, id ORDER BY answered_at, position, attempt) AS previous_answer
+  FROM answers
 ), activity AS (
   SELECT *, greatest(0, least(sqlc.arg(max_gap_seconds)::integer,
       extract(epoch FROM answered_at - coalesce(previous_answer, started_at)))) AS active_seconds,
@@ -25,7 +40,7 @@ WITH intervals AS (
   FROM intervals
 ), consumption AS (
   SELECT *, coalesce(sum(active_seconds) OVER (
-    PARTITION BY id ORDER BY answered_at, position ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+    PARTITION BY source, id ORDER BY answered_at, position, attempt ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
   ), 0) AS spent_before
   FROM activity
 ), windowed AS (

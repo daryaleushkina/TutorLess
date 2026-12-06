@@ -61,13 +61,21 @@ SELECT w.topic_id, t.section, t.title_ru, t.title_en, w.total, w.correct,
         LIMIT 1)::text AS question_type
 FROM weakest w JOIN topics t ON t.id = w.topic_id;
 
--- Самый ранний сохранённый ответ по экзамену — до какого месяца календарь листается назад; ответов нет —
--- pgx.ErrNoRows.
+-- Самый ранний сохранённый ответ по экзамену — в тренировке или занятии словами: до какого месяца календарь
+-- листается назад; ответов нет — pgx.ErrNoRows.
 -- name: GetFirstAnswerAt :one
-SELECT i.answered_at::timestamptz AS first_answer_at
-FROM trainings tr JOIN training_items i ON i.training_id = tr.id
-WHERE tr.user_id = sqlc.arg(user_id) AND tr.exam_id = sqlc.arg(exam_id) AND i.answered_at IS NOT NULL
-ORDER BY i.answered_at LIMIT 1;
+SELECT first.answered_at::timestamptz AS first_answer_at FROM (
+  (SELECT i.answered_at
+   FROM trainings tr JOIN training_items i ON i.training_id = tr.id
+   WHERE tr.user_id = sqlc.arg(user_id) AND tr.exam_id = sqlc.arg(exam_id) AND i.answered_at IS NOT NULL
+   ORDER BY i.answered_at LIMIT 1)
+  UNION ALL
+  (SELECT a.answered_at
+   FROM word_sessions ws JOIN word_session_answers a ON a.session_id = ws.id
+   WHERE ws.user_id = sqlc.arg(user_id) AND ws.exam_id = sqlc.arg(exam_id)
+   ORDER BY a.answered_at LIMIT 1)
+) first
+ORDER BY first.answered_at LIMIT 1;
 
 -- История: начатые и брошенные без ответа не показываются. Курсор — (started_at, id) последней строки
 -- прошлой страницы; без курсора граница — бесконечность. Сравнение строк, а не OR с NULL: и в общем плане
