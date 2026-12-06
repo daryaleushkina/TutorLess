@@ -50,3 +50,4 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#49](https://github.com/daryaleushkina/TutorLess/issues/49) Web calculator: animate folding the sheet instead of a jump
 - [#51](https://github.com/daryaleushkina/TutorLess/issues/51) Android: the numeric key in the review keeps a dot and trailing zeros in Russian ($22.50 vs $22,5 on web)
 - [#54](https://github.com/daryaleushkina/TutorLess/issues/54) Formulas: exponents over tall bases and stretchy parentheses
+- [#55](https://github.com/daryaleushkina/TutorLess/issues/55) Android: a paragraph with a fraction loses its designed line spacing
