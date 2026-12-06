@@ -52,3 +52,33 @@ func TestImportWordsProduction(t *testing.T) {
 		}
 	}
 }
+
+func TestImportRecallsProduction(t *testing.T) {
+	t.Parallel()
+	pool := testdb.New(t)
+	address, err := url.Parse(os.Getenv("TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	address.Path = "/" + pool.Config().ConnConfig.Database
+	cfg := config.Config{Env: config.EnvProduction, DatabaseURL: address.String()}
+	log := slog.New(slog.DiscardHandler)
+	args := []string{"--exam", "gre", "--file", "../../internal/recalls/testdata/recalls.json"}
+	for range 2 {
+		if err := importRecalls(context.Background(), log, cfg, args); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var count int
+	if err := pool.QueryRow(context.Background(), "SELECT count(*) FROM exam_recalls WHERE seen_on_exam").Scan(&count); err != nil || count != 2 {
+		t.Fatalf("imported recalls seen on exam: %d %v", count, err)
+	}
+	for _, bad := range [][]string{{"--unknown"}, {}, {"--exam", "gre"}, {"--exam", "gre", "--file", "missing.json"}, {"--exam", "toefl", "--file", "../../internal/recalls/testdata/recalls.json"}, append(args, "extra")} {
+		if err := importRecalls(context.Background(), log, cfg, bad); err == nil {
+			t.Fatalf("invalid command: %v", bad)
+		}
+	}
+	if err := importRecalls(context.Background(), log, config.Config{DatabaseURL: "::bad"}, args); err == nil {
+		t.Fatal("bad database address must fail")
+	}
+}

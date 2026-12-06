@@ -1,0 +1,18 @@
+[
+  {"id": "gre-tc-fixture-1", "exam": "gre", "section": "verbal", "task_type": "text_completion",
+   "origin": "reported", "completeness": "full", "topic_ru": "Тестовое задание",
+   "body": {"text_en": "The zorble was ___ by every flimble.", "options_en": [["glimmed", "plindled", "snorked", "vexed", "wobbled"]]},
+   "answer_source": "glimmed", "exam_dates": ["2024-03-02", "2024-03-09"], "reports": 3,
+   "sources": [{"url": "https://example.test/post/1", "name": "Пример", "region": "CN", "lang": "zh", "posted": "2024-03-03"},
+               {"url": "https://example.test/post/2"}],
+   "note": "Утро и вечер.\nДаты экзаменов: 02.03, 09.03"},
+  {"id": "gre-qc-fixture-2", "exam": "gre", "section": "quant", "task_type": "quantitative_comparison",
+   "origin": "reported", "completeness": "partial", "topic_ru": "",
+   "body": {"quantity_a": "x", "quantity_b": "2"},
+   "answer_source": "", "exam_dates": [], "reports": 1,
+   "sources": [{"url": "https://example.test/post/3"}], "note": ""},
+  {"id": "gre-rc-fixture-3", "exam": "gre", "section": "verbal", "task_type": "reading_comprehension",
+   "origin": "prep", "completeness": "topic", "topic_ru": "Текст о выдуманных птицах",
+   "body": {}, "answer_source": "", "exam_dates": ["2025-01-11"], "reports": 1,
+   "sources": [{"url": "http://example.test/post/4", "lang": "pt-BR"}], "note": ""}
+]

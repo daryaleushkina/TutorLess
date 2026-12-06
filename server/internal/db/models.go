@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type ClientError struct {
@@ -25,6 +26,27 @@ type ClientError struct {
 
 type Exam struct {
 	ID string
+}
+
+// Задания со слов сдававших. Внутренняя справка: ученикам не показывать.
+type ExamRecall struct {
+	ID       string
+	ExamID   string
+	Section  string
+	TaskType string
+	Origin   string
+	// Кажется, было на настоящем экзамене — со слов сдававших, без гарантий.
+	SeenOnExam   bool
+	Completeness string
+	TopicRu      *string
+	Body         []byte
+	AnswerSource *string
+	ExamDates    []pgtype.Date
+	Reports      int
+	Sources      []byte
+	Note         *string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 type ExamSection struct {

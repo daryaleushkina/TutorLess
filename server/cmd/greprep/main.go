@@ -4,6 +4,7 @@
 //	greprep migrate up      — применить новые миграции (выкладка делает это до переключения сборки)
 //	greprep migrate status  — какие миграции применены
 //	greprep import-words   — импорт приватного CSV словаря (--exam, --file, --limit, --status)
+//	greprep import-recalls — набор заданий экзамена со слов сдававших, внутренняя справка (--exam, --file)
 //	greprep seed-dev        — набор заданий для разработки (локально и на стенде; в бою запрещено)
 //
 // Настройки — переменные окружения (server/.env.example).
@@ -34,6 +35,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
 	"github.com/daryaleushkina/greprepapp/server/internal/devseed"
 	"github.com/daryaleushkina/greprepapp/server/internal/migrations"
+	"github.com/daryaleushkina/greprepapp/server/internal/recalls"
 	"github.com/daryaleushkina/greprepapp/server/internal/words"
 )
 
@@ -50,7 +52,7 @@ func main() {
 
 func run(ctx context.Context, log *slog.Logger, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: greprep serve | migrate up | migrate status | seed-dev | import-words --exam gre --file <csv> --limit 1000 [--status draft|approved]")
+		return errors.New("usage: greprep serve | migrate up | migrate status | seed-dev | import-words --exam gre --file <csv> --limit 1000 [--status draft|approved] | import-recalls --exam gre --file <json>")
 	}
 	cfg, err := config.Load()
 	if err != nil {
@@ -59,6 +61,8 @@ func run(ctx context.Context, log *slog.Logger, args []string) error {
 	switch {
 	case args[0] == "import-words":
 		return importWords(ctx, log, cfg, args[1:])
+	case args[0] == "import-recalls":
+		return importRecalls(ctx, log, cfg, args[1:])
 	case args[0] == "serve":
 		return serve(ctx, log, cfg)
 	case args[0] == "migrate" && len(args) == 2 && args[1] == "up":
@@ -112,6 +116,48 @@ func importWords(ctx context.Context, log *slog.Logger, cfg config.Config, args 
 		return err
 	}
 	log.Info("word import", slog.Int("selected", len(entries)), slog.Int64("changed", changed), slog.String("exam", *exam), slog.String("status", *status))
+	return nil
+}
+
+// importRecalls разрешён в бою: файл приходит из приватного репозитория контента и в бинарник не входит.
+// Файл — полный набор экзамена: чего в нём нет, удаляется из таблицы.
+func importRecalls(ctx context.Context, log *slog.Logger, cfg config.Config, args []string) error {
+	flags := flag.NewFlagSet("import-recalls", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	exam := flags.String("exam", "", "exam id")
+	file := flags.String("file", "", "JSON path")
+	if err := flags.Parse(args); err != nil {
+		return fmt.Errorf("import-recalls arguments: %w", err)
+	}
+	if flags.NArg() != 0 || *exam == "" || *file == "" {
+		return errors.New("usage: import-recalls --exam <exam> --file <json>")
+	}
+	input, err := os.Open(*file)
+	if err != nil {
+		return fmt.Errorf("open recalls: %w", err)
+	}
+	set, readErr := recalls.ReadJSON(input, *exam)
+	closeErr := input.Close()
+	if err := errors.Join(readErr, closeErr); err != nil {
+		return fmt.Errorf("read recalls: %w", err)
+	}
+	ictx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	pcfg, err := pgxpool.ParseConfig(cfg.DatabaseURL)
+	if err != nil {
+		return fmt.Errorf("parse import database: %w", err)
+	}
+	pcfg.MaxConns = 2
+	pool, err := pgxpool.NewWithConfig(ictx, pcfg)
+	if err != nil {
+		return fmt.Errorf("connect import database: %w", err)
+	}
+	defer pool.Close()
+	res, err := recalls.Import(ictx, pool, *exam, set)
+	if err != nil {
+		return err
+	}
+	log.Info("recall import", slog.String("exam", *exam), slog.Int("in_file", len(set)), slog.Int64("changed", res.Changed), slog.Int64("deleted", res.Deleted))
 	return nil
 }
 
