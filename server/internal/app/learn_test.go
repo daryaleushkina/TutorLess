@@ -906,6 +906,11 @@ func TestLearnWordsKnownInAnotherSession(t *testing.T) {
 	if m := e.memory(t, user, lemma); m.state != "new" || m.reps != 0 {
 		t.Fatalf("known word got a review: %+v", m)
 	}
+	// Повтор finish (ответ потерялся) — тот же итог: known закреплён в занятии, а не вычислен заново.
+	again := e.finishWords(t, token, first["id"].(string), start.Add(4*time.Minute))
+	if again.status != http.StatusOK || fmt.Sprint(again.body["words"]) != fmt.Sprint(fin.body["words"]) || num(again.body["newCount"]) != num(fin.body["newCount"]) {
+		t.Fatalf("repeated finish changed the summary:\n%v\n%v", fin.body, again.body)
+	}
 }
 
 // Ревью 07.12.2026: «Уже знаю» из очереди устройства доходит и после конца занятия (его закончили на другом

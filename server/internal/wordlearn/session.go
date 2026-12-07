@@ -258,7 +258,13 @@ func (b *builder) step(kind Kind, w Card) (Step, bool) {
 
 // choice — шаг с четырьмя вариантами: верный и три лишних из других слов, сначала той же части речи (same).
 // conflict отсекает слово, которое тоже было бы верным ответом (синоним, общий перевод).
+//
+// Вариант длиннее MaxAnswerRunes не уйдёт ответом (WordAnswer.value, Check): такой верный вариант — шаг не выдаётся,
+// такой лишний — не берётся. Карточка допускает значения до 4096 знаков, ответ — до 512.
 func (b *builder) choice(w Card, kind Kind, sense int, prompt, gap, answer string, value func(Card) string, conflict, same func(Card) bool) (Step, bool) {
+	if utf8.RuneCountInString(answer) > MaxAnswerRunes {
+		return Step{}, false
+	}
 	options := []string{answer}
 	seen := []string{Normalize(answer)}
 	order := slices.Clone(b.candidates)
@@ -281,7 +287,7 @@ func (b *builder) choice(w Card, kind Kind, sense int, prompt, gap, answer strin
 			continue
 		}
 		v := value(c)
-		if v == "" || slices.Contains(seen, Normalize(v)) {
+		if v == "" || utf8.RuneCountInString(v) > MaxAnswerRunes || slices.Contains(seen, Normalize(v)) {
 			continue
 		}
 		options = append(options, v)

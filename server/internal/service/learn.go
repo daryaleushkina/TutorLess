@@ -335,6 +335,10 @@ func (s *Service) FinishWordSession(ctx context.Context, req *api.WordSessionFin
 						return err
 					}
 					if known {
+						// Итог закрепляется в занятии: повторный finish отдаёт тот же known, а не learned/again.
+						if err := q.SaveWordSessionKnown(tctx, db.SaveWordSessionKnownParams{SessionID: ws.ID, WordID: c.ID, MarkedAt: end}); err != nil {
+							return fmt.Errorf("save known result: %w", err)
+						}
 						results[c.ID] = wordlearn.Known
 					}
 				}

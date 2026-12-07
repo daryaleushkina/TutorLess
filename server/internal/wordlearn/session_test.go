@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -374,5 +375,38 @@ func TestBuildDistractorsUseCandidateSenses(t *testing.T) {
 			}
 		}
 		checkStepShape(t, s, words)
+	}
+}
+
+// Внешнее ревью 07.12.2026: вариант длиннее MaxAnswerRunes не уйдёт ответом — верный такой вариант снимает шаг,
+// лишний такой вариант не берётся.
+func TestBuildSkipsOptionsLongerThanAnAnswer(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("д", MaxAnswerRunes+1)
+	target := card(1, "verb")
+	target.Senses[0].Translation = long
+	others := cards(10, 6, "verb")
+	others[0].Senses[0].Definition = strings.Repeat("x", MaxAnswerRunes+1)
+	for seed := range uint64(20) {
+		_, steps := Build(nil, []Card{target}, others, rand.New(rand.NewPCG(seed, 9)))
+		for _, s := range steps {
+			if s.Kind == ChooseTranslation && s.WordID == target.ID {
+				t.Fatalf("seed %d: translation choice with an over-long answer: %+v", seed, s)
+			}
+			for _, o := range s.Options {
+				if utf8.RuneCountInString(o) > MaxAnswerRunes {
+					t.Fatalf("seed %d: over-long option in %+v", seed, s.Kind)
+				}
+			}
+		}
+		// Определение цели обычное: шаг определения есть, длинное определение другого слова в нём не появилось.
+		_, steps = Build(nil, append(cards(30, 1, "verb"), card(2, "verb")), others, rand.New(rand.NewPCG(seed, 10)))
+		for _, s := range steps {
+			for _, o := range s.Options {
+				if utf8.RuneCountInString(o) > MaxAnswerRunes {
+					t.Fatalf("seed %d: over-long distractor in %+v", seed, s.Kind)
+				}
+			}
+		}
 	}
 }
