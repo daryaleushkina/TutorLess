@@ -488,7 +488,7 @@ final class AppFlowTests: XCTestCase {
         let link = app.buttons["theory.link"]
         XCTAssertTrue(link.waitForExistence(timeout: 5), "нет строки темы в разборе")
         reveal(link, in: app)
-        // Минуты чтения — из статьи, которую строка загрузила заранее.
+        // Минуты чтения — из задания (theoryMinutes): статья заранее не загружается.
         let minutes = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "label CONTAINS %@", "Теория · 2 мин"), object: link)
         XCTAssertEqual(XCTWaiter.wait(for: [minutes], timeout: 10), .completed, link.label)
