@@ -68,7 +68,10 @@ private fun closingSign(item: MathNode): String? {
     return (leaf as? MathLeaf)?.takeIf { it.k == "op" }?.t
 }
 
-/** Высокое — дробь где угодно, кроме показателей и индексов: под корнем, в модуле, в основании степени. */
+/**
+ * Высокое — дробь где угодно, кроме показателей и индексов: под корнем, в модуле, в основании степени. Дробь в
+ * показателе группу снаружи не растягивает; внутри самого показателя скобки вокруг неё растягиваются — в его кегле.
+ */
 private fun tall(node: MathNode): Boolean =
     node is MathBox &&
         when (node.k) {
@@ -87,16 +90,18 @@ internal fun stretchedEnd(
     items: List<MathNode>,
     start: Int,
 ): Int? {
-    val open = (items[start] as? MathLeaf)?.takeIf { it.k == "op" }?.t ?: return null
-    val close = CLOSING[open] ?: return null
-    var depth = 0
+    val first = (items[start] as? MathLeaf)?.takeIf { it.k == "op" }?.t
+    if (first == null || first !in CLOSING) return null
+    // Скобки разного вида считаются вместе: у полуоткрытых промежутков «(½, 1] или [2, 3)» первая «(» не пара «)».
+    val open = ArrayDeque<String>()
     for (index in start until items.size) {
         val item = items[index]
-        if (item is MathLeaf && item.k == "op" && item.t == open) {
-            depth++
-        } else if (closingSign(item) == close) {
-            depth--
-            if (depth == 0) return index.takeIf { items.subList(start + 1, index).any(::tall) }
+        val sign = closingSign(item)
+        if (item is MathLeaf && item.k == "op" && item.t in CLOSING) {
+            open.addLast(item.t)
+        } else if (sign != null && sign in CLOSING.values) {
+            if (CLOSING[open.removeLast()] != sign) return null
+            if (open.isEmpty()) return index.takeIf { items.subList(start + 1, index).any(::tall) }
         }
     }
     return null

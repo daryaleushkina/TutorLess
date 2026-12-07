@@ -261,3 +261,11 @@ test('дробный показатель над скобками и корне�
   // Как у 27^{2/3}: знаменатель показателя не опускается к базовой линии, иначе «(8/27)^{2/3}» читается произведением.
   for (const denominator of denominators) expect(denominator.bottom).toBeLessThanOrEqual(middle + 1);
 });
+
+test('полуоткрытые промежутки: скобки разного вида не спариваются через середину', async () => {
+  // «(» первого промежутка не пара «)» второго: между ними «]» и «[». Растянутая пара охватила бы оба промежутка.
+  await render(<p style={{ fontSize: 24 }}><TextWithMath text={'\\((\\frac{1}{2}, 1] \\text{ or } [2, 3)\\)'} lang="en" /></p>);
+  const root = page.getByRole('math').element();
+  expect(root.querySelectorAll('svg[data-bracket]')).toHaveLength(0);
+  expect(root.textContent).toContain('(');
+});

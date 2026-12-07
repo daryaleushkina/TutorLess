@@ -132,6 +132,8 @@ struct MathTextTests {
         #expect(parts.map(\.count) == [7, 2, 1])
         // Без дроби внутри скобки — обычные знаки, и перенос внутри них возможен, как раньше.
         #expect(MathPieces.split(try Math.parse("2(x - 1) = 5")).count == 3)
+        // Полуоткрытые промежутки: «(» первого не пара «)» второго — скобки не растягиваются, перенос после запятых возможен.
+        #expect(MathPieces.split(try Math.parse("(\\frac{1}{2}, 1] \\text{ or } [2, 3)")).count == 3)
     }
 
     @Test func fractionalExponentSitsAboveTheBase() throws {

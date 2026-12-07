@@ -256,6 +256,8 @@ class MathTextTest {
         assertEquals(listOf(7, 2, 1), parts.map { it.size })
         // Без дроби внутри скобки — обычные знаки, и перенос внутри них возможен, как раньше.
         assertEquals(3, pieces(parseMath("2(x - 1) = 5")).size)
+        // Полуоткрытые промежутки: «(» первого не пара «)» второго — скобки не растягиваются, перенос после запятых возможен.
+        assertEquals(3, pieces(parseMath("(\\frac{1}{2}, 1] \\text{ or } [2, 3)")).size)
     }
 
     @Test fun textWithALineBreakKeepsEveryWordAndTallSubscriptsStayInsideTheBox() {

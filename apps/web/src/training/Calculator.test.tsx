@@ -234,6 +234,9 @@ test('шторка сворачивается и разворачивается 
   const folding = motion();
   folding.at(0);
   expect(top()).toBeCloseTo(expandedTop, 0);
+  // Складывающиеся клавиши уже вне Tab: после «Закрыть» фокус не попадает на клавишу, которая гаснет и сжимается.
+  await userEvent.keyboard('{Tab}{Tab}');
+  expect(fold.contains(document.activeElement)).toBe(false);
   folding.at(folding.duration / 2);
   const halfway = top();
   expect(halfway).toBeGreaterThan(expandedTop + 1);
@@ -281,6 +284,24 @@ test('свёрнутая шторка уходит свёрнутой и отк�
   await trigger.click();
   await expect.element(key).toBeVisible();
   expect(fold.getAnimations()).toHaveLength(0);
+});
+
+test('открытая снова, пока уезжала свёрнутой, шторка — сразу с клавишами, без их движения', async () => {
+  const { screen } = await boot();
+  const trigger = screen.getByRole('button', { name: 'Калькулятор', exact: true });
+  await trigger.click();
+  const dialog = screen.getByRole('dialog', { name: 'Калькулятор', exact: true });
+  const key = dialog.getByRole('button', { name: '7', exact: true });
+  await expect.element(key).toBeVisible();
+  const collapse = dialog.getByRole('button', { name: 'Свернуть клавиши', exact: true });
+  const fold = document.getElementById(collapse.element().getAttribute('aria-controls')!)!.parentElement!;
+  await collapse.click();
+  await expect.element(key).not.toBeInTheDocument();
+  await expect.poll(() => fold.getAnimations().length).toBe(0);
+  await dialog.getByRole('button', { name: 'Закрыть калькулятор' }).click();
+  await trigger.click();
+  expect(fold.getAnimations({ subtree: true }).filter((animation) => (animation as CSSTransition).transitionProperty !== 'transform')).toHaveLength(0);
+  await expect.element(key).toBeVisible();
 });
 
 test('широкое окно: перетаскивание, границы, альтернатива жесту и переход к шторке', async () => {

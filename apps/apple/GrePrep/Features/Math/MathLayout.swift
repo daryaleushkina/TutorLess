@@ -86,7 +86,8 @@ private func closingSign(_ item: MathNode) -> String? {
     return nil
 }
 
-/// Высокое — дробь где угодно, кроме показателей и индексов: под корнем, в модуле, в основании степени.
+/// Высокое — дробь где угодно, кроме показателей и индексов: под корнем, в модуле, в основании степени. Дробь в
+/// показателе группу снаружи не растягивает; внутри самого показателя скобки вокруг неё растягиваются — в его кегле.
 private func isTall(_ node: MathNode) -> Bool {
     switch node.kind {
     case "frac": true
@@ -100,14 +101,15 @@ private func isTall(_ node: MathNode) -> Bool {
 /// Где кончаются скобки, растянутые на высоту дроби (#54, как на вебе): индекс парной закрывающей, если внутри есть
 /// дробь. Иначе nil, и скобки остаются знаками шрифта. Перенос строки внутри таких скобок не ставится.
 func mathStretchedEnd(_ items: [MathNode], _ start: Int) -> Int? {
-    guard case let .leaf("op", opening) = items[start], let closing = closingBracket[opening] else { return nil }
-    var depth = 0
+    guard case let .leaf("op", first) = items[start], closingBracket[first] != nil else { return nil }
+    // Скобки разного вида считаются вместе: у полуоткрытых промежутков «(½, 1] или [2, 3)» первая «(» не пара «)».
+    var open: [String] = []
     for index in start..<items.count {
-        if case .leaf("op", opening) = items[index] {
-            depth += 1
-        } else if closingSign(items[index]) == closing {
-            depth -= 1
-            if depth == 0 { return items[(start + 1)..<index].contains(where: isTall) ? index : nil }
+        if case let .leaf("op", sign) = items[index], closingBracket[sign] != nil {
+            open.append(sign)
+        } else if let sign = closingSign(items[index]), closingBracket.values.contains(sign) {
+            guard let last = open.popLast(), closingBracket[last] == sign else { return nil }
+            if open.isEmpty { return items[(start + 1)..<index].contains(where: isTall) ? index : nil }
         }
     }
     return nil

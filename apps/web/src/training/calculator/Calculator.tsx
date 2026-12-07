@@ -48,7 +48,6 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
   }
   const keysId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
-  const keys = useRef<HTMLDivElement>(null);
   const fold = useRef<HTMLDivElement>(null);
   const updateCover = useRef<(() => void) | null>(null);
   const drag = useRef<{ pointer: number; offset: Position } | null>(null);
@@ -122,6 +121,16 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
   const layout = useRef(moveTo);
   useLayoutEffect(() => { layout.current = moveTo; });
   // Фокус — только при открытии: переход через 900 px не должен уводить его из поля ответа.
+  // Новое открытие — с клавишами и без их движения: шторка, закрытая свёрнутой и открытая снова, пока ещё уезжала,
+  // иначе разворачивала бы клавиши на ходу. Переход гасится на одно применение стилей.
+  useLayoutEffect(() => {
+    const element = fold.current;
+    if (!open || !element) return;
+    const parts = [element, ...element.children] as HTMLElement[];
+    for (const part of parts) part.style.transition = 'none';
+    void element.offsetHeight;
+    for (const part of parts) part.style.removeProperty('transition');
+  }, [open]);
   useLayoutEffect(() => { if (open) dialog.current?.focus({ preventScroll: true }); }, [open]);
   useLayoutEffect(() => {
     if (!open) return;
@@ -156,20 +165,25 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
   useLayoutEffect(() => { if (open && windowMode) layout.current(positionRef.current); }, [questionId, open, windowMode]);
   const keysCollapsed = collapsed && !windowMode;
   // Шторку сворачивают ради поля ответа: оно поднимается над ней вместе с движением шторки — сразу к её конечному верху.
+  // Свёрнутой она становится не только по кнопке: окно сайта, суженное меньше 900 px, снова шторка, и тоже свёрнутая.
   // Запас прокрутки ещё от развёрнутой шторки (обновится в конце движения), его хватает.
-  const liftAnswer = () => {
-    const sheet = dialog.current!;
+  useLayoutEffect(() => {
+    const sheet = dialog.current;
     const main = document.querySelector('main');
     const fields = main ? [...main.querySelectorAll('input')] : [];
-    if (!main || fields.length === 0) return;
-    const style = getComputedStyle(sheet);
-    // Без клавиш шторка короче на их высоту и промежуток, но не выше потолка: длинная шторка на коротком телефоне упирается в него.
-    const content = sheet.scrollHeight + parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth) - fold.current!.offsetHeight - parseFloat(style.rowGap);
-    const ceiling = parseFloat(style.maxHeight);
-    const top = sheet.offsetTop + sheet.offsetHeight - (Number.isFinite(ceiling) ? Math.min(ceiling, content) : content);
+    if (!keysCollapsed || !sheet || !main || fields.length === 0) return;
+    let top = sheet.offsetTop;
+    // Клавиши только начали складываться и ещё во всю высоту: конечный верх — без них и промежутка, но не выше потолка
+    // (длинная шторка на коротком телефоне упирается в него). Без движения («уменьшить движение») шторка уже свёрнута.
+    if (fold.current!.getAnimations().some((animation) => (animation as CSSTransition).transitionProperty === 'grid-template-rows')) {
+      const style = getComputedStyle(sheet);
+      const content = sheet.scrollHeight + parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth) - fold.current!.offsetHeight - parseFloat(style.rowGap);
+      const ceiling = parseFloat(style.maxHeight);
+      top = sheet.offsetTop + sheet.offsetHeight - (Number.isFinite(ceiling) ? Math.min(ceiling, content) : content);
+    }
     const hidden = Math.max(...fields.map((field) => field.getBoundingClientRect().bottom)) + gutterOf(sheet) - top;
     if (hidden > 0) main.scrollBy({ top: hidden, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-  };
+  }, [keysCollapsed]);
   // Движение клавиш — строки сетки (CSS); data-moving держит обрезку на время движения и откладывает пересчёт запаса.
   const moving = (event: TransitionEvent<HTMLDivElement>, on: boolean) => {
     if (event.target !== event.currentTarget || event.propertyName !== 'grid-template-rows') return;
@@ -206,7 +220,7 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
         {windowMode ? <button type="button" className={styles.close} aria-label={text.calculator_swap} onClick={swapSide}>
           <SessionIcon><path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4" /></SessionIcon></button>
           : <button type="button" className={styles.close} data-collapse aria-controls={keysId} aria-expanded={!keysCollapsed}
-            aria-label={keysCollapsed ? text.calculator_expand : text.calculator_collapse} onClick={() => { if (!collapsed) liftAnswer(); setCollapsed(!collapsed); }}><ChevronDownIcon /></button>}
+            aria-label={keysCollapsed ? text.calculator_expand : text.calculator_collapse} onClick={() => setCollapsed(!collapsed)}><ChevronDownIcon /></button>}
         <button type="button" className={styles.close} aria-label={text.calculator_close} onClick={onClose}><Cross /></button>
       </div>
     </div>
@@ -220,9 +234,9 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
     <span className="visually-hidden" aria-live="polite" aria-atomic="true">{announced.current}</span>
     {/* Клавиша не забирает фокус по нажатию указателем (Chrome иначе фокусирует кнопку, и Enter повторил бы её вместо «=»);
         фокус уходит в окно, чтобы дальше считать с клавиатуры. С клавиатуры Tab по клавишам и Enter на них работают как обычно. */}
-    <div ref={fold} className={styles.fold} data-folded={keysCollapsed || undefined} onTransitionRun={(event) => moving(event, true)}
+    <div ref={fold} className={styles.fold} data-folded={keysCollapsed || undefined} inert={keysCollapsed} onTransitionRun={(event) => moving(event, true)}
       onTransitionEnd={(event) => moving(event, false)} onTransitionCancel={(event) => moving(event, false)}>
-    <div ref={keys} id={keysId} className={styles.keys} data-error={Boolean(state.error)} onMouseDown={(event) => {
+    <div id={keysId} className={styles.keys} data-error={Boolean(state.error)} onMouseDown={(event) => {
       if (!(event.target instanceof Element) || !event.target.closest('button')) return;
       event.preventDefault();
       if (!dialog.current?.contains(document.activeElement)) dialog.current?.focus({ preventScroll: true });

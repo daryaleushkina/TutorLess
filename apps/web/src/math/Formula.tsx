@@ -43,19 +43,30 @@ function closingSign(item: MathNode): string | undefined {
   return leaf.k === 'op' ? leaf.t : undefined;
 }
 
-/** Парная закрывающая скобка той же строки; нет пары — undefined, и скобки остаются знаками шрифта. */
+const CLOSERS = new Set(CLOSING.values());
+
+/**
+ * Парная закрывающая скобка той же строки; нет пары — undefined, и скобки остаются знаками шрифта. Скобки разного
+ * вида считаются вместе: у полуоткрытых промежутков «(½, 1] или [2, 3)» первая «(» не пара последней «)».
+ */
 function closingIndex(items: MathNode[], start: number): number | undefined {
-  const open = (items[start] as Extract<MathNode, { t: string }>).t;
-  let depth = 0;
+  const open: string[] = [];
   for (let index = start; index < items.length; index++) {
     const item = items[index]!;
-    if (item.k === 'op' && item.t === open) depth++;
-    else if (closingSign(item) === CLOSING.get(open) && --depth === 0) return index;
+    const sign = closingSign(item);
+    if (item.k === 'op' && CLOSING.has(item.t)) open.push(item.t);
+    else if (sign !== undefined && CLOSERS.has(sign)) {
+      if (CLOSING.get(open.pop()!) !== sign) return undefined;
+      if (open.length === 0) return index;
+    }
   }
   return undefined;
 }
 
-/** Высокое — дробь где угодно, кроме показателей и индексов: под корнем, в модуле, в основании степени. */
+/**
+ * Высокое — дробь где угодно, кроме показателей и индексов: под корнем, в модуле, в основании степени. Дробь в
+ * показателе группу снаружи не растягивает; внутри самого показателя скобки вокруг неё растягиваются — в его кегле.
+ */
 function tall(item: MathNode): boolean {
   switch (item.k) {
     case 'frac': return true;
