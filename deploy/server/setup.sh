@@ -132,7 +132,10 @@ else
   rm -f /etc/postgresql/18/main/conf.d/archive.conf
 fi
 # Перезапуск — под замком копий: идущую копию он оборвал бы, и пришла бы ложная тревога. Ждём её до 3 часов.
-flock -w 10800 "$offsite_lock" systemctl restart postgresql
+if ! flock -w 10800 "$offsite_lock" systemctl restart postgresql; then
+  echo "setup: Postgres не перезапущен — копия идёт дольше 3 часов или перезапуск не удался (journalctl -u postgresql@18-main)" >&2
+  exit 1
+fi
 # Кластер, восстановленный из копии (docs/HANDOFF.md, «Восстановить после гибели сервера»), сначала проигрывает журнал
 # и до конца восстановления только читает: роли и хранилище копий — после. Ждём, пока кластер жив, — до часа, со
 # строкой раз в минуту; упал — сразу ошибка (restart postgresql в Debian сам падение кластера не замечает).
@@ -212,20 +215,46 @@ if [ "$offsite" = yes ]; then
   # Хранилище создаётся один раз, когда его ещё нет: stanza-create берёт все блокировки pgBackRest без ожидания и
   # упал бы, пока идёт копия или отправка WAL. Существующее проверяет check — блокировок он не берёт, а кластер, не
   # совпадающий с хранилищем (свежий рядом с копиями старого сервера), не примет: setup остановится, а не перепишет
-  # копии. Всё — под замком копий (tutorless-offsite), чтобы не столкнуться с ночной. Не вышло — архив выключается
-  # обратно: иначе журнал копился бы без хранилища и без тревоги.
-  offsite_fail() {
-    echo "setup: хранилище копий не проверено — архив WAL выключен снова" >&2
+  # копии. Всё — под замком копий (tutorless-offsite), чтобы не столкнуться с ночной; не дождались замка — код 200
+  # (у ошибок pgBackRest коды до 125).
+  # Архив выключается обратно, только когда копия включается впервые (таймера wal ещё нет — без него сбой архива
+  # остался бы без тревоги) или кластер не совпадает с хранилищем. На живой копии разовый сбой (B2, долгая копия)
+  # архив не трогает: таймеры уже стоят, и тревогу даст db-wal.
+  offsite_off() {
+    echo "setup: $1 — архив WAL выключен снова" >&2
     rm -f /etc/postgresql/18/main/conf.d/archive.conf
-    systemctl restart postgresql
+    flock -w 10800 "$offsite_lock" systemctl restart postgresql || true
     exit 1
   }
+  first_enable=no
+  systemctl is-enabled --quiet tutorless-offsite-wal.timer || first_enable=yes
   # Код 1 у pgBackRest — «missing stanza path»: хранилища ещё нет.
-  stanza_code="$(runuser -u postgres -- pgbackrest --stanza=main info --output=json | jq -r '.[0].status.code')" || offsite_fail
-  runuser -u postgres -- flock -w 10800 "$offsite_lock" sh -c '
+  if ! stanza_code="$(runuser -u postgres -- pgbackrest --stanza=main info --output=json | jq -re '.[0].status.code')"; then
+    [ "$first_enable" = no ] || offsite_off "pgbackrest info не ответил при первом включении"
+    echo "setup: pgbackrest info не ответил — архив и таймеры как были, повторите setup" >&2
+    exit 1
+  fi
+  check_status=0
+  check_out="$(runuser -u postgres -- flock -E 200 -w 10800 "$offsite_lock" sh -c '
     if [ "$1" = 1 ]; then pgbackrest --stanza=main stanza-create; fi
     pgbackrest --stanza=main check
-  ' sh "$stanza_code" || offsite_fail
+  ' sh "$stanza_code" 2>&1)" || check_status=$?
+  [ -z "$check_out" ] || printf '%s\n' "$check_out"
+  case "$check_status" in
+    0) ;;
+    200)
+      echo "setup: копия идёт дольше 3 часов — повторите setup позже; архив и таймеры как были" >&2
+      exit 1
+      ;;
+    *)
+      if printf '%s' "$check_out" | grep -qi 'do not match'; then
+        offsite_off "кластер не совпадает с хранилищем копий (новый сервер — восстановить из копии, docs/HANDOFF.md)"
+      fi
+      [ "$first_enable" = no ] || offsite_off "хранилище копий не создалось или не проверилось при первом включении"
+      echo "setup: проверка хранилища не прошла (сбой B2?) — архив и таймеры как были, повторите setup" >&2
+      exit 1
+      ;;
+  esac
   systemctl enable --now tutorless-offsite-full.timer tutorless-offsite-diff.timer tutorless-offsite-wal.timer >/dev/null
   # Полная копия сразу, а не в воскресенье, если копий ещё нет или последняя — с другой линии времени (кластер
   # восстановлен из копии и пошёл своей линией): разностной не на что опереться. Сбой info — ошибка setup, а не
