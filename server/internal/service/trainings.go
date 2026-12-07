@@ -464,7 +464,9 @@ func clampTime(t, lo, hi time.Time) time.Time {
 
 func summaryOf(tr db.Training, rows []db.ListTrainingItemsRow) *api.TrainingSummary {
 	results := make([]training.Result, 0, len(rows))
+	theory := map[string]bool{}
 	for _, r := range rows {
+		theory[r.TopicID] = r.HasTheory
 		results = append(results, training.Result{
 			Position: r.Position,
 			TopicID:  r.TopicID,
@@ -479,6 +481,7 @@ func summaryOf(tr db.Training, rows []db.ListTrainingItemsRow) *api.TrainingSumm
 	for _, t := range sum.Review {
 		review = append(review, api.TopicToReview{
 			TopicId: t.TopicID, Title: api.LocalizedText{Ru: t.Title.Ru, En: t.Title.En}, Mistakes: t.Mistakes, Positions: t.Positions,
+			HasTheory: api.NewOptBool(theory[t.TopicID]),
 		})
 	}
 	return &api.TrainingSummary{
@@ -607,7 +610,11 @@ func sessionOf(tr db.Training, rows []db.ListTrainingItemsRow) (*api.TrainingSes
 		if err != nil {
 			return nil, err
 		}
-		item := api.TrainingItem{Position: r.Position, Question: apiQuestion(r, q)}
+		meta := questionMeta{
+			ID: r.QuestionID, Section: r.Section, TopicID: r.TopicID, TopicTitle: training.Text{Ru: r.TitleRu, En: r.TitleEn},
+			Difficulty: r.Difficulty, HasTheory: r.HasTheory,
+		}
+		item := api.TrainingItem{Position: r.Position, Question: apiQuestion(meta, q)}
 		if r.AnsweredAt != nil {
 			a := api.GivenAnswer{
 				Position: r.Position, OptionIds: r.OptionIds, DontKnow: r.DontKnow, Flagged: r.Flagged,
@@ -655,7 +662,20 @@ func sessionOf(tr db.Training, rows []db.ListTrainingItemsRow) (*api.TrainingSes
 	return out, nil
 }
 
-func apiQuestion(r db.ListTrainingItemsRow, q training.Question) api.Question {
+// questionMeta — то, что задание берёт не из своего содержимого: id, тему, сложность и есть ли у темы теория. У
+// задания тренировки это строка базы, у мини-проверки теории — статья (service/theory.go).
+type questionMeta struct {
+	ID         uuid.UUID
+	Section    string
+	TopicID    string
+	TopicTitle training.Text
+	Difficulty string
+	HasTheory  bool
+}
+
+// apiQuestion — задание в виде договора. Одно преобразование на задания тренировки и мини-проверки теории: клиент
+// показывает и проверяет их одним экраном.
+func apiQuestion(m questionMeta, q training.Question) api.Question {
 	groups := make([]api.OptionGroup, 0, len(q.Body.Groups))
 	for _, g := range q.Body.Groups {
 		opts := make([]api.QuestionOption, 0, len(g.Options))
@@ -669,10 +689,11 @@ func apiQuestion(r db.ListTrainingItemsRow, q training.Question) api.Question {
 		why = append(why, api.OptionExplanation{OptionId: o.OptionID, Text: api.LocalizedText{Ru: o.Text.Ru, En: o.Text.En}})
 	}
 	out := api.Question{
-		ID: r.QuestionID, QuestionType: api.QuestionType(q.Type), Section: api.Section(r.Section), TopicId: r.TopicID,
-		TopicTitle: api.LocalizedText{Ru: r.TitleRu, En: r.TitleEn}, Difficulty: api.Difficulty(r.Difficulty),
+		ID: m.ID, QuestionType: api.QuestionType(q.Type), Section: api.Section(m.Section), TopicId: m.TopicID,
+		TopicTitle: api.LocalizedText{Ru: m.TopicTitle.Ru, En: m.TopicTitle.En}, Difficulty: api.Difficulty(m.Difficulty),
 		Prompt: q.Body.Prompt, Groups: groups, SelectCount: q.Body.SelectCount, Answer: q.Answer,
 		Explanation: api.Explanation{Solution: api.LocalizedText{Ru: q.Explanation.Solution.Ru, En: q.Explanation.Solution.En}, Options: why},
+		HasTheory:   api.NewOptBool(m.HasTheory),
 	}
 	if q.NumericAnswer != nil {
 		out.NumericAnswer = api.NewOptNumericAnswer(apiNumeric(*q.NumericAnswer))

@@ -29,9 +29,3 @@ WHERE theory_articles.content IS DISTINCT FROM excluded.content
 SELECT a.content, t.title_ru, t.title_en, t.section
 FROM theory_articles a JOIN topics t ON t.id = a.topic_id
 WHERE a.topic_id = $1 AND a.status = 'approved';
-
--- Темы с одобренной статьёй среди названных — признак hasTheory у заданий и тем «Что повторить», один запрос на ответ.
--- name: TopicsWithTheory :many
-SELECT topic_id FROM theory_articles
-WHERE status = 'approved' AND topic_id = ANY (sqlc.arg(topic_ids)::text[])
-ORDER BY topic_id;

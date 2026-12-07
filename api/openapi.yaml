@@ -704,6 +704,33 @@ paths:
           description: Принято
         default: { $ref: '#/components/responses/Error' }
 
+  /api/theory/{topicId}:
+    get:
+      operationId: getTheory
+      summary: Теория по теме — страница из ссылки на тему в разборе и из «Что повторить» в итоге (макет R18)
+      description: >-
+        Только одобренная статья. Темы нет, у темы нет статьи, статья — черновик или снята — 404 not_found;
+        ссылку клиент показывает только при hasTheory = true у задания или темы итога. Платный контент: права
+        тренировок, без прав — 403 до чтения статьи. Заголовок страницы — название темы (title), внизу —
+        «Потренировать» по topicId и section. Мини-проверки (блоки check) — задания в том же виде, что в
+        тренировке, с ключом и разбором: ответ проверяется на устройстве и в статистику не идёт. Приходят только
+        проверки типов из X-Training-Capabilities (без заголовка — четыре прежних типа), поэтому раздел может прийти
+        и без проверки.
+      tags: [theory]
+      parameters:
+        - name: topicId
+          in: path
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 64 }
+        - $ref: '#/components/parameters/TrainingCapabilities'
+      responses:
+        '200':
+          description: Статья теории
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TheoryArticle' }
+        default: { $ref: '#/components/responses/Error' }
+
   /api/client-errors:
     post:
       operationId: reportClientError
@@ -1970,6 +1997,11 @@ components:
         passage: { $ref: '#/components/schemas/Passage' }
         figure: { $ref: '#/components/schemas/DataFigure' }
         explanation: { $ref: '#/components/schemas/Explanation' }
+        hasTheory:
+          type: boolean
+          description: >-
+            У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает
+            «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.
 
     GivenAnswer:
       type: object
@@ -2074,6 +2106,11 @@ components:
           type: array
           maxItems: 50
           items: { type: integer, minimum: 0 }
+        hasTheory:
+          type: boolean
+          description: >-
+            У темы есть одобренная статья теории: только тогда тема в «Что повторить» ведёт на неё. Сервер ставит
+            всегда; в схеме необязательно для итогов, сохранённых раньше.
 
     TrainingSummary:
       type: object
@@ -2092,6 +2129,129 @@ components:
           maxItems: 3
           items: { $ref: '#/components/schemas/TopicToReview' }
           description: 1–3 темы, где больше всего ошибок, — «Что повторить»
+
+    TheoryArticle:
+      type: object
+      additionalProperties: false
+      required: [topicId, title, section, minutes, sections]
+      description: >-
+        Статья теории по теме заданий (макет R18, решения Даши 07.12.2026). Текст во всех LocalizedText и в prompt
+        примера — разметка разбора: *выделение* и формулы \( … \) (api/conformance/math.json); переводы строк в
+        prompt сохраняются. Исключения — alt схемы и подписи внутри svg: простой текст.
+      properties:
+        topicId: { type: string, minLength: 1, maxLength: 64 }
+        title:
+          $ref: '#/components/schemas/LocalizedText'
+          description: Название темы — заголовок страницы
+        section:
+          $ref: '#/components/schemas/Section'
+          description: Раздел темы — для «Потренировать»
+        minutes:
+          type: integer
+          minimum: 1
+          maximum: 8
+          description: Время чтения всей страницы, минуты
+        sections:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items: { $ref: '#/components/schemas/TheorySection' }
+
+    TheorySection:
+      type: object
+      additionalProperties: false
+      required: [id, title, blocks]
+      properties:
+        id:
+          type: string
+          minLength: 2
+          maxLength: 40
+          description: Латинский слаг, уникальный в статье (строчные буквы, цифры, дефис)
+        title: { $ref: '#/components/schemas/LocalizedText' }
+        blocks:
+          type: array
+          maxItems: 40
+          items: { $ref: '#/components/schemas/TheoryBlock' }
+          description: >-
+            По порядку на экране. В разделе есть text, steps, traps и два example; table и diagram — по месту;
+            check (1–2) — в конце, но может не прийти, если клиент не умеет его тип.
+
+    TheoryBlockKind:
+      type: string
+      enum: [text, steps, traps, table, example, diagram, check]
+      description: >-
+        text — абзац (text); steps — приём по шагам, нумерованный список (items, 2–6); traps — ловушки, список
+        (items, 2–5); table — шпаргалка (head, rows); example — разобранный пример: условие по-английски, как на
+        экзамене (prompt), и разбор (solution); diagram — схема (svg, alt, caption); check — мини-проверка (question).
+
+    TheoryBlock:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      description: Одна плоская схема на все виды блока; у каждого вида — только его поля (TheoryBlockKind).
+      properties:
+        kind: { $ref: '#/components/schemas/TheoryBlockKind' }
+        text: { $ref: '#/components/schemas/LocalizedText' }
+        items:
+          type: array
+          minItems: 2
+          maxItems: 6
+          items: { $ref: '#/components/schemas/LocalizedText' }
+        head:
+          type: array
+          minItems: 1
+          maxItems: 6
+          items: { $ref: '#/components/schemas/LocalizedText' }
+          description: Шапка таблицы; в каждой строке столько же ячеек
+        rows:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { $ref: '#/components/schemas/TheoryTableRow' }
+        prompt:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          description: Условие примера по-английски; формулы — как в Question.prompt
+        solution:
+          $ref: '#/components/schemas/LocalizedText'
+          description: Разбор примера
+        svg:
+          type: string
+          minLength: 1
+          maxLength: 20000
+          description: >-
+            Схема — подмножество SVG, которое клиент рисует из разобранного дерева, а не вставкой разметки. Корень —
+            svg с viewBox «0 0 W H» (W, H ≤ 640), без width и height, с необязательным xmlns SVG. Элементы: g, line,
+            polyline, polygon, path, circle, ellipse, rect, text, tspan (фигуры пустые, в text — только tspan).
+            Атрибуты: x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, width, height, dx, dy (одно число), points (пары x,y),
+            d (команды пути, в том числе дуги A), transform (только translate и rotate), text-anchor (start, middle,
+            end), dominant-baseline (auto, middle, central, hanging, alphabetic), class. Классы через пробел — цвета
+            даёт тема приложения: line (линия без заливки), thin, dashed, bold, accent (выделенная линия), area (лёгкая
+            заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Подписи —
+            простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos).
+        alt:
+          $ref: '#/components/schemas/LocalizedText'
+          description: Полное словесное описание схемы для экранного диктора; простой текст
+        caption:
+          $ref: '#/components/schemas/LocalizedText'
+          description: Подпись под схемой; формулы — как в тексте
+        question:
+          $ref: '#/components/schemas/Question'
+          description: >-
+            Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section —
+            темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt.
+
+    TheoryTableRow:
+      type: object
+      additionalProperties: false
+      required: [cells]
+      properties:
+        cells:
+          type: array
+          minItems: 1
+          maxItems: 6
+          items: { $ref: '#/components/schemas/LocalizedText' }
 
     QuestionReport:
       type: object

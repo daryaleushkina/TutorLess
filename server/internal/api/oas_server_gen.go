@@ -86,6 +86,23 @@ type Handler interface {
 	//
 	// GET /api/admin/review-queue
 	GetReviewQueue(ctx context.Context) (*ReviewQueue, error)
+	// GetTheory implements getTheory operation.
+	//
+	// Только одобренная статья. Темы нет, у темы нет статьи,
+	// статья — черновик или снята — 404 not_found; ссылку клиент
+	// показывает только при hasTheory = true у задания или темы
+	// итога. Платный контент: права тренировок, без прав — 403
+	// до чтения статьи. Заголовок страницы — название темы
+	// (title), внизу — «Потренировать» по topicId и section.
+	// Мини-проверки (блоки check) — задания в том же виде, что в
+	// тренировке, с ключом и разбором: ответ проверяется на
+	// устройстве и в статистику не идёт. Приходят только
+	// проверки типов из X-Training-Capabilities (без заголовка — четыре
+	// прежних типа), поэтому раздел может прийти и без
+	// проверки.
+	//
+	// GET /api/theory/{topicId}
+	GetTheory(ctx context.Context, params GetTheoryParams) (*TheoryArticle, error)
 	// GetToday implements getToday operation.
 	//
 	// Лента шагов на сегодня (экран «Сегодня»).

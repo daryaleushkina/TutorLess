@@ -1036,6 +1036,176 @@ func decodeGetProgressCalendarParams(args [0]string, argsEscaped bool, r *http.R
 	return params, nil
 }
 
+// GetTheoryParams is parameters of getTheory operation.
+type GetTheoryParams struct {
+	TopicId string
+	// Через запятую: поддерживаемые QuestionType и формы passage, figure.
+	// Без заголовка — четыре старых типа и только задания
+	// без текста/рисунка. Заголовок задаёт полный список; query
+	// types на главной и в конструкторе дополнительно сужает
+	// его. Неизвестная или пустая возможность — 400 bad_request.
+	// Неподдерживаемая сессия целиком — 409 unsupported_training:
+	// позиции и итог не обрезаются. Тот же заголовок
+	// отправляется при старте, чтении, ответах и завершении.
+	XTrainingCapabilities OptString `json:",omitempty,omitzero"`
+}
+
+func unpackGetTheoryParams(packed middleware.Parameters) (params GetTheoryParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "topicId",
+			In:   "path",
+		}
+		params.TopicId = packed[key].(string)
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "X-Training-Capabilities",
+			In:   "header",
+		}
+		if v, ok := packed[key]; ok {
+			params.XTrainingCapabilities = v.(OptString)
+		}
+	}
+	return params
+}
+
+func decodeGetTheoryParams(args [1]string, argsEscaped bool, r *http.Request) (params GetTheoryParams, _ error) {
+	h := uri.NewHeaderDecoder(r.Header)
+	// Decode path: topicId.
+	if err := func() error {
+		param := args[0]
+		if argsEscaped {
+			unescaped, err := url.PathUnescape(args[0])
+			if err != nil {
+				return errors.Wrap(err, "unescape path")
+			}
+			param = unescaped
+		}
+		if len(param) > 0 {
+			d := uri.NewPathDecoder(uri.PathDecoderConfig{
+				Param:   "topicId",
+				Value:   param,
+				Style:   uri.PathStyleSimple,
+				Explode: false,
+			})
+
+			if err := func() error {
+				val, err := d.DecodeValue()
+				if err != nil {
+					return err
+				}
+
+				c, err := conv.ToString(val)
+				if err != nil {
+					return err
+				}
+
+				params.TopicId = c
+				return nil
+			}(); err != nil {
+				return err
+			}
+			if err := func() error {
+				if err := (validate.String{
+					MinLength:     1,
+					MinLengthSet:  true,
+					MaxLength:     64,
+					MaxLengthSet:  true,
+					Email:         false,
+					Hostname:      false,
+					Regex:         nil,
+					MinNumeric:    0,
+					MinNumericSet: false,
+					MaxNumeric:    0,
+					MaxNumericSet: false,
+				}).Validate(string(params.TopicId)); err != nil {
+					return errors.Wrap(err, "string")
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		} else {
+			return validate.ErrFieldRequired
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "topicId",
+			In:   "path",
+			Err:  err,
+		}
+	}
+	// Decode header: X-Training-Capabilities.
+	if err := func() error {
+		cfg := uri.HeaderParameterDecodingConfig{
+			Name:    "X-Training-Capabilities",
+			Explode: false,
+		}
+		if err := h.HasParam(cfg); err == nil {
+			if err := h.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotXTrainingCapabilitiesVal string
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotXTrainingCapabilitiesVal = c
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.XTrainingCapabilities.SetTo(paramsDotXTrainingCapabilitiesVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.XTrainingCapabilities.Get(); ok {
+					if err := func() error {
+						if err := (validate.String{
+							MinLength:     1,
+							MinLengthSet:  true,
+							MaxLength:     512,
+							MaxLengthSet:  true,
+							Email:         false,
+							Hostname:      false,
+							Regex:         nil,
+							MinNumeric:    0,
+							MinNumericSet: false,
+							MaxNumeric:    0,
+							MaxNumericSet: false,
+						}).Validate(string(value)); err != nil {
+							return errors.Wrap(err, "string")
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "X-Training-Capabilities",
+			In:   "header",
+			Err:  err,
+		}
+	}
+	return params, nil
+}
+
 // GetTrainingParams is parameters of getTraining operation.
 type GetTrainingParams struct {
 	TrainingId uuid.UUID

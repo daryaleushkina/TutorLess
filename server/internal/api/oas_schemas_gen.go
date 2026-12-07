@@ -2266,6 +2266,52 @@ func (o OptLocale) Or(d Locale) Locale {
 	return d
 }
 
+// NewOptLocalizedText returns new OptLocalizedText with value set to v.
+func NewOptLocalizedText(v LocalizedText) OptLocalizedText {
+	return OptLocalizedText{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptLocalizedText is optional LocalizedText.
+type OptLocalizedText struct {
+	Value LocalizedText
+	Set   bool
+}
+
+// IsSet returns true if OptLocalizedText was set.
+func (o OptLocalizedText) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptLocalizedText) Reset() {
+	var v LocalizedText
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptLocalizedText) SetTo(v LocalizedText) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptLocalizedText) Get() (v LocalizedText, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptLocalizedText) Or(d LocalizedText) LocalizedText {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
 // NewOptNumericAnswer returns new OptNumericAnswer with value set to v.
 func NewOptNumericAnswer(v NumericAnswer) OptNumericAnswer {
 	return OptNumericAnswer{
@@ -2398,6 +2444,52 @@ func (o OptPassage) Get() (v Passage, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o OptPassage) Or(d Passage) Passage {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptQuestion returns new OptQuestion with value set to v.
+func NewOptQuestion(v Question) OptQuestion {
+	return OptQuestion{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptQuestion is optional Question.
+type OptQuestion struct {
+	Value Question
+	Set   bool
+}
+
+// IsSet returns true if OptQuestion was set.
+func (o OptQuestion) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptQuestion) Reset() {
+	var v Question
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptQuestion) SetTo(v Question) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptQuestion) Get() (v Question, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptQuestion) Or(d Question) Question {
 	if v, ok := o.Get(); ok {
 		return v
 	}
@@ -3032,6 +3124,11 @@ type Question struct {
 	Passage       OptPassage       `json:"passage"`
 	Figure        OptDataFigure    `json:"figure"`
 	Explanation   Explanation      `json:"explanation"`
+	// У темы задания есть одобренная статья теории (GET
+	// /api/theory/{topicId}): только тогда клиент делает «Тема: …» в
+	// разборе ссылкой. Сервер ставит всегда; в схеме
+	// необязательно для сессий, сохранённых раньше.
+	HasTheory OptBool `json:"hasTheory"`
 }
 
 // GetID returns the value of ID.
@@ -3124,6 +3221,11 @@ func (s *Question) GetExplanation() Explanation {
 	return s.Explanation
 }
 
+// GetHasTheory returns the value of HasTheory.
+func (s *Question) GetHasTheory() OptBool {
+	return s.HasTheory
+}
+
 // SetID sets the value of ID.
 func (s *Question) SetID(val uuid.UUID) {
 	s.ID = val
@@ -3212,6 +3314,11 @@ func (s *Question) SetFigure(val OptDataFigure) {
 // SetExplanation sets the value of Explanation.
 func (s *Question) SetExplanation(val Explanation) {
 	s.Explanation = val
+}
+
+// SetHasTheory sets the value of HasTheory.
+func (s *Question) SetHasTheory(val OptBool) {
+	s.HasTheory = val
 }
 
 // Ref: #/components/schemas/QuestionOption
@@ -3911,6 +4018,363 @@ func (s *TelegramMiniAppSignIn) SetInitData(val string) {
 	s.InitData = val
 }
 
+// Статья теории по теме заданий (макет R18, решения Даши
+// 07.12.2026). Текст во всех LocalizedText и в prompt примера — разметка
+// разбора: выделение и формулы \( … \) (api/conformance/math.json);
+// переводы строк в prompt сохраняются. Исключения — alt
+// схемы и подписи внутри svg: простой текст.
+// Ref: #/components/schemas/TheoryArticle
+type TheoryArticle struct {
+	TopicId string `json:"topicId"`
+	// Название темы — заголовок страницы.
+	Title LocalizedText `json:"title"`
+	// Раздел темы — для «Потренировать».
+	Section Section `json:"section"`
+	// Время чтения всей страницы, минуты.
+	Minutes  int             `json:"minutes"`
+	Sections []TheorySection `json:"sections"`
+}
+
+// GetTopicId returns the value of TopicId.
+func (s *TheoryArticle) GetTopicId() string {
+	return s.TopicId
+}
+
+// GetTitle returns the value of Title.
+func (s *TheoryArticle) GetTitle() LocalizedText {
+	return s.Title
+}
+
+// GetSection returns the value of Section.
+func (s *TheoryArticle) GetSection() Section {
+	return s.Section
+}
+
+// GetMinutes returns the value of Minutes.
+func (s *TheoryArticle) GetMinutes() int {
+	return s.Minutes
+}
+
+// GetSections returns the value of Sections.
+func (s *TheoryArticle) GetSections() []TheorySection {
+	return s.Sections
+}
+
+// SetTopicId sets the value of TopicId.
+func (s *TheoryArticle) SetTopicId(val string) {
+	s.TopicId = val
+}
+
+// SetTitle sets the value of Title.
+func (s *TheoryArticle) SetTitle(val LocalizedText) {
+	s.Title = val
+}
+
+// SetSection sets the value of Section.
+func (s *TheoryArticle) SetSection(val Section) {
+	s.Section = val
+}
+
+// SetMinutes sets the value of Minutes.
+func (s *TheoryArticle) SetMinutes(val int) {
+	s.Minutes = val
+}
+
+// SetSections sets the value of Sections.
+func (s *TheoryArticle) SetSections(val []TheorySection) {
+	s.Sections = val
+}
+
+// Одна плоская схема на все виды блока; у каждого вида —
+// только его поля (TheoryBlockKind).
+// Ref: #/components/schemas/TheoryBlock
+type TheoryBlock struct {
+	Kind  TheoryBlockKind  `json:"kind"`
+	Text  OptLocalizedText `json:"text"`
+	Items []LocalizedText  `json:"items"`
+	// Шапка таблицы; в каждой строке столько же ячеек.
+	Head []LocalizedText  `json:"head"`
+	Rows []TheoryTableRow `json:"rows"`
+	// Условие примера по-английски; формулы — как в Question.prompt.
+	Prompt OptString `json:"prompt"`
+	// Разбор примера.
+	Solution OptLocalizedText `json:"solution"`
+	// Схема — подмножество SVG, которое клиент рисует из
+	// разобранного дерева, а не вставкой разметки. Корень —
+	// svg с viewBox «0 0 W H» (W, H ≤ 640), без width и height, с необязательным
+	// xmlns SVG. Элементы: g, line, polyline, polygon, path, circle, ellipse, rect, text, tspan
+	// (фигуры пустые, в text — только tspan). Атрибуты: x, y, x1, y1, x2, y2,
+	// cx, cy, r, rx, ry, width, height, dx, dy (одно число), points (пары x,y), d
+	// (команды пути, в том числе дуги A), transform (только translate и
+	// rotate), text-anchor (start, middle, end), dominant-baseline (auto, middle, central, hanging,
+	// alphabetic), class. Классы через пробел — цвета даёт тема
+	// приложения: line (линия без заливки), thin, dashed, bold, accent
+	// (выделенная линия), area (лёгкая заливка), area-accent, point
+	// (залитая точка), label (подпись), label-small, label-accent, muted.
+	// Подписи — простой текст, формулы не верстаются.
+	// Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos).
+	Svg OptString `json:"svg"`
+	// Полное словесное описание схемы для экранного
+	// диктора; простой текст.
+	Alt OptLocalizedText `json:"alt"`
+	// Подпись под схемой; формулы — как в тексте.
+	Caption OptLocalizedText `json:"caption"`
+	// Мини-проверка в том же виде, что задание тренировки, с
+	// ключом и разбором. topicId, topicTitle и section — темы статьи,
+	// difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading —
+	// прямо в prompt.
+	Question OptQuestion `json:"question"`
+}
+
+// GetKind returns the value of Kind.
+func (s *TheoryBlock) GetKind() TheoryBlockKind {
+	return s.Kind
+}
+
+// GetText returns the value of Text.
+func (s *TheoryBlock) GetText() OptLocalizedText {
+	return s.Text
+}
+
+// GetItems returns the value of Items.
+func (s *TheoryBlock) GetItems() []LocalizedText {
+	return s.Items
+}
+
+// GetHead returns the value of Head.
+func (s *TheoryBlock) GetHead() []LocalizedText {
+	return s.Head
+}
+
+// GetRows returns the value of Rows.
+func (s *TheoryBlock) GetRows() []TheoryTableRow {
+	return s.Rows
+}
+
+// GetPrompt returns the value of Prompt.
+func (s *TheoryBlock) GetPrompt() OptString {
+	return s.Prompt
+}
+
+// GetSolution returns the value of Solution.
+func (s *TheoryBlock) GetSolution() OptLocalizedText {
+	return s.Solution
+}
+
+// GetSvg returns the value of Svg.
+func (s *TheoryBlock) GetSvg() OptString {
+	return s.Svg
+}
+
+// GetAlt returns the value of Alt.
+func (s *TheoryBlock) GetAlt() OptLocalizedText {
+	return s.Alt
+}
+
+// GetCaption returns the value of Caption.
+func (s *TheoryBlock) GetCaption() OptLocalizedText {
+	return s.Caption
+}
+
+// GetQuestion returns the value of Question.
+func (s *TheoryBlock) GetQuestion() OptQuestion {
+	return s.Question
+}
+
+// SetKind sets the value of Kind.
+func (s *TheoryBlock) SetKind(val TheoryBlockKind) {
+	s.Kind = val
+}
+
+// SetText sets the value of Text.
+func (s *TheoryBlock) SetText(val OptLocalizedText) {
+	s.Text = val
+}
+
+// SetItems sets the value of Items.
+func (s *TheoryBlock) SetItems(val []LocalizedText) {
+	s.Items = val
+}
+
+// SetHead sets the value of Head.
+func (s *TheoryBlock) SetHead(val []LocalizedText) {
+	s.Head = val
+}
+
+// SetRows sets the value of Rows.
+func (s *TheoryBlock) SetRows(val []TheoryTableRow) {
+	s.Rows = val
+}
+
+// SetPrompt sets the value of Prompt.
+func (s *TheoryBlock) SetPrompt(val OptString) {
+	s.Prompt = val
+}
+
+// SetSolution sets the value of Solution.
+func (s *TheoryBlock) SetSolution(val OptLocalizedText) {
+	s.Solution = val
+}
+
+// SetSvg sets the value of Svg.
+func (s *TheoryBlock) SetSvg(val OptString) {
+	s.Svg = val
+}
+
+// SetAlt sets the value of Alt.
+func (s *TheoryBlock) SetAlt(val OptLocalizedText) {
+	s.Alt = val
+}
+
+// SetCaption sets the value of Caption.
+func (s *TheoryBlock) SetCaption(val OptLocalizedText) {
+	s.Caption = val
+}
+
+// SetQuestion sets the value of Question.
+func (s *TheoryBlock) SetQuestion(val OptQuestion) {
+	s.Question = val
+}
+
+// Text — абзац (text); steps — приём по шагам, нумерованный
+// список (items, 2–6); traps — ловушки, список (items, 2–5); table —
+// шпаргалка (head, rows); example — разобранный пример: условие
+// по-английски, как на экзамене (prompt), и разбор (solution); diagram
+// — схема (svg, alt, caption); check — мини-проверка (question).
+// Ref: #/components/schemas/TheoryBlockKind
+type TheoryBlockKind string
+
+const (
+	TheoryBlockKindText    TheoryBlockKind = "text"
+	TheoryBlockKindSteps   TheoryBlockKind = "steps"
+	TheoryBlockKindTraps   TheoryBlockKind = "traps"
+	TheoryBlockKindTable   TheoryBlockKind = "table"
+	TheoryBlockKindExample TheoryBlockKind = "example"
+	TheoryBlockKindDiagram TheoryBlockKind = "diagram"
+	TheoryBlockKindCheck   TheoryBlockKind = "check"
+)
+
+// AllValues returns all TheoryBlockKind values.
+func (TheoryBlockKind) AllValues() []TheoryBlockKind {
+	return []TheoryBlockKind{
+		TheoryBlockKindText,
+		TheoryBlockKindSteps,
+		TheoryBlockKindTraps,
+		TheoryBlockKindTable,
+		TheoryBlockKindExample,
+		TheoryBlockKindDiagram,
+		TheoryBlockKindCheck,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s TheoryBlockKind) MarshalText() ([]byte, error) {
+	switch s {
+	case TheoryBlockKindText:
+		return []byte(s), nil
+	case TheoryBlockKindSteps:
+		return []byte(s), nil
+	case TheoryBlockKindTraps:
+		return []byte(s), nil
+	case TheoryBlockKindTable:
+		return []byte(s), nil
+	case TheoryBlockKindExample:
+		return []byte(s), nil
+	case TheoryBlockKindDiagram:
+		return []byte(s), nil
+	case TheoryBlockKindCheck:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *TheoryBlockKind) UnmarshalText(data []byte) error {
+	switch TheoryBlockKind(data) {
+	case TheoryBlockKindText:
+		*s = TheoryBlockKindText
+		return nil
+	case TheoryBlockKindSteps:
+		*s = TheoryBlockKindSteps
+		return nil
+	case TheoryBlockKindTraps:
+		*s = TheoryBlockKindTraps
+		return nil
+	case TheoryBlockKindTable:
+		*s = TheoryBlockKindTable
+		return nil
+	case TheoryBlockKindExample:
+		*s = TheoryBlockKindExample
+		return nil
+	case TheoryBlockKindDiagram:
+		*s = TheoryBlockKindDiagram
+		return nil
+	case TheoryBlockKindCheck:
+		*s = TheoryBlockKindCheck
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+// Ref: #/components/schemas/TheorySection
+type TheorySection struct {
+	// Латинский слаг, уникальный в статье (строчные буквы,
+	// цифры, дефис).
+	ID    string        `json:"id"`
+	Title LocalizedText `json:"title"`
+	// По порядку на экране. В разделе есть text, steps, traps и два
+	// example; table и diagram — по месту; check (1–2) — в конце, но может не
+	// прийти, если клиент не умеет его тип.
+	Blocks []TheoryBlock `json:"blocks"`
+}
+
+// GetID returns the value of ID.
+func (s *TheorySection) GetID() string {
+	return s.ID
+}
+
+// GetTitle returns the value of Title.
+func (s *TheorySection) GetTitle() LocalizedText {
+	return s.Title
+}
+
+// GetBlocks returns the value of Blocks.
+func (s *TheorySection) GetBlocks() []TheoryBlock {
+	return s.Blocks
+}
+
+// SetID sets the value of ID.
+func (s *TheorySection) SetID(val string) {
+	s.ID = val
+}
+
+// SetTitle sets the value of Title.
+func (s *TheorySection) SetTitle(val LocalizedText) {
+	s.Title = val
+}
+
+// SetBlocks sets the value of Blocks.
+func (s *TheorySection) SetBlocks(val []TheoryBlock) {
+	s.Blocks = val
+}
+
+// Ref: #/components/schemas/TheoryTableRow
+type TheoryTableRow struct {
+	Cells []LocalizedText `json:"cells"`
+}
+
+// GetCells returns the value of Cells.
+func (s *TheoryTableRow) GetCells() []LocalizedText {
+	return s.Cells
+}
+
+// SetCells sets the value of Cells.
+func (s *TheoryTableRow) SetCells(val []LocalizedText) {
+	s.Cells = val
+}
+
 // Ref: #/components/schemas/Today
 type Today struct {
 	Date  time.Time   `json:"date"`
@@ -4003,6 +4467,11 @@ type TopicToReview struct {
 	Title     LocalizedText `json:"title"`
 	Mistakes  int           `json:"mistakes"`
 	Positions []int         `json:"positions"`
+	// У темы есть одобренная статья теории: только тогда
+	// тема в «Что повторить» ведёт на неё. Сервер ставит
+	// всегда; в схеме необязательно для итогов, сохранённых
+	// раньше.
+	HasTheory OptBool `json:"hasTheory"`
 }
 
 // GetTopicId returns the value of TopicId.
@@ -4025,6 +4494,11 @@ func (s *TopicToReview) GetPositions() []int {
 	return s.Positions
 }
 
+// GetHasTheory returns the value of HasTheory.
+func (s *TopicToReview) GetHasTheory() OptBool {
+	return s.HasTheory
+}
+
 // SetTopicId sets the value of TopicId.
 func (s *TopicToReview) SetTopicId(val string) {
 	s.TopicId = val
@@ -4043,6 +4517,11 @@ func (s *TopicToReview) SetMistakes(val int) {
 // SetPositions sets the value of Positions.
 func (s *TopicToReview) SetPositions(val []int) {
 	s.Positions = val
+}
+
+// SetHasTheory sets the value of HasTheory.
+func (s *TopicToReview) SetHasTheory(val OptBool) {
+	s.HasTheory = val
 }
 
 // Ref: #/components/schemas/TrainingFinish

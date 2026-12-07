@@ -396,7 +396,8 @@ const listTrainingItems = `-- name: ListTrainingItems :many
 SELECT i.position, i.question_id, i.option_ids, i.dont_know, i.flagged, i.answered_at, i.elapsed_ms, i.correct,
        q.question_type, q.difficulty, q.body, q.answer, q.explanation, q.numeric_answer AS question_numeric_answer,
        p.body AS passage, f.body AS figure, i.numeric_answer, i.sentence_id,
-       t.id AS topic_id, t.section, t.title_ru, t.title_en
+       t.id AS topic_id, t.section, t.title_ru, t.title_en,
+       EXISTS (SELECT 1 FROM theory_articles a WHERE a.topic_id = t.id AND a.status = 'approved') AS has_theory
 FROM training_items i
 JOIN questions q ON q.id = i.question_id
 JOIN topics t ON t.id = q.topic_id
@@ -429,8 +430,12 @@ type ListTrainingItemsRow struct {
 	Section               string
 	TitleRu               string
 	TitleEn               string
+	HasTheory             bool
 }
 
+// has_theory — у темы есть одобренная статья теории: ссылка из разбора и из «Что повторить» (hasTheory в договоре).
+// Подзапрос по первичному ключу theory_articles в том же запросе, а не отдельный: ответ тренировки не получает
+// лишнего обращения к базе.
 func (q *Queries) ListTrainingItems(ctx context.Context, trainingID uuid.UUID) ([]ListTrainingItemsRow, error) {
 	rows, err := q.db.Query(ctx, listTrainingItems, trainingID)
 	if err != nil {
@@ -463,6 +468,7 @@ func (q *Queries) ListTrainingItems(ctx context.Context, trainingID uuid.UUID) (
 			&i.Section,
 			&i.TitleRu,
 			&i.TitleEn,
+			&i.HasTheory,
 		); err != nil {
 			return nil, err
 		}

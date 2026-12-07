@@ -15,6 +15,7 @@ const (
 	GetProgressOperation                 OperationName = "GetProgress"
 	GetProgressCalendarOperation         OperationName = "GetProgressCalendar"
 	GetReviewQueueOperation              OperationName = "GetReviewQueue"
+	GetTheoryOperation                   OperationName = "GetTheory"
 	GetTodayOperation                    OperationName = "GetToday"
 	GetTrainingOperation                 OperationName = "GetTraining"
 	GetTrainingHistoryOperation          OperationName = "GetTrainingHistory"

@@ -126,30 +126,3 @@ func (q *Queries) TheoryTopics(ctx context.Context, ids []string) ([]TheoryTopic
 	}
 	return items, nil
 }
-
-const topicsWithTheory = `-- name: TopicsWithTheory :many
-SELECT topic_id FROM theory_articles
-WHERE status = 'approved' AND topic_id = ANY ($1::text[])
-ORDER BY topic_id
-`
-
-// Темы с одобренной статьёй среди названных — признак hasTheory у заданий и тем «Что повторить», один запрос на ответ.
-func (q *Queries) TopicsWithTheory(ctx context.Context, topicIds []string) ([]string, error) {
-	rows, err := q.db.Query(ctx, topicsWithTheory, topicIds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var topic_id string
-		if err := rows.Scan(&topic_id); err != nil {
-			return nil, err
-		}
-		items = append(items, topic_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
