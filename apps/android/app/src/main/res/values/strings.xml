@@ -359,4 +359,26 @@
     <string name="timer_less_minute_description">Осталось меньше минуты, вопрос %1$d из %2$d</string>
     <string name="review_slower">%1$s — дольше среднего</string>
     <string name="question_selection_limit">Выбраны два слова. Снимите отметку, чтобы выбрать другое.</string>
+    <!-- Теория по теме (макет R18). -->
+    <string name="theory_practice">Потренировать</string>
+    <!-- Подписи внутри статьи — на языке статьи: переключатель RU/EN меняет их вместе с текстом (решение Даши 07.12.2026). -->
+    <string name="theory_kicker_ru" translatable="false">Теория · %1$s · %2$d\u00A0мин чтения</string>
+    <string name="theory_kicker_en" translatable="false">Theory · %1$s · %2$d\u00A0min read</string>
+    <string name="theory_traps_ru" translatable="false">Ловушки</string>
+    <string name="theory_traps_en" translatable="false">Traps</string>
+    <string name="theory_example_ru" translatable="false">Пример</string>
+    <string name="theory_example_en" translatable="false">Example</string>
+    <string name="theory_check_ru" translatable="false">Проверьте себя</string>
+    <string name="theory_check_en" translatable="false">Check yourself</string>
+    <string name="theory_loading">Загружаем теорию…</string>
+    <string name="theory_link">теория</string>
+    <string name="theory_link_minutes">теория %1$d\u00A0мин</string>
+    <string name="theory_offline_copy">Нет сети — это сохранённая копия. Обновим, когда сеть вернётся.</string>
+    <string name="theory_offline_title">Нет сети</string>
+    <string name="theory_offline_message">Теория откроется, когда сеть вернётся.</string>
+    <string name="theory_failed_title">Не получилось загрузить теорию</string>
+    <string name="theory_failed_message">Мы уже знаем об ошибке. Попробуйте ещё раз чуть позже.</string>
+    <string name="theory_retry">Попробовать снова</string>
+    <string name="theory_missing_title">Статьи сейчас нет</string>
+    <string name="theory_missing_message">Теорию по этой теме обновляют. Загляните чуть позже.</string>
 </resources>

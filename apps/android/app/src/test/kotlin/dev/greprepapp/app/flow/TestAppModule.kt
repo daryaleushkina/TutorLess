@@ -17,6 +17,7 @@ import dev.greprepapp.app.core.session.TokenStore
 import dev.greprepapp.app.core.theme.ThemeStore
 import dev.greprepapp.app.di.AppModule
 import dev.greprepapp.app.feature.shell.ShellCache
+import dev.greprepapp.app.feature.theory.TheoryStore
 import dev.greprepapp.app.feature.training.TrainingStore
 import dev.greprepapp.app.testing.FakeForeground
 import dev.greprepapp.app.testing.FakeNetwork
@@ -97,6 +98,13 @@ object TestAppModule {
     fun trainingStore(
         @ApplicationContext context: Context,
     ): TrainingStore = TrainingStore(File(context.cacheDir, "flow").apply { mkdirs() })
+
+    @Provides
+    @Singleton
+    fun theoryStore(
+        @ApplicationContext context: Context,
+        reporter: ClientErrorReporter,
+    ): TheoryStore = TheoryStore(File(context.cacheDir, "flow").apply { mkdirs() }, reporter)
 
     @Provides
     @Singleton

@@ -25,12 +25,16 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlin.math.ceil
 
-/** С чего открыть конструктор: главная передаёт экзамен, раздел и тип. */
+/**
+ * С чего открыть конструктор: главная передаёт экзамен, раздел и тип; «Потренировать» на странице теории — раздел и
+ * тему (тип тогда — тот, где у темы больше всего заданий).
+ */
 @Serializable
 data class BuilderPrefill(
     val section: Section,
     val type: QuestionType? = null,
     val exam: dev.greprepapp.api.models.Exam = dev.greprepapp.api.models.Exam.GRE,
+    val topicId: String? = null,
 )
 
 /** Своя сборка конструктора (макет R1): то, что показывают поля. */
@@ -127,7 +131,7 @@ class BuilderViewModel
             val last = presets.indexOfFirst { it.kind == PRESET_LAST }.takeIf { it >= 0 && prefill == null }
             val form =
                 when {
-                    prefill != null -> defaultForm(options, prefill.section, prefill.type)
+                    prefill != null -> prefilledForm(options, prefill)
                     last != null -> formOf(presets[last].request, options)
                     else -> defaultForm(options, Section.VERBAL, null)
                 }
@@ -320,6 +324,32 @@ class BuilderViewModel
                         ?: if (section == Section.QUANT) QuestionType.QUANTITATIVE_COMPARISON else QuestionType.TEXT_COMPLETION
                 return BuilderForm(actualSection, chosen, DEFAULT_COUNT.toString(), TrainingMode.PRACTICE, null, null)
             }
+
+            /**
+             * Тема из «Потренировать» выбирается одна, режим — «Практика». Темы нет у выбранного типа (сняли с публикации,
+             * заданий не осталось) — открываются все темы: человек всё равно может начать (как на вебе).
+             */
+            private fun prefilledForm(
+                options: TrainingOptions,
+                prefill: BuilderPrefill,
+            ): BuilderForm {
+                val topic = prefill.topicId
+                val type =
+                    prefill.type ?: topic?.let { id ->
+                        options.types
+                            .filter { it.section == prefill.section }
+                            .map { type -> type to type.topics.filter { it.id == id }.sumOf { it.available.total() } }
+                            .filter { it.second > 0 }
+                            .maxByOrNull { it.second }
+                            ?.first
+                            ?.questionType
+                    }
+                val form = defaultForm(options, prefill.section, type)
+                val chosen = topic?.takeIf { id -> topicsOf(options, form).any { it.id == id && it.available.total() > 0 } }
+                return if (chosen != null) form.copy(topicIds = setOf(chosen)) else form
+            }
+
+            private fun dev.greprepapp.api.models.DifficultyCounts.total(): Int = easy + medium + hard
 
             private fun formOf(
                 request: TrainingRequest,

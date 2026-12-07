@@ -25,6 +25,7 @@ import dev.greprepapp.app.core.session.TokenStore
 import dev.greprepapp.app.core.theme.DataStoreThemeStore
 import dev.greprepapp.app.core.theme.ThemeStore
 import dev.greprepapp.app.feature.shell.ShellCache
+import dev.greprepapp.app.feature.theory.TheoryStore
 import dev.greprepapp.app.feature.training.TrainingStore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -103,6 +104,13 @@ object AppModule {
     fun trainingStore(
         @ApplicationContext context: Context,
     ): TrainingStore = TrainingStore(context.noBackupFilesDir)
+
+    @Provides
+    @Singleton
+    fun theoryStore(
+        @ApplicationContext context: Context,
+        reporter: ClientErrorReporter,
+    ): TheoryStore = TheoryStore(context.noBackupFilesDir, reporter)
 
     @Provides
     @Singleton

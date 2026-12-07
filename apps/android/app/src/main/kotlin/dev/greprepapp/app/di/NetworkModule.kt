@@ -11,6 +11,7 @@ import dev.greprepapp.api.apiCallNoContent
 import dev.greprepapp.api.apis.AccountApi
 import dev.greprepapp.api.apis.AuthApi
 import dev.greprepapp.api.apis.PublicApi
+import dev.greprepapp.api.apis.TheoryApi
 import dev.greprepapp.api.apis.TrainingsApi
 import dev.greprepapp.app.core.AppConfig
 import dev.greprepapp.app.core.session.AccountResolver
@@ -56,6 +57,7 @@ object NetworkModule {
             base
                 .newBuilder()
                 .addInterceptor { chain ->
+                    // Заголовок — у всех запросов: и теория не отдаёт мини-проверки видов, которых приложение не умеет.
                     val request =
                         chain
                             .request()
@@ -98,6 +100,9 @@ object NetworkModule {
 
     @Provides
     fun trainingsApi(api: GrePrepApi): TrainingsApi = api.trainings
+
+    @Provides
+    fun theoryApi(api: GrePrepApi): TheoryApi = api.theory
 
     @Provides
     @Singleton

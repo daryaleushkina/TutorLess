@@ -294,4 +294,17 @@
     <string name="timer_less_minute_description">Less than a minute remaining, question %1$d of %2$d</string>
     <string name="review_slower">%1$s — slower than average</string>
     <string name="question_selection_limit">Two words selected. Deselect one to choose another.</string>
+    <!-- Topic theory (mockup R18). -->
+    <string name="theory_practice">Practice this topic</string>
+    <string name="theory_loading">Loading theory…</string>
+    <string name="theory_link">theory</string>
+    <string name="theory_link_minutes">theory, %1$d\u00A0min</string>
+    <string name="theory_offline_copy">No connection — this is a saved copy. We will update it when the connection returns.</string>
+    <string name="theory_offline_title">No connection</string>
+    <string name="theory_offline_message">Theory will open when the connection returns.</string>
+    <string name="theory_failed_title">Could not load theory</string>
+    <string name="theory_failed_message">We know about the error. Please try again later.</string>
+    <string name="theory_retry">Try again</string>
+    <string name="theory_missing_title">No article right now</string>
+    <string name="theory_missing_message">Theory for this topic is being updated. Please check back later.</string>
 </resources>

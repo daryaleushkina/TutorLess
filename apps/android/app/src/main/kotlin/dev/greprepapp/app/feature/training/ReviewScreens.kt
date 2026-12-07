@@ -61,6 +61,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.greprepapp.api.models.QuestionReport
 import dev.greprepapp.api.models.QuestionType
 import dev.greprepapp.app.R
+import dev.greprepapp.app.feature.theory.TheoryLinks
+import dev.greprepapp.app.feature.theory.TheoryLinksViewModel
 import dev.greprepapp.app.ui.EmptyState
 import dev.greprepapp.app.ui.NestedScreen
 import dev.greprepapp.app.ui.StatusLine
@@ -83,11 +85,14 @@ fun ReviewScreen(
     onReport: (ReportTarget) -> Unit = {},
     onOpenPositions: ((Int, List<Int>) -> Unit)? = null,
     onTopicStarted: (String) -> Unit = {},
+    onTheory: (String) -> Unit = {},
     viewModel: ReviewViewModel =
         hiltViewModel<ReviewViewModel, ReviewViewModel.Factory>(key = trainingId) { it.create(trainingId) },
+    links: TheoryLinksViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val topicStart by viewModel.topicStart.collectAsStateWithLifecycle()
+    val minutes by links.minutes.collectAsStateWithLifecycle()
     LaunchedEffect(topicStart.started) {
         topicStart.started?.let {
             viewModel.consumeStarted()
@@ -103,6 +108,7 @@ fun ReviewScreen(
         onOpenPositions = onOpenPositions,
         onTopic = viewModel::startTopic,
         topicStart = topicStart,
+        theory = TheoryLinks(minutes, onOpen = onTheory, onPrefetch = links::prefetch),
     )
 }
 
@@ -116,6 +122,7 @@ fun ReviewContent(
     onOpenPositions: ((Int, List<Int>) -> Unit)? = null,
     onTopic: (String) -> Unit = {},
     topicStart: SessionViewModel.RepeatState = SessionViewModel.RepeatState(),
+    theory: TheoryLinks? = null,
 ) {
     val ready = state as? ReviewViewModel.UiState.Ready
     val title =
@@ -128,7 +135,7 @@ fun ReviewContent(
         when (state) {
             ReviewViewModel.UiState.Loading -> Box(Modifier.fillMaxSize())
             ReviewViewModel.UiState.Missing -> MissingTraining(padding, onBack)
-            is ReviewViewModel.UiState.Ready -> ReviewPanes(state, padding, onOpen, onReport, onOpenPositions, onTopic, topicStart)
+            is ReviewViewModel.UiState.Ready -> ReviewPanes(state, padding, onOpen, onReport, onOpenPositions, onTopic, topicStart, theory)
         }
     }
 }
@@ -171,6 +178,7 @@ private fun ReviewPanes(
     onOpenPositions: ((Int, List<Int>) -> Unit)?,
     onTopic: (String) -> Unit,
     topicStart: SessionViewModel.RepeatState,
+    theory: TheoryLinks?,
 ) {
     var filter by rememberSaveable(state.training.id) { mutableStateOf(0) }
     var selected by rememberSaveable(state.training.id) { mutableStateOf(0) }
@@ -239,6 +247,7 @@ private fun ReviewPanes(
                         { translation -> onReport(state.training.reportTarget(position).copy(translationAllowed = translation)) },
                         onTopic = onTopic,
                         topicStart = topicStart,
+                        theory = theory,
                     )
                 }
             }, leftScrollable = false)
@@ -468,11 +477,14 @@ fun ReviewItemScreen(
     positions: List<Int> = emptyList(),
     onSummary: () -> Unit = onBack,
     onTopicStarted: (String) -> Unit = {},
+    onTheory: (String) -> Unit = {},
     viewModel: ReviewViewModel =
         hiltViewModel<ReviewViewModel, ReviewViewModel.Factory>(key = trainingId) { it.create(trainingId) },
+    links: TheoryLinksViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val topicStart by viewModel.topicStart.collectAsStateWithLifecycle()
+    val minutes by links.minutes.collectAsStateWithLifecycle()
     LaunchedEffect(topicStart.started) {
         topicStart.started?.let {
             viewModel.consumeStarted()
@@ -495,6 +507,7 @@ fun ReviewItemScreen(
         topicStart = topicStart,
         onSummary = onSummary,
         modifier = modifier,
+        theory = TheoryLinks(minutes, onOpen = onTheory, onPrefetch = links::prefetch),
     )
 }
 
@@ -510,6 +523,7 @@ fun ReviewItemContent(
     onReportPosition: ((Int, Boolean) -> Unit)? = null,
     onTopic: (String) -> Unit = {},
     topicStart: SessionViewModel.RepeatState = SessionViewModel.RepeatState(),
+    theory: TheoryLinks? = null,
 ) {
     val training = (state as? ReviewViewModel.UiState.Ready)?.training
     val order =
@@ -610,6 +624,7 @@ fun ReviewItemContent(
                 { whyNotOpen = !whyNotOpen },
                 onTopic = { onTopic(question.topicId) },
                 topicStarting = topicStart.starting,
+                theory = theory,
             )
             topicStart.problem?.let { StatusLine(R.drawable.ic_error, startProblemText(it), Modifier.testTag("topic.problem")) }
             LinkText(stringResource(R.string.question_report), report, Modifier.testTag("question.report"))
@@ -648,6 +663,7 @@ private fun ReviewQuestion(
     onReport: (Boolean) -> Unit,
     onTopic: (String) -> Unit,
     topicStart: SessionViewModel.RepeatState,
+    theory: TheoryLinks?,
 ) {
     val systemEnglish = LocalConfiguration.current.locales[0].language == "en"
     var english by rememberSaveable(training.id, position) { mutableStateOf(systemEnglish) }
@@ -680,6 +696,7 @@ private fun ReviewQuestion(
             onTopic = { onTopic(question.topicId) },
             topicStarting = topicStart.starting,
             modifier = Modifier.padding(bottom = GpSpace.s32),
+            theory = theory,
         )
         topicStart.problem?.let { StatusLine(R.drawable.ic_error, startProblemText(it), Modifier.testTag("topic.problem")) }
     }

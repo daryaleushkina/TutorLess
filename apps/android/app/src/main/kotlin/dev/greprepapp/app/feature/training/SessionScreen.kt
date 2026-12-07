@@ -64,6 +64,10 @@ import dev.greprepapp.api.models.Question
 import dev.greprepapp.api.models.QuestionType
 import dev.greprepapp.app.R
 import dev.greprepapp.app.feature.math.MathAwareText
+import dev.greprepapp.app.feature.theory.SEPARATOR
+import dev.greprepapp.app.feature.theory.TheoryLinks
+import dev.greprepapp.app.feature.theory.TheoryLinksViewModel
+import dev.greprepapp.app.feature.theory.theorySuffix
 import dev.greprepapp.app.feature.training.SessionViewModel.Screen
 import dev.greprepapp.app.feature.training.SessionViewModel.UiState
 import dev.greprepapp.app.ui.EmptyState
@@ -118,10 +122,13 @@ fun SessionScreen(
     onReport: (ReportTarget) -> Unit,
     onRepeatStarted: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onTheory: (String) -> Unit = {},
     viewModel: SessionViewModel =
         hiltViewModel<SessionViewModel, SessionViewModel.Factory>(key = trainingId) { it.create(trainingId) },
+    links: TheoryLinksViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val minutes by links.minutes.collectAsStateWithLifecycle()
     val interfaceEnglish = LocalConfiguration.current.locales[0].language == "en"
     val repeat by viewModel.repeat.collectAsStateWithLifecycle()
     LaunchedEffect(repeat.started) {
@@ -175,6 +182,7 @@ fun SessionScreen(
                 onTopic = viewModel::repeatTopic,
             ),
         modifier = modifier,
+        theory = TheoryLinks(minutes, onOpen = onTheory, onPrefetch = links::prefetch),
     )
 }
 
@@ -184,6 +192,7 @@ fun SessionContent(
     repeat: SessionViewModel.RepeatState,
     actions: SessionActions,
     modifier: Modifier = Modifier,
+    theory: TheoryLinks? = null,
 ) {
     val screen = (state as? UiState.Active)?.screen
     var exitConfirmation by rememberSaveable { mutableStateOf(false) }
@@ -229,7 +238,7 @@ fun SessionContent(
     TrainingKeyboard(onKey = { key ->
         screen != null && !exitConfirmation && !finishConfirmation && sessionKey(key, screen, repeat, guarded)
     }, modifier = modifier) {
-        SessionBody(state, repeat, guarded)
+        SessionBody(state, repeat, guarded, theory = theory)
     }
     if (screen?.overview == true && !screen.training.isFinished) {
         TrainingSheet(onDismiss = actions.onCloseOverview, tag = "overview") {
@@ -340,6 +349,7 @@ private fun SessionBody(
     repeat: SessionViewModel.RepeatState,
     actions: SessionActions,
     modifier: Modifier = Modifier,
+    theory: TheoryLinks? = null,
 ) {
     when (state) {
         UiState.Loading -> {
@@ -373,11 +383,11 @@ private fun SessionBody(
                     }
 
                     result != null -> {
-                        SummaryPane(s, result, section, repeat, actions)
+                        SummaryPane(s, result, section, repeat, actions, theory)
                     }
 
                     else -> {
-                        QuestionPane(s, section, actions, repeat)
+                        QuestionPane(s, section, actions, repeat, theory)
                     }
                 }
             }
@@ -438,6 +448,7 @@ private fun QuestionPane(
     section: StudySection,
     actions: SessionActions,
     repeat: SessionViewModel.RepeatState,
+    theory: TheoryLinks?,
 ) {
     Scaffold(
         containerColor = Color.Transparent,
@@ -473,6 +484,7 @@ private fun QuestionPane(
                     onTopic = null,
                     topicStarting = repeat.starting,
                     modifier = Modifier.padding(top = GpSpace.s8),
+                    theory = theory,
                 )
             } else if (s.browsingPast) {
                 LinkText(
@@ -1122,6 +1134,7 @@ private fun SummaryPane(
     section: StudySection,
     repeat: SessionViewModel.RepeatState,
     actions: SessionActions,
+    theory: TheoryLinks?,
 ) {
     val colors = Gp.colors
     val mistakes = result.review.sumOf { it.mistakes }
@@ -1230,7 +1243,13 @@ private fun SummaryPane(
                     color = colors.text,
                     modifier = Modifier.padding(top = GpSpace.s8).semantics { heading() },
                 )
-                result.review.forEach { topic -> ReviewTopic(topic, section, { actions.onTopic(topic.topicId) }, repeat.starting) }
+                result.review.forEach { topic ->
+                    if (theory != null && topic.hasTheory) {
+                        ReviewTopic(topic, section, { theory.onOpen(topic.topicId) }, busy = false, theory = theory)
+                    } else {
+                        ReviewTopic(topic, section, { actions.onTopic(topic.topicId) }, repeat.starting)
+                    }
+                }
             }
         }
         if (Gp.isWide) {
@@ -1250,6 +1269,7 @@ private fun ReviewTopic(
     section: StudySection,
     onClick: () -> Unit,
     busy: Boolean,
+    theory: TheoryLinks? = null,
 ) {
     val english = LocalConfiguration.current.locales[0].language == "en"
     val and = stringResource(R.string.summary_and)
@@ -1257,6 +1277,9 @@ private fun ReviewTopic(
     val list = if (numbers.size == 1) numbers[0] else numbers.dropLast(1).joinToString(", ") + " $and " + numbers.last()
     val where =
         if (numbers.size == 1) stringResource(R.string.summary_question, list) else stringResource(R.string.summary_questions, list)
+    // Строка с теорией открывает экран — у неё шеврон и «теория N мин» (DESIGN.md, «Ссылки»).
+    if (theory != null) LaunchedEffect(topic.topicId) { theory.onPrefetch(topic.topicId) }
+    val theoryNote = theory?.let { SEPARATOR + theorySuffix(it.minutes[topic.topicId]) }.orEmpty()
     Row(
         modifier =
             Modifier
@@ -1268,12 +1291,20 @@ private fun ReviewTopic(
         verticalAlignment = Alignment.Top,
     ) {
         Box(Modifier.padding(top = GpSpace.s8).size(GpSpace.s8).background(section.color(Gp.colors), CircleShape))
-        Column(verticalArrangement = Arrangement.spacedBy(GpSpace.s2)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(GpSpace.s2)) {
             Text(text = topic.title.pick(english), style = Gp.type.h3, color = Gp.colors.text)
             Text(
-                text = pluralStringResource(R.plurals.summary_mistakes, topic.mistakes, topic.mistakes) + " · " + where,
+                text = pluralStringResource(R.plurals.summary_mistakes, topic.mistakes, topic.mistakes) + " · " + where + theoryNote,
                 style = Gp.type.meta,
                 color = Gp.colors.text2,
+            )
+        }
+        if (theory != null) {
+            Icon(
+                painter = painterResource(R.drawable.ic_chevron_right),
+                contentDescription = null,
+                tint = Gp.colors.text2,
+                modifier = Modifier.padding(top = GpSpace.s2).size(GpSize.icon),
             )
         }
     }

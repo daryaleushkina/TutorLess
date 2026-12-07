@@ -44,12 +44,16 @@ data class StoredTraining(
     fun answer(position: Int): RecordedAnswer? = answers[position]
 }
 
-/** Тема из «Что повторить» (макет R15). positions — с нуля, на экране — с единицы. */
+/**
+ * Тема из «Что повторить» (макет R15). positions — с нуля, на экране — с единицы. hasTheory — у темы есть статья
+ * теории (признак приходит с каждым заданием темы): тогда строка ведёт на неё.
+ */
 data class TopicReview(
     val topicId: String,
     val title: LocalizedText,
     val mistakes: Int,
     val positions: List<Int>,
+    val hasTheory: Boolean = false,
 )
 
 /** Итог тренировки (макет R15). Считается на устройстве — без сети тоже. */
@@ -108,9 +112,13 @@ object TrainingRules {
             val prev = byTopic[q.topicId]
             byTopic[q.topicId] =
                 if (prev == null) {
-                    TopicReview(q.topicId, q.topicTitle, 1, listOf(item.position))
+                    TopicReview(q.topicId, q.topicTitle, 1, listOf(item.position), hasTheory = q.hasTheory == true)
                 } else {
-                    prev.copy(mistakes = prev.mistakes + 1, positions = prev.positions + item.position)
+                    prev.copy(
+                        mistakes = prev.mistakes + 1,
+                        positions = prev.positions + item.position,
+                        hasTheory = prev.hasTheory || q.hasTheory == true,
+                    )
                 }
         }
         // Больше ошибок — выше; поровну — какая встретилась раньше (сортировка устойчивая).

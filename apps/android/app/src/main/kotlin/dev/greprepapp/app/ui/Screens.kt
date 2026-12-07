@@ -80,11 +80,13 @@ fun NestedScreen(
     title: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    bottomBar: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
     SectionBackground(modifier = modifier) {
         Scaffold(
             containerColor = Color.Transparent,
+            bottomBar = bottomBar,
             topBar = {
                 TopAppBar(
                     title = { Text(title) },

@@ -5,6 +5,8 @@ import dev.greprepapp.app.core.report.ClientErrorReporter
 import dev.greprepapp.app.core.session.SessionManager
 import dev.greprepapp.app.core.session.TokenHolder
 import dev.greprepapp.app.feature.shell.ShellCache
+import dev.greprepapp.app.feature.theory.TheoryRepository
+import dev.greprepapp.app.feature.theory.TheoryStore
 import dev.greprepapp.app.feature.training.TrainingRepository
 import dev.greprepapp.app.feature.training.TrainingStore
 import kotlinx.coroutines.CoroutineScope
@@ -36,6 +38,7 @@ class TestGraph(
     val reporter = ClientErrorReporter({ publicApi }, config, clock, appScope)
     val cache = ShellCache(directory, reporter)
     val trainingStore = TrainingStore(directory)
+    val theoryStore = TheoryStore(directory, reporter)
     val serverSignOuts = mutableListOf<String>()
     var ownerCalls = 0
     var ownerReply: dev.greprepapp.api.ApiResult<String> =
@@ -46,7 +49,7 @@ class TestGraph(
         SessionManager(
             tokens = tokens,
             holder = holder,
-            personal = setOf(cache, trainingStore),
+            personal = setOf(cache, trainingStore, theoryStore),
             serverSignOut = { serverSignOuts += it },
             reporter = reporter,
             account = {
@@ -73,6 +76,21 @@ class TestGraph(
             clock = clock,
             network = network,
             foreground = foreground,
+            scope = appScope,
+            io = dispatcher,
+        )
+    }
+
+    val theoryApi = FakeTheoryApi()
+
+    /** Теория поверх подменного сервера; как синглтон Hilt — по первому обращению. */
+    val theory: TheoryRepository by lazy {
+        TheoryRepository(
+            api = theoryApi,
+            store = theoryStore,
+            session = session,
+            reporter = reporter,
+            clock = clock,
             scope = appScope,
             io = dispatcher,
         )

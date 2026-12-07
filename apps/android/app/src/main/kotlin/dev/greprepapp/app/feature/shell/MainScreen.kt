@@ -19,6 +19,7 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import dev.greprepapp.app.feature.theory.TheoryScreen
 import dev.greprepapp.app.feature.training.ActiveTrainingViewModel
 import dev.greprepapp.app.feature.training.BuilderScreen
 import dev.greprepapp.app.feature.training.ReportScreen
@@ -68,6 +69,11 @@ fun MainScreen(
     fun replaceTop(route: MainRoute) {
         stack.removeLastOrNull()
         stack.add(route)
+    }
+
+    // Двойное нажатие на ссылку не кладёт тот же экран в стопку дважды.
+    fun open(route: MainRoute) {
+        if (stack.lastOrNull() != route) stack.add(route)
     }
 
     fun toTabs() {
@@ -139,6 +145,7 @@ fun MainScreen(
                             onReview = { stack.add(MainRoute.Review(route.trainingId)) },
                             onReport = { report = it },
                             onRepeatStarted = { replaceTop(MainRoute.Session(it)) },
+                            onTheory = { open(MainRoute.Theory(it)) },
                         )
                     }
                     entry<MainRoute.Review> { route ->
@@ -149,6 +156,7 @@ fun MainScreen(
                             onOpenPositions = { p, order -> stack.add(MainRoute.ReviewItem(route.trainingId, p, order)) },
                             onTopicStarted = { stack.add(MainRoute.Session(it)) },
                             onReport = { report = it },
+                            onTheory = { open(MainRoute.Theory(it)) },
                         )
                     }
                     entry<MainRoute.ReviewItem> { route ->
@@ -160,6 +168,14 @@ fun MainScreen(
                             onSummary = { while (stack.size > 1 && stack.last() !is MainRoute.Session) stack.removeLastOrNull() },
                             onBack = ::back,
                             onReport = { report = it },
+                            onTheory = { open(MainRoute.Theory(it)) },
+                        )
+                    }
+                    entry<MainRoute.Theory> { route ->
+                        TheoryScreen(
+                            topicId = route.topicId,
+                            onBack = ::back,
+                            onPractice = { open(MainRoute.Builder(it)) },
                         )
                     }
                 },

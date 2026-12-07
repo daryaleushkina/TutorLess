@@ -46,6 +46,12 @@ sealed interface MainRoute : NavKey {
         val trainingId: String,
     ) : MainRoute
 
+    /** Теория по теме (макет R18): из строки темы в разборе и из «Что повторить». */
+    @Serializable
+    data class Theory(
+        val topicId: String,
+    ) : MainRoute
+
     @Serializable
     data class ReviewItem(
         val trainingId: String,

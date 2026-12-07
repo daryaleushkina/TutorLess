@@ -7,6 +7,7 @@ import dagger.hilt.components.SingletonComponent
 import dagger.multibindings.IntoSet
 import dev.greprepapp.app.core.session.PersonalData
 import dev.greprepapp.app.feature.shell.ShellCache
+import dev.greprepapp.app.feature.theory.TheoryStore
 import dev.greprepapp.app.feature.training.TrainingStore
 
 /**
@@ -23,4 +24,9 @@ interface PersonalDataModule {
     @Binds
     @IntoSet
     fun trainingsArePersonal(store: TrainingStore): PersonalData
+
+    // Теория — платный контент входа: выход и новый вход не оставляют её на устройстве.
+    @Binds
+    @IntoSet
+    fun theoryIsPersonal(store: TheoryStore): PersonalData
 }

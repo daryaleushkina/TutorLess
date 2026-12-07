@@ -212,4 +212,29 @@ class BuilderViewModelTest {
             val practice = builder(presets = listOf(mixed))
             assertEquals(false, practice.ready.form.mixed)
         }
+
+    /** «Потренировать» на странице теории: тема одна, тип — тот, где у темы есть задания, режим — «Практика». */
+    @Test fun theoryPracticeOpensWithItsTopic() =
+        runTest(main.dispatcher) {
+            val synonyms = builder(prefill = BuilderPrefill(Section.VERBAL, topicId = "close-synonyms"))
+            assertEquals(QuestionType.SENTENCE_EQUIVALENCE, synonyms.ready.form.type)
+            assertEquals(setOf("close-synonyms"), synonyms.ready.form.topicIds)
+            assertEquals(TrainingMode.PRACTICE, synonyms.ready.form.mode)
+            assertNull(synonyms.ready.preset)
+            assertEquals(listOf("close-synonyms"), BuilderViewModel.requestOf(synonyms.ready)?.topicIds)
+
+            val contrast =
+                builder(prefill = BuilderPrefill(Section.VERBAL, topicId = "contrast-signals"), presets = listOf(Fixtures.lastPreset))
+            assertEquals(QuestionType.TEXT_COMPLETION, contrast.ready.form.type)
+            assertEquals(setOf("contrast-signals"), contrast.ready.form.topicIds)
+
+            // Темы нет среди заданий — открываются все темы раздела, начать всё равно можно.
+            val unknown = builder(prefill = BuilderPrefill(Section.QUANT, topicId = "geometry"))
+            assertEquals(Section.QUANT, unknown.ready.form.section)
+            assertNull(unknown.ready.form.topicIds)
+            val otherType =
+                builder(prefill = BuilderPrefill(Section.VERBAL, QuestionType.SENTENCE_EQUIVALENCE, topicId = "contrast-signals"))
+            assertEquals(QuestionType.SENTENCE_EQUIVALENCE, otherType.ready.form.type)
+            assertNull(otherType.ready.form.topicIds)
+        }
 }

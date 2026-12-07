@@ -75,6 +75,8 @@ import dev.greprepapp.api.models.Section
 import dev.greprepapp.app.R
 import dev.greprepapp.app.feature.math.MathAwareText
 import dev.greprepapp.app.feature.math.plainText
+import dev.greprepapp.app.feature.theory.TheoryLinks
+import dev.greprepapp.app.feature.theory.TheoryTopicLink
 import dev.greprepapp.design.Gp
 import dev.greprepapp.design.StudySection
 import dev.greprepapp.design.pressScale
@@ -391,6 +393,9 @@ fun ExplanationPanel(
     modifier: Modifier = Modifier,
     onTopic: (() -> Unit)? = null,
     topicStarting: Boolean = false,
+    theory: TheoryLinks? = null,
+    showLanguage: Boolean = true,
+    showTopic: Boolean = true,
 ) {
     val colors = Gp.colors
     val chosen = answer?.optionIds.orEmpty()
@@ -399,7 +404,7 @@ fun ExplanationPanel(
     Column(modifier = modifier.fillMaxWidth().testTag("explanation"), verticalArrangement = Arrangement.spacedBy(GpSpace.s16)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.explanation_title), style = Gp.type.h2, modifier = Modifier.weight(1f))
-            LanguageSwitch(english = english, onChange = onLanguage)
+            if (showLanguage) LanguageSwitch(english = english, onChange = onLanguage)
         }
         MathAwareText(
             text = question.explanation.solution.pick(english),
@@ -440,11 +445,23 @@ fun ExplanationPanel(
                 }
             }
         }
-        val topicText = stringResource(R.string.question_topic, question.topicTitle.pick(english))
-        if (onTopic == null) {
-            Text(topicText, style = Gp.type.action, modifier = Modifier.testTag("question.topic"))
-        } else {
-            LinkText(topicText, onTopic, Modifier.testTag("question.topic"), enabled = !topicStarting)
+        val topicTitle = question.topicTitle.pick(english)
+        val topicText = stringResource(R.string.question_topic, topicTitle)
+        when {
+            !showTopic -> {}
+
+            // Есть статья — строка ведёт на теорию (макет R4); без статьи — как раньше.
+            theory != null && question.hasTheory == true -> {
+                TheoryTopicLink(question.topicId, topicTitle, theory, Modifier.testTag("question.theory"))
+            }
+
+            onTopic == null -> {
+                Text(topicText, style = Gp.type.action, modifier = Modifier.testTag("question.topic"))
+            }
+
+            else -> {
+                LinkText(topicText, onTopic, Modifier.testTag("question.topic"), enabled = !topicStarting)
+            }
         }
     }
 }
@@ -488,7 +505,7 @@ fun AnswerVerdict(
     }
 }
 
-private fun TextStyle.withLanguage(english: Boolean): TextStyle = if (english) copy(localeList = English) else this
+internal fun TextStyle.withLanguage(english: Boolean): TextStyle = if (english) copy(localeList = English) else this
 
 /** «Неверно. Верный ответ — equivocal.» на языке разбора. */
 @Composable
@@ -617,7 +634,7 @@ private val LanguageSwitchWidth = GpSize.button * 2
 private const val HALF_TURN = 180f
 
 @Composable
-private fun LanguageSwitch(
+internal fun LanguageSwitch(
     english: Boolean,
     onChange: (Boolean) -> Unit,
 ) {

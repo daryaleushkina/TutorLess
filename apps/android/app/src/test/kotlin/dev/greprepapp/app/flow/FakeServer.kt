@@ -5,6 +5,7 @@ import dev.greprepapp.api.models.AnswerBatch
 import dev.greprepapp.api.models.DevSignIn
 import dev.greprepapp.api.models.QuestionReport
 import dev.greprepapp.api.models.Session
+import dev.greprepapp.api.models.TheoryArticle
 import dev.greprepapp.api.models.TrainingFinish
 import dev.greprepapp.api.models.TrainingOptions
 import dev.greprepapp.api.models.TrainingRequest
@@ -90,6 +91,9 @@ class FakeServer {
     val reports = CopyOnWriteArrayList<QuestionReport>()
     private val trainings = ConcurrentHashMap<String, TrainingSession>()
 
+    /** Статьи теории по id темы; нет статьи — 404, как у сервера. */
+    val theory = ConcurrentHashMap<String, TheoryArticle>()
+
     val url get() = server.url("/")
 
     fun close() = server.close()
@@ -125,6 +129,11 @@ class FakeServer {
         val path = request.target.substringBefore('?')
         if (path.startsWith("/api/trainings") || path.startsWith("/api/questions/")) {
             return if (token != null && token in valid) trainings(path, request) else error(401, "unauthorized")
+        }
+        if (path.startsWith("/api/theory/")) {
+            if (token == null || token !in valid) return error(401, "unauthorized")
+            val article = theory[path.removePrefix("/api/theory/")] ?: return error(404, "not_found")
+            return json(200, ApiJson.encodeToString(TheoryArticle.serializer(), article))
         }
         return when (path) {
             "/api/auth/dev" -> {
