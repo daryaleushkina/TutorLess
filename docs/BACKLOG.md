@@ -35,14 +35,11 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#38](https://github.com/daryaleushkina/TutorLess/issues/38) Агенты gp-explorer и gp-click-path: стенд под наш сервер вместо LifeCommit
 - [#48](https://github.com/daryaleushkina/TutorLess/issues/48) Android-гейт возвращает в src/test/snapshots 102 старых снимка удалённых тестов
 - [#53](https://github.com/daryaleushkina/TutorLess/issues/53) e2e: screenshot tolerance 0.2% lets small text changes pass (training-b-number lacks the new "meters" unit)
-- [#57](https://github.com/daryaleushkina/TutorLess/issues/57) Гейт на ненулевом E2E_SLOT падает: тест «слот 0 сохраняет прежние адреса» читает E2E_SLOT из окружения
 
 ## Без метки
 
-- [#17](https://github.com/daryaleushkina/TutorLess/issues/17) Сайт: после входа и конца сессии теряется адрес, с которого пришли
 - [#20](https://github.com/daryaleushkina/TutorLess/issues/20) Веб: разбить сборку по экранам — один пакет 528 КБ (165 КБ gzip)
 - [#24](https://github.com/daryaleushkina/TutorLess/issues/24) Админка: правка проверенного задания — новой версией, не на месте; очередь жалоб
-- [#32](https://github.com/daryaleushkina/TutorLess/issues/32) Сайт: «Назад» (BackLink) перехватывает Cmd/Ctrl-клик и среднюю кнопку
 - [#41](https://github.com/daryaleushkina/TutorLess/issues/41) Apple: снимок training-report-failed-ipad-dark нестабилен — фон системной кнопки «Отмена»
 - [#42](https://github.com/daryaleushkina/TutorLess/issues/42) Вход через Telegram на сайте и в приложениях: убрать (решение Даши 10.10.2026)
 - [#43](https://github.com/daryaleushkina/TutorLess/issues/43) Android: конструктор на 320 dp при шрифте 200 % — «Тип» рвётся на буквы, кнопка «Начать» обрезана
@@ -52,5 +49,4 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#54](https://github.com/daryaleushkina/TutorLess/issues/54) Formulas: exponents over tall bases and stretchy parentheses
 - [#55](https://github.com/daryaleushkina/TutorLess/issues/55) Android: a paragraph with a fraction loses its designed line spacing
 - [#58](https://github.com/daryaleushkina/TutorLess/issues/58) Формулы: период десятичной дроби озвучивается как список («0, 3 в периоде»)
-- [#59](https://github.com/daryaleushkina/TutorLess/issues/59) Android: показатель степени висит выше строчной буквы (x²), не как на вебе
 - [#60](https://github.com/daryaleushkina/TutorLess/issues/60) Android и Apple: индексы и вложенные степени ещё считаются по строке шрифта, не как на вебе
