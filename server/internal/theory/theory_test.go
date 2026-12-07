@@ -3,20 +3,16 @@ package theory
 import (
 	"encoding/json"
 	"maps"
-	"os"
+	"slices"
 	"strings"
 	"testing"
 )
 
-// testdata/theory.json — две свои маленькие статьи (не из контента) для тем набора разработки: Verbal с
+// Sample (testdata/theory.json) — две свои маленькие статьи (не из контента) для тем набора разработки: Verbal с
 // таблицей и Quant со схемой, формулами и двумя мини-проверками. Их же берут интеграционные тесты и стенд e2e.
 func fixture(t *testing.T) []byte {
 	t.Helper()
-	data, err := os.ReadFile("testdata/theory.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return data
+	return slices.Clone(Sample)
 }
 
 func TestParse(t *testing.T) {

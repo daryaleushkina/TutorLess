@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"os"
 	"slices"
 	"testing"
 	"time"
@@ -12,16 +11,12 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/theory"
 )
 
-// seedTheory — набор разработки и две свои статьи теории (internal/theory/testdata): contrast-signals и geometry
+// seedTheory — набор разработки и две свои статьи теории (theory.Sample): contrast-signals и geometry
 // одобрены, у cause-effect и остальных тем статьи нет.
 func (e *env) seedTheory(t *testing.T) {
 	t.Helper()
 	e.seed(t)
-	data, err := os.ReadFile("../theory/testdata/theory.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	f, err := theory.Parse(data)
+	f, err := theory.Parse(theory.Sample)
 	if err != nil {
 		t.Fatal(err)
 	}
