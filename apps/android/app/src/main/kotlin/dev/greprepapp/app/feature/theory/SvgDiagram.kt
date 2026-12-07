@@ -132,6 +132,7 @@ object SvgDiagramParser {
     private const val MAX_DEPTH = 16
     private val NUMBER = Regex("-?(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)")
     private val VIEW_BOX = Regex("^0 0 (${NUMBER.pattern}) (${NUMBER.pattern})$")
+
     // Как на сервере (svgvalues.go): пробелы перед скобкой допустимы, между звеньями — пробелы и не больше одной запятой.
     private val TRANSFORM = Regex("^\\s*(translate|rotate)\\s*\\(([^()]*)\\)")
     private val ARGS = Regex("[\\s,]+")
