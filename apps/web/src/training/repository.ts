@@ -268,6 +268,19 @@ export class TrainingRepository {
   private current() { return this.authenticated ? this.owner : undefined; }
   private isCurrent(owner: TrainingOwner, generation: number) { return this.current() === owner && this.generation === generation; }
 
+  // Занятия «Учить слова» (learn/repository.ts) живут в той же базе у того же владельца: вход, выход, 401 и сбой
+  // хранилища — общие, поэтому слова берут их отсюда, а не повторяют.
+  /** Владелец после подтверждённого входа: только ему уходит очередь. */
+  activeOwner(): TrainingOwner | undefined { return this.current(); }
+  /** Поколение владельца: меняется со входом, выходом и 401 — ответ старого поколения отбрасывается. */
+  ownerGeneration(): number { return this.generation; }
+  /** Ждёт, пока вход прочитает владельца из IndexedDB. */
+  async whenReady(): Promise<void> { if (this.status === 'loading') await this.initializing; }
+  /** Отказ API занятий словами: 401 — пауза и вход заново, сбой сервера и ответ не по договору — в отчёт. */
+  apiFailed(error: unknown, label: string): void { this.handle(error, label); }
+  /** Сбой IndexedDB занятий словами — та же база: то же состояние хранилища, отчёт без содержимого. */
+  wordStorageFailed(error: unknown): void { this.storageFailed(error, false, 'words'); }
+
   async options(exam: Exam, signal?: AbortSignal) {
     const generation = this.generation;
     try { return await this.api.options({ exam, types: SUPPORTED_TYPES }, { signal, headers: TRAINING_HEADERS }); }
@@ -555,15 +568,15 @@ export class TrainingRepository {
     return 'later';
   }
 
-  private reportStorage(error: unknown) {
+  private reportStorage(error: unknown, label = 'training') {
     // Ни содержимое задания, ни ответы человека, ни сообщение внешней ошибки в отчёт не попадают.
-    this.report(new Error(`training storage failed: ${error instanceof Error ? error.name : 'unknown'}`));
+    this.report(new Error(`${label} storage failed: ${error instanceof Error ? error.name : 'unknown'}`));
   }
-  private storageFailed(error: unknown, recoverableQuota = false) {
+  private storageFailed(error: unknown, recoverableQuota = false, label = 'training') {
     if (error instanceof TrainingStorageBlockedError) { this.setStatus('blocked'); return; }
     // Переполнение не делает базу недоступной: форму можно отправить после освобождения места.
-    if (recoverableQuota && error instanceof DOMException && error.name === 'QuotaExceededError') { this.reportStorage(error); return; }
-    this.setStatus('unavailable'); this.reportStorage(error);
+    if (recoverableQuota && error instanceof DOMException && error.name === 'QuotaExceededError') { this.reportStorage(error, label); return; }
+    this.setStatus('unavailable'); this.reportStorage(error, label);
   }
   private handle(error: unknown, label = 'training API') {
     if (error instanceof DOMException && error.name === 'AbortError') return;

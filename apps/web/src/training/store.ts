@@ -7,17 +7,22 @@ import { ReportDraftStore } from './reportDraftStore';
 
 const ownerSchema = z.object({ userId: z.string().nullable(), revision: z.number().int().nonnegative() });
 const changeSchema = z.discriminatedUnion('kind', [z.object({ kind: z.literal('owner') }),
-  z.object({ kind: z.literal('training'), ids: z.array(z.string()), activeChanged: z.boolean() }), z.object({ kind: z.literal('reports') })]);
+  z.object({ kind: z.literal('training'), ids: z.array(z.string()), activeChanged: z.boolean() }), z.object({ kind: z.literal('reports') }),
+  // Занятия «Учить слова» живут в той же базе и у того же владельца (learn/store.ts).
+  z.object({ kind: z.literal('words'), ids: z.array(z.string()) })]);
 export type TrainingChange = z.infer<typeof changeSchema> & { remote?: boolean };
 export interface TrainingOwner { userId: string; revision: number }
-interface TrainingDB extends DBSchema {
+export interface TrainingDB extends DBSchema {
   trainings: { key: string; value: unknown };
   reports: { key: string; value: unknown };
   quarantine: { key: string; value: unknown };
   meta: { key: string; value: unknown };
+  wordSessions: { key: string; value: unknown };
 }
-type Edit = IDBPTransaction<TrainingDB, ['trainings', 'reports', 'quarantine', 'meta'], 'readwrite'>;
-const stores: ['trainings', 'reports', 'quarantine', 'meta'] = ['trainings', 'reports', 'quarantine', 'meta'];
+type Stores = ['trainings', 'reports', 'quarantine', 'meta', 'wordSessions'];
+export type StoreEdit = IDBPTransaction<TrainingDB, Stores, 'readwrite'>;
+type Edit = StoreEdit;
+const stores: Stores = ['trainings', 'reports', 'quarantine', 'meta', 'wordSessions'];
 const KEEP_FINISHED = 3;
 
 export class TrainingStorageBlockedError extends Error {
@@ -53,10 +58,12 @@ export class TrainingStore {
     let blocked = false;
     let rejectBlocked: (error: Error) => void = () => {};
     const blockedRequest = new Promise<never>((_resolve, reject) => { rejectBlocked = reject; });
-    const opening = openDB<TrainingDB>(this.name, 2, {
+    const opening = openDB<TrainingDB>(this.name, 3, {
       upgrade(db, oldVersion) {
         if (oldVersion < 1) { db.createObjectStore('trainings'); db.createObjectStore('quarantine'); db.createObjectStore('meta'); }
         if (oldVersion < 2) db.createObjectStore('reports');
+        // Занятия «Учить слова» (learn/store.ts): владелец и ревизия — общие с тренировками.
+        if (oldVersion < 3) db.createObjectStore('wordSessions');
       },
       blocked() { blocked = true; rejectBlocked(new TrainingStorageBlockedError()); },
       blocking: () => {
@@ -91,9 +98,14 @@ export class TrainingStore {
       return sum + (pending.success ? pending.data.unsent.length : 0);
     }, 0);
     const lostReports = await tx.objectStore('reports').count();
+    const lostWords = (await tx.objectStore('wordSessions').getAll()).reduce<number>((sum, record) => {
+      const pending = z.object({ unsent: z.array(z.string()), unsentKnown: z.array(z.string()) }).safeParse(record);
+      return sum + (pending.success ? pending.data.unsent.length + pending.data.unsentKnown.length : 0);
+    }, 0);
     await tx.objectStore('reports').clear();
     await tx.objectStore('trainings').clear();
     await tx.objectStore('quarantine').clear();
+    await tx.objectStore('wordSessions').clear();
     // Нечитаемая ревизия не должна случайно совпасть с прежней ревизией открытой вкладки.
     const owner = { userId, revision: parsed.success ? (old?.revision ?? 0) + 1 : Date.now() };
     await tx.objectStore('meta').put(owner, 'owner');
@@ -102,6 +114,7 @@ export class TrainingStore {
     if (!parsed.success) this.report(new Error('training owner unreadable'));
     if (lost > 0) this.report(new Error(`training account changed: ${lost} unsent answers lost`));
     if (lostReports > 0) this.report(new Error(`training account changed: ${lostReports} unsent reports lost`));
+    if (lostWords > 0) this.report(new Error(`words account changed: ${lostWords} unsent answers lost`));
     this.changed({ kind: 'owner' });
     return owner;
   }
@@ -135,12 +148,26 @@ export class TrainingStore {
   }
   private key(owner: TrainingOwner, id: string) { return `${owner.userId}/${id}`; }
 
+  /** Запись занятий словами (learn/store.ts): та же транзакция с проверкой владельца, что у тренировок. */
+  write<T>(owner: TrainingOwner, action: (tx: StoreEdit) => Promise<T>): Promise<T | undefined> { return this.edit(owner, action); }
+  /** Чтение занятий словами без блокировки соседних вкладок; другой владелец — undefined. */
+  async readWords<T>(owner: TrainingOwner, action: (tx: IDBPTransaction<TrainingDB, ['wordSessions', 'meta'], 'readonly'>) => Promise<T>): Promise<T | undefined> {
+    const tx = (await this.open()).transaction(['wordSessions', 'meta'], 'readonly');
+    if (!this.matches(await tx.objectStore('meta').get('owner'), owner)) { await tx.done; return undefined; }
+    const result = await action(tx);
+    await tx.done;
+    return result;
+  }
+  /** Изменение занятий словами — своей вкладке и соседним. */
+  announce(change: TrainingChange): void { this.changed(change); }
+
   async signOut(owner: TrainingOwner): Promise<void> {
     this.reportDrafts.clear(owner.userId);
     const cleared = await this.edit(owner, async (tx) => {
       await tx.objectStore('trainings').clear();
       await tx.objectStore('reports').clear();
       await tx.objectStore('quarantine').clear();
+      await tx.objectStore('wordSessions').clear();
       await tx.objectStore('meta').put({ userId: null, revision: owner.revision + 1 }, 'owner');
       return true;
     });

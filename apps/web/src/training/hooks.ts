@@ -24,6 +24,8 @@ export function useTrainingUpdates(): void {
       void client.invalidateQueries({ queryKey: ['training'] });
       return;
     }
+    // Занятия словами перечитывает learn/hooks.ts; статистику выше — общую — уже пометили.
+    if (change.kind === 'words') return;
     void client.invalidateQueries({ predicate: (query) => {
       if (query.queryKey[0] !== 'training') return false;
       const id = query.queryKey[2];

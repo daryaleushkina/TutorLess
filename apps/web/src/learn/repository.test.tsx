@@ -1,0 +1,457 @@
+import { ApiError, type WordAnswerBatch, type WordSession, type WordSessionSummary } from '@greprep/api-client';
+import { deleteDB, openDB } from 'idb';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { attemptResult, EPHEMERAL, LACONIC, OBDURATE, WORD_SESSION_ID, wordSession } from '../test/learn';
+import { TrainingRepository } from '../training/repository';
+import { TrainingStore } from '../training/store';
+import { storedWordSession, type StoredWordSession } from './model';
+import { attemptKey } from './plan';
+import { WordRepository, WordSessionOfflineError, type WordApi } from './repository';
+
+const NOW = Date.parse('2026-12-07T09:05:00Z');
+const opened: { name: string; store: TrainingStore }[] = [];
+const summary: WordSessionSummary = { words: [], newCount: 0, reviewedCount: 0, durationSeconds: 60 };
+const make = (name = `words-test-${crypto.randomUUID()}`, locks: LockManager | null = navigator.locks) => {
+  const report = vi.fn(); const base = new TrainingStore(name, report); opened.push({ name, store: base });
+  const trainingApi = { options: vi.fn(), start: vi.fn(), get: vi.fn(), answers: vi.fn(async () => {}), finish: vi.fn(), report: vi.fn() };
+  const training = new TrainingRepository(base, trainingApi, report, () => NOW, locks);
+  vi.spyOn(training, 'requestSync').mockImplementation(() => {});
+  const api = { start: vi.fn(async () => wordSession()), get: vi.fn(async (_id: string) => wordSession()),
+    answers: vi.fn(async (_id: string, _batch: WordAnswerBatch) => {}), finish: vi.fn(async () => summary) } satisfies WordApi;
+  let now = NOW;
+  const repo = new WordRepository(training, api, report, () => now, locks);
+  const auto = vi.spyOn(repo, 'requestSync').mockImplementation(() => {});
+  return { repo, training, base, api, report, auto, name, tick: (ms: number) => { now += ms; } };
+};
+type M = ReturnType<typeof make>;
+const signedIn = async (m: M, user = 'a') => { await m.training.signedIn(user); return m.training.reportOwner()!; };
+const seed = async (m: M, over: Partial<StoredWordSession> = {}, session: WordSession = wordSession()) => {
+  const owner = await signedIn(m);
+  const stored = { ...storedWordSession(session, NOW), ...over };
+  await m.repo.store.put(owner, stored);
+  return { owner, stored };
+};
+const fail = (status: number, kind: 'server' | 'network' | 'contract' = 'server', code = 'fixture') => new ApiError(kind, { status, code, message: code });
+const entry = (position: number, attempt = 1) => ({ position, attempt });
+
+afterEach(async () => {
+  for (const { store } of opened) await store.close();
+  for (const name of new Set(opened.map((s) => s.name))) await deleteDB(name);
+  opened.length = 0;
+});
+
+describe('начало и чтение', () => {
+  test('старт сохраняет занятие целиком и возвращает id; занятие экзамена — активное', async () => {
+    const m = make(); await signedIn(m);
+    expect(await m.repo.start('gre')).toBe(WORD_SESSION_ID);
+    expect(m.api.start).toHaveBeenCalledExactlyOnceWith({ exam: 'gre' });
+    const saved = await m.repo.get(WORD_SESSION_ID);
+    expect(saved).toMatchObject({ startedAtMillis: NOW, touchedAtMillis: NOW, unsent: [], finishSent: false });
+    expect((await m.repo.active('gre'))?.session.id).toBe(WORD_SESSION_ID);
+    expect(await m.repo.active('toefl')).toBeUndefined();
+  });
+  test('старт без входа и смена владельца во время старта — отказ; нет слов — ошибка сервера без отчёта', async () => {
+    const m = make();
+    m.training.pause();
+    await expect(m.repo.start('gre')).rejects.toThrow('word session start without session');
+    await signedIn(m);
+    m.api.start.mockImplementationOnce(async () => { m.training.pause(); return wordSession(); });
+    await expect(m.repo.start('gre')).rejects.toThrow('owner changed');
+    await signedIn(m);
+    m.api.start.mockRejectedValueOnce(fail(409, 'server', 'no_words'));
+    await expect(m.repo.start('gre')).rejects.toMatchObject({ code: 'no_words' });
+    expect(m.report).not.toHaveBeenCalled();
+    m.api.start.mockRejectedValueOnce(fail(500));
+    await expect(m.repo.start('gre')).rejects.toBeInstanceOf(ApiError);
+    expect(m.report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'words API failed: 500' }));
+  });
+  test('активное — незаконченное, с которым работали последним', async () => {
+    const m = make(); const owner = await signedIn(m);
+    await m.repo.store.put(owner, storedWordSession(wordSession(), NOW, NOW));
+    await m.repo.store.put(owner, storedWordSession(wordSession({ id: '00000000-0000-4000-8000-00000000b002' }), NOW, NOW + 5));
+    await m.repo.store.put(owner, { ...storedWordSession(wordSession({ id: '00000000-0000-4000-8000-00000000b003' }), NOW, NOW + 9), finish: { finishedAt: '2026-12-07T09:04:00Z' } });
+    expect((await m.repo.active('gre'))?.session.id).toBe('00000000-0000-4000-8000-00000000b002');
+  });
+  test('запись не легла (владелец сменился в ту же минуту) — старт отказывает', async () => {
+    const m = make(); await signedIn(m);
+    vi.spyOn(m.repo.store, 'put').mockResolvedValueOnce(false);
+    await expect(m.repo.start('gre')).rejects.toThrow('owner changed during start');
+  });
+  test('401 при старте — пауза до входа заново', async () => {
+    const m = make(); await signedIn(m);
+    const unauthorized = vi.fn(); m.training.setUnauthorizedHandler(unauthorized);
+    m.api.start.mockRejectedValueOnce(fail(401));
+    await expect(m.repo.start('gre')).rejects.toBeInstanceOf(ApiError);
+    expect(unauthorized).toHaveBeenCalledOnce();
+    expect(m.training.activeOwner()).toBeUndefined();
+  });
+  test('сбой IndexedDB при старте отключает хранилище с отчётом без содержимого', async () => {
+    const m = make(); await signedIn(m);
+    vi.spyOn(m.repo.store, 'put').mockRejectedValueOnce(new DOMException('private', 'UnknownError'));
+    await expect(m.repo.start('gre')).rejects.toThrow();
+    expect(m.repo.storageStatus()).toBe('unavailable');
+    expect(m.report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'words storage failed: UnknownError' }));
+    expect(await m.repo.get(WORD_SESSION_ID)).toBeUndefined();
+    expect(await m.repo.list()).toEqual([]);
+  });
+  test('сбой чтения — пустой ответ и хранилище недоступно', async () => {
+    const m = make(); await signedIn(m);
+    vi.spyOn(m.repo.store, 'list').mockRejectedValueOnce(new Error('private'));
+    expect(await m.repo.list()).toEqual([]);
+    expect(m.repo.storageStatus()).toBe('unavailable');
+    const n = make(); await signedIn(n);
+    vi.spyOn(n.repo.store, 'get').mockRejectedValueOnce(new Error('private'));
+    expect(await n.repo.get(WORD_SESSION_ID)).toBeUndefined();
+    expect(n.repo.storageStatus()).toBe('unavailable');
+  });
+});
+
+describe('ответы, «Уже знаю» и конец', () => {
+  test('ответ: вердикт на устройстве, попытка в очереди, вердикт на экране до «Дальше»', async () => {
+    const m = make(); await seed(m);
+    await m.repo.seeIntro(WORD_SESSION_ID, 0);
+    await m.repo.answer(WORD_SESSION_ID, entry(1), 'easy to see');
+    const s = (await m.repo.get(WORD_SESSION_ID))!;
+    expect(s.attempts[attemptKey(1, 1)]).toEqual({ position: 1, attempt: 1, value: 'easy to see', hinted: false, answeredAt: new Date(NOW).toISOString(), verdict: 'wrong' });
+    expect(s.unsent).toEqual(['1/1']); expect(s.showing).toEqual(entry(1)); expect(s.seen).toEqual([0]);
+    expect(m.auto).toHaveBeenCalled();
+    // Повтор того же шага, шаг не из плана и знакомство без ответа ничего не меняют.
+    await m.repo.answer(WORD_SESSION_ID, entry(1), 'lasting a very short time');
+    await m.repo.answer(WORD_SESSION_ID, entry(1, 5), 'lasting a very short time');
+    await m.repo.seeIntro(WORD_SESSION_ID, 1);
+    await m.repo.seeIntro(WORD_SESSION_ID, 0);
+    expect(await m.repo.get(WORD_SESSION_ID)).toEqual(s);
+    await m.repo.next(WORD_SESSION_ID);
+    expect((await m.repo.get(WORD_SESSION_ID))?.showing).toBeUndefined();
+  });
+  test('ответ не из шага — ошибка экрана, хранилище работает', async () => {
+    const m = make(); await seed(m);
+    await expect(m.repo.answer(WORD_SESSION_ID, entry(1), 'not an option')).rejects.toThrow('word answer does not fit the step');
+    await expect(m.repo.answer(WORD_SESSION_ID, entry(0), '')).rejects.toThrow('word answer does not fit the step');
+    await expect(m.repo.answer(WORD_SESSION_ID, entry(99), '')).rejects.toThrow('word answer does not fit the step');
+    expect(m.repo.storageStatus()).toBe('ready');
+  });
+  test('подсказка записывается и возвращает шаг в конец', async () => {
+    const m = make(); await seed(m);
+    await m.repo.answer(WORD_SESSION_ID, entry(4), 'ephemeral', true);
+    expect((await m.repo.get(WORD_SESSION_ID))?.attempts['4/1']).toMatchObject({ hinted: true, verdict: 'correct' });
+  });
+  test('«Уже знаю»: отметка в очереди, только у нового слова занятия и один раз', async () => {
+    const m = make(); await seed(m);
+    await m.repo.markKnown(WORD_SESSION_ID, LACONIC);
+    await m.repo.markKnown(WORD_SESSION_ID, LACONIC);
+    await m.repo.markKnown(WORD_SESSION_ID, EPHEMERAL);
+    const s = (await m.repo.get(WORD_SESSION_ID))!;
+    expect(s.known).toEqual({ [LACONIC]: new Date(NOW).toISOString() }); expect(s.unsentKnown).toEqual([LACONIC]);
+  });
+  test('последний шаг: «Дальше» заканчивает занятие; после конца ничего не меняется', async () => {
+    const m = make(); await seed(m, { seen: [0, 2] });
+    for (const step of wordSession().steps.filter((s) => s.kind !== 'intro')) {
+      const value = step.options?.[step.answerIndex!] ?? (step.kind === 'assemble_phrase' ? step.tileOrder!.map((i) => step.tiles![i]).join(' ') : step.accepted![0]!);
+      await m.repo.answer(WORD_SESSION_ID, entry(step.position), value);
+      await m.repo.next(WORD_SESSION_ID);
+    }
+    const s = (await m.repo.get(WORD_SESSION_ID))!;
+    expect(s.finish).toEqual({ finishedAt: new Date(NOW).toISOString() });
+    await m.repo.next(WORD_SESSION_ID); await m.repo.markKnown(WORD_SESSION_ID, OBDURATE); await m.repo.answer(WORD_SESSION_ID, entry(1), 'easy to see');
+    expect(await m.repo.get(WORD_SESSION_ID)).toEqual(s);
+  });
+  test('«Уже знаю» на последнем слове тоже заканчивает занятие', async () => {
+    const m = make();
+    const only = wordSession({ words: [wordSession().words[0]!], steps: [{ position: 0, wordId: LACONIC, kind: 'intro' }, { position: 1, wordId: LACONIC, kind: 'write_meaning', sense: 0, prompt: 'лаконичный', accepted: ['laconic'] }] });
+    await seed(m, {}, only);
+    await m.repo.markKnown(WORD_SESSION_ID, LACONIC);
+    expect((await m.repo.get(WORD_SESSION_ID))?.finish).toBeDefined();
+    const n = make(); await seed(n, {}, only);
+    await n.repo.seeIntro(WORD_SESSION_ID, 0);
+    expect((await n.repo.get(WORD_SESSION_ID))?.finish).toBeUndefined();
+  });
+  test('запись без записи на устройстве — отказ и хранилище недоступно', async () => {
+    const m = make(); await signedIn(m);
+    await expect(m.repo.next(WORD_SESSION_ID)).rejects.toThrow('word session write not saved');
+    expect(m.repo.storageStatus()).toBe('unavailable');
+    const n = make();
+    await expect(n.repo.next(WORD_SESSION_ID)).rejects.toThrow('word session write not saved');
+  });
+});
+
+describe('очередь', () => {
+  const queued = async (m: M) => {
+    const { owner, stored } = await seed(m, {
+      attempts: { '1/1': attemptResult({ position: 1, value: 'easy to see', verdict: 'wrong' }), '4/1': attemptResult({ position: 4, value: 'ephemeral', answeredAt: '2026-12-07T09:02:00Z' }) },
+      unsent: ['4/1', '1/1'], known: { [LACONIC]: '2026-12-07T09:00:30Z' }, unsentKnown: [LACONIC],
+    });
+    m.auto.mockRestore();
+    return { owner, stored };
+  };
+  test('попытки по порядку и отметки уходят одной пачкой и снимаются с очереди', async () => {
+    const m = make(); await queued(m);
+    await m.repo.sync();
+    expect(m.api.answers).toHaveBeenCalledExactlyOnceWith(WORD_SESSION_ID, {
+      answers: [{ position: 1, attempt: 1, value: 'easy to see', hinted: false, answeredAt: '2026-12-07T09:01:00Z' }, { position: 4, attempt: 1, value: 'ephemeral', hinted: false, answeredAt: '2026-12-07T09:02:00Z' }],
+      known: [{ wordId: LACONIC, markedAt: '2026-12-07T09:00:30Z' }],
+    });
+    expect(await m.repo.get(WORD_SESSION_ID)).toMatchObject({ unsent: [], unsentKnown: [] });
+    await m.repo.sync();
+    expect(m.api.answers).toHaveBeenCalledOnce();
+  });
+  test('без сети очередь остаётся и уходит позже; 401 — пауза до входа того же человека', async () => {
+    const m = make(); await queued(m);
+    m.api.answers.mockRejectedValueOnce(fail(0, 'network'));
+    await m.repo.sync();
+    expect(await m.repo.get(WORD_SESSION_ID)).toMatchObject({ unsent: ['4/1', '1/1'], unsentKnown: [LACONIC] });
+    m.api.answers.mockRejectedValueOnce(fail(401));
+    await m.repo.sync();
+    expect(m.training.activeOwner()).toBeUndefined();
+    await m.repo.sync();
+    expect(m.api.answers).toHaveBeenCalledTimes(2);
+    await m.training.signedIn('a'); await m.repo.sync();
+    expect(m.api.answers).toHaveBeenCalledTimes(3);
+    expect(await m.repo.get(WORD_SESSION_ID)).toMatchObject({ unsent: [], unsentKnown: [] });
+  });
+  test('постоянный отказ пачки — по одной: неверная запись уходит из очереди с отчётом, верные отправлены', async () => {
+    const m = make(); await queued(m);
+    m.api.answers.mockRejectedValueOnce(fail(400)).mockResolvedValueOnce(undefined).mockRejectedValueOnce(fail(400)).mockResolvedValueOnce(undefined);
+    await m.repo.sync();
+    expect(m.api.answers.mock.calls.map((c) => c[1])).toEqual([
+      expect.objectContaining({ known: [expect.anything()] }), { answers: [], known: [{ wordId: LACONIC, markedAt: '2026-12-07T09:00:30Z' }] },
+      { answers: [expect.objectContaining({ position: 1 })] }, { answers: [expect.objectContaining({ position: 4 })] }]);
+    expect(await m.repo.get(WORD_SESSION_ID)).toMatchObject({ unsent: [], unsentKnown: [] });
+    expect(m.report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'words sync rejected: 400' }));
+  });
+  test('постоянный отказ пачки, а отдельная запись ждёт — остальное откладывается до следующего круга', async () => {
+    const m = make(); await queued(m);
+    m.api.answers.mockRejectedValueOnce(fail(400)).mockRejectedValueOnce(fail(503));
+    await m.repo.sync();
+    expect(m.api.answers).toHaveBeenCalledTimes(2);
+    expect(await m.repo.get(WORD_SESSION_ID)).toMatchObject({ unsent: ['4/1', '1/1'], unsentKnown: [LACONIC] });
+  });
+  test('выход между записями пачки — дальше ничего не отправляется', async () => {
+    const m = make(); await queued(m);
+    m.api.answers.mockRejectedValueOnce(fail(400)).mockImplementationOnce(async () => { m.training.pause(); });
+    await m.repo.sync();
+    expect(m.api.answers).toHaveBeenCalledTimes(2);
+  });
+  test('временный отказ откладывает занятие, следующее уходит; сбой сервера — в отчёт', async () => {
+    const m = make(); await queued(m);
+    const other = { ...storedWordSession(wordSession({ id: '00000000-0000-4000-8000-00000000b002' }), NOW + 1), attempts: { '1/1': attemptResult() }, unsent: ['1/1'] };
+    await m.repo.store.put(m.training.reportOwner()!, other);
+    m.api.answers.mockRejectedValueOnce(fail(503));
+    await m.repo.sync();
+    expect(m.api.answers).toHaveBeenCalledTimes(2);
+    expect(m.api.answers.mock.calls[1]![0]).toBe('00000000-0000-4000-8000-00000000b002');
+    expect(m.report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'words sync API failed: 503' }));
+    m.api.answers.mockRejectedValueOnce(fail(503)).mockRejectedValueOnce(fail(429));
+    await m.repo.sync();
+    expect((await m.repo.get(WORD_SESSION_ID))?.unsent).toHaveLength(2);
+  });
+  test('конец уходит после ответов; итог сервера сохраняется; 409 после конца на другом устройстве — без потери итога', async () => {
+    const m = make(); await queued(m);
+    await m.repo.store.update(m.training.reportOwner()!, WORD_SESSION_ID, (s) => ({ ...s, finish: { finishedAt: '2026-12-07T09:04:00Z' } }));
+    m.api.answers.mockRejectedValue(fail(409, 'server', 'word_session_finished'));
+    await m.repo.sync();
+    expect(m.api.finish).toHaveBeenCalledExactlyOnceWith(WORD_SESSION_ID, { finishedAt: '2026-12-07T09:04:00Z' });
+    expect(await m.repo.get(WORD_SESSION_ID)).toMatchObject({ unsent: [], unsentKnown: [], finishSent: true, summary });
+    expect(m.report).toHaveBeenCalledTimes(3);
+    await m.repo.sync(); expect(m.api.finish).toHaveBeenCalledOnce();
+  });
+  test('постоянный отказ конца — конец снят с очереди без итога сервера', async () => {
+    const m = make(); await seed(m, { finish: { finishedAt: '2026-12-07T09:04:00Z' } }); m.auto.mockRestore();
+    m.api.finish.mockRejectedValueOnce(fail(404));
+    await m.repo.sync();
+    const s = (await m.repo.get(WORD_SESSION_ID))!;
+    expect(s.finishSent).toBe(true); expect(s.summary).toBeUndefined();
+  });
+  test('больше ста попыток — несколькими пачками, отметки — с первой', async () => {
+    const m = make();
+    const attempts = Object.fromEntries(Array.from({ length: 101 }, (_, i) => {
+      const position = i < 60 ? 1 : 4, attempt = i < 60 ? i + 1 : i - 59;
+      return [attemptKey(position, attempt), attemptResult({ position, attempt, value: position === 1 ? 'easy to see' : 'x', verdict: 'wrong' })];
+    }));
+    await seed(m, { attempts, unsent: Object.keys(attempts) }); m.auto.mockRestore();
+    await m.repo.sync();
+    expect(m.api.answers.mock.calls.map((c) => c[1].answers.length)).toEqual([100, 1]);
+    expect(m.api.answers.mock.calls[1]![1].known).toBeUndefined();
+  });
+  test('две вкладки под Web Lock не отправляют одно дважды', async () => {
+    const m = make(); await queued(m);
+    const next = make(m.name); await next.training.signedIn('a'); next.auto.mockRestore();
+    await Promise.all([m.repo.sync(), next.repo.sync()]);
+    expect(m.api.answers.mock.calls.length + next.api.answers.mock.calls.length).toBe(1);
+  });
+  test('запрос во время отправки ставит ещё один круг', async () => {
+    const m = make(); await queued(m);
+    let release = () => {};
+    m.api.answers.mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
+    const first = m.repo.sync();
+    await expect.poll(() => m.api.answers.mock.calls.length).toBe(1);
+    const second = m.repo.sync();
+    expect(second).toBe(first);
+    release(); await first;
+    await expect.poll(() => m.api.answers.mock.calls.length).toBeGreaterThanOrEqual(1);
+  });
+  test('без Web Locks отправка выключена с отчётом; без входа — ничего', async () => {
+    const m = make(undefined, null); await queued(m);
+    await m.repo.sync();
+    expect(m.api.answers).not.toHaveBeenCalled();
+    expect(m.report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'words sync unavailable: Web Locks missing' }));
+    const n = make(); n.auto.mockRestore(); await n.repo.sync();
+    expect(n.api.answers).not.toHaveBeenCalled();
+  });
+  test('выход во время отправки: ответ старого владельца не снимает очередь нового', async () => {
+    const m = make(); await queued(m);
+    m.api.answers.mockImplementationOnce(async () => { m.training.pause(); });
+    await m.repo.sync();
+    expect((await m.repo.store.get((await m.base.currentOwner())!, WORD_SESSION_ID))?.unsent).toHaveLength(2);
+  });
+  test('вход подтверждён — очередь уходит сама', async () => {
+    const m = make(); await queued(m);
+    const sync = vi.spyOn(m.repo, 'sync');
+    m.training.pause(); await m.training.signedIn('a');
+    expect(sync).toHaveBeenCalled();
+  });
+  test('другой аккаунт стирает занятия и сообщает только число потерянного', async () => {
+    const m = make(); await queued(m);
+    m.training.pause(); await m.training.signedIn('b');
+    expect(await m.repo.list()).toEqual([]);
+    expect(m.report).toHaveBeenCalledWith(expect.objectContaining({ message: 'words account changed: 3 unsent answers lost' }));
+    await m.training.signOut();
+    expect(await m.repo.list()).toEqual([]);
+  });
+});
+
+describe('с сервера', () => {
+  const remote = wordSession({ answers: [attemptResult({ position: 1, verdict: 'wrong', value: 'easy to see' }), attemptResult({ position: 3, value: 'лаконичный, немногословный' })],
+    known: [{ wordId: OBDURATE, markedAt: '2026-12-07T09:00:40Z' }] });
+  test('занятия нет на устройстве — берётся с сервера с попытками, отметками и пройденными знакомствами', async () => {
+    const m = make(); await signedIn(m);
+    m.api.get.mockResolvedValueOnce(remote);
+    const loaded = (await m.repo.load(WORD_SESSION_ID))!;
+    expect(loaded).toMatchObject({ unsent: [], unsentKnown: [], seen: [0, 2], known: { [OBDURATE]: '2026-12-07T09:00:40Z' }, touchedAtMillis: NOW, startedAtMillis: Date.parse(remote.startedAt) });
+    expect(Object.keys(loaded.attempts)).toEqual(['1/1', '3/1']);
+    expect(loaded.session.answers).toEqual([]);
+  });
+  test('чужое или удалённое — нет; без сети — своя ошибка; сбой сервера — ошибка с отчётом', async () => {
+    const m = make(); await signedIn(m);
+    m.api.get.mockRejectedValueOnce(fail(404));
+    expect(await m.repo.load(WORD_SESSION_ID)).toBeUndefined();
+    m.api.get.mockRejectedValueOnce(fail(0, 'network'));
+    await expect(m.repo.load(WORD_SESSION_ID)).rejects.toBeInstanceOf(WordSessionOfflineError);
+    m.api.get.mockRejectedValueOnce(fail(502));
+    await expect(m.repo.load(WORD_SESSION_ID)).rejects.toBeInstanceOf(ApiError);
+    expect(m.report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'words API failed: 502' }));
+    m.training.pause();
+    expect(await m.repo.load(WORD_SESSION_ID)).toBeUndefined();
+  });
+  test('владелец сменился, пока шёл запрос, — копия не сохраняется; сбой записи — хранилище недоступно', async () => {
+    const m = make(); await signedIn(m);
+    m.api.get.mockImplementationOnce(async () => { m.training.pause(); return remote; });
+    expect(await m.repo.load(WORD_SESSION_ID)).toBeUndefined();
+    await m.training.signedIn('a');
+    vi.spyOn(m.repo.store, 'add').mockRejectedValueOnce(new Error('private'));
+    expect(await m.repo.load(WORD_SESSION_ID)).toBeUndefined();
+    expect(m.repo.storageStatus()).toBe('unavailable');
+  });
+  test('сверка: попытки и отметки другого устройства добавляются, свои неотправленные остаются', async () => {
+    const m = make();
+    await seed(m, { attempts: { '4/1': attemptResult({ position: 4, value: 'ephemeral' }) }, unsent: ['4/1'], showing: entry(4) });
+    m.api.get.mockResolvedValueOnce(remote);
+    await m.repo.reconcile(WORD_SESSION_ID);
+    const s = (await m.repo.get(WORD_SESSION_ID))!;
+    expect(Object.keys(s.attempts).sort()).toEqual(['1/1', '3/1', '4/1']);
+    expect(s).toMatchObject({ unsent: ['4/1'], known: { [OBDURATE]: '2026-12-07T09:00:40Z' }, seen: [0, 2], showing: entry(4) });
+  });
+  test('сверка: ничего нового — без записи; закончено там — копия сервера; закончено здесь, нет записи, нет сети — ничего', async () => {
+    const m = make(); await seed(m);
+    const update = vi.spyOn(m.repo.store, 'update');
+    await m.repo.reconcile(WORD_SESSION_ID);
+    expect(update).toHaveBeenCalledOnce();
+    expect(await m.repo.get(WORD_SESSION_ID)).toEqual(storedWordSession(wordSession(), NOW));
+    m.api.get.mockResolvedValueOnce({ ...remote, finishedAt: '2026-12-07T09:03:00Z' });
+    await m.repo.reconcile(WORD_SESSION_ID);
+    expect(await m.repo.get(WORD_SESSION_ID)).toMatchObject({ finish: { finishedAt: '2026-12-07T09:03:00Z' }, finishSent: true, startedAtMillis: NOW });
+    m.api.get.mockClear();
+    await m.repo.reconcile(WORD_SESSION_ID);
+    await m.repo.reconcile('00000000-0000-4000-8000-00000000b009');
+    expect(m.api.get).not.toHaveBeenCalled();
+    const n = make(); await seed(n);
+    n.api.get.mockRejectedValueOnce(fail(0, 'network'));
+    await n.repo.reconcile(WORD_SESSION_ID);
+    n.api.get.mockRejectedValueOnce(fail(404));
+    await n.repo.reconcile(WORD_SESSION_ID);
+    expect(await n.repo.get(WORD_SESSION_ID)).toEqual(storedWordSession(wordSession(), NOW));
+  });
+  test('сверка: локальная копия закончилась, пока шёл запрос, — остаётся своей; сбой записи — хранилище недоступно', async () => {
+    const m = make(); const { owner } = await seed(m);
+    m.api.get.mockImplementationOnce(async () => {
+      await m.repo.store.update(owner, WORD_SESSION_ID, (s) => ({ ...s, finish: { finishedAt: '2026-12-07T09:04:00Z' } }));
+      return remote;
+    });
+    await m.repo.reconcile(WORD_SESSION_ID);
+    expect((await m.repo.get(WORD_SESSION_ID))?.attempts).toEqual({});
+    const n = make(); await seed(n);
+    n.api.get.mockResolvedValueOnce(remote);
+    vi.spyOn(n.repo.store, 'update').mockRejectedValueOnce(new Error('private'));
+    await n.repo.reconcile(WORD_SESSION_ID);
+    expect(n.repo.storageStatus()).toBe('unavailable');
+  });
+});
+
+describe('хранилище', () => {
+  test('уборка оставляет три законченных и одно незаконченное, неотправленное — всегда', async () => {
+    const m = make(); const owner = await signedIn(m);
+    const id = (i: number) => `00000000-0000-4000-8000-0000000c000${i}`;
+    for (let i = 1; i <= 5; i++) await m.repo.store.put(owner, { ...storedWordSession(wordSession({ id: id(i) }), NOW + i), finish: { finishedAt: '2026-12-07T09:04:00Z' }, finishSent: true });
+    for (let i = 6; i <= 8; i++) await m.repo.store.put(owner, storedWordSession(wordSession({ id: id(i) }), NOW + i));
+    await m.repo.store.put(owner, { ...storedWordSession(wordSession({ id: id(9) }), NOW - 1), attempts: { '1/1': attemptResult() }, unsent: ['1/1'] });
+    await m.repo.store.prune(owner);
+    expect((await m.repo.list()).map((s) => s.session.id).sort()).toEqual([id(3), id(4), id(5), id(8), id(9)]);
+    const write = vi.spyOn(m.base, 'write');
+    await m.repo.store.prune(owner);
+    expect(write).not.toHaveBeenCalled();
+  });
+  test('уборка перепроверяет в транзакции: запись, получившая ответ, остаётся', async () => {
+    const m = make(); const owner = await signedIn(m);
+    const older = storedWordSession(wordSession({ id: '00000000-0000-4000-8000-0000000c0001' }), NOW);
+    await m.repo.store.put(owner, older);
+    await m.repo.store.put(owner, storedWordSession(wordSession({ id: '00000000-0000-4000-8000-0000000c0002' }), NOW + 1));
+    const list = m.repo.store.list.bind(m.repo.store);
+    vi.spyOn(m.repo.store, 'list').mockImplementationOnce(async (o) => {
+      const all = await list(o);
+      await m.repo.store.update(owner, older.session.id, (s) => ({ ...s, attempts: { '1/1': attemptResult() }, unsent: ['1/1'] }));
+      return all;
+    });
+    await m.repo.store.prune(owner);
+    expect(await m.repo.list()).toHaveLength(2);
+  });
+  test('нечитаемая запись — в карантин с отчётом без содержимого; add не затирает существующее', async () => {
+    const m = make(); const owner = await signedIn(m);
+    const db = await openDB(m.name); await db.put('wordSessions', { secret: 'private' }, `a/${WORD_SESSION_ID}`); await db.put('wordSessions', 'private', 'a/other'); db.close();
+    expect(await m.repo.get(WORD_SESSION_ID)).toBeUndefined();
+    expect(await m.repo.list()).toEqual([]);
+    expect(m.report).toHaveBeenCalledTimes(2);
+    expect(m.report).toHaveBeenCalledWith(expect.objectContaining({ message: 'word session record unreadable' }));
+    const inspected = await openDB(m.name);
+    try { expect(await inspected.get('quarantine', `words/a/${WORD_SESSION_ID}`)).toEqual({ secret: 'private' }); } finally { inspected.close(); }
+    const first = storedWordSession(wordSession(), NOW);
+    expect(await m.repo.store.add(owner, first)).toEqual(first);
+    expect(await m.repo.store.add(owner, { ...first, touchedAtMillis: NOW + 1 })).toEqual(first);
+  });
+  test('чужой владелец не читает и не пишет', async () => {
+    const m = make(); const owner = await signedIn(m);
+    await m.repo.store.put(owner, storedWordSession(wordSession(), NOW));
+    m.training.pause(); await m.training.signedIn('b');
+    expect(await m.repo.store.get(owner, WORD_SESSION_ID)).toBeUndefined();
+    expect(await m.repo.store.list(owner)).toEqual([]);
+    expect(await m.repo.store.put(owner, storedWordSession(wordSession(), NOW))).toBe(false);
+    expect(await m.repo.store.add(owner, storedWordSession(wordSession(), NOW))).toBeUndefined();
+    expect(await m.repo.store.update(owner, WORD_SESSION_ID, (s) => s)).toBe(false);
+  });
+  test('изменение соседней вкладки приходит событием', async () => {
+    const m = make(); const owner = await signedIn(m);
+    const next = make(m.name);
+    const heard = vi.fn(); next.base.subscribe(heard);
+    await m.repo.store.put(owner, storedWordSession(wordSession(), NOW));
+    await expect.poll(() => heard.mock.calls.some(([change]) => change.kind === 'words' && change.remote)).toBe(true);
+  });
+});
