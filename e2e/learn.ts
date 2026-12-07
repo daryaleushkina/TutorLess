@@ -287,6 +287,6 @@ export async function learnSummaryScreen(page: Page, inspect: (name: string) => 
   await page.getByRole('button', { name: 'Проверить', exact: true }).click();
   await page.getByRole('button', { name: 'К итогу', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: /^\+1\s*слово\sв\sкопилке$/ })).toBeVisible();
-  await expect(page.getByText('За\u00a07\u00a0минут, каждое\u00a0— с\u00a0первого верного ответа')).toBeVisible();
+  await expect(page.getByText('За\u00a07\u00a0минут, с\u00a0первого верного ответа')).toBeVisible();
   await inspect('learn-summary');
 }

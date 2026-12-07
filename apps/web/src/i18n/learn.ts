@@ -27,7 +27,7 @@ export interface LearnDict {
   rewrite: string; rewriteMismatch: string;
   phrase: string; phraseTiles: string; removeTile: (tile: string) => string; phraseEmpty: string;
   learnedUnit: Plural; nothingLearned: string; nothingLearnedNote: string;
-  duration: (minutes: number) => string; firstTry: string;
+  duration: (minutes: number) => string; firstTry: (learned: number) => string;
   again: string; alreadyKnown: string; more: string; done: string; moreFailed: string;
   learn: string; learnAdded: string; learnFailed: string; learnOffline: string; markedKnown: string;
 }
@@ -80,7 +80,7 @@ export const learnRu: LearnDict = {
   phrase: 'Ваш перевод', phraseTiles: 'Слова', removeTile: (tile) => `Убрать «${tile}»`, phraseEmpty: 'Нажимайте слова по\u00a0порядку',
   learnedUnit: ru({ one: 'слово в\u00a0копилке', few: 'слова в\u00a0копилке', many: 'слов в\u00a0копилке', other: 'слова в\u00a0копилке' }),
   nothingLearned: 'Занятие пройдено', nothingLearnedNote: 'Слова с\u00a0ошибками вернутся в\u00a0следующих занятиях.',
-  duration: (minutes) => minutes < 1 ? 'Меньше чем за\u00a0минуту' : `За\u00a0${minutesRu(minutes)}`, firstTry: 'каждое\u00a0— с\u00a0первого верного ответа',
+  duration: (minutes) => minutes < 1 ? 'Меньше чем за\u00a0минуту' : `За\u00a0${minutesRu(minutes)}`, firstTry: (learned) => learned === 1 ? 'с\u00a0первого верного ответа' : 'каждое\u00a0— с\u00a0первого верного ответа',
   again: 'Вернутся в\u00a0следующих занятиях', alreadyKnown: 'Уже знали', more: 'Ещё занятие', done: 'Готово',
   moreFailed: 'Не получилось начать новое занятие. Попробуйте ещё раз.',
   learn: 'Учить', learnAdded: 'Добавили\u00a0— слово придёт в\u00a0следующем занятии.', learnFailed: 'Не получилось добавить слово. Попробуйте ещё раз.',
@@ -132,7 +132,7 @@ export const learnEn: LearnDict = {
   phrase: 'Your translation', phraseTiles: 'Words', removeTile: (tile) => `Remove “${tile}”`, phraseEmpty: 'Tap the words in order',
   learnedUnit: en('word banked', 'words banked'),
   nothingLearned: 'Session complete', nothingLearnedNote: 'Words you missed will come back in the next sessions.',
-  duration: (minutes) => minutes < 1 ? 'In under a minute' : `In ${minutes}\u00a0${minutes === 1 ? 'minute' : 'minutes'}`, firstTry: 'each right on the first try',
+  duration: (minutes) => minutes < 1 ? 'In under a minute' : `In ${minutes}\u00a0${minutes === 1 ? 'minute' : 'minutes'}`, firstTry: (learned) => learned === 1 ? 'right on the first try' : 'each right on the first try',
   again: 'Coming back in the next sessions', alreadyKnown: 'Already knew', more: 'Another session', done: 'Done',
   moreFailed: 'Couldn’t start a new session. Please try again.',
   learn: 'Learn', learnAdded: 'Added\u00a0— the word will come in your next session.', learnFailed: 'Couldn’t add the word. Please try again.',

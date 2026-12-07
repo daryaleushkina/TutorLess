@@ -240,7 +240,7 @@ describe('занятие', () => {
     await screen.getByRole('button', { name: 'К итогу' }).click();
     // Итог W17.
     await expect.element(screen.getByRole('heading', { level: 1, name: '+1 слово в\u00a0копилке' })).toBeVisible();
-    await expect.element(screen.getByText('За\u00a07\u00a0минут, каждое\u00a0— с\u00a0первого верного ответа')).toBeVisible();
+    await expect.element(screen.getByText('За\u00a07\u00a0минут, с\u00a0первого верного ответа')).toBeVisible();
     await expect.element(screen.getByRole('heading', { name: 'Вернутся в\u00a0следующих занятиях' })).toBeVisible();
     await expect.element(screen.getByRole('heading', { name: 'Уже знали' })).toBeVisible();
     await expect.poll(() => requests.some((r) => new URL(r.url).pathname === `/api/words/sessions/${WORD_SESSION_ID}/finish`)).toBe(true);

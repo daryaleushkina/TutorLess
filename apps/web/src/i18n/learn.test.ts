@@ -19,6 +19,11 @@ it('время занятия: меньше минуты и минуты по ф
   expect(learnEn.duration(0)).toBe('In under a minute');
   expect(learnEn.duration(1)).toBe('In 1\u00a0minute');
   expect(learnEn.duration(7)).toBe('In 7\u00a0minutes');
+  // «Каждое» — только когда слов в копилке больше одного.
+  expect(learnRu.firstTry(1)).toBe('с\u00a0первого верного ответа');
+  expect(learnRu.firstTry(3)).toBe('каждое\u00a0— с\u00a0первого верного ответа');
+  expect(learnEn.firstTry(1)).toBe('right on the first try');
+  expect(learnEn.firstTry(2)).toBe('each right on the first try');
 });
 
 it('подписи для диктора: собрано и сравнение по буквам', () => {

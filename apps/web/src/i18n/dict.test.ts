@@ -108,7 +108,7 @@ describe('все строки-функции отвечают текстом н�
     'learn.todayDue': t.learn.todayDue(12), 'learn.wordsUnit': t.learn.wordsUnit(10), 'learn.composition': t.learn.composition(5, 5),
     'learn.startWith': t.learn.startWith('10'), 'learn.progress': t.learn.progress(3, 12), 'learn.collected': t.learn.collected('lac', 4),
     'learn.removeLetter': t.learn.removeLetter('l'), 'learn.diff': t.learn.diff('ubiquitous', 't', 'o'), 'learn.removeTile': t.learn.removeTile('Его'),
-    'learn.learnedUnit': t.learn.learnedUnit(5), 'learn.duration': t.learn.duration(7),
+    'learn.learnedUnit': t.learn.learnedUnit(5), 'learn.duration': t.learn.duration(7), 'learn.firstTry': t.learn.firstTry(2),
   });
   for (const locale of ['ru', 'en'] as const) it(locale, () => {
     const out = samples(dictionaries[locale]);

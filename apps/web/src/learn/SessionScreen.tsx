@@ -155,7 +155,7 @@ function Summary({ session }: { session: StoredWordSession }) {
         {learned.length > 0
           ? <h1 ref={heading} tabIndex={-1}><b>+{learned.length}</b><span>{t.learn.learnedUnit(learned.length)}</span></h1>
           : <h1 ref={heading} tabIndex={-1}>{t.learn.nothingLearned}</h1>}
-        <p>{learned.length > 0 ? `${t.learn.duration(minutes)}, ${t.learn.firstTry}` : again.length > 0 ? t.learn.nothingLearnedNote : t.learn.duration(minutes)}</p>
+        <p>{learned.length > 0 ? `${t.learn.duration(minutes)}, ${t.learn.firstTry(learned.length)}` : again.length > 0 ? t.learn.nothingLearnedNote : t.learn.duration(minutes)}</p>
       </section>
       {list(undefined, learned)}
       {list(t.learn.again, again)}
