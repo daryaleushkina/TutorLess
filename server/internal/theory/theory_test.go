@@ -181,6 +181,27 @@ func TestParseRejects(t *testing.T) {
 			}
 			setBlocks(m, 0, list)
 		}, "at most 40 blocks"},
+		{"21 table rows", func(m func(...any) map[string]any) {
+			b := m(block(0, 3)...)
+			row := b["rows"].([]any)[0]
+			list := []any{}
+			for range 21 {
+				list = append(list, row)
+			}
+			b["rows"] = list
+		}, "1..20 rows"},
+		{"text over 4000", func(m func(...any) map[string]any) {
+			m(append(block(0, 0), "text")...)["ru"] = strings.Repeat("а", 4001)
+		}, "text ru must be 1..4000 characters"},
+		{"example prompt over 4000", func(m func(...any) map[string]any) {
+			m(block(0, 4)...)["prompt"] = strings.Repeat("a", 4001)
+		}, "prompt must be 1..4000 characters"},
+		{"check with a figure", func(m func(...any) map[string]any) {
+			m(append(check(1, 6), "body")...)["figure"] = map[string]any{
+				"id": "f", "kind": "bar", "title": "T", "xLabel": "", "yLabel": "", "unit": "", "categories": []any{"a"},
+				"series": []any{map[string]any{"id": "s", "label": "S", "values": []any{1}}}, "description": "D",
+			}
+		}, "no passage or figure"},
 		{"empty example", func(m func(...any) map[string]any) { m(block(0, 4)...)["prompt"] = " " }, "prompt must be"},
 		{"broken formula in a prompt", func(m func(...any) map[string]any) { m(block(1, 4)...)["prompt"] = `Find \(\frac{1}{\).` }, "prompt: invalid formula"},
 		{"stray formula end", func(m func(...any) map[string]any) { m(append(block(1, 0), "text")...)["en"] = `x\) is odd` }, "text en: invalid formula"},

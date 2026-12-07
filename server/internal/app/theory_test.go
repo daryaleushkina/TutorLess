@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -115,6 +116,16 @@ func TestTheoryArticle(t *testing.T) {
 		t.Fatalf("legacy client: %d %s", legacy.status, legacy.raw)
 	}
 
+	// Клиент без ввода числа и сравнения величин: из раздела ушли обе проверки, статья всё равно приходит.
+	onlyTC := e.do(t, call{method: "GET", path: "/api/theory/geometry", bearer: token, header: map[string]string{"X-Training-Capabilities": "text_completion"}})
+	var onlyKinds []string
+	for _, b := range list(list(onlyTC.body["sections"])[0]["blocks"]) {
+		onlyKinds = append(onlyKinds, fmt.Sprint(b["kind"]))
+	}
+	if onlyTC.status != http.StatusOK || fmt.Sprint(onlyKinds) != "[text steps traps diagram example example]" {
+		t.Fatalf("all checks filtered: %d %v", onlyTC.status, onlyKinds)
+	}
+
 	// Таблица — строки с ячейками.
 	contrast := e.do(t, call{method: "GET", path: "/api/theory/contrast-signals", bearer: token})
 	table := list(list(contrast.body["sections"])[0]["blocks"])[3]
@@ -216,6 +227,21 @@ func TestTheoryLinks(t *testing.T) {
 		}
 	}
 
+	// Снятая статья ссылки не даёт: ни в сессии, ни в итоге (его повтор считается заново).
+	e.exec(t, "UPDATE theory_articles SET status = 'retired' WHERE topic_id = 'contrast-signals'")
+	retired := e.do(t, call{method: "GET", path: "/api/trainings/" + sessionID, bearer: token})
+	for _, it := range items(t, retired.body) {
+		if q := question(t, it); q["hasTheory"] != false {
+			t.Fatalf("retired theory link in the session: %v", q)
+		}
+	}
+	again := e.finish(t, token, sessionID, now, false)
+	for _, topic := range list(again.body["review"]) {
+		if again.status != http.StatusOK || topic["hasTheory"] != false {
+			t.Fatalf("retired theory link in the review: %d %s", again.status, again.raw)
+		}
+	}
+
 	// Черновик статьи ссылки не даёт; одобрили — признак виден сразу, и в уже начатой сессии.
 	quant := e.start(t, token, map[string]any{"exam": "gre", "section": "quant", "questionTypes": []string{"quantitative_comparison"}, "topicIds": []string{"geometry"}, "count": 1, "mode": "practice"})
 	if q := question(t, items(t, quant)[0]); q["topicId"] != "geometry" || q["hasTheory"] != false {
@@ -223,8 +249,67 @@ func TestTheoryLinks(t *testing.T) {
 	}
 	e.exec(t, "UPDATE theory_articles SET status = 'approved'")
 	quantID, _ := quant["id"].(string)
-	again := e.do(t, call{method: "GET", path: "/api/trainings/" + quantID, bearer: token})
-	if q := question(t, items(t, again.body)[0]); again.status != http.StatusOK || q["hasTheory"] != true {
-		t.Fatalf("approved theory link: %d %s", again.status, again.raw)
+	approved := e.do(t, call{method: "GET", path: "/api/trainings/" + quantID, bearer: token})
+	if q := question(t, items(t, approved.body)[0]); approved.status != http.StatusOK || q["hasTheory"] != true {
+		t.Fatalf("approved theory link: %d %s", approved.status, approved.raw)
+	}
+}
+
+// Мини-проверка Reading в теме Verbal — multiple_choice без passage: короткий отрывок прямо в prompt (FORMAT.md).
+// Импорт её принимает, API отдаёт как задание раздела Verbal с переводами строк в prompt.
+func TestTheoryReadingCheck(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	e.seed(t)
+	var file map[string]any
+	if err := json.Unmarshal(theory.Sample, &file); err != nil {
+		t.Fatal(err)
+	}
+	const prompt = "The town library extended its Saturday hours in May. Loans rose in June, when a new school term also began.\n\n" +
+		"Which of the following, if true, most weakens the claim that the longer hours caused the rise in loans?"
+	why := func(id, ru, en string) map[string]any {
+		return map[string]any{"optionId": id, "text": map[string]any{"ru": ru, "en": en}}
+	}
+	reading := map[string]any{"kind": "check", "question": map[string]any{
+		"id": "7e000000-0000-4000-8000-000000000004", "type": "multiple_choice",
+		"body": map[string]any{"prompt": prompt, "selectCount": 1, "groups": []any{map[string]any{"options": []any{
+			map[string]any{"id": "A", "text": "Loans also rose on weekdays."},
+			map[string]any{"id": "B", "text": "Most of the new loans were textbooks for the new term."},
+			map[string]any{"id": "C", "text": "The library is popular in town."},
+			map[string]any{"id": "D", "text": "Saturday visits rose in May."},
+			map[string]any{"id": "E", "text": "The library plans longer hours on Sundays."},
+		}}}},
+		"answer": []any{"B"},
+		"explanation": map[string]any{
+			"solution": map[string]any{"ru": "Учебники к новому семестру — другая причина роста.", "en": "Textbooks for the new term are another cause of the rise."},
+			"options": []any{
+				why("A", "Рост и в будни не отделяет причину.", "A rise on weekdays does not separate the causes."),
+				why("C", "Популярность не говорит о причине роста.", "Popularity says nothing about the cause."),
+				why("D", "Это скорее поддерживает довод.", "This rather supports the claim."),
+				why("E", "Планы на будущее не влияют на июнь.", "Future plans do not affect June."),
+			},
+		},
+	}}
+	articles := file["articles"].([]any)
+	section := articles[0].(map[string]any)["sections"].([]any)[0].(map[string]any)
+	section["blocks"] = append(section["blocks"].([]any), reading)
+	data, err := json.Marshal(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := theory.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := theory.Apply(context.Background(), e.pool, f, "approved"); err != nil {
+		t.Fatal(err)
+	}
+	token, _ := e.devSignIn(t, "theory-reading", "")
+	r := e.do(t, call{method: "GET", path: "/api/theory/contrast-signals", bearer: token})
+	blocks := list(list(r.body["sections"])[0]["blocks"])
+	q := obj(blocks[len(blocks)-1]["question"])
+	if r.status != http.StatusOK || q["questionType"] != "multiple_choice" || q["section"] != "verbal" || q["prompt"] != prompt ||
+		q["passage"] != nil || fmt.Sprint(strs(q["answer"])) != "[B]" || len(list(obj(q["explanation"])["options"])) != 4 {
+		t.Fatalf("reading check: %d %v", r.status, q)
 	}
 }
