@@ -64,7 +64,12 @@ export default defineConfig<TgOptions>({
   timeout: 60_000,
   expect: {
     timeout: process.env.CI ? 15_000 : 8_000,
-    toHaveScreenshot: { animations: 'disabled', caret: 'hide', maxDiffPixelRatio: 0.002, scale: 'css' },
+    // Ни одного лишнего пикселя: прежние 0,2 % площади (518–690 px на телефоне) пропускали изменённую подпись (#53), а
+    // самое мелкое настоящее изменение в наборе — 11 px (таймер 4:33 → 4:30); «,» вместо «.» даёт ещё меньше.
+    // Сглаживание гасит порог цвета пикселя по умолчанию (0,2). Замер 07.12.2026: 2032 сравнения на Маке против свежих
+    // эталонов — 0 px расхождений (кроме гонки теста, она исправлена), браузеры linux/amd64 (как на раннере GitHub,
+    // запущенные на Маке) против эталонов с arm64 — тоже 0 px.
+    toHaveScreenshot: { animations: 'disabled', caret: 'hide', maxDiffPixels: 0, scale: 'css' },
   },
   reporter: process.env.CI ? [['list'], ['html', { open: 'never', outputFolder: slot.reportDir }]] : [['list']],
   snapshotPathTemplate: '{testDir}/__screens__/{projectName}/{arg}{ext}',
