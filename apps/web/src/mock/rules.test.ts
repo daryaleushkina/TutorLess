@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { activePart, answer, examQuestion, finishedPart, items, mockAttempt, pendingPart, review } from '../test/mock';
 import { absorb, answerKey, storedMock } from './model';
-import { answered, attemptStage, clock, countWords, examQuestion as asQuestion, hasPending, measureOf, mistakes, remainingSeconds, serverTime } from './rules';
+import { adoptAnswers, answered, attemptStage, clock, countWords, examQuestion as asQuestion, hasPending, measureOf, mistakes, remainingSeconds, serverTime } from './rules';
 
 describe('таймер по часам сервера', () => {
   it('остаток — от дедлайна с поправкой, не больше лимита и не меньше нуля', () => {
@@ -98,6 +98,23 @@ describe('ответ сервера поверх копии устройства
     expect(absorb(typed, server, at).essay?.body).toBe('local text');
     expect(absorb({ ...typed, essay: { ...typed.essay, unsent: false } }, server, at).essay?.body).toBe('server text');
     expect(absorb(storedMock(mockAttempt(), at), mockAttempt(), at).essay).toBeUndefined();
+  });
+  it('ответы экрана после новой копии: чужой и снятый — берутся, своя незаписанная правка — остаётся', () => {
+    const time = (second: number) => `2026-12-07T10:00:${String(second).padStart(2, '0')}.000Z`;
+    const old = answer(0, { answeredAt: time(1) });
+    const other = answer(0, { optionIds: ['C'], answeredAt: time(5) });
+    const mine = answer(1, { optionIds: ['B'], answeredAt: time(3) });
+    const landed = { ...mine, elapsedMs: 40_000 };
+    const kept = answer(3, { answeredAt: time(4) });
+    const shown = { 0: old, 1: mine, 2: answer(2, { answeredAt: time(2) }), 3: kept };
+    const before = { 0: old, 2: answer(2, { answeredAt: time(2) }), 3: answer(3, { answeredAt: time(0) }) };
+    const after = { 0: other, 1: landed, 3: answer(3, { optionIds: ['C'], answeredAt: time(6) }), 4: answer(4, { answeredAt: time(7) }) };
+    const result = adoptAnswers(shown, before, after);
+    // 0 — ответ другого устройства; 1 — своя правка легла в копию (с полным временем); 2 — сервер его снял;
+    // 3 — своя правка ещё не в копии, чужой ответ её не затирает; 4 — новый ответ другого устройства.
+    expect(result.answers).toEqual({ 0: other, 1: landed, 3: kept, 4: after[4] });
+    expect(result.replaced).toEqual([0, 2, 4]);
+    expect(adoptAnswers({ 5: mine }, {}, {})).toEqual({ answers: { 5: mine }, replaced: [] });
   });
   it('поправка часов — serverNow минус момент получения', () => {
     const attempt = mockAttempt({ serverNow: '2026-12-07T10:00:10.000Z' });

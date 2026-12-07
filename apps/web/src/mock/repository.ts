@@ -42,6 +42,23 @@ const MOCK_API: MockApi = {
 };
 
 type Outcome = 'done' | 'later' | 'stop' | 'split';
+/** Сколько всего человек провёл на вопросе, когда уходит с него. */
+interface Spent { position: number; ms: number }
+
+/**
+ * Время на вопросе — в копию, и ответ на него получает всё это время, а не время до клика. Иначе «ответил быстро,
+ * подумал, нажал Next» даёт серверу слишком короткое время, и честная попытка с медианой меньше 15 с выходит небрежной
+ * (балл скрыт). Ответ снова в очереди с тем же answeredAt: сервер хранит самый поздний, равный принимает. Ответ
+ * закрытой части не трогается: после конца времени сервер их не примет.
+ */
+function spend(m: StoredMock, part: MockPartName, { position, ms }: Spent): StoredMock {
+  const key = answerKey(part, position);
+  const given = m.answers[key];
+  const elapsed = { ...m.elapsed, [key]: ms };
+  const open = !m.finishes[part] && m.attempt.parts.find((p) => p.part === part)?.status === 'active';
+  if (!given || !open || ms <= given.elapsedMs) return { ...m, elapsed };
+  return { ...m, elapsed, answers: { ...m.answers, [key]: { ...given, elapsedMs: ms } }, unsent: [...new Set([...m.unsent, key])] };
+}
 
 /**
  * Пробник на устройстве и его очередь. Порядок отправки — как на экзамене: ответы части → её текст эссе → её конец →
@@ -170,15 +187,12 @@ export class MockRepository {
    */
   async load(id: string, refresh = false): Promise<StoredMock | undefined> {
     const { owner, generation } = await this.ready();
-    let local = await this.get(id);
+    const local = await this.get(id);
     if (local && !refresh) return local;
-    if (local && hasPending(local)) {
-      // Сначала очередь, потом сверка: чтение после дедлайна закрывает часть на сервере, и ответы, данные без сети,
-      // пришли бы уже к закрытой части. Очередь не ушла (нет сети) — остаётся своя копия.
-      await this.sync();
-      local = await this.get(id) ?? local;
-      if (hasPending(local)) return local;
-    }
+    // С неотправленным сверки нет: чтение после дедлайна закрывает часть на сервере, и ответы, данные без сети,
+    // пришли бы уже к закрытой части. Очередь доставляет refresh под замком очереди, — не load: его зовёт и сам круг
+    // отправки, и ожидание sync() отсюда ждало бы этот же круг вечно.
+    if (local && hasPending(local)) return local;
     let attempt: MockAttempt;
     try { attempt = await this.api.get(id); }
     catch (error) {
@@ -189,6 +203,20 @@ export class MockRepository {
       throw error;
     }
     return this.isCurrent(owner, generation) ? await this.save(owner, attempt, this.now()) : local;
+  }
+
+  /**
+   * Сверка при открытии — под тем же Web Lock, что и круг отправки: сначала очередь, потом чтение и запись в копию.
+   * Вне замка подтверждение ответа могло прийти раньше ответа на чтение, а снимок сервера — быть сделан до этого
+   * ответа: копия заменила бы подтверждённый ответ старым, и следующее действие перезаписало бы им выбор на сервере.
+   * Под замком новый ответ во время чтения ещё в очереди — снимок его не трогает, а отправка идёт после.
+   * Изнутри круга не звать: Web Lock не входит повторно, круг ждал бы сам себя.
+   */
+  async refresh(id: string): Promise<StoredMock | undefined> {
+    await this.ready();
+    // Без Web Locks очередь не отправляется (как в sync), но чтение допустимо: с неотправленным load его не делает.
+    if (!this.locks) { this.report(new Error('mock sync unavailable: Web Locks missing')); return await this.load(id, true); }
+    return await this.locks.request(MOCK_SYNC_LOCK, async () => { await this.syncOnce(); return await this.load(id, true); });
   }
 
   /** required — действие человека: несохранённое — ошибка на экране; служебная запись (позиция) — молча. */
@@ -211,10 +239,15 @@ export class MockRepository {
     this.requestSync();
   }
 
-  /** Переход к вопросу: запоминаем открытый вопрос и время, проведённое на прежнем. */
-  async move(id: string, part: MockPartName, position: number, spent?: { position: number; ms: number }): Promise<void> {
-    await this.edit(id, (m) => ({ ...m, positions: { ...m.positions, [part]: position },
-      ...(spent && { elapsed: { ...m.elapsed, [answerKey(part, spent.position)]: spent.ms } }) }), false);
+  /** Переход к вопросу: запоминаем открытый вопрос и время, проведённое на прежнем (и в его ответе). */
+  async move(id: string, part: MockPartName, position: number, spent?: Spent): Promise<void> {
+    let requeued = false;
+    await this.edit(id, (m) => {
+      const next = spent ? spend(m, part, spent) : m;
+      requeued = next.unsent !== m.unsent;
+      return { ...next, positions: { ...next.positions, [part]: position } };
+    }, false);
+    if (requeued) this.requestSync();
   }
 
   /** Текст эссе — на устройство сразу, на сервер очередью (экран просит отправку с паузой ~2 с и при уходе). */
@@ -223,14 +256,18 @@ export class MockRepository {
       : { ...m, essay: { body, savedAt: serverTime(this.now(), m.offsetMs), unsent: true } });
   }
 
-  /** Конец части на устройстве: по таймеру — на дедлайне по часам сервера, иначе — сейчас. */
-  async finish(id: string, part: MockPartName, timedOut: boolean): Promise<void> {
+  /**
+   * Конец части на устройстве: по таймеру — на дедлайне по часам сервера, иначе — сейчас. spent — время на открытом
+   * вопросе: он тоже покинут, и его ответ уходит с полным временем раньше конца части.
+   */
+  async finish(id: string, part: MockPartName, timedOut: boolean, spent?: Spent): Promise<void> {
     const now = this.now();
     await this.edit(id, (m) => {
       const target = m.attempt.parts.find((p) => p.part === part);
       if (m.finishes[part] || target?.status !== 'active') return m;
       const expired = timedOut || remainingSeconds(target, m.offsetMs, now) === 0;
-      return { ...m, finishes: { ...m.finishes, [part]: { finishedAt: expired ? target.deadline! : serverTime(now, m.offsetMs), timedOut: expired, sent: false } } };
+      const next = spent ? spend(m, part, spent) : m;
+      return { ...next, finishes: { ...next.finishes, [part]: { finishedAt: expired ? target.deadline! : serverTime(now, m.offsetMs), timedOut: expired, sent: false } } };
     });
     this.requestSync();
   }
@@ -334,7 +371,8 @@ export class MockRepository {
         if (outcome !== 'done') return outcome;
       }
     }
-    // Сервер отклонил что-то из очереди: его состояние другое (часть закрыта, попытка закончена) — берём его.
+    // Сервер отклонил что-то из очереди: его состояние другое (часть закрыта, попытка закончена) — берём его. Если в
+    // очереди уже новое (ответ изменили во время отправки), load оставит свою копию: сначала дойдёт очередь.
     if (dropped) await this.load(id, true).catch(() => undefined);
     return 'done';
   }

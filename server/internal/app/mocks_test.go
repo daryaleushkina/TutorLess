@@ -534,3 +534,41 @@ func TestMockNeedsFollowTheScope(t *testing.T) {
 		}
 	}
 }
+
+// Черновой импорт не меняет опубликованную форму: новая раскладка или тема — только approved после проверки.
+func TestMockDraftImportKeepsPublishedForm(t *testing.T) {
+	t.Parallel()
+	e, _, form := newMockEnv(t)
+	ctx := context.Background()
+	if _, err := mockform.Apply(ctx, e.pool, form, "draft"); err != nil {
+		t.Fatalf("draft import without changes: %v", err)
+	}
+	changed := form
+	changed.Layout.Verbal.Easy = slices.Clone(form.Layout.Verbal.Easy)
+	changed.Layout.Verbal.Easy[0], changed.Layout.Verbal.Easy[1] = form.Layout.Verbal.Easy[1], form.Layout.Verbal.Easy[0]
+	if _, err := mockform.Apply(ctx, e.pool, changed, "draft"); err == nil || !strings.Contains(err.Error(), "--status approved after review on stage") {
+		t.Fatalf("draft import of a changed layout: %v", err)
+	}
+	essay := form
+	essay.Layout.Essay.Claim = "A different claim."
+	if _, err := mockform.Apply(ctx, e.pool, essay, "draft"); err == nil {
+		t.Fatal("draft import changed the essay of a published form")
+	}
+	if _, err := mockform.Apply(ctx, e.pool, changed, "approved"); err != nil {
+		t.Fatalf("approved import of a changed layout: %v", err)
+	}
+}
+
+// Клиент, который не покажет вопросы запускаемой части, получает отказ, а часть не стартует.
+func TestMockStartPartChecksTheClient(t *testing.T) {
+	t.Parallel()
+	e, _, _ := newMockEnv(t)
+	token, _ := e.devSignIn(t, "fewer-caps", "")
+	id := e.startMock(t, token, "quant")["id"].(string)
+	noFigures := map[string]string{"X-Training-Capabilities": "text_completion,sentence_equivalence,quantitative_comparison,multiple_choice,multiple_choice_multi,numeric_entry,select_in_passage,passage"}
+	r := e.do(t, call{method: "POST", path: "/api/mocks/attempts/" + id + "/parts/quant1/start", bearer: token, header: noFigures})
+	wantError(t, r, http.StatusConflict, "unsupported_training")
+	if q1 := partOf(t, e.mockCall(t, token, "GET", "/api/mocks/attempts/"+id, nil).body, "quant1"); q1["status"] != "pending" || q1["deadline"] != nil {
+		t.Fatalf("quant1 after a refused start = %v", q1)
+	}
+}

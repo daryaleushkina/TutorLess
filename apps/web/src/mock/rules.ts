@@ -41,6 +41,26 @@ export function attemptStage(stored: StoredMock, nowMillis: number): AttemptStag
 /** Есть ли то, что сервер ещё не получил: ответы, текст эссе, конец части. */
 export const hasPending = (stored: StoredMock) => stored.unsent.length > 0 || Boolean(stored.essay?.unsent) || Object.values(stored.finishes).some((finish) => !finish.sent);
 
+/**
+ * Ответы экрана секции после обновления копии на устройстве (сверка с сервером, другая вкладка); ключ — позиция.
+ * Версия ответа — answeredAt: каждая правка получает новый. Экран показывал ответ прежней копии (before) — берётся ответ
+ * новой (after): выбор с другого устройства, снятый сервером. Своя правка, которой в прежней копии не было, остаётся,
+ * пока не ляжет в копию: число ещё набирается, запись в пути или не удалась — иначе она пропала бы с экрана.
+ * replaced — позиции, где экран теперь показывает другой ответ (набор числа там больше не нужен).
+ */
+export function adoptAnswers(shown: Record<number, MockGivenAnswer>, before: Record<number, MockGivenAnswer>, after: Record<number, MockGivenAnswer>) {
+  const answers = { ...shown };
+  const replaced: number[] = [];
+  for (const position of new Set([...Object.keys(before), ...Object.keys(after)].map(Number))) {
+    const mine = shown[position]?.answeredAt;
+    const next = after[position];
+    if (mine !== before[position]?.answeredAt && mine !== next?.answeredAt) continue;
+    if (next?.answeredAt !== mine) replaced.push(position);
+    if (next) answers[position] = next; else delete answers[position];
+  }
+  return { answers, replaced };
+}
+
 /** Задание пробника в виде задания тренировки: рендереры общие, ключ и разбор — только у закрытой секции. */
 export function examQuestion(item: MockItem): Question {
   const { review } = item;

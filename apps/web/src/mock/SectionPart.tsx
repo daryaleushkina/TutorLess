@@ -22,7 +22,7 @@ import { ExamBar, LeaveSheet } from './ExamBar';
 import { EXAM_TEXT } from './examText';
 import { answerKey, type StoredMock } from './model';
 import { mockRepository } from './repository';
-import { answered, examQuestion, givenAnswer, measureOf, PART_NAMES, remainingSeconds, serverTime } from './rules';
+import { adoptAnswers, answered, examQuestion, givenAnswer, measureOf, PART_NAMES, remainingSeconds, serverTime } from './rules';
 import styles from './Mock.module.css';
 
 // Набор числа записывается после паузы, выбор варианта — сразу: WebView Telegram может закрыться без pagehide.
@@ -40,11 +40,21 @@ export function SectionPart({ stored, part, now }: { stored: StoredMock; part: M
   const remaining = remainingSeconds(part, stored.offsetMs, now);
   const expired = remaining === 0;
   const [position, setPosition] = useState(() => Math.min(stored.positions[part.part] ?? 0, total - 1));
-  const [answers, setAnswers] = useState(() => Object.fromEntries(items.flatMap((item) => {
-    const answer = stored.answers[answerKey(part.part, item.position)];
+  const ofPart = (all: StoredMock['answers']) => Object.fromEntries(items.flatMap((item) => {
+    const answer = all[answerKey(part.part, item.position)];
     return answer ? [[item.position, answer]] : [];
-  })) as Record<number, MockGivenAnswer>);
+  })) as Record<number, MockGivenAnswer>;
+  const [answers, setAnswers] = useState(() => ofPart(stored.answers));
   const [drafts, setDrafts] = useState<Record<number, string[]>>({});
+  // Копия обновилась (сверка с сервером, другая вкладка): ответ другого устройства — сразу в выборе и в Review, иначе
+  // следующее действие перезаписало бы его старым. Своя правка, которой в копии ещё нет, остаётся (adoptAnswers).
+  // Подстройка во время отрисовки, а не в эффекте: экран ни разу не покажет старый ответ рядом с новой копией.
+  const [seen, setSeen] = useState(stored.answers);
+  if (seen !== stored.answers) {
+    const adopted = adoptAnswers(answers, ofPart(seen), ofPart(stored.answers));
+    setSeen(stored.answers); setAnswers(adopted.answers);
+    if (adopted.replaced.length) setDrafts((current) => Object.fromEntries(Object.entries(current).filter(([at]) => !adopted.replaced.includes(Number(at)))));
+  }
   const [review, setReview] = useState(false);
   const [sheet, setSheet] = useState<'leave' | 'end'>();
   const [calculatorOpen, setCalculatorOpen] = useState(false);
@@ -108,7 +118,8 @@ export function SectionPart({ stored, part, now }: { stored: StoredMock; part: M
     finishing.current = true;
     flushDraft();
     clearSessionCalculator(calculatorId);
-    void mockRepository.finish(id, part.part, timedOut).catch(() => { finishing.current = false; setFailed(true); });
+    // Открытый вопрос тоже покинут: его время — в ответ, раньше конца части.
+    void mockRepository.finish(id, part.part, timedOut, { position, ms: spent(position) }).catch(() => { finishing.current = false; setFailed(true); });
   };
   const leave = () => { flushDraft(); void navigate({ to: '/exam' }); };
   const latest = useRef({ flushDraft, end, position, spent });

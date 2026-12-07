@@ -47,8 +47,10 @@ export function useMockRefresh(id: string): void {
   useEffect(() => {
     if (storage !== 'ready' || done.current === id || !onlineManager.isOnline()) return;
     done.current = id;
-    // Фон: отказы уже обработаны в load (401 — вход, сбой — отчёт); без сети работает своя копия.
-    void mockRepository.load(id, true).catch(() => {});
+    // Сначала очередь, потом сверка, и обе под замком очереди (refresh): чтение после дедлайна закрывает часть на
+    // сервере, а снимок не должен лечь поверх ответа, подтверждённого во время чтения.
+    // Фон: отказы сервера уже обработаны в refresh (401 — вход, сбой — отчёт); без сети работает своя копия.
+    void mockRepository.refresh(id).catch(() => {});
   }, [storage, id]);
 }
 

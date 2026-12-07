@@ -139,16 +139,84 @@ describe('попытка', () => {
     await expect(m.repo.load('00000000-0000-4000-8000-0000000000fe')).rejects.toMatchObject({ status: 502 });
     expect(m.report).toHaveBeenCalledWith(expect.objectContaining({ message: 'mock API failed: 502' }));
   });
-  test('сверка с сервером — после очереди: ответ без сети уходит раньше чтения; не ушёл — чтения нет', async () => {
-    // Чтение после дедлайна закрывает часть на сервере: ответы из очереди должны успеть раньше.
+  test('сверка с сервером — только без очереди: с неотправленным своя копия без чтения; после доставки — чтение', async () => {
+    // Чтение после дедлайна закрывает часть на сервере: ответы из очереди должны успеть раньше. Очередь доставляет
+    // экран (useMockRefresh) до сверки, а не load: load зовёт и сам круг отправки.
     const m = await seeded();
     await m.repo.answer(ATTEMPT_ID, 'verbal1', answer(0));
-    m.api.answers.mockRejectedValueOnce(fail(0, 'network'));
     expect((await m.repo.load(ATTEMPT_ID, true))?.unsent).toEqual(['verbal1/0']);
     expect(m.api.get).not.toHaveBeenCalled();
+    expect(m.api.answers).not.toHaveBeenCalled();
+    await m.repo.sync();
     await m.repo.load(ATTEMPT_ID, true);
     expect(m.api.get).toHaveBeenCalledTimes(1);
     expect(m.api.answers.mock.invocationCallOrder.at(-1)!).toBeLessThan(m.api.get.mock.invocationCallOrder[0]!);
+  });
+  test('сверка при открытии — под замком очереди: очередь, потом чтение; ответ во время чтения уходит после', async () => {
+    const m = await seeded();
+    await m.repo.answer(ATTEMPT_ID, 'verbal1', answer(0));
+    let during: Promise<void> | undefined;
+    m.api.get.mockImplementationOnce(async () => {
+      // Человек ответил, пока шло чтение: отправка ждёт замок, а снимок сервера этого ответа не знает.
+      await m.repo.answer(ATTEMPT_ID, 'verbal1', answer(1, { optionIds: ['B'] }));
+      during = m.repo.sync();
+      return mockAttempt({ parts: [activePart('verbal1'), pendingPart('verbal2')], scope: 'verbal' });
+    });
+    const refreshed = await m.repo.refresh(ATTEMPT_ID);
+    expect(m.api.answers.mock.invocationCallOrder[0]!).toBeLessThan(m.api.get.mock.invocationCallOrder[0]!);
+    expect(m.api.answers).toHaveBeenCalledOnce();
+    expect(refreshed?.answers['verbal1/1']).toMatchObject({ optionIds: ['B'] });
+    expect(refreshed?.unsent).toEqual(['verbal1/1']);
+    await during;
+    expect(m.api.answers).toHaveBeenLastCalledWith(ATTEMPT_ID, 'verbal1', [expect.objectContaining({ position: 1 })]);
+    expect((await m.repo.get(ATTEMPT_ID))!.unsent).toEqual([]);
+  });
+  test('сверка без Web Locks: очередь не уходит, отчёт; без очереди чтение есть', async () => {
+    const n = make(undefined, null); await n.repo.signedIn('a');
+    const owner = (await n.store.currentOwner())!;
+    await n.store.upsert(owner, ATTEMPT_ID, () => storedMock(mockAttempt({ parts: [activePart('verbal1'), pendingPart('verbal2')], scope: 'verbal' }), Date.now()));
+    await n.repo.refresh(ATTEMPT_ID);
+    expect(n.api.get).toHaveBeenCalledOnce();
+    expect(n.report).toHaveBeenCalledWith(expect.objectContaining({ message: 'mock sync unavailable: Web Locks missing' }));
+    await n.repo.answer(ATTEMPT_ID, 'verbal1', answer(0));
+    expect((await n.repo.refresh(ATTEMPT_ID))?.unsent).toEqual(['verbal1/0']);
+    expect(n.api.answers).not.toHaveBeenCalled();
+    expect(n.api.get).toHaveBeenCalledOnce();
+  });
+  test('время на вопросе при уходе: ответ получает всё время и снова в очереди, answeredAt тот же', async () => {
+    // Ответил быстро, подумал и нажал Next: иначе сервер получит слишком короткое время, а медиана меньше 15 с
+    // прячет балл честной попытки как небрежной.
+    const m = await seeded();
+    const given = answer(0, { elapsedMs: 5_000 });
+    await m.repo.answer(ATTEMPT_ID, 'verbal1', given);
+    await m.repo.sync();
+    const syncs = m.auto.mock.calls.length;
+    await m.repo.move(ATTEMPT_ID, 'verbal1', 1, { position: 0, ms: 42_000 });
+    let stored = (await m.repo.get(ATTEMPT_ID))!;
+    expect(stored.answers['verbal1/0']).toEqual({ ...given, elapsedMs: 42_000 });
+    expect(stored.unsent).toEqual(['verbal1/0']);
+    expect(m.auto).toHaveBeenCalledTimes(syncs + 1);
+    // Вопрос без ответа — только время; меньше записанного — ответ не трогается.
+    await m.repo.move(ATTEMPT_ID, 'verbal1', 0, { position: 1, ms: 3_000 });
+    await m.repo.sync();
+    expect(m.api.answers).toHaveBeenLastCalledWith(ATTEMPT_ID, 'verbal1', [{ ...given, elapsedMs: 42_000 }]);
+    await m.repo.move(ATTEMPT_ID, 'verbal1', 1, { position: 0, ms: 30_000 });
+    expect((await m.repo.get(ATTEMPT_ID))!.unsent).toEqual([]);
+    expect(m.auto).toHaveBeenCalledTimes(syncs + 1);
+    // Конец секции на вопросе: его время — в ответе, и ответ в очереди раньше конца части.
+    await m.repo.answer(ATTEMPT_ID, 'verbal1', answer(1, { elapsedMs: 2_000 }));
+    await m.repo.sync();
+    await m.repo.finish(ATTEMPT_ID, 'verbal1', false, { position: 1, ms: 9_000 });
+    stored = (await m.repo.get(ATTEMPT_ID))!;
+    expect(stored.answers['verbal1/1']?.elapsedMs).toBe(9_000);
+    expect(stored.elapsed['verbal1/1']).toBe(9_000);
+    expect(stored.unsent).toEqual(['verbal1/1']);
+    // После конца части ответ не меняется: сервер их уже не примет.
+    await m.repo.move(ATTEMPT_ID, 'verbal1', 1, { position: 1, ms: 60_000 });
+    expect((await m.repo.get(ATTEMPT_ID))!.answers['verbal1/1']?.elapsedMs).toBe(9_000);
+    await m.repo.sync();
+    expect(m.api.answers).toHaveBeenLastCalledWith(ATTEMPT_ID, 'verbal1', [expect.objectContaining({ position: 1, elapsedMs: 9_000 })]);
+    expect(m.api.answers.mock.invocationCallOrder.at(-1)!).toBeLessThan(m.api.finish.mock.invocationCallOrder[0]!);
   });
   test('эссе длиннее предела — отказ записи, но пробники на устройстве не выключаются', async () => {
     const m = await seeded(mockAttempt({ parts: [activePart('essay')], scope: 'essay' }));
@@ -230,6 +298,19 @@ describe('очередь', () => {
     expect(m.report).toHaveBeenCalledWith(expect.objectContaining({ message: 'mock sync rejected: 400 fixture' }));
     // Отклонённое — повод сверить попытку с сервером.
     expect(m.api.get).toHaveBeenCalled();
+  });
+  test('отказ сервера, пока ответ меняли, — круг заканчивается, а следующие ответы уходят', async () => {
+    // После отказа круг сверяет попытку (load), а в очереди ещё новый выбор: сверка не должна ждать сам этот круг.
+    const m = await seeded();
+    await m.repo.answer(ATTEMPT_ID, 'verbal1', answer(0));
+    m.api.answers.mockImplementationOnce(async () => { await m.repo.answer(ATTEMPT_ID, 'verbal1', answer(0, { optionIds: ['C'] })); throw fail(400); });
+    let finished = false;
+    void m.repo.sync().then(() => { finished = true; });
+    await vi.waitFor(() => expect(finished).toBe(true));
+    expect((await m.repo.get(ATTEMPT_ID))!.unsent).toEqual(['verbal1/0']);
+    await m.repo.sync();
+    expect(m.api.answers).toHaveBeenLastCalledWith(ATTEMPT_ID, 'verbal1', [expect.objectContaining({ optionIds: ['C'] })]);
+    expect((await m.repo.get(ATTEMPT_ID))!.unsent).toEqual([]);
   });
   test('без сети и при 401 круг прерывается; сбой сервера откладывает только эту попытку', async () => {
     const m = await seeded();

@@ -37,12 +37,15 @@ export function EssayPart({ stored, part, now }: { stored: StoredMock; part: Moc
   const localTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const sendTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const finishing = useRef(false);
-  /** Запись последнего текста на устройство; send — сразу поставить отправку (уход, конец части). */
-  const save = (send: boolean) => {
+  /**
+   * Запись последнего текста на устройство; send — сразу поставить отправку (уход, конец части). false — текст не
+   * записался: ошибка уже на экране, а текст остаётся в поле для повтора.
+   */
+  const save = (send: boolean): Promise<boolean> => {
     clearTimeout(localTimer.current);
     const value = latestBody.current;
     const write = value === savedBody.current ? Promise.resolve() : mockRepository.essay(id, value).then(() => { savedBody.current = value; setFailed(false); });
-    return write.then(() => { if (send) { clearTimeout(sendTimer.current); mockRepository.requestSync(); } }, () => setFailed(true));
+    return write.then(() => { if (send) { clearTimeout(sendTimer.current); mockRepository.requestSync(); } return true; }, () => { setFailed(true); return false; });
   };
   // После конца времени поле только для чтения: изменений уже не будет.
   const change = (value: string) => {
@@ -53,9 +56,20 @@ export function EssayPart({ stored, part, now }: { stored: StoredMock; part: Moc
   const end = (timedOut: boolean) => {
     if (finishing.current) return;
     finishing.current = true;
-    // Текст, набранный до конца времени, — в очередь раньше конца части.
-    void save(false).then(() => mockRepository.finish(id, 'essay', timedOut)).catch(() => { finishing.current = false; setFailed(true); });
+    // Текст, набранный до конца времени, — в очередь раньше конца части. Не записался — часть не заканчивается: конец
+    // ушёл бы без последнего текста, и тот пропал бы насовсем. Экран остаётся с ошибкой, конец можно повторить.
+    void save(false).then(async (saved) => {
+      if (!saved) { finishing.current = false; return; }
+      await mockRepository.finish(id, 'essay', timedOut);
+    }).catch(() => { finishing.current = false; setFailed(true); });
   };
+  // Копия обновилась (сверка с сервером, другая вкладка): текст другого устройства — в поле, если здесь нет набора,
+  // ещё не записанного на устройство (печатается, запись в пути или не удалась): его сверка не затирает.
+  const storedBody = stored.essay?.body ?? '';
+  useEffect(() => {
+    if (latestBody.current !== savedBody.current || latestBody.current === storedBody) return;
+    latestBody.current = storedBody; savedBody.current = storedBody; setBody(storedBody);
+  }, [storedBody]);
   const latest = useRef({ save, end });
   useLayoutEffect(() => { latest.current = { save, end }; });
   useEffect(() => { if (expired) latest.current.end(true); }, [expired]);

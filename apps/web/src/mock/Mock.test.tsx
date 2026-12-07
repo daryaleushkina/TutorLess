@@ -4,8 +4,8 @@ import { userEvent } from 'vitest/browser';
 import { apiError, fakeServer, json, OPTIONS, renderApp, user, type Handler } from '../test/app';
 import { activePart, answer, ATTEMPT_ID, examQuestion, finishedPart, FORM_ID, items, mockAttempt, mockCatalog, mockResult, mockServer, pendingPart, review } from '../test/mock';
 import { storedMock, type StoredMock } from './model';
-import type { ExamQuestion } from '@greprep/api-client';
-import { mockRepository } from './repository';
+import type { ExamQuestion, MockAttempt } from '@greprep/api-client';
+import { MOCK_SYNC_LOCK, mockRepository } from './repository';
 
 async function boot({ path = '/exam', handlers = {}, stored, locale = 'ru' }: { path?: string; handlers?: Record<string, Handler>; stored?: StoredMock; locale?: 'ru' | 'en' } = {}) {
   const server = fakeServer({ 'GET /api/me': () => json(user({ locale })), 'GET /api/trainings/options': () => json(OPTIONS), 'GET /api/mocks': () => json(mockCatalog()), ...handlers });
@@ -24,6 +24,22 @@ const figure = { id: 'f1', kind: 'bar' as const, title: 'Parcels', xLabel: 'Day'
 const rc = (position: number): ExamQuestion => examQuestion(position, 'verbal1', { questionType: 'multiple_choice', prompt: 'What does the passage say?', passage });
 const chart = (position: number): ExamQuestion => examQuestion(position, 'quant1', { questionType: 'multiple_choice', prompt: 'How many parcels on Tuesday?', figure });
 const local = (attempt = mockAttempt(), over: Partial<StoredMock> = {}) => ({ ...storedMock(attempt, Date.now()), ...over });
+/**
+ * Сверка при открытии (GET попытки) ждёт gate(): сначала экран показывает копию устройства, потом приходит сервер.
+ * served() — serverNow отданного снимка: по нему видно, что снимок уже лёг в копию.
+ */
+function held(handlers: Record<string, Handler>) {
+  let gate!: () => void;
+  let served: string | undefined;
+  const opened = new Promise<void>((resolve) => { gate = resolve; });
+  const key = `GET /api/mocks/attempts/${ATTEMPT_ID}`;
+  return { gate, served: () => served, handlers: { ...handlers, [key]: async (req: Request) => {
+    await opened;
+    const response = await handlers[key]!(req);
+    served = (await response.clone().json() as MockAttempt).serverNow;
+    return response;
+  } } };
+}
 
 describe('X1 — вкладка «Экзамен»', () => {
   test('формы по порядку, прошлые попытки с баллом и без, POWERPREP, «Начать весь»', async () => {
@@ -161,6 +177,47 @@ describe('X3 — эссе', () => {
     await expect.poll(() => router.state.location.pathname).toBe('/exam');
     await expect.poll(() => server.sent.essays.at(-1)?.body).toBe('Short draft');
   });
+  test('текст не записался на устройство — часть не заканчивается, ошибка на экране; повтор заканчивает', async () => {
+    const server = mockServer(mockAttempt());
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, stored: local(), handlers: server.handlers });
+    const essay = vi.spyOn(mockRepository, 'essay').mockRejectedValue(new Error('fixture'));
+    const finish = vi.spyOn(mockRepository, 'finish');
+    const field = screen.getByRole('textbox', { name: 'Your response' });
+    await field.fill('Final words');
+    await screen.getByRole('button', { name: 'Next' }).click();
+    await screen.getByRole('dialog').getByRole('button', { name: 'End section' }).click();
+    // Конец части записался бы без последнего текста: он пропал бы насовсем.
+    expect(finish).not.toHaveBeenCalled();
+    await expect.element(screen.getByRole('alert')).toMatchTextContent('Couldn’t save the answer on this device.');
+    await expect.element(field).toHaveValue('Final words');
+    essay.mockRestore();
+    await screen.getByRole('button', { name: 'Next' }).click();
+    await screen.getByRole('dialog').getByRole('button', { name: 'End section' }).click();
+    await expect.element(screen.getByRole('heading', { name: 'Analytical Writing complete' })).toBeVisible();
+    await expect.poll(() => server.sent.finishes).toEqual([expect.objectContaining({ part: 'essay', timedOut: false })]);
+    expect(server.sent.essays.at(-1)?.body).toBe('Final words');
+  });
+  test('текст с другого устройства после сверки — в поле; свой незаписанный набор остаётся', async () => {
+    const essayPart = activePart('essay');
+    const server = mockServer(mockAttempt({ parts: [{ ...essayPart, essay: { ...essayPart.essay!, body: 'Written on the laptop.', savedAt: new Date().toISOString() } }, pendingPart('verbal1')] }));
+    const { gate, handlers } = held(server.handlers);
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, stored: local(mockAttempt({ parts: [essayPart, pendingPart('verbal1')] })), handlers });
+    const field = screen.getByRole('textbox', { name: 'Your response' });
+    await expect.element(field).toHaveValue('');
+    gate();
+    await expect.element(field).toHaveValue('Written on the laptop.');
+    await expect.element(screen.getByText('4 words')).toBeVisible();
+    // Набор, который не записался на устройство, следующая сверка не затирает. Дедлайн в ней показывает, что экран
+    // уже получил новую копию.
+    vi.spyOn(mockRepository, 'essay').mockRejectedValue(new Error('fixture'));
+    await field.fill('Typed here');
+    await expect.element(screen.getByRole('alert')).toBeVisible();
+    const owner = (await mockRepository.store.currentOwner())!;
+    await mockRepository.store.upsert(owner, ATTEMPT_ID, (m) => m && { ...m, essay: { body: 'Newer laptop text.', savedAt: new Date().toISOString(), unsent: false },
+      attempt: { ...m.attempt, parts: m.attempt.parts.map((p) => p.part === 'essay' ? { ...p, deadline: new Date(Date.now() + 600_000).toISOString() } : p) } });
+    await expect.element(screen.getByRole('timer')).toMatchTextContent(/^(10:00|9:5\d)$/);
+    await expect.element(field).toHaveValue('Typed here');
+  });
   test('время вышло — часть закрывается по таймеру, дальше пауза перед Verbal 1', async () => {
     const attempt = mockAttempt({ parts: [activePart('essay', { remainingSeconds: 1 }), pendingPart('verbal1')] });
     const server = mockServer(attempt);
@@ -212,6 +269,31 @@ describe('X4–X5 — секция', () => {
     const stored = await mockRepository.get(ATTEMPT_ID);
     expect(stored?.positions.verbal1).toBe(11);
     expect(stored?.elapsed['verbal1/0']).toBeGreaterThan(0);
+    // Время ответа — всё время на вопросе, а не до клика: при уходе с вопроса ответ ушёл заново с полным временем.
+    expect(server.sent.answers.filter((a) => a.position === 0).at(-1)?.elapsedMs).toBe(stored?.elapsed['verbal1/0']);
+  });
+  test('ответ с другого устройства после сверки — в выборе и в Review; свой незаписанный выбор остаётся', async () => {
+    const attempt = mockAttempt({ scope: 'verbal', parts: [activePart('verbal1'), pendingPart('verbal2')] });
+    // На сервере уже ответы другого устройства; сверка при открытии ждёт, пока экран покажет копию устройства.
+    const server = mockServer(mockAttempt({ scope: 'verbal', parts: [activePart('verbal1', { items: items('verbal1', 12, (position) =>
+      position === 0 ? { answer: answer(0, { optionIds: ['C'] }) } : position === 2 ? { answer: answer(2, { flagged: true }) } : {}) }), pendingPart('verbal2')] }));
+    const { gate, handlers } = held(server.handlers);
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, stored: local(attempt), handlers });
+    await expect.element(screen.getByRole('heading', { name: 'Question 1 of 12' })).toBeVisible();
+    await expect.element(screen.getByRole('radio', { name: 'gamma' })).toHaveAttribute('aria-checked', 'false');
+    gate();
+    await expect.element(screen.getByRole('radio', { name: 'gamma' })).toHaveAttribute('aria-checked', 'true');
+    // Выбор, который не записался на устройство, следующая сверка не затирает.
+    vi.spyOn(mockRepository, 'answer').mockRejectedValueOnce(new Error('fixture'));
+    await screen.getByRole('radio', { name: 'alpha' }).click();
+    await expect.element(screen.getByRole('alert')).toBeVisible();
+    const owner = (await mockRepository.store.currentOwner())!;
+    await mockRepository.store.upsert(owner, ATTEMPT_ID, (m) => m && { ...m, answers: { ...m.answers, 'verbal1/0': answer(0, { optionIds: ['B'] }), 'verbal1/3': answer(3) } });
+    await screen.getByRole('button', { name: 'Review' }).click();
+    await expect.element(screen.getByRole('heading', { name: '3 of 12 answered' })).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: 'Question 3: answered, marked' })).toBeVisible();
+    await screen.getByRole('button', { name: 'Return to question 1' }).click();
+    await expect.element(screen.getByRole('radio', { name: 'alpha' })).toHaveAttribute('aria-checked', 'true');
   });
   test('возврат — тот же вопрос; без сети ответ остаётся на устройстве и уходит потом', async () => {
     const attempt = mockAttempt({ scope: 'verbal', parts: [activePart('verbal1'), pendingPart('verbal2')] });
@@ -225,6 +307,37 @@ describe('X4–X5 — секция', () => {
     await screen.getByRole('radio', { name: 'gamma' }).click();
     await expect.poll(async () => (await mockRepository.get(ATTEMPT_ID))?.unsent).toEqual(['verbal1/4']);
     expect(server.sent.answers).toEqual([]);
+  });
+  test('открытие с сетью: сначала уходит очередь, потом сверка с сервером', async () => {
+    // Чтение после дедлайна закрывает часть на сервере: ответ, данный без сети, должен прийти раньше чтения.
+    const attempt = mockAttempt({ scope: 'verbal', parts: [activePart('verbal1'), pendingPart('verbal2')] });
+    const { server } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, stored: local(attempt, { answers: { 'verbal1/0': answer(0) }, unsent: ['verbal1/0'] }), handlers: mockServer(attempt).handlers });
+    const calls = () => server.requests.map((r) => `${r.method} ${new URL(r.url).pathname}`);
+    const read = `GET /api/mocks/attempts/${ATTEMPT_ID}`;
+    await expect.poll(calls).toContain(read);
+    expect(calls().indexOf(`POST /api/mocks/attempts/${ATTEMPT_ID}/parts/verbal1/answers`)).toBeGreaterThan(-1);
+    expect(calls().indexOf(`POST /api/mocks/attempts/${ATTEMPT_ID}/parts/verbal1/answers`)).toBeLessThan(calls().indexOf(read));
+  });
+  test('ответ во время сверки при открытии: снимок сервера без него не заменяет подтверждённый ответ старым', async () => {
+    // Плохой порядок: сервер сделал снимок до ответа, а подтверждение ответа пришло раньше снимка. Вне замка очереди
+    // копия брала снимок поверх подтверждённого ответа — и следующее действие перезаписало бы выбор старым.
+    const attempt = mockAttempt({ scope: 'verbal', parts: [activePart('verbal1'), pendingPart('verbal2')] });
+    const server = mockServer(attempt);
+    const { gate, served, handlers } = held(server.handlers);
+    const { screen, server: http } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, stored: local(attempt), handlers });
+    await expect.poll(() => http.requests.some((r) => r.method === 'GET' && new URL(r.url).pathname === `/api/mocks/attempts/${ATTEMPT_ID}`)).toBe(true);
+    await screen.getByRole('radio', { name: 'beta' }).click();
+    // Снимок отдаётся, когда ответ уже подтверждён сервером или его отправка ждёт замок, который держит сверка.
+    await expect.poll(async () => {
+      const waiting = (await navigator.locks.query()).pending?.some((lock) => lock.name === MOCK_SYNC_LOCK) ?? false;
+      return waiting || server.sent.answers.length === 1 && (await mockRepository.get(ATTEMPT_ID))?.unsent.length === 0;
+    }).toBe(true);
+    gate();
+    await expect.poll(async () => served() !== undefined && (await mockRepository.get(ATTEMPT_ID))?.attempt.serverNow === served()).toBe(true);
+    expect((await mockRepository.get(ATTEMPT_ID))?.answers['verbal1/0']).toMatchObject({ optionIds: ['B'] });
+    await expect.poll(() => server.sent.answers).toEqual([expect.objectContaining({ position: 0, optionIds: ['B'] })]);
+    await expect.poll(async () => (await mockRepository.get(ATTEMPT_ID))?.unsent).toEqual([]);
+    await expect.element(screen.getByRole('radio', { name: 'beta' })).toHaveAttribute('aria-checked', 'true');
   });
   test('Quant: калькулятор переносит число в ответ; ввод числа пишется после паузы', async () => {
     const numeric = examQuestion(0, 'quant1', { questionType: 'numeric_entry', groups: [], selectCount: 0, numericEntry: { format: 'number' }, prompt: 'What is 6 × 7?' });
@@ -246,7 +359,10 @@ describe('X4–X5 — секция', () => {
     await screen.getByRole('radio', { name: 'Quantity A is greater.' }).click();
     await expect.element(screen.getByRole('heading', { name: 'Time’s up: Quant 1' })).toBeVisible();
     await expect.poll(() => server.sent.finishes).toEqual([expect.objectContaining({ part: 'quant1', timedOut: true })]);
-    expect(server.sent.answers.map((a) => a.position)).toEqual([0]);
+    // Ответ открытого вопроса может уйти второй раз — с полным временем на вопросе, тем же answeredAt и до конца части.
+    expect(new Set(server.sent.answers.map((a) => a.position))).toEqual(new Set([0]));
+    expect(new Set(server.sent.answers.map((a) => a.answeredAt)).size).toBe(1);
+    expect(server.sent.answers.at(-1)!.elapsedMs).toBeGreaterThanOrEqual(server.sent.answers[0]!.elapsedMs);
   });
   test('сбой записи на устройство — сообщение, ответ не теряется на экране', async () => {
     const attempt = mockAttempt({ scope: 'verbal', parts: [activePart('verbal1'), pendingPart('verbal2')] });

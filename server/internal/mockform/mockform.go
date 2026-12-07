@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
@@ -189,6 +190,11 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, f Form, status string) (ques
 	}
 	l := f.Layout
 	return questionset.ApplyWith(ctx, pool, f.Set, status, questionset.UsageMock, func(ctx context.Context, q *db.Queries) error {
+		if status == "draft" {
+			if err := keepsPublished(ctx, q, l); err != nil {
+				return err
+			}
+		}
 		if _, err := q.UpsertMockForm(ctx, db.UpsertMockFormParams{
 			ID: l.Form, ExamID: l.Exam, Title: l.Title, Position: l.Order, Status: status,
 			EssayClaim: l.Essay.Claim, EssayInstructions: l.Essay.Instructions,
@@ -224,4 +230,46 @@ func SetStatus(ctx context.Context, pool *pgxpool.Pool, id, status string) (bool
 		return false, fmt.Errorf("set mock form %s status: %w", id, err)
 	}
 	return n > 0, nil
+}
+
+// keepsPublished — черновой импорт не меняет форму, которую люди уже видят: тема эссе и раскладка проверенной
+// формы меняются только импортом approved после проверки на стенде (как задания, AGENTS.md «Контент заданий»).
+// Иначе новые черновые задания попали бы в раскладку опубликованной формы мимо проверки.
+func keepsPublished(ctx context.Context, q *db.Queries, l Layout) error {
+	cur, err := q.GetMockForm(ctx, l.Form)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && cur.Status == "draft") {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read mock form %s: %w", l.Form, err)
+	}
+	changed := cur.ExamID != l.Exam || cur.Title != l.Title || cur.Position != l.Order ||
+		cur.EssayClaim != l.Essay.Claim || cur.EssayInstructions != l.Essay.Instructions
+	items, err := q.ListMockFormItems(ctx, l.Form)
+	if err != nil {
+		return fmt.Errorf("read mock form %s layout: %w", l.Form, err)
+	}
+	want := map[string]uuid.UUID{}
+	for _, m := range []struct {
+		name    training.Section
+		measure Measure
+	}{{training.Verbal, l.Verbal}, {training.Quant, l.Quant}} {
+		for _, st := range m.measure.stages() {
+			for i, id := range st.ids {
+				want[fmt.Sprintf("%s/%s/%d", m.name, st.stage, i)] = id
+			}
+		}
+	}
+	if len(items) != len(want) {
+		changed = true
+	}
+	for _, it := range items {
+		if want[fmt.Sprintf("%s/%s/%d", it.Measure, it.Stage, it.Position)] != it.QuestionID {
+			changed = true
+		}
+	}
+	if changed {
+		return fmt.Errorf("mock form %s is %s and its essay or layout changed: import it with --status approved after review on stage", l.Form, cur.Status)
+	}
+	return nil
 }

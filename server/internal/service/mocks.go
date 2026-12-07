@@ -17,6 +17,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
 	"github.com/daryaleushkina/greprepapp/server/internal/mock"
+	"github.com/daryaleushkina/greprepapp/server/internal/questionset"
 	"github.com/daryaleushkina/greprepapp/server/internal/training"
 )
 
@@ -321,6 +322,11 @@ func (s *Service) StartMockPart(ctx context.Context, params api.StartMockPartPar
 				return a, mockPartOrder()
 			}
 		}
+		// Выдача вопросов — под разделяемой блокировкой содержимого, как старт тренировки: импорт не поменяет ключ
+		// или текст задания между записью вопросов секции и ответом клиенту.
+		if err := questionset.ShareContentLock(ctx, q); err != nil {
+			return a, err
+		}
 		deadline := now.Add(time.Duration(target.TimeLimitSeconds) * time.Second)
 		if _, err := q.StartMockPart(ctx, db.StartMockPartParams{AttemptID: a.row.ID, Part: target.Part, StartedAt: &now, Deadline: &deadline}); err != nil {
 			return a, fmt.Errorf("start mock part: %w", err)
@@ -505,6 +511,13 @@ func (s *Service) withMockAttempt(ctx context.Context, id uuid.UUID, capsHeader 
 		a, err = change(tctx, q, a, now)
 		if err != nil {
 			return err
+		}
+		// И после изменения: старт части добавляет её вопросы, и клиент, который их не покажет, получает отказ, а
+		// старт откатывается вместе с таймером.
+		if caps != nil {
+			if err := caps.checkMock(a.answers); err != nil {
+				return err
+			}
 		}
 		out, err = mockAttemptView(a, now)
 		return err

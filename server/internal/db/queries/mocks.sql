@@ -178,3 +178,6 @@ INSERT INTO mock_form_items (form_id, measure, stage, position, question_id) VAL
 -- Статус формы напрямую — только для набора разработки (seed-dev возвращает, retire-dev-seed снимает).
 -- name: SetMockFormStatus :execrows
 UPDATE mock_forms SET status = sqlc.arg(status), updated_at = now() WHERE id = sqlc.arg(id) AND status <> sqlc.arg(status);
+
+-- name: GetMockForm :one
+SELECT * FROM mock_forms WHERE id = $1;

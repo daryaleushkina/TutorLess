@@ -256,6 +256,27 @@ func (q *Queries) GetMockEssay(ctx context.Context, attemptID uuid.UUID) (MockEs
 	return i, err
 }
 
+const getMockForm = `-- name: GetMockForm :one
+SELECT id, exam_id, title, position, status, essay_claim, essay_instructions, created_at, updated_at FROM mock_forms WHERE id = $1
+`
+
+func (q *Queries) GetMockForm(ctx context.Context, id string) (MockForm, error) {
+	row := q.db.QueryRow(ctx, getMockForm, id)
+	var i MockForm
+	err := row.Scan(
+		&i.ID,
+		&i.ExamID,
+		&i.Title,
+		&i.Position,
+		&i.Status,
+		&i.EssayClaim,
+		&i.EssayInstructions,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getPercentileEdition = `-- name: GetPercentileEdition :one
 SELECT id, exam_id, window_start, window_end, source_url, active, loaded_at FROM score_percentile_editions WHERE id = $1
 `
