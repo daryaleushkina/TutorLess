@@ -279,8 +279,12 @@ func saveKnownMarks(ctx context.Context, q *db.Queries, userID uuid.UUID, ws db.
 			return apperr.Invalid(fmt.Sprintf("word %s is not a new word of this session", m.WordId), nil)
 		}
 		at := clampTime(m.MarkedAt, ws.StartedAt, now)
-		if err := q.SaveWordSessionKnown(ctx, db.SaveWordSessionKnownParams{SessionID: ws.ID, WordID: m.WordId, MarkedAt: at}); err != nil {
-			return fmt.Errorf("save known mark: %w", err)
+		// Поздняя отметка (занятие уже закончено) убирает слово у человека, но в занятие не пишется: его итог закреплён
+		// первым finish, и повтор finish должен отдать тот же итог.
+		if ws.FinishedAt == nil {
+			if err := q.SaveWordSessionKnown(ctx, db.SaveWordSessionKnownParams{SessionID: ws.ID, WordID: m.WordId, MarkedAt: at}); err != nil {
+				return fmt.Errorf("save known mark: %w", err)
+			}
 		}
 		if err := q.MarkUserWordKnown(ctx, db.MarkUserWordKnownParams{UserID: userID, WordID: m.WordId, ExamID: ws.ExamID, MarkedAt: at}); err != nil {
 			return fmt.Errorf("mark word known: %w", err)

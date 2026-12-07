@@ -924,8 +924,9 @@ func TestLearnWordsKnownAfterFinishAndCardless(t *testing.T) {
 	session := e.startWords(t, token)
 	id := session["id"].(string)
 	word := objects(t, session["words"])[0]["id"].(string)
-	if r := e.finishWords(t, token, id, now); r.status != http.StatusOK {
-		t.Fatalf("finish: %d %s", r.status, r.raw)
+	first := e.finishWords(t, token, id, now)
+	if first.status != http.StatusOK {
+		t.Fatalf("finish: %d %s", first.status, first.raw)
 	}
 	mark := map[string]any{"wordId": word, "markedAt": now.Format(time.RFC3339Nano)}
 	send := func(body map[string]any) resp {
@@ -940,6 +941,10 @@ func TestLearnWordsKnownAfterFinishAndCardless(t *testing.T) {
 	}
 	if card := e.do(t, call{method: "GET", path: "/api/words/" + word + "?exam=gre", bearer: token}); card.body["known"] != true {
 		t.Fatalf("late mark did not take the word out: %v", card.body)
+	}
+	// Итог закреплён первым finish: поздняя отметка его не меняет.
+	if r := e.finishWords(t, token, id, now); r.status != http.StatusOK || fmt.Sprint(r.body["words"]) != fmt.Sprint(first.body["words"]) {
+		t.Fatalf("late mark changed the summary:\n%v\n%v", first.body["words"], r.body["words"])
 	}
 	e.exec(t, `INSERT INTO words (exam_id, lemma, rank, status, senses) VALUES ('gre', 'zcardless', 1, 'approved', '[]')`)
 	if r := e.do(t, call{method: "POST", path: "/api/words/" + e.wordID(t, "zcardless") + "/learn?exam=gre", bearer: token}); r.status != http.StatusConflict || r.body["code"] != "no_words" {
