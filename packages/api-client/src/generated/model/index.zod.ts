@@ -1804,7 +1804,8 @@ export const Question = zod.object({
   "en": zod.string()
 }).describe('Почему соблазняет и чем плох')
 })).max(questionExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
-}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.')
+}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.'),
+  "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.')
 })
 
 export type Question = zod.input<typeof Question>;
@@ -2019,7 +2020,8 @@ export const TrainingItem = zod.object({
   "en": zod.string()
 }).describe('Почему соблазняет и чем плох')
 })).max(trainingItemQuestionExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
-}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.')
+}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.'),
+  "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.')
 }),
   "answer": zod.object({
   "position": zod.int().min(trainingItemAnswerPositionMin).max(trainingItemAnswerPositionMax),
@@ -2228,7 +2230,8 @@ export const TrainingSession = zod.object({
   "en": zod.string()
 }).describe('Почему соблазняет и чем плох')
 })).max(trainingSessionItemsItemQuestionExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
-}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.')
+}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.'),
+  "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.')
 }),
   "answer": zod.object({
   "position": zod.int().min(trainingSessionItemsItemAnswerPositionMin).max(trainingSessionItemsItemAnswerPositionMax),
@@ -2315,7 +2318,8 @@ export const TopicToReview = zod.object({
   "en": zod.string()
 }),
   "mistakes": zod.int().min(1),
-  "positions": zod.array(zod.int().min(topicToReviewPositionsItemMin)).max(topicToReviewPositionsMax)
+  "positions": zod.array(zod.int().min(topicToReviewPositionsItemMin)).max(topicToReviewPositionsMax),
+  "hasTheory": zod.boolean().optional().describe('У темы есть одобренная статья теории: только тогда тема в «Что повторить» ведёт на неё. Сервер ставит всегда; в схеме необязательно для итогов, сохранённых раньше.')
 })
 
 export type TopicToReview = zod.input<typeof TopicToReview>;
@@ -2350,12 +2354,682 @@ export const TrainingSummary = zod.object({
   "en": zod.string()
 }),
   "mistakes": zod.int().min(1),
-  "positions": zod.array(zod.int().min(trainingSummaryReviewItemPositionsItemMin)).max(trainingSummaryReviewItemPositionsMax)
+  "positions": zod.array(zod.int().min(trainingSummaryReviewItemPositionsItemMin)).max(trainingSummaryReviewItemPositionsMax),
+  "hasTheory": zod.boolean().optional().describe('У темы есть одобренная статья теории: только тогда тема в «Что повторить» ведёт на неё. Сервер ставит всегда; в схеме необязательно для итогов, сохранённых раньше.')
 })).max(trainingSummaryReviewMax).describe('1–3 темы, где больше всего ошибок, — «Что повторить»')
 })
 
 export type TrainingSummary = zod.input<typeof TrainingSummary>;
 export type TrainingSummaryOutput = zod.output<typeof TrainingSummary>;
+
+export const TheoryBlockKind = zod.enum(['text', 'steps', 'traps', 'table', 'example', 'diagram', 'check']).describe('text — абзац (text); steps — приём по шагам, нумерованный список (items, 2–6); traps — ловушки, список (items, 2–5); table — шпаргалка (head, rows); example — разобранный пример: условие по-английски, как на экзамене (prompt), и разбор (solution); diagram — схема (svg, alt, caption); check — мини-проверка (question).')
+
+export type TheoryBlockKind = zod.input<typeof TheoryBlockKind>;
+export type TheoryBlockKindOutput = zod.output<typeof TheoryBlockKind>;
+
+export const theoryTableRowCellsMax = 6;
+
+
+export const TheoryTableRow = zod.object({
+  "cells": zod.array(zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+})).min(1).max(theoryTableRowCellsMax)
+})
+
+export type TheoryTableRow = zod.input<typeof TheoryTableRow>;
+export type TheoryTableRowOutput = zod.output<typeof TheoryTableRow>;
+
+export const theoryBlockItemsMin = 2;
+export const theoryBlockItemsMax = 6;
+
+export const theoryBlockHeadMax = 6;
+
+export const theoryBlockRowsItemCellsMax = 6;
+
+export const theoryBlockRowsMax = 20;
+
+export const theoryBlockPromptMax = 4000;
+
+export const theoryBlockSvgMax = 20000;
+
+export const theoryBlockQuestionTopicIdMax = 64;
+
+export const theoryBlockQuestionPromptMax = 4000;
+
+export const theoryBlockQuestionConditionMax = 500;
+
+export const theoryBlockQuestionQuantityAMax = 500;
+
+export const theoryBlockQuestionQuantityBMax = 500;
+
+export const theoryBlockQuestionGroupsItemOptionsItemIdMax = 16;
+
+export const theoryBlockQuestionGroupsItemOptionsItemTextMax = 500;
+
+export const theoryBlockQuestionGroupsItemOptionsMin = 2;
+export const theoryBlockQuestionGroupsItemOptionsMax = 10;
+
+export const theoryBlockQuestionGroupsMin = 0;
+export const theoryBlockQuestionGroupsMax = 3;
+
+export const theoryBlockQuestionSelectCountMin = 0;
+export const theoryBlockQuestionSelectCountMax = 10;
+
+export const theoryBlockQuestionAnswerItemMax = 16;
+
+export const theoryBlockQuestionAnswerMin = 0;
+export const theoryBlockQuestionAnswerMax = 10;
+
+export const theoryBlockQuestionNumericEntryDecimalPlacesMin = 0;
+export const theoryBlockQuestionNumericEntryDecimalPlacesMax = 12;
+
+export const theoryBlockQuestionNumericEntryUnitBeforeMax = 16;
+
+export const theoryBlockQuestionNumericEntryUnitAfterMax = 16;
+
+export const theoryBlockQuestionNumericAnswerNumberMax = 128;
+
+export const theoryBlockQuestionNumericAnswerNumeratorMax = 128;
+
+export const theoryBlockQuestionNumericAnswerDenominatorMax = 128;
+
+export const theoryBlockQuestionPassageIdMax = 64;
+
+export const theoryBlockQuestionPassageParagraphsItemSentencesItemIdMax = 16;
+
+export const theoryBlockQuestionPassageParagraphsItemSentencesItemTextMax = 4000;
+
+export const theoryBlockQuestionPassageParagraphsItemSentencesMax = 50;
+
+export const theoryBlockQuestionPassageParagraphsMax = 20;
+
+export const theoryBlockQuestionFigureIdMax = 64;
+
+export const theoryBlockQuestionFigureTitleMax = 200;
+
+export const theoryBlockQuestionFigureXLabelMax = 200;
+
+export const theoryBlockQuestionFigureYLabelMax = 200;
+
+export const theoryBlockQuestionFigureUnitMax = 100;
+
+export const theoryBlockQuestionFigureCategoriesItemMax = 200;
+
+export const theoryBlockQuestionFigureCategoriesMax = 100;
+
+export const theoryBlockQuestionFigureSeriesItemIdMax = 16;
+
+export const theoryBlockQuestionFigureSeriesItemLabelMax = 200;
+
+export const theoryBlockQuestionFigureSeriesItemValuesMax = 100;
+
+export const theoryBlockQuestionFigureSeriesMax = 20;
+
+export const theoryBlockQuestionFigureDescriptionMax = 8000;
+
+export const theoryBlockQuestionExplanationOptionsItemOptionIdMax = 16;
+
+export const theoryBlockQuestionExplanationOptionsMax = 18;
+
+
+export const TheoryBlock = zod.object({
+  "kind": zod.enum(['text', 'steps', 'traps', 'table', 'example', 'diagram', 'check']).describe('text — абзац (text); steps — приём по шагам, нумерованный список (items, 2–6); traps — ловушки, список (items, 2–5); table — шпаргалка (head, rows); example — разобранный пример: условие по-английски, как на экзамене (prompt), и разбор (solution); diagram — схема (svg, alt, caption); check — мини-проверка (question).'),
+  "text": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}).optional(),
+  "items": zod.array(zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+})).min(theoryBlockItemsMin).max(theoryBlockItemsMax).optional(),
+  "head": zod.array(zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+})).min(1).max(theoryBlockHeadMax).optional().describe('Шапка таблицы; в каждой строке столько же ячеек'),
+  "rows": zod.array(zod.object({
+  "cells": zod.array(zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+})).min(1).max(theoryBlockRowsItemCellsMax)
+})).min(1).max(theoryBlockRowsMax).optional(),
+  "prompt": zod.string().min(1).max(theoryBlockPromptMax).optional().describe('Условие примера по-английски; формулы — как в Question.prompt'),
+  "solution": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}).optional().describe('Разбор примера'),
+  "svg": zod.string().min(1).max(theoryBlockSvgMax).optional().describe('Схема — подмножество SVG, которое клиент рисует из разобранного дерева, а не вставкой разметки. Корень — svg с viewBox «0 0 W H» (W, H ≤ 640), без width и height, с необязательным xmlns SVG. Элементы: g, line, polyline, polygon, path, circle, ellipse, rect, text, tspan (фигуры пустые, в text — только tspan). Атрибуты: x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, width, height, dx, dy (одно число), points (пары x,y), d (команды пути, в том числе дуги A), transform (только translate и rotate), text-anchor (start, middle, end), dominant-baseline (auto, middle, central, hanging, alphabetic), class. Классы через пробел — цвета даёт тема приложения: line (линия без заливки), thin, dashed, bold, accent (выделенная линия), area (лёгкая заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Подписи — простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos).'),
+  "alt": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}).optional().describe('Полное словесное описание схемы для экранного диктора; простой текст'),
+  "caption": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}).optional().describe('Подпись под схемой; формулы — как в тексте'),
+  "question": zod.object({
+  "id": zod.uuid(),
+  "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
+  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
+  "topicId": zod.string().max(theoryBlockQuestionTopicIdMax),
+  "topicTitle": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}),
+  "difficulty": zod.enum(['easy', 'medium', 'hard']),
+  "prompt": zod.string().max(theoryBlockQuestionPromptMax).describe('Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \\( … \\) (api/conformance/math.json) здесь, в условии, величинах, вариантах и разборе; сервер не пропускает битую запись, а в подписях графика, единицах поля и тексте RC формулы отклоняет.'),
+  "condition": zod.string().max(theoryBlockQuestionConditionMax).optional().describe('Условие над величинами Quantitative Comparison (например, «\\(0 < x < 1\\)»)'),
+  "quantityA": zod.string().max(theoryBlockQuestionQuantityAMax).optional().describe('Величина A Quantitative Comparison; формулы — как в prompt'),
+  "quantityB": zod.string().max(theoryBlockQuestionQuantityBMax).optional().describe('Величина B Quantitative Comparison; формулы — как в prompt'),
+  "groups": zod.array(zod.object({
+  "options": zod.array(zod.object({
+  "id": zod.string().max(theoryBlockQuestionGroupsItemOptionsItemIdMax),
+  "text": zod.string().max(theoryBlockQuestionGroupsItemOptionsItemTextMax).describe('Текст варианта; формулы — как в Question.prompt')
+})).min(theoryBlockQuestionGroupsItemOptionsMin).max(theoryBlockQuestionGroupsItemOptionsMax)
+})).min(theoryBlockQuestionGroupsMin).max(theoryBlockQuestionGroupsMax).describe('Группа — пропуск TC; одна у выбора вариантов, пусто у числа и выбора предложения'),
+  "selectCount": zod.int().min(theoryBlockQuestionSelectCountMin).max(theoryBlockQuestionSelectCountMax).describe('Число требуемых вариантов; 0 — все подходящие (multi), число или предложение'),
+  "answer": zod.array(zod.string().max(theoryBlockQuestionAnswerItemMax)).min(theoryBlockQuestionAnswerMin).max(theoryBlockQuestionAnswerMax).describe('Верные варианты или один id предложения; у numeric_entry пусто. Приходит вместе с заданием: проверка без сети идёт на устройстве; сервер проверяет ответ сам и статистику клиенту не доверяет.'),
+  "numericEntry": zod.object({
+  "format": zod.enum(['number', 'fraction']),
+  "decimalPlaces": zod.int().min(theoryBlockQuestionNumericEntryDecimalPlacesMin).max(theoryBlockQuestionNumericEntryDecimalPlacesMax).optional().describe('Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение'),
+  "unitBefore": zod.string().min(1).max(theoryBlockQuestionNumericEntryUnitBeforeMax).optional().describe('Подпись единицы слева от поля («$»), только у format number. Без пробелов по краям и управляющих символов. Клиент показывает её у поля и рядом с числом в разборе.'),
+  "unitAfter": zod.string().min(1).max(theoryBlockQuestionNumericEntryUnitAfterMax).optional().describe('Подпись единицы справа от поля («%», «cm»); те же правила, что у unitBefore')
+}).optional(),
+  "numericAnswer": zod.object({
+  "number": zod.string().min(1).max(theoryBlockQuestionNumericAnswerNumberMax).optional(),
+  "numerator": zod.string().min(1).max(theoryBlockQuestionNumericAnswerNumeratorMax).optional(),
+  "denominator": zod.string().min(1).max(theoryBlockQuestionNumericAnswerDenominatorMax).optional()
+}).optional().describe('Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.'),
+  "passage": zod.object({
+  "id": zod.string().min(1).max(theoryBlockQuestionPassageIdMax),
+  "paragraphs": zod.array(zod.object({
+  "sentences": zod.array(zod.object({
+  "id": zod.string().min(1).max(theoryBlockQuestionPassageParagraphsItemSentencesItemIdMax),
+  "text": zod.string().min(1).max(theoryBlockQuestionPassageParagraphsItemSentencesItemTextMax)
+})).min(1).max(theoryBlockQuestionPassageParagraphsItemSentencesMax)
+})).min(1).max(theoryBlockQuestionPassageParagraphsMax)
+}).optional(),
+  "figure": zod.object({
+  "id": zod.string().min(1).max(theoryBlockQuestionFigureIdMax),
+  "kind": zod.enum(['bar', 'line', 'table']),
+  "title": zod.string().min(1).max(theoryBlockQuestionFigureTitleMax),
+  "xLabel": zod.string().max(theoryBlockQuestionFigureXLabelMax),
+  "yLabel": zod.string().max(theoryBlockQuestionFigureYLabelMax),
+  "unit": zod.string().max(theoryBlockQuestionFigureUnitMax),
+  "categories": zod.array(zod.string().min(1).max(theoryBlockQuestionFigureCategoriesItemMax)).min(1).max(theoryBlockQuestionFigureCategoriesMax),
+  "series": zod.array(zod.object({
+  "id": zod.string().min(1).max(theoryBlockQuestionFigureSeriesItemIdMax),
+  "label": zod.string().min(1).max(theoryBlockQuestionFigureSeriesItemLabelMax),
+  "values": zod.array(zod.number()).min(1).max(theoryBlockQuestionFigureSeriesItemValuesMax)
+})).min(1).max(theoryBlockQuestionFigureSeriesMax),
+  "description": zod.string().min(1).max(theoryBlockQuestionFigureDescriptionMax)
+}).optional().describe('Одна запись на несколько вопросов; клиент рисует в своей теме, description содержит данные для доступности'),
+  "explanation": zod.object({
+  "solution": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}).describe('Почему верен ключ — под «Верно / Неверно. Верный ответ — A» (макеты R4, R6)'),
+  "options": zod.array(zod.object({
+  "optionId": zod.string().max(theoryBlockQuestionExplanationOptionsItemOptionIdMax),
+  "text": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}).describe('Почему соблазняет и чем плох')
+})).max(theoryBlockQuestionExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
+}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.'),
+  "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.')
+}).optional().describe('Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section — темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt.')
+}).describe('Одна плоская схема на все виды блока; у каждого вида — только его поля (TheoryBlockKind).')
+
+export type TheoryBlock = zod.input<typeof TheoryBlock>;
+export type TheoryBlockOutput = zod.output<typeof TheoryBlock>;
+
+export const theorySectionIdMin = 2;
+export const theorySectionIdMax = 40;
+
+export const theorySectionBlocksItemItemsMin = 2;
+export const theorySectionBlocksItemItemsMax = 6;
+
+export const theorySectionBlocksItemHeadMax = 6;
+
+export const theorySectionBlocksItemRowsItemCellsMax = 6;
+
+export const theorySectionBlocksItemRowsMax = 20;
+
+export const theorySectionBlocksItemPromptMax = 4000;
+
+export const theorySectionBlocksItemSvgMax = 20000;
+
+export const theorySectionBlocksItemQuestionTopicIdMax = 64;
+
+export const theorySectionBlocksItemQuestionPromptMax = 4000;
+
+export const theorySectionBlocksItemQuestionConditionMax = 500;
+
+export const theorySectionBlocksItemQuestionQuantityAMax = 500;
+
+export const theorySectionBlocksItemQuestionQuantityBMax = 500;
+
+export const theorySectionBlocksItemQuestionGroupsItemOptionsItemIdMax = 16;
+
+export const theorySectionBlocksItemQuestionGroupsItemOptionsItemTextMax = 500;
+
+export const theorySectionBlocksItemQuestionGroupsItemOptionsMin = 2;
+export const theorySectionBlocksItemQuestionGroupsItemOptionsMax = 10;
+
+export const theorySectionBlocksItemQuestionGroupsMin = 0;
+export const theorySectionBlocksItemQuestionGroupsMax = 3;
+
+export const theorySectionBlocksItemQuestionSelectCountMin = 0;
+export const theorySectionBlocksItemQuestionSelectCountMax = 10;
+
+export const theorySectionBlocksItemQuestionAnswerItemMax = 16;
+
+export const theorySectionBlocksItemQuestionAnswerMin = 0;
+export const theorySectionBlocksItemQuestionAnswerMax = 10;
+
+export const theorySectionBlocksItemQuestionNumericEntryDecimalPlacesMin = 0;
+export const theorySectionBlocksItemQuestionNumericEntryDecimalPlacesMax = 12;
+
+export const theorySectionBlocksItemQuestionNumericEntryUnitBeforeMax = 16;
+
+export const theorySectionBlocksItemQuestionNumericEntryUnitAfterMax = 16;
+
+export const theorySectionBlocksItemQuestionNumericAnswerNumberMax = 128;
+
+export const theorySectionBlocksItemQuestionNumericAnswerNumeratorMax = 128;
+
+export const theorySectionBlocksItemQuestionNumericAnswerDenominatorMax = 128;
+
+export const theorySectionBlocksItemQuestionPassageIdMax = 64;
+
+export const theorySectionBlocksItemQuestionPassageParagraphsItemSentencesItemIdMax = 16;
+
+export const theorySectionBlocksItemQuestionPassageParagraphsItemSentencesItemTextMax = 4000;
+
+export const theorySectionBlocksItemQuestionPassageParagraphsItemSentencesMax = 50;
+
+export const theorySectionBlocksItemQuestionPassageParagraphsMax = 20;
+
+export const theorySectionBlocksItemQuestionFigureIdMax = 64;
+
+export const theorySectionBlocksItemQuestionFigureTitleMax = 200;
+
+export const theorySectionBlocksItemQuestionFigureXLabelMax = 200;
+
+export const theorySectionBlocksItemQuestionFigureYLabelMax = 200;
+
+export const theorySectionBlocksItemQuestionFigureUnitMax = 100;
+
+export const theorySectionBlocksItemQuestionFigureCategoriesItemMax = 200;
+
+export const theorySectionBlocksItemQuestionFigureCategoriesMax = 100;
+
+export const theorySectionBlocksItemQuestionFigureSeriesItemIdMax = 16;
+
+export const theorySectionBlocksItemQuestionFigureSeriesItemLabelMax = 200;
+
+export const theorySectionBlocksItemQuestionFigureSeriesItemValuesMax = 100;
+
+export const theorySectionBlocksItemQuestionFigureSeriesMax = 20;
+
+export const theorySectionBlocksItemQuestionFigureDescriptionMax = 8000;
+
+export const theorySectionBlocksItemQuestionExplanationOptionsItemOptionIdMax = 16;
+
+export const theorySectionBlocksItemQuestionExplanationOptionsMax = 18;
+
+export const theorySectionBlocksMax = 40;
+
+
+export const TheorySection = zod.object({
+  "id": zod.string().min(theorySectionIdMin).max(theorySectionIdMax).describe('Латинский слаг, уникальный в статье (строчные буквы, цифры, дефис)'),
+  "title": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}),
+  "blocks": zod.array(zod.object({
+  "kind": zod.enum(['text', 'steps', 'traps', 'table', 'example', 'diagram', 'check']).describe('text — абзац (text); steps — приём по шагам, нумерованный список (items, 2–6); traps — ловушки, список (items, 2–5); table — шпаргалка (head, rows); example — разобранный пример: условие по-английски, как на экзамене (prompt), и разбор (solution); diagram — схема (svg, alt, caption); check — мини-проверка (question).'),
+  "text": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}).optional(),
+  "items": zod.array(zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+})).min(theorySectionBlocksItemItemsMin).max(theorySectionBlocksItemItemsMax).optional(),
+  "head": zod.array(zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+})).min(1).max(theorySectionBlocksItemHeadMax).optional().describe('Шапка таблицы; в каждой строке столько же ячеек'),
+  "rows": zod.array(zod.object({
+  "cells": zod.array(zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+})).min(1).max(theorySectionBlocksItemRowsItemCellsMax)
+})).min(1).max(theorySectionBlocksItemRowsMax).optional(),
+  "prompt": zod.string().min(1).max(theorySectionBlocksItemPromptMax).optional().describe('Условие примера по-английски; формулы — как в Question.prompt'),
+  "solution": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}).optional().describe('Разбор примера'),
+  "svg": zod.string().min(1).max(theorySectionBlocksItemSvgMax).optional().describe('Схема — подмножество SVG, которое клиент рисует из разобранного дерева, а не вставкой разметки. Корень — svg с viewBox «0 0 W H» (W, H ≤ 640), без width и height, с необязательным xmlns SVG. Элементы: g, line, polyline, polygon, path, circle, ellipse, rect, text, tspan (фигуры пустые, в text — только tspan). Атрибуты: x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, width, height, dx, dy (одно число), points (пары x,y), d (команды пути, в том числе дуги A), transform (только translate и rotate), text-anchor (start, middle, end), dominant-baseline (auto, middle, central, hanging, alphabetic), class. Классы через пробел — цвета даёт тема приложения: line (линия без заливки), thin, dashed, bold, accent (выделенная линия), area (лёгкая заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Подписи — простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos).'),
+  "alt": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}).optional().describe('Полное словесное описание схемы для экранного диктора; простой текст'),
+  "caption": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}).optional().describe('Подпись под схемой; формулы — как в тексте'),
+  "question": zod.object({
+  "id": zod.uuid(),
+  "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
+  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
+  "topicId": zod.string().max(theorySectionBlocksItemQuestionTopicIdMax),
+  "topicTitle": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}),
+  "difficulty": zod.enum(['easy', 'medium', 'hard']),
+  "prompt": zod.string().max(theorySectionBlocksItemQuestionPromptMax).describe('Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \\( … \\) (api/conformance/math.json) здесь, в условии, величинах, вариантах и разборе; сервер не пропускает битую запись, а в подписях графика, единицах поля и тексте RC формулы отклоняет.'),
+  "condition": zod.string().max(theorySectionBlocksItemQuestionConditionMax).optional().describe('Условие над величинами Quantitative Comparison (например, «\\(0 < x < 1\\)»)'),
+  "quantityA": zod.string().max(theorySectionBlocksItemQuestionQuantityAMax).optional().describe('Величина A Quantitative Comparison; формулы — как в prompt'),
+  "quantityB": zod.string().max(theorySectionBlocksItemQuestionQuantityBMax).optional().describe('Величина B Quantitative Comparison; формулы — как в prompt'),
+  "groups": zod.array(zod.object({
+  "options": zod.array(zod.object({
+  "id": zod.string().max(theorySectionBlocksItemQuestionGroupsItemOptionsItemIdMax),
+  "text": zod.string().max(theorySectionBlocksItemQuestionGroupsItemOptionsItemTextMax).describe('Текст варианта; формулы — как в Question.prompt')
+})).min(theorySectionBlocksItemQuestionGroupsItemOptionsMin).max(theorySectionBlocksItemQuestionGroupsItemOptionsMax)
+})).min(theorySectionBlocksItemQuestionGroupsMin).max(theorySectionBlocksItemQuestionGroupsMax).describe('Группа — пропуск TC; одна у выбора вариантов, пусто у числа и выбора предложения'),
+  "selectCount": zod.int().min(theorySectionBlocksItemQuestionSelectCountMin).max(theorySectionBlocksItemQuestionSelectCountMax).describe('Число требуемых вариантов; 0 — все подходящие (multi), число или предложение'),
+  "answer": zod.array(zod.string().max(theorySectionBlocksItemQuestionAnswerItemMax)).min(theorySectionBlocksItemQuestionAnswerMin).max(theorySectionBlocksItemQuestionAnswerMax).describe('Верные варианты или один id предложения; у numeric_entry пусто. Приходит вместе с заданием: проверка без сети идёт на устройстве; сервер проверяет ответ сам и статистику клиенту не доверяет.'),
+  "numericEntry": zod.object({
+  "format": zod.enum(['number', 'fraction']),
+  "decimalPlaces": zod.int().min(theorySectionBlocksItemQuestionNumericEntryDecimalPlacesMin).max(theorySectionBlocksItemQuestionNumericEntryDecimalPlacesMax).optional().describe('Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение'),
+  "unitBefore": zod.string().min(1).max(theorySectionBlocksItemQuestionNumericEntryUnitBeforeMax).optional().describe('Подпись единицы слева от поля («$»), только у format number. Без пробелов по краям и управляющих символов. Клиент показывает её у поля и рядом с числом в разборе.'),
+  "unitAfter": zod.string().min(1).max(theorySectionBlocksItemQuestionNumericEntryUnitAfterMax).optional().describe('Подпись единицы справа от поля («%», «cm»); те же правила, что у unitBefore')
+}).optional(),
+  "numericAnswer": zod.object({
+  "number": zod.string().min(1).max(theorySectionBlocksItemQuestionNumericAnswerNumberMax).optional(),
+  "numerator": zod.string().min(1).max(theorySectionBlocksItemQuestionNumericAnswerNumeratorMax).optional(),
+  "denominator": zod.string().min(1).max(theorySectionBlocksItemQuestionNumericAnswerDenominatorMax).optional()
+}).optional().describe('Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.'),
+  "passage": zod.object({
+  "id": zod.string().min(1).max(theorySectionBlocksItemQuestionPassageIdMax),
+  "paragraphs": zod.array(zod.object({
+  "sentences": zod.array(zod.object({
+  "id": zod.string().min(1).max(theorySectionBlocksItemQuestionPassageParagraphsItemSentencesItemIdMax),
+  "text": zod.string().min(1).max(theorySectionBlocksItemQuestionPassageParagraphsItemSentencesItemTextMax)
+})).min(1).max(theorySectionBlocksItemQuestionPassageParagraphsItemSentencesMax)
+})).min(1).max(theorySectionBlocksItemQuestionPassageParagraphsMax)
+}).optional(),
+  "figure": zod.object({
+  "id": zod.string().min(1).max(theorySectionBlocksItemQuestionFigureIdMax),
+  "kind": zod.enum(['bar', 'line', 'table']),
+  "title": zod.string().min(1).max(theorySectionBlocksItemQuestionFigureTitleMax),
+  "xLabel": zod.string().max(theorySectionBlocksItemQuestionFigureXLabelMax),
+  "yLabel": zod.string().max(theorySectionBlocksItemQuestionFigureYLabelMax),
+  "unit": zod.string().max(theorySectionBlocksItemQuestionFigureUnitMax),
+  "categories": zod.array(zod.string().min(1).max(theorySectionBlocksItemQuestionFigureCategoriesItemMax)).min(1).max(theorySectionBlocksItemQuestionFigureCategoriesMax),
+  "series": zod.array(zod.object({
+  "id": zod.string().min(1).max(theorySectionBlocksItemQuestionFigureSeriesItemIdMax),
+  "label": zod.string().min(1).max(theorySectionBlocksItemQuestionFigureSeriesItemLabelMax),
+  "values": zod.array(zod.number()).min(1).max(theorySectionBlocksItemQuestionFigureSeriesItemValuesMax)
+})).min(1).max(theorySectionBlocksItemQuestionFigureSeriesMax),
+  "description": zod.string().min(1).max(theorySectionBlocksItemQuestionFigureDescriptionMax)
+}).optional().describe('Одна запись на несколько вопросов; клиент рисует в своей теме, description содержит данные для доступности'),
+  "explanation": zod.object({
+  "solution": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}).describe('Почему верен ключ — под «Верно / Неверно. Верный ответ — A» (макеты R4, R6)'),
+  "options": zod.array(zod.object({
+  "optionId": zod.string().max(theorySectionBlocksItemQuestionExplanationOptionsItemOptionIdMax),
+  "text": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}).describe('Почему соблазняет и чем плох')
+})).max(theorySectionBlocksItemQuestionExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
+}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.'),
+  "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.')
+}).optional().describe('Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section — темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt.')
+}).describe('Одна плоская схема на все виды блока; у каждого вида — только его поля (TheoryBlockKind).')).max(theorySectionBlocksMax).describe('По порядку на экране. В разделе есть text, steps, traps и два example; table и diagram — по месту; check (1–2) — в конце, но может не прийти, если клиент не умеет его тип.')
+})
+
+export type TheorySection = zod.input<typeof TheorySection>;
+export type TheorySectionOutput = zod.output<typeof TheorySection>;
+
+export const theoryArticleTopicIdMax = 64;
+
+export const theoryArticleMinutesMax = 8;
+
+export const theoryArticleSectionsItemIdMin = 2;
+export const theoryArticleSectionsItemIdMax = 40;
+
+export const theoryArticleSectionsItemBlocksItemItemsMin = 2;
+export const theoryArticleSectionsItemBlocksItemItemsMax = 6;
+
+export const theoryArticleSectionsItemBlocksItemHeadMax = 6;
+
+export const theoryArticleSectionsItemBlocksItemRowsItemCellsMax = 6;
+
+export const theoryArticleSectionsItemBlocksItemRowsMax = 20;
+
+export const theoryArticleSectionsItemBlocksItemPromptMax = 4000;
+
+export const theoryArticleSectionsItemBlocksItemSvgMax = 20000;
+
+export const theoryArticleSectionsItemBlocksItemQuestionTopicIdMax = 64;
+
+export const theoryArticleSectionsItemBlocksItemQuestionPromptMax = 4000;
+
+export const theoryArticleSectionsItemBlocksItemQuestionConditionMax = 500;
+
+export const theoryArticleSectionsItemBlocksItemQuestionQuantityAMax = 500;
+
+export const theoryArticleSectionsItemBlocksItemQuestionQuantityBMax = 500;
+
+export const theoryArticleSectionsItemBlocksItemQuestionGroupsItemOptionsItemIdMax = 16;
+
+export const theoryArticleSectionsItemBlocksItemQuestionGroupsItemOptionsItemTextMax = 500;
+
+export const theoryArticleSectionsItemBlocksItemQuestionGroupsItemOptionsMin = 2;
+export const theoryArticleSectionsItemBlocksItemQuestionGroupsItemOptionsMax = 10;
+
+export const theoryArticleSectionsItemBlocksItemQuestionGroupsMin = 0;
+export const theoryArticleSectionsItemBlocksItemQuestionGroupsMax = 3;
+
+export const theoryArticleSectionsItemBlocksItemQuestionSelectCountMin = 0;
+export const theoryArticleSectionsItemBlocksItemQuestionSelectCountMax = 10;
+
+export const theoryArticleSectionsItemBlocksItemQuestionAnswerItemMax = 16;
+
+export const theoryArticleSectionsItemBlocksItemQuestionAnswerMin = 0;
+export const theoryArticleSectionsItemBlocksItemQuestionAnswerMax = 10;
+
+export const theoryArticleSectionsItemBlocksItemQuestionNumericEntryDecimalPlacesMin = 0;
+export const theoryArticleSectionsItemBlocksItemQuestionNumericEntryDecimalPlacesMax = 12;
+
+export const theoryArticleSectionsItemBlocksItemQuestionNumericEntryUnitBeforeMax = 16;
+
+export const theoryArticleSectionsItemBlocksItemQuestionNumericEntryUnitAfterMax = 16;
+
+export const theoryArticleSectionsItemBlocksItemQuestionNumericAnswerNumberMax = 128;
+
+export const theoryArticleSectionsItemBlocksItemQuestionNumericAnswerNumeratorMax = 128;
+
+export const theoryArticleSectionsItemBlocksItemQuestionNumericAnswerDenominatorMax = 128;
+
+export const theoryArticleSectionsItemBlocksItemQuestionPassageIdMax = 64;
+
+export const theoryArticleSectionsItemBlocksItemQuestionPassageParagraphsItemSentencesItemIdMax = 16;
+
+export const theoryArticleSectionsItemBlocksItemQuestionPassageParagraphsItemSentencesItemTextMax = 4000;
+
+export const theoryArticleSectionsItemBlocksItemQuestionPassageParagraphsItemSentencesMax = 50;
+
+export const theoryArticleSectionsItemBlocksItemQuestionPassageParagraphsMax = 20;
+
+export const theoryArticleSectionsItemBlocksItemQuestionFigureIdMax = 64;
+
+export const theoryArticleSectionsItemBlocksItemQuestionFigureTitleMax = 200;
+
+export const theoryArticleSectionsItemBlocksItemQuestionFigureXLabelMax = 200;
+
+export const theoryArticleSectionsItemBlocksItemQuestionFigureYLabelMax = 200;
+
+export const theoryArticleSectionsItemBlocksItemQuestionFigureUnitMax = 100;
+
+export const theoryArticleSectionsItemBlocksItemQuestionFigureCategoriesItemMax = 200;
+
+export const theoryArticleSectionsItemBlocksItemQuestionFigureCategoriesMax = 100;
+
+export const theoryArticleSectionsItemBlocksItemQuestionFigureSeriesItemIdMax = 16;
+
+export const theoryArticleSectionsItemBlocksItemQuestionFigureSeriesItemLabelMax = 200;
+
+export const theoryArticleSectionsItemBlocksItemQuestionFigureSeriesItemValuesMax = 100;
+
+export const theoryArticleSectionsItemBlocksItemQuestionFigureSeriesMax = 20;
+
+export const theoryArticleSectionsItemBlocksItemQuestionFigureDescriptionMax = 8000;
+
+export const theoryArticleSectionsItemBlocksItemQuestionExplanationOptionsItemOptionIdMax = 16;
+
+export const theoryArticleSectionsItemBlocksItemQuestionExplanationOptionsMax = 18;
+
+export const theoryArticleSectionsItemBlocksMax = 40;
+
+export const theoryArticleSectionsMax = 3;
+
+
+export const TheoryArticle = zod.object({
+  "topicId": zod.string().min(1).max(theoryArticleTopicIdMax),
+  "title": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}).describe('Название темы — заголовок страницы'),
+  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']).describe('Раздел темы — для «Потренировать»'),
+  "minutes": zod.int().min(1).max(theoryArticleMinutesMax).describe('Время чтения всей страницы, минуты'),
+  "sections": zod.array(zod.object({
+  "id": zod.string().min(theoryArticleSectionsItemIdMin).max(theoryArticleSectionsItemIdMax).describe('Латинский слаг, уникальный в статье (строчные буквы, цифры, дефис)'),
+  "title": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}),
+  "blocks": zod.array(zod.object({
+  "kind": zod.enum(['text', 'steps', 'traps', 'table', 'example', 'diagram', 'check']).describe('text — абзац (text); steps — приём по шагам, нумерованный список (items, 2–6); traps — ловушки, список (items, 2–5); table — шпаргалка (head, rows); example — разобранный пример: условие по-английски, как на экзамене (prompt), и разбор (solution); diagram — схема (svg, alt, caption); check — мини-проверка (question).'),
+  "text": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}).optional(),
+  "items": zod.array(zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+})).min(theoryArticleSectionsItemBlocksItemItemsMin).max(theoryArticleSectionsItemBlocksItemItemsMax).optional(),
+  "head": zod.array(zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+})).min(1).max(theoryArticleSectionsItemBlocksItemHeadMax).optional().describe('Шапка таблицы; в каждой строке столько же ячеек'),
+  "rows": zod.array(zod.object({
+  "cells": zod.array(zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+})).min(1).max(theoryArticleSectionsItemBlocksItemRowsItemCellsMax)
+})).min(1).max(theoryArticleSectionsItemBlocksItemRowsMax).optional(),
+  "prompt": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemPromptMax).optional().describe('Условие примера по-английски; формулы — как в Question.prompt'),
+  "solution": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}).optional().describe('Разбор примера'),
+  "svg": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemSvgMax).optional().describe('Схема — подмножество SVG, которое клиент рисует из разобранного дерева, а не вставкой разметки. Корень — svg с viewBox «0 0 W H» (W, H ≤ 640), без width и height, с необязательным xmlns SVG. Элементы: g, line, polyline, polygon, path, circle, ellipse, rect, text, tspan (фигуры пустые, в text — только tspan). Атрибуты: x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, width, height, dx, dy (одно число), points (пары x,y), d (команды пути, в том числе дуги A), transform (только translate и rotate), text-anchor (start, middle, end), dominant-baseline (auto, middle, central, hanging, alphabetic), class. Классы через пробел — цвета даёт тема приложения: line (линия без заливки), thin, dashed, bold, accent (выделенная линия), area (лёгкая заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Подписи — простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos).'),
+  "alt": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}).optional().describe('Полное словесное описание схемы для экранного диктора; простой текст'),
+  "caption": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}).optional().describe('Подпись под схемой; формулы — как в тексте'),
+  "question": zod.object({
+  "id": zod.uuid(),
+  "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
+  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
+  "topicId": zod.string().max(theoryArticleSectionsItemBlocksItemQuestionTopicIdMax),
+  "topicTitle": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}),
+  "difficulty": zod.enum(['easy', 'medium', 'hard']),
+  "prompt": zod.string().max(theoryArticleSectionsItemBlocksItemQuestionPromptMax).describe('Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \\( … \\) (api/conformance/math.json) здесь, в условии, величинах, вариантах и разборе; сервер не пропускает битую запись, а в подписях графика, единицах поля и тексте RC формулы отклоняет.'),
+  "condition": zod.string().max(theoryArticleSectionsItemBlocksItemQuestionConditionMax).optional().describe('Условие над величинами Quantitative Comparison (например, «\\(0 < x < 1\\)»)'),
+  "quantityA": zod.string().max(theoryArticleSectionsItemBlocksItemQuestionQuantityAMax).optional().describe('Величина A Quantitative Comparison; формулы — как в prompt'),
+  "quantityB": zod.string().max(theoryArticleSectionsItemBlocksItemQuestionQuantityBMax).optional().describe('Величина B Quantitative Comparison; формулы — как в prompt'),
+  "groups": zod.array(zod.object({
+  "options": zod.array(zod.object({
+  "id": zod.string().max(theoryArticleSectionsItemBlocksItemQuestionGroupsItemOptionsItemIdMax),
+  "text": zod.string().max(theoryArticleSectionsItemBlocksItemQuestionGroupsItemOptionsItemTextMax).describe('Текст варианта; формулы — как в Question.prompt')
+})).min(theoryArticleSectionsItemBlocksItemQuestionGroupsItemOptionsMin).max(theoryArticleSectionsItemBlocksItemQuestionGroupsItemOptionsMax)
+})).min(theoryArticleSectionsItemBlocksItemQuestionGroupsMin).max(theoryArticleSectionsItemBlocksItemQuestionGroupsMax).describe('Группа — пропуск TC; одна у выбора вариантов, пусто у числа и выбора предложения'),
+  "selectCount": zod.int().min(theoryArticleSectionsItemBlocksItemQuestionSelectCountMin).max(theoryArticleSectionsItemBlocksItemQuestionSelectCountMax).describe('Число требуемых вариантов; 0 — все подходящие (multi), число или предложение'),
+  "answer": zod.array(zod.string().max(theoryArticleSectionsItemBlocksItemQuestionAnswerItemMax)).min(theoryArticleSectionsItemBlocksItemQuestionAnswerMin).max(theoryArticleSectionsItemBlocksItemQuestionAnswerMax).describe('Верные варианты или один id предложения; у numeric_entry пусто. Приходит вместе с заданием: проверка без сети идёт на устройстве; сервер проверяет ответ сам и статистику клиенту не доверяет.'),
+  "numericEntry": zod.object({
+  "format": zod.enum(['number', 'fraction']),
+  "decimalPlaces": zod.int().min(theoryArticleSectionsItemBlocksItemQuestionNumericEntryDecimalPlacesMin).max(theoryArticleSectionsItemBlocksItemQuestionNumericEntryDecimalPlacesMax).optional().describe('Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение'),
+  "unitBefore": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionNumericEntryUnitBeforeMax).optional().describe('Подпись единицы слева от поля («$»), только у format number. Без пробелов по краям и управляющих символов. Клиент показывает её у поля и рядом с числом в разборе.'),
+  "unitAfter": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionNumericEntryUnitAfterMax).optional().describe('Подпись единицы справа от поля («%», «cm»); те же правила, что у unitBefore')
+}).optional(),
+  "numericAnswer": zod.object({
+  "number": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionNumericAnswerNumberMax).optional(),
+  "numerator": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionNumericAnswerNumeratorMax).optional(),
+  "denominator": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionNumericAnswerDenominatorMax).optional()
+}).optional().describe('Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.'),
+  "passage": zod.object({
+  "id": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionPassageIdMax),
+  "paragraphs": zod.array(zod.object({
+  "sentences": zod.array(zod.object({
+  "id": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionPassageParagraphsItemSentencesItemIdMax),
+  "text": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionPassageParagraphsItemSentencesItemTextMax)
+})).min(1).max(theoryArticleSectionsItemBlocksItemQuestionPassageParagraphsItemSentencesMax)
+})).min(1).max(theoryArticleSectionsItemBlocksItemQuestionPassageParagraphsMax)
+}).optional(),
+  "figure": zod.object({
+  "id": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionFigureIdMax),
+  "kind": zod.enum(['bar', 'line', 'table']),
+  "title": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionFigureTitleMax),
+  "xLabel": zod.string().max(theoryArticleSectionsItemBlocksItemQuestionFigureXLabelMax),
+  "yLabel": zod.string().max(theoryArticleSectionsItemBlocksItemQuestionFigureYLabelMax),
+  "unit": zod.string().max(theoryArticleSectionsItemBlocksItemQuestionFigureUnitMax),
+  "categories": zod.array(zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionFigureCategoriesItemMax)).min(1).max(theoryArticleSectionsItemBlocksItemQuestionFigureCategoriesMax),
+  "series": zod.array(zod.object({
+  "id": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionFigureSeriesItemIdMax),
+  "label": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionFigureSeriesItemLabelMax),
+  "values": zod.array(zod.number()).min(1).max(theoryArticleSectionsItemBlocksItemQuestionFigureSeriesItemValuesMax)
+})).min(1).max(theoryArticleSectionsItemBlocksItemQuestionFigureSeriesMax),
+  "description": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionFigureDescriptionMax)
+}).optional().describe('Одна запись на несколько вопросов; клиент рисует в своей теме, description содержит данные для доступности'),
+  "explanation": zod.object({
+  "solution": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}).describe('Почему верен ключ — под «Верно / Неверно. Верный ответ — A» (макеты R4, R6)'),
+  "options": zod.array(zod.object({
+  "optionId": zod.string().max(theoryArticleSectionsItemBlocksItemQuestionExplanationOptionsItemOptionIdMax),
+  "text": zod.object({
+  "ru": zod.string(),
+  "en": zod.string()
+}).describe('Почему соблазняет и чем плох')
+})).max(theoryArticleSectionsItemBlocksItemQuestionExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
+}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.'),
+  "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.')
+}).optional().describe('Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section — темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt.')
+}).describe('Одна плоская схема на все виды блока; у каждого вида — только его поля (TheoryBlockKind).')).max(theoryArticleSectionsItemBlocksMax).describe('По порядку на экране. В разделе есть text, steps, traps и два example; table и diagram — по месту; check (1–2) — в конце, но может не прийти, если клиент не умеет его тип.')
+})).min(1).max(theoryArticleSectionsMax)
+}).describe('Статья теории по теме заданий (макет R18, решения Даши 07.12.2026). Текст во всех LocalizedText и в prompt примера — разметка разбора: *выделение* и формулы \\( … \\) (api/conformance/math.json); переводы строк в prompt сохраняются. Исключения — alt схемы и подписи внутри svg: простой текст.')
+
+export type TheoryArticle = zod.input<typeof TheoryArticle>;
+export type TheoryArticleOutput = zod.output<typeof TheoryArticle>;
 
 export const questionReportTextMax = 2000;
 
@@ -2758,6 +3432,16 @@ export const ReportQuestionBody = zod.object({
 
 export type ReportQuestionBody = zod.input<typeof ReportQuestionBody>;
 export type ReportQuestionBodyOutput = zod.output<typeof ReportQuestionBody>;
+
+export const getTheoryHeadersXTrainingCapabilitiesMax = 512;
+
+
+export const GetTheoryHeaders = zod.object({
+  "X-Training-Capabilities": zod.string().min(1).max(getTheoryHeadersXTrainingCapabilitiesMax).optional()
+})
+
+export type GetTheoryHeaders = zod.input<typeof GetTheoryHeaders>;
+export type GetTheoryHeadersOutput = zod.output<typeof GetTheoryHeaders>;
 
 export const reportClientErrorBodyMessageMax = 2000;
 

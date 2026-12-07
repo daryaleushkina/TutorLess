@@ -2531,6 +2531,87 @@ public struct Client: APIProtocol {
             }
         )
     }
+    /// Теория по теме — страница из ссылки на тему в разборе и из «Что повторить» в итоге (макет R18)
+    ///
+    /// Только одобренная статья. Темы нет, у темы нет статьи, статья — черновик или снята — 404 not_found; ссылку клиент показывает только при hasTheory = true у задания или темы итога. Платный контент: права тренировок, без прав — 403 до чтения статьи. Заголовок страницы — название темы (title), внизу — «Потренировать» по topicId и section. Мини-проверки (блоки check) — задания в том же виде, что в тренировке, с ключом и разбором: ответ проверяется на устройстве и в статистику не идёт. Приходят только проверки типов из X-Training-Capabilities (без заголовка — четыре прежних типа), поэтому раздел может прийти и без проверки.
+    ///
+    /// - Remark: HTTP `GET /api/theory/{topicId}`.
+    /// - Remark: Generated from `#/paths//api/theory/{topicId}/get(getTheory)`.
+    public func getTheory(_ input: Operations.GetTheory.Input) async throws -> Operations.GetTheory.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.GetTheory.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/api/theory/{}",
+                    parameters: [
+                        input.path.topicId
+                    ]
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .get
+                )
+                suppressMutabilityWarning(&request)
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                return (request, nil)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 200:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Operations.GetTheory.Output.Ok.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.TheoryArticle.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .ok(.init(body: body))
+                default:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses._Error.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas._Error.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .`default`(
+                        statusCode: response.status.code,
+                        .init(body: body)
+                    )
+                }
+            }
+        )
+    }
     /// Ошибка на клиенте — в таблицу client_errors
     ///
     /// Можно без входа (ошибка до входа тоже важна). Размер тела и частота ограничены на сервере.

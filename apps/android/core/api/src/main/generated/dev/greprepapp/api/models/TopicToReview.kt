@@ -36,6 +36,7 @@ import kotlinx.serialization.Contextual
  * @param title 
  * @param mistakes 
  * @param positions 
+ * @param hasTheory У темы есть одобренная статья теории: только тогда тема в «Что повторить» ведёт на неё. Сервер ставит всегда; в схеме необязательно для итогов, сохранённых раньше.
  */
 @Serializable
 
@@ -51,7 +52,11 @@ data class TopicToReview (
     val mistakes: kotlin.Int,
 
     @SerialName(value = "positions")
-    val positions: kotlin.collections.List<kotlin.Int>
+    val positions: kotlin.collections.List<kotlin.Int>,
+
+    /* У темы есть одобренная статья теории: только тогда тема в «Что повторить» ведёт на неё. Сервер ставит всегда; в схеме необязательно для итогов, сохранённых раньше. */
+    @SerialName(value = "hasTheory")
+    val hasTheory: kotlin.Boolean? = null
 
 ) {
 

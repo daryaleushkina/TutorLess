@@ -59,6 +59,7 @@ import kotlinx.serialization.Contextual
  * @param numericAnswer 
  * @param passage 
  * @param figure 
+ * @param hasTheory У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.
  */
 @Serializable
 
@@ -123,7 +124,11 @@ data class Question (
     val passage: Passage? = null,
 
     @SerialName(value = "figure")
-    val figure: DataFigure? = null
+    val figure: DataFigure? = null,
+
+    /* У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше. */
+    @SerialName(value = "hasTheory")
+    val hasTheory: kotlin.Boolean? = null
 
 ) {
 

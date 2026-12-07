@@ -32,6 +32,7 @@ import {
   ProgressCalendar,
   ReviewQueue,
   Session,
+  TheoryArticle,
   Today,
   TrainingHistory,
   TrainingOptions,
@@ -2949,6 +2950,109 @@ export const useReportQuestion = <TError = ErrorType<Error>,
       > => {
       return useMutation(getReportQuestionMutationOptions(options), queryClient);
     }
+
+export const getGetTheoryUrl = (topicId: string,) => {
+
+
+
+
+  return `/api/theory/${topicId}`
+}
+
+/**
+ * Только одобренная статья. Темы нет, у темы нет статьи, статья — черновик или снята — 404 not_found; ссылку клиент показывает только при hasTheory = true у задания или темы итога. Платный контент: права тренировок, без прав — 403 до чтения статьи. Заголовок страницы — название темы (title), внизу — «Потренировать» по topicId и section. Мини-проверки (блоки check) — задания в том же виде, что в тренировке, с ключом и разбором: ответ проверяется на устройстве и в статистику не идёт. Приходят только проверки типов из X-Training-Capabilities (без заголовка — четыре прежних типа), поэтому раздел может прийти и без проверки.
+ * @summary Теория по теме — страница из ссылки на тему в разборе и из «Что повторить» в итоге (макет R18)
+ */
+export const getTheory = async (topicId: string, options?: Parameters<typeof http>[1]): Promise<TheoryArticle> => {
+
+  return http<TheoryArticle>(getGetTheoryUrl(topicId),
+  {
+    ...options,
+    method: 'GET'
+
+    ,
+    schema: TheoryArticle
+  }
+);}
+
+
+
+
+
+export const getGetTheoryQueryKey = (topicId: string,) => {
+    return [
+    `/api/theory/${topicId}`
+    ] as const;
+    }
+
+
+export const getGetTheoryQueryOptions = <TData = Awaited<ReturnType<typeof getTheory>>, TError = ErrorType<Error>>(topicId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTheory>>, TError, TData>>, request?: SecondParameter<typeof http>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetTheoryQueryKey(topicId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getTheory>>> = ({ signal }) => getTheory(topicId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: topicId !== null && topicId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTheory>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetTheoryQueryResult = NonNullable<Awaited<ReturnType<typeof getTheory>>>
+export type GetTheoryQueryError = ErrorType<Error>
+
+
+export function useGetTheory<TData = Awaited<ReturnType<typeof getTheory>>, TError = ErrorType<Error>>(
+ topicId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTheory>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getTheory>>,
+          TError,
+          Awaited<ReturnType<typeof getTheory>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetTheory<TData = Awaited<ReturnType<typeof getTheory>>, TError = ErrorType<Error>>(
+ topicId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTheory>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getTheory>>,
+          TError,
+          Awaited<ReturnType<typeof getTheory>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetTheory<TData = Awaited<ReturnType<typeof getTheory>>, TError = ErrorType<Error>>(
+ topicId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTheory>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Теория по теме — страница из ссылки на тему в разборе и из «Что повторить» в итоге (макет R18)
+ */
+
+export function useGetTheory<TData = Awaited<ReturnType<typeof getTheory>>, TError = ErrorType<Error>>(
+ topicId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTheory>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetTheoryQueryOptions(topicId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getReportClientErrorUrl = () => {
 

@@ -2374,6 +2374,10 @@ extension Components {
             public var figure: Components.Schemas.DataFigure?
             /// - Remark: Generated from `#/components/schemas/Question/explanation`.
             public var explanation: Components.Schemas.Explanation
+            /// У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Question/hasTheory`.
+            public var hasTheory: Swift.Bool?
             /// Creates a new `Question`.
             ///
             /// - Parameters:
@@ -2395,6 +2399,7 @@ extension Components {
             ///   - passage:
             ///   - figure:
             ///   - explanation:
+            ///   - hasTheory: У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.
             public init(
                 id: Swift.String,
                 questionType: Components.Schemas.QuestionType,
@@ -2413,7 +2418,8 @@ extension Components {
                 numericAnswer: Components.Schemas.NumericAnswer? = nil,
                 passage: Components.Schemas.Passage? = nil,
                 figure: Components.Schemas.DataFigure? = nil,
-                explanation: Components.Schemas.Explanation
+                explanation: Components.Schemas.Explanation,
+                hasTheory: Swift.Bool? = nil
             ) {
                 self.id = id
                 self.questionType = questionType
@@ -2433,6 +2439,7 @@ extension Components {
                 self.passage = passage
                 self.figure = figure
                 self.explanation = explanation
+                self.hasTheory = hasTheory
             }
             public enum CodingKeys: String, CodingKey {
                 case id
@@ -2453,6 +2460,7 @@ extension Components {
                 case passage
                 case figure
                 case explanation
+                case hasTheory
             }
         }
         /// - Remark: Generated from `#/components/schemas/GivenAnswer`.
@@ -2684,6 +2692,10 @@ extension Components {
             public var mistakes: Swift.Int
             /// - Remark: Generated from `#/components/schemas/TopicToReview/positions`.
             public var positions: [Swift.Int]
+            /// У темы есть одобренная статья теории: только тогда тема в «Что повторить» ведёт на неё. Сервер ставит всегда; в схеме необязательно для итогов, сохранённых раньше.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TopicToReview/hasTheory`.
+            public var hasTheory: Swift.Bool?
             /// Creates a new `TopicToReview`.
             ///
             /// - Parameters:
@@ -2691,22 +2703,26 @@ extension Components {
             ///   - title:
             ///   - mistakes:
             ///   - positions:
+            ///   - hasTheory: У темы есть одобренная статья теории: только тогда тема в «Что повторить» ведёт на неё. Сервер ставит всегда; в схеме необязательно для итогов, сохранённых раньше.
             public init(
                 topicId: Swift.String,
                 title: Components.Schemas.LocalizedText,
                 mistakes: Swift.Int,
-                positions: [Swift.Int]
+                positions: [Swift.Int],
+                hasTheory: Swift.Bool? = nil
             ) {
                 self.topicId = topicId
                 self.title = title
                 self.mistakes = mistakes
                 self.positions = positions
+                self.hasTheory = hasTheory
             }
             public enum CodingKeys: String, CodingKey {
                 case topicId
                 case title
                 case mistakes
                 case positions
+                case hasTheory
             }
         }
         /// - Remark: Generated from `#/components/schemas/TrainingSummary`.
@@ -2752,6 +2768,208 @@ extension Components {
                 case unanswered
                 case durationSeconds
                 case review
+            }
+        }
+        /// Статья теории по теме заданий (макет R18, решения Даши 07.12.2026). Текст во всех LocalizedText и в prompt примера — разметка разбора: *выделение* и формулы \( … \) (api/conformance/math.json); переводы строк в prompt сохраняются. Исключения — alt схемы и подписи внутри svg: простой текст.
+        ///
+        /// - Remark: Generated from `#/components/schemas/TheoryArticle`.
+        public struct TheoryArticle: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/TheoryArticle/topicId`.
+            public var topicId: Swift.String
+            /// Название темы — заголовок страницы
+            ///
+            /// - Remark: Generated from `#/components/schemas/TheoryArticle/title`.
+            public var title: Components.Schemas.LocalizedText
+            /// Раздел темы — для «Потренировать»
+            ///
+            /// - Remark: Generated from `#/components/schemas/TheoryArticle/section`.
+            public var section: Components.Schemas.Section
+            /// Время чтения всей страницы, минуты
+            ///
+            /// - Remark: Generated from `#/components/schemas/TheoryArticle/minutes`.
+            public var minutes: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/TheoryArticle/sections`.
+            public var sections: [Components.Schemas.TheorySection]
+            /// Creates a new `TheoryArticle`.
+            ///
+            /// - Parameters:
+            ///   - topicId:
+            ///   - title: Название темы — заголовок страницы
+            ///   - section: Раздел темы — для «Потренировать»
+            ///   - minutes: Время чтения всей страницы, минуты
+            ///   - sections:
+            public init(
+                topicId: Swift.String,
+                title: Components.Schemas.LocalizedText,
+                section: Components.Schemas.Section,
+                minutes: Swift.Int,
+                sections: [Components.Schemas.TheorySection]
+            ) {
+                self.topicId = topicId
+                self.title = title
+                self.section = section
+                self.minutes = minutes
+                self.sections = sections
+            }
+            public enum CodingKeys: String, CodingKey {
+                case topicId
+                case title
+                case section
+                case minutes
+                case sections
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/TheorySection`.
+        public struct TheorySection: Codable, Hashable, Sendable {
+            /// Латинский слаг, уникальный в статье (строчные буквы, цифры, дефис)
+            ///
+            /// - Remark: Generated from `#/components/schemas/TheorySection/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/TheorySection/title`.
+            public var title: Components.Schemas.LocalizedText
+            /// По порядку на экране. В разделе есть text, steps, traps и два example; table и diagram — по месту; check (1–2) — в конце, но может не прийти, если клиент не умеет его тип.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TheorySection/blocks`.
+            public var blocks: [Components.Schemas.TheoryBlock]
+            /// Creates a new `TheorySection`.
+            ///
+            /// - Parameters:
+            ///   - id: Латинский слаг, уникальный в статье (строчные буквы, цифры, дефис)
+            ///   - title:
+            ///   - blocks: По порядку на экране. В разделе есть text, steps, traps и два example; table и diagram — по месту; check (1–2) — в конце, но может не прийти, если клиент не умеет его тип.
+            public init(
+                id: Swift.String,
+                title: Components.Schemas.LocalizedText,
+                blocks: [Components.Schemas.TheoryBlock]
+            ) {
+                self.id = id
+                self.title = title
+                self.blocks = blocks
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case title
+                case blocks
+            }
+        }
+        /// text — абзац (text); steps — приём по шагам, нумерованный список (items, 2–6); traps — ловушки, список (items, 2–5); table — шпаргалка (head, rows); example — разобранный пример: условие по-английски, как на экзамене (prompt), и разбор (solution); diagram — схема (svg, alt, caption); check — мини-проверка (question).
+        ///
+        /// - Remark: Generated from `#/components/schemas/TheoryBlockKind`.
+        @frozen public enum TheoryBlockKind: String, Codable, Hashable, Sendable, CaseIterable {
+            case text = "text"
+            case steps = "steps"
+            case traps = "traps"
+            case table = "table"
+            case example = "example"
+            case diagram = "diagram"
+            case check = "check"
+        }
+        /// Одна плоская схема на все виды блока; у каждого вида — только его поля (TheoryBlockKind).
+        ///
+        /// - Remark: Generated from `#/components/schemas/TheoryBlock`.
+        public struct TheoryBlock: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/TheoryBlock/kind`.
+            public var kind: Components.Schemas.TheoryBlockKind
+            /// - Remark: Generated from `#/components/schemas/TheoryBlock/text`.
+            public var text: Components.Schemas.LocalizedText?
+            /// - Remark: Generated from `#/components/schemas/TheoryBlock/items`.
+            public var items: [Components.Schemas.LocalizedText]?
+            /// Шапка таблицы; в каждой строке столько же ячеек
+            ///
+            /// - Remark: Generated from `#/components/schemas/TheoryBlock/head`.
+            public var head: [Components.Schemas.LocalizedText]?
+            /// - Remark: Generated from `#/components/schemas/TheoryBlock/rows`.
+            public var rows: [Components.Schemas.TheoryTableRow]?
+            /// Условие примера по-английски; формулы — как в Question.prompt
+            ///
+            /// - Remark: Generated from `#/components/schemas/TheoryBlock/prompt`.
+            public var prompt: Swift.String?
+            /// Разбор примера
+            ///
+            /// - Remark: Generated from `#/components/schemas/TheoryBlock/solution`.
+            public var solution: Components.Schemas.LocalizedText?
+            /// Схема — подмножество SVG, которое клиент рисует из разобранного дерева, а не вставкой разметки. Корень — svg с viewBox «0 0 W H» (W, H ≤ 640), без width и height, с необязательным xmlns SVG. Элементы: g, line, polyline, polygon, path, circle, ellipse, rect, text, tspan (фигуры пустые, в text — только tspan). Атрибуты: x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, width, height, dx, dy (одно число), points (пары x,y), d (команды пути, в том числе дуги A), transform (только translate и rotate), text-anchor (start, middle, end), dominant-baseline (auto, middle, central, hanging, alphabetic), class. Классы через пробел — цвета даёт тема приложения: line (линия без заливки), thin, dashed, bold, accent (выделенная линия), area (лёгкая заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Подписи — простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos).
+            ///
+            /// - Remark: Generated from `#/components/schemas/TheoryBlock/svg`.
+            public var svg: Swift.String?
+            /// Полное словесное описание схемы для экранного диктора; простой текст
+            ///
+            /// - Remark: Generated from `#/components/schemas/TheoryBlock/alt`.
+            public var alt: Components.Schemas.LocalizedText?
+            /// Подпись под схемой; формулы — как в тексте
+            ///
+            /// - Remark: Generated from `#/components/schemas/TheoryBlock/caption`.
+            public var caption: Components.Schemas.LocalizedText?
+            /// Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section — темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TheoryBlock/question`.
+            public var question: Components.Schemas.Question?
+            /// Creates a new `TheoryBlock`.
+            ///
+            /// - Parameters:
+            ///   - kind:
+            ///   - text:
+            ///   - items:
+            ///   - head: Шапка таблицы; в каждой строке столько же ячеек
+            ///   - rows:
+            ///   - prompt: Условие примера по-английски; формулы — как в Question.prompt
+            ///   - solution: Разбор примера
+            ///   - svg: Схема — подмножество SVG, которое клиент рисует из разобранного дерева, а не вставкой разметки. Корень — svg с viewBox «0 0 W H» (W, H ≤ 640), без width и height, с необязательным xmlns SVG. Элементы: g, line, polyline, polygon, path, circle, ellipse, rect, text, tspan (фигуры пустые, в text — только tspan). Атрибуты: x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, width, height, dx, dy (одно число), points (пары x,y), d (команды пути, в том числе дуги A), transform (только translate и rotate), text-anchor (start, middle, end), dominant-baseline (auto, middle, central, hanging, alphabetic), class. Классы через пробел — цвета даёт тема приложения: line (линия без заливки), thin, dashed, bold, accent (выделенная линия), area (лёгкая заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Подписи — простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos).
+            ///   - alt: Полное словесное описание схемы для экранного диктора; простой текст
+            ///   - caption: Подпись под схемой; формулы — как в тексте
+            ///   - question: Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section — темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt.
+            public init(
+                kind: Components.Schemas.TheoryBlockKind,
+                text: Components.Schemas.LocalizedText? = nil,
+                items: [Components.Schemas.LocalizedText]? = nil,
+                head: [Components.Schemas.LocalizedText]? = nil,
+                rows: [Components.Schemas.TheoryTableRow]? = nil,
+                prompt: Swift.String? = nil,
+                solution: Components.Schemas.LocalizedText? = nil,
+                svg: Swift.String? = nil,
+                alt: Components.Schemas.LocalizedText? = nil,
+                caption: Components.Schemas.LocalizedText? = nil,
+                question: Components.Schemas.Question? = nil
+            ) {
+                self.kind = kind
+                self.text = text
+                self.items = items
+                self.head = head
+                self.rows = rows
+                self.prompt = prompt
+                self.solution = solution
+                self.svg = svg
+                self.alt = alt
+                self.caption = caption
+                self.question = question
+            }
+            public enum CodingKeys: String, CodingKey {
+                case kind
+                case text
+                case items
+                case head
+                case rows
+                case prompt
+                case solution
+                case svg
+                case alt
+                case caption
+                case question
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/TheoryTableRow`.
+        public struct TheoryTableRow: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/TheoryTableRow/cells`.
+            public var cells: [Components.Schemas.LocalizedText]
+            /// Creates a new `TheoryTableRow`.
+            ///
+            /// - Parameters:
+            ///   - cells:
+            public init(cells: [Components.Schemas.LocalizedText]) {
+                self.cells = cells
+            }
+            public enum CodingKeys: String, CodingKey {
+                case cells
             }
         }
         /// - Remark: Generated from `#/components/schemas/QuestionReport`.

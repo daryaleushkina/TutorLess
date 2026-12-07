@@ -198,6 +198,13 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/questions/{questionId}/reports`.
     /// - Remark: Generated from `#/paths//api/questions/{questionId}/reports/post(reportQuestion)`.
     func reportQuestion(_ input: Operations.ReportQuestion.Input) async throws -> Operations.ReportQuestion.Output
+    /// Теория по теме — страница из ссылки на тему в разборе и из «Что повторить» в итоге (макет R18)
+    ///
+    /// Только одобренная статья. Темы нет, у темы нет статьи, статья — черновик или снята — 404 not_found; ссылку клиент показывает только при hasTheory = true у задания или темы итога. Платный контент: права тренировок, без прав — 403 до чтения статьи. Заголовок страницы — название темы (title), внизу — «Потренировать» по topicId и section. Мини-проверки (блоки check) — задания в том же виде, что в тренировке, с ключом и разбором: ответ проверяется на устройстве и в статистику не идёт. Приходят только проверки типов из X-Training-Capabilities (без заголовка — четыре прежних типа), поэтому раздел может прийти и без проверки.
+    ///
+    /// - Remark: HTTP `GET /api/theory/{topicId}`.
+    /// - Remark: Generated from `#/paths//api/theory/{topicId}/get(getTheory)`.
+    func getTheory(_ input: Operations.GetTheory.Input) async throws -> Operations.GetTheory.Output
     /// Ошибка на клиенте — в таблицу client_errors
     ///
     /// Можно без входа (ошибка до входа тоже важна). Размер тела и частота ограничены на сервере.
@@ -617,6 +624,21 @@ extension APIProtocol {
             path: path,
             headers: headers,
             body: body
+        ))
+    }
+    /// Теория по теме — страница из ссылки на тему в разборе и из «Что повторить» в итоге (макет R18)
+    ///
+    /// Только одобренная статья. Темы нет, у темы нет статьи, статья — черновик или снята — 404 not_found; ссылку клиент показывает только при hasTheory = true у задания или темы итога. Платный контент: права тренировок, без прав — 403 до чтения статьи. Заголовок страницы — название темы (title), внизу — «Потренировать» по topicId и section. Мини-проверки (блоки check) — задания в том же виде, что в тренировке, с ключом и разбором: ответ проверяется на устройстве и в статистику не идёт. Приходят только проверки типов из X-Training-Capabilities (без заголовка — четыре прежних типа), поэтому раздел может прийти и без проверки.
+    ///
+    /// - Remark: HTTP `GET /api/theory/{topicId}`.
+    /// - Remark: Generated from `#/paths//api/theory/{topicId}/get(getTheory)`.
+    public func getTheory(
+        path: Operations.GetTheory.Input.Path,
+        headers: Operations.GetTheory.Input.Headers = .init()
+    ) async throws -> Operations.GetTheory.Output {
+        try await getTheory(Operations.GetTheory.Input(
+            path: path,
+            headers: headers
         ))
     }
     /// Ошибка на клиенте — в таблицу client_errors
