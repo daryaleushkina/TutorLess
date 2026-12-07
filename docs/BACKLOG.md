@@ -46,10 +46,9 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#51](https://github.com/daryaleushkina/TutorLess/issues/51) Android: the numeric key in the review keeps a dot and trailing zeros in Russian ($22.50 vs $22,5 on web)
 - [#55](https://github.com/daryaleushkina/TutorLess/issues/55) Android: a paragraph with a fraction loses its designed line spacing
 - [#60](https://github.com/daryaleushkina/TutorLess/issues/60) Android и Apple: индексы и вложенные степени ещё считаются по строке шрифта, не как на вебе
-- [#61](https://github.com/daryaleushkina/TutorLess/issues/61) Android и Apple: черта корня над показателем выше, чем на вебе (√(x²+y²))
-- [#62](https://github.com/daryaleushkina/TutorLess/issues/62) Android и Apple: длинная группа в растянутых скобках в узкой ячейке уменьшается, а не переносится
-- [#63](https://github.com/daryaleushkina/TutorLess/issues/63) Формулы: степень при индексе у высокого основания (\left(\frac12\right)_n^2) — на вебе от строки, на Android и Apple от бокса
-- [#64](https://github.com/daryaleushkina/TutorLess/issues/64) Формулы: длинный или составной показатель в узкой ячейке QC не переносится
 - [#65](https://github.com/daryaleushkina/TutorLess/issues/65) Пробник в «Прогрессе» и «Всей истории»: последний балл и попытки
 - [#66](https://github.com/daryaleushkina/TutorLess/issues/66) Пробник: клавиши выбора ответа и Enter на вопросах, как в тренировке
 - [#67](https://github.com/daryaleushkina/TutorLess/issues/67) Тренировка: после сбоя сервера (5xx) очередь ответов ждёт только сеть или возврат на вкладку
+- [#68](https://github.com/daryaleushkina/TutorLess/issues/68) Android и Apple: показатель буквы раздвигает модуль, черту и числитель; знак корня тянется до индекса — на вебе нет
+- [#69](https://github.com/daryaleushkina/TutorLess/issues/69) Android: снимки планшета иногда падают с OutOfMemoryError в JVM тестов
+- [#70](https://github.com/daryaleushkina/TutorLess/issues/70) Android: знак препинания после перенесённой группы в скобках уходит на следующую строку
