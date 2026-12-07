@@ -6,7 +6,8 @@
 //   - сервер API — тот же app.Handler, что в бою, с входом подменой (DEV_AUTH) и ключом тестового бота: им
 //     фикстуры e2e подписывают initData, и мини-апп входит настоящим путём, с проверкой подписи;
 //   - подменный провайдер OpenID Connect (oidc.go) вместо Telegram, Apple и Google: кнопки входа на сайте
-//     проходят весь путь — переход к провайдеру, PKCE, обмен кода на сервере — без аккаунтов у компаний.
+//     проходят весь путь — переход к провайдеру, PKCE, обмен кода на сервере — без аккаунтов у компаний;
+//   - набор заданий для разработки, выдуманный словарь (words.go) и две свои статьи теории (theory.go).
 //
 // В бой не попадает: это отдельный бинарник, а config разрешает http-издателя только не в production.
 //
@@ -126,6 +127,9 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return fmt.Errorf("seed e2e questions: %w", err)
 	}
 	if err := seedWords(ctx, pool); err != nil {
+		return err
+	}
+	if err := seedTheory(ctx, pool); err != nil {
 		return err
 	}
 	handler, err := app.Handler(cfg, pool, auth.NewOIDC(nil, cfg.Telegram, cfg.Apple, cfg.Google), log, time.Now)
