@@ -134,4 +134,8 @@
   .resultsParts { padding-top: var(--space-56); }
   .title { font: var(--font-h1-wide); }
 }
-@media (hover: hover) { .tool:not(:disabled):hover, .choice:hover { background: var(--color-surface-3); } .cell:hover { background: var(--color-surface-3); } }
+/* Как в тренировке: наведение — только у мыши; нажатая Mark и открытая Review под курсором не светлеют, иначе светлый
+   текст нажатой кнопки ложится на светлый фон. */
+@media (hover: hover) and (pointer: fine) {
+  .tool:not(:disabled):not([aria-pressed='true']):not([aria-expanded='true']):hover, .choice:hover, .cell:hover { background: var(--color-surface-3); }
+}

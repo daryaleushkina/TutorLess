@@ -2,6 +2,7 @@
 import { schemas } from '../../packages/api-client/src';
 import { checkScreen, expect, navLink, test } from '../fixtures';
 import { historyMasks, historyTrainingMasks, openHistory, openHistoryTraining, openProgress, progressMasks, progressNumbers, seedProgress } from '../progress';
+import { mockScreens } from '../mock';
 
 // Имя аккаунта стенда уникально для изоляции; на эталонах отображаем одно синтетическое имя.
 test.beforeEach(async ({ page }) => {
@@ -144,5 +145,4 @@ test('«Вся история» G7 и тренировка из истории G
   await checkScreen(page, 'progress-history-item', { mask: historyTrainingMasks(page) });
 });
 
-import { mockScreens } from '../mock';
 test('пробник X1–X7: вкладка, старт, эссе, пауза, вопрос, Review и итог', async ({ site }) => { await mockScreens(site); });

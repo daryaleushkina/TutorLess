@@ -2,6 +2,7 @@
 // эталонный снимок. Новый экран или состояние — новая строка здесь (AGENTS.md, «Тесты»).
 import { checkScreen, expect, miniAppUrl, navLink, signInitData, test } from '../fixtures';
 import { historyMasks, historyTrainingMasks, openHistory, openHistoryTraining, openProgress, progressMasks, progressNumbers, seedProgress } from '../progress';
+import { mockScreens } from '../mock';
 
 test('«Тренировка»', async ({ miniApp: page }) => {
   await expect(page.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.', { exact: true })).toBeVisible();
@@ -155,5 +156,4 @@ test('«Вся история» G7 и тренировка из истории G
   await checkScreen(page, 'progress-history-item', { mask: historyTrainingMasks(page) });
 });
 
-import { mockScreens } from '../mock';
 test('пробник X1–X7: вкладка, старт, эссе, пауза, вопрос, Review и итог', async ({ miniApp }) => { await mockScreens(miniApp); });
