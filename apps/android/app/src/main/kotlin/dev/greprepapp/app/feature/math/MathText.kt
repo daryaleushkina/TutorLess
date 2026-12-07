@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -25,6 +26,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.isSpecified
 import dev.greprepapp.design.MathFamily
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
@@ -125,6 +127,24 @@ private fun fit(
     return Chunk(items, laid.scaledBy(scale), scale, wrapped != null)
 }
 
+/**
+ * Сдвиг рисунка шириной drawn на доле align места шириной room — до пикселя там, куда Text поставил бы строку той же
+ * ширины (Layout.getLineStartPos): ширина строки — целые пиксели, у строки по центру — чётные, и отступ целый. Дробный
+ * сдвиг сместил бы рисунок на доли пикселя и сгладил бы его иначе.
+ */
+internal fun alignedShift(
+    room: Float,
+    drawn: Float,
+    align: Float,
+): Float {
+    val line = drawn.toInt()
+    return when (align) {
+        0f -> 0f
+        0.5f -> ((room.toInt() - (line and 1.inv())) / 2).toFloat()
+        else -> floor((room.toInt() - line) * align)
+    }
+}
+
 /** Текст без формул или с битой записью — как набран; в разборе — с выделением *…*. */
 private fun plainOrMarked(
     text: String,
@@ -149,7 +169,8 @@ fun rememberMathString(
 ): MathString {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    return remember(text, style, color, english, marks, density, maxWidthPx, align) {
+    val fonts = LocalFontFamilyResolver.current
+    return remember(text, style, color, english, marks, density, maxWidthPx, align, fonts) {
         // Выделение *…* разбирается раньше формул: оно может обнимать формулу, как на вебе.
         val pieces = if (marks) markedPieces(text) else listOf(text to false)
         val segmented =
@@ -182,8 +203,8 @@ fun rememberMathString(
                             }
 
                             is Segment.Math -> {
-                                val layouter =
-                                    MathLayouter(measurer, style.copy(fontSize = style.fontSize * MATH_SIZE), MathFamily, emPx, color, 1f)
+                                val mathStyle = style.copy(fontSize = style.fontSize * MATH_SIZE)
+                                val layouter = MathLayouter(measurer, mathStyle, MathFamily, emPx, color, 1f, fonts)
                                 val tree = parseMath(segment.source)
                                 val speech = treeSpeech(tree, english)
                                 planChunks(tree, layouter, maxWidthPx, align).forEachIndexed { index, chunk ->
@@ -192,10 +213,10 @@ fun rememberMathString(
                                     // поэтому место симметрично и берёт большую из половин.
                                     val (height, baseline) =
                                         if (chunk.wrapped) {
-                                            // Группа в несколько строк (#62) — почти во всю колонку и стоит в строке текста
-                                            // одна: место ровно её высоты, середина группы — на середине строки. С базовой
-                                            // линией по первой строке место вышло бы выше группы на всю её глубину —
-                                            // пустая полоса над формулой; на вебе строка растёт только вниз.
+                                            // Группа в несколько строк (#62) стоит в строке текста одна: место ровно её
+                                            // высоты, середина группы — на середине строки. С базовой линией по первой
+                                            // строке место вышло бы выше группы на всю её глубину — пустая полоса над
+                                            // формулой; на вебе строка растёт только вниз.
                                             box.ascent + box.descent to box.ascent
                                         } else {
                                             val needed = max(box.ascent - center, box.descent + center)
@@ -204,15 +225,21 @@ fun rememberMathString(
                                             val half = if (chunk.items.all { it is MathLeaf }) min(needed, lineHeightPx / 2) else needed
                                             2 * half to half + center
                                         }
+                                    // Перенесённая группа — место во всю колонку: следующий кусок формулы или текст не
+                                    // встанет сбоку на середину группы, а начнётся с новой строки. Рисунок — на доле align
+                                    // свободного места, ровно там, где Text поставил бы место по ширине группы: по центру
+                                    // в величинах QC, иначе от начала.
+                                    val width = if (chunk.wrapped) max(box.width, maxWidthPx) else box.width
+                                    val shift = alignedShift(width, box.width, align)
                                     tallest = max(tallest, height)
-                                    places += box.width
+                                    places += width
                                     val id = "math${content.size}"
                                     content[id] =
                                         with(density) {
                                             InlineTextContent(
-                                                Placeholder(box.width.toSp(), height.toSp(), PlaceholderVerticalAlign.TextCenter),
+                                                Placeholder(width.toSp(), height.toSp(), PlaceholderVerticalAlign.TextCenter),
                                             ) {
-                                                Canvas(Modifier.fillMaxSize()) { box.draw(this, 0f, baseline) }
+                                                Canvas(Modifier.fillMaxSize()) { box.draw(this, shift, baseline) }
                                             }
                                         }
                                     // Озвучка всей формулы — на первом куске; остальные куски чтение экрана пропускает.

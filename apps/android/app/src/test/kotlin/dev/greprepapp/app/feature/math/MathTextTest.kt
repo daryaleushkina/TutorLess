@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertTextContains
@@ -107,13 +108,20 @@ class MathTextTest {
         compose.onNodeWithTag("question.prompt").assertTextContains("were oddly x², hedging", substring = true)
     }
 
+    /** Вёрстка формул в стиле style и кегле emPx, как в MathText: тот же шрифт, а краска — по шрифтам Compose. */
+    @Composable
+    private fun mathLayouter(
+        style: TextStyle,
+        emPx: Float,
+        color: Color = Color.Black,
+    ) = MathLayouter(rememberTextMeasurer(), style, MathFamily, emPx, color, 1f, LocalFontFamilyResolver.current)
+
     private fun withLayouter(
         fontSize: Float,
         block: (MathLayouter) -> Unit,
     ) {
         compose.setContent {
-            val measurer = rememberTextMeasurer()
-            block(MathLayouter(measurer, Gp.type.qText.copy(fontSize = fontSize.sp), MathFamily, fontSize, Color.Black, 1f))
+            block(mathLayouter(Gp.type.qText.copy(fontSize = fontSize.sp), fontSize))
             Text("")
         }
         compose.waitForIdle()
@@ -183,8 +191,7 @@ class MathTextTest {
         var tall = 0f
         var fractionAscent = 0f
         compose.setContent {
-            val measurer = rememberTextMeasurer()
-            val layouter = MathLayouter(measurer, Gp.type.qText.copy(fontSize = 20.sp), MathFamily, 20f, Color.Black, 1f)
+            val layouter = mathLayouter(Gp.type.qText.copy(fontSize = 20.sp), 20f)
             val x = layouter.layout(parseMath("x"))
             val xSquared = layouter.layout(parseMath("x^2"))
             val fraction = layouter.layout(parseMath("\\frac{1}{2}"))
@@ -256,6 +263,24 @@ class MathTextTest {
         }
         assertTrue("bar of √(x²+y²) at ${squares / BAR_EM} em, of √(x+y) at ${plain / BAR_EM} em", squares <= plain + 0.02f * BAR_EM)
         assertTrue("gap between the bar and the 2 under it: ${gap / BAR_EM} em", gap >= 0.1f * BAR_EM)
+    }
+
+    @Test fun exponentOverAFrameUnderARootLiftsTheBarByItsInkOnly() {
+        // Показатель, поднятый от верха рамки или пары с индексом, поднимает черту корня своей краской, а не строкой шрифта —
+        // как на Apple (inkAscent) и на вебе (.tall > .sup с margin-top −0.19em): между «2» и чертой — поле над выражением,
+        // около 0,1 кегля, а не 0,36.
+        val gaps = mutableMapOf<String, Int>()
+        withLayouter(BAR_EM) { layouter ->
+            for (source in listOf("\\sqrt{\\left(\\frac{3}{2}\\right)^2+1}", "\\sqrt{|x|^2+1}", "\\sqrt{x_1^2+x_2^2}")) {
+                val box = layouter.layout(parseMath(source))
+                // Столбцы подкоренного выражения: правее знака корня и его поля, левее правого поля черты.
+                val right = floor(box.width - 0.12f * BAR_EM).toInt()
+                gaps[source] = box.ink().gapUnderTheTop(ceil((0.62f + 0.06f) * BAR_EM).toInt() + 1, right)
+            }
+        }
+        gaps.forEach { (source, gap) ->
+            assertTrue("$source: gap under the bar ${gap / BAR_EM} em", gap >= 0.05f * BAR_EM && gap <= 0.2f * BAR_EM)
+        }
     }
 
     @Test fun exponentOverARootStaysAboveTheExponentUnderIt() {
@@ -382,10 +407,9 @@ class MathTextTest {
         compose.setContent {
             GpTheme {
                 val style = Gp.type.qText
-                val measurer = rememberTextMeasurer()
                 // Кегль формулы — на 8 % крупнее текста, как MATH_SIZE в MathText.
                 val emPx = with(LocalDensity.current) { style.fontSize.toPx() } * 1.08f
-                val layouter = MathLayouter(measurer, style.copy(fontSize = style.fontSize * 1.08f), MathFamily, emPx, Gp.colors.text, 1f)
+                val layouter = mathLayouter(style.copy(fontSize = style.fontSize * 1.08f), emPx, Gp.colors.text)
                 chunk = planChunks(parseMath(LONG_GROUP), layouter, NARROW.toFloat()).single()
                 val single = layouter.layout(parseMath("\\left(\\frac{1}{2}\\right)"))
                 oneLine = single.ascent + single.descent
@@ -401,6 +425,24 @@ class MathTextTest {
         assertTrue("place $rect, one line with a fraction $oneLine", rect.height >= 2 * oneLine - 1f)
         assertTrue("place $rect outside 0..$NARROW", rect.left >= -0.5f && rect.right <= NARROW + 0.5f)
         assertEquals("place height", box.ascent + box.descent, rect.height, 1f)
+    }
+
+    @Test fun wrappedGroupDrawingLandsWhereTextPutsALineOfItsWidth() {
+        // Как Layout.getLineStartPos: ширина строки — целые пиксели, у середины — чётные, отступ целый.
+        assertEquals(0f, alignedShift(136f, 100.7f, 0f), 0f)
+        assertEquals(18f, alignedShift(136f, 100.7f, 0.5f), 0f)
+        assertEquals(18f, alignedShift(136f, 101.2f, 0.5f), 0f)
+        assertEquals(35f, alignedShift(136f, 101.2f, 1f), 0f)
+    }
+
+    @Test fun pieceAfterAWrappedGroupStartsOnTheNextLine() {
+        // Перенесённая группа занимает место во всю колонку и стоит в строке одна: следующий кусок формулы («5») встаёт с
+        // новой строки, а не сбоку на середине группы.
+        val laid = layOut("\\(\\left(1+\\frac{1}{2}+\\frac{1}{3}+\\frac{1}{4}\\right)^2 = 5\\)", NARROW)
+        val rects = laid.layout.placeholderRects.map { it!! }
+        assertEquals("places: $rects", 2, rects.size)
+        val (group, next) = rects
+        assertTrue("group $group, next piece $next", next.top >= group.bottom - 0.5f)
     }
 
     // Строки перенесённой группы выравниваются по ячейке, как text-align на вебе и align на Apple: в величинах QC
@@ -425,10 +467,9 @@ class MathTextTest {
         compose.setContent {
             GpTheme {
                 val style = Gp.type.qText
-                val measurer = rememberTextMeasurer()
                 // Кегль формулы — на 8 % крупнее текста, как MATH_SIZE в MathText.
                 val emPx = with(LocalDensity.current) { style.fontSize.toPx() } * 1.08f
-                val layouter = MathLayouter(measurer, style.copy(fontSize = style.fontSize * 1.08f), MathFamily, emPx, Color.Black, 1f)
+                val layouter = mathLayouter(style.copy(fontSize = style.fontSize * 1.08f), emPx)
                 val half = layouter.layout(parseMath("\\frac{1}{2}"))
                 short = half.width
                 // Поля дроби — по 0,12 кегля с каждой стороны черты (.frac).

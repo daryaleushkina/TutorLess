@@ -1,5 +1,8 @@
 package dev.greprepapp.app.feature.math
 
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.Typeface
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -7,11 +10,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import kotlin.math.max
 
@@ -29,11 +34,13 @@ import kotlin.math.max
  * цифры, знаки и скобки высоты не дают: поля строки шрифта над «x» и «)» подняли бы показатель выше, чем на вебе, где
  * подъём над ними один и тот же (#59).
  *
- * frameAscent и frameDescent — насколько бокс раздвигает строку, в которой стоит, сверх строки шрифта: это рамки (дробь,
- * корень, модуль, черта, растянутые скобки) и то, что стоит от их верха. Показатель и индекс буквы строку не раздвигают —
- * на вебе у .sup и .sub line-height 0, — а рамка внутри них раздвигает. От этой меры считаются черта корня (#61) и
- * интервал между строками в растянутых скобках (#62). В tallAscent показатель буквы входит целиком — внешний показатель
- * (x²)³ встаёт над внутренним, — а сюда нет: черта корня над x² — на высоте черты над x.
+ * inkAscent и inkDescent — докуда бокс рисует, как на Apple: буква, цифра и знак — по контуру глифа, рамка (дробь,
+ * корень, модуль, черта, растянутые скобки) — по своему боксу целиком, показатель и индекс — своей краской от своего
+ * подъёма. От этой меры считаются черта корня (#61) и интервал между строками в растянутых скобках (#62); пустые поля
+ * шрифта над буквой там держит строка шрифта. Поле шрифта показателя для этого не годится: над цифрой оно поднимало
+ * черту на 0,11 кегля выше, чем у корня без показателя, а над показателем у рамки ((3/2)², |x|², x₁²) — ещё на 0,26
+ * выше, чем на Apple и вебе (у .tall > .sup там margin-top −0.19em, строку он не поднимает). В tallAscent показатель
+ * буквы входит строкой шрифта целиком — внешний показатель (x²)³ встаёт над внутренним.
  */
 internal class MathBoxLayout(
     val width: Float,
@@ -41,8 +48,8 @@ internal class MathBoxLayout(
     val descent: Float,
     val tallAscent: Float,
     val tallDescent: Float,
-    val frameAscent: Float,
-    val frameDescent: Float,
+    val inkAscent: Float,
+    val inkDescent: Float,
     val draw: DrawScope.(x: Float, baseline: Float) -> Unit,
 )
 
@@ -148,8 +155,8 @@ internal fun MathBoxLayout.scaledBy(factor: Float): MathBoxLayout {
         descent * factor,
         tallAscent * factor,
         tallDescent * factor,
-        frameAscent * factor,
-        frameDescent * factor,
+        inkAscent * factor,
+        inkDescent * factor,
     ) { x, baseline ->
         withTransform({ scale(factor, factor, Offset(x, baseline)) }) { original.draw(this, x, baseline) }
     }
@@ -260,6 +267,8 @@ internal class MathLayouter(
     private val emPx: Float,
     private val color: Color,
     private val minRulePx: Float,
+    // Шрифты Compose: по ним краска листа меряется тем же начертанием, каким он нарисован (ink).
+    private val fonts: FontFamily.Resolver,
 ) {
     private fun em(scale: Float) = emPx * scale
 
@@ -284,10 +293,38 @@ internal class MathLayouter(
                 maxLines = 1,
             )
         val ascent = measured.firstBaseline
-        // Лист — буквы одной строки: высоких частей у него нет, и сверх строки шрифта строку он не раздвигает.
-        return MathBoxLayout(measured.size.width.toFloat(), ascent, measured.size.height - ascent, 0f, 0f, 0f, 0f) { x, baseline ->
+        val descent = measured.size.height - ascent
+        val (inkAscent, inkDescent) = ink(text, measured, italic) ?: (ascent to descent)
+        // Лист — буквы одной строки: высоких частей у него нет.
+        return MathBoxLayout(measured.size.width.toFloat(), ascent, descent, 0f, 0f, inkAscent, inkDescent) { x, baseline ->
             drawText(measured, topLeft = Offset(x, baseline - ascent))
         }
+    }
+
+    private val inkPaint = Paint()
+    private val inkBounds = Rect()
+
+    /**
+     * Краска листа над базовой линией и под ней — рамка контуров глифов тем же шрифтом и кеглем в пикселях, что у
+     * measured: Typeface — от шрифтов Compose, размер — из layoutInput (при нелинейном системном масштабе он не равен
+     * кеглю, умноженному на долю). Рамка целочисленная и округлена наружу — не меньше краски. У пробела контура нет —
+     * краска нулевая. Шрифт не нашёлся или рамка пустая у текста со знаками — null, и краска — по строке шрифта: черта
+     * корня и шаг строк в скобках тогда выше, но ничего не режут и ни на что не налезают (так же на Apple).
+     */
+    private fun ink(
+        text: String,
+        measured: TextLayoutResult,
+        italic: Boolean,
+    ): Pair<Float, Float>? {
+        if (text.isBlank()) return 0f to 0f
+        val input = measured.layoutInput
+        val style = if (italic) FontStyle.Italic else FontStyle.Normal
+        val typeface = fonts.resolve(family, input.style.fontWeight ?: FontWeight.Normal, style).value as? Typeface ?: return null
+        inkPaint.typeface = typeface
+        inkPaint.textSize = with(input.density) { input.style.fontSize.toPx() }
+        inkPaint.getTextBounds(text, 0, text.length, inkBounds)
+        if (inkBounds.isEmpty) return null
+        return -inkBounds.top.toFloat() to inkBounds.bottom.toFloat()
     }
 
     // Строка шрифта в кегле scale — подъём и спуск, одни у любого листа: у прямого и курсивного Source Serif 4 они равны.
@@ -305,8 +342,8 @@ internal class MathLayouter(
         box.descent,
         box.tallAscent,
         box.tallDescent,
-        box.frameAscent,
-        box.frameDescent,
+        box.inkAscent,
+        box.inkDescent,
     ) { x, baseline ->
         box.draw(this, x + left, baseline)
     }
@@ -316,10 +353,10 @@ internal class MathLayouter(
         val descent = boxes.maxOfOrNull { it.descent } ?: 0f
         val tallAscent = boxes.maxOfOrNull { it.tallAscent } ?: 0f
         val tallDescent = boxes.maxOfOrNull { it.tallDescent } ?: 0f
-        val frameAscent = boxes.maxOfOrNull { it.frameAscent } ?: 0f
-        val frameDescent = boxes.maxOfOrNull { it.frameDescent } ?: 0f
+        val inkAscent = boxes.maxOfOrNull { it.inkAscent } ?: 0f
+        val inkDescent = boxes.maxOfOrNull { it.inkDescent } ?: 0f
         val width = boxes.sumOf { it.width.toDouble() }.toFloat()
-        return MathBoxLayout(width, ascent, descent, tallAscent, tallDescent, frameAscent, frameDescent) { x, baseline ->
+        return MathBoxLayout(width, ascent, descent, tallAscent, tallDescent, inkAscent, inkDescent) { x, baseline ->
             var at = x
             for (box in boxes) {
                 box.draw(this, at, baseline)
@@ -528,13 +565,13 @@ internal class MathLayouter(
         val padTop = RADICAND_PAD_TOP * em
         val padLeft = RADICAND_PAD_LEFT * em
         val padRight = RADICAND_PAD_RIGHT * em
-        // Черта — над строкой шрифта выражения и над его рамками, но не над показателями букв (#61, решение Даши 07.12.2026,
-        // вариант «А», как на вебе: у .sup line-height 0, и строки текста с корнем ровные). Мера — строка шрифта, а не
-        // ascent выражения: в нём показатель x² целиком, 0,42 + 0,7 · 1,04 ≈ 1,14 кегля против 1,04 у строки, и черта
-        // √(x²+y²) вставала выше, чем у √(x+y). Сама «2» ниже строки: верх цифры — 0,42 + 0,7 · 0,66 ≈ 0,88 кегля, — и
-        // остаётся под чертой с зазором около 0,27 кегля. Рамки в выражении и в его показателях (дробь, корень)
-        // поднимают черту, как на вебе.
-        val ascent = max(fontLine(scale).ascent, body.frameAscent) + padTop + rule
+        // Черта — над строкой шрифта выражения или над его краской выше неё (#61, решение Даши 07.12.2026, вариант «А»,
+        // как на вебе: у .sup line-height 0, и строки текста с корнем ровные). Мера — не ascent выражения: в нём
+        // показатель x² строкой шрифта, 0,42 + 0,7 · 1,04 ≈ 1,14 кегля против 1,04 у строки, и черта √(x²+y²) вставала
+        // выше, чем у √(x+y). Краска «2» — 0,42 + 0,7 · 0,66 ≈ 0,88 кегля, под чертой с зазором около 0,27 кегля. Рамки в
+        // выражении и в показателях (дробь, корень) поднимают черту на весь свой бокс, показатель над рамкой — на свою
+        // краску, с зазором в поле над выражением, 0,1 кегля, как на Apple.
+        val ascent = max(fontLine(scale).ascent, body.inkAscent) + padTop + rule
         val width = sign + padLeft + body.width + padRight
         // Знак корня тянется на всю высоту бокса, вниз — до низа выражения. Верх бокса — черта: от неё встаёт внешняя
         // степень √(x²)³, выше внутренней «2».
@@ -604,10 +641,10 @@ internal class MathLayouter(
 
     /**
      * Строки внутри растянутых скобок (#62), как .fenced на вебе: базовая линия — у первой строки, как у flex-элемента;
-     * строки — с интервалом line-height 1,15 у .fence. Буквы занимают строку шрифта с этим интервалом, а рамки (дроби)
-     * раздвигают свою строку на всю высоту, поэтому строки не налезают друг на друга. Показатель буквы строку не
-     * раздвигает, как на вебе (frameAscent): «2» встаёт на 0,88 кегля, а строка выше — до хвоста «y» на 0,25, и
-     * 0,88 + 0,25 меньше 1,15. Верх первой строки и низ последней — по их боксам, как у группы в одну строку.
+     * строки — с интервалом line-height 1,15 у .fence: у каждой строки распорка в 1,15 кегля вокруг базовой линии, а дальше
+     * её раздвигает только краска (inkAscent, как на Apple): рамки (дроби) — на всю свою высоту, буквы и показатели — по
+     * контуру. Показатель над буквой в распорку помещается и шаг не растит, и ничто не налезает на соседнюю строку. Верх
+     * первой строки и низ последней — по их боксам, как у группы в одну строку.
      *
      * Строки выравниваются по ячейке, как text-align, который .fenced наследует на вебе (и align на Apple): align — доля
      * разницы с самой широкой строкой слева от строки: 0 — от левого края, 0,5 — по центру (величины QC), 1 — справа.
@@ -625,7 +662,7 @@ internal class MathLayouter(
         val baselines = mutableListOf(0f)
         for (index in 1 until lines.size) {
             val above = lines[index - 1]
-            baselines += baselines.last() + max(strutDescent, above.frameDescent) + max(strutAscent, lines[index].frameAscent)
+            baselines += baselines.last() + max(strutDescent, above.inkDescent) + max(strutAscent, lines[index].inkAscent)
         }
         val ascent = lines.first().ascent
         val descent = baselines.last() + lines.last().descent
@@ -698,25 +735,23 @@ internal class MathLayouter(
         // своими высокими частями: у (x₁)² показатель стоит как над буквой.
         val tallAscent = maxOf(base.tallAscent, up?.let { raise + it.ascent } ?: 0f, down?.let { it.ascent - lower } ?: 0f)
         val tallDescent = max(base.tallDescent, down?.let { lower + it.descent } ?: 0f)
-        // Строку (frameAscent) показатель и индекс буквы не раздвигают — на вебе у .sup и .sub line-height 0, — только
-        // рамки внутри них. Целиком её занимают показатель, поднятый от верха высокого основания (на вебе .tall > .sup с
-        // line-height 1; здесь и (x²)³ — иначе внешняя «3» прошла бы сквозь черту корня над ней), и пара показатель —
-        // индекс (.scripts — строчный блок).
-        val whole = (up != null && down != null) || raise > SUP_RAISE_MIN * em
-        val frameAscent =
+        // Краска показателя и индекса — от их подъёма и опускания, как на Apple: «2» в x² ниже строки шрифта основания, и
+        // черта корня над x² стоит как над x (#61); показатель над рамкой ((3/2)², |x|²) или в паре с индексом поднимает её
+        // на свою краску, а не на строку шрифта; рамка в показателе — на свой бокс целиком.
+        val inkAscent =
             maxOf(
-                base.frameAscent,
-                up?.let { raise + if (whole) it.ascent else it.frameAscent } ?: 0f,
-                down?.let { (if (whole) it.ascent else it.frameAscent) - lower } ?: 0f,
+                base.inkAscent,
+                up?.let { raise + it.inkAscent } ?: base.inkAscent,
+                down?.let { it.inkAscent - lower } ?: base.inkAscent,
             )
-        val frameDescent =
+        val inkDescent =
             maxOf(
-                base.frameDescent,
-                down?.let { lower + if (whole) it.descent else it.frameDescent } ?: 0f,
-                up?.let { (if (whole) it.descent else it.frameDescent) - raise } ?: 0f,
+                base.inkDescent,
+                down?.let { lower + it.inkDescent } ?: base.inkDescent,
+                up?.let { it.inkDescent - raise } ?: base.inkDescent,
             )
         val width = base.width + gapX + scriptsWidth
-        return MathBoxLayout(width, ascent, descent, tallAscent, tallDescent, frameAscent, frameDescent) { x, baseline ->
+        return MathBoxLayout(width, ascent, descent, tallAscent, tallDescent, inkAscent, inkDescent) { x, baseline ->
             base.draw(this, x, baseline)
             up?.draw(this, x + base.width + gapX, baseline - raise)
             down?.draw(this, x + base.width + gapX, baseline + lower)
