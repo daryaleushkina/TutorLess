@@ -710,6 +710,9 @@ export async function stableCheckReviewScreens(page: Page) {
   await pick(page, session.items[0]!.question, true);
   await page.getByRole('button', { name: 'Отметить, чтобы вернуться' }).click();
   await page.getByRole('button', { name: 'Дальше', exact: true }).click();
+  // «Дальше» запоминает момент показа второго вопроса после записи позиции в хранилище и только затем рисует его:
+  // без этого ожидания перевод часов иногда успевал раньше, и время ответа было 0:00 вместо 0:15 (#53).
+  await expect(page.getByLabel('Вопрос 2 из 3', { exact: true })).toBeVisible();
   await page.clock.setFixedTime(new Date(now.getTime() + 115000));
   await pick(page, session.items[1]!.question);
   await page.getByRole('button', { name: 'Отметить, чтобы вернуться' }).click();
