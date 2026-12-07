@@ -670,3 +670,133 @@ func TestMockRealFormNextToTheDevForm(t *testing.T) {
 		t.Fatalf("forms = %v", forms)
 	}
 }
+
+// failWrites — запись в таблицу падает (триггер), как упавшая база посреди запроса.
+func failWrites(table, ops string) string {
+	return `CREATE OR REPLACE FUNCTION fail_mock_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test write failure'; END $$;
+		CREATE TRIGGER fail_mock_write BEFORE ` + ops + ` ON ` + table + ` FOR EACH ROW EXECUTE FUNCTION fail_mock_write()`
+}
+
+// Сбой базы на каждом шаге пробника — 500 internal, а не частичная запись или выдуманный ответ.
+func TestMockStorageFailures(t *testing.T) {
+	t.Parallel()
+	type step = func(t *testing.T, e *env, token, id string, form mockform.Form, clock *mockClock) resp
+	get := func(path string) step {
+		return func(t *testing.T, e *env, token, id string, _ mockform.Form, _ *mockClock) resp {
+			return e.mockCall(t, token, "GET", strings.ReplaceAll(path, "{id}", id), nil)
+		}
+	}
+	post := func(path string, body any) step {
+		return func(t *testing.T, e *env, token, id string, _ mockform.Form, _ *mockClock) resp {
+			return e.mockCall(t, token, "POST", strings.ReplaceAll(path, "{id}", id), body)
+		}
+	}
+	finish := map[string]any{"finishedAt": time.Now().Format(time.RFC3339Nano), "timedOut": false}
+	answers := func(t *testing.T, e *env, token, id string, form mockform.Form, clock *mockClock) resp {
+		return e.mockCall(t, token, "POST", "/api/mocks/attempts/"+id+"/parts/verbal1/answers",
+			map[string]any{"answers": []any{keyAnswer(t, form, form.Layout.Verbal.S1[0].String(), 0, true, clock.Now())}})
+	}
+	essay := func(t *testing.T, e *env, token, id string, _ mockform.Form, clock *mockClock) resp {
+		return e.do(t, call{
+			method: "PUT", path: "/api/mocks/attempts/" + id + "/essay", bearer: token,
+			body: map[string]any{"body": "text", "savedAt": clock.Now().Format(time.RFC3339Nano)},
+		})
+	}
+	cases := []struct {
+		name  string
+		scope string // попытка до сбоя: "" — нет попытки
+		ready []string
+		sql   string
+		do    step
+	}{
+		{"list forms", "", nil, "ALTER TABLE mock_forms RENAME TO unavailable_forms", get("/api/mocks?exam=gre")},
+		{"list attempts", "", nil, "ALTER TABLE mock_attempts RENAME TO unavailable_attempts", get("/api/mocks?exam=gre")},
+		{"next part of the open attempt", "verbal", nil, "ALTER TABLE mock_parts RENAME TO unavailable_parts", get("/api/mocks?exam=gre")},
+		{"form needs", "", nil, "ALTER TABLE mock_form_items RENAME TO unavailable_items", post("/api/mocks/attempts", map[string]any{"formId": "dev-practice-1", "scope": "full"})},
+		{"create attempt", "", nil, failWrites("mock_attempts", "INSERT"), post("/api/mocks/attempts", map[string]any{"formId": "dev-practice-1", "scope": "full"})},
+		{"create parts", "", nil, failWrites("mock_parts", "INSERT"), post("/api/mocks/attempts", map[string]any{"formId": "dev-practice-1", "scope": "full"})},
+		{"abandon the open attempt", "quant", nil, failWrites("mock_attempts", "UPDATE"), post("/api/mocks/attempts", map[string]any{"formId": "dev-practice-1", "scope": "full"})},
+		{"read the open attempt", "quant", nil, "ALTER TABLE mock_essays RENAME TO unavailable_essays", post("/api/mocks/attempts", map[string]any{"formId": "dev-practice-1", "scope": "full"})},
+		{"read an attempt", "verbal", nil, "ALTER TABLE mock_answers RENAME TO unavailable_answers", get("/api/mocks/attempts/{id}")},
+		{"lock an attempt", "verbal", nil, "ALTER TABLE mock_forms RENAME TO unavailable_forms", get("/api/mocks/attempts/{id}")},
+		{"start a part", "verbal", nil, failWrites("mock_parts", "UPDATE"), post("/api/mocks/attempts/{id}/parts/verbal1/start", nil)},
+		{"section questions", "verbal", nil, failWrites("mock_answers", "INSERT"), post("/api/mocks/attempts/{id}/parts/verbal1/start", nil)},
+		{"save an answer", "verbal", []string{"verbal1"}, failWrites("mock_answers", "UPDATE"), answers},
+		{"broken question", "verbal", []string{"verbal1"}, `UPDATE questions SET explanation = '"broken"' WHERE id IN (SELECT question_id FROM mock_answers)`, answers},
+		{"save the essay", "essay", []string{"essay"}, failWrites("mock_essays", "INSERT"), essay},
+		{"close a part", "verbal", []string{"verbal1"}, failWrites("mock_parts", "UPDATE"), post("/api/mocks/attempts/{id}/parts/verbal1/finish", finish)},
+		{"route the second section", "verbal", []string{"verbal1"}, `CREATE OR REPLACE FUNCTION fail_mock_stage() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.stage IS DISTINCT FROM OLD.stage THEN RAISE EXCEPTION 'test stage failure'; END IF; RETURN NEW; END $$;
+			CREATE TRIGGER fail_mock_stage BEFORE UPDATE ON mock_parts FOR EACH ROW EXECUTE FUNCTION fail_mock_stage()`, post("/api/mocks/attempts/{id}/parts/verbal1/finish", finish)},
+		{"end the attempt", "essay", []string{"essay"}, failWrites("mock_attempts", "UPDATE"), post("/api/mocks/attempts/{id}/parts/essay/finish", finish)},
+		{"abandon", "verbal", nil, failWrites("mock_attempts", "UPDATE"), post("/api/mocks/attempts/{id}/abandon", nil)},
+		{"score table", "essay", []string{"essay"}, "ALTER TABLE score_conversions RENAME TO unavailable_conversions", post("/api/mocks/attempts/{id}/parts/essay/finish", finish)},
+		{"scale", "essay", []string{"essay"}, "ALTER TABLE score_scales RENAME TO unavailable_scales", post("/api/mocks/attempts/{id}/parts/essay/finish", finish)},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			e, clock, form := newMockEnv(t)
+			token, _ := e.devSignIn(t, "storage-"+strings.ReplaceAll(c.name, " ", "-"), "")
+			id := ""
+			if c.scope != "" {
+				id = e.startMock(t, token, c.scope)["id"].(string)
+				for _, part := range c.ready {
+					e.mockPart(t, token, id, part, "start", nil)
+				}
+			}
+			e.exec(t, c.sql)
+			wantError(t, c.do(t, e, token, id, form, clock), http.StatusInternalServerError, "internal")
+		})
+	}
+}
+
+// Итог: сбой таблиц перцентилей и чужой результат — ошибки, пустая ячейка ETS — «< 1» (0).
+func TestMockResultEdges(t *testing.T) {
+	t.Parallel()
+	e, clock, form := newMockEnv(t)
+	token, _ := e.devSignIn(t, "result-edges", "")
+	id := e.startMock(t, token, "verbal")["id"].(string)
+	e.runSection(t, token, id, form, clock, "verbal1", 0)
+	e.runSection(t, token, id, form, clock, "verbal2", 3)
+	res := e.mockCall(t, token, "GET", "/api/mocks/attempts/"+id+"/result", nil)
+	// 0 + 3 верных на easy — 131, нижний край 130: у ETS пустая ячейка, на экране «< 1».
+	score := res.body["measures"].([]any)[0].(map[string]any)["score"].(map[string]any)
+	if score["point"] != 131.0 || score["low"] != 130.0 || score["percentileLow"] != 0.0 {
+		t.Fatalf("low score = %v", score)
+	}
+	for _, sql := range []string{"ALTER TABLE score_percentiles RENAME TO unavailable_percentiles", "ALTER TABLE score_percentile_editions RENAME TO unavailable_editions"} {
+		e.exec(t, sql)
+		wantError(t, e.mockCall(t, token, "GET", "/api/mocks/attempts/"+id+"/result", nil), http.StatusInternalServerError, "internal")
+	}
+	wantError(t, e.mockCall(t, token, "GET", "/api/mocks/attempts/"+uuid.NewString()+"/result", nil), http.StatusNotFound, "not_found")
+}
+
+// Импорт формы и статус формы разработки при сбое базы — ошибка без частичной записи.
+func TestMockFormStorageFailures(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for _, sql := range []string{
+		"ALTER TABLE mock_forms RENAME TO unavailable_forms",
+		failWrites("mock_form_items", "INSERT"),
+		"ALTER TABLE mock_form_items RENAME TO unavailable_items",
+	} {
+		e, _, form := newMockEnv(t)
+		e.exec(t, sql)
+		if _, err := mockform.Apply(ctx, e.pool, realForm(form), "draft"); err == nil {
+			t.Fatalf("%s: import succeeded", sql)
+		}
+		if err := devseed.ApplyMockForm(ctx, e.pool, form); err == nil {
+			t.Fatalf("%s: dev form succeeded", sql)
+		}
+	}
+	e, _, form := newMockEnv(t)
+	e.exec(t, "ALTER TABLE mock_forms RENAME TO unavailable_forms")
+	if _, err := mockform.SetStatus(ctx, e.pool, form.Layout.Form, "retired"); err == nil {
+		t.Fatal("status change succeeded without the table")
+	}
+	broken := form
+	broken.Layout.Title = ""
+	if _, err := mockform.Apply(ctx, e.pool, broken, "approved"); err == nil {
+		t.Fatal("an invalid form was applied")
+	}
+}
