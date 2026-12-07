@@ -195,6 +195,8 @@ function useFitToLine(source: string) {
     const box = lineBox(math);
     const fit = () => {
       math.style.removeProperty('--math-fit');
+      // Скрытый блок (display: none) — без ширины: мерить нечего, пересчёт будет, когда блок покажут.
+      if (box.getBoundingClientRect().width === 0) return;
       const style = getComputedStyle(box);
       const limit = box.getBoundingClientRect().right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth);
       // Перенос после знаков меняется вместе с кеглем: два уточнения хватает, чтобы встать в строку.

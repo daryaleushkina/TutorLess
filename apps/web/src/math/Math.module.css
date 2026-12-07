@@ -4,8 +4,9 @@
 .math {
   --rule: max(var(--size-hairline), 0.06em);
   font-family: var(--font-family-math);
-  /* --math-fit — уменьшение формулы, которой не хватает строки (#64, Formula.tsx useFitToLine). */
-  font-size: calc(1.08em * var(--math-fit, 1));
+  /* --math-fit — уменьшение формулы, которой не хватает строки (#64, Formula.tsx useFitToLine ставит его в style). */
+  --math-fit: 1;
+  font-size: calc(1.08em * var(--math-fit));
   font-weight: 400;
   letter-spacing: 0;
   line-height: normal;

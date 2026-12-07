@@ -322,3 +322,28 @@ test('уменьшенная формула пересчитывается, ко
   cell.style.fontSize = '12px';
   await expect.poll(() => math.style.getPropertyValue('--math-fit')).toBe('');
 });
+
+test('уменьшенная формула в варианте ответа возвращает кегль, когда колонка снова шире (#64)', async () => {
+  // Как у варианта ответа: текст — элемент flex-ряда с min-width: 0. Ограждение: при расширении ряда элемент растёт до
+  // ширины формулы без уменьшения, наблюдатель видит новую ширину, и кегль возвращается.
+  await render(<div data-testid="row" style={{ display: 'flex', width: 150, fontSize: 32 }}>
+    <span style={{ minWidth: 0 }}><TextWithMath text={'\\(x^{a+b+c+d+e+f+g+h}\\)'} lang="en" /></span>
+  </div>);
+  const row = page.getByTestId('row').element() as HTMLElement;
+  const math = row.querySelector<HTMLElement>('[role="math"]')!;
+  await expect.poll(() => math.style.getPropertyValue('--math-fit')).not.toBe('');
+  // Пересчёт после загрузки шрифтов уже прошёл: дальше кегль вернуть может только реакция на ширину.
+  await document.fonts.ready;
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  expect(math.style.getPropertyValue('--math-fit')).not.toBe('');
+  row.style.width = '600px';
+  await expect.poll(() => math.style.getPropertyValue('--math-fit')).toBe('');
+});
+
+test('формула в скрытом блоке не уменьшается до нуля (#64)', async () => {
+  // Скрытый блок с полями: ширина строки 0, а предел за вычетом полей отрицательный.
+  await render(<p data-testid="hidden" style={{ display: 'none', padding: 8, width: 136, fontSize: 32 }}><TextWithMath text={'\\(2^{(n+1)(n+2)}\\)'} lang="en" /></p>);
+  const math = page.getByTestId('hidden').element().querySelector<HTMLElement>('[role="math"]')!;
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  expect(math.style.getPropertyValue('--math-fit')).toBe('');
+});
