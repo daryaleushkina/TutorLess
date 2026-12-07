@@ -434,3 +434,48 @@ func TestPhraseLongerThanAnAnswerIsSkipped(t *testing.T) {
 		}
 	}
 }
+
+// Внешнее ревью 07.12.2026, круг 4: запятая внутри пояснения не рвёт вариант; вариант длиннее ответа не принимается,
+// а без доступных вариантов шаг «перевести на русский» не выдаётся.
+func TestTranslationVariantsRespectBracketsAndLength(t *testing.T) {
+	t.Parallel()
+	if got := Variants("смягчать (боль, страдание), облегчать"); !slices.Equal(got, []string{"смягчать", "облегчать"}) {
+		t.Fatalf("variants %q", got)
+	}
+	w := card(1, "verb")
+	w.Senses[0].Translation = strings.Repeat("д", MaxAnswerRunes+1) + ", ок"
+	if got := translationList(w); !slices.Equal(got, []string{"ок"}) {
+		t.Fatalf("accepted %q", got)
+	}
+	w.Senses[0].Translation = strings.Repeat("д", MaxAnswerRunes+1)
+	b := builder{rnd: rand.New(rand.NewPCG(1, 1))}
+	if _, ok := b.step(TranslateToRu, w); ok {
+		t.Fatal("translate_to_ru with no answer that can be typed")
+	}
+}
+
+// Внешнее ревью 07.12.2026, круг 4: определение синонима цели не идёт неверным вариантом — оно тоже верно.
+func TestDefinitionChoiceSkipsSynonyms(t *testing.T) {
+	t.Parallel()
+	target := card(1, "verb")
+	target.Synonyms = []string{"alleviate"}
+	alleviate := card(2, "verb")
+	alleviate.Lemma = "alleviate"
+	reverse := card(3, "verb")
+	reverse.Synonyms = []string{target.Lemma}
+	others := append([]Card{alleviate, reverse}, cards(10, 3, "verb")...)
+	// Цель второй в занятии: круг «узнать» начинается с определения.
+	familiar := []Card{card(30, "verb"), target}
+	for seed := range uint64(30) {
+		_, steps := Build(nil, familiar, others, rand.New(rand.NewPCG(seed, 12)))
+		s := steps[slices.IndexFunc(steps, func(s Step) bool { return s.WordID == target.ID })]
+		if s.Kind != ChooseDefinition {
+			t.Fatalf("seed %d: first step %v", seed, s.Kind)
+		}
+		for _, o := range s.Options {
+			if o == alleviate.Senses[0].Definition || o == reverse.Senses[0].Definition {
+				t.Fatalf("seed %d: a synonym's definition among wrong options: %q", seed, o)
+			}
+		}
+	}
+}

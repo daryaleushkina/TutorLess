@@ -226,8 +226,9 @@ func (b *builder) step(kind Kind, w Card) (Step, bool) {
 		return b.choice(w, kind, 0, w.Lemma, "", w.Senses[0].Translation, func(c Card) string { return c.Senses[0].Translation },
 			func(c Card) bool { return overlaps(mine, translationSet(c)) }, firstSenseIs(partOfSpeech(w, 0)))
 	case ChooseDefinition:
-		return b.choice(w, kind, 0, w.Lemma, "", w.Senses[0].Definition, func(c Card) string { return c.Senses[0].Definition }, nil,
-			firstSenseIs(partOfSpeech(w, 0)))
+		// Определение синонима подходит и цели (mitigate и alleviate): такой «неверный» вариант был бы верным.
+		return b.choice(w, kind, 0, w.Lemma, "", w.Senses[0].Definition, func(c Card) string { return c.Senses[0].Definition },
+			func(c Card) bool { return synonymous(w, c, w.Lemma) }, firstSenseIs(partOfSpeech(w, 0)))
 	case FillSentence:
 		for i, s := range w.Senses {
 			if gap, ok := gapSentence(s.Example, w.Lemma); ok {
@@ -443,7 +444,18 @@ var parenthetical = regexp.MustCompile(`\([^)]*\)`)
 // входит («смягчать (боль)» принимается как «смягчать»).
 func Variants(translation string) []string {
 	var out []string
-	for _, part := range strings.FieldsFunc(translation, func(r rune) bool { return r == ',' || r == ';' }) {
+	// Делитель — запятая или точка с запятой вне скобок: пояснение «смягчать (боль, страдание)» не рвётся пополам.
+	depth := 0
+	parts := strings.FieldsFunc(translation, func(r rune) bool {
+		switch r {
+		case '(':
+			depth++
+		case ')':
+			depth = max(depth-1, 0)
+		}
+		return depth == 0 && (r == ',' || r == ';')
+	})
+	for _, part := range parts {
 		v := strings.Join(strings.Fields(parenthetical.ReplaceAllString(part, " ")), " ")
 		if v == "" {
 			v = strings.Join(strings.Fields(part), " ")
@@ -460,6 +472,10 @@ func translationList(w Card) []string {
 	var out []string
 	for _, s := range w.Senses {
 		for _, v := range Variants(s.Translation) {
+			// Вариант длиннее ответа не набрать (WordAnswer.value): «почти верно» требовало бы переписать его целиком.
+			if utf8.RuneCountInString(v) > MaxAnswerRunes {
+				continue
+			}
 			if !slices.ContainsFunc(out, func(o string) bool { return Normalize(o) == Normalize(v) }) {
 				out = append(out, v)
 			}

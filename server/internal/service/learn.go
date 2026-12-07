@@ -273,6 +273,9 @@ func (s *Service) SubmitWordAnswers(ctx context.Context, req *api.WordAnswerBatc
 // ложится и в занятие (другое устройство пропустит шаги слова), и человеку — слово убирается из изучения сразу,
 // даже если занятие бросят (решение Даши 07.12.2026).
 func saveKnownMarks(ctx context.Context, q *db.Queries, userID uuid.UUID, ws db.WordSession, cards []wordlearn.Card, marks []api.WordKnownMark, now time.Time) error {
+	// Тот же порядок блокировок строк user_words, что у завершения занятия, — по id слова.
+	marks = slices.Clone(marks)
+	slices.SortFunc(marks, func(a, b api.WordKnownMark) int { return bytes.Compare(a.WordId[:], b.WordId[:]) })
 	for _, m := range marks {
 		i := slices.IndexFunc(cards, func(c wordlearn.Card) bool { return c.ID == m.WordId })
 		if i < 0 || !cards[i].New {
@@ -332,7 +335,11 @@ func (s *Service) FinishWordSession(ctx context.Context, req *api.WordSessionFin
 			if err := q.FinishWordSession(tctx, db.FinishWordSessionParams{ID: ws.ID, FinishedAt: &end}); err != nil {
 				return fmt.Errorf("finish word session: %w", err)
 			}
-			for _, c := range cards {
+			// Строки слов блокируются по порядку id, а не показа: два занятия с общими словами, законченные разом, иначе
+			// могли бы взять блокировки навстречу друг другу и упасть взаимной блокировкой.
+			byID := slices.Clone(cards)
+			slices.SortFunc(byID, func(a, b wordlearn.Card) int { return bytes.Compare(a.ID[:], b.ID[:]) })
+			for _, c := range byID {
 				if r := results[c.ID]; r == wordlearn.Learned || r == wordlearn.Again {
 					known, err := reviewWord(tctx, q, p.user.ID, ws.ExamID, c.ID, r == wordlearn.Learned, end)
 					if err != nil {
