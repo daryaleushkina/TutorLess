@@ -1,0 +1,12 @@
+[Unit]
+Description=Tutorless weekly full offsite copy (Sunday 05:00 MSK)
+
+[Timer]
+# После ночной перезагрузки обновлений (01:00 UTC, setup.sh) и ночного pg_dump (00:30 UTC).
+OnCalendar=Sun *-*-* 02:00:00 UTC
+Persistent=true
+RandomizedDelaySec=5min
+Unit=tutorless-offsite@full.service
+
+[Install]
+WantedBy=timers.target

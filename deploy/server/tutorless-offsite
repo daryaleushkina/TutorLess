@@ -1,0 +1,109 @@
+#!/bin/bash
+# Копия кластера у другого провайдера (pgBackRest → Backblaze B2, deploy/server/pgbackrest.conf) и её отметки во
+# внешнем мониторинге Healthchecks.io: нет отметки в срок или пришла ошибка — тревога Даше в Telegram
+# (решение Даши 06.10.2026, сервис выбран 07.12.2026). Запускают юниты tutorless-offsite@<что>.service от postgres.
+#
+#   tutorless-offsite full          полная копия, verify (целы ли копии и журнал в хранилище) и restore-test
+#   tutorless-offsite diff          разностная копия (изменения с последней полной); без полной будет полная
+#   tutorless-offsite wal           архив WAL уходит: последняя ошибка архиватора не позже последней удачной отправки
+#   tutorless-offsite restore-test  пробное восстановление: последняя копия и весь журнал — во временную папку,
+#                                   кластер на своём порту, базы боя и стенда на месте; настоящую базу не трогает
+#
+# HC_PING_KEY — ключ отметок проекта Healthchecks (/etc/tutorless/monitoring.env, его читает systemd). Нет ключа —
+# копия делается без отметок: мониторинг ещё не заведён.
+set -euo pipefail
+
+what="${1:?usage: tutorless-offsite full|diff|wal|restore-test}"
+stanza=main
+
+# Отметка: пусто — успех, start — начало, число — код выхода (0 — успех, иначе тревога). Не дошла — копию это
+# не валит: Healthchecks сам поднимет тревогу, если отметки нет в срок.
+mark() {
+  [ -n "${HC_PING_KEY:-}" ] || return 0
+  curl -fsS --max-time 10 --retry 3 -o /dev/null "https://hc-ping.com/$HC_PING_KEY/$slug${1:+/$1}" \
+    || echo "tutorless-offsite: отметка $slug${1:+/$1} не дошла до Healthchecks" >&2
+}
+
+# Копия, которую ни разу не поднимали, — не копия. Восстанавливаем во временную папку и запускаем на своём порту
+# только через сокет в этой папке. archive-mode=off: пробный кластер не пишет свой журнал в хранилище настоящей
+# базы — иначе его новая линия времени стала бы «последней» для настоящего восстановления. Ошибки проверяются
+# явно: функция идёт и внутри «||», где set -e не действует, а пробный кластер надо погасить при любом исходе.
+restore_test() {
+  local dir=/var/tmp/tutorless-restore-test port=5499 bin=/usr/lib/postgresql/18/bin ok=1 recovering=t found=
+  # В Debian настройки доступа лежат не в папке данных, а в /etc; репетиция на Маке подставляет свои.
+  local hba="${TUTORLESS_PG_HBA:-/etc/postgresql/18/main/pg_hba.conf}"
+  local ident="${TUTORLESS_PG_IDENT:-/etc/postgresql/18/main/pg_ident.conf}"
+  rm -rf -- "$dir"
+  install -d -m 700 "$dir" || return 1
+  # Папка свежая — сверять с ней нечего (delta из pgbackrest.conf только предупреждала бы в журнале).
+  if pgbackrest --stanza="$stanza" --pg1-path="$dir" restore --archive-mode=off --no-delta; then
+    cat > "$dir/postgresql.conf" <<EOF
+port = $port
+listen_addresses = ''
+unix_socket_directories = '$dir'
+hba_file = '$hba'
+ident_file = '$ident'
+shared_buffers = 128MB
+EOF
+    if "$bin/pg_ctl" -D "$dir" -l "$dir/server.log" -w -t 900 start >/dev/null; then
+      # Без цели восстановления сервер проигрывает весь журнал из хранилища и выходит из восстановления сам.
+      for _ in $(seq 900); do
+        recovering="$(psql -XAtq -h "$dir" -p "$port" -d postgres -c 'select pg_is_in_recovery()' 2>/dev/null)" || recovering=t
+        [ "$recovering" = t ] || break
+        sleep 1
+      done
+      found="$(psql -XAtq -h "$dir" -p "$port" -d postgres -c \
+        "select count(*) from pg_database where datname in ('tutorless_prod', 'tutorless_stage')")" || found=
+      if [ "$recovering" = f ] && [ "$found" = 2 ]; then ok=0; fi
+      "$bin/pg_ctl" -D "$dir" -m fast -w stop >/dev/null || true
+    fi
+  fi
+  if [ "$ok" != 0 ]; then
+    echo "tutorless-offsite: пробное восстановление не удалось (вышел из восстановления: $recovering, баз боя и стенда: ${found:-?})" >&2
+    tail -n 30 "$dir/server.log" >&2 2>/dev/null || true
+  fi
+  rm -rf -- "$dir"
+  return "$ok"
+}
+
+case "$what" in
+  full | diff)
+    slug=db-backup
+    mark start
+    status=0
+    {
+      # check: настройки, доступ к хранилищу и то, что WAL прямо сейчас доходит до архива.
+      pgbackrest --stanza="$stanza" check &&
+        pgbackrest --stanza="$stanza" backup --type="$what" &&
+        { [ "$what" != full ] || { pgbackrest --stanza="$stanza" verify && restore_test; }; }
+    } || status=$?
+    mark "$status"
+    exit "$status"
+    ;;
+  restore-test)
+    restore_test
+    ;;
+  wal)
+    slug=db-wal
+    # Архиватор повторяет неудачную отправку каждую минуту: пока последняя ошибка свежее последнего успеха,
+    # журнал не уходит, и потеря при гибели сервера растёт.
+    state="$(psql -XAtq -c "select case
+        when current_setting('archive_mode') <> 'on' then 'off'
+        when last_failed_time is not null and (last_archived_time is null or last_failed_time > last_archived_time)
+          then 'failing: ' || last_failed_wal || ' at ' || last_failed_time
+        else 'ok' end
+      from pg_stat_archiver")"
+    case "$state" in
+      ok) mark 0 ;;
+      *)
+        echo "tutorless-offsite: архив WAL не уходит — $state" >&2
+        mark 1
+        exit 1
+        ;;
+    esac
+    ;;
+  *)
+    echo "usage: tutorless-offsite full|diff|wal|restore-test" >&2
+    exit 2
+    ;;
+esac

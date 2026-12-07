@@ -11,6 +11,9 @@
 #   /opt/tutorless/<prod|stage>/current               ссылка на действующую сборку (меняет tutorless-activate)
 #   /etc/tutorless/<prod|stage>.env                   настройки и секреты (root:tutorless 640, вне git)
 #   /var/backups/tutorless/                           ночные копии баз (pg_dump), 14 дней
+#   /etc/pgbackrest/pgbackrest.conf, conf.d/repo.conf копия у другого провайдера (pgBackRest → Backblaze B2);
+#                                                      repo.conf — корзина, ключи и пароль, кладёт deploy/put-secret.sh
+#   /etc/tutorless/monitoring.env                     ключ отметок Healthchecks.io (deploy/put-secret.sh)
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -44,7 +47,7 @@ curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key \
 curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt \
   > /etc/apt/sources.list.d/caddy-stable.list
 apt-get update -q
-apt-get install -y -q postgresql-18 caddy
+apt-get install -y -q postgresql-18 pgbackrest caddy
 
 log "подкачка 2 ГБ"
 # У VPS netcup подкачки нет; без неё всплеск памяти (сборка индекса, два сервера и Postgres) убивает процесс.
@@ -89,6 +92,8 @@ if [ -n "$deploy_pubkey" ]; then
 fi
 install -m 755 -o root -g root "$here/tutorless-activate" /usr/local/sbin/tutorless-activate
 install -m 755 -o root -g root "$here/tutorless-backup" /usr/local/sbin/tutorless-backup
+install -m 755 -o root -g root "$here/tutorless-offsite" /usr/local/sbin/tutorless-offsite
+install -m 700 -o root -g root "$here/tutorless-server-secret" /usr/local/sbin/tutorless-server-secret
 printf 'deploy ALL=(root) NOPASSWD: /usr/local/sbin/tutorless-activate\n' > /etc/sudoers.d/tutorless-deploy
 chmod 440 /etc/sudoers.d/tutorless-deploy
 visudo -cq
@@ -104,6 +109,25 @@ maintenance_work_mem = 256MB
 max_connections = 60
 password_encryption = scram-sha-256
 EOF
+# Копия у другого провайдера (pgBackRest → Backblaze B2, решения Даши 05.12 и 07.12.2026). Настройки pgBackRest
+# ставятся всегда, а архив WAL включается, только когда deploy/put-secret.sh положил корзину, адрес, ключи и пароль
+# шифрования: без них archive_command падал бы, а журнал копился бы на диске.
+install -d -m 755 /etc/pgbackrest
+install -m 644 "$here/pgbackrest.conf" /etc/pgbackrest/pgbackrest.conf
+install -d -m 750 -o root -g postgres /etc/pgbackrest/conf.d
+install -d -m 750 -o postgres -g postgres /var/spool/pgbackrest /var/log/pgbackrest
+offsite=no
+if [ -f /etc/pgbackrest/conf.d/repo.conf ]; then
+  offsite=yes
+  for option in repo1-s3-bucket repo1-s3-endpoint repo1-s3-region repo1-s3-key repo1-s3-key-secret repo1-cipher-pass; do
+    grep -q "^$option=." /etc/pgbackrest/conf.d/repo.conf || offsite=no
+  done
+fi
+if [ "$offsite" = yes ]; then
+  install -m 644 "$here/postgres-archive.conf" /etc/postgresql/18/main/conf.d/archive.conf
+else
+  rm -f /etc/postgresql/18/main/conf.d/archive.conf
+fi
 systemctl restart postgresql
 
 for env in prod stage; do
@@ -143,10 +167,30 @@ log "systemd: сервер и ночные копии"
 install -m 644 "$here/tutorless@.service" /etc/systemd/system/tutorless@.service
 install -m 644 "$here/tutorless-backup.service" /etc/systemd/system/tutorless-backup.service
 install -m 644 "$here/tutorless-backup.timer" /etc/systemd/system/tutorless-backup.timer
+install -m 644 "$here/tutorless-offsite@.service" /etc/systemd/system/tutorless-offsite@.service
+for timer in full diff wal; do
+  install -m 644 "$here/tutorless-offsite-$timer.timer" "/etc/systemd/system/tutorless-offsite-$timer.timer"
+done
 install -d -m 750 -o postgres -g postgres /var/backups/tutorless
 systemctl daemon-reload
 systemctl enable tutorless@prod tutorless@stage >/dev/null
 systemctl enable --now tutorless-backup.timer >/dev/null
+if [ "$offsite" = yes ]; then
+  # Хранилище создаётся один раз. На новом сервере, куда кластер восстановлен из копии (docs/HANDOFF.md), оно уже
+  # есть и совпадает с кластером; а свежий кластер рядом с хранилищем старого stanza-create не примет — setup
+  # остановится, а не перепишет копии.
+  runuser -u postgres -- pgbackrest --stanza=main stanza-create
+  runuser -u postgres -- pgbackrest --stanza=main check
+  systemctl enable --now tutorless-offsite-full.timer tutorless-offsite-diff.timer tutorless-offsite-wal.timer >/dev/null
+  # Первой копии ещё нет — полная сразу, а не в воскресенье.
+  if ! runuser -u postgres -- pgbackrest --stanza=main info --output=json | grep -q '"label"'; then
+    systemctl start --no-block tutorless-offsite@full.service
+  fi
+else
+  systemctl disable --now tutorless-offsite-full.timer tutorless-offsite-diff.timer tutorless-offsite-wal.timer >/dev/null 2>&1 || true
+  echo "setup: копия у другого провайдера выключена — нет корзины, ключей или пароля в /etc/pgbackrest/conf.d/repo.conf" \
+    "(docs/HANDOFF.md, «Копия базы у другого провайдера»)" >&2
+fi
 
 log "журналы"
 install -d /etc/systemd/journald.conf.d
@@ -211,6 +255,7 @@ systemctl enable nftables >/dev/null
 systemctl restart nftables
 
 log "готово"
+echo "копия у другого провайдера: $offsite"
 for env in prod stage; do
   printf '%s: ' "$env"; systemctl is-active "tutorless@$env" || true
 done

@@ -7,6 +7,8 @@ Requires=postgresql.service
 Type=oneshot
 User=postgres
 Group=postgres
+# Ключ отметок Healthchecks: файл читает systemd от root, сам скрипт его не видит. Нет файла — без отметки.
+EnvironmentFile=-/etc/tutorless/monitoring.env
 ExecStart=/usr/local/sbin/tutorless-backup
 Nice=10
 IOSchedulingClass=idle

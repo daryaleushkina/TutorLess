@@ -8,21 +8,37 @@
 # перезапускается (если в нём есть сборка); пароль стенда — bcrypt-хэшем в /etc/caddy/stage-dev-auth, Caddy
 # перечитывает настройки. Пароль стенда тот же, что в секрете Actions STAGE_DEV_AUTH (stage:<пароль>): им smoke
 # проверяет вход подменой.
+#
+# Область server — настройки всего сервера, а не среды (docs/HANDOFF.md, «Копия базы у другого провайдера»):
+#   B2_BUCKET, B2_ENDPOINT, B2_KEY_ID, B2_APP_KEY, BACKUP_CIPHER_PASS — копия pgBackRest в Backblaze B2;
+#   HC_PING_KEY — ключ отметок Healthchecks.io.
+#   Записывает их на сервере deploy/server/tutorless-server-secret. Пароль шифрования задаётся один раз: со сменой
+#   старые копии не прочитать, поэтому другой пароль поверх существующего не записывается. Включает копию
+#   следующий запуск deploy/bootstrap.sh.
+#   security find-generic-password -s tutorless-backup-cipher -w |
+#     sh deploy/put-secret.sh root@62.83.173.55 server BACKUP_CIPHER_PASS
 set -eu
 
-target="${1:?usage: sh deploy/put-secret.sh root@<host> <prod|stage> <NAME>}"
-env="${2:?usage: sh deploy/put-secret.sh root@<host> <prod|stage> <NAME>}"
-name="${3:?usage: sh deploy/put-secret.sh root@<host> <prod|stage> <NAME>}"
-case "$env" in prod | stage) ;; *) echo "put-secret: среда prod или stage" >&2; exit 2 ;; esac
-case "$name" in
-  BOT_TOKEN) pattern='^[0-9]{6,}:[A-Za-z0-9_-]{30,}$' ;;
-  TELEGRAM_OIDC_CLIENT_SECRET) pattern='^[A-Za-z0-9_.~-]{16,}$' ;;
-  STAGE_DEV_AUTH)
-    pattern='^[A-Za-z0-9_.~-]{16,}$'
-    # Вход подменой есть только на стенде: в бою сервер с DEV_AUTH не стартует.
-    [ "$env" = stage ] || { echo "put-secret: STAGE_DEV_AUTH — только для stage" >&2; exit 2; }
-    ;;
-  *) echo "put-secret: неизвестный секрет $name" >&2; exit 2 ;;
+usage='usage: sh deploy/put-secret.sh root@<host> <prod|stage|server> <NAME>'
+target="${1:?$usage}"
+env="${2:?$usage}"
+name="${3:?$usage}"
+case "$env" in prod | stage | server) ;; *) echo "put-secret: область prod, stage или server" >&2; exit 2 ;; esac
+case "$env:$name" in
+  prod:BOT_TOKEN | stage:BOT_TOKEN) pattern='^[0-9]{6,}:[A-Za-z0-9_-]{30,}$' ;;
+  prod:TELEGRAM_OIDC_CLIENT_SECRET | stage:TELEGRAM_OIDC_CLIENT_SECRET) pattern='^[A-Za-z0-9_.~-]{16,}$' ;;
+  stage:STAGE_DEV_AUTH) pattern='^[A-Za-z0-9_.~-]{16,}$' ;;
+  # Вход подменой есть только на стенде: в бою сервер с DEV_AUTH не стартует.
+  *:STAGE_DEV_AUTH) echo "put-secret: STAGE_DEV_AUTH — только для stage" >&2; exit 2 ;;
+  # Имя корзины B2 (6–63 знака), адрес её S3 (страница корзины в Backblaze, Endpoint) и ключ приложения,
+  # ограниченный этой корзиной: keyID — 25 шестнадцатеричных знаков, applicationKey — 31 знак с «K» в начале.
+  server:B2_BUCKET) pattern='^[a-z0-9][a-z0-9-]{4,61}[a-z0-9]$' ;;
+  server:B2_ENDPOINT) pattern='^s3\.[a-z0-9-]+\.backblazeb2\.com$' ;;
+  server:B2_KEY_ID) pattern='^[0-9a-f]{25}$' ;;
+  server:B2_APP_KEY) pattern='^K[0-9A-Za-z+/]{30}$' ;;
+  server:BACKUP_CIPHER_PASS) pattern='^[A-Za-z0-9+/=]{40,}$' ;;
+  server:HC_PING_KEY) pattern='^[A-Za-z0-9_-]{20,40}$' ;;
+  *) echo "put-secret: неизвестный секрет $name для $env" >&2; exit 2 ;;
 esac
 
 if [ -t 0 ]; then
@@ -38,7 +54,10 @@ if ! printf %s "$value" | grep -Eq "$pattern"; then
 fi
 
 # Значение идёт через stdin, не через аргументы: в списке процессов сервера его не видно.
-if [ "$name" = STAGE_DEV_AUTH ]; then
+if [ "$env" = server ]; then
+  # Куда и с какими правами писать — знает tutorless-server-secret на сервере (его ставит setup.sh).
+  printf '%s\n' "$value" | ssh "$target" /usr/local/sbin/tutorless-server-secret "$name"
+elif [ "$name" = STAGE_DEV_AUTH ]; then
   printf '%s\n' "$value" | ssh "$target" "sh -c '
     set -eu
     h=\$(caddy hash-password)

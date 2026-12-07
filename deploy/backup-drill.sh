@@ -1,0 +1,144 @@
+#!/bin/sh
+# Репетиция восстановления копии на Маке, в Docker. Берёт настоящие deploy/server/pgbackrest.conf и
+# postgres-archive.conf (как на сервере), только хранилище — папка, а не Backblaze B2: S3 до B2 проверяют
+# `pgbackrest check` и пробное восстановление на самом сервере (docs/HANDOFF.md, «Копия базы у другого провайдера»).
+#
+# Что проверяет: создание хранилища, архив WAL, полную и разностную копии, verify, шифрование файлов хранилища,
+# восстановление в чистый кластер («новый сервер») на момент времени и до конца журнала.
+#   sh deploy/backup-drill.sh
+# Свои контейнеры, том, сеть и образ убирает при любом исходе.
+set -eu
+
+here="$(cd "$(dirname "$0")" && pwd)"
+tag="tutorless-backup-drill-$$"
+image="$tag:local"
+repo="$tag-repo"
+pgdata=/var/lib/postgresql/18/docker
+cipher="$(openssl rand -base64 36)"
+work="$(mktemp -d)"
+
+cleanup() {
+  docker rm -f "$tag-a" "$tag-b" "$tag-c" >/dev/null 2>&1 || true
+  docker volume rm -f "$repo" >/dev/null 2>&1 || true
+  docker image rm -f "$image" >/dev/null 2>&1 || true
+  rm -rf "$work"
+}
+trap cleanup EXIT INT TERM
+
+say() { printf '\n== %s\n' "$*"; }
+fail() { echo "backup-drill: $*" >&2; exit 1; }
+
+say "образ: Postgres 18.6 (как в compose.yaml) и pgBackRest из PGDG"
+# Подключение файла архива — как setup.sh кладёт его в conf.d. Скрипт первого запуска — в образе: смонтированный
+# с Мака Docker Desktop отдаёт исполняемым, но запустить не даёт.
+cat > "$work/10-archive.sh" <<'EOF'
+#!/bin/sh
+echo "include '/etc/tutorless/postgres-archive.conf'" >> "$PGDATA/postgresql.conf"
+EOF
+cat > "$work/Dockerfile" <<'EOF'
+FROM postgres:18.6
+RUN apt-get update -q && apt-get install -y -q --no-install-recommends pgbackrest \
+ && rm -rf /var/lib/apt/lists/* \
+ && install -d -o postgres -g postgres -m 750 /var/spool/pgbackrest /var/log/pgbackrest /var/lib/pgbackrest
+COPY --chmod=755 10-archive.sh /docker-entrypoint-initdb.d/10-archive.sh
+EOF
+docker build -q -t "$image" "$work" >/dev/null
+
+# Пароль шифрования — как его кладёт put-secret.sh в repo.conf; остальное из repo.conf (корзина, ключи B2) здесь
+# не нужно: хранилище — папка на томе, общем для «старого» и «нового» сервера.
+printf '[global]\nrepo1-cipher-pass=%s\n' "$cipher" > "$work/repo.conf"
+chmod 644 "$work/repo.conf"
+
+run_pg() { # $1 — имя контейнера; дальше — аргументы docker run до образа
+  name="$1"; shift
+  # Без --rm: упавший контейнер оставляет журнал для docker logs; убирает его cleanup при любом исходе.
+  docker run -d --name "$name" \
+    -e POSTGRES_HOST_AUTH_METHOD=trust \
+    -e PGBACKREST_REPO1_TYPE=posix -e PGBACKREST_REPO1_PATH=/var/lib/pgbackrest \
+    -e PGBACKREST_PG1_PATH="$pgdata" -e PGBACKREST_LOG_LEVEL_CONSOLE=warn \
+    -v "$here/server/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro" \
+    -v "$work/repo.conf:/etc/pgbackrest/conf.d/repo.conf:ro" \
+    -v "$here/server/postgres-archive.conf:/etc/tutorless/postgres-archive.conf:ro" \
+    -v "$here/server/tutorless-offsite:/opt/tutorless-offsite:ro" \
+    -v "$repo:/var/lib/pgbackrest" "$@" >/dev/null
+}
+as_pg() { name="$1"; shift; docker exec -u postgres "$name" "$@"; }
+sql() { as_pg "$1" psql -XAtq -v ON_ERROR_STOP=1 -c "$2"; }
+wait_ready() {
+  i=0
+  until as_pg "$1" pg_isready -q 2>/dev/null && sql "$1" 'select 1' >/dev/null 2>&1; do
+    i=$((i + 1)); [ "$i" -lt 120 ] || { docker logs "$1" >&2 || true; fail "Postgres в $1 не поднялся"; }
+    sleep 1
+  done
+}
+
+say "«старый сервер»: кластер, хранилище, архив WAL"
+docker volume create "$repo" >/dev/null
+# Том хранилища создаётся от root, а pgBackRest пишет от postgres.
+docker run --rm -v "$repo:/repo" "$image" chown postgres:postgres /repo
+run_pg "$tag-a" "$image"
+wait_ready "$tag-a"
+[ "$(sql "$tag-a" "select current_setting('archive_mode')")" = on ] || fail "archive_mode не включился"
+as_pg "$tag-a" pgbackrest --stanza=main stanza-create
+as_pg "$tag-a" pgbackrest --stanza=main check
+
+say "данные, полная копия, verify"
+# Базы боя и стенда — их наличие проверяет tutorless-offsite restore-test.
+sql "$tag-a" "create database tutorless_prod"
+sql "$tag-a" "create database tutorless_stage"
+sql "$tag-a" "create table drill (n int primary key, phase text not null)"
+sql "$tag-a" "insert into drill select n, 'before-full' from generate_series(1, 1000) n"
+as_pg "$tag-a" pgbackrest --stanza=main backup --type=full
+as_pg "$tag-a" pgbackrest --stanza=main verify
+# Хранилище зашифровано: даже служебный backup.info не читается как текст.
+if docker run --rm -v "$repo:/repo" "$image" grep -q '\[backrest\]' /repo/backup/main/backup.info; then
+  fail "backup.info в хранилище не зашифрован"
+fi
+
+say "ещё данные, точка восстановления, разностная копия, данные после точки"
+sql "$tag-a" "insert into drill select n, 'before-target' from generate_series(1001, 1500) n"
+target="$(sql "$tag-a" "select clock_timestamp()")"
+sleep 1
+as_pg "$tag-a" pgbackrest --stanza=main backup --type=diff
+sql "$tag-a" "insert into drill select n, 'after-target' from generate_series(1501, 2000) n"
+# check переключает WAL и ждёт, пока файл ляжет в хранилище: всё записанное — в архиве.
+as_pg "$tag-a" pgbackrest --stanza=main check
+
+say "tutorless-offsite restore-test — пробное восстановление рядом с живой базой, как по воскресеньям на сервере"
+# Скрипт — через bash, а не запуском: смонтированный с Мака файл Docker Desktop запустить не даёт. Настройки
+# доступа в образе Postgres лежат в папке данных, а не в /etc, как в Debian.
+as_pg "$tag-a" env TUTORLESS_PG_HBA="$pgdata/pg_hba.conf" TUTORLESS_PG_IDENT="$pgdata/pg_ident.conf" \
+  bash /opt/tutorless-offsite restore-test
+# Пробный кластер не писал свой журнал в хранилище: линия времени настоящей базы осталась первой.
+as_pg "$tag-a" pgbackrest --stanza=main check
+docker rm -f "$tag-a" >/dev/null
+
+restore_into() { # $1 — контейнер, дальше — параметры pgbackrest restore
+  name="$1"; shift
+  # archive-mode=off: пробное восстановление не пишет свой журнал в хранилище настоящей базы — иначе его новая
+  # линия времени стала бы «последней» для следующего восстановления.
+  run_pg "$name" --entrypoint sh "$image" -c '
+    set -e
+    install -d -o postgres -g postgres -m 700 "$PGDATA"
+    gosu postgres pgbackrest --stanza=main restore --archive-mode=off "$@"
+    exec docker-entrypoint.sh postgres' sh "$@"
+  wait_ready "$name"
+  # После восстановления на момент времени сервер выходит из восстановления сам (target-action=promote).
+  i=0
+  until [ "$(sql "$name" 'select pg_is_in_recovery()')" = f ]; do
+    i=$((i + 1)); [ "$i" -lt 60 ] || fail "$name не вышел из восстановления"; sleep 1
+  done
+}
+
+say "«новый сервер»: восстановление на момент $target"
+restore_into "$tag-b" --type=time "--target=$target" --target-action=promote
+got="$(sql "$tag-b" "select count(*) || ' ' || count(*) filter (where phase = 'after-target') from drill")"
+[ "$got" = "1500 0" ] || fail "на момент времени ждали 1500 строк без after-target, получили: $got"
+docker rm -f "$tag-b" >/dev/null
+
+say "«новый сервер»: восстановление до конца журнала"
+restore_into "$tag-c"
+got="$(sql "$tag-c" "select count(*) from drill")"
+[ "$got" = 2000 ] || fail "до конца журнала ждали 2000 строк, получили: $got"
+
+say "репетиция прошла: копия восстанавливается на момент времени и до конца журнала"

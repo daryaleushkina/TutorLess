@@ -1,7 +1,7 @@
 #!/bin/bash
 # Ночная копия баз боя и стенда (pg_dump, свой формат — восстанавливается pg_restore), хранится 14 дней.
-# Копия на том же сервере спасает от ошибки в данных, но не от гибели сервера; копия у другого провайдера
-# (Backblaze B2, pgBackRest) — перед бетой (решение Даши 05.12.2026).
+# Копия на том же сервере спасает от ошибки в данных, но не от гибели сервера; от неё — копия у другого
+# провайдера (tutorless-offsite: pgBackRest → Backblaze B2).
 set -euo pipefail
 
 dir=/var/backups/tutorless
@@ -12,3 +12,9 @@ for db in tutorless_prod tutorless_stage; do
 done
 find "$dir" -name '*.dump' -mtime +14 -delete
 find "$dir" -name '*.dump.tmp' -mtime +1 -delete
+
+# Копия удалась — отметка в Healthchecks.io (db-dump): нет её в срок — тревога Даше в Telegram.
+if [ -n "${HC_PING_KEY:-}" ]; then
+  curl -fsS --max-time 10 --retry 3 -o /dev/null "https://hc-ping.com/$HC_PING_KEY/db-dump" \
+    || echo "tutorless-backup: отметка db-dump не дошла до Healthchecks" >&2
+fi

@@ -1,0 +1,48 @@
+# Внешний мониторинг: раз в 5 минут GitHub открывает бой и стенд снаружи и ставит отметку в Healthchecks.io —
+# нет отметки или пришла ошибка, Healthchecks шлёт тревогу Даше в Telegram (решение Даши 07.12.2026; проверки
+# заводит deploy/healthchecks.sh). Расписание GitHub неточное — запуск может опоздать на минуты, поэтому срок
+# у проверок 30 минут, а ответ с ошибкой — тревога сразу.
+name: Uptime
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Бой и стенд отвечают — отметка в Healthchecks
+        env:
+          HC_PING_KEY: ${{ secrets.HC_PING_KEY }}
+        run: |
+          set -u
+          if [ -z "$HC_PING_KEY" ]; then
+            echo "::error::нет секрета HC_PING_KEY — docs/HANDOFF.md, «Внешний мониторинг»"
+            exit 1
+          fi
+          for env in prod stage; do
+            case "$env" in
+              prod) base=https://tutorless.app ;;
+              stage) base=https://stage.tutorless.app ;;
+            esac
+            # Страница (Caddy и сборка) и /api/health (сервер и база — 503 без базы).
+            status=0
+            for path in / /api/health; do
+              if ! curl -fsS --max-time 15 --retry 2 --retry-delay 5 -o /dev/null "$base$path"; then
+                echo "::warning::$base$path не отвечает"
+                status=1
+              fi
+            done
+            # Тревога — дело Healthchecks; сам запуск не краснеет, чтобы GitHub не слал письмо каждые 5 минут.
+            curl -fsS --max-time 10 --retry 3 -o /dev/null "https://hc-ping.com/$HC_PING_KEY/uptime-$env/$status" \
+              || echo "::warning::отметка uptime-$env не дошла до Healthchecks"
+          done

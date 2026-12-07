@@ -1,0 +1,15 @@
+[Unit]
+Description=Tutorless offsite database copy: %i (pgBackRest to Backblaze B2)
+After=postgresql.service network-online.target
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+Type=oneshot
+User=postgres
+Group=postgres
+# Ключ отметок Healthchecks: файл читает systemd от root, сам скрипт его не видит. Нет файла — без отметок.
+EnvironmentFile=-/etc/tutorless/monitoring.env
+ExecStart=/usr/local/sbin/tutorless-offsite %i
+Nice=10
+IOSchedulingClass=idle

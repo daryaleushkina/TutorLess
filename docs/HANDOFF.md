@@ -467,8 +467,59 @@ sh ../scripts/hooks/gate                          # всё, что провер�
   разработки снят с показа (`retire-dev-seed`; `seed-dev` на стенде не запускать — вернёт 43 задания,
   решение Даши 07.12.2026) и 1000 слов GRE `approved`; в бою — только 1000 слов `draft`, без набора
   для разработки и тестовых людей (решение Даши 05.12.2026). Ночная копия
-  баз — `tutorless-backup.timer` (pg_dump в `/var/backups/tutorless`, 14 дней); копия у другого
-  провайдера и внешний мониторинг — перед бетой.
+  баз — `tutorless-backup.timer` (pg_dump в `/var/backups/tutorless`, 14 дней): спасает от ошибки
+  в данных, но не от гибели сервера — от неё копия у другого провайдера (ниже).
+- **Копия базы у другого провайдера** (решения Даши 05.12 и 07.12.2026): pgBackRest пишет весь
+  кластер (бой и стенд) в Backblaze B2 — `deploy/server/pgbackrest.conf`. Журнал WAL уходит
+  непрерывно (`archive_timeout` 120 с — при гибели сервера теряется не больше двух минут), полная
+  копия — по воскресеньям, разностная — в остальные ночи, в 02:00 UTC (после перезагрузки
+  обновлений в 01:00); хранятся 4 полные — восстановление на любую минуту за 4 недели. Хранилище
+  зашифровано (AES-256) до отправки: пароль — в `repo.conf` на сервере и в Связке ключей Мака
+  («tutorless-backup-cipher»), без него копию не восстановить, и сменить его у живого хранилища
+  нельзя. B2 недоступен дольше, чем занимают 4 ГБ журнала, — pgBackRest выбрасывает WAL (непрерывность
+  рвётся до следующей полной), но диск не переполняется. Юниты: `tutorless-offsite@full|diff|wal`
+  с таймерами `tutorless-offsite-{full,diff,wal}.timer`. По воскресеньям после полной — `pgbackrest
+  verify` и пробное восстановление `tutorless-offsite restore-test`: последняя копия и весь журнал из
+  B2 — в `/var/tmp/tutorless-restore-test`, кластер на порту 5499 только через сокет, базы боя и
+  стенда на месте; с `--archive-mode=off`, чтобы пробный кластер не писал свой журнал в хранилище
+  настоящей базы. Не удалось что-то из этого — тревога `db-backup`. Журнал pgBackRest —
+  `/var/log/pgbackrest`.
+  - **Включить:** Даша заводит аккаунт Backblaze (регион EU Central), закрытую корзину и ключ
+    приложения только на неё (Read and Write). Затем из буфера обмена по одному:
+    `sh deploy/put-secret.sh root@62.83.173.55 server B2_BUCKET`, `… B2_ENDPOINT` (Endpoint со
+    страницы корзины, `s3.<регион>.backblazeb2.com`), `… B2_KEY_ID`, `… B2_APP_KEY`; пароль
+    шифрования — `openssl rand -base64 48` в Связку ключей и оттуда `security find-generic-password
+    -s tutorless-backup-cipher -w | sh deploy/put-secret.sh root@62.83.173.55 server
+    BACKUP_CIPHER_PASS`. Потом `sh deploy/bootstrap.sh root@62.83.173.55`: setup.sh видит полный
+    `repo.conf`, включает архив WAL (перезапуск Postgres — секунды), создаёт хранилище, проверяет
+    его и сразу делает первую полную копию. Без полного `repo.conf` архив выключен, таймеров нет, а
+    setup.sh пишет об этом в конце.
+  - **Проверить:** `ssh root@62.83.173.55 'runuser -u postgres -- pgbackrest --stanza=main info'` —
+    копии и диапазон WAL; `systemctl list-timers 'tutorless-offsite*'`. Репетиция восстановления на
+    Маке — `sh deploy/backup-drill.sh` (те же настройки и `tutorless-offsite`, хранилище — папка в
+    Docker, около минуты): полная и разностная копии, verify, шифрование, `restore-test` рядом с живой
+    базой, восстановление «на минуту» и до конца журнала в чистый кластер. Пробное восстановление из
+    B2 на самом сервере вне расписания — `runuser -u postgres -- tutorless-offsite restore-test`.
+  - **Восстановить после гибели сервера:** новый сервер — `deploy/bootstrap.sh` (без `repo.conf`
+    копия выключена, Postgres пустой) → пять секретов `server` выше → `systemctl stop postgresql`,
+    очистить `/var/lib/postgresql/18/main`, `runuser -u postgres -- pgbackrest --stanza=main
+    restore` (на момент времени — `--type=time "--target=2026-12-07 10:00:00+00"
+    --target-action=promote`) → `systemctl start postgresql` → `deploy/bootstrap.sh` ещё раз
+    (включит архив и таймеры; хранилище совпадает с восстановленным кластером). Файлы окружения
+    `/etc/tutorless/*.env` с паролями ролей восстановление не возвращает: setup.sh заведёт новые
+    пароли, если файлов нет, — сверить, что роли `tutorless_prod` и `tutorless_stage` пускают с ними
+    (`alter role … password`). Свежий кластер рядом со старым хранилищем `stanza-create` не примет:
+    setup.sh остановится, а не перепишет копии.
+- **Внешний мониторинг** (решения Даши 06.10 и 07.12.2026): Healthchecks.io, тревога — Даше в
+  Telegram. Отметки ставят `.github/workflows/uptime.yml` (раз в 5 минут открывает `/` и
+  `/api/health` боя и стенда: `uptime-prod`, `uptime-stage`), `tutorless-offsite` (`db-backup`,
+  `db-wal`) и ночной pg_dump (`db-dump`). Нет отметки в срок или пришла ошибка — тревога. Расписание
+  GitHub неточное, поэтому у `uptime-*` срок 30 минут; у бесплатного UptimeRobot нет ни Telegram, ни
+  отметок (проверено 07.12.2026). Включить: Даша заводит проект в Healthchecks и подключает в нём
+  Telegram; ключ API проекта (read-write) — в буфер и `sh deploy/healthchecks.sh` (заводит проверки
+  и сроки, повтор безопасен); ключ отметок (Settings → Ping key) — в буфер, `sh deploy/put-secret.sh
+  root@62.83.173.55 server HC_PING_KEY` и `pbpaste | gh secret set HC_PING_KEY`. Расписание
+  GitHub выключается после 60 дней без коммитов в репозитории.
 - **Грабли:** rsync на macOS (openrsync) не понимает `--chmod`, а на свежем Debian rsync нет —
   bootstrap копирует tar поверх ssh. `mktemp -d` создаёт папку 700, rsync переносит её права на
   папку сборки — release.sh открывает её до 755. SSH с Мака передаёт `LC_CTYPE=UTF-8`, которой в

@@ -1,0 +1,9 @@
+[Unit]
+Description=Tutorless WAL archive check every 10 minutes
+
+[Timer]
+OnCalendar=*:0/10
+Unit=tutorless-offsite@wal.service
+
+[Install]
+WantedBy=timers.target
