@@ -99,7 +99,7 @@ func TestTheoryArticle(t *testing.T) {
 	qc := obj(blocks[6]["question"])
 	topicTitle := obj(qc["topicTitle"])
 	if qc["id"] != "7e000000-0000-4000-8000-000000000002" || qc["questionType"] != "quantitative_comparison" || qc["section"] != "quant" ||
-		qc["topicId"] != "geometry" || topicTitle["en"] != "Geometry" || qc["difficulty"] != "easy" || qc["hasTheory"] != true ||
+		qc["topicId"] != "geometry" || topicTitle["en"] != "Geometry" || qc["difficulty"] != "easy" || qc["hasTheory"] != true || qc["theoryMinutes"] != 2.0 ||
 		fmt.Sprint(strs(qc["answer"])) != "[A]" || qc["quantityB"] != `\(65^\circ\)` || len(list(obj(qc["explanation"])["options"])) != 3 {
 		t.Fatalf("quantitative comparison check: %v", qc)
 	}
@@ -192,8 +192,10 @@ func TestTheoryLinks(t *testing.T) {
 			q := question(t, it)
 			topic, _ := q["topicId"].(string)
 			topics[topic] = true
-			if q["hasTheory"] != (topic == "contrast-signals") {
-				t.Fatalf("hasTheory of %s = %v", topic, q["hasTheory"])
+			// theoryMinutes — минуты статьи (у contrast-signals — 2), только при hasTheory.
+			if q["hasTheory"] != (topic == "contrast-signals") || (topic == "contrast-signals") != (q["theoryMinutes"] == 2.0) ||
+				(topic != "contrast-signals" && q["theoryMinutes"] != nil) {
+				t.Fatalf("theory link of %s = %v, %v", topic, q["hasTheory"], q["theoryMinutes"])
 			}
 		}
 	}
@@ -222,7 +224,8 @@ func TestTheoryLinks(t *testing.T) {
 		t.Fatalf("summary: %d %s", sum.status, sum.raw)
 	}
 	for _, topic := range review {
-		if topic["hasTheory"] != (topic["topicId"] == "contrast-signals") {
+		withTheory := topic["topicId"] == "contrast-signals"
+		if topic["hasTheory"] != withTheory || withTheory != (topic["theoryMinutes"] == 2.0) || (!withTheory && topic["theoryMinutes"] != nil) {
 			t.Fatalf("review topic %v", topic)
 		}
 	}
@@ -231,26 +234,26 @@ func TestTheoryLinks(t *testing.T) {
 	e.exec(t, "UPDATE theory_articles SET status = 'retired' WHERE topic_id = 'contrast-signals'")
 	retired := e.do(t, call{method: "GET", path: "/api/trainings/" + sessionID, bearer: token})
 	for _, it := range items(t, retired.body) {
-		if q := question(t, it); q["hasTheory"] != false {
+		if q := question(t, it); q["hasTheory"] != false || q["theoryMinutes"] != nil {
 			t.Fatalf("retired theory link in the session: %v", q)
 		}
 	}
 	again := e.finish(t, token, sessionID, now, false)
 	for _, topic := range list(again.body["review"]) {
-		if again.status != http.StatusOK || topic["hasTheory"] != false {
+		if again.status != http.StatusOK || topic["hasTheory"] != false || topic["theoryMinutes"] != nil {
 			t.Fatalf("retired theory link in the review: %d %s", again.status, again.raw)
 		}
 	}
 
 	// Черновик статьи ссылки не даёт; одобрили — признак виден сразу, и в уже начатой сессии.
 	quant := e.start(t, token, map[string]any{"exam": "gre", "section": "quant", "questionTypes": []string{"quantitative_comparison"}, "topicIds": []string{"geometry"}, "count": 1, "mode": "practice"})
-	if q := question(t, items(t, quant)[0]); q["topicId"] != "geometry" || q["hasTheory"] != false {
+	if q := question(t, items(t, quant)[0]); q["topicId"] != "geometry" || q["hasTheory"] != false || q["theoryMinutes"] != nil {
 		t.Fatalf("draft theory link: %v", q)
 	}
 	e.exec(t, "UPDATE theory_articles SET status = 'approved'")
 	quantID, _ := quant["id"].(string)
 	approved := e.do(t, call{method: "GET", path: "/api/trainings/" + quantID, bearer: token})
-	if q := question(t, items(t, approved.body)[0]); approved.status != http.StatusOK || q["hasTheory"] != true {
+	if q := question(t, items(t, approved.body)[0]); approved.status != http.StatusOK || q["hasTheory"] != true || q["theoryMinutes"] != 2.0 {
 		t.Fatalf("approved theory link: %d %s", approved.status, approved.raw)
 	}
 }

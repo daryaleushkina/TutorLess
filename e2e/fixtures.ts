@@ -211,8 +211,6 @@ export function navLink(page: Page, name: string): Locator {
  * видно над ней, длинное листается) и эталонный снимок.
  */
 export async function checkScreen(page: Page, name: string, opts: { mask?: Locator[]; keepScroll?: boolean } = {}) {
-  // Строка темы в разборе дописывает минуты теории, когда статья пришла (R4, R18): снимок — после этого.
-  await expect(page.locator('[data-theory-pending]')).toHaveCount(0);
   const horizontal = await page.evaluate(screenHorizontalIssues);
   const issues = await page.evaluate((keepScroll) => {
     const out: string[] = [];

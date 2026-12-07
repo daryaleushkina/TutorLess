@@ -2378,6 +2378,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Question/hasTheory`.
             public var hasTheory: Swift.Bool?
+            /// Минуты чтения одобренной статьи темы (TheoryArticle.minutes) — для строки «Тема: … · теория N мин» без загрузки статьи. Есть, только когда hasTheory = true.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Question/theoryMinutes`.
+            public var theoryMinutes: Swift.Int?
             /// Creates a new `Question`.
             ///
             /// - Parameters:
@@ -2400,6 +2404,7 @@ extension Components {
             ///   - figure:
             ///   - explanation:
             ///   - hasTheory: У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.
+            ///   - theoryMinutes: Минуты чтения одобренной статьи темы (TheoryArticle.minutes) — для строки «Тема: … · теория N мин» без загрузки статьи. Есть, только когда hasTheory = true.
             public init(
                 id: Swift.String,
                 questionType: Components.Schemas.QuestionType,
@@ -2419,7 +2424,8 @@ extension Components {
                 passage: Components.Schemas.Passage? = nil,
                 figure: Components.Schemas.DataFigure? = nil,
                 explanation: Components.Schemas.Explanation,
-                hasTheory: Swift.Bool? = nil
+                hasTheory: Swift.Bool? = nil,
+                theoryMinutes: Swift.Int? = nil
             ) {
                 self.id = id
                 self.questionType = questionType
@@ -2440,6 +2446,7 @@ extension Components {
                 self.figure = figure
                 self.explanation = explanation
                 self.hasTheory = hasTheory
+                self.theoryMinutes = theoryMinutes
             }
             public enum CodingKeys: String, CodingKey {
                 case id
@@ -2461,6 +2468,7 @@ extension Components {
                 case figure
                 case explanation
                 case hasTheory
+                case theoryMinutes
             }
         }
         /// - Remark: Generated from `#/components/schemas/GivenAnswer`.
@@ -2696,6 +2704,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/TopicToReview/hasTheory`.
             public var hasTheory: Swift.Bool?
+            /// Минуты чтения одобренной статьи темы (TheoryArticle.minutes); есть, только когда hasTheory = true
+            ///
+            /// - Remark: Generated from `#/components/schemas/TopicToReview/theoryMinutes`.
+            public var theoryMinutes: Swift.Int?
             /// Creates a new `TopicToReview`.
             ///
             /// - Parameters:
@@ -2704,18 +2716,21 @@ extension Components {
             ///   - mistakes:
             ///   - positions:
             ///   - hasTheory: У темы есть одобренная статья теории: только тогда тема в «Что повторить» ведёт на неё. Сервер ставит всегда; в схеме необязательно для итогов, сохранённых раньше.
+            ///   - theoryMinutes: Минуты чтения одобренной статьи темы (TheoryArticle.minutes); есть, только когда hasTheory = true
             public init(
                 topicId: Swift.String,
                 title: Components.Schemas.LocalizedText,
                 mistakes: Swift.Int,
                 positions: [Swift.Int],
-                hasTheory: Swift.Bool? = nil
+                hasTheory: Swift.Bool? = nil,
+                theoryMinutes: Swift.Int? = nil
             ) {
                 self.topicId = topicId
                 self.title = title
                 self.mistakes = mistakes
                 self.positions = positions
                 self.hasTheory = hasTheory
+                self.theoryMinutes = theoryMinutes
             }
             public enum CodingKeys: String, CodingKey {
                 case topicId
@@ -2723,6 +2738,7 @@ extension Components {
                 case mistakes
                 case positions
                 case hasTheory
+                case theoryMinutes
             }
         }
         /// - Remark: Generated from `#/components/schemas/TrainingSummary`.

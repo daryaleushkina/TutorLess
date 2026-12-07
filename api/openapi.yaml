@@ -2002,6 +2002,13 @@ components:
           description: >-
             У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает
             «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.
+        theoryMinutes:
+          type: integer
+          minimum: 1
+          maximum: 8
+          description: >-
+            Минуты чтения одобренной статьи темы (TheoryArticle.minutes) — для строки «Тема: … · теория N мин» без
+            загрузки статьи. Есть, только когда hasTheory = true.
 
     GivenAnswer:
       type: object
@@ -2111,6 +2118,11 @@ components:
           description: >-
             У темы есть одобренная статья теории: только тогда тема в «Что повторить» ведёт на неё. Сервер ставит
             всегда; в схеме необязательно для итогов, сохранённых раньше.
+        theoryMinutes:
+          type: integer
+          minimum: 1
+          maximum: 8
+          description: Минуты чтения одобренной статьи темы (TheoryArticle.minutes); есть, только когда hasTheory = true
 
     TrainingSummary:
       type: object

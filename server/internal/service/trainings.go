@@ -464,9 +464,9 @@ func clampTime(t, lo, hi time.Time) time.Time {
 
 func summaryOf(tr db.Training, rows []db.ListTrainingItemsRow) *api.TrainingSummary {
 	results := make([]training.Result, 0, len(rows))
-	theory := map[string]bool{}
+	theory := map[string]int{}
 	for _, r := range rows {
-		theory[r.TopicID] = r.HasTheory
+		theory[r.TopicID] = r.TheoryMinutes
 		results = append(results, training.Result{
 			Position: r.Position,
 			TopicID:  r.TopicID,
@@ -481,7 +481,7 @@ func summaryOf(tr db.Training, rows []db.ListTrainingItemsRow) *api.TrainingSumm
 	for _, t := range sum.Review {
 		review = append(review, api.TopicToReview{
 			TopicId: t.TopicID, Title: api.LocalizedText{Ru: t.Title.Ru, En: t.Title.En}, Mistakes: t.Mistakes, Positions: t.Positions,
-			HasTheory: api.NewOptBool(theory[t.TopicID]),
+			HasTheory: api.NewOptBool(theory[t.TopicID] > 0), TheoryMinutes: optMinutes(theory[t.TopicID]),
 		})
 	}
 	return &api.TrainingSummary{
@@ -612,7 +612,7 @@ func sessionOf(tr db.Training, rows []db.ListTrainingItemsRow) (*api.TrainingSes
 		}
 		meta := questionMeta{
 			ID: r.QuestionID, Section: r.Section, TopicID: r.TopicID, TopicTitle: training.Text{Ru: r.TitleRu, En: r.TitleEn},
-			Difficulty: r.Difficulty, HasTheory: r.HasTheory,
+			Difficulty: r.Difficulty, TheoryMinutes: r.TheoryMinutes,
 		}
 		item := api.TrainingItem{Position: r.Position, Question: apiQuestion(meta, q)}
 		if r.AnsweredAt != nil {
@@ -662,15 +662,24 @@ func sessionOf(tr db.Training, rows []db.ListTrainingItemsRow) (*api.TrainingSes
 	return out, nil
 }
 
-// questionMeta — то, что задание берёт не из своего содержимого: id, тему, сложность и есть ли у темы теория. У
-// задания тренировки это строка базы, у мини-проверки теории — статья (service/theory.go).
+// questionMeta — то, что задание берёт не из своего содержимого: id, тему, сложность и минуты чтения одобренной
+// статьи теории темы (0 — статьи нет). У задания тренировки это строка базы, у мини-проверки теории — статья
+// (service/theory.go).
 type questionMeta struct {
-	ID         uuid.UUID
-	Section    string
-	TopicID    string
-	TopicTitle training.Text
-	Difficulty string
-	HasTheory  bool
+	ID            uuid.UUID
+	Section       string
+	TopicID       string
+	TopicTitle    training.Text
+	Difficulty    string
+	TheoryMinutes int
+}
+
+// optMinutes — theoryMinutes в договоре: только у темы со статьёй.
+func optMinutes(minutes int) api.OptInt {
+	if minutes <= 0 {
+		return api.OptInt{}
+	}
+	return api.NewOptInt(minutes)
 }
 
 // apiQuestion — задание в виде договора. Одно преобразование на задания тренировки и мини-проверки теории: клиент
@@ -693,7 +702,7 @@ func apiQuestion(m questionMeta, q training.Question) api.Question {
 		TopicTitle: api.LocalizedText{Ru: m.TopicTitle.Ru, En: m.TopicTitle.En}, Difficulty: api.Difficulty(m.Difficulty),
 		Prompt: q.Body.Prompt, Groups: groups, SelectCount: q.Body.SelectCount, Answer: q.Answer,
 		Explanation: api.Explanation{Solution: api.LocalizedText{Ru: q.Explanation.Solution.Ru, En: q.Explanation.Solution.En}, Options: why},
-		HasTheory:   api.NewOptBool(m.HasTheory),
+		HasTheory:   api.NewOptBool(m.TheoryMinutes > 0), TheoryMinutes: optMinutes(m.TheoryMinutes),
 	}
 	if q.NumericAnswer != nil {
 		out.NumericAnswer = api.NewOptNumericAnswer(apiNumeric(*q.NumericAnswer))

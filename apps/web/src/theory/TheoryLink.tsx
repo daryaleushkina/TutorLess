@@ -6,7 +6,6 @@ import { dictionaries } from '../i18n/dict';
 import { useI18n } from '../i18n/i18n';
 import type { Locale } from '../i18n/locale';
 import styles from '../training/Training.module.css';
-import { useTheory } from './query';
 
 /**
  * Откуда открыли теорию: тренировка (её сессия или итог) и, если из разбора вопроса, — позиция с фильтром и
@@ -20,16 +19,14 @@ export interface TheoryOrigin {
 }
 
 /**
- * Строка «Тема: … · теория N мин» в разборе (макет R4) — только у задания с hasTheory. Минут в задании нет: статья
- * запрашивается заранее, и, пока она в пути (или сети нет), строка без минут. Заодно статья в кэше — открывается
- * сразу и читается без сети. data-theory-pending — пока минуты в пути: эталонные снимки ждут их (e2e/fixtures.ts).
+ * Строка «Тема: … · теория N мин» в разборе (макет R4) — только у задания с hasTheory. Минуты приходят в самом задании
+ * (Question.theoryMinutes, решение Даши 07.12.2026): статья заранее не запрашивается. Сессия, сохранённая до
+ * появления поля, — строка без минут.
  */
-export function TheoryTopicRow({ topicId, title, origin, language }: { topicId: string; title: LocalizedText; origin: TheoryOrigin; language: Locale }) {
-  const theory = useTheory(topicId);
+export function TheoryTopicRow({ topicId, title, minutes, origin, language }: { topicId: string; title: LocalizedText; minutes?: number; origin: TheoryOrigin; language: Locale }) {
   const text = dictionaries[language].theory;
-  return <Link to="/theory/$topicId" params={{ topicId }} search={{ ...origin, language }} className={styles.topicRow}
-    data-theory-pending={theory.isPending && theory.fetchStatus === 'fetching' || undefined}>
-    <BookIcon /><span>{text.topic(title[language])}{theory.data && text.topicMinutes(theory.data.minutes)}</span><ChevronRightIcon />
+  return <Link to="/theory/$topicId" params={{ topicId }} search={{ ...origin, language }} className={styles.topicRow}>
+    <BookIcon /><span>{text.topic(title[language])}{minutes !== undefined && text.topicMinutes(minutes)}</span><ChevronRightIcon />
   </Link>;
 }
 

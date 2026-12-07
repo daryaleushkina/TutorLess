@@ -37,6 +37,7 @@ import kotlinx.serialization.Contextual
  * @param mistakes 
  * @param positions 
  * @param hasTheory У темы есть одобренная статья теории: только тогда тема в «Что повторить» ведёт на неё. Сервер ставит всегда; в схеме необязательно для итогов, сохранённых раньше.
+ * @param theoryMinutes Минуты чтения одобренной статьи темы (TheoryArticle.minutes); есть, только когда hasTheory = true
  */
 @Serializable
 
@@ -56,7 +57,11 @@ data class TopicToReview (
 
     /* У темы есть одобренная статья теории: только тогда тема в «Что повторить» ведёт на неё. Сервер ставит всегда; в схеме необязательно для итогов, сохранённых раньше. */
     @SerialName(value = "hasTheory")
-    val hasTheory: kotlin.Boolean? = null
+    val hasTheory: kotlin.Boolean? = null,
+
+    /* Минуты чтения одобренной статьи темы (TheoryArticle.minutes); есть, только когда hasTheory = true */
+    @SerialName(value = "theoryMinutes")
+    val theoryMinutes: kotlin.Int? = null
 
 ) {
 

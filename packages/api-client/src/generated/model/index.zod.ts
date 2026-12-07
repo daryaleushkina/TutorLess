@@ -1734,6 +1734,8 @@ export const questionExplanationOptionsItemOptionIdMax = 16;
 
 export const questionExplanationOptionsMax = 18;
 
+export const questionTheoryMinutesMax = 8;
+
 
 export const Question = zod.object({
   "id": zod.uuid(),
@@ -1805,7 +1807,8 @@ export const Question = zod.object({
 }).describe('Почему соблазняет и чем плох')
 })).max(questionExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
 }).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.'),
-  "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.')
+  "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.'),
+  "theoryMinutes": zod.int().min(1).max(questionTheoryMinutesMax).optional().describe('Минуты чтения одобренной статьи темы (TheoryArticle.minutes) — для строки «Тема: … · теория N мин» без загрузки статьи. Есть, только когда hasTheory = true.')
 })
 
 export type Question = zod.input<typeof Question>;
@@ -1930,6 +1933,8 @@ export const trainingItemQuestionExplanationOptionsItemOptionIdMax = 16;
 
 export const trainingItemQuestionExplanationOptionsMax = 18;
 
+export const trainingItemQuestionTheoryMinutesMax = 8;
+
 export const trainingItemAnswerPositionMin = 0;
 export const trainingItemAnswerPositionMax = 49;
 
@@ -2021,7 +2026,8 @@ export const TrainingItem = zod.object({
 }).describe('Почему соблазняет и чем плох')
 })).max(trainingItemQuestionExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
 }).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.'),
-  "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.')
+  "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.'),
+  "theoryMinutes": zod.int().min(1).max(trainingItemQuestionTheoryMinutesMax).optional().describe('Минуты чтения одобренной статьи темы (TheoryArticle.minutes) — для строки «Тема: … · теория N мин» без загрузки статьи. Есть, только когда hasTheory = true.')
 }),
   "answer": zod.object({
   "position": zod.int().min(trainingItemAnswerPositionMin).max(trainingItemAnswerPositionMax),
@@ -2128,6 +2134,8 @@ export const trainingSessionItemsItemQuestionExplanationOptionsItemOptionIdMax =
 
 export const trainingSessionItemsItemQuestionExplanationOptionsMax = 18;
 
+export const trainingSessionItemsItemQuestionTheoryMinutesMax = 8;
+
 export const trainingSessionItemsItemAnswerPositionMin = 0;
 export const trainingSessionItemsItemAnswerPositionMax = 49;
 
@@ -2231,7 +2239,8 @@ export const TrainingSession = zod.object({
 }).describe('Почему соблазняет и чем плох')
 })).max(trainingSessionItemsItemQuestionExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
 }).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.'),
-  "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.')
+  "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.'),
+  "theoryMinutes": zod.int().min(1).max(trainingSessionItemsItemQuestionTheoryMinutesMax).optional().describe('Минуты чтения одобренной статьи темы (TheoryArticle.minutes) — для строки «Тема: … · теория N мин» без загрузки статьи. Есть, только когда hasTheory = true.')
 }),
   "answer": zod.object({
   "position": zod.int().min(trainingSessionItemsItemAnswerPositionMin).max(trainingSessionItemsItemAnswerPositionMax),
@@ -2310,6 +2319,8 @@ export const topicToReviewPositionsItemMin = 0;
 
 export const topicToReviewPositionsMax = 50;
 
+export const topicToReviewTheoryMinutesMax = 8;
+
 
 export const TopicToReview = zod.object({
   "topicId": zod.string().max(topicToReviewTopicIdMax),
@@ -2319,7 +2330,8 @@ export const TopicToReview = zod.object({
 }),
   "mistakes": zod.int().min(1),
   "positions": zod.array(zod.int().min(topicToReviewPositionsItemMin)).max(topicToReviewPositionsMax),
-  "hasTheory": zod.boolean().optional().describe('У темы есть одобренная статья теории: только тогда тема в «Что повторить» ведёт на неё. Сервер ставит всегда; в схеме необязательно для итогов, сохранённых раньше.')
+  "hasTheory": zod.boolean().optional().describe('У темы есть одобренная статья теории: только тогда тема в «Что повторить» ведёт на неё. Сервер ставит всегда; в схеме необязательно для итогов, сохранённых раньше.'),
+  "theoryMinutes": zod.int().min(1).max(topicToReviewTheoryMinutesMax).optional().describe('Минуты чтения одобренной статьи темы (TheoryArticle.minutes); есть, только когда hasTheory = true')
 })
 
 export type TopicToReview = zod.input<typeof TopicToReview>;
@@ -2339,6 +2351,8 @@ export const trainingSummaryReviewItemPositionsItemMin = 0;
 
 export const trainingSummaryReviewItemPositionsMax = 50;
 
+export const trainingSummaryReviewItemTheoryMinutesMax = 8;
+
 export const trainingSummaryReviewMax = 3;
 
 
@@ -2355,7 +2369,8 @@ export const TrainingSummary = zod.object({
 }),
   "mistakes": zod.int().min(1),
   "positions": zod.array(zod.int().min(trainingSummaryReviewItemPositionsItemMin)).max(trainingSummaryReviewItemPositionsMax),
-  "hasTheory": zod.boolean().optional().describe('У темы есть одобренная статья теории: только тогда тема в «Что повторить» ведёт на неё. Сервер ставит всегда; в схеме необязательно для итогов, сохранённых раньше.')
+  "hasTheory": zod.boolean().optional().describe('У темы есть одобренная статья теории: только тогда тема в «Что повторить» ведёт на неё. Сервер ставит всегда; в схеме необязательно для итогов, сохранённых раньше.'),
+  "theoryMinutes": zod.int().min(1).max(trainingSummaryReviewItemTheoryMinutesMax).optional().describe('Минуты чтения одобренной статьи темы (TheoryArticle.minutes); есть, только когда hasTheory = true')
 })).max(trainingSummaryReviewMax).describe('1–3 темы, где больше всего ошибок, — «Что повторить»')
 })
 
@@ -2469,6 +2484,8 @@ export const theoryBlockQuestionExplanationOptionsItemOptionIdMax = 16;
 
 export const theoryBlockQuestionExplanationOptionsMax = 18;
 
+export const theoryBlockQuestionTheoryMinutesMax = 8;
+
 
 export const TheoryBlock = zod.object({
   "kind": zod.string().min(1).max(theoryBlockKindMax).describe('Вид блока. Открытый список, не enum (как TrainingPreset.kind): новый вид появится без обновления приложений, а незнакомый клиент пропускает — статья остаётся. Сейчас сервер пишет только эти: text — абзац (text); steps — приём по шагам, нумерованный список (items, 2–6); traps — ловушки, список (items, 2–5); table — шпаргалка (head, rows); example — разобранный пример: условие по-английски, как на экзамене (prompt), и разбор (solution); diagram — схема (svg, alt, caption); check — мини-проверка (question).'),
@@ -2574,7 +2591,8 @@ export const TheoryBlock = zod.object({
 }).describe('Почему соблазняет и чем плох')
 })).max(theoryBlockQuestionExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
 }).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.'),
-  "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.')
+  "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.'),
+  "theoryMinutes": zod.int().min(1).max(theoryBlockQuestionTheoryMinutesMax).optional().describe('Минуты чтения одобренной статьи темы (TheoryArticle.minutes) — для строки «Тема: … · теория N мин» без загрузки статьи. Есть, только когда hasTheory = true.')
 }).optional().describe('Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section — темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt. id свой: не совпадает ни с заданием, ни с другой проверкой. Жалоба (POST /api/questions/{questionId}/reports) на мини-проверку не отправляется — это не задание из базы.')
 }).describe('Одна плоская схема на все виды блока; у каждого вида — только его поля (kind).')
 
@@ -2677,6 +2695,8 @@ export const theorySectionBlocksItemQuestionFigureDescriptionMax = 8000;
 export const theorySectionBlocksItemQuestionExplanationOptionsItemOptionIdMax = 16;
 
 export const theorySectionBlocksItemQuestionExplanationOptionsMax = 18;
+
+export const theorySectionBlocksItemQuestionTheoryMinutesMax = 8;
 
 export const theorySectionBlocksMax = 40;
 
@@ -2791,7 +2811,8 @@ export const TheorySection = zod.object({
 }).describe('Почему соблазняет и чем плох')
 })).max(theorySectionBlocksItemQuestionExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
 }).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.'),
-  "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.')
+  "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.'),
+  "theoryMinutes": zod.int().min(1).max(theorySectionBlocksItemQuestionTheoryMinutesMax).optional().describe('Минуты чтения одобренной статьи темы (TheoryArticle.minutes) — для строки «Тема: … · теория N мин» без загрузки статьи. Есть, только когда hasTheory = true.')
 }).optional().describe('Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section — темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt. id свой: не совпадает ни с заданием, ни с другой проверкой. Жалоба (POST /api/questions/{questionId}/reports) на мини-проверку не отправляется — это не задание из базы.')
 }).describe('Одна плоская схема на все виды блока; у каждого вида — только его поля (kind).')).max(theorySectionBlocksMax).describe('По порядку на экране. В разделе есть text, steps, traps и два example; table и diagram — по месту; check (1–2) — в конце, но может не прийти, если клиент не умеет его тип.')
 })
@@ -2899,6 +2920,8 @@ export const theoryArticleSectionsItemBlocksItemQuestionFigureDescriptionMax = 8
 export const theoryArticleSectionsItemBlocksItemQuestionExplanationOptionsItemOptionIdMax = 16;
 
 export const theoryArticleSectionsItemBlocksItemQuestionExplanationOptionsMax = 18;
+
+export const theoryArticleSectionsItemBlocksItemQuestionTheoryMinutesMax = 8;
 
 export const theoryArticleSectionsItemBlocksMax = 40;
 
@@ -3023,7 +3046,8 @@ export const TheoryArticle = zod.object({
 }).describe('Почему соблазняет и чем плох')
 })).max(theoryArticleSectionsItemBlocksItemQuestionExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
 }).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.'),
-  "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.')
+  "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.'),
+  "theoryMinutes": zod.int().min(1).max(theoryArticleSectionsItemBlocksItemQuestionTheoryMinutesMax).optional().describe('Минуты чтения одобренной статьи темы (TheoryArticle.minutes) — для строки «Тема: … · теория N мин» без загрузки статьи. Есть, только когда hasTheory = true.')
 }).optional().describe('Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section — темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt. id свой: не совпадает ни с заданием, ни с другой проверкой. Жалоба (POST /api/questions/{questionId}/reports) на мини-проверку не отправляется — это не задание из базы.')
 }).describe('Одна плоская схема на все виды блока; у каждого вида — только его поля (kind).')).max(theoryArticleSectionsItemBlocksMax).describe('По порядку на экране. В разделе есть text, steps, traps и два example; table и diagram — по месту; check (1–2) — в конце, но может не прийти, если клиент не умеет его тип.')
 })).min(1).max(theoryArticleSectionsMax)

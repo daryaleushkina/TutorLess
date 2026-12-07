@@ -126,7 +126,7 @@ export function Explanation({ question: q, chosen, language, onLanguage, theory,
 
       </div>
       {open && <div id={whyNotId} className={styles.whyNotBody}>{wrong.map((item) => <p key={item.optionId} data-testid="explanation-option"><RichText text={item.text[language]} language={language} /></p>)}</div>}
-      {theory && q.hasTheory && <TheoryTopicRow topicId={q.topicId} title={q.topicTitle} origin={theory} language={language} />}
+      {theory && q.hasTheory && <TheoryTopicRow topicId={q.topicId} title={q.topicTitle} minutes={q.theoryMinutes} origin={theory} language={language} />}
     </div>
   </section>;
 }

@@ -3129,6 +3129,10 @@ type Question struct {
 	// разборе ссылкой. Сервер ставит всегда; в схеме
 	// необязательно для сессий, сохранённых раньше.
 	HasTheory OptBool `json:"hasTheory"`
+	// Минуты чтения одобренной статьи темы (TheoryArticle.minutes) —
+	// для строки «Тема: … · теория N мин» без загрузки статьи.
+	// Есть, только когда hasTheory = true.
+	TheoryMinutes OptInt `json:"theoryMinutes"`
 }
 
 // GetID returns the value of ID.
@@ -3226,6 +3230,11 @@ func (s *Question) GetHasTheory() OptBool {
 	return s.HasTheory
 }
 
+// GetTheoryMinutes returns the value of TheoryMinutes.
+func (s *Question) GetTheoryMinutes() OptInt {
+	return s.TheoryMinutes
+}
+
 // SetID sets the value of ID.
 func (s *Question) SetID(val uuid.UUID) {
 	s.ID = val
@@ -3319,6 +3328,11 @@ func (s *Question) SetExplanation(val Explanation) {
 // SetHasTheory sets the value of HasTheory.
 func (s *Question) SetHasTheory(val OptBool) {
 	s.HasTheory = val
+}
+
+// SetTheoryMinutes sets the value of TheoryMinutes.
+func (s *Question) SetTheoryMinutes(val OptInt) {
+	s.TheoryMinutes = val
 }
 
 // Ref: #/components/schemas/QuestionOption
@@ -4409,6 +4423,9 @@ type TopicToReview struct {
 	// всегда; в схеме необязательно для итогов, сохранённых
 	// раньше.
 	HasTheory OptBool `json:"hasTheory"`
+	// Минуты чтения одобренной статьи темы (TheoryArticle.minutes);
+	// есть, только когда hasTheory = true.
+	TheoryMinutes OptInt `json:"theoryMinutes"`
 }
 
 // GetTopicId returns the value of TopicId.
@@ -4436,6 +4453,11 @@ func (s *TopicToReview) GetHasTheory() OptBool {
 	return s.HasTheory
 }
 
+// GetTheoryMinutes returns the value of TheoryMinutes.
+func (s *TopicToReview) GetTheoryMinutes() OptInt {
+	return s.TheoryMinutes
+}
+
 // SetTopicId sets the value of TopicId.
 func (s *TopicToReview) SetTopicId(val string) {
 	s.TopicId = val
@@ -4459,6 +4481,11 @@ func (s *TopicToReview) SetPositions(val []int) {
 // SetHasTheory sets the value of HasTheory.
 func (s *TopicToReview) SetHasTheory(val OptBool) {
 	s.HasTheory = val
+}
+
+// SetTheoryMinutes sets the value of TheoryMinutes.
+func (s *TopicToReview) SetTheoryMinutes(val OptInt) {
+	s.TheoryMinutes = val
 }
 
 // Ref: #/components/schemas/TrainingFinish

@@ -6065,9 +6065,15 @@ func (s *Question) encodeFields(e *jx.Encoder) {
 			s.HasTheory.Encode(e)
 		}
 	}
+	{
+		if s.TheoryMinutes.Set {
+			e.FieldStart("theoryMinutes")
+			s.TheoryMinutes.Encode(e)
+		}
+	}
 }
 
-var jsonFieldsNameOfQuestion = [19]string{
+var jsonFieldsNameOfQuestion = [20]string{
 	0:  "id",
 	1:  "questionType",
 	2:  "section",
@@ -6087,6 +6093,7 @@ var jsonFieldsNameOfQuestion = [19]string{
 	16: "figure",
 	17: "explanation",
 	18: "hasTheory",
+	19: "theoryMinutes",
 }
 
 // Decode decodes Question from json.
@@ -6313,6 +6320,16 @@ func (s *Question) Decode(d *jx.Decoder) error {
 				return nil
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"hasTheory\"")
+			}
+		case "theoryMinutes":
+			if err := func() error {
+				s.TheoryMinutes.Reset()
+				if err := s.TheoryMinutes.Decode(d); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"theoryMinutes\"")
 			}
 		default:
 			return errors.Errorf("unexpected field %q", k)
@@ -8562,14 +8579,21 @@ func (s *TopicToReview) encodeFields(e *jx.Encoder) {
 			s.HasTheory.Encode(e)
 		}
 	}
+	{
+		if s.TheoryMinutes.Set {
+			e.FieldStart("theoryMinutes")
+			s.TheoryMinutes.Encode(e)
+		}
+	}
 }
 
-var jsonFieldsNameOfTopicToReview = [5]string{
+var jsonFieldsNameOfTopicToReview = [6]string{
 	0: "topicId",
 	1: "title",
 	2: "mistakes",
 	3: "positions",
 	4: "hasTheory",
+	5: "theoryMinutes",
 }
 
 // Decode decodes TopicToReview from json.
@@ -8644,6 +8668,16 @@ func (s *TopicToReview) Decode(d *jx.Decoder) error {
 				return nil
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"hasTheory\"")
+			}
+		case "theoryMinutes":
+			if err := func() error {
+				s.TheoryMinutes.Reset()
+				if err := s.TheoryMinutes.Decode(d); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"theoryMinutes\"")
 			}
 		default:
 			return errors.Errorf("unexpected field %q", k)

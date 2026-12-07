@@ -60,6 +60,7 @@ import kotlinx.serialization.Contextual
  * @param passage 
  * @param figure 
  * @param hasTheory У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.
+ * @param theoryMinutes Минуты чтения одобренной статьи темы (TheoryArticle.minutes) — для строки «Тема: … · теория N мин» без загрузки статьи. Есть, только когда hasTheory = true.
  */
 @Serializable
 
@@ -128,7 +129,11 @@ data class Question (
 
     /* У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше. */
     @SerialName(value = "hasTheory")
-    val hasTheory: kotlin.Boolean? = null
+    val hasTheory: kotlin.Boolean? = null,
+
+    /* Минуты чтения одобренной статьи темы (TheoryArticle.minutes) — для строки «Тема: … · теория N мин» без загрузки статьи. Есть, только когда hasTheory = true. */
+    @SerialName(value = "theoryMinutes")
+    val theoryMinutes: kotlin.Int? = null
 
 ) {
 

@@ -47,7 +47,7 @@ func (s *Service) GetTheory(ctx context.Context, params api.GetTheoryParams) (*a
 	}
 	// Мини-проверка — задание темы статьи: ссылка «Тема: …» из её разбора ведёт на эту же страницу.
 	meta := questionMeta{
-		Section: row.Section, TopicID: params.TopicId, TopicTitle: title, Difficulty: theory.CheckDifficulty, HasTheory: true,
+		Section: row.Section, TopicID: params.TopicId, TopicTitle: title, Difficulty: theory.CheckDifficulty, TheoryMinutes: a.Minutes,
 	}
 	for _, sec := range a.Sections {
 		blocks := make([]api.TheoryBlock, 0, len(sec.Blocks))

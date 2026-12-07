@@ -204,7 +204,7 @@ async function boot(training: StoredTraining, theory: Handler = () => json(artic
 }
 const withTheory = (over: Partial<StoredTraining> = {}): StoredTraining => {
   const base = storedTraining(trainingSession({ mode: 'practice', section: 'quant', questionTypes: ['quantitative_comparison'], items: [0, 1].map((position) => ({ position,
-    question: { ...qc, id: `7e000000-0000-4000-8000-00000000002${position}`, hasTheory: position === 0 } })) }), Date.now());
+    question: { ...qc, id: `7e000000-0000-4000-8000-00000000002${position}`, hasTheory: position === 0, ...(position === 0 && { theoryMinutes: 4 }) } })) }), Date.now());
   return { ...base, ...over };
 };
 
@@ -213,9 +213,9 @@ test('разбор: строка «Тема: … · теория N мин» то
   const { screen, router } = await boot(training);
   await router.navigate({ to: '/training/$trainingId/review/$position', params: { trainingId: training.session.id, position: 0 }, search: { filter: 'mistakes' } });
   const row = screen.getByRole('link', { name: /^Тема: Геометрия/ });
-  await expect.poll(() => row.element().textContent).toBe('Тема: Геометрия · теория 3\u00a0мин');
+  await expect.poll(() => row.element().textContent).toBe('Тема: Геометрия · теория 4\u00a0мин');
   await screen.getByRole('button', { name: 'EN', exact: true }).click();
-  await expect.poll(() => screen.getByRole('link', { name: /^Topic: Geometry/ }).element().textContent).toBe('Topic: Geometry · theory, 3\u00a0min');
+  await expect.poll(() => screen.getByRole('link', { name: /^Topic: Geometry/ }).element().textContent).toBe('Topic: Geometry · theory, 4\u00a0min');
   await screen.getByRole('link', { name: /^Topic: Geometry/ }).click();
   await expect.element(screen.getByRole('heading', { level: 1, name: 'Geometry' })).toBeVisible();
   expect(router.state.location.search).toEqual({ training: training.session.id, position: 0, filter: 'mistakes', language: 'en' });
@@ -226,17 +226,31 @@ test('разбор: строка «Тема: … · теория N мин» то
   expect(screen.getByRole('link', { name: /^(Тема|Topic):/ }).elements()).toHaveLength(0);
 });
 
-test('разбор в сессии: статья ещё не пришла или сети нет — строка без минут, но ведёт на теорию', async () => {
-  const { screen, router } = await boot(withTheory(), () => Promise.reject(new TypeError('Failed to fetch')));
+test('разбор в сессии: минуты — из задания (theoryMinutes), статья заранее не запрашивается; без поля — строка без минут', async () => {
+  const { screen, router, server } = await boot(withTheory(), () => Promise.reject(new TypeError('Failed to fetch')));
   await router.navigate({ to: '/training/$trainingId', params: { trainingId: withTheory().session.id } });
   await screen.getByRole('radio', { name: 'Quantity B is greater.' }).click();
   await screen.getByRole('button', { name: 'Проверить', exact: true }).click();
   const row = screen.getByRole('link', { name: /^Тема: Геометрия/ });
-  await expect.poll(() => JSON.stringify(row.element().textContent)).toBe('"Тема: Геометрия"');
-  await expect.poll(() => row.element().hasAttribute('data-theory-pending')).toBe(false);
+  await expect.poll(() => row.element().textContent).toBe('Тема: Геометрия · теория 4\u00a0мин');
+  expect(server.requests.some((r) => new URL(r.url).pathname.startsWith('/api/theory'))).toBe(false);
   await row.click();
   await expect.poll(() => router.state.location.pathname).toBe('/theory/geometry');
   expect(router.state.location.search).toEqual({ training: withTheory().session.id, language: 'ru' });
+});
+
+test('сессия, сохранённая до theoryMinutes: строка темы без минут, но ведёт на теорию', async () => {
+  const old = withTheory();
+  const { theoryMinutes: _minutes, ...question } = old.session.items[0]!.question;
+  old.session.items[0]!.question = question;
+  const { screen, router } = await boot(old);
+  await router.navigate({ to: '/training/$trainingId', params: { trainingId: old.session.id } });
+  await screen.getByRole('radio', { name: 'Quantity B is greater.' }).click();
+  await screen.getByRole('button', { name: 'Проверить', exact: true }).click();
+  const row = screen.getByRole('link', { name: /^Тема: Геометрия/ });
+  await expect.poll(() => JSON.stringify(row.element().textContent)).toBe('"Тема: Геометрия"');
+  await row.click();
+  await expect.poll(() => router.state.location.pathname).toBe('/theory/geometry');
 });
 
 test('«Что повторить»: тема с теорией — ссылка на неё, без теории — как раньше', async () => {
