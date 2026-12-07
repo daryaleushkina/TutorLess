@@ -8,6 +8,7 @@ import dev.greprepapp.app.testing.TestGraph
 import dev.greprepapp.app.testing.TheoryFixtures
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -32,13 +33,11 @@ class TheoryRepositoryTest {
 
     private val topic = TheoryFixtures.contrast.topicId
 
-    @Test fun loadedArticleIsKeptForOfflineAndItsMinutesAreKnown() =
+    @Test fun loadedArticleIsKeptForOffline() =
         runTest(main.dispatcher) {
             val g = graph()
             g.theoryApi.articles[topic] = Reply.Ok(TheoryFixtures.contrast)
             assertEquals(TheoryFetch.Loaded(TheoryFixtures.contrast), g.theory.fetch(topic))
-            advanceUntilIdle()
-            assertEquals(mapOf(topic to 2), g.theory.minutes.value)
             g.theoryApi.articles[topic] = Reply.NetworkDown
             assertEquals(TheoryFetch.Failed(TrainingProblem.Offline), g.theory.fetch(topic))
             assertEquals(TheoryFixtures.contrast, g.theory.cached(topic))
@@ -46,7 +45,6 @@ class TheoryRepositoryTest {
             val again = TheoryStore(folder.root, g.reporter)
             again.load()
             assertEquals(TheoryFixtures.contrast, again.get(topic))
-            assertEquals(mapOf(topic to 2), again.minutes.value)
         }
 
     @Test fun goneArticleOrLostRightsRemoveTheCopy() =
@@ -61,7 +59,6 @@ class TheoryRepositoryTest {
                 g.theoryApi.articles[topic] = reply
                 assertEquals(expected, g.theory.fetch(topic))
                 assertNull(g.theory.cached(topic))
-                assertEquals(emptyMap<String, Int>(), g.theory.minutes.value)
             }
             // 4xx — не наш сбой: в отчёт не попадает.
             advanceUntilIdle()
@@ -93,41 +90,17 @@ class TheoryRepositoryTest {
             val gate = CompletableDeferred<Unit>()
             g.theoryApi.gate = gate
             g.theoryApi.articles[TheoryFixtures.geometry.topicId] = Reply.Ok(TheoryFixtures.geometry)
-            g.theory.prefetch(TheoryFixtures.geometry.topicId)
+            // Статья открыта до выхода, ответ пришёл после.
+            val late = async { g.theory.fetch(TheoryFixtures.geometry.topicId) }
             advanceUntilIdle()
             g.session.signOut()
             advanceUntilIdle()
             gate.complete(Unit)
             advanceUntilIdle()
+            assertEquals(TheoryFetch.Loaded(TheoryFixtures.geometry), late.await())
             assertNull(g.theory.cached(topic))
             assertNull(g.theory.cached(TheoryFixtures.geometry.topicId))
-            assertEquals(emptyMap<String, Int>(), g.theory.minutes.value)
             assertTrue(File(folder.root, "theory").listFiles().orEmpty().isEmpty())
-        }
-
-    @Test fun prefetchAsksOnceAndNeverForAStoredArticle() =
-        runTest(main.dispatcher) {
-            val g = graph()
-            val gate = CompletableDeferred<Unit>()
-            g.theoryApi.gate = gate
-            g.theoryApi.articles[topic] = Reply.Ok(TheoryFixtures.contrast)
-            g.theory.prefetch(topic)
-            g.theory.prefetch(topic)
-            advanceUntilIdle()
-            gate.complete(Unit)
-            advanceUntilIdle()
-            assertEquals(listOf(topic), g.theoryApi.calls)
-            g.theory.prefetch(topic)
-            advanceUntilIdle()
-            assertEquals(1, g.theoryApi.calls.size)
-            assertEquals(2, g.theory.minutes.value[topic])
-            // Неудачная подгрузка ничего не меняет и не мешает следующей.
-            g.theoryApi.articles["other"] = Reply.NetworkDown
-            g.theory.prefetch("other")
-            advanceUntilIdle()
-            g.theory.prefetch("other")
-            advanceUntilIdle()
-            assertEquals(3, g.theoryApi.calls.size)
         }
 }
 
@@ -158,14 +131,14 @@ class TheoryStoreTest {
             for (i in 1..TheoryStore.MAX_ARTICLES + 2) {
                 reread.put(TheoryFixtures.geometry.copy(topicId = "topic-$i"), nowMillis = 10L + i)
             }
-            assertEquals(TheoryStore.MAX_ARTICLES, reread.minutes.value.size)
+            assertEquals(TheoryStore.MAX_ARTICLES, dir.listFiles()!!.count { it.name.endsWith(".json") })
             assertNull(reread.get(TheoryFixtures.contrast.topicId))
             assertNull(reread.get("topic-1"))
-            assertEquals(3, reread.minutes.value["topic-${TheoryStore.MAX_ARTICLES + 2}"])
+            assertEquals(3, reread.get("topic-${TheoryStore.MAX_ARTICLES + 2}")?.minutes)
             reread.remove("topic-3")
             assertNull(reread.get("topic-3"))
             reread.clear()
-            assertTrue(reread.minutes.value.isEmpty())
+            assertNull(reread.get("topic-4"))
             assertTrue(dir.listFiles()!!.isEmpty())
         }
 }

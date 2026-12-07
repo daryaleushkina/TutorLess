@@ -46,7 +46,7 @@ data class StoredTraining(
 
 /**
  * Тема из «Что повторить» (макет R15). positions — с нуля, на экране — с единицы. hasTheory — у темы есть статья
- * теории (признак приходит с каждым заданием темы): тогда строка ведёт на неё.
+ * теории, theoryMinutes — её время чтения (оба приходят с каждым заданием темы): тогда строка ведёт на теорию.
  */
 data class TopicReview(
     val topicId: String,
@@ -54,6 +54,7 @@ data class TopicReview(
     val mistakes: Int,
     val positions: List<Int>,
     val hasTheory: Boolean = false,
+    val theoryMinutes: Int? = null,
 )
 
 /** Итог тренировки (макет R15). Считается на устройстве — без сети тоже. */
@@ -112,12 +113,13 @@ object TrainingRules {
             val prev = byTopic[q.topicId]
             byTopic[q.topicId] =
                 if (prev == null) {
-                    TopicReview(q.topicId, q.topicTitle, 1, listOf(item.position), hasTheory = q.hasTheory == true)
+                    TopicReview(q.topicId, q.topicTitle, 1, listOf(item.position), q.hasTheory == true, q.theoryMinutes)
                 } else {
                     prev.copy(
                         mistakes = prev.mistakes + 1,
                         positions = prev.positions + item.position,
                         hasTheory = prev.hasTheory || q.hasTheory == true,
+                        theoryMinutes = prev.theoryMinutes ?: q.theoryMinutes,
                     )
                 }
         }

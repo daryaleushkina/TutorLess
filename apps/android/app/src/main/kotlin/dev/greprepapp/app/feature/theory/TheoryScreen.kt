@@ -40,7 +40,6 @@ import dev.greprepapp.api.models.LocalizedText
 import dev.greprepapp.api.models.Question
 import dev.greprepapp.api.models.TheoryArticle
 import dev.greprepapp.api.models.TheoryBlock
-import dev.greprepapp.api.models.TheoryBlockKind
 import dev.greprepapp.api.models.TheoryTableRow
 import dev.greprepapp.app.R
 import dev.greprepapp.app.feature.math.MathAwareText
@@ -279,41 +278,44 @@ private fun Block(
     state: UiState,
     actions: TheoryActions,
 ) {
-    // Блок без полей своего вида пропускается: сервер их проверяет, а пустая карточка хуже никакой.
+    // Блок без полей своего вида и незнакомый вид пропускаются: пустая карточка хуже никакой.
     when (block.kind) {
-        TheoryBlockKind.TEXT -> {
+        TheoryKind.TEXT -> {
             block.text?.let { Paragraph(it.pick(english), english) }
         }
 
-        TheoryBlockKind.STEPS -> {
+        TheoryKind.STEPS -> {
             block.items?.let { Steps(it, english) }
         }
 
-        TheoryBlockKind.TRAPS -> {
+        TheoryKind.TRAPS -> {
             block.items?.let { Traps(it, english) }
         }
 
-        TheoryBlockKind.TABLE -> {
+        TheoryKind.TABLE -> {
             val head = block.head
             val rows = block.rows
             if (head != null && rows != null) TheoryTable(head, rows, english)
         }
 
-        TheoryBlockKind.EXAMPLE -> {
+        TheoryKind.EXAMPLE -> {
             val prompt = block.prompt
             val solution = block.solution
             if (prompt != null && solution != null) Example(prompt, solution.pick(english), english)
         }
 
-        TheoryBlockKind.DIAGRAM -> {
+        TheoryKind.DIAGRAM -> {
             val svg = block.svg
             val alt = block.alt
             if (svg != null && alt != null) Diagram(svg, alt.pick(english), block.caption?.pick(english), section, english)
         }
 
-        TheoryBlockKind.CHECK -> {
+        TheoryKind.CHECK -> {
             block.question?.let { MiniCheck(it, english, state.check(it), actions) }
         }
+
+        // Вид, появившийся на сервере позже этой версии приложения, пропускается: статья остаётся.
+        else -> {}
     }
 }
 

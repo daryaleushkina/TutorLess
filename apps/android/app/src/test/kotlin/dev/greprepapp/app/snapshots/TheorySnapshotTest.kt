@@ -9,11 +9,11 @@ import dev.greprepapp.api.models.GivenAnswer
 import dev.greprepapp.api.models.LocalizedText
 import dev.greprepapp.api.models.NumericAnswer
 import dev.greprepapp.api.models.TheoryBlock
-import dev.greprepapp.api.models.TheoryBlockKind
 import dev.greprepapp.api.models.TheorySection
 import dev.greprepapp.api.models.TrainingFinish
 import dev.greprepapp.app.feature.theory.TheoryActions
 import dev.greprepapp.app.feature.theory.TheoryContent
+import dev.greprepapp.app.feature.theory.TheoryKind
 import dev.greprepapp.app.feature.theory.TheoryLinks
 import dev.greprepapp.app.feature.theory.TheoryViewModel.Check
 import dev.greprepapp.app.feature.theory.TheoryViewModel.Content
@@ -67,7 +67,7 @@ object TheoryScreens {
                                 blocks =
                                     listOf(
                                         TheoryBlock(
-                                            TheoryBlockKind.DIAGRAM,
+                                            TheoryKind.DIAGRAM,
                                             svg = TheoryFixtures.RICH_DIAGRAM,
                                             alt =
                                                 LocalizedText(
@@ -76,7 +76,7 @@ object TheoryScreens {
                                                 ),
                                         ),
                                         TheoryBlock(
-                                            TheoryBlockKind.DIAGRAM,
+                                            TheoryKind.DIAGRAM,
                                             svg = "<svg viewBox=\"0 0 10 10\"><line></svg>",
                                             alt =
                                                 LocalizedText(
@@ -101,14 +101,14 @@ object TheoryScreens {
     @Composable
     fun Theory(state: UiState) = TheoryContent(state, TheoryActions())
 
-    private val links = TheoryLinks(minutes = mapOf(TheoryFixtures.contrast.topicId to 2))
+    private val links = TheoryLinks()
 
     private fun answer(
         position: Int,
         vararg ids: String,
     ) = GivenAnswer(position, ids.toList(), false, false, "2026-10-06T09:02:00Z", 30_000)
 
-    private val withTheory = Fixtures.tc1.copy(hasTheory = true)
+    private val withTheory = Fixtures.tc1.copy(hasTheory = true, theoryMinutes = 2)
 
     private val training =
         TrainingScreens.stored(

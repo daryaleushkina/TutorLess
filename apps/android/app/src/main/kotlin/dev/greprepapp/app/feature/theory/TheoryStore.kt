@@ -4,9 +4,6 @@ import dev.greprepapp.api.ApiJson
 import dev.greprepapp.api.models.TheoryArticle
 import dev.greprepapp.app.core.report.ClientErrorReporter
 import dev.greprepapp.app.core.session.PersonalData
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import java.io.File
@@ -20,8 +17,7 @@ internal data class StoredTheory(
 )
 
 /**
- * Статьи теории на устройстве: открытая статья читается и без сети, а строка «Тема: … · теория N мин» знает минуты
- * без запроса. Теория — платный контент того же входа, что и тренировки, поэтому выход и новый вход стирают её
+ * Статьи теории на устройстве: открытая статья читается и без сети. Теория — платный контент того же входа, что и тренировки, поэтому выход и новый вход стирают её
  * (PersonalData), как и тренировки. Файл — на статью, имя — хэш темы: id темы приходит с сервера и в путь как есть
  * не попадает. Хранится не больше MAX_ARTICLES последних — тем всего несколько десятков, но предел держит диск.
  */
@@ -32,10 +28,6 @@ class TheoryStore(
     private val folder = File(directory, FOLDER)
     private val articles = LinkedHashMap<String, StoredTheory>()
     private var loaded = false
-    private val mutableMinutes = MutableStateFlow<Map<String, Int>>(emptyMap())
-
-    /** Минуты статей, которые уже лежат на устройстве, — по id темы. */
-    val minutes: StateFlow<Map<String, Int>> = mutableMinutes.asStateFlow()
 
     /** Прочитать сохранённое; повторный вызов ничего не делает. Чтение — на диспетчере ввода-вывода. */
     @Synchronized
@@ -57,7 +49,6 @@ class TheoryStore(
                 reporter.report("theory cache invalid: ${failure.javaClass.simpleName}", route = ROUTE)
             }
         }
-        publish()
     }
 
     @Synchronized
@@ -88,7 +79,6 @@ class TheoryStore(
             .sortedByDescending { it.savedAtMillis }
             .drop(MAX_ARTICLES)
             .forEach { old -> remove(old.article.topicId) }
-        publish()
     }
 
     /** Статьи больше нет или прав на неё нет: копия на устройстве не должна её пережить. */
@@ -97,7 +87,6 @@ class TheoryStore(
         load()
         articles.remove(topicId)
         File(folder, fileName(topicId)).delete()
-        publish()
     }
 
     @Synchronized
@@ -106,11 +95,6 @@ class TheoryStore(
         loaded = true
         // Не стёрся файл — затереть пустым: пустая копия не читается и при следующем чтении удаляется.
         folder.listFiles()?.forEach { if (!it.delete()) it.writeText("") }
-        publish()
-    }
-
-    private fun publish() {
-        mutableMinutes.value = articles.mapValues { it.value.article.minutes }
     }
 
     private fun fileName(topicId: String): String =

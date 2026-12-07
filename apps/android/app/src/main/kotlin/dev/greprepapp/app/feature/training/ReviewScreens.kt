@@ -62,7 +62,6 @@ import dev.greprepapp.api.models.QuestionReport
 import dev.greprepapp.api.models.QuestionType
 import dev.greprepapp.app.R
 import dev.greprepapp.app.feature.theory.TheoryLinks
-import dev.greprepapp.app.feature.theory.TheoryLinksViewModel
 import dev.greprepapp.app.ui.EmptyState
 import dev.greprepapp.app.ui.NestedScreen
 import dev.greprepapp.app.ui.StatusLine
@@ -88,11 +87,9 @@ fun ReviewScreen(
     onTheory: (String) -> Unit = {},
     viewModel: ReviewViewModel =
         hiltViewModel<ReviewViewModel, ReviewViewModel.Factory>(key = trainingId) { it.create(trainingId) },
-    links: TheoryLinksViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val topicStart by viewModel.topicStart.collectAsStateWithLifecycle()
-    val minutes by links.minutes.collectAsStateWithLifecycle()
     LaunchedEffect(topicStart.started) {
         topicStart.started?.let {
             viewModel.consumeStarted()
@@ -108,7 +105,7 @@ fun ReviewScreen(
         onOpenPositions = onOpenPositions,
         onTopic = viewModel::startTopic,
         topicStart = topicStart,
-        theory = TheoryLinks(minutes, onOpen = onTheory, onPrefetch = links::prefetch),
+        theory = TheoryLinks(onOpen = onTheory),
     )
 }
 
@@ -480,11 +477,9 @@ fun ReviewItemScreen(
     onTheory: (String) -> Unit = {},
     viewModel: ReviewViewModel =
         hiltViewModel<ReviewViewModel, ReviewViewModel.Factory>(key = trainingId) { it.create(trainingId) },
-    links: TheoryLinksViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val topicStart by viewModel.topicStart.collectAsStateWithLifecycle()
-    val minutes by links.minutes.collectAsStateWithLifecycle()
     LaunchedEffect(topicStart.started) {
         topicStart.started?.let {
             viewModel.consumeStarted()
@@ -507,7 +502,7 @@ fun ReviewItemScreen(
         topicStart = topicStart,
         onSummary = onSummary,
         modifier = modifier,
-        theory = TheoryLinks(minutes, onOpen = onTheory, onPrefetch = links::prefetch),
+        theory = TheoryLinks(onOpen = onTheory),
     )
 }
 

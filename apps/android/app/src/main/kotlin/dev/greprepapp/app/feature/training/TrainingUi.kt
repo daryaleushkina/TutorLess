@@ -452,7 +452,7 @@ fun ExplanationPanel(
 
             // Есть статья — строка ведёт на теорию (макет R4); без статьи — как раньше.
             theory != null && question.hasTheory == true -> {
-                TheoryTopicLink(question.topicId, topicTitle, theory, Modifier.testTag("question.theory"))
+                TheoryTopicLink(question.topicId, topicTitle, question.theoryMinutes, theory, Modifier.testTag("question.theory"))
             }
 
             onTopic == null -> {

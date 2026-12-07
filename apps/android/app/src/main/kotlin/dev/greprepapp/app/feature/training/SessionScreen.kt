@@ -66,7 +66,6 @@ import dev.greprepapp.app.R
 import dev.greprepapp.app.feature.math.MathAwareText
 import dev.greprepapp.app.feature.theory.SEPARATOR
 import dev.greprepapp.app.feature.theory.TheoryLinks
-import dev.greprepapp.app.feature.theory.TheoryLinksViewModel
 import dev.greprepapp.app.feature.theory.theorySuffix
 import dev.greprepapp.app.feature.training.SessionViewModel.Screen
 import dev.greprepapp.app.feature.training.SessionViewModel.UiState
@@ -125,10 +124,8 @@ fun SessionScreen(
     onTheory: (String) -> Unit = {},
     viewModel: SessionViewModel =
         hiltViewModel<SessionViewModel, SessionViewModel.Factory>(key = trainingId) { it.create(trainingId) },
-    links: TheoryLinksViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val minutes by links.minutes.collectAsStateWithLifecycle()
     val interfaceEnglish = LocalConfiguration.current.locales[0].language == "en"
     val repeat by viewModel.repeat.collectAsStateWithLifecycle()
     LaunchedEffect(repeat.started) {
@@ -182,7 +179,7 @@ fun SessionScreen(
                 onTopic = viewModel::repeatTopic,
             ),
         modifier = modifier,
-        theory = TheoryLinks(minutes, onOpen = onTheory, onPrefetch = links::prefetch),
+        theory = TheoryLinks(onOpen = onTheory),
     )
 }
 
@@ -1278,8 +1275,7 @@ private fun ReviewTopic(
     val where =
         if (numbers.size == 1) stringResource(R.string.summary_question, list) else stringResource(R.string.summary_questions, list)
     // Строка с теорией открывает экран — у неё шеврон и «теория N мин» (DESIGN.md, «Ссылки»).
-    if (theory != null) LaunchedEffect(topic.topicId) { theory.onPrefetch(topic.topicId) }
-    val theoryNote = theory?.let { SEPARATOR + theorySuffix(it.minutes[topic.topicId]) }.orEmpty()
+    val theoryNote = if (theory != null) SEPARATOR + theorySuffix(topic.theoryMinutes) else ""
     Row(
         modifier =
             Modifier

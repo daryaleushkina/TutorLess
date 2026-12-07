@@ -16,7 +16,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,44 +23,26 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.lifecycle.ViewModel
-import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.greprepapp.app.R
 import dev.greprepapp.design.Gp
 import dev.greprepapp.design.pressScale
 import greprep.design.GpRadius
 import greprep.design.GpSize
 import greprep.design.GpSpace
-import kotlinx.coroutines.flow.StateFlow
-import javax.inject.Inject
 
 /**
- * Ссылки на теорию с экранов тренировки: минуты статей, которые уже на устройстве, переход и тихая подгрузка статьи,
- * как только ссылка появилась. null вместо ссылок — экран ведёт себя как раньше (снимки и тесты без Hilt).
+ * Переход на теорию с экранов тренировки. Минуты чтения приходят с заданием и темой итога (theoryMinutes), статью ради
+ * них не грузим. null вместо ссылок — экран ведёт себя как раньше (снимки и тесты без навигации).
  */
 @Immutable
 class TheoryLinks(
-    val minutes: Map<String, Int> = emptyMap(),
     val onOpen: (String) -> Unit = {},
-    val onPrefetch: (String) -> Unit = {},
 )
-
-/** Ссылки для экранов тренировки: минуты и подгрузка — из TheoryRepository, переход — у навигации. */
-@HiltViewModel
-class TheoryLinksViewModel
-    @Inject
-    constructor(
-        private val repository: TheoryRepository,
-    ) : ViewModel() {
-        val minutes: StateFlow<Map<String, Int>> = repository.minutes
-
-        fun prefetch(topicId: String) = repository.prefetch(topicId)
-    }
 
 /** Разделитель частей строки, как в итоге: «2 ошибки · вопросы 3 и 5». */
 internal const val SEPARATOR = " · "
 
-/** «теория 4 мин» — без минут, пока статьи нет на устройстве. */
+/** «теория 4 мин»; без минут — у сессий, сохранённых до theoryMinutes. */
 @Composable
 internal fun theorySuffix(minutes: Int?): String =
     if (minutes != null) stringResource(R.string.theory_link_minutes, minutes) else stringResource(R.string.theory_link)
@@ -74,10 +55,10 @@ internal fun theorySuffix(minutes: Int?): String =
 fun TheoryTopicLink(
     topicId: String,
     title: String,
+    minutes: Int?,
     theory: TheoryLinks,
     modifier: Modifier = Modifier,
 ) {
-    LaunchedEffect(topicId) { theory.onPrefetch(topicId) }
     val colors = Gp.colors
     val shape = RoundedCornerShape(GpRadius.m)
     val interaction = remember { MutableInteractionSource() }
@@ -106,7 +87,7 @@ fun TheoryTopicLink(
             modifier = Modifier.size(GpSize.iconSm),
         )
         Text(
-            text = stringResource(R.string.question_topic, title) + SEPARATOR + theorySuffix(theory.minutes[topicId]),
+            text = stringResource(R.string.question_topic, title) + SEPARATOR + theorySuffix(minutes),
             style = Gp.type.action,
             color = colors.text,
             modifier = Modifier.weight(1f),

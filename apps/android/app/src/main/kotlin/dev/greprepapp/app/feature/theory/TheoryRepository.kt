@@ -5,16 +5,12 @@ import dev.greprepapp.api.ApiResult
 import dev.greprepapp.api.apiCall
 import dev.greprepapp.api.apis.TheoryApi
 import dev.greprepapp.api.models.TheoryArticle
-import dev.greprepapp.app.core.AppScope
 import dev.greprepapp.app.core.IoDispatcher
 import dev.greprepapp.app.core.report.ClientErrorReporter
 import dev.greprepapp.app.core.session.SessionManager
 import dev.greprepapp.app.core.session.SessionState
 import dev.greprepapp.app.feature.training.TrainingProblem
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.time.Clock
@@ -49,19 +45,8 @@ class TheoryRepository
         private val session: SessionManager,
         private val reporter: ClientErrorReporter,
         private val clock: Clock,
-        @param:AppScope private val scope: CoroutineScope,
         @param:IoDispatcher private val io: CoroutineDispatcher,
     ) {
-        private val prefetching = mutableSetOf<String>()
-
-        init {
-            // Минуты сохранённых статей нужны строке темы сразу, без запроса.
-            scope.launch(io) { store.load() }
-        }
-
-        /** Минуты статей на устройстве — для строки «Тема: … · теория N мин». */
-        val minutes: StateFlow<Map<String, Int>> = store.minutes
-
         /** Копия с устройства: экран открывается сразу, а без сети статья всё равно читается. */
         suspend fun cached(topicId: String): TheoryArticle? = withContext(io) { store.get(topicId) }
 
@@ -94,24 +79,6 @@ class TheoryRepository
                             TheoryFetch.Failed(if (failure == ApiFailure.Offline) TrainingProblem.Offline else TrainingProblem.Failed)
                         }
                     }
-                }
-            }
-        }
-
-        /**
-         * Фоном, когда на экране ссылка на теорию: строка узнаёт минуты, а статья потом откроется и без сети. Статья
-         * уже на устройстве или уже в пути — второй запрос не нужен. Неудача ничего не меняет: строка остаётся без
-         * минут, а экран теории сам скажет, что не так.
-         */
-        fun prefetch(topicId: String) {
-            synchronized(prefetching) {
-                if (topicId in minutes.value || !prefetching.add(topicId)) return
-            }
-            scope.launch {
-                try {
-                    if (cached(topicId) == null) fetch(topicId)
-                } finally {
-                    synchronized(prefetching) { prefetching.remove(topicId) }
                 }
             }
         }

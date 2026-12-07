@@ -99,12 +99,13 @@ class TheoryFlowTest {
 
     @Test fun explanationOpensTheoryWhereTheCheckIsJudgedAndPracticeStartsTheTopic() {
         server.theory[TheoryFixtures.contrast.topicId] = TheoryFixtures.contrast
-        server.nextSession = Fixtures.session(Fixtures.tc1.copy(hasTheory = true), Fixtures.se)
+        server.nextSession = Fixtures.session(Fixtures.tc1.copy(hasTheory = true, theoryMinutes = 2), Fixtures.se)
         startTraining()
         click("option.A")
         click("question.check")
-        // Статья подгружается фоном, как только ссылка появилась: строка узнаёт время чтения.
+        // Время чтения приходит с заданием (theoryMinutes): статью ради него не грузят.
         compose.waitUntilAtLeastOneExists(hasTestTag("question.theory") and hasText("теория 2\u00A0мин", substring = true), TIMEOUT)
+        assertTrue(server.requests.none { it.target.startsWith("/api/theory/") })
         compose.onNodeWithTag("question.theory").performScrollTo().performClick()
         waitFor("theory.title")
         compose.onNodeWithTag("theory.title").assertTextContains("Слова-сигналы контраста")
@@ -144,7 +145,8 @@ class TheoryFlowTest {
 
     @Test fun summaryTopicsOpenTheoryAndASavedCopyReadsWithoutNetwork() {
         server.theory[TheoryFixtures.contrast.topicId] = TheoryFixtures.contrast
-        server.nextSession = Fixtures.session(Fixtures.tc1.copy(hasTheory = true), Fixtures.tc3.copy(hasTheory = true))
+        server.nextSession =
+            Fixtures.session(Fixtures.tc1.copy(hasTheory = true, theoryMinutes = 2), Fixtures.tc3.copy(hasTheory = true, theoryMinutes = 3))
         startTraining()
         click("question.dontKnow")
         click("question.next")

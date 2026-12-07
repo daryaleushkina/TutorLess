@@ -8,7 +8,6 @@ import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.greprepapp.api.models.Question
 import dev.greprepapp.api.models.TheoryArticle
-import dev.greprepapp.api.models.TheoryBlockKind
 import dev.greprepapp.app.core.NetworkStatus
 import dev.greprepapp.app.feature.training.Response
 import dev.greprepapp.app.feature.training.ResponseEdit
@@ -159,6 +158,6 @@ class TheoryViewModel
         ): Question? =
             article.sections
                 .flatMap { it.blocks }
-                .firstOrNull { it.kind == TheoryBlockKind.CHECK && it.question?.id == questionId }
+                .firstOrNull { it.kind == TheoryKind.CHECK && it.question?.id == questionId }
                 ?.question
     }

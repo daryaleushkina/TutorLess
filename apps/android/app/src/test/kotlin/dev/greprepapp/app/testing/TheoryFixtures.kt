@@ -14,9 +14,9 @@ import dev.greprepapp.api.models.QuestionType
 import dev.greprepapp.api.models.Section
 import dev.greprepapp.api.models.TheoryArticle
 import dev.greprepapp.api.models.TheoryBlock
-import dev.greprepapp.api.models.TheoryBlockKind
 import dev.greprepapp.api.models.TheorySection
 import dev.greprepapp.api.models.TheoryTableRow
+import dev.greprepapp.app.feature.theory.TheoryKind
 import kotlinx.coroutines.CompletableDeferred
 import retrofit2.Response
 
@@ -85,7 +85,7 @@ object TheoryFixtures {
                         blocks =
                             listOf(
                                 TheoryBlock(
-                                    TheoryBlockKind.TEXT,
+                                    TheoryKind.TEXT,
                                     text =
                                         text(
                                             "Слова *although*, *but* и *yet* обещают, что вторая часть фразы спорит с первой.",
@@ -93,7 +93,7 @@ object TheoryFixtures {
                                         ),
                                 ),
                                 TheoryBlock(
-                                    TheoryBlockKind.STEPS,
+                                    TheoryKind.STEPS,
                                     items =
                                         listOf(
                                             text("Найдите слово-сигнал и подсказку перед ним.", "Find the signal word and the clue."),
@@ -101,7 +101,7 @@ object TheoryFixtures {
                                         ),
                                 ),
                                 TheoryBlock(
-                                    TheoryBlockKind.TRAPS,
+                                    TheoryKind.TRAPS,
                                     items =
                                         listOf(
                                             text("Вариант повторяет подсказку, а не спорит с ней.", "The option repeats the clue."),
@@ -109,7 +109,7 @@ object TheoryFixtures {
                                         ),
                                 ),
                                 TheoryBlock(
-                                    TheoryBlockKind.TABLE,
+                                    TheoryKind.TABLE,
                                     head = listOf(text("Сигнал", "Signal"), text("Что делает", "What it does")),
                                     rows =
                                         listOf(
@@ -118,7 +118,7 @@ object TheoryFixtures {
                                         ),
                                 ),
                                 TheoryBlock(
-                                    TheoryBlockKind.EXAMPLE,
+                                    TheoryKind.EXAMPLE,
                                     prompt = "The test lamp was cheap,\nyet it proved remarkably ___.",
                                     solution =
                                         text(
@@ -126,7 +126,7 @@ object TheoryFixtures {
                                             "*Yet* argues with “cheap”: the blank needs praise — *durable*.",
                                         ),
                                 ),
-                                TheoryBlock(TheoryBlockKind.CHECK, question = contrastCheck),
+                                TheoryBlock(TheoryKind.CHECK, question = contrastCheck),
                             ),
                     ),
                 ),
@@ -230,7 +230,7 @@ object TheoryFixtures {
                         blocks =
                             listOf(
                                 TheoryBlock(
-                                    TheoryBlockKind.TEXT,
+                                    TheoryKind.TEXT,
                                     text =
                                         text(
                                             "Углы треугольника в сумме дают \\(180^\\circ\\).",
@@ -238,13 +238,13 @@ object TheoryFixtures {
                                         ),
                                 ),
                                 TheoryBlock(
-                                    TheoryBlockKind.DIAGRAM,
+                                    TheoryKind.DIAGRAM,
                                     svg = TRIANGLE,
                                     alt = text("Треугольник с углами 50 и 60 градусов.", "A triangle with angles of 50 and 60 degrees."),
                                     caption = text("\\(x = 180 - 50 - 60 = 70\\)"),
                                 ),
                                 TheoryBlock(
-                                    TheoryBlockKind.TABLE,
+                                    TheoryKind.TABLE,
                                     head =
                                         listOf(
                                             text("Треугольник", "Triangle"),
@@ -269,8 +269,8 @@ object TheoryFixtures {
                                             ),
                                         ),
                                 ),
-                                TheoryBlock(TheoryBlockKind.CHECK, question = comparisonCheck),
-                                TheoryBlock(TheoryBlockKind.CHECK, question = fractionCheck),
+                                TheoryBlock(TheoryKind.CHECK, question = comparisonCheck),
+                                TheoryBlock(TheoryKind.CHECK, question = fractionCheck),
                             ),
                     ),
                 ),
