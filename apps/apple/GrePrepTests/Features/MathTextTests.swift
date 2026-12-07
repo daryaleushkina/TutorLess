@@ -74,13 +74,48 @@ struct MathTextTests {
         #expect(abs(tight - (layouter.layout(.leaf("op", "+"), scale: 0.7).width + 2 * 0.08 * 32 * 0.7)) < 0.01)
     }
 
+    /// Показатель в кегле показателя (.sup на вебе: font-size 0.7em).
+    private func exponent(_ source: String) throws -> MathBoxLayout {
+        layouter.layout(try Math.parse(source), scale: 0.7, place: MathPlace(script: true))
+    }
+
+    /// Подъём показателя в готовом боксе: верх бокса — верх показателя (он выше основания), значит подъём — это верх
+    /// бокса минус высота показателя над его базовой линией.
+    private func raise(_ source: String, exponent up: String) throws -> CGFloat {
+        let box = layouter.layout(try Math.parse(source))
+        let caret = try #require(source.lastIndex(of: "^"))
+        let base = layouter.layout(try Math.parse(String(source[..<caret])))
+        // Иначе верх бокса — верх основания, и разность ниже была бы не подъёмом.
+        #expect(box.ascent > base.ascent, "\(source): the exponent must top the box")
+        return box.ascent - (try exponent(up)).ascent
+    }
+
+    @Test func exponentOverALetterOrABracketSitsAtTheWebHeight() throws {
+        // На вебе .sup поднят на 0,62 своего кегля (0,7) ≈ 0,43 кегля основания над любой буквой, цифрой и скобкой
+        // (решение Даши 06.12.2026: веб — образец). Поля шрифта над строчной «x» и над «)» показатель не поднимают.
+        for source in ["x^2", "7^2", "(x+1)^2", "{x_1}^2"] {
+            let raise = try raise(source, exponent: "2")
+            #expect(abs(raise - 0.42 * 32) < 0.01 * 32, "\(source): raise \(raise / 32) em")
+        }
+    }
+
+    @Test func exponentOverAFractionRootOrPowerRisesFromItsTop() throws {
+        // Дробь, корень и вложенная степень выше букв: показатель встаёт от их верха (#54), а не на высоту буквенного.
+        let three = try exponent("3")
+        for (source, base) in [("\\frac{1}{2}^3", "\\frac{1}{2}"), ("\\sqrt{x}^3", "\\sqrt{x}")] {
+            let expected = layouter.layout(try Math.parse(base)).ascent - 0.55 * three.ascent
+            #expect(abs(try raise(source, exponent: "3") - expected) < 0.01, "\(source)")
+        }
+        for source in ["\\frac{1}{2}^3", "\\sqrt{x}^3", "{x^2}^3"] {
+            let raise = try raise(source, exponent: "3")
+            #expect(raise > 0.5 * 32, "\(source): raise \(raise / 32) em")
+        }
+    }
+
     @Test func fractionalExponentSitsAboveTheBase() throws {
-        let up = layouter.layout(try Math.parse("\\frac{2}{3}"), scale: 0.7)
-        let raise = mathSupRaise(
-            baseAscent: layouter.layout(try Math.parse("27")).ascent, upAscent: up.ascent, upDescent: up.descent,
-            em: 32)
+        let up = try exponent("\\frac{2}{3}")
         // Низ дробного показателя — над серединой строчных букв основания (27^{2/3}).
-        #expect(raise - up.descent >= 0.3 * 32 - 0.01)
+        #expect(try raise("27^{\\frac{2}{3}}", exponent: "\\frac{2}{3}") - up.descent >= 0.3 * 32 - 0.01)
         // Над дробью показатель поднимается выше, чем над буквой.
         let x = layouter.layout(try Math.parse("x"))
         let xCubed = layouter.layout(try Math.parse("x^3"))

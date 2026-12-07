@@ -158,13 +158,13 @@ class MathTextTest {
     }
 
     @Test fun fractionalExponentSitsAboveTheBase() {
-        var raise = 0f
-        withLayouter(20f) { layouter ->
-            val up = layouter.layout(parseMath("\\frac{2}{3}"), 0.7f)
-            raise = supRaise(layouter.layout(parseMath("27")).ascent, up.ascent, up.descent, 20f) - up.descent
+        var bottom = 0f
+        withLayouter(EM) { layouter ->
+            val up = layouter.layout(parseMath("\\frac{2}{3}"), SCRIPT, MathPlace(script = true))
+            bottom = layouter.raiseOf("27^{\\frac{2}{3}}", "\\frac{2}{3}") - up.descent
         }
         // Низ дробного показателя — над серединой строчных букв основания (27^{2/3}).
-        assertTrue("bottom of the exponent above the baseline: $raise", raise >= 0.3f * 20f - 0.01f)
+        assertTrue("bottom of the exponent above the baseline: $bottom", bottom >= 0.3f * EM - 0.01f)
     }
 
     @Test fun exponentOverATallBaseRisesAboveIt() {
@@ -186,6 +186,47 @@ class MathTextTest {
         compose.waitForIdle()
         // Показатель над дробью поднимается выше её числителя, а не на высоту обычной степени (#54 на Android).
         assertTrue("tall base: $tall, plain base: $plain", tall > 0f && fractionAscent > 0f)
+    }
+
+    /**
+     * Подъём показателя в готовом боксе: верх бокса — верх показателя (он выше основания), значит подъём — это верх
+     * бокса минус высота показателя над его базовой линией.
+     */
+    private fun MathLayouter.raiseOf(
+        source: String,
+        exponent: String,
+    ): Float {
+        val box = layout(parseMath(source))
+        val up = layout(parseMath(exponent), SCRIPT, MathPlace(script = true))
+        // Иначе верх бокса — верх основания, и разность ниже была бы не подъёмом.
+        assertTrue("$source: the exponent must top the box", box.ascent > layout(parseMath(source.substringBeforeLast('^'))).ascent)
+        return box.ascent - up.ascent
+    }
+
+    @Test fun exponentOverALetterOrABracketSitsAtTheWebHeight() {
+        // На вебе .sup поднят на 0,62 своего кегля (0,7) ≈ 0,43 кегля основания над любой буквой, цифрой и скобкой
+        // (решение Даши 06.12.2026: веб — образец). Поля шрифта над строчной «x» и над «)» показатель не поднимают.
+        val raises = mutableMapOf<String, Float>()
+        withLayouter(EM) { layouter ->
+            for (source in listOf("x^2", "7^2", "(x+1)^2", "{x_1}^2")) raises[source] = layouter.raiseOf(source, "2")
+        }
+        raises.forEach { (source, raise) -> assertEquals("$source: raise ${raise / EM} em", 0.42f * EM, raise, 0.01f * EM) }
+    }
+
+    @Test fun exponentOverAFractionRootOrPowerRisesFromItsTop() {
+        // Дробь, корень и вложенная степень выше букв: показатель встаёт от их верха (#54), а не на высоту буквенного.
+        val raises = mutableMapOf<String, Float>()
+        val expected = mutableMapOf<String, Float>()
+        withLayouter(EM) { layouter ->
+            val three = layouter.layout(parseMath("3"), SCRIPT, MathPlace(script = true))
+            for ((source, base) in listOf("\\frac{1}{2}^3" to "\\frac{1}{2}", "\\sqrt{x}^3" to "\\sqrt{x}")) {
+                raises[source] = layouter.raiseOf(source, "3")
+                expected[source] = layouter.layout(parseMath(base)).ascent - 0.55f * three.ascent
+            }
+            raises["{x^2}^3"] = layouter.raiseOf("{x^2}^3", "3")
+        }
+        expected.forEach { (source, value) -> assertEquals(source, value, raises.getValue(source), 0.01f) }
+        raises.forEach { (source, raise) -> assertTrue("$source: raise ${raise / EM} em", raise > 0.5f * EM) }
     }
 
     @Test fun textWithALineBreakKeepsEveryWordAndTallSubscriptsStayInsideTheBox() {
@@ -312,6 +353,8 @@ class MathTextTest {
     }
 
     private companion object {
+        const val EM = 20f
+        const val SCRIPT = 0.7f // .sup на вебе: font-size 0.7em
         const val PROSE = "Long words of a paragraph wrap here and there and keep wrapping across several lines of plain text,"
     }
 }
