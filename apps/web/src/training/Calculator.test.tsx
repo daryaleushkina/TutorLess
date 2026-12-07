@@ -199,9 +199,11 @@ test('шторка сворачивается до дисплея и разво�
     await expect.poll(() => parseFloat(cover())).toBeLessThan(expandedCover);
     // Свёрнутая шторка поднимает поле над собой (плавно, поэтому — ожиданием).
     await expect.poll(() => field().bottom).toBeLessThanOrEqual(sheet.offsetTop);
-    // И не выше нужного: поле встаёт над шторкой с полем 16 px, а не к верху развёрнутой шторки.
-    await expect.poll(() => Math.round(sheet.offsetTop - field().bottom)).toBeGreaterThanOrEqual(15);
-    await expect.poll(() => Math.round(sheet.offsetTop - field().bottom)).toBeLessThanOrEqual(17);
+    // И не выше нужного: когда прокрутка встала, поле над шторкой с полем 16 px, а не у верха развёрнутой шторки.
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    await expect.poll(async () => { const before = main.scrollTop; await frame(); await frame(); return main.scrollTop === before; }).toBe(true);
+    expect(Math.round(sheet.offsetTop - field().bottom)).toBeGreaterThanOrEqual(15);
+    expect(Math.round(sheet.offsetTop - field().bottom)).toBeLessThanOrEqual(17);
     await expect.element(screen.getByTestId('calculator-display')).toHaveTextContent('7');
     await expect.element(screen.getByRole('button', { name: 'Перенести в ответ', exact: true })).toBeEnabled();
     const expand = dialog.getByRole('button', { name: 'Показать клавиши', exact: true });
@@ -284,6 +286,9 @@ test('свёрнутая шторка уходит свёрнутой и отк�
   const sheet = dialog.element() as HTMLElement;
   const key = dialog.getByRole('button', { name: '7', exact: true });
   await expect.element(key).toBeVisible();
+  // Въезд шторки при открытии — до конца, иначе клик по кнопке на едущей шторке ждал бы его.
+  finishAll(dialog.element());
+  await expect.poll(() => dialog.element().getAnimations({ subtree: true }).length).toBe(0);
   const collapse = dialog.getByRole('button', { name: 'Свернуть клавиши', exact: true });
   const fold = document.getElementById(collapse.element().getAttribute('aria-controls')!)!.parentElement!;
   await collapse.click();
@@ -312,6 +317,9 @@ test('открытая снова, пока уезжала свёрнутой, �
   const dialog = screen.getByRole('dialog', { name: 'Калькулятор', exact: true });
   const key = dialog.getByRole('button', { name: '7', exact: true });
   await expect.element(key).toBeVisible();
+  // Въезд шторки при открытии — до конца, иначе клик по кнопке на едущей шторке ждал бы его.
+  finishAll(dialog.element());
+  await expect.poll(() => dialog.element().getAnimations({ subtree: true }).length).toBe(0);
   const collapse = dialog.getByRole('button', { name: 'Свернуть клавиши', exact: true });
   const fold = document.getElementById(collapse.element().getAttribute('aria-controls')!)!.parentElement!;
   await collapse.click();
