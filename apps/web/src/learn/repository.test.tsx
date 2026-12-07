@@ -6,7 +6,7 @@ import { TrainingRepository } from '../training/repository';
 import { TrainingStore } from '../training/store';
 import { storedWordSession, type StoredWordSession } from './model';
 import { attemptKey, buildPlan } from './plan';
-import { KNOWN_UNDO_MS, WordQueuePendingError, WordRepository, WordSessionOfflineError, WordSessionOwnerChangedError, type WordApi } from './repository';
+import { KNOWN_UNDO_MS, WORD_BATCH_BYTES, WordQueuePendingError, WordRepository, WordSessionOfflineError, WordSessionOwnerChangedError, type WordApi } from './repository';
 
 const NOW = Date.parse('2026-12-07T09:05:00Z');
 const opened: { name: string; store: TrainingStore }[] = [];
@@ -371,6 +371,27 @@ describe('очередь', () => {
     expect(m.api.answers.mock.calls.map((c) => c[1].answers.length)).toEqual([100, 1]);
     expect(m.api.answers.mock.calls.every((c) => c[1].known === undefined)).toBe(true);
   });
+  test('длинные ответы делятся по размеру тела: каждый запрос меньше предела keepalive (64 КиБ)', async () => {
+    const m = make();
+    // Сто ответов по 512 кириллических знаков — около 112 КБ: одной пачкой браузер отклонил бы запрос как сетевой.
+    const long = 'я'.repeat(512);
+    const attempts = Object.fromEntries(Array.from({ length: 100 }, (_, i) => {
+      const position = i < 50 ? 4 : 7, attempt = i % 50 + 1;
+      return [attemptKey(position, attempt), attemptResult({ position, attempt, value: long, verdict: 'wrong' })];
+    }));
+    const known = { [OBDURATE]: '2026-12-07T09:00:40Z' };
+    await seed(m, { attempts, unsent: Object.keys(attempts), known, unsentKnown: [OBDURATE] }); m.auto.mockRestore();
+    await m.repo.sync();
+    const bodies = m.api.answers.mock.calls.map((c) => new TextEncoder().encode(JSON.stringify(c[1])).length);
+    expect(bodies.length).toBeGreaterThanOrEqual(4);
+    expect(Math.max(...bodies)).toBeLessThanOrEqual(WORD_BATCH_BYTES);
+    expect(WORD_BATCH_BYTES).toBeLessThan(64 * 1024);
+    // Отметки — как прежде, первой пачкой; ответы — все, по порядку, каждый один раз.
+    expect(m.api.answers.mock.calls[0]![1]).toEqual({ answers: [], known: [{ wordId: OBDURATE, markedAt: '2026-12-07T09:00:40Z' }] });
+    expect(m.api.answers.mock.calls.flatMap((c) => c[1].answers.map((a) => attemptKey(a.position, a.attempt))))
+      .toEqual(Object.keys(attempts).sort((a, b) => Number(a.split('/')[0]) - Number(b.split('/')[0]) || Number(a.split('/')[1]) - Number(b.split('/')[1])));
+    expect(await m.repo.get(WORD_SESSION_ID)).toMatchObject({ unsent: [], unsentKnown: [] });
+  });
   test('две вкладки под Web Lock не отправляют одно дважды', async () => {
     const m = make(); await queued(m);
     const next = make(m.name); await next.training.signedIn('a'); next.auto.mockRestore();
@@ -477,6 +498,22 @@ describe('с сервера', () => {
     const plan = buildPlan(s).map((e) => attemptKey(e.position, e.attempt));
     expect(plan).not.toContain('1/2');
     expect(plan).toContain('4/2');
+  });
+  test('сверка: ответ, данный и подтверждённый, пока шёл запрос, снимок сервера не перетирает', async () => {
+    const m = make(); const { owner } = await seed(m, { seen: [0], attempts: { '3/1': attemptResult({ position: 3, verdict: 'wrong', value: 'мимолётный' }) }, unsent: ['3/1'] });
+    // Снимок сервера: на 1/1 раньше ответили неверно на другом устройстве, 3/1 этого устройства ещё не дошёл.
+    m.api.get.mockImplementationOnce(async () => {
+      // Пока шёл запрос: здесь ответили на 1/1 верно, и отправка подтвердила и его, и 3/1 (сервер хранит более поздний).
+      await m.repo.store.update(owner, WORD_SESSION_ID, (s) => ({ ...s, unsent: [],
+        attempts: { ...s.attempts, '1/1': attemptResult({ position: 1, value: 'lasting a very short time', answeredAt: '2026-12-07T09:02:00Z' }) } }));
+      return wordSession({ answers: [attemptResult({ position: 1, verdict: 'wrong', value: 'easy to see' }), attemptResult({ position: 3, value: 'лаконичный, немногословный' })] });
+    });
+    await m.repo.reconcile(WORD_SESSION_ID);
+    const s = (await m.repo.get(WORD_SESSION_ID))!;
+    expect(s.attempts['1/1']).toMatchObject({ verdict: 'correct' });
+    expect(s.attempts['3/1']).toMatchObject({ verdict: 'wrong', value: 'мимолётный' });
+    expect(s.unsent).toEqual([]);
+    expect(buildPlan(s).map((e) => attemptKey(e.position, e.attempt))).not.toContain('1/2');
   });
   test('сверка: ничего нового — без записи; закончено там — копия сервера; закончено здесь, нет записи, нет сети — ничего', async () => {
     const m = make(); await seed(m);

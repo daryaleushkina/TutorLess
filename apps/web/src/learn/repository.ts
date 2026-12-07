@@ -12,6 +12,13 @@ const PERMANENT = new Set([400, 404, 409, 410, 422]);
 export const WORDS_SYNC_LOCK = 'greprep-words-sync';
 /** Пределы пачки по договору (WordAnswerBatch): 100 попыток и 10 отметок. */
 const BATCH_ANSWERS = 100;
+/**
+ * Предел тела одной пачки в UTF-8. Запрос с keepalive браузер ограничивает 64 КиБ (Fetch, «keepalive quota»), а сто
+ * ответов по 512 кириллических знаков — около 112 КБ: такую пачку браузер отклонил бы как сетевую, и очередь встала бы
+ * навсегда. 48 КиБ — с запасом на заголовки и на другие keepalive-запросы страницы, которые делят ту же квоту.
+ */
+export const WORD_BATCH_BYTES = 48 * 1024;
+const encoder = new TextEncoder();
 /** Окно отмены «Уже знаю» — плашка «Слово убрано · Вернуть» (решение Даши 07.12.2026: пять секунд). */
 export const KNOWN_UNDO_MS = 5000;
 /** Занятие сервера больше не принимает ответов (закончено) или его нет — отправлять эту очередь поштучно бессмысленно. */
@@ -176,9 +183,12 @@ export class WordRepository {
           return { ...server, startedAtMillis: local.startedAtMillis, known: { ...server.known, ...Object.fromEntries(marks.map((wordId) => [wordId, local.known[wordId]!])) }, unsentKnown: marks };
         }
         // Попытку, которую сервер уже подтвердил, решает сервер: на ту же (позиция, попытка) могли позже ответить на другом
-        // устройстве. Своя неотправленная остаётся — она уйдёт очередью.
-        const unsent = new Set(local.unsent);
-        const attempts = { ...local.attempts, ...Object.fromEntries(Object.entries(server.attempts).filter(([key]) => !unsent.has(key))) };
+        // устройстве. Но рассудил он только то, что ушло к нему до запроса и с тех пор не менялось (как `judged` в
+        // тренировках): ответ, данный и отправленный, пока шёл запрос, в его снимок мог не попасть. Своя неотправленная
+        // остаётся — она уйдёт очередью; попытки, которой здесь нет, берутся с сервера.
+        const judged = (key: string) => before.attempts[key] !== undefined && !before.unsent.includes(key) && !local.unsent.includes(key)
+          && JSON.stringify(before.attempts[key]) === JSON.stringify(local.attempts[key]);
+        const attempts = { ...local.attempts, ...Object.fromEntries(Object.entries(server.attempts).filter(([key]) => !local.attempts[key] || judged(key))) };
         const known = { ...server.known, ...local.known };
         const seen = [...new Set([...local.seen, ...server.seen])].sort((a, b) => a - b);
         const merged = { ...local, attempts, known, seen };
@@ -337,7 +347,20 @@ export class WordRepository {
     };
     const batches: { answers: WordAnswer[]; known: WordKnownMark[] }[] = [];
     if (known.length) batches.push({ answers: [], known });
-    for (let start = 0; start < answers.length; start += BATCH_ANSWERS) batches.push({ answers: answers.slice(start, start + BATCH_ANSWERS), known: [] });
+    // Ответы — пачками до ста и до WORD_BATCH_BYTES тела в UTF-8 (тело — `{"answers":[…]}`, запятая между ответами).
+    const bytes = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
+    const empty = bytes({ answers: [] });
+    let batch: WordAnswer[] = [], size = empty;
+    for (const answer of answers) {
+      const item = bytes(answer);
+      if (batch.length && (batch.length === BATCH_ANSWERS || size + 1 + item > WORD_BATCH_BYTES)) {
+        batches.push({ answers: batch, known: [] });
+        batch = []; size = empty;
+      }
+      size += item + (batch.length ? 1 : 0);
+      batch.push(answer);
+    }
+    if (batch.length) batches.push({ answers: batch, known: [] });
     let outcome: Outcome = 'done';
     for (const batch of batches) {
       outcome = await this.send(owner, generation, () => this.api.answers(id, { answers: batch.answers, ...(batch.known.length && { known: batch.known }) }),
