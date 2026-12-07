@@ -158,7 +158,8 @@
                 "id": "7e000000-0000-4000-8000-000000000002",
                 "type": "quantitative_comparison",
                 "body": {
-                  "prompt": "In triangle ABC, angle A measures \\(40^\\circ\\) and angle B measures \\(70^\\circ\\).",
+                  "prompt": "Compare Quantity A and Quantity B.",
+                  "condition": "In triangle ABC, angle A measures \\(40^\\circ\\) and angle B measures \\(70^\\circ\\).",
                   "quantityA": "The measure of angle C",
                   "quantityB": "\\(65^\\circ\\)",
                   "groups": [
