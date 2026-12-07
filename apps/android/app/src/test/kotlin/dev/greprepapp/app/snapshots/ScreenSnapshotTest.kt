@@ -122,6 +122,11 @@ class ScreenSnapshotTest(
 
     @Test fun formulaQcReviewLarge() = snap("b-formula-qc-review-large", large = true) { NewTrainingScreens.Screen("formula-qc-review") }
 
+    // Длинная группа в скобках в ячейке величины QC (#62): переносится внутри скобок; вид принят Дашей 07.12.2026.
+    @Test fun formulaQcLongGroup() = snap("b-formula-qc-long", large = false) { NewTrainingScreens.Screen("formula-qc-long") }
+
+    @Test fun formulaQcLongGroupLarge() = snap("b-formula-qc-long-large", large = true) { NewTrainingScreens.Screen("formula-qc-long") }
+
     @Test fun formulaChoice() = snap("b-formula-choice", large = false) { NewTrainingScreens.Screen("formula-choice") }
 
     @Test fun formulaChoiceLarge() = snap("b-formula-choice-large", large = true) { NewTrainingScreens.Screen("formula-choice") }

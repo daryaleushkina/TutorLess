@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
@@ -19,7 +20,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.isSpecified
 import dev.greprepapp.design.MathFamily
 import kotlin.math.max
@@ -77,14 +80,14 @@ internal class Chunk(
  * Раскладка по ширине колонки: части собираются обратно, пока помещаются, — короткая формула («AB = 1») остаётся
  * целой и переезжает на строку целиком, длинная переносится после знаков. Часть шире колонки переносится внутри
  * растянутых скобок, если они в ней есть (#62), а что не поместилось и так (длинная дробь в узкой ячейке QC при
- * «Крупнее»), уменьшается до ширины колонки: иначе её обрезал бы край карточки. centered — формула по центру ячейки
- * (величины QC): строки перенесённой группы тоже по центру.
+ * «Крупнее»), уменьшается до ширины колонки: иначе её обрезал бы край карточки. align — где строки перенесённой группы
+ * короче самой длинной: 0 — слева, 0,5 — по центру (величины QC), 1 — справа.
  */
 internal fun planChunks(
     tree: MathNode,
     layouter: MathLayouter,
     maxWidthPx: Float,
-    centered: Boolean = false,
+    align: Float = 0f,
 ): List<Chunk> {
     val whole = (tree as? MathBox)?.takeIf { it.k == "row" }?.c ?: listOf(tree)
     val wholeBox = layouter.row(whole, 1f)
@@ -94,13 +97,13 @@ internal fun planChunks(
     for (piece in pieces(tree)) {
         val joined = current + piece
         if (current.isNotEmpty() && layouter.row(joined, 1f).width > maxWidthPx) {
-            out += fit(current, layouter, maxWidthPx, centered)
+            out += fit(current, layouter, maxWidthPx, align)
             current = piece.toMutableList()
         } else {
             current = joined.toMutableList()
         }
     }
-    if (current.isNotEmpty()) out += fit(current, layouter, maxWidthPx, centered)
+    if (current.isNotEmpty()) out += fit(current, layouter, maxWidthPx, align)
     return out
 }
 
@@ -108,14 +111,14 @@ private fun fit(
     items: List<MathNode>,
     layouter: MathLayouter,
     maxWidthPx: Float,
-    centered: Boolean,
+    align: Float,
 ): Chunk {
     val box = layouter.row(items, 1f)
     if (box.width <= maxWidthPx) return Chunk(items, box, 1f)
-    // Как на вебе (.fenced переносит строки): группа в растянутых скобках переносится внутри них и сохраняет кегль (#62,
-    // решение Даши 07.12.2026). Уменьшается то, что шире колонки и после переноса, — уже перенесённое: оно уже, и
-    // кегль выходит крупнее.
-    val wrapped = layouter.wrapped(items, 1f, maxWidthPx, centered)
+    // Как на вебе (.fenced переносит строки): группа в растянутых скобках шире колонки переносится внутри них и сохраняет
+    // кегль (#62, решение Даши 07.12.2026). Уменьшается то, что шире колонки и после переноса, — уже перенесённое: оно
+    // уже, и кегль выходит крупнее; группа уже колонки не переносится, и кусок с ней уменьшается целиком (#64).
+    val wrapped = layouter.wrapped(items, 1f, maxWidthPx, align)
     val laid = wrapped ?: box
     if (laid.width <= maxWidthPx) return Chunk(items, laid, 1f, wrapped != null)
     val scale = maxWidthPx / laid.width
@@ -131,7 +134,8 @@ private fun plainOrMarked(
 /**
  * Текст с формулами \( … \) для Text: каждая формула — место нужного размера на базовой линии строки, TalkBack читает её
  * озвучку (alternateText). marks — разметка разборов: *слово* курсивом. Битая разметка показывается как есть.
- * centered — текст по центру (величины QC): строки длинной группы в растянутых скобках тоже по центру (#62).
+ * align — где строки длинной группы в растянутых скобках короче самой длинной (#62): 0 — слева, 0,5 — по центру
+ * (величины QC), 1 — справа, как выравнивание текста.
  */
 @Composable
 fun rememberMathString(
@@ -141,11 +145,11 @@ fun rememberMathString(
     english: Boolean,
     marks: Boolean = false,
     maxWidthPx: Float = Float.MAX_VALUE,
-    centered: Boolean = false,
+    align: Float = 0f,
 ): MathString {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    return remember(text, style, color, english, marks, density, maxWidthPx, centered) {
+    return remember(text, style, color, english, marks, density, maxWidthPx, align) {
         // Выделение *…* разбирается раньше формул: оно может обнимать формулу, как на вебе.
         val pieces = if (marks) markedPieces(text) else listOf(text to false)
         val segmented =
@@ -182,7 +186,7 @@ fun rememberMathString(
                                     MathLayouter(measurer, style.copy(fontSize = style.fontSize * MATH_SIZE), MathFamily, emPx, color, 1f)
                                 val tree = parseMath(segment.source)
                                 val speech = treeSpeech(tree, english)
-                                planChunks(tree, layouter, maxWidthPx, centered).forEachIndexed { index, chunk ->
+                                planChunks(tree, layouter, maxWidthPx, align).forEachIndexed { index, chunk ->
                                     val box = chunk.box
                                     // Место — по середине строки текста; базовая линия формулы — на базовой линии текста,
                                     // поэтому место симметрично и берёт большую из половин.
@@ -301,6 +305,23 @@ fun MathAwareText(
     }
 }
 
+/**
+ * Строки длинной группы в растянутых скобках (#62) — по выравниванию текста, как text-align у ячейки на вебе и align на
+ * Apple: доля разницы с самой широкой строкой слева от строки. Text берёт параметр выравнивания, а без него — стиль;
+ * начало и конец — по направлению текста.
+ */
+@Composable
+private fun lineAlign(align: TextAlign): Float {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    return when (align) {
+        TextAlign.Center -> 0.5f
+        TextAlign.Left -> 0f
+        TextAlign.Right -> 1f
+        TextAlign.End -> if (rtl) 0f else 1f
+        else -> if (rtl) 1f else 0f
+    }
+}
+
 @Composable
 private fun MathAwareTextIn(
     text: String,
@@ -312,9 +333,7 @@ private fun MathAwareTextIn(
     maxWidthPx: Float,
     modifier: Modifier = Modifier,
 ) {
-    // Выравнивание — параметром Text или в стиле: Text берёт параметр, а без него — стиль.
-    val centered = (textAlign ?: style.textAlign) == androidx.compose.ui.text.style.TextAlign.Center
-    val math = rememberMathString(text, style, color, english, marks, maxWidthPx, centered)
+    val math = rememberMathString(text, style, color, english, marks, maxWidthPx, lineAlign(textAlign ?: style.textAlign))
     // Дробь или корень выше межстрочного интервала: при заданном интервале они налезли бы на соседние строки, поэтому
     // такой абзац переходит на естественный интервал, и строка с формулой растёт по её высоте. Вырастить одну строку
     // при заданном интервале Compose не умеет: LineHeightStyleSpan считает высоту раз на абзац, и Mode.Minimum тоже

@@ -310,25 +310,55 @@ class MathTextTest {
         assertTrue("exponent rows $scripts, first baseline ${box.ascent}", scripts.last < box.ascent)
     }
 
-    @Test fun twoLongGroupsSideBySideBothWrap() {
-        // Произведение двух длинных групп — один кусок: переносятся обе, и кегль остаётся, хотя первой при широкой второй
-        // места почти нет.
+    @Test fun groupThatFitsTheColumnStaysWholeAndItsPieceShrinks() {
+        // Как на вебе (.fence — строчный бокс с max-width 100 %) и на Apple: группа переносится внутри скобок, только если
+        // сама шире колонки. Помещается, а кусок с соседями («2(x/3 − 1) =») или две группы подряд без знака — нет: «(x/3 −»
+        // не отрывается от «1)», кусок уменьшается целиком, как прежде (#64).
+        // Формула, её группы и колонка, px.
+        val cases =
+            listOf(
+                Triple("2\\left(\\frac{x}{3}-1\\right)=5", listOf("\\left(\\frac{x}{3}-1\\right)"), 130f),
+                Triple(
+                    "\\left(1+\\frac{1}{2}+\\frac{1}{3}\\right)\\left(1+\\frac{1}{4}+\\frac{1}{5}\\right)",
+                    listOf("\\left(1+\\frac{1}{2}+\\frac{1}{3}\\right)", "\\left(1+\\frac{1}{4}+\\frac{1}{5}\\right)"),
+                    200f,
+                ),
+            )
+        // Первый кусок раскладки, тот же кусок в строку и самая широкая группа.
+        val laidOut = mutableListOf<Triple<Chunk, MathBoxLayout, Float>>()
+        withLayouter(32f) { layouter ->
+            for ((source, groups, column) in cases) {
+                laidOut +=
+                    Triple(
+                        planChunks(parseMath(source), layouter, column).first(),
+                        layouter.row(pieces(parseMath(source)).first(), 1f),
+                        groups.maxOf { layouter.layout(parseMath(it)).width },
+                    )
+            }
+        }
+        for ((case, result) in cases.zip(laidOut)) {
+            val (source, _, column) = case
+            val (laid, whole, widest) = result
+            // Условие случая: каждая группа в колонку помещается, а кусок с ней — нет.
+            assertTrue("$source: group $widest, piece ${whole.width}", widest <= column && whole.width > column)
+            assertEquals("$source: the piece shrinks whole", column / whole.width, laid.scale, 0.001f)
+            val height = laid.box.ascent + laid.box.descent
+            assertEquals("$source: one line, not wrapped", laid.scale * (whole.ascent + whole.descent), height, 0.5f)
+        }
+    }
+
+    @Test fun groupsWiderThanTheColumnWrapEvenSideBySide() {
+        // Каждая из двух групп подряд шире ячейки: переносятся обе, и уменьшается уже перенесённое — кегль крупнее, чем у
+        // куска, уменьшенного целиком.
         val source = "\\left(1+\\frac{1}{2}+\\frac{1}{3}\\right)\\left(1+\\frac{1}{4}+\\frac{1}{5}\\right)"
-        var roomy: Chunk? = null
-        var narrow: Chunk? = null
+        var chunk: Chunk? = null
         var whole = 0f
         withLayouter(32f) { layouter ->
-            roomy = planChunks(parseMath(source), layouter, 200f).single()
-            narrow = planChunks(parseMath(source), layouter, NARROW.toFloat()).single()
+            chunk = planChunks(parseMath(source), layouter, NARROW.toFloat()).single()
             whole = layouter.layout(parseMath(source)).width
         }
-        val wide = roomy!!
-        assertEquals("the groups keep the font size", 1f, wide.scale, 0f)
-        assertTrue("width ${wide.box.width}", wide.box.width <= 200.01f)
-        // В ячейке уже одной группы обе переносятся до самых узких строк, и уменьшается уже это — кегль заметно крупнее,
-        // чем у строки, уменьшенной целиком.
-        val cell = narrow!!
-        assertTrue("scale ${cell.scale}, whole ${NARROW / whole}", cell.scale > 1.5f * NARROW / whole)
+        val cell = chunk!!
+        assertTrue("scale ${cell.scale}, whole ${NARROW / whole}", cell.scale > 1.2f * NARROW / whole)
         assertTrue("width ${cell.box.width}", cell.box.width <= NARROW + 0.01f)
     }
 
@@ -373,10 +403,22 @@ class MathTextTest {
         assertEquals("place height", box.ascent + box.descent, rect.height, 1f)
     }
 
-    @Test fun wrappedGroupLinesAreCenteredInACenteredColumn() {
-        // Строки перенесённой группы выравниваются по ячейке, как на вебе и Apple: в величинах QC (text-align: center у
-        // .quantities) — по центру. (½ + ½ + ½) в колонке 70 px — три строки «½ +», «½ +», «½»: короткая последняя
-        // сдвинута к середине на половину разницы ширин, и её черта дроби правее черт двух первых.
+    // Строки перенесённой группы выравниваются по ячейке, как text-align на вебе и align на Apple: в величинах QC
+    // (text-align: center у .quantities) — по центру, у конца — к концу, иначе — от начала.
+    @Test fun wrappedGroupLinesAreCenteredInACenteredColumn() = assertShortLineShift(TextAlign.Center, 0.5f)
+
+    @Test fun wrappedGroupLinesGoToTheEndInAnEndAlignedColumn() = assertShortLineShift(TextAlign.End, 1f)
+
+    @Test fun wrappedGroupLinesStartAtTheStartByDefault() = assertShortLineShift(null, 0f)
+
+    /**
+     * (½ + ½ + ½) в колонке 70 px — три строки «½ +», «½ +», «½»: короткая последняя сдвинута на share разницы ширин, и её
+     * черта дроби на столько правее черт двух первых.
+     */
+    private fun assertShortLineShift(
+        align: TextAlign?,
+        share: Float,
+    ) {
         var short = 0f
         var wide = 0f
         var bar = 0f
@@ -393,7 +435,7 @@ class MathTextTest {
                 bar = half.width - 2 * 0.12f * emPx
                 wide = layouter.row((parseMath("\\frac{1}{2}+\\frac{1}{2}") as MathBox).c.take(2), 1f).width
                 Box(Modifier.width(with(LocalDensity.current) { CENTERED.toDp() }).background(Color.White)) {
-                    MathAwareText("\\($HALVES\\)", style, Color.Black, english = true, textAlign = TextAlign.Center, tag = "text")
+                    MathAwareText("\\($HALVES\\)", style, Color.Black, english = true, textAlign = align, tag = "text")
                 }
             }
         }
@@ -414,7 +456,7 @@ class MathTextTest {
         assertEquals("bars (row to left edge): $bars", 3, bars.size)
         val (first, second, last) = bars.map { it.second }
         assertEquals("first two lines are equally wide", first.toFloat(), second.toFloat(), 1f)
-        assertEquals("the short line moves to the middle", (wide - short) / 2, (last - first).toFloat(), 1.5f)
+        assertEquals("$align: the short line moves by $share of the difference", share * (wide - short), (last - first).toFloat(), 1.5f)
     }
 
     @Test fun bracketsAroundAFractionStretchAndCarryTheExponentAboveThem() {

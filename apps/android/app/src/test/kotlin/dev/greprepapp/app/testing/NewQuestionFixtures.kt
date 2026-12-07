@@ -184,6 +184,15 @@ object NewQuestionFixtures {
                     Fixtures.qc.explanation.options,
                 ),
         )
+
+    // Длинная группа в растянутых скобках в узкой ячейке величины QC (#62): переносится внутри скобок и не мельчает;
+    // рядом — корень с показателем под чертой (#61).
+    val formulaLongGroup =
+        formulaComparison.copy(
+            id = "00000000-0000-4000-8000-0000000000f4",
+            quantityA = "\\(\\left(1+\\frac{1}{2}+\\frac{1}{3}+\\frac{1}{4}\\right)^2\\)",
+            quantityB = "\\(\\sqrt{x^2-4}\\)",
+        )
     val formulaChoice =
         Fixtures.mc.copy(
             id = "00000000-0000-4000-8000-0000000000f2",

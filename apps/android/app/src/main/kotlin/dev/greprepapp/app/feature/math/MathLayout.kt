@@ -371,43 +371,37 @@ internal class MathLayouter(
     ): MathBoxLayout = hstack(slots(items, scale, place).map { it.box })
 
     /**
-     * Строка шире maxWidth, где есть скобки, растянутые на высоту дроби (#62, решение Даши 07.12.2026: как .fence и
-     * .fenced на вебе): группа переносится внутри своих скобок, пока строка не поместится, — сначала самая широкая.
-     * null — переносить нечего: растянутых скобок нет, или группу не разделить. centered — строки группы по центру, как
-     * формула в ячейке (величины QC); иначе от левого края.
+     * Строка, где есть скобки, растянутые на высоту дроби (#62, решение Даши 07.12.2026: как .fence и .fenced на вебе):
+     * группа шире maxWidth переносится внутри своих скобок до этой ширины. Группа уже колонки не переносится, даже если
+     * строка с её соседями шире («2(x/3 − 1) =» или две группы подряд без знака): на вебе .fence — строчный бокс с
+     * max-width 100 %, «(x/3 −» не отрывается от «1)», и строку уменьшает fit, как прежде (#64; так же на Apple). align —
+     * где строки группы короче самой длинной, как text-align у ячейки: 0 — слева, 0,5 — по центру (величины QC), 1 —
+     * справа. null — переносить нечего.
      */
     fun wrapped(
         items: List<MathNode>,
         scale: Float,
         maxWidth: Float,
-        centered: Boolean = false,
+        align: Float = 0f,
         place: MathPlace = MathPlace(),
     ): MathBoxLayout? {
         val slots = slots(items, scale, place)
-        var total = slots.sumOf { it.box.width.toDouble() }.toFloat()
         var wrapped = false
-        for (slot in slots.filter { it.wrap != null }.sortedByDescending { it.box.width }) {
-            if (total <= maxWidth) break
-            // Группе — что осталось от колонки при прежней ширине остальных членов. Не осталось ничего (рядом вторая длинная
-            // группа, ещё не перенесённая) — самые узкие строки: каждая часть на своей, и следующей группе места больше.
-            val room = max(0f, maxWidth - (total - slot.box.width))
-            val box = slot.wrap?.invoke(room, centered)
-            if (box != null) {
-                total += box.width - slot.box.width
-                slot.box = box
-                wrapped = true
-            }
+        for (slot in slots) {
+            if (slot.box.width <= maxWidth) continue
+            slot.box = slot.wrap?.invoke(maxWidth, align) ?: continue
+            wrapped = true
         }
         return if (wrapped) hstack(slots.map { it.box }) else null
     }
 
     /**
-     * Член строки: бокс, а у группы в растянутых скобках — ещё её вёрстка с переносом в заданную ширину (#62), строки — по
-     * центру или от левого края.
+     * Член строки: бокс, а у группы в растянутых скобках — ещё её вёрстка с переносом в колонку заданной ширины (#62) со
+     * строками на доле align.
      */
     private class Slot(
         var box: MathBoxLayout,
-        val wrap: ((width: Float, centered: Boolean) -> MathBoxLayout?)? = null,
+        val wrap: ((width: Float, align: Float) -> MathBoxLayout?)? = null,
     )
 
     private fun slots(
@@ -452,39 +446,47 @@ internal class MathLayouter(
     ): Slot {
         fun laid(
             lines: List<MathBoxLayout>,
-            centered: Boolean = false,
+            align: Float = 0f,
         ): MathBoxLayout {
-            val fence = fence(open, CLOSING.getValue(open), lines, scale, centered)
+            val fence = fence(open, CLOSING.getValue(open), lines, scale, align)
             return if (last is MathLeaf) fence else scriptedOn(fence, last as MathBox, scale, place)
         }
-        val body = row(inner, scale, place)
+        // Куски тела между переносами верстаются один раз: группа в строку и строки переноса — те же куски подряд, ширина
+        // строки — сумма их ширин. Знак в начале куска и в строке стоит после знака операции — он и там знак числа, — а
+        // скобки, растянутые на высоту дроби, границу куска не пересекают, так что сумма точна.
+        val pieces = breakPieces(inner).map { row(it, scale, place) }
+        val body = hstack(pieces)
         val whole = laid(listOf(body))
-        return Slot(whole) { width, centered ->
-            // Скобки, поля и показатель от переноса не меняются: строкам остаётся ширина группы без них.
-            val lines = lines(inner, scale, place, width - (whole.width - body.width))
-            if (lines.size > 1) laid(lines, centered) else null
+        if (pieces.size < 2) return Slot(whole)
+        return Slot(whole) { width, align ->
+            // Скобки, поля и показатель от переноса не меняются: строкам остаётся колонка без них.
+            lines(pieces, width - (whole.width - body.width)).takeIf { it.size > 1 }?.let { laid(it, align) }
         }
     }
 
-    /** Строки группы: части после тех же знаков, что и у формулы в тексте, собираются, пока помещаются в width. */
+    /**
+     * Строки группы: куски подряд, пока помещаются в available, — по сумме ширин, без новой вёрстки. Кусок шире available
+     * встаёт на свою строку, и всю строку формулы fit всё равно уменьшит до колонки — по нему; поэтому строки набираются до
+     * его ширины: уменьшение то же, а строк меньше (как на Apple).
+     */
     private fun lines(
-        items: List<MathNode>,
-        scale: Float,
-        place: MathPlace,
-        width: Float,
+        pieces: List<MathBoxLayout>,
+        available: Float,
     ): List<MathBoxLayout> {
+        val limit = max(available, pieces.maxOf { it.width })
         val out = mutableListOf<MathBoxLayout>()
-        var current = emptyList<MathNode>()
-        for (piece in breakPieces(items)) {
-            val joined = current + piece
-            if (current.isNotEmpty() && row(joined, scale, place).width > width) {
-                out += row(current, scale, place)
-                current = piece
-            } else {
-                current = joined
+        var line = mutableListOf<MathBoxLayout>()
+        var width = 0f
+        for (piece in pieces) {
+            if (line.isNotEmpty() && width + piece.width > limit) {
+                out += hstack(line)
+                line = mutableListOf()
+                width = 0f
             }
+            line += piece
+            width += piece.width
         }
-        if (current.isNotEmpty()) out += row(current, scale, place)
+        out += hstack(line)
         return out
     }
 
@@ -583,12 +585,12 @@ internal class MathLayouter(
         close: String,
         lines: List<MathBoxLayout>,
         scale: Float,
-        centered: Boolean = false,
+        align: Float = 0f,
     ): MathBoxLayout {
         val em = em(scale)
         val bracket = BRACKET * em
         val pad = FENCED_PAD * em
-        val body = lines.singleOrNull() ?: stacked(lines, scale, centered)
+        val body = lines.singleOrNull() ?: stacked(lines, scale, align)
         val width = 2 * bracket + 2 * pad + body.width
         return frame(width, body.ascent, body.descent) { x, baseline ->
             val top = baseline - body.ascent
@@ -607,13 +609,13 @@ internal class MathLayouter(
      * раздвигает, как на вебе (frameAscent): «2» встаёт на 0,88 кегля, а строка выше — до хвоста «y» на 0,25, и
      * 0,88 + 0,25 меньше 1,15. Верх первой строки и низ последней — по их боксам, как у группы в одну строку.
      *
-     * Строки выравниваются по ячейке, как text-align, который .fenced наследует на вебе (и align на Apple): в величинах QC
-     * (centered) — по центру самой широкой, иначе — от левого края.
+     * Строки выравниваются по ячейке, как text-align, который .fenced наследует на вебе (и align на Apple): align — доля
+     * разницы с самой широкой строкой слева от строки: 0 — от левого края, 0,5 — по центру (величины QC), 1 — справа.
      */
     private fun stacked(
         lines: List<MathBoxLayout>,
         scale: Float,
-        centered: Boolean,
+        align: Float,
     ): MathBoxLayout {
         val font = fontLine(scale)
         // Поля строки поровну над буквами и под ними, как в CSS; у Source Serif 4 они отрицательные — строка шрифта 1,37.
@@ -630,7 +632,7 @@ internal class MathLayouter(
         val width = lines.maxOf { it.width }
         return frame(width, ascent, descent) { x, baseline ->
             lines.forEachIndexed { index, line ->
-                line.draw(this, x + if (centered) (width - line.width) / 2 else 0f, baseline + baselines[index])
+                line.draw(this, x + (width - line.width) * align, baseline + baselines[index])
             }
         }
     }

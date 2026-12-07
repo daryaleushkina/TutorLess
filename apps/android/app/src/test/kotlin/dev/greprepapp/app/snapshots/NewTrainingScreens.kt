@@ -29,6 +29,7 @@ object NewTrainingScreens {
                 "r11b" -> Q.fraction to Response.Numeric(NumericAnswer(numerator = "9", denominator = "15"))
                 "formula-qc" -> Q.formulaComparison to Response.Options()
                 "formula-qc-review" -> Q.formulaComparison to Response.Options(listOf("A"))
+                "formula-qc-long" -> Q.formulaLongGroup to Response.Options()
                 "formula-choice" -> Q.formulaChoice to Response.Options()
                 "formula-number" -> Q.formulaNumber to Response.Numeric(NumericAnswer(number = "3"))
                 else -> error("Unknown training snapshot: $name")
