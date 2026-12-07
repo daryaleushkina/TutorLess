@@ -116,8 +116,9 @@ test('T2-offline: отказ старта внутри первой карточ
 
 test('проверка: все ответы, отмеченные и разбор Quant по фильтру', async ({ site: page }) => { await stableCheckReviewScreens(page); });
 
-import { formulaScreens, newTypesScreens, numericUnitsAndMissingKey } from '../training-types';
-test('B новые: RC, предложения, несколько ответов, число и дробь', async ({ site }) => { await newTypesScreens(site); });
+import { formulaScreens, NEW_TYPES, newTypeScreens, newTypeWrongScreen, numericUnitsAndMissingKey, WRONG_NEW_TYPES } from '../training-types';
+for (const [type] of NEW_TYPES) test(`B новые: экраны ${type}`, async ({ site }) => { await newTypeScreens(site, type); });
+for (const type of WRONG_NEW_TYPES) test(`B новые: неверный ответ ${type}`, async ({ site }) => { await newTypeWrongScreen(site, type); });
 test('B новые: единицы у числа и разбор без ключа', async ({ site }) => { await numericUnitsAndMissingKey(site); });
 test('формулы Quant: величины, задание, варианты, разбор и ввод числа', async ({ site }) => { await formulaScreens(site); });
 

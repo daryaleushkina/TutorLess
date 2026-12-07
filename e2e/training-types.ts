@@ -254,7 +254,15 @@ export async function readingScroll(page: Page) {
   if (page.viewportSize()!.width < 900) await expect(page.getByRole('tab', { name: 'Вопрос', exact: true })).toHaveAttribute('aria-selected', 'true');
 }
 
-export async function newTypesScreens(page: Page) {
+type NewType = (typeof NEW_TYPES)[number][0];
+
+/**
+ * Сессия одного нового типа B на своей секунде поддельных часов: задания по id, ответы и итог не доходят до сервера.
+ * Каждая сессия — свой тест: все семь одним тестом шли 15–51 с и под нагрузкой гейта не укладывались в 60 с.
+ * Секунда сессии — та же, что в прежнем общем прогоне: сессии типов — 0–3, неверные ответы — 4–6.
+ */
+async function startNewTypeSession(page: Page, type: NewType, second: number) {
+  const section = NEW_TYPES.find(([t]) => t === type)![1];
   await page.clock.setFixedTime(new Date('2026-10-12T09:00:00Z'));
   await page.route('**/api/trainings', async (route) => {
     const response = await route.fetch(); const session = schemas.TrainingSession.parse(await response.json());
@@ -263,59 +271,62 @@ export async function newTypesScreens(page: Page) {
   await page.route('**/api/trainings/*/answers', (route) => route.fulfill({ status: 204 }));
   await page.route('**/api/trainings/*/finish', (route) => route.fulfill({ status: 200, json: { correct: 0, total: 3, unanswered: 0, durationSeconds: 0, review: [] } }));
   const home = new URL(page.url()).pathname;
-  let phase = 0;
-  for (const [type, section] of NEW_TYPES) {
-    await page.clock.setFixedTime(new Date(Date.UTC(2026, 9, 12, 9) + phase++ * 1000));
-    await page.goto(home);
-    const session = await startSession(page, 'practice', 50, section, type);
-    const names = new Set<string>();
-    for (const item of session.items) {
-      const q = item.question;
-      const name = q.questionType === 'numeric_entry' ? q.numericEntry?.format === 'fraction' ? 'fraction' : 'number' : q.questionType === 'select_in_passage' ? 'sentence' : q.passage ? 'rc' : 'multi';
-      if (!names.has(name)) {
-        if (name === 'rc') {
-          await checkScreen(page, 'training-b-rc-text');
-          if (page.viewportSize()!.width < 900) await page.getByRole('tab', { name: 'Вопрос', exact: true }).click();
-        }
+  await page.clock.setFixedTime(new Date(Date.UTC(2026, 9, 12, 9) + second * 1000));
+  await page.goto(home);
+  return startSession(page, 'practice', 50, section, type);
+}
+
+/** Экраны нового типа B: вопрос, неверный ввод числа, «Проверить» — первым заданием каждого вида. */
+export async function newTypeScreens(page: Page, type: NewType) {
+  const session = await startNewTypeSession(page, type, NEW_TYPES.findIndex(([t]) => t === type));
+  const names = new Set<string>();
+  for (const item of session.items) {
+    const q = item.question;
+    const name = q.questionType === 'numeric_entry' ? q.numericEntry?.format === 'fraction' ? 'fraction' : 'number' : q.questionType === 'select_in_passage' ? 'sentence' : q.passage ? 'rc' : 'multi';
+    if (!names.has(name)) {
+      if (name === 'rc') {
+        await checkScreen(page, 'training-b-rc-text');
+        if (page.viewportSize()!.width < 900) await page.getByRole('tab', { name: 'Вопрос', exact: true }).click();
+      }
+      await chooseAnswer(page, q);
+      await checkScreen(page, `training-b-${name}`);
+      if (name === 'number' || name === 'fraction') {
+        const field = page.getByRole('textbox', { name: name === 'number' ? 'Ответ' : 'Знаменатель', exact: true });
+        await pasteText(page, field, name === 'number' ? '22,5,0' : '0');
+        await expect(field).toHaveAttribute('aria-invalid', 'true');
+        await checkScreen(page, `training-b-${name}-bad`);
         await chooseAnswer(page, q);
-        await checkScreen(page, `training-b-${name}`);
-        if (name === 'number' || name === 'fraction') {
-          const field = page.getByRole('textbox', { name: name === 'number' ? 'Ответ' : 'Знаменатель', exact: true });
-          await pasteText(page, field, name === 'number' ? '22,5,0' : '0');
-          await expect(field).toHaveAttribute('aria-invalid', 'true');
-          await checkScreen(page, `training-b-${name}-bad`);
-          await chooseAnswer(page, q);
-        }
-        names.add(name);
-        await page.getByRole('button', { name: 'Проверить', exact: true }).click();
-        await checkScreen(page, `training-b-${name}-correct`);
-      } else await page.getByRole('button', { name: 'Не знаю', exact: true }).click();
-      await page.getByRole('button', { name: item.position === session.items.length - 1 ? 'К итогу' : 'Дальше', exact: true }).click();
-    }
-    await expect(page.getByRole('link', { name: 'Все ответы и разборы', exact: true })).toBeVisible();
+      }
+      names.add(name);
+      await page.getByRole('button', { name: 'Проверить', exact: true }).click();
+      await checkScreen(page, `training-b-${name}-correct`);
+    } else await page.getByRole('button', { name: 'Не знаю', exact: true }).click();
+    await page.getByRole('button', { name: item.position === session.items.length - 1 ? 'К итогу' : 'Дальше', exact: true }).click();
   }
-  for (const [type, section] of NEW_TYPES.slice(0, 3)) {
-    await page.clock.setFixedTime(new Date(Date.UTC(2026, 9, 12, 9) + phase++ * 1000));
-    await page.goto(home);
-    const session = await startSession(page, 'practice', 50, section, type);
-    const q = session.items[0]!.question;
-    if (type === 'multiple_choice_multi') {
-      const correct = q.groups[0]!.options.find((o) => q.answer.includes(o.id))!;
-      const wrong = q.groups[0]!.options.find((o) => !q.answer.includes(o.id))!;
-      await page.getByRole('checkbox', { name: optionName(correct.text), exact: true }).click();
-      await page.getByRole('checkbox', { name: optionName(wrong.text), exact: true }).click();
-    } else if (type === 'select_in_passage') {
-      const wrong = q.passage!.paragraphs.flatMap((p) => p.sentences).find((s) => !q.answer.includes(s.id))!;
-      await page.getByRole('button', { name: wrong.text, exact: true }).click();
-    } else if (q.numericEntry?.format === 'number') await page.getByRole('textbox', { name: 'Ответ', exact: true }).fill('999');
-    else {
-      await page.getByRole('textbox', { name: 'Числитель', exact: true }).fill('999');
-      await page.getByRole('textbox', { name: 'Знаменатель', exact: true }).fill('1');
-    }
-    await page.getByRole('button', { name: 'Проверить', exact: true }).click();
-    await expect(page.getByText('Неверно.', { exact: true })).toBeVisible();
-    await checkScreen(page, `training-b-${type === 'multiple_choice_multi' ? 'multi' : type === 'select_in_passage' ? 'sentence' : 'number'}-wrong`);
+  await expect(page.getByRole('link', { name: 'Все ответы и разборы', exact: true })).toBeVisible();
+}
+
+export const WRONG_NEW_TYPES = NEW_TYPES.slice(0, 3).map(([type]) => type);
+
+/** Неверный ответ на первое задание типа B (кроме Multiple Choice). */
+export async function newTypeWrongScreen(page: Page, type: NewType) {
+  const q = (await startNewTypeSession(page, type, NEW_TYPES.length + NEW_TYPES.findIndex(([t]) => t === type))).items[0]!.question;
+  if (type === 'multiple_choice_multi') {
+    const correct = q.groups[0]!.options.find((o) => q.answer.includes(o.id))!;
+    const wrong = q.groups[0]!.options.find((o) => !q.answer.includes(o.id))!;
+    await page.getByRole('checkbox', { name: optionName(correct.text), exact: true }).click();
+    await page.getByRole('checkbox', { name: optionName(wrong.text), exact: true }).click();
+  } else if (type === 'select_in_passage') {
+    const wrong = q.passage!.paragraphs.flatMap((p) => p.sentences).find((s) => !q.answer.includes(s.id))!;
+    await page.getByRole('button', { name: wrong.text, exact: true }).click();
+  } else if (q.numericEntry?.format === 'number') await page.getByRole('textbox', { name: 'Ответ', exact: true }).fill('999');
+  else {
+    await page.getByRole('textbox', { name: 'Числитель', exact: true }).fill('999');
+    await page.getByRole('textbox', { name: 'Знаменатель', exact: true }).fill('1');
   }
+  await page.getByRole('button', { name: 'Проверить', exact: true }).click();
+  await expect(page.getByText('Неверно.', { exact: true })).toBeVisible();
+  await checkScreen(page, `training-b-${type === 'multiple_choice_multi' ? 'multi' : type === 'select_in_passage' ? 'sentence' : 'number'}-wrong`);
 }
 
 export async function explicitNumericExamples(page: Page) {
