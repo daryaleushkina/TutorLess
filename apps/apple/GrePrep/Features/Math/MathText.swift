@@ -16,58 +16,159 @@ private let joiner = "\u{2060}"
 private let breakable = mathBinary.union([","])
 
 enum MathPieces {
-    /// Части верхней строки формулы для переноса: граница — после знака операции или запятой, но не после знака числа.
-    static func split(_ tree: MathNode) -> [[MathNode]] {
-        let items = tree.kind == "row" ? tree.children : [tree]
-        var out: [[MathNode]] = [[]]
-        // Внутри скобок, растянутых на высоту дроби, переноса нет: группа рисуется одним боксом, как на вебе (#54).
+    /// Где строку можно перенести: индексы членов, после которых граница, — после знака операции или запятой, но не
+    /// после знака числа. Внутри скобок, растянутых на высоту дроби, границ нет: группа — одна часть, как на вебе
+    /// (#54), а шире колонки переносит строки сама, по этим же правилам для своих членов (#62).
+    static func breaks(_ items: [MathNode]) -> [Int] {
+        var out: [Int] = []
         var stretchedUntil = -1
         for (index, item) in items.enumerated() {
-            out[out.count - 1].append(item)
             if index > stretchedUntil, let end = mathStretchedEnd(items, index) { stretchedUntil = end }
             if case let .leaf("op", op) = item, breakable.contains(op), !mathIsUnarySign(items, index), index > 0,
                 index < items.count - 1, index >= stretchedUntil
             {
-                out.append([])
+                out.append(index)
             }
         }
-        return out.filter { !$0.isEmpty }
+        return out
+    }
+
+    /// Части верхней строки формулы для переноса.
+    static func split(_ tree: MathNode) -> [[MathNode]] {
+        let items = tree.kind == "row" ? tree.children : [tree]
+        guard !items.isEmpty else { return [] }
+        var out: [[MathNode]] = []
+        var start = 0
+        for cut in breaks(items) + [items.count - 1] {
+            out.append(Array(items[start...cut]))
+            start = cut + 1
+        }
+        return out
     }
 
     /// Формула целиком и по частям — считаются раз на формулу и кегль; под ширину колонки выбирается только решение.
     struct Parts {
-        /// Часть раскладки: -1 — формула целиком; permille — во сколько тысячных уменьшена (1000 — как есть).
+        /// Часть раскладки: -1 — формула целиком; permille — во сколько тысячных уменьшена (1000 — как есть); breaks —
+        /// переносы внутри растянутых скобок (#62): индексы членов части, после которых кончается строка группы.
         struct Step: Equatable, Hashable {
             let part: Int
             let permille: Int
+            let breaks: [Int]
+
+            init(part: Int, permille: Int, breaks: [Int] = []) {
+                self.part = part
+                self.permille = permille
+                self.breaks = breaks
+            }
+        }
+
+        /// Растянутая группа части, которую можно перенести: куски её тела между границами переноса — где кончается
+        /// кусок (индекс члена части) и его ширина. Строка группы — куски подряд: ширины кусков в сумме дают её ширину.
+        /// frame — ширина скобок, их полей и показателя после «)»: она от переноса не меняется.
+        private struct Group {
+            let ends: [Int]
+            let widths: [CGFloat]
+            let frame: CGFloat
+            var width: CGFloat { widths.reduce(0, +) }
+
+            /// Строки не шире available: куски — в строку, пока помещаются. Кусок шире строки стоит на своей, и часть
+            /// всё равно уменьшится до колонки — по нему; тогда строки набираются до его ширины: уменьшение то же, а
+            /// строк меньше.
+            func wrap(_ available: CGFloat) -> (cuts: [Int], widest: CGFloat) {
+                let limit = max(available, widths.max() ?? 0)
+                var cuts: [Int] = []
+                var line: CGFloat = 0
+                var widest: CGFloat = 0
+                for (k, width) in widths.enumerated() {
+                    if k > 0, line + width > limit {
+                        cuts.append(ends[k - 1])
+                        widest = max(widest, line)
+                        line = 0
+                    }
+                    line += width
+                }
+                return (cuts, max(widest, line))
+            }
         }
 
         let whole: MathBoxLayout
         let short: Bool
         let pieces: [MathBoxLayout]
+        private let items: [[MathNode]]
+        private let groups: [[Group]]
+        private let layouter: MathLayouter
+        private let align: CGFloat
 
-        init(_ tree: MathNode, layouter: MathLayouter) {
+        /// align — где строки растянутой группы короче самой длинной, как text-align ячейки на вебе: 0,5 — по центру.
+        init(_ tree: MathNode, layouter: MathLayouter, align: CGFloat = 0) {
             whole = layouter.row(tree.kind == "row" ? tree.children : [tree], scale: 1)
             short = mathPlainOf(tree).utf16.count <= wholeUpTo
-            pieces = split(tree).map { layouter.row($0, scale: 1) }
+            items = split(tree)
+            pieces = items.map { layouter.row($0, scale: 1) }
+            groups = items.map { Self.groups($0, layouter: layouter) }
+            self.layouter = layouter
+            self.align = align
         }
 
-        /// Короткая формула целиком, длинная — частями после знаков; часть шире колонки (длинная дробь в узкой ячейке
-        /// QC при «Крупнее») уменьшается до неё, а не обрезается. Доля — в тысячных: картинки кэшируются по решению,
-        /// и окно, которое тянут за край, не перерисовывает формулы на каждом шаге.
+        /// Растянутые группы верхнего уровня части, в которых есть где перенести; вложенные группы не переносятся.
+        private static func groups(_ items: [MathNode], layouter: MathLayouter) -> [Group] {
+            var out: [Group] = []
+            var index = 0
+            while index < items.count {
+                guard let end = mathStretchedEnd(items, index) else {
+                    index += 1
+                    continue
+                }
+                let body = Array(items[(index + 1)..<end])
+                var ends: [Int] = []
+                var widths: [CGFloat] = []
+                var start = 0
+                for cut in breaks(body) + [body.count - 1] {
+                    ends.append(index + 1 + cut)
+                    widths.append(layouter.row(Array(body[start...cut]), scale: 1).width)
+                    start = cut + 1
+                }
+                if ends.count > 1 {
+                    let group = layouter.row(Array(items[index...end]), scale: 1).width
+                    out.append(Group(ends: ends, widths: widths, frame: group - widths.reduce(0, +)))
+                }
+                index = end + 1
+            }
+            return out
+        }
+
+        /// Короткая формула целиком, длинная — частями после знаков. Растянутая группа шире колонки переносится внутри
+        /// своих скобок до ширины колонки (#62): как .fence на вебе, у которого max-width — вся колонка. Группа уже
+        /// колонки не переносится, даже если часть с её соседями шире («2(x/3 − 1) =»): «(x/3 −» не отрывается от «1)»,
+        /// часть уменьшается, как раньше. Часть, что шире колонки и после переносов (длинная дробь в узкой ячейке QC
+        /// при «Крупнее»), уменьшается до неё, а не обрезается. Решение — переносы и доля в тысячных: картинки кэшируются
+        /// по нему, и окно, которое тянут за край, не перерисовывает формулы на каждом шаге. Считается сложением ширин,
+        /// без новой вёрстки.
         func plan(maxWidth: CGFloat) -> [Step] {
             // Ширина 0 в переходе или у свёрнутого окна — ещё не известна, а не колонка в точку.
             let width = maxWidth > 0 ? maxWidth : .infinity
             if short && whole.width <= width { return [Step(part: -1, permille: 1000)] }
             return pieces.indices.map { index in
-                let box = pieces[index].width
+                var box = pieces[index].width
+                var breaks: [Int] = []
+                for group in groups[index] where group.frame + group.width > width {
+                    let wrapped = group.wrap(width - group.frame)
+                    breaks += wrapped.cuts
+                    box -= group.width - wrapped.widest
+                }
                 return Step(
-                    part: index, permille: box <= width ? 1000 : max(1, Int((width / box * 1000).rounded(.down))))
+                    part: index, permille: box <= width ? 1000 : max(1, Int((width / box * 1000).rounded(.down))),
+                    breaks: breaks.sorted())
             }
         }
 
         func box(_ step: Step) -> MathBoxLayout {
-            let box = step.part < 0 ? whole : pieces[step.part]
+            let box =
+                step.part < 0
+                ? whole
+                : step.breaks.isEmpty
+                    ? pieces[step.part]
+                    : layouter.row(items[step.part], scale: 1, breaks: Set(step.breaks), align: align)
             return step.permille == 1000 ? box : box.scaled(by: CGFloat(step.permille) / 1000)
         }
 
@@ -81,7 +182,8 @@ enum MathPieces {
                 var attempts = 0
                 while maxWidth > 0, picture.width > maxWidth, attempts < 3 {
                     let permille = Int((CGFloat(step.permille) * maxWidth / picture.width).rounded(.down))
-                    step = Step(part: step.part, permille: max(1, min(step.permille - 1, permille)))
+                    step = Step(
+                        part: step.part, permille: max(1, min(step.permille - 1, permille)), breaks: step.breaks)
                     guard let smaller = render(step) else { return nil }
                     picture = smaller
                     attempts += 1
@@ -105,6 +207,7 @@ private enum MathPictureCache {
         let source: String
         let em: CGFloat
         let scale: CGFloat
+        let align: CGFloat
     }
     private struct PictureKey: Hashable {
         let layout: LayoutKey
@@ -115,14 +218,14 @@ private enum MathPictureCache {
     // Экран тренировки держит десятки формул; потолок — чтобы долгая сессия не копила картинки без конца.
     private static let limit = 500
 
-    static func pictures(_ source: String, tree: MathNode, em: CGFloat, scale: CGFloat, width: CGFloat)
-        -> [MathPicture]?
-    {
-        let layoutKey = LayoutKey(source: source, em: em, scale: scale)
+    static func pictures(
+        _ source: String, tree: MathNode, em: CGFloat, scale: CGFloat, align: CGFloat, width: CGFloat
+    ) -> [MathPicture]? {
+        let layoutKey = LayoutKey(source: source, em: em, scale: scale, align: align)
         let parts =
             layouts[layoutKey]
             ?? {
-                let parts = MathPieces.Parts(tree, layouter: MathLayouter(em: em, minRule: 1 / scale))
+                let parts = MathPieces.Parts(tree, layouter: MathLayouter(em: em, minRule: 1 / scale), align: align)
                 if layouts.count >= limit { layouts.removeAll(keepingCapacity: true) }
                 layouts[layoutKey] = parts
                 return parts
@@ -208,6 +311,15 @@ private struct MathTextBody: View {
         }
     }
 
+    /// Строки внутри растянутых скобок (#62) — как text-align у ячейки на вебе: в величинах QC по центру.
+    private var lineAlign: CGFloat {
+        switch textAlignment {
+        case .center: 0.5
+        case .trailing: 1
+        default: 0
+        }
+    }
+
     private enum Item {
         case text(String, italic: Bool)
         case math([MathPicture])
@@ -230,7 +342,7 @@ private struct MathTextBody: View {
                         spoken += Math.treeSpeech(tree, english: english)
                         guard
                             let pictures = MathPictureCache.pictures(
-                                source, tree: tree, em: em, scale: displayScale, width: width)
+                                source, tree: tree, em: em, scale: displayScale, align: lineAlign, width: width)
                         else { return nil }
                         items.append(.math(pictures))
                     }

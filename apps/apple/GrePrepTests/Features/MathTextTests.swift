@@ -136,6 +136,107 @@ struct MathTextTests {
         #expect(MathPieces.split(try Math.parse("(\\frac{1}{2}, 1] \\text{ or } [2, 3)")).count == 3)
     }
 
+    @Test func rootBarIgnoresAPlainExponentUnderItLikeTheWeb() throws {
+        // #61, вариант «А» (решение Даши 07.12.2026): на вебе показатель из букв и цифр строку подкоренного выражения
+        // не раздвигает (у .sup line-height 0) — черта \sqrt{x^2+y^2} на той же высоте, что у \sqrt{x+y}, и строки
+        // текста с корнем идут ровно.
+        func barTop(_ source: String) throws -> CGFloat {
+            // Картинка режется по краске, а у корня выше всего черта: верх картинки над базовой линией — её верх.
+            let picture = try #require(layouter.layout(try Math.parse(source)).picture(displayScale: 2, em: 32))
+            return picture.height - picture.descent
+        }
+        let plain = try barTop("\\sqrt{x+y}")
+        let squares = try barTop("\\sqrt{x^2+y^2}")
+        // Допуск — пиксель экрана и округление краёв.
+        #expect(squares <= plain + 0.03 * 32, "bar \(squares / 32) em, plain \(plain / 32) em")
+        // «2» — под чертой, а не сквозь неё: между чертой и показателем пусто хотя бы на отступ подкоренного (0,1).
+        let picture = try #require(
+            layouter.layout(try Math.parse("\\sqrt{x^2+y^2}")).picture(displayScale: 2, em: 32))
+        let ink = Ink(picture)
+        // Правее знака корня (0,62 кегля и толщина штриха): там только черта и подкоренное выражение.
+        let rows = ink.rows(Int(0.8 * 32 * 2)..<ink.width)
+        var bar = try #require(rows.first)
+        while rows.contains(bar + 1) { bar += 1 }
+        let under = try #require(rows.first { $0 > bar })
+        #expect(CGFloat(under - bar - 1) / 2 >= 0.1 * 32, "gap \(CGFloat(under - bar - 1) / 2 / 32) em")
+    }
+
+    @Test func exponentOverARootRisesFromItsBarAboveTheInnerOne() throws {
+        // \sqrt{x^2}^3: внешняя степень — от верха корня, то есть от черты (#54), а черта не выше, чем у \sqrt{x}
+        // (#61). «3» встаёт выше внутренней «2».
+        let three = try exponent("3")
+        let bar = layouter.layout(try Math.parse("\\sqrt{x}")).ascent
+        let outer = try raise("\\sqrt{x^2}^3", exponent: "3")
+        #expect(abs(outer - (bar - 0.55 * three.ascent)) < 0.01, "raise \(outer / 32) em")
+        #expect(outer > (try raise("x^2", exponent: "2")) + 0.2 * 32)
+    }
+
+    @Test func longGroupInStretchedBracketsWrapsInsideThemLikeTheWeb() throws {
+        // #62 (решение Даши 07.12.2026, «как на вебе»): группа в скобках, растянутых на высоту дроби, шире ячейки QC
+        // (136 pt при «Крупнее», кегль 32) переносится внутри скобок после знаков, а не уменьшается целиком.
+        let tree = try Math.parse("\\left(1+\\frac{1}{2}+\\frac{1}{3}+\\frac{1}{4}\\right)^2")
+        let parts = MathPieces.Parts(tree, layouter: layouter)
+        let plan = parts.plan(maxWidth: 136)
+        #expect(plan.count == 1)
+        #expect(plan.allSatisfy { $0.permille == 1000 }, "the type size must stay: \(plan.map(\.permille))")
+        let box = parts.box(try #require(plan.first))
+        #expect(box.width <= 136)
+        // Несколько строк внутри: группа растёт вниз хотя бы на строку (1,15 кегля, как .fence на вебе), а базовая
+        // линия остаётся у первой строки — верх не выше, чем у той же формулы в одну строку.
+        let line = layouter.layout(tree)
+        #expect(box.descent > line.descent + 1.15 * 32, "descent \(box.descent / 32) em")
+        #expect(box.ascent <= line.ascent + 0.01)
+        let picture = try #require(
+            parts.pictures(maxWidth: 136) { parts.box($0).picture(displayScale: 2, em: 32) }?.first)
+        #expect(picture.width <= 136)
+        let ink = Ink(picture)
+        // Скобки — на высоту всех строк: левая скобка от верха картинки до низа (выше неё — только хвост показателя).
+        let bracket = ink.rows(0..<Int(0.34 * 32 * 2))
+        #expect(CGFloat(try #require(bracket.last) - (try #require(bracket.first)) + 1) >= 0.9 * CGFloat(ink.height))
+        // Показатель — у верха группы, а не у последней строки: правые столбцы — только он, и он целиком выше базовой
+        // линии первой строки.
+        let exponent = ink.rows((ink.width - Int(0.25 * 32 * 2))..<ink.width)
+        #expect(exponent.first == 0)
+        #expect(CGFloat(try #require(exponent.last)) < (picture.height - picture.descent) * 2)
+    }
+
+    @Test func stretchedGroupKeepsShrinkingWhenItsLineStillDoesNotFit() throws {
+        // Длинная дробь — одна строка внутри скобок, и она шире колонки: остаётся уменьшение до колонки.
+        let wide = MathPieces.Parts(try Math.parse("\\left(\\frac{123456789}{2}+1\\right)^2"), layouter: layouter)
+        let step = try #require(wide.plan(maxWidth: 136).first)
+        #expect(step.permille < 1000)
+        #expect(wide.box(step).width <= 136)
+        // Группа, что помещается, — одной строкой, как раньше.
+        let source = "\\left(1+\\frac{1}{2}\\right)^2"
+        let fits = MathPieces.Parts(try Math.parse(source), layouter: layouter)
+        let one = fits.box(try #require(fits.plan(maxWidth: 136).first))
+        #expect(abs(one.descent - layouter.layout(try Math.parse(source)).descent) < 0.01)
+        // Группа уже колонки, а не помещаются её соседи «2» и «=»: часть уменьшается, как раньше, а не рвёт «(x/3 −»
+        // от «1)» — как на вебе, где скобки переносят строки, только когда сами шире колонки.
+        let product = try Math.parse("2\\left(\\frac{x}{3} - 1\\right) = 5 - x")
+        let piece = layouter.row(MathPieces.split(product)[0], scale: 1)
+        let first = try #require(MathPieces.Parts(product, layouter: layouter).plan(maxWidth: 136).first)
+        #expect(first.permille == Int((136 / piece.width * 1000).rounded(.down)))
+    }
+
+    @Test func wrappedGroupLinesFollowTheCellAlignment() throws {
+        // В величине QC (текст по центру) строки группы короче самой длинной — по центру между скобками, как
+        // text-align ячейки на вебе; в задании и вариантах — с начала.
+        let tree = try Math.parse("\\left(1+\\frac{1}{2}+\\frac{1}{3}+\\frac{1}{4}\\right)^2")
+        func firstLineStart(_ align: CGFloat) throws -> Int {
+            let parts = MathPieces.Parts(tree, layouter: layouter, align: align)
+            let picture = try #require(
+                parts.pictures(maxWidth: 136) { parts.box($0).picture(displayScale: 2, em: 32) }?.first)
+            let ink = Ink(picture)
+            // Первая строка «1 +» — самая короткая; полоса над её базовой линией ниже показателя, других строк там нет.
+            let baseline = Int(((picture.height - picture.descent) * 2).rounded())
+            // Левее 0,4 кегля — скобка с полем.
+            return try #require(
+                ink.columns((baseline - Int(0.5 * 32 * 2))..<(baseline - 2)).first { $0 >= Int(0.4 * 32 * 2) })
+        }
+        #expect(try firstLineStart(0.5) > (try firstLineStart(0)) + Int(0.5 * 32 * 2))
+    }
+
     @Test func fractionalExponentSitsAboveTheBase() throws {
         let up = try exponent("\\frac{2}{3}")
         // Низ дробного показателя — над серединой строчных букв основания (27^{2/3}).
@@ -194,5 +295,38 @@ struct MathTextTests {
     @Test func verdictAndWhyNotShowFormulasAsThePlainLine() {
         let q = TrainingFixture.formulaChoice
         #expect(TrainingText.verdict(q, chosen: ["A"], english: true) == "Incorrect. The answer is B, 2√2.")
+    }
+}
+
+/// Краска картинки формулы по пикселям: где что нарисовано — черта корня, скобка, показатель.
+private struct Ink {
+    let width: Int
+    let height: Int
+    private let alpha: [UInt8]
+
+    init(_ picture: MathPicture) {
+        let w = picture.image.width
+        let h = picture.image.height
+        // Перерисовка в свой буфер известного формата: у вырезанной картинки строки — с шагом исходной.
+        var rgba = [UInt8](repeating: 0, count: w * h * 4)
+        rgba.withUnsafeMutableBytes { bytes in
+            let ctx = CGContext(
+                data: bytes.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            ctx?.draw(picture.image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        }
+        width = w
+        height = h
+        alpha = stride(from: 3, to: rgba.count, by: 4).map { rgba[$0] }
+    }
+
+    /// Строки пикселей сверху вниз, где в этих столбцах есть краска.
+    func rows(_ columns: Range<Int>) -> [Int] {
+        (0..<height).filter { y in columns.contains { alpha[y * width + $0] > 0 } }
+    }
+
+    /// Столбцы слева направо, где в этих строках есть краска.
+    func columns(_ rows: Range<Int>) -> [Int] {
+        (0..<width).filter { x in rows.contains { alpha[$0 * width + x] > 0 } }
     }
 }

@@ -12,13 +12,38 @@ import Foundation
 /// глубина только высоких частей (дробь, корень, черта, модуль, вложенная степень), от них считается показатель
 /// степени. Буквы, цифры, знаки и скобки высоты не дают: поля строки шрифта над «x» и «)» подняли бы показатель выше,
 /// чем на вебе, где подъём над ними один и тот же (#59).
+///
+/// inkAscent и inkDescent — докуда бокс рисует: буква, цифра и знак — по контуру глифа, рамка (дробь, корень, модуль,
+/// черта, растянутые скобки) — по своему боксу целиком, показатель и индекс — своей краской и рамками от своего подъёма.
+/// От них — черта корня (#61) и интервал строк внутри растянутых скобок (#62). Пустые поля шрифта над буквой и под ней
+/// там держит распорка строки, как на вебе, а показатель над буквой строку не раздвигает: у .sup и .sub на вебе
+/// line-height 0. Поле шрифта для этого не годится: над цифрой показателя оно поднимало черту на 0,11 кегля выше, чем
+/// у корня без показателя. Одни рамки без показателей — тоже: показатель над рамкой выступает над ней краской на 0,06
+/// кегля, и черта внешнего корня (\sqrt{(3/2)^2+1}) прошла бы почти по нему.
 struct MathBoxLayout {
     let width: CGFloat
     let ascent: CGFloat
     let descent: CGFloat
     let tallAscent: CGFloat
     let tallDescent: CGFloat
+    let inkAscent: CGFloat
+    let inkDescent: CGFloat
     let draw: (CGContext, CGFloat, CGFloat) -> Void
+
+    /// Рамка рисует на весь свой бокс: без отдельной краски inkAscent и inkDescent — это ascent и descent.
+    init(
+        width: CGFloat, ascent: CGFloat, descent: CGFloat, tallAscent: CGFloat, tallDescent: CGFloat,
+        inkAscent: CGFloat? = nil, inkDescent: CGFloat? = nil, draw: @escaping (CGContext, CGFloat, CGFloat) -> Void
+    ) {
+        self.width = width
+        self.ascent = ascent
+        self.descent = descent
+        self.tallAscent = tallAscent
+        self.tallDescent = tallDescent
+        self.inkAscent = inkAscent ?? ascent
+        self.inkDescent = inkDescent ?? descent
+        self.draw = draw
+    }
 
     /// Бокс, уменьшенный целиком преобразованием контекста: ширина ровно в factor раз меньше. Повторная вёрстка в
     /// мелком кегле её не гарантирует — ширины букв округляются, а линия дроби не тоньше пикселя.
@@ -26,7 +51,8 @@ struct MathBoxLayout {
         let original = self
         return MathBoxLayout(
             width: width * factor, ascent: ascent * factor, descent: descent * factor,
-            tallAscent: tallAscent * factor, tallDescent: tallDescent * factor
+            tallAscent: tallAscent * factor, tallDescent: tallDescent * factor, inkAscent: inkAscent * factor,
+            inkDescent: inkDescent * factor
         ) { ctx, x, y in
             ctx.saveGState()
             ctx.translateBy(x: x, y: y)
@@ -72,6 +98,7 @@ private enum Ratio {
     static let absMargin: CGFloat = 0.08  // .abs
     static let bracket: CGFloat = 0.34  // .bracket
     static let fencedPad: CGFloat = 0.05  // .fenced
+    static let fenceLineHeight: CGFloat = 1.15  // .fence: line-height — шаг строк внутри растянутых скобок
 }
 
 private let closingBracket = ["(": ")", "[": "]"]
@@ -99,7 +126,8 @@ private func isTall(_ node: MathNode) -> Bool {
 }
 
 /// Где кончаются скобки, растянутые на высоту дроби (#54, как на вебе): индекс парной закрывающей, если внутри есть
-/// дробь. Иначе nil, и скобки остаются знаками шрифта. Перенос строки внутри таких скобок не ставится.
+/// дробь. Иначе nil, и скобки остаются знаками шрифта. Верхняя строка формулы внутри таких скобок не делится: группу
+/// шире колонки переносит она сама, внутри скобок (#62).
 func mathStretchedEnd(_ items: [MathNode], _ start: Int) -> Int? {
     guard case let .leaf("op", first) = items[start], closingBracket[first] != nil else { return nil }
     // Скобки разного вида считаются вместе: у полуоткрытых промежутков «(½, 1] или [2, 3)» первая «(» не пара «)».
@@ -185,18 +213,29 @@ struct MathLayouter {
         var descent: CGFloat = 0
         var leading: CGFloat = 0
         let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
+        // Краска — контур глифов (y вверх от базовой линии); у пробела контура нет.
+        let ink = CTLineGetImageBounds(line, nil)
         // Лист — буквы одной строки: высоких частей у него нет.
-        return MathBoxLayout(width: width, ascent: ascent, descent: descent, tallAscent: 0, tallDescent: 0) {
-            ctx, x, baseline in
+        return MathBoxLayout(
+            width: width, ascent: ascent, descent: descent, tallAscent: 0, tallDescent: 0,
+            inkAscent: ink.isNull ? 0 : ink.maxY, inkDescent: ink.isNull ? 0 : -ink.minY
+        ) { ctx, x, baseline in
             ctx.textPosition = CGPoint(x: x, y: baseline)
             CTLineDraw(line, ctx)
         }
     }
 
+    /// Подъём и глубина строки шрифта формул в этом кегле — распорка строки: на вебе строку держит и пустое поле шрифта
+    /// над буквой. Прямое и курсивное начертания Source Serif 4 по ним совпадают.
+    private func fontLine(_ scale: CGFloat) -> (ascent: CGFloat, descent: CGFloat) {
+        let font = CTFontCreateWithName(Self.romanFont as CFString, em(scale), nil)
+        return (CTFontGetAscent(font), CTFontGetDescent(font))
+    }
+
     private func padded(_ box: MathBoxLayout, left: CGFloat, right: CGFloat) -> MathBoxLayout {
         MathBoxLayout(
             width: box.width + left + right, ascent: box.ascent, descent: box.descent, tallAscent: box.tallAscent,
-            tallDescent: box.tallDescent
+            tallDescent: box.tallDescent, inkAscent: box.inkAscent, inkDescent: box.inkDescent
         ) { ctx, x, y in
             box.draw(ctx, x + left, y)
         }
@@ -206,7 +245,8 @@ struct MathLayouter {
         MathBoxLayout(
             width: boxes.reduce(0) { $0 + $1.width }, ascent: boxes.map(\.ascent).max() ?? 0,
             descent: boxes.map(\.descent).max() ?? 0, tallAscent: boxes.map(\.tallAscent).max() ?? 0,
-            tallDescent: boxes.map(\.tallDescent).max() ?? 0
+            tallDescent: boxes.map(\.tallDescent).max() ?? 0, inkAscent: boxes.map(\.inkAscent).max() ?? 0,
+            inkDescent: boxes.map(\.inkDescent).max() ?? 0
         ) { ctx, x, y in
             var at = x
             for box in boxes {
@@ -242,17 +282,29 @@ struct MathLayouter {
         }
     }
 
-    /// Строка; перенос внутри формулы делает MathText, разбивая верхнюю строку на куски после знаков.
-    func row(_ items: [MathNode], scale: CGFloat, place: MathPlace = MathPlace()) -> MathBoxLayout {
+    /// Строка; перенос внутри формулы делает MathText, разбивая верхнюю строку на куски после знаков. breaks — индексы
+    /// членов строки, после которых кончается строка внутри растянутых скобок (#62): группа шире колонки переносится
+    /// внутри скобок, как .fenced на вебе. align — где строки группы короче самой длинной, как text-align у ячейки на
+    /// вебе: 0 — с начала, 0,5 — по центру (величины QC).
+    func row(
+        _ items: [MathNode], scale: CGFloat, place: MathPlace = MathPlace(), breaks: Set<Int> = [], align: CGFloat = 0
+    ) -> MathBoxLayout {
         // В показателе, индексе и показателе корня знаки теснее, как в печатном наборе.
         let binaryPad = em(scale) * (place.script ? Ratio.binaryPadScript : Ratio.binaryPad)
         var boxes: [MathBoxLayout] = []
         var index = 0
         while index < items.count {
             if let end = mathStretchedEnd(items, index), case let .leaf("op", opening) = items[index] {
-                // Скобки вокруг дроби — во всю её высоту; степень после «)» — над всей группой, как над дробью.
-                let body = row(Array(items[(index + 1)..<end]), scale: scale, place: place)
-                let group = fence(opening, closingBracket[opening]!, body: body, scale: scale)
+                // Скобки вокруг дроби — во всю её высоту; степень после «)» — над всей группой, как над дробью. Строки
+                // группы — между переносами; каждая верстается отдельно, но знак в начале строки и так стоит после
+                // знака операции — он остаётся знаком числа, и ширины строк в сумме равны ширине группы в одну строку.
+                var lines: [MathBoxLayout] = []
+                var start = index + 1
+                for cut in ((index + 1)..<(end - 1)).filter(breaks.contains) + [end - 1] {
+                    lines.append(row(Array(items[start...cut]), scale: scale, place: place))
+                    start = cut + 1
+                }
+                let group = fence(opening, closingBracket[opening]!, lines: lines, align: align, scale: scale)
                 let last = items[end]
                 boxes.append(last.kind == "op" ? group : scriptedOn(group, last, scale: scale, place: place))
                 index = end + 1
@@ -273,23 +325,42 @@ struct MathLayouter {
         return hstack(boxes)
     }
 
-    // Скобки на высоту содержимого (#54): бокс скобок — высокая часть, от его верха считается степень.
-    private func fence(_ opening: String, _ closing: String, body: MathBoxLayout, scale: CGFloat) -> MathBoxLayout {
+    // Скобки на высоту содержимого (#54): бокс скобок — высокая часть, от его верха считается степень. Группа шире
+    // колонки — несколько строк (#62, как .fenced на вебе): скобки тянутся на все, базовая линия группы — у первой
+    // строки, как у строчного flex-элемента на вебе, и степень после «)» встаёт над всей группой.
+    private func fence(_ opening: String, _ closing: String, lines: [MathBoxLayout], align: CGFloat, scale: CGFloat)
+        -> MathBoxLayout
+    {
         let em = em(scale)
         let bracket = Ratio.bracket * em
         let pad = Ratio.fencedPad * em
-        let width = 2 * bracket + 2 * pad + body.width
-        return MathBoxLayout(
-            width: width, ascent: body.ascent, descent: body.descent, tallAscent: body.ascent,
-            tallDescent: body.descent
-        ) { ctx, x, baseline in
-            let top = baseline - body.ascent
-            let height = body.ascent + body.descent
+        // Шаг строк — как у .fence на вебе (line-height 1,15): у каждой строки распорка в 1,15 кегля вокруг базовой
+        // линии, а дальше её строки раздвигают только краска и рамки. Показатель над буквой в распорку помещается и
+        // шаг не растит, дробь — растит на свою высоту, и ничто не налезает на соседнюю строку.
+        let font = fontLine(scale)
+        let halfLeading = (Ratio.fenceLineHeight * em - font.ascent - font.descent) / 2
+        var baselines: [CGFloat] = [0]
+        for k in lines.indices.dropFirst() {
+            baselines.append(
+                baselines[k - 1] + max(font.descent + halfLeading, lines[k - 1].inkDescent)
+                    + max(font.ascent + halfLeading, lines[k].inkAscent))
+        }
+        let body = lines.map(\.width).max() ?? 0
+        let width = 2 * bracket + 2 * pad + body
+        // Края группы — по боксам крайних строк, как у группы в одну строку: она верстается ровно как прежде.
+        let ascent = lines[0].ascent
+        let descent = baselines[baselines.count - 1] + lines[lines.count - 1].descent
+        return MathBoxLayout(width: width, ascent: ascent, descent: descent, tallAscent: ascent, tallDescent: descent) {
+            ctx, x, baseline in
+            let top = baseline - ascent
+            let height = ascent + descent
             for (sign, left) in [(opening, x), (closing, x + width - bracket)] {
                 ctx.addPath(bracketPath(sign) { CGPoint(x: left + $0 * bracket / 10, y: top + $1 * height / 40) })
                 ctx.fillPath()
             }
-            body.draw(ctx, x + bracket + pad, baseline)
+            for (line, shift) in zip(lines, baselines) {
+                line.draw(ctx, x + bracket + pad + (body - line.width) * align, baseline + shift)
+            }
         }
     }
 
@@ -328,7 +399,12 @@ struct MathLayouter {
         let padTop = Ratio.radicandPadTop * em
         let padLeft = Ratio.radicandPadLeft * em
         let padRight = Ratio.radicandPadRight * em
-        let ascent = body.ascent + padTop + rule
+        // Черта — над строкой подкоренного выражения (#61, вариант «А», решение Даши 07.12.2026, как на вебе): над
+        // распоркой (подъём шрифта, как у \sqrt{x+y}) или над краской и рамками выше неё. Показатель над буквой (x²)
+        // в распорку помещается и черту не поднимает — строки текста с корнем идут ровно; рамка — дробь, корень,
+        // модуль, черта, скобки, и в показателе тоже — поднимает её целиком; показатель над рамкой — своей краской.
+        // Краска подкоренного выражения так всегда под чертой, и бокс по черте ничего не обрезает в картинке.
+        let ascent = max(fontLine(scale).ascent, body.inkAscent) + padTop + rule
         let width = sign + padLeft + body.width + padRight
         // Знак корня тянется на всю высоту бокса, вниз — до низа выражения.
         return MathBoxLayout(
@@ -424,10 +500,18 @@ struct MathLayouter {
         let tallAscent = max(
             base.tallAscent, up.map { raise + $0.ascent } ?? 0, down.map { $0.ascent - lower } ?? 0)
         let tallDescent = max(base.tallDescent, down.map { lower + $0.descent } ?? 0)
+        // Краска показателя и индекса — от их подъёма и опускания: у «2» в x² она ниже поля шрифта основания, и черта
+        // корня над x² стоит как над x (#61).
+        let inkAscent = max(
+            base.inkAscent, up.map { raise + $0.inkAscent } ?? base.inkAscent,
+            down.map { $0.inkAscent - lower } ?? base.inkAscent)
+        let inkDescent = max(
+            base.inkDescent, down.map { lower + $0.inkDescent } ?? base.inkDescent,
+            up.map { $0.inkDescent - raise } ?? base.inkDescent)
         let shift = raise
         return MathBoxLayout(
             width: base.width + gapX + scriptsWidth, ascent: ascent, descent: descent, tallAscent: tallAscent,
-            tallDescent: tallDescent
+            tallDescent: tallDescent, inkAscent: inkAscent, inkDescent: inkDescent
         ) { ctx, x, baseline in
             base.draw(ctx, x, baseline)
             up?.draw(ctx, x + base.width + gapX, baseline - shift)
