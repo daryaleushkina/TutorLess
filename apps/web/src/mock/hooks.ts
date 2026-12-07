@@ -39,8 +39,11 @@ export function useStoredMock(id: string) {
 }
 
 /**
- * Копия сверяется с сервером при открытии с сетью и заново — когда сеть вернулась: часть могла закрыться по
- * времени, попытку могли продолжить на другом устройстве. Не в queryFn: его перезапускает каждая запись ответа.
+ * Копия сверяется с сервером при открытии и заново — когда сеть вернулась: часть могла закрыться по времени,
+ * попытку могли продолжить на другом устройстве. Не в queryFn: его перезапускает каждая запись ответа.
+ * Сверка сделана, только если чтение дошло до сервера. Иначе (нет сети, 5xx, очередь не ушла) — повтор по событию
+ * online и при возврате на вкладку, как у очереди: при холодном старте без сети onlineManager всё равно считает,
+ * что сеть есть, и его значение при её возврате не меняется — эффект сам не перезапустится.
  */
 export function useMockRefresh(id: string): void {
   const storage = useMockStorage();
@@ -49,12 +52,22 @@ export function useMockRefresh(id: string): void {
   useEffect(() => {
     // Без сети сверки нет, а после её возврата нужна новая: пока сети не было, сервер мог уйти вперёд.
     if (!online) { done.current = undefined; return; }
-    if (storage !== 'ready' || done.current === id) return;
-    done.current = id;
-    // Сначала очередь, потом сверка, и обе под замком очереди (refresh): чтение после дедлайна закрывает часть на
-    // сервере, а снимок не должен лечь поверх ответа, подтверждённого во время чтения.
-    // Фон: отказы сервера уже обработаны в refresh (401 — вход, сбой — отчёт); без сети работает своя копия.
-    void mockRepository.refresh(id).catch(() => {});
+    if (storage !== 'ready') return;
+    const refresh = () => {
+      // Сверка идёт или уже сделана — второй не нужно.
+      if (done.current === id) return;
+      done.current = id;
+      const again = () => { if (done.current === id) done.current = undefined; };
+      // Сначала очередь, потом чтение, и обе под замком очереди (refresh): чтение после дедлайна закрывает часть на
+      // сервере, а снимок не должен лечь поверх ответа, подтверждённого во время чтения. Отказы сервера уже
+      // обработаны в refresh (401 — вход, сбой — отчёт); не дошло — повтор по событию.
+      void mockRepository.refresh(id).then((reached) => { if (!reached) again(); }, again);
+    };
+    const visible = () => { if (document.visibilityState === 'visible') refresh(); };
+    refresh();
+    window.addEventListener('online', refresh);
+    document.addEventListener('visibilitychange', visible);
+    return () => { window.removeEventListener('online', refresh); document.removeEventListener('visibilitychange', visible); };
   }, [storage, id, online]);
 }
 

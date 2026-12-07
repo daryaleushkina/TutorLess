@@ -331,6 +331,26 @@ describe('X4–X5 — секция', () => {
     await expect.poll(read).toBe(true);
     await expect.element(screen.getByRole('heading', { name: 'Time’s up: Verbal 1' })).toBeVisible();
   });
+  test.each([
+    // Холодный старт без сети: onlineManager считает, что сеть есть, чтение падает, а событие online его не меняет.
+    ['холодный старт без сети — сверка по событию online', () => Promise.reject(new TypeError('offline')), () => window.dispatchEvent(new Event('online'))],
+    ['сервер ответил 502 при открытии — сверка при возврате на вкладку', () => apiError(502, 'bad_gateway'), () => document.dispatchEvent(new Event('visibilitychange'))],
+  ] as const)('%s', async (_name, first, again) => {
+    const attempt = mockAttempt({ scope: 'verbal', parts: [activePart('verbal1'), pendingPart('verbal2')] });
+    const server = mockServer(mockAttempt({ scope: 'verbal', parts: [finishedPart('verbal1', { timedOut: true }), pendingPart('verbal2')] }));
+    const key = `GET /api/mocks/attempts/${ATTEMPT_ID}`;
+    let reads = 0;
+    const { screen, router } = await boot({ path: '/exam', stored: local(attempt), handlers: { ...server.handlers, [key]: (req) => ++reads === 1 ? first() : server.handlers[key]!(req) } });
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await router.navigate({ href: `/exam/mock/${ATTEMPT_ID}` });
+    await expect.element(screen.getByRole('heading', { name: 'Question 1 of 12' })).toBeVisible();
+    await expect.poll(() => reads).toBe(1);
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    again();
+    // Первая сверка не дошла до сервера — значит, не сделана: событие запускает её снова.
+    await expect.poll(() => reads).toBe(2);
+    await expect.element(screen.getByRole('heading', { name: 'Time’s up: Verbal 1' })).toBeVisible();
+  });
   test('продолжение на другом устройстве: время вопроса — от elapsedMs ответа сервера, а не с нуля', async () => {
     // Иначе Mark через секунду перезаписал бы 60 с одной секундой — и честная попытка вышла бы небрежной.
     const withAnswers = (given: Record<number, number>) => activePart('verbal1', { items: items('verbal1', 12, (position) =>

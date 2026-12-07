@@ -198,23 +198,28 @@ export class MockRepository {
    * Без сети — своя копия, а без неё MockOfflineError; чужая или удалённая — undefined.
    */
   async load(id: string, refresh = false): Promise<StoredMock | undefined> {
+    return (await this.read(id, refresh)).stored;
+  }
+
+  /** load и ещё reached: ответ сервера получен (попытка или окончательный отказ) — сверка сделана. */
+  private async read(id: string, refresh: boolean): Promise<{ stored: StoredMock | undefined; reached: boolean }> {
     const { owner, generation } = await this.ready();
     const local = await this.get(id);
-    if (local && !refresh) return local;
+    if (local && !refresh) return { stored: local, reached: false };
     // С неотправленным сверки нет: чтение после дедлайна закрывает часть на сервере, и ответы, данные без сети,
     // пришли бы уже к закрытой части. Очередь доставляет refresh под замком очереди, — не load: его зовёт и сам круг
     // отправки, и ожидание sync() отсюда ждало бы этот же круг вечно.
-    if (local && hasPending(local)) return local;
+    if (local && hasPending(local)) return { stored: local, reached: false };
     let attempt: MockAttempt;
     try { attempt = await this.api.get(id); }
     catch (error) {
-      if (error instanceof ApiError && error.kind === 'network') { if (local) return local; throw new MockOfflineError(); }
-      if (error instanceof ApiError && PERMANENT.has(error.status)) return local;
+      if (error instanceof ApiError && error.kind === 'network') { if (local) return { stored: local, reached: false }; throw new MockOfflineError(); }
+      if (error instanceof ApiError && PERMANENT.has(error.status)) return { stored: local, reached: true };
       if (generation === this.generation) this.handle(error);
-      if (local) return local;
+      if (local) return { stored: local, reached: false };
       throw error;
     }
-    return this.isCurrent(owner, generation) ? await this.save(owner, attempt, this.now()) : local;
+    return { stored: this.isCurrent(owner, generation) ? await this.save(owner, attempt, this.now()) : local, reached: true };
   }
 
   /**
@@ -223,15 +228,17 @@ export class MockRepository {
    * ответа: копия заменила бы подтверждённый ответ старым, и следующее действие перезаписало бы им выбор на сервере.
    * Под замком новый ответ во время чтения ещё в очереди — снимок его не трогает, а отправка идёт после.
    * Изнутри круга не звать: Web Lock не входит повторно, круг ждал бы сам себя.
+   * true — чтение дошло до сервера, сверка сделана. false — нет сети, сбой сервера или очередь не ушла: экран
+   * повторит сверку по событию online и при возврате на вкладку.
    */
-  async refresh(id: string): Promise<StoredMock | undefined> {
+  async refresh(id: string): Promise<boolean> {
     await this.ready();
-    // Без Web Locks очередь не отправляется (как в sync), но чтение допустимо: с неотправленным load его не делает.
-    if (!this.locks) { this.report(new Error('mock sync unavailable: Web Locks missing')); return await this.load(id, true); }
+    // Без Web Locks очередь не отправляется (как в sync), но чтение допустимо: с неотправленным read его не делает.
+    if (!this.locks) { this.report(new Error('mock sync unavailable: Web Locks missing')); return (await this.read(id, true)).reached; }
     let round: Round = 'done';
-    const fresh = await this.locks.request(MOCK_SYNC_LOCK, async () => { round = await this.syncOnce(); return await this.load(id, true); });
+    const reached = await this.locks.request(MOCK_SYNC_LOCK, async () => { round = await this.syncOnce(); return (await this.read(id, true)).reached; });
     this.planRetry(round);
-    return fresh;
+    return reached;
   }
 
   /** required — действие человека: несохранённое — ошибка на экране; служебная запись (позиция) — молча. */

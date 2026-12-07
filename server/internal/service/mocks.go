@@ -257,13 +257,11 @@ func (s *Service) StartMockAttempt(ctx context.Context, req *api.MockStart, para
 		}
 		row, err := q.CreateMockAttempt(tctx, db.CreateMockAttemptParams{UserID: p.user.ID, FormID: form.ID, Scope: string(req.Scope), StartedAt: now})
 		if errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("no active score scale or percentile edition for exam %s", form.ExamID)
+			// Форму закрыли между проверкой и созданием (сняли задание), или у экзамена нет действующих таблиц балла.
+			return apperr.New(http.StatusNotFound, apperr.NotFound, "mock form is not open", nil)
 		}
 		if err != nil {
 			return fmt.Errorf("create mock attempt: %w", err)
-		}
-		if _, err := q.SnapshotMockForm(tctx, db.SnapshotMockFormParams{AttemptID: row.ID, FormID: form.ID}); err != nil {
-			return fmt.Errorf("snapshot mock form: %w", err)
 		}
 		for i, part := range parts {
 			var stage *string

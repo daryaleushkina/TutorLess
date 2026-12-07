@@ -287,7 +287,8 @@ func importMockForm(ctx context.Context, log *slog.Logger, cfg config.Config, ar
 	}
 	// Ни набор разработки, ни его выдуманная форма (ключи — в публичном репозитории) в бой не попадают.
 	shared := append(questionset.SharedIDs(form.Set, dev), questionset.SharedIDs(form.Set, devForm.Set)...)
-	if form.Layout.Form == devForm.Layout.Form {
+	// Место формы разработки в списке — тоже её: настоящая форма на нём не встала бы рядом с ней на стенде.
+	if form.Layout.Form == devForm.Layout.Form || form.Layout.Order == devForm.Layout.Order {
 		shared = append(shared, form.Layout.Form)
 	}
 	if len(shared) > 0 {

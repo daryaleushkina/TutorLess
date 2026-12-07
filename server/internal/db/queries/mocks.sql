@@ -33,15 +33,28 @@ LIMIT 50;
 -- name: LockOpenMockAttempt :one
 SELECT * FROM mock_attempts WHERE user_id = $1 AND finished_at IS NULL FOR UPDATE;
 
--- Новая попытка считается по действующим таблицам экзамена формы; попытка помнит их версии.
+-- Новая попытка одним запросом: форма ещё открыта (проверена, все её задания проверены), попытка помнит действующие
+-- таблицы экзамена и тему эссе, а раскладка формы копируется в попытку (mock_attempt_items). Всё — из одного снимка
+-- базы: снятие задания или повторный импорт между проверкой и копией не дадут попытке тему одной версии формы и
+-- раскладку другой. Нет строки — форма закрыта или нет действующих таблиц.
 -- name: CreateMockAttempt :one
-INSERT INTO mock_attempts (user_id, form_id, scope, scale, percentile_edition, essay_claim, essay_instructions, started_at)
-SELECT sqlc.arg(user_id), f.id, sqlc.arg(scope), s.id, e.id, f.essay_claim, f.essay_instructions, sqlc.arg(started_at)
-FROM mock_forms f
-JOIN score_scales s ON s.exam_id = f.exam_id AND s.active
-JOIN score_percentile_editions e ON e.exam_id = f.exam_id AND e.active
-WHERE f.id = sqlc.arg(form_id)
-RETURNING *;
+WITH form AS (
+  SELECT f.* FROM mock_forms f
+  WHERE f.id = sqlc.arg(form_id) AND f.status = 'approved'
+    AND NOT EXISTS (SELECT 1 FROM mock_form_items i JOIN questions q ON q.id = i.question_id WHERE i.form_id = f.id AND q.status <> 'approved')
+), attempt AS (
+  INSERT INTO mock_attempts (user_id, form_id, scope, scale, percentile_edition, essay_claim, essay_instructions, started_at)
+  SELECT sqlc.arg(user_id), f.id, sqlc.arg(scope), s.id, e.id, f.essay_claim, f.essay_instructions, sqlc.arg(started_at)
+  FROM form f
+  JOIN score_scales s ON s.exam_id = f.exam_id AND s.active
+  JOIN score_percentile_editions e ON e.exam_id = f.exam_id AND e.active
+  RETURNING *
+), layout AS (
+  INSERT INTO mock_attempt_items (attempt_id, measure, stage, position, question_id)
+  SELECT a.id, i.measure, i.stage, i.position, i.question_id
+  FROM attempt a JOIN mock_form_items i ON i.form_id = a.form_id
+)
+SELECT * FROM attempt;
 
 -- name: CreateMockPart :exec
 INSERT INTO mock_parts (attempt_id, part, position, stage, time_limit_seconds) VALUES ($1, $2, $3, $4, $5);
@@ -65,12 +78,6 @@ SELECT * FROM mock_parts WHERE attempt_id = $1 ORDER BY position;
 -- name: StartMockPart :execrows
 UPDATE mock_parts SET started_at = sqlc.arg(started_at), deadline = sqlc.arg(deadline)
 WHERE attempt_id = sqlc.arg(attempt_id) AND part = sqlc.arg(part) AND started_at IS NULL;
-
--- Раскладка формы на момент создания попытки — вся, с вариантами второй секции.
--- name: SnapshotMockForm :execrows
-INSERT INTO mock_attempt_items (attempt_id, measure, stage, position, question_id)
-SELECT sqlc.arg(attempt_id), i.measure, i.stage, i.position, i.question_id
-FROM mock_form_items i WHERE i.form_id = sqlc.arg(form_id);
 
 -- Вопросы секции на её старте — из раскладки, запомненной попыткой.
 -- name: CreateMockAnswers :execrows

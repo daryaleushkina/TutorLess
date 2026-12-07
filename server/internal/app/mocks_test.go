@@ -619,3 +619,54 @@ func TestMockFormWithRetiredQuestionIsClosed(t *testing.T) {
 		t.Fatalf("old attempt result: %d %s", r.status, r.raw)
 	}
 }
+
+// realForm — копия формы разработки с новыми id и местом 0, как у настоящей «Practice Test 1».
+func realForm(dev mockform.Form) mockform.Form {
+	f := dev
+	newID := func(id uuid.UUID) uuid.UUID { return uuid.NewSHA1(uuid.NameSpaceOID, []byte("real-"+id.String())) }
+	f.Set.Questions = slices.Clone(dev.Set.Questions)
+	for i := range f.Set.Questions {
+		q := &f.Set.Questions[i]
+		q.ID = newID(q.ID)
+		if q.PassageID != "" {
+			q.PassageID = "real-" + q.PassageID
+		}
+		if q.FigureID != "" {
+			q.FigureID = "real-" + q.FigureID
+		}
+	}
+	f.Set.Passages = slices.Clone(dev.Set.Passages)
+	for i := range f.Set.Passages {
+		f.Set.Passages[i].ID = "real-" + f.Set.Passages[i].ID
+	}
+	f.Set.Figures = slices.Clone(dev.Set.Figures)
+	for i := range f.Set.Figures {
+		f.Set.Figures[i].ID = "real-" + f.Set.Figures[i].ID
+	}
+	remap := func(ids []uuid.UUID) []uuid.UUID {
+		out := make([]uuid.UUID, len(ids))
+		for i, id := range ids {
+			out[i] = newID(id)
+		}
+		return out
+	}
+	for _, m := range []*mockform.Measure{&f.Layout.Verbal, &f.Layout.Quant} {
+		m.S1, m.Easy, m.Medium, m.Hard = remap(m.S1), remap(m.Easy), remap(m.Medium), remap(m.Hard)
+	}
+	f.Layout.Form, f.Layout.Order = "gre-1", 0
+	return f
+}
+
+// Настоящая форма с местом 0 встаёт рядом с формой разработки: у той место вне настоящего ряда.
+func TestMockRealFormNextToTheDevForm(t *testing.T) {
+	t.Parallel()
+	e, _, dev := newMockEnv(t)
+	if _, err := mockform.Apply(context.Background(), e.pool, realForm(dev), "approved"); err != nil {
+		t.Fatalf("real form next to the dev form: %v", err)
+	}
+	token, _ := e.devSignIn(t, "two-forms", "")
+	forms := e.mockCall(t, token, "GET", "/api/mocks?exam=gre", nil).body["forms"].([]any)
+	if len(forms) != 2 || forms[0].(map[string]any)["id"] != "gre-1" {
+		t.Fatalf("forms = %v", forms)
+	}
+}

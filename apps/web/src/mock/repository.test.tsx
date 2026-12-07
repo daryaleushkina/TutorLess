@@ -164,26 +164,39 @@ describe('попытка', () => {
       during = m.repo.sync();
       return mockAttempt({ parts: [activePart('verbal1'), pendingPart('verbal2')], scope: 'verbal' });
     });
-    const refreshed = await m.repo.refresh(ATTEMPT_ID);
+    expect(await m.repo.refresh(ATTEMPT_ID)).toBe(true);
     expect(m.api.answers.mock.invocationCallOrder[0]!).toBeLessThan(m.api.get.mock.invocationCallOrder[0]!);
     expect(m.api.answers).toHaveBeenCalledOnce();
-    expect(refreshed?.answers['verbal1/1']).toMatchObject({ optionIds: ['B'] });
-    expect(refreshed?.unsent).toEqual(['verbal1/1']);
     await during;
     expect(m.api.answers).toHaveBeenLastCalledWith(ATTEMPT_ID, 'verbal1', [expect.objectContaining({ position: 1 })]);
-    expect((await m.repo.get(ATTEMPT_ID))!.unsent).toEqual([]);
+    // Снимок без ответа лёг в копию, пока ответ был в очереди, — и не стёр его.
+    const stored = (await m.repo.get(ATTEMPT_ID))!;
+    expect(stored.answers['verbal1/1']).toMatchObject({ optionIds: ['B'] });
+    expect(stored.unsent).toEqual([]);
   });
   test('сверка без Web Locks: очередь не уходит, отчёт; без очереди чтение есть', async () => {
     const n = make(undefined, null); await n.repo.signedIn('a');
     const owner = (await n.store.currentOwner())!;
     await n.store.upsert(owner, ATTEMPT_ID, () => storedMock(mockAttempt({ parts: [activePart('verbal1'), pendingPart('verbal2')], scope: 'verbal' }), Date.now()));
-    await n.repo.refresh(ATTEMPT_ID);
+    expect(await n.repo.refresh(ATTEMPT_ID)).toBe(true);
     expect(n.api.get).toHaveBeenCalledOnce();
     expect(n.report).toHaveBeenCalledWith(expect.objectContaining({ message: 'mock sync unavailable: Web Locks missing' }));
     await n.repo.answer(ATTEMPT_ID, 'verbal1', answer(0));
-    expect((await n.repo.refresh(ATTEMPT_ID))?.unsent).toEqual(['verbal1/0']);
+    expect(await n.repo.refresh(ATTEMPT_ID)).toBe(false);
+    expect((await n.repo.get(ATTEMPT_ID))!.unsent).toEqual(['verbal1/0']);
     expect(n.api.answers).not.toHaveBeenCalled();
     expect(n.api.get).toHaveBeenCalledOnce();
+  });
+  test('сверка сделана, только если чтение дошло до сервера: ответ и окончательный отказ — да; сеть и 5xx — нет', async () => {
+    const m = await seeded();
+    m.api.get.mockRejectedValueOnce(fail(0, 'network'));
+    expect(await m.repo.refresh(ATTEMPT_ID)).toBe(false);
+    m.api.get.mockRejectedValueOnce(fail(502));
+    expect(await m.repo.refresh(ATTEMPT_ID)).toBe(false);
+    m.api.get.mockRejectedValueOnce(fail(404));
+    expect(await m.repo.refresh(ATTEMPT_ID)).toBe(true);
+    expect(await m.repo.refresh(ATTEMPT_ID)).toBe(true);
+    expect(m.api.get).toHaveBeenCalledTimes(4);
   });
   test('время на вопросе при уходе: ответ получает всё время и снова в очереди, answeredAt тот же', async () => {
     // Ответил быстро, подумал и нажал Next: иначе сервер получит слишком короткое время, а медиана меньше 15 с
