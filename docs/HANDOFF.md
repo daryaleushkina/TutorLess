@@ -474,12 +474,20 @@ sh ../scripts/hooks/gate                          # всё, что провер�
   `g line polyline polygon path circle ellipse rect text tspan` (фигуры пустые, в `text` — только `tspan`,
   вложенность до 16), атрибуты — геометрия одним числом, `points`, `d`, `transform` (только `translate` и
   `rotate`), `text-anchor`, `dominant-baseline`, `class` из списка FORMAT.md; `style`, `fill`, `stroke`, ссылки,
-  `on*`, комментарии, `DOCTYPE` и числовые ссылки на символы — отказ. Полный список — описание `TheoryBlock.svg` в
-  договоре; клиент рисует схему из разобранного дерева, цвета — классами из темы.
+  `on*`, комментарии, `DOCTYPE`, CDATA и числовые ссылки на символы — отказ. Значения разбираются по токенам
+  (`svgvalues.go`), а не набором символов: число — без экспоненты, по модулю до 10000 и не длиннее 16 знаков (огромное
+  число роняло вёрстку Apple), числа — через пробелы и не больше одной запятой, у команды пути — группы ровно из своего
+  числа аргументов, флаги дуги — 0 или 1. Полный список — описание `TheoryBlock.svg` в договоре; клиент рисует схему
+  из разобранного дерева, цвета — классами из темы.
+
+  `TheoryBlock.kind` — открытая строка (как `TrainingPreset.kind`): новый вид блока появится без обновления
+  приложений, незнакомый клиент пропускает, а статья остаётся. Сервер пишет только известные виды (`Validate`);
+  новый вид — сначала клиенты, которые его рисуют, потом контент.
 
   Импорт: `greprep import-theory --file <файл>.json|- [--status draft|approved [--confirm-reviewed]]` — по образцу
   `import-questions`: тема каждой статьи должна быть в базе (сначала пакет заданий с её темами), мини-проверки —
-  подходить к экзамену и разделу темы; одна транзакция, запись по `topic_id`, точный повтор — `changed: 0` и
+  подходить к экзамену и разделу темы, их id — не совпадать ни с заданием, ни с проверкой статьи другой темы в базе
+  (по id клиент держит ответ на проверку; жалобы на мини-проверку не бывает — это не задание); одна транзакция, запись по `topic_id`, точный повтор — `changed: 0` и
   прежний `updated_at`. `draft` (по умолчанию) видимое не меняет: новая статья — черновиком, черновик обновляется,
   изменённая одобренная или снятая — отказ всего файла. `approved` поднимает черновики и обновляет содержимое;
   снятая остаётся снятой. С `APP_ENV=production` одобренный импорт — только с `--confirm-reviewed`. В журнале —
@@ -492,14 +500,25 @@ sh ../scripts/hooks/gate                          # всё, что провер�
   ssh <сервер> 'set -a; . /etc/tutorless/prod.env; set +a; /opt/tutorless/prod/current/greprep import-theory --status approved --confirm-reviewed --file -' < theory-01.json
   ```
 
+  Снять статью с показа команды пока нет — тем же ssh и окружением среды, SQL через `psql "$DATABASE_URL"`. Снятая
+  отвечает 404, ссылки на неё (`hasTheory`) пропадают сразу, в том числе в начатых сессиях; импорт её не возвращает
+  (вернуть — тот же `UPDATE` со `status = 'approved'`):
+
+  ```bash
+  ssh <сервер> 'set -a; . /etc/tutorless/prod.env; set +a; psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v topic=<тема>' <<'SQL'
+  UPDATE theory_articles SET status = 'retired', updated_at = now() WHERE topic_id = :'topic';
+  SQL
+  ```
+
   `GET /api/theory/{topicId}` — права тренировок (`trainee`, до чтения статьи); нет темы, нет статьи, черновик или
   снятая — `404 not_found`. Ответ — `TheoryArticle`: название и раздел темы, минуты, разделы с плоскими
   `TheoryBlock` (`kind` и поля своего вида). Мини-проверка — `Question` тем же `apiQuestion`, что задание
   тренировки (тема статьи, `easy`, `hasTheory: true`); типы — только из `X-Training-Capabilities`. Ссылки на теорию:
-  `hasTheory` у `Question` и `TopicToReview` — `EXISTS` по `theory_articles` внутри `ListTrainingItems`, без
-  отдельного запроса. В тестах, на стенде e2e и в `internal/theory/testdata/theory.json` — две свои маленькие
-  статьи (`contrast-signals` с таблицей, `geometry` со схемой и проверками сравнения и числа), не из контента; у
-  `cause-effect` статьи нет. Настоящий `theory-01.json` (26 статей) проходит импорт за 0,15 с, ответ — до 48 КБ.
+  `hasTheory` и минуты статьи `theoryMinutes` у `Question` и `TopicToReview` (решение Даши 07.12.2026: строка
+  «Тема: … · теория N мин» без загрузки статьи) — подзапрос по первичному ключу `theory_articles` внутри
+  `ListTrainingItems`, без отдельного запроса. В тестах, на стенде e2e и в `internal/theory/testdata/theory.json`
+  (встроен как `theory.Sample`; его же читают тесты Apple и Android) — две свои маленькие статьи (`contrast-signals`
+  с таблицей, `geometry` со схемой и проверками сравнения и числа), не из контента; у `cause-effect` статьи нет. Настоящий `theory-01.json` (26 статей) проходит импорт за 0,15 с, ответ — до 48 КБ.
 - **Тесты:** интеграционные поднимают тот же сервер, что в бою (`app.Handler`), против настоящего
   Postgres; у каждого теста своя база. Нет `TEST_DATABASE_URL` — тест падает, а не пропускается.
   Набор для разработки — `e.seed(t)` (`internal/app/trainings_test.go`), слова с карточками — `e.seedWords(t)`
