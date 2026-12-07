@@ -1,5 +1,6 @@
 import CoreText
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import GrePrep
@@ -262,6 +263,27 @@ struct MathTextTests {
         // Хвост курсивной «f» уходит под базовую линию, но не ниже строки шрифта.
         let f = layouter.layout(.leaf("id", "f"))
         #expect(f.inkDescent > 0 && f.inkDescent < f.descent, "f: ink below \(f.inkDescent / 32) em")
+    }
+
+    @MainActor @Test func deepFormulaLeavesNoEmptyBandAboveItsLine() throws {
+        // Дробь и перенесённая группа в скобках уходят под базовую линию. Опущенная через baselineOffset картинка
+        // оставляла над строкой всю свою высоту: в ячейке QC над группой стояла пустая полоса на её глубину (#62). Над
+        // краской формулы — не больше пары точек, и ничего не рисуется над рамкой текста: строка держит верх формулы.
+        // Оба шрифта — Onest текста и Source Serif величин QC: знак резерва под линией по-разному склеивается с ними.
+        Fonts.register()
+        let pad: CGFloat = 10
+        for source in ["\\(\\frac{1}{2}\\)", "\\(\\left(1+\\frac{1}{2}+\\frac{1}{3}+\\frac{1}{4}\\right)^2\\)"] {
+            for serif in [false, true] {
+                let view = MathAwareText(text: source, role: \.opt, serif: serif).foregroundStyle(Color.black)
+                    .gpDesignTokens().fixedSize().padding(pad)
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = 2
+                let image = try #require(renderer.cgImage)
+                let ink = Ink(MathPicture(image: image, scale: 2, descent: 0))
+                let top = CGFloat(try #require(ink.rows(0..<ink.width).first)) / 2 - pad
+                #expect(top >= 0 && top <= 3, "\(source), serif \(serif): ink starts \(top) pt below the text top")
+            }
+        }
     }
 
     @Test func pictureIsCutToTheInkAndKeepsTheBaseline() throws {

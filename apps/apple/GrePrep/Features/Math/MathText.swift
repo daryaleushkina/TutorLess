@@ -13,6 +13,44 @@ private let wholeUpTo = 16
 // и запятая после формулы уезжала бы в начало следующей строки.
 private let joiner = "\u{2060}"
 
+// Формула, уходящая под базовую линию (дробь, корень, растянутые скобки), в Text — это верх картинки на линии и низ,
+// который дорисовывает MathTailRenderer. Картинку целиком опустить через baselineOffset нельзя: SwiftUI оставляет над
+// строкой всю её высоту и добавляет сдвиг снизу — над дробью и над перенесённой группой в скобках вырастала пустая
+// полоса на глубину формулы. Своей базовой линии у картинки в Text нет (UIImage.withBaselineOffset и
+// NSImage.alignmentRect он не читает, NSTextAttachment не рисует), проверено 07.12.2026 на iOS 27 и macOS 27.
+// Место под линией держит U+200C со сдвигом вниз, своим шрифтом в 1 pt: нулевой ширины, перенос рядом с картинкой не
+// меняет (U+2060 склеил бы её со следующей частью формулы), снизу резервирует глубину формулы без глубины шрифта
+// текста. U+034F, U+2060 и U+200B сразу за картинкой SwiftUI склеивает с ней, и строка теряет высоту верха картинки:
+// формула лезла на строку выше (в Source Serif и Onest; проверено 07.12.2026, тест deepFormula…).
+private let reserveBelow = "\u{200C}"
+
+/// Низ формулы под базовой линией: картинка и масштаб её пикселей. Рисуется под раном верха.
+private struct MathTail: TextAttribute {
+    let image: CGImage
+    let scale: CGFloat
+}
+
+/// Рисует текст как есть и под верхом каждой глубокой формулы — её низ, цветом текста.
+private struct MathTailRenderer: TextRenderer {
+    func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
+        for line in layout {
+            for run in line {
+                ctx.draw(run)
+                guard let tail = run[MathTail.self] else { continue }
+                // Шаблон без своего цвета, как и верх в Text: цвет — стиль переднего плана окружения, как у текста.
+                var image = ctx.resolve(Image(decorative: tail.image, scale: tail.scale).renderingMode(.template))
+                image.shading = .foreground
+                let bounds = run.typographicBounds
+                ctx.draw(
+                    image,
+                    in: CGRect(
+                        x: bounds.rect.minX, y: bounds.origin.y, width: CGFloat(tail.image.width) / tail.scale,
+                        height: CGFloat(tail.image.height) / tail.scale))
+            }
+        }
+    }
+}
+
 private let breakable = mathBinary.union([","])
 
 enum MathPieces {
@@ -283,7 +321,8 @@ private struct MathTextBody: View {
             // Ширина меряется и у запасного текста: иначе формула, не собранная в переходе, так и осталась бы TeX.
             Group {
                 if let built = build() {
-                    built.text.accessibilityLabel(Text(verbatim: built.spoken)).modifier(GPTextModifier(style))
+                    built.text.accessibilityLabel(Text(verbatim: built.spoken)).textRenderer(MathTailRenderer())
+                        .modifier(GPTextModifier(style))
                 } else {
                     plain
                 }
@@ -369,9 +408,19 @@ private struct MathTextBody: View {
                     interpolation.appendInterpolation(Text(verbatim: joiner))
                 }
                 for picture in pictures {
-                    interpolation.appendInterpolation(
-                        Text(Image(decorative: picture.image, scale: picture.scale).renderingMode(.template))
-                            .baselineOffset(-picture.descent))
+                    if let halves = picture.halves {
+                        interpolation.appendInterpolation(
+                            Text(Image(decorative: halves.top, scale: picture.scale).renderingMode(.template))
+                                .customAttribute(MathTail(image: halves.below, scale: picture.scale)))
+                        interpolation.appendInterpolation(
+                            Text(verbatim: reserveBelow).font(.system(size: 1))
+                                .baselineOffset(-CGFloat(halves.below.height) / picture.scale))
+                    } else {
+                        // Над линией целиком (или почти): сдвиг вверх места сверху лишнего не оставляет.
+                        interpolation.appendInterpolation(
+                            Text(Image(decorative: picture.image, scale: picture.scale).renderingMode(.template))
+                                .baselineOffset(-picture.descent))
+                    }
                 }
                 if index + 1 < items.count, glued(items[index + 1], before: false) {
                     interpolation.appendInterpolation(Text(verbatim: joiner))

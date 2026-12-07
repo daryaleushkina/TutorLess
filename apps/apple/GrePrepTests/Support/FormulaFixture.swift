@@ -18,6 +18,16 @@ extension TrainingFixture {
         return q
     }
 
+    /// Длинная группа в растянутых скобках в узкой ячейке величины QC (#62): переносится внутри скобок и не мельчает;
+    /// рядом — корень с показателем под чертой (#61). Та же фикстура, что formulaLongGroup в снимках Android.
+    static var formulaLongGroup: Question {
+        var q = formulaComparison
+        q.id = "00000000-0000-4000-8000-0000000000f4"
+        q.quantityA = "\\(\\left(1+\\frac{1}{2}+\\frac{1}{3}+\\frac{1}{4}\\right)^2\\)"
+        q.quantityB = "\\(\\sqrt{x^2-4}\\)"
+        return q
+    }
+
     static var formulaChoice: Question {
         var q = sample(.multipleChoice)
         q.id = "00000000-0000-4000-8000-0000000000f2"

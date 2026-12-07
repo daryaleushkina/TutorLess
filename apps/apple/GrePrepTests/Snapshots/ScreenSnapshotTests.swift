@@ -367,6 +367,13 @@ struct ScreenSnapshotTests {
         await assertSession(choice, name: "training-formula-choice")
     }
 
+    @Test("формулы Quant: длинная группа в скобках переносится в ячейке сравнения")
+    func trainingFormulaLongGroup() async throws {
+        // #62: группа шире ячейки QC — строки внутри скобок по центру, кегль не уменьшен (решение Даши 07.12.2026).
+        let model = try await sessionModel(TrainingFixture.formulaLongGroup)
+        await assertSession(model, name: "training-formula-qc-long")
+    }
+
     @Test("разбор: неверно, раскрыт, EN, верно, «Не знаю»")
     func trainingExplanation() async throws {
         let q = TrainingFixture.sample(.textCompletion)
