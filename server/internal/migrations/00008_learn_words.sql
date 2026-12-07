@@ -3,7 +3,8 @@
 
 -- +goose Up
 -- Слово у человека. Строка появляется по кнопке «Учить» (queued_at) или когда слово впервые попало в занятие
--- (introduced_at); state = 'new' — расписания ещё нет. После первой оценки — память FSRS: стабильность (дни),
+-- (introduced_at); state = 'new' — расписания ещё нет. known_at — «Уже знаю» на знакомстве (решение Даши 07.12.2026):
+-- слово убрано из изучения без проверки, «Учить» его возвращает. После первой оценки — память FSRS: стабильность (дни),
 -- сложность 1–10, срок, счётчики. exam_id — экзамен слова, для индексов «на сегодня» без соединения со словарём.
 CREATE TABLE user_words (
   user_id        uuid             NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -18,7 +19,10 @@ CREATE TABLE user_words (
   last_review_at timestamptz,
   queued_at      timestamptz,
   introduced_at  timestamptz,
+  known_at       timestamptz,
   PRIMARY KEY (user_id, word_id),
+  -- «Уже знаю» — только у нового слова и не в очереди: «Учить» снимает отметку, отметка снимает очередь.
+  CHECK (known_at IS NULL OR (state = 'new' AND queued_at IS NULL)),
   -- У нового слова памяти нет, у оценённого она полная: половинчатое состояние FSRS не прочитает.
   CHECK (
     (state = 'new' AND stability IS NULL AND difficulty IS NULL AND due_at IS NULL AND last_review_at IS NULL AND reps = 0 AND lapses = 0)
@@ -59,7 +63,17 @@ CREATE TABLE word_session_answers (
   CHECK (NOT (correct AND almost))
 );
 
+-- Отметки «Уже знаю» занятия: другое устройство, продолжившее занятие, пропускает шаги этих слов, а итог пишет
+-- «уже знали». Отметка у человека (user_words.known_at) ставится в той же транзакции.
+CREATE TABLE word_session_known (
+  session_id uuid        NOT NULL REFERENCES word_sessions (id) ON DELETE CASCADE,
+  word_id    uuid        NOT NULL REFERENCES words (id),
+  marked_at  timestamptz NOT NULL,
+  PRIMARY KEY (session_id, word_id)
+);
+
 -- +goose Down
+DROP TABLE word_session_known;
 DROP TABLE word_session_answers;
 DROP TABLE word_sessions;
 DROP TABLE user_words;

@@ -10510,9 +10510,13 @@ func (s *Word) encodeFields(e *jx.Encoder) {
 		e.FieldStart("inStudy")
 		e.Bool(s.InStudy)
 	}
+	{
+		e.FieldStart("known")
+		e.Bool(s.Known)
+	}
 }
 
-var jsonFieldsNameOfWord = [9]string{
+var jsonFieldsNameOfWord = [10]string{
 	0: "id",
 	1: "lemma",
 	2: "partOfSpeech",
@@ -10522,6 +10526,7 @@ var jsonFieldsNameOfWord = [9]string{
 	6: "synonyms",
 	7: "antonyms",
 	8: "inStudy",
+	9: "known",
 }
 
 // Decode decodes Word from json.
@@ -10657,6 +10662,18 @@ func (s *Word) Decode(d *jx.Decoder) error {
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"inStudy\"")
 			}
+		case "known":
+			requiredBitSet[1] |= 1 << 1
+			if err := func() error {
+				v, err := d.Bool()
+				s.Known = bool(v)
+				if err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"known\"")
+			}
 		default:
 			return errors.Errorf("unexpected field %q", k)
 		}
@@ -10668,7 +10685,7 @@ func (s *Word) Decode(d *jx.Decoder) error {
 	var failures []validate.FieldError
 	for i, mask := range [2]uint8{
 		0b11100011,
-		0b00000001,
+		0b00000011,
 	} {
 		if result := (requiredBitSet[i] & mask) ^ mask; result != 0 {
 			// Mask only required fields and check equality to mask using XOR.
@@ -10896,10 +10913,21 @@ func (s *WordAnswerBatch) encodeFields(e *jx.Encoder) {
 		}
 		e.ArrEnd()
 	}
+	{
+		if s.Known != nil {
+			e.FieldStart("known")
+			e.ArrStart()
+			for _, elem := range s.Known {
+				elem.Encode(e)
+			}
+			e.ArrEnd()
+		}
+	}
 }
 
-var jsonFieldsNameOfWordAnswerBatch = [1]string{
+var jsonFieldsNameOfWordAnswerBatch = [2]string{
 	0: "answers",
+	1: "known",
 }
 
 // Decode decodes WordAnswerBatch from json.
@@ -10928,6 +10956,23 @@ func (s *WordAnswerBatch) Decode(d *jx.Decoder) error {
 				return nil
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"answers\"")
+			}
+		case "known":
+			if err := func() error {
+				s.Known = make([]WordKnownMark, 0)
+				if err := d.Arr(func(d *jx.Decoder) error {
+					var elem WordKnownMark
+					if err := elem.Decode(d); err != nil {
+						return err
+					}
+					s.Known = append(s.Known, elem)
+					return nil
+				}); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"known\"")
 			}
 		default:
 			return errors.Errorf("unexpected field %q", k)
@@ -11432,6 +11477,119 @@ func (s *WordCard) UnmarshalJSON(data []byte) error {
 }
 
 // Encode implements json.Marshaler.
+func (s *WordKnownMark) Encode(e *jx.Encoder) {
+	e.ObjStart()
+	s.encodeFields(e)
+	e.ObjEnd()
+}
+
+// encodeFields encodes fields.
+func (s *WordKnownMark) encodeFields(e *jx.Encoder) {
+	{
+		e.FieldStart("wordId")
+		json.EncodeUUID(e, s.WordId)
+	}
+	{
+		e.FieldStart("markedAt")
+		json.EncodeDateTime(e, s.MarkedAt)
+	}
+}
+
+var jsonFieldsNameOfWordKnownMark = [2]string{
+	0: "wordId",
+	1: "markedAt",
+}
+
+// Decode decodes WordKnownMark from json.
+func (s *WordKnownMark) Decode(d *jx.Decoder) error {
+	if s == nil {
+		return errors.New("invalid: unable to decode WordKnownMark to nil")
+	}
+	var requiredBitSet [1]uint8
+
+	if err := d.ObjBytes(func(d *jx.Decoder, k []byte) error {
+		switch string(k) {
+		case "wordId":
+			requiredBitSet[0] |= 1 << 0
+			if err := func() error {
+				v, err := json.DecodeUUID(d)
+				s.WordId = v
+				if err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"wordId\"")
+			}
+		case "markedAt":
+			requiredBitSet[0] |= 1 << 1
+			if err := func() error {
+				v, err := json.DecodeDateTime(d)
+				s.MarkedAt = v
+				if err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"markedAt\"")
+			}
+		default:
+			return errors.Errorf("unexpected field %q", k)
+		}
+		return nil
+	}); err != nil {
+		return errors.Wrap(err, "decode WordKnownMark")
+	}
+	// Validate required fields.
+	var failures []validate.FieldError
+	for i, mask := range [1]uint8{
+		0b00000011,
+	} {
+		if result := (requiredBitSet[i] & mask) ^ mask; result != 0 {
+			// Mask only required fields and check equality to mask using XOR.
+			//
+			// If XOR result is not zero, result is not equal to expected, so some fields are missed.
+			// Bits of fields which would be set are actually bits of missed fields.
+			missed := bits.OnesCount8(result)
+			for bitN := 0; bitN < missed; bitN++ {
+				bitIdx := bits.TrailingZeros8(result)
+				fieldIdx := i*8 + bitIdx
+				var name string
+				if fieldIdx < len(jsonFieldsNameOfWordKnownMark) {
+					name = jsonFieldsNameOfWordKnownMark[fieldIdx]
+				} else {
+					name = strconv.Itoa(fieldIdx)
+				}
+				failures = append(failures, validate.FieldError{
+					Name:  name,
+					Error: validate.ErrFieldRequired,
+				})
+				// Reset bit.
+				result &^= 1 << bitIdx
+			}
+		}
+	}
+	if len(failures) > 0 {
+		return &validate.Error{Fields: failures}
+	}
+
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s *WordKnownMark) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *WordKnownMark) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
+// Encode implements json.Marshaler.
 func (s *WordList) Encode(e *jx.Encoder) {
 	e.ObjStart()
 	s.encodeFields(e)
@@ -11851,6 +12009,8 @@ func (s *WordResultResult) Decode(d *jx.Decoder) error {
 		*s = WordResultResultAgain
 	case WordResultResultUnfinished:
 		*s = WordResultResultUnfinished
+	case WordResultResultKnown:
+		*s = WordResultResultKnown
 	default:
 		*s = WordResultResult(v)
 	}
@@ -12086,9 +12246,17 @@ func (s *WordSession) encodeFields(e *jx.Encoder) {
 		}
 		e.ArrEnd()
 	}
+	{
+		e.FieldStart("known")
+		e.ArrStart()
+		for _, elem := range s.Known {
+			elem.Encode(e)
+		}
+		e.ArrEnd()
+	}
 }
 
-var jsonFieldsNameOfWordSession = [7]string{
+var jsonFieldsNameOfWordSession = [8]string{
 	0: "id",
 	1: "exam",
 	2: "startedAt",
@@ -12096,6 +12264,7 @@ var jsonFieldsNameOfWordSession = [7]string{
 	4: "words",
 	5: "steps",
 	6: "answers",
+	7: "known",
 }
 
 // Decode decodes WordSession from json.
@@ -12205,6 +12374,24 @@ func (s *WordSession) Decode(d *jx.Decoder) error {
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"answers\"")
 			}
+		case "known":
+			requiredBitSet[0] |= 1 << 7
+			if err := func() error {
+				s.Known = make([]WordKnownMark, 0)
+				if err := d.Arr(func(d *jx.Decoder) error {
+					var elem WordKnownMark
+					if err := elem.Decode(d); err != nil {
+						return err
+					}
+					s.Known = append(s.Known, elem)
+					return nil
+				}); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"known\"")
+			}
 		default:
 			return errors.Errorf("unexpected field %q", k)
 		}
@@ -12215,7 +12402,7 @@ func (s *WordSession) Decode(d *jx.Decoder) error {
 	// Validate required fields.
 	var failures []validate.FieldError
 	for i, mask := range [1]uint8{
-		0b01110111,
+		0b11110111,
 	} {
 		if result := (requiredBitSet[i] & mask) ^ mask; result != 0 {
 			// Mask only required fields and check equality to mask using XOR.

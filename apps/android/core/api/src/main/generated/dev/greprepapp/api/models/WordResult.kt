@@ -34,7 +34,7 @@ import kotlinx.serialization.Contextual
  * @param wordId 
  * @param lemma 
  * @param translation Перевод первого значения
- * @param result learned — все задания слова верны с первой попытки («в копилке»); again — была ошибка, слово вернётся; unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было
+ * @param result learned — все задания слова верны с первой попытки («в копилке»); again — была ошибка, слово вернётся; unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было; known — «Уже знаю» на знакомстве: без оценки, из изучения убрано
  */
 @Serializable
 
@@ -50,22 +50,23 @@ data class WordResult (
     @SerialName(value = "translation")
     val translation: kotlin.String,
 
-    /* learned — все задания слова верны с первой попытки («в копилке»); again — была ошибка, слово вернётся; unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было */
+    /* learned — все задания слова верны с первой попытки («в копилке»); again — была ошибка, слово вернётся; unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было; known — «Уже знаю» на знакомстве: без оценки, из изучения убрано */
     @SerialName(value = "result")
     val result: WordResult.Result
 
 ) {
 
     /**
-     * learned — все задания слова верны с первой попытки («в копилке»); again — была ошибка, слово вернётся; unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было
+     * learned — все задания слова верны с первой попытки («в копилке»); again — была ошибка, слово вернётся; unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было; known — «Уже знаю» на знакомстве: без оценки, из изучения убрано
      *
-     * Values: LEARNED,AGAIN,UNFINISHED
+     * Values: LEARNED,AGAIN,UNFINISHED,KNOWN
      */
     @Serializable
     enum class Result(val value: kotlin.String) {
         @SerialName(value = "learned") LEARNED("learned"),
         @SerialName(value = "again") AGAIN("again"),
-        @SerialName(value = "unfinished") UNFINISHED("unfinished");
+        @SerialName(value = "unfinished") UNFINISHED("unfinished"),
+        @SerialName(value = "known") KNOWN("known");
     }
 
 }

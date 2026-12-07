@@ -169,6 +169,7 @@ type UserWord struct {
 	LastReviewAt *time.Time
 	QueuedAt     *time.Time
 	IntroducedAt *time.Time
+	KnownAt      *time.Time
 }
 
 type Word struct {
@@ -206,4 +207,10 @@ type WordSessionAnswer struct {
 	Almost     bool
 	Hinted     bool
 	AnsweredAt time.Time
+}
+
+type WordSessionKnown struct {
+	SessionID uuid.UUID
+	WordID    uuid.UUID
+	MarkedAt  time.Time
 }

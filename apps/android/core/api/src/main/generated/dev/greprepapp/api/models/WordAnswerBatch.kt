@@ -24,22 +24,28 @@
 package dev.greprepapp.api.models
 
 import dev.greprepapp.api.models.WordAnswer
+import dev.greprepapp.api.models.WordKnownMark
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Contextual
 
 /**
- * 
+ * Хотя бы одна попытка или отметка «Уже знаю»
  *
  * @param answers 
+ * @param known Новые слова занятия, отмеченные «Уже знаю» на знакомстве (W10)
  */
 @Serializable
 
 data class WordAnswerBatch (
 
     @SerialName(value = "answers")
-    val answers: kotlin.collections.List<WordAnswer>
+    val answers: kotlin.collections.List<WordAnswer>,
+
+    /* Новые слова занятия, отмеченные «Уже знаю» на знакомстве (W10) */
+    @SerialName(value = "known")
+    val known: kotlin.collections.List<WordKnownMark>? = null
 
 ) {
 

@@ -696,3 +696,168 @@ func TestLearnWordsSensePartOfSpeech(t *testing.T) {
 	}
 	check("card", objects(t, card.body["senses"]))
 }
+
+// «Уже знаю» (решение Даши 07.12.2026): отметка на новом слове убирает его из изучения сразу, без конца занятия;
+// другое устройство видит её в занятии; «Учить» на карточке возвращает слово первым, а повтор старой отметки из
+// очереди устройства его снова не убирает.
+func TestLearnWordsKnown(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
+	clock := &testClock{t: start}
+	e := newEnvWithClock(t, nil, clock.now)
+	e.seedWords(t)
+	token, user := e.devSignIn(t, "knower", "")
+	session := e.startWords(t, token)
+	id := session["id"].(string)
+	var fresh, familiar []map[string]any
+	for _, w := range objects(t, session["words"]) {
+		if w["isNew"] == true {
+			fresh = append(fresh, w)
+		} else {
+			familiar = append(familiar, w)
+		}
+	}
+	if len(fresh) != 5 || len(familiar) != 0 {
+		t.Fatalf("first session: %d new, %d familiar", len(fresh), len(familiar))
+	}
+	known := fresh[0]["id"].(string)
+	lemma := fresh[0]["lemma"].(string)
+	mark := func(at time.Time) resp {
+		t.Helper()
+		return e.do(t, call{
+			method: "POST", path: "/api/words/sessions/" + id + "/answers", bearer: token,
+			body: map[string]any{"answers": []any{}, "known": []any{map[string]any{"wordId": known, "markedAt": at.UTC().Format(time.RFC3339Nano)}}},
+		})
+	}
+	card := func() map[string]any {
+		t.Helper()
+		r := e.do(t, call{method: "GET", path: "/api/words/" + known + "?exam=gre", bearer: token})
+		if r.status != http.StatusOK {
+			t.Fatalf("card: %d %s", r.status, r.raw)
+		}
+		return r.body
+	}
+	if c := card(); c["known"] != false || c["inStudy"] != true {
+		t.Fatalf("card before: known %v inStudy %v", c["known"], c["inStudy"])
+	}
+	clock.set(start.Add(time.Minute))
+	if r := mark(start.Add(30 * time.Second)); r.status != http.StatusNoContent {
+		t.Fatalf("mark known: %d %s", r.status, r.raw)
+	}
+	// Повтор той же отметки — не ошибка и время отметки не сдвигает.
+	if r := mark(start.Add(50 * time.Second)); r.status != http.StatusNoContent {
+		t.Fatalf("repeat mark: %d %s", r.status, r.raw)
+	}
+	got := e.do(t, call{method: "GET", path: "/api/words/sessions/" + id, bearer: token})
+	marks := objects(t, got.body["known"])
+	if len(marks) != 1 || marks[0]["wordId"] != known {
+		t.Fatalf("session known marks: %v", got.body["known"])
+	}
+	if at, err := time.Parse(time.RFC3339Nano, marks[0]["markedAt"].(string)); err != nil || !at.Equal(start.Add(30*time.Second)) {
+		t.Fatalf("mark time %v (%v), want the first mark", marks[0]["markedAt"], err)
+	}
+	if c := card(); c["known"] != true || c["inStudy"] != false {
+		t.Fatalf("card after mark: known %v inStudy %v", c["known"], c["inStudy"])
+	}
+	if _, fresh, _ := e.wordsToday(t, token); fresh != 29 {
+		t.Fatalf("new available after mark: %d", fresh)
+	}
+	// Слово убрано сразу: следующее занятие (прежнее не закончено) его не берёт.
+	if slices.Contains(lemmas(t, e.startWords(t, token)), lemma) {
+		t.Fatalf("known word %s in the next session", lemma)
+	}
+	// «Учить» возвращает слово первым среди новых; повтор старой отметки из очереди его снова не убирает.
+	clock.set(start.Add(2 * time.Minute))
+	if r := e.do(t, call{method: "POST", path: "/api/words/" + known + "/learn?exam=gre", bearer: token}); r.status != http.StatusNoContent {
+		t.Fatalf("learn: %d %s", r.status, r.raw)
+	}
+	if r := mark(start.Add(30 * time.Second)); r.status != http.StatusNoContent {
+		t.Fatalf("late repeat of the mark: %d %s", r.status, r.raw)
+	}
+	if c := card(); c["known"] != false || c["inStudy"] != true {
+		t.Fatalf("card after learn: known %v inStudy %v", c["known"], c["inStudy"])
+	}
+	if _, _, queued := e.wordsToday(t, token); queued != 1 {
+		t.Fatalf("queued after learn: %d", queued)
+	}
+	// Итог занятия, где отметили: слово «уже знали», без оценки FSRS и не в счёте новых.
+	fin := e.finishWords(t, token, id, start.Add(3*time.Minute))
+	if fin.status != http.StatusOK {
+		t.Fatalf("finish: %d %s", fin.status, fin.raw)
+	}
+	for _, w := range objects(t, fin.body["words"]) {
+		want := "unfinished"
+		if w["wordId"] == known {
+			want = "known"
+		}
+		if w["result"] != want {
+			t.Fatalf("result of %v: %v, want %s", w["lemma"], w["result"], want)
+		}
+	}
+	if num(fin.body["newCount"]) != 0 {
+		t.Fatalf("newCount %v", fin.body["newCount"])
+	}
+	if m := e.memory(t, user, lemma); m.state != "new" || m.reps != 0 {
+		t.Fatalf("known word got a review: %+v", m)
+	}
+	if got := lemmas(t, e.startWords(t, token)); got[0] != lemma {
+		t.Fatalf("returned word is not first: %v", got)
+	}
+}
+
+func TestLearnWordsKnownRejections(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	e := newEnvWithClock(t, nil, func() time.Time { return now })
+	e.seedWords(t)
+	token, user := e.devSignIn(t, "known-rejects", "")
+	// Знакомое слово занятия: срок наступил.
+	e.exec(t, `INSERT INTO user_words (user_id, word_id, exam_id, state, stability, difficulty, due_at, reps, last_review_at)
+		SELECT $1, id, exam_id, 'review', 3, 5, $2::timestamptz, 1, $2::timestamptz - interval '3 days' FROM words WHERE exam_id = 'gre' AND lemma = 'zeal'`, user, now.Add(-time.Hour))
+	session := e.startWords(t, token)
+	id := session["id"].(string)
+	var familiar, fresh string
+	for _, w := range objects(t, session["words"]) {
+		if w["isNew"] == true && fresh == "" {
+			fresh = w["id"].(string)
+		}
+		if w["isNew"] == false {
+			familiar = w["id"].(string)
+		}
+	}
+	at := now.Format(time.RFC3339Nano)
+	send := func(body map[string]any) resp {
+		t.Helper()
+		return e.do(t, call{method: "POST", path: "/api/words/sessions/" + id + "/answers", bearer: token, body: body})
+	}
+	for name, body := range map[string]map[string]any{
+		"empty batch":       {"answers": []any{}},
+		"empty known":       {"answers": []any{}, "known": []any{}},
+		"familiar word":     {"answers": []any{}, "known": []any{map[string]any{"wordId": familiar, "markedAt": at}}},
+		"word not in it":    {"answers": []any{}, "known": []any{map[string]any{"wordId": e.wordID(t, "hubris"), "markedAt": at}}},
+		"unknown field":     {"answers": []any{}, "known": []any{map[string]any{"wordId": fresh, "markedAt": at, "x": 1}}},
+		"with a bad answer": {"answers": []any{wordAnswer(49, 1, "x", now)}, "known": []any{map[string]any{"wordId": fresh, "markedAt": at}}},
+	} {
+		if r := send(body); r.status != http.StatusBadRequest {
+			t.Fatalf("%s: %d %s", name, r.status, r.raw)
+		}
+	}
+	// Отклонённая пачка ничего не записала.
+	if got := e.do(t, call{method: "GET", path: "/api/words/" + fresh + "?exam=gre", bearer: token}); got.body["known"] != false {
+		t.Fatalf("rejected batch marked the word: %v", got.body)
+	}
+	if r := e.finishWords(t, token, id, now); r.status != http.StatusOK {
+		t.Fatalf("finish: %d %s", r.status, r.raw)
+	}
+	if r := send(map[string]any{"answers": []any{}, "known": []any{map[string]any{"wordId": fresh, "markedAt": at}}}); r.status != http.StatusConflict {
+		t.Fatalf("after finish: %d %s", r.status, r.raw)
+	}
+	// Чужое занятие — 404.
+	other, _ := e.devSignIn(t, "known-stranger", "")
+	if r := e.do(t, call{
+		method: "POST", path: "/api/words/sessions/" + id + "/answers", bearer: other,
+		body: map[string]any{"answers": []any{}, "known": []any{map[string]any{"wordId": fresh, "markedAt": at}}},
+	}); r.status != http.StatusNotFound {
+		t.Fatalf("stranger: %d %s", r.status, r.raw)
+	}
+}

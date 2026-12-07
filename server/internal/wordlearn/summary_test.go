@@ -39,14 +39,21 @@ func TestResults(t *testing.T) {
 		// 5: ответов нет — без оценки. Попытка 1 потерялась, первая из дошедших — вторая, она и решает.
 	}
 	answers = append(answers, a(16, 3, Correct, false), a(16, 2, Wrong, false), a(17, 1, Correct, false))
-	got := Results(words, steps, answers)
+	got := Results(words, steps, answers, nil)
 	want := []Result{Learned, Again, Again, Again, Unfinished, Again}
 	for i, id := range ids {
 		if got[id] != want[i] {
 			t.Errorf("word %d: %v, want %v", i, got[id], want[i])
 		}
 	}
-	none := Results(words[:1], steps[:3], nil)
+	// «Уже знаю» главнее ответов: шаги слова могли прийти с другого устройства до отметки.
+	marked := Results(words, steps, answers, map[uuid.UUID]bool{ids[0]: true, ids[1]: true, ids[4]: true})
+	for i, w := range []Result{Known, Known, Again, Again, Known, Again} {
+		if marked[ids[i]] != w {
+			t.Errorf("marked word %d: %v, want %v", i, marked[ids[i]], w)
+		}
+	}
+	none := Results(words[:1], steps[:3], nil, nil)
 	if none[ids[0]] != Unfinished {
 		t.Fatalf("no answers: %v", none)
 	}

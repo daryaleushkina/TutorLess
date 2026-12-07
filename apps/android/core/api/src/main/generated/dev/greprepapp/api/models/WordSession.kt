@@ -26,6 +26,7 @@ package dev.greprepapp.api.models
 import dev.greprepapp.api.models.Exam
 import dev.greprepapp.api.models.WordAnswerResult
 import dev.greprepapp.api.models.WordCard
+import dev.greprepapp.api.models.WordKnownMark
 import dev.greprepapp.api.models.WordStep
 
 import kotlinx.serialization.Serializable
@@ -41,6 +42,7 @@ import kotlinx.serialization.Contextual
  * @param words Слова в порядке занятия
  * @param steps Шаги по порядку; position — индекс в этом массиве
  * @param answers Попытки, дошедшие до сервера, по position, затем attempt; у нового занятия — пусто
+ * @param known Отметки «Уже знаю», дошедшие до сервера, в порядке слов занятия; у нового занятия — пусто
  * @param finishedAt Нет — занятие не закончено
  */
 @Serializable
@@ -67,6 +69,10 @@ data class WordSession (
     /* Попытки, дошедшие до сервера, по position, затем attempt; у нового занятия — пусто */
     @SerialName(value = "answers")
     val answers: kotlin.collections.List<WordAnswerResult>,
+
+    /* Отметки «Уже знаю», дошедшие до сервера, в порядке слов занятия; у нового занятия — пусто */
+    @SerialName(value = "known")
+    val known: kotlin.collections.List<WordKnownMark>,
 
     /* Нет — занятие не закончено */
     @SerialName(value = "finishedAt")

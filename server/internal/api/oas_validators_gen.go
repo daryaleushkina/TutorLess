@@ -5514,8 +5514,8 @@ func (s *WordAnswerBatch) Validate() error {
 			return errors.New("nil is invalid value")
 		}
 		if err := (validate.Array{
-			MinLength:    1,
-			MinLengthSet: true,
+			MinLength:    0,
+			MinLengthSet: false,
 			MaxLength:    100,
 			MaxLengthSet: true,
 		}).ValidateLength(len(s.Answers)); err != nil {
@@ -5542,6 +5542,25 @@ func (s *WordAnswerBatch) Validate() error {
 	}(); err != nil {
 		failures = append(failures, validate.FieldError{
 			Name:  "answers",
+			Error: err,
+		})
+	}
+	if err := func() error {
+		if s.Known == nil {
+			return nil // optional
+		}
+		if err := (validate.Array{
+			MinLength:    0,
+			MinLengthSet: false,
+			MaxLength:    10,
+			MaxLengthSet: true,
+		}).ValidateLength(len(s.Known)); err != nil {
+			return errors.Wrap(err, "array")
+		}
+		return nil
+	}(); err != nil {
+		failures = append(failures, validate.FieldError{
+			Name:  "known",
 			Error: err,
 		})
 	}
@@ -6116,6 +6135,8 @@ func (s WordResultResult) Validate() error {
 		return nil
 	case "unfinished":
 		return nil
+	case "known":
+		return nil
 	default:
 		return errors.Errorf("invalid value: %v", s)
 	}
@@ -6391,6 +6412,25 @@ func (s *WordSession) Validate() error {
 	}(); err != nil {
 		failures = append(failures, validate.FieldError{
 			Name:  "answers",
+			Error: err,
+		})
+	}
+	if err := func() error {
+		if s.Known == nil {
+			return errors.New("nil is invalid value")
+		}
+		if err := (validate.Array{
+			MinLength:    0,
+			MinLengthSet: false,
+			MaxLength:    10,
+			MaxLengthSet: true,
+		}).ValidateLength(len(s.Known)); err != nil {
+			return errors.Wrap(err, "array")
+		}
+		return nil
+	}(); err != nil {
+		failures = append(failures, validate.FieldError{
+			Name:  "known",
 			Error: err,
 		})
 	}

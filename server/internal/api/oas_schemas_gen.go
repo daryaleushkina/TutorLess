@@ -5068,6 +5068,9 @@ type Word struct {
 	Antonyms     []string    `json:"antonyms"`
 	// Слово уже учится у этого человека — кнопки «Учить» нет.
 	InStudy bool `json:"inStudy"`
+	// Убрано из изучения кнопкой «Уже знаю» — карточка
+	// говорит об этом, «Учить» его возвращает.
+	Known bool `json:"known"`
 }
 
 // GetID returns the value of ID.
@@ -5115,6 +5118,11 @@ func (s *Word) GetInStudy() bool {
 	return s.InStudy
 }
 
+// GetKnown returns the value of Known.
+func (s *Word) GetKnown() bool {
+	return s.Known
+}
+
 // SetID sets the value of ID.
 func (s *Word) SetID(val uuid.UUID) {
 	s.ID = val
@@ -5158,6 +5166,11 @@ func (s *Word) SetAntonyms(val []string) {
 // SetInStudy sets the value of InStudy.
 func (s *Word) SetInStudy(val bool) {
 	s.InStudy = val
+}
+
+// SetKnown sets the value of Known.
+func (s *Word) SetKnown(val bool) {
+	s.Known = val
 }
 
 // Ref: #/components/schemas/WordAnswer
@@ -5224,9 +5237,13 @@ func (s *WordAnswer) SetAnsweredAt(val time.Time) {
 	s.AnsweredAt = val
 }
 
+// Хотя бы одна попытка или отметка «Уже знаю».
 // Ref: #/components/schemas/WordAnswerBatch
 type WordAnswerBatch struct {
 	Answers []WordAnswer `json:"answers"`
+	// Новые слова занятия, отмеченные «Уже знаю» на
+	// знакомстве (W10).
+	Known []WordKnownMark `json:"known"`
 }
 
 // GetAnswers returns the value of Answers.
@@ -5234,9 +5251,19 @@ func (s *WordAnswerBatch) GetAnswers() []WordAnswer {
 	return s.Answers
 }
 
+// GetKnown returns the value of Known.
+func (s *WordAnswerBatch) GetKnown() []WordKnownMark {
+	return s.Known
+}
+
 // SetAnswers sets the value of Answers.
 func (s *WordAnswerBatch) SetAnswers(val []WordAnswer) {
 	s.Answers = val
+}
+
+// SetKnown sets the value of Known.
+func (s *WordAnswerBatch) SetKnown(val []WordKnownMark) {
+	s.Known = val
 }
 
 // Ref: #/components/schemas/WordAnswerResult
@@ -5416,6 +5443,35 @@ func (s *WordCard) SetIsNew(val bool) {
 	s.IsNew = val
 }
 
+// «Уже знаю» (решение Даши 07.12.2026): слово убирается из
+// изучения без проверки, шаги его в занятии
+// пропускаются. Вернуть — «Учить» на карточке словаря.
+// Ref: #/components/schemas/WordKnownMark
+type WordKnownMark struct {
+	WordId   uuid.UUID `json:"wordId"`
+	MarkedAt time.Time `json:"markedAt"`
+}
+
+// GetWordId returns the value of WordId.
+func (s *WordKnownMark) GetWordId() uuid.UUID {
+	return s.WordId
+}
+
+// GetMarkedAt returns the value of MarkedAt.
+func (s *WordKnownMark) GetMarkedAt() time.Time {
+	return s.MarkedAt
+}
+
+// SetWordId sets the value of WordId.
+func (s *WordKnownMark) SetWordId(val uuid.UUID) {
+	s.WordId = val
+}
+
+// SetMarkedAt sets the value of MarkedAt.
+func (s *WordKnownMark) SetMarkedAt(val time.Time) {
+	s.MarkedAt = val
+}
+
 // Ref: #/components/schemas/WordList
 type WordList struct {
 	Words      []WordListItem `json:"words"`
@@ -5488,7 +5544,8 @@ type WordResult struct {
 	// Learned — все задания слова верны с первой попытки («в
 	// копилке»); again — была ошибка, слово вернётся; unfinished — до
 	// заданий не дошли или прошли не все, без ошибок: слово
-	// без оценки, вернётся как было.
+	// без оценки, вернётся как было; known — «Уже знаю» на
+	// знакомстве: без оценки, из изучения убрано.
 	Result WordResultResult `json:"result"`
 }
 
@@ -5535,13 +5592,15 @@ func (s *WordResult) SetResult(val WordResultResult) {
 // Learned — все задания слова верны с первой попытки («в
 // копилке»); again — была ошибка, слово вернётся; unfinished — до
 // заданий не дошли или прошли не все, без ошибок: слово
-// без оценки, вернётся как было.
+// без оценки, вернётся как было; known — «Уже знаю» на
+// знакомстве: без оценки, из изучения убрано.
 type WordResultResult string
 
 const (
 	WordResultResultLearned    WordResultResult = "learned"
 	WordResultResultAgain      WordResultResult = "again"
 	WordResultResultUnfinished WordResultResult = "unfinished"
+	WordResultResultKnown      WordResultResult = "known"
 )
 
 // AllValues returns all WordResultResult values.
@@ -5550,6 +5609,7 @@ func (WordResultResult) AllValues() []WordResultResult {
 		WordResultResultLearned,
 		WordResultResultAgain,
 		WordResultResultUnfinished,
+		WordResultResultKnown,
 	}
 }
 
@@ -5561,6 +5621,8 @@ func (s WordResultResult) MarshalText() ([]byte, error) {
 	case WordResultResultAgain:
 		return []byte(s), nil
 	case WordResultResultUnfinished:
+		return []byte(s), nil
+	case WordResultResultKnown:
 		return []byte(s), nil
 	default:
 		return nil, errors.Errorf("invalid value: %q", s)
@@ -5578,6 +5640,9 @@ func (s *WordResultResult) UnmarshalText(data []byte) error {
 		return nil
 	case WordResultResultUnfinished:
 		*s = WordResultResultUnfinished
+		return nil
+	case WordResultResultKnown:
+		*s = WordResultResultKnown
 		return nil
 	default:
 		return errors.Errorf("invalid value: %q", data)
@@ -5667,6 +5732,9 @@ type WordSession struct {
 	// Попытки, дошедшие до сервера, по position, затем attempt; у
 	// нового занятия — пусто.
 	Answers []WordAnswerResult `json:"answers"`
+	// Отметки «Уже знаю», дошедшие до сервера, в порядке слов
+	// занятия; у нового занятия — пусто.
+	Known []WordKnownMark `json:"known"`
 }
 
 // GetID returns the value of ID.
@@ -5704,6 +5772,11 @@ func (s *WordSession) GetAnswers() []WordAnswerResult {
 	return s.Answers
 }
 
+// GetKnown returns the value of Known.
+func (s *WordSession) GetKnown() []WordKnownMark {
+	return s.Known
+}
+
 // SetID sets the value of ID.
 func (s *WordSession) SetID(val uuid.UUID) {
 	s.ID = val
@@ -5737,6 +5810,11 @@ func (s *WordSession) SetSteps(val []WordStep) {
 // SetAnswers sets the value of Answers.
 func (s *WordSession) SetAnswers(val []WordAnswerResult) {
 	s.Answers = val
+}
+
+// SetKnown sets the value of Known.
+func (s *WordSession) SetKnown(val []WordKnownMark) {
+	s.Known = val
 }
 
 // Ref: #/components/schemas/WordSessionFinish

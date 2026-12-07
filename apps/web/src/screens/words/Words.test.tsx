@@ -5,7 +5,7 @@ import { apiError, fakeServer, json, renderApp, user } from '../../test/app';
 
 afterEach(async () => { await cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const id = 'd3f00000-0000-4000-8000-000000000001';
-const word = { id, lemma: 'zorble', senses: [], synonyms: [], antonyms: [], inStudy: false };
+const word = { id, lemma: 'zorble', senses: [], synonyms: [], antonyms: [], inStudy: false, known: false };
 const session = { 'GET /api/me': () => json(user()) };
 
 it('список, поиск, карточка без пустых частей и возврат к поиску', async () => {

@@ -28,12 +28,15 @@ const (
 	Again Result = "again"
 	// Unfinished — до заданий слова не дошли или прошли не все, ошибок нет: без оценки, слово остаётся, где было.
 	Unfinished Result = "unfinished"
+	// Known — «Уже знаю» на знакомстве (решение Даши 07.12.2026): без оценки, из изучения убрано; ответы на шаги
+	// слова, если успели прийти с другого устройства, не считаются.
+	Known Result = "known"
 )
 
 // Results — итог каждого слова по первым попыткам его заданий. Первая — с наименьшим номером из дошедших: очередь
 // без сети может потерять номер, но не переставить попытки местами. «Почти верно» и ответ с подсказкой
-// первой попыткой не засчитываются (макеты W12, W13).
-func Results(words []Card, steps []Step, answers []Answer) map[uuid.UUID]Result {
+// первой попыткой не засчитываются (макеты W12, W13). known — слова, отмеченные «Уже знаю».
+func Results(words []Card, steps []Step, answers []Answer, known map[uuid.UUID]bool) map[uuid.UUID]Result {
 	first := map[int]Answer{}
 	for _, a := range answers {
 		if f, ok := first[a.Position]; !ok || a.Attempt < f.Attempt {
@@ -63,6 +66,8 @@ func Results(words []Card, steps []Step, answers []Answer) map[uuid.UUID]Result 
 	out := make(map[uuid.UUID]Result, len(words))
 	for id, t := range per {
 		switch {
+		case known[id]:
+			out[id] = Known
 		case t.failed > 0:
 			out[id] = Again
 		case t.graded > 0 && t.passed == t.graded:

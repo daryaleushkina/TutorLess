@@ -751,7 +751,8 @@ export const Word = zod.object({
 })).max(wordSensesMax),
   "synonyms": zod.array(zod.string().min(1).max(wordSynonymsItemMax)).max(wordSynonymsMax),
   "antonyms": zod.array(zod.string().min(1).max(wordAntonymsItemMax)).max(wordAntonymsMax),
-  "inStudy": zod.boolean().describe('Слово уже учится у этого человека — кнопки «Учить» нет')
+  "inStudy": zod.boolean().describe('Слово уже учится у этого человека — кнопки «Учить» нет'),
+  "known": zod.boolean().describe('Убрано из изучения кнопкой «Уже знаю» — карточка говорит об этом, «Учить» его возвращает')
 })
 
 export type Word = zod.input<typeof Word>;
@@ -917,6 +918,14 @@ export const WordAnswerResult = zod.object({
 export type WordAnswerResult = zod.input<typeof WordAnswerResult>;
 export type WordAnswerResultOutput = zod.output<typeof WordAnswerResult>;
 
+export const WordKnownMark = zod.object({
+  "wordId": zod.uuid(),
+  "markedAt": zod.iso.datetime({"offset":true})
+}).describe('«Уже знаю» (решение Даши 07.12.2026): слово убирается из изучения без проверки, шаги его в занятии пропускаются. Вернуть — «Учить» на карточке словаря.')
+
+export type WordKnownMark = zod.input<typeof WordKnownMark>;
+export type WordKnownMarkOutput = zod.output<typeof WordKnownMark>;
+
 export const wordSessionWordsItemLemmaMax = 128;
 
 export const wordSessionWordsItemPartOfSpeechMax = 128;
@@ -996,6 +1005,8 @@ export const wordSessionAnswersItemValueMax = 512;
 
 export const wordSessionAnswersMax = 5000;
 
+export const wordSessionKnownMax = 10;
+
 
 export const WordSession = zod.object({
   "id": zod.uuid(),
@@ -1040,7 +1051,11 @@ export const WordSession = zod.object({
   "hinted": zod.boolean(),
   "answeredAt": zod.iso.datetime({"offset":true}),
   "verdict": zod.enum(['correct', 'almost', 'wrong']).describe('almost — «почти верно» (W13), не засчитывается')
-})).max(wordSessionAnswersMax).describe('Попытки, дошедшие до сервера, по position, затем attempt; у нового занятия — пусто')
+})).max(wordSessionAnswersMax).describe('Попытки, дошедшие до сервера, по position, затем attempt; у нового занятия — пусто'),
+  "known": zod.array(zod.object({
+  "wordId": zod.uuid(),
+  "markedAt": zod.iso.datetime({"offset":true})
+}).describe('«Уже знаю» (решение Даши 07.12.2026): слово убирается из изучения без проверки, шаги его в занятии пропускаются. Вернуть — «Учить» на карточке словаря.')).max(wordSessionKnownMax).describe('Отметки «Уже знаю», дошедшие до сервера, в порядке слов занятия; у нового занятия — пусто')
 }).describe('Занятие целиком: карточки слов на момент старта (правка словаря начатое занятие не меняет) и шаги с ключами — клиент без сети показывает вердикт сам по тем же правилам, что сервер.')
 
 export type WordSession = zod.input<typeof WordSession>;
@@ -1075,6 +1090,8 @@ export const wordAnswerBatchAnswersItemValueMax = 512;
 export const wordAnswerBatchAnswersItemHintedDefault = false;
 export const wordAnswerBatchAnswersMax = 100;
 
+export const wordAnswerBatchKnownMax = 10;
+
 
 export const WordAnswerBatch = zod.object({
   "answers": zod.array(zod.object({
@@ -1083,8 +1100,12 @@ export const WordAnswerBatch = zod.object({
   "value": zod.string().max(wordAnswerBatchAnswersItemValueMax).describe('Ответ по правилам WordStep; пустая строка — «Не знаю»'),
   "hinted": zod.boolean().default(wordAnswerBatchAnswersItemHintedDefault).describe('Ответ с подсказкой буквы (W12) — с первой попытки не засчитывается'),
   "answeredAt": zod.iso.datetime({"offset":true})
-})).min(1).max(wordAnswerBatchAnswersMax)
-})
+})).max(wordAnswerBatchAnswersMax),
+  "known": zod.array(zod.object({
+  "wordId": zod.uuid(),
+  "markedAt": zod.iso.datetime({"offset":true})
+}).describe('«Уже знаю» (решение Даши 07.12.2026): слово убирается из изучения без проверки, шаги его в занятии пропускаются. Вернуть — «Учить» на карточке словаря.')).max(wordAnswerBatchKnownMax).optional().describe('Новые слова занятия, отмеченные «Уже знаю» на знакомстве (W10)')
+}).describe('Хотя бы одна попытка или отметка «Уже знаю»')
 
 export type WordAnswerBatch = zod.input<typeof WordAnswerBatch>;
 export type WordAnswerBatchOutput = zod.output<typeof WordAnswerBatch>;
@@ -1105,7 +1126,7 @@ export const WordResult = zod.object({
   "wordId": zod.uuid(),
   "lemma": zod.string().min(1).max(wordResultLemmaMax),
   "translation": zod.string().min(1).max(wordResultTranslationMax).describe('Перевод первого значения'),
-  "result": zod.enum(['learned', 'again', 'unfinished']).describe('learned — все задания слова верны с первой попытки («в копилке»); again — была ошибка, слово вернётся; unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было')
+  "result": zod.enum(['learned', 'again', 'unfinished', 'known']).describe('learned — все задания слова верны с первой попытки («в копилке»); again — была ошибка, слово вернётся; unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было; known — «Уже знаю» на знакомстве: без оценки, из изучения убрано')
 })
 
 export type WordResult = zod.input<typeof WordResult>;
@@ -1129,7 +1150,7 @@ export const WordSessionSummary = zod.object({
   "wordId": zod.uuid(),
   "lemma": zod.string().min(1).max(wordSessionSummaryWordsItemLemmaMax),
   "translation": zod.string().min(1).max(wordSessionSummaryWordsItemTranslationMax).describe('Перевод первого значения'),
-  "result": zod.enum(['learned', 'again', 'unfinished']).describe('learned — все задания слова верны с первой попытки («в копилке»); again — была ошибка, слово вернётся; unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было')
+  "result": zod.enum(['learned', 'again', 'unfinished', 'known']).describe('learned — все задания слова верны с первой попытки («в копилке»); again — была ошибка, слово вернётся; unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было; known — «Уже знаю» на знакомстве: без оценки, из изучения убрано')
 })).max(wordSessionSummaryWordsMax).describe('Слова в порядке занятия'),
   "newCount": zod.int().min(wordSessionSummaryNewCountMin).describe('Новые слова занятия, получившие оценку, — теперь они в расписании'),
   "reviewedCount": zod.int().min(wordSessionSummaryReviewedCountMin).describe('Знакомые слова занятия, получившие оценку'),
@@ -2558,6 +2579,8 @@ export const submitWordAnswersBodyAnswersItemValueMax = 512;
 export const submitWordAnswersBodyAnswersItemHintedDefault = false;
 export const submitWordAnswersBodyAnswersMax = 100;
 
+export const submitWordAnswersBodyKnownMax = 10;
+
 
 export const SubmitWordAnswersBody = zod.object({
   "answers": zod.array(zod.object({
@@ -2566,8 +2589,12 @@ export const SubmitWordAnswersBody = zod.object({
   "value": zod.string().max(submitWordAnswersBodyAnswersItemValueMax).describe('Ответ по правилам WordStep; пустая строка — «Не знаю»'),
   "hinted": zod.boolean().default(submitWordAnswersBodyAnswersItemHintedDefault).describe('Ответ с подсказкой буквы (W12) — с первой попытки не засчитывается'),
   "answeredAt": zod.iso.datetime({"offset":true})
-})).min(1).max(submitWordAnswersBodyAnswersMax)
-})
+})).max(submitWordAnswersBodyAnswersMax),
+  "known": zod.array(zod.object({
+  "wordId": zod.uuid(),
+  "markedAt": zod.iso.datetime({"offset":true})
+}).describe('«Уже знаю» (решение Даши 07.12.2026): слово убирается из изучения без проверки, шаги его в занятии пропускаются. Вернуть — «Учить» на карточке словаря.')).max(submitWordAnswersBodyKnownMax).optional().describe('Новые слова занятия, отмеченные «Уже знаю» на знакомстве (W10)')
+}).describe('Хотя бы одна попытка или отметка «Уже знаю»')
 
 export type SubmitWordAnswersBody = zod.input<typeof SubmitWordAnswersBody>;
 export type SubmitWordAnswersBodyOutput = zod.output<typeof SubmitWordAnswersBody>;

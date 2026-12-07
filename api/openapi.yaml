@@ -373,7 +373,8 @@ paths:
         Платное содержимое доступно через права тренировок. Неодобренное слово,
         слово другого экзамена или неизвестный id — 404. Экзамен передаётся явно.
         Незаполненные поля отсутствуют, массивы могут быть пустыми. inStudy — слово уже в изучении
-        у этого человека: добавлено кнопкой «Учить» или было в занятии.
+        у этого человека: добавлено кнопкой «Учить» или было в занятии; known — убрано из изучения кнопкой
+        «Уже знаю» (тогда inStudy = false).
       parameters:
         - { $ref: '#/components/parameters/WordExam' }
         - $ref: '#/components/parameters/WordId'
@@ -392,7 +393,9 @@ paths:
       description: >-
         Добавленное слово приходит в следующем занятии раньше слов по рейтингу; добавленные между собой —
         по времени добавления. Повтор безопасен: время первого добавления не меняется. Слово, которое уже
-        учится (было оценено в занятии), не меняется. Слово без карточки встаёт в очередь и попадёт в занятие,
+        учится (было оценено в занятии), не меняется. Слово, убранное кнопкой «Уже знаю», возвращается в
+        изучение и встаёт первым (решение Даши 07.12.2026); отметка «Уже знаю» из очереди устройства, пришедшая
+        позже, его не убирает. Слово без карточки встаёт в очередь и попадёт в занятие,
         когда карточка появится. Неодобренное слово, слово другого экзамена или неизвестный id — 404. Доступ —
         права тренировок.
       tags: [words]
@@ -478,9 +481,11 @@ paths:
         ответ на тот же шаг — следующая попытка. Повторная отправка безопасна: попытка (position, attempt)
         заменяется более поздней по answeredAt, а не дублируется. Сервер сам проверяет ответ по ключу шага
         (api/conformance/word-answers.json) — клиенту для итога не верит. Время ответа — по часам устройства в
-        пределах от начала занятия до «сейчас» сервера. Неверный ввод (шаг знакомства, позиция вне занятия,
-        вариант не из списка, буквы или плашки не из шага) — 400 bad_request, вся пачка не записывается. После
-        завершения — 409 word_session_finished. Чужое или несуществующее — 404.
+        пределах от начала занятия до «сейчас» сервера. В той же пачке — отметки «Уже знаю» (known): слово сразу
+        убирается из изучения у человека, даже если занятие не закончат; повтор безопасен. Неверный ввод (шаг
+        знакомства, позиция вне занятия, вариант не из списка, буквы или плашки не из шага, «Уже знаю» не на новом
+        слове занятия, пустая пачка) — 400 bad_request, вся пачка не записывается. После завершения — 409
+        word_session_finished. Чужое или несуществующее — 404.
       tags: [words]
       parameters:
         - $ref: '#/components/parameters/WordSessionId'
@@ -1296,7 +1301,7 @@ components:
     Word:
       type: object
       additionalProperties: false
-      required: [id, lemma, senses, synonyms, antonyms, inStudy]
+      required: [id, lemma, senses, synonyms, antonyms, inStudy, known]
       properties:
         id: { type: string, format: uuid }
         lemma: { type: string, minLength: 1, maxLength: 128 }
@@ -1318,6 +1323,9 @@ components:
         inStudy:
           type: boolean
           description: Слово уже учится у этого человека — кнопки «Учить» нет
+        known:
+          type: boolean
+          description: Убрано из изучения кнопкой «Уже знаю» — карточка говорит об этом, «Учить» его возвращает
 
     WordsToday:
       type: object
@@ -1347,7 +1355,7 @@ components:
     WordSession:
       type: object
       additionalProperties: false
-      required: [id, exam, startedAt, words, steps, answers]
+      required: [id, exam, startedAt, words, steps, answers, known]
       description: >-
         Занятие целиком: карточки слов на момент старта (правка словаря начатое занятие не меняет) и шаги с
         ключами — клиент без сети показывает вердикт сам по тем же правилам, что сервер.
@@ -1376,6 +1384,11 @@ components:
           maxItems: 5000
           description: Попытки, дошедшие до сервера, по position, затем attempt; у нового занятия — пусто
           items: { $ref: '#/components/schemas/WordAnswerResult' }
+        known:
+          type: array
+          maxItems: 10
+          description: Отметки «Уже знаю», дошедшие до сервера, в порядке слов занятия; у нового занятия — пусто
+          items: { $ref: '#/components/schemas/WordKnownMark' }
 
     WordCard:
       type: object
@@ -1505,12 +1518,28 @@ components:
       type: object
       additionalProperties: false
       required: [answers]
+      description: Хотя бы одна попытка или отметка «Уже знаю»
       properties:
         answers:
           type: array
-          minItems: 1
           maxItems: 100
           items: { $ref: '#/components/schemas/WordAnswer' }
+        known:
+          type: array
+          maxItems: 10
+          description: Новые слова занятия, отмеченные «Уже знаю» на знакомстве (W10)
+          items: { $ref: '#/components/schemas/WordKnownMark' }
+
+    WordKnownMark:
+      type: object
+      additionalProperties: false
+      required: [wordId, markedAt]
+      description: >-
+        «Уже знаю» (решение Даши 07.12.2026): слово убирается из изучения без проверки, шаги его в занятии
+        пропускаются. Вернуть — «Учить» на карточке словаря.
+      properties:
+        wordId: { type: string, format: uuid }
+        markedAt: { type: string, format: date-time }
 
     WordVerdict:
       type: string
@@ -1573,10 +1602,11 @@ components:
           description: Перевод первого значения
         result:
           type: string
-          enum: [learned, again, unfinished]
+          enum: [learned, again, unfinished, known]
           description: >-
             learned — все задания слова верны с первой попытки («в копилке»); again — была ошибка, слово вернётся;
-            unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было
+            unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было;
+            known — «Уже знаю» на знакомстве: без оценки, из изучения убрано
 
     WordSense:
       type: object

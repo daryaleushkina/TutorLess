@@ -1062,6 +1062,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Word/inStudy`.
             public var inStudy: Swift.Bool
+            /// Убрано из изучения кнопкой «Уже знаю» — карточка говорит об этом, «Учить» его возвращает
+            ///
+            /// - Remark: Generated from `#/components/schemas/Word/known`.
+            public var known: Swift.Bool
             /// Creates a new `Word`.
             ///
             /// - Parameters:
@@ -1074,6 +1078,7 @@ extension Components {
             ///   - synonyms:
             ///   - antonyms:
             ///   - inStudy: Слово уже учится у этого человека — кнопки «Учить» нет
+            ///   - known: Убрано из изучения кнопкой «Уже знаю» — карточка говорит об этом, «Учить» его возвращает
             public init(
                 id: Swift.String,
                 lemma: Swift.String,
@@ -1083,7 +1088,8 @@ extension Components {
                 senses: [Components.Schemas.WordSense],
                 synonyms: [Swift.String],
                 antonyms: [Swift.String],
-                inStudy: Swift.Bool
+                inStudy: Swift.Bool,
+                known: Swift.Bool
             ) {
                 self.id = id
                 self.lemma = lemma
@@ -1094,6 +1100,7 @@ extension Components {
                 self.synonyms = synonyms
                 self.antonyms = antonyms
                 self.inStudy = inStudy
+                self.known = known
             }
             public enum CodingKeys: String, CodingKey {
                 case id
@@ -1105,6 +1112,7 @@ extension Components {
                 case synonyms
                 case antonyms
                 case inStudy
+                case known
             }
         }
         /// - Remark: Generated from `#/components/schemas/WordsToday`.
@@ -1183,6 +1191,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/WordSession/answers`.
             public var answers: [Components.Schemas.WordAnswerResult]
+            /// Отметки «Уже знаю», дошедшие до сервера, в порядке слов занятия; у нового занятия — пусто
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordSession/known`.
+            public var known: [Components.Schemas.WordKnownMark]
             /// Creates a new `WordSession`.
             ///
             /// - Parameters:
@@ -1193,6 +1205,7 @@ extension Components {
             ///   - words: Слова в порядке занятия
             ///   - steps: Шаги по порядку; position — индекс в этом массиве
             ///   - answers: Попытки, дошедшие до сервера, по position, затем attempt; у нового занятия — пусто
+            ///   - known: Отметки «Уже знаю», дошедшие до сервера, в порядке слов занятия; у нового занятия — пусто
             public init(
                 id: Swift.String,
                 exam: Components.Schemas.Exam,
@@ -1200,7 +1213,8 @@ extension Components {
                 finishedAt: Foundation.Date? = nil,
                 words: [Components.Schemas.WordCard],
                 steps: [Components.Schemas.WordStep],
-                answers: [Components.Schemas.WordAnswerResult]
+                answers: [Components.Schemas.WordAnswerResult],
+                known: [Components.Schemas.WordKnownMark]
             ) {
                 self.id = id
                 self.exam = exam
@@ -1209,6 +1223,7 @@ extension Components {
                 self.words = words
                 self.steps = steps
                 self.answers = answers
+                self.known = known
             }
             public enum CodingKeys: String, CodingKey {
                 case id
@@ -1218,6 +1233,7 @@ extension Components {
                 case words
                 case steps
                 case answers
+                case known
             }
         }
         /// Карточка слова занятия — поля как у Word; у каждого слова есть хотя бы одно значение
@@ -1444,19 +1460,56 @@ extension Components {
                 case answeredAt
             }
         }
+        /// Хотя бы одна попытка или отметка «Уже знаю»
+        ///
         /// - Remark: Generated from `#/components/schemas/WordAnswerBatch`.
         public struct WordAnswerBatch: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/WordAnswerBatch/answers`.
             public var answers: [Components.Schemas.WordAnswer]
+            /// Новые слова занятия, отмеченные «Уже знаю» на знакомстве (W10)
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordAnswerBatch/known`.
+            public var known: [Components.Schemas.WordKnownMark]?
             /// Creates a new `WordAnswerBatch`.
             ///
             /// - Parameters:
             ///   - answers:
-            public init(answers: [Components.Schemas.WordAnswer]) {
+            ///   - known: Новые слова занятия, отмеченные «Уже знаю» на знакомстве (W10)
+            public init(
+                answers: [Components.Schemas.WordAnswer],
+                known: [Components.Schemas.WordKnownMark]? = nil
+            ) {
                 self.answers = answers
+                self.known = known
             }
             public enum CodingKeys: String, CodingKey {
                 case answers
+                case known
+            }
+        }
+        /// «Уже знаю» (решение Даши 07.12.2026): слово убирается из изучения без проверки, шаги его в занятии пропускаются. Вернуть — «Учить» на карточке словаря.
+        ///
+        /// - Remark: Generated from `#/components/schemas/WordKnownMark`.
+        public struct WordKnownMark: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/WordKnownMark/wordId`.
+            public var wordId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/WordKnownMark/markedAt`.
+            public var markedAt: Foundation.Date
+            /// Creates a new `WordKnownMark`.
+            ///
+            /// - Parameters:
+            ///   - wordId:
+            ///   - markedAt:
+            public init(
+                wordId: Swift.String,
+                markedAt: Foundation.Date
+            ) {
+                self.wordId = wordId
+                self.markedAt = markedAt
+            }
+            public enum CodingKeys: String, CodingKey {
+                case wordId
+                case markedAt
             }
         }
         /// almost — «почти верно» (W13), не засчитывается
@@ -1582,15 +1635,16 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/WordResult/translation`.
             public var translation: Swift.String
-            /// learned — все задания слова верны с первой попытки («в копилке»); again — была ошибка, слово вернётся; unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было
+            /// learned — все задания слова верны с первой попытки («в копилке»); again — была ошибка, слово вернётся; unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было; known — «Уже знаю» на знакомстве: без оценки, из изучения убрано
             ///
             /// - Remark: Generated from `#/components/schemas/WordResult/result`.
             @frozen public enum ResultPayload: String, Codable, Hashable, Sendable, CaseIterable {
                 case learned = "learned"
                 case again = "again"
                 case unfinished = "unfinished"
+                case known = "known"
             }
-            /// learned — все задания слова верны с первой попытки («в копилке»); again — была ошибка, слово вернётся; unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было
+            /// learned — все задания слова верны с первой попытки («в копилке»); again — была ошибка, слово вернётся; unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было; known — «Уже знаю» на знакомстве: без оценки, из изучения убрано
             ///
             /// - Remark: Generated from `#/components/schemas/WordResult/result`.
             public var result: Components.Schemas.WordResult.ResultPayload
@@ -1600,7 +1654,7 @@ extension Components {
             ///   - wordId:
             ///   - lemma:
             ///   - translation: Перевод первого значения
-            ///   - result: learned — все задания слова верны с первой попытки («в копилке»); again — была ошибка, слово вернётся; unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было
+            ///   - result: learned — все задания слова верны с первой попытки («в копилке»); again — была ошибка, слово вернётся; unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было; known — «Уже знаю» на знакомстве: без оценки, из изучения убрано
             public init(
                 wordId: Swift.String,
                 lemma: Swift.String,

@@ -94,7 +94,8 @@ SELECT
      AND uw.due_at <= $3::timestamptz AND w.status = 'approved' AND jsonb_array_length(w.senses) > 0)::integer AS due,
   (SELECT count(*) FROM words w
    WHERE w.exam_id = $2 AND w.status = 'approved' AND jsonb_array_length(w.senses) > 0
-     AND NOT EXISTS (SELECT 1 FROM user_words uw WHERE uw.user_id = $1 AND uw.word_id = w.id AND uw.state <> 'new'))::integer AS new_available,
+     AND NOT EXISTS (SELECT 1 FROM user_words uw WHERE uw.user_id = $1 AND uw.word_id = w.id
+                     AND (uw.state <> 'new' OR uw.known_at IS NOT NULL)))::integer AS new_available,
   (SELECT count(*) FROM user_words uw JOIN words w ON w.id = uw.word_id
    WHERE uw.user_id = $1 AND uw.exam_id = $2 AND uw.state = 'new' AND uw.queued_at IS NOT NULL
      AND w.status = 'approved' AND jsonb_array_length(w.senses) > 0)::integer AS queued
@@ -206,7 +207,7 @@ SELECT w.id, w.lemma, w.part_of_speech, w.ipa, w.audio_key, w.senses, w.synonyms
 FROM words w
 LEFT JOIN user_words uw ON uw.user_id = $1 AND uw.word_id = w.id
 WHERE w.exam_id = $2 AND w.status = 'approved' AND jsonb_array_length(w.senses) > 0
-  AND (uw.word_id IS NULL OR uw.state = 'new')
+  AND (uw.word_id IS NULL OR (uw.state = 'new' AND uw.known_at IS NULL))
 ORDER BY uw.queued_at ASC NULLS LAST, w.rank, w.id
 LIMIT $3::integer
 `
@@ -229,7 +230,7 @@ type ListNewWordsRow struct {
 }
 
 // Новые на занятие: добавленные кнопкой «Учить» — первыми, по времени добавления; потом по рейтингу. Слово, уже
-// бывшее в брошенном занятии без оценки, остаётся новым.
+// бывшее в брошенном занятии без оценки, остаётся новым; убранное «Уже знаю» не приходит.
 func (q *Queries) ListNewWords(ctx context.Context, arg ListNewWordsParams) ([]ListNewWordsRow, error) {
 	rows, err := q.db.Query(ctx, listNewWords, arg.UserID, arg.ExamID, arg.MaxCount)
 	if err != nil {
@@ -357,8 +358,37 @@ func (q *Queries) ListWordSessionAnswers(ctx context.Context, sessionID uuid.UUI
 	return items, nil
 }
 
+const listWordSessionKnown = `-- name: ListWordSessionKnown :many
+SELECT word_id, marked_at FROM word_session_known WHERE session_id = $1
+`
+
+type ListWordSessionKnownRow struct {
+	WordID   uuid.UUID
+	MarkedAt time.Time
+}
+
+func (q *Queries) ListWordSessionKnown(ctx context.Context, sessionID uuid.UUID) ([]ListWordSessionKnownRow, error) {
+	rows, err := q.db.Query(ctx, listWordSessionKnown, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWordSessionKnownRow{}
+	for rows.Next() {
+		var i ListWordSessionKnownRow
+		if err := rows.Scan(&i.WordID, &i.MarkedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockUserWord = `-- name: LockUserWord :one
-SELECT user_id, word_id, exam_id, state, stability, difficulty, due_at, reps, lapses, last_review_at, queued_at, introduced_at FROM user_words WHERE user_id = $1 AND word_id = $2 FOR UPDATE
+SELECT user_id, word_id, exam_id, state, stability, difficulty, due_at, reps, lapses, last_review_at, queued_at, introduced_at, known_at FROM user_words WHERE user_id = $1 AND word_id = $2 FOR UPDATE
 `
 
 type LockUserWordParams struct {
@@ -382,6 +412,7 @@ func (q *Queries) LockUserWord(ctx context.Context, arg LockUserWordParams) (Use
 		&i.LastReviewAt,
 		&i.QueuedAt,
 		&i.IntroducedAt,
+		&i.KnownAt,
 	)
 	return i, err
 }
@@ -412,10 +443,36 @@ func (q *Queries) LockWordSession(ctx context.Context, arg LockWordSessionParams
 	return i, err
 }
 
+const markUserWordKnown = `-- name: MarkUserWordKnown :exec
+INSERT INTO user_words (user_id, word_id, exam_id, known_at)
+VALUES ($1, $2, $3, $4::timestamptz)
+ON CONFLICT (user_id, word_id) DO UPDATE SET known_at = coalesce(user_words.known_at, EXCLUDED.known_at), queued_at = NULL
+WHERE user_words.state = 'new' AND (user_words.queued_at IS NULL OR user_words.queued_at <= $4::timestamptz)
+`
+
+type MarkUserWordKnownParams struct {
+	UserID   uuid.UUID
+	WordID   uuid.UUID
+	ExamID   string
+	MarkedAt time.Time
+}
+
+// «Уже знаю» у человека: слово убирается из изучения. Отметка из очереди устройства, пришедшая после «Учить»
+// (очередь новее отметки), слово не убирает; оценённое слово не меняется.
+func (q *Queries) MarkUserWordKnown(ctx context.Context, arg MarkUserWordKnownParams) error {
+	_, err := q.db.Exec(ctx, markUserWordKnown,
+		arg.UserID,
+		arg.WordID,
+		arg.ExamID,
+		arg.MarkedAt,
+	)
+	return err
+}
+
 const queueWord = `-- name: QueueWord :exec
 INSERT INTO user_words (user_id, word_id, exam_id, queued_at)
 VALUES ($1, $2, $3, $4::timestamptz)
-ON CONFLICT (user_id, word_id) DO UPDATE SET queued_at = EXCLUDED.queued_at
+ON CONFLICT (user_id, word_id) DO UPDATE SET queued_at = EXCLUDED.queued_at, known_at = NULL
 WHERE user_words.state = 'new' AND user_words.queued_at IS NULL
 `
 
@@ -426,7 +483,8 @@ type QueueWordParams struct {
 	At     time.Time
 }
 
-// «Учить»: слово встаёт в очередь новых. Повтор не сдвигает время; оценённое слово не меняется.
+// «Учить»: слово встаёт в очередь новых. Повтор не сдвигает время; оценённое слово не меняется; убранное «Уже
+// знаю» возвращается (у него очереди нет — CHECK таблицы).
 func (q *Queries) QueueWord(ctx context.Context, arg QueueWordParams) error {
 	_, err := q.db.Exec(ctx, queueWord,
 		arg.UserID,
@@ -513,18 +571,44 @@ func (q *Queries) SaveWordAnswer(ctx context.Context, arg SaveWordAnswerParams) 
 	return err
 }
 
-const wordInStudy = `-- name: WordInStudy :one
-SELECT EXISTS (SELECT 1 FROM user_words WHERE user_id = $1 AND word_id = $2)
+const saveWordSessionKnown = `-- name: SaveWordSessionKnown :exec
+INSERT INTO word_session_known (session_id, word_id, marked_at)
+VALUES ($1, $2, $3)
+ON CONFLICT (session_id, word_id) DO NOTHING
 `
 
-type WordInStudyParams struct {
+type SaveWordSessionKnownParams struct {
+	SessionID uuid.UUID
+	WordID    uuid.UUID
+	MarkedAt  time.Time
+}
+
+// «Уже знаю» в занятии; повтор не сдвигает время отметки.
+func (q *Queries) SaveWordSessionKnown(ctx context.Context, arg SaveWordSessionKnownParams) error {
+	_, err := q.db.Exec(ctx, saveWordSessionKnown, arg.SessionID, arg.WordID, arg.MarkedAt)
+	return err
+}
+
+const wordStudy = `-- name: WordStudy :one
+SELECT (count(*) FILTER (WHERE known_at IS NULL) > 0)::boolean AS in_study,
+       (count(*) FILTER (WHERE known_at IS NOT NULL) > 0)::boolean AS known
+FROM user_words WHERE user_id = $1 AND word_id = $2
+`
+
+type WordStudyParams struct {
 	UserID uuid.UUID
 	WordID uuid.UUID
 }
 
-func (q *Queries) WordInStudy(ctx context.Context, arg WordInStudyParams) (bool, error) {
-	row := q.db.QueryRow(ctx, wordInStudy, arg.UserID, arg.WordID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
+type WordStudyRow struct {
+	InStudy bool
+	Known   bool
+}
+
+// Слово у человека: учится (строка есть, «Уже знаю» нет) или убрано «Уже знаю». Агрегат — всегда одна строка.
+func (q *Queries) WordStudy(ctx context.Context, arg WordStudyParams) (WordStudyRow, error) {
+	row := q.db.QueryRow(ctx, wordStudy, arg.UserID, arg.WordID)
+	var i WordStudyRow
+	err := row.Scan(&i.InStudy, &i.Known)
+	return i, err
 }

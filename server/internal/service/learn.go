@@ -164,7 +164,7 @@ func (s *Service) StartWordSession(ctx context.Context, req *api.WordSessionRequ
 		if err := q.IntroduceWords(tctx, db.IntroduceWordsParams{UserID: p.user.ID, At: now, WordIds: ids}); err != nil {
 			return fmt.Errorf("introduce words: %w", err)
 		}
-		session, err = wordSessionOf(ws, cards, steps, nil)
+		session, err = wordSessionOf(ws, cards, steps, nil, nil)
 		return err
 	})
 	if err != nil {
@@ -193,7 +193,11 @@ func (s *Service) GetWordSession(ctx context.Context, params api.GetWordSessionP
 	if err != nil {
 		return nil, fmt.Errorf("list word answers: %w", err)
 	}
-	return wordSessionOf(ws, cards, steps, answers)
+	known, err := s.q.ListWordSessionKnown(qctx, ws.ID)
+	if err != nil {
+		return nil, fmt.Errorf("list known words: %w", err)
+	}
+	return wordSessionOf(ws, cards, steps, answers, known)
 }
 
 // SubmitWordAnswers записывает попытки из очереди устройства; верность считает сервер.
@@ -201,6 +205,9 @@ func (s *Service) SubmitWordAnswers(ctx context.Context, req *api.WordAnswerBatc
 	p, err := s.trainee(ctx)
 	if err != nil {
 		return err
+	}
+	if len(req.Answers) == 0 && len(req.Known) == 0 {
+		return apperr.Invalid("empty answer batch", nil)
 	}
 	tctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
@@ -213,8 +220,11 @@ func (s *Service) SubmitWordAnswers(ctx context.Context, req *api.WordAnswerBatc
 		if ws.FinishedAt != nil {
 			return apperr.New(http.StatusConflict, apperr.WordSessionFinished, "word session is finished", nil)
 		}
-		_, steps, err := decodeWordSession(ws)
+		cards, steps, err := decodeWordSession(ws)
 		if err != nil {
+			return err
+		}
+		if err := saveKnownMarks(tctx, q, p.user.ID, ws, cards, req.Known, s.now()); err != nil {
 			return err
 		}
 		for _, a := range req.Answers {
@@ -247,6 +257,26 @@ func (s *Service) SubmitWordAnswers(ctx context.Context, req *api.WordAnswerBatc
 	return nil
 }
 
+// saveKnownMarks — «Уже знаю» из пачки: только новые слова этого занятия (знакомство есть только у них). Отметка
+// ложится и в занятие (другое устройство пропустит шаги слова), и человеку — слово убирается из изучения сразу,
+// даже если занятие бросят (решение Даши 07.12.2026).
+func saveKnownMarks(ctx context.Context, q *db.Queries, userID uuid.UUID, ws db.WordSession, cards []wordlearn.Card, marks []api.WordKnownMark, now time.Time) error {
+	for _, m := range marks {
+		i := slices.IndexFunc(cards, func(c wordlearn.Card) bool { return c.ID == m.WordId })
+		if i < 0 || !cards[i].New {
+			return apperr.Invalid(fmt.Sprintf("word %s is not a new word of this session", m.WordId), nil)
+		}
+		at := clampTime(m.MarkedAt, ws.StartedAt, now)
+		if err := q.SaveWordSessionKnown(ctx, db.SaveWordSessionKnownParams{SessionID: ws.ID, WordID: m.WordId, MarkedAt: at}); err != nil {
+			return fmt.Errorf("save known mark: %w", err)
+		}
+		if err := q.MarkUserWordKnown(ctx, db.MarkUserWordKnownParams{UserID: userID, WordID: m.WordId, ExamID: ws.ExamID, MarkedAt: at}); err != nil {
+			return fmt.Errorf("mark word known: %w", err)
+		}
+	}
+	return nil
+}
+
 // FinishWordSession закрывает занятие и ставит оценки FSRS; повторный вызов отдаёт тот же итог без новых оценок.
 func (s *Service) FinishWordSession(ctx context.Context, req *api.WordSessionFinish, params api.FinishWordSessionParams) (*api.WordSessionSummary, error) {
 	p, err := s.trainee(ctx)
@@ -271,7 +301,15 @@ func (s *Service) FinishWordSession(ctx context.Context, req *api.WordSessionFin
 			return fmt.Errorf("list word answers: %w", err)
 		}
 		answers := learnAnswers(rows)
-		results := wordlearn.Results(cards, steps, answers)
+		knownRows, err := q.ListWordSessionKnown(tctx, ws.ID)
+		if err != nil {
+			return fmt.Errorf("list known words: %w", err)
+		}
+		known := make(map[uuid.UUID]bool, len(knownRows))
+		for _, k := range knownRows {
+			known[k.WordID] = true
+		}
+		results := wordlearn.Results(cards, steps, answers, known)
 		if ws.FinishedAt == nil {
 			// Конец — по часам устройства (занятие могли закончить без сети), в пределах от начала до «сейчас».
 			end := clampTime(req.FinishedAt, ws.StartedAt, s.now())
@@ -279,7 +317,7 @@ func (s *Service) FinishWordSession(ctx context.Context, req *api.WordSessionFin
 				return fmt.Errorf("finish word session: %w", err)
 			}
 			for _, c := range cards {
-				if r := results[c.ID]; r != wordlearn.Unfinished {
+				if r := results[c.ID]; r == wordlearn.Learned || r == wordlearn.Again {
 					if err := reviewWord(tctx, q, p.user.ID, ws.ExamID, c.ID, r == wordlearn.Learned, end); err != nil {
 						return err
 					}
@@ -444,17 +482,21 @@ func verdictOf(correct, almost bool) wordlearn.Verdict {
 	return wordlearn.Wrong
 }
 
-func wordSessionOf(ws db.WordSession, cards []wordlearn.Card, steps []wordlearn.Step, answers []db.ListWordSessionAnswersRow) (*api.WordSession, error) {
+func wordSessionOf(ws db.WordSession, cards []wordlearn.Card, steps []wordlearn.Step, answers []db.ListWordSessionAnswersRow, known []db.ListWordSessionKnownRow) (*api.WordSession, error) {
 	out := &api.WordSession{
 		ID: ws.ID, Exam: api.Exam(ws.ExamID), StartedAt: ws.StartedAt,
 		Words: make([]api.WordCard, 0, len(cards)), Steps: make([]api.WordStep, 0, len(steps)),
-		Answers: make([]api.WordAnswerResult, 0, len(answers)),
+		Answers: make([]api.WordAnswerResult, 0, len(answers)), Known: make([]api.WordKnownMark, 0, len(known)),
 	}
 	if ws.FinishedAt != nil {
 		out.FinishedAt = api.NewOptDateTime(*ws.FinishedAt)
 	}
 	for _, c := range cards {
 		out.Words = append(out.Words, apiWordCard(c))
+		// Отметки — в порядке слов занятия, чтобы ответ не зависел от порядка строк в базе.
+		if i := slices.IndexFunc(known, func(k db.ListWordSessionKnownRow) bool { return k.WordID == c.ID }); i >= 0 {
+			out.Known = append(out.Known, api.WordKnownMark{WordId: c.ID, MarkedAt: known[i].MarkedAt})
+		}
 	}
 	for _, s := range steps {
 		out.Steps = append(out.Steps, apiWordStep(s))
@@ -515,7 +557,7 @@ func wordSummaryOf(ws db.WordSession, cards []wordlearn.Card, results map[uuid.U
 		r := results[c.ID]
 		out.Words = append(out.Words, api.WordResult{WordId: c.ID, Lemma: c.Lemma, Translation: c.Senses[0].Translation, Result: api.WordResultResult(r)})
 		switch {
-		case r == wordlearn.Unfinished:
+		case r == wordlearn.Unfinished || r == wordlearn.Known:
 		case c.New:
 			out.NewCount++
 		default:
