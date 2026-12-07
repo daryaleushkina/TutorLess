@@ -5,9 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -41,20 +39,6 @@ var svgClasses = map[string]bool{
 	"point": true, "label": true, "label-small": true, "label-accent": true, "muted": true,
 }
 
-var (
-	svgNumber = `-?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)`
-	// Координата и размер — одно число: так их разбирает любой клиент.
-	numberValue = regexp.MustCompile(`^` + svgNumber + `$`)
-	viewBoxRe   = regexp.MustCompile(`^0 0 (` + svgNumber + `) (` + svgNumber + `)$`)
-	// Путь — только команды и числа; разбирает его клиент.
-	pathData = regexp.MustCompile(`^\s*[Mm][MmLlHhVvCcSsQqTtAaZz0-9.,eE+\-\s]*$`)
-	pointsRe = regexp.MustCompile(svgNumber)
-	pointsOK = regexp.MustCompile(`^[0-9.,\s-]+$`)
-	// transform — цепочка translate(...) и rotate(...).
-	transformCall = regexp.MustCompile(`^\s*(translate|rotate)\(([^()]*)\)`)
-	argsSplit     = regexp.MustCompile(`[\s,]+`)
-)
-
 // svgAttr — проверка значения атрибута; nil — атрибут не из белого списка.
 var svgAttr = map[string]func(string) error{
 	"x": anyNumber, "y": anyNumber, "x1": anyNumber, "y1": anyNumber, "x2": anyNumber, "y2": anyNumber,
@@ -67,14 +51,20 @@ var svgAttr = map[string]func(string) error{
 }
 
 // ValidateSVG проверяет схему по белому списку: корень <svg viewBox="0 0 W H"> (W, H ≤ 640) без width и height,
-// разрешённые элементы, атрибуты, классы и значения, transform — только translate и rotate. Из сущностей — только
-// пять встроенных в XML (&lt; &gt; &amp; &quot; &apos;): числовые ссылки прятали бы невидимые символы.
+// разрешённые элементы, атрибуты, классы и значения (грамматика значений — svgvalues.go), transform — только translate
+// и rotate. Из сущностей — только пять встроенных в XML (&lt; &gt; &amp; &quot; &apos;): числовые ссылки прятали бы
+// невидимые символы; CDATA нет.
 func ValidateSVG(svg string) error {
 	if strings.TrimSpace(svg) == "" || utf8.RuneCountInString(svg) > MaxSVG {
 		return fmt.Errorf("svg must be 1..%d characters", MaxSVG)
 	}
 	if strings.Contains(svg, "&#") {
 		return errors.New("svg: character references are not allowed, write the character itself")
+	}
+	// CDATA разбор Go отдаёт обычным текстом, а разборы клиентов — по-разному; в схеме он не нужен. Вне CDATA «<» в
+	// разметке бывает только в тегах, так что подстрока его и означает.
+	if strings.Contains(svg, "<![CDATA[") {
+		return errors.New("svg: CDATA sections are not allowed, escape < as &lt;")
 	}
 	dec := xml.NewDecoder(strings.NewReader(svg))
 	dec.Strict = true
@@ -171,7 +161,7 @@ func svgElement(t xml.StartElement, stack []string) error {
 
 // svgRoot — у корня только viewBox «0 0 W H» и необязательный xmlns SVG: размер на экране задаёт клиент.
 func svgRoot(t xml.StartElement) error {
-	var viewBox string
+	var box string
 	seen := map[string]bool{}
 	for _, a := range t.Attr {
 		key := a.Name.Local
@@ -184,76 +174,14 @@ func svgRoot(t xml.StartElement) error {
 		seen[key] = true
 		switch {
 		case key == "viewBox":
-			viewBox = a.Value
+			box = a.Value
 		case key == "xmlns" && a.Value == svgNamespace:
 		default:
 			return fmt.Errorf("svg: attribute %s on <svg> is not allowed", key)
 		}
 	}
-	m := viewBoxRe.FindStringSubmatch(viewBox)
-	if m == nil {
-		return fmt.Errorf("svg: viewBox must be \"0 0 W H\", got %q", viewBox)
-	}
-	for _, side := range m[1:] {
-		v, err := strconv.ParseFloat(side, 64)
-		if err != nil || v <= 0 || v > maxViewBox {
-			return fmt.Errorf("svg: viewBox width and height must be 0 < side <= %d, got %q", maxViewBox, viewBox)
-		}
-	}
-	return nil
-}
-
-func anyNumber(v string) error {
-	if !numberValue.MatchString(v) {
-		return errors.New("not a number")
-	}
-	return nil
-}
-
-func size(v string) error {
-	if !numberValue.MatchString(v) || strings.HasPrefix(v, "-") {
-		return errors.New("not a non-negative number")
-	}
-	return nil
-}
-
-// points — пары координат «x,y x,y …», не меньше двух точек.
-func points(v string) error {
-	n := len(pointsRe.FindAllString(v, -1))
-	if !pointsOK.MatchString(v) || n < 4 || n%2 != 0 {
-		return errors.New("points must be at least two x,y pairs")
-	}
-	return nil
-}
-
-func path(v string) error {
-	if !pathData.MatchString(v) {
-		return errors.New("path data must start with M and use only path commands and numbers")
-	}
-	return nil
-}
-
-// transform — только сдвиг translate(x[, y]) и поворот rotate(a[, cx, cy]): масштаб и перекос клиенты не рисуют.
-func transform(v string) error {
-	rest := strings.TrimSpace(v)
-	if rest == "" {
-		return errors.New("empty transform")
-	}
-	for rest != "" {
-		m := transformCall.FindStringSubmatch(rest)
-		if m == nil {
-			return errors.New("only translate(...) and rotate(...) are allowed")
-		}
-		args := argsSplit.Split(strings.TrimSpace(m[2]), -1)
-		for _, a := range args {
-			if !numberValue.MatchString(a) {
-				return fmt.Errorf("%s arguments must be numbers", m[1])
-			}
-		}
-		if (m[1] == "translate" && len(args) > 2) || (m[1] == "rotate" && len(args) != 1 && len(args) != 3) {
-			return fmt.Errorf("%s with %d arguments", m[1], len(args))
-		}
-		rest = strings.TrimSpace(rest[len(m[0]):])
+	if err := viewBox(box); err != nil {
+		return fmt.Errorf("svg: %w", err)
 	}
 	return nil
 }
