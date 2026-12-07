@@ -29,3 +29,13 @@ test('Telegram «назад» возвращает в разбор, откуда
   sdk.clickBack();
   await expect.poll(() => router.state.location.pathname).toBe('/training/fixture-training/review/1');
 });
+
+test('теория — длинное чтение: свайп вниз не сворачивает мини-апп', async () => {
+  sdk.swipeBehavior.disableVertical.ifAvailable.mockClear();
+  fakeServer({ 'POST /api/auth/telegram-mini-app': () => json({ token: 'fixture', expiresAt: '2026-11-06T00:00:00Z', user: user() }), 'GET /api/trainings/options': () => json(OPTIONS),
+    'GET /api/theory/contrast': () => json(schemas.TheoryArticle.parse({ topicId: 'contrast', title: { ru: 'Контраст', en: 'Contrast' }, section: 'verbal', minutes: 2,
+      sections: [{ id: 'flip', title: { ru: 'Поворот', en: 'Flip' }, blocks: [{ kind: 'text', text: { ru: 'Текст', en: 'Text' } }] }] })) });
+  const { screen } = await renderApp({ path: '/theory/contrast', shell: 'telegram', launch });
+  await expect.element(screen.getByRole('heading', { level: 1, name: 'Контраст' })).toBeVisible();
+  expect(sdk.swipeBehavior.disableVertical.ifAvailable).toHaveBeenCalled();
+});

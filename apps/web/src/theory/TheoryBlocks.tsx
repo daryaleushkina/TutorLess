@@ -87,7 +87,8 @@ function CheckBody({ question }: { question: Question }) {
   const headingId = useId();
   const verdict = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState<string[]>([]);
-  const [limit, setLimit] = useState(false);
+  // Сколько раз упёрлись в лимит выбора SE: живая область объявляет изменение текста, поэтому каждый упор меняет его.
+  const [limits, setLimits] = useState(0);
   const [revealed, setRevealed] = useState(false);
   const answer = draftAnswer(question, selection);
   const complete = format.isComplete(question, answer);
@@ -97,17 +98,19 @@ function CheckBody({ question }: { question: Question }) {
   const select = (id: string) => {
     // Третий ответ в Sentence Equivalence не выбирается: подсказка «выберите два» объявляется (как в тренировке).
     const next = format.select(question, selection, id);
-    setLimit(next.limit);
+    if (next.limit) setLimits((count) => count + 1);
     setSelection(next.value);
   };
   return <div role="group" className={styles.check} aria-labelledby={headingId}>
     <div className={styles.checkHead}><h3 id={headingId}>{t.theory.check}</h3><p className={training.note}>{t.theory.checkNote}</p></div>
     <div className={training.question} data-revealed={revealed}>
       {revealed ? <div ref={verdict} tabIndex={-1} className={styles.verdict}><Verdict question={question} answer={answer} language={locale} /></div>
-        : <p className={training.note} role={limit ? 'status' : undefined}>{format.instruction(question, t.training)}</p>}
+        : <p className={training.note}>{format.instruction(question, t.training)}</p>}
+      {/* Постоянная живая область: роль, добавленная к уже показанной подсказке, диктором не объявляется. */}
+      {!revealed && <p role="status" className="visually-hidden">{limits ? format.instruction(question, t.training) + '\u00a0'.repeat(limits % 2) : ''}</p>}
       <QuestionPrompt question={question} selection={revealed ? question.answer : selection} revealed={revealed} />
       <Options question={question} selection={selection} revealed={revealed} onSelect={select}
-        onChange={(value) => { setLimit(false); setSelection(value); }} onSubmit={reveal} />
+        onChange={setSelection} onSubmit={reveal} />
     </div>
     {revealed ? <Explanation question={question} chosen={selection} language={locale} heading="h4" />
       : <div className={styles.checkAction}><TrainingSecondaryAction text={t.training.question_check} disabled={!complete} onClick={reveal} /></div>}

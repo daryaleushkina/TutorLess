@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useTheoryReturn } from '../theory/returnPoint';
 import { useI18n } from '../i18n/i18n';
 import type { Question } from '@greprep/api-client';
 import type { AnswerProps } from './QuestionContent';
@@ -24,11 +25,21 @@ export function Passage({ question, selection = [], revealed = false, onSelect }
 /** Панели остаются смонтированы: переключение и изменение ответа не сбрасывают место чтения. */
 export function PassageQuestion({ question, first, children }: { question: Question; first: boolean; children: ReactNode }) {
   const { t } = useI18n();
-  const [tab, setTab] = useState(first ? 'text' : 'question');
+  // Вернулись из теории, открытой строкой темы в разборе, — на вкладку «Вопрос», к разбору, и без сброса её прокрутки
+  // (место вернёт экран, theory/returnPoint.ts).
+  const returned = useTheoryReturn()?.passage === true;
+  const backFor = useRef(returned ? question.id : undefined);
+  const [tab, setTab] = useState(returned || !first ? 'question' : 'text');
   const id = useId();
   const textPanel = useRef<HTMLDivElement>(null);
   const questionPanel = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { setTab(first ? 'text' : 'question'); if (questionPanel.current) questionPanel.current.scrollTop = 0; }, [question.id, first]);
+  useLayoutEffect(() => {
+    // Возврат — только для того вопроса, из которого ушли: следующий вопрос отрывка открывается как обычно.
+    if (backFor.current === question.id) return;
+    backFor.current = undefined;
+    setTab(first ? 'text' : 'question');
+    if (questionPanel.current) questionPanel.current.scrollTop = 0;
+  }, [question.id, first]);
   const tabs = ['text', 'question'] as const;
   return <div className={styles.rc} data-tab={tab} data-passage-question>
     <div className={`${styles.segments} ${styles.rcTabs}`} role="tablist" aria-label={t.training.passage_tabs}>

@@ -145,10 +145,46 @@ test('мини-проверка Sentence Equivalence: третий ответ н
   const check = screen.getByRole('group', { name: 'Проверьте себя' });
   await check.getByRole('checkbox', { name: 'A word 0' }).click();
   await check.getByRole('checkbox', { name: 'B word 0' }).click();
-  expect(check.getByRole('status').elements()).toHaveLength(0);
+  // Живая область есть заранее и пуста: диктор объявляет изменение текста, а не появление роли.
+  const status = check.getByRole('status');
+  expect(status.element().textContent).toBe('');
   await check.getByRole('checkbox', { name: 'C word 0' }).click();
-  await expect.element(check.getByRole('status')).toHaveTextContent('Выберите два слова.');
+  await expect.element(status).toHaveTextContent('Выберите два слова.');
   await expect.element(check.getByRole('checkbox', { name: 'C word 0' })).not.toBeChecked();
+  // Повторный упор снова меняет текст — и снова объявляется.
+  const first = status.element().textContent;
+  await check.getByRole('checkbox', { name: 'C word 0' }).click();
+  await expect.poll(() => status.element().textContent).not.toBe(first);
+});
+
+test('статья из памяти — только без сети: открытие ждёт сервер, 404 и 403 убирают и открытую статью, 403 — и статьи других тем', async () => {
+  let reply: Handler = () => json(article());
+  const { screen, router, queryClient } = await open('/theory/geometry', (request) => reply(request));
+  await expect.element(screen.getByRole('heading', { level: 1, name: 'Геометрия' })).toBeVisible();
+  // Снова открыли при живой сети — пока сервер не ответил, статьи из памяти нет.
+  let answer: (response: Response) => void = () => {};
+  reply = () => new Promise<Response>((resolve) => { answer = resolve; });
+  await router.navigate({ to: '/' });
+  await router.navigate({ to: '/theory/$topicId', params: { topicId: 'geometry' } });
+  await expect.element(screen.getByText('Загружаем теорию…')).toBeVisible();
+  expect(screen.getByRole('heading', { level: 1, name: 'Геометрия' }).elements()).toHaveLength(0);
+  answer(await json(article()));
+  await expect.element(screen.getByRole('heading', { level: 1, name: 'Геометрия' })).toBeVisible();
+  // Статью сняли — перезапрос убирает её и с открытой страницы.
+  reply = () => apiError(404, 'not_found');
+  await queryClient.invalidateQueries({ queryKey: ['theory'] });
+  await expect.element(screen.getByRole('heading', { name: 'Теории по\u00a0этой теме пока нет' })).toBeVisible();
+  // 403 — прав нет у аккаунта: статьи других тем уходят из памяти.
+  reply = () => json(article());
+  await queryClient.refetchQueries({ queryKey: ['theory'] });
+  await expect.element(screen.getByRole('heading', { level: 1, name: 'Геометрия' })).toBeVisible();
+  const owner = queryClient.getQueryCache().findAll({ queryKey: ['theory'] })[0]!.queryKey[1];
+  queryClient.setQueryData(['theory', owner, 'algebra'], article({ topicId: 'algebra' }));
+  reply = () => apiError(403, 'forbidden');
+  await queryClient.invalidateQueries({ queryKey: ['theory', owner, 'geometry'] });
+  await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить теорию' })).toBeVisible();
+  expect(screen.getByRole('heading', { level: 1, name: 'Геометрия' }).elements()).toHaveLength(0);
+  await expect.poll(() => queryClient.getQueryData(['theory', owner, 'algebra'])).toBeUndefined();
 });
 
 test('«Потренировать» — конструктор «Практики» с этой темой и типом, где её заданий больше', async () => {
@@ -354,6 +390,34 @@ test('разбор прошлого вопроса, раскрытый кноп�
   await screen.getByRole('link', { name: 'Назад', exact: true }).click();
   await expect.poll(() => document.activeElement?.textContent).toMatch(/^Тема: Геометрия/);
   expect(screen.getByRole('button', { name: 'Показать разбор', exact: true }).elements()).toHaveLength(0);
+});
+
+test('вопрос с отрывком: возврат из теории — на вкладку «Вопрос», к строке темы в её панели', async () => {
+  const passage = { id: 'theory-passage', paragraphs: Array.from({ length: 4 }, (_, p) => ({ sentences: Array.from({ length: 3 }, (_, n) => ({
+    id: `P${p}S${n}`, text: `Paragraph ${p + 1}, sentence ${n + 1} is long enough to give the passage panel something to scroll through.` })) })) };
+  const rc: Question = schemas.Question.parse({ ...questionFixture('multiple_choice'), id: '7e000000-0000-4000-8000-000000000031', section: 'verbal', passage,
+    prompt: 'What does the passage suggest?', topicId: 'geometry', topicTitle: text('Геометрия', 'Geometry'), hasTheory: true, theoryMinutes: 3,
+    explanation: { solution: text('Длинное решение по шагам. '.repeat(40), 'A long step-by-step solution. '.repeat(40)), options: [{ optionId: 'B', text: text('Не то.', 'Not that.') }] } });
+  const training = storedTraining(trainingSession({ mode: 'practice', section: 'verbal', questionTypes: ['multiple_choice'], items: [{ position: 0, question: rc }] }), Date.now());
+  const { screen, router } = await boot(training);
+  await router.navigate({ to: '/training/$trainingId', params: { trainingId: training.session.id } });
+  await expect.element(screen.getByRole('tab', { name: 'Текст' })).toHaveAttribute('aria-selected', 'true');
+  await screen.getByRole('tab', { name: 'Вопрос' }).click();
+  await screen.getByRole('radio', { name: 'B word 0' }).click();
+  await screen.getByRole('button', { name: 'Проверить', exact: true }).click();
+  const row = screen.getByRole('link', { name: /^Тема: Геометрия/ });
+  await expect.element(row).toBeInTheDocument();
+  row.element().scrollIntoView({ block: 'center' });
+  const panel = row.element().closest('[data-viewport-scroll]')!;
+  const top = panel.scrollTop;
+  expect(top).toBeGreaterThan(100);
+  await row.click();
+  await expect.element(screen.getByRole('heading', { level: 1, name: 'Геометрия' })).toBeVisible();
+  await screen.getByRole('link', { name: 'Назад', exact: true }).click();
+  await expect.poll(() => document.activeElement?.textContent).toMatch(/^Тема: Геометрия/);
+  await expect.element(screen.getByRole('tab', { name: 'Вопрос' })).toHaveAttribute('aria-selected', 'true');
+  const back = document.activeElement!.closest('[data-viewport-scroll]')!;
+  expect(Math.abs(back.scrollTop - top)).toBeLessThan(2);
 });
 
 test('из теории ушли не назад, а дальше — тренировка потом открывается сверху', async () => {

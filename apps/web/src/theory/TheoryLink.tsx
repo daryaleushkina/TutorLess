@@ -36,7 +36,7 @@ export function TheoryTopicRow({ topicId, title, minutes, origin, returnTo = {},
   const text = dictionaries[language].theory;
   const remember = useRememberTheoryReturn();
   return <Link to="/theory/$topicId" params={{ topicId }} search={{ ...origin, language }} className={styles.topicRow} data-theory-topic={topicId}
-    onClick={(event) => { if (plainClick(event)) remember({ ...returnTo, topic: topicId }); }}>
+    onClick={(event) => { if (plainClick(event)) remember(event.currentTarget, { ...returnTo, topic: topicId }); }}>
     <BookIcon /><span>{text.topic(title[language])}{minutes !== undefined && text.topicMinutes(minutes)}</span><ChevronRightIcon />
   </Link>;
 }
@@ -49,7 +49,7 @@ export function ReviewTopic({ topicId, title, note, theory, training }: { topicI
   const content = <><i aria-hidden="true" /><div className={styles.reviewTopicText}><h3>{title[locale]}</h3><p id={noteId} className={styles.note}>{note}</p></div></>;
   if (!theory) return <div className={styles.reviewTopic}>{content}</div>;
   return <Link to="/theory/$topicId" params={{ topicId }} search={{ training }} className={styles.reviewTopic} data-theory data-theory-topic={topicId}
-    onClick={(event) => { if (plainClick(event)) remember({ summary: true, topic: topicId }); }} aria-label={t.theory.reviewLink(title[locale])} aria-describedby={noteId}>
+    onClick={(event) => { if (plainClick(event)) remember(event.currentTarget, { summary: true, topic: topicId }); }} aria-label={t.theory.reviewLink(title[locale])} aria-describedby={noteId}>
     {content}<span className={styles.reviewTopicTheory} aria-hidden="true"><BookIcon />{t.theory.review}</span><ChevronRightIcon />
   </Link>;
 }

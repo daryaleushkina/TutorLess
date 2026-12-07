@@ -1,6 +1,8 @@
 import { isApiError, type TheoryArticle } from '@greprep/api-client';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { useId } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useAccount } from '../session/session';
 import { AlertIcon, BackIcon, OfflineIcon } from '../components/icons';
 import { StatusScreen } from '../components/StatusScreen';
 import { dictionaries } from '../i18n/dict';
@@ -14,7 +16,7 @@ import { TrainingHeading } from '../training/ReadTraining';
 import { sectionLang } from '../training/sectionLang';
 import { SessionFooter } from '../training/SessionFooter';
 import { useOnline } from '../useOnline';
-import { theoryMissing, useTheory } from './query';
+import { forgetOtherTheory, theoryForbidden, theoryMissing, useTheory } from './query';
 import { useLeaveTheory } from './returnPoint';
 import { TheoryBlockView } from './TheoryBlocks';
 import type { TheoryOrigin } from './TheoryLink';
@@ -49,9 +51,18 @@ export function TheoryScreen() {
   useLeaveTheory();
   const query = useTheory(topicId);
   const online = useOnline();
-  const article = query.data;
+  const owner = useAccount().id;
+  const client = useQueryClient();
+  const [openedAt] = useState(Date.now);
   const error = query.error ?? query.failureReason;
-  const offline = !article && (!online || query.fetchStatus === 'paused' || isApiError(error) && error.kind === 'network');
+  const networkDown = !online || query.fetchStatus === 'paused' || isApiError(error) && error.kind === 'network';
+  // Статья — ответ сервера этого открытия; из памяти — только без сети. Снятая (404) или закрытая (403) уходит и с уже
+  // открытой страницы, а временный сбой показанную статью не убирает.
+  const closed = query.isError && (theoryMissing(query.error) || theoryForbidden(query.error));
+  const article = closed || !(query.dataUpdatedAt >= openedAt || networkDown) ? undefined : query.data;
+  const offline = !article && networkDown;
+  const forbidden = query.isError && theoryForbidden(query.error);
+  useEffect(() => { if (forbidden) forgetOtherTheory(client, owner, topicId); }, [forbidden, client, owner, topicId]);
   const language = search.language ?? locale;
   const setLanguage = (next: Locale) => void navigate({ to: '/theory/$topicId', params: { topicId }, search: { ...search, language: next }, replace: true });
   const retry = { label: t.home.retry, onClick: () => void query.refetch() };
@@ -89,6 +100,8 @@ function TheorySection({ section, language }: { section: TheoryArticle['sections
   const headingId = useId();
   return <section className={styles.section} aria-labelledby={headingId}>
     <h2 id={headingId}>{section.title[language]}</h2>
-    {section.blocks.map((block, index) => <TheoryBlockView key={index} block={block} language={language} />)}
+    {/* Мини-проверка — по id задания: перезапрос мог принести статью, где на этом месте другая проверка, и её ответ
+        не должен достаться чужому заданию. */}
+    {section.blocks.map((block, index) => <TheoryBlockView key={block.kind === 'check' && block.question ? block.question.id : index} block={block} language={language} />)}
   </section>;
 }

@@ -29,7 +29,8 @@ const numberValue = new RegExp(`^${NUMBER}$`);
 const viewBoxValue = new RegExp(`^0 0 (${NUMBER}) (${NUMBER})$`);
 const pathData = /^\s*[Mm][MmLlHhVvCcSsQqTtAaZz0-9.,eE+\-\s]*$/;
 const pointsValue = /^[0-9.,\s-]+$/;
-const transformCall = new RegExp(`^\\s*(translate|rotate)\\(\\s*(${NUMBER}(?:[\\s,]+${NUMBER})*)\\s*\\)`);
+// Как на сервере (svgvalues.go): пробелы перед скобкой допустимы, между звеньями — пробелы и не больше одной запятой.
+const transformCall = new RegExp(`^\\s*(translate|rotate)\\s*\\(\\s*(${NUMBER}(?:[\\s,]+${NUMBER})*)\\s*\\)`);
 
 /** Что внутри чего: фигуры пустые, в подписи — только tspan (как svgChildren на сервере). */
 const CHILDREN: Record<'svg' | DiagramShape, readonly DiagramShape[]> = {
@@ -55,6 +56,10 @@ function transform(value: string): boolean {
     const count = call[2]!.split(/[\s,]+/).length;
     if (call[1] === 'translate' ? count > 2 : count !== 1 && count !== 3) return false;
     rest = rest.slice(call[0].length).trim();
+    if (rest.startsWith(',')) {
+      rest = rest.slice(1).trim();
+      if (!rest) return false;
+    }
   }
   return true;
 }

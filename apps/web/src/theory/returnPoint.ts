@@ -19,17 +19,24 @@ export interface TheoryReturn {
   summary?: boolean;
   /** Разбор прошлого вопроса раскрыт кнопкой «Показать разбор». */
   explanation?: boolean;
+  /** Ссылка была в панели «Вопрос» вопроса с отрывком: вернуться на эту вкладку, а не на «Текст». */
+  passage: boolean;
 }
 
 let saved: TheoryReturn | undefined;
 
-const scroller = () => document.querySelector('main');
+/**
+ * Что листается вокруг ссылки: у вопроса с отрывком — своя панель «Вопрос» (`data-viewport-scroll`, у `main` тогда
+ * прокрутки нет), иначе — `main`.
+ */
+const scroller = (link: Element | null) => link?.closest<HTMLElement>('[data-viewport-scroll]') ?? document.querySelector('main');
 
 /** Запомнить место перед переходом в теорию (нажатие на строку темы или тему в «Что повторить»). */
 export function useRememberTheoryReturn() {
   const router = useRouter();
-  return (point: Omit<TheoryReturn, 'path' | 'top'>) => {
-    saved = { ...point, path: router.latestLocation.pathname, top: scroller()?.scrollTop ?? 0 };
+  return (link: Element, point: Omit<TheoryReturn, 'path' | 'top' | 'passage'>) => {
+    const box = scroller(link);
+    saved = { ...point, path: router.latestLocation.pathname, top: box?.scrollTop ?? 0, passage: box?.matches('[data-viewport-scroll]') ?? false };
   };
 }
 
@@ -56,8 +63,13 @@ export function useLeaveTheory() {
   }, [router]);
 }
 
-/** Вернуть прокрутку и фокус на ссылку, которой открыли теорию. */
+/**
+ * Вернуть прокрутку и фокус на ссылку, которой открыли теорию. Высота могла измениться (язык разбора сменили в теории,
+ * «Крупнее», поворот) — тогда ссылка ещё доводится до края видимого.
+ */
 export function restoreTheoryReturn(point: TheoryReturn) {
-  scroller()?.scrollTo({ top: point.top });
-  document.querySelector<HTMLElement>(`[data-theory-topic="${CSS.escape(point.topic)}"]`)?.focus({ preventScroll: true });
+  const link = document.querySelector<HTMLElement>(`[data-theory-topic="${CSS.escape(point.topic)}"]`);
+  scroller(link)?.scrollTo({ top: point.top });
+  link?.scrollIntoView({ block: 'nearest' });
+  link?.focus({ preventScroll: true });
 }

@@ -54,6 +54,14 @@ describe('разбор схемы', () => {
     expect(nodes[9]).toEqual({ tag: 'text', attributes: { x: '1', y: '1' }, classes: [], children: ['ok'] });
   });
 
+  test('transform — та же запись, что пропускает сервер: пробел перед скобкой и одна запятая между звеньями', () => {
+    expect(only(svg('<g transform="translate(10, 20) rotate(45),translate(-0.5)"/>')).attributes.transform).toBe('translate(10, 20) rotate(45),translate(-0.5)');
+    expect(only(svg('<text transform="rotate (-90 8 90)">y</text>')).attributes.transform).toBe('rotate (-90 8 90)');
+    for (const bad of ['translate(1),', 'translate(1),,rotate(2)', 'translate(1) , , rotate(2)']) {
+      expect(only(svg(`<g transform="${bad}"/>`)).attributes.transform, bad).toBeUndefined();
+    }
+  });
+
   test('как на сервере: у элемента пространство имён SVG или никакого — и без xmlns на корне, и со своим xmlns', () => {
     const plainRoot = parseDiagram('<svg viewBox="0 0 10 10"><circle xmlns="http://www.w3.org/2000/svg" r="1"/><line x1="0" y1="0" x2="1" y2="1"/></svg>')!;
     expect(plainRoot.children.map((node) => (node as DiagramElement).tag)).toEqual(['circle', 'line']);

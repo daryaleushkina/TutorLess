@@ -1,5 +1,5 @@
 import { ApiError, getTheory, isApiError } from '@greprep/api-client';
-import { queryOptions, useQuery } from '@tanstack/react-query';
+import { queryOptions, useQuery, type QueryClient } from '@tanstack/react-query';
 import { useAccount } from '../session/session';
 import { TRAINING_HEADERS } from '../training/capabilities';
 
@@ -28,9 +28,22 @@ export function theoryQuery(owner: string, topicId: string) {
   });
 }
 
+/**
+ * Каждое открытие спрашивает сервер (`refetchOnMount: 'always'`): статью из памяти экран показывает только без сети, а
+ * не вместо ответа — её могли снять или закрыть (как Apple и Android, решение по обзору безопасности 07.12.2026).
+ */
 export function useTheory(topicId: string, enabled = true) {
   const owner = useAccount().id;
-  return useQuery({ ...theoryQuery(owner, topicId), enabled });
+  return useQuery({ ...theoryQuery(owner, topicId), enabled, refetchOnMount: 'always' });
+}
+
+/** 403 — прав на платное нет у всего аккаунта (сервер отвечает им из проверки роли): статьи других тем тоже из памяти. */
+export function forgetOtherTheory(client: QueryClient, owner: string, topicId: string) {
+  client.removeQueries({ queryKey: ['theory', owner], predicate: (query) => query.queryKey[2] !== topicId });
+}
+
+export function theoryForbidden(error: unknown): boolean {
+  return isApiError(error) && error.kind === 'server' && error.status === 403;
 }
 
 /**
