@@ -241,6 +241,7 @@ export class WordRepository {
     } catch (error) { this.training.wordStorageFailed(error); throw error; }
   }
 
+  private holdTimer?: ReturnType<typeof setTimeout>;
   requestSync = (): void => { void this.sync().catch((error: unknown) => this.training.wordStorageFailed(error)); };
 
   sync(): Promise<void> {
@@ -290,6 +291,12 @@ export class WordRepository {
         });
         if (outcome === 'stop') return;
       }
+    }
+    // Окно отмены ещё открыто, а таймера отметки нет (страницу перезагрузили) — проверим снова, когда оно закроется.
+    const closing = all.flatMap((s) => s.heldKnown.map((wordId) => Date.parse(s.known[wordId]!) + KNOWN_UNDO_MS)).filter((at) => at > now);
+    if (closing.length) {
+      clearTimeout(this.holdTimer);
+      this.holdTimer = setTimeout(this.requestSync, Math.min(...closing) - now);
     }
     await this.store.prune(owner);
   }

@@ -192,6 +192,17 @@ describe('ответы, «Уже знаю» и конец', () => {
     await m.repo.releaseKnown();
     const n = make(); await n.repo.releaseKnown();
   });
+  test('окно отмены после перезагрузки: таймера отметки нет — отправка сама назначает проверку на конец окна', async () => {
+    const m = make(); await seed(m, { seen: [0], known: { [OBDURATE]: new Date(NOW).toISOString() }, heldKnown: [OBDURATE] });
+    m.tick(2000);
+    const timer = vi.spyOn(globalThis, 'setTimeout');
+    await m.repo.sync();
+    expect(m.api.answers).not.toHaveBeenCalled();
+    const call = timer.mock.calls.find(([, delay]) => delay === KNOWN_UNDO_MS - 2000)!;
+    m.auto.mockClear();
+    (call[0] as () => void)();
+    expect(m.auto).toHaveBeenCalledOnce();
+  });
   test('последний шаг: «Дальше» заканчивает занятие; после конца ничего не меняется', async () => {
     const m = make(); await seed(m, { seen: [0, 2] });
     for (const step of wordSession().steps.filter((s) => s.kind !== 'intro')) {
