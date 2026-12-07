@@ -70,6 +70,8 @@ func TestValidateSVGRejects(t *testing.T) {
 		{"repeated attribute", wrap(`<line x1="0" x1="1" y1="0" x2="1" y2="1"/>`), "attribute x1 repeats"},
 		{"unknown class", wrap(`<line x1="0" y1="0" x2="1" y2="1" class="line red"/>`), `class "red" is not allowed`},
 		{"empty class", wrap(`<line x1="0" y1="0" x2="1" y2="1" class=" "/>`), "empty class"},
+		{"empty transform", wrap(`<g transform=" "/>`), "empty transform"},
+		{"repeated root attribute", `<svg viewBox="0 0 10 10" viewBox="0 0 20 20"/>`, "attribute viewBox repeats on <svg>"},
 		{"scale", wrap(`<g transform="scale(2)"/>`), "only translate(...) and rotate(...)"},
 		{"matrix", wrap(`<g transform="translate(1) matrix(1 0 0 1 0 0)"/>`), "only translate(...) and rotate(...)"},
 		{"skew", wrap(`<g transform="skewX(10)"/>`), "only translate(...) and rotate(...)"},

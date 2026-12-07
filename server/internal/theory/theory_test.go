@@ -165,6 +165,26 @@ func TestParseRejects(t *testing.T) {
 			rows[1] = rows[1].([]any)[:1]
 		}, "row 2 has 1 cells, the head has 2"},
 		{"table without head", func(m func(...any) map[string]any) { delete(m(block(0, 3)...), "head") }, "1..6 columns"},
+		{"text block without text", func(m func(...any) map[string]any) { delete(m(block(0, 0)...), "text") }, "text is required"},
+		{"example without solution", func(m func(...any) map[string]any) { delete(m(block(0, 4)...), "solution") }, "solution is required"},
+		{"check without question", func(m func(...any) map[string]any) { delete(m(block(0, 6)...), "question") }, "question is required"},
+		{"seven columns", func(m func(...any) map[string]any) {
+			b := m(block(0, 3)...)
+			h := b["head"].([]any)[0]
+			b["head"] = []any{h, h, h, h, h, h, h}
+		}, "1..6 columns"},
+		{"table without rows", func(m func(...any) map[string]any) { delete(m(block(0, 3)...), "rows") }, "1..20 rows"},
+		{"empty head cell", func(m func(...any) map[string]any) { m(append(block(0, 3), "head", 0)...)["en"] = "" }, "head 1 en must be"},
+		{"empty table cell", func(m func(...any) map[string]any) {
+			m(block(0, 3)...)["rows"].([]any)[0].([]any)[1].(map[string]any)["ru"] = ""
+		}, "row 1 cell 2 ru must be"},
+		{"41 blocks", func(m func(...any) map[string]any) {
+			list := blocks(m, 0)
+			for len(list) < 41 {
+				list = append(list, list[0])
+			}
+			setBlocks(m, 0, list)
+		}, "at most 40 blocks"},
 		{"empty example", func(m func(...any) map[string]any) { m(block(0, 4)...)["prompt"] = " " }, "prompt must be"},
 		{"broken formula in a prompt", func(m func(...any) map[string]any) { m(block(1, 4)...)["prompt"] = `Find \(\frac{1}{\).` }, "prompt: invalid formula"},
 		{"stray formula end", func(m func(...any) map[string]any) { m(append(block(1, 0), "text")...)["en"] = `x\) is odd` }, "text en: invalid formula"},
