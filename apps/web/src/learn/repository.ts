@@ -94,7 +94,7 @@ export class WordRepository {
       await this.releaseKnown();
       await this.sync();
       waiting = (await this.store.list(owner)).some((s) => s.session.exam === exam
-        && (s.finish && !s.finishSent || s.unsentKnown.length > 0 || s.heldKnown.length > 0));
+        && (s.finish && !s.finishSent || s.unsentKnown.length > 0 || s.heldKnown.length > 0 || Object.keys(s.lateKnown).length > 0));
     } catch (error) { this.training.wordStorageFailed(error); throw error; }
     if (waiting) throw new WordQueuePendingError();
     let saving = false;
@@ -178,9 +178,10 @@ export class WordRepository {
         if (local.finish) return local;
         if (server.finish) {
           // Закончено на другом устройстве: ответов сервер уже не примет, а свои отметки «Уже знаю» — примет (решение
-          // человека о слове), поэтому они переходят в копию сервера и уходят очередью.
+          // человека о слове). Итог они не меняют (по договору), поэтому уходят отдельной очередью, а не в known копии;
+          // итог — серверный: копия повторит конец и сохранит то, что он отдаст.
           const marks = [...local.unsentKnown, ...local.heldKnown].filter((wordId) => server.known[wordId] === undefined);
-          return { ...server, startedAtMillis: local.startedAtMillis, known: { ...server.known, ...Object.fromEntries(marks.map((wordId) => [wordId, local.known[wordId]!])) }, unsentKnown: marks };
+          return { ...server, startedAtMillis: local.startedAtMillis, lateKnown: Object.fromEntries(marks.map((wordId) => [wordId, local.known[wordId]!])) };
         }
         // Попытку, которую сервер уже подтвердил, решает сервер: на ту же (позиция, попытка) могли позже ответить на другом
         // устройстве. Но рассудил он только то, что ушло к нему до запроса и с тех пор не менялось (как `judged` в
@@ -306,7 +307,7 @@ export class WordRepository {
       if (listed.heldKnown.some(expired)) await this.store.update(owner, id, release(expired));
       const record = await this.store.get(owner, id);
       if (!record) continue;
-      if (record.unsent.length || record.unsentKnown.length) {
+      if (record.unsent.length || record.unsentKnown.length || Object.keys(record.lateKnown).length) {
         const outcome = await this.sendQueue(owner, generation, record);
         if (outcome === 'stop') return;
         if (outcome === 'later') continue;
@@ -339,11 +340,13 @@ export class WordRepository {
     const id = record.session.id;
     const answers: WordAnswer[] = record.unsent.map((key) => record.attempts[key]!).sort((a, b) => a.position - b.position || a.attempt - b.attempt)
       .map(({ position, attempt, value, hinted, answeredAt }) => ({ position, attempt, value, hinted, answeredAt }));
-    const known: WordKnownMark[] = record.unsentKnown.map((wordId) => ({ wordId, markedAt: record.known[wordId]! }));
+    const known: WordKnownMark[] = [...record.unsentKnown.map((wordId) => ({ wordId, markedAt: record.known[wordId]! })),
+      ...Object.entries(record.lateKnown).map(([wordId, markedAt]) => ({ wordId, markedAt }))];
     const acknowledge = (sent: WordAnswer[], marks: WordKnownMark[]) => async () => {
       const keys = new Set(sent.map((a) => attemptKey(a.position, a.attempt)));
       const ids = new Set(marks.map((m) => m.wordId));
-      await this.store.update(owner, id, (s) => ({ ...s, unsent: s.unsent.filter((key) => !keys.has(key)), unsentKnown: s.unsentKnown.filter((wordId) => !ids.has(wordId)) }));
+      await this.store.update(owner, id, (s) => ({ ...s, unsent: s.unsent.filter((key) => !keys.has(key)), unsentKnown: s.unsentKnown.filter((wordId) => !ids.has(wordId)),
+        lateKnown: Object.fromEntries(Object.entries(s.lateKnown).filter(([wordId]) => !ids.has(wordId))) }));
     };
     const batches: { answers: WordAnswer[]; known: WordKnownMark[] }[] = [];
     if (known.length) batches.push({ answers: [], known });

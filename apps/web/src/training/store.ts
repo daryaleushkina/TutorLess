@@ -99,8 +99,9 @@ export class TrainingStore {
     }, 0);
     const lostReports = await tx.objectStore('reports').count();
     const lostWords = (await tx.objectStore('wordSessions').getAll()).reduce<number>((sum, record) => {
-      const pending = z.object({ unsent: z.array(z.string()), unsentKnown: z.array(z.string()), heldKnown: z.array(z.string()).default([]) }).safeParse(record);
-      return sum + (pending.success ? pending.data.unsent.length + pending.data.unsentKnown.length + pending.data.heldKnown.length : 0);
+      const pending = z.object({ unsent: z.array(z.string()), unsentKnown: z.array(z.string()), heldKnown: z.array(z.string()).default([]),
+        lateKnown: z.record(z.string(), z.string()).default({}) }).safeParse(record);
+      return sum + (pending.success ? pending.data.unsent.length + pending.data.unsentKnown.length + pending.data.heldKnown.length + Object.keys(pending.data.lateKnown).length : 0);
     }, 0);
     await tx.objectStore('reports').clear();
     await tx.objectStore('trainings').clear();

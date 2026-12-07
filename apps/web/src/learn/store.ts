@@ -102,7 +102,7 @@ export class WordSessionStore {
    */
   async prune(owner: TrainingOwner): Promise<void> {
     const all = await this.list(owner);
-    const sent = (s: StoredWordSession) => !s.unsent.length && !s.unsentKnown.length && !s.heldKnown.length && (!s.finish || s.finishSent);
+    const sent = (s: StoredWordSession) => !s.unsent.length && !s.unsentKnown.length && !s.heldKnown.length && !Object.keys(s.lateKnown).length && (!s.finish || s.finishSent);
     const latest = (a: StoredWordSession, b: StoredWordSession) => b.touchedAtMillis - a.touchedAtMillis;
     const finished = all.filter((s) => s.finish).sort(latest).slice(KEEP_FINISHED);
     const unfinished = all.filter((s) => !s.finish).sort(latest);

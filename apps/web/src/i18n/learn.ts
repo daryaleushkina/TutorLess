@@ -17,6 +17,7 @@ export interface LearnDict {
   startWith: (count: string) => string;
   label: string; close: string; wordOf: (word: number, words: number) => string; offline: string;
   wordRemoved: string; undo: string; erase: string; learnedList: string; closeSummary: string; learnNoCard: string;
+  finishedAlready: string; summaryLoading: string; summaryOffline: string;
   missingTitle: string; missingText: string; storageText: string; loading: string; failedTitle: string; offlineText: string;
   newWord: string; known: string; next: string; check: string; dontKnow: string; finish: string;
   tasks: Record<'choose_translation' | 'choose_definition' | 'fill_sentence' | 'choose_synonym' | 'assemble_letters' | 'write_meaning' | 'translate_to_en' | 'translate_to_ru' | 'assemble_phrase', string>;
@@ -62,6 +63,7 @@ export const learnRu: LearnDict = {
   startWith: (count) => `Начать · ${count}`,
   label: 'Учить слова', close: 'Закрыть занятие',
   wordOf: (word, words) => `Слово ${word} из\u00a0${words}`,
+  finishedAlready: 'Занятие уже закончено', summaryLoading: 'Загружаем итог…', summaryOffline: 'Итог появится, когда будет сеть.',
   wordRemoved: 'Слово убрано', undo: 'Вернуть', erase: 'Стереть букву', learnedList: 'Слова в\u00a0копилке', closeSummary: 'Закрыть',
   learnNoCard: 'Этого слова пока нет в\u00a0занятиях\u00a0— у\u00a0него ещё нет карточки.',
   offline: 'Нет сети\u00a0— ответы сохранятся и\u00a0уйдут сами.',
@@ -117,6 +119,7 @@ export const learnEn: LearnDict = {
   startWith: (count) => `Start · ${count}`,
   label: 'Learn words', close: 'Close session',
   wordOf: (word, words) => `Word ${word} of\u00a0${words}`,
+  finishedAlready: 'This session is already finished', summaryLoading: 'Loading the summary…', summaryOffline: 'The summary will appear once you’re online.',
   wordRemoved: 'Word removed', undo: 'Undo', erase: 'Erase a letter', learnedList: 'Words banked', closeSummary: 'Close',
   learnNoCard: 'This word isn’t in sessions yet\u00a0— it has no card.',
   offline: 'No connection\u00a0— answers will be saved and sent automatically.',

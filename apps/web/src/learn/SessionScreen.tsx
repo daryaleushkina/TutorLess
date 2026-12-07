@@ -155,7 +155,8 @@ function UndoKnown({ session, onUndo }: { session: StoredWordSession; onUndo: (w
 /**
  * W17 — итог: «в копилке» (все задания с первого раза), «Вернутся в следующих занятиях» (были ошибки или дошли не до
  * всех) и «Уже знали» (решения Даши 07.12.2026). Итог сервера главнее посчитанного здесь; без сети — по тем же правилам.
- * «Ещё занятие» сразу начинает новое; обе кнопки — в один ряд, как в макете.
+ * Занятие, законченное на сервере до того, как копия пришла сюда, здесь не пересчитывается: пока итог сервера не пришёл,
+ * экран так и говорит. «Ещё занятие» сразу начинает новое; обе кнопки — в один ряд, как в макете.
  */
 function Summary({ session }: { session: StoredWordSession }) {
   const { t } = useI18n();
@@ -163,11 +164,13 @@ function Summary({ session }: { session: StoredWordSession }) {
   const navigate = useNavigate();
   const more = useStartWordSession(session.session.exam, t.learn.moreFailed);
   const heading = useRef<HTMLHeadingElement>(null);
-  const summary = session.summary ?? localSummary(session, session.startedAtMillis);
-  const learned = summary.words.filter((w) => w.result === 'learned');
-  const again = summary.words.filter((w) => w.result === 'again' || w.result === 'unfinished');
-  const known = summary.words.filter((w) => w.result === 'known');
-  const minutes = Math.round(summary.durationSeconds / 60);
+  const online = useOnline();
+  const summary = session.summary ?? (session.session.finishedAt ? undefined : localSummary(session, session.startedAtMillis));
+  const words = summary?.words ?? [];
+  const learned = words.filter((w) => w.result === 'learned');
+  const again = words.filter((w) => w.result === 'again' || w.result === 'unfinished');
+  const known = words.filter((w) => w.result === 'known');
+  const minutes = Math.round((summary?.durationSeconds ?? 0) / 60);
   const done = () => void navigate({ to: '/words' });
   useBackButton(shell === 'telegram' ? done : null);
   useEffect(() => {
@@ -186,10 +189,15 @@ function Summary({ session }: { session: StoredWordSession }) {
     <div className={`${training.session} ${styles.screen}`} data-shell={shell} data-section="words">
       {shell === 'site' && <Link to="/words" className={training.close} aria-label={t.learn.closeSummary}><Cross /></Link>}
       <section className={styles.summaryCard}>
-        {learned.length > 0
-          ? <h1 ref={heading} tabIndex={-1}><b>+{learned.length}</b><span>{t.learn.learnedUnit(learned.length)}</span></h1>
-          : <h1 ref={heading} tabIndex={-1}>{t.learn.nothingLearned}</h1>}
-        <p>{learned.length > 0 ? `${t.learn.duration(minutes)}, ${t.learn.firstTry(learned.length)}` : again.length > 0 ? t.learn.nothingLearnedNote : t.learn.duration(minutes)}</p>
+        {!summary ? <>
+          <h1 ref={heading} tabIndex={-1}>{t.learn.finishedAlready}</h1>
+          <p role="status">{online ? t.learn.summaryLoading : t.learn.summaryOffline}</p>
+        </> : <>
+          {learned.length > 0
+            ? <h1 ref={heading} tabIndex={-1}><b>+{learned.length}</b><span>{t.learn.learnedUnit(learned.length)}</span></h1>
+            : <h1 ref={heading} tabIndex={-1}>{t.learn.nothingLearned}</h1>}
+          <p>{learned.length > 0 ? `${t.learn.duration(minutes)}, ${t.learn.firstTry(learned.length)}` : again.length > 0 ? t.learn.nothingLearnedNote : t.learn.duration(minutes)}</p>
+        </>}
       </section>
       {list(t.learn.learnedList, learned, true)}
       {list(t.learn.again, again)}

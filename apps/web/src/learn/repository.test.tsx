@@ -523,7 +523,8 @@ describe('с сервера', () => {
     expect(await m.repo.get(WORD_SESSION_ID)).toEqual(storedWordSession(wordSession(), NOW));
     m.api.get.mockResolvedValueOnce({ ...remote, finishedAt: '2026-12-07T09:03:00Z' });
     await m.repo.reconcile(WORD_SESSION_ID);
-    expect(await m.repo.get(WORD_SESSION_ID)).toMatchObject({ finish: { finishedAt: '2026-12-07T09:03:00Z' }, finishSent: true, startedAtMillis: NOW });
+    // Итога в копии нет: конец повторится (он идемпотентен) и принесёт итог сервера.
+    expect(await m.repo.get(WORD_SESSION_ID)).toMatchObject({ finish: { finishedAt: '2026-12-07T09:03:00Z' }, finishSent: false, startedAtMillis: NOW });
     m.api.get.mockClear();
     await m.repo.reconcile(WORD_SESSION_ID);
     await m.repo.reconcile('00000000-0000-4000-8000-00000000b009');
@@ -535,16 +536,23 @@ describe('с сервера', () => {
     await n.repo.reconcile(WORD_SESSION_ID);
     expect(await n.repo.get(WORD_SESSION_ID)).toEqual(storedWordSession(wordSession(), NOW));
   });
-  test('сверка: закончено на другом устройстве — свои неотправленные «Уже знаю» переходят в копию сервера и уходят', async () => {
+  test('сверка: закончено на другом устройстве — свои «Уже знаю» уходят отдельной очередью, итог берётся с сервера', async () => {
     const m = make();
     await seed(m, { known: { [LACONIC]: '2026-12-07T09:00:30Z', [OBDURATE]: '2026-12-07T09:00:40Z' }, unsentKnown: [LACONIC], heldKnown: [OBDURATE] });
     m.api.get.mockResolvedValueOnce(wordSession({ finishedAt: '2026-12-07T09:03:00Z', known: [{ wordId: OBDURATE, markedAt: '2026-12-07T09:00:41Z' }] }));
+    const fixed: WordSessionSummary = { ...summary, words: [{ wordId: LACONIC, lemma: 'laconic', translation: 'лаконичный', result: 'again' }] };
+    m.api.finish.mockResolvedValueOnce(fixed);
     await m.repo.reconcile(WORD_SESSION_ID);
-    expect(await m.repo.get(WORD_SESSION_ID)).toMatchObject({ finishSent: true, unsentKnown: [LACONIC], heldKnown: [],
-      known: { [LACONIC]: '2026-12-07T09:00:30Z', [OBDURATE]: '2026-12-07T09:00:41Z' } });
+    // Поздняя отметка итог не меняет: в отметки законченной копии она не попадает, а ждёт отправки отдельно.
+    expect(await m.repo.get(WORD_SESSION_ID)).toMatchObject({ unsentKnown: [], heldKnown: [], lateKnown: { [LACONIC]: '2026-12-07T09:00:30Z' },
+      known: { [OBDURATE]: '2026-12-07T09:00:41Z' }, finish: { finishedAt: '2026-12-07T09:03:00Z' } });
+    expect((await m.repo.get(WORD_SESSION_ID))!.known[LACONIC]).toBeUndefined();
     m.auto.mockRestore();
     await m.repo.sync();
     expect(m.api.answers).toHaveBeenCalledExactlyOnceWith(WORD_SESSION_ID, { answers: [], known: [{ wordId: LACONIC, markedAt: '2026-12-07T09:00:30Z' }] });
+    // Итог — закреплённый сервером: повторный конец отдаёт тот же.
+    expect(m.api.finish).toHaveBeenCalledExactlyOnceWith(WORD_SESSION_ID, { finishedAt: '2026-12-07T09:03:00Z' });
+    expect(await m.repo.get(WORD_SESSION_ID)).toMatchObject({ lateKnown: {}, finishSent: true, summary: fixed });
   });
   test('сверка: локальная копия закончилась, пока шёл запрос, — остаётся своей; сбой записи — хранилище недоступно', async () => {
     const m = make(); const { owner } = await seed(m);

@@ -408,6 +408,39 @@ describe('занятие', () => {
     await expect.element(screen.getByRole('heading', { level: 1, name: 'laconic' })).toBeVisible();
   });
 
+  it('занятие закончили на другом устройстве, здесь была неотправленная «Уже знаю» — отметка уходит, итог серверный', async () => {
+    const fixed: WordSessionSummary = { ...summary, words: [summary.words[0]!, summary.words[1]!, { ...summary.words[2]!, result: 'unfinished' }] };
+    let finished = false;
+    const { requests } = learnServer({
+      [`GET /api/words/sessions/${WORD_SESSION_ID}`]: () => json(wordSession({ finishedAt: '2026-12-07T09:05:00Z', answers: [attemptResult({ position: 1 })] })),
+      [`POST /api/words/sessions/${WORD_SESSION_ID}/finish`]: () => { finished = true; return json(fixed); },
+    });
+    await claimTrainingStorage();
+    const owner = trainingRepository.reportOwner() ?? await trainingRepository.store.signIn(user().id);
+    await wordRepository.store.put(owner, { ...storedWordSession(wordSession(), Date.now()), seen: [0], known: { [OBDURATE]: new Date().toISOString() }, unsentKnown: [OBDURATE] });
+    const { screen } = await renderApp({ path: `/learn/session/${WORD_SESSION_ID}` });
+    await expect.element(screen.getByRole('heading', { level: 1, name: '+1 слово в\u00a0копилке' })).toBeVisible();
+    await expect.poll(() => finished).toBe(true);
+    await expect.poll(async () => (await bodies(requests, `/api/words/sessions/${WORD_SESSION_ID}/answers`)).flatMap((b) => b.known ?? []).map((k) => k.wordId)).toEqual([OBDURATE]);
+    // Итог сервера: obdurate не «Уже знали», а вернётся.
+    const again = screen.getByRole('heading', { name: 'Вернутся в\u00a0следующих занятиях' }).element().parentElement!;
+    expect(again.textContent).toContain('obdurate');
+    await expect.element(screen.getByRole('heading', { name: 'Уже знали' })).not.toBeInTheDocument();
+  });
+
+  it('законченное на сервере занятие без итога: здесь не пересчитывается — «Загружаем итог…», без сети — когда появится', async () => {
+    learnServer({
+      [`GET /api/words/sessions/${WORD_SESSION_ID}`]: () => json(wordSession({ finishedAt: '2026-12-07T09:05:00Z' })),
+      [`POST /api/words/sessions/${WORD_SESSION_ID}/finish`]: () => apiError(500, 'internal'),
+    });
+    await claimTrainingStorage();
+    const { screen } = await renderApp({ path: `/learn/session/${WORD_SESSION_ID}` });
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'Занятие уже закончено' })).toBeVisible();
+    await expect.element(screen.getByRole('status').filter({ hasText: 'Загружаем итог…' })).toBeVisible();
+    onlineManager.setOnline(false);
+    await expect.element(screen.getByRole('status').filter({ hasText: 'Итог появится, когда будет сеть.' })).toBeVisible();
+  });
+
   it('итог без «в копилке»: только «вернутся»; без ошибок и без копилки — время', async () => {
     const steps = wordSession().steps;
     const one = wordSession({ words: [wordCard()], steps: [{ ...steps[9]!, position: 0 }] });
