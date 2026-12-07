@@ -338,7 +338,7 @@ fun MathAwareText(
  * начало и конец — по направлению текста.
  */
 @Composable
-private fun lineAlign(align: TextAlign): Float {
+internal fun lineAlign(align: TextAlign): Float {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     return when (align) {
         TextAlign.Center -> 0.5f

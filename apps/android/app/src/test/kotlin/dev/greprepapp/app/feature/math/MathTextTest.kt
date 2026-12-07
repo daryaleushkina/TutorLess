@@ -1,7 +1,6 @@
 package dev.greprepapp.app.feature.math
 
 import android.content.res.Configuration
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
@@ -18,11 +17,11 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
@@ -447,23 +446,46 @@ class MathTextTest {
 
     // Строки перенесённой группы выравниваются по ячейке, как text-align на вебе и align на Apple: в величинах QC
     // (text-align: center у .quantities) — по центру, у конца — к концу, иначе — от начала.
-    @Test fun wrappedGroupLinesAreCenteredInACenteredColumn() = assertShortLineShift(TextAlign.Center, 0.5f)
+    @Test fun wrappedGroupLinesAreCenteredInACenteredColumn() = assertShortLineShift(0.5f)
 
-    @Test fun wrappedGroupLinesGoToTheEndInAnEndAlignedColumn() = assertShortLineShift(TextAlign.End, 1f)
+    @Test fun wrappedGroupLinesGoToTheEndInAnEndAlignedColumn() = assertShortLineShift(1f)
 
-    @Test fun wrappedGroupLinesStartAtTheStartByDefault() = assertShortLineShift(null, 0f)
+    @Test fun wrappedGroupLinesStartAtTheStartByDefault() = assertShortLineShift(0f)
+
+    @Test fun lineAlignFollowsTheTextAlignAndItsDirection() {
+        // Доля строк группы — из выравнивания текста: середина — 0,5, лево и право — по краю, начало и конец — по направлению
+        // текста; без выравнивания и по ширине — как начало.
+        val aligns =
+            listOf(
+                TextAlign.Center,
+                TextAlign.Left,
+                TextAlign.Right,
+                TextAlign.Start,
+                TextAlign.End,
+                TextAlign.Justify,
+                TextAlign.Unspecified,
+            )
+        val shares = mutableMapOf<LayoutDirection, List<Float>>()
+        compose.setContent {
+            for (direction in LayoutDirection.entries) {
+                CompositionLocalProvider(LocalLayoutDirection provides direction) { shares[direction] = aligns.map { lineAlign(it) } }
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(listOf(0.5f, 0f, 1f, 0f, 1f, 0f, 0f), shares[LayoutDirection.Ltr])
+        assertEquals(listOf(0.5f, 0f, 1f, 1f, 0f, 1f, 1f), shares[LayoutDirection.Rtl])
+    }
 
     /**
      * (½ + ½ + ½) в колонке 70 px — три строки «½ +», «½ +», «½»: короткая последняя сдвинута на share разницы ширин, и её
-     * черта дроби на столько правее черт двух первых.
+     * черта дроби на столько правее черт двух первых. Группа рисуется в растр сама (ink), а не снимком окна: Robolectric с
+     * графикой NATIVE в длинной серии отдаёт часть снимков окна однотонными — окно ещё не нарисовано (из 80 подряд — 13).
      */
-    private fun assertShortLineShift(
-        align: TextAlign?,
-        share: Float,
-    ) {
+    private fun assertShortLineShift(share: Float) {
         var short = 0f
         var wide = 0f
         var bar = 0f
+        var drawn: Ink? = null
         compose.setContent {
             GpTheme {
                 val style = Gp.type.qText
@@ -475,19 +497,18 @@ class MathTextTest {
                 // Поля дроби — по 0,12 кегля с каждой стороны черты (.frac).
                 bar = half.width - 2 * 0.12f * emPx
                 wide = layouter.row((parseMath("\\frac{1}{2}+\\frac{1}{2}") as MathBox).c.take(2), 1f).width
-                Box(Modifier.width(with(LocalDensity.current) { CENTERED.toDp() }).background(Color.White)) {
-                    MathAwareText("\\($HALVES\\)", style, Color.Black, english = true, textAlign = align, tag = "text")
-                }
+                drawn = planChunks(parseMath(HALVES), layouter, CENTERED.toFloat(), share).single().box.ink()
             }
         }
-        val pixels = compose.onNodeWithTag("text").captureToImage().toPixelMap()
-        // Черты дробей: тёмные отрезки не короче 0,8 черты (горизонталь «+» короче), по одной на строку.
+        compose.waitForIdle()
+        val ink = drawn!!
+        // Черты дробей: отрезки краски не короче 0,8 черты (горизонталь «+» короче), по одной на строку.
         val bars = mutableListOf<Pair<Int, Int>>()
-        for (y in 0 until pixels.height) {
+        for (y in ink.rows.indices) {
             var x = 0
-            while (x < pixels.width) {
+            while (x < ink.width) {
                 val start = x
-                while (x < pixels.width && pixels[x, y].red < 0.5f) x++
+                while (x < ink.width && ink.rows[y][x] > 0.5f) x++
                 if (x - start >= 0.8f * bar && bars.none { (top, left) -> y - top <= 2 && abs(left - start) <= 1 }) {
                     bars += y to start
                 }
@@ -497,7 +518,7 @@ class MathTextTest {
         assertEquals("bars (row to left edge): $bars", 3, bars.size)
         val (first, second, last) = bars.map { it.second }
         assertEquals("first two lines are equally wide", first.toFloat(), second.toFloat(), 1f)
-        assertEquals("$align: the short line moves by $share of the difference", share * (wide - short), (last - first).toFloat(), 1.5f)
+        assertEquals("the short line moves by $share of the difference", share * (wide - short), (last - first).toFloat(), 1.5f)
     }
 
     @Test fun bracketsAroundAFractionStretchAndCarryTheExponentAboveThem() {
