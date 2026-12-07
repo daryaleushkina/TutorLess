@@ -269,3 +269,38 @@ test('полуоткрытые промежутки: скобки разного
   expect(root.querySelectorAll('svg[data-bracket]')).toHaveLength(0);
   expect(root.textContent).toContain('(');
 });
+
+test('индекс со степенью у высокого основания: степень от верха основания, как на Android и Apple (#63)', async () => {
+  await render(<p style={{ fontSize: 24 }}><TextWithMath text={'\\(\\left(\\frac{1}{2}\\right)_n^2 + \\frac{a}{b}_1^2\\)'} lang="en" /></p>);
+  const root = page.getByRole('math').element();
+  const groups = [...root.querySelectorAll('[class*="scripts"]')];
+  expect(groups).toHaveLength(2);
+  const closing = root.querySelector('svg[data-bracket=")"]')!.getBoundingClientRect();
+  const fraction = [...root.querySelectorAll('[class*="fracNum"]')].map((numerator) => numerator.parentElement!.getBoundingClientRect())[1]!;
+  for (const [group, base] of [[groups[0]!, closing], [groups[1]!, fraction]] as const) {
+    const [power, index] = [...group.children].map(textBox);
+    // Степень выступает над основанием, индекс — у его низа: между ними вся высота основания.
+    expect(power!.top).toBeLessThan(base.top);
+    expect(index!.bottom).toBeGreaterThan(base.bottom - 0.3 * 24);
+  }
+});
+
+test('длинный показатель в узкой ячейке уменьшает формулу до её ширины, а не вылезает (#64)', async () => {
+  await render(<div>
+    {['2^{(n+1)(n+2)}', 'x^{a+b+c+d+e+f+g+h+i}', 'x^2'].map((source) => <p key={source} data-testid={source} style={{ width: 136, fontSize: 32 }}><TextWithMath text={`\\(${source}\\)`} lang="en" /></p>)}
+  </div>);
+  for (const source of ['2^{(n+1)(n+2)}', 'x^{a+b+c+d+e+f+g+h+i}', 'x^2']) {
+    const cell = page.getByTestId(source).element();
+    const math = cell.querySelector('[role="math"]')!;
+    const right = Math.max(...[...math.querySelectorAll('*')].map((element) => element.getBoundingClientRect().right));
+    expect(right, source).toBeLessThanOrEqual(cell.getBoundingClientRect().right + 0.5);
+    // Показатель по-прежнему одной строкой.
+    const sup = math.querySelector('[class*="sup"]')!;
+    const range = document.createRange();
+    range.selectNodeContents(sup);
+    expect(new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size, source).toBe(1);
+  }
+  // Короткая формула кегль не меняет.
+  const short = page.getByTestId('x^2').element().querySelector('[role="math"]')!;
+  expect(parseFloat(getComputedStyle(short).fontSize)).toBeCloseTo(32 * 1.08, 1);
+});

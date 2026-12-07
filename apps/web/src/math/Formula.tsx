@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { numberText, parseMath, segments, treePlain, treeSpeech, type MathNode, type SpeechLanguage } from './math';
 import styles from './Math.module.css';
 
@@ -115,9 +115,13 @@ const SCRIPTS = new Set(['sup', 'sub', 'subsup']);
 const BOXES = new Set(['frac', 'sqrt', 'root', 'abs', 'over']);
 function scriptedBox(item: MathNode, base: ReactNode, middle: boolean): ReactNode {
   const scripts = scriptsOf(item);
-  // Показатель-дробь ((8/27)^{2/3}) — как над буквой, от строки (.sup:has(.frac)): от верха основания он висел бы
-  // до базовой линии и читался произведением. Его низ — над серединой строчных, как на Android и Apple.
-  if (item.k !== 'sup' || tall((item as Extract<MathNode, { c: MathNode[] }>).c[1]!)) return <span className={styles.scripted}>{base}{scripts}</span>;
+  const c = (item as Extract<MathNode, { c: MathNode[] }>).c;
+  // Степень — и одна, и в паре с индексом (\left(\frac12\right)_n^2, #63): от верха основания, индекс — у его низа,
+  // как на Android и Apple. Показатель-дробь ((8/27)^{2/3}) — как над буквой, от строки (.sup:has(.frac)): от верха
+  // основания он висел бы до базовой линии и читался произведением. Его низ — над серединой строчных. Индекс один —
+  // как прежде, от строки.
+  const power = item.k === 'sup' ? c[1] : item.k === 'subsup' ? c[2] : undefined;
+  if (power === undefined || tall(power)) return <span className={styles.scripted}>{base}{scripts}</span>;
   return <span className={middle ? `${styles.tall} ${styles.tallMiddle}` : styles.tall}>{base}{scripts}</span>;
 }
 
@@ -169,11 +173,60 @@ const WHOLE_UP_TO = 16;
 
 function top(tree: MathNode, breaks: boolean): ReactNode { return tree.k === 'row' ? row(tree.c, breaks) : node(tree); }
 
+/** Ближайший предок-блок: его ширина — ширина строки, в которую встаёт формула. */
+function lineBox(element: HTMLElement): HTMLElement {
+  let box = element.parentElement;
+  while (box && box.parentElement && /^(inline|contents)$/.test(getComputedStyle(box).display)) box = box.parentElement;
+  return box ?? element;
+}
+
+/**
+ * Формула, которой не хватает ширины строки, уменьшается до неё (#64, решение Даши 07.12.2026), как на Android и
+ * Apple: показатель и индекс не рвутся («(n+1)» под основанием читалось бы как другая формула), поэтому длинный
+ * показатель в узкой ячейке QC при «Крупнее» уходил за её край. Обычная формула переносится после знаков и не
+ * уменьшается. Пересчёт — при смене ширины строки и после загрузки шрифтов.
+ */
+function useFitToLine(source: string) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const math = ref.current;
+    if (!math) return;
+    const box = lineBox(math);
+    const fit = () => {
+      math.style.removeProperty('--math-fit');
+      const style = getComputedStyle(box);
+      const limit = box.getBoundingClientRect().right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth);
+      // Перенос после знаков меняется вместе с кеглем: два уточнения хватает, чтобы встать в строку.
+      let scale = 1;
+      for (let pass = 0; pass < 3; pass++) {
+        const right = Math.max(...[...math.querySelectorAll('*')].map((element) => element.getBoundingClientRect().right));
+        if (right <= limit + 0.5) return;
+        const left = math.getBoundingClientRect().left;
+        scale *= Math.max(0.1, (limit - left) / (right - left));
+        math.style.setProperty('--math-fit', String(scale));
+      }
+    };
+    fit();
+    let width = box.getBoundingClientRect().width;
+    // Наблюдение — за шириной: высота строки меняется от самого уменьшения, и пересчёт по ней зациклился бы.
+    const observer = new ResizeObserver(() => {
+      const next = box.getBoundingClientRect().width;
+      if (next !== width) { width = next; fit(); }
+    });
+    observer.observe(box);
+    let alive = true;
+    void document.fonts?.ready.then(() => { if (alive) fit(); });
+    return () => { alive = false; observer.disconnect(); };
+  }, [source]);
+  return ref;
+}
+
 /** Одна формула: вид — для глаз, озвучка словами — для чтения экрана (#23). */
 export function Formula({ source, lang }: { source: string; lang: SpeechLanguage }) {
   const tree = parseMath(source);
   const whole = treePlain(tree).length <= WHOLE_UP_TO;
-  return <span className={styles.math} role="math" aria-label={treeSpeech(tree, lang)} data-whole={whole || undefined}>
+  const ref = useFitToLine(source);
+  return <span ref={ref} className={styles.math} role="math" aria-label={treeSpeech(tree, lang)} data-whole={whole || undefined}>
     <span aria-hidden="true">{top(tree, true)}</span>
   </span>;
 }

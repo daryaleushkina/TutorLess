@@ -4,7 +4,8 @@
 .math {
   --rule: max(var(--size-hairline), 0.06em);
   font-family: var(--font-family-math);
-  font-size: 1.08em;
+  /* --math-fit — уменьшение формулы, которой не хватает строки (#64, Formula.tsx useFitToLine). */
+  font-size: calc(1.08em * var(--math-fit, 1));
   font-weight: 400;
   letter-spacing: 0;
   line-height: normal;
@@ -82,6 +83,9 @@
 .tall { display: inline-flex; align-items: flex-start; vertical-align: baseline; white-space: nowrap; max-width: 100%; }
 .tallMiddle { vertical-align: middle; }
 .tall > .sup { line-height: 1; margin-top: -0.19em; }
+/* Пара индекс и степень у рамки (#63): столбец во всю высоту основания — степень у верха, как одна, индекс у низа. */
+.tall > .scripts { display: flex; flex-direction: column; justify-content: space-between; align-self: stretch; line-height: 1; }
+.tall > .scripts > span:first-child { margin-top: -0.19em; }
 
 /* Скобки вокруг дроби — во всю высоту содержимого, как знак корня; у содержимого без дробей — знаки шрифта. */
 .fence { display: inline-flex; align-items: stretch; vertical-align: baseline; max-width: 100%; line-height: 1.15; }
