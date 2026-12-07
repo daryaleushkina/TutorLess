@@ -1,0 +1,100 @@
+/* Теория темы (R18). Колонка чтения — как у разбора (стиль B): спокойные поверхности, цвет раздела — метка. */
+.screen { display: flex; flex-direction: column; gap: var(--space-24); width: 100%;
+  --theory-color: var(--color-verbal-ink); --theory-fill: var(--color-verbal); --theory-tint: var(--color-verbal-soft); }
+.screen[data-section='quant'] { --theory-color: var(--color-quant-ink); --theory-fill: var(--color-quant); --theory-tint: var(--color-quant-soft); }
+.screen[data-section='reading'] { --theory-color: var(--color-reading-ink); --theory-fill: var(--color-reading); --theory-tint: var(--color-reading-soft); }
+.screen[data-section='listening'] { --theory-color: var(--color-listening-ink); --theory-fill: var(--color-listening); --theory-tint: var(--color-listening-soft); }
+.screen[data-section='writing'] { --theory-color: var(--color-writing-ink); --theory-fill: var(--color-writing); --theory-tint: var(--color-writing-soft); }
+.screen[data-section='speaking'] { --theory-color: var(--color-speaking-ink); --theory-fill: var(--color-speaking); --theory-tint: var(--color-speaking-soft); }
+.screen[data-section='essay'] { --theory-color: var(--color-essay-ink); --theory-fill: var(--color-essay); --theory-tint: var(--color-essay-soft); }
+.loading { font: var(--font-body); color: var(--color-text-2); }
+
+.article { display: flex; flex-direction: column; gap: var(--space-40); min-width: 0; }
+.article mark { background: var(--color-highlight); color: inherit; border-radius: calc(var(--radius-s) / 3); padding-inline: calc(var(--space-2) / 2); }
+.header { display: grid; gap: var(--space-12); }
+.kicker { display: flex; align-items: baseline; gap: var(--space-8); font: var(--font-meta); letter-spacing: var(--tracking-meta); font-weight: var(--font-weight-semibold); color: var(--color-text-3); }
+.kicker > i { width: var(--space-8); height: var(--space-8); border-radius: var(--radius-full); background: var(--theory-fill); flex: none; align-self: center; }
+.titleRow { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-16); }
+.titleText { min-width: 0; }
+.title { font: var(--font-h1); letter-spacing: var(--tracking-h1); text-wrap: balance; overflow-wrap: anywhere; }
+/* Фокус на заголовке ставит сам экран (диктор начинает с темы); заголовок не кнопка — рамка фокуса ему не нужна. */
+.title:focus { outline: none; }
+
+/* Разделы статьи: заголовок раздела и блоки по порядку; воздух над заголовком больше, чем под ним. */
+.section { display: flex; flex-direction: column; gap: var(--space-20); min-width: 0; }
+.section > h2 { font: var(--font-h2); letter-spacing: var(--tracking-h2); text-wrap: balance; }
+.text { font: var(--font-explain-body); letter-spacing: var(--tracking-explain-body); text-wrap: pretty; overflow-wrap: anywhere; }
+
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-12); counter-reset: step; }
+.steps li { display: grid; grid-template-columns: var(--space-28) minmax(0, 1fr); gap: var(--space-12); align-items: start; counter-increment: step; font: var(--font-explain-body); letter-spacing: var(--tracking-explain-body); text-wrap: pretty; }
+.steps li::before { content: counter(step); display: grid; place-items: center; width: var(--space-28); height: var(--space-28); border-radius: var(--radius-full); background: var(--color-surface-2); color: var(--color-text); font: var(--font-action); font-variant-numeric: tabular-nums; }
+
+/* Ловушки — на surface-2, как «где ловушка» в разборе (DESIGN.md, «Сессия и разбор»). */
+.traps { display: grid; gap: var(--space-12); padding: var(--space-16); border-radius: var(--radius-m); background: var(--color-surface-2); }
+.traps h3 { font: var(--font-h3); letter-spacing: var(--tracking-h3); }
+.traps ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-10); }
+.traps li { display: flex; gap: var(--space-10); align-items: flex-start; font: var(--font-explain-body); letter-spacing: var(--tracking-explain-body); text-wrap: pretty; }
+.traps li > span { min-width: 0; overflow-wrap: anywhere; }
+.traps svg { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); margin-top: calc((1lh - var(--size-icon-sm)) / 2); color: var(--color-text-2); }
+
+/* Шпаргалка (таблица слов-сигналов в R18): первый столбец — заголовок строки, жирно; остальное — text-2. */
+.tableFrame { min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; border-radius: var(--radius-l); border: var(--size-hairline) solid var(--color-line); background: var(--color-surface); }
+.table { width: 100%; border-collapse: collapse; font: var(--font-meta); letter-spacing: var(--tracking-meta); }
+.table th, .table td { padding: var(--space-12) var(--space-16); text-align: left; vertical-align: top; min-width: calc(var(--space-48) * 2); max-width: calc(var(--space-72) * 4); overflow-wrap: break-word; }
+.table thead th { font: var(--font-caption); font-weight: var(--font-weight-semibold); color: var(--color-text-3); border-bottom: var(--size-hairline) solid var(--color-line); }
+.table tbody th { font: var(--font-body); font-weight: var(--font-weight-semibold); color: var(--color-text); }
+.table tbody td { font: var(--font-body); color: var(--color-text-2); }
+.table tbody tr + tr > * { border-top: var(--size-hairline) solid var(--color-line); }
+
+/* Пример (R18, «Пример»): условие по-английски — как на экзамене, переносы строк сохраняются; ниже — разбор. */
+.example { display: grid; gap: var(--space-8); padding: var(--space-16); border-radius: var(--radius-m); background: var(--color-surface-2); font: var(--font-example); letter-spacing: var(--tracking-example); }
+.exampleLabel { font: var(--font-caption); font-weight: var(--font-weight-semibold); color: var(--color-text-3); }
+.examplePrompt { color: var(--color-text); white-space: pre-wrap; overflow-wrap: anywhere; line-height: calc(1em + var(--space-10)); }
+.exampleSolution { color: var(--color-text-2); padding-top: var(--space-8); border-top: var(--size-hairline) solid var(--color-line); white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: pretty; }
+
+/*
+ * Схема: цвета — только из темы, по классам договора (их значения не зависят от темы: класс → роль → токен).
+ * Толщины и кегль — в единицах самой схемы: авторы рисуют viewBox шириной 300–640 в расчёте на показ 1 : 1 (подписи
+ * в 13–16 единиц, точки r = 5), поэтому ширина держится между 80 % и 115 % задуманной: мельче подписи не читаются
+ * (тогда рамка листается), крупнее — схема становится плакатом.
+ */
+.diagram { margin: 0; display: grid; gap: var(--space-10); padding: var(--space-16); border-radius: var(--radius-l); background: var(--color-surface); border: var(--size-hairline) solid var(--color-line); min-width: 0; }
+.diagramFrame { min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; }
+.diagramSvg {
+  /* Ширина viewBox приходит из разметки схемы (style у svg, Diagram.tsx); здесь — предел договора на случай без неё. */
+  --diagram-width: 640px;
+  --diagram-min-scale: 0.8; --diagram-max-scale: 1.15;
+  --diagram-stroke: 2; --diagram-stroke-thin: 1.25; --diagram-stroke-bold: 3; --diagram-stroke-accent: 2.5; --diagram-dash: 6 5;
+  --diagram-label: 16px; --diagram-label-small: 13px;
+  display: block; width: 100%; height: auto; margin-inline: auto;
+  min-width: calc(var(--diagram-width) * var(--diagram-min-scale)); max-width: calc(var(--diagram-width) * var(--diagram-max-scale));
+  fill: none; stroke: none; stroke-linecap: round; stroke-linejoin: round;
+}
+.diagramSvg text { fill: var(--color-text); font-family: var(--font-family-text); font-size: var(--diagram-label); font-weight: var(--font-weight-medium); }
+/* Порядок важен: сначала линия и её цвет, затем толщина и штрих — «accent thin» тоньше, чем просто «accent». */
+.dLine { stroke: var(--color-text-2); stroke-width: var(--diagram-stroke); }
+.dMuted { stroke: var(--color-line-strong); }
+.dAccent { stroke: var(--theory-color); stroke-width: var(--diagram-stroke-accent); }
+.dThin { stroke-width: var(--diagram-stroke-thin); }
+.dBold { stroke-width: var(--diagram-stroke-bold); }
+.dDashed { stroke-dasharray: var(--diagram-dash); }
+.dArea { fill: var(--color-surface-3); }
+.dAreaAccent { fill: var(--theory-tint); }
+.dPoint { fill: var(--color-text); }
+.dPoint.dAccent { fill: var(--theory-color); }
+.diagramSvg :is(text, tspan).dLabel { fill: var(--color-text); font-size: var(--diagram-label); }
+.diagramSvg :is(text, tspan).dLabelSmall { fill: var(--color-text-2); font-size: var(--diagram-label-small); }
+.diagramSvg :is(text, tspan).dLabelAccent { fill: var(--theory-color); font-weight: var(--font-weight-bold); }
+.diagramSvg :is(text, tspan).dMuted { fill: var(--color-text-3); stroke: none; }
+.diagramFailed { display: grid; gap: var(--space-8); font: var(--font-body); color: var(--color-text-2); }
+.caption { font: var(--font-meta); letter-spacing: var(--tracking-meta); color: var(--color-text-2); text-align: center; text-wrap: balance; }
+
+/* Мини-проверка: отделена линией, как разбор от задания; главная кнопка экрана — «Потренировать». */
+.check { display: grid; gap: var(--space-20); padding-top: var(--space-24); border-top: var(--size-hairline) solid var(--color-line); min-width: 0; }
+.checkHead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-4) var(--space-12); }
+.checkHead h3 { font: var(--font-h3); letter-spacing: var(--tracking-h3); }
+.checkAction { display: flex; }
+
+@media (min-width: 900px) {
+  .title { font: var(--font-h1-wide); letter-spacing: var(--tracking-h1-wide); }
+}

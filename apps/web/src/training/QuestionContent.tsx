@@ -11,6 +11,7 @@ import { plainText } from '../math/math';
 import styles from './Training.module.css';
 import { NumericAnswer } from './NumericAnswer';
 import { Passage } from './Passage';
+import { TheoryTopicRow, type TheoryOrigin } from '../theory/TheoryLink';
 
 export const BLANKS = ['(i)', '(ii)', '(iii)'];
 
@@ -93,14 +94,21 @@ export function Verdict({ question, answer, language }: { question: Question; an
   </div>;
 }
 
-/** Разбор: *выделение* (оно может обнимать формулу) и формулы \( … \), озвучка — на языке разбора. */
-function RichText({ text, language }: { text: string; language: Locale }) {
+/** Разбор и теория: *выделение* (оно может обнимать формулу) и формулы \( … \), озвучка — на языке текста. */
+export function RichText({ text, language }: { text: string; language: Locale }) {
   return <>{text.split(/(\*[^*]+\*)/).map((part, index) => part.startsWith('*') && part.endsWith('*')
     ? <mark key={index}><TextWithMath text={part.slice(1, -1)} lang={language} /></mark>
     : <span key={index}><TextWithMath text={part} lang={language} /></span>)}</>;
 }
 
-export function Explanation({ question: q, chosen, language, onLanguage }: { question: Question; chosen: string[]; language: Locale; onLanguage: (language: Locale) => void }) {
+/**
+ * Разбор задания. onLanguage — сегмент RU/EN у разбора (в мини-проверке теории язык общий для страницы, сегмента нет);
+ * theory — откуда открыта теория строкой «Тема: …» (макет R4; только у задания с hasTheory); heading — уровень
+ * заголовка «Разбор»: внутри мини-проверки он ниже заголовка проверки.
+ */
+export function Explanation({ question: q, chosen, language, onLanguage, theory, heading: Heading = 'h2' }: {
+  question: Question; chosen: string[]; language: Locale; onLanguage?: (language: Locale) => void; theory?: TheoryOrigin; heading?: 'h2' | 'h4';
+}) {
   const { locale } = useI18n();
   const [open, setOpen] = useState(false);
   const whyNotId = useId();
@@ -111,13 +119,14 @@ export function Explanation({ question: q, chosen, language, onLanguage }: { que
   const wrongLabel = answerList(options.filter((option) => wrong.some((item) => item.optionId === option.id)).map((option) => plainText(option.text)), language);
   return <section lang={language} className={styles.explanation} data-testid="explanation">
     <div className={styles.explanationBody}>
-      <div className={styles.explainHeading}><h2>{text.explanation_title}</h2><div className={styles.segments} role="group" aria-label={dictionaries[locale].training.explanation_language}>{(['ru', 'en'] as const).map((lang) => <button key={lang} type="button" aria-pressed={language === lang} onClick={() => onLanguage(lang)}>{lang.toUpperCase()}</button>)}</div></div>
+      <div className={styles.explainHeading}><Heading>{text.explanation_title}</Heading>{onLanguage && <div className={styles.segments} role="group" aria-label={dictionaries[locale].training.explanation_language}>{(['ru', 'en'] as const).map((lang) => <button key={lang} type="button" aria-pressed={language === lang} onClick={() => onLanguage(lang)}>{lang.toUpperCase()}</button>)}</div>}</div>
       <p className={styles.solution}><RichText text={q.explanation.solution[language]} language={language} /></p>
       <div className={styles.explanationTools}>
         {wrong.length > 0 && <button className={styles.whyNot} aria-expanded={open} aria-controls={whyNotId} onClick={() => setOpen(!open)}>{text.why_not(wrongLabel)}</button>}
 
       </div>
       {open && <div id={whyNotId} className={styles.whyNotBody}>{wrong.map((item) => <p key={item.optionId} data-testid="explanation-option"><RichText text={item.text[language]} language={language} /></p>)}</div>}
+      {theory && q.hasTheory && <TheoryTopicRow topicId={q.topicId} title={q.topicTitle} origin={theory} language={language} />}
     </div>
   </section>;
 }

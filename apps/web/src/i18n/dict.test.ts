@@ -109,6 +109,8 @@ describe('все строки-функции отвечают текстом н�
     'learn.startWith': t.learn.startWith('10'), 'learn.collected': t.learn.collected('lac', 4),
     'learn.diff': t.learn.diff('ubiquitous', 't', 'o'), 'learn.removeTile': t.learn.removeTile('Его'),
     'learn.learnedUnit': t.learn.learnedUnit(5), 'learn.duration': t.learn.duration(7), 'learn.firstTry': t.learn.firstTry(2),
+    'theory.readingTime': t.theory.readingTime(2), 'theory.topic': t.theory.topic('Contrast'), 'theory.topicMinutes': t.theory.topicMinutes(3),
+    'theory.reviewLink': t.theory.reviewLink('Contrast'),
   });
   for (const locale of ['ru', 'en'] as const) it(locale, () => {
     const out = samples(dictionaries[locale]);
@@ -143,4 +145,10 @@ it('история: счёт темы не разрывается, количе�
   // Название раздела — отдельным элементом с lang="en" (G7), поэтому строка разделена вокруг него.
   const empty = dictionaries.ru.progress.historyEmptySection;
   expect(`${empty.before}Verbal${empty.after}`).toBe('Тренировок по\u00a0Verbal пока нет.');
+});
+
+it('теория: минуты не отрываются от числа, строка темы склеивается с минутами', () => {
+  expect(dictionaries.ru.theory.readingTime(2)).toBe('2\u00a0мин чтения');
+  expect(dictionaries.ru.theory.topic('Контраст') + dictionaries.ru.theory.topicMinutes(3)).toBe('Тема: Контраст · теория 3\u00a0мин');
+  expect(dictionaries.en.theory.topic('Contrast') + dictionaries.en.theory.topicMinutes(3)).toBe('Topic: Contrast · theory, 3\u00a0min');
 });

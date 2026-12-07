@@ -3,7 +3,11 @@ import type { StoredTraining } from './model';
 import { answerFormat } from './answerFormats';
 import { ChoiceRules } from './choiceRules';
 
-export interface TopicReview { topicId: string; title: LocalizedText; mistakes: number; positions: number[] }
+/**
+ * hasTheory — у темы есть статья теории (R18): в «Что повторить» тема ведёт на неё. Берётся из hasTheory заданий темы и
+ * пишется, только когда есть: итоги общего договора (api/conformance/training-rules.json) этого поля не знают.
+ */
+export interface TopicReview { topicId: string; title: LocalizedText; mistakes: number; positions: number[]; hasTheory?: true }
 export interface TopicScore { topicId: string; title: LocalizedText; correct: number; total: number }
 
 export const TrainingRules = {
@@ -37,8 +41,8 @@ export const TrainingRules = {
       if (!answer || !format?.decode(answer).some(Boolean)) { unanswered++; if (timedOut && !answer?.dontKnow) continue; }
       const q = item.question;
       const previous = byTopic.get(q.topicId);
-      if (previous) { previous.mistakes++; previous.positions.push(item.position); }
-      else byTopic.set(q.topicId, { topicId: q.topicId, title: q.topicTitle, mistakes: 1, positions: [item.position] });
+      if (previous) { previous.mistakes++; previous.positions.push(item.position); if (q.hasTheory) previous.hasTheory = true; }
+      else byTopic.set(q.topicId, { topicId: q.topicId, title: q.topicTitle, mistakes: 1, positions: [item.position], ...(q.hasTheory && { hasTheory: true as const }) });
     }
     // Равные темы остаются в порядке вопросов, как в Android и общем договоре.
     const review = [...byTopic.values()].sort((a, b) => b.mistakes - a.mistakes).slice(0, 3);

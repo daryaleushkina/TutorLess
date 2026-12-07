@@ -129,7 +129,7 @@ function ReviewItem({ training, position }: { training: StoredTraining; position
         <QuestionPrompt question={item.question} selection={item.question.answer} revealed />
         <Options question={item.question} selection={chosen} revealed compact onSelect={() => {}} />
       </section>
-      <Explanation question={item.question} chosen={chosen} language={language} onLanguage={(language) => { setLanguage(language); void navigate({ to: '/training/$trainingId/review/$position', params: { trainingId: training.session.id, position: index }, search: { filter, language, history }, replace: true }); }} />
+      <Explanation question={item.question} chosen={chosen} language={language} theory={{ training: training.session.id, position: index, filter, history }} onLanguage={(language) => { setLanguage(language); void navigate({ to: '/training/$trainingId/review/$position', params: { trainingId: training.session.id, position: index }, search: { filter, language, history }, replace: true }); }} />
     </div>;
   return <>
     <SessionHeader section={training.session.section} label={t.training.explanation_title} position={index} total={training.session.items.length} onClose={() => void navigate(parent)} onPrevious={previous ? () => go(previous.position) : undefined} onNext={next ? () => go(next.position) : undefined} />

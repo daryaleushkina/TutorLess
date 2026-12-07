@@ -8,6 +8,7 @@
 //   /learn            «Учить слова»: старт W9 (ленивый маршрут, вне вкладок, как тренировка)
 //   /learn/how        карта занятия W21
 //   /learn/session/$sessionId занятие словами и итог W17
+//   /theory/$topicId  теория темы R18 (из разбора и «Что повторить»; ленивый кусок тренировок)
 //   /signin           вход               (только сайт)
 //   /auth/callback    возврат от провайдера входа (только сайт)
 import type { QueryClient } from '@tanstack/react-query';
@@ -101,11 +102,18 @@ const reportRoute = createRoute({ getParentRoute: () => appRoute, path: 'trainin
   validateSearch: z.object({ returnTo: z.enum(['session', 'review']).catch('session').default('session'), language: z.enum(['ru', 'en']).optional().catch(undefined), filter: z.enum(['all', 'mistakes', 'flagged']).optional().catch(undefined), history: historyOrigin }),
 }).lazy(() => import('./training/routes.lazy').then((m) => m.reportRoute));
 
+// Теория темы (R18). Откуда открыли — тренировка, а из разбора ещё позиция, фильтр и история: «Назад» ведёт туда.
+// language — язык статьи; при возврате он же становится языком разбора, как у жалобы.
+const theoryRoute = createRoute({ getParentRoute: () => appRoute, path: 'theory/$topicId',
+  validateSearch: z.object({ language: z.enum(['ru', 'en']).optional().catch(undefined), training: z.string().min(1).max(64).optional().catch(undefined),
+    position: z.number().int().nonnegative().optional().catch(undefined), filter: z.enum(['all', 'mistakes', 'flagged']).optional().catch(undefined), history: historyOrigin }),
+}).lazy(() => import('./training/routes.lazy').then((m) => m.theoryRoute));
+
 const routeTree = rootRoute.addChildren([
   signInRoute,
   callbackRoute,
   appRoute.addChildren([tabsRoute.addChildren([homeRoute, wordsRoute, wordRoute, examRoute, progressRoute, historyRoute, historyItemRoute, settingsRoute]), builderRoute, trainingRoute, reviewRoute, reviewItemRoute, reportRoute,
-    learnStartRoute, learnHowRoute, learnSessionRoute]),
+    learnStartRoute, learnHowRoute, learnSessionRoute, theoryRoute]),
 ]);
 
 /** history — для тестов (память вместо адресной строки); в приложении — адресная строка браузера. */

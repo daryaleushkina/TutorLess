@@ -82,3 +82,18 @@ describe('тренировка из истории (G8)', () => {
     expect(TrainingRules.repeatRequest(timedOut)).toBeUndefined();
   });
 });
+
+test('«Что повторить»: тема с теорией помечена hasTheory (R18), без теории поля нет', () => {
+  const base = trainingSession();
+  const session = trainingSession({ items: [0, 1, 2].map((position) => ({ position, question: { ...base.items[0]!.question, id: `00000000-0000-4000-8000-00000000002${position}`,
+    topicId: position === 2 ? 'cause' : 'contrast', topicTitle: position === 2 ? { ru: 'Причина', en: 'Cause' } : { ru: 'Контраст', en: 'Contrast' },
+    ...(position === 1 && { hasTheory: true }) } })) });
+  const wrong = (position: number) => givenAnswer({ position, optionIds: ['B'] });
+  const { review } = TrainingRules.result({ ...storedTraining(session, 0), answers: { 0: wrong(0), 1: wrong(1), 2: wrong(2) } });
+  expect(review).toEqual([{ topicId: 'contrast', title: { ru: 'Контраст', en: 'Contrast' }, mistakes: 2, positions: [0, 1], hasTheory: true },
+    { topicId: 'cause', title: { ru: 'Причина', en: 'Cause' }, mistakes: 1, positions: [2] }]);
+  expect('hasTheory' in review[1]!).toBe(false);
+  // Теория у первого же вопроса темы — тоже.
+  const first = { ...session, items: session.items.map((item) => ({ ...item, question: { ...item.question, hasTheory: item.position === 0 } })) };
+  expect(TrainingRules.result({ ...storedTraining(first, 0), answers: { 0: wrong(0), 1: wrong(1) } }).review[0]?.hasTheory).toBe(true);
+});

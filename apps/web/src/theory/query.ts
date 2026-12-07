@@ -1,0 +1,40 @@
+import { ApiError, getTheory, isApiError } from '@greprep/api-client';
+import { queryOptions, useQuery } from '@tanstack/react-query';
+import { useAccount } from '../session/session';
+import { TRAINING_HEADERS } from '../training/capabilities';
+
+/** Статья меняется редко: открытая раз за сессию страницы не перезапрашивается при каждом переходе. */
+const THEORY_STALE_MS = 10 * 60_000;
+// Последняя открытая статья читается без сети, пока страница приложения открыта (офлайн «по силам», R18): кэш
+// запросов живёт в памяти, а сервис-воркера у веба нет — после перезагрузки без сети не откроется и само приложение.
+const THEORY_KEEP_MS = 24 * 60 * 60_000;
+
+/**
+ * Статья теории темы. Ключ — человек и тема: смена аккаунта не показывает чужое. Заголовок возможностей — как у
+ * тренировок: мини-проверки видов, которых клиент не умеет, сервер не отдаёт (docs/HANDOFF.md, «Теория по темам»).
+ */
+export function theoryQuery(owner: string, topicId: string) {
+  return queryOptions({
+    queryKey: ['theory', owner, topicId],
+    // Тема из адреса — внешний ввод: сгенерированный клиент вставляет её в путь как есть, «../» увёл бы запрос.
+    // Точки encodeURIComponent не кодирует, а «.» и «..» браузер схлопнул бы в соседний путь — таких тем не бывает.
+    queryFn: ({ signal }) => topicId === '.' || topicId === '..'
+      ? Promise.reject(new ApiError('server', { status: 404, code: 'not_found', message: 'theory topic is a dot segment' }))
+      : getTheory(encodeURIComponent(topicId), { signal, headers: TRAINING_HEADERS }),
+    staleTime: THEORY_STALE_MS,
+    gcTime: THEORY_KEEP_MS,
+  });
+}
+
+export function useTheory(topicId: string, enabled = true) {
+  const owner = useAccount().id;
+  return useQuery({ ...theoryQuery(owner, topicId), enabled });
+}
+
+/**
+ * Статьи нет (тему сняли, статью убрали, в адресе не тема) — повтором не лечится; остальное — сеть или сбой с
+ * повтором. 400 — тема длиннее договора в глубокой ссылке.
+ */
+export function theoryMissing(error: unknown): boolean {
+  return isApiError(error) && error.kind === 'server' && (error.status === 404 || error.status === 400);
+}

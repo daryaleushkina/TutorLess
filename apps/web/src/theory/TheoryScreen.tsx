@@ -1,0 +1,89 @@
+import { isApiError, type TheoryArticle } from '@greprep/api-client';
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
+import { useId } from 'react';
+import { AlertIcon, BackIcon, OfflineIcon } from '../components/icons';
+import { StatusScreen } from '../components/StatusScreen';
+import { dictionaries } from '../i18n/dict';
+import { useI18n } from '../i18n/i18n';
+import type { Locale } from '../i18n/locale';
+import { FocusLayout } from '../layout/AppLayout';
+import { useShell } from '../shellContext';
+import { useBackButton } from '../telegram/hooks';
+import { TrainingActions } from '../training/Action';
+import { TrainingHeading } from '../training/ReadTraining';
+import { sectionLang } from '../training/sectionLang';
+import { SessionFooter } from '../training/SessionFooter';
+import { useOnline } from '../useOnline';
+import { theoryMissing, useTheory } from './query';
+import { TheoryBlockView } from './TheoryBlocks';
+import type { TheoryOrigin } from './TheoryLink';
+import styles from './Theory.module.css';
+import training from '../training/Training.module.css';
+
+type TheorySearch = Partial<TheoryOrigin> & { language?: Locale };
+
+/** Куда ведут «Назад» и кнопка Telegram: в разбор вопроса, в тренировку (сессия или итог) или, по прямой ссылке, на главную. */
+export function theoryParent({ training, position, filter, history, language }: TheorySearch) {
+  if (training === undefined) return { to: '/' } as const;
+  if (position === undefined) return { to: '/training/$trainingId', params: { trainingId: training }, search: { language } } as const;
+  return { to: '/training/$trainingId/review/$position', params: { trainingId: training, position }, search: { filter, language, history } } as const;
+}
+
+/**
+ * Теория темы (R18): заголовок — тема, пометка раздела и время чтения, RU/EN, разделы статьи, внизу «Потренировать».
+ * Вложенный экран: на сайте «Назад» сверху, в мини-аппе — кнопка Telegram. Без сети открывается статья из кэша
+ * запросов (она же подгружена строкой темы в разборе); иначе — «Нет сети» с повтором.
+ */
+export function TheoryScreen() {
+  const { topicId } = useParams({ from: '/app/theory/$topicId' });
+  const search = useSearch({ from: '/app/theory/$topicId' });
+  const { t, locale } = useI18n();
+  const { shell } = useShell();
+  const navigate = useNavigate();
+  const parent = theoryParent(search);
+  useBackButton(shell === 'telegram' ? () => void navigate(parent) : null);
+  const query = useTheory(topicId);
+  const online = useOnline();
+  const article = query.data;
+  const error = query.error ?? query.failureReason;
+  const offline = !article && (!online || query.fetchStatus === 'paused' || isApiError(error) && error.kind === 'network');
+  const language = search.language ?? locale;
+  const setLanguage = (next: Locale) => void navigate({ to: '/theory/$topicId', params: { topicId }, search: { ...search, language: next }, replace: true });
+  const retry = { label: t.home.retry, onClick: () => void query.refetch() };
+  return <FocusLayout training session footer={article && <SessionFooter><TrainingActions primary={{ text: t.theory.practice, disabled: false,
+    onClick: () => void navigate({ to: '/training/new', search: { section: article.section, topic: article.topicId } }) }} /></SessionFooter>}>
+    <div className={styles.screen} data-shell={shell} data-section={article?.section}>
+      {shell === 'site' && <Link {...parent} className={training.back}><BackIcon />{t.back}</Link>}
+      {article ? <Article article={article} language={language} onLanguage={setLanguage} />
+        : offline ? <StatusScreen live icon={<OfflineIcon />} title={t.home.offlineTitle} text={t.theory.offlineText} action={retry} />
+          : query.isError ? theoryMissing(query.error) ? <StatusScreen title={t.theory.missingTitle} text={t.theory.missingText} />
+            : <StatusScreen live icon={<AlertIcon />} title={t.theory.failedTitle} text={t.home.failedText} action={retry} />
+            : <p role="status" className={styles.loading}>{t.theory.loading}</p>}
+    </div>
+  </FocusLayout>;
+}
+
+function Article({ article, language, onLanguage }: { article: TheoryArticle; language: Locale; onLanguage: (language: Locale) => void }) {
+  const { locale } = useI18n();
+  const text = dictionaries[language].theory;
+  const titleId = useId();
+  return <article className={styles.article} lang={language} aria-labelledby={titleId}>
+    <header className={styles.header}>
+      <p className={styles.kicker}><i aria-hidden="true" /><span>{text.label} · <span lang={sectionLang(article.section)}>{dictionaries[language].sections[article.section]}</span> · {text.readingTime(article.minutes)}</span></p>
+      <div className={styles.titleRow}>
+        <div id={titleId} className={styles.titleText}><TrainingHeading className={styles.title}>{article.title[language]}</TrainingHeading></div>
+        <div className={training.segments} role="group" aria-label={dictionaries[locale].theory.language} lang={locale}>{(['ru', 'en'] as const).map((lang) =>
+          <button key={lang} type="button" lang={lang} aria-pressed={language === lang} onClick={() => onLanguage(lang)}>{lang.toUpperCase()}</button>)}</div>
+      </div>
+    </header>
+    {article.sections.map((section) => <TheorySection key={section.id} section={section} language={language} />)}
+  </article>;
+}
+
+function TheorySection({ section, language }: { section: TheoryArticle['sections'][number]; language: Locale }) {
+  const headingId = useId();
+  return <section className={styles.section} aria-labelledby={headingId}>
+    <h2 id={headingId}>{section.title[language]}</h2>
+    {section.blocks.map((block, index) => <TheoryBlockView key={index} block={block} language={language} />)}
+  </section>;
+}

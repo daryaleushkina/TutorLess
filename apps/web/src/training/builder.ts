@@ -51,11 +51,25 @@ export function initialBuilder(options: TrainingOptions, section?: BuilderForm['
   const last = presets[preset];
   if (last) return { options, form: formOf(last.request, options), preset };
   const first = section ? undefined : startableTypes(options)[0];
-  const form = defaultForm(options, section ?? first?.section ?? options.types[0]?.section ?? 'verbal', type ?? first?.questionType);
+  const form = defaultForm(options, section ?? first?.section ?? options.types[0]?.section ?? 'verbal', type ?? (section && topic ? typeForTopic(options, section, topic) : undefined) ?? first?.questionType);
   // «Потренировать» из «Прогресса» выбирает одну тему. Темы нет у выбранного типа (сняли с публикации, другой тип) —
   // молча открываем все темы: человек всё равно может начать.
   const known = entryOf(options, form.section, form.type)?.topics.some((entry) => entry.id === topic) ?? false;
   return { options, form: known && topic ? { ...form, topicIds: [topic] } : form, preset: undefined };
+}
+/**
+ * «Потренировать» из теории (R18) знает раздел и тему, но не тип: берём тип раздела, где у темы больше всего заданий
+ * (макет R18: «тип — где тема встречается чаще»); при равенстве — первый в каталоге. Темы нет ни у одного — undefined.
+ */
+export function typeForTopic(options: TrainingOptions, section: Section, topic: string): QuestionType | undefined {
+  let best: QuestionType | undefined;
+  let most = 0;
+  for (const entry of options.types) {
+    const found = entry.section === section ? entry.topics.find((item) => item.id === topic) : undefined;
+    const count = found ? found.available.easy + found.available.medium + found.available.hard : 0;
+    if (count > most) { most = count; best = entry.questionType; }
+  }
+  return best;
 }
 const lastRequest = (options: TrainingOptions) => JSON.stringify(presetsOf(options).find((p) => p.kind === 'last')?.request ?? null);
 /**

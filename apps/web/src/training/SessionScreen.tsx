@@ -28,6 +28,7 @@ import { PassageQuestion } from './Passage';
 import { FigureQuestion } from './DataFigure';
 import { Calculator, CalculatorButton } from './calculator/Calculator';
 import { clearSessionCalculator } from './calculator/store';
+import { ReviewTopic } from '../theory/TheoryLink';
 
 const EXIT_WAIT_MS = 1500;
 
@@ -156,7 +157,7 @@ function ActiveSession({ incoming }: { incoming: StoredTraining }) {
           <Options key={s.question.id} question={s.question} selection={s.selection} revealed={s.revealed} compact={s.browsingPast} onSelect={s.select} onChange={(values) => { s.change(values); setExternalValue(undefined); }} onSubmit={s.primary} externalValue={externalValue} />
         </section>
         {s.browsingPast && !pastExplanation && <button className={styles.textButton} onClick={() => setPastExplanation(true)}>{text.show_explanation}</button>}
-        {s.revealed && (!s.browsingPast || pastExplanation) && <Explanation question={s.question} chosen={s.answer ? answerFormat(s.question)?.decode(s.answer) ?? [] : []} language={language} onLanguage={(language) => { setLanguage(language); void navigate({ to: '/training/$trainingId', params: { trainingId: s.training.session.id }, search: { language }, replace: true }); }} />}
+        {s.revealed && (!s.browsingPast || pastExplanation) && <Explanation question={s.question} chosen={s.answer ? answerFormat(s.question)?.decode(s.answer) ?? [] : []} language={language} theory={{ training: s.training.session.id }} onLanguage={(language) => { setLanguage(language); void navigate({ to: '/training/$trainingId', params: { trainingId: s.training.session.id }, search: { language }, replace: true }); }} />}
       </div>;
   return <FocusLayout training wide session footer={
     <SessionFooter>
@@ -199,7 +200,7 @@ function ActiveSession({ incoming }: { incoming: StoredTraining }) {
 }
 
 function Summary({ training }: { training: StoredTraining }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const { shell } = useShell();
   const navigate = useNavigate();
   const repeat = useRepeatMistakes(training);
@@ -238,7 +239,8 @@ function Summary({ training }: { training: StoredTraining }) {
         {result.review.map((topic) => {
           const numbers = topic.positions.map((position) => String(position + 1));
           const list = numbers.length === 1 ? numbers[0]! : `${numbers.slice(0, -1).join(', ')} ${text.summary_and} ${numbers.at(-1)}`;
-          return <div key={topic.topicId} className={styles.reviewTopic}><i aria-hidden="true" /><div><h3>{topic.title[locale]}</h3><p className={styles.note}>{text.summary_mistakes(topic.mistakes)} · {(numbers.length === 1 ? text.summary_question : text.summary_questions)(list)}</p></div></div>;
+          return <ReviewTopic key={topic.topicId} topicId={topic.topicId} title={topic.title} theory={topic.hasTheory === true} training={training.session.id}
+            note={`${text.summary_mistakes(topic.mistakes)} · ${(numbers.length === 1 ? text.summary_question : text.summary_questions)(list)}`} />;
         })}
       </section> : !result.unanswered && <p>{text.summary_perfect}</p>}
     </div>

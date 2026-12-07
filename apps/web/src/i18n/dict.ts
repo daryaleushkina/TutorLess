@@ -5,6 +5,7 @@ import type { Section } from '@greprep/api-client';
 import type { Locale } from './locale';
 import { en, ru, type Plural } from './plural';
 import { learnEn, learnRu, type LearnDict } from './learn';
+import { theoryEn, theoryRu, type TheoryDict } from './theory';
 
 const topicCountRu = ru({ one: '# тема', few: '# темы', many: '# тем', other: '# темы' });
 const availableCountRu = ru({ one: '# задание', few: '# задания', many: '# заданий', other: '# задания' });
@@ -258,6 +259,8 @@ export interface Dict {
   training: TrainingDict;
   /** «Учить слова»: блок «на сегодня», старт, карта занятия, шаги и итог (i18n/learn.ts). */
   learn: LearnDict;
+  /** Теория по темам (R18): страница темы и ссылки на неё (i18n/theory.ts). */
+  theory: TheoryDict;
   back: string;
   tabs: { train: string; words: string; exam: string; progress: string; settings: string; sections: string };
   sections: Record<Section, string>;
@@ -307,6 +310,7 @@ export interface Dict {
 
 const dictRu: Dict = {
   learn: learnRu,
+  theory: theoryRu,
   training: { ...trainingRu, questionsCount: ru({ one: "#\u00a0вопрос", few: "#\u00a0вопроса", many: "#\u00a0вопросов", other: "#\u00a0вопроса" }) },
   back: 'Назад',
   tabs: { train: 'Тренировка', words: 'Слова', exam: 'Экзамен', progress: 'Прогресс', settings: 'Профиль', sections: 'Разделы' },
@@ -397,6 +401,7 @@ const dictRu: Dict = {
 
 const dictEn: Dict = {
   learn: learnEn,
+  theory: theoryEn,
   training: { ...trainingEn, questionsCount: en("#\u00a0question", "#\u00a0questions") },
   back: 'Back',
   tabs: { train: 'Practice', words: 'Words', exam: 'Exam', progress: 'Progress', settings: 'Profile', sections: 'Sections' },

@@ -100,6 +100,11 @@
 .explanationBody { display: grid; gap: var(--space-16); font: var(--font-explain-body); letter-spacing: var(--tracking-explain-body); }
 .explainHeading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); }
 .explainHeading h2 { font: var(--font-h2); letter-spacing: var(--tracking-h2); }
+.explainHeading h4 { font: var(--font-h3); letter-spacing: var(--tracking-h3); }
+/* Строка темы с теорией (макет R4): открывает экран, поэтому строка с шевроном, а не текстовая ссылка. */
+.topicRow { display: flex; align-items: center; gap: var(--space-12); min-height: var(--size-opt); padding: var(--space-8) var(--space-16); border-radius: var(--radius-m); background: var(--color-surface); border: var(--size-hairline) solid var(--color-line); color: var(--color-text); font: var(--font-action); text-decoration: none; transition: transform var(--motion-duration-press) var(--motion-easing-out); }
+.topicRow > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.topicRow svg { width: var(--size-icon-sm); height: var(--size-icon-sm); flex: none; color: var(--color-text-3); }
 .solution, .whyNotBody { white-space: pre-wrap; }
 .explanation mark { background: var(--color-highlight); color: inherit; border-radius: var(--radius-s); }
 .explanationTools { display: flex; flex-wrap: wrap; gap: var(--space-8); }
@@ -136,6 +141,12 @@
 .reviewTopic { display: flex; align-items: flex-start; gap: var(--space-12); padding-block: var(--space-12); border-bottom: var(--size-hairline) solid var(--color-line); }
 .reviewTopic > i { width: var(--space-8); height: var(--space-8); border-radius: var(--radius-full); background: var(--training-fill); margin-top: var(--space-8); flex: none; }
 .reviewTopic h3 { font: var(--font-h3); margin-bottom: var(--space-4); }
+/* Тема с теорией в «Что повторить»: вся строка ведёт на теорию, справа — «Теория» и шеврон. */
+a.reviewTopic { align-items: center; color: var(--color-text); text-decoration: none; transition: transform var(--motion-duration-press) var(--motion-easing-out); }
+a.reviewTopic > i { align-self: flex-start; }
+.reviewTopicText { flex: 1; min-width: 0; }
+.reviewTopicTheory { display: inline-flex; align-items: center; gap: var(--space-6); flex: none; font: var(--font-action); color: var(--color-text-2); }
+a.reviewTopic svg { width: var(--size-icon-sm); height: var(--size-icon-sm); flex: none; color: var(--color-text-3); }
 .reportLink, .allAnswers { display: inline-flex; align-items: center; gap: var(--space-8); min-height: var(--size-tap-target); color: var(--color-text-2); font: var(--font-action); text-decoration: none; }
 .reportLink svg, .allAnswers svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
 .allAnswers { color: var(--color-text); padding: var(--space-12) var(--space-16); border-radius: var(--radius-m); background: var(--color-surface); border: var(--size-hairline) solid var(--color-line); }
@@ -199,9 +210,9 @@
   .reviewFilters button { font: var(--font-caption); font-weight: var(--font-weight-bold); }
   .sessionLabel { font: var(--font-caption); font-weight: var(--font-weight-semibold); }
 }
-@media (hover: hover) and (pointer: fine) { .option:not(:disabled):not([aria-checked='true']):hover, .row:not(:disabled):hover, .iconButton:hover, .secondaryAction:not([aria-pressed='true']):hover, .reviewRow:hover { background: var(--color-surface-2); } }
-.option:not(:disabled):active, .secondaryAction:active, .action:active, .overviewCell:active, .iconButton:active { transform: scale(var(--motion-press-scale)); }
-@media (prefers-reduced-motion: reduce) { .option:active, .secondaryAction:active, .action:active, .overviewCell:active, .iconButton:active { transform: none; } .spinner { animation: none; } }
+@media (hover: hover) and (pointer: fine) { .option:not(:disabled):not([aria-checked='true']):hover, .row:not(:disabled):hover, .iconButton:hover, .secondaryAction:not([aria-pressed='true']):hover, .reviewRow:hover, .topicRow:hover { background: var(--color-surface-2); } }
+.option:not(:disabled):active, .secondaryAction:active, .action:active, .overviewCell:active, .iconButton:active, .topicRow:active, a.reviewTopic:active { transform: scale(var(--motion-press-scale)); }
+@media (prefers-reduced-motion: reduce) { .option:active, .secondaryAction:active, .action:active, .overviewCell:active, .iconButton:active, .topicRow:active, a.reviewTopic:active { transform: none; } .spinner { animation: none; } }
 
 .iconAction { width: var(--size-button); padding: 0; }
 .iconAction svg { width: var(--size-icon); height: var(--size-icon); }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { trainingOptions } from '../test/training';
-import { available, defaultForm, formOf, initialBuilder, minutes, presetsOf, requestOf, restoreBuilder, toggleTopic, topicsOf, updateOptions } from './builder';
+import { available, defaultForm, formOf, initialBuilder, minutes, presetsOf, requestOf, restoreBuilder, toggleTopic, topicsOf, typeForTopic, updateOptions } from './builder';
 
 const options = trainingOptions();
 describe('конструктор — поведение Android', () => {
@@ -167,4 +167,22 @@ test('оценка времени — по темпу своего раздел�
   const options = trainingOptions({ presets: [], types: [entry('quant', 105), entry('verbal', 90)] });
   expect(minutes(options, { exam: 'gre', section: 'verbal', questionTypes: ['multiple_choice'], count: 10, mode: 'practice' })).toBe(15);
   expect(minutes(options, { exam: 'gre', section: 'quant', questionTypes: ['multiple_choice'], count: 10, mode: 'practice' })).toBe(18);
+});
+
+describe('«Потренировать» из теории (R18): раздел и тема без типа', () => {
+  // Тема «cause» — у всех типов; у Quant Multiple Choice её заданий больше всего.
+  const byTopic = trainingOptions({ presets: [], types: options.types.map((type) => ({ ...type, topics: type.topics.map((topic) => topic.id !== 'cause' ? topic
+    : { ...topic, available: type.questionType === 'multiple_choice' ? { easy: 5, medium: 5, hard: 5 } : { easy: 1, medium: 0, hard: 0 } }) })) });
+  test('тип — тот, где у темы больше заданий; при равенстве — первый в каталоге; темы нет — undefined', () => {
+    expect(typeForTopic(byTopic, 'quant', 'cause')).toBe('multiple_choice');
+    expect(typeForTopic(byTopic, 'verbal', 'cause')).toBe('text_completion');
+    expect(typeForTopic(byTopic, 'quant', 'missing')).toBeUndefined();
+    const empty = trainingOptions({ types: byTopic.types.map((type) => ({ ...type, topics: type.topics.map((topic) => ({ ...topic, available: { easy: 0, medium: 0, hard: 0 } })) })) });
+    expect(typeForTopic(empty, 'quant', 'cause')).toBeUndefined();
+  });
+  test('конструктор открывается на этом типе с одной темой; явный тип из адреса главнее', () => {
+    expect(initialBuilder(byTopic, 'quant', undefined, 'cause').form).toMatchObject({ section: 'quant', type: 'multiple_choice', topicIds: ['cause'] });
+    expect(initialBuilder(byTopic, 'quant', 'quantitative_comparison', 'cause').form).toMatchObject({ type: 'quantitative_comparison', topicIds: ['cause'] });
+    expect(initialBuilder(byTopic, 'quant', undefined, 'missing').form).toMatchObject({ section: 'quant', topicIds: undefined });
+  });
 });

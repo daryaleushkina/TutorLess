@@ -82,3 +82,12 @@ test('учить слова: W1, старт, карта и шаги без на�
   await learnScreens(page, async () => { expect(await violations(page)).toEqual([]); });
 });
 test('учить слова: итог без нарушений', async ({ site: page }) => learnSummaryScreen(page, async () => { expect(await violations(page)).toEqual([]); }));
+
+import { geometryArticle } from '../theory';
+test('R18: теория со схемой, таблицей и решёнными проверками без нарушений', async ({ site: page }) => {
+  await geometryArticle(page);
+  expect(await violations(page)).toEqual([]);
+  await page.goto((new URL(page.url()).pathname.startsWith('/tg/') ? '/tg' : '') + '/theory/contrast-signals');
+  await expect(page.getByRole('table')).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+});
