@@ -171,7 +171,8 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
     const sheet = dialog.current;
     const main = document.querySelector('main');
     const fields = main ? [...main.querySelectorAll('input')] : [];
-    if (!keysCollapsed || !sheet || !main || fields.length === 0) return;
+    // Закрытая свёрнутой шторка (сброс — только при открытии) вопрос не двигает: её нет на экране.
+    if (!open || !keysCollapsed || !sheet || !main || fields.length === 0) return;
     let top = sheet.offsetTop;
     // Клавиши только начали складываться и ещё во всю высоту: конечный верх — без них и промежутка, но не выше потолка
     // (длинная шторка на коротком телефоне упирается в него). Без движения («уменьшить движение») шторка уже свёрнута.
@@ -183,10 +184,13 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
     }
     const hidden = Math.max(...fields.map((field) => field.getBoundingClientRect().bottom)) + gutterOf(sheet) - top;
     if (hidden > 0) main.scrollBy({ top: hidden, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-  }, [keysCollapsed]);
+  }, [keysCollapsed, open]);
   // Движение клавиш — строки сетки (CSS); data-moving держит обрезку на время движения и откладывает пересчёт запаса.
   const moving = (event: TransitionEvent<HTMLDivElement>, on: boolean) => {
     if (event.target !== event.currentTarget || event.propertyName !== 'grid-template-rows') return;
+    // При быстром развороте отмена прежнего перехода может прийти после старта нового: флаг держится, пока строка едет.
+    const running = event.currentTarget.getAnimations().some((animation) => (animation as CSSTransition).transitionProperty === 'grid-template-rows' && animation.playState === 'running');
+    if (!on && running) return;
     event.currentTarget.toggleAttribute('data-moving', on);
     if (!on) updateCover.current?.();
   };

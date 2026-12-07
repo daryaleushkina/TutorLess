@@ -8,6 +8,16 @@ import { trainingRepository } from './repository';
 import { clearSessionCalculator, sessionCalculator } from './calculator/store';
 
 beforeEach(() => clearSessionCalculator(trainingSession().id));
+
+/**
+ * Движение шторки и клавиш на 10 с вместо 240 мс: проверка его начала и середины не зависит от того, сколько заняли
+ * клик и обмен с браузером. Конец движения тесты доводят сами (finish), а не ждут.
+ */
+async function slowMotion(run: () => Promise<void>) {
+  document.documentElement.style.setProperty('--motion-duration-reveal', '10s');
+  try { await run(); } finally { document.documentElement.style.removeProperty('--motion-duration-reveal'); }
+}
+const finishAll = (element: Element) => element.getAnimations({ subtree: true }).forEach((animation) => animation.finish());
 const number = (): Question => ({ ...questionFixture('numeric_entry'), groups: [], answer: [], selectCount: 0, numericEntry: { format: 'number' }, numericAnswer: { number: '0.3' } });
 async function boot(questions: Question[] = [number(), number()], check = false, locale: 'ru' | 'en' = 'ru') {
   fakeServer({ 'GET /api/me': () => json(user({ locale })), 'GET /api/trainings/options': () => json(trainingOptions()) });
@@ -189,6 +199,9 @@ test('шторка сворачивается до дисплея и разво�
     await expect.poll(() => parseFloat(cover())).toBeLessThan(expandedCover);
     // Свёрнутая шторка поднимает поле над собой (плавно, поэтому — ожиданием).
     await expect.poll(() => field().bottom).toBeLessThanOrEqual(sheet.offsetTop);
+    // И не выше нужного: поле встаёт над шторкой с полем 16 px, а не к верху развёрнутой шторки.
+    await expect.poll(() => Math.round(sheet.offsetTop - field().bottom)).toBeGreaterThanOrEqual(15);
+    await expect.poll(() => Math.round(sheet.offsetTop - field().bottom)).toBeLessThanOrEqual(17);
     await expect.element(screen.getByTestId('calculator-display')).toHaveTextContent('7');
     await expect.element(screen.getByRole('button', { name: 'Перенести в ответ', exact: true })).toBeEnabled();
     const expand = dialog.getByRole('button', { name: 'Показать клавиши', exact: true });
@@ -207,7 +220,7 @@ test('шторка сворачивается до дисплея и разво�
 
 // Шторка сворачивается движением, а не скачком (#49): клавиши складываются под дисплей, верх шторки сползает к нему;
 // разворачивается обратно тем же путём. Клавиши уходят из чтения с экрана, когда движение кончилось.
-test('шторка сворачивается и разворачивается движением, без скачка', async () => {
+test('шторка сворачивается и разворачивается движением, без скачка', () => slowMotion(async () => {
   const { screen } = await boot();
   await screen.getByRole('button', { name: 'Калькулятор', exact: true }).click();
   const dialog = screen.getByRole('dialog', { name: 'Калькулятор', exact: true });
@@ -217,6 +230,7 @@ test('шторка сворачивается и разворачивается 
   const collapse = dialog.getByRole('button', { name: 'Свернуть клавиши', exact: true });
   const fold = document.getElementById(collapse.element().getAttribute('aria-controls')!)!.parentElement!;
   // Въезд шторки при открытии закончился.
+  finishAll(sheet);
   await expect.poll(() => sheet.getAnimations({ subtree: true }).length).toBe(0);
   const top = () => sheet.getBoundingClientRect().top;
   const expandedTop = top();
@@ -227,7 +241,7 @@ test('шторка сворачивается и разворачивается 
     animations.forEach((animation) => animation.pause());
     const duration = Number(animations[0]!.effect!.getComputedTiming().duration);
     expect(duration).toBeGreaterThan(0);
-    return { at: (time: number) => animations.forEach((animation) => { animation.currentTime = time; }), duration, play: () => animations.forEach((animation) => animation.play()) };
+    return { at: (time: number) => animations.forEach((animation) => { animation.currentTime = time; }), duration, finish: () => animations.forEach((animation) => animation.finish()) };
   };
 
   await collapse.click();
@@ -240,7 +254,7 @@ test('шторка сворачивается и разворачивается 
   folding.at(folding.duration / 2);
   const halfway = top();
   expect(halfway).toBeGreaterThan(expandedTop + 1);
-  folding.play();
+  folding.finish();
   await expect.element(key).not.toBeInTheDocument();
   await expect.poll(() => fold.getAnimations().length).toBe(0);
   const collapsedTop = top();
@@ -255,14 +269,14 @@ test('шторка сворачивается и разворачивается 
   unfolding.at(0);
   // Шторка начинает с того же верха: подъём — движением.
   expect(top()).toBeCloseTo(collapsedTop, 0);
-  unfolding.play();
+  unfolding.finish();
   await expect.poll(() => fold.getAnimations().length).toBe(0);
   expect(top()).toBeCloseTo(expandedTop, 0);
   await expect.element(key).toBeVisible();
-});
+}));
 
 // Закрытая свёрнутой шторка уезжает свёрнутой: клавиши не разворачиваются на ходу, а новое открытие — сразу с ними.
-test('свёрнутая шторка уходит свёрнутой и открывается снова с клавишами, без движения клавиш', async () => {
+test('свёрнутая шторка уходит свёрнутой и открывается снова с клавишами, без движения клавиш', () => slowMotion(async () => {
   const { screen } = await boot();
   const trigger = screen.getByRole('button', { name: 'Калькулятор', exact: true });
   await trigger.click();
@@ -273,6 +287,7 @@ test('свёрнутая шторка уходит свёрнутой и отк�
   const collapse = dialog.getByRole('button', { name: 'Свернуть клавиши', exact: true });
   const fold = document.getElementById(collapse.element().getAttribute('aria-controls')!)!.parentElement!;
   await collapse.click();
+  finishAll(fold);
   await expect.element(key).not.toBeInTheDocument();
   await expect.poll(() => fold.getAnimations().length).toBe(0);
   await dialog.getByRole('button', { name: 'Закрыть калькулятор' }).click();
@@ -283,13 +298,14 @@ test('свёрнутая шторка уходит свёрнутой и отк�
   expect(getComputedStyle(sheet).flexDirection).toBe('column');
   expect(fold.hasAttribute('data-folded')).toBe(true);
   expect(fold.getAnimations()).toHaveLength(0);
+  finishAll(sheet);
   await expect.poll(() => getComputedStyle(sheet).display).toBe('none');
   await trigger.click();
   await expect.element(key).toBeVisible();
   expect(fold.getAnimations()).toHaveLength(0);
-});
+}));
 
-test('открытая снова, пока уезжала свёрнутой, шторка — сразу с клавишами, без их движения', async () => {
+test('открытая снова, пока уезжала свёрнутой, шторка — сразу с клавишами, без их движения', () => slowMotion(async () => {
   const { screen } = await boot();
   const trigger = screen.getByRole('button', { name: 'Калькулятор', exact: true });
   await trigger.click();
@@ -299,12 +315,40 @@ test('открытая снова, пока уезжала свёрнутой, �
   const collapse = dialog.getByRole('button', { name: 'Свернуть клавиши', exact: true });
   const fold = document.getElementById(collapse.element().getAttribute('aria-controls')!)!.parentElement!;
   await collapse.click();
+  finishAll(fold);
   await expect.element(key).not.toBeInTheDocument();
   await expect.poll(() => fold.getAnimations().length).toBe(0);
   await dialog.getByRole('button', { name: 'Закрыть калькулятор' }).click();
+  // Шторка ещё уезжает: переоткрытие — именно на ходу.
+  expect(getComputedStyle(dialog.element()).display).toBe('flex');
   await trigger.click();
   expect(fold.getAnimations({ subtree: true }).filter((animation) => (animation as CSSTransition).transitionProperty !== 'transform')).toHaveLength(0);
   await expect.element(key).toBeVisible();
+}));
+
+// Закрытый свёрнутым калькулятор не двигает вопрос: смена окна сайта и шторки (поворот iPad) поднимала бы поле ответа
+// над шторкой, которой нет на экране.
+test('закрытый свёрнутым калькулятор не прокручивает вопрос при смене окна и шторки', async () => {
+  await page.viewport(760, 400);
+  try {
+    const { screen } = await boot([number()], true);
+    await screen.getByRole('button', { name: 'Калькулятор', exact: true }).click();
+    const dialog = document.querySelector<HTMLDialogElement>('[data-calculator]')!;
+    await expect.poll(() => dialog.dataset.mode).toBe('sheet');
+    await screen.getByRole('button', { name: 'Свернуть клавиши', exact: true }).click();
+    await expect.poll(() => dialog.getAnimations({ subtree: true }).length).toBe(0);
+    await screen.getByRole('button', { name: 'Закрыть калькулятор', exact: true }).click();
+    await expect.poll(() => getComputedStyle(dialog).display).toBe('none');
+    const main = document.querySelector('main')!;
+    main.scrollTop = 0;
+    expect(main.scrollHeight).toBeGreaterThan(main.clientHeight);
+    await page.viewport(1280, 800);
+    await expect.poll(() => dialog.dataset.mode).toBe('window');
+    await page.viewport(760, 400);
+    await expect.poll(() => dialog.dataset.mode).toBe('sheet');
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    expect(main.scrollTop).toBe(0);
+  } finally { await page.viewport(390, 844); }
 });
 
 test('широкое окно: перетаскивание, границы, альтернатива жесту и переход к шторке', async () => {
