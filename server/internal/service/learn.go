@@ -56,10 +56,19 @@ func (s *Service) LearnWord(ctx context.Context, params api.LearnWordParams) err
 		return err
 	}
 	// Тот же поиск, что у карточки: неодобренное и чужого экзамена не находится.
-	if _, err := s.q.GetWord(qctx, db.GetWordParams{ID: params.WordId, ExamID: string(params.Exam)}); errors.Is(err, pgx.ErrNoRows) {
+	word, err := s.q.GetWord(qctx, db.GetWordParams{ID: params.WordId, ExamID: string(params.Exam)})
+	if errors.Is(err, pgx.ErrNoRows) {
 		return apperr.New(http.StatusNotFound, apperr.NotFound, "word not found", nil)
 	} else if err != nil {
 		return fmt.Errorf("get word to learn: %w", err)
+	}
+	// Слово без карточки в занятие не попадёт, пока её не импортируют: «придёт в следующем занятии» было бы неправдой.
+	senses, err := words.ParseSenses(word.Senses)
+	if err != nil {
+		return fmt.Errorf("word %s: %w", word.ID, err)
+	}
+	if len(senses) == 0 {
+		return apperr.New(http.StatusConflict, apperr.NoWords, "word has no card yet", nil)
 	}
 	err = s.q.QueueWord(qctx, db.QueueWordParams{UserID: p.user.ID, WordID: params.WordId, ExamID: string(params.Exam), At: s.now()})
 	if err != nil {
@@ -217,12 +226,15 @@ func (s *Service) SubmitWordAnswers(ctx context.Context, req *api.WordAnswerBatc
 		if err != nil {
 			return wordSessionLookupError(err)
 		}
-		if ws.FinishedAt != nil {
-			return apperr.New(http.StatusConflict, apperr.WordSessionFinished, "word session is finished", nil)
-		}
 		cards, steps, err := decodeWordSession(ws)
 		if err != nil {
 			return err
+		}
+		// «Уже знаю» — решение человека о слове, а не ответ занятия: отметка из очереди устройства принимается и после
+		// конца (занятие могли закончить на другом устройстве), иначе слово молча осталось бы в изучении. Итог занятия
+		// она уже не меняет. Ответы после конца — 409.
+		if ws.FinishedAt != nil && (len(req.Answers) > 0 || len(req.Known) == 0) {
+			return apperr.New(http.StatusConflict, apperr.WordSessionFinished, "word session is finished", nil)
 		}
 		if err := saveKnownMarks(tctx, q, p.user.ID, ws, cards, req.Known, s.now()); err != nil {
 			return err
@@ -318,8 +330,12 @@ func (s *Service) FinishWordSession(ctx context.Context, req *api.WordSessionFin
 			}
 			for _, c := range cards {
 				if r := results[c.ID]; r == wordlearn.Learned || r == wordlearn.Again {
-					if err := reviewWord(tctx, q, p.user.ID, ws.ExamID, c.ID, r == wordlearn.Learned, end); err != nil {
+					known, err := reviewWord(tctx, q, p.user.ID, ws.ExamID, c.ID, r == wordlearn.Learned, end)
+					if err != nil {
 						return err
+					}
+					if known {
+						results[c.ID] = wordlearn.Known
 					}
 				}
 			}
@@ -335,19 +351,24 @@ func (s *Service) FinishWordSession(ctx context.Context, req *api.WordSessionFin
 
 // reviewWord — оценка слова в расписании FSRS. Строка слова блокируется: другое устройство, закончившее занятие
 // с тем же словом одновременно, повторит своё повторение после этого, а не поверх него.
-func reviewWord(ctx context.Context, q *db.Queries, userID uuid.UUID, exam string, wordID uuid.UUID, good bool, at time.Time) error {
+//
+// Слово, убранное «Уже знаю» в другом занятии (брошенное занятие оставляет новые слова новыми, и следующее берёт их
+// снова), не оценивается: отметка человека главнее ответов старого занятия. known = true — оценки не было.
+func reviewWord(ctx context.Context, q *db.Queries, userID uuid.UUID, exam string, wordID uuid.UUID, good bool, at time.Time) (known bool, err error) {
 	memory := wordlearn.Memory{State: wordlearn.StateNew}
 	row, err := q.LockUserWord(ctx, db.LockUserWordParams{UserID: userID, WordID: wordID})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
-		return fmt.Errorf("lock user word: %w", err)
+		return false, fmt.Errorf("lock user word: %w", err)
+	case row.KnownAt != nil:
+		return true, nil
 	default:
 		memory = memoryOf(row)
 	}
 	next, err := wordlearn.Review(memory, good, at)
 	if err != nil {
-		return fmt.Errorf("review word %s: %w", wordID, err)
+		return false, fmt.Errorf("review word %s: %w", wordID, err)
 	}
 	err = q.SaveUserWordReview(ctx, db.SaveUserWordReviewParams{
 		UserID: userID, WordID: wordID, ExamID: exam, State: string(next.State),
@@ -355,9 +376,9 @@ func reviewWord(ctx context.Context, q *db.Queries, userID uuid.UUID, exam strin
 		Reps: next.Reps, Lapses: next.Lapses, LastReviewAt: &next.LastReviewAt,
 	})
 	if err != nil {
-		return fmt.Errorf("save word review: %w", err)
+		return false, fmt.Errorf("save word review: %w", err)
 	}
-	return nil
+	return false, nil
 }
 
 func memoryOf(row db.UserWord) wordlearn.Memory {

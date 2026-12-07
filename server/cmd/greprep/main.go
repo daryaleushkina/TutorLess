@@ -8,7 +8,7 @@
 //	greprep import-recalls    — набор заданий экзамена со слов сдававших, внутренняя справка (--exam, --file)
 //	greprep import-questions  — импорт пакета заданий JSON из приватного репозитория контента (--file, --status, --confirm-reviewed)
 //	greprep seed-dev          — набор заданий и слов для разработки (локально и на стенде; в бою запрещено)
-//	greprep retire-dev-seed   — снять набор для разработки с показа; вернуть — seed-dev
+//	greprep retire-dev-seed   — снять задания набора для разработки с показа (слова набора остаются); вернуть — seed-dev
 //	greprep retire-questions  — снять с показа названные задания (старую версию исправленного)
 //
 // Настройки — переменные окружения (server/.env.example).

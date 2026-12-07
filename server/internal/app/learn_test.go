@@ -849,8 +849,9 @@ func TestLearnWordsKnownRejections(t *testing.T) {
 	if r := e.finishWords(t, token, id, now); r.status != http.StatusOK {
 		t.Fatalf("finish: %d %s", r.status, r.raw)
 	}
-	if r := send(map[string]any{"answers": []any{}, "known": []any{map[string]any{"wordId": fresh, "markedAt": at}}}); r.status != http.StatusConflict {
-		t.Fatalf("after finish: %d %s", r.status, r.raw)
+	// После конца отклоняются ответы; поздняя отметка «Уже знаю» принимается — TestLearnWordsKnownAfterFinishAndCardless.
+	if r := send(map[string]any{"answers": []any{wordAnswer(1, 1, "x", now)}}); r.status != http.StatusConflict {
+		t.Fatalf("answers after finish: %d %s", r.status, r.raw)
 	}
 	// Чужое занятие — 404.
 	other, _ := e.devSignIn(t, "known-stranger", "")
@@ -859,5 +860,84 @@ func TestLearnWordsKnownRejections(t *testing.T) {
 		body: map[string]any{"answers": []any{}, "known": []any{map[string]any{"wordId": fresh, "markedAt": at}}},
 	}); r.status != http.StatusNotFound {
 		t.Fatalf("stranger: %d %s", r.status, r.raw)
+	}
+}
+
+// Ревью 07.12.2026: слово, убранное «Уже знаю» во втором занятии, не ломает конец первого — брошенное занятие оставляет
+// новые слова новыми, второе берёт их снова. Отметка человека главнее ответов старого занятия: оценки нет, итог «known».
+func TestLearnWordsKnownInAnotherSession(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
+	clock := &testClock{t: start}
+	e := newEnvWithClock(t, nil, clock.now)
+	e.seedWords(t)
+	token, user := e.devSignIn(t, "two-sessions", "")
+	first := e.startWords(t, token)
+	second := e.startWords(t, token)
+	lemma := lemmas(t, first)[0]
+	if !slices.Contains(lemmas(t, second), lemma) {
+		t.Fatalf("an abandoned session's new word %s is not offered again: %v", lemma, lemmas(t, second))
+	}
+	clock.set(start.Add(time.Minute))
+	known := e.do(t, call{method: "POST", path: "/api/words/sessions/" + second["id"].(string) + "/answers", bearer: token, body: map[string]any{
+		"answers": []any{}, "known": []any{map[string]any{"wordId": e.wordID(t, lemma), "markedAt": start.Add(time.Minute).Format(time.RFC3339Nano)}},
+	}})
+	if known.status != http.StatusNoContent {
+		t.Fatalf("mark known: %d %s", known.status, known.raw)
+	}
+	var answers []map[string]any
+	for _, s := range stepsOf(t, first)[lemma] {
+		if s["kind"] != "intro" {
+			answers = append(answers, wordAnswer(num(s["position"]), 1, rightAnswer(t, s), start.Add(2*time.Minute)))
+		}
+	}
+	if r := e.submitWords(t, token, first["id"].(string), answers...); r.status != http.StatusNoContent {
+		t.Fatalf("answers in the first session: %d %s", r.status, r.raw)
+	}
+	fin := e.finishWords(t, token, first["id"].(string), start.Add(3*time.Minute))
+	if fin.status != http.StatusOK {
+		t.Fatalf("finish the first session: %d %s", fin.status, fin.raw)
+	}
+	for _, w := range objects(t, fin.body["words"]) {
+		if w["lemma"] == lemma && w["result"] != "known" {
+			t.Fatalf("%s result %v, want known", lemma, w["result"])
+		}
+	}
+	if m := e.memory(t, user, lemma); m.state != "new" || m.reps != 0 {
+		t.Fatalf("known word got a review: %+v", m)
+	}
+}
+
+// Ревью 07.12.2026: «Уже знаю» из очереди устройства доходит и после конца занятия (его закончили на другом
+// устройстве), а ответы после конца — по-прежнему 409. «Учить» на слове без карточки — 409: в занятие оно не придёт.
+func TestLearnWordsKnownAfterFinishAndCardless(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	e := newEnvWithClock(t, nil, func() time.Time { return now })
+	e.seedWords(t)
+	token, _ := e.devSignIn(t, "late-known", "")
+	session := e.startWords(t, token)
+	id := session["id"].(string)
+	word := objects(t, session["words"])[0]["id"].(string)
+	if r := e.finishWords(t, token, id, now); r.status != http.StatusOK {
+		t.Fatalf("finish: %d %s", r.status, r.raw)
+	}
+	mark := map[string]any{"wordId": word, "markedAt": now.Format(time.RFC3339Nano)}
+	send := func(body map[string]any) resp {
+		t.Helper()
+		return e.do(t, call{method: "POST", path: "/api/words/sessions/" + id + "/answers", bearer: token, body: body})
+	}
+	if r := send(map[string]any{"answers": []any{wordAnswer(1, 1, "x", now)}, "known": []any{mark}}); r.status != http.StatusConflict {
+		t.Fatalf("answers with a mark after finish: %d %s", r.status, r.raw)
+	}
+	if r := send(map[string]any{"answers": []any{}, "known": []any{mark}}); r.status != http.StatusNoContent {
+		t.Fatalf("a late mark after finish: %d %s", r.status, r.raw)
+	}
+	if card := e.do(t, call{method: "GET", path: "/api/words/" + word + "?exam=gre", bearer: token}); card.body["known"] != true {
+		t.Fatalf("late mark did not take the word out: %v", card.body)
+	}
+	e.exec(t, `INSERT INTO words (exam_id, lemma, rank, status, senses) VALUES ('gre', 'zcardless', 1, 'approved', '[]')`)
+	if r := e.do(t, call{method: "POST", path: "/api/words/" + e.wordID(t, "zcardless") + "/learn?exam=gre", bearer: token}); r.status != http.StatusConflict || r.body["code"] != "no_words" {
+		t.Fatalf("learn a word without a card: %d %s", r.status, r.raw)
 	}
 }

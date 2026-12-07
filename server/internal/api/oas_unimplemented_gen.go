@@ -230,10 +230,11 @@ func (UnimplementedHandler) GetWordsToday(ctx context.Context, params GetWordsTo
 // кнопкой «Уже знаю», возвращается в изучение и встаёт
 // первым (решение Даши 07.12.2026); отметка «Уже знаю» из
 // очереди устройства, пришедшая позже, его не убирает.
-// Слово без карточки встаёт в очередь и попадёт в
-// занятие, когда карточка появится. Неодобренное слово,
-// слово другого экзамена или неизвестный id — 404. Доступ
-// — права тренировок.
+// Слово без карточки — 409 no_words: в занятие оно не придёт,
+// пока карточку не импортируют. Слово без карточки
+// встаёт в очередь и попадёт в занятие, когда карточка
+// появится. Неодобренное слово, слово другого экзамена
+// или неизвестный id — 404. Доступ — права тренировок.
 //
 // POST /api/words/{wordId}/learn
 func (UnimplementedHandler) LearnWord(ctx context.Context, params LearnWordParams) error {
@@ -406,7 +407,12 @@ func (UnimplementedHandler) SubmitTrainingAnswers(ctx context.Context, req *Answ
 // списка, буквы или плашки не из шага, «Уже знаю» не на
 // новом слове занятия, пустая пачка) — 400 bad_request, вся
 // пачка не записывается. После завершения — 409
-// word_session_finished. Чужое или несуществующее — 404.
+// word_session_finished, кроме пачки из одних отметок «Уже знаю»:
+// она принимается (занятие могли закончить на другом
+// устройстве), итог занятия не меняет. Слово, убранное
+// «Уже знаю» в другом занятии, при завершении этого не
+// оценивается и в итоге — known. Чужое или несуществующее
+// — 404.
 //
 // POST /api/words/sessions/{sessionId}/answers
 func (UnimplementedHandler) SubmitWordAnswers(ctx context.Context, req *WordAnswerBatch, params SubmitWordAnswersParams) error {
