@@ -488,6 +488,25 @@ describe('доработки по обзору', () => {
     await expect.element(screen.getByRole('radio', { name: /лаконичный/ })).toHaveAttribute('data-result', 'missed');
   });
 
+  it('«Ещё занятие»: сервер не принял конец прошлого — новое не начинается, после успеха — начинается', async () => {
+    const steps = wordSession().steps;
+    let finish: Handler = () => apiError(500, 'internal');
+    const one = wordSession({ words: [wordCard()], steps: [{ ...steps[9]!, position: 0 }] });
+    const { screen, router, requests } = await startSession(one, { [`POST /api/words/sessions/${WORD_SESSION_ID}/finish`]: (req) => finish(req) });
+    await screen.getByRole('textbox').fill('laconic');
+    await screen.getByRole('button', { name: 'Проверить' }).click();
+    await screen.getByRole('button', { name: 'К итогу' }).click();
+    await screen.getByRole('button', { name: 'Ещё занятие' }).click();
+    await expect.element(screen.getByText('Не получилось начать новое занятие. Попробуйте ещё раз.')).toBeVisible();
+    const starts = () => requests.filter((r) => r.method === 'POST' && new URL(r.url).pathname === '/api/words/sessions').length;
+    expect(starts()).toBe(1);
+    expect(router.state.location.pathname).toBe(`/learn/session/${WORD_SESSION_ID}`);
+    finish = () => json({ ...summary, words: [summary.words[0]!] });
+    await screen.getByRole('button', { name: 'Ещё занятие' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe(`/learn/session/${SECOND}`);
+    expect(starts()).toBe(2);
+  });
+
   it('«Уже знаю»: уход из занятия закрывает окно отмены — отметка уходит сразу', async () => {
     const steps = wordSession().steps;
     const { screen, requests, router } = await startSession(wordSession({ steps: [steps[2]!, steps[3]!].map((st, position) => ({ ...st, position })) }));

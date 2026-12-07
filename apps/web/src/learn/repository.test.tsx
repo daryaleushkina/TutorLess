@@ -5,8 +5,8 @@ import { attemptResult, EPHEMERAL, LACONIC, OBDURATE, WORD_SESSION_ID, wordSessi
 import { TrainingRepository } from '../training/repository';
 import { TrainingStore } from '../training/store';
 import { storedWordSession, type StoredWordSession } from './model';
-import { attemptKey } from './plan';
-import { KNOWN_UNDO_MS, WordRepository, WordSessionOfflineError, WordSessionOwnerChangedError, type WordApi } from './repository';
+import { attemptKey, buildPlan } from './plan';
+import { KNOWN_UNDO_MS, WordQueuePendingError, WordRepository, WordSessionOfflineError, WordSessionOwnerChangedError, type WordApi } from './repository';
 
 const NOW = Date.parse('2026-12-07T09:05:00Z');
 const opened: { name: string; store: TrainingStore }[] = [];
@@ -91,6 +91,27 @@ describe('начало и чтение', () => {
     m.api.start.mockImplementation(async () => { order.push('start'); return wordSession({ id: '00000000-0000-4000-8000-00000000b002' }); });
     await m.repo.start('gre');
     expect(order).toEqual(['known', 'answers', 'finish', 'start']);
+  });
+  test('сервер не принял конец или «Уже знаю» прошлого занятия этого экзамена — новое не начинается, после успеха — начинается', async () => {
+    const m = make();
+    await seed(m, { known: { [LACONIC]: new Date(NOW).toISOString() }, unsentKnown: [LACONIC], finish: { finishedAt: '2026-12-07T09:04:00Z' } });
+    m.api.answers.mockRejectedValueOnce(fail(500));
+    await expect(m.repo.start('gre')).rejects.toBeInstanceOf(WordQueuePendingError);
+    m.api.finish.mockRejectedValueOnce(fail(503));
+    await expect(m.repo.start('gre')).rejects.toBeInstanceOf(WordQueuePendingError);
+    expect(m.api.start).not.toHaveBeenCalled();
+    // Ожидание — не сбой хранилища и не отказ старта: отчёт только об ответах сервера на очередь.
+    expect(m.repo.storageStatus()).toBe('ready');
+    m.api.start.mockResolvedValueOnce(wordSession({ id: '00000000-0000-4000-8000-00000000b002' }));
+    expect(await m.repo.start('gre')).toBe('00000000-0000-4000-8000-00000000b002');
+    expect(await m.repo.get(WORD_SESSION_ID)).toMatchObject({ finishSent: true, unsentKnown: [] });
+  });
+  test('несданный конец занятия другого экзамена старт не держит', async () => {
+    const m = make();
+    await seed(m, { finish: { finishedAt: '2026-12-07T09:04:00Z' } }, wordSession({ exam: 'toefl' }));
+    m.api.finish.mockRejectedValueOnce(fail(500));
+    m.api.start.mockResolvedValueOnce(wordSession({ id: '00000000-0000-4000-8000-00000000b002' }));
+    expect(await m.repo.start('gre')).toBe('00000000-0000-4000-8000-00000000b002');
   });
   test('сбой хранилища при отправке очереди перед стартом — старт не идёт', async () => {
     const m = make(); await signedIn(m);
@@ -438,6 +459,24 @@ describe('с сервера', () => {
     const s = (await m.repo.get(WORD_SESSION_ID))!;
     expect(Object.keys(s.attempts).sort()).toEqual(['1/1', '3/1', '4/1']);
     expect(s).toMatchObject({ unsent: ['4/1'], known: { [OBDURATE]: '2026-12-07T09:00:40Z' }, seen: [0, 2], showing: entry(4) });
+  });
+  test('сверка: подтверждённую попытку решает сервер (позже ответили на другом устройстве), неотправленная своя остаётся', async () => {
+    const m = make();
+    await seed(m, { seen: [0, 2], attempts: {
+      '1/1': attemptResult({ position: 1, verdict: 'wrong', value: 'easy to see' }),
+      '4/1': attemptResult({ position: 4, verdict: 'wrong', value: 'ephemerall' }) }, unsent: ['4/1'] });
+    expect(buildPlan((await m.repo.get(WORD_SESSION_ID))!).map((e) => attemptKey(e.position, e.attempt))).toContain('1/2');
+    m.api.get.mockResolvedValueOnce(wordSession({ answers: [attemptResult({ position: 1, value: 'lasting a very short time', answeredAt: '2026-12-07T09:02:00Z' }),
+      attemptResult({ position: 4, value: 'ephemeral' })] }));
+    await m.repo.reconcile(WORD_SESSION_ID);
+    const s = (await m.repo.get(WORD_SESSION_ID))!;
+    expect(s.attempts['1/1']).toMatchObject({ verdict: 'correct', value: 'lasting a very short time' });
+    expect(s.attempts['4/1']).toMatchObject({ verdict: 'wrong', value: 'ephemerall' });
+    expect(s.unsent).toEqual(['4/1']);
+    // Лишнего повтора шага нет: сервер засчитал попытку.
+    const plan = buildPlan(s).map((e) => attemptKey(e.position, e.attempt));
+    expect(plan).not.toContain('1/2');
+    expect(plan).toContain('4/2');
   });
   test('сверка: ничего нового — без записи; закончено там — копия сервера; закончено здесь, нет записи, нет сети — ничего', async () => {
     const m = make(); await seed(m);

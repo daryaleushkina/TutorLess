@@ -21,6 +21,13 @@ const SESSION_GONE = new Set([404, 409]);
 export class WordSessionOfflineError extends Error {
   constructor() { super('word session is not on this device and the network is unavailable'); this.name = 'WordSessionOfflineError'; }
 }
+/**
+ * Сервер ещё не принял то, от чего зависит состав нового занятия этого экзамена: конец прошлых (оценки слов) или
+ * отметки «Уже знаю». Начать сейчас — получить те же слова снова; экран предлагает повторить.
+ */
+export class WordQueuePendingError extends Error {
+  constructor() { super('previous word sessions are not confirmed by the server yet'); this.name = 'WordQueuePendingError'; }
+}
 /** Пока шёл старт, сменился человек (выход, 401, другой аккаунт): это не сбой хранилища и не ошибка сервера. */
 export class WordSessionOwnerChangedError extends Error {
   constructor() { super('word session owner changed during start'); this.name = 'WordSessionOwnerChangedError'; }
@@ -66,15 +73,23 @@ export class WordRepository {
 
   /**
    * Новое занятие. Сначала уходит очередь прошлых — ответы, отметки «Уже знаю» (окно отмены закрывается: человек пошёл
-   * дальше) и конец: иначе сервер ещё не знает, что новые слова уже выучены или убраны, и выдаст их снова.
+   * дальше) и конец: иначе сервер ещё не знает, что новые слова уже выучены или убраны, и выдаст их снова. Отправка
+   * может вернуться и с остатком (5xx, сеть) — тогда старт не идёт: конец прошлых занятий этого экзамена и их отметки
+   * должны быть подтверждены сервером.
    */
   async start(exam: Exam): Promise<string> {
     await this.training.whenReady();
     const owner = this.training.activeOwner();
     const generation = this.training.ownerGeneration();
     if (!owner) throw new Error('word session start without session');
-    try { await this.releaseKnown(); await this.sync(); }
-    catch (error) { this.training.wordStorageFailed(error); throw error; }
+    let waiting: boolean;
+    try {
+      await this.releaseKnown();
+      await this.sync();
+      waiting = (await this.store.list(owner)).some((s) => s.session.exam === exam
+        && (s.finish && !s.finishSent || s.unsentKnown.length > 0 || s.heldKnown.length > 0));
+    } catch (error) { this.training.wordStorageFailed(error); throw error; }
+    if (waiting) throw new WordQueuePendingError();
     let saving = false;
     try {
       const session = await this.api.start({ exam });
@@ -160,11 +175,15 @@ export class WordRepository {
           const marks = [...local.unsentKnown, ...local.heldKnown].filter((wordId) => server.known[wordId] === undefined);
           return { ...server, startedAtMillis: local.startedAtMillis, known: { ...server.known, ...Object.fromEntries(marks.map((wordId) => [wordId, local.known[wordId]!])) }, unsentKnown: marks };
         }
-        const attempts = { ...server.attempts, ...local.attempts };
+        // Попытку, которую сервер уже подтвердил, решает сервер: на ту же (позиция, попытка) могли позже ответить на другом
+        // устройстве. Своя неотправленная остаётся — она уйдёт очередью.
+        const unsent = new Set(local.unsent);
+        const attempts = { ...local.attempts, ...Object.fromEntries(Object.entries(server.attempts).filter(([key]) => !unsent.has(key))) };
         const known = { ...server.known, ...local.known };
         const seen = [...new Set([...local.seen, ...server.seen])].sort((a, b) => a - b);
         const merged = { ...local, attempts, known, seen };
-        return Object.keys(attempts).length === Object.keys(local.attempts).length && Object.keys(known).length === Object.keys(local.known).length
+        const same = (a?: StoredWordSession['attempts'][string], b?: StoredWordSession['attempts'][string]) => a !== undefined && b !== undefined && a.value === b.value && a.verdict === b.verdict && a.hinted === b.hinted;
+        return Object.keys(attempts).every((key) => same(attempts[key], local.attempts[key])) && Object.keys(known).length === Object.keys(local.known).length
           && seen.length === local.seen.length ? local : finishIfComplete(merged, this.now());
       });
     } catch (error) { this.training.wordStorageFailed(error); }
