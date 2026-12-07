@@ -250,6 +250,20 @@ struct MathTextTests {
         #expect(fractionCubed.ascent - fraction.ascent > xCubed.ascent - x.ascent)
     }
 
+    @Test func letterInkIsMeasuredByGlyphOutlinesWithinTheFontLine() {
+        // Черта корня (#61) и шаг строк в скобках (#62) стоят на краске букв. Не измерься она — запасной путь вернул бы
+        // строку шрифта, и черта молча поднялась бы над показателем, как до #61: краска — строго внутри строки шрифта.
+        for (name, leaf) in [
+            ("2", MathNode.leaf("num", "2")), ("italic x", .leaf("id", "x")), ("italic f", .leaf("id", "f")),
+        ] {
+            let box = layouter.layout(leaf)
+            #expect(box.inkAscent > 0 && box.inkAscent < box.ascent, "\(name): ink \(box.inkAscent / 32) em")
+        }
+        // Хвост курсивной «f» уходит под базовую линию, но не ниже строки шрифта.
+        let f = layouter.layout(.leaf("id", "f"))
+        #expect(f.inkDescent > 0 && f.inkDescent < f.descent, "f: ink below \(f.inkDescent / 32) em")
+    }
+
     @Test func pictureIsCutToTheInkAndKeepsTheBaseline() throws {
         let em: CGFloat = 20 * 1.08
         let small = MathLayouter(em: em, minRule: 0.5)

@@ -213,12 +213,17 @@ struct MathLayouter {
         var descent: CGFloat = 0
         var leading: CGFloat = 0
         let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
-        // Краска — контур глифов (y вверх от базовой линии); у пробела контура нет.
-        let ink = CTLineGetImageBounds(line, nil)
+        // Краска — рамка контуров глифов (y вверх от базовой линии): она не зависит от настроек графического контекста,
+        // и контекст ей не нужен, в отличие от CTLineGetImageBounds. У пробела контура нет — краска нулевая. Рамка не
+        // измерилась у текста с буквами (null или нулевая высота) — краска по строке шрифта: черта корня и шаг строк в
+        // скобках тогда как до #61 и #62 — выше, но ничего не режут и ни на что не налезают. Ноль провёл бы черту сквозь
+        // показатель над рамкой (\sqrt{(3/2)^2+1}) и сдвинул бы строки в скобках на него.
+        let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        let measured = !ink.isNull && (ink.height > 0 || text.allSatisfy(\.isWhitespace))
         // Лист — буквы одной строки: высоких частей у него нет.
         return MathBoxLayout(
             width: width, ascent: ascent, descent: descent, tallAscent: 0, tallDescent: 0,
-            inkAscent: ink.isNull ? 0 : ink.maxY, inkDescent: ink.isNull ? 0 : -ink.minY
+            inkAscent: measured ? ink.maxY : ascent, inkDescent: measured ? -ink.minY : descent
         ) { ctx, x, baseline in
             ctx.textPosition = CGPoint(x: x, y: baseline)
             CTLineDraw(line, ctx)
