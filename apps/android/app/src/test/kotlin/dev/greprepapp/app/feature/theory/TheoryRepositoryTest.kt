@@ -60,6 +60,17 @@ class TheoryRepositoryTest {
                 assertEquals(expected, g.theory.fetch(topic))
                 assertNull(g.theory.cached(topic))
             }
+            // 403 — прав нет у всего аккаунта: стираются копии всех тем, а не только запрошенной.
+            g.theoryApi.articles[topic] = Reply.Ok(TheoryFixtures.contrast)
+            g.theoryApi.articles[TheoryFixtures.geometry.topicId] = Reply.Ok(TheoryFixtures.geometry)
+            g.theory.fetch(topic)
+            g.theory.fetch(TheoryFixtures.geometry.topicId)
+            g.theoryApi.articles[topic] = Reply.Error(403, "forbidden")
+            assertEquals(TheoryFetch.Closed, g.theory.fetch(topic))
+            assertNull(g.theory.cached(TheoryFixtures.geometry.topicId))
+            val again = TheoryStore(folder.root, g.reporter)
+            again.load()
+            assertNull(again.get(TheoryFixtures.geometry.topicId))
             // 4xx — не наш сбой: в отчёт не попадает.
             advanceUntilIdle()
             assertTrue(g.publicApi.reports.isEmpty())

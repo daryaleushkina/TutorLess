@@ -2,6 +2,7 @@ package dev.greprepapp.app.feature.theory
 
 import dev.greprepapp.app.testing.TheoryFixtures
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -103,12 +104,20 @@ class SvgDiagramParserTest {
             "translate(a)",
             "translate(1,2,3)",
             "matrix(1 0 0 1 0 0)",
+            "translate(1),",
+            "translate(1),,rotate(2)",
         )) {
             val node = single("<line x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\" transform=\"$transform\"/>")
             assertEquals(transform, emptyList<SvgTransform>(), node.transforms)
         }
         assertEquals(listOf(SvgTransform.Translate(3f, 0f)), single("<g transform=\"translate(3)\"/>").transforms)
         assertEquals(listOf(SvgTransform.Rotate(-90f, 0f, 0f)), single("<g transform=\"rotate(-90)\"/>").transforms)
+        // Запись, которую пропускает сервер (svg_test.go): пробел перед скобкой, запятая между звеньями.
+        assertEquals(
+            listOf(SvgTransform.Translate(10f, 20f), SvgTransform.Rotate(45f, 0f, 0f), SvgTransform.Translate(-0.5f, 0f)),
+            single("<g transform=\"translate(10, 20) rotate(45),translate(-0.5)\"/>").transforms,
+        )
+        assertEquals(listOf(SvgTransform.Rotate(-90f, 8f, 90f)), single("<g transform=\"rotate (-90 8 90)\"/>").transforms)
     }
 
     @Test fun textCollapsesSpacesAndKeepsChunks() {
@@ -150,6 +159,10 @@ class SvgDiagramParserTest {
         )) {
             assertNull(bad.take(40), SvgDiagramParser.parse(bad))
         }
+        // Предел — в символах, как у сервера: 𝑥 вне BMP — один символ, хотя в UTF-16 их два.
+        val wrapper = "<svg viewBox=\"0 0 10 10\"><text></text></svg>"
+        val nearLimit = wrapper.replace("<text>", "<text>" + "𝑥".repeat(20_000 - wrapper.length))
+        assertNotNull(SvgDiagramParser.parse(nearLimit))
     }
 
     @Test fun nestingDeeperThanTheServerAllowsIsCut() {

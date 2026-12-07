@@ -26,7 +26,7 @@ sealed interface TheoryFetch {
     /** Статьи нет: сняли или тема пропала. Копию на устройстве не показываем. */
     data object Missing : TheoryFetch
 
-    /** 403 — прав на платное больше нет: копия стёрта, и уже открытую статью экран тоже убирает. */
+    /** 403 — прав на платное больше нет: все копии стёрты, и уже открытую статью экран тоже убирает. */
     data object Closed : TheoryFetch
 
     data class Failed(
@@ -64,8 +64,10 @@ class TheoryRepository
 
                 is ApiResult.Failed -> {
                     val failure = result.failure
-                    // Статьи нет или прав на платное больше нет: копия на устройстве не должна это пережить.
-                    if (failure is ApiFailure.Server && failure.status in GONE) session.writeIfCurrent(id) { store.remove(topicId) }
+                    // Статьи нет — копия этой темы не должна это пережить. 403 — прав на платное нет у всего аккаунта
+                    // (сервер отвечает им из проверки роли, до статьи): стираются все копии, а не только этой темы.
+                    if (failure is ApiFailure.Server && failure.status == NOT_FOUND) session.writeIfCurrent(id) { store.remove(topicId) }
+                    if (failure is ApiFailure.Server && failure.status == FORBIDDEN) session.writeIfCurrent(id) { store.clear() }
                     when {
                         failure is ApiFailure.Server && failure.status == NOT_FOUND -> {
                             TheoryFetch.Missing
@@ -104,10 +106,10 @@ class TheoryRepository
         }
 
         private companion object {
+            /** Статьи нет или она снята. */
             const val NOT_FOUND = 404
-            const val FORBIDDEN = 403
 
-            /** 404 — статьи нет или она снята; 403 — прав на платное больше нет. */
-            val GONE = setOf(FORBIDDEN, NOT_FOUND)
+            /** Прав на платное больше нет. */
+            const val FORBIDDEN = 403
         }
     }

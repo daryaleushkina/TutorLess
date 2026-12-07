@@ -132,13 +132,15 @@ object SvgDiagramParser {
     private const val MAX_DEPTH = 16
     private val NUMBER = Regex("-?(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)")
     private val VIEW_BOX = Regex("^0 0 (${NUMBER.pattern}) (${NUMBER.pattern})$")
-    private val TRANSFORM = Regex("^\\s*(translate|rotate)\\(([^()]*)\\)")
+    // Как на сервере (svgvalues.go): пробелы перед скобкой допустимы, между звеньями — пробелы и не больше одной запятой.
+    private val TRANSFORM = Regex("^\\s*(translate|rotate)\\s*\\(([^()]*)\\)")
     private val ARGS = Regex("[\\s,]+")
     private val SPACES = Regex("\\s+")
 
     /** null — разметка не разбирается или корень не тот: экран покажет словесное описание вместо рисунка. */
     fun parse(svg: String): SvgDiagram? {
-        if (svg.isBlank() || svg.length > MAX_LENGTH) return null
+        // Предел договора — в символах (сервер считает руны), а не в единицах UTF-16: 𝑥 — один символ, но две единицы.
+        if (svg.isBlank() || svg.codePointCount(0, svg.length) > MAX_LENGTH) return null
         // DOCTYPE со своими сущностями разбор XML раскрыл бы; сервер такие схемы не пропускает, здесь — тоже.
         if (svg.contains("<!DOCTYPE", ignoreCase = true) || svg.contains("<!ENTITY", ignoreCase = true)) return null
         return try {
@@ -346,7 +348,10 @@ object SvgDiagramParser {
         return numbers.takeIf { it.size >= MIN_POINT_NUMBERS && it.size % 2 == 0 }
     }
 
-    /** Цепочка translate(x[, y]) и rotate(a[, cx, cy]); незнакомое или битое звено — без преобразования вовсе. */
+    /**
+     * Цепочка translate(x[, y]) и rotate(a[, cx, cy]) — та же запись, что пропускает сервер; незнакомое или битое звено —
+     * без преобразования вовсе.
+     */
     private fun transforms(value: String?): List<SvgTransform> {
         var rest = value?.trim().orEmpty()
         val result = mutableListOf<SvgTransform>()
@@ -365,6 +370,10 @@ object SvgDiagramParser {
                     else -> return emptyList()
                 }
             rest = rest.substring(match.value.length).trim()
+            if (rest.startsWith(",")) {
+                rest = rest.substring(1).trim()
+                if (rest.isEmpty()) return emptyList()
+            }
         }
         return result
     }

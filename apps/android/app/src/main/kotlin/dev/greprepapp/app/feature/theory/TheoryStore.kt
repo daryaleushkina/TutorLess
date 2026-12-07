@@ -86,7 +86,8 @@ class TheoryStore(
     fun remove(topicId: String) {
         load()
         articles.remove(topicId)
-        File(folder, fileName(topicId)).delete()
+        // Не стёрся файл — затереть пустым, как в clear(): иначе после перезапуска снятая статья вернулась бы с диска.
+        File(folder, fileName(topicId)).let { if (it.exists() && !it.delete()) it.writeText("") }
     }
 
     @Synchronized

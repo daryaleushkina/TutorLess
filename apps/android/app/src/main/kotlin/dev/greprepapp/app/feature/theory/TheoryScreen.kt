@@ -31,7 +31,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -162,10 +164,14 @@ fun TheoryContent(
 
             is Content.Unavailable -> {
                 if (content.problem == TrainingProblem.Offline) {
+                    // Повтор и здесь: «нет сети» — это и 502–504 прокси, и сеть кафе со страницей входа, когда система
+                    // считает себя в сети и сама страницу не перезапросит (как у веба и Apple).
                     EmptyState(
                         title = stringResource(R.string.theory_offline_title),
                         message = stringResource(R.string.theory_offline_message),
                         icon = R.drawable.ic_wifi_off,
+                        action = stringResource(R.string.theory_retry),
+                        onAction = actions.onRetry,
                         modifier = Modifier.padding(padding).testTag("theory.offline"),
                     )
                 } else {
@@ -616,7 +622,15 @@ private fun MiniCheck(
             modifier = Modifier.semantics { heading() },
         )
         Text(question.typeLabel(), style = Gp.type.meta, color = question.section.study().ink(Gp.colors))
-        if (answer != null) AnswerVerdict(question, answer, english)
+        // Кнопка «Проверить» исчезает вместе с фокусом — вердикт объявляется сам (как фокус на вердикте у веба).
+        if (answer != null) {
+            AnswerVerdict(
+                question,
+                answer,
+                english,
+                Modifier.testTag("theory.check.verdict").semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
         QuestionContent(
             question,
             check.response,
