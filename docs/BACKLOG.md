@@ -31,7 +31,6 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#10](https://github.com/daryaleushkina/TutorLess/issues/10) CI токенов: корневой lockfile pnpm и Node 24
 - [#11](https://github.com/daryaleushkina/TutorLess/issues/11) Стенд: вход подменой даёт роль admin кому угодно
 - [#15](https://github.com/daryaleushkina/TutorLess/issues/15) Приложение Apple: правила вёрстки в тестах и прогон на iOS 18 в CI
-- [#28](https://github.com/daryaleushkina/TutorLess/issues/28) e2e: вход на сайте в WebKit нестабилен, когда Мак перегружен — гейт краснеет на «flaky»
 - [#38](https://github.com/daryaleushkina/TutorLess/issues/38) Агенты gp-explorer и gp-click-path: стенд под наш сервер вместо LifeCommit
 - [#48](https://github.com/daryaleushkina/TutorLess/issues/48) Android-гейт возвращает в src/test/snapshots 102 старых снимка удалённых тестов
 - [#53](https://github.com/daryaleushkina/TutorLess/issues/53) e2e: screenshot tolerance 0.2% lets small text changes pass (training-b-number lacks the new "meters" unit)
@@ -44,9 +43,10 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#42](https://github.com/daryaleushkina/TutorLess/issues/42) Вход через Telegram на сайте и в приложениях: убрать (решение Даши 10.10.2026)
 - [#43](https://github.com/daryaleushkina/TutorLess/issues/43) Android: конструктор на 320 dp при шрифте 200 % — «Тип» рвётся на буквы, кнопка «Начать» обрезана
 - [#44](https://github.com/daryaleushkina/TutorLess/issues/44) Токены тени и затемнения для стиля B (шторка, всплывающее окно)
-- [#49](https://github.com/daryaleushkina/TutorLess/issues/49) Web calculator: animate folding the sheet instead of a jump
 - [#51](https://github.com/daryaleushkina/TutorLess/issues/51) Android: the numeric key in the review keeps a dot and trailing zeros in Russian ($22.50 vs $22,5 on web)
-- [#54](https://github.com/daryaleushkina/TutorLess/issues/54) Formulas: exponents over tall bases and stretchy parentheses
 - [#55](https://github.com/daryaleushkina/TutorLess/issues/55) Android: a paragraph with a fraction loses its designed line spacing
-- [#58](https://github.com/daryaleushkina/TutorLess/issues/58) Формулы: период десятичной дроби озвучивается как список («0, 3 в периоде»)
 - [#60](https://github.com/daryaleushkina/TutorLess/issues/60) Android и Apple: индексы и вложенные степени ещё считаются по строке шрифта, не как на вебе
+- [#61](https://github.com/daryaleushkina/TutorLess/issues/61) Android и Apple: черта корня над показателем выше, чем на вебе (√(x²+y²))
+- [#62](https://github.com/daryaleushkina/TutorLess/issues/62) Android и Apple: длинная группа в растянутых скобках в узкой ячейке уменьшается, а не переносится
+- [#63](https://github.com/daryaleushkina/TutorLess/issues/63) Формулы: степень при индексе у высокого основания (\left(\frac12\right)_n^2) — на вебе от строки, на Android и Apple от бокса
+- [#64](https://github.com/daryaleushkina/TutorLess/issues/64) Формулы: длинный или составной показатель в узкой ячейке QC не переносится
