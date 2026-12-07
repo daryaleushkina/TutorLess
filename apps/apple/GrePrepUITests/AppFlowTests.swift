@@ -477,8 +477,8 @@ final class AppFlowTests: XCTestCase {
 
     /// Теория по теме (R18) через интерфейс: строка темы в разборе, «Что повторить», RU/EN, мини-проверка на
     /// устройстве и «Потренировать» — конструктор с одной темой статьи и новая сессия вместо стека. Нужен сервер со
-    /// статьями стенда: после `seed-dev` — `greprep import-theory --status approved --file
-    /// server/internal/theory/testdata/theory.json` (у темы contrast-signals статья есть).
+    /// статьями-образцами (`greprep seed-dev` кладёт `server/internal/theory/testdata/theory.json` одобренными: у
+    /// тем contrast-signals и geometry статья есть).
     func testTheoryFromExplanationAndSummaryToPractice() throws {
         let app = launch(reset: true)
         startSession(app, verbalTopics: ["contrast-signals"])

@@ -208,7 +208,7 @@ cd server
 cp .env.example .env                              # и заполнить; .env в git не попадает
 set -a && . ./.env && set +a
 go run ./cmd/greprep migrate up                   # схема
-go run ./cmd/greprep seed-dev                     # 43 задания и 30 слов с карточками (в бою команда отказывается)
+go run ./cmd/greprep seed-dev                     # 43 задания, 30 слов с карточками и 2 статьи-образца теории (в бою команда отказывается)
 go run ./cmd/greprep serve                        # API на 127.0.0.1:8090
 go generate ./...                                 # после правки api/openapi.yaml или SQL
 export TEST_DATABASE_URL='postgres://greprep:greprep@127.0.0.1:55432/greprep?sslmode=disable'
@@ -571,8 +571,8 @@ sh ../scripts/hooks/gate                          # всё, что провер�
   find-generic-password -s tutorless-stage-dev-auth -w | sh deploy/put-secret.sh root@62.83.173.55 stage
   STAGE_DEV_AUTH`. Кнопка меню бота открывает `https://tutorless.app/tg/`.
 - **Данные:** на стенде — пакет заданий `pack-01` `approved` (выше, «Пакет заданий»), набор для
-  разработки снят с показа (`retire-dev-seed`; `seed-dev` на стенде не запускать — вернёт 43 задания,
-  решение Даши 07.12.2026) и 1000 слов GRE `approved`; в бою — пакет заданий `pack-01` `approved` (после «да»
+  разработки снят с показа (`retire-dev-seed`; `seed-dev` на стенде не запускать — вернёт 43 задания и
+  положит две статьи-образца теории, решение Даши 07.12.2026) и 1000 слов GRE `approved`; в бою — пакет заданий `pack-01` `approved` (после «да»
   Даши, 07.12.2026) и 1000 слов `draft`, без набора для разработки и тестовых людей (решение Даши 05.12.2026). Ночная копия
   баз — `tutorless-backup.timer` (pg_dump в `/var/backups/tutorless`, 14 дней): спасает от ошибки
   в данных, но не от гибели сервера — от неё копия у другого провайдера (ниже).

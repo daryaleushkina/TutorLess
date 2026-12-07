@@ -65,3 +65,30 @@ func TestSeedDevAddsWords(t *testing.T) {
 		t.Fatalf("dev words: %d %v", n, err)
 	}
 }
+
+// Гейт Apple заполняет сервер только seed-dev, а его сценарии теории ждут статьи-образцы одобренными; повтор их не
+// меняет.
+func TestSeedDevAddsTheory(t *testing.T) {
+	t.Parallel()
+	cfg, pool := commandConfig(t, config.EnvTest)
+	ctx := context.Background()
+	log := slog.New(slog.DiscardHandler)
+	const articles = `SELECT string_agg(topic_id || ':' || status, ',' ORDER BY topic_id) FROM theory_articles`
+	var before string
+	for i := range 2 {
+		if err := seedDev(ctx, log, cfg); err != nil {
+			t.Fatal(err)
+		}
+		var got, updated string
+		if err := pool.QueryRow(ctx, articles).Scan(&got); err != nil || got != "contrast-signals:approved,geometry:approved" {
+			t.Fatalf("dev theory: %q %v", got, err)
+		}
+		if err := pool.QueryRow(ctx, `SELECT max(updated_at)::text FROM theory_articles`).Scan(&updated); err != nil {
+			t.Fatal(err)
+		}
+		if i == 1 && updated != before {
+			t.Fatalf("repeated seed-dev rewrote the articles: %s, was %s", updated, before)
+		}
+		before = updated
+	}
+}

@@ -8,7 +8,7 @@
 //	greprep import-recalls    — набор заданий экзамена со слов сдававших, внутренняя справка (--exam, --file)
 //	greprep import-questions  — импорт пакета заданий JSON из приватного репозитория контента (--file, --status, --confirm-reviewed)
 //	greprep import-theory     — импорт статей теории по темам JSON из приватного репозитория контента (--file, --status, --confirm-reviewed)
-//	greprep seed-dev          — набор заданий и слов для разработки (локально и на стенде; в бою запрещено)
+//	greprep seed-dev          — набор заданий, слов и статей-образцов теории для разработки (локально и на стенде; в бою запрещено)
 //	greprep retire-dev-seed   — снять задания набора для разработки с показа (слова набора остаются); вернуть — seed-dev
 //	greprep retire-questions  — снять с показа названные задания (старую версию исправленного)
 //
@@ -44,6 +44,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/migrations"
 	"github.com/daryaleushkina/greprepapp/server/internal/questionset"
 	"github.com/daryaleushkina/greprepapp/server/internal/recalls"
+	"github.com/daryaleushkina/greprepapp/server/internal/theory"
 	"github.com/daryaleushkina/greprepapp/server/internal/words"
 )
 
@@ -324,7 +325,16 @@ func seedDev(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	if err := devseed.ApplyWords(sctx, pool, cards); err != nil {
 		return err
 	}
-	log.Info("dev seed", slog.Int("topics", len(set.Topics)), slog.Int("questions", len(set.Questions)), slog.Int("words", len(cards)))
+	// Статьи-образцы теории (две свои, темы набора): гейт Apple заполняет сервер только seed-dev, а сценарии
+	// «разбор → теория → Потренировать» ждут статью у contrast-signals и geometry.
+	sample, err := theory.Parse(theory.Sample)
+	if err != nil {
+		return fmt.Errorf("dev theory: %w", err)
+	}
+	if _, err := theory.Apply(sctx, pool, sample, "approved"); err != nil {
+		return err
+	}
+	log.Info("dev seed", slog.Int("topics", len(set.Topics)), slog.Int("questions", len(set.Questions)), slog.Int("words", len(cards)), slog.Int("theory", len(sample.Articles)))
 	return nil
 }
 
