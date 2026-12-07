@@ -7,6 +7,7 @@
 //	greprep import-word-cards — карточки слов из приватного JSONL (--exam, --file); статус не меняется
 //	greprep import-recalls    — набор заданий экзамена со слов сдававших, внутренняя справка (--exam, --file)
 //	greprep import-questions  — импорт пакета заданий JSON из приватного репозитория контента (--file, --status, --confirm-reviewed)
+//	greprep import-theory     — импорт статей теории по темам JSON из приватного репозитория контента (--file, --status, --confirm-reviewed)
 //	greprep seed-dev          — набор заданий и слов для разработки (локально и на стенде; в бою запрещено)
 //	greprep retire-dev-seed   — снять задания набора для разработки с показа (слова набора остаются); вернуть — seed-dev
 //	greprep retire-questions  — снять с показа названные задания (старую версию исправленного)
@@ -59,7 +60,7 @@ func main() {
 
 func run(ctx context.Context, log *slog.Logger, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: greprep serve | migrate up | migrate status | seed-dev | retire-dev-seed | import-words --exam gre --file <csv> --limit 1000 [--status draft|approved] | import-word-cards --exam gre --file <jsonl> | import-recalls --exam gre --file <json> | import-questions --file <json|-> [--status draft|approved [--confirm-reviewed]] | retire-questions <uuid> [<uuid> ...]")
+		return errors.New("usage: greprep serve | migrate up | migrate status | seed-dev | retire-dev-seed | import-words --exam gre --file <csv> --limit 1000 [--status draft|approved] | import-word-cards --exam gre --file <jsonl> | import-recalls --exam gre --file <json> | import-questions --file <json|-> [--status draft|approved [--confirm-reviewed]] | import-theory --file <json|-> [--status draft|approved [--confirm-reviewed]] | retire-questions <uuid> [<uuid> ...]")
 	}
 	cfg, err := config.Load()
 	if err != nil {
@@ -74,6 +75,8 @@ func run(ctx context.Context, log *slog.Logger, args []string) error {
 		return importRecalls(ctx, log, cfg, args[1:])
 	case args[0] == "import-questions":
 		return importQuestions(ctx, log, cfg, args[1:], os.Stdin)
+	case args[0] == "import-theory":
+		return importTheory(ctx, log, cfg, args[1:], os.Stdin)
 	case args[0] == "serve":
 		return serve(ctx, log, cfg)
 	case args[0] == "migrate" && len(args) == 2 && args[1] == "up":

@@ -110,6 +110,14 @@ type Session struct {
 	AbsoluteExpiresAt time.Time
 }
 
+type TheoryArticle struct {
+	TopicID   string
+	Content   []byte
+	Status    string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
 type Topic struct {
 	ID       string
 	Section  string

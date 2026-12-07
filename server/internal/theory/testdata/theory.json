@@ -1,0 +1,217 @@
+{
+  "articles": [
+    {
+      "topic": "contrast-signals",
+      "minutes": 2,
+      "sections": [
+        {
+          "id": "flip-the-clue",
+          "title": { "ru": "Сигнал переворачивает подсказку", "en": "A signal flips the clue" },
+          "blocks": [
+            {
+              "kind": "text",
+              "text": {
+                "ru": "Слова *although*, *but* и *yet* обещают, что вторая часть фразы спорит с первой. Найдите подсказку и переверните её.",
+                "en": "Words like *although*, *but* and *yet* promise that the second half of the sentence argues with the first. Find the clue and flip it."
+              }
+            },
+            {
+              "kind": "steps",
+              "items": [
+                { "ru": "Найдите слово-сигнал и подсказку перед ним.", "en": "Find the signal word and the clue before it." },
+                { "ru": "Подберите своё слово с обратным смыслом и только потом читайте варианты.", "en": "Predict a word with the opposite sense before you read the options." }
+              ]
+            },
+            {
+              "kind": "traps",
+              "items": [
+                { "ru": "Вариант повторяет подсказку, а не спорит с ней.", "en": "The option repeats the clue instead of arguing with it." },
+                { "ru": "Два сигнала подряд отменяют друг друга.", "en": "Two signals in a row cancel each other out." }
+              ]
+            },
+            {
+              "kind": "table",
+              "head": [
+                { "ru": "Сигнал", "en": "Signal" },
+                { "ru": "Что делает", "en": "What it does" }
+              ],
+              "rows": [
+                [ { "ru": "*although*", "en": "although" }, { "ru": "переворачивает", "en": "flips" } ],
+                [ { "ru": "*yet*", "en": "yet" }, { "ru": "переворачивает", "en": "flips" } ]
+              ]
+            },
+            {
+              "kind": "example",
+              "prompt": "The test lamp was cheap, yet it proved remarkably ___.",
+              "solution": {
+                "ru": "*yet* спорит с «дешёвой»: нужна похвала — *durable*.",
+                "en": "*Yet* argues with “cheap”: the blank needs praise — *durable*."
+              }
+            },
+            {
+              "kind": "example",
+              "prompt": "Although the shelf looked ___, it held every card in the box.",
+              "solution": {
+                "ru": "*Although* переворачивает «выдержала все карточки»: нужна слабость — *flimsy*.",
+                "en": "*Although* flips “held every card”: the blank needs weakness — *flimsy*."
+              }
+            },
+            {
+              "kind": "check",
+              "question": {
+                "id": "7e000000-0000-4000-8000-000000000001",
+                "type": "text_completion",
+                "body": {
+                  "prompt": "The sample paragraph was short, but its argument was surprisingly ___.",
+                  "groups": [
+                    {
+                      "options": [
+                        { "id": "A", "text": "brief" },
+                        { "id": "B", "text": "thorough" },
+                        { "id": "C", "text": "hasty" },
+                        { "id": "D", "text": "thin" },
+                        { "id": "E", "text": "vague" }
+                      ]
+                    }
+                  ],
+                  "selectCount": 1
+                },
+                "answer": ["B"],
+                "explanation": {
+                  "solution": {
+                    "ru": "*but* спорит с «коротким»: нужна полнота — *thorough*.",
+                    "en": "*But* argues with “short”: the blank needs fullness — *thorough*."
+                  },
+                  "options": [
+                    { "optionId": "A", "text": { "ru": "Повторяет «короткий», а не спорит с ним.", "en": "Repeats “short” instead of arguing with it." } },
+                    { "optionId": "C", "text": { "ru": "Ещё один недостаток — спора нет.", "en": "Another flaw — no contrast." } },
+                    { "optionId": "D", "text": { "ru": "Тот же недостаток, что «короткий».", "en": "The same flaw as “short”." } },
+                    { "optionId": "E", "text": { "ru": "Недостаток, а после *but* нужен плюс.", "en": "A flaw, but after *but* the blank needs a strength." } }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "geometry",
+      "minutes": 2,
+      "sections": [
+        {
+          "id": "triangle-angles",
+          "title": { "ru": "Углы треугольника", "en": "Angles of a triangle" },
+          "blocks": [
+            {
+              "kind": "text",
+              "text": {
+                "ru": "Углы треугольника в сумме дают \\(180^\\circ\\). Зная два угла, третий находим вычитанием.",
+                "en": "The angles of a triangle add up to \\(180^\\circ\\). Knowing two angles, subtract to find the third."
+              }
+            },
+            {
+              "kind": "steps",
+              "items": [
+                { "ru": "Сложите известные углы.", "en": "Add the known angles." },
+                { "ru": "Вычтите сумму из \\(180\\).", "en": "Subtract the sum from \\(180\\)." }
+              ]
+            },
+            {
+              "kind": "traps",
+              "items": [
+                { "ru": "Вычесть из \\(360\\) — это сумма углов четырёхугольника.", "en": "Subtracting from \\(360\\) — that is the sum for a quadrilateral." },
+                { "ru": "Доверять чертежу: на экзамене он не в масштабе.", "en": "Trusting the figure: on the exam it is not drawn to scale." }
+              ]
+            },
+            {
+              "kind": "diagram",
+              "svg": "<svg viewBox=\"0 0 200 120\" xmlns=\"http://www.w3.org/2000/svg\"><polygon points=\"20,100 180,100 70,20\" class=\"line area\"/><circle cx=\"70\" cy=\"20\" r=\"3\" class=\"point\"/><text x=\"34\" y=\"94\" class=\"label-small\">50°</text><text x=\"150\" y=\"94\" class=\"label-small\">60°</text><text x=\"70\" y=\"44\" text-anchor=\"middle\" class=\"label-accent\">x<tspan dy=\"4\" class=\"label-small\">1</tspan></text></svg>",
+              "alt": {
+                "ru": "Треугольник с углами 50 и 60 градусов у основания и неизвестным углом x наверху.",
+                "en": "A triangle with base angles of 50 and 60 degrees and an unknown angle x at the top."
+              },
+              "caption": {
+                "ru": "\\(x = 180 - 50 - 60 = 70\\)",
+                "en": "\\(x = 180 - 50 - 60 = 70\\)"
+              }
+            },
+            {
+              "kind": "example",
+              "prompt": "Two angles of a triangle measure \\(35^\\circ\\) and \\(95^\\circ\\). What is the third angle?",
+              "solution": {
+                "ru": "\\(180 - 35 - 95 = 50\\), третий угол — \\(50^\\circ\\).",
+                "en": "\\(180 - 35 - 95 = 50\\), so the third angle is \\(50^\\circ\\)."
+              }
+            },
+            {
+              "kind": "example",
+              "prompt": "In an isosceles triangle, the angle between the equal sides is \\(40^\\circ\\). Find a base angle.",
+              "solution": {
+                "ru": "Углы при основании равны: \\(\\frac{180 - 40}{2} = 70\\).",
+                "en": "The base angles are equal: \\(\\frac{180 - 40}{2} = 70\\)."
+              }
+            },
+            {
+              "kind": "check",
+              "question": {
+                "id": "7e000000-0000-4000-8000-000000000002",
+                "type": "quantitative_comparison",
+                "body": {
+                  "prompt": "In triangle ABC, angle A measures \\(40^\\circ\\) and angle B measures \\(70^\\circ\\).",
+                  "quantityA": "The measure of angle C",
+                  "quantityB": "\\(65^\\circ\\)",
+                  "groups": [
+                    {
+                      "options": [
+                        { "id": "A", "text": "Quantity A is greater." },
+                        { "id": "B", "text": "Quantity B is greater." },
+                        { "id": "C", "text": "The two quantities are equal." },
+                        { "id": "D", "text": "The relationship cannot be determined from the information given." }
+                      ]
+                    }
+                  ],
+                  "selectCount": 1
+                },
+                "answer": ["A"],
+                "explanation": {
+                  "solution": {
+                    "ru": "\\(C = 180 - 40 - 70 = 70\\), а \\(70 > 65\\).",
+                    "en": "\\(C = 180 - 40 - 70 = 70\\), and \\(70 > 65\\)."
+                  },
+                  "options": [
+                    { "optionId": "B", "text": { "ru": "Так выйдет, если вычесть из \\(175\\).", "en": "That comes from subtracting from \\(175\\)." } },
+                    { "optionId": "C", "text": { "ru": "Угол C равен \\(70^\\circ\\), а не \\(65^\\circ\\).", "en": "Angle C is \\(70^\\circ\\), not \\(65^\\circ\\)." } },
+                    { "optionId": "D", "text": { "ru": "Два угла известны — третий определён.", "en": "Two angles are known, so the third is fixed." } }
+                  ]
+                }
+              }
+            },
+            {
+              "kind": "check",
+              "question": {
+                "id": "7e000000-0000-4000-8000-000000000003",
+                "type": "numeric_entry",
+                "body": {
+                  "prompt": "Two angles of a triangle measure \\(25^\\circ\\) and \\(110^\\circ\\). What is the measure of the third angle?",
+                  "groups": [],
+                  "selectCount": 0,
+                  "numericEntry": { "format": "number", "unitAfter": "°" }
+                },
+                "answer": [],
+                "numericAnswer": { "number": "45" },
+                "explanation": {
+                  "solution": {
+                    "ru": "\\(180 - 25 - 110 = 45\\).",
+                    "en": "\\(180 - 25 - 110 = 45\\)."
+                  },
+                  "options": []
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
