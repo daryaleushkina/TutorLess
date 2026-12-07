@@ -42,7 +42,7 @@ export const mockRu: MockDict = {
   duration: (seconds) => { const minutes = Math.max(1, Math.round(seconds / 60)); const hours = Math.floor(minutes / 60);
     return hours ? `${hours} ч ${minutes % 60} мин` : `${minutes} мин`; },
   startFull: 'Начать весь', startOne: 'Одна секция',
-  continueTitle: 'Пробник не закончен', continueNext: (part) => `Дальше — ${part}. Время части идёт только после «Start».`, continueAction: 'Продолжить',
+  continueTitle: 'Пробник не закончен', continueNext: (part) => `Вы остановились на части ${part}.`, continueAction: 'Продолжить',
   replaceTitle: 'Начать пробник заново?', replaceText: 'Незаконченная попытка закончится: пройденные части останутся в истории, остальные — без оценки.',
   replaceConfirm: 'Начать заново', replaceCancel: 'Отмена',
   attemptScope: { essay: 'эссе', verbal: 'Verbal', quant: 'Quant' },
@@ -74,7 +74,7 @@ export const mockEn: MockDict = {
   duration: (seconds) => { const minutes = Math.max(1, Math.round(seconds / 60)); const hours = Math.floor(minutes / 60);
     return hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`; },
   startFull: 'Start full test', startOne: 'One section',
-  continueTitle: 'Practice test in progress', continueNext: (part) => `Next: ${part}. The section timer starts only when you press Start.`, continueAction: 'Continue',
+  continueTitle: 'Practice test in progress', continueNext: (part) => `You stopped at ${part}.`, continueAction: 'Continue',
   replaceTitle: 'Start the practice test again?', replaceText: 'Your unfinished attempt will end: finished sections stay in your history, the rest won’t be scored.',
   replaceConfirm: 'Start again', replaceCancel: 'Cancel',
   attemptScope: { essay: 'essay', verbal: 'Verbal', quant: 'Quant' },

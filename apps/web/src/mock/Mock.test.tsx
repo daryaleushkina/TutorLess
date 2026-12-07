@@ -46,7 +46,7 @@ describe('X1 — вкладка «Экзамен»', () => {
   test('незаконченная попытка: «Продолжить»; новая — только после подтверждения', async () => {
     const open = { id: ATTEMPT_ID, formId: FORM_ID, title: 'Practice Test 1', scope: 'full', startedAt: '2026-12-07T09:00:00Z', abandoned: false, nextPart: 'verbal2' } as const;
     const { screen, router } = await boot({ handlers: { 'GET /api/mocks': () => json(mockCatalog({ attempts: [open], openAttempt: open })) } });
-    await expect.element(screen.getByText('Дальше — Verbal 2. Время части идёт только после «Start».')).toBeVisible();
+    await expect.element(screen.getByText('Вы остановились на части Verbal 2.')).toBeVisible();
     await screen.getByRole('button', { name: 'Одна секция' }).first().click();
     const dialog = screen.getByRole('dialog', { name: 'Начать пробник заново?' });
     await expect.element(dialog).toBeVisible();
@@ -67,7 +67,7 @@ describe('X1 — вкладка «Экзамен»', () => {
     const { screen } = await boot({ stored: local(mockAttempt({ parts: [finishedPart('essay'), activePart('verbal1'), pendingPart('verbal2')] })), path: '/exam',
       handlers: { 'GET /api/mocks': () => mode === 'offline' ? Promise.reject(new TypeError('offline')) : mode === 'failed' ? apiError(500, 'internal') : json(mockCatalog()) } });
     await expect.element(screen.getByRole('heading', { name: 'Нет сети' })).toBeVisible();
-    await expect.element(screen.getByText('Дальше — Verbal 1. Время части идёт только после «Start».')).toBeVisible();
+    await expect.element(screen.getByText('Вы остановились на части Verbal 1.')).toBeVisible();
     mode = 'failed';
     await screen.getByRole('button', { name: 'Попробовать снова' }).click();
     await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить пробники' })).toBeVisible();

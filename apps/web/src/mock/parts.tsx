@@ -11,8 +11,10 @@ import styles from './Mock.module.css';
 export interface PartInfo { part: MockPartName; questions: number; timeLimitSeconds: number }
 
 /** Карта частей — только на старте и между секциями; на вопросе её нет (PRODUCT.md, «Пробный экзамен»). */
-export function PartMap({ parts, state }: { parts: PartInfo[]; state: (part: MockPartName) => 'done' | 'next' | 'todo' }) {
-  return <ol className={styles.map}>{parts.map((info) => {
+export function PartMap({ parts, state, focusable = false }: { parts: PartInfo[]; state: (part: MockPartName) => 'done' | 'next' | 'todo'; focusable?: boolean }) {
+  // Между частями в мини-аппе в main нет ни одной кнопки (они в подвале): карта — точка фокуса, чтобы длинный экран
+  // листался и с клавиатуры (WCAG 2.1.1, axe scrollable-region-focusable).
+  return <ol className={styles.map} {...(focusable && { tabIndex: 0, 'aria-label': EXAM_TEXT.sectionsMap })}>{parts.map((info) => {
     const current = state(info.part);
     return <li key={info.part} className={styles.mapPart} data-section={measureOf(info.part)} data-state={current} aria-current={current === 'next' ? 'step' : undefined}>
       <span className={styles.node}>{current === 'done' && <CheckIcon />}</span>

@@ -33,6 +33,8 @@ test('вход', async ({ page, watch }) => {
 test('главная T2, пустые вкладки и настройки', async ({ site: page }) => {
   await expect(page.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.', { exact: true })).toBeVisible();
   await checkScreen(page, 'home');
+  // Без проверенных форм вкладка «Экзамен» — прежняя строка о том, что здесь будет; у стенда форма есть.
+  await page.route('**/api/mocks?**', (route) => route.fulfill({ json: { forms: [], attempts: [] } }));
   await navLink(page, 'Экзамен').click();
   await expect(page.getByText('Здесь будут пробные экзамены GRE и эссе с оценкой.')).toBeVisible();
   await checkScreen(page, 'exam');
@@ -141,3 +143,6 @@ test('«Вся история» G7 и тренировка из истории G
   await openHistoryTraining(page);
   await checkScreen(page, 'progress-history-item', { mask: historyTrainingMasks(page) });
 });
+
+import { mockScreens } from '../mock';
+test('пробник X1–X7: вкладка, старт, эссе, пауза, вопрос, Review и итог', async ({ site }) => { await mockScreens(site); });

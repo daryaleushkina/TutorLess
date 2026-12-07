@@ -103,7 +103,8 @@
 /* ---------- X7 ---------- */
 .results { display: flex; flex-direction: column; gap: var(--space-24); }
 .resultsScore, .resultsParts { display: flex; flex-direction: column; gap: var(--space-14); }
-.scores { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-72) * 2)), 1fr)); gap: var(--space-10); }
+/* Диапазон крупными плотными цифрами в две колонки помещается только с ~216 px на карточку: на телефоне — одна колонка. */
+.scores { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-72) * 3)), 1fr)); gap: var(--space-10); }
 .scoreCard { display: flex; flex-direction: column; gap: var(--space-6); padding: var(--space-16); border-radius: var(--radius-l); background: var(--color-surface); border: var(--size-hairline) solid var(--color-line); }
 .scoreLabel { display: inline-flex; align-items: center; gap: var(--space-8); font: var(--font-score-label); letter-spacing: var(--tracking-score-label); color: var(--color-text-2); }
 .scoreLabel::before { content: ''; width: var(--size-section-mark); height: var(--size-section-mark); border-radius: var(--radius-full); background: var(--mock-fill); }

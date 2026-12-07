@@ -5,7 +5,7 @@ const plural = (n: number, one: string, other: string) => `${n} ${n === 1 ? one
 
 export const EXAM_TEXT = {
   test: 'GRE General Test',
-  close: 'Close', fullTest: 'Full test', oneSection: 'One section', testLength: 'Test length', chooseSection: 'Choose a section',
+  close: 'Close', sectionsMap: 'Test sections', fullTest: 'Full test', oneSection: 'One section', testLength: 'Test length', chooseSection: 'Choose a section',
   sections: (n: number) => plural(n, 'section', 'sections'),
   minutes: (seconds: number) => `${Math.round(seconds / 60)} min`,
   total: (seconds: number) => { const minutes = Math.round(seconds / 60); return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`; },

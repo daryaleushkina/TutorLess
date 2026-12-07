@@ -101,7 +101,7 @@ function Between({ stored, next, previous }: { stored: StoredMock; next: MockPar
           <h1 className={styles.title}>{previous ? timedOut ? text.timeUp(PART_NAMES[previous.part]) : text.complete(PART_NAMES[previous.part]) : text.ready}</h1>
           <p className={styles.lead}>{text.nextPart(PART_NAMES[next.part], text.partDetails(next.part, next.questions), minutes)}</p>
         </section>
-        <PartMap parts={stored.attempt.parts} state={(part) => part === next.part ? 'next' : partClosed(stored, stored.attempt.parts.find((p) => p.part === part)!) ? 'done' : 'todo'} />
+        <PartMap focusable parts={stored.attempt.parts} state={(part) => part === next.part ? 'next' : partClosed(stored, stored.attempt.parts.find((p) => p.part === part)!) ? 'done' : 'todo'} />
       </div>
       {confirm && <TrainingSheet title={text.endTestTitle} onClose={() => setConfirm(false)}>
         <p>{text.endTestText}</p>

@@ -74,3 +74,8 @@ test('«Прогресс» с данными, вся история и трен�
   await openHistoryTraining(page);
   expect(await violations(page)).toEqual([]);
 });
+
+import { mockAccessibility } from '../mock';
+test('пробник X1–X7 и разбор ошибок без нарушений', async ({ site: page }) => {
+  await mockAccessibility(page, async () => { expect(await violations(page)).toEqual([]); });
+});
