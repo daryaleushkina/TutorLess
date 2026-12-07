@@ -122,7 +122,7 @@ struct MathTextTests {
         let fraction = layouter.layout(try Math.parse("\\frac{1}{2}"))
         let fractionCubed = layouter.layout(try Math.parse("\\frac{1}{2}^3"))
         #expect(xCubed.ascent > x.ascent)
-        #expect(fractionCubed.ascent > fraction.ascent)
+        #expect(fractionCubed.ascent - fraction.ascent > xCubed.ascent - x.ascent)
     }
 
     @Test func pictureIsCutToTheInkAndKeepsTheBaseline() throws {

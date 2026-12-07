@@ -185,7 +185,7 @@ class MathTextTest {
         }
         compose.waitForIdle()
         // Показатель над дробью поднимается выше её числителя, а не на высоту обычной степени (#54 на Android).
-        assertTrue("tall base: $tall, plain base: $plain", tall > 0f && fractionAscent > 0f)
+        assertTrue("tall base: $tall, plain base: $plain", tall > plain && fractionAscent > 0f)
     }
 
     /**
