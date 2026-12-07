@@ -204,3 +204,49 @@ test('показатель не рвётся внутри при перенос�
   range.selectNodeContents(sup);
   expect(new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size).toBe(1);
 });
+
+// Высокое основание степени и растягивающиеся скобки (#54): степень ставится от верха основания, а не от строки;
+// скобки вокруг дроби — во всю её высоту, как знак корня.
+const textBox = (element: Element) => {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  return range.getBoundingClientRect();
+};
+
+test('скобки вокруг дроби во всю её высоту, степень — над скобкой, а не на ней', async () => {
+  await render(<p style={{ fontSize: 24 }}><TextWithMath text={'\\(\\left(\\frac{1}{2}\\right)^3 + \\left[\\frac{a}{b}\\right]\\)'} lang="en" /></p>);
+  const root = page.getByRole('math').element();
+  const fractions = [...root.querySelectorAll('[class*="fracNum"]')].map((numerator) => numerator.parentElement!.getBoundingClientRect());
+  const brackets = [...root.querySelectorAll('svg[data-bracket]')];
+  expect(brackets.map((bracket) => bracket.getAttribute('data-bracket'))).toEqual(['(', ')', '[', ']']);
+  brackets.forEach((bracket, index) => {
+    const box = bracket.getBoundingClientRect();
+    const fraction = fractions[Math.floor(index / 2)]!;
+    expect(box.top).toBeLessThanOrEqual(fraction.top + 1);
+    expect(box.bottom).toBeGreaterThanOrEqual(fraction.bottom - 1);
+  });
+  const power = textBox(root.querySelector('[class*="sup"]')!);
+  const closing = brackets[1]!.getBoundingClientRect();
+  expect(power.left).toBeGreaterThanOrEqual(closing.right - 1);
+  // Степень выступает над скобкой и не опускается ниже черты дроби.
+  expect(power.top).toBeLessThan(closing.top);
+  expect(power.bottom).toBeLessThan((closing.top + closing.bottom) / 2);
+});
+
+test('степень над дробью и над корнем — от верха основания, выше внутренней степени', async () => {
+  await render(<p style={{ fontSize: 32 }}><TextWithMath text={'\\(\\frac{1}{2}^3 = \\sqrt{x^2}^3\\)'} lang="en" /></p>);
+  const root = page.getByRole('math').element();
+  const fraction = root.querySelector('[class*="fracNum"]')!.parentElement!.getBoundingClientRect();
+  const [overFraction, inner, overRoot] = [...root.querySelectorAll('[class*="sup"]')].map(textBox);
+  expect(overFraction!.top).toBeLessThan(fraction.top);
+  expect(overRoot!.top).toBeLessThan(inner!.top - 2);
+  const vinculum = root.querySelector('[class*="radicand"]')!.getBoundingClientRect().top;
+  expect(overRoot!.top).toBeLessThan(vinculum);
+});
+
+test('скобки без дроби — обычные знаки шрифта', async () => {
+  await render(<p style={{ fontSize: 24 }}><TextWithMath text={'\\((x+1)^2 - [y]\\)'} lang="en" /></p>);
+  const root = page.getByRole('math').element();
+  expect(root.querySelectorAll('svg[data-bracket]')).toHaveLength(0);
+  expect(root.textContent).toBe('(x+1)2−[y]');
+});

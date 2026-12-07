@@ -8,16 +8,78 @@ const GREEK = new Set(['π', 'θ', 'α', 'β']);
 
 // breaks — можно ли переносить после знака: только в верхней строке длинной формулы.
 function row(items: MathNode[], breaks = false): ReactNode {
-  return items.map((item, index) => {
+  const out: ReactNode[] = [];
+  for (let index = 0; index < items.length; index++) {
+    const item = items[index]!;
     const prev = items[index - 1];
     if (item.k === 'op') {
+      // Скобки вокруг дроби — во всю её высоту (#54); вокруг строки текста остаются знаками шрифта.
+      const end = CLOSING.has(item.t) ? closingIndex(items, index) : undefined;
+      if (end !== undefined && items.slice(index + 1, end).some(tall)) {
+        const fence = <Fence open={item.t} close={CLOSING.get(item.t)!} body={row(items.slice(index + 1, end), true)} />;
+        const last = items[end]!;
+        out.push(<Fragment key={index}>{last.k === 'op' ? fence : scriptedBox(last, fence, false)}</Fragment>);
+        index = end;
+        continue;
+      }
       const unary = (item.t === '+' || item.t === '−') && (!prev || (prev.k === 'op' && !POSTFIX.has(prev.t)));
       // Перенос — только после знака операции или запятой: дробь, корень и степень не рвутся.
-      if (BINARY.has(item.t) && !unary) return <Fragment key={index}><span className={styles.bin}>{item.t}</span>{breaks && <wbr />}</Fragment>;
-      if (item.t === ',') return <Fragment key={index}><span className={styles.comma}>,</span>{breaks && <wbr />}</Fragment>;
+      if (BINARY.has(item.t) && !unary) { out.push(<Fragment key={index}><span className={styles.bin}>{item.t}</span>{breaks && <wbr />}</Fragment>); continue; }
+      if (item.t === ',') { out.push(<Fragment key={index}><span className={styles.comma}>,</span>{breaks && <wbr />}</Fragment>); continue; }
     }
-    return <Fragment key={index}>{node(item)}</Fragment>;
-  });
+    out.push(<Fragment key={index}>{node(item)}</Fragment>);
+  }
+  return out;
+}
+
+const CLOSING = new Map([['(', ')'], ['[', ']']]);
+
+/** Знак, которым кончается член строки: сама скобка или скобка-основание степени — «\right)^3». */
+function closingSign(item: MathNode): string | undefined {
+  if (item.k === 'op') return item.t;
+  if (!SCRIPTS.has(item.k)) return undefined;
+  const base = (item as Extract<MathNode, { c: MathNode[] }>).c[0]!;
+  const leaf = base.k === 'row' && base.c.length === 1 ? base.c[0]! : base;
+  return leaf.k === 'op' ? leaf.t : undefined;
+}
+
+/** Парная закрывающая скобка той же строки; нет пары — undefined, и скобки остаются знаками шрифта. */
+function closingIndex(items: MathNode[], start: number): number | undefined {
+  const open = (items[start] as Extract<MathNode, { t: string }>).t;
+  let depth = 0;
+  for (let index = start; index < items.length; index++) {
+    const item = items[index]!;
+    if (item.k === 'op' && item.t === open) depth++;
+    else if (closingSign(item) === CLOSING.get(open) && --depth === 0) return index;
+  }
+  return undefined;
+}
+
+/** Высокое — дробь где угодно, кроме показателей и индексов: под корнем, в модуле, в основании степени. */
+function tall(item: MathNode): boolean {
+  switch (item.k) {
+    case 'frac': return true;
+    case 'row': case 'sqrt': case 'abs': case 'over': return item.c.some(tall);
+    case 'root': return tall(item.c[1]!);
+    case 'sup': case 'sub': case 'subsup': return tall(item.c[0]!);
+    default: return false;
+  }
+}
+
+// Скобка — SVG, растянутый на высоту содержимого, как знак корня; толщина штриха — по ширине, концы тоньше середины.
+const BRACKETS: Record<string, string> = {
+  '(': 'M9.2 0.6C2.4 8.4 2.4 31.6 9.2 39.4L9.8 38.9C5.6 31 5.6 9 9.8 1.1Z',
+  ')': 'M0.8 0.6C7.6 8.4 7.6 31.6 0.8 39.4L0.2 38.9C4.4 31 4.4 9 0.2 1.1Z',
+  '[': 'M8.6 0.4H3.2V39.6H8.6V38.5H5.4V1.5H8.6Z',
+  ']': 'M1.4 0.4H6.8V39.6H1.4V38.5H4.6V1.5H1.4Z',
+};
+
+function Bracket({ sign }: { sign: string }) {
+  return <svg className={styles.bracket} data-bracket={sign} viewBox="0 0 10 40" preserveAspectRatio="none" aria-hidden="true"><path d={BRACKETS[sign]} fill="currentColor" /></svg>;
+}
+
+function Fence({ open, close, body }: { open: string; close: string; body: ReactNode }) {
+  return <span className={styles.fence}><Bracket sign={open} /><span className={styles.fenced}>{body}</span><Bracket sign={close} /></span>;
 }
 
 function children(item: MathNode): MathNode[] { return item.k === 'row' ? item.c : [item]; }
@@ -36,15 +98,36 @@ function Radical({ body }: { body: ReactNode }) {
 // степень 23. Дробь и корень видны целиком и без скобок. Основание и показатель не разрываются переносом; у
 // составного основания перенос возможен внутри скобок, а «)²» держится вместе — так оно помещается в узкую ячейку.
 const SCRIPTS = new Set(['sup', 'sub', 'subsup']);
-function scripted(base: MathNode, scripts: ReactNode): ReactNode {
+// Основание-рамка (дробь, корень, модуль, черта, растянутые скобки): степень ставится от его верха, а не от строки, —
+// иначе над дробью она висит ниже числителя (#54). Как на Android и Apple: показатель выступает над основанием
+// чуть меньше чем наполовину. Индекс у такого основания — как прежде, от строки.
+const BOXES = new Set(['frac', 'sqrt', 'root', 'abs', 'over']);
+function scriptedBox(item: MathNode, base: ReactNode, middle: boolean): ReactNode {
+  const scripts = scriptsOf(item);
+  if (item.k !== 'sup') return <span className={styles.scripted}>{base}{scripts}</span>;
+  return <span className={middle ? `${styles.tall} ${styles.tallMiddle}` : styles.tall}>{base}{scripts}</span>;
+}
+
+function scripted(item: MathNode): ReactNode {
+  const base = (item as Extract<MathNode, { c: MathNode[] }>).c[0]!;
+  const scripts = scriptsOf(item);
   if (base.k === 'row' && (base.c.length > 1 || SCRIPTS.has(base.c[0]!.k))) {
+    if (tall(base)) return scriptedBox(item, <Fence open="(" close=")" body={row(base.c, true)} />, false);
     return <>({row(base.c, true)}<span className={styles.scripted}>){scripts}</span></>;
   }
   // Длинное число в основании может переноситься внутри себя; последняя цифра держится с показателем.
   const leaf = base.k === 'row' && base.c.length === 1 ? base.c[0]! : base;
+  if (BOXES.has(leaf.k)) return scriptedBox(item, node(leaf), leaf.k === 'frac');
   const digits = leaf.k === 'num' ? numberText(leaf.t) : '';
   if (digits.length > 1) return <>{digits.slice(0, -1)}<span className={styles.scripted}>{digits.slice(-1)}{scripts}</span></>;
   return <span className={styles.scripted}>{node(base)}{scripts}</span>;
+}
+
+function scriptsOf(item: MathNode): ReactNode {
+  const c = (item as Extract<MathNode, { c: MathNode[] }>).c;
+  if (item.k === 'sup') return <span className={styles.sup}>{row(children(c[1]!))}</span>;
+  if (item.k === 'sub') return <span className={styles.sub}>{row(children(c[1]!))}</span>;
+  return <span className={styles.scripts}><span>{row(children(c[2]!))}</span><span>{row(children(c[1]!))}</span></span>;
 }
 
 function node(item: MathNode): ReactNode {
@@ -60,9 +143,7 @@ function node(item: MathNode): ReactNode {
     // Показатель и знак корня — одно целое: при переносе показатель не остаётся на строке один.
     case 'root': return <span className={styles.root}><span className={styles.rootIndex}>{row(children(item.c[0]!))}</span><Radical body={row(children(item.c[1]!), true)} /></span>;
     // Основание и его показатели — одно целое при переносе строки.
-    case 'sup': return scripted(item.c[0]!, <span className={styles.sup}>{row(children(item.c[1]!))}</span>);
-    case 'sub': return scripted(item.c[0]!, <span className={styles.sub}>{row(children(item.c[1]!))}</span>);
-    case 'subsup': return scripted(item.c[0]!, <span className={styles.scripts}><span>{row(children(item.c[2]!))}</span><span>{row(children(item.c[1]!))}</span></span>);
+    case 'sup': case 'sub': case 'subsup': return scripted(item);
     case 'over': return <span className={styles.over}>{row(children(item.c[0]!), true)}</span>;
     case 'abs': return <span className={styles.abs}>{row(children(item.c[0]!), true)}</span>;
   }

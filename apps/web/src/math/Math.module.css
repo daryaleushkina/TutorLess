@@ -76,6 +76,21 @@
 }
 .scripts > span { display: block; }
 
+/* Основание-рамка (дробь, корень, модуль, растянутые скобки, #54): показатель стоит от верха рамки, а не от строки.
+   Обёртка — та же рамка по размеру и месту (дробь — по середине строчных, остальное — по базовой линии); показатель
+   прижат к её верху и поднят так, что выступает над ней чуть меньше чем наполовину, как на Android и Apple. */
+.tall { display: inline-flex; align-items: flex-start; vertical-align: baseline; white-space: nowrap; max-width: 100%; }
+.tallMiddle { vertical-align: middle; }
+.tall > .sup { line-height: 1; margin-top: -0.19em; }
+/* Под корнем показатель занимает свою высоту: черта корня проходит над ним, как на Android и Apple, а не сквозь него, и
+   степень над корнем (\sqrt{x^2}^3) встаёт выше внутренней, а не рядом с ней — «x²³». */
+.radicand .sup { line-height: normal; }
+
+/* Скобки вокруг дроби — во всю высоту содержимого, как знак корня; у содержимого без дробей — знаки шрифта. */
+.fence { display: inline-flex; align-items: stretch; vertical-align: baseline; max-width: 100%; line-height: 1.15; }
+.fenced { min-width: 0; align-self: baseline; white-space: normal; padding-inline: 0.05em; }
+.bracket { width: 0.34em; flex: none; overflow: visible; }
+
 /* Рамки — по всей высоте содержимого: у строчного элемента черта и границы были бы высотой в строку, а не в дробь. */
 .over { display: inline-block; max-width: 100%; border-top: var(--rule) solid currentColor; padding-top: 0.06em; }
 .abs { display: inline-block; max-width: 100%; border-inline: var(--rule) solid currentColor; padding-inline: 0.16em; margin-inline: 0.08em; }
