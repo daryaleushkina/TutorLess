@@ -19,8 +19,9 @@ pgdata=/var/lib/postgresql/18/docker
 cipher="$(openssl rand -base64 36)"
 work="$(mktemp -d)"
 
+# -v у docker rm: образ Postgres объявляет VOLUME, и у каждого контейнера свой безымянный том с кластером.
 cleanup() {
-  docker rm -f "$tag-a" "$tag-b" "$tag-c" "$tag-d" >/dev/null 2>&1 || true
+  docker rm -f -v "$tag-a" "$tag-b" "$tag-c" "$tag-d" >/dev/null 2>&1 || true
   docker volume rm -f "$repo" "$repo_d" >/dev/null 2>&1 || true
   docker image rm -f "$image" >/dev/null 2>&1 || true
   rm -rf "$work"
@@ -70,7 +71,9 @@ as_pg() { name="$1"; shift; docker exec -u postgres "$name" "$@"; }
 sql() { as_pg "$1" psql -XAtq -v ON_ERROR_STOP=1 -c "$2"; }
 wait_ready() {
   i=0
-  until as_pg "$1" pg_isready -q 2>/dev/null && sql "$1" 'select 1' >/dev/null 2>&1; do
+  # По TCP: временный сервер первого запуска образа (initdb) слушает только сокет, а настройки из 10-archive.sh
+  # действуют лишь у основного.
+  until as_pg "$1" pg_isready -q -h 127.0.0.1 2>/dev/null && as_pg "$1" psql -XAtq -h 127.0.0.1 -c 'select 1' >/dev/null 2>&1; do
     i=$((i + 1)); [ "$i" -lt 120 ] || { docker logs "$1" >&2 || true; fail "Postgres в $1 не поднялся"; }
     sleep 1
   done
@@ -115,7 +118,7 @@ as_pg "$tag-a" env TUTORLESS_PG_HBA="$pgdata/pg_hba.conf" TUTORLESS_PG_IDENT="$p
   bash /opt/tutorless-offsite restore-test
 # Пробный кластер не писал свой журнал в хранилище: линия времени настоящей базы осталась первой.
 as_pg "$tag-a" pgbackrest --stanza=main check
-docker rm -f "$tag-a" >/dev/null
+docker rm -f -v "$tag-a" >/dev/null
 
 restore_into() { # $1 — контейнер, дальше — параметры pgbackrest restore
   name="$1"; shift
@@ -138,14 +141,14 @@ say "«новый сервер»: восстановление на момент
 restore_into "$tag-b" --type=time "--target=$target" --target-action=promote
 got="$(sql "$tag-b" "select count(*) || ' ' || count(*) filter (where phase = 'after-target') from drill")"
 [ "$got" = "1500 0" ] || fail "на момент времени ждали 1500 строк без after-target, получили: $got"
-docker rm -f "$tag-b" >/dev/null
+docker rm -f -v "$tag-b" >/dev/null
 
 say "«новый сервер»: восстановление до конца журнала"
 restore_into "$tag-c"
 got="$(sql "$tag-c" "select count(*) from drill")"
 [ "$got" = 2000 ] || fail "до конца журнала ждали 2000 строк, получили: $got"
 
-docker rm -f "$tag-c" >/dev/null
+docker rm -f -v "$tag-c" >/dev/null
 
 say "переполненная очередь: pgBackRest выбрасывает WAL, tutorless-offsite wal поднимает тревогу до новой полной"
 vol="$repo_d"
