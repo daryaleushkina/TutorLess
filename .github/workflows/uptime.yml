@@ -26,9 +26,11 @@ jobs:
           HC_PING_KEY: ${{ secrets.HC_PING_KEY }}
         run: |
           set -u
+          # Без ключа отмечаться некуда: запуск не краснеет, иначе до заведения Healthchecks GitHub слал бы письмо
+          # каждые 5 минут. Пока ключа нет, workflow и так выключен (docs/HANDOFF.md, «Внешний мониторинг»).
           if [ -z "$HC_PING_KEY" ]; then
-            echo "::error::нет секрета HC_PING_KEY — docs/HANDOFF.md, «Внешний мониторинг»"
-            exit 1
+            echo "::notice::нет секрета HC_PING_KEY — мониторинг не заведён (docs/HANDOFF.md, «Внешний мониторинг»)"
+            exit 0
           fi
           for env in prod stage; do
             case "$env" in
