@@ -52,7 +52,7 @@ class TheoryRepositoryTest {
             val g = graph()
             for ((reply, expected) in listOf(
                 Reply.Error(404, "not_found") to TheoryFetch.Missing,
-                Reply.Error(403, "forbidden") to TheoryFetch.Failed(TrainingProblem.Failed),
+                Reply.Error(403, "forbidden") to TheoryFetch.Closed,
             )) {
                 g.theoryApi.articles[topic] = Reply.Ok(TheoryFixtures.contrast)
                 g.theory.fetch(topic)

@@ -26,6 +26,9 @@ sealed interface TheoryFetch {
     /** Статьи нет: сняли или тема пропала. Копию на устройстве не показываем. */
     data object Missing : TheoryFetch
 
+    /** 403 — прав на платное больше нет: копия стёрта, и уже открытую статью экран тоже убирает. */
+    data object Closed : TheoryFetch
+
     data class Failed(
         val problem: TrainingProblem,
     ) : TheoryFetch
@@ -33,7 +36,8 @@ sealed interface TheoryFetch {
 
 /**
  * Теория по теме (макет R18): GET /api/theory/{topicId} и копия на устройстве. Сеть — первой: статью могли
- * поправить; без сети экран показывает сохранённую копию. Запись на диск — только для того входа, при котором ушёл
+ * поправить, снять или закрыть; копию экран показывает только без сети (как Apple, решение по обзору безопасности
+ * 07.12.2026). Запись на диск — только для того входа, при котором ушёл
  * запрос (writeIfCurrent): выход стирает теорию, и поздний ответ не возвращает её на диск.
  */
 @Singleton
@@ -47,7 +51,7 @@ class TheoryRepository
         private val clock: Clock,
         @param:IoDispatcher private val io: CoroutineDispatcher,
     ) {
-        /** Копия с устройства: экран открывается сразу, а без сети статья всё равно читается. */
+        /** Копия с устройства: без сети статья всё равно читается. */
         suspend fun cached(topicId: String): TheoryArticle? = withContext(io) { store.get(topicId) }
 
         suspend fun fetch(topicId: String): TheoryFetch {
@@ -65,6 +69,10 @@ class TheoryRepository
                     when {
                         failure is ApiFailure.Server && failure.status == NOT_FOUND -> {
                             TheoryFetch.Missing
+                        }
+
+                        failure is ApiFailure.Server && failure.status == FORBIDDEN -> {
+                            TheoryFetch.Closed
                         }
 
                         failure == ApiFailure.Unauthorized -> {
@@ -97,8 +105,9 @@ class TheoryRepository
 
         private companion object {
             const val NOT_FOUND = 404
+            const val FORBIDDEN = 403
 
             /** 404 — статьи нет или она снята; 403 — прав на платное больше нет. */
-            val GONE = setOf(403, NOT_FOUND)
+            val GONE = setOf(FORBIDDEN, NOT_FOUND)
         }
     }

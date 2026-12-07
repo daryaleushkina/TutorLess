@@ -12,6 +12,7 @@ import dev.greprepapp.app.testing.TestGraph
 import dev.greprepapp.app.testing.TheoryFixtures
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -70,6 +71,53 @@ class TheoryViewModelTest {
             graph.network.isOnline.value = true
             advanceUntilIdle()
             assertEquals(Content.Ready(fresh), vm.state.value.content)
+        }
+
+    // Копия с устройства не показывается вместо ответа сервера: статью могли снять или закрыть (как у Apple, решение
+    // по обзору безопасности 07.12.2026). Пока сервер не ответил — загрузка, ответил 404 — «Теории нет» без мелькания.
+    @Test fun theSavedCopyWaitsForTheServerAndARetiredArticleNeverShows() =
+        runTest(main.dispatcher) {
+            setup()
+            val topic = TheoryFixtures.geometry.topicId
+            graph.theoryApi.articles[topic] = Reply.Ok(TheoryFixtures.geometry)
+            graph.theory.fetch(topic)
+            val gate = CompletableDeferred<Unit>()
+            graph.theoryApi.gate = gate
+            graph.theoryApi.articles.remove(topic)
+            val vm = TheoryViewModel(topic, graph.theory, graph.network)
+            val seen = mutableListOf<Content>()
+            val watcher = backgroundScope.launch { vm.state.collect { seen += it.content } }
+            advanceUntilIdle()
+            assertEquals(Content.Loading, vm.state.value.content)
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(Content.Missing, vm.state.value.content)
+            assertFalse(seen.any { it is Content.Ready })
+            watcher.cancel()
+        }
+
+    // 403 — прав на платное больше нет: уже открытая статья убирается, копия на устройстве стирается.
+    @Test fun aClosedArticleLeavesTheScreenEvenWhenShown() =
+        runTest(main.dispatcher) {
+            setup()
+            val topic = TheoryFixtures.geometry.topicId
+            graph.theoryApi.articles[topic] = Reply.Ok(TheoryFixtures.geometry)
+            val vm = TheoryViewModel(topic, graph.theory, graph.network)
+            advanceUntilIdle()
+            assertEquals(Content.Ready(TheoryFixtures.geometry), vm.state.value.content)
+            graph.theoryApi.articles[topic] = Reply.Error(403)
+            vm.load()
+            advanceUntilIdle()
+            assertEquals(Content.Unavailable(TrainingProblem.Failed), vm.state.value.content)
+            assertEquals(null, graph.theory.cached(topic))
+            // Временный сбой уже открытую статью не убирает — её только не удалось освежить.
+            graph.theoryApi.articles[topic] = Reply.Ok(TheoryFixtures.geometry)
+            vm.load()
+            advanceUntilIdle()
+            graph.theoryApi.articles[topic] = Reply.Error(500)
+            vm.load()
+            advanceUntilIdle()
+            assertEquals(Content.Ready(TheoryFixtures.geometry), vm.state.value.content)
         }
 
     @Test fun noCopyAndNoNetworkSaysSoAndRetriesItself() =

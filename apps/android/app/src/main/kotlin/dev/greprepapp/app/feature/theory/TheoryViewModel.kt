@@ -23,7 +23,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * Страница теории (макет R18): статья с сервера, а без сети — копия с устройства; язык RU/EN; мини-проверки. Ответ
+ * Страница теории (макет R18): статья с сервера, а без сети — копия с устройства (не раньше ответа сервера: статью
+ * могли снять или закрыть); язык RU/EN; мини-проверки. Ответ
  * мини-проверки проверяется на устройстве теми же правилами, что в тренировке, и никуда не уходит: ни на сервер, ни
  * в статистику (договор, TheoryBlock.question).
  */
@@ -96,9 +97,6 @@ class TheoryViewModel
             if (loading?.isActive == true) return
             loading =
                 viewModelScope.launch {
-                    if (mutableState.value.content !is Content.Ready) {
-                        repository.cached(topicId)?.let { cached -> mutableState.update { it.copy(content = Content.Ready(cached)) } }
-                    }
                     val content =
                         when (val fetched = repository.fetch(topicId)) {
                             is TheoryFetch.Loaded -> {
@@ -109,12 +107,26 @@ class TheoryViewModel
                                 Content.Missing
                             }
 
+                            TheoryFetch.Closed -> {
+                                Content.Unavailable(TrainingProblem.Failed)
+                            }
+
                             is TheoryFetch.Failed -> {
                                 val shown = (mutableState.value.content as? Content.Ready)?.article
-                                if (shown != null) {
-                                    Content.Ready(shown, offline = fetched.problem == TrainingProblem.Offline)
-                                } else {
-                                    Content.Unavailable(fetched.problem)
+                                when {
+                                    fetched.problem == TrainingProblem.Offline -> {
+                                        (shown ?: repository.cached(topicId))?.let { Content.Ready(it, offline = true) }
+                                            ?: Content.Unavailable(TrainingProblem.Offline)
+                                    }
+
+                                    // Уже показанную статью временный сбой не убирает: её только не удалось освежить.
+                                    shown != null -> {
+                                        Content.Ready(shown, offline = (mutableState.value.content as Content.Ready).offline)
+                                    }
+
+                                    else -> {
+                                        Content.Unavailable(fetched.problem)
+                                    }
                                 }
                             }
                         }
