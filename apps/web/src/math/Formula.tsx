@@ -213,7 +213,10 @@ function useFitToLine(source: string) {
     // Пересчёт — при смене ширины строки или её кегля (текст задания после ответа мельче, ширина та же). По высоте нельзя:
     // её меняет само уменьшение. Сам пересчёт — в следующем кадре, а не внутри уведомления ResizeObserver: иначе
     // изменение наблюдаемого блока дало бы ошибку цикла наблюдателя, а её ловит общий перехватчик ошибок.
-    const measure = () => `${box.getBoundingClientRect().width}/${getComputedStyle(box).fontSize}`;
+    // Ширина блока строки может зависеть от самой формулы (текст варианта — элемент flex-ряда с min-width: 0): после
+    // уменьшения он сжимается вместе с ней и при расширении колонки может не измениться. Поэтому следим и за родителем.
+    const outer = box.parentElement ?? box;
+    const measure = () => `${box.getBoundingClientRect().width}/${outer.getBoundingClientRect().width}/${getComputedStyle(box).fontSize}`;
     let seen = measure();
     let frame = 0;
     const observer = new ResizeObserver(() => {
@@ -224,6 +227,7 @@ function useFitToLine(source: string) {
       });
     });
     observer.observe(box);
+    if (outer !== box) observer.observe(outer);
     let alive = true;
     void document.fonts?.ready.then(() => { if (alive) { fit(); seen = measure(); } });
     return () => { alive = false; cancelAnimationFrame(frame); observer.disconnect(); };

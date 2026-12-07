@@ -324,20 +324,20 @@ test('уменьшенная формула пересчитывается, ко
 });
 
 test('уменьшенная формула в варианте ответа возвращает кегль, когда колонка снова шире (#64)', async () => {
-  // Как у варианта ответа: текст — элемент flex-ряда с min-width: 0. Ограждение: при расширении ряда элемент растёт до
-  // ширины формулы без уменьшения, наблюдатель видит новую ширину, и кегль возвращается.
-  await render(<div data-testid="row" style={{ display: 'flex', width: 150, fontSize: 32 }}>
+  // Как у варианта ответа: текст — элемент flex-ряда с min-width: 0, его ширина зависит от самой формулы. На нескольких
+  // ширинах: при одних уменьшенная формула чуть шире ряда, при других уже, и элемент при расширении не меняется.
+  const widths = [150, 150.5, 151, 152, 155, 158];
+  await render(<div>{widths.map((width) => <div key={width} data-testid={`row-${width}`} style={{ display: 'flex', width, fontSize: 32 }}>
     <span style={{ minWidth: 0 }}><TextWithMath text={'\\(x^{a+b+c+d+e+f+g+h}\\)'} lang="en" /></span>
-  </div>);
-  const row = page.getByTestId('row').element() as HTMLElement;
-  const math = row.querySelector<HTMLElement>('[role="math"]')!;
-  await expect.poll(() => math.style.getPropertyValue('--math-fit')).not.toBe('');
+  </div>)}</div>);
+  const rows = widths.map((width) => page.getByTestId(`row-${width}`).element() as HTMLElement);
+  const fits = () => rows.map((row) => row.querySelector<HTMLElement>('[role="math"]')!.style.getPropertyValue('--math-fit'));
+  await expect.poll(() => fits().every((fit) => fit !== '')).toBe(true);
   // Пересчёт после загрузки шрифтов уже прошёл: дальше кегль вернуть может только реакция на ширину.
   await document.fonts.ready;
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  expect(math.style.getPropertyValue('--math-fit')).not.toBe('');
-  row.style.width = '600px';
-  await expect.poll(() => math.style.getPropertyValue('--math-fit')).toBe('');
+  for (const row of rows) row.style.width = '600px';
+  await expect.poll(fits).toEqual(widths.map(() => ''));
 });
 
 test('формула в скрытом блоке не уменьшается до нуля (#64)', async () => {
