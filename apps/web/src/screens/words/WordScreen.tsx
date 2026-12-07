@@ -1,10 +1,13 @@
-import { isApiError } from '@greprep/api-client';
+import { isApiError, learnWord, type Exam, type Word } from '@greprep/api-client';
+import { useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { AlertIcon, BackIcon, OfflineIcon } from '../../components/icons';
 import { StatusScreen } from '../../components/StatusScreen';
 import { useI18n } from '../../i18n/i18n';
 import { useShell } from '../../shellContext';
 import { useBackButton } from '../../telegram/hooks';
+import { onUnauthorized, useAccount } from '../../session/session';
 import { useActiveExam } from '../../training/exam';
 import { useOnline } from '../../useOnline';
 import { useWord } from '../../words/hooks';
@@ -18,7 +21,8 @@ export function WordScreen() {
   const { q = '' } = useSearch({ from: '/app/tabs/words/$wordId' });
   const navigate = useNavigate();
   useBackButton(shell === 'telegram' ? () => { void navigate({ to: '/words', search: wordSearchParams(q) }); } : null);
-  const query = useWord(useActiveExam(), wordId);
+  const exam = useActiveExam();
+  const query = useWord(exam, wordId);
   const online = useOnline();
   const error = query.error ?? query.failureReason;
   const offline = !online || query.fetchStatus === 'paused' || isApiError(error) && error.kind === 'network';
@@ -34,6 +38,7 @@ export function WordScreen() {
             <header><h1 className={styles.wordsHeadword} lang="en">{word.lemma}</h1>
               {(word.partOfSpeech || word.ipa) && <p className={styles.wordsMeta} lang="en">{word.partOfSpeech && <span>{word.partOfSpeech}</span>}{word.ipa && <span className={styles.wordsIpa}>{word.ipa}</span>}</p>}
             </header>
+            <LearnAction key={word.id} word={word} exam={exam} />
             {word.senses.map((sense, index) => <section className={styles.wordsSense} key={index} aria-label={`${t.words.meaning} ${index + 1}`}>
               {/* Часть речи — у значения (решение Даши 07.12.2026): видна, когда не та, что у слова (precipitate — глагол,
                   второе значение — прилагательное). */}
@@ -48,5 +53,38 @@ export function WordScreen() {
               <h2>{t.words[kind]}</h2><ul lang="en">{word[kind].map((lemma, index) => <li key={index}>{lemma}</li>)}</ul>
             </section>)}
           </>}
+  </div>;
+}
+
+/**
+ * «Учить» на карточке (решение Даши 07.12.2026): слово не в изучении — кнопка ставит его первым среди новых. Отмеченное
+ * «Уже знаю» говорит об этом и тоже возвращается кнопкой. После «Учить» карточка перечитывается, кнопка уходит, остаётся
+ * подтверждение. Карточка без сети не открывается (экран «Нет сети»), поэтому оборванный запрос — своя строка.
+ */
+function LearnAction({ word, exam }: { word: Word; exam: Exam }) {
+  const { t } = useI18n();
+  const { shell } = useShell();
+  const client = useQueryClient();
+  const owner = useAccount().id;
+  const [state, setState] = useState<'idle' | 'busy' | 'added' | 'failed' | 'offline'>('idle');
+  if (state === 'added') return <div className={styles.wordsLearn}><p role="status">{t.learn.learnAdded}</p></div>;
+  if (word.inStudy) return null;
+  const learn = async () => {
+    setState('busy');
+    try {
+      await learnWord(word.id, { exam });
+      setState('added');
+      void client.invalidateQueries({ queryKey: ['words-today'] });
+      await client.invalidateQueries({ queryKey: ['word', owner, exam, word.id] });
+    } catch (error) {
+      onUnauthorized(client, error, shell === 'telegram');
+      setState(isApiError(error) && error.kind === 'network' ? 'offline' : 'failed');
+    }
+  };
+  const note = state === 'offline' ? t.learn.learnOffline : state === 'failed' ? t.learn.learnFailed : undefined;
+  return <div className={styles.wordsLearn}>
+    {word.known && <p>{t.learn.markedKnown}</p>}
+    <button type="button" disabled={state === 'busy'} aria-busy={state === 'busy'} onClick={() => void learn()}>{t.learn.learn}</button>
+    {note && <p role="status">{note}</p>}
   </div>;
 }

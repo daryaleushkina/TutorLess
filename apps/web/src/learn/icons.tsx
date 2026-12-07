@@ -1,0 +1,14 @@
+// Значки «Учить слова» — контуры холста (design/night-studio/screens/wl.js) в той же сетке 24 × 24 и толщине, что
+// components/icons.tsx. Значков звука и микрофона нет: это часть 2.
+import type { ReactNode } from 'react';
+
+function Glyph({ children }: { children: ReactNode }) {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">{children}</svg>;
+}
+
+export const HintIcon = () => <Glyph><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.9V16h5v-.2c0-.8.4-1.5 1-1.9A6 6 0 0 0 12 3z" /></Glyph>;
+export const MeetIcon = () => <Glyph><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 10h10M7 14h6" /></Glyph>;
+export const RecognizeIcon = () => <Glyph><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" /></Glyph>;
+export const BuildIcon = () => <Glyph><rect x="3" y="7" width="7" height="10" rx="2" /><rect x="14" y="7" width="7" height="10" rx="2" /></Glyph>;
+export const WriteIcon = () => <Glyph><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z" /><path d="M13.5 6.5l4 4" /></Glyph>;
+export const TranslateIcon = () => <Glyph><path d="M4 5h9M8.5 3v2M6 5c.5 3 2.5 5.5 5 7M11 5c-.8 3.5-3.3 6.5-7 8" /><path d="M12.5 21l4-9 4 9M14 18h5" /></Glyph>;

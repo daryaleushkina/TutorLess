@@ -5,6 +5,9 @@ import type { WordAnswerResult, WordResult, WordSession, WordSessionSummary } fr
 
 /** Шаг занятия и номер попытки: ошибка возвращает тот же шаг в конец следующей попыткой (решение Даши 07.12.2026). */
 export interface PlanEntry { position: number; attempt: number }
+/** Состав занятия — как у сервера (wordlearn.MaxNew, MaxFamiliar): до пяти новых и до пяти знакомых слов. */
+export const SESSION_NEW = 5;
+export const SESSION_FAMILIAR = 5;
 /** Предел попыток — по договору (WordAnswer.attempt): дальше шаг в конец не возвращается, занятие кончается. */
 export const MAX_ATTEMPT = 100;
 /** Пауза больше пяти минут — человек отошёл: время занятия по правилам WeekStats (как у сервера). */

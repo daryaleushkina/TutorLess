@@ -269,3 +269,21 @@ li + li .wordsRow { border-top: var(--size-hairline) solid var(--color-line); }
   .progressTrend { --progress-plot-height: calc(var(--space-72) * 2); }
   .progressSkPlot { height: calc(var(--space-72) * 2); }
 }
+
+/* W1 — «N слов на сегодня»: карточка над поиском, число цветом раздела слов (DESIGN.md, «Правило метки»). */
+.today { display: flex; flex-direction: column; gap: var(--space-6); padding: calc(var(--space-24) - var(--space-2)) var(--space-20) var(--space-20); border-radius: var(--radius-l); background: var(--color-surface); border: var(--size-hairline) solid var(--color-line); }
+.todayCount { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-4) var(--space-12); font: var(--font-h2); letter-spacing: var(--tracking-h2); }
+.todayCount b { font: var(--font-num-l); letter-spacing: var(--tracking-num-l); color: var(--color-words-ink); }
+.todayTitle { font: var(--font-start-title); letter-spacing: var(--tracking-start-title); }
+.todayNote { font: var(--font-word-meta); letter-spacing: var(--tracking-word-meta); color: var(--color-text-2); }
+.todayAction { display: inline-flex; align-items: center; justify-content: center; margin-top: var(--space-14); min-height: var(--size-button); padding: 0 var(--space-24); border-radius: var(--radius-full); background: var(--color-accent); color: var(--color-on-accent); font: var(--font-button); letter-spacing: var(--tracking-button); text-decoration: none; }
+.todayAction:active { transform: scale(var(--motion-press-scale)); }
+@media (prefers-reduced-motion: reduce) { .todayAction:active { transform: none; } }
+
+/* Карточка словаря: «Учить» (решение Даши 07.12.2026) — под словом, пока оно не в изучении. */
+.wordsLearn { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-10); }
+.wordsLearn button { min-height: var(--size-button); padding: 0 var(--space-32); border: 0; border-radius: var(--radius-full); background: var(--color-accent); color: var(--color-on-accent); font: var(--font-button); letter-spacing: var(--tracking-button); }
+.wordsLearn button:disabled { opacity: var(--opacity-disabled); }
+.wordsLearn button:not(:disabled):active { transform: scale(var(--motion-press-scale)); }
+@media (prefers-reduced-motion: reduce) { .wordsLearn button:active { transform: none; } }
+.wordsLearn p { font: var(--font-meta); color: var(--color-text-2); }

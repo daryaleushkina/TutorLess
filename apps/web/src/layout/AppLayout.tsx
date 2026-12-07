@@ -19,6 +19,7 @@ import { useShell } from '../shellContext';
 import { loadSections } from '../sections';
 import { useTrainingSwipes } from '../telegram/hooks';
 import { useStoredTraining } from '../training/hooks';
+import { useStoredWordSession } from '../learn/hooks';
 import styles from './AppLayout.module.css';
 import { TabHistoryProvider, useTabHistory } from './TabsContext';
 import { TAB_ROOTS, tabForHref } from './tabHistory';
@@ -49,9 +50,13 @@ export function AppGate(): ReactNode {
   const questionId = useMatch({ from: '/app/training/$trainingId', shouldThrow: false, select: (match) => match.params.trainingId });
   const report = useMatch({ from: '/app/training/$trainingId/report/$position', shouldThrow: false, select: () => true });
   const training = useStoredTraining(questionId ?? '', shell === 'telegram' && Boolean(questionId));
+  // Незаконченное занятие словами — так же: случайный свайп не закрывает мини-апп посреди шага.
+  const wordSessionId = useMatch({ from: '/app/learn/session/$sessionId', shouldThrow: false, select: (match) => match.params.sessionId });
+  const words = useStoredWordSession(wordSessionId ?? '', shell === 'telegram' && Boolean(wordSessionId));
   // Один владелец свайпа переживает переход вопрос ↔ жалоба, включая загрузку ленивого маршрута.
   useTrainingSwipes(shell === 'telegram' && session.status === 'signedIn' &&
-    (Boolean(report) || Boolean(questionId && (training.isPending || training.data && !training.data.finish))));
+    (Boolean(report) || Boolean(questionId && (training.isPending || training.data && !training.data.finish))
+      || Boolean(wordSessionId && (words.isPending || words.data && !words.data.finish))));
   if (session.status === 'signedOut') {
     return <Navigate to="/signin" search={{ ...(!session.signedOutByUser && returnToSearch(returnTo.current)), ...(session.expired && { reason: 'expired' }) }} replace />;
   }

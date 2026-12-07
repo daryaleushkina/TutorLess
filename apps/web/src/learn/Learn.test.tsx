@@ -1,0 +1,390 @@
+import { schemas, type WordAnswerBatch, type WordSession, type WordSessionSummary } from '@greprep/api-client';
+import { onlineManager } from '@tanstack/react-query';
+import { userEvent } from 'vitest/browser';
+import { describe, expect, it, vi } from 'vitest';
+import { apiError, claimTrainingStorage, fakeServer, json, renderApp, user, type Handler } from '../test/app';
+import { attemptResult, EPHEMERAL, LACONIC, OBDURATE, WORD_SESSION_ID, wordCard, wordSession, wordsToday } from '../test/learn';
+import { trainingRepository } from '../training/repository';
+import { TrainingStorageBlockedError } from '../training/store';
+import { storedWordSession } from './model';
+import { wordRepository } from './repository';
+
+const SECOND = '00000000-0000-4000-8000-00000000b002';
+const summary: WordSessionSummary = { newCount: 1, reviewedCount: 1, durationSeconds: 420, words: [
+  { wordId: LACONIC, lemma: 'laconic', translation: 'лаконичный, немногословный', result: 'learned' },
+  { wordId: EPHEMERAL, lemma: 'ephemeral', translation: 'мимолётный', result: 'again' },
+  { wordId: OBDURATE, lemma: 'obdurate', translation: 'упрямый', result: 'known' }] };
+const noContent = () => new Response(null, { status: 204 });
+
+function learnServer(over: Record<string, Handler> = {}, session: WordSession = wordSession()) {
+  let started = 0;
+  return fakeServer({
+    'GET /api/me': () => json(user()),
+    'GET /api/words/today': () => json(wordsToday()),
+    'GET /api/words': () => json({ words: [] }),
+    'POST /api/words/sessions': () => json(started++ === 0 ? session : { ...session, id: SECOND }, 201),
+    [`GET /api/words/sessions/${session.id}`]: () => json(session),
+    [`POST /api/words/sessions/${session.id}/answers`]: noContent,
+    [`POST /api/words/sessions/${session.id}/finish`]: () => json(summary),
+    [`GET /api/words/sessions/${SECOND}`]: () => json({ ...session, id: SECOND }),
+    ...over,
+  });
+}
+const bodies = async (requests: Request[], path: string) => Promise.all(requests.filter((r) => r.method === 'POST' && new URL(r.url).pathname === path).map(async (r) => schemas.WordAnswerBatch.parse(await r.clone().json()) as WordAnswerBatch));
+const startSession = async (session = wordSession(), over: Record<string, Handler> = {}) => {
+  const server = learnServer(over, session);
+  await claimTrainingStorage();
+  localStorage.setItem('greprep.learn.howSeen', '1');
+  const app = await renderApp({ path: '/learn' });
+  await app.screen.getByRole('button', { name: 'Начать', exact: true }).click();
+  await expect.poll(() => app.router.state.location.pathname).toBe(`/learn/session/${session.id}`);
+  return { ...app, ...server };
+};
+
+describe('W1 — «N слов на сегодня» на вкладке «Слова»', () => {
+  it('слова со сроком: число и «Начать» на старт занятия; во время поиска блока нет', async () => {
+    learnServer();
+    const { screen, router } = await renderApp({ path: '/words' });
+    await expect.element(screen.getByRole('heading', { name: '12 слов на\u00a0сегодня' })).toBeVisible();
+    await screen.getByRole('searchbox').fill('lac');
+    await expect.element(screen.getByRole('heading', { name: /на\u00a0сегодня/ })).not.toBeInTheDocument();
+    await screen.getByRole('searchbox').fill('');
+    await screen.getByRole('link', { name: 'Начать', exact: true }).click();
+    await expect.poll(() => router.state.location.pathname).toBe('/learn');
+  });
+  it('повторять нечего, а новые есть — зовёт учить новые; нет ни того, ни другого — режима не видно', async () => {
+    let today = wordsToday({ due: 0, newAvailable: 3 });
+    learnServer({ 'GET /api/words/today': () => json(today) });
+    const { screen, queryClient } = await renderApp({ path: '/words' });
+    await expect.element(screen.getByRole('heading', { name: 'Новые слова' })).toBeVisible();
+    await expect.element(screen.getByText('Повторять сегодня нечего\u00a0— самое время выучить новые.')).toBeVisible();
+    today = wordsToday({ due: 0, newAvailable: 0 });
+    await queryClient.invalidateQueries({ queryKey: ['words-today'] });
+    await expect.element(screen.getByRole('link', { name: 'Начать', exact: true })).not.toBeInTheDocument();
+  });
+  it('незаконченное занятие на устройстве — «Продолжить» с шагом', async () => {
+    learnServer();
+    await claimTrainingStorage();
+    const owner = trainingRepository.reportOwner() ?? await trainingRepository.store.signIn(user().id);
+    await wordRepository.store.put(owner, { ...storedWordSession(wordSession(), Date.now()), seen: [0] });
+    const { screen, router } = await renderApp({ path: '/words' });
+    await expect.element(screen.getByRole('heading', { name: 'Занятие не\u00a0закончено' })).toBeVisible();
+    await expect.element(screen.getByText('Шаг 2 из\u00a012')).toBeVisible();
+    await screen.getByRole('link', { name: 'Продолжить' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe(`/learn/session/${WORD_SESSION_ID}`);
+    await expect.element(screen.getByText('Выберите определение')).toBeVisible();
+  });
+});
+
+describe('W9 и W21 — старт и карта занятия', () => {
+  it('состав занятия; первый раз «Начать» ведёт на карту, оттуда — в занятие; дальше — сразу', async () => {
+    const { requests } = learnServer();
+    await claimTrainingStorage();
+    const { screen, router } = await renderApp({ path: '/learn' });
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'Учить слова' })).toBeVisible();
+    await expect.element(screen.getByText('5\u00a0новых и\u00a05\u00a0знакомых')).toBeVisible();
+    await expect.element(screen.getByText(/сказать/)).not.toBeInTheDocument();
+    await screen.getByRole('button', { name: 'Начать', exact: true }).click();
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'Как проходит занятие' })).toBeVisible();
+    await expect.element(screen.getByText('Сказать')).not.toBeInTheDocument();
+    await screen.getByRole('button', { name: 'Начать · 10\u00a0слов' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe(`/learn/session/${WORD_SESSION_ID}`);
+    expect(requests.filter((r) => r.method === 'POST' && new URL(r.url).pathname === '/api/words/sessions')).toHaveLength(1);
+    await router.navigate({ to: '/learn' });
+    await screen.getByRole('button', { name: 'Начать', exact: true }).click();
+    await expect.poll(() => router.state.location.pathname).toBe(`/learn/session/${SECOND}`);
+  });
+  it('карта открывается ссылкой со старта; «Назад» на сайте возвращает на старт, со старта — к словам', async () => {
+    learnServer({ 'GET /api/words/today': () => json(wordsToday({ due: 2, newAvailable: 0 })) });
+    const { screen, router } = await renderApp({ path: '/learn' });
+    await expect.element(screen.getByText('2\u00a0знакомых')).toBeVisible();
+    await screen.getByRole('link', { name: 'Как проходит занятие' }).click();
+    await expect.element(screen.getByRole('button', { name: 'Начать · 2\u00a0слова' })).toBeVisible();
+    await screen.getByRole('link', { name: 'Назад', exact: true }).click();
+    await expect.poll(() => router.state.location.pathname).toBe('/learn');
+    await screen.getByRole('link', { name: 'Назад к\u00a0словам' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe('/words');
+  });
+  it('нет слов — кнопка выключена и сказано почему; отказ счётчиков не мешает начать', async () => {
+    let today: Handler = () => json(wordsToday({ due: 0, newAvailable: 0 }));
+    learnServer({ 'GET /api/words/today': (req) => today(req) });
+    const { screen, queryClient } = await renderApp({ path: '/learn/how' });
+    await expect.element(screen.getByRole('button', { name: 'Начать', exact: true })).toBeDisabled();
+    await expect.element(screen.getByText('Слов для занятия пока нет.')).toBeVisible();
+    today = () => apiError(500, 'internal');
+    await queryClient.resetQueries({ queryKey: ['words-today'] });
+    await expect.element(screen.getByRole('button', { name: 'Начать', exact: true })).toBeEnabled();
+  });
+  it('старт: 409 no_words, сбой сервера и сбой счётчиков — своя строка у кнопки', async () => {
+    let start: Handler = () => apiError(409, 'no_words');
+    learnServer({ 'POST /api/words/sessions': (req) => start(req), 'GET /api/words/today': () => apiError(500, 'internal') });
+    localStorage.setItem('greprep.learn.howSeen', '1');
+    const { screen } = await renderApp({ path: '/learn' });
+    await expect.element(screen.getByRole('status').filter({ hasText: 'Не получилось загрузить слова на\u00a0сегодня.' }).first()).toBeVisible();
+    await screen.getByRole('button', { name: 'Начать', exact: true }).click();
+    await expect.element(screen.getByText('Слов для занятия пока нет.')).toBeVisible();
+    start = () => apiError(500, 'internal');
+    await screen.getByRole('button', { name: 'Начать', exact: true }).click();
+    await expect.element(screen.getByText('Не получилось начать занятие. Попробуйте ещё раз.')).toBeVisible();
+    start = () => Promise.reject(new TypeError('Failed to fetch'));
+    await screen.getByRole('button', { name: 'Начать', exact: true }).click();
+    await expect.element(screen.getByText('Нет сети\u00a0— занятие начнётся, когда она появится.')).toBeVisible();
+  });
+  it('без сети начать нельзя', async () => {
+    learnServer();
+    const { screen } = await renderApp({ path: '/learn' });
+    await expect.element(screen.getByRole('button', { name: 'Начать', exact: true })).toBeEnabled();
+    onlineManager.setOnline(false);
+    await expect.element(screen.getByRole('button', { name: 'Начать', exact: true })).toBeDisabled();
+    await expect.element(screen.getByText('Нет сети\u00a0— занятие начнётся, когда она появится.')).toBeVisible();
+  });
+  it('закрытое хранилище браузера: карта показывается снова, занятие всё равно начинается', async () => {
+    learnServer();
+    const { getItem, setItem } = Storage.prototype;
+    const blocked = (key: string) => { if (key === 'greprep.learn.howSeen') throw new DOMException('blocked', 'SecurityError'); };
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, key: string) { blocked(key); return getItem.call(this, key); });
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) { blocked(key); setItem.call(this, key, value); });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await claimTrainingStorage();
+    const { screen, router } = await renderApp({ path: '/learn' });
+    await screen.getByRole('button', { name: 'Начать', exact: true }).click();
+    await screen.getByRole('button', { name: /Начать ·/ }).click();
+    await expect.poll(() => router.state.location.pathname).toBe(`/learn/session/${WORD_SESSION_ID}`);
+  });
+});
+
+describe('занятие', () => {
+  it('полное занятие: знакомство, «Уже знаю», ошибка и повтор, подсказка, «почти верно», итог и «Ещё занятие»', { timeout: 30_000 }, async () => {
+    const { screen, router, requests } = await startSession();
+    const check = () => screen.getByRole('button', { name: 'Проверить' }).click();
+    const next = () => screen.getByRole('button', { name: 'Дальше' }).click();
+    // 0: знакомство laconic.
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'laconic' })).toBeVisible();
+    await expect.element(screen.getByText('Новое слово')).toBeVisible();
+    await expect.element(screen.getByText('1 из 12')).toBeVisible();
+    await next();
+    // 1: определение ephemeral — ошибка, шаг вернётся.
+    await expect.element(screen.getByRole('heading', { name: 'Выберите определение' })).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: 'Проверить' })).toBeDisabled();
+    await screen.getByRole('radio', { name: 'easy to see' }).click();
+    await check();
+    await expect.element(screen.getByRole('status').filter({ hasText: 'Неверно' })).toBeVisible();
+    await expect.element(screen.getByText('Шаг вернётся в\u00a0конце занятия.')).toBeVisible();
+    await expect.element(screen.getByText('2 из 13')).toBeVisible();
+    await next();
+    // 2: знакомство obdurate — «Уже знаю»: три шага слова исчезают.
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'obdurate' })).toBeVisible();
+    await screen.getByRole('button', { name: 'Уже знаю' }).click();
+    await expect.element(screen.getByText('4 из 10')).toBeVisible();
+    // 3: перевод laconic — верно, карточка слова.
+    await screen.getByRole('radio', { name: 'лаконичный, немногословный' }).click();
+    await check();
+    await expect.element(screen.getByRole('status').filter({ hasText: 'Верно' })).toBeVisible();
+    await expect.element(screen.getByRole('heading', { level: 2, name: 'laconic' })).toBeVisible();
+    await next();
+    // 4: написать ephemeral с подсказкой — засчитан как повтор.
+    await expect.element(screen.getByRole('heading', { name: 'Напишите слово по-английски' })).toBeVisible();
+    await screen.getByRole('button', { name: 'Подсказать букву' }).click();
+    await expect.element(screen.getByRole('textbox')).toHaveValue('e');
+    await screen.getByRole('textbox').fill('ephemeral');
+    await expect.element(screen.getByRole('button', { name: 'Подсказать букву' })).toBeDisabled();
+    await check();
+    await expect.element(screen.getByText('Шаг вернётся в\u00a0конце занятия.')).toBeVisible();
+    await next();
+    // 6: буквы laconic — набрать, убрать букву, собрать заново.
+    await expect.element(screen.getByRole('heading', { name: 'Соберите слово' })).toBeVisible();
+    const tiles = screen.getByRole('group', { name: 'Буквы' });
+    for (const letter of ['l', 'a', 'c', 'o', 'n', 'i']) await tiles.getByRole('button', { name: letter, exact: true }).first().click();
+    await screen.getByRole('button', { name: 'Убрать букву i' }).click();
+    for (const letter of ['i', 'c']) await tiles.getByRole('button', { name: letter, exact: true }).first().click();
+    await check();
+    await expect.element(screen.getByRole('status').filter({ hasText: 'Верно' })).toBeVisible();
+    await next();
+    // 7: по-английски ephemeral — «почти верно», переписать.
+    await expect.element(screen.getByRole('heading', { name: 'Напишите по-английски' })).toBeVisible();
+    await screen.getByRole('textbox').fill('ephemerl');
+    await userEvent.keyboard('{Enter}');
+    await expect.element(screen.getByText('Почти.')).toBeVisible();
+    await expect.element(screen.getByRole('status').filter({ hasText: 'Одной буквы не\u00a0хватает.' })).toBeVisible();
+    await expect.element(screen.getByRole('img', { name: 'Верно: ephemeral. пропущена буква a' })).toBeVisible();
+    await screen.getByRole('textbox', { name: 'Перепишите слово' }).fill('ephemerl');
+    await check();
+    await expect.element(screen.getByText('Пока не\u00a0совпадает\u00a0— сверьтесь с\u00a0буквами выше.')).toBeVisible();
+    await screen.getByRole('textbox', { name: 'Перепишите слово' }).fill('Ephemeral');
+    await check();
+    // 9: написать laconic.
+    await expect.element(screen.getByRole('heading', { name: 'Напишите слово по-английски' })).toBeVisible();
+    await screen.getByRole('textbox').fill('laconic');
+    await check();
+    await next();
+    // 11: фраза — плашки по порядку, одна убрана и возвращена.
+    await expect.element(screen.getByRole('heading', { name: 'Переведите фразу' })).toBeVisible();
+    const bank = screen.getByRole('group', { name: 'Слова' });
+    for (const tile of ['Её', 'лаконичный', 'судья']) await bank.getByRole('button', { name: tile, exact: true }).click();
+    await screen.getByRole('button', { name: 'Убрать «судья»' }).click();
+    for (const tile of ['ответ', 'закончил', 'разговор']) await bank.getByRole('button', { name: tile, exact: true }).click();
+    await check();
+    await expect.element(screen.getByRole('status').filter({ hasText: 'Верно' })).toBeVisible();
+    await next();
+    // Повторы в конце: определение, написать (после подсказки), по-английски (после «почти»).
+    await screen.getByRole('radio', { name: 'lasting a very short time' }).click();
+    await check(); await next();
+    await screen.getByRole('textbox').fill('ephemeral'); await check(); await next();
+    await screen.getByRole('textbox').fill('ephemeral'); await check();
+    await screen.getByRole('button', { name: 'К итогу' }).click();
+    // Итог W17.
+    await expect.element(screen.getByRole('heading', { level: 1, name: '+1 слово в\u00a0копилке' })).toBeVisible();
+    await expect.element(screen.getByText('За\u00a07\u00a0минут, каждое\u00a0— с\u00a0первого верного ответа')).toBeVisible();
+    await expect.element(screen.getByRole('heading', { name: 'Вернутся в\u00a0следующих занятиях' })).toBeVisible();
+    await expect.element(screen.getByRole('heading', { name: 'Уже знали' })).toBeVisible();
+    await expect.poll(() => requests.some((r) => new URL(r.url).pathname === `/api/words/sessions/${WORD_SESSION_ID}/finish`)).toBe(true);
+    const sent = await bodies(requests, `/api/words/sessions/${WORD_SESSION_ID}/answers`);
+    expect(sent.flatMap((b) => b.known ?? []).map((k) => k.wordId)).toEqual([OBDURATE]);
+    expect(sent.flatMap((b) => b.answers).map((a) => `${a.position}/${a.attempt}/${a.hinted ? 'h' : ''}`).sort())
+      .toEqual(['1/1/', '1/2/', '11/1/', '3/1/', '4/1/h', '4/2/', '6/1/', '7/1/', '7/2/', '9/1/']);
+    await screen.getByRole('button', { name: 'Ещё занятие' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe(`/learn/session/${SECOND}`);
+    await expect.element(screen.getByText('Новое слово')).toBeVisible();
+    await screen.getByRole('button', { name: 'Закрыть занятие' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe('/words');
+  });
+
+  it('«Не знаю» на каждом виде шага — ответ показан спокойно, шаг вернётся', { timeout: 20_000 }, async () => {
+    const steps = wordSession().steps;
+    const session = wordSession({ steps: [steps[3]!, steps[6]!, steps[10]!, steps[11]!, steps[5]!].map((s, position) => ({ ...s, position })) });
+    const { screen } = await startSession(session);
+    const dontKnow = async (answer: string) => {
+      await screen.getByRole('button', { name: 'Не знаю' }).click();
+      await expect.element(screen.getByRole('status').filter({ hasText: 'Запомните' })).toBeVisible();
+      await expect.element(screen.getByRole('status').filter({ hasText: answer })).toBeVisible();
+      await screen.getByRole('button', { name: 'Дальше' }).click();
+    };
+    await dontKnow('лаконичный, немногословный');
+    await dontKnow('laconic');
+    await dontKnow('Запомните: упрямый, твёрдый');
+    await dontKnow('«Её лаконичный ответ закончил разговор»');
+    await dontKnow('упрямый');
+    await expect.element(screen.getByText('6 из 10')).toBeVisible();
+  });
+
+  it('неверные буквы, фраза и перевод — «Неверно» и правильный ответ', { timeout: 20_000 }, async () => {
+    const steps = wordSession().steps;
+    const session = wordSession({ steps: [steps[6]!, steps[11]!, steps[10]!].map((s, position) => ({ ...s, position })) });
+    const { screen } = await startSession(session);
+    const tiles = screen.getByRole('group', { name: 'Буквы' });
+    for (const letter of ['c', 'l', 'a', 'o', 'n', 'i', 'c']) await tiles.getByRole('button', { name: letter, exact: true }).first().click();
+    await screen.getByRole('button', { name: 'Проверить' }).click();
+    await expect.element(screen.getByRole('status').filter({ hasText: 'Неверно' })).toBeVisible();
+    await screen.getByRole('button', { name: 'Дальше' }).click();
+    await screen.getByRole('group', { name: 'Слова' }).getByRole('button', { name: 'долгий' }).click();
+    await screen.getByRole('button', { name: 'Проверить' }).click();
+    await expect.element(screen.getByRole('status').filter({ hasText: 'Правильно: «Её лаконичный ответ закончил разговор»' })).toBeVisible();
+    await screen.getByRole('button', { name: 'Дальше' }).click();
+    await screen.getByRole('textbox').fill('добрый');
+    await screen.getByRole('button', { name: 'Проверить' }).click();
+    await expect.element(screen.getByRole('status').filter({ hasText: 'Неверно. Принимаем: упрямый, твёрдый' })).toBeVisible();
+    // Enter в поле после вердикта — «Дальше».
+    await screen.getByRole('textbox').click();
+    await userEvent.keyboard('{Enter}');
+    await expect.element(screen.getByText('4 из 6')).toBeVisible();
+  });
+
+  it('сайт: буквы набираются с клавиатуры, Backspace убирает последнюю, Enter проверяет', async () => {
+    const steps = wordSession().steps;
+    const { screen } = await startSession(wordSession({ steps: [{ ...steps[6]!, position: 0 }] }));
+    await expect.element(screen.getByRole('heading', { name: 'Соберите слово' })).toBeVisible();
+    await userEvent.keyboard('laconix');
+    await userEvent.keyboard('{Backspace}');
+    await userEvent.keyboard('{Enter}');
+    await expect.element(screen.getByRole('button', { name: 'Проверить' })).toBeDisabled();
+    await userEvent.keyboard('ic');
+    await userEvent.keyboard('{Enter}');
+    await expect.element(screen.getByRole('status').filter({ hasText: 'Верно' })).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: 'К итогу' })).toBeVisible();
+  });
+
+  it('занятие с другого устройства берётся с сервера и продолжается с первого непройденного шага', async () => {
+    learnServer({ [`GET /api/words/sessions/${WORD_SESSION_ID}`]: () => json(wordSession({ answers: [attemptResult({ position: 1 })] })) });
+    await claimTrainingStorage();
+    const { screen } = await renderApp({ path: `/learn/session/${WORD_SESSION_ID}` });
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'obdurate' })).toBeVisible();
+    await expect.element(screen.getByText('3 из 12')).toBeVisible();
+  });
+
+  it('всё пройдено на другом устройстве, а конца нет — занятие заканчивается здесь', async () => {
+    const steps = wordSession().steps;
+    const one = wordSession({ words: [wordCard()], steps: [{ ...steps[9]!, position: 0 }], answers: [attemptResult({ position: 0, value: 'laconic' })] });
+    const { requests } = learnServer({ [`POST /api/words/sessions/${WORD_SESSION_ID}/finish`]: () => json({ ...summary, words: [summary.words[0]!] }) }, one);
+    await claimTrainingStorage();
+    const { screen } = await renderApp({ path: `/learn/session/${WORD_SESSION_ID}` });
+    await expect.element(screen.getByRole('heading', { level: 1, name: '+1 слово в\u00a0копилке' })).toBeVisible();
+    await expect.poll(() => requests.some((r) => new URL(r.url).pathname.endsWith('/finish'))).toBe(true);
+  });
+
+  it('без сети: занятие продолжается, ответы ждут сеть и уходят, когда она вернётся', async () => {
+    let offline = false;
+    const { screen } = await startSession(wordSession(), { [`POST /api/words/sessions/${WORD_SESSION_ID}/answers`]: () => offline ? Promise.reject(new TypeError('Failed to fetch')) : noContent() });
+    offline = true; onlineManager.setOnline(false);
+    await expect.element(screen.getByText('Нет сети\u00a0— ответы сохранятся и\u00a0уйдут сами.')).toBeVisible();
+    await screen.getByRole('button', { name: 'Дальше' }).click();
+    await screen.getByRole('radio', { name: 'lasting a very short time' }).click();
+    await screen.getByRole('button', { name: 'Проверить' }).click();
+    await expect.element(screen.getByRole('status').filter({ hasText: 'Верно' })).toBeVisible();
+    await expect.poll(async () => (await wordRepository.get(WORD_SESSION_ID))?.unsent).toEqual(['1/1']);
+    offline = false; onlineManager.setOnline(true); window.dispatchEvent(new Event('online'));
+    await expect.poll(async () => (await wordRepository.get(WORD_SESSION_ID))?.unsent).toEqual([]);
+  });
+
+  it('запись не легла — предупреждение, экран остаётся', async () => {
+    const { screen } = await startSession();
+    vi.spyOn(wordRepository, 'seeIntro').mockRejectedValueOnce(new Error('fixture write failed'));
+    await screen.getByRole('button', { name: 'Дальше' }).click();
+    await expect.element(screen.getByRole('alert').filter({ hasText: 'Не получилось сохранить занятие' })).toBeVisible();
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'laconic' })).toBeVisible();
+  });
+
+  it('итог без «в копилке»: только «вернутся»; без ошибок и без копилки — время', async () => {
+    const steps = wordSession().steps;
+    const one = wordSession({ words: [wordCard()], steps: [{ ...steps[9]!, position: 0 }] });
+    const { screen } = await startSession(one, { [`POST /api/words/sessions/${WORD_SESSION_ID}/finish`]: () => json({ ...summary, words: [{ ...summary.words[0]!, result: 'again' }] }) });
+    await screen.getByRole('button', { name: 'Не знаю' }).click();
+    await screen.getByRole('button', { name: 'Дальше' }).click();
+    await screen.getByRole('textbox').fill('laconic');
+    await screen.getByRole('button', { name: 'Проверить' }).click();
+    await screen.getByRole('button', { name: 'К итогу' }).click();
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'Занятие пройдено' })).toBeVisible();
+    await expect.element(screen.getByText('Слова с\u00a0ошибками вернутся в\u00a0следующих занятиях.')).toBeVisible();
+  });
+});
+
+describe('состояния экрана занятия', () => {
+  it('занятия нет ни здесь, ни на сервере', async () => {
+    learnServer({ [`GET /api/words/sessions/${WORD_SESSION_ID}`]: () => apiError(404, 'not_found') });
+    const { screen } = await renderApp({ path: `/learn/session/${WORD_SESSION_ID}` });
+    await expect.element(screen.getByRole('heading', { name: 'Занятия нет на\u00a0этом устройстве' })).toBeVisible();
+  });
+  it('без сети и при сбое — повтор', async () => {
+    let get: Handler = () => Promise.reject(new TypeError('Failed to fetch'));
+    learnServer({ [`GET /api/words/sessions/${WORD_SESSION_ID}`]: (req) => get(req) });
+    const { screen } = await renderApp({ path: `/learn/session/${WORD_SESSION_ID}` });
+    await expect.element(screen.getByRole('heading', { name: 'Нет сети' })).toBeVisible();
+    get = () => apiError(500, 'internal');
+    await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+    await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить занятие' })).toBeVisible();
+    get = () => json(wordSession());
+    await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'laconic' })).toBeVisible();
+  });
+  it('хранилище недоступно', async () => {
+    learnServer();
+    vi.spyOn(trainingRepository.store, 'signIn').mockRejectedValueOnce(new Error('fixture storage unavailable'));
+    const { screen } = await renderApp({ path: `/learn/session/${WORD_SESSION_ID}` });
+    await expect.element(screen.getByText('Не получилось сохранить занятие на\u00a0устройстве. Освободите место и\u00a0попробуйте снова.')).toBeVisible();
+  });
+  it('хранилище ждёт обновления в другой вкладке', async () => {
+    learnServer();
+    vi.spyOn(trainingRepository.store, 'signIn').mockRejectedValueOnce(new TrainingStorageBlockedError());
+    const { screen } = await renderApp({ path: `/learn/session/${WORD_SESSION_ID}` });
+    await expect.element(screen.getByText('Обновляем тренировки', { exact: true })).toBeVisible();
+  });
+});

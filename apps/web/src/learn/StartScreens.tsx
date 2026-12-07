@@ -1,0 +1,96 @@
+import { Link, useNavigate } from '@tanstack/react-router';
+import { useEffect, type ReactNode } from 'react';
+import { BackIcon, ChevronRightIcon } from '../components/icons';
+import { useI18n } from '../i18n/i18n';
+import { FocusLayout } from '../layout/AppLayout';
+import { useShell } from '../shellContext';
+import { useBackButton } from '../telegram/hooks';
+import { TrainingActions } from '../training/Action';
+import { useActiveExam } from '../training/exam';
+import { SessionFooter } from '../training/SessionFooter';
+import { useWordsToday } from './hooks';
+import { howSeen, markHowSeen } from './howSeen';
+import { BuildIcon, MeetIcon, RecognizeIcon, TranslateIcon, WriteIcon } from './icons';
+import { SESSION_FAMILIAR, SESSION_NEW } from './plan';
+import { useStartWordSession } from './useStart';
+import styles from './Learn.module.css';
+
+/** Сколько слов будет в занятии: до пяти знакомых со сроком и до пяти новых — как собирает сервер. */
+function useComposition() {
+  const today = useWordsToday(useActiveExam());
+  const fresh = Math.min(today.data?.newAvailable ?? 0, SESSION_NEW);
+  const familiar = Math.min(today.data?.due ?? 0, SESSION_FAMILIAR);
+  return { today, fresh, familiar, total: fresh + familiar };
+}
+
+function StartFrame({ back, backLabel, footer, children }: { back: '/words' | '/learn'; backLabel: string; footer: ReactNode; children: ReactNode }) {
+  const { shell } = useShell();
+  const navigate = useNavigate();
+  useBackButton(shell === 'telegram' ? () => void navigate({ to: back }) : null);
+  return <FocusLayout session footer={<SessionFooter>{footer}</SessionFooter>}>
+    <div className={styles.screen}>
+      {shell === 'site' && <Link to={back} className={styles.back}><BackIcon />{backLabel}</Link>}
+      {children}
+    </div>
+  </FocusLayout>;
+}
+
+/**
+ * W9 — старт «Учить слова». В части 1 без переключателей звука и микрофона и без «сказать вслух» в описании (решение
+ * Даши 07.12.2026); количества кнопками нет — состав собирает сервер. Перед первым занятием «Начать» ведёт на карту
+ * занятия W21, дальше — сразу в занятие.
+ */
+export function LearnStartScreen() {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const exam = useActiveExam();
+  const { today, fresh, familiar, total } = useComposition();
+  const start = useStartWordSession(exam);
+  const empty = today.isSuccess && total === 0;
+  const note = empty ? t.learn.noWords : start.note ?? (today.isError ? t.learn.todayFailed : undefined);
+  const begin = () => { if (howSeen()) void start.start(); else void navigate({ to: '/learn/how' }); };
+  return <StartFrame back="/words" backLabel={t.learn.back} footer={<>
+    {note && <p role="status" className={styles.footerNote}>{note}</p>}
+    <TrainingActions primary={{ text: t.learn.start, disabled: start.disabled || empty, busy: start.busy, onClick: begin }} />
+  </>}>
+    <div className={styles.prompt}>
+      <h1 className={styles.title}>{t.learn.title}</h1>
+      <p className={styles.lead}>{t.learn.lead}</p>
+    </div>
+    <section className={styles.count} aria-live="polite" aria-busy={today.isPending}>
+      {today.isSuccess ? <>
+        <p className={styles.countNumber}><b>{total}</b><span>{t.learn.wordsUnit(total)}</span></p>
+        {total > 0 && <p className={styles.note}>{t.learn.composition(fresh, familiar)}</p>}
+      </> : <p className={styles.note}>{today.isError ? t.learn.todayFailed : t.learn.todayLoading}</p>}
+    </section>
+    <Link to="/learn/how" className={styles.row}><span>{t.learn.how}</span><ChevronRightIcon /></Link>
+  </StartFrame>;
+}
+
+/** W21 — «Как проходит занятие»: сам перед первым занятием, дальше по ссылке со старта. Шагов «Сказать» и диктанта в части 1 нет. */
+export function LearnHowScreen() {
+  const { t } = useI18n();
+  const exam = useActiveExam();
+  const { today, total } = useComposition();
+  const start = useStartWordSession(exam);
+  useEffect(markHowSeen, []);
+  const icons = [MeetIcon, RecognizeIcon, BuildIcon, WriteIcon, TranslateIcon];
+  const empty = today.isSuccess && total === 0;
+  return <StartFrame back="/learn" backLabel={t.back} footer={<>
+    {(empty || start.note) && <p role="status" className={styles.footerNote}>{empty ? t.learn.noWords : start.note}</p>}
+    <TrainingActions primary={{ text: total > 0 ? t.learn.startWith(`${total}\u00a0${t.learn.wordsUnit(total)}`) : t.learn.start,
+      disabled: start.disabled || empty, busy: start.busy, onClick: () => void start.start() }} />
+  </>}>
+    <div className={styles.prompt}>
+      <h1 className={styles.title}>{t.learn.howTitle}</h1>
+      <p className={styles.lead}>{t.learn.howLead}</p>
+    </div>
+    <ol className={styles.steps}>
+      {t.learn.steps.map((step, index) => {
+        const Icon = icons[index]!;
+        return <li key={step.title} className={styles.step}><span className={styles.stepIcon}><Icon /></span><div><b>{step.title}</b><span>{step.text}</span></div></li>;
+      })}
+    </ol>
+    <p className={styles.note}>{t.learn.howNote}</p>
+  </StartFrame>;
+}

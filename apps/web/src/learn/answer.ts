@@ -22,7 +22,7 @@ export function normalizeAnswer(value: string): string {
   const mapped = Array.from(value.normalize('NFC').toLowerCase(), (ch) => {
     if (ch === 'ё') return 'е';
     if (ch === '’' || ch === '‘' || ch === 'ʼ') return '\'';
-    if (ch === '‐' || ch === '‑') return '-';
+    if (ch === '‐' || ch === '\u2011') return '-';
     return SPACE.test(ch) ? ' ' : ch;
   }).join('');
   const chars = Array.from(mapped.split(' ').filter(Boolean).join(' '));
