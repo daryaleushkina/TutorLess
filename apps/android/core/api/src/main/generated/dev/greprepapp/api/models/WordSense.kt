@@ -35,6 +35,7 @@ import kotlinx.serialization.Contextual
  * @param translation 
  * @param example 
  * @param exampleTranslation 
+ * @param partOfSpeech Часть речи этого значения, когда она не та, что у слова (precipitate — глагол, второе значение — прилагательное «опрометчивый»). Нет поля — как у слова. Строка, а не enum: новая часть речи не должна ломать установленные приложения (#4); импорт карточек пишет noun, verb, adjective или adverb.
  */
 @Serializable
 
@@ -50,7 +51,11 @@ data class WordSense (
     val example: kotlin.String? = null,
 
     @SerialName(value = "exampleTranslation")
-    val exampleTranslation: kotlin.String? = null
+    val exampleTranslation: kotlin.String? = null,
+
+    /* Часть речи этого значения, когда она не та, что у слова (precipitate — глагол, второе значение — прилагательное «опрометчивый»). Нет поля — как у слова. Строка, а не enum: новая часть речи не должна ломать установленные приложения (#4); импорт карточек пишет noun, verb, adjective или adverb. */
+    @SerialName(value = "partOfSpeech")
+    val partOfSpeech: kotlin.String? = null
 
 ) {
 

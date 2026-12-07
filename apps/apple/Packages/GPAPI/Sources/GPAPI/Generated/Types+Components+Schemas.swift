@@ -1629,6 +1629,10 @@ extension Components {
             public var example: Swift.String?
             /// - Remark: Generated from `#/components/schemas/WordSense/exampleTranslation`.
             public var exampleTranslation: Swift.String?
+            /// Часть речи этого значения, когда она не та, что у слова (precipitate — глагол, второе значение — прилагательное «опрометчивый»). Нет поля — как у слова. Строка, а не enum: новая часть речи не должна ломать установленные приложения (#4); импорт карточек пишет noun, verb, adjective или adverb.
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordSense/partOfSpeech`.
+            public var partOfSpeech: Swift.String?
             /// Creates a new `WordSense`.
             ///
             /// - Parameters:
@@ -1636,22 +1640,26 @@ extension Components {
             ///   - translation:
             ///   - example:
             ///   - exampleTranslation:
+            ///   - partOfSpeech: Часть речи этого значения, когда она не та, что у слова (precipitate — глагол, второе значение — прилагательное «опрометчивый»). Нет поля — как у слова. Строка, а не enum: новая часть речи не должна ломать установленные приложения (#4); импорт карточек пишет noun, verb, adjective или adverb.
             public init(
                 definition: Swift.String,
                 translation: Swift.String,
                 example: Swift.String? = nil,
-                exampleTranslation: Swift.String? = nil
+                exampleTranslation: Swift.String? = nil,
+                partOfSpeech: Swift.String? = nil
             ) {
                 self.definition = definition
                 self.translation = translation
                 self.example = example
                 self.exampleTranslation = exampleTranslation
+                self.partOfSpeech = partOfSpeech
             }
             public enum CodingKeys: String, CodingKey {
                 case definition
                 case translation
                 case example
                 case exampleTranslation
+                case partOfSpeech
             }
         }
         /// - Remark: Generated from `#/components/schemas/ExamChoice`.

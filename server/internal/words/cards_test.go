@@ -26,6 +26,14 @@ func TestReadCards(t *testing.T) {
 	if strings.Contains(string(cards[0].Senses), "dictionaries") {
 		t.Fatalf("check leaked into senses: %s", cards[0].Senses)
 	}
+	// Часть речи у значения (решение Даши 07.12.2026) сохраняется в значении.
+	dual, err := ReadCards(strings.NewReader(strings.Replace(flimbleCard, `"второй предмет"`, `"второй предмет","partOfSpeech":"adjective"`, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(dual[0].Senses), `"partOfSpeech":"adjective"`) {
+		t.Fatalf("sense part of speech lost: %s", dual[0].Senses)
+	}
 	bad := map[string]string{
 		"empty file":         "\n\n",
 		"duplicate lemma":    zorbleCard + "\n" + strings.Replace(zorbleCard, `"Zorble"`, `"zorble"`, 1),
@@ -41,6 +49,10 @@ func TestReadCards(t *testing.T) {
 		"zero rank":          strings.Replace(flimbleCard, `"rank":2`, `"rank":0`, 1),
 		"padded lemma":       strings.Replace(flimbleCard, `"flimble"`, `" flimble"`, 1),
 		"empty part":         strings.Replace(zorbleCard, `"noun"`, `""`, 1),
+		"short part":         strings.Replace(zorbleCard, `"noun"`, `"n."`, 1),
+		"unknown part":       strings.Replace(zorbleCard, `"noun"`, `"Noun"`, 1),
+		"empty sense part":   strings.Replace(flimbleCard, `"второй предмет"`, `"второй предмет","partOfSpeech":""`, 1),
+		"short sense part":   strings.Replace(flimbleCard, `"второй предмет"`, `"второй предмет","partOfSpeech":"adj."`, 1),
 		"two objects a line": flimbleCard + " " + flimbleCard,
 		"not json":           "rank,lemma",
 	}

@@ -294,3 +294,85 @@ func TestGapSentence(t *testing.T) {
 		}
 	}
 }
+
+// Часть речи — у значения (решение Даши 07.12.2026): precipitate — глагол, второе значение — прилагательное.
+// Вставка в предложение второго значения берёт лишние слова-прилагательные, а не глаголы, как у слова в целом.
+func TestBuildDistractorsFollowSensePartOfSpeech(t *testing.T) {
+	t.Parallel()
+	target := card(1, "verb")
+	target.Lemma = "precipitate"
+	target.Senses = []Sense{
+		{Definition: "to make something bad happen suddenly", Translation: "ускорять, вызывать"},
+		{
+			Definition: "done too quickly, without enough thought", Translation: "опрометчивый, поспешный", PartOfSpeech: "adjective",
+			Example: "Her precipitate decision surprised everyone.", ExampleTranslation: "Её поспешное решение всех удивило.",
+		},
+	}
+	target.Synonyms = nil
+	verbs, adjectives := cards(10, 10, "verb"), cards(30, 10, "adjective")
+	var verbLemmas []string
+	for _, v := range verbs {
+		verbLemmas = append(verbLemmas, v.Lemma)
+	}
+	// Цель третьей в занятии: круг «узнать» начинается со вставки.
+	familiar := append(cards(50, 2, "adjective"), target)
+	for seed := range uint64(30) {
+		words, steps := Build(nil, familiar, append(slices.Clone(verbs), adjectives...), rand.New(rand.NewPCG(seed, 5)))
+		s := steps[slices.IndexFunc(steps, func(s Step) bool { return s.WordID == target.ID })]
+		if s.Kind != FillSentence || s.Sense == nil || *s.Sense != 1 {
+			t.Fatalf("seed %d: want a gap in the second meaning, got %+v", seed, s)
+		}
+		for _, o := range s.Options {
+			if slices.Contains(verbLemmas, o) {
+				t.Fatalf("seed %d: verb %q in a gap for an adjective meaning: %+v", seed, o, s)
+			}
+		}
+		checkStepShape(t, s, words)
+	}
+}
+
+// У лишнего слова тоже смотрится значение: перевод и определение в вариантах — из его первого значения, и
+// годится он, только если часть речи этого значения та же; слово-вариант в пропуск годится, если подходит
+// любое его значение.
+func TestBuildDistractorsUseCandidateSenses(t *testing.T) {
+	t.Parallel()
+	// Прилагательные со вторым значением-глаголом (как «humble» — скромный и унижать).
+	dual := cards(10, 3, "adjective")
+	var dualTranslations, dualLemmas []string
+	for i := range dual {
+		dual[i].Senses = append(dual[i].Senses, Sense{Definition: "to do a thing", Translation: fmt.Sprintf("делать%d", i), PartOfSpeech: "verb"})
+		dualTranslations = append(dualTranslations, dual[i].Senses[0].Translation)
+		dualLemmas = append(dualLemmas, dual[i].Lemma)
+	}
+	target := card(1, "verb")
+	target.Synonyms = nil
+	verbs := cards(30, 5, "verb")
+	nouns := cards(40, 10, "noun")
+	for seed := range uint64(30) {
+		// Перевод глагола: варианты — переводы глаголов, а не первые (прилагательные) значения dual.
+		words, steps := Build(nil, []Card{target}, append(append(slices.Clone(dual), verbs...), nouns...), rand.New(rand.NewPCG(seed, 6)))
+		s := steps[slices.IndexFunc(steps, func(s Step) bool { return s.WordID == target.ID })]
+		if s.Kind != ChooseTranslation {
+			t.Fatalf("seed %d: first step %+v", seed, s)
+		}
+		for _, o := range s.Options {
+			if slices.Contains(dualTranslations, o) {
+				t.Fatalf("seed %d: adjective meaning %q among verb translations: %+v", seed, o, s)
+			}
+		}
+		checkStepShape(t, s, words)
+		// Вставка глагола без других глаголов: слова dual годятся — у каждого есть значение-глагол.
+		familiar := append(cards(50, 2, "noun"), target)
+		words, steps = Build(nil, familiar, append(slices.Clone(dual), nouns...), rand.New(rand.NewPCG(seed, 8)))
+		s = steps[slices.IndexFunc(steps, func(s Step) bool { return s.WordID == target.ID })]
+		if s.Kind != FillSentence {
+			t.Fatalf("seed %d: want a gap, got %+v", seed, s)
+		}
+		for _, o := range s.Options {
+			if o != target.Lemma && !slices.Contains(dualLemmas, o) {
+				t.Fatalf("seed %d: option %q is not a word with a verb meaning: %+v", seed, o, s)
+			}
+		}
+		checkStepShape(t, s, words)
+	}
+}

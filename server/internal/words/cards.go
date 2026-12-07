@@ -88,8 +88,8 @@ func parseCard(raw []byte) (Card, error) {
 	if err := validateEntry(Entry{Lemma: l.Lemma, Rank: l.Rank}); err != nil {
 		return Card{}, err
 	}
-	if l.PartOfSpeech != nil && !validText(*l.PartOfSpeech, 128) {
-		return Card{}, errors.New("partOfSpeech must be text of 1 to 128 characters without surrounding whitespace")
+	if l.PartOfSpeech != nil && !ValidPartOfSpeech(*l.PartOfSpeech) {
+		return Card{}, fmt.Errorf("partOfSpeech %q: want one of %v", *l.PartOfSpeech, partsOfSpeech)
 	}
 	if len(l.Senses) == 0 {
 		return Card{}, errors.New("senses are required")
@@ -100,6 +100,11 @@ func parseCard(raw []byte) (Card, error) {
 	}
 	if len(senses) == 0 {
 		return Card{}, errors.New("card must have at least one meaning")
+	}
+	for i, sense := range senses {
+		if p, ok := sense.PartOfSpeech.Get(); ok && !ValidPartOfSpeech(p) {
+			return Card{}, fmt.Errorf("sense %d partOfSpeech %q: want one of %v", i+1, p, partsOfSpeech)
+		}
 	}
 	// Хранится каноническая форма договора, а не байты файла: повтор с другими пробелами — не изменение.
 	canonical, err := json.Marshal(senses)
@@ -116,6 +121,14 @@ func parseCard(raw []byte) (Card, error) {
 	}
 	return Card{Rank: l.Rank, Lemma: l.Lemma, PartOfSpeech: l.PartOfSpeech, Senses: canonical, Synonyms: synonyms, Antonyms: antonyms}, nil
 }
+
+// partsOfSpeech — части речи карточек. Договор держит строку, а не enum (#4), поэтому единый набор держит импорт:
+// лишние варианты в занятии подбираются по точному совпадению части речи, и «adj.» рядом с «adjective» разбили бы
+// слова на две группы. Клиенты сокращают сами (макет W2: «adj.»).
+var partsOfSpeech = []string{"noun", "verb", "adjective", "adverb"}
+
+// ValidPartOfSpeech — часть речи из набора карточек; для слова и для значения правило одно.
+func ValidPartOfSpeech(p string) bool { return slices.Contains(partsOfSpeech, p) }
 
 // relations — синонимы или антонимы в пределах CHECK таблицы words: до 100 непустых строк по 128 знаков.
 func relations(name string, list *[]string) ([]string, error) {

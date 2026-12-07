@@ -34,12 +34,15 @@ it('ошибка списка и повтор', async () => {
 });
 
 it('карточка с несколькими значениями, примерами, синонимами и антонимами', async () => {
+  // Часть речи значения видна, только когда она не та, что у слова (решение Даши 07.12.2026: часть речи — у значения).
   fakeServer({ ...session, [`GET /api/words/${id}`]: () => json({ ...word, partOfSpeech: 'noun', ipa: '/z/', audioKey: 'fixture/z',
-    senses: [{ definition: 'A fixture.', translation: 'Выдуманный объект.', example: 'A zorble.', exampleTranslation: 'Зорбл.' }, { definition: 'A name.', translation: 'Имя.' }], synonyms: ['flimble'], antonyms: ['plindle'] }) });
+    senses: [{ definition: 'A fixture.', translation: 'Выдуманный объект.', example: 'A zorble.', exampleTranslation: 'Зорбл.', partOfSpeech: 'noun' },
+      { definition: 'To name.', translation: 'Называть.', partOfSpeech: 'verb' }], synonyms: ['flimble'], antonyms: ['plindle'] }) });
   const { screen } = await renderApp({ path: `/words/${id}` });
   await expect.element(screen.getByText('A fixture.', { exact: true })).toBeVisible();
   await expect.element(screen.getByText('Зорбл.', { exact: true })).toBeVisible();
-  await expect.element(screen.getByText('Имя.', { exact: true })).toBeVisible();
+  await expect.element(screen.getByText('Называть.', { exact: true })).toBeVisible();
+  await expect.element(screen.getByRole('region', { name: 'Значение 2' }).getByText('verb', { exact: true })).toBeVisible();
   await expect.element(screen.getByText('noun', { exact: true })).toBeVisible();
   await expect.element(screen.getByText('/z/', { exact: true })).toBeVisible();
   await expect.element(screen.getByText('flimble', { exact: true })).toBeVisible();

@@ -49,12 +49,13 @@ const (
 	staggerSteps = 2
 )
 
-// Sense — значение карточки; поля — как WordSense договора.
+// Sense — значение карточки; поля — как WordSense договора. PartOfSpeech пустая — как у слова.
 type Sense struct {
 	Definition         string `json:"definition"`
 	Translation        string `json:"translation"`
 	Example            string `json:"example,omitempty"`
 	ExampleTranslation string `json:"exampleTranslation,omitempty"`
+	PartOfSpeech       string `json:"partOfSpeech,omitempty"`
 }
 
 // Card — слово занятия: снимок карточки на момент старта, чтобы начатое занятие не менялось от правки словаря.
@@ -223,14 +224,15 @@ func (b *builder) step(kind Kind, w Card) (Step, bool) {
 	case ChooseTranslation:
 		mine := translationSet(w)
 		return b.choice(w, kind, 0, w.Lemma, "", w.Senses[0].Translation, func(c Card) string { return c.Senses[0].Translation },
-			func(c Card) bool { return overlaps(mine, translationSet(c)) })
+			func(c Card) bool { return overlaps(mine, translationSet(c)) }, firstSenseIs(partOfSpeech(w, 0)))
 	case ChooseDefinition:
-		return b.choice(w, kind, 0, w.Lemma, "", w.Senses[0].Definition, func(c Card) string { return c.Senses[0].Definition }, nil)
+		return b.choice(w, kind, 0, w.Lemma, "", w.Senses[0].Definition, func(c Card) string { return c.Senses[0].Definition }, nil,
+			firstSenseIs(partOfSpeech(w, 0)))
 	case FillSentence:
 		for i, s := range w.Senses {
 			if gap, ok := gapSentence(s.Example, w.Lemma); ok {
 				return b.choice(w, kind, i, "", gap, w.Lemma, func(c Card) string { return c.Lemma },
-					func(c Card) bool { return synonymous(w, c, w.Lemma) })
+					func(c Card) bool { return synonymous(w, c, w.Lemma) }, someSenseIs(partOfSpeech(w, i)))
 			}
 		}
 		return Step{}, false
@@ -240,7 +242,7 @@ func (b *builder) step(kind Kind, w Card) (Step, bool) {
 		}
 		answer := w.Synonyms[b.rnd.IntN(len(w.Synonyms))]
 		return b.choice(w, kind, 0, w.Lemma, "", answer, func(c Card) string { return c.Lemma },
-			func(c Card) bool { return synonymous(w, c, answer) })
+			func(c Card) bool { return synonymous(w, c, answer) }, someSenseIs(partOfSpeech(w, 0)))
 	case TranslateToRu:
 		// Перевод из одних знаков («,») вариантов не даёт: принимать нечего, шаг не выдаётся.
 		accepted := translationList(w)
@@ -254,12 +256,11 @@ func (b *builder) step(kind Kind, w Card) (Step, bool) {
 	return Step{}, false
 }
 
-// choice — шаг с четырьмя вариантами: верный и три лишних из других слов, сначала той же части речи.
+// choice — шаг с четырьмя вариантами: верный и три лишних из других слов, сначала той же части речи (same).
 // conflict отсекает слово, которое тоже было бы верным ответом (синоним, общий перевод).
-func (b *builder) choice(w Card, kind Kind, sense int, prompt, gap, answer string, value func(Card) string, conflict func(Card) bool) (Step, bool) {
+func (b *builder) choice(w Card, kind Kind, sense int, prompt, gap, answer string, value func(Card) string, conflict, same func(Card) bool) (Step, bool) {
 	options := []string{answer}
 	seen := []string{Normalize(answer)}
-	same := func(c Card) bool { return Normalize(c.PartOfSpeech) == Normalize(w.PartOfSpeech) }
 	order := slices.Clone(b.candidates)
 	b.rnd.Shuffle(len(order), func(i, j int) { order[i], order[j] = order[j], order[i] })
 	// Устойчивая сортировка после перемешивания: та же часть речи — первой, внутри — случайно.
@@ -292,6 +293,35 @@ func (b *builder) choice(w Card, kind Kind, sense int, prompt, gap, answer strin
 	b.rnd.Shuffle(len(options), func(i, j int) { options[i], options[j] = options[j], options[i] })
 	s := Step{WordID: w.ID, Kind: kind, Sense: new(sense), Prompt: prompt, GapSentence: gap, Options: options, AnswerIndex: new(slices.Index(options, answer))}
 	return s, true
+}
+
+// partOfSpeech — часть речи значения i: своя у значения, иначе общая у слова (решение Даши 07.12.2026: часть
+// речи — у значения; precipitate — глагол, второе значение — прилагательное).
+func partOfSpeech(w Card, i int) string {
+	if p := w.Senses[i].PartOfSpeech; p != "" {
+		return p
+	}
+	return w.PartOfSpeech
+}
+
+// firstSenseIs — годится ли слово лишним переводом или определением: варианты берутся из его первого значения,
+// и часть речи нужна именно у него.
+func firstSenseIs(pos string) func(Card) bool {
+	return func(c Card) bool { return Normalize(partOfSpeech(c, 0)) == Normalize(pos) }
+}
+
+// someSenseIs — годится ли слово лишним вариантом-словом (пропуск, синоним): слово встаёт в предложение, если
+// так употребляется хотя бы одно его значение.
+func someSenseIs(pos string) func(Card) bool {
+	want := Normalize(pos)
+	return func(c Card) bool {
+		for i := range c.Senses {
+			if Normalize(partOfSpeech(c, i)) == want {
+				return true
+			}
+		}
+		return false
+	}
 }
 
 func (b *builder) letters(w Card) (Step, bool) {

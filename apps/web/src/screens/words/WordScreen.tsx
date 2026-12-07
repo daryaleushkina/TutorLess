@@ -35,6 +35,9 @@ export function WordScreen() {
               {(word.partOfSpeech || word.ipa) && <p className={styles.wordsMeta} lang="en">{word.partOfSpeech && <span>{word.partOfSpeech}</span>}{word.ipa && <span className={styles.wordsIpa}>{word.ipa}</span>}</p>}
             </header>
             {word.senses.map((sense, index) => <section className={styles.wordsSense} key={index} aria-label={`${t.words.meaning} ${index + 1}`}>
+              {/* Часть речи — у значения (решение Даши 07.12.2026): видна, когда не та, что у слова (precipitate — глагол,
+                  второе значение — прилагательное). */}
+              {sense.partOfSpeech && sense.partOfSpeech !== word.partOfSpeech && <p className={styles.wordsSensePart} lang="en">{sense.partOfSpeech}</p>}
               <p className={styles.wordsTranslation} lang="ru">{sense.translation}</p>
               <p className={styles.wordsDefinition} lang="en">{sense.definition}</p>
               {(sense.example || sense.exampleTranslation) && <blockquote className={styles.wordsExample}>

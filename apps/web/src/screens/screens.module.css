@@ -54,6 +54,7 @@ li + li .wordsRow { border-top: var(--size-hairline) solid var(--color-line); }
 .wordsMeta { display: flex; flex-wrap: wrap; gap: var(--space-12); color: var(--color-text-2); font: var(--font-word-meta); letter-spacing: var(--tracking-word-meta); margin-top: var(--space-10); }
 .wordsIpa { font: var(--font-ipa); letter-spacing: var(--tracking-ipa); color: var(--color-text-3); }
 .wordsSense { display: flex; flex-direction: column; gap: var(--space-6); }
+.wordsSensePart { color: var(--color-text-2); font: var(--font-word-meta); letter-spacing: var(--tracking-word-meta); }
 .wordsTranslation { color: var(--color-text-2); font: var(--font-body); font-weight: var(--font-weight-semibold); }
 .wordsDefinition { font: var(--font-sense-en); letter-spacing: var(--tracking-sense-en); }
 .wordsExample { margin: var(--space-8) 0 0; padding: var(--space-14) var(--space-16); border-radius: var(--radius-m); background: var(--color-surface); box-shadow: inset 0 0 0 var(--size-hairline) var(--color-line); display: flex; flex-direction: column; gap: var(--space-4); font: var(--font-example); letter-spacing: var(--tracking-example); }

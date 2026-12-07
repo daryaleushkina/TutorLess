@@ -693,12 +693,15 @@ export const wordSenseExampleMax = 4096;
 
 export const wordSenseExampleTranslationMax = 4096;
 
+export const wordSensePartOfSpeechMax = 128;
+
 
 export const WordSense = zod.object({
   "definition": zod.string().min(1).max(wordSenseDefinitionMax),
   "translation": zod.string().min(1).max(wordSenseTranslationMax),
   "example": zod.string().min(1).max(wordSenseExampleMax).optional(),
-  "exampleTranslation": zod.string().min(1).max(wordSenseExampleTranslationMax).optional()
+  "exampleTranslation": zod.string().min(1).max(wordSenseExampleTranslationMax).optional(),
+  "partOfSpeech": zod.string().min(1).max(wordSensePartOfSpeechMax).optional().describe('Часть речи этого значения, когда она не та, что у слова (precipitate — глагол, второе значение — прилагательное «опрометчивый»). Нет поля — как у слова. Строка, а не enum: новая часть речи не должна ломать установленные приложения (#4); импорт карточек пишет noun, verb, adjective или adverb.')
 })
 
 export type WordSense = zod.input<typeof WordSense>;
@@ -719,6 +722,8 @@ export const wordSensesItemTranslationMax = 4096;
 export const wordSensesItemExampleMax = 4096;
 
 export const wordSensesItemExampleTranslationMax = 4096;
+
+export const wordSensesItemPartOfSpeechMax = 128;
 
 export const wordSensesMax = 100;
 
@@ -741,7 +746,8 @@ export const Word = zod.object({
   "definition": zod.string().min(1).max(wordSensesItemDefinitionMax),
   "translation": zod.string().min(1).max(wordSensesItemTranslationMax),
   "example": zod.string().min(1).max(wordSensesItemExampleMax).optional(),
-  "exampleTranslation": zod.string().min(1).max(wordSensesItemExampleTranslationMax).optional()
+  "exampleTranslation": zod.string().min(1).max(wordSensesItemExampleTranslationMax).optional(),
+  "partOfSpeech": zod.string().min(1).max(wordSensesItemPartOfSpeechMax).optional().describe('Часть речи этого значения, когда она не та, что у слова (precipitate — глагол, второе значение — прилагательное «опрометчивый»). Нет поля — как у слова. Строка, а не enum: новая часть речи не должна ломать установленные приложения (#4); импорт карточек пишет noun, verb, adjective или adverb.')
 })).max(wordSensesMax),
   "synonyms": zod.array(zod.string().min(1).max(wordSynonymsItemMax)).max(wordSynonymsMax),
   "antonyms": zod.array(zod.string().min(1).max(wordAntonymsItemMax)).max(wordAntonymsMax),
@@ -790,6 +796,8 @@ export const wordCardSensesItemExampleMax = 4096;
 
 export const wordCardSensesItemExampleTranslationMax = 4096;
 
+export const wordCardSensesItemPartOfSpeechMax = 128;
+
 export const wordCardSensesMax = 100;
 
 export const wordCardSynonymsItemMax = 128;
@@ -811,7 +819,8 @@ export const WordCard = zod.object({
   "definition": zod.string().min(1).max(wordCardSensesItemDefinitionMax),
   "translation": zod.string().min(1).max(wordCardSensesItemTranslationMax),
   "example": zod.string().min(1).max(wordCardSensesItemExampleMax).optional(),
-  "exampleTranslation": zod.string().min(1).max(wordCardSensesItemExampleTranslationMax).optional()
+  "exampleTranslation": zod.string().min(1).max(wordCardSensesItemExampleTranslationMax).optional(),
+  "partOfSpeech": zod.string().min(1).max(wordCardSensesItemPartOfSpeechMax).optional().describe('Часть речи этого значения, когда она не та, что у слова (precipitate — глагол, второе значение — прилагательное «опрометчивый»). Нет поля — как у слова. Строка, а не enum: новая часть речи не должна ломать установленные приложения (#4); импорт карточек пишет noun, verb, adjective или adverb.')
 })).min(1).max(wordCardSensesMax),
   "synonyms": zod.array(zod.string().min(1).max(wordCardSynonymsItemMax)).max(wordCardSynonymsMax),
   "antonyms": zod.array(zod.string().min(1).max(wordCardAntonymsItemMax)).max(wordCardAntonymsMax),
@@ -924,6 +933,8 @@ export const wordSessionWordsItemSensesItemExampleMax = 4096;
 
 export const wordSessionWordsItemSensesItemExampleTranslationMax = 4096;
 
+export const wordSessionWordsItemSensesItemPartOfSpeechMax = 128;
+
 export const wordSessionWordsItemSensesMax = 100;
 
 export const wordSessionWordsItemSynonymsItemMax = 128;
@@ -1001,7 +1012,8 @@ export const WordSession = zod.object({
   "definition": zod.string().min(1).max(wordSessionWordsItemSensesItemDefinitionMax),
   "translation": zod.string().min(1).max(wordSessionWordsItemSensesItemTranslationMax),
   "example": zod.string().min(1).max(wordSessionWordsItemSensesItemExampleMax).optional(),
-  "exampleTranslation": zod.string().min(1).max(wordSessionWordsItemSensesItemExampleTranslationMax).optional()
+  "exampleTranslation": zod.string().min(1).max(wordSessionWordsItemSensesItemExampleTranslationMax).optional(),
+  "partOfSpeech": zod.string().min(1).max(wordSessionWordsItemSensesItemPartOfSpeechMax).optional().describe('Часть речи этого значения, когда она не та, что у слова (precipitate — глагол, второе значение — прилагательное «опрометчивый»). Нет поля — как у слова. Строка, а не enum: новая часть речи не должна ломать установленные приложения (#4); импорт карточек пишет noun, verb, adjective или adverb.')
 })).min(1).max(wordSessionWordsItemSensesMax),
   "synonyms": zod.array(zod.string().min(1).max(wordSessionWordsItemSynonymsItemMax)).max(wordSessionWordsItemSynonymsMax),
   "antonyms": zod.array(zod.string().min(1).max(wordSessionWordsItemAntonymsItemMax)).max(wordSessionWordsItemAntonymsMax),

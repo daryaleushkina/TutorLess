@@ -11900,13 +11900,20 @@ func (s *WordSense) encodeFields(e *jx.Encoder) {
 			s.ExampleTranslation.Encode(e)
 		}
 	}
+	{
+		if s.PartOfSpeech.Set {
+			e.FieldStart("partOfSpeech")
+			s.PartOfSpeech.Encode(e)
+		}
+	}
 }
 
-var jsonFieldsNameOfWordSense = [4]string{
+var jsonFieldsNameOfWordSense = [5]string{
 	0: "definition",
 	1: "translation",
 	2: "example",
 	3: "exampleTranslation",
+	4: "partOfSpeech",
 }
 
 // Decode decodes WordSense from json.
@@ -11961,6 +11968,16 @@ func (s *WordSense) Decode(d *jx.Decoder) error {
 				return nil
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"exampleTranslation\"")
+			}
+		case "partOfSpeech":
+			if err := func() error {
+				s.PartOfSpeech.Reset()
+				if err := s.PartOfSpeech.Decode(d); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"partOfSpeech\"")
 			}
 		default:
 			return errors.Errorf("unexpected field %q", k)

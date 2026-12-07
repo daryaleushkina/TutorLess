@@ -394,6 +394,7 @@ func cardOf(r wordRow) (wordlearn.Card, error) {
 	for _, s := range senses {
 		c.Senses = append(c.Senses, wordlearn.Sense{
 			Definition: s.Definition, Translation: s.Translation, Example: s.Example.Or(""), ExampleTranslation: s.ExampleTranslation.Or(""),
+			PartOfSpeech: s.PartOfSpeech.Or(""),
 		})
 	}
 	return c, nil
@@ -480,6 +481,7 @@ func apiWordCard(c wordlearn.Card) api.WordCard {
 		if s.ExampleTranslation != "" {
 			sense.ExampleTranslation = api.NewOptString(s.ExampleTranslation)
 		}
+		sense.PartOfSpeech = optString(s.PartOfSpeech)
 		senses = append(senses, sense)
 	}
 	out := api.WordCard{

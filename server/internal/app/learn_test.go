@@ -660,3 +660,39 @@ func TestLearnWordsStorageFailure(t *testing.T) {
 	e.exec(t, `UPDATE words SET senses = '[{"definition":""}]' WHERE lemma = 'zeal'`)
 	wantError(t, e.do(t, call{method: "POST", path: "/api/words/sessions", bearer: token, body: map[string]any{"exam": "gre"}}), http.StatusInternalServerError, "internal")
 }
+
+// Часть речи у значения (решение Даши 07.12.2026) доходит до карточки занятия и карточки словаря; у значения без
+// своей части речи поля нет — клиент берёт часть речи слова.
+func TestLearnWordsSensePartOfSpeech(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	e.seedWords(t)
+	token, _ := e.devSignIn(t, "pos-reader", "")
+	e.exec(t, `UPDATE words SET senses = senses || '[{"definition":"to say very little","translation":"молчать","partOfSpeech":"verb"}]'::jsonb
+		WHERE exam_id = 'gre' AND lemma = 'laconic'`)
+	check := func(where string, senses []map[string]any) {
+		t.Helper()
+		if len(senses) != 2 || senses[1]["partOfSpeech"] != "verb" {
+			t.Fatalf("%s: senses %v", where, senses)
+		}
+		if _, ok := senses[0]["partOfSpeech"]; ok {
+			t.Fatalf("%s: first meaning got its own part of speech: %v", where, senses[0])
+		}
+	}
+	session := e.startWords(t, token)
+	found := false
+	for _, w := range objects(t, session["words"]) {
+		if w["lemma"] == "laconic" {
+			check("session", objects(t, w["senses"]))
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("laconic (rank 1) is not in the first session: %v", lemmas(t, session))
+	}
+	card := e.do(t, call{method: "GET", path: "/api/words/" + e.wordID(t, "laconic") + "?exam=gre", bearer: token})
+	if card.status != http.StatusOK {
+		t.Fatalf("card: %d %s", card.status, card.raw)
+	}
+	check("card", objects(t, card.body["senses"]))
+}

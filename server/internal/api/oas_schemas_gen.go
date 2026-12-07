@@ -5590,6 +5590,13 @@ type WordSense struct {
 	Translation        string    `json:"translation"`
 	Example            OptString `json:"example"`
 	ExampleTranslation OptString `json:"exampleTranslation"`
+	// Часть речи этого значения, когда она не та, что у слова
+	// (precipitate — глагол, второе значение — прилагательное
+	// «опрометчивый»). Нет поля — как у слова. Строка, а не enum:
+	// новая часть речи не должна ломать установленные
+	// приложения (#4); импорт карточек пишет noun, verb, adjective или
+	// adverb.
+	PartOfSpeech OptString `json:"partOfSpeech"`
 }
 
 // GetDefinition returns the value of Definition.
@@ -5612,6 +5619,11 @@ func (s *WordSense) GetExampleTranslation() OptString {
 	return s.ExampleTranslation
 }
 
+// GetPartOfSpeech returns the value of PartOfSpeech.
+func (s *WordSense) GetPartOfSpeech() OptString {
+	return s.PartOfSpeech
+}
+
 // SetDefinition sets the value of Definition.
 func (s *WordSense) SetDefinition(val string) {
 	s.Definition = val
@@ -5630,6 +5642,11 @@ func (s *WordSense) SetExample(val OptString) {
 // SetExampleTranslation sets the value of ExampleTranslation.
 func (s *WordSense) SetExampleTranslation(val OptString) {
 	s.ExampleTranslation = val
+}
+
+// SetPartOfSpeech sets the value of PartOfSpeech.
+func (s *WordSense) SetPartOfSpeech(val OptString) {
+	s.PartOfSpeech = val
 }
 
 // Занятие целиком: карточки слов на момент старта
