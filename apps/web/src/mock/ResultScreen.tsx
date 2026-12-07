@@ -22,7 +22,7 @@ import { SessionFooter } from '../training/SessionFooter';
 import { SessionHeader } from '../training/SessionHeader';
 import training from '../training/Training.module.css';
 import { useOnline } from '../useOnline';
-import { MOCKS_KEY, useStoredMock } from './hooks';
+import { MOCKS_KEY, useMockRefresh, useStoredMock } from './hooks';
 import type { StoredMock } from './model';
 import { ExamHead } from './parts';
 import { examQuestion, givenAnswer, hasPending, measureOf, mistakes, PART_NAMES } from './rules';
@@ -35,6 +35,8 @@ function useAttemptState(attemptId: string, close: () => void) {
   const { t } = useI18n();
   const { shell } = useShell();
   const stored = useStoredMock(attemptId);
+  // Попытку могли закончить на сервере (таймер) или на другом устройстве: без сверки у копии нет разбора ошибок.
+  useMockRefresh(attemptId);
   useBackButton(shell === 'telegram' ? close : null);
   const state: ReactNode = stored.storage === 'unavailable' ? <StatusScreen title={t.mock.storageTitle} text={t.mock.storageText} />
     : stored.isPending ? <p role="status" className={styles.lead}>{t.mock.resultLoading}</p>

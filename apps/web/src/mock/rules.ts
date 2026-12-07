@@ -62,4 +62,6 @@ export function mistakes(attempt: MockAttempt): { part: MockPartName; position: 
 }
 
 /** Слова — как у счётчика сервера: буквы и цифры, апостроф и дефис внутри слова. */
-export const countWords = (text: string) => text.split(/[^\p{L}\p{Nd}'’-]+/u).filter(Boolean).length;
+/** Слова как у сервера (countWords в mocks.go): буквы и цифры; дефис и апостроф — только внутри слова. */
+export const countWords = (text: string) => text.split(/[^\p{L}\p{Nd}'’-]+/u)
+  .map((token) => token.replace(/^['’-]+|['’-]+$/gu, '')).filter(Boolean).length;

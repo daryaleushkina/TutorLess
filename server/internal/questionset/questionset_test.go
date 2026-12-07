@@ -441,15 +441,15 @@ func TestApplyUsedInTrainings(t *testing.T) {
 	edited := parsed(t)
 	edited.Questions[1].Explanation.Solution.En += " Edited."
 	for _, status := range []string{"draft", "approved"} {
-		it.refused(edited, status, "question "+used.String()+" is already used in trainings: give the corrected version a new id")
+		it.refused(edited, status, "question "+used.String()+" is already shown to people (trainings or mock attempts): give the corrected version a new id")
 	}
 	passage := parsed(t)
 	passage.Passages[0].Paragraphs[0].Sentences[0].Text += " Edited."
 	figure := parsed(t)
 	figure.Figures[0].Series[0].Values[0]++
 	for _, status := range []string{"draft", "approved"} {
-		it.refused(passage, status, "passage fixture-library-hours changed, but question "+used.String()+" on it is already used in trainings")
-		it.refused(figure, status, "figure fixture-daily-orders changed, but question "+onFigure.String()+" on it is already used in trainings")
+		it.refused(passage, status, "passage fixture-library-hours changed, but question "+used.String()+" on it is already shown to people (trainings or mock attempts)")
+		it.refused(figure, status, "figure fixture-daily-orders changed, but question "+onFigure.String()+" on it is already shown to people (trainings or mock attempts)")
 	}
 	// Точный повтор — не ошибка.
 	it.apply(parsed(t), "draft", 0)
@@ -469,7 +469,7 @@ func TestApplyUsedInTrainings(t *testing.T) {
 		t.Fatalf("after the new version: %s", got)
 	}
 	// Снятое, но выданное задание держит свой текст: прошлые тренировки показывают его.
-	it.refused(passage, "approved", "passage fixture-library-hours changed, but question "+used.String()+" on it is already used in trainings")
+	it.refused(passage, "approved", "passage fixture-library-hours changed, but question "+used.String()+" on it is already shown to people (trainings or mock attempts)")
 }
 
 // У ввода числа ключ — numericAnswer, поле answer в файле можно не писать: в базе это пустой массив.
@@ -610,7 +610,7 @@ func TestApplyWaitsForTrainingStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = <-done
-	if err == nil || !strings.Contains(err.Error(), "question "+ids[0].String()+" is already used in trainings") {
+	if err == nil || !strings.Contains(err.Error(), "question "+ids[0].String()+" is already shown to people") {
 		t.Fatalf("import after the training committed: %v", err)
 	}
 	if snapshot(t, it.pool) != before {

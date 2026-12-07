@@ -73,14 +73,18 @@ test('вопрос Quant: «Назад» закрывает калькулято
 
 test('между частями, итог и разбор: «Назад» — к родителю', async () => {
   const between = mockAttempt({ parts: [finishedPart('essay'), pendingPart('verbal1')] });
+  // Сервер отдаёт попытку в том состоянии, в каком она сейчас: итог сверяет свою копию с ним.
+  let current = between;
   const { screen, router } = await boot(`/exam/mock/${ATTEMPT_ID}`, storedMock(between, Date.now()),
-    { ...mockServer(between).handlers, [`GET /api/mocks/attempts/${ATTEMPT_ID}/result`]: () => json(mockResult()) });
+    { ...mockServer(between).handlers, [`GET /api/mocks/attempts/${ATTEMPT_ID}`]: () => json(current),
+      [`GET /api/mocks/attempts/${ATTEMPT_ID}/result`]: () => json(mockResult()) });
   await screen.getByRole('button', { name: 'End test' }).click();
   back();
   await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument();
   back();
   await expect.poll(() => router.state.location.pathname).toBe('/exam');
   const finished = mockAttempt({ finishedAt: new Date().toISOString(), scope: 'verbal', parts: [finishedPart('verbal1'), finishedPart('verbal2')] });
+  current = finished;
   await mockRepository.store.upsert((await mockRepository.store.currentOwner())!, ATTEMPT_ID, () => storedMock(finished, Date.now()));
   await router.navigate({ href: `/exam/mock/${ATTEMPT_ID}/review/verbal1/1` });
   await expect.element(screen.getByText('Verbal 1 · Вопрос 2')).toBeVisible();

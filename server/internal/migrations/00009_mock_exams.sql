@@ -78,6 +78,18 @@ CREATE TABLE score_percentiles (
   PRIMARY KEY (edition, measure, score)
 );
 
+-- Раскладка формы, запомненная попыткой при создании: повторный импорт формы (исправили задание, переставили
+-- вопросы) не меняет вторую секцию уже начатых попыток и не ломает её старт.
+CREATE TABLE mock_attempt_items (
+  attempt_id  uuid     NOT NULL,
+  measure     text     NOT NULL CHECK (measure IN ('verbal', 'quant')),
+  stage       text     NOT NULL CHECK (stage IN ('s1', 'easy', 'medium', 'hard')),
+  position    smallint NOT NULL CHECK (position BETWEEN 0 AND 14),
+  question_id uuid     NOT NULL REFERENCES questions (id),
+  PRIMARY KEY (attempt_id, measure, stage, position),
+  UNIQUE (attempt_id, question_id)
+);
+
 -- Попытка пробника. scope: full — все пять частей; essay, verbal, quant — одна часть или одна мера целиком.
 -- Повтор формы («вопросы уже знакомы») считается по мерам из прежних попыток, а не хранится: человек мог пройти
 -- раньше только Verbal этой формы, и тогда Quant для него новый.
@@ -107,6 +119,8 @@ CREATE TABLE mock_attempts (
 CREATE INDEX mock_attempts_user_idx ON mock_attempts (user_id, started_at DESC);
 -- Одна незаконченная попытка на человека: вкладка «Экзамен» предлагает продолжить именно её.
 CREATE UNIQUE INDEX mock_attempts_open_idx ON mock_attempts (user_id) WHERE finished_at IS NULL;
+
+ALTER TABLE mock_attempt_items ADD FOREIGN KEY (attempt_id) REFERENCES mock_attempts (id) ON DELETE CASCADE;
 
 -- Часть попытки. Таймер — по серверу: deadline = started_at + лимит; часы устройства не продлевают время.
 -- stage второй секции меры — NULL, пока не закрыта первая (маршрут по числу верных, docs/SCORING.md, §1).
@@ -386,6 +400,7 @@ END $$;
 DROP TABLE mock_essays;
 DROP TABLE mock_answers;
 DROP TABLE mock_parts;
+DROP TABLE mock_attempt_items;
 DROP TABLE mock_attempts;
 DROP TABLE score_percentiles;
 DROP TABLE score_percentile_editions;

@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { ApiError, type MockAttempt } from '@greprep/api-client';
 import { deleteDB, openDB } from 'idb';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -137,6 +138,24 @@ describe('попытка', () => {
     m.api.get.mockRejectedValueOnce(fail(502));
     await expect(m.repo.load('00000000-0000-4000-8000-0000000000fe')).rejects.toMatchObject({ status: 502 });
     expect(m.report).toHaveBeenCalledWith(expect.objectContaining({ message: 'mock API failed: 502' }));
+  });
+  test('сверка с сервером — после очереди: ответ без сети уходит раньше чтения; не ушёл — чтения нет', async () => {
+    // Чтение после дедлайна закрывает часть на сервере: ответы из очереди должны успеть раньше.
+    const m = await seeded();
+    await m.repo.answer(ATTEMPT_ID, 'verbal1', answer(0));
+    m.api.answers.mockRejectedValueOnce(fail(0, 'network'));
+    expect((await m.repo.load(ATTEMPT_ID, true))?.unsent).toEqual(['verbal1/0']);
+    expect(m.api.get).not.toHaveBeenCalled();
+    await m.repo.load(ATTEMPT_ID, true);
+    expect(m.api.get).toHaveBeenCalledTimes(1);
+    expect(m.api.answers.mock.invocationCallOrder.at(-1)!).toBeLessThan(m.api.get.mock.invocationCallOrder[0]!);
+  });
+  test('эссе длиннее предела — отказ записи, но пробники на устройстве не выключаются', async () => {
+    const m = await seeded(mockAttempt({ parts: [activePart('essay')], scope: 'essay' }));
+    await expect(m.repo.essay(ATTEMPT_ID, 'x'.repeat(20_001))).rejects.toBeInstanceOf(z.ZodError);
+    expect(m.repo.storageStatus()).toBe('ready');
+    await m.repo.essay(ATTEMPT_ID, 'x'.repeat(20_000));
+    expect((await m.repo.get(ATTEMPT_ID))?.essay?.body).toHaveLength(20_000);
   });
   test('ответ, позиция, эссе и конец пишутся на устройство; после конца ответ не записывается', async () => {
     const m = await seeded();

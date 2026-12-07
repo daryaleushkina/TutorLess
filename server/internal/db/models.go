@@ -94,6 +94,14 @@ type MockAttempt struct {
 	QuantHigh         *int
 }
 
+type MockAttemptItem struct {
+	AttemptID  uuid.UUID
+	Measure    string
+	Stage      string
+	Position   int
+	QuestionID uuid.UUID
+}
+
 type MockEssay struct {
 	AttemptID uuid.UUID
 	Body      string

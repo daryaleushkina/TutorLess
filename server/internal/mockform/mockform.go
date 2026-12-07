@@ -181,7 +181,8 @@ func Validate(f Form) error {
 }
 
 // Apply записывает задания формы (место — пробник) и раскладку одной транзакцией. Статус — как у пакета: draft в
-// бою до проверки, approved после неё; статус формы только повышается.
+// бою до проверки, approved после неё; статус формы только повышается. Уже созданные попытки новую раскладку не
+// видят: у каждой своя копия (mock_attempt_items).
 func Apply(ctx context.Context, pool *pgxpool.Pool, f Form, status string) (questionset.Result, error) {
 	if err := Validate(f); err != nil {
 		return questionset.Result{}, err

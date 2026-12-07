@@ -1,6 +1,9 @@
 import { schemas, type MockPartName } from '@greprep/api-client';
 import { z } from 'zod';
 
+/** Предел текста эссе — как у сервера (MockEssay.body, 20 000 знаков): длиннее поле не принимает. */
+export const ESSAY_MAX_LENGTH = 20_000;
+
 /** Ключ ответа в хранилище: часть и позиция — у каждой секции своя нумерация с нуля. */
 export const answerKey = (part: MockPartName, position: number) => `${part}/${position}`;
 const keyPattern = /^(essay|verbal1|verbal2|quant1|quant2)\/(0|[1-9]\d?)$/;
@@ -19,7 +22,7 @@ export const storedMockSchema = z.object({
   elapsed: z.record(z.string().regex(keyPattern), z.number().int().nonnegative()),
   // Открытый вопрос каждой секции: при возврате — тот же вопрос (решение Даши 07.12.2026).
   positions: z.partialRecord(schemas.MockPartName, z.number().int().nonnegative()),
-  essay: z.object({ body: z.string().max(20_000), savedAt: z.iso.datetime({ offset: true }), unsent: z.boolean() }).optional(),
+  essay: z.object({ body: z.string().max(ESSAY_MAX_LENGTH), savedAt: z.iso.datetime({ offset: true }), unsent: z.boolean() }).optional(),
   // Конец части на устройстве: время вышло без сети или «End section» — уходит очередью после ответов части.
   finishes: z.partialRecord(schemas.MockPartName, z.object({ finishedAt: z.iso.datetime({ offset: true }), timedOut: z.boolean(), sent: z.boolean() })),
   openedAt: z.number().int().nonnegative(),

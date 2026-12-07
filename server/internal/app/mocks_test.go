@@ -433,3 +433,104 @@ func TestMockQuestionsStayOutOfTrainings(t *testing.T) {
 		t.Fatalf("moving a mock question into trainings: err = %v", err)
 	}
 }
+
+// Часть, время которой вышло, закрывается «по таймеру» и при досрочном конце, и при старте новой попытки:
+// пройденная по времени мера не теряет балл.
+func TestMockExpiredPartKeepsItsScore(t *testing.T) {
+	t.Parallel()
+	for _, how := range []string{"abandon", "new attempt"} {
+		t.Run(how, func(t *testing.T) {
+			e, clock, form := newMockEnv(t)
+			token, _ := e.devSignIn(t, "expired-"+strings.ReplaceAll(how, " ", "-"), "")
+			id := e.startMock(t, token, "quant")["id"].(string)
+			e.runSection(t, token, id, form, clock, "quant1", 6)
+			a := e.mockPart(t, token, id, "quant2", "start", nil)
+			e.answerSection(t, token, id, form, partOf(t, a, "quant2"), 10, clock.Now())
+			clock.advance(40 * time.Minute) // человек закрыл приложение, время Quant 2 вышло
+			if how == "abandon" {
+				e.mockCall(t, token, "POST", "/api/mocks/attempts/"+id+"/abandon", nil)
+			} else {
+				e.startMock(t, token, "verbal")
+			}
+			got := e.mockCall(t, token, "GET", "/api/mocks/attempts/"+id, nil).body
+			if q2 := partOf(t, got, "quant2"); q2["timedOut"] != true || q2["status"] != "finished" {
+				t.Fatalf("quant2 = %v", q2)
+			}
+			res := e.mockCall(t, token, "GET", "/api/mocks/attempts/"+id+"/result", nil)
+			m := res.body["measures"].([]any)[0].(map[string]any)
+			if m["withheld"] != nil || m["score"] == nil || m["correct"] != 16.0 {
+				t.Fatalf("result after %s: %s", how, res.raw)
+			}
+		})
+	}
+}
+
+// Повторный импорт формы не меняет вторую секцию начатой попытки: у попытки своя копия раскладки.
+func TestMockAttemptKeepsItsLayout(t *testing.T) {
+	t.Parallel()
+	e, clock, form := newMockEnv(t)
+	token, _ := e.devSignIn(t, "layout", "")
+	id := e.startMock(t, token, "verbal")["id"].(string)
+	e.runSection(t, token, id, form, clock, "verbal1", 12) // все верно — сложный вариант
+	// Форму исправили: первый вопрос первой секции переехал в сложный вариант, его место занял вопрос оттуда.
+	changed := form
+	changed.Layout.Verbal.S1 = slices.Clone(form.Layout.Verbal.S1)
+	changed.Layout.Verbal.Hard = slices.Clone(form.Layout.Verbal.Hard)
+	changed.Layout.Verbal.S1[0], changed.Layout.Verbal.Hard[0] = form.Layout.Verbal.Hard[0], form.Layout.Verbal.S1[0]
+	if _, err := mockform.Apply(context.Background(), e.pool, changed, "approved"); err != nil {
+		t.Fatal(err)
+	}
+	a := e.mockPart(t, token, id, "verbal2", "start", nil)
+	got := partItems(t, partOf(t, a, "verbal2"))
+	if len(got) != 15 || got[0]["question"].(map[string]any)["id"] != form.Layout.Verbal.Hard[0].String() {
+		t.Fatalf("verbal2 after a re-import starts with %v, want the layout of the attempt", got[0]["question"])
+	}
+	// Новая попытка берёт новую раскладку.
+	e.mockCall(t, token, "POST", "/api/mocks/attempts/"+id+"/abandon", nil)
+	next := e.startMock(t, token, "verbal")["id"].(string)
+	a = e.mockPart(t, token, next, "verbal1", "start", nil)
+	if first := partItems(t, partOf(t, a, "verbal1"))[0]["question"].(map[string]any)["id"]; first != form.Layout.Verbal.Hard[0].String() {
+		t.Fatalf("new attempt verbal1 starts with %v", first)
+	}
+}
+
+// Часы устройства не держат часть открытой: через две минуты после дедлайна ответы и эссе получают отказ, даже с
+// ранним answeredAt, а закрытие возвращает часть, закрытую по времени.
+func TestMockLateWritesAreRefused(t *testing.T) {
+	t.Parallel()
+	e, clock, form := newMockEnv(t)
+	token, _ := e.devSignIn(t, "late", "")
+	id := e.startMock(t, token, "full")["id"].(string)
+	start := clock.Now()
+	e.mockPart(t, token, id, "essay", "start", nil)
+	clock.advance(33 * time.Minute)
+	r := e.do(t, call{
+		method: "PUT", path: "/api/mocks/attempts/" + id + "/essay", bearer: token,
+		body: map[string]any{"body": "written after the time", "savedAt": start.Add(10 * time.Minute).Format(time.RFC3339Nano)},
+	})
+	wantError(t, r, http.StatusConflict, "mock_part_finished")
+	a := e.mockPart(t, token, id, "verbal1", "start", nil)
+	vstart := clock.Now()
+	its := partItems(t, partOf(t, a, "verbal1"))
+	clock.advance(21 * time.Minute)
+	back := keyAnswer(t, form, its[0]["question"].(map[string]any)["id"].(string), 0, true, vstart.Add(5*time.Minute))
+	wantError(t, e.mockCall(t, token, "POST", "/api/mocks/attempts/"+id+"/parts/verbal1/answers", map[string]any{"answers": []any{back}}), http.StatusConflict, "mock_part_finished")
+	a = e.mockPart(t, token, id, "verbal1", "finish", map[string]any{"finishedAt": vstart.Add(5 * time.Minute).Format(time.RFC3339Nano), "timedOut": false})
+	if v1 := partOf(t, a, "verbal1"); v1["timedOut"] != true || !sameTime(t, v1["finishedAt"], vstart.Add(18*time.Minute)) {
+		t.Fatalf("late finish = %v", v1)
+	}
+}
+
+// Возможности клиента проверяются по мерам охвата: без графиков можно пройти Verbal и эссе, но не Quant.
+func TestMockNeedsFollowTheScope(t *testing.T) {
+	t.Parallel()
+	e, _, _ := newMockEnv(t)
+	token, _ := e.devSignIn(t, "no-figures", "")
+	noFigures := map[string]string{"X-Training-Capabilities": "text_completion,sentence_equivalence,quantitative_comparison,multiple_choice,multiple_choice_multi,numeric_entry,select_in_passage,passage"}
+	for scope, want := range map[string]int{"verbal": http.StatusCreated, "essay": http.StatusCreated, "quant": http.StatusConflict} {
+		r := e.do(t, call{method: "POST", path: "/api/mocks/attempts", bearer: token, header: noFigures, body: map[string]any{"formId": "dev-practice-1", "scope": scope}})
+		if r.status != want {
+			t.Fatalf("scope %s without figures: %d %s", scope, r.status, r.raw)
+		}
+	}
+}

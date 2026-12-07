@@ -69,7 +69,7 @@ describe('задание пробника в виде задания трени�
 });
 
 describe('счётчик слов совпадает с сервером', () => {
-  it.each([['', 0], ['  ', 0], ['One two', 2], ['It’s well-known: 42 cities!', 4], ['don\'t — stop', 2], ['Улицы и площади', 3], ['a\nb\tc', 3]])('%j', (text, words) => {
+  it.each([['', 0], ['  ', 0], ['One two', 2], ['It’s well-known: 42 cities!', 4], ['don\'t — stop', 2], ['Улицы и площади', 3], ['a\nb\tc', 3], ['I think - no, I know', 5], ['\'quoted\' word', 2], ['- ’ \'', 0]])('%j', (text, words) => {
     expect(countWords(text)).toBe(words);
   });
 });
@@ -78,10 +78,12 @@ describe('ответ сервера поверх копии устройства
   const at = Date.now();
   it('неотправленное остаётся, остальное — как у сервера; известный серверу конец не отправляется', () => {
     const server = mockAttempt({ parts: [activePart('verbal1', { items: items('verbal1', 12, (position) => position === 1 ? { answer: answer(1, { optionIds: ['C'] }) } : {}) })] });
-    const local = { ...storedMock(server, at), answers: { [answerKey('verbal1', 0)]: answer(0, { optionIds: ['B'] }), [answerKey('verbal1', 2)]: answer(2) }, unsent: [answerKey('verbal1', 0)],
+    // Один объект и в копии, и в ожидании: answer() ставит текущее время, и новая миллисекунда ломала бы сравнение.
+    const unsent = answer(0, { optionIds: ['B'] });
+    const local = { ...storedMock(server, at), answers: { [answerKey('verbal1', 0)]: unsent, [answerKey('verbal1', 2)]: answer(2) }, unsent: [answerKey('verbal1', 0)],
       finishes: { verbal1: { finishedAt: new Date().toISOString(), timedOut: true, sent: false } } };
     const merged = absorb(local, server, at + 5);
-    expect(merged.answers).toEqual({ 'verbal1/0': answer(0, { optionIds: ['B'] }), 'verbal1/1': expect.objectContaining({ optionIds: ['C'] }) });
+    expect(merged.answers).toEqual({ 'verbal1/0': unsent, 'verbal1/1': expect.objectContaining({ optionIds: ['C'] }) });
     expect(merged.unsent).toEqual(['verbal1/0']);
     expect(merged.finishes.verbal1?.sent).toBe(false);
     const closed = absorb(local, mockAttempt({ parts: [finishedPart('verbal1')] }), at);

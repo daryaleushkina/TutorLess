@@ -199,7 +199,14 @@ func (s *Service) StartMockAttempt(ctx context.Context, req *api.MockStart, para
 		if err != nil {
 			return fmt.Errorf("get mock form: %w", err)
 		}
-		needs, err := q.MockFormNeeds(tctx, form.ID)
+		// Проверяются только меры охвата: клиент без графиков может пройти Verbal или эссе.
+		measures := []string{}
+		for _, part := range parts {
+			if m, ok := mock.MeasureOf(part); ok && !slices.Contains(measures, string(m)) {
+				measures = append(measures, string(m))
+			}
+		}
+		needs, err := q.MockFormNeeds(tctx, db.MockFormNeedsParams{FormID: form.ID, Measures: measures})
 		if err != nil {
 			return fmt.Errorf("mock form needs: %w", err)
 		}
@@ -234,9 +241,13 @@ func (s *Service) StartMockAttempt(ctx context.Context, req *api.MockStart, para
 				out, err = mockAttemptView(a, now)
 				return err
 			}
-			// У человека одна незаконченная попытка: новая бросает прежнюю (экран X1 спрашивает перед этим).
+			// У человека одна незаконченная попытка: новая бросает прежнюю (экран X1 спрашивает перед этим). Часть,
+			// время которой уже вышло, сначала закрывается «по таймеру»: пройденная по времени мера сохраняет балл.
 			a, err := lockMockAttempt(tctx, q, open.ID, p.user.ID)
 			if err != nil {
+				return err
+			}
+			if a, err = s.closeExpiredParts(tctx, q, a, now, 0); err != nil {
 				return err
 			}
 			if err := s.finishMockAttempt(tctx, q, a, now, true); err != nil {
@@ -249,6 +260,9 @@ func (s *Service) StartMockAttempt(ctx context.Context, req *api.MockStart, para
 		}
 		if err != nil {
 			return fmt.Errorf("create mock attempt: %w", err)
+		}
+		if _, err := q.SnapshotMockForm(tctx, db.SnapshotMockFormParams{AttemptID: row.ID, FormID: form.ID}); err != nil {
+			return fmt.Errorf("snapshot mock form: %w", err)
 		}
 		for i, part := range parts {
 			var stage *string
@@ -316,7 +330,7 @@ func (s *Service) StartMockPart(ctx context.Context, params api.StartMockPartPar
 				return a, fmt.Errorf("mock part %s has no stage before start", part)
 			}
 			n, err := q.CreateMockAnswers(ctx, db.CreateMockAnswersParams{
-				AttemptID: a.row.ID, Part: target.Part, FormID: a.row.FormID, Measure: string(measure), Stage: *target.Stage,
+				AttemptID: a.row.ID, Part: target.Part, Measure: string(measure), Stage: *target.Stage,
 			})
 			if err != nil {
 				return a, fmt.Errorf("create mock answers: %w", err)
@@ -333,6 +347,11 @@ func (s *Service) StartMockPart(ctx context.Context, params api.StartMockPartPar
 func (s *Service) SubmitMockAnswers(ctx context.Context, req *api.MockAnswerBatch, params api.SubmitMockAnswersParams) error {
 	part := mock.Part(params.Part)
 	_, err := s.withMockAttempt(ctx, params.AttemptId, params.XTrainingCapabilities, func(ctx context.Context, q *db.Queries, a mockAttempt, now time.Time) (mockAttempt, error) {
+		// Часы устройства не держат часть открытой: через две минуты после дедлайна она закрыта и для ответов.
+		a, err := s.closeExpiredParts(ctx, q, a, now, mockCloseGrace)
+		if err != nil {
+			return a, err
+		}
 		target, err := activeMockPart(a, part)
 		if err != nil {
 			return a, err
@@ -389,6 +408,10 @@ func (s *Service) SubmitMockAnswers(ctx context.Context, req *api.MockAnswerBatc
 // SaveMockEssay — автосохранение текста эссе; остаётся самый поздний по savedAt.
 func (s *Service) SaveMockEssay(ctx context.Context, req *api.MockEssay, params api.SaveMockEssayParams) error {
 	_, err := s.withMockAttempt(ctx, params.AttemptId, api.OptString{}, func(ctx context.Context, q *db.Queries, a mockAttempt, now time.Time) (mockAttempt, error) {
+		a, err := s.closeExpiredParts(ctx, q, a, now, mockCloseGrace)
+		if err != nil {
+			return a, err
+		}
 		target, err := activeMockPart(a, mock.Essay)
 		if err != nil {
 			return a, err
@@ -412,12 +435,16 @@ func (s *Service) SaveMockEssay(ctx context.Context, req *api.MockEssay, params 
 func (s *Service) FinishMockPart(ctx context.Context, req *api.MockPartFinish, params api.FinishMockPartParams) (*api.MockAttempt, error) {
 	part := mock.Part(params.Part)
 	return s.withMockAttempt(ctx, params.AttemptId, params.XTrainingCapabilities, func(ctx context.Context, q *db.Queries, a mockAttempt, now time.Time) (mockAttempt, error) {
+		a, err := s.closeExpiredParts(ctx, q, a, now, mockCloseGrace)
+		if err != nil {
+			return a, err
+		}
 		target, ok := a.part(part)
 		switch {
 		case !ok || target.StartedAt == nil:
 			return a, mockPartOrder()
 		case target.FinishedAt != nil:
-			return a, nil // повтор — та же попытка
+			return a, nil // повтор или часть уже закрыта по времени — та же попытка
 		case a.row.FinishedAt != nil:
 			return a, mockFinished()
 		}
@@ -434,8 +461,9 @@ func (s *Service) FinishMockPart(ctx context.Context, req *api.MockPartFinish, p
 // остаётся без балла, а пройденное до этого засчитывается.
 func (s *Service) AbandonMockAttempt(ctx context.Context, params api.AbandonMockAttemptParams) (*api.MockAttempt, error) {
 	return s.withMockAttempt(ctx, params.AttemptId, params.XTrainingCapabilities, func(ctx context.Context, q *db.Queries, a mockAttempt, now time.Time) (mockAttempt, error) {
-		if a.row.FinishedAt != nil {
-			return a, nil
+		a, err := s.closeExpiredParts(ctx, q, a, now, 0)
+		if err != nil || a.row.FinishedAt != nil {
+			return a, err
 		}
 		if err := s.finishMockAttempt(ctx, q, a, now, true); err != nil {
 			return a, err
@@ -787,12 +815,18 @@ func mockDuration(a mockAttempt) int {
 	return int(total / time.Second)
 }
 
-// countWords — слова эссе так, как их считает счётчик на экране X3: последовательности букв и цифр с апострофом
-// и дефисом внутри.
+// countWords — слова эссе так, как их считает счётчик на экране X3 (countWords в apps/web/src/mock/rules.ts):
+// последовательности букв и цифр; дефис и апостроф — только внутри слова, одинокий тире словом не считается.
 func countWords(text string) int {
-	return len(strings.FieldsFunc(text, func(r rune) bool {
+	n := 0
+	for _, token := range strings.FieldsFunc(text, func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '\'' && r != '’' && r != '-'
-	}))
+	}) {
+		if strings.Trim(token, "'’-") != "" {
+			n++
+		}
+	}
+	return n
 }
 
 func mockResponseOf(a api.MockGivenAnswer) training.Response {

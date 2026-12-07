@@ -15,25 +15,23 @@ import (
 const createMockAnswers = `-- name: CreateMockAnswers :execrows
 INSERT INTO mock_answers (attempt_id, part, position, question_id)
 SELECT $1, $2, i.position, i.question_id
-FROM mock_form_items i
-WHERE i.form_id = $3 AND i.measure = $4 AND i.stage = $5
+FROM mock_attempt_items i
+WHERE i.attempt_id = $1 AND i.measure = $3 AND i.stage = $4
 ORDER BY i.position
 `
 
 type CreateMockAnswersParams struct {
 	AttemptID uuid.UUID
 	Part      string
-	FormID    string
 	Measure   string
 	Stage     string
 }
 
-// Снимок раскладки формы на старте секции: правка формы потом не меняет начатые попытки.
+// Вопросы секции на её старте — из раскладки, запомненной попыткой.
 func (q *Queries) CreateMockAnswers(ctx context.Context, arg CreateMockAnswersParams) (int64, error) {
 	result, err := q.db.Exec(ctx, createMockAnswers,
 		arg.AttemptID,
 		arg.Part,
-		arg.FormID,
 		arg.Measure,
 		arg.Stage,
 	)
@@ -740,8 +738,13 @@ SELECT coalesce(array_agg(DISTINCT q.question_type), '{}')::text[] AS question_t
        coalesce(bool_or(q.passage_id IS NOT NULL), false)::boolean AS passage,
        coalesce(bool_or(q.figure_id IS NOT NULL), false)::boolean AS figure
 FROM mock_form_items i JOIN questions q ON q.id = i.question_id
-WHERE i.form_id = $1
+WHERE i.form_id = $1 AND i.measure = ANY ($2::text[])
 `
+
+type MockFormNeedsParams struct {
+	FormID   string
+	Measures []string
+}
 
 type MockFormNeedsRow struct {
 	QuestionTypes []string
@@ -749,9 +752,9 @@ type MockFormNeedsRow struct {
 	Figure        bool
 }
 
-// Что нужно уметь показать клиенту, чтобы пройти форму целиком: типы, тексты, рисунки.
-func (q *Queries) MockFormNeeds(ctx context.Context, formID string) (MockFormNeedsRow, error) {
-	row := q.db.QueryRow(ctx, mockFormNeeds, formID)
+// Что нужно уметь показать клиенту, чтобы пройти меры охвата: типы, тексты, рисунки.
+func (q *Queries) MockFormNeeds(ctx context.Context, arg MockFormNeedsParams) (MockFormNeedsRow, error) {
+	row := q.db.QueryRow(ctx, mockFormNeeds, arg.FormID, arg.Measures)
 	var i MockFormNeedsRow
 	err := row.Scan(&i.QuestionTypes, &i.Passage, &i.Figure)
 	return i, err
@@ -924,6 +927,26 @@ type SetMockPartStageParams struct {
 func (q *Queries) SetMockPartStage(ctx context.Context, arg SetMockPartStageParams) error {
 	_, err := q.db.Exec(ctx, setMockPartStage, arg.AttemptID, arg.Part, arg.Stage)
 	return err
+}
+
+const snapshotMockForm = `-- name: SnapshotMockForm :execrows
+INSERT INTO mock_attempt_items (attempt_id, measure, stage, position, question_id)
+SELECT $1, i.measure, i.stage, i.position, i.question_id
+FROM mock_form_items i WHERE i.form_id = $2
+`
+
+type SnapshotMockFormParams struct {
+	AttemptID uuid.UUID
+	FormID    string
+}
+
+// Раскладка формы на момент создания попытки — вся, с вариантами второй секции.
+func (q *Queries) SnapshotMockForm(ctx context.Context, arg SnapshotMockFormParams) (int64, error) {
+	result, err := q.db.Exec(ctx, snapshotMockForm, arg.AttemptID, arg.FormID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const startMockPart = `-- name: StartMockPart :execrows

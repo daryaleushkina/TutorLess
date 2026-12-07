@@ -6,13 +6,13 @@ SELECT id, title FROM mock_forms WHERE exam_id = $1 AND status = 'approved' ORDE
 -- name: GetApprovedMockForm :one
 SELECT * FROM mock_forms WHERE id = $1 AND status = 'approved';
 
--- Что нужно уметь показать клиенту, чтобы пройти форму целиком: типы, тексты, рисунки.
+-- Что нужно уметь показать клиенту, чтобы пройти меры охвата: типы, тексты, рисунки.
 -- name: MockFormNeeds :one
 SELECT coalesce(array_agg(DISTINCT q.question_type), '{}')::text[] AS question_types,
        coalesce(bool_or(q.passage_id IS NOT NULL), false)::boolean AS passage,
        coalesce(bool_or(q.figure_id IS NOT NULL), false)::boolean AS figure
 FROM mock_form_items i JOIN questions q ON q.id = i.question_id
-WHERE i.form_id = $1;
+WHERE i.form_id = sqlc.arg(form_id) AND i.measure = ANY (sqlc.arg(measures)::text[]);
 
 -- Свои попытки экзамена: незаконченная первой, потом новые сверху.
 -- name: ListMockAttempts :many
@@ -59,12 +59,18 @@ SELECT * FROM mock_parts WHERE attempt_id = $1 ORDER BY position;
 UPDATE mock_parts SET started_at = sqlc.arg(started_at), deadline = sqlc.arg(deadline)
 WHERE attempt_id = sqlc.arg(attempt_id) AND part = sqlc.arg(part) AND started_at IS NULL;
 
--- Снимок раскладки формы на старте секции: правка формы потом не меняет начатые попытки.
+-- Раскладка формы на момент создания попытки — вся, с вариантами второй секции.
+-- name: SnapshotMockForm :execrows
+INSERT INTO mock_attempt_items (attempt_id, measure, stage, position, question_id)
+SELECT sqlc.arg(attempt_id), i.measure, i.stage, i.position, i.question_id
+FROM mock_form_items i WHERE i.form_id = sqlc.arg(form_id);
+
+-- Вопросы секции на её старте — из раскладки, запомненной попыткой.
 -- name: CreateMockAnswers :execrows
 INSERT INTO mock_answers (attempt_id, part, position, question_id)
 SELECT sqlc.arg(attempt_id), sqlc.arg(part), i.position, i.question_id
-FROM mock_form_items i
-WHERE i.form_id = sqlc.arg(form_id) AND i.measure = sqlc.arg(measure) AND i.stage = sqlc.arg(stage)
+FROM mock_attempt_items i
+WHERE i.attempt_id = sqlc.arg(attempt_id) AND i.measure = sqlc.arg(measure) AND i.stage = sqlc.arg(stage)
 ORDER BY i.position;
 
 -- name: SetMockPartStage :exec

@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { abandonMockAttempt, ApiError, finishMockPart, getMockAttempt, saveMockEssay, startMockAttempt, startMockPart, submitMockAnswers, type MockAttempt, type MockGivenAnswer, type MockPartName, type MockScope } from '@greprep/api-client';
 import { reportError } from '../errors/report';
 import { TRAINING_HEADERS } from '../training/capabilities';
@@ -169,8 +170,15 @@ export class MockRepository {
    */
   async load(id: string, refresh = false): Promise<StoredMock | undefined> {
     const { owner, generation } = await this.ready();
-    const local = await this.get(id);
+    let local = await this.get(id);
     if (local && !refresh) return local;
+    if (local && hasPending(local)) {
+      // Сначала очередь, потом сверка: чтение после дедлайна закрывает часть на сервере, и ответы, данные без сети,
+      // пришли бы уже к закрытой части. Очередь не ушла (нет сети) — остаётся своя копия.
+      await this.sync();
+      local = await this.get(id) ?? local;
+      if (hasPending(local)) return local;
+    }
     let attempt: MockAttempt;
     try { attempt = await this.api.get(id); }
     catch (error) {
@@ -187,7 +195,11 @@ export class MockRepository {
   private async edit(id: string, change: (m: StoredMock) => StoredMock, required = true): Promise<void> {
     let saved: StoredMock | undefined;
     try { saved = this.owner && await this.store.upsert(this.owner, id, (m) => m && change(m)); }
-    catch (error) { this.storageFailed(error); throw error; }
+    catch (error) {
+      // Запись не прошла проверку схемы — ошибка этой записи, а не хранилища: пробники на устройстве не выключаются.
+      if (!(error instanceof z.ZodError)) this.storageFailed(error);
+      throw error;
+    }
     if (!saved && required) throw new Error('mock write not saved: owner or record changed');
   }
 

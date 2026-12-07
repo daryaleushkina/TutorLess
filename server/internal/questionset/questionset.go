@@ -390,7 +390,7 @@ func (im *importer) edited(ctx context.Context, kind, id string, on db.MaterialQ
 	for _, r := range rows {
 		switch {
 		case r.Used:
-			return fmt.Errorf("%s %s changed, but question %s on it is already used in trainings: give the corrected %s a new id and retire the questions on the old one", kind, id, r.ID, kind)
+			return fmt.Errorf("%s %s changed, but question %s on it is already shown to people (trainings or mock attempts): give the corrected %s a new id and retire the questions on the old one", kind, id, r.ID, kind)
 		case r.Status == "draft":
 		// Снятое и ни разу не выданное задание не видит никто, и импорт его не вернёт: статус retired остаётся.
 		// Так исправленный текст ложится вместе с новой версией задания, а старая, снятая до выдачи, не мешает.
@@ -421,7 +421,7 @@ func (im *importer) question(ctx context.Context, item Question) (int64, error) 
 		return 0, fmt.Errorf("question %s belongs to %s, not %s: an id moves neither from trainings to a mock form nor back", item.ID, state.Usage, im.usage)
 	case !state.Changed:
 	case state.Used:
-		return 0, fmt.Errorf("question %s is already used in trainings: give the corrected version a new id and retire the old one", item.ID)
+		return 0, fmt.Errorf("question %s is already shown to people (trainings or mock attempts): give the corrected version a new id and retire the old one", item.ID)
 	case state.Status != "draft" && im.status == "draft":
 		return 0, fmt.Errorf("question %s is %s and its content changed: %s", item.ID, state.Status, againOnStage)
 	}

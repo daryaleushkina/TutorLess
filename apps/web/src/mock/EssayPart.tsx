@@ -13,7 +13,7 @@ import { TrainingSheet } from '../training/TrainingSheet';
 import { useOnline } from '../useOnline';
 import { ExamBar, LeaveSheet } from './ExamBar';
 import { EXAM_TEXT } from './examText';
-import type { StoredMock } from './model';
+import { ESSAY_MAX_LENGTH, type StoredMock } from './model';
 import { mockRepository } from './repository';
 import { countWords, PART_NAMES, remainingSeconds } from './rules';
 import styles from './Mock.module.css';
@@ -85,7 +85,7 @@ export function EssayPart({ stored, part, now }: { stored: StoredMock; part: Moc
           <p className={styles.instructions}>{essay?.instructions}</p>
         </section>
         <section className={styles.editor}>
-          <textarea className={styles.field} aria-label={text.essayLabel} value={body} readOnly={expired} spellCheck={false} autoCapitalize="sentences"
+          <textarea className={styles.field} aria-label={text.essayLabel} value={body} readOnly={expired} maxLength={ESSAY_MAX_LENGTH} spellCheck={false} autoCapitalize="sentences"
             onChange={(event) => change(event.target.value)} onBlur={() => void save(false)} />
           <p className={styles.count}>{text.words(words)}</p>
         </section>
