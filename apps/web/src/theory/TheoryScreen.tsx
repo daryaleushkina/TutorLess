@@ -16,7 +16,7 @@ import { TrainingHeading } from '../training/ReadTraining';
 import { sectionLang } from '../training/sectionLang';
 import { SessionFooter } from '../training/SessionFooter';
 import { useOnline } from '../useOnline';
-import { forgetOtherTheory, theoryForbidden, theoryMissing, useTheory } from './query';
+import { forgetOtherTheory, theoryGone, useTheory } from './query';
 import { useLeaveTheory } from './returnPoint';
 import { TheoryBlockView } from './TheoryBlocks';
 import type { TheoryOrigin } from './TheoryLink';
@@ -56,13 +56,13 @@ export function TheoryScreen() {
   const [openedAt] = useState(Date.now);
   const error = query.error ?? query.failureReason;
   const networkDown = !online || query.fetchStatus === 'paused' || isApiError(error) && error.kind === 'network';
-  // Статья — ответ сервера этого открытия; из памяти — только без сети. Снятая (404) или закрытая (403) уходит и с уже
-  // открытой страницы, а временный сбой показанную статью не убирает.
-  const closed = query.isError && (theoryMissing(query.error) || theoryForbidden(query.error));
-  const article = closed || !(query.dataUpdatedAt >= openedAt || networkDown) ? undefined : query.data;
-  const offline = !article && networkDown;
-  const forbidden = query.isError && theoryForbidden(query.error);
-  useEffect(() => { if (forbidden) forgetOtherTheory(client, owner, topicId); }, [forbidden, client, owner, topicId]);
+  // Статья — ответ сервера этого открытия; из памяти — только без сети. Снятая (404) или закрытая (403) замещает статью
+  // в кэше (theoryQuery) и уходит и с уже открытой страницы, а временный сбой показанную статью не убирает.
+  const gone = theoryGone(query.data);
+  const loaded = query.data && !('gone' in query.data) ? query.data : undefined;
+  const article = query.dataUpdatedAt >= openedAt || networkDown ? loaded : undefined;
+  const offline = !article && !gone && networkDown;
+  useEffect(() => { if (gone === 'forbidden') forgetOtherTheory(client, owner, topicId); }, [gone, client, owner, topicId]);
   const language = search.language ?? locale;
   const setLanguage = (next: Locale) => void navigate({ to: '/theory/$topicId', params: { topicId }, search: { ...search, language: next }, replace: true });
   const retry = { label: t.home.retry, onClick: () => void query.refetch() };
@@ -72,8 +72,8 @@ export function TheoryScreen() {
       {shell === 'site' && <Link {...parent} className={training.back}><BackIcon />{t.back}</Link>}
       {article ? <Article article={article} language={language} onLanguage={setLanguage} />
         : offline ? <StatusScreen live icon={<OfflineIcon />} title={t.home.offlineTitle} text={t.theory.offlineText} action={retry} />
-          : query.isError ? theoryMissing(query.error) ? <StatusScreen title={t.theory.missingTitle} text={t.theory.missingText} />
-            : <StatusScreen live icon={<AlertIcon />} title={t.theory.failedTitle} text={t.home.failedText} action={retry} />
+          : gone === 'missing' ? <StatusScreen title={t.theory.missingTitle} text={t.theory.missingText} />
+          : gone === 'forbidden' || query.isError ? <StatusScreen live icon={<AlertIcon />} title={t.theory.failedTitle} text={t.home.failedText} action={retry} />
             : <p role="status" className={styles.loading}>{t.theory.loading}</p>}
     </div>
   </FocusLayout>;

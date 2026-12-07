@@ -208,6 +208,15 @@ test('статья из памяти — только без сети: откр�
   await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить теорию' })).toBeVisible();
   expect(screen.getByRole('heading', { level: 1, name: 'Геометрия' }).elements()).toHaveLength(0);
   await expect.poll(() => queryClient.getQueryData(['theory', owner, 'algebra'])).toBeUndefined();
+  // После 403 сеть пропала: закрытая статья не возвращается «копией без сети» — ни на этой странице, ни при новом открытии.
+  reply = () => Promise.reject(new TypeError('Failed to fetch'));
+  await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+  await expect.poll(() => queryClient.getQueryState(['theory', owner, 'geometry'])?.fetchStatus).toBe('idle');
+  expect(screen.getByRole('heading', { level: 1, name: 'Геометрия' }).elements()).toHaveLength(0);
+  await router.navigate({ to: '/' });
+  await router.navigate({ to: '/theory/$topicId', params: { topicId: 'geometry' } });
+  await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить теорию' })).toBeVisible();
+  expect(screen.getByRole('heading', { level: 1, name: 'Геометрия' }).elements()).toHaveLength(0);
 });
 
 test('«Потренировать» — конструктор «Практики» с этой темой и типом, где её заданий больше', async () => {

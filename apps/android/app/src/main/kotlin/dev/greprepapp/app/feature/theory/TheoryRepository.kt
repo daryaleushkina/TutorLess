@@ -66,8 +66,8 @@ class TheoryRepository
                     val failure = result.failure
                     // Статьи нет — копия этой темы не должна это пережить. 403 — прав на платное нет у всего аккаунта
                     // (сервер отвечает им из проверки роли, до статьи): стираются все копии, а не только этой темы.
-                    if (failure is ApiFailure.Server && failure.status == NOT_FOUND) session.writeIfCurrent(id) { store.remove(topicId) }
-                    if (failure is ApiFailure.Server && failure.status == FORBIDDEN) session.writeIfCurrent(id) { store.clear() }
+                    if (failure is ApiFailure.Server && failure.status == NOT_FOUND) forget(id) { store.remove(topicId) }
+                    if (failure is ApiFailure.Server && failure.status == FORBIDDEN) forget(id) { store.clear() }
                     when {
                         failure is ApiFailure.Server && failure.status == NOT_FOUND -> {
                             TheoryFetch.Missing
@@ -90,6 +90,18 @@ class TheoryRepository
                         }
                     }
                 }
+            }
+        }
+
+        /** Не стёрлась копия (диск) — экран всё равно закроет статью; сбой — в отчёт, а не падение приложения. */
+        private suspend fun forget(
+            id: Long,
+            wipe: () -> Unit,
+        ) {
+            try {
+                session.writeIfCurrent(id) { wipe() }
+            } catch (failure: IOException) {
+                reporter.report("theory cache wipe failed: ${failure.javaClass.simpleName}", route = TheoryStore.ROUTE)
             }
         }
 

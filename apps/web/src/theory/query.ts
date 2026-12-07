@@ -1,4 +1,4 @@
-import { ApiError, getTheory, isApiError } from '@greprep/api-client';
+import { getTheory, isApiError, type TheoryArticle } from '@greprep/api-client';
 import { queryOptions, useQuery, type QueryClient } from '@tanstack/react-query';
 import { useAccount } from '../session/session';
 import { TRAINING_HEADERS } from '../training/capabilities';
@@ -20,9 +20,18 @@ export function theoryQuery(owner: string, topicId: string) {
     // Точки encodeURIComponent не кодирует, а «.» и «..» браузер схлопнул бы в соседний путь — таких тем не бывает.
     // Без signal: уход со страницы до ответа не обрывает запрос — статья всё равно ляжет в кэш и потом откроется без
     // сети, а оборванный запрос React Query откатил бы в «не загружено».
-    queryFn: () => topicId === '.' || topicId === '..'
-      ? Promise.reject(new ApiError('server', { status: 404, code: 'not_found', message: 'theory topic is a dot segment' }))
-      : getTheory(encodeURIComponent(topicId), { headers: TRAINING_HEADERS }),
+    // Статьи нет (404, 400) или прав нет (403) — это ответ, а не сбой: он замещает статью в кэше. Ошибка легла бы рядом
+    // со старыми данными, и следующий сетевой сбой вернул бы на экран снятую или закрытую статью как «копию без сети».
+    queryFn: async (): Promise<TheoryArticle | TheoryGone> => {
+      if (topicId === '.' || topicId === '..') return { gone: 'missing' };
+      try {
+        return await getTheory(encodeURIComponent(topicId), { headers: TRAINING_HEADERS });
+      } catch (error) {
+        if (theoryMissing(error)) return { gone: 'missing' };
+        if (theoryForbidden(error)) return { gone: 'forbidden' };
+        throw error;
+      }
+    },
     staleTime: THEORY_STALE_MS,
     gcTime: THEORY_KEEP_MS,
   });
@@ -37,12 +46,19 @@ export function useTheory(topicId: string, enabled = true) {
   return useQuery({ ...theoryQuery(owner, topicId), enabled, refetchOnMount: 'always' });
 }
 
+/** Ответ «статьи нет» или «прав нет» вместо статьи (theoryQuery). */
+export interface TheoryGone { gone: 'missing' | 'forbidden' }
+
+export function theoryGone(data: TheoryArticle | TheoryGone | undefined): TheoryGone['gone'] | undefined {
+  return data && 'gone' in data ? data.gone : undefined;
+}
+
 /** 403 — прав на платное нет у всего аккаунта (сервер отвечает им из проверки роли): статьи других тем тоже из памяти. */
 export function forgetOtherTheory(client: QueryClient, owner: string, topicId: string) {
   client.removeQueries({ queryKey: ['theory', owner], predicate: (query) => query.queryKey[2] !== topicId });
 }
 
-export function theoryForbidden(error: unknown): boolean {
+function theoryForbidden(error: unknown): boolean {
   return isApiError(error) && error.kind === 'server' && error.status === 403;
 }
 
@@ -50,6 +66,6 @@ export function theoryForbidden(error: unknown): boolean {
  * Статьи нет (тему сняли, статью убрали, в адресе не тема) — повтором не лечится; остальное — сеть или сбой с
  * повтором. 400 — тема длиннее договора в глубокой ссылке.
  */
-export function theoryMissing(error: unknown): boolean {
+function theoryMissing(error: unknown): boolean {
   return isApiError(error) && error.kind === 'server' && (error.status === 404 || error.status === 400);
 }
