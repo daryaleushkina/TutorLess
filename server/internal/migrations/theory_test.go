@@ -28,7 +28,7 @@ func TestTheoryMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.DownTo(ctx, 8); err != nil {
+	if _, err := provider.DownTo(ctx, 9); err != nil {
 		t.Fatal(err)
 	}
 	exec := func(query string) {
@@ -46,7 +46,7 @@ func TestTheoryMigration(t *testing.T) {
 		}
 	}
 	exec(`INSERT INTO topics (id, exam_id, section, title_ru, title_en) VALUES ('geometry', 'gre', 'quant', 'Геометрия', 'Geometry')`)
-	applied, err := provider.UpTo(ctx, 9)
+	applied, err := provider.UpTo(ctx, 10)
 	if err != nil || len(applied) != 1 {
 		t.Fatalf("theory migration: %d applied, err %v; want 1, nil", len(applied), err)
 	}
@@ -66,7 +66,7 @@ func TestTheoryMigration(t *testing.T) {
 	// Тема со статьёй не удаляется молча: статья держит её внешним ключом.
 	fails("23503", `DELETE FROM topics WHERE id = 'geometry'`)
 
-	if _, err := provider.DownTo(ctx, 8); err != nil {
+	if _, err := provider.DownTo(ctx, 9); err != nil {
 		t.Fatal(err)
 	}
 	var gone bool

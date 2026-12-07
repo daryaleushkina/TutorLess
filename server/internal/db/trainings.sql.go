@@ -16,7 +16,7 @@ const countApprovedQuestions = `-- name: CountApprovedQuestions :many
 SELECT t.section, q.question_type, t.id AS topic_id, t.title_ru, t.title_en, q.difficulty, count(*)::integer AS available
 FROM questions q
 JOIN topics t ON t.id = q.topic_id
-WHERE q.status = 'approved' AND t.exam_id = $1 AND q.question_type = ANY ($2::text[])
+WHERE q.status = 'approved' AND q.usage = 'training' AND t.exam_id = $1 AND q.question_type = ANY ($2::text[])
   AND ($3::boolean OR q.passage_id IS NULL)
   AND ($4::boolean OR q.figure_id IS NULL)
 GROUP BY t.section, q.question_type, t.id, t.title_ru, t.title_en, t.position, q.difficulty
@@ -41,6 +41,7 @@ type CountApprovedQuestionsRow struct {
 }
 
 // Сколько проверенных заданий в каждой теме по типу и сложности — для конструктора (макеты R1, R2).
+// Задания пробника в тренировки не попадают (решение Даши 07.12.2026).
 func (q *Queries) CountApprovedQuestions(ctx context.Context, arg CountApprovedQuestionsParams) ([]CountApprovedQuestionsRow, error) {
 	rows, err := q.db.Query(ctx, countApprovedQuestions,
 		arg.ExamID,
@@ -274,8 +275,8 @@ func (q *Queries) GetTraining(ctx context.Context, arg GetTrainingParams) (Train
 }
 
 const importQuestion = `-- name: ImportQuestion :execrows
-INSERT INTO questions (id, question_type, topic_id, difficulty, status, body, answer, explanation, numeric_answer, passage_id, figure_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+INSERT INTO questions (id, question_type, topic_id, difficulty, status, body, answer, explanation, numeric_answer, passage_id, figure_id, usage)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 ON CONFLICT (id) DO UPDATE SET question_type = excluded.question_type, topic_id = excluded.topic_id,
   difficulty = excluded.difficulty, body = excluded.body, answer = excluded.answer,
   explanation = excluded.explanation, numeric_answer = excluded.numeric_answer,
@@ -301,6 +302,7 @@ type ImportQuestionParams struct {
 	NumericAnswer []byte
 	PassageID     *string
 	FigureID      *string
+	Usage         string
 }
 
 // Пакет заданий из приватного репозитория контента (greprep import-questions). Что можно менять, решает
@@ -320,6 +322,7 @@ func (q *Queries) ImportQuestion(ctx context.Context, arg ImportQuestionParams) 
 		arg.NumericAnswer,
 		arg.PassageID,
 		arg.FigureID,
+		arg.Usage,
 	)
 	if err != nil {
 		return 0, err
@@ -523,7 +526,9 @@ func (q *Queries) LockTraining(ctx context.Context, arg LockTrainingParams) (Tra
 }
 
 const materialQuestions = `-- name: MaterialQuestions :many
-SELECT q.id, q.status, EXISTS (SELECT 1 FROM training_items i WHERE i.question_id = q.id) AS used
+SELECT q.id, q.status,
+  (EXISTS (SELECT 1 FROM training_items i WHERE i.question_id = q.id)
+    OR EXISTS (SELECT 1 FROM mock_answers a WHERE a.question_id = q.id))::boolean AS used
 FROM questions q
 WHERE q.passage_id = $1::text OR q.figure_id = $2::text
 ORDER BY q.id
@@ -606,7 +611,7 @@ FROM questions q
 JOIN topics t ON t.id = q.topic_id
 LEFT JOIN seen s ON s.question_id = q.id
 LEFT JOIN latest l ON l.question_id = q.id
-WHERE q.status = 'approved'
+WHERE q.status = 'approved' AND q.usage = 'training'
   AND (NOT $1::boolean OR l.correct = false)
   AND t.exam_id = $2
   AND t.section = $3
@@ -671,7 +676,9 @@ SELECT status,
     IS DISTINCT FROM ($1::text, $2::text, $3::text,
       $4::jsonb, $5::text[], $6::jsonb, $7::jsonb,
       $8::text, $9::text) AS changed,
-  EXISTS (SELECT 1 FROM training_items i WHERE i.question_id = questions.id) AS used
+  (EXISTS (SELECT 1 FROM training_items i WHERE i.question_id = questions.id)
+    OR EXISTS (SELECT 1 FROM mock_answers a WHERE a.question_id = questions.id))::boolean AS used,
+  usage
 FROM questions WHERE id = $10
 `
 
@@ -692,6 +699,7 @@ type QuestionImportStateRow struct {
 	Status  string
 	Changed bool
 	Used    bool
+	Usage   string
 }
 
 // Задание пакета в базе: статус, изменилось ли содержимое и было ли оно в тренировках (тогда его ответы
@@ -710,7 +718,12 @@ func (q *Queries) QuestionImportState(ctx context.Context, arg QuestionImportSta
 		arg.ID,
 	)
 	var i QuestionImportStateRow
-	err := row.Scan(&i.Status, &i.Changed, &i.Used)
+	err := row.Scan(
+		&i.Status,
+		&i.Changed,
+		&i.Used,
+		&i.Usage,
+	)
 	return i, err
 }
 

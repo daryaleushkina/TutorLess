@@ -62,6 +62,86 @@ type Identity struct {
 	CreatedAt time.Time
 }
 
+type MockAnswer struct {
+	AttemptID     uuid.UUID
+	Part          string
+	Position      int
+	QuestionID    uuid.UUID
+	OptionIds     []string
+	NumericAnswer []byte
+	SentenceID    *string
+	Flagged       bool
+	AnsweredAt    *time.Time
+	ElapsedMs     *int
+	Correct       *bool
+}
+
+type MockAttempt struct {
+	ID                uuid.UUID
+	UserID            uuid.UUID
+	FormID            string
+	Scope             string
+	Scale             string
+	PercentileEdition string
+	EssayClaim        string
+	EssayInstructions string
+	StartedAt         time.Time
+	FinishedAt        *time.Time
+	Abandoned         bool
+	VerbalPoint       *int
+	VerbalLow         *int
+	VerbalHigh        *int
+	QuantPoint        *int
+	QuantLow          *int
+	QuantHigh         *int
+}
+
+type MockAttemptItem struct {
+	AttemptID  uuid.UUID
+	Measure    string
+	Stage      string
+	Position   int
+	QuestionID uuid.UUID
+}
+
+type MockEssay struct {
+	AttemptID uuid.UUID
+	Body      string
+	SavedAt   time.Time
+}
+
+type MockForm struct {
+	ID                string
+	ExamID            string
+	Title             string
+	Position          int
+	Status            string
+	EssayClaim        string
+	EssayInstructions string
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
+type MockFormItem struct {
+	FormID     string
+	Measure    string
+	Stage      string
+	Position   int
+	QuestionID uuid.UUID
+}
+
+type MockPart struct {
+	AttemptID        uuid.UUID
+	Part             string
+	Position         int
+	Stage            *string
+	TimeLimitSeconds int
+	StartedAt        *time.Time
+	Deadline         *time.Time
+	FinishedAt       *time.Time
+	TimedOut         bool
+}
+
 type Question struct {
 	ID            uuid.UUID
 	QuestionType  string
@@ -76,6 +156,7 @@ type Question struct {
 	NumericAnswer []byte
 	PassageID     *string
 	FigureID      *string
+	Usage         string
 }
 
 type QuestionFigure struct {
@@ -98,6 +179,41 @@ type QuestionReport struct {
 	CreatedAt  time.Time
 	ResolvedAt *time.Time
 	ReportID   *uuid.UUID
+}
+
+type ScoreConversion struct {
+	Scale   string
+	Measure string
+	Tier    string
+	Raw     int
+	Scaled  int
+}
+
+type ScorePercentile struct {
+	Edition    string
+	Measure    string
+	Score      pgtype.Numeric
+	Percentile *int
+}
+
+type ScorePercentileEdition struct {
+	ID          string
+	ExamID      string
+	WindowStart pgtype.Date
+	WindowEnd   pgtype.Date
+	SourceUrl   string
+	Active      bool
+	LoadedAt    time.Time
+}
+
+type ScoreScale struct {
+	ID              string
+	ExamID          string
+	Source          string
+	HalfWidthVerbal int
+	HalfWidthQuant  int
+	Active          bool
+	LoadedAt        time.Time
 }
 
 type Session struct {

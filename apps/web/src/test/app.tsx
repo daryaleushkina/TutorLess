@@ -39,7 +39,8 @@ export function fakeServer(handlers: Record<string, Handler>) {
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const req = new Request(new URL(String(input), location.origin), init);
     requests.push(req.clone());
-    const defaults: Record<string, Handler> = { 'GET /api/exams': () => json(EXAMS), 'GET /api/home': () => json(HOME) };
+    // Каталог пробников по умолчанию пуст: вкладка «Экзамен» — прежняя строка о том, что здесь будет.
+    const defaults: Record<string, Handler> = { 'GET /api/exams': () => json(EXAMS), 'GET /api/home': () => json(HOME), 'GET /api/mocks': () => json({ forms: [], attempts: [] }) };
     const key = `${req.method} ${new URL(req.url).pathname}`;
     const handler = handlers[key] ?? defaults[key];
     return handler ? handler(req) : apiError(404, 'not_found');

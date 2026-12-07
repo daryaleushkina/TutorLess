@@ -327,7 +327,9 @@ func TestRetireDevSeed(t *testing.T) {
 		t.Fatal(err)
 	}
 	total := strconv.Itoa(len(set.Questions))
-	const byStatus = `SELECT string_agg(status || ':' || n, ',' ORDER BY status) FROM (SELECT status, count(*) AS n FROM questions GROUP BY status) s`
+	// Задания формы пробника считаются отдельно: снимается сама форма, а не её задания.
+	const byStatus = `SELECT string_agg(status || ':' || n, ',' ORDER BY status) FROM (SELECT status, count(*) AS n FROM questions WHERE usage = 'training' GROUP BY status) s`
+	const formStatus = `SELECT status FROM mock_forms WHERE id = 'dev-practice-1'`
 	if err := seedDev(ctx, log, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -339,6 +341,9 @@ func TestRetireDevSeed(t *testing.T) {
 		if got := read(t, pool, byStatus); got != "retired:"+total {
 			t.Fatalf("retire: %s", got)
 		}
+		if got := read(t, pool, formStatus); got != "retired" {
+			t.Fatalf("retire left the dev mock form %s", got)
+		}
 	}
 	if got := read(t, pool, `SELECT count(*)::text FROM topics`); got != topics {
 		t.Fatalf("retire removed topics: %s, was %s", got, topics)
@@ -349,6 +354,9 @@ func TestRetireDevSeed(t *testing.T) {
 	if got := read(t, pool, byStatus); got != "approved:"+total {
 		t.Fatalf("seed-dev after retire: %s", got)
 	}
+	if got := read(t, pool, formStatus); got != "approved" {
+		t.Fatalf("seed-dev after retire left the dev mock form %s", got)
+	}
 	// Импорт пакета на стенд не трогает набор разработки, а снятие набора — пакет.
 	if err := importQuestions(ctx, log, cfg, []string{"--status", "approved", "--file", "../../internal/questionset/testdata/set.json"}, nil); err != nil {
 		t.Fatal(err)
@@ -358,5 +366,15 @@ func TestRetireDevSeed(t *testing.T) {
 	}
 	if got := read(t, pool, byStatus); got != "approved:4,retired:"+total {
 		t.Fatalf("retire next to a pack: %s", got)
+	}
+}
+
+// Выдуманная форма разработки (её ключи в публичном репозитории) в бой не импортируется.
+func TestImportMockFormRefusesTheDevForm(t *testing.T) {
+	t.Parallel()
+	cfg := config.Config{Env: config.EnvProduction, DatabaseURL: "://bad"}
+	err := importMockForm(context.Background(), slog.New(slog.DiscardHandler), cfg, []string{"--status", "approved", "--confirm-reviewed", "--file", "../../internal/devseed/mock-form.json"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "reuses dev seed ids") {
+		t.Fatalf("dev form import: %v", err)
 	}
 }

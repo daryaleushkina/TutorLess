@@ -39,3 +39,8 @@ sql:
               pointer: true
           - db_type: pg_catalog.int2
             go_type: int
+          - db_type: pg_catalog.int2
+            nullable: true
+            go_type:
+              type: int
+              pointer: true

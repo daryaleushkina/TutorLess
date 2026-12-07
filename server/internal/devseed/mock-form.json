@@ -1,0 +1,8065 @@
+{
+ "topics": [
+  {
+   "id": "contrast-signals",
+   "exam": "gre",
+   "section": "verbal",
+   "title": {
+    "ru": "Слова-сигналы контраста",
+    "en": "Contrast signal words"
+   },
+   "position": 0
+  },
+  {
+   "id": "cause-effect",
+   "exam": "gre",
+   "section": "verbal",
+   "title": {
+    "ru": "Причина и следствие",
+    "en": "Cause and effect"
+   },
+   "position": 2
+  },
+  {
+   "id": "close-synonyms",
+   "exam": "gre",
+   "section": "verbal",
+   "title": {
+    "ru": "Близкие синонимы",
+    "en": "Close synonyms"
+   },
+   "position": 4
+  },
+  {
+   "id": "inequalities",
+   "exam": "gre",
+   "section": "quant",
+   "title": {
+    "ru": "Неравенства",
+    "en": "Inequalities"
+   },
+   "position": 5
+  },
+  {
+   "id": "reading-evidence",
+   "exam": "gre",
+   "section": "verbal",
+   "title": {
+    "ru": "Доказательства в тексте",
+    "en": "Evidence in passages"
+   },
+   "position": 10
+  },
+  {
+   "id": "numeric-values",
+   "exam": "gre",
+   "section": "quant",
+   "title": {
+    "ru": "Числа и дроби",
+    "en": "Numbers and fractions"
+   },
+   "position": 11
+  },
+  {
+   "id": "data-interpretation",
+   "exam": "gre",
+   "section": "quant",
+   "title": {
+    "ru": "Чтение данных",
+    "en": "Data interpretation"
+   },
+   "position": 12
+  },
+  {
+   "id": "integer-properties",
+   "exam": "gre",
+   "section": "quant",
+   "title": {
+    "ru": "Свойства целых чисел",
+    "en": "Integer properties"
+   },
+   "position": 13
+  }
+ ],
+ "passages": [
+  {
+   "id": "dev-mock-passage-0",
+   "paragraphs": [
+    {
+     "sentences": [
+      {
+       "id": "s1",
+       "text": "The town of Arden opened a second bus line in spring."
+      },
+      {
+       "id": "s2",
+       "text": "Ridership on the first line fell by a fifth over the following months."
+      },
+      {
+       "id": "s3",
+       "text": "Some planners concluded that the new line had drawn riders away from the old one."
+      },
+      {
+       "id": "s4",
+       "text": "Yet the old line also raised its fares that spring, which may explain part of the drop."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "dev-mock-passage-1",
+   "paragraphs": [
+    {
+     "sentences": [
+      {
+       "id": "s1",
+       "text": "The town of Belmont opened a second bus line in spring."
+      },
+      {
+       "id": "s2",
+       "text": "Ridership on the first line fell by a fifth over the following months."
+      },
+      {
+       "id": "s3",
+       "text": "Some planners concluded that the new line had drawn riders away from the old one."
+      },
+      {
+       "id": "s4",
+       "text": "Yet the old line also raised its fares that spring, which may explain part of the drop."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "dev-mock-passage-2",
+   "paragraphs": [
+    {
+     "sentences": [
+      {
+       "id": "s1",
+       "text": "The town of Corby opened a second bus line in spring."
+      },
+      {
+       "id": "s2",
+       "text": "Ridership on the first line fell by a fifth over the following months."
+      },
+      {
+       "id": "s3",
+       "text": "Some planners concluded that the new line had drawn riders away from the old one."
+      },
+      {
+       "id": "s4",
+       "text": "Yet the old line also raised its fares that spring, which may explain part of the drop."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "dev-mock-passage-3",
+   "paragraphs": [
+    {
+     "sentences": [
+      {
+       "id": "s1",
+       "text": "The town of Dunmore opened a second bus line in spring."
+      },
+      {
+       "id": "s2",
+       "text": "Ridership on the first line fell by a fifth over the following months."
+      },
+      {
+       "id": "s3",
+       "text": "Some planners concluded that the new line had drawn riders away from the old one."
+      },
+      {
+       "id": "s4",
+       "text": "Yet the old line also raised its fares that spring, which may explain part of the drop."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "figures": [
+  {
+   "id": "dev-mock-figure-0",
+   "kind": "bar",
+   "title": "Parcels sent by two depots",
+   "xLabel": "Day",
+   "yLabel": "Parcels",
+   "unit": "parcels",
+   "categories": [
+    "Monday",
+    "Tuesday",
+    "Wednesday"
+   ],
+   "series": [
+    {
+     "id": "east",
+     "label": "East",
+     "values": [
+      10,
+      16,
+      22
+     ]
+    },
+    {
+     "id": "west",
+     "label": "West",
+     "values": [
+      14,
+      12,
+      18
+     ]
+    }
+   ],
+   "description": "East sent 10, 16 and 22 parcels; West sent 14, 12 and 18."
+  },
+  {
+   "id": "dev-mock-figure-1",
+   "kind": "bar",
+   "title": "Parcels sent by two depots",
+   "xLabel": "Day",
+   "yLabel": "Parcels",
+   "unit": "parcels",
+   "categories": [
+    "Monday",
+    "Tuesday",
+    "Wednesday"
+   ],
+   "series": [
+    {
+     "id": "east",
+     "label": "East",
+     "values": [
+      12,
+      17,
+      25
+     ]
+    },
+    {
+     "id": "west",
+     "label": "West",
+     "values": [
+      15,
+      14,
+      19
+     ]
+    }
+   ],
+   "description": "East sent 12, 17 and 25 parcels; West sent 15, 14 and 19."
+  },
+  {
+   "id": "dev-mock-figure-2",
+   "kind": "bar",
+   "title": "Parcels sent by two depots",
+   "xLabel": "Day",
+   "yLabel": "Parcels",
+   "unit": "parcels",
+   "categories": [
+    "Monday",
+    "Tuesday",
+    "Wednesday"
+   ],
+   "series": [
+    {
+     "id": "east",
+     "label": "East",
+     "values": [
+      14,
+      18,
+      28
+     ]
+    },
+    {
+     "id": "west",
+     "label": "West",
+     "values": [
+      16,
+      16,
+      20
+     ]
+    }
+   ],
+   "description": "East sent 14, 18 and 28 parcels; West sent 16, 16 and 20."
+  },
+  {
+   "id": "dev-mock-figure-3",
+   "kind": "bar",
+   "title": "Parcels sent by two depots",
+   "xLabel": "Day",
+   "yLabel": "Parcels",
+   "unit": "parcels",
+   "categories": [
+    "Monday",
+    "Tuesday",
+    "Wednesday"
+   ],
+   "series": [
+    {
+     "id": "east",
+     "label": "East",
+     "values": [
+      16,
+      19,
+      31
+     ]
+    },
+    {
+     "id": "west",
+     "label": "West",
+     "values": [
+      17,
+      18,
+      21
+     ]
+    }
+   ],
+   "description": "East sent 16, 19 and 31 parcels; West sent 17, 18 and 21."
+  }
+ ],
+ "questions": [
+  {
+   "id": "d3f10000-0000-4000-8000-000000000001",
+   "type": "text_completion",
+   "topic": "contrast-signals",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "The new clerk was so ___ that she checked every figure twice before signing.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "prolific"
+       },
+       {
+        "id": "B",
+        "text": "meticulous"
+       },
+       {
+        "id": "C",
+        "text": "aloof"
+       },
+       {
+        "id": "D",
+        "text": "verbose"
+       },
+       {
+        "id": "E",
+        "text": "arduous"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "B"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «checked every figure twice before signing». Это и значит *meticulous*.",
+     "en": "The clue is “checked every figure twice before signing”, which is what *meticulous* means."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«prolific» — не подходит к подсказке.",
+       "en": "“prolific” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«aloof» — не подходит к подсказке.",
+       "en": "“aloof” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«verbose» — не подходит к подсказке.",
+       "en": "“verbose” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«arduous» — не подходит к подсказке.",
+       "en": "“arduous” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000002",
+   "type": "text_completion",
+   "topic": "cause-effect",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "The new clerk was so ___ that she told the board exactly what she thought.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "tenacious"
+       },
+       {
+        "id": "B",
+        "text": "volatile"
+       },
+       {
+        "id": "C",
+        "text": "candid"
+       },
+       {
+        "id": "D",
+        "text": "dubious"
+       },
+       {
+        "id": "E",
+        "text": "meticulous"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "C"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «told the board exactly what she thought». Это и значит *candid*.",
+     "en": "The clue is “told the board exactly what she thought”, which is what *candid* means."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«tenacious» — не подходит к подсказке.",
+       "en": "“tenacious” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«volatile» — не подходит к подсказке.",
+       "en": "“volatile” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«dubious» — не подходит к подсказке.",
+       "en": "“dubious” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«meticulous» — не подходит к подсказке.",
+       "en": "“meticulous” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000003",
+   "type": "text_completion",
+   "topic": "contrast-signals",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "The new clerk was so ___ that she reused envelopes and never bought lunch out.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "novel"
+       },
+       {
+        "id": "B",
+        "text": "futile"
+       },
+       {
+        "id": "C",
+        "text": "lethargic"
+       },
+       {
+        "id": "D",
+        "text": "frugal"
+       },
+       {
+        "id": "E",
+        "text": "prolific"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "D"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «reused envelopes and never bought lunch out». Это и значит *frugal*.",
+     "en": "The clue is “reused envelopes and never bought lunch out”, which is what *frugal* means."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«novel» — не подходит к подсказке.",
+       "en": "“novel” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«futile» — не подходит к подсказке.",
+       "en": "“futile” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«lethargic» — не подходит к подсказке.",
+       "en": "“lethargic” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«prolific» — не подходит к подсказке.",
+       "en": "“prolific” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000004",
+   "type": "sentence_equivalence",
+   "topic": "close-synonyms",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "The guide described the valley as ___: it said exactly what she thought of the plan.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "frank"
+       },
+       {
+        "id": "B",
+        "text": "crucial"
+       },
+       {
+        "id": "C",
+        "text": "confusing"
+       },
+       {
+        "id": "D",
+        "text": "wasteful"
+       },
+       {
+        "id": "E",
+        "text": "lengthy"
+       },
+       {
+        "id": "F",
+        "text": "candid"
+       }
+      ]
+     }
+    ],
+    "selectCount": 2
+   },
+   "answer": [
+    "A",
+    "F"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "*candid* и *frank* — синонимы, оба подходят к «said exactly what she thought of the plan».",
+     "en": "*candid* and *frank* are synonyms and both fit “said exactly what she thought of the plan”."
+    },
+    "options": [
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«crucial» — не синоним верной пары.",
+       "en": "“crucial” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«confusing» — не синоним верной пары.",
+       "en": "“confusing” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«wasteful» — не синоним верной пары.",
+       "en": "“wasteful” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«lengthy» — не синоним верной пары.",
+       "en": "“lengthy” — is not a synonym of the right pair."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000005",
+   "type": "sentence_equivalence",
+   "topic": "close-synonyms",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "The guide described the valley as ___: it had no noise and no wind at all.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "tranquil"
+       },
+       {
+        "id": "B",
+        "text": "serene"
+       },
+       {
+        "id": "C",
+        "text": "lengthy"
+       },
+       {
+        "id": "D",
+        "text": "reluctant"
+       },
+       {
+        "id": "E",
+        "text": "sturdy"
+       },
+       {
+        "id": "F",
+        "text": "modern"
+       }
+      ]
+     }
+    ],
+    "selectCount": 2
+   },
+   "answer": [
+    "A",
+    "B"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "*tranquil* и *serene* — синонимы, оба подходят к «had no noise and no wind at all».",
+     "en": "*tranquil* and *serene* are synonyms and both fit “had no noise and no wind at all”."
+    },
+    "options": [
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«lengthy» — не синоним верной пары.",
+       "en": "“lengthy” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«reluctant» — не синоним верной пары.",
+       "en": "“reluctant” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«sturdy» — не синоним верной пары.",
+       "en": "“sturdy” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "F",
+      "text": {
+       "ru": "«modern» — не синоним верной пары.",
+       "en": "“modern” — is not a synonym of the right pair."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000006",
+   "type": "select_in_passage",
+   "topic": "reading-evidence",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "Select the sentence that offers a second explanation for the drop in ridership.",
+    "groups": [],
+    "selectCount": 0
+   },
+   "answer": [
+    "s4"
+   ],
+   "passageId": "dev-mock-passage-0",
+   "explanation": {
+    "solution": {
+     "ru": "Четвёртое предложение называет другую причину — рост цены билета.",
+     "en": "The fourth sentence names another cause: the fare rise."
+    },
+    "options": []
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000007",
+   "type": "multiple_choice",
+   "topic": "reading-evidence",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "What does the passage suggest about the planners’ conclusion?",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "The second line certainly caused the whole drop."
+       },
+       {
+        "id": "B",
+        "text": "The planners may have overlooked the fare rise."
+       },
+       {
+        "id": "C",
+        "text": "Arden closed its first bus line."
+       },
+       {
+        "id": "D",
+        "text": "Ridership on both lines rose."
+       },
+       {
+        "id": "E",
+        "text": "Fares on the first line fell."
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "B"
+   ],
+   "passageId": "dev-mock-passage-0",
+   "explanation": {
+    "solution": {
+     "ru": "Вывод плановиков не учитывает подорожание билета.",
+     "en": "The planners’ conclusion ignores the fare rise."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«The second line certainly caused the whole drop.» — текст этого не говорит.",
+       "en": "“The second line certainly caused the whole drop.” — the passage does not say this."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«Arden closed its first bus line.» — текст этого не говорит.",
+       "en": "“Arden closed its first bus line.” — the passage does not say this."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«Ridership on both lines rose.» — текст этого не говорит.",
+       "en": "“Ridership on both lines rose.” — the passage does not say this."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«Fares on the first line fell.» — текст этого не говорит.",
+       "en": "“Fares on the first line fell.” — the passage does not say this."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000008",
+   "type": "multiple_choice_multi",
+   "topic": "reading-evidence",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "Which changes does the passage report for that spring? Select all that apply.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "A second line opened."
+       },
+       {
+        "id": "B",
+        "text": "Fares on the first line went up."
+       },
+       {
+        "id": "C",
+        "text": "The first line closed."
+       }
+      ]
+     }
+    ],
+    "selectCount": 0
+   },
+   "answer": [
+    "A",
+    "B"
+   ],
+   "passageId": "dev-mock-passage-0",
+   "explanation": {
+    "solution": {
+     "ru": "Весной открыли вторую линию и подняли цену на первой.",
+     "en": "That spring a second line opened and fares on the first line rose."
+    },
+    "options": [
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«The first line closed.» — в тексте этого нет.",
+       "en": "“The first line closed.” — the passage does not report this."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000009",
+   "type": "text_completion",
+   "topic": "cause-effect",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "The new clerk was so ___ that she barely moved from the sofa all afternoon.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "innocuous"
+       },
+       {
+        "id": "B",
+        "text": "obstinate"
+       },
+       {
+        "id": "C",
+        "text": "lethargic"
+       },
+       {
+        "id": "D",
+        "text": "terse"
+       },
+       {
+        "id": "E",
+        "text": "tenacious"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "C"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «barely moved from the sofa all afternoon». Это и значит *lethargic*.",
+     "en": "The clue is “barely moved from the sofa all afternoon”, which is what *lethargic* means."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«innocuous» — не подходит к подсказке.",
+       "en": "“innocuous” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«obstinate» — не подходит к подсказке.",
+       "en": "“obstinate” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«terse» — не подходит к подсказке.",
+       "en": "“terse” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«tenacious» — не подходит к подсказке.",
+       "en": "“tenacious” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000010",
+   "type": "sentence_equivalence",
+   "topic": "close-synonyms",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "The guide described the valley as ___: it appeared only once a decade.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "modern"
+       },
+       {
+        "id": "B",
+        "text": "dull"
+       },
+       {
+        "id": "C",
+        "text": "famous"
+       },
+       {
+        "id": "D",
+        "text": "scarce"
+       },
+       {
+        "id": "E",
+        "text": "rare"
+       },
+       {
+        "id": "F",
+        "text": "pliant"
+       }
+      ]
+     }
+    ],
+    "selectCount": 2
+   },
+   "answer": [
+    "D",
+    "E"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "*scarce* и *rare* — синонимы, оба подходят к «appeared only once a decade».",
+     "en": "*scarce* and *rare* are synonyms and both fit “appeared only once a decade”."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«modern» — не синоним верной пары.",
+       "en": "“modern” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«dull» — не синоним верной пары.",
+       "en": "“dull” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«famous» — не синоним верной пары.",
+       "en": "“famous” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "F",
+      "text": {
+       "ru": "«pliant» — не синоним верной пары.",
+       "en": "“pliant” — is not a synonym of the right pair."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000011",
+   "type": "text_completion",
+   "topic": "contrast-signals",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "The new clerk was so ___ that she talked to everyone at the party.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "ephemeral"
+       },
+       {
+        "id": "B",
+        "text": "diligent"
+       },
+       {
+        "id": "C",
+        "text": "timid"
+       },
+       {
+        "id": "D",
+        "text": "novel"
+       },
+       {
+        "id": "E",
+        "text": "gregarious"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "E"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «talked to everyone at the party». Это и значит *gregarious*.",
+     "en": "The clue is “talked to everyone at the party”, which is what *gregarious* means."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«ephemeral» — не подходит к подсказке.",
+       "en": "“ephemeral” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«diligent» — не подходит к подсказке.",
+       "en": "“diligent” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«timid» — не подходит к подсказке.",
+       "en": "“timid” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«novel» — не подходит к подсказке.",
+       "en": "“novel” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000012",
+   "type": "text_completion",
+   "topic": "cause-effect",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "The new clerk was so ___ that she refused to change his plan despite every warning.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "obstinate"
+       },
+       {
+        "id": "B",
+        "text": "ambiguous"
+       },
+       {
+        "id": "C",
+        "text": "pragmatic"
+       },
+       {
+        "id": "D",
+        "text": "cordial"
+       },
+       {
+        "id": "E",
+        "text": "innocuous"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "A"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «refused to change his plan despite every warning». Это и значит *obstinate*.",
+     "en": "The clue is “refused to change his plan despite every warning”, which is what *obstinate* means."
+    },
+    "options": [
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«ambiguous» — не подходит к подсказке.",
+       "en": "“ambiguous” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«pragmatic» — не подходит к подсказке.",
+       "en": "“pragmatic” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«cordial» — не подходит к подсказке.",
+       "en": "“cordial” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«innocuous» — не подходит к подсказке.",
+       "en": "“innocuous” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000013",
+   "type": "quantitative_comparison",
+   "topic": "inequalities",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "Compare Quantity A and Quantity B.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "Quantity A is greater."
+       },
+       {
+        "id": "B",
+        "text": "Quantity B is greater."
+       },
+       {
+        "id": "C",
+        "text": "The two quantities are equal."
+       },
+       {
+        "id": "D",
+        "text": "The relationship cannot be determined from the information given."
+       }
+      ]
+     }
+    ],
+    "selectCount": 1,
+    "quantityA": "4 + 7",
+    "quantityB": "10"
+   },
+   "answer": [
+    "A"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Считаем: 4+7=11.",
+     "en": "Compute: 4+7=11."
+    },
+    "options": [
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«Quantity B is greater.» — не следует из расчёта.",
+       "en": "“Quantity B is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«The two quantities are equal.» — не следует из расчёта.",
+       "en": "“The two quantities are equal.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«The relationship cannot be determined from the information given.» — не следует из расчёта.",
+       "en": "“The relationship cannot be determined from the information given.” — does not follow from the computation."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000014",
+   "type": "quantitative_comparison",
+   "topic": "inequalities",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "Compare Quantity A and Quantity B.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "Quantity A is greater."
+       },
+       {
+        "id": "B",
+        "text": "Quantity B is greater."
+       },
+       {
+        "id": "C",
+        "text": "The two quantities are equal."
+       },
+       {
+        "id": "D",
+        "text": "The relationship cannot be determined from the information given."
+       }
+      ]
+     }
+    ],
+    "selectCount": 1,
+    "quantityA": "9 − 5",
+    "quantityB": "4"
+   },
+   "answer": [
+    "C"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Считаем: 9−5=4.",
+     "en": "Compute: 9−5=4."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«Quantity A is greater.» — не следует из расчёта.",
+       "en": "“Quantity A is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«Quantity B is greater.» — не следует из расчёта.",
+       "en": "“Quantity B is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«The relationship cannot be determined from the information given.» — не следует из расчёта.",
+       "en": "“The relationship cannot be determined from the information given.” — does not follow from the computation."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000015",
+   "type": "multiple_choice",
+   "topic": "numeric-values",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "A box holds 4 rows of 5 tiles. How many tiles does it hold?",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "12"
+       },
+       {
+        "id": "B",
+        "text": "16"
+       },
+       {
+        "id": "C",
+        "text": "24"
+       },
+       {
+        "id": "D",
+        "text": "20"
+       },
+       {
+        "id": "E",
+        "text": "28"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "D"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "4 × 5 = 20.",
+     "en": "4 × 5 = 20."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«12» — ошибка в умножении.",
+       "en": "“12” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«16» — ошибка в умножении.",
+       "en": "“16” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«24» — ошибка в умножении.",
+       "en": "“24” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«28» — ошибка в умножении.",
+       "en": "“28” — a multiplication slip."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000016",
+   "type": "quantitative_comparison",
+   "topic": "inequalities",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "Compare Quantity A and Quantity B.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "Quantity A is greater."
+       },
+       {
+        "id": "B",
+        "text": "Quantity B is greater."
+       },
+       {
+        "id": "C",
+        "text": "The two quantities are equal."
+       },
+       {
+        "id": "D",
+        "text": "The relationship cannot be determined from the information given."
+       }
+      ]
+     }
+    ],
+    "selectCount": 1,
+    "quantityA": "6 × 2",
+    "quantityB": "15"
+   },
+   "answer": [
+    "B"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Считаем: 6×2=12.",
+     "en": "Compute: 6×2=12."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«Quantity A is greater.» — не следует из расчёта.",
+       "en": "“Quantity A is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«The two quantities are equal.» — не следует из расчёта.",
+       "en": "“The two quantities are equal.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«The relationship cannot be determined from the information given.» — не следует из расчёта.",
+       "en": "“The relationship cannot be determined from the information given.” — does not follow from the computation."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000017",
+   "type": "multiple_choice_multi",
+   "topic": "integer-properties",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "Select all multiples of 4.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "8"
+       },
+       {
+        "id": "B",
+        "text": "13"
+       },
+       {
+        "id": "C",
+        "text": "20"
+       },
+       {
+        "id": "D",
+        "text": "17"
+       },
+       {
+        "id": "E",
+        "text": "28"
+       },
+       {
+        "id": "F",
+        "text": "5"
+       }
+      ]
+     }
+    ],
+    "selectCount": 0
+   },
+   "answer": [
+    "A",
+    "C",
+    "E"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Кратные 4 делятся на 4 без остатка.",
+     "en": "Multiples of 4 divide by 4 with no remainder."
+    },
+    "options": [
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«13» — не делится на 4.",
+       "en": "“13” — is not divisible by 4."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«17» — не делится на 4.",
+       "en": "“17” — is not divisible by 4."
+      }
+     },
+     {
+      "optionId": "F",
+      "text": {
+       "ru": "«5» — не делится на 4.",
+       "en": "“5” — is not divisible by 4."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000018",
+   "type": "numeric_entry",
+   "topic": "numeric-values",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "A shelf holds 13 red books and 9 blue books. How many books are on the shelf?",
+    "groups": [],
+    "selectCount": 0,
+    "numericEntry": {
+     "format": "number",
+     "unitAfter": "books"
+    }
+   },
+   "answer": [],
+   "numericAnswer": {
+    "number": "22"
+   },
+   "explanation": {
+    "solution": {
+     "ru": "13 + 9 = 22.",
+     "en": "13 + 9 = 22."
+    },
+    "options": []
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000019",
+   "type": "multiple_choice",
+   "topic": "data-interpretation",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "How many parcels did East send on Tuesday?",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "16"
+       },
+       {
+        "id": "B",
+        "text": "10"
+       },
+       {
+        "id": "C",
+        "text": "13"
+       },
+       {
+        "id": "D",
+        "text": "19"
+       },
+       {
+        "id": "E",
+        "text": "22"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "A"
+   ],
+   "figureId": "dev-mock-figure-0",
+   "explanation": {
+    "solution": {
+     "ru": "Столбец East во вторник — 16.",
+     "en": "East’s Tuesday bar shows 16."
+    },
+    "options": [
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«10» — это другой столбец.",
+       "en": "“10” — that is another bar."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«13» — это другой столбец.",
+       "en": "“13” — that is another bar."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«19» — это другой столбец.",
+       "en": "“19” — that is another bar."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«22» — это другой столбец.",
+       "en": "“22” — that is another bar."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000020",
+   "type": "multiple_choice",
+   "topic": "data-interpretation",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "How many parcels did West send over the three days?",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "40"
+       },
+       {
+        "id": "B",
+        "text": "44"
+       },
+       {
+        "id": "C",
+        "text": "42"
+       },
+       {
+        "id": "D",
+        "text": "46"
+       },
+       {
+        "id": "E",
+        "text": "48"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "B"
+   ],
+   "figureId": "dev-mock-figure-0",
+   "explanation": {
+    "solution": {
+     "ru": "14 + 12 + 18 = 44.",
+     "en": "14 + 12 + 18 = 44."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«40» — ошибка в сумме.",
+       "en": "“40” — a slip in the sum."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«42» — ошибка в сумме.",
+       "en": "“42” — a slip in the sum."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«46» — ошибка в сумме.",
+       "en": "“46” — a slip in the sum."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«48» — ошибка в сумме.",
+       "en": "“48” — a slip in the sum."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000021",
+   "type": "multiple_choice",
+   "topic": "numeric-values",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "A box holds 5 rows of 6 tiles. How many tiles does it hold?",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "20"
+       },
+       {
+        "id": "B",
+        "text": "25"
+       },
+       {
+        "id": "C",
+        "text": "35"
+       },
+       {
+        "id": "D",
+        "text": "30"
+       },
+       {
+        "id": "E",
+        "text": "40"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "D"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "5 × 6 = 30.",
+     "en": "5 × 6 = 30."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«20» — ошибка в умножении.",
+       "en": "“20” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«25» — ошибка в умножении.",
+       "en": "“25” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«35» — ошибка в умножении.",
+       "en": "“35” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«40» — ошибка в умножении.",
+       "en": "“40” — a multiplication slip."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000022",
+   "type": "quantitative_comparison",
+   "topic": "inequalities",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "Compare Quantity A and Quantity B.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "Quantity A is greater."
+       },
+       {
+        "id": "B",
+        "text": "Quantity B is greater."
+       },
+       {
+        "id": "C",
+        "text": "The two quantities are equal."
+       },
+       {
+        "id": "D",
+        "text": "The relationship cannot be determined from the information given."
+       }
+      ]
+     }
+    ],
+    "selectCount": 1,
+    "quantityA": "x",
+    "quantityB": "7",
+    "condition": "x is a positive integer"
+   },
+   "answer": [
+    "D"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Считаем: x can be smaller or larger.",
+     "en": "Compute: x can be smaller or larger."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«Quantity A is greater.» — не следует из расчёта.",
+       "en": "“Quantity A is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«Quantity B is greater.» — не следует из расчёта.",
+       "en": "“Quantity B is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«The two quantities are equal.» — не следует из расчёта.",
+       "en": "“The two quantities are equal.” — does not follow from the computation."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000023",
+   "type": "numeric_entry",
+   "topic": "numeric-values",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "A shelf holds 14 red books and 11 blue books. How many books are on the shelf?",
+    "groups": [],
+    "selectCount": 0,
+    "numericEntry": {
+     "format": "number",
+     "unitAfter": "books"
+    }
+   },
+   "answer": [],
+   "numericAnswer": {
+    "number": "25"
+   },
+   "explanation": {
+    "solution": {
+     "ru": "14 + 11 = 25.",
+     "en": "14 + 11 = 25."
+    },
+    "options": []
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000024",
+   "type": "quantitative_comparison",
+   "topic": "inequalities",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "Compare Quantity A and Quantity B.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "Quantity A is greater."
+       },
+       {
+        "id": "B",
+        "text": "Quantity B is greater."
+       },
+       {
+        "id": "C",
+        "text": "The two quantities are equal."
+       },
+       {
+        "id": "D",
+        "text": "The relationship cannot be determined from the information given."
+       }
+      ]
+     }
+    ],
+    "selectCount": 1,
+    "quantityA": "15 − 8",
+    "quantityB": "7"
+   },
+   "answer": [
+    "C"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Считаем: 15−8=7.",
+     "en": "Compute: 15−8=7."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«Quantity A is greater.» — не следует из расчёта.",
+       "en": "“Quantity A is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«Quantity B is greater.» — не следует из расчёта.",
+       "en": "“Quantity B is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«The relationship cannot be determined from the information given.» — не следует из расчёта.",
+       "en": "“The relationship cannot be determined from the information given.” — does not follow from the computation."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000025",
+   "type": "text_completion",
+   "topic": "contrast-signals",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "The new clerk was so ___ that she explained the theory so clearly that even beginners followed.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "impartial"
+       },
+       {
+        "id": "B",
+        "text": "eloquent"
+       },
+       {
+        "id": "C",
+        "text": "lucid"
+       },
+       {
+        "id": "D",
+        "text": "candid"
+       },
+       {
+        "id": "E",
+        "text": "ephemeral"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "C"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «explained the theory so clearly that even beginners followed». Это и значит *lucid*.",
+     "en": "The clue is “explained the theory so clearly that even beginners followed”, which is what *lucid* means."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«impartial» — не подходит к подсказке.",
+       "en": "“impartial” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«eloquent» — не подходит к подсказке.",
+       "en": "“eloquent” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«candid» — не подходит к подсказке.",
+       "en": "“candid” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«ephemeral» — не подходит к подсказке.",
+       "en": "“ephemeral” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000026",
+   "type": "text_completion",
+   "topic": "cause-effect",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "The new clerk was so ___ that she faded within a single week.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "hasty"
+       },
+       {
+        "id": "B",
+        "text": "lethargic"
+       },
+       {
+        "id": "C",
+        "text": "skeptical"
+       },
+       {
+        "id": "D",
+        "text": "ephemeral"
+       },
+       {
+        "id": "E",
+        "text": "ambiguous"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "D"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «faded within a single week». Это и значит *ephemeral*.",
+     "en": "The clue is “faded within a single week”, which is what *ephemeral* means."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«hasty» — не подходит к подсказке.",
+       "en": "“hasty” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«lethargic» — не подходит к подсказке.",
+       "en": "“lethargic” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«skeptical» — не подходит к подсказке.",
+       "en": "“skeptical” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«ambiguous» — не подходит к подсказке.",
+       "en": "“ambiguous” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000027",
+   "type": "text_completion",
+   "topic": "contrast-signals",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "The new clerk was so ___ that she published three novels in one year.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "obstinate"
+       },
+       {
+        "id": "B",
+        "text": "benevolent"
+       },
+       {
+        "id": "C",
+        "text": "lavish"
+       },
+       {
+        "id": "D",
+        "text": "impartial"
+       },
+       {
+        "id": "E",
+        "text": "prolific"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "E"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «published three novels in one year». Это и значит *prolific*.",
+     "en": "The clue is “published three novels in one year”, which is what *prolific* means."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«obstinate» — не подходит к подсказке.",
+       "en": "“obstinate” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«benevolent» — не подходит к подсказке.",
+       "en": "“benevolent” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«lavish» — не подходит к подсказке.",
+       "en": "“lavish” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«impartial» — не подходит к подсказке.",
+       "en": "“impartial” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000028",
+   "type": "sentence_equivalence",
+   "topic": "close-synonyms",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "The guide described the valley as ___: it treated every visitor as an enemy.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "hostile"
+       },
+       {
+        "id": "B",
+        "text": "antagonistic"
+       },
+       {
+        "id": "C",
+        "text": "pliant"
+       },
+       {
+        "id": "D",
+        "text": "stingy"
+       },
+       {
+        "id": "E",
+        "text": "noisy"
+       },
+       {
+        "id": "F",
+        "text": "common"
+       }
+      ]
+     }
+    ],
+    "selectCount": 2
+   },
+   "answer": [
+    "A",
+    "B"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "*hostile* и *antagonistic* — синонимы, оба подходят к «treated every visitor as an enemy».",
+     "en": "*hostile* and *antagonistic* are synonyms and both fit “treated every visitor as an enemy”."
+    },
+    "options": [
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«pliant» — не синоним верной пары.",
+       "en": "“pliant” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«stingy» — не синоним верной пары.",
+       "en": "“stingy” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«noisy» — не синоним верной пары.",
+       "en": "“noisy” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "F",
+      "text": {
+       "ru": "«common» — не синоним верной пары.",
+       "en": "“common” — is not a synonym of the right pair."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000029",
+   "type": "sentence_equivalence",
+   "topic": "close-synonyms",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "The guide described the valley as ___: it did not matter in the slightest.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "common"
+       },
+       {
+        "id": "B",
+        "text": "trivial"
+       },
+       {
+        "id": "C",
+        "text": "insignificant"
+       },
+       {
+        "id": "D",
+        "text": "friendly"
+       },
+       {
+        "id": "E",
+        "text": "crucial"
+       },
+       {
+        "id": "F",
+        "text": "confusing"
+       }
+      ]
+     }
+    ],
+    "selectCount": 2
+   },
+   "answer": [
+    "B",
+    "C"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "*trivial* и *insignificant* — синонимы, оба подходят к «did not matter in the slightest».",
+     "en": "*trivial* and *insignificant* are synonyms and both fit “did not matter in the slightest”."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«common» — не синоним верной пары.",
+       "en": "“common” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«friendly» — не синоним верной пары.",
+       "en": "“friendly” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«crucial» — не синоним верной пары.",
+       "en": "“crucial” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "F",
+      "text": {
+       "ru": "«confusing» — не синоним верной пары.",
+       "en": "“confusing” — is not a synonym of the right pair."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000030",
+   "type": "select_in_passage",
+   "topic": "reading-evidence",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "Select the sentence that offers a second explanation for the drop in ridership.",
+    "groups": [],
+    "selectCount": 0
+   },
+   "answer": [
+    "s4"
+   ],
+   "passageId": "dev-mock-passage-1",
+   "explanation": {
+    "solution": {
+     "ru": "Четвёртое предложение называет другую причину — рост цены билета.",
+     "en": "The fourth sentence names another cause: the fare rise."
+    },
+    "options": []
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000031",
+   "type": "multiple_choice",
+   "topic": "reading-evidence",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "What does the passage suggest about the planners’ conclusion?",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "The planners may have overlooked the fare rise."
+       },
+       {
+        "id": "B",
+        "text": "Belmont closed its first bus line."
+       },
+       {
+        "id": "C",
+        "text": "Ridership on both lines rose."
+       },
+       {
+        "id": "D",
+        "text": "Fares on the first line fell."
+       },
+       {
+        "id": "E",
+        "text": "The second line certainly caused the whole drop."
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "A"
+   ],
+   "passageId": "dev-mock-passage-1",
+   "explanation": {
+    "solution": {
+     "ru": "Вывод плановиков не учитывает подорожание билета.",
+     "en": "The planners’ conclusion ignores the fare rise."
+    },
+    "options": [
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«Belmont closed its first bus line.» — текст этого не говорит.",
+       "en": "“Belmont closed its first bus line.” — the passage does not say this."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«Ridership on both lines rose.» — текст этого не говорит.",
+       "en": "“Ridership on both lines rose.” — the passage does not say this."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«Fares on the first line fell.» — текст этого не говорит.",
+       "en": "“Fares on the first line fell.” — the passage does not say this."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«The second line certainly caused the whole drop.» — текст этого не говорит.",
+       "en": "“The second line certainly caused the whole drop.” — the passage does not say this."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000032",
+   "type": "multiple_choice_multi",
+   "topic": "reading-evidence",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "Which changes does the passage report for that spring? Select all that apply.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "A second line opened."
+       },
+       {
+        "id": "B",
+        "text": "Fares on the first line went up."
+       },
+       {
+        "id": "C",
+        "text": "The first line closed."
+       }
+      ]
+     }
+    ],
+    "selectCount": 0
+   },
+   "answer": [
+    "A",
+    "B"
+   ],
+   "passageId": "dev-mock-passage-1",
+   "explanation": {
+    "solution": {
+     "ru": "Весной открыли вторую линию и подняли цену на первой.",
+     "en": "That spring a second line opened and fares on the first line rose."
+    },
+    "options": [
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«The first line closed.» — в тексте этого нет.",
+       "en": "“The first line closed.” — the passage does not report this."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000033",
+   "type": "text_completion",
+   "topic": "cause-effect",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "The new clerk was so ___ that she asked for proof of every claim.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "aloof"
+       },
+       {
+        "id": "B",
+        "text": "verbose"
+       },
+       {
+        "id": "C",
+        "text": "arduous"
+       },
+       {
+        "id": "D",
+        "text": "skeptical"
+       },
+       {
+        "id": "E",
+        "text": "hasty"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "D"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «asked for proof of every claim». Это и значит *skeptical*.",
+     "en": "The clue is “asked for proof of every claim”, which is what *skeptical* means."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«aloof» — не подходит к подсказке.",
+       "en": "“aloof” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«verbose» — не подходит к подсказке.",
+       "en": "“verbose” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«arduous» — не подходит к подсказке.",
+       "en": "“arduous” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«hasty» — не подходит к подсказке.",
+       "en": "“hasty” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000034",
+   "type": "sentence_equivalence",
+   "topic": "close-synonyms",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "The guide described the valley as ___: it was easy to follow from start to end.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "confusing"
+       },
+       {
+        "id": "B",
+        "text": "wasteful"
+       },
+       {
+        "id": "C",
+        "text": "lengthy"
+       },
+       {
+        "id": "D",
+        "text": "reluctant"
+       },
+       {
+        "id": "E",
+        "text": "lucid"
+       },
+       {
+        "id": "F",
+        "text": "clear"
+       }
+      ]
+     }
+    ],
+    "selectCount": 2
+   },
+   "answer": [
+    "E",
+    "F"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "*lucid* и *clear* — синонимы, оба подходят к «was easy to follow from start to end».",
+     "en": "*lucid* and *clear* are synonyms and both fit “was easy to follow from start to end”."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«confusing» — не синоним верной пары.",
+       "en": "“confusing” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«wasteful» — не синоним верной пары.",
+       "en": "“wasteful” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«lengthy» — не синоним верной пары.",
+       "en": "“lengthy” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«reluctant» — не синоним верной пары.",
+       "en": "“reluctant” — is not a synonym of the right pair."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000035",
+   "type": "text_completion",
+   "topic": "contrast-signals",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "The new clerk was so ___ that she answered every question in two words.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "terse"
+       },
+       {
+        "id": "B",
+        "text": "volatile"
+       },
+       {
+        "id": "C",
+        "text": "dubious"
+       },
+       {
+        "id": "D",
+        "text": "meticulous"
+       },
+       {
+        "id": "E",
+        "text": "obstinate"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "A"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «answered every question in two words». Это и значит *terse*.",
+     "en": "The clue is “answered every question in two words”, which is what *terse* means."
+    },
+    "options": [
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«volatile» — не подходит к подсказке.",
+       "en": "“volatile” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«dubious» — не подходит к подсказке.",
+       "en": "“dubious” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«meticulous» — не подходит к подсказке.",
+       "en": "“meticulous” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«obstinate» — не подходит к подсказке.",
+       "en": "“obstinate” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000036",
+   "type": "text_completion",
+   "topic": "cause-effect",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "The new clerk was so ___ that she gave half her income to the shelter.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "futile"
+       },
+       {
+        "id": "B",
+        "text": "benevolent"
+       },
+       {
+        "id": "C",
+        "text": "frugal"
+       },
+       {
+        "id": "D",
+        "text": "ephemeral"
+       },
+       {
+        "id": "E",
+        "text": "aloof"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "B"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «gave half her income to the shelter». Это и значит *benevolent*.",
+     "en": "The clue is “gave half her income to the shelter”, which is what *benevolent* means."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«futile» — не подходит к подсказке.",
+       "en": "“futile” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«frugal» — не подходит к подсказке.",
+       "en": "“frugal” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«ephemeral» — не подходит к подсказке.",
+       "en": "“ephemeral” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«aloof» — не подходит к подсказке.",
+       "en": "“aloof” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000037",
+   "type": "sentence_equivalence",
+   "topic": "close-synonyms",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "The guide described the valley as ___: it spent as little as possible.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "reluctant"
+       },
+       {
+        "id": "B",
+        "text": "sturdy"
+       },
+       {
+        "id": "C",
+        "text": "economical"
+       },
+       {
+        "id": "D",
+        "text": "thrifty"
+       },
+       {
+        "id": "E",
+        "text": "modern"
+       },
+       {
+        "id": "F",
+        "text": "dull"
+       }
+      ]
+     }
+    ],
+    "selectCount": 2
+   },
+   "answer": [
+    "C",
+    "D"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "*thrifty* и *economical* — синонимы, оба подходят к «spent as little as possible».",
+     "en": "*thrifty* and *economical* are synonyms and both fit “spent as little as possible”."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«reluctant» — не синоним верной пары.",
+       "en": "“reluctant” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«sturdy» — не синоним верной пары.",
+       "en": "“sturdy” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«modern» — не синоним верной пары.",
+       "en": "“modern” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "F",
+      "text": {
+       "ru": "«dull» — не синоним верной пары.",
+       "en": "“dull” — is not a synonym of the right pair."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000038",
+   "type": "text_completion",
+   "topic": "contrast-signals",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "The new clerk was so ___ that she worked through every exercise in the book.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "gregarious"
+       },
+       {
+        "id": "B",
+        "text": "skeptical"
+       },
+       {
+        "id": "C",
+        "text": "tenacious"
+       },
+       {
+        "id": "D",
+        "text": "diligent"
+       },
+       {
+        "id": "E",
+        "text": "volatile"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "D"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «worked through every exercise in the book». Это и значит *diligent*.",
+     "en": "The clue is “worked through every exercise in the book”, which is what *diligent* means."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«gregarious» — не подходит к подсказке.",
+       "en": "“gregarious” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«skeptical» — не подходит к подсказке.",
+       "en": "“skeptical” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«tenacious» — не подходит к подсказке.",
+       "en": "“tenacious” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«volatile» — не подходит к подсказке.",
+       "en": "“volatile” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000039",
+   "type": "text_completion",
+   "topic": "cause-effect",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "The new clerk was so ___ that she kept apart from the rest of the team.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "benevolent"
+       },
+       {
+        "id": "B",
+        "text": "timid"
+       },
+       {
+        "id": "C",
+        "text": "novel"
+       },
+       {
+        "id": "D",
+        "text": "futile"
+       },
+       {
+        "id": "E",
+        "text": "aloof"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "E"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «kept apart from the rest of the team». Это и значит *aloof*.",
+     "en": "The clue is “kept apart from the rest of the team”, which is what *aloof* means."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«benevolent» — не подходит к подсказке.",
+       "en": "“benevolent” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«timid» — не подходит к подсказке.",
+       "en": "“timid” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«novel» — не подходит к подсказке.",
+       "en": "“novel” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«futile» — не подходит к подсказке.",
+       "en": "“futile” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000040",
+   "type": "quantitative_comparison",
+   "topic": "inequalities",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "Compare Quantity A and Quantity B.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "Quantity A is greater."
+       },
+       {
+        "id": "B",
+        "text": "Quantity B is greater."
+       },
+       {
+        "id": "C",
+        "text": "The two quantities are equal."
+       },
+       {
+        "id": "D",
+        "text": "The relationship cannot be determined from the information given."
+       }
+      ]
+     }
+    ],
+    "selectCount": 1,
+    "quantityA": "9 × 2",
+    "quantityB": "21"
+   },
+   "answer": [
+    "B"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Считаем: 9×2=18.",
+     "en": "Compute: 9×2=18."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«Quantity A is greater.» — не следует из расчёта.",
+       "en": "“Quantity A is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«The two quantities are equal.» — не следует из расчёта.",
+       "en": "“The two quantities are equal.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«The relationship cannot be determined from the information given.» — не следует из расчёта.",
+       "en": "“The relationship cannot be determined from the information given.” — does not follow from the computation."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000041",
+   "type": "quantitative_comparison",
+   "topic": "inequalities",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "Compare Quantity A and Quantity B.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "Quantity A is greater."
+       },
+       {
+        "id": "B",
+        "text": "Quantity B is greater."
+       },
+       {
+        "id": "C",
+        "text": "The two quantities are equal."
+       },
+       {
+        "id": "D",
+        "text": "The relationship cannot be determined from the information given."
+       }
+      ]
+     }
+    ],
+    "selectCount": 1,
+    "quantityA": "x",
+    "quantityB": "10",
+    "condition": "x is a positive integer"
+   },
+   "answer": [
+    "D"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Считаем: x can be smaller or larger.",
+     "en": "Compute: x can be smaller or larger."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«Quantity A is greater.» — не следует из расчёта.",
+       "en": "“Quantity A is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«Quantity B is greater.» — не следует из расчёта.",
+       "en": "“Quantity B is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«The two quantities are equal.» — не следует из расчёта.",
+       "en": "“The two quantities are equal.” — does not follow from the computation."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000042",
+   "type": "multiple_choice",
+   "topic": "numeric-values",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "A box holds 6 rows of 7 tiles. How many tiles does it hold?",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "30"
+       },
+       {
+        "id": "B",
+        "text": "36"
+       },
+       {
+        "id": "C",
+        "text": "42"
+       },
+       {
+        "id": "D",
+        "text": "48"
+       },
+       {
+        "id": "E",
+        "text": "54"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "C"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "6 × 7 = 42.",
+     "en": "6 × 7 = 42."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«30» — ошибка в умножении.",
+       "en": "“30” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«36» — ошибка в умножении.",
+       "en": "“36” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«48» — ошибка в умножении.",
+       "en": "“48” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«54» — ошибка в умножении.",
+       "en": "“54” — a multiplication slip."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000043",
+   "type": "quantitative_comparison",
+   "topic": "inequalities",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "Compare Quantity A and Quantity B.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "Quantity A is greater."
+       },
+       {
+        "id": "B",
+        "text": "Quantity B is greater."
+       },
+       {
+        "id": "C",
+        "text": "The two quantities are equal."
+       },
+       {
+        "id": "D",
+        "text": "The relationship cannot be determined from the information given."
+       }
+      ]
+     }
+    ],
+    "selectCount": 1,
+    "quantityA": "21 − 11",
+    "quantityB": "10"
+   },
+   "answer": [
+    "C"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Считаем: 21−11=10.",
+     "en": "Compute: 21−11=10."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«Quantity A is greater.» — не следует из расчёта.",
+       "en": "“Quantity A is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«Quantity B is greater.» — не следует из расчёта.",
+       "en": "“Quantity B is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«The relationship cannot be determined from the information given.» — не следует из расчёта.",
+       "en": "“The relationship cannot be determined from the information given.” — does not follow from the computation."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000044",
+   "type": "multiple_choice_multi",
+   "topic": "integer-properties",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "Select all multiples of 5.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "10"
+       },
+       {
+        "id": "B",
+        "text": "16"
+       },
+       {
+        "id": "C",
+        "text": "25"
+       },
+       {
+        "id": "D",
+        "text": "21"
+       },
+       {
+        "id": "E",
+        "text": "35"
+       },
+       {
+        "id": "F",
+        "text": "6"
+       }
+      ]
+     }
+    ],
+    "selectCount": 0
+   },
+   "answer": [
+    "A",
+    "C",
+    "E"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Кратные 5 делятся на 5 без остатка.",
+     "en": "Multiples of 5 divide by 5 with no remainder."
+    },
+    "options": [
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«16» — не делится на 5.",
+       "en": "“16” — is not divisible by 5."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«21» — не делится на 5.",
+       "en": "“21” — is not divisible by 5."
+      }
+     },
+     {
+      "optionId": "F",
+      "text": {
+       "ru": "«6» — не делится на 5.",
+       "en": "“6” — is not divisible by 5."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000045",
+   "type": "numeric_entry",
+   "topic": "numeric-values",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "A shelf holds 15 red books and 13 blue books. How many books are on the shelf?",
+    "groups": [],
+    "selectCount": 0,
+    "numericEntry": {
+     "format": "number",
+     "unitAfter": "books"
+    }
+   },
+   "answer": [],
+   "numericAnswer": {
+    "number": "28"
+   },
+   "explanation": {
+    "solution": {
+     "ru": "15 + 13 = 28.",
+     "en": "15 + 13 = 28."
+    },
+    "options": []
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000046",
+   "type": "multiple_choice",
+   "topic": "data-interpretation",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "How many parcels did East send on Tuesday?",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "11"
+       },
+       {
+        "id": "B",
+        "text": "17"
+       },
+       {
+        "id": "C",
+        "text": "14"
+       },
+       {
+        "id": "D",
+        "text": "20"
+       },
+       {
+        "id": "E",
+        "text": "23"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "B"
+   ],
+   "figureId": "dev-mock-figure-1",
+   "explanation": {
+    "solution": {
+     "ru": "Столбец East во вторник — 17.",
+     "en": "East’s Tuesday bar shows 17."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«11» — это другой столбец.",
+       "en": "“11” — that is another bar."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«14» — это другой столбец.",
+       "en": "“14” — that is another bar."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«20» — это другой столбец.",
+       "en": "“20” — that is another bar."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«23» — это другой столбец.",
+       "en": "“23” — that is another bar."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000047",
+   "type": "multiple_choice",
+   "topic": "data-interpretation",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "How many parcels did West send over the three days?",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "44"
+       },
+       {
+        "id": "B",
+        "text": "46"
+       },
+       {
+        "id": "C",
+        "text": "48"
+       },
+       {
+        "id": "D",
+        "text": "50"
+       },
+       {
+        "id": "E",
+        "text": "52"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "C"
+   ],
+   "figureId": "dev-mock-figure-1",
+   "explanation": {
+    "solution": {
+     "ru": "15 + 14 + 19 = 48.",
+     "en": "15 + 14 + 19 = 48."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«44» — ошибка в сумме.",
+       "en": "“44” — a slip in the sum."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«46» — ошибка в сумме.",
+       "en": "“46” — a slip in the sum."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«50» — ошибка в сумме.",
+       "en": "“50” — a slip in the sum."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«52» — ошибка в сумме.",
+       "en": "“52” — a slip in the sum."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000048",
+   "type": "multiple_choice",
+   "topic": "numeric-values",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "A box holds 7 rows of 8 tiles. How many tiles does it hold?",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "42"
+       },
+       {
+        "id": "B",
+        "text": "49"
+       },
+       {
+        "id": "C",
+        "text": "56"
+       },
+       {
+        "id": "D",
+        "text": "63"
+       },
+       {
+        "id": "E",
+        "text": "70"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "C"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "7 × 8 = 56.",
+     "en": "7 × 8 = 56."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«42» — ошибка в умножении.",
+       "en": "“42” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«49» — ошибка в умножении.",
+       "en": "“49” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«63» — ошибка в умножении.",
+       "en": "“63” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«70» — ошибка в умножении.",
+       "en": "“70” — a multiplication slip."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000049",
+   "type": "quantitative_comparison",
+   "topic": "inequalities",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "Compare Quantity A and Quantity B.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "Quantity A is greater."
+       },
+       {
+        "id": "B",
+        "text": "Quantity B is greater."
+       },
+       {
+        "id": "C",
+        "text": "The two quantities are equal."
+       },
+       {
+        "id": "D",
+        "text": "The relationship cannot be determined from the information given."
+       }
+      ]
+     }
+    ],
+    "selectCount": 1,
+    "quantityA": "12 + 23",
+    "quantityB": "34"
+   },
+   "answer": [
+    "A"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Считаем: 12+23=35.",
+     "en": "Compute: 12+23=35."
+    },
+    "options": [
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«Quantity B is greater.» — не следует из расчёта.",
+       "en": "“Quantity B is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«The two quantities are equal.» — не следует из расчёта.",
+       "en": "“The two quantities are equal.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«The relationship cannot be determined from the information given.» — не следует из расчёта.",
+       "en": "“The relationship cannot be determined from the information given.” — does not follow from the computation."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000050",
+   "type": "numeric_entry",
+   "topic": "numeric-values",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "A shelf holds 16 red books and 15 blue books. How many books are on the shelf?",
+    "groups": [],
+    "selectCount": 0,
+    "numericEntry": {
+     "format": "number",
+     "unitAfter": "books"
+    }
+   },
+   "answer": [],
+   "numericAnswer": {
+    "number": "31"
+   },
+   "explanation": {
+    "solution": {
+     "ru": "16 + 15 = 31.",
+     "en": "16 + 15 = 31."
+    },
+    "options": []
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000051",
+   "type": "multiple_choice",
+   "topic": "numeric-values",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "A box holds 3 rows of 9 tiles. How many tiles does it hold?",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "27"
+       },
+       {
+        "id": "B",
+        "text": "21"
+       },
+       {
+        "id": "C",
+        "text": "24"
+       },
+       {
+        "id": "D",
+        "text": "30"
+       },
+       {
+        "id": "E",
+        "text": "33"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "A"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "3 × 9 = 27.",
+     "en": "3 × 9 = 27."
+    },
+    "options": [
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«21» — ошибка в умножении.",
+       "en": "“21” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«24» — ошибка в умножении.",
+       "en": "“24” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«30» — ошибка в умножении.",
+       "en": "“30” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«33» — ошибка в умножении.",
+       "en": "“33” — a multiplication slip."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000052",
+   "type": "quantitative_comparison",
+   "topic": "inequalities",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "Compare Quantity A and Quantity B.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "Quantity A is greater."
+       },
+       {
+        "id": "B",
+        "text": "Quantity B is greater."
+       },
+       {
+        "id": "C",
+        "text": "The two quantities are equal."
+       },
+       {
+        "id": "D",
+        "text": "The relationship cannot be determined from the information given."
+       }
+      ]
+     }
+    ],
+    "selectCount": 1,
+    "quantityA": "13 + 25",
+    "quantityB": "37"
+   },
+   "answer": [
+    "A"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Считаем: 13+25=38.",
+     "en": "Compute: 13+25=38."
+    },
+    "options": [
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«Quantity B is greater.» — не следует из расчёта.",
+       "en": "“Quantity B is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«The two quantities are equal.» — не следует из расчёта.",
+       "en": "“The two quantities are equal.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«The relationship cannot be determined from the information given.» — не следует из расчёта.",
+       "en": "“The relationship cannot be determined from the information given.” — does not follow from the computation."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000053",
+   "type": "multiple_choice_multi",
+   "topic": "integer-properties",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "Select all multiples of 6.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "12"
+       },
+       {
+        "id": "B",
+        "text": "19"
+       },
+       {
+        "id": "C",
+        "text": "30"
+       },
+       {
+        "id": "D",
+        "text": "25"
+       },
+       {
+        "id": "E",
+        "text": "42"
+       },
+       {
+        "id": "F",
+        "text": "7"
+       }
+      ]
+     }
+    ],
+    "selectCount": 0
+   },
+   "answer": [
+    "A",
+    "C",
+    "E"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Кратные 6 делятся на 6 без остатка.",
+     "en": "Multiples of 6 divide by 6 with no remainder."
+    },
+    "options": [
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«19» — не делится на 6.",
+       "en": "“19” — is not divisible by 6."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«25» — не делится на 6.",
+       "en": "“25” — is not divisible by 6."
+      }
+     },
+     {
+      "optionId": "F",
+      "text": {
+       "ru": "«7» — не делится на 6.",
+       "en": "“7” — is not divisible by 6."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000054",
+   "type": "numeric_entry",
+   "topic": "numeric-values",
+   "difficulty": "easy",
+   "body": {
+    "prompt": "A shelf holds 17 red books and 17 blue books. How many books are on the shelf?",
+    "groups": [],
+    "selectCount": 0,
+    "numericEntry": {
+     "format": "number",
+     "unitAfter": "books"
+    }
+   },
+   "answer": [],
+   "numericAnswer": {
+    "number": "34"
+   },
+   "explanation": {
+    "solution": {
+     "ru": "17 + 17 = 34.",
+     "en": "17 + 17 = 34."
+    },
+    "options": []
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000055",
+   "type": "text_completion",
+   "topic": "contrast-signals",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "The new clerk was so ___ that she could be read in two opposite ways.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "pragmatic"
+       },
+       {
+        "id": "B",
+        "text": "cordial"
+       },
+       {
+        "id": "C",
+        "text": "innocuous"
+       },
+       {
+        "id": "D",
+        "text": "ambiguous"
+       },
+       {
+        "id": "E",
+        "text": "gregarious"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "D"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «could be read in two opposite ways». Это и значит *ambiguous*.",
+     "en": "The clue is “could be read in two opposite ways”, which is what *ambiguous* means."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«pragmatic» — не подходит к подсказке.",
+       "en": "“pragmatic” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«cordial» — не подходит к подсказке.",
+       "en": "“cordial” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«innocuous» — не подходит к подсказке.",
+       "en": "“innocuous” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«gregarious» — не подходит к подсказке.",
+       "en": "“gregarious” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000056",
+   "type": "text_completion",
+   "topic": "cause-effect",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "The new clerk was so ___ that she kept trying after twenty failed attempts.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "eloquent"
+       },
+       {
+        "id": "B",
+        "text": "candid"
+       },
+       {
+        "id": "C",
+        "text": "lucid"
+       },
+       {
+        "id": "D",
+        "text": "benevolent"
+       },
+       {
+        "id": "E",
+        "text": "tenacious"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "E"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «kept trying after twenty failed attempts». Это и значит *tenacious*.",
+     "en": "The clue is “kept trying after twenty failed attempts”, which is what *tenacious* means."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«eloquent» — не подходит к подсказке.",
+       "en": "“eloquent” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«candid» — не подходит к подсказке.",
+       "en": "“candid” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«lucid» — не подходит к подсказке.",
+       "en": "“lucid” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«benevolent» — не подходит к подсказке.",
+       "en": "“benevolent” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000057",
+   "type": "text_completion",
+   "topic": "contrast-signals",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "The new clerk was so ___ that she served nine courses on gold plates.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "lavish"
+       },
+       {
+        "id": "B",
+        "text": "lethargic"
+       },
+       {
+        "id": "C",
+        "text": "prolific"
+       },
+       {
+        "id": "D",
+        "text": "aloof"
+       },
+       {
+        "id": "E",
+        "text": "pragmatic"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "A"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «served nine courses on gold plates». Это и значит *lavish*.",
+     "en": "The clue is “served nine courses on gold plates”, which is what *lavish* means."
+    },
+    "options": [
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«lethargic» — не подходит к подсказке.",
+       "en": "“lethargic” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«prolific» — не подходит к подсказке.",
+       "en": "“prolific” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«aloof» — не подходит к подсказке.",
+       "en": "“aloof” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«pragmatic» — не подходит к подсказке.",
+       "en": "“pragmatic” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000058",
+   "type": "sentence_equivalence",
+   "topic": "close-synonyms",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "The guide described the valley as ___: it lasted only a few lines.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "dull"
+       },
+       {
+        "id": "B",
+        "text": "brief"
+       },
+       {
+        "id": "C",
+        "text": "concise"
+       },
+       {
+        "id": "D",
+        "text": "famous"
+       },
+       {
+        "id": "E",
+        "text": "pliant"
+       },
+       {
+        "id": "F",
+        "text": "stingy"
+       }
+      ]
+     }
+    ],
+    "selectCount": 2
+   },
+   "answer": [
+    "B",
+    "C"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "*brief* и *concise* — синонимы, оба подходят к «lasted only a few lines».",
+     "en": "*brief* and *concise* are synonyms and both fit “lasted only a few lines”."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«dull» — не синоним верной пары.",
+       "en": "“dull” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«famous» — не синоним верной пары.",
+       "en": "“famous” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«pliant» — не синоним верной пары.",
+       "en": "“pliant” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "F",
+      "text": {
+       "ru": "«stingy» — не синоним верной пары.",
+       "en": "“stingy” — is not a synonym of the right pair."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000059",
+   "type": "sentence_equivalence",
+   "topic": "close-synonyms",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "The guide described the valley as ___: it could not wait to begin.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "stingy"
+       },
+       {
+        "id": "B",
+        "text": "noisy"
+       },
+       {
+        "id": "C",
+        "text": "eager"
+       },
+       {
+        "id": "D",
+        "text": "keen"
+       },
+       {
+        "id": "E",
+        "text": "common"
+       },
+       {
+        "id": "F",
+        "text": "friendly"
+       }
+      ]
+     }
+    ],
+    "selectCount": 2
+   },
+   "answer": [
+    "C",
+    "D"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "*eager* и *keen* — синонимы, оба подходят к «could not wait to begin».",
+     "en": "*eager* and *keen* are synonyms and both fit “could not wait to begin”."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«stingy» — не синоним верной пары.",
+       "en": "“stingy” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«noisy» — не синоним верной пары.",
+       "en": "“noisy” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«common» — не синоним верной пары.",
+       "en": "“common” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "F",
+      "text": {
+       "ru": "«friendly» — не синоним верной пары.",
+       "en": "“friendly” — is not a synonym of the right pair."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000060",
+   "type": "select_in_passage",
+   "topic": "reading-evidence",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "Select the sentence that offers a second explanation for the drop in ridership.",
+    "groups": [],
+    "selectCount": 0
+   },
+   "answer": [
+    "s4"
+   ],
+   "passageId": "dev-mock-passage-2",
+   "explanation": {
+    "solution": {
+     "ru": "Четвёртое предложение называет другую причину — рост цены билета.",
+     "en": "The fourth sentence names another cause: the fare rise."
+    },
+    "options": []
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000061",
+   "type": "multiple_choice",
+   "topic": "reading-evidence",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "What does the passage suggest about the planners’ conclusion?",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "Corby closed its first bus line."
+       },
+       {
+        "id": "B",
+        "text": "Ridership on both lines rose."
+       },
+       {
+        "id": "C",
+        "text": "Fares on the first line fell."
+       },
+       {
+        "id": "D",
+        "text": "The second line certainly caused the whole drop."
+       },
+       {
+        "id": "E",
+        "text": "The planners may have overlooked the fare rise."
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "E"
+   ],
+   "passageId": "dev-mock-passage-2",
+   "explanation": {
+    "solution": {
+     "ru": "Вывод плановиков не учитывает подорожание билета.",
+     "en": "The planners’ conclusion ignores the fare rise."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«Corby closed its first bus line.» — текст этого не говорит.",
+       "en": "“Corby closed its first bus line.” — the passage does not say this."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«Ridership on both lines rose.» — текст этого не говорит.",
+       "en": "“Ridership on both lines rose.” — the passage does not say this."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«Fares on the first line fell.» — текст этого не говорит.",
+       "en": "“Fares on the first line fell.” — the passage does not say this."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«The second line certainly caused the whole drop.» — текст этого не говорит.",
+       "en": "“The second line certainly caused the whole drop.” — the passage does not say this."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000062",
+   "type": "multiple_choice_multi",
+   "topic": "reading-evidence",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "Which changes does the passage report for that spring? Select all that apply.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "A second line opened."
+       },
+       {
+        "id": "B",
+        "text": "Fares on the first line went up."
+       },
+       {
+        "id": "C",
+        "text": "The first line closed."
+       }
+      ]
+     }
+    ],
+    "selectCount": 0
+   },
+   "answer": [
+    "A",
+    "B"
+   ],
+   "passageId": "dev-mock-passage-2",
+   "explanation": {
+    "solution": {
+     "ru": "Весной открыли вторую линию и подняли цену на первой.",
+     "en": "That spring a second line opened and fares on the first line rose."
+    },
+    "options": [
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«The first line closed.» — в тексте этого нет.",
+       "en": "“The first line closed.” — the passage does not report this."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000063",
+   "type": "text_completion",
+   "topic": "cause-effect",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "The new clerk was so ___ that she spoke so quietly that no one heard her.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "terse"
+       },
+       {
+        "id": "B",
+        "text": "tenacious"
+       },
+       {
+        "id": "C",
+        "text": "impartial"
+       },
+       {
+        "id": "D",
+        "text": "eloquent"
+       },
+       {
+        "id": "E",
+        "text": "timid"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "E"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «spoke so quietly that no one heard her». Это и значит *timid*.",
+     "en": "The clue is “spoke so quietly that no one heard her”, which is what *timid* means."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«terse» — не подходит к подсказке.",
+       "en": "“terse” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«tenacious» — не подходит к подсказке.",
+       "en": "“tenacious” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«impartial» — не подходит к подсказке.",
+       "en": "“impartial” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«eloquent» — не подходит к подсказке.",
+       "en": "“eloquent” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000064",
+   "type": "sentence_equivalence",
+   "topic": "close-synonyms",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "The guide described the valley as ___: it broke at the lightest touch.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "delicate"
+       },
+       {
+        "id": "B",
+        "text": "fragile"
+       },
+       {
+        "id": "C",
+        "text": "friendly"
+       },
+       {
+        "id": "D",
+        "text": "crucial"
+       },
+       {
+        "id": "E",
+        "text": "confusing"
+       },
+       {
+        "id": "F",
+        "text": "wasteful"
+       }
+      ]
+     }
+    ],
+    "selectCount": 2
+   },
+   "answer": [
+    "A",
+    "B"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "*fragile* и *delicate* — синонимы, оба подходят к «broke at the lightest touch».",
+     "en": "*fragile* and *delicate* are synonyms and both fit “broke at the lightest touch”."
+    },
+    "options": [
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«friendly» — не синоним верной пары.",
+       "en": "“friendly” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«crucial» — не синоним верной пары.",
+       "en": "“crucial” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«confusing» — не синоним верной пары.",
+       "en": "“confusing” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "F",
+      "text": {
+       "ru": "«wasteful» — не синоним верной пары.",
+       "en": "“wasteful” — is not a synonym of the right pair."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000065",
+   "type": "text_completion",
+   "topic": "contrast-signals",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "The new clerk was so ___ that she filled ten pages where one would do.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "timid"
+       },
+       {
+        "id": "B",
+        "text": "verbose"
+       },
+       {
+        "id": "C",
+        "text": "arduous"
+       },
+       {
+        "id": "D",
+        "text": "hasty"
+       },
+       {
+        "id": "E",
+        "text": "lethargic"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "B"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «filled ten pages where one would do». Это и значит *verbose*.",
+     "en": "The clue is “filled ten pages where one would do”, which is what *verbose* means."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«timid» — не подходит к подсказке.",
+       "en": "“timid” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«arduous» — не подходит к подсказке.",
+       "en": "“arduous” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«hasty» — не подходит к подсказке.",
+       "en": "“hasty” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«lethargic» — не подходит к подсказке.",
+       "en": "“lethargic” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000066",
+   "type": "text_completion",
+   "topic": "cause-effect",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "The new clerk was so ___ that she chose the plan that would actually work.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "dubious"
+       },
+       {
+        "id": "B",
+        "text": "meticulous"
+       },
+       {
+        "id": "C",
+        "text": "pragmatic"
+       },
+       {
+        "id": "D",
+        "text": "obstinate"
+       },
+       {
+        "id": "E",
+        "text": "terse"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "C"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «chose the plan that would actually work». Это и значит *pragmatic*.",
+     "en": "The clue is “chose the plan that would actually work”, which is what *pragmatic* means."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«dubious» — не подходит к подсказке.",
+       "en": "“dubious” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«meticulous» — не подходит к подсказке.",
+       "en": "“meticulous” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«obstinate» — не подходит к подсказке.",
+       "en": "“obstinate” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«terse» — не подходит к подсказке.",
+       "en": "“terse” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000067",
+   "type": "sentence_equivalence",
+   "topic": "close-synonyms",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "The guide described the valley as ___: it dated from long before anyone could remember.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "wasteful"
+       },
+       {
+        "id": "B",
+        "text": "lengthy"
+       },
+       {
+        "id": "C",
+        "text": "reluctant"
+       },
+       {
+        "id": "D",
+        "text": "archaic"
+       },
+       {
+        "id": "E",
+        "text": "ancient"
+       },
+       {
+        "id": "F",
+        "text": "sturdy"
+       }
+      ]
+     }
+    ],
+    "selectCount": 2
+   },
+   "answer": [
+    "D",
+    "E"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "*ancient* и *archaic* — синонимы, оба подходят к «dated from long before anyone could remember».",
+     "en": "*ancient* and *archaic* are synonyms and both fit “dated from long before anyone could remember”."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«wasteful» — не синоним верной пары.",
+       "en": "“wasteful” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«lengthy» — не синоним верной пары.",
+       "en": "“lengthy” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«reluctant» — не синоним верной пары.",
+       "en": "“reluctant” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "F",
+      "text": {
+       "ru": "«sturdy» — не синоним верной пары.",
+       "en": "“sturdy” — is not a synonym of the right pair."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000068",
+   "type": "text_completion",
+   "topic": "contrast-signals",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "The new clerk was so ___ that she rose and fell by half within a day.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "frugal"
+       },
+       {
+        "id": "B",
+        "text": "ephemeral"
+       },
+       {
+        "id": "C",
+        "text": "diligent"
+       },
+       {
+        "id": "D",
+        "text": "timid"
+       },
+       {
+        "id": "E",
+        "text": "volatile"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "E"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «rose and fell by half within a day». Это и значит *volatile*.",
+     "en": "The clue is “rose and fell by half within a day”, which is what *volatile* means."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«frugal» — не подходит к подсказке.",
+       "en": "“frugal” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«ephemeral» — не подходит к подсказке.",
+       "en": "“ephemeral” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«diligent» — не подходит к подсказке.",
+       "en": "“diligent” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«timid» — не подходит к подсказке.",
+       "en": "“timid” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000069",
+   "type": "text_completion",
+   "topic": "cause-effect",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "The new clerk was so ___ that she favoured neither side in the dispute.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "impartial"
+       },
+       {
+        "id": "B",
+        "text": "skeptical"
+       },
+       {
+        "id": "C",
+        "text": "ambiguous"
+       },
+       {
+        "id": "D",
+        "text": "pragmatic"
+       },
+       {
+        "id": "E",
+        "text": "dubious"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "A"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «favoured neither side in the dispute». Это и значит *impartial*.",
+     "en": "The clue is “favoured neither side in the dispute”, which is what *impartial* means."
+    },
+    "options": [
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«skeptical» — не подходит к подсказке.",
+       "en": "“skeptical” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«ambiguous» — не подходит к подсказке.",
+       "en": "“ambiguous” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«pragmatic» — не подходит к подсказке.",
+       "en": "“pragmatic” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«dubious» — не подходит к подсказке.",
+       "en": "“dubious” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000070",
+   "type": "quantitative_comparison",
+   "topic": "inequalities",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "Compare Quantity A and Quantity B.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "Quantity A is greater."
+       },
+       {
+        "id": "B",
+        "text": "Quantity B is greater."
+       },
+       {
+        "id": "C",
+        "text": "The two quantities are equal."
+       },
+       {
+        "id": "D",
+        "text": "The relationship cannot be determined from the information given."
+       }
+      ]
+     }
+    ],
+    "selectCount": 1,
+    "quantityA": "x",
+    "quantityB": "14",
+    "condition": "x is a positive integer"
+   },
+   "answer": [
+    "D"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Считаем: x can be smaller or larger.",
+     "en": "Compute: x can be smaller or larger."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«Quantity A is greater.» — не следует из расчёта.",
+       "en": "“Quantity A is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«Quantity B is greater.» — не следует из расчёта.",
+       "en": "“Quantity B is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«The two quantities are equal.» — не следует из расчёта.",
+       "en": "“The two quantities are equal.” — does not follow from the computation."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000071",
+   "type": "quantitative_comparison",
+   "topic": "inequalities",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "Compare Quantity A and Quantity B.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "Quantity A is greater."
+       },
+       {
+        "id": "B",
+        "text": "Quantity B is greater."
+       },
+       {
+        "id": "C",
+        "text": "The two quantities are equal."
+       },
+       {
+        "id": "D",
+        "text": "The relationship cannot be determined from the information given."
+       }
+      ]
+     }
+    ],
+    "selectCount": 1,
+    "quantityA": "15 × 2",
+    "quantityB": "33"
+   },
+   "answer": [
+    "B"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Считаем: 15×2=30.",
+     "en": "Compute: 15×2=30."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«Quantity A is greater.» — не следует из расчёта.",
+       "en": "“Quantity A is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«The two quantities are equal.» — не следует из расчёта.",
+       "en": "“The two quantities are equal.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«The relationship cannot be determined from the information given.» — не следует из расчёта.",
+       "en": "“The relationship cannot be determined from the information given.” — does not follow from the computation."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000072",
+   "type": "multiple_choice",
+   "topic": "numeric-values",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "A box holds 4 rows of 10 tiles. How many tiles does it hold?",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "32"
+       },
+       {
+        "id": "B",
+        "text": "36"
+       },
+       {
+        "id": "C",
+        "text": "44"
+       },
+       {
+        "id": "D",
+        "text": "40"
+       },
+       {
+        "id": "E",
+        "text": "48"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "D"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "4 × 10 = 40.",
+     "en": "4 × 10 = 40."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«32» — ошибка в умножении.",
+       "en": "“32” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«36» — ошибка в умножении.",
+       "en": "“36” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«44» — ошибка в умножении.",
+       "en": "“44” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«48» — ошибка в умножении.",
+       "en": "“48” — a multiplication slip."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000073",
+   "type": "quantitative_comparison",
+   "topic": "inequalities",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "Compare Quantity A and Quantity B.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "Quantity A is greater."
+       },
+       {
+        "id": "B",
+        "text": "Quantity B is greater."
+       },
+       {
+        "id": "C",
+        "text": "The two quantities are equal."
+       },
+       {
+        "id": "D",
+        "text": "The relationship cannot be determined from the information given."
+       }
+      ]
+     }
+    ],
+    "selectCount": 1,
+    "quantityA": "16 + 31",
+    "quantityB": "46"
+   },
+   "answer": [
+    "A"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Считаем: 16+31=47.",
+     "en": "Compute: 16+31=47."
+    },
+    "options": [
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«Quantity B is greater.» — не следует из расчёта.",
+       "en": "“Quantity B is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«The two quantities are equal.» — не следует из расчёта.",
+       "en": "“The two quantities are equal.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«The relationship cannot be determined from the information given.» — не следует из расчёта.",
+       "en": "“The relationship cannot be determined from the information given.” — does not follow from the computation."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000074",
+   "type": "multiple_choice_multi",
+   "topic": "integer-properties",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "Select all multiples of 3.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "6"
+       },
+       {
+        "id": "B",
+        "text": "10"
+       },
+       {
+        "id": "C",
+        "text": "15"
+       },
+       {
+        "id": "D",
+        "text": "13"
+       },
+       {
+        "id": "E",
+        "text": "21"
+       },
+       {
+        "id": "F",
+        "text": "4"
+       }
+      ]
+     }
+    ],
+    "selectCount": 0
+   },
+   "answer": [
+    "A",
+    "C",
+    "E"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Кратные 3 делятся на 3 без остатка.",
+     "en": "Multiples of 3 divide by 3 with no remainder."
+    },
+    "options": [
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«10» — не делится на 3.",
+       "en": "“10” — is not divisible by 3."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«13» — не делится на 3.",
+       "en": "“13” — is not divisible by 3."
+      }
+     },
+     {
+      "optionId": "F",
+      "text": {
+       "ru": "«4» — не делится на 3.",
+       "en": "“4” — is not divisible by 3."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000075",
+   "type": "numeric_entry",
+   "topic": "numeric-values",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "A shelf holds 18 red books and 19 blue books. How many books are on the shelf?",
+    "groups": [],
+    "selectCount": 0,
+    "numericEntry": {
+     "format": "number",
+     "unitAfter": "books"
+    }
+   },
+   "answer": [],
+   "numericAnswer": {
+    "number": "37"
+   },
+   "explanation": {
+    "solution": {
+     "ru": "18 + 19 = 37.",
+     "en": "18 + 19 = 37."
+    },
+    "options": []
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000076",
+   "type": "multiple_choice",
+   "topic": "data-interpretation",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "How many parcels did East send on Tuesday?",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "12"
+       },
+       {
+        "id": "B",
+        "text": "15"
+       },
+       {
+        "id": "C",
+        "text": "18"
+       },
+       {
+        "id": "D",
+        "text": "21"
+       },
+       {
+        "id": "E",
+        "text": "24"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "C"
+   ],
+   "figureId": "dev-mock-figure-2",
+   "explanation": {
+    "solution": {
+     "ru": "Столбец East во вторник — 18.",
+     "en": "East’s Tuesday bar shows 18."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«12» — это другой столбец.",
+       "en": "“12” — that is another bar."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«15» — это другой столбец.",
+       "en": "“15” — that is another bar."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«21» — это другой столбец.",
+       "en": "“21” — that is another bar."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«24» — это другой столбец.",
+       "en": "“24” — that is another bar."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000077",
+   "type": "multiple_choice",
+   "topic": "data-interpretation",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "How many parcels did West send over the three days?",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "48"
+       },
+       {
+        "id": "B",
+        "text": "50"
+       },
+       {
+        "id": "C",
+        "text": "54"
+       },
+       {
+        "id": "D",
+        "text": "52"
+       },
+       {
+        "id": "E",
+        "text": "56"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "D"
+   ],
+   "figureId": "dev-mock-figure-2",
+   "explanation": {
+    "solution": {
+     "ru": "16 + 16 + 20 = 52.",
+     "en": "16 + 16 + 20 = 52."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«48» — ошибка в сумме.",
+       "en": "“48” — a slip in the sum."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«50» — ошибка в сумме.",
+       "en": "“50” — a slip in the sum."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«54» — ошибка в сумме.",
+       "en": "“54” — a slip in the sum."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«56» — ошибка в сумме.",
+       "en": "“56” — a slip in the sum."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000078",
+   "type": "multiple_choice",
+   "topic": "numeric-values",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "A box holds 5 rows of 11 tiles. How many tiles does it hold?",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "45"
+       },
+       {
+        "id": "B",
+        "text": "50"
+       },
+       {
+        "id": "C",
+        "text": "60"
+       },
+       {
+        "id": "D",
+        "text": "55"
+       },
+       {
+        "id": "E",
+        "text": "65"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "D"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "5 × 11 = 55.",
+     "en": "5 × 11 = 55."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«45» — ошибка в умножении.",
+       "en": "“45” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«50» — ошибка в умножении.",
+       "en": "“50” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«60» — ошибка в умножении.",
+       "en": "“60” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«65» — ошибка в умножении.",
+       "en": "“65” — a multiplication slip."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000079",
+   "type": "quantitative_comparison",
+   "topic": "inequalities",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "Compare Quantity A and Quantity B.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "Quantity A is greater."
+       },
+       {
+        "id": "B",
+        "text": "Quantity B is greater."
+       },
+       {
+        "id": "C",
+        "text": "The two quantities are equal."
+       },
+       {
+        "id": "D",
+        "text": "The relationship cannot be determined from the information given."
+       }
+      ]
+     }
+    ],
+    "selectCount": 1,
+    "quantityA": "33 − 17",
+    "quantityB": "16"
+   },
+   "answer": [
+    "C"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Считаем: 33−17=16.",
+     "en": "Compute: 33−17=16."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«Quantity A is greater.» — не следует из расчёта.",
+       "en": "“Quantity A is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«Quantity B is greater.» — не следует из расчёта.",
+       "en": "“Quantity B is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«The relationship cannot be determined from the information given.» — не следует из расчёта.",
+       "en": "“The relationship cannot be determined from the information given.” — does not follow from the computation."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000080",
+   "type": "numeric_entry",
+   "topic": "numeric-values",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "A shelf holds 19 red books and 21 blue books. How many books are on the shelf?",
+    "groups": [],
+    "selectCount": 0,
+    "numericEntry": {
+     "format": "number",
+     "unitAfter": "books"
+    }
+   },
+   "answer": [],
+   "numericAnswer": {
+    "number": "40"
+   },
+   "explanation": {
+    "solution": {
+     "ru": "19 + 21 = 40.",
+     "en": "19 + 21 = 40."
+    },
+    "options": []
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000081",
+   "type": "multiple_choice",
+   "topic": "numeric-values",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "A box holds 6 rows of 12 tiles. How many tiles does it hold?",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "60"
+       },
+       {
+        "id": "B",
+        "text": "72"
+       },
+       {
+        "id": "C",
+        "text": "66"
+       },
+       {
+        "id": "D",
+        "text": "78"
+       },
+       {
+        "id": "E",
+        "text": "84"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "B"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "6 × 12 = 72.",
+     "en": "6 × 12 = 72."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«60» — ошибка в умножении.",
+       "en": "“60” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«66» — ошибка в умножении.",
+       "en": "“66” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«78» — ошибка в умножении.",
+       "en": "“78” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«84» — ошибка в умножении.",
+       "en": "“84” — a multiplication slip."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000082",
+   "type": "quantitative_comparison",
+   "topic": "inequalities",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "Compare Quantity A and Quantity B.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "Quantity A is greater."
+       },
+       {
+        "id": "B",
+        "text": "Quantity B is greater."
+       },
+       {
+        "id": "C",
+        "text": "The two quantities are equal."
+       },
+       {
+        "id": "D",
+        "text": "The relationship cannot be determined from the information given."
+       }
+      ]
+     }
+    ],
+    "selectCount": 1,
+    "quantityA": "35 − 18",
+    "quantityB": "17"
+   },
+   "answer": [
+    "C"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Считаем: 35−18=17.",
+     "en": "Compute: 35−18=17."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«Quantity A is greater.» — не следует из расчёта.",
+       "en": "“Quantity A is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«Quantity B is greater.» — не следует из расчёта.",
+       "en": "“Quantity B is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«The relationship cannot be determined from the information given.» — не следует из расчёта.",
+       "en": "“The relationship cannot be determined from the information given.” — does not follow from the computation."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000083",
+   "type": "multiple_choice_multi",
+   "topic": "integer-properties",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "Select all multiples of 4.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "8"
+       },
+       {
+        "id": "B",
+        "text": "13"
+       },
+       {
+        "id": "C",
+        "text": "20"
+       },
+       {
+        "id": "D",
+        "text": "17"
+       },
+       {
+        "id": "E",
+        "text": "28"
+       },
+       {
+        "id": "F",
+        "text": "5"
+       }
+      ]
+     }
+    ],
+    "selectCount": 0
+   },
+   "answer": [
+    "A",
+    "C",
+    "E"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Кратные 4 делятся на 4 без остатка.",
+     "en": "Multiples of 4 divide by 4 with no remainder."
+    },
+    "options": [
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«13» — не делится на 4.",
+       "en": "“13” — is not divisible by 4."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«17» — не делится на 4.",
+       "en": "“17” — is not divisible by 4."
+      }
+     },
+     {
+      "optionId": "F",
+      "text": {
+       "ru": "«5» — не делится на 4.",
+       "en": "“5” — is not divisible by 4."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000084",
+   "type": "numeric_entry",
+   "topic": "numeric-values",
+   "difficulty": "medium",
+   "body": {
+    "prompt": "A shelf holds 20 red books and 23 blue books. How many books are on the shelf?",
+    "groups": [],
+    "selectCount": 0,
+    "numericEntry": {
+     "format": "number",
+     "unitAfter": "books"
+    }
+   },
+   "answer": [],
+   "numericAnswer": {
+    "number": "43"
+   },
+   "explanation": {
+    "solution": {
+     "ru": "20 + 23 = 43.",
+     "en": "20 + 23 = 43."
+    },
+    "options": []
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000085",
+   "type": "text_completion",
+   "topic": "contrast-signals",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "The new clerk was so ___ that she had never been tried before.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "lavish"
+       },
+       {
+        "id": "B",
+        "text": "impartial"
+       },
+       {
+        "id": "C",
+        "text": "futile"
+       },
+       {
+        "id": "D",
+        "text": "frugal"
+       },
+       {
+        "id": "E",
+        "text": "novel"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "E"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «had never been tried before». Это и значит *novel*.",
+     "en": "The clue is “had never been tried before”, which is what *novel* means."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«lavish» — не подходит к подсказке.",
+       "en": "“lavish” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«impartial» — не подходит к подсказке.",
+       "en": "“impartial” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«futile» — не подходит к подсказке.",
+       "en": "“futile” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«frugal» — не подходит к подсказке.",
+       "en": "“frugal” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000086",
+   "type": "text_completion",
+   "topic": "cause-effect",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "The new clerk was so ___ that she took the climbers four exhausting days.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "arduous"
+       },
+       {
+        "id": "B",
+        "text": "cordial"
+       },
+       {
+        "id": "C",
+        "text": "innocuous"
+       },
+       {
+        "id": "D",
+        "text": "gregarious"
+       },
+       {
+        "id": "E",
+        "text": "skeptical"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "A"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «took the climbers four exhausting days». Это и значит *arduous*.",
+     "en": "The clue is “took the climbers four exhausting days”, which is what *arduous* means."
+    },
+    "options": [
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«cordial» — не подходит к подсказке.",
+       "en": "“cordial” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«innocuous» — не подходит к подсказке.",
+       "en": "“innocuous” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«gregarious» — не подходит к подсказке.",
+       "en": "“gregarious” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«skeptical» — не подходит к подсказке.",
+       "en": "“skeptical” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000087",
+   "type": "text_completion",
+   "topic": "contrast-signals",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "The new clerk was so ___ that she greeted the visitors warmly.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "candid"
+       },
+       {
+        "id": "B",
+        "text": "cordial"
+       },
+       {
+        "id": "C",
+        "text": "lucid"
+       },
+       {
+        "id": "D",
+        "text": "benevolent"
+       },
+       {
+        "id": "E",
+        "text": "lavish"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "B"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «greeted the visitors warmly». Это и значит *cordial*.",
+     "en": "The clue is “greeted the visitors warmly”, which is what *cordial* means."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«candid» — не подходит к подсказке.",
+       "en": "“candid” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«lucid» — не подходит к подсказке.",
+       "en": "“lucid” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«benevolent» — не подходит к подсказке.",
+       "en": "“benevolent” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«lavish» — не подходит к подсказке.",
+       "en": "“lavish” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000088",
+   "type": "sentence_equivalence",
+   "topic": "close-synonyms",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "The guide described the valley as ___: it stayed in the memory for years.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "sturdy"
+       },
+       {
+        "id": "B",
+        "text": "modern"
+       },
+       {
+        "id": "C",
+        "text": "vivid"
+       },
+       {
+        "id": "D",
+        "text": "striking"
+       },
+       {
+        "id": "E",
+        "text": "dull"
+       },
+       {
+        "id": "F",
+        "text": "famous"
+       }
+      ]
+     }
+    ],
+    "selectCount": 2
+   },
+   "answer": [
+    "C",
+    "D"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "*vivid* и *striking* — синонимы, оба подходят к «stayed in the memory for years».",
+     "en": "*vivid* and *striking* are synonyms and both fit “stayed in the memory for years”."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«sturdy» — не синоним верной пары.",
+       "en": "“sturdy” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«modern» — не синоним верной пары.",
+       "en": "“modern” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«dull» — не синоним верной пары.",
+       "en": "“dull” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "F",
+      "text": {
+       "ru": "«famous» — не синоним верной пары.",
+       "en": "“famous” — is not a synonym of the right pair."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000089",
+   "type": "sentence_equivalence",
+   "topic": "close-synonyms",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "The guide described the valley as ___: it was familiar to almost no one.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "famous"
+       },
+       {
+        "id": "B",
+        "text": "pliant"
+       },
+       {
+        "id": "C",
+        "text": "stingy"
+       },
+       {
+        "id": "D",
+        "text": "obscure"
+       },
+       {
+        "id": "E",
+        "text": "little-known"
+       },
+       {
+        "id": "F",
+        "text": "noisy"
+       }
+      ]
+     }
+    ],
+    "selectCount": 2
+   },
+   "answer": [
+    "D",
+    "E"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "*obscure* и *little-known* — синонимы, оба подходят к «was familiar to almost no one».",
+     "en": "*obscure* and *little-known* are synonyms and both fit “was familiar to almost no one”."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«famous» — не синоним верной пары.",
+       "en": "“famous” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«pliant» — не синоним верной пары.",
+       "en": "“pliant” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«stingy» — не синоним верной пары.",
+       "en": "“stingy” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "F",
+      "text": {
+       "ru": "«noisy» — не синоним верной пары.",
+       "en": "“noisy” — is not a synonym of the right pair."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000090",
+   "type": "select_in_passage",
+   "topic": "reading-evidence",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "Select the sentence that offers a second explanation for the drop in ridership.",
+    "groups": [],
+    "selectCount": 0
+   },
+   "answer": [
+    "s4"
+   ],
+   "passageId": "dev-mock-passage-3",
+   "explanation": {
+    "solution": {
+     "ru": "Четвёртое предложение называет другую причину — рост цены билета.",
+     "en": "The fourth sentence names another cause: the fare rise."
+    },
+    "options": []
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000091",
+   "type": "multiple_choice",
+   "topic": "reading-evidence",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "What does the passage suggest about the planners’ conclusion?",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "Ridership on both lines rose."
+       },
+       {
+        "id": "B",
+        "text": "Fares on the first line fell."
+       },
+       {
+        "id": "C",
+        "text": "The second line certainly caused the whole drop."
+       },
+       {
+        "id": "D",
+        "text": "The planners may have overlooked the fare rise."
+       },
+       {
+        "id": "E",
+        "text": "Dunmore closed its first bus line."
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "D"
+   ],
+   "passageId": "dev-mock-passage-3",
+   "explanation": {
+    "solution": {
+     "ru": "Вывод плановиков не учитывает подорожание билета.",
+     "en": "The planners’ conclusion ignores the fare rise."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«Ridership on both lines rose.» — текст этого не говорит.",
+       "en": "“Ridership on both lines rose.” — the passage does not say this."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«Fares on the first line fell.» — текст этого не говорит.",
+       "en": "“Fares on the first line fell.” — the passage does not say this."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«The second line certainly caused the whole drop.» — текст этого не говорит.",
+       "en": "“The second line certainly caused the whole drop.” — the passage does not say this."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«Dunmore closed its first bus line.» — текст этого не говорит.",
+       "en": "“Dunmore closed its first bus line.” — the passage does not say this."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000092",
+   "type": "multiple_choice_multi",
+   "topic": "reading-evidence",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "Which changes does the passage report for that spring? Select all that apply.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "A second line opened."
+       },
+       {
+        "id": "B",
+        "text": "Fares on the first line went up."
+       },
+       {
+        "id": "C",
+        "text": "The first line closed."
+       }
+      ]
+     }
+    ],
+    "selectCount": 0
+   },
+   "answer": [
+    "A",
+    "B"
+   ],
+   "passageId": "dev-mock-passage-3",
+   "explanation": {
+    "solution": {
+     "ru": "Весной открыли вторую линию и подняли цену на первой.",
+     "en": "That spring a second line opened and fares on the first line rose."
+    },
+    "options": [
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«The first line closed.» — в тексте этого нет.",
+       "en": "“The first line closed.” — the passage does not report this."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000093",
+   "type": "text_completion",
+   "topic": "cause-effect",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "The new clerk was so ___ that she rested on a single unreliable witness.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "dubious"
+       },
+       {
+        "id": "B",
+        "text": "prolific"
+       },
+       {
+        "id": "C",
+        "text": "aloof"
+       },
+       {
+        "id": "D",
+        "text": "verbose"
+       },
+       {
+        "id": "E",
+        "text": "arduous"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "A"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «rested on a single unreliable witness». Это и значит *dubious*.",
+     "en": "The clue is “rested on a single unreliable witness”, which is what *dubious* means."
+    },
+    "options": [
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«prolific» — не подходит к подсказке.",
+       "en": "“prolific” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«aloof» — не подходит к подсказке.",
+       "en": "“aloof” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«verbose» — не подходит к подсказке.",
+       "en": "“verbose” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«arduous» — не подходит к подсказке.",
+       "en": "“arduous” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000094",
+   "type": "sentence_equivalence",
+   "topic": "close-synonyms",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "The guide described the valley as ___: it would not bend to any exception.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "noisy"
+       },
+       {
+        "id": "B",
+        "text": "inflexible"
+       },
+       {
+        "id": "C",
+        "text": "rigid"
+       },
+       {
+        "id": "D",
+        "text": "common"
+       },
+       {
+        "id": "E",
+        "text": "friendly"
+       },
+       {
+        "id": "F",
+        "text": "crucial"
+       }
+      ]
+     }
+    ],
+    "selectCount": 2
+   },
+   "answer": [
+    "B",
+    "C"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "*rigid* и *inflexible* — синонимы, оба подходят к «would not bend to any exception».",
+     "en": "*rigid* and *inflexible* are synonyms and both fit “would not bend to any exception”."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«noisy» — не синоним верной пары.",
+       "en": "“noisy” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«common» — не синоним верной пары.",
+       "en": "“common” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«friendly» — не синоним верной пары.",
+       "en": "“friendly” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "F",
+      "text": {
+       "ru": "«crucial» — не синоним верной пары.",
+       "en": "“crucial” — is not a synonym of the right pair."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000095",
+   "type": "text_completion",
+   "topic": "contrast-signals",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "The new clerk was so ___ that she moved the whole hall with her speech.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "tenacious"
+       },
+       {
+        "id": "B",
+        "text": "volatile"
+       },
+       {
+        "id": "C",
+        "text": "eloquent"
+       },
+       {
+        "id": "D",
+        "text": "dubious"
+       },
+       {
+        "id": "E",
+        "text": "candid"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "C"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «moved the whole hall with her speech». Это и значит *eloquent*.",
+     "en": "The clue is “moved the whole hall with her speech”, which is what *eloquent* means."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«tenacious» — не подходит к подсказке.",
+       "en": "“tenacious” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«volatile» — не подходит к подсказке.",
+       "en": "“volatile” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«dubious» — не подходит к подсказке.",
+       "en": "“dubious” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«candid» — не подходит к подсказке.",
+       "en": "“candid” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000096",
+   "type": "text_completion",
+   "topic": "cause-effect",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "The new clerk was so ___ that she could not change the result in any way.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "novel"
+       },
+       {
+        "id": "B",
+        "text": "hasty"
+       },
+       {
+        "id": "C",
+        "text": "lethargic"
+       },
+       {
+        "id": "D",
+        "text": "futile"
+       },
+       {
+        "id": "E",
+        "text": "prolific"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "D"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «could not change the result in any way». Это и значит *futile*.",
+     "en": "The clue is “could not change the result in any way”, which is what *futile* means."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«novel» — не подходит к подсказке.",
+       "en": "“novel” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«hasty» — не подходит к подсказке.",
+       "en": "“hasty” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«lethargic» — не подходит к подсказке.",
+       "en": "“lethargic” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«prolific» — не подходит к подсказке.",
+       "en": "“prolific” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000097",
+   "type": "sentence_equivalence",
+   "topic": "close-synonyms",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "The guide described the valley as ___: it gave far more than was asked.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "crucial"
+       },
+       {
+        "id": "B",
+        "text": "confusing"
+       },
+       {
+        "id": "C",
+        "text": "wasteful"
+       },
+       {
+        "id": "D",
+        "text": "lengthy"
+       },
+       {
+        "id": "E",
+        "text": "magnanimous"
+       },
+       {
+        "id": "F",
+        "text": "generous"
+       }
+      ]
+     }
+    ],
+    "selectCount": 2
+   },
+   "answer": [
+    "E",
+    "F"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "*generous* и *magnanimous* — синонимы, оба подходят к «gave far more than was asked».",
+     "en": "*generous* and *magnanimous* are synonyms and both fit “gave far more than was asked”."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«crucial» — не синоним верной пары.",
+       "en": "“crucial” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«confusing» — не синоним верной пары.",
+       "en": "“confusing” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«wasteful» — не синоним верной пары.",
+       "en": "“wasteful” — is not a synonym of the right pair."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«lengthy» — не синоним верной пары.",
+       "en": "“lengthy” — is not a synonym of the right pair."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000098",
+   "type": "text_completion",
+   "topic": "contrast-signals",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "The new clerk was so ___ that she was made in five minutes without any checks.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "hasty"
+       },
+       {
+        "id": "B",
+        "text": "meticulous"
+       },
+       {
+        "id": "C",
+        "text": "obstinate"
+       },
+       {
+        "id": "D",
+        "text": "terse"
+       },
+       {
+        "id": "E",
+        "text": "tenacious"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "A"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «was made in five minutes without any checks». Это и значит *hasty*.",
+     "en": "The clue is “was made in five minutes without any checks”, which is what *hasty* means."
+    },
+    "options": [
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«meticulous» — не подходит к подсказке.",
+       "en": "“meticulous” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«obstinate» — не подходит к подсказке.",
+       "en": "“obstinate” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«terse» — не подходит к подсказке.",
+       "en": "“terse” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«tenacious» — не подходит к подсказке.",
+       "en": "“tenacious” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000099",
+   "type": "text_completion",
+   "topic": "cause-effect",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "The new clerk was so ___ that she caused no harm at all.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "ephemeral"
+       },
+       {
+        "id": "B",
+        "text": "innocuous"
+       },
+       {
+        "id": "C",
+        "text": "diligent"
+       },
+       {
+        "id": "D",
+        "text": "timid"
+       },
+       {
+        "id": "E",
+        "text": "novel"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "B"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Подсказка — «caused no harm at all». Это и значит *innocuous*.",
+     "en": "The clue is “caused no harm at all”, which is what *innocuous* means."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«ephemeral» — не подходит к подсказке.",
+       "en": "“ephemeral” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«diligent» — не подходит к подсказке.",
+       "en": "“diligent” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«timid» — не подходит к подсказке.",
+       "en": "“timid” — does not fit the clue."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«novel» — не подходит к подсказке.",
+       "en": "“novel” — does not fit the clue."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000100",
+   "type": "quantitative_comparison",
+   "topic": "inequalities",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "Compare Quantity A and Quantity B.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "Quantity A is greater."
+       },
+       {
+        "id": "B",
+        "text": "Quantity B is greater."
+       },
+       {
+        "id": "C",
+        "text": "The two quantities are equal."
+       },
+       {
+        "id": "D",
+        "text": "The relationship cannot be determined from the information given."
+       }
+      ]
+     }
+    ],
+    "selectCount": 1,
+    "quantityA": "19 × 2",
+    "quantityB": "41"
+   },
+   "answer": [
+    "B"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Считаем: 19×2=38.",
+     "en": "Compute: 19×2=38."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«Quantity A is greater.» — не следует из расчёта.",
+       "en": "“Quantity A is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«The two quantities are equal.» — не следует из расчёта.",
+       "en": "“The two quantities are equal.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«The relationship cannot be determined from the information given.» — не следует из расчёта.",
+       "en": "“The relationship cannot be determined from the information given.” — does not follow from the computation."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000101",
+   "type": "quantitative_comparison",
+   "topic": "inequalities",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "Compare Quantity A and Quantity B.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "Quantity A is greater."
+       },
+       {
+        "id": "B",
+        "text": "Quantity B is greater."
+       },
+       {
+        "id": "C",
+        "text": "The two quantities are equal."
+       },
+       {
+        "id": "D",
+        "text": "The relationship cannot be determined from the information given."
+       }
+      ]
+     }
+    ],
+    "selectCount": 1,
+    "quantityA": "x",
+    "quantityB": "20",
+    "condition": "x is a positive integer"
+   },
+   "answer": [
+    "D"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Считаем: x can be smaller or larger.",
+     "en": "Compute: x can be smaller or larger."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«Quantity A is greater.» — не следует из расчёта.",
+       "en": "“Quantity A is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«Quantity B is greater.» — не следует из расчёта.",
+       "en": "“Quantity B is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«The two quantities are equal.» — не следует из расчёта.",
+       "en": "“The two quantities are equal.” — does not follow from the computation."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000102",
+   "type": "multiple_choice",
+   "topic": "numeric-values",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "A box holds 7 rows of 13 tiles. How many tiles does it hold?",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "77"
+       },
+       {
+        "id": "B",
+        "text": "84"
+       },
+       {
+        "id": "C",
+        "text": "98"
+       },
+       {
+        "id": "D",
+        "text": "105"
+       },
+       {
+        "id": "E",
+        "text": "91"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "E"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "7 × 13 = 91.",
+     "en": "7 × 13 = 91."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«77» — ошибка в умножении.",
+       "en": "“77” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«84» — ошибка в умножении.",
+       "en": "“84” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«98» — ошибка в умножении.",
+       "en": "“98” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«105» — ошибка в умножении.",
+       "en": "“105” — a multiplication slip."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000103",
+   "type": "quantitative_comparison",
+   "topic": "inequalities",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "Compare Quantity A and Quantity B.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "Quantity A is greater."
+       },
+       {
+        "id": "B",
+        "text": "Quantity B is greater."
+       },
+       {
+        "id": "C",
+        "text": "The two quantities are equal."
+       },
+       {
+        "id": "D",
+        "text": "The relationship cannot be determined from the information given."
+       }
+      ]
+     }
+    ],
+    "selectCount": 1,
+    "quantityA": "41 − 21",
+    "quantityB": "20"
+   },
+   "answer": [
+    "C"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Считаем: 41−21=20.",
+     "en": "Compute: 41−21=20."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«Quantity A is greater.» — не следует из расчёта.",
+       "en": "“Quantity A is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«Quantity B is greater.» — не следует из расчёта.",
+       "en": "“Quantity B is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«The relationship cannot be determined from the information given.» — не следует из расчёта.",
+       "en": "“The relationship cannot be determined from the information given.” — does not follow from the computation."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000104",
+   "type": "multiple_choice_multi",
+   "topic": "integer-properties",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "Select all multiples of 5.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "10"
+       },
+       {
+        "id": "B",
+        "text": "16"
+       },
+       {
+        "id": "C",
+        "text": "25"
+       },
+       {
+        "id": "D",
+        "text": "21"
+       },
+       {
+        "id": "E",
+        "text": "35"
+       },
+       {
+        "id": "F",
+        "text": "6"
+       }
+      ]
+     }
+    ],
+    "selectCount": 0
+   },
+   "answer": [
+    "A",
+    "C",
+    "E"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Кратные 5 делятся на 5 без остатка.",
+     "en": "Multiples of 5 divide by 5 with no remainder."
+    },
+    "options": [
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«16» — не делится на 5.",
+       "en": "“16” — is not divisible by 5."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«21» — не делится на 5.",
+       "en": "“21” — is not divisible by 5."
+      }
+     },
+     {
+      "optionId": "F",
+      "text": {
+       "ru": "«6» — не делится на 5.",
+       "en": "“6” — is not divisible by 5."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000105",
+   "type": "numeric_entry",
+   "topic": "numeric-values",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "A shelf holds 21 red books and 25 blue books. How many books are on the shelf?",
+    "groups": [],
+    "selectCount": 0,
+    "numericEntry": {
+     "format": "number",
+     "unitAfter": "books"
+    }
+   },
+   "answer": [],
+   "numericAnswer": {
+    "number": "46"
+   },
+   "explanation": {
+    "solution": {
+     "ru": "21 + 25 = 46.",
+     "en": "21 + 25 = 46."
+    },
+    "options": []
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000106",
+   "type": "multiple_choice",
+   "topic": "data-interpretation",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "How many parcels did East send on Tuesday?",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "13"
+       },
+       {
+        "id": "B",
+        "text": "16"
+       },
+       {
+        "id": "C",
+        "text": "22"
+       },
+       {
+        "id": "D",
+        "text": "19"
+       },
+       {
+        "id": "E",
+        "text": "25"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "D"
+   ],
+   "figureId": "dev-mock-figure-3",
+   "explanation": {
+    "solution": {
+     "ru": "Столбец East во вторник — 19.",
+     "en": "East’s Tuesday bar shows 19."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«13» — это другой столбец.",
+       "en": "“13” — that is another bar."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«16» — это другой столбец.",
+       "en": "“16” — that is another bar."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«22» — это другой столбец.",
+       "en": "“22” — that is another bar."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«25» — это другой столбец.",
+       "en": "“25” — that is another bar."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000107",
+   "type": "multiple_choice",
+   "topic": "data-interpretation",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "How many parcels did West send over the three days?",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "52"
+       },
+       {
+        "id": "B",
+        "text": "54"
+       },
+       {
+        "id": "C",
+        "text": "58"
+       },
+       {
+        "id": "D",
+        "text": "60"
+       },
+       {
+        "id": "E",
+        "text": "56"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "E"
+   ],
+   "figureId": "dev-mock-figure-3",
+   "explanation": {
+    "solution": {
+     "ru": "17 + 18 + 21 = 56.",
+     "en": "17 + 18 + 21 = 56."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«52» — ошибка в сумме.",
+       "en": "“52” — a slip in the sum."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«54» — ошибка в сумме.",
+       "en": "“54” — a slip in the sum."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«58» — ошибка в сумме.",
+       "en": "“58” — a slip in the sum."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«60» — ошибка в сумме.",
+       "en": "“60” — a slip in the sum."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000108",
+   "type": "multiple_choice",
+   "topic": "numeric-values",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "A box holds 3 rows of 14 tiles. How many tiles does it hold?",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "36"
+       },
+       {
+        "id": "B",
+        "text": "39"
+       },
+       {
+        "id": "C",
+        "text": "45"
+       },
+       {
+        "id": "D",
+        "text": "48"
+       },
+       {
+        "id": "E",
+        "text": "42"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "E"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "3 × 14 = 42.",
+     "en": "3 × 14 = 42."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«36» — ошибка в умножении.",
+       "en": "“36” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«39» — ошибка в умножении.",
+       "en": "“39” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«45» — ошибка в умножении.",
+       "en": "“45” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«48» — ошибка в умножении.",
+       "en": "“48” — a multiplication slip."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000109",
+   "type": "quantitative_comparison",
+   "topic": "inequalities",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "Compare Quantity A and Quantity B.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "Quantity A is greater."
+       },
+       {
+        "id": "B",
+        "text": "Quantity B is greater."
+       },
+       {
+        "id": "C",
+        "text": "The two quantities are equal."
+       },
+       {
+        "id": "D",
+        "text": "The relationship cannot be determined from the information given."
+       }
+      ]
+     }
+    ],
+    "selectCount": 1,
+    "quantityA": "22 + 43",
+    "quantityB": "64"
+   },
+   "answer": [
+    "A"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Считаем: 22+43=65.",
+     "en": "Compute: 22+43=65."
+    },
+    "options": [
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«Quantity B is greater.» — не следует из расчёта.",
+       "en": "“Quantity B is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«The two quantities are equal.» — не следует из расчёта.",
+       "en": "“The two quantities are equal.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«The relationship cannot be determined from the information given.» — не следует из расчёта.",
+       "en": "“The relationship cannot be determined from the information given.” — does not follow from the computation."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000110",
+   "type": "numeric_entry",
+   "topic": "numeric-values",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "A shelf holds 22 red books and 27 blue books. How many books are on the shelf?",
+    "groups": [],
+    "selectCount": 0,
+    "numericEntry": {
+     "format": "number",
+     "unitAfter": "books"
+    }
+   },
+   "answer": [],
+   "numericAnswer": {
+    "number": "49"
+   },
+   "explanation": {
+    "solution": {
+     "ru": "22 + 27 = 49.",
+     "en": "22 + 27 = 49."
+    },
+    "options": []
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000111",
+   "type": "multiple_choice",
+   "topic": "numeric-values",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "A box holds 4 rows of 15 tiles. How many tiles does it hold?",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "52"
+       },
+       {
+        "id": "B",
+        "text": "56"
+       },
+       {
+        "id": "C",
+        "text": "60"
+       },
+       {
+        "id": "D",
+        "text": "64"
+       },
+       {
+        "id": "E",
+        "text": "68"
+       }
+      ]
+     }
+    ],
+    "selectCount": 1
+   },
+   "answer": [
+    "C"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "4 × 15 = 60.",
+     "en": "4 × 15 = 60."
+    },
+    "options": [
+     {
+      "optionId": "A",
+      "text": {
+       "ru": "«52» — ошибка в умножении.",
+       "en": "“52” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«56» — ошибка в умножении.",
+       "en": "“56” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«64» — ошибка в умножении.",
+       "en": "“64” — a multiplication slip."
+      }
+     },
+     {
+      "optionId": "E",
+      "text": {
+       "ru": "«68» — ошибка в умножении.",
+       "en": "“68” — a multiplication slip."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000112",
+   "type": "quantitative_comparison",
+   "topic": "inequalities",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "Compare Quantity A and Quantity B.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "Quantity A is greater."
+       },
+       {
+        "id": "B",
+        "text": "Quantity B is greater."
+       },
+       {
+        "id": "C",
+        "text": "The two quantities are equal."
+       },
+       {
+        "id": "D",
+        "text": "The relationship cannot be determined from the information given."
+       }
+      ]
+     }
+    ],
+    "selectCount": 1,
+    "quantityA": "23 + 45",
+    "quantityB": "67"
+   },
+   "answer": [
+    "A"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Считаем: 23+45=68.",
+     "en": "Compute: 23+45=68."
+    },
+    "options": [
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«Quantity B is greater.» — не следует из расчёта.",
+       "en": "“Quantity B is greater.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "C",
+      "text": {
+       "ru": "«The two quantities are equal.» — не следует из расчёта.",
+       "en": "“The two quantities are equal.” — does not follow from the computation."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«The relationship cannot be determined from the information given.» — не следует из расчёта.",
+       "en": "“The relationship cannot be determined from the information given.” — does not follow from the computation."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000113",
+   "type": "multiple_choice_multi",
+   "topic": "integer-properties",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "Select all multiples of 6.",
+    "groups": [
+     {
+      "options": [
+       {
+        "id": "A",
+        "text": "12"
+       },
+       {
+        "id": "B",
+        "text": "19"
+       },
+       {
+        "id": "C",
+        "text": "30"
+       },
+       {
+        "id": "D",
+        "text": "25"
+       },
+       {
+        "id": "E",
+        "text": "42"
+       },
+       {
+        "id": "F",
+        "text": "7"
+       }
+      ]
+     }
+    ],
+    "selectCount": 0
+   },
+   "answer": [
+    "A",
+    "C",
+    "E"
+   ],
+   "explanation": {
+    "solution": {
+     "ru": "Кратные 6 делятся на 6 без остатка.",
+     "en": "Multiples of 6 divide by 6 with no remainder."
+    },
+    "options": [
+     {
+      "optionId": "B",
+      "text": {
+       "ru": "«19» — не делится на 6.",
+       "en": "“19” — is not divisible by 6."
+      }
+     },
+     {
+      "optionId": "D",
+      "text": {
+       "ru": "«25» — не делится на 6.",
+       "en": "“25” — is not divisible by 6."
+      }
+     },
+     {
+      "optionId": "F",
+      "text": {
+       "ru": "«7» — не делится на 6.",
+       "en": "“7” — is not divisible by 6."
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "d3f10000-0000-4000-8000-000000000114",
+   "type": "numeric_entry",
+   "topic": "numeric-values",
+   "difficulty": "hard",
+   "body": {
+    "prompt": "A shelf holds 23 red books and 29 blue books. How many books are on the shelf?",
+    "groups": [],
+    "selectCount": 0,
+    "numericEntry": {
+     "format": "number",
+     "unitAfter": "books"
+    }
+   },
+   "answer": [],
+   "numericAnswer": {
+    "number": "52"
+   },
+   "explanation": {
+    "solution": {
+     "ru": "23 + 29 = 52.",
+     "en": "23 + 29 = 52."
+    },
+    "options": []
+   }
+  }
+ ],
+ "mock": {
+  "form": "dev-practice-1",
+  "exam": "gre",
+  "title": "Practice Test 1",
+  "position": 900,
+  "essay": {
+   "claim": "Cities should spend more on ordinary streets than on famous monuments.",
+   "instructions": "Write a response in which you discuss the extent to which you agree or disagree with the claim. In developing and supporting your position, be sure to address the most compelling reasons and/or examples that could be used to challenge your position."
+  },
+  "verbal": {
+   "s1": [
+    "d3f10000-0000-4000-8000-000000000001",
+    "d3f10000-0000-4000-8000-000000000002",
+    "d3f10000-0000-4000-8000-000000000003",
+    "d3f10000-0000-4000-8000-000000000004",
+    "d3f10000-0000-4000-8000-000000000005",
+    "d3f10000-0000-4000-8000-000000000006",
+    "d3f10000-0000-4000-8000-000000000007",
+    "d3f10000-0000-4000-8000-000000000008",
+    "d3f10000-0000-4000-8000-000000000009",
+    "d3f10000-0000-4000-8000-000000000010",
+    "d3f10000-0000-4000-8000-000000000011",
+    "d3f10000-0000-4000-8000-000000000012"
+   ],
+   "easy": [
+    "d3f10000-0000-4000-8000-000000000025",
+    "d3f10000-0000-4000-8000-000000000026",
+    "d3f10000-0000-4000-8000-000000000027",
+    "d3f10000-0000-4000-8000-000000000028",
+    "d3f10000-0000-4000-8000-000000000029",
+    "d3f10000-0000-4000-8000-000000000030",
+    "d3f10000-0000-4000-8000-000000000031",
+    "d3f10000-0000-4000-8000-000000000032",
+    "d3f10000-0000-4000-8000-000000000033",
+    "d3f10000-0000-4000-8000-000000000034",
+    "d3f10000-0000-4000-8000-000000000035",
+    "d3f10000-0000-4000-8000-000000000036",
+    "d3f10000-0000-4000-8000-000000000037",
+    "d3f10000-0000-4000-8000-000000000038",
+    "d3f10000-0000-4000-8000-000000000039"
+   ],
+   "medium": [
+    "d3f10000-0000-4000-8000-000000000055",
+    "d3f10000-0000-4000-8000-000000000056",
+    "d3f10000-0000-4000-8000-000000000057",
+    "d3f10000-0000-4000-8000-000000000058",
+    "d3f10000-0000-4000-8000-000000000059",
+    "d3f10000-0000-4000-8000-000000000060",
+    "d3f10000-0000-4000-8000-000000000061",
+    "d3f10000-0000-4000-8000-000000000062",
+    "d3f10000-0000-4000-8000-000000000063",
+    "d3f10000-0000-4000-8000-000000000064",
+    "d3f10000-0000-4000-8000-000000000065",
+    "d3f10000-0000-4000-8000-000000000066",
+    "d3f10000-0000-4000-8000-000000000067",
+    "d3f10000-0000-4000-8000-000000000068",
+    "d3f10000-0000-4000-8000-000000000069"
+   ],
+   "hard": [
+    "d3f10000-0000-4000-8000-000000000085",
+    "d3f10000-0000-4000-8000-000000000086",
+    "d3f10000-0000-4000-8000-000000000087",
+    "d3f10000-0000-4000-8000-000000000088",
+    "d3f10000-0000-4000-8000-000000000089",
+    "d3f10000-0000-4000-8000-000000000090",
+    "d3f10000-0000-4000-8000-000000000091",
+    "d3f10000-0000-4000-8000-000000000092",
+    "d3f10000-0000-4000-8000-000000000093",
+    "d3f10000-0000-4000-8000-000000000094",
+    "d3f10000-0000-4000-8000-000000000095",
+    "d3f10000-0000-4000-8000-000000000096",
+    "d3f10000-0000-4000-8000-000000000097",
+    "d3f10000-0000-4000-8000-000000000098",
+    "d3f10000-0000-4000-8000-000000000099"
+   ]
+  },
+  "quant": {
+   "s1": [
+    "d3f10000-0000-4000-8000-000000000013",
+    "d3f10000-0000-4000-8000-000000000014",
+    "d3f10000-0000-4000-8000-000000000015",
+    "d3f10000-0000-4000-8000-000000000016",
+    "d3f10000-0000-4000-8000-000000000017",
+    "d3f10000-0000-4000-8000-000000000018",
+    "d3f10000-0000-4000-8000-000000000019",
+    "d3f10000-0000-4000-8000-000000000020",
+    "d3f10000-0000-4000-8000-000000000021",
+    "d3f10000-0000-4000-8000-000000000022",
+    "d3f10000-0000-4000-8000-000000000023",
+    "d3f10000-0000-4000-8000-000000000024"
+   ],
+   "easy": [
+    "d3f10000-0000-4000-8000-000000000040",
+    "d3f10000-0000-4000-8000-000000000041",
+    "d3f10000-0000-4000-8000-000000000042",
+    "d3f10000-0000-4000-8000-000000000043",
+    "d3f10000-0000-4000-8000-000000000044",
+    "d3f10000-0000-4000-8000-000000000045",
+    "d3f10000-0000-4000-8000-000000000046",
+    "d3f10000-0000-4000-8000-000000000047",
+    "d3f10000-0000-4000-8000-000000000048",
+    "d3f10000-0000-4000-8000-000000000049",
+    "d3f10000-0000-4000-8000-000000000050",
+    "d3f10000-0000-4000-8000-000000000051",
+    "d3f10000-0000-4000-8000-000000000052",
+    "d3f10000-0000-4000-8000-000000000053",
+    "d3f10000-0000-4000-8000-000000000054"
+   ],
+   "medium": [
+    "d3f10000-0000-4000-8000-000000000070",
+    "d3f10000-0000-4000-8000-000000000071",
+    "d3f10000-0000-4000-8000-000000000072",
+    "d3f10000-0000-4000-8000-000000000073",
+    "d3f10000-0000-4000-8000-000000000074",
+    "d3f10000-0000-4000-8000-000000000075",
+    "d3f10000-0000-4000-8000-000000000076",
+    "d3f10000-0000-4000-8000-000000000077",
+    "d3f10000-0000-4000-8000-000000000078",
+    "d3f10000-0000-4000-8000-000000000079",
+    "d3f10000-0000-4000-8000-000000000080",
+    "d3f10000-0000-4000-8000-000000000081",
+    "d3f10000-0000-4000-8000-000000000082",
+    "d3f10000-0000-4000-8000-000000000083",
+    "d3f10000-0000-4000-8000-000000000084"
+   ],
+   "hard": [
+    "d3f10000-0000-4000-8000-000000000100",
+    "d3f10000-0000-4000-8000-000000000101",
+    "d3f10000-0000-4000-8000-000000000102",
+    "d3f10000-0000-4000-8000-000000000103",
+    "d3f10000-0000-4000-8000-000000000104",
+    "d3f10000-0000-4000-8000-000000000105",
+    "d3f10000-0000-4000-8000-000000000106",
+    "d3f10000-0000-4000-8000-000000000107",
+    "d3f10000-0000-4000-8000-000000000108",
+    "d3f10000-0000-4000-8000-000000000109",
+    "d3f10000-0000-4000-8000-000000000110",
+    "d3f10000-0000-4000-8000-000000000111",
+    "d3f10000-0000-4000-8000-000000000112",
+    "d3f10000-0000-4000-8000-000000000113",
+    "d3f10000-0000-4000-8000-000000000114"
+   ]
+  }
+ }
+}

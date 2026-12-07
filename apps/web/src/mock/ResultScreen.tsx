@@ -1,0 +1,189 @@
+// X7 — итог пробника на языке интерфейса (docs/SCORING.md, §8): по мере диапазон крупно, «скорее всего N» мелко,
+// перцентили ETS для концов диапазона; без балла — честная причина. И разбор ошибок на экранах разбора тренировки.
+import { getMockResult, isApiError, listMocks, type MockMeasureResult, type MockResult } from '@greprep/api-client';
+import { useQuery } from '@tanstack/react-query';
+import { Navigate, useNavigate, useParams, useSearch } from '@tanstack/react-router';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { OfflineIcon } from '../components/icons';
+import { StatusScreen } from '../components/StatusScreen';
+import { useI18n } from '../i18n/i18n';
+import { MOCK_DISCLAIMER, POWERPREP_URL } from '../i18n/mock';
+import { FocusFooter, FocusLayout } from '../layout/AppLayout';
+import { useAccount } from '../session/session';
+import { useShell } from '../shellContext';
+import { useBackButton } from '../telegram/hooks';
+import { TrainingActions } from '../training/Action';
+import { TRAINING_HEADERS } from '../training/capabilities';
+import { useActiveExam } from '../training/exam';
+import { FigureQuestion } from '../training/DataFigure';
+import { PassageQuestion } from '../training/Passage';
+import { answerFormat, Explanation, Options, QuestionPrompt, Verdict } from '../training/QuestionContent';
+import { SessionFooter } from '../training/SessionFooter';
+import { SessionHeader } from '../training/SessionHeader';
+import training from '../training/Training.module.css';
+import { useOnline } from '../useOnline';
+import { MOCKS_KEY, useMockRefresh, useStoredMock } from './hooks';
+import type { StoredMock } from './model';
+import { ExamHead } from './parts';
+import { examQuestion, givenAnswer, hasPending, measureOf, mistakes, PART_NAMES } from './rules';
+import styles from './Mock.module.css';
+
+const RESULT_KEY = 'mock-result';
+
+/** Состояния экранов итога и разбора: копия попытки на устройстве или с сервера. */
+function useAttemptState(attemptId: string, close: () => void) {
+  const { t } = useI18n();
+  const { shell } = useShell();
+  const stored = useStoredMock(attemptId);
+  // Попытку могли закончить на сервере (таймер) или на другом устройстве: без сверки у копии нет разбора ошибок.
+  useMockRefresh(attemptId);
+  useBackButton(shell === 'telegram' ? close : null);
+  const state: ReactNode = stored.storage === 'unavailable' ? <StatusScreen title={t.mock.storageTitle} text={t.mock.storageText} />
+    : stored.isPending ? <p role="status" className={styles.lead}>{t.mock.resultLoading}</p>
+    : stored.offline || stored.failed ? <StatusScreen live title={stored.offline ? t.home.offlineTitle : t.mock.resultFailedTitle} text={stored.offline ? t.mock.resultOfflineText : t.home.failedText} action={{ label: t.home.retry, onClick: () => void stored.refetch() }} />
+    : <StatusScreen title={t.mock.missingTitle} text={t.mock.missingText} />;
+  return { stored: stored.data ?? undefined, state };
+}
+
+function Head({ title = '', close }: { title?: string; close: () => void }) {
+  const { t } = useI18n();
+  return <ExamHead title={title} closeLabel={t.mock.close} onClose={close} />;
+}
+
+export function ResultScreen() {
+  const { attemptId } = useParams({ from: '/app/exam/mock/$attemptId/result' });
+  const navigate = useNavigate();
+  const close = () => void navigate({ to: '/exam' });
+  const { stored, state } = useAttemptState(attemptId, close);
+  return <FocusLayout training wide session>{stored ? <Result key={attemptId} stored={stored} close={close} />
+    : <div className={styles.screen}><Head close={close} />{state}</div>}</FocusLayout>;
+}
+
+function Result({ stored, close }: { stored: StoredMock; close: () => void }) {
+  const { t, locale } = useI18n();
+  const navigate = useNavigate();
+  const owner = useAccount().id;
+  const exam = useActiveExam();
+  const online = useOnline();
+  const id = stored.attempt.id;
+  const pending = hasPending(stored);
+  const result = useQuery({ queryKey: [RESULT_KEY, owner, id], enabled: !pending, staleTime: Infinity, retry: (count, error) => isApiError(error) && error.kind === 'network' && count < 3,
+    queryFn: ({ signal }) => getMockResult(id, { signal }) });
+  const catalog = useQuery({ queryKey: [MOCKS_KEY, owner, exam], queryFn: ({ signal }) => listMocks({ exam }, { signal, headers: TRAINING_HEADERS }) });
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus({ preventScroll: true }); }, [result.data]);
+  // Попытка ещё идёт (открыли итог по ссылке) — к ней, а не к ошибке.
+  if (isApiError(result.error) && result.error.code === 'mock_in_progress') return <Navigate to="/exam/mock/$attemptId" params={{ attemptId: id }} replace />;
+  const data = result.data;
+  const index = catalog.data?.forms.findIndex((form) => form.id === stored.attempt.formId) ?? -1;
+  const title = index === -1 ? stored.attempt.title : t.mock.formTitle(index + 1, stored.attempt.title);
+  const errors = mistakes(stored.attempt);
+  const first = errors[0];
+  const offline = !online || isApiError(result.error) && result.error.kind === 'network';
+  const when = data && `${new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long' }).format(new Date(data.startedAt))} · ${t.mock.duration(data.durationSeconds)}`;
+  return <>
+    <div className={styles.screen}>
+      <Head title={when} close={close} />
+      {data ? <div className={styles.results}>
+        <section className={styles.resultsScore}>
+          <h1 ref={heading} tabIndex={-1} className={styles.title}>{title}</h1>
+          {data.measures.length > 0 && <div className={styles.scores}>{data.measures.map((measure) => <Score key={measure.measure} measure={measure} result={data} />)}</div>}
+          <p className={styles.note}>{t.mock.note}</p>
+          <p className={styles.disclaimer} lang="en">{MOCK_DISCLAIMER}</p>
+        </section>
+        <section className={styles.resultsParts}>
+          <ul className={styles.tally}>
+            {data.measures.map((measure) => <li key={measure.measure} data-section={measure.measure}><span className={styles.tallyName} lang="en">{t.sections[measure.measure]}</span><span className={styles.tallyValue}>{t.mock.correctOf(measure.correct, measure.total)}</span></li>)}
+            {data.essay && <li data-section="essay"><span className={styles.tallyName}>{t.sections.essay}</span><span className={styles.tallyValue}>{t.mock.essay(data.essay.words)}</span></li>}
+          </ul>
+          <a className={styles.quietLink} href={POWERPREP_URL} target="_blank" rel="noreferrer">{t.mock.powerprep}</a>
+        </section>
+      </div> : pending ? <p role="status" className={styles.notice}>{!online && <OfflineIcon />}{online ? t.mock.sending : t.mock.resultOfflineText}</p>
+        : result.isError || offline ? <StatusScreen live heading="h2" title={offline ? t.home.offlineTitle : t.mock.resultFailedTitle} text={offline ? t.mock.resultOfflineText : t.home.failedText}
+          action={{ label: t.home.retry, onClick: () => void result.refetch() }} />
+        : <p role="status" className={styles.lead}>{t.mock.resultLoading}</p>}
+    </div>
+    {data && <FooterActions primary={first ? { text: t.mock.reviewMistakes(errors.length), onClick: () => void navigate({ to: '/exam/mock/$attemptId/review/$part/$position', params: { attemptId: id, part: first.part, position: first.position } }) }
+      : { text: t.mock.done, onClick: close }} />}
+  </>;
+}
+
+function FooterActions({ primary, secondary }: { primary: { text: string; onClick: () => void }; secondary?: { text: string; onClick: () => void } }) {
+  // Подвал — в слоте FocusLayout: экран итога сам решает, когда кнопка появляется.
+  return <FocusFooter><SessionFooter><TrainingActions primary={{ ...primary, disabled: false }} secondary={secondary && { ...secondary, disabled: false }} /></SessionFooter></FocusFooter>;
+}
+
+function Score({ measure, result }: { measure: MockMeasureResult; result: MockResult }) {
+  const { t } = useI18n();
+  const [shown, setShown] = useState(false);
+  const score = measure.score;
+  const hidden = measure.careless && !shown;
+  return <div className={styles.scoreCard} data-section={measure.measure}>
+    <span className={styles.scoreLabel} lang="en">{t.sections[measure.measure]}</span>
+    {!score ? <p className={styles.withheld}>{t.mock.withheld[measure.withheld!]}</p>
+      : hidden ? <>
+        <p className={styles.warning}>{t.mock.careless}</p>
+        <button type="button" className={styles.textButton} onClick={() => setShown(true)}>{t.mock.showAnyway}</button>
+      </> : <>
+        <span className={styles.range}>{score.low}–{score.high}</span>
+        <span className={styles.likely}>{t.mock.likely(score.point)}</span>
+        {score.percentileLow !== undefined && score.percentileHigh !== undefined && <span className={styles.percentile}>{t.mock.percentile(score.percentileLow, score.percentileHigh, result.percentiles.windowStart, result.percentiles.windowEnd)}</span>}
+        {measure.repeat && <p className={styles.warning}>{t.mock.repeat}</p>}
+      </>}
+  </div>;
+}
+
+/** Разбор ошибки пробника — вопрос из ExamQuestion и MockReview на тех же компонентах, что разбор тренировки. */
+export function ReviewScreen() {
+  const { attemptId, part, position } = useParams({ from: '/app/exam/mock/$attemptId/review/$part/$position' });
+  const navigate = useNavigate();
+  const toResult = () => void navigate({ to: '/exam/mock/$attemptId/result', params: { attemptId } });
+  const { stored, state } = useAttemptState(attemptId, toResult);
+  return <FocusLayout training wide session>{stored ? <ReviewItem key={`${part}/${position}`} stored={stored} part={part} position={position} toResult={toResult} />
+    : <div className={styles.screen}><Head close={toResult} />{state}</div>}</FocusLayout>;
+}
+
+function ReviewItem({ stored, part, position, toResult }: { stored: StoredMock; part: string | null; position: number | null; toResult: () => void }) {
+  const { t, locale } = useI18n();
+  const navigate = useNavigate();
+  const { language: chosen } = useSearch({ from: '/app/exam/mock/$attemptId/review/$part/$position' });
+  const [language, setLanguage] = useState(chosen ?? locale);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const id = stored.attempt.id;
+  const list = mistakes(stored.attempt);
+  const index = list.findIndex((row) => row.part === part && row.position === position);
+  const mistake = list[index];
+  const item = mistake && stored.attempt.parts.find((p) => p.part === mistake.part)?.items?.find((row) => row.position === mistake.position);
+  useEffect(() => { document.querySelector('main')?.scrollTo({ top: 0 }); heading.current?.focus({ preventScroll: true }); }, []);
+  if (!mistake || !item) return <div className={styles.screen}><Head close={toResult} /><StatusScreen title={t.mock.missingTitle} text={t.mock.missingText} /></div>;
+  const question = examQuestion(item);
+  const answer = item.answer && givenAnswer(item.answer);
+  const chosenIds = answer ? answerFormat(question)?.decode(answer) ?? [] : [];
+  const go = (target: typeof mistake) => void navigate({ to: '/exam/mock/$attemptId/review/$part/$position', params: { attemptId: id, part: target.part, position: target.position }, search: { language } });
+  const previous = list[index - 1];
+  const next = list[index + 1];
+  const content = <div className={`${training.questionLayout} ${training.reviewQuestionLayout}`}>
+    <section className={training.question} data-revealed="true">
+      <Verdict question={question} answer={answer} language={language} />
+      <QuestionPrompt question={question} selection={question.answer} revealed />
+      <Options question={question} selection={chosenIds} revealed compact onSelect={() => {}} />
+    </section>
+    <Explanation question={question} chosen={chosenIds} language={language} onLanguage={(value) => {
+      setLanguage(value); void navigate({ to: '/exam/mock/$attemptId/review/$part/$position', params: { attemptId: id, part: mistake.part, position: mistake.position }, search: { language: value }, replace: true });
+    }} />
+  </div>;
+  const section = measureOf(mistake.part) === 'quant' ? 'quant' : 'verbal';
+  return <>
+    <div className={`${training.screen} ${training.readTraining}`} data-section={section} data-wide>
+      <SessionHeader section={section} label={t.training.explanation_title} position={index} total={list.length} onClose={toResult}
+        onPrevious={previous && (() => go(previous))} onNext={next && (() => go(next))} />
+      <h1 ref={heading} tabIndex={-1} className={training.questionType}>{t.mock.reviewLabel(PART_NAMES[mistake.part], mistake.position + 1)}</h1>
+      <p className={training.note}><span lang="en">{PART_NAMES[mistake.part]}</span> · {t.training.review_question(mistake.position + 1)}</p>
+      {question.figure ? <FigureQuestion key={question.figure.id} figure={question.figure}>{content}</FigureQuestion>
+        : question.passage && question.questionType !== 'select_in_passage' ? <PassageQuestion question={question} first={false}>{content}</PassageQuestion> : content}
+    </div>
+    <FooterActions secondary={next ? { text: t.mock.toResult, onClick: toResult } : undefined}
+      primary={next ? { text: t.mock.nextMistake, onClick: () => go(next) } : { text: t.mock.toResult, onClick: toResult }} />
+  </>;
+}
+

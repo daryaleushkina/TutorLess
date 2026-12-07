@@ -126,6 +126,16 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("seed e2e questions: %w", err)
 	}
+	form, err := devseed.LoadMockForm()
+	if err != nil {
+		return fmt.Errorf("load e2e mock form: %w", err)
+	}
+	seedCtx, seedCancel = context.WithTimeout(ctx, time.Minute)
+	err = devseed.ApplyMockForm(seedCtx, pool, form)
+	seedCancel()
+	if err != nil {
+		return fmt.Errorf("seed e2e mock form: %w", err)
+	}
 	if err := seedWords(ctx, pool); err != nil {
 		return err
 	}

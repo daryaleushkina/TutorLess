@@ -677,6 +677,192 @@ paths:
               schema: { $ref: '#/components/schemas/TrainingSummary' }
         default: { $ref: '#/components/responses/Error' }
 
+  /api/mocks:
+    get:
+      operationId: listMocks
+      summary: Пробники экзамена — формы, свои попытки и незаконченная попытка (макет X1)
+      description: >-
+        Только проверенные формы. Задания пробника отдельные от тренировок: в тренировки и их счётчики не попадают
+        (решение Даши 07.12.2026). Нет доступа — 403 forbidden.
+      tags: [mocks]
+      parameters:
+        - $ref: '#/components/parameters/WordExam'
+      responses:
+        '200':
+          description: Формы и попытки
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MockCatalog' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/mocks/attempts:
+    post:
+      operationId: startMockAttempt
+      summary: Начать пробник — весь, только эссе или одну меру целиком (макет X2)
+      description: >-
+        Незаконченная попытка человека с той же формой и охватом, где ещё не начата ни одна часть, возвращается
+        как есть (двойное нажатие «Start»). Иначе незаконченная попытка бросается: у человека одна незаконченная
+        попытка. Клиент должен уметь показать все задания формы (X-Training-Capabilities) — иначе 409
+        unsupported_training. Нет такой проверенной формы — 404 not_found.
+      tags: [mocks]
+      parameters:
+        - $ref: '#/components/parameters/TrainingCapabilities'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MockStart' }
+      responses:
+        '201':
+          description: Попытка создана или возвращена незаконченная той же формы
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MockAttempt' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/mocks/attempts/{attemptId}:
+    get:
+      operationId: getMockAttempt
+      summary: Своя попытка — продолжить с той же части и того же вопроса
+      description: >-
+        Чужая или несуществующая — 404 not_found. Часть, время которой вышло больше двух минут назад, сервер
+        закрывает сам («вышло время»): устройство, которое отвечало без сети, успевает дослать очередь.
+      tags: [mocks]
+      parameters:
+        - $ref: '#/components/parameters/MockAttemptId'
+        - $ref: '#/components/parameters/TrainingCapabilities'
+      responses:
+        '200':
+          description: Попытка
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MockAttempt' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/mocks/attempts/{attemptId}/parts/{part}/start:
+    post:
+      operationId: startMockPart
+      summary: Запустить таймер части — «The timer starts when you press Start» (макеты X2, X6)
+      description: >-
+        Только следующая по порядку часть: прежние закрыты (прежнюю с вышедшим временем сервер закрывает сам).
+        Повторный вызов для уже идущей части ничего не меняет. Не та часть — 409 mock_part_order; попытка
+        закончена — 409 mock_finished.
+      tags: [mocks]
+      parameters:
+        - $ref: '#/components/parameters/MockAttemptId'
+        - $ref: '#/components/parameters/MockPartName'
+        - $ref: '#/components/parameters/TrainingCapabilities'
+      responses:
+        '200':
+          description: Попытка с идущей частью — вопросы секции или тема эссе и дедлайн
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MockAttempt' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/mocks/attempts/{attemptId}/parts/{part}/answers:
+    post:
+      operationId: submitMockAnswers
+      summary: Ответы секции, накопленные на устройстве (в том числе без сети)
+      description: >-
+        Повтор безопасен: остаётся самый поздний ответ по answeredAt. answeredAt — время сервера по поправке
+        клиента (serverNow); ответ позже дедлайна больше чем на 5 секунд не засчитывается и молча пропускается.
+        Сервер проверяет ответ сам. Часть закрыта — 409 mock_part_finished; не начата — 409 mock_part_order.
+      tags: [mocks]
+      parameters:
+        - $ref: '#/components/parameters/MockAttemptId'
+        - $ref: '#/components/parameters/MockPartName'
+        - $ref: '#/components/parameters/TrainingCapabilities'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MockAnswerBatch' }
+      responses:
+        '204':
+          description: Записано
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/mocks/attempts/{attemptId}/essay:
+    put:
+      operationId: saveMockEssay
+      summary: Автосохранение текста эссе (макет X3)
+      description: >-
+        Остаётся самый поздний текст по savedAt. Только пока часть эссе идёт; закрыта — 409 mock_part_finished.
+        Оценка эссе моделью — позже, отдельной задачей (решение Даши 07.12.2026).
+      tags: [mocks]
+      parameters:
+        - $ref: '#/components/parameters/MockAttemptId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MockEssay' }
+      responses:
+        '204':
+          description: Сохранено
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/mocks/attempts/{attemptId}/parts/{part}/finish:
+    post:
+      operationId: finishMockPart
+      summary: Закрыть часть; после первой секции меры сервер выбирает вариант второй
+      description: >-
+        Вариант второй секции — по числу верных в первой (docs/SCORING.md, §1). Повтор безопасен. Последняя часть
+        охвата заканчивает попытку.
+      tags: [mocks]
+      parameters:
+        - $ref: '#/components/parameters/MockAttemptId'
+        - $ref: '#/components/parameters/MockPartName'
+        - $ref: '#/components/parameters/TrainingCapabilities'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MockPartFinish' }
+      responses:
+        '200':
+          description: Попытка после закрытия части
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MockAttempt' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/mocks/attempts/{attemptId}/abandon:
+    post:
+      operationId: abandonMockAttempt
+      summary: Закончить пробник досрочно — оставшиеся части не проходятся
+      description: Мера без обеих секций остаётся без балла (docs/SCORING.md, §6). Повтор безопасен.
+      tags: [mocks]
+      parameters:
+        - $ref: '#/components/parameters/MockAttemptId'
+        - $ref: '#/components/parameters/TrainingCapabilities'
+      responses:
+        '200':
+          description: Законченная попытка
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MockAttempt' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/mocks/attempts/{attemptId}/result:
+    get:
+      operationId: getMockResult
+      summary: Итог пробника — верные, примерный балл с диапазоном и перцентилями (макет X7)
+      description: >-
+        Только у законченной попытки; незаконченная — 409 mock_in_progress. Балл — наша оценка, не официальная
+        (docs/SCORING.md). Мера без балла — с причиной withheld.
+      tags: [mocks]
+      parameters:
+        - $ref: '#/components/parameters/MockAttemptId'
+      responses:
+        '200':
+          description: Итог
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MockResult' }
+        default: { $ref: '#/components/responses/Error' }
+
   /api/questions/{questionId}/reports:
     post:
       operationId: reportQuestion
@@ -817,6 +1003,18 @@ components:
         type: string
         format: uuid
 
+    MockAttemptId:
+      name: attemptId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    MockPartName:
+      name: part
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/MockPartName' }
   responses:
     Error:
       description: Любая ошибка — машинный код, текст для журнала, id запроса
@@ -835,7 +1033,8 @@ components:
           description: >-
             Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests,
             invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words,
-            word_session_finished, internal. Клиент показывает текст по коду, а не message.
+            word_session_finished, unsupported_training, mock_part_order, mock_part_finished, mock_finished, mock_in_progress,
+            internal. Клиент показывает текст по коду, а не message.
           examples: [unauthorized]
         message:
           type: string
@@ -2396,3 +2595,316 @@ components:
           maxItems: 20
           items: { $ref: '#/components/schemas/DataSeries' }
         description: { type: string, minLength: 1, maxLength: 8000 }
+
+    MockScope:
+      type: string
+      enum: [full, essay, verbal, quant]
+      description: >-
+        full — все пять частей; essay — только эссе; verbal, quant — одна мера целиком (обе секции, с баллом). Одна
+        секция из 12 вопросов балла не даёт и не предлагается (сводка Даше 07.12.2026).
+
+    MockPartName:
+      type: string
+      enum: [essay, verbal1, verbal2, quant1, quant2]
+
+    MockPartStatus:
+      type: string
+      enum: [pending, active, finished]
+
+    MockStage:
+      type: string
+      enum: [s1, easy, medium, hard]
+      description: s1 — первая секция меры; easy, medium, hard — вариант второй по итогу первой
+
+    MockPartInfo:
+      type: object
+      additionalProperties: false
+      required: [part, questions, timeLimitSeconds]
+      properties:
+        part: { $ref: '#/components/schemas/MockPartName' }
+        questions: { type: integer, minimum: 0, maximum: 15, description: 0 — у эссе }
+        timeLimitSeconds: { type: integer, minimum: 1 }
+
+    MockForm:
+      type: object
+      additionalProperties: false
+      required: [id, title, parts]
+      properties:
+        id: { type: string, maxLength: 64 }
+        title: { type: string, maxLength: 100, description: Как на экзамене — «Practice Test 1» }
+        parts:
+          type: array
+          minItems: 5
+          maxItems: 5
+          items: { $ref: '#/components/schemas/MockPartInfo' }
+
+    MockScoreRange:
+      type: object
+      additionalProperties: false
+      required: [point, low, high]
+      properties:
+        point: { type: integer, minimum: 130, maximum: 170, description: Наиболее вероятный балл — мелко }
+        low: { type: integer, minimum: 130, maximum: 170 }
+        high: { type: integer, minimum: 130, maximum: 170 }
+        percentileLow:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Перцентиль ETS нижнего края; 0 — меньше 1 (пустая ячейка ETS); нет — балла нет в таблице
+        percentileHigh: { type: integer, minimum: 0, maximum: 100 }
+
+    MockAttemptBrief:
+      type: object
+      additionalProperties: false
+      required: [id, formId, title, scope, startedAt, abandoned]
+      properties:
+        id: { type: string, format: uuid }
+        formId: { type: string, maxLength: 64 }
+        title: { type: string, maxLength: 100 }
+        scope: { $ref: '#/components/schemas/MockScope' }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
+        abandoned: { type: boolean }
+        nextPart:
+          $ref: '#/components/schemas/MockPartName'
+          description: Только у незаконченной — с какой части продолжить
+        verbal: { $ref: '#/components/schemas/MockScoreRange' }
+        quant: { $ref: '#/components/schemas/MockScoreRange' }
+
+    MockCatalog:
+      type: object
+      additionalProperties: false
+      required: [forms, attempts]
+      properties:
+        forms:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/MockForm' }
+        attempts:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/MockAttemptBrief' }
+          description: Свои попытки, новые сверху; незаконченная — первая
+        openAttempt: { $ref: '#/components/schemas/MockAttemptBrief' }
+
+    MockStart:
+      type: object
+      additionalProperties: false
+      required: [formId, scope]
+      properties:
+        formId: { type: string, minLength: 1, maxLength: 64 }
+        scope: { $ref: '#/components/schemas/MockScope' }
+
+    ExamQuestion:
+      type: object
+      additionalProperties: false
+      required: [id, questionType, section, prompt, groups, selectCount]
+      description: >-
+        Задание пробника во время секции — Question без ключа, разбора, темы и сложности: проверяет сервер, а на
+        экзамене тему и сложность не показывают. Ключ и разбор — в MockReview после конца секции.
+      properties:
+        id: { type: string, format: uuid }
+        questionType: { $ref: '#/components/schemas/QuestionType' }
+        section: { $ref: '#/components/schemas/Section' }
+        prompt: { type: string, maxLength: 4000 }
+        condition: { type: string, maxLength: 500 }
+        quantityA: { type: string, maxLength: 500 }
+        quantityB: { type: string, maxLength: 500 }
+        groups:
+          type: array
+          minItems: 0
+          maxItems: 3
+          items: { $ref: '#/components/schemas/OptionGroup' }
+        selectCount: { type: integer, minimum: 0, maximum: 10 }
+        numericEntry: { $ref: '#/components/schemas/NumericEntry' }
+        passage: { $ref: '#/components/schemas/Passage' }
+        figure: { $ref: '#/components/schemas/DataFigure' }
+
+    MockGivenAnswer:
+      type: object
+      additionalProperties: false
+      required: [position, optionIds, flagged, answeredAt, elapsedMs]
+      properties:
+        position: { type: integer, minimum: 0, maximum: 14 }
+        optionIds:
+          type: array
+          maxItems: 10
+          items: { type: string, maxLength: 16 }
+          description: Варианты ответа; пусто у числа, предложения и снятого ответа
+        numericAnswer: { $ref: '#/components/schemas/NumericAnswer' }
+        sentenceId: { type: string, minLength: 1, maxLength: 16 }
+        flagged: { type: boolean, description: Отметка «Mark» — вернуться к вопросу }
+        answeredAt: { type: string, format: date-time }
+        elapsedMs: { type: integer, minimum: 0, maximum: 86400000, description: Сколько всего времени человек провёл на вопросе }
+
+    MockReview:
+      type: object
+      additionalProperties: false
+      required: [topicId, topicTitle, difficulty, answer, explanation, correct]
+      description: Ключ, разбор и проверка — только у закрытой секции
+      properties:
+        topicId: { type: string, maxLength: 64 }
+        topicTitle: { $ref: '#/components/schemas/LocalizedText' }
+        difficulty: { $ref: '#/components/schemas/Difficulty' }
+        answer:
+          type: array
+          maxItems: 10
+          items: { type: string, maxLength: 16 }
+        numericAnswer: { $ref: '#/components/schemas/NumericAnswer' }
+        explanation: { $ref: '#/components/schemas/Explanation' }
+        correct: { type: boolean, description: Пропуск и «не успел» — неверно, как у ETS }
+
+    MockItem:
+      type: object
+      additionalProperties: false
+      required: [position, question]
+      properties:
+        position: { type: integer, minimum: 0, maximum: 14 }
+        question: { $ref: '#/components/schemas/ExamQuestion' }
+        answer: { $ref: '#/components/schemas/MockGivenAnswer' }
+        review: { $ref: '#/components/schemas/MockReview' }
+
+    MockEssayPart:
+      type: object
+      additionalProperties: false
+      required: [claim, instructions, body]
+      properties:
+        claim: { type: string, maxLength: 2000, description: Утверждение темы Analyze an Issue }
+        instructions: { type: string, maxLength: 2000 }
+        body: { type: string, maxLength: 20000, description: Сохранённый текст; пусто — ещё не писал }
+        savedAt: { type: string, format: date-time }
+
+    MockPart:
+      type: object
+      additionalProperties: false
+      required: [part, status, timeLimitSeconds, questions, timedOut]
+      properties:
+        part: { $ref: '#/components/schemas/MockPartName' }
+        status: { $ref: '#/components/schemas/MockPartStatus' }
+        stage:
+          $ref: '#/components/schemas/MockStage'
+          description: У секции меры; у второй — после закрытия первой
+        timeLimitSeconds: { type: integer, minimum: 1 }
+        questions: { type: integer, minimum: 0, maximum: 15 }
+        startedAt: { type: string, format: date-time }
+        deadline: { type: string, format: date-time, description: Время сервера, когда часть закрывается }
+        finishedAt: { type: string, format: date-time }
+        timedOut: { type: boolean, description: Закрыта по таймеру }
+        items:
+          type: array
+          maxItems: 15
+          items: { $ref: '#/components/schemas/MockItem' }
+          description: Вопросы идущей и закрытых секций; у ожидающей — нет (форма не раскрывается заранее)
+        essay: { $ref: '#/components/schemas/MockEssayPart' }
+
+    MockAttempt:
+      type: object
+      additionalProperties: false
+      required: [id, formId, title, scope, startedAt, abandoned, serverNow, parts]
+      properties:
+        id: { type: string, format: uuid }
+        formId: { type: string, maxLength: 64 }
+        title: { type: string, maxLength: 100 }
+        scope: { $ref: '#/components/schemas/MockScope' }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
+        abandoned: { type: boolean }
+        serverNow:
+          type: string
+          format: date-time
+          description: Часы сервера в момент ответа — клиент считает остаток таймера по ним, а не по своим часам
+        parts:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items: { $ref: '#/components/schemas/MockPart' }
+
+    MockAnswerBatch:
+      type: object
+      additionalProperties: false
+      required: [answers]
+      properties:
+        answers:
+          type: array
+          minItems: 1
+          maxItems: 15
+          items: { $ref: '#/components/schemas/MockGivenAnswer' }
+
+    MockEssay:
+      type: object
+      additionalProperties: false
+      required: [body, savedAt]
+      properties:
+        body: { type: string, maxLength: 20000 }
+        savedAt: { type: string, format: date-time }
+
+    MockPartFinish:
+      type: object
+      additionalProperties: false
+      required: [finishedAt, timedOut]
+      properties:
+        finishedAt: { type: string, format: date-time, description: Время сервера по поправке клиента }
+        timedOut: { type: boolean, description: Закрыта по таймеру на устройстве }
+
+    MockWithheld:
+      type: string
+      enum: [both_sections_needed, no_answers]
+      description: >-
+        Почему балла нет (docs/SCORING.md, §6): both_sections_needed — пройдена одна секция меры или пробник
+        закончен раньше; no_answers — в мере нет ни одного ответа.
+
+    MockMeasureResult:
+      type: object
+      additionalProperties: false
+      required: [measure, correct, total, careless, repeat]
+      properties:
+        measure: { $ref: '#/components/schemas/Section' }
+        correct: { type: integer, minimum: 0 }
+        total: { type: integer, minimum: 0 }
+        score: { $ref: '#/components/schemas/MockScoreRange' }
+        withheld: { $ref: '#/components/schemas/MockWithheld' }
+        careless:
+          type: boolean
+          description: Признаки небрежности — экран прячет балл за «всё равно показать»
+        repeat:
+          type: boolean
+          description: Эта мера этой формы у человека уже была — вопросы знакомы, оценка завышена
+
+    MockEssayResult:
+      type: object
+      additionalProperties: false
+      required: [words]
+      properties:
+        words: { type: integer, minimum: 0 }
+
+    MockPercentileEdition:
+      type: object
+      additionalProperties: false
+      required: [id, windowStart, windowEnd]
+      properties:
+        id: { type: string, maxLength: 64 }
+        windowStart: { type: string, format: date }
+        windowEnd: { type: string, format: date }
+
+    MockResult:
+      type: object
+      additionalProperties: false
+      required: [attemptId, formId, title, scope, startedAt, finishedAt, durationSeconds, abandoned, percentiles, measures]
+      properties:
+        attemptId: { type: string, format: uuid }
+        formId: { type: string, maxLength: 64 }
+        title: { type: string, maxLength: 100 }
+        scope: { $ref: '#/components/schemas/MockScope' }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
+        durationSeconds: { type: integer, minimum: 0, description: Время в частях, без пауз между ними }
+        abandoned: { type: boolean }
+        percentiles: { $ref: '#/components/schemas/MockPercentileEdition' }
+        measures:
+          type: array
+          maxItems: 2
+          items: { $ref: '#/components/schemas/MockMeasureResult' }
+          description: Меры охвата — Verbal, потом Quant
+        essay:
+          $ref: '#/components/schemas/MockEssayResult'
+          description: Только если в охвате было эссе; оценка моделью — позже

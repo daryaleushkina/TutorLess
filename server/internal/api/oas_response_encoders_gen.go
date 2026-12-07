@@ -12,6 +12,32 @@ import (
 	"github.com/ogen-go/ogen/uri"
 )
 
+func encodeAbandonMockAttemptResponse(response *MockAttempt, w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(200)
+
+	e := new(jx.Encoder)
+	response.Encode(e)
+	if _, err := e.WriteTo(w); err != nil {
+		return errors.Wrap(err, "write")
+	}
+
+	return nil
+}
+
+func encodeFinishMockPartResponse(response *MockAttempt, w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(200)
+
+	e := new(jx.Encoder)
+	response.Encode(e)
+	if _, err := e.WriteTo(w); err != nil {
+		return errors.Wrap(err, "write")
+	}
+
+	return nil
+}
+
 func encodeFinishTrainingResponse(response *TrainingSummary, w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(200)
@@ -78,6 +104,32 @@ func encodeGetHomeResponse(response *Home, w http.ResponseWriter) error {
 }
 
 func encodeGetMeResponse(response *User, w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(200)
+
+	e := new(jx.Encoder)
+	response.Encode(e)
+	if _, err := e.WriteTo(w); err != nil {
+		return errors.Wrap(err, "write")
+	}
+
+	return nil
+}
+
+func encodeGetMockAttemptResponse(response *MockAttempt, w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(200)
+
+	e := new(jx.Encoder)
+	response.Encode(e)
+	if _, err := e.WriteTo(w); err != nil {
+		return errors.Wrap(err, "write")
+	}
+
+	return nil
+}
+
+func encodeGetMockResultResponse(response *MockResult, w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(200)
 
@@ -252,6 +304,19 @@ func encodeLearnWordResponse(response *LearnWordNoContent, w http.ResponseWriter
 	return nil
 }
 
+func encodeListMocksResponse(response *MockCatalog, w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(200)
+
+	e := new(jx.Encoder)
+	response.Encode(e)
+	if _, err := e.WriteTo(w); err != nil {
+		return errors.Wrap(err, "write")
+	}
+
+	return nil
+}
+
 func encodeReportClientErrorResponse(response *ReportClientErrorNoContent, w http.ResponseWriter) error {
 	w.WriteHeader(204)
 
@@ -259,6 +324,12 @@ func encodeReportClientErrorResponse(response *ReportClientErrorNoContent, w htt
 }
 
 func encodeReportQuestionResponse(response *ReportQuestionNoContent, w http.ResponseWriter) error {
+	w.WriteHeader(204)
+
+	return nil
+}
+
+func encodeSaveMockEssayResponse(response *SaveMockEssayNoContent, w http.ResponseWriter) error {
 	w.WriteHeader(204)
 
 	return nil
@@ -428,6 +499,32 @@ func encodeSignOutResponse(response *SignOutNoContent, w http.ResponseWriter) er
 	return nil
 }
 
+func encodeStartMockAttemptResponse(response *MockAttempt, w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(201)
+
+	e := new(jx.Encoder)
+	response.Encode(e)
+	if _, err := e.WriteTo(w); err != nil {
+		return errors.Wrap(err, "write")
+	}
+
+	return nil
+}
+
+func encodeStartMockPartResponse(response *MockAttempt, w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(200)
+
+	e := new(jx.Encoder)
+	response.Encode(e)
+	if _, err := e.WriteTo(w); err != nil {
+		return errors.Wrap(err, "write")
+	}
+
+	return nil
+}
+
 func encodeStartTrainingResponse(response *TrainingSession, w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(201)
@@ -450,6 +547,12 @@ func encodeStartWordSessionResponse(response *WordSession, w http.ResponseWriter
 	if _, err := e.WriteTo(w); err != nil {
 		return errors.Wrap(err, "write")
 	}
+
+	return nil
+}
+
+func encodeSubmitMockAnswersResponse(response *SubmitMockAnswersNoContent, w http.ResponseWriter) error {
+	w.WriteHeader(204)
 
 	return nil
 }

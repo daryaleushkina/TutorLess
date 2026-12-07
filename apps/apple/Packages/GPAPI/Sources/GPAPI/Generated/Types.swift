@@ -191,6 +191,69 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/trainings/{trainingId}/finish`.
     /// - Remark: Generated from `#/paths//api/trainings/{trainingId}/finish/post(finishTraining)`.
     func finishTraining(_ input: Operations.FinishTraining.Input) async throws -> Operations.FinishTraining.Output
+    /// Пробники экзамена — формы, свои попытки и незаконченная попытка (макет X1)
+    ///
+    /// Только проверенные формы. Задания пробника отдельные от тренировок: в тренировки и их счётчики не попадают (решение Даши 07.12.2026). Нет доступа — 403 forbidden.
+    ///
+    /// - Remark: HTTP `GET /api/mocks`.
+    /// - Remark: Generated from `#/paths//api/mocks/get(listMocks)`.
+    func listMocks(_ input: Operations.ListMocks.Input) async throws -> Operations.ListMocks.Output
+    /// Начать пробник — весь, только эссе или одну меру целиком (макет X2)
+    ///
+    /// Незаконченная попытка человека с той же формой и охватом, где ещё не начата ни одна часть, возвращается как есть (двойное нажатие «Start»). Иначе незаконченная попытка бросается: у человека одна незаконченная попытка. Клиент должен уметь показать все задания формы (X-Training-Capabilities) — иначе 409 unsupported_training. Нет такой проверенной формы — 404 not_found.
+    ///
+    /// - Remark: HTTP `POST /api/mocks/attempts`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/post(startMockAttempt)`.
+    func startMockAttempt(_ input: Operations.StartMockAttempt.Input) async throws -> Operations.StartMockAttempt.Output
+    /// Своя попытка — продолжить с той же части и того же вопроса
+    ///
+    /// Чужая или несуществующая — 404 not_found. Часть, время которой вышло больше двух минут назад, сервер закрывает сам («вышло время»): устройство, которое отвечало без сети, успевает дослать очередь.
+    ///
+    /// - Remark: HTTP `GET /api/mocks/attempts/{attemptId}`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/get(getMockAttempt)`.
+    func getMockAttempt(_ input: Operations.GetMockAttempt.Input) async throws -> Operations.GetMockAttempt.Output
+    /// Запустить таймер части — «The timer starts when you press Start» (макеты X2, X6)
+    ///
+    /// Только следующая по порядку часть: прежние закрыты (прежнюю с вышедшим временем сервер закрывает сам). Повторный вызов для уже идущей части ничего не меняет. Не та часть — 409 mock_part_order; попытка закончена — 409 mock_finished.
+    ///
+    /// - Remark: HTTP `POST /api/mocks/attempts/{attemptId}/parts/{part}/start`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/parts/{part}/start/post(startMockPart)`.
+    func startMockPart(_ input: Operations.StartMockPart.Input) async throws -> Operations.StartMockPart.Output
+    /// Ответы секции, накопленные на устройстве (в том числе без сети)
+    ///
+    /// Повтор безопасен: остаётся самый поздний ответ по answeredAt. answeredAt — время сервера по поправке клиента (serverNow); ответ позже дедлайна больше чем на 5 секунд не засчитывается и молча пропускается. Сервер проверяет ответ сам. Часть закрыта — 409 mock_part_finished; не начата — 409 mock_part_order.
+    ///
+    /// - Remark: HTTP `POST /api/mocks/attempts/{attemptId}/parts/{part}/answers`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/parts/{part}/answers/post(submitMockAnswers)`.
+    func submitMockAnswers(_ input: Operations.SubmitMockAnswers.Input) async throws -> Operations.SubmitMockAnswers.Output
+    /// Автосохранение текста эссе (макет X3)
+    ///
+    /// Остаётся самый поздний текст по savedAt. Только пока часть эссе идёт; закрыта — 409 mock_part_finished. Оценка эссе моделью — позже, отдельной задачей (решение Даши 07.12.2026).
+    ///
+    /// - Remark: HTTP `PUT /api/mocks/attempts/{attemptId}/essay`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/essay/put(saveMockEssay)`.
+    func saveMockEssay(_ input: Operations.SaveMockEssay.Input) async throws -> Operations.SaveMockEssay.Output
+    /// Закрыть часть; после первой секции меры сервер выбирает вариант второй
+    ///
+    /// Вариант второй секции — по числу верных в первой (docs/SCORING.md, §1). Повтор безопасен. Последняя часть охвата заканчивает попытку.
+    ///
+    /// - Remark: HTTP `POST /api/mocks/attempts/{attemptId}/parts/{part}/finish`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/parts/{part}/finish/post(finishMockPart)`.
+    func finishMockPart(_ input: Operations.FinishMockPart.Input) async throws -> Operations.FinishMockPart.Output
+    /// Закончить пробник досрочно — оставшиеся части не проходятся
+    ///
+    /// Мера без обеих секций остаётся без балла (docs/SCORING.md, §6). Повтор безопасен.
+    ///
+    /// - Remark: HTTP `POST /api/mocks/attempts/{attemptId}/abandon`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/abandon/post(abandonMockAttempt)`.
+    func abandonMockAttempt(_ input: Operations.AbandonMockAttempt.Input) async throws -> Operations.AbandonMockAttempt.Output
+    /// Итог пробника — верные, примерный балл с диапазоном и перцентилями (макет X7)
+    ///
+    /// Только у законченной попытки; незаконченная — 409 mock_in_progress. Балл — наша оценка, не официальная (docs/SCORING.md). Мера без балла — с причиной withheld.
+    ///
+    /// - Remark: HTTP `GET /api/mocks/attempts/{attemptId}/result`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/result/get(getMockResult)`.
+    func getMockResult(_ input: Operations.GetMockResult.Input) async throws -> Operations.GetMockResult.Output
     /// «Сообщить об ошибке» в задании — в очередь админки
     ///
     /// reportId — UUID жалобы, созданный устройством. Повтор с тем же reportId у того же пользователя и теми же questionId, kind, text и trainingId возвращает 204 без новой записи. Изменение содержимого с тем же reportId — 409 report_id_conflict. Ключи разных пользователей независимы. Без reportId каждый запрос создаёт новую жалобу, как у прежних клиентов.
@@ -607,6 +670,147 @@ extension APIProtocol {
             path: path,
             headers: headers,
             body: body
+        ))
+    }
+    /// Пробники экзамена — формы, свои попытки и незаконченная попытка (макет X1)
+    ///
+    /// Только проверенные формы. Задания пробника отдельные от тренировок: в тренировки и их счётчики не попадают (решение Даши 07.12.2026). Нет доступа — 403 forbidden.
+    ///
+    /// - Remark: HTTP `GET /api/mocks`.
+    /// - Remark: Generated from `#/paths//api/mocks/get(listMocks)`.
+    public func listMocks(
+        query: Operations.ListMocks.Input.Query,
+        headers: Operations.ListMocks.Input.Headers = .init()
+    ) async throws -> Operations.ListMocks.Output {
+        try await listMocks(Operations.ListMocks.Input(
+            query: query,
+            headers: headers
+        ))
+    }
+    /// Начать пробник — весь, только эссе или одну меру целиком (макет X2)
+    ///
+    /// Незаконченная попытка человека с той же формой и охватом, где ещё не начата ни одна часть, возвращается как есть (двойное нажатие «Start»). Иначе незаконченная попытка бросается: у человека одна незаконченная попытка. Клиент должен уметь показать все задания формы (X-Training-Capabilities) — иначе 409 unsupported_training. Нет такой проверенной формы — 404 not_found.
+    ///
+    /// - Remark: HTTP `POST /api/mocks/attempts`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/post(startMockAttempt)`.
+    public func startMockAttempt(
+        headers: Operations.StartMockAttempt.Input.Headers = .init(),
+        body: Operations.StartMockAttempt.Input.Body
+    ) async throws -> Operations.StartMockAttempt.Output {
+        try await startMockAttempt(Operations.StartMockAttempt.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Своя попытка — продолжить с той же части и того же вопроса
+    ///
+    /// Чужая или несуществующая — 404 not_found. Часть, время которой вышло больше двух минут назад, сервер закрывает сам («вышло время»): устройство, которое отвечало без сети, успевает дослать очередь.
+    ///
+    /// - Remark: HTTP `GET /api/mocks/attempts/{attemptId}`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/get(getMockAttempt)`.
+    public func getMockAttempt(
+        path: Operations.GetMockAttempt.Input.Path,
+        headers: Operations.GetMockAttempt.Input.Headers = .init()
+    ) async throws -> Operations.GetMockAttempt.Output {
+        try await getMockAttempt(Operations.GetMockAttempt.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Запустить таймер части — «The timer starts when you press Start» (макеты X2, X6)
+    ///
+    /// Только следующая по порядку часть: прежние закрыты (прежнюю с вышедшим временем сервер закрывает сам). Повторный вызов для уже идущей части ничего не меняет. Не та часть — 409 mock_part_order; попытка закончена — 409 mock_finished.
+    ///
+    /// - Remark: HTTP `POST /api/mocks/attempts/{attemptId}/parts/{part}/start`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/parts/{part}/start/post(startMockPart)`.
+    public func startMockPart(
+        path: Operations.StartMockPart.Input.Path,
+        headers: Operations.StartMockPart.Input.Headers = .init()
+    ) async throws -> Operations.StartMockPart.Output {
+        try await startMockPart(Operations.StartMockPart.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Ответы секции, накопленные на устройстве (в том числе без сети)
+    ///
+    /// Повтор безопасен: остаётся самый поздний ответ по answeredAt. answeredAt — время сервера по поправке клиента (serverNow); ответ позже дедлайна больше чем на 5 секунд не засчитывается и молча пропускается. Сервер проверяет ответ сам. Часть закрыта — 409 mock_part_finished; не начата — 409 mock_part_order.
+    ///
+    /// - Remark: HTTP `POST /api/mocks/attempts/{attemptId}/parts/{part}/answers`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/parts/{part}/answers/post(submitMockAnswers)`.
+    public func submitMockAnswers(
+        path: Operations.SubmitMockAnswers.Input.Path,
+        headers: Operations.SubmitMockAnswers.Input.Headers = .init(),
+        body: Operations.SubmitMockAnswers.Input.Body
+    ) async throws -> Operations.SubmitMockAnswers.Output {
+        try await submitMockAnswers(Operations.SubmitMockAnswers.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Автосохранение текста эссе (макет X3)
+    ///
+    /// Остаётся самый поздний текст по savedAt. Только пока часть эссе идёт; закрыта — 409 mock_part_finished. Оценка эссе моделью — позже, отдельной задачей (решение Даши 07.12.2026).
+    ///
+    /// - Remark: HTTP `PUT /api/mocks/attempts/{attemptId}/essay`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/essay/put(saveMockEssay)`.
+    public func saveMockEssay(
+        path: Operations.SaveMockEssay.Input.Path,
+        headers: Operations.SaveMockEssay.Input.Headers = .init(),
+        body: Operations.SaveMockEssay.Input.Body
+    ) async throws -> Operations.SaveMockEssay.Output {
+        try await saveMockEssay(Operations.SaveMockEssay.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Закрыть часть; после первой секции меры сервер выбирает вариант второй
+    ///
+    /// Вариант второй секции — по числу верных в первой (docs/SCORING.md, §1). Повтор безопасен. Последняя часть охвата заканчивает попытку.
+    ///
+    /// - Remark: HTTP `POST /api/mocks/attempts/{attemptId}/parts/{part}/finish`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/parts/{part}/finish/post(finishMockPart)`.
+    public func finishMockPart(
+        path: Operations.FinishMockPart.Input.Path,
+        headers: Operations.FinishMockPart.Input.Headers = .init(),
+        body: Operations.FinishMockPart.Input.Body
+    ) async throws -> Operations.FinishMockPart.Output {
+        try await finishMockPart(Operations.FinishMockPart.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Закончить пробник досрочно — оставшиеся части не проходятся
+    ///
+    /// Мера без обеих секций остаётся без балла (docs/SCORING.md, §6). Повтор безопасен.
+    ///
+    /// - Remark: HTTP `POST /api/mocks/attempts/{attemptId}/abandon`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/abandon/post(abandonMockAttempt)`.
+    public func abandonMockAttempt(
+        path: Operations.AbandonMockAttempt.Input.Path,
+        headers: Operations.AbandonMockAttempt.Input.Headers = .init()
+    ) async throws -> Operations.AbandonMockAttempt.Output {
+        try await abandonMockAttempt(Operations.AbandonMockAttempt.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Итог пробника — верные, примерный балл с диапазоном и перцентилями (макет X7)
+    ///
+    /// Только у законченной попытки; незаконченная — 409 mock_in_progress. Балл — наша оценка, не официальная (docs/SCORING.md). Мера без балла — с причиной withheld.
+    ///
+    /// - Remark: HTTP `GET /api/mocks/attempts/{attemptId}/result`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/result/get(getMockResult)`.
+    public func getMockResult(
+        path: Operations.GetMockResult.Input.Path,
+        headers: Operations.GetMockResult.Input.Headers = .init()
+    ) async throws -> Operations.GetMockResult.Output {
+        try await getMockResult(Operations.GetMockResult.Input(
+            path: path,
+            headers: headers
         ))
     }
     /// «Сообщить об ошибке» в задании — в очередь админки

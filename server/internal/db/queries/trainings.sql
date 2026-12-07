@@ -3,7 +3,8 @@
 SELECT t.section, q.question_type, t.id AS topic_id, t.title_ru, t.title_en, q.difficulty, count(*)::integer AS available
 FROM questions q
 JOIN topics t ON t.id = q.topic_id
-WHERE q.status = 'approved' AND t.exam_id = sqlc.arg(exam_id) AND q.question_type = ANY (sqlc.arg(supported_types)::text[])
+-- Задания пробника в тренировки не попадают (решение Даши 07.12.2026).
+WHERE q.status = 'approved' AND q.usage = 'training' AND t.exam_id = sqlc.arg(exam_id) AND q.question_type = ANY (sqlc.arg(supported_types)::text[])
   AND (sqlc.arg(with_passage)::boolean OR q.passage_id IS NULL)
   AND (sqlc.arg(with_figure)::boolean OR q.figure_id IS NULL)
 GROUP BY t.section, q.question_type, t.id, t.title_ru, t.title_en, t.position, q.difficulty
@@ -38,7 +39,7 @@ FROM questions q
 JOIN topics t ON t.id = q.topic_id
 LEFT JOIN seen s ON s.question_id = q.id
 LEFT JOIN latest l ON l.question_id = q.id
-WHERE q.status = 'approved'
+WHERE q.status = 'approved' AND q.usage = 'training'
   AND (NOT sqlc.arg(mistakes_only)::boolean OR l.correct = false)
   AND t.exam_id = sqlc.arg(exam_id)
   AND t.section = sqlc.arg(section)
@@ -150,8 +151,8 @@ ON CONFLICT (id) DO UPDATE SET question_type = excluded.question_type, topic_id 
 -- меняется никогда); здесь статус только повышается из draft, approved и retired остаются. Точный повтор
 -- строку не трогает (0 строк, updated_at прежний).
 -- name: ImportQuestion :execrows
-INSERT INTO questions (id, question_type, topic_id, difficulty, status, body, answer, explanation, numeric_answer, passage_id, figure_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+INSERT INTO questions (id, question_type, topic_id, difficulty, status, body, answer, explanation, numeric_answer, passage_id, figure_id, usage)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, sqlc.arg(usage))
 ON CONFLICT (id) DO UPDATE SET question_type = excluded.question_type, topic_id = excluded.topic_id,
   difficulty = excluded.difficulty, body = excluded.body, answer = excluded.answer,
   explanation = excluded.explanation, numeric_answer = excluded.numeric_answer,
@@ -180,12 +181,16 @@ SELECT status,
     IS DISTINCT FROM (sqlc.arg(question_type)::text, sqlc.arg(topic_id)::text, sqlc.arg(difficulty)::text,
       sqlc.arg(body)::jsonb, sqlc.arg(answer)::text[], sqlc.arg(explanation)::jsonb, sqlc.narg(numeric_answer)::jsonb,
       sqlc.narg(passage_id)::text, sqlc.narg(figure_id)::text) AS changed,
-  EXISTS (SELECT 1 FROM training_items i WHERE i.question_id = questions.id) AS used
+  (EXISTS (SELECT 1 FROM training_items i WHERE i.question_id = questions.id)
+    OR EXISTS (SELECT 1 FROM mock_answers a WHERE a.question_id = questions.id))::boolean AS used,
+  usage
 FROM questions WHERE id = sqlc.arg(id);
 
 -- Задания на общем тексте или рисунке — чтобы решить, можно ли его править (questionset.Apply).
 -- name: MaterialQuestions :many
-SELECT q.id, q.status, EXISTS (SELECT 1 FROM training_items i WHERE i.question_id = q.id) AS used
+SELECT q.id, q.status,
+  (EXISTS (SELECT 1 FROM training_items i WHERE i.question_id = q.id)
+    OR EXISTS (SELECT 1 FROM mock_answers a WHERE a.question_id = q.id))::boolean AS used
 FROM questions q
 WHERE q.passage_id = sqlc.narg(passage_id)::text OR q.figure_id = sqlc.narg(figure_id)::text
 ORDER BY q.id;

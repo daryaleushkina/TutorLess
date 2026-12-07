@@ -2,6 +2,7 @@
 import { schemas } from '../../packages/api-client/src';
 import { checkScreen, expect, navLink, test } from '../fixtures';
 import { historyMasks, historyTrainingMasks, openHistory, openHistoryTraining, openProgress, progressMasks, progressNumbers, seedProgress } from '../progress';
+import { mockScreens } from '../mock';
 
 // Имя аккаунта стенда уникально для изоляции; на эталонах отображаем одно синтетическое имя.
 test.beforeEach(async ({ page }) => {
@@ -33,6 +34,8 @@ test('вход', async ({ page, watch }) => {
 test('главная T2, пустые вкладки и настройки', async ({ site: page }) => {
   await expect(page.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.', { exact: true })).toBeVisible();
   await checkScreen(page, 'home');
+  // Без проверенных форм вкладка «Экзамен» — прежняя строка о том, что здесь будет; у стенда форма есть.
+  await page.route('**/api/mocks?**', (route) => route.fulfill({ json: { forms: [], attempts: [] } }));
   await navLink(page, 'Экзамен').click();
   await expect(page.getByText('Здесь будут пробные экзамены GRE и эссе с оценкой.')).toBeVisible();
   await checkScreen(page, 'exam');
@@ -113,8 +116,9 @@ test('T2-offline: отказ старта внутри первой карточ
 
 test('проверка: все ответы, отмеченные и разбор Quant по фильтру', async ({ site: page }) => { await stableCheckReviewScreens(page); });
 
-import { formulaScreens, newTypesScreens, numericUnitsAndMissingKey } from '../training-types';
-test('B новые: RC, предложения, несколько ответов, число и дробь', async ({ site }) => { await newTypesScreens(site); });
+import { formulaScreens, NEW_TYPES, newTypeScreens, newTypeWrongScreen, numericUnitsAndMissingKey, WRONG_NEW_TYPES } from '../training-types';
+for (const [type] of NEW_TYPES) test(`B новые: экраны ${type}`, async ({ site }) => { await newTypeScreens(site, type); });
+for (const type of WRONG_NEW_TYPES) test(`B новые: неверный ответ ${type}`, async ({ site }) => { await newTypeWrongScreen(site, type); });
 test('B новые: единицы у числа и разбор без ключа', async ({ site }) => { await numericUnitsAndMissingKey(site); });
 test('формулы Quant: величины, задание, варианты, разбор и ввод числа', async ({ site }) => { await formulaScreens(site); });
 
@@ -142,6 +146,7 @@ test('«Вся история» G7 и тренировка из истории G
   await checkScreen(page, 'progress-history-item', { mask: historyTrainingMasks(page) });
 });
 
+test('пробник X1–X7: вкладка, старт, эссе, пауза, вопрос, Review и итог', async ({ site }) => { await mockScreens(site); });
 import { learnScreens, learnSummaryScreen } from '../learn';
 test('учить слова: W1, старт, карта и шаги занятия', async ({ site: page }) => learnScreens(page, (name) => checkScreen(page, name)));
 test('учить слова: итог W17', async ({ site: page }) => learnSummaryScreen(page, (name) => checkScreen(page, name)));
