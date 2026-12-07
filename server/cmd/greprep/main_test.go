@@ -327,7 +327,9 @@ func TestRetireDevSeed(t *testing.T) {
 		t.Fatal(err)
 	}
 	total := strconv.Itoa(len(set.Questions))
-	const byStatus = `SELECT string_agg(status || ':' || n, ',' ORDER BY status) FROM (SELECT status, count(*) AS n FROM questions GROUP BY status) s`
+	// Задания формы пробника считаются отдельно: снимается сама форма, а не её задания.
+	const byStatus = `SELECT string_agg(status || ':' || n, ',' ORDER BY status) FROM (SELECT status, count(*) AS n FROM questions WHERE usage = 'training' GROUP BY status) s`
+	const formStatus = `SELECT status FROM mock_forms WHERE id = 'dev-practice-1'`
 	if err := seedDev(ctx, log, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -339,6 +341,9 @@ func TestRetireDevSeed(t *testing.T) {
 		if got := read(t, pool, byStatus); got != "retired:"+total {
 			t.Fatalf("retire: %s", got)
 		}
+		if got := read(t, pool, formStatus); got != "retired" {
+			t.Fatalf("retire left the dev mock form %s", got)
+		}
 	}
 	if got := read(t, pool, `SELECT count(*)::text FROM topics`); got != topics {
 		t.Fatalf("retire removed topics: %s, was %s", got, topics)
@@ -348,6 +353,9 @@ func TestRetireDevSeed(t *testing.T) {
 	}
 	if got := read(t, pool, byStatus); got != "approved:"+total {
 		t.Fatalf("seed-dev after retire: %s", got)
+	}
+	if got := read(t, pool, formStatus); got != "approved" {
+		t.Fatalf("seed-dev after retire left the dev mock form %s", got)
 	}
 	// Импорт пакета на стенд не трогает набор разработки, а снятие набора — пакет.
 	if err := importQuestions(ctx, log, cfg, []string{"--status", "approved", "--file", "../../internal/questionset/testdata/set.json"}, nil); err != nil {

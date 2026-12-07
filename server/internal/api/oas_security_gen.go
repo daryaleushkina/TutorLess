@@ -38,9 +38,13 @@ func findAuthorization(h http.Header, prefix string) (string, bool) {
 
 // operationRolesBearerAuth is a private map storing roles per operation.
 var operationRolesBearerAuth = map[string][]string{
+	AbandonMockAttemptOperation:    []string{},
+	FinishMockPartOperation:        []string{},
 	FinishTrainingOperation:        []string{},
 	GetHomeOperation:               []string{},
 	GetMeOperation:                 []string{},
+	GetMockAttemptOperation:        []string{},
+	GetMockResultOperation:         []string{},
 	GetProgressOperation:           []string{},
 	GetProgressCalendarOperation:   []string{},
 	GetReviewQueueOperation:        []string{},
@@ -50,12 +54,17 @@ var operationRolesBearerAuth = map[string][]string{
 	GetTrainingOptionsOperation:    []string{},
 	GetWordOperation:               []string{},
 	GetWordsOperation:              []string{},
+	ListMocksOperation:             []string{},
 	ReportClientErrorOperation:     []string{},
 	ReportQuestionOperation:        []string{},
+	SaveMockEssayOperation:         []string{},
 	SetActiveExamOperation:         []string{},
 	SetLocaleOperation:             []string{},
 	SignOutOperation:               []string{},
+	StartMockAttemptOperation:      []string{},
+	StartMockPartOperation:         []string{},
 	StartTrainingOperation:         []string{},
+	SubmitMockAnswersOperation:     []string{},
 	SubmitTrainingAnswersOperation: []string{},
 }
 
@@ -82,9 +91,13 @@ func GetRolesForBearerAuth(operation string) []string {
 
 // operationRolesCookieAuth is a private map storing roles per operation.
 var operationRolesCookieAuth = map[string][]string{
+	AbandonMockAttemptOperation:    []string{},
+	FinishMockPartOperation:        []string{},
 	FinishTrainingOperation:        []string{},
 	GetHomeOperation:               []string{},
 	GetMeOperation:                 []string{},
+	GetMockAttemptOperation:        []string{},
+	GetMockResultOperation:         []string{},
 	GetProgressOperation:           []string{},
 	GetProgressCalendarOperation:   []string{},
 	GetReviewQueueOperation:        []string{},
@@ -94,12 +107,17 @@ var operationRolesCookieAuth = map[string][]string{
 	GetTrainingOptionsOperation:    []string{},
 	GetWordOperation:               []string{},
 	GetWordsOperation:              []string{},
+	ListMocksOperation:             []string{},
 	ReportClientErrorOperation:     []string{},
 	ReportQuestionOperation:        []string{},
+	SaveMockEssayOperation:         []string{},
 	SetActiveExamOperation:         []string{},
 	SetLocaleOperation:             []string{},
 	SignOutOperation:               []string{},
+	StartMockAttemptOperation:      []string{},
+	StartMockPartOperation:         []string{},
 	StartTrainingOperation:         []string{},
+	SubmitMockAnswersOperation:     []string{},
 	SubmitTrainingAnswersOperation: []string{},
 }
 

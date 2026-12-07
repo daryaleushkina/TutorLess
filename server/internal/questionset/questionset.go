@@ -209,8 +209,25 @@ type Result struct {
 // своего срока (service.dbTimeout, 5 с). Замер 07.12.2026 на локальном Postgres: пакет из 500 заданий целиком,
 // с разбором файла, — 0,4 с, из 2000 — 1,3 с; пакеты у нас — 100–500 заданий.
 func Apply(ctx context.Context, pool *pgxpool.Pool, s Set, status string) (Result, error) {
+	return ApplyWith(ctx, pool, s, status, UsageTraining, nil)
+}
+
+// Где живёт задание: в тренировках или в пробнике. Задания пробника в тренировки не попадают (решение Даши
+// 07.12.2026), и импорт не переносит задание из одного в другое: иначе знакомые по тренировкам вопросы оказались
+// бы в пробнике или наоборот.
+const (
+	UsageTraining = "training"
+	UsageMock     = "mock"
+)
+
+// ApplyWith — Apply с местом заданий и шагом after в той же транзакции после заданий (раскладка формы
+// пробника): ошибка шага отменяет и задания.
+func ApplyWith(ctx context.Context, pool *pgxpool.Pool, s Set, status, usage string, after func(context.Context, *db.Queries) error) (Result, error) {
 	if status != "draft" && status != "approved" {
 		return Result{}, errors.New("status must be draft or approved")
+	}
+	if usage != UsageTraining && usage != UsageMock {
+		return Result{}, errors.New("usage must be training or mock")
 	}
 	// Проверка и здесь, а не только в Parse: набор, собранный в коде, тоже не пройдёт в базу непроверенным.
 	if err := Validate(s); err != nil {
@@ -218,7 +235,7 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, s Set, status string) (Resul
 	}
 	var res Result
 	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		im := &importer{q: db.New(tx), status: status, pack: map[uuid.UUID]bool{}}
+		im := &importer{q: db.New(tx), status: status, usage: usage, pack: map[uuid.UUID]bool{}}
 		// До проверок: иначе тренировка, начатая между проверкой и записью, получила бы изменённый ключ.
 		if err := im.q.LockQuestionContent(ctx, contentLockKey); err != nil {
 			return fmt.Errorf("lock question content: %w", err)
@@ -255,6 +272,9 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, s Set, status string) (Resul
 			res.Changed += n
 		}
 		res.KeptTopics = im.kept
+		if after != nil {
+			return after(ctx, im.q)
+		}
 		return nil
 	})
 	if err != nil {
@@ -268,6 +288,7 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, s Set, status string) (Resul
 type importer struct {
 	q      *db.Queries
 	status string
+	usage  string
 	pack   map[uuid.UUID]bool
 	kept   []string
 }
@@ -396,13 +417,19 @@ func (im *importer) question(ctx context.Context, item Question) (int64, error) 
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
 		return 0, fmt.Errorf("read question %s: %w", item.ID, err)
+	case state.Usage != im.usage:
+		return 0, fmt.Errorf("question %s belongs to %s, not %s: an id moves neither from trainings to a mock form nor back", item.ID, state.Usage, im.usage)
 	case !state.Changed:
 	case state.Used:
 		return 0, fmt.Errorf("question %s is already used in trainings: give the corrected version a new id and retire the old one", item.ID)
 	case state.Status != "draft" && im.status == "draft":
 		return 0, fmt.Errorf("question %s is %s and its content changed: %s", item.ID, state.Status, againOnStage)
 	}
-	n, err := im.q.ImportQuestion(ctx, db.ImportQuestionParams(row))
+	n, err := im.q.ImportQuestion(ctx, db.ImportQuestionParams{
+		ID: row.ID, QuestionType: row.QuestionType, TopicID: row.TopicID, Difficulty: row.Difficulty, Status: row.Status,
+		Body: row.Body, Answer: row.Answer, Explanation: row.Explanation, NumericAnswer: row.NumericAnswer,
+		PassageID: row.PassageID, FigureID: row.FigureID, Usage: im.usage,
+	})
 	if err != nil {
 		return 0, fmt.Errorf("import question %s: %w", item.ID, err)
 	}

@@ -16,6 +16,367 @@ import (
 	"github.com/ogen-go/ogen/validate"
 )
 
+// AbandonMockAttemptParams is parameters of abandonMockAttempt operation.
+type AbandonMockAttemptParams struct {
+	AttemptId uuid.UUID
+	// Через запятую: поддерживаемые QuestionType и формы passage, figure.
+	// Без заголовка — четыре старых типа и только задания
+	// без текста/рисунка. Заголовок задаёт полный список; query
+	// types на главной и в конструкторе дополнительно сужает
+	// его. Неизвестная или пустая возможность — 400 bad_request.
+	// Неподдерживаемая сессия целиком — 409 unsupported_training:
+	// позиции и итог не обрезаются. Тот же заголовок
+	// отправляется при старте, чтении, ответах и завершении.
+	XTrainingCapabilities OptString `json:",omitempty,omitzero"`
+}
+
+func unpackAbandonMockAttemptParams(packed middleware.Parameters) (params AbandonMockAttemptParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "attemptId",
+			In:   "path",
+		}
+		params.AttemptId = packed[key].(uuid.UUID)
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "X-Training-Capabilities",
+			In:   "header",
+		}
+		if v, ok := packed[key]; ok {
+			params.XTrainingCapabilities = v.(OptString)
+		}
+	}
+	return params
+}
+
+func decodeAbandonMockAttemptParams(args [1]string, argsEscaped bool, r *http.Request) (params AbandonMockAttemptParams, _ error) {
+	h := uri.NewHeaderDecoder(r.Header)
+	// Decode path: attemptId.
+	if err := func() error {
+		param := args[0]
+		if argsEscaped {
+			unescaped, err := url.PathUnescape(args[0])
+			if err != nil {
+				return errors.Wrap(err, "unescape path")
+			}
+			param = unescaped
+		}
+		if len(param) > 0 {
+			d := uri.NewPathDecoder(uri.PathDecoderConfig{
+				Param:   "attemptId",
+				Value:   param,
+				Style:   uri.PathStyleSimple,
+				Explode: false,
+			})
+
+			if err := func() error {
+				val, err := d.DecodeValue()
+				if err != nil {
+					return err
+				}
+
+				c, err := conv.ToUUID(val)
+				if err != nil {
+					return err
+				}
+
+				params.AttemptId = c
+				return nil
+			}(); err != nil {
+				return err
+			}
+		} else {
+			return validate.ErrFieldRequired
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "attemptId",
+			In:   "path",
+			Err:  err,
+		}
+	}
+	// Decode header: X-Training-Capabilities.
+	if err := func() error {
+		cfg := uri.HeaderParameterDecodingConfig{
+			Name:    "X-Training-Capabilities",
+			Explode: false,
+		}
+		if err := h.HasParam(cfg); err == nil {
+			if err := h.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotXTrainingCapabilitiesVal string
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotXTrainingCapabilitiesVal = c
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.XTrainingCapabilities.SetTo(paramsDotXTrainingCapabilitiesVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.XTrainingCapabilities.Get(); ok {
+					if err := func() error {
+						if err := (validate.String{
+							MinLength:     1,
+							MinLengthSet:  true,
+							MaxLength:     512,
+							MaxLengthSet:  true,
+							Email:         false,
+							Hostname:      false,
+							Regex:         nil,
+							MinNumeric:    0,
+							MinNumericSet: false,
+							MaxNumeric:    0,
+							MaxNumericSet: false,
+						}).Validate(string(value)); err != nil {
+							return errors.Wrap(err, "string")
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "X-Training-Capabilities",
+			In:   "header",
+			Err:  err,
+		}
+	}
+	return params, nil
+}
+
+// FinishMockPartParams is parameters of finishMockPart operation.
+type FinishMockPartParams struct {
+	AttemptId uuid.UUID
+	Part      MockPartName
+	// Через запятую: поддерживаемые QuestionType и формы passage, figure.
+	// Без заголовка — четыре старых типа и только задания
+	// без текста/рисунка. Заголовок задаёт полный список; query
+	// types на главной и в конструкторе дополнительно сужает
+	// его. Неизвестная или пустая возможность — 400 bad_request.
+	// Неподдерживаемая сессия целиком — 409 unsupported_training:
+	// позиции и итог не обрезаются. Тот же заголовок
+	// отправляется при старте, чтении, ответах и завершении.
+	XTrainingCapabilities OptString `json:",omitempty,omitzero"`
+}
+
+func unpackFinishMockPartParams(packed middleware.Parameters) (params FinishMockPartParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "attemptId",
+			In:   "path",
+		}
+		params.AttemptId = packed[key].(uuid.UUID)
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "part",
+			In:   "path",
+		}
+		params.Part = packed[key].(MockPartName)
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "X-Training-Capabilities",
+			In:   "header",
+		}
+		if v, ok := packed[key]; ok {
+			params.XTrainingCapabilities = v.(OptString)
+		}
+	}
+	return params
+}
+
+func decodeFinishMockPartParams(args [2]string, argsEscaped bool, r *http.Request) (params FinishMockPartParams, _ error) {
+	h := uri.NewHeaderDecoder(r.Header)
+	// Decode path: attemptId.
+	if err := func() error {
+		param := args[0]
+		if argsEscaped {
+			unescaped, err := url.PathUnescape(args[0])
+			if err != nil {
+				return errors.Wrap(err, "unescape path")
+			}
+			param = unescaped
+		}
+		if len(param) > 0 {
+			d := uri.NewPathDecoder(uri.PathDecoderConfig{
+				Param:   "attemptId",
+				Value:   param,
+				Style:   uri.PathStyleSimple,
+				Explode: false,
+			})
+
+			if err := func() error {
+				val, err := d.DecodeValue()
+				if err != nil {
+					return err
+				}
+
+				c, err := conv.ToUUID(val)
+				if err != nil {
+					return err
+				}
+
+				params.AttemptId = c
+				return nil
+			}(); err != nil {
+				return err
+			}
+		} else {
+			return validate.ErrFieldRequired
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "attemptId",
+			In:   "path",
+			Err:  err,
+		}
+	}
+	// Decode path: part.
+	if err := func() error {
+		param := args[1]
+		if argsEscaped {
+			unescaped, err := url.PathUnescape(args[1])
+			if err != nil {
+				return errors.Wrap(err, "unescape path")
+			}
+			param = unescaped
+		}
+		if len(param) > 0 {
+			d := uri.NewPathDecoder(uri.PathDecoderConfig{
+				Param:   "part",
+				Value:   param,
+				Style:   uri.PathStyleSimple,
+				Explode: false,
+			})
+
+			if err := func() error {
+				val, err := d.DecodeValue()
+				if err != nil {
+					return err
+				}
+
+				c, err := conv.ToString(val)
+				if err != nil {
+					return err
+				}
+
+				params.Part = MockPartName(c)
+				return nil
+			}(); err != nil {
+				return err
+			}
+			if err := func() error {
+				if err := params.Part.Validate(); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		} else {
+			return validate.ErrFieldRequired
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "part",
+			In:   "path",
+			Err:  err,
+		}
+	}
+	// Decode header: X-Training-Capabilities.
+	if err := func() error {
+		cfg := uri.HeaderParameterDecodingConfig{
+			Name:    "X-Training-Capabilities",
+			Explode: false,
+		}
+		if err := h.HasParam(cfg); err == nil {
+			if err := h.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotXTrainingCapabilitiesVal string
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotXTrainingCapabilitiesVal = c
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.XTrainingCapabilities.SetTo(paramsDotXTrainingCapabilitiesVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.XTrainingCapabilities.Get(); ok {
+					if err := func() error {
+						if err := (validate.String{
+							MinLength:     1,
+							MinLengthSet:  true,
+							MaxLength:     512,
+							MaxLengthSet:  true,
+							Email:         false,
+							Hostname:      false,
+							Regex:         nil,
+							MinNumeric:    0,
+							MinNumericSet: false,
+							MaxNumeric:    0,
+							MaxNumericSet: false,
+						}).Validate(string(value)); err != nil {
+							return errors.Wrap(err, "string")
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "X-Training-Capabilities",
+			In:   "header",
+			Err:  err,
+		}
+	}
+	return params, nil
+}
+
 // FinishTrainingParams is parameters of finishTraining operation.
 type FinishTrainingParams struct {
 	TrainingId uuid.UUID
@@ -467,6 +828,221 @@ func decodeGetHomeParams(args [0]string, argsEscaped bool, r *http.Request) (par
 		return params, &ogenerrors.DecodeParamError{
 			Name: "X-Training-Capabilities",
 			In:   "header",
+			Err:  err,
+		}
+	}
+	return params, nil
+}
+
+// GetMockAttemptParams is parameters of getMockAttempt operation.
+type GetMockAttemptParams struct {
+	AttemptId uuid.UUID
+	// Через запятую: поддерживаемые QuestionType и формы passage, figure.
+	// Без заголовка — четыре старых типа и только задания
+	// без текста/рисунка. Заголовок задаёт полный список; query
+	// types на главной и в конструкторе дополнительно сужает
+	// его. Неизвестная или пустая возможность — 400 bad_request.
+	// Неподдерживаемая сессия целиком — 409 unsupported_training:
+	// позиции и итог не обрезаются. Тот же заголовок
+	// отправляется при старте, чтении, ответах и завершении.
+	XTrainingCapabilities OptString `json:",omitempty,omitzero"`
+}
+
+func unpackGetMockAttemptParams(packed middleware.Parameters) (params GetMockAttemptParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "attemptId",
+			In:   "path",
+		}
+		params.AttemptId = packed[key].(uuid.UUID)
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "X-Training-Capabilities",
+			In:   "header",
+		}
+		if v, ok := packed[key]; ok {
+			params.XTrainingCapabilities = v.(OptString)
+		}
+	}
+	return params
+}
+
+func decodeGetMockAttemptParams(args [1]string, argsEscaped bool, r *http.Request) (params GetMockAttemptParams, _ error) {
+	h := uri.NewHeaderDecoder(r.Header)
+	// Decode path: attemptId.
+	if err := func() error {
+		param := args[0]
+		if argsEscaped {
+			unescaped, err := url.PathUnescape(args[0])
+			if err != nil {
+				return errors.Wrap(err, "unescape path")
+			}
+			param = unescaped
+		}
+		if len(param) > 0 {
+			d := uri.NewPathDecoder(uri.PathDecoderConfig{
+				Param:   "attemptId",
+				Value:   param,
+				Style:   uri.PathStyleSimple,
+				Explode: false,
+			})
+
+			if err := func() error {
+				val, err := d.DecodeValue()
+				if err != nil {
+					return err
+				}
+
+				c, err := conv.ToUUID(val)
+				if err != nil {
+					return err
+				}
+
+				params.AttemptId = c
+				return nil
+			}(); err != nil {
+				return err
+			}
+		} else {
+			return validate.ErrFieldRequired
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "attemptId",
+			In:   "path",
+			Err:  err,
+		}
+	}
+	// Decode header: X-Training-Capabilities.
+	if err := func() error {
+		cfg := uri.HeaderParameterDecodingConfig{
+			Name:    "X-Training-Capabilities",
+			Explode: false,
+		}
+		if err := h.HasParam(cfg); err == nil {
+			if err := h.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotXTrainingCapabilitiesVal string
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotXTrainingCapabilitiesVal = c
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.XTrainingCapabilities.SetTo(paramsDotXTrainingCapabilitiesVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.XTrainingCapabilities.Get(); ok {
+					if err := func() error {
+						if err := (validate.String{
+							MinLength:     1,
+							MinLengthSet:  true,
+							MaxLength:     512,
+							MaxLengthSet:  true,
+							Email:         false,
+							Hostname:      false,
+							Regex:         nil,
+							MinNumeric:    0,
+							MinNumericSet: false,
+							MaxNumeric:    0,
+							MaxNumericSet: false,
+						}).Validate(string(value)); err != nil {
+							return errors.Wrap(err, "string")
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "X-Training-Capabilities",
+			In:   "header",
+			Err:  err,
+		}
+	}
+	return params, nil
+}
+
+// GetMockResultParams is parameters of getMockResult operation.
+type GetMockResultParams struct {
+	AttemptId uuid.UUID
+}
+
+func unpackGetMockResultParams(packed middleware.Parameters) (params GetMockResultParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "attemptId",
+			In:   "path",
+		}
+		params.AttemptId = packed[key].(uuid.UUID)
+	}
+	return params
+}
+
+func decodeGetMockResultParams(args [1]string, argsEscaped bool, r *http.Request) (params GetMockResultParams, _ error) {
+	// Decode path: attemptId.
+	if err := func() error {
+		param := args[0]
+		if argsEscaped {
+			unescaped, err := url.PathUnescape(args[0])
+			if err != nil {
+				return errors.Wrap(err, "unescape path")
+			}
+			param = unescaped
+		}
+		if len(param) > 0 {
+			d := uri.NewPathDecoder(uri.PathDecoderConfig{
+				Param:   "attemptId",
+				Value:   param,
+				Style:   uri.PathStyleSimple,
+				Explode: false,
+			})
+
+			if err := func() error {
+				val, err := d.DecodeValue()
+				if err != nil {
+					return err
+				}
+
+				c, err := conv.ToUUID(val)
+				if err != nil {
+					return err
+				}
+
+				params.AttemptId = c
+				return nil
+			}(); err != nil {
+				return err
+			}
+		} else {
+			return validate.ErrFieldRequired
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "attemptId",
+			In:   "path",
 			Err:  err,
 		}
 	}
@@ -2073,6 +2649,71 @@ func decodeGetWordsParams(args [0]string, argsEscaped bool, r *http.Request) (pa
 	return params, nil
 }
 
+// ListMocksParams is parameters of listMocks operation.
+type ListMocksParams struct {
+	Exam Exam
+}
+
+func unpackListMocksParams(packed middleware.Parameters) (params ListMocksParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "exam",
+			In:   "query",
+		}
+		params.Exam = packed[key].(Exam)
+	}
+	return params
+}
+
+func decodeListMocksParams(args [0]string, argsEscaped bool, r *http.Request) (params ListMocksParams, _ error) {
+	q := uri.NewQueryDecoder(r.URL.Query())
+	// Decode query: exam.
+	if err := func() error {
+		cfg := uri.QueryParameterDecodingConfig{
+			Name:    "exam",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.HasParam(cfg); err == nil {
+			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
+				val, err := d.DecodeValue()
+				if err != nil {
+					return err
+				}
+
+				c, err := conv.ToString(val)
+				if err != nil {
+					return err
+				}
+
+				params.Exam = Exam(c)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if err := params.Exam.Validate(); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		} else {
+			return err
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "exam",
+			In:   "query",
+			Err:  err,
+		}
+	}
+	return params, nil
+}
+
 // ReportQuestionParams is parameters of reportQuestion operation.
 type ReportQuestionParams struct {
 	QuestionId uuid.UUID
@@ -2138,6 +2779,379 @@ func decodeReportQuestionParams(args [1]string, argsEscaped bool, r *http.Reques
 	return params, nil
 }
 
+// SaveMockEssayParams is parameters of saveMockEssay operation.
+type SaveMockEssayParams struct {
+	AttemptId uuid.UUID
+}
+
+func unpackSaveMockEssayParams(packed middleware.Parameters) (params SaveMockEssayParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "attemptId",
+			In:   "path",
+		}
+		params.AttemptId = packed[key].(uuid.UUID)
+	}
+	return params
+}
+
+func decodeSaveMockEssayParams(args [1]string, argsEscaped bool, r *http.Request) (params SaveMockEssayParams, _ error) {
+	// Decode path: attemptId.
+	if err := func() error {
+		param := args[0]
+		if argsEscaped {
+			unescaped, err := url.PathUnescape(args[0])
+			if err != nil {
+				return errors.Wrap(err, "unescape path")
+			}
+			param = unescaped
+		}
+		if len(param) > 0 {
+			d := uri.NewPathDecoder(uri.PathDecoderConfig{
+				Param:   "attemptId",
+				Value:   param,
+				Style:   uri.PathStyleSimple,
+				Explode: false,
+			})
+
+			if err := func() error {
+				val, err := d.DecodeValue()
+				if err != nil {
+					return err
+				}
+
+				c, err := conv.ToUUID(val)
+				if err != nil {
+					return err
+				}
+
+				params.AttemptId = c
+				return nil
+			}(); err != nil {
+				return err
+			}
+		} else {
+			return validate.ErrFieldRequired
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "attemptId",
+			In:   "path",
+			Err:  err,
+		}
+	}
+	return params, nil
+}
+
+// StartMockAttemptParams is parameters of startMockAttempt operation.
+type StartMockAttemptParams struct {
+	// Через запятую: поддерживаемые QuestionType и формы passage, figure.
+	// Без заголовка — четыре старых типа и только задания
+	// без текста/рисунка. Заголовок задаёт полный список; query
+	// types на главной и в конструкторе дополнительно сужает
+	// его. Неизвестная или пустая возможность — 400 bad_request.
+	// Неподдерживаемая сессия целиком — 409 unsupported_training:
+	// позиции и итог не обрезаются. Тот же заголовок
+	// отправляется при старте, чтении, ответах и завершении.
+	XTrainingCapabilities OptString `json:",omitempty,omitzero"`
+}
+
+func unpackStartMockAttemptParams(packed middleware.Parameters) (params StartMockAttemptParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "X-Training-Capabilities",
+			In:   "header",
+		}
+		if v, ok := packed[key]; ok {
+			params.XTrainingCapabilities = v.(OptString)
+		}
+	}
+	return params
+}
+
+func decodeStartMockAttemptParams(args [0]string, argsEscaped bool, r *http.Request) (params StartMockAttemptParams, _ error) {
+	h := uri.NewHeaderDecoder(r.Header)
+	// Decode header: X-Training-Capabilities.
+	if err := func() error {
+		cfg := uri.HeaderParameterDecodingConfig{
+			Name:    "X-Training-Capabilities",
+			Explode: false,
+		}
+		if err := h.HasParam(cfg); err == nil {
+			if err := h.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotXTrainingCapabilitiesVal string
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotXTrainingCapabilitiesVal = c
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.XTrainingCapabilities.SetTo(paramsDotXTrainingCapabilitiesVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.XTrainingCapabilities.Get(); ok {
+					if err := func() error {
+						if err := (validate.String{
+							MinLength:     1,
+							MinLengthSet:  true,
+							MaxLength:     512,
+							MaxLengthSet:  true,
+							Email:         false,
+							Hostname:      false,
+							Regex:         nil,
+							MinNumeric:    0,
+							MinNumericSet: false,
+							MaxNumeric:    0,
+							MaxNumericSet: false,
+						}).Validate(string(value)); err != nil {
+							return errors.Wrap(err, "string")
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "X-Training-Capabilities",
+			In:   "header",
+			Err:  err,
+		}
+	}
+	return params, nil
+}
+
+// StartMockPartParams is parameters of startMockPart operation.
+type StartMockPartParams struct {
+	AttemptId uuid.UUID
+	Part      MockPartName
+	// Через запятую: поддерживаемые QuestionType и формы passage, figure.
+	// Без заголовка — четыре старых типа и только задания
+	// без текста/рисунка. Заголовок задаёт полный список; query
+	// types на главной и в конструкторе дополнительно сужает
+	// его. Неизвестная или пустая возможность — 400 bad_request.
+	// Неподдерживаемая сессия целиком — 409 unsupported_training:
+	// позиции и итог не обрезаются. Тот же заголовок
+	// отправляется при старте, чтении, ответах и завершении.
+	XTrainingCapabilities OptString `json:",omitempty,omitzero"`
+}
+
+func unpackStartMockPartParams(packed middleware.Parameters) (params StartMockPartParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "attemptId",
+			In:   "path",
+		}
+		params.AttemptId = packed[key].(uuid.UUID)
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "part",
+			In:   "path",
+		}
+		params.Part = packed[key].(MockPartName)
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "X-Training-Capabilities",
+			In:   "header",
+		}
+		if v, ok := packed[key]; ok {
+			params.XTrainingCapabilities = v.(OptString)
+		}
+	}
+	return params
+}
+
+func decodeStartMockPartParams(args [2]string, argsEscaped bool, r *http.Request) (params StartMockPartParams, _ error) {
+	h := uri.NewHeaderDecoder(r.Header)
+	// Decode path: attemptId.
+	if err := func() error {
+		param := args[0]
+		if argsEscaped {
+			unescaped, err := url.PathUnescape(args[0])
+			if err != nil {
+				return errors.Wrap(err, "unescape path")
+			}
+			param = unescaped
+		}
+		if len(param) > 0 {
+			d := uri.NewPathDecoder(uri.PathDecoderConfig{
+				Param:   "attemptId",
+				Value:   param,
+				Style:   uri.PathStyleSimple,
+				Explode: false,
+			})
+
+			if err := func() error {
+				val, err := d.DecodeValue()
+				if err != nil {
+					return err
+				}
+
+				c, err := conv.ToUUID(val)
+				if err != nil {
+					return err
+				}
+
+				params.AttemptId = c
+				return nil
+			}(); err != nil {
+				return err
+			}
+		} else {
+			return validate.ErrFieldRequired
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "attemptId",
+			In:   "path",
+			Err:  err,
+		}
+	}
+	// Decode path: part.
+	if err := func() error {
+		param := args[1]
+		if argsEscaped {
+			unescaped, err := url.PathUnescape(args[1])
+			if err != nil {
+				return errors.Wrap(err, "unescape path")
+			}
+			param = unescaped
+		}
+		if len(param) > 0 {
+			d := uri.NewPathDecoder(uri.PathDecoderConfig{
+				Param:   "part",
+				Value:   param,
+				Style:   uri.PathStyleSimple,
+				Explode: false,
+			})
+
+			if err := func() error {
+				val, err := d.DecodeValue()
+				if err != nil {
+					return err
+				}
+
+				c, err := conv.ToString(val)
+				if err != nil {
+					return err
+				}
+
+				params.Part = MockPartName(c)
+				return nil
+			}(); err != nil {
+				return err
+			}
+			if err := func() error {
+				if err := params.Part.Validate(); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		} else {
+			return validate.ErrFieldRequired
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "part",
+			In:   "path",
+			Err:  err,
+		}
+	}
+	// Decode header: X-Training-Capabilities.
+	if err := func() error {
+		cfg := uri.HeaderParameterDecodingConfig{
+			Name:    "X-Training-Capabilities",
+			Explode: false,
+		}
+		if err := h.HasParam(cfg); err == nil {
+			if err := h.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotXTrainingCapabilitiesVal string
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotXTrainingCapabilitiesVal = c
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.XTrainingCapabilities.SetTo(paramsDotXTrainingCapabilitiesVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.XTrainingCapabilities.Get(); ok {
+					if err := func() error {
+						if err := (validate.String{
+							MinLength:     1,
+							MinLengthSet:  true,
+							MaxLength:     512,
+							MaxLengthSet:  true,
+							Email:         false,
+							Hostname:      false,
+							Regex:         nil,
+							MinNumeric:    0,
+							MinNumericSet: false,
+							MaxNumeric:    0,
+							MaxNumericSet: false,
+						}).Validate(string(value)); err != nil {
+							return errors.Wrap(err, "string")
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "X-Training-Capabilities",
+			In:   "header",
+			Err:  err,
+		}
+	}
+	return params, nil
+}
+
 // StartTrainingParams is parameters of startTraining operation.
 type StartTrainingParams struct {
 	// Через запятую: поддерживаемые QuestionType и формы passage, figure.
@@ -2166,6 +3180,217 @@ func unpackStartTrainingParams(packed middleware.Parameters) (params StartTraini
 
 func decodeStartTrainingParams(args [0]string, argsEscaped bool, r *http.Request) (params StartTrainingParams, _ error) {
 	h := uri.NewHeaderDecoder(r.Header)
+	// Decode header: X-Training-Capabilities.
+	if err := func() error {
+		cfg := uri.HeaderParameterDecodingConfig{
+			Name:    "X-Training-Capabilities",
+			Explode: false,
+		}
+		if err := h.HasParam(cfg); err == nil {
+			if err := h.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotXTrainingCapabilitiesVal string
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotXTrainingCapabilitiesVal = c
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.XTrainingCapabilities.SetTo(paramsDotXTrainingCapabilitiesVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.XTrainingCapabilities.Get(); ok {
+					if err := func() error {
+						if err := (validate.String{
+							MinLength:     1,
+							MinLengthSet:  true,
+							MaxLength:     512,
+							MaxLengthSet:  true,
+							Email:         false,
+							Hostname:      false,
+							Regex:         nil,
+							MinNumeric:    0,
+							MinNumericSet: false,
+							MaxNumeric:    0,
+							MaxNumericSet: false,
+						}).Validate(string(value)); err != nil {
+							return errors.Wrap(err, "string")
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "X-Training-Capabilities",
+			In:   "header",
+			Err:  err,
+		}
+	}
+	return params, nil
+}
+
+// SubmitMockAnswersParams is parameters of submitMockAnswers operation.
+type SubmitMockAnswersParams struct {
+	AttemptId uuid.UUID
+	Part      MockPartName
+	// Через запятую: поддерживаемые QuestionType и формы passage, figure.
+	// Без заголовка — четыре старых типа и только задания
+	// без текста/рисунка. Заголовок задаёт полный список; query
+	// types на главной и в конструкторе дополнительно сужает
+	// его. Неизвестная или пустая возможность — 400 bad_request.
+	// Неподдерживаемая сессия целиком — 409 unsupported_training:
+	// позиции и итог не обрезаются. Тот же заголовок
+	// отправляется при старте, чтении, ответах и завершении.
+	XTrainingCapabilities OptString `json:",omitempty,omitzero"`
+}
+
+func unpackSubmitMockAnswersParams(packed middleware.Parameters) (params SubmitMockAnswersParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "attemptId",
+			In:   "path",
+		}
+		params.AttemptId = packed[key].(uuid.UUID)
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "part",
+			In:   "path",
+		}
+		params.Part = packed[key].(MockPartName)
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "X-Training-Capabilities",
+			In:   "header",
+		}
+		if v, ok := packed[key]; ok {
+			params.XTrainingCapabilities = v.(OptString)
+		}
+	}
+	return params
+}
+
+func decodeSubmitMockAnswersParams(args [2]string, argsEscaped bool, r *http.Request) (params SubmitMockAnswersParams, _ error) {
+	h := uri.NewHeaderDecoder(r.Header)
+	// Decode path: attemptId.
+	if err := func() error {
+		param := args[0]
+		if argsEscaped {
+			unescaped, err := url.PathUnescape(args[0])
+			if err != nil {
+				return errors.Wrap(err, "unescape path")
+			}
+			param = unescaped
+		}
+		if len(param) > 0 {
+			d := uri.NewPathDecoder(uri.PathDecoderConfig{
+				Param:   "attemptId",
+				Value:   param,
+				Style:   uri.PathStyleSimple,
+				Explode: false,
+			})
+
+			if err := func() error {
+				val, err := d.DecodeValue()
+				if err != nil {
+					return err
+				}
+
+				c, err := conv.ToUUID(val)
+				if err != nil {
+					return err
+				}
+
+				params.AttemptId = c
+				return nil
+			}(); err != nil {
+				return err
+			}
+		} else {
+			return validate.ErrFieldRequired
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "attemptId",
+			In:   "path",
+			Err:  err,
+		}
+	}
+	// Decode path: part.
+	if err := func() error {
+		param := args[1]
+		if argsEscaped {
+			unescaped, err := url.PathUnescape(args[1])
+			if err != nil {
+				return errors.Wrap(err, "unescape path")
+			}
+			param = unescaped
+		}
+		if len(param) > 0 {
+			d := uri.NewPathDecoder(uri.PathDecoderConfig{
+				Param:   "part",
+				Value:   param,
+				Style:   uri.PathStyleSimple,
+				Explode: false,
+			})
+
+			if err := func() error {
+				val, err := d.DecodeValue()
+				if err != nil {
+					return err
+				}
+
+				c, err := conv.ToString(val)
+				if err != nil {
+					return err
+				}
+
+				params.Part = MockPartName(c)
+				return nil
+			}(); err != nil {
+				return err
+			}
+			if err := func() error {
+				if err := params.Part.Validate(); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		} else {
+			return validate.ErrFieldRequired
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "part",
+			In:   "path",
+			Err:  err,
+		}
+	}
 	// Decode header: X-Training-Capabilities.
 	if err := func() error {
 		cfg := uri.HeaderParameterDecodingConfig{

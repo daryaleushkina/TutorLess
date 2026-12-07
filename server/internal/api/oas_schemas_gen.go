@@ -781,8 +781,9 @@ func (s *DifficultyCounts) SetHard(val int) {
 // Ref: #/components/schemas/Error
 type Error struct {
 	// Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests,
-	// invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, internal.
-	// Клиент показывает текст по коду, а не message.
+	// invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict,
+	// unsupported_training, mock_part_order, mock_part_finished, mock_finished, mock_in_progress,
+	// internal. Клиент показывает текст по коду, а не message.
 	Code string `json:"code"`
 	// Для журнала и разработчика, не для экрана.
 	Message   string `json:"message"`
@@ -941,6 +942,146 @@ func (s *ExamList) GetExams() []ExamInfo {
 // SetExams sets the value of Exams.
 func (s *ExamList) SetExams(val []ExamInfo) {
 	s.Exams = val
+}
+
+// Задание пробника во время секции — Question без ключа,
+// разбора, темы и сложности: проверяет сервер, а на
+// экзамене тему и сложность не показывают. Ключ и разбор
+// — в MockReview после конца секции.
+// Ref: #/components/schemas/ExamQuestion
+type ExamQuestion struct {
+	ID           uuid.UUID       `json:"id"`
+	QuestionType QuestionType    `json:"questionType"`
+	Section      Section         `json:"section"`
+	Prompt       string          `json:"prompt"`
+	Condition    OptString       `json:"condition"`
+	QuantityA    OptString       `json:"quantityA"`
+	QuantityB    OptString       `json:"quantityB"`
+	Groups       []OptionGroup   `json:"groups"`
+	SelectCount  int             `json:"selectCount"`
+	NumericEntry OptNumericEntry `json:"numericEntry"`
+	Passage      OptPassage      `json:"passage"`
+	Figure       OptDataFigure   `json:"figure"`
+}
+
+// GetID returns the value of ID.
+func (s *ExamQuestion) GetID() uuid.UUID {
+	return s.ID
+}
+
+// GetQuestionType returns the value of QuestionType.
+func (s *ExamQuestion) GetQuestionType() QuestionType {
+	return s.QuestionType
+}
+
+// GetSection returns the value of Section.
+func (s *ExamQuestion) GetSection() Section {
+	return s.Section
+}
+
+// GetPrompt returns the value of Prompt.
+func (s *ExamQuestion) GetPrompt() string {
+	return s.Prompt
+}
+
+// GetCondition returns the value of Condition.
+func (s *ExamQuestion) GetCondition() OptString {
+	return s.Condition
+}
+
+// GetQuantityA returns the value of QuantityA.
+func (s *ExamQuestion) GetQuantityA() OptString {
+	return s.QuantityA
+}
+
+// GetQuantityB returns the value of QuantityB.
+func (s *ExamQuestion) GetQuantityB() OptString {
+	return s.QuantityB
+}
+
+// GetGroups returns the value of Groups.
+func (s *ExamQuestion) GetGroups() []OptionGroup {
+	return s.Groups
+}
+
+// GetSelectCount returns the value of SelectCount.
+func (s *ExamQuestion) GetSelectCount() int {
+	return s.SelectCount
+}
+
+// GetNumericEntry returns the value of NumericEntry.
+func (s *ExamQuestion) GetNumericEntry() OptNumericEntry {
+	return s.NumericEntry
+}
+
+// GetPassage returns the value of Passage.
+func (s *ExamQuestion) GetPassage() OptPassage {
+	return s.Passage
+}
+
+// GetFigure returns the value of Figure.
+func (s *ExamQuestion) GetFigure() OptDataFigure {
+	return s.Figure
+}
+
+// SetID sets the value of ID.
+func (s *ExamQuestion) SetID(val uuid.UUID) {
+	s.ID = val
+}
+
+// SetQuestionType sets the value of QuestionType.
+func (s *ExamQuestion) SetQuestionType(val QuestionType) {
+	s.QuestionType = val
+}
+
+// SetSection sets the value of Section.
+func (s *ExamQuestion) SetSection(val Section) {
+	s.Section = val
+}
+
+// SetPrompt sets the value of Prompt.
+func (s *ExamQuestion) SetPrompt(val string) {
+	s.Prompt = val
+}
+
+// SetCondition sets the value of Condition.
+func (s *ExamQuestion) SetCondition(val OptString) {
+	s.Condition = val
+}
+
+// SetQuantityA sets the value of QuantityA.
+func (s *ExamQuestion) SetQuantityA(val OptString) {
+	s.QuantityA = val
+}
+
+// SetQuantityB sets the value of QuantityB.
+func (s *ExamQuestion) SetQuantityB(val OptString) {
+	s.QuantityB = val
+}
+
+// SetGroups sets the value of Groups.
+func (s *ExamQuestion) SetGroups(val []OptionGroup) {
+	s.Groups = val
+}
+
+// SetSelectCount sets the value of SelectCount.
+func (s *ExamQuestion) SetSelectCount(val int) {
+	s.SelectCount = val
+}
+
+// SetNumericEntry sets the value of NumericEntry.
+func (s *ExamQuestion) SetNumericEntry(val OptNumericEntry) {
+	s.NumericEntry = val
+}
+
+// SetPassage sets the value of Passage.
+func (s *ExamQuestion) SetPassage(val OptPassage) {
+	s.Passage = val
+}
+
+// SetFigure sets the value of Figure.
+func (s *ExamQuestion) SetFigure(val OptDataFigure) {
+	s.Figure = val
 }
 
 // Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему
@@ -1481,6 +1622,1433 @@ func (s *LocalizedText) SetRu(val string) {
 // SetEn sets the value of En.
 func (s *LocalizedText) SetEn(val string) {
 	s.En = val
+}
+
+// Ref: #/components/schemas/MockAnswerBatch
+type MockAnswerBatch struct {
+	Answers []MockGivenAnswer `json:"answers"`
+}
+
+// GetAnswers returns the value of Answers.
+func (s *MockAnswerBatch) GetAnswers() []MockGivenAnswer {
+	return s.Answers
+}
+
+// SetAnswers sets the value of Answers.
+func (s *MockAnswerBatch) SetAnswers(val []MockGivenAnswer) {
+	s.Answers = val
+}
+
+// Ref: #/components/schemas/MockAttempt
+type MockAttempt struct {
+	ID         uuid.UUID   `json:"id"`
+	FormId     string      `json:"formId"`
+	Title      string      `json:"title"`
+	Scope      MockScope   `json:"scope"`
+	StartedAt  time.Time   `json:"startedAt"`
+	FinishedAt OptDateTime `json:"finishedAt"`
+	Abandoned  bool        `json:"abandoned"`
+	// Часы сервера в момент ответа — клиент считает остаток
+	// таймера по ним, а не по своим часам.
+	ServerNow time.Time  `json:"serverNow"`
+	Parts     []MockPart `json:"parts"`
+}
+
+// GetID returns the value of ID.
+func (s *MockAttempt) GetID() uuid.UUID {
+	return s.ID
+}
+
+// GetFormId returns the value of FormId.
+func (s *MockAttempt) GetFormId() string {
+	return s.FormId
+}
+
+// GetTitle returns the value of Title.
+func (s *MockAttempt) GetTitle() string {
+	return s.Title
+}
+
+// GetScope returns the value of Scope.
+func (s *MockAttempt) GetScope() MockScope {
+	return s.Scope
+}
+
+// GetStartedAt returns the value of StartedAt.
+func (s *MockAttempt) GetStartedAt() time.Time {
+	return s.StartedAt
+}
+
+// GetFinishedAt returns the value of FinishedAt.
+func (s *MockAttempt) GetFinishedAt() OptDateTime {
+	return s.FinishedAt
+}
+
+// GetAbandoned returns the value of Abandoned.
+func (s *MockAttempt) GetAbandoned() bool {
+	return s.Abandoned
+}
+
+// GetServerNow returns the value of ServerNow.
+func (s *MockAttempt) GetServerNow() time.Time {
+	return s.ServerNow
+}
+
+// GetParts returns the value of Parts.
+func (s *MockAttempt) GetParts() []MockPart {
+	return s.Parts
+}
+
+// SetID sets the value of ID.
+func (s *MockAttempt) SetID(val uuid.UUID) {
+	s.ID = val
+}
+
+// SetFormId sets the value of FormId.
+func (s *MockAttempt) SetFormId(val string) {
+	s.FormId = val
+}
+
+// SetTitle sets the value of Title.
+func (s *MockAttempt) SetTitle(val string) {
+	s.Title = val
+}
+
+// SetScope sets the value of Scope.
+func (s *MockAttempt) SetScope(val MockScope) {
+	s.Scope = val
+}
+
+// SetStartedAt sets the value of StartedAt.
+func (s *MockAttempt) SetStartedAt(val time.Time) {
+	s.StartedAt = val
+}
+
+// SetFinishedAt sets the value of FinishedAt.
+func (s *MockAttempt) SetFinishedAt(val OptDateTime) {
+	s.FinishedAt = val
+}
+
+// SetAbandoned sets the value of Abandoned.
+func (s *MockAttempt) SetAbandoned(val bool) {
+	s.Abandoned = val
+}
+
+// SetServerNow sets the value of ServerNow.
+func (s *MockAttempt) SetServerNow(val time.Time) {
+	s.ServerNow = val
+}
+
+// SetParts sets the value of Parts.
+func (s *MockAttempt) SetParts(val []MockPart) {
+	s.Parts = val
+}
+
+// Ref: #/components/schemas/MockAttemptBrief
+type MockAttemptBrief struct {
+	ID         uuid.UUID   `json:"id"`
+	FormId     string      `json:"formId"`
+	Title      string      `json:"title"`
+	Scope      MockScope   `json:"scope"`
+	StartedAt  time.Time   `json:"startedAt"`
+	FinishedAt OptDateTime `json:"finishedAt"`
+	Abandoned  bool        `json:"abandoned"`
+	// Только у незаконченной — с какой части продолжить.
+	NextPart OptMockPartName   `json:"nextPart"`
+	Verbal   OptMockScoreRange `json:"verbal"`
+	Quant    OptMockScoreRange `json:"quant"`
+}
+
+// GetID returns the value of ID.
+func (s *MockAttemptBrief) GetID() uuid.UUID {
+	return s.ID
+}
+
+// GetFormId returns the value of FormId.
+func (s *MockAttemptBrief) GetFormId() string {
+	return s.FormId
+}
+
+// GetTitle returns the value of Title.
+func (s *MockAttemptBrief) GetTitle() string {
+	return s.Title
+}
+
+// GetScope returns the value of Scope.
+func (s *MockAttemptBrief) GetScope() MockScope {
+	return s.Scope
+}
+
+// GetStartedAt returns the value of StartedAt.
+func (s *MockAttemptBrief) GetStartedAt() time.Time {
+	return s.StartedAt
+}
+
+// GetFinishedAt returns the value of FinishedAt.
+func (s *MockAttemptBrief) GetFinishedAt() OptDateTime {
+	return s.FinishedAt
+}
+
+// GetAbandoned returns the value of Abandoned.
+func (s *MockAttemptBrief) GetAbandoned() bool {
+	return s.Abandoned
+}
+
+// GetNextPart returns the value of NextPart.
+func (s *MockAttemptBrief) GetNextPart() OptMockPartName {
+	return s.NextPart
+}
+
+// GetVerbal returns the value of Verbal.
+func (s *MockAttemptBrief) GetVerbal() OptMockScoreRange {
+	return s.Verbal
+}
+
+// GetQuant returns the value of Quant.
+func (s *MockAttemptBrief) GetQuant() OptMockScoreRange {
+	return s.Quant
+}
+
+// SetID sets the value of ID.
+func (s *MockAttemptBrief) SetID(val uuid.UUID) {
+	s.ID = val
+}
+
+// SetFormId sets the value of FormId.
+func (s *MockAttemptBrief) SetFormId(val string) {
+	s.FormId = val
+}
+
+// SetTitle sets the value of Title.
+func (s *MockAttemptBrief) SetTitle(val string) {
+	s.Title = val
+}
+
+// SetScope sets the value of Scope.
+func (s *MockAttemptBrief) SetScope(val MockScope) {
+	s.Scope = val
+}
+
+// SetStartedAt sets the value of StartedAt.
+func (s *MockAttemptBrief) SetStartedAt(val time.Time) {
+	s.StartedAt = val
+}
+
+// SetFinishedAt sets the value of FinishedAt.
+func (s *MockAttemptBrief) SetFinishedAt(val OptDateTime) {
+	s.FinishedAt = val
+}
+
+// SetAbandoned sets the value of Abandoned.
+func (s *MockAttemptBrief) SetAbandoned(val bool) {
+	s.Abandoned = val
+}
+
+// SetNextPart sets the value of NextPart.
+func (s *MockAttemptBrief) SetNextPart(val OptMockPartName) {
+	s.NextPart = val
+}
+
+// SetVerbal sets the value of Verbal.
+func (s *MockAttemptBrief) SetVerbal(val OptMockScoreRange) {
+	s.Verbal = val
+}
+
+// SetQuant sets the value of Quant.
+func (s *MockAttemptBrief) SetQuant(val OptMockScoreRange) {
+	s.Quant = val
+}
+
+// Ref: #/components/schemas/MockCatalog
+type MockCatalog struct {
+	Forms []MockForm `json:"forms"`
+	// Свои попытки, новые сверху; незаконченная — первая.
+	Attempts    []MockAttemptBrief  `json:"attempts"`
+	OpenAttempt OptMockAttemptBrief `json:"openAttempt"`
+}
+
+// GetForms returns the value of Forms.
+func (s *MockCatalog) GetForms() []MockForm {
+	return s.Forms
+}
+
+// GetAttempts returns the value of Attempts.
+func (s *MockCatalog) GetAttempts() []MockAttemptBrief {
+	return s.Attempts
+}
+
+// GetOpenAttempt returns the value of OpenAttempt.
+func (s *MockCatalog) GetOpenAttempt() OptMockAttemptBrief {
+	return s.OpenAttempt
+}
+
+// SetForms sets the value of Forms.
+func (s *MockCatalog) SetForms(val []MockForm) {
+	s.Forms = val
+}
+
+// SetAttempts sets the value of Attempts.
+func (s *MockCatalog) SetAttempts(val []MockAttemptBrief) {
+	s.Attempts = val
+}
+
+// SetOpenAttempt sets the value of OpenAttempt.
+func (s *MockCatalog) SetOpenAttempt(val OptMockAttemptBrief) {
+	s.OpenAttempt = val
+}
+
+// Ref: #/components/schemas/MockEssay
+type MockEssay struct {
+	Body    string    `json:"body"`
+	SavedAt time.Time `json:"savedAt"`
+}
+
+// GetBody returns the value of Body.
+func (s *MockEssay) GetBody() string {
+	return s.Body
+}
+
+// GetSavedAt returns the value of SavedAt.
+func (s *MockEssay) GetSavedAt() time.Time {
+	return s.SavedAt
+}
+
+// SetBody sets the value of Body.
+func (s *MockEssay) SetBody(val string) {
+	s.Body = val
+}
+
+// SetSavedAt sets the value of SavedAt.
+func (s *MockEssay) SetSavedAt(val time.Time) {
+	s.SavedAt = val
+}
+
+// Ref: #/components/schemas/MockEssayPart
+type MockEssayPart struct {
+	// Утверждение темы Analyze an Issue.
+	Claim        string `json:"claim"`
+	Instructions string `json:"instructions"`
+	// Сохранённый текст; пусто — ещё не писал.
+	Body    string      `json:"body"`
+	SavedAt OptDateTime `json:"savedAt"`
+}
+
+// GetClaim returns the value of Claim.
+func (s *MockEssayPart) GetClaim() string {
+	return s.Claim
+}
+
+// GetInstructions returns the value of Instructions.
+func (s *MockEssayPart) GetInstructions() string {
+	return s.Instructions
+}
+
+// GetBody returns the value of Body.
+func (s *MockEssayPart) GetBody() string {
+	return s.Body
+}
+
+// GetSavedAt returns the value of SavedAt.
+func (s *MockEssayPart) GetSavedAt() OptDateTime {
+	return s.SavedAt
+}
+
+// SetClaim sets the value of Claim.
+func (s *MockEssayPart) SetClaim(val string) {
+	s.Claim = val
+}
+
+// SetInstructions sets the value of Instructions.
+func (s *MockEssayPart) SetInstructions(val string) {
+	s.Instructions = val
+}
+
+// SetBody sets the value of Body.
+func (s *MockEssayPart) SetBody(val string) {
+	s.Body = val
+}
+
+// SetSavedAt sets the value of SavedAt.
+func (s *MockEssayPart) SetSavedAt(val OptDateTime) {
+	s.SavedAt = val
+}
+
+// Ref: #/components/schemas/MockEssayResult
+type MockEssayResult struct {
+	Words int `json:"words"`
+}
+
+// GetWords returns the value of Words.
+func (s *MockEssayResult) GetWords() int {
+	return s.Words
+}
+
+// SetWords sets the value of Words.
+func (s *MockEssayResult) SetWords(val int) {
+	s.Words = val
+}
+
+// Ref: #/components/schemas/MockForm
+type MockForm struct {
+	ID string `json:"id"`
+	// Как на экзамене — «Practice Test 1».
+	Title string         `json:"title"`
+	Parts []MockPartInfo `json:"parts"`
+}
+
+// GetID returns the value of ID.
+func (s *MockForm) GetID() string {
+	return s.ID
+}
+
+// GetTitle returns the value of Title.
+func (s *MockForm) GetTitle() string {
+	return s.Title
+}
+
+// GetParts returns the value of Parts.
+func (s *MockForm) GetParts() []MockPartInfo {
+	return s.Parts
+}
+
+// SetID sets the value of ID.
+func (s *MockForm) SetID(val string) {
+	s.ID = val
+}
+
+// SetTitle sets the value of Title.
+func (s *MockForm) SetTitle(val string) {
+	s.Title = val
+}
+
+// SetParts sets the value of Parts.
+func (s *MockForm) SetParts(val []MockPartInfo) {
+	s.Parts = val
+}
+
+// Ref: #/components/schemas/MockGivenAnswer
+type MockGivenAnswer struct {
+	Position int `json:"position"`
+	// Варианты ответа; пусто у числа, предложения и снятого
+	// ответа.
+	OptionIds     []string         `json:"optionIds"`
+	NumericAnswer OptNumericAnswer `json:"numericAnswer"`
+	SentenceId    OptString        `json:"sentenceId"`
+	// Отметка «Mark» — вернуться к вопросу.
+	Flagged    bool      `json:"flagged"`
+	AnsweredAt time.Time `json:"answeredAt"`
+	// Сколько всего времени человек провёл на вопросе.
+	ElapsedMs int `json:"elapsedMs"`
+}
+
+// GetPosition returns the value of Position.
+func (s *MockGivenAnswer) GetPosition() int {
+	return s.Position
+}
+
+// GetOptionIds returns the value of OptionIds.
+func (s *MockGivenAnswer) GetOptionIds() []string {
+	return s.OptionIds
+}
+
+// GetNumericAnswer returns the value of NumericAnswer.
+func (s *MockGivenAnswer) GetNumericAnswer() OptNumericAnswer {
+	return s.NumericAnswer
+}
+
+// GetSentenceId returns the value of SentenceId.
+func (s *MockGivenAnswer) GetSentenceId() OptString {
+	return s.SentenceId
+}
+
+// GetFlagged returns the value of Flagged.
+func (s *MockGivenAnswer) GetFlagged() bool {
+	return s.Flagged
+}
+
+// GetAnsweredAt returns the value of AnsweredAt.
+func (s *MockGivenAnswer) GetAnsweredAt() time.Time {
+	return s.AnsweredAt
+}
+
+// GetElapsedMs returns the value of ElapsedMs.
+func (s *MockGivenAnswer) GetElapsedMs() int {
+	return s.ElapsedMs
+}
+
+// SetPosition sets the value of Position.
+func (s *MockGivenAnswer) SetPosition(val int) {
+	s.Position = val
+}
+
+// SetOptionIds sets the value of OptionIds.
+func (s *MockGivenAnswer) SetOptionIds(val []string) {
+	s.OptionIds = val
+}
+
+// SetNumericAnswer sets the value of NumericAnswer.
+func (s *MockGivenAnswer) SetNumericAnswer(val OptNumericAnswer) {
+	s.NumericAnswer = val
+}
+
+// SetSentenceId sets the value of SentenceId.
+func (s *MockGivenAnswer) SetSentenceId(val OptString) {
+	s.SentenceId = val
+}
+
+// SetFlagged sets the value of Flagged.
+func (s *MockGivenAnswer) SetFlagged(val bool) {
+	s.Flagged = val
+}
+
+// SetAnsweredAt sets the value of AnsweredAt.
+func (s *MockGivenAnswer) SetAnsweredAt(val time.Time) {
+	s.AnsweredAt = val
+}
+
+// SetElapsedMs sets the value of ElapsedMs.
+func (s *MockGivenAnswer) SetElapsedMs(val int) {
+	s.ElapsedMs = val
+}
+
+// Ref: #/components/schemas/MockItem
+type MockItem struct {
+	Position int                `json:"position"`
+	Question ExamQuestion       `json:"question"`
+	Answer   OptMockGivenAnswer `json:"answer"`
+	Review   OptMockReview      `json:"review"`
+}
+
+// GetPosition returns the value of Position.
+func (s *MockItem) GetPosition() int {
+	return s.Position
+}
+
+// GetQuestion returns the value of Question.
+func (s *MockItem) GetQuestion() ExamQuestion {
+	return s.Question
+}
+
+// GetAnswer returns the value of Answer.
+func (s *MockItem) GetAnswer() OptMockGivenAnswer {
+	return s.Answer
+}
+
+// GetReview returns the value of Review.
+func (s *MockItem) GetReview() OptMockReview {
+	return s.Review
+}
+
+// SetPosition sets the value of Position.
+func (s *MockItem) SetPosition(val int) {
+	s.Position = val
+}
+
+// SetQuestion sets the value of Question.
+func (s *MockItem) SetQuestion(val ExamQuestion) {
+	s.Question = val
+}
+
+// SetAnswer sets the value of Answer.
+func (s *MockItem) SetAnswer(val OptMockGivenAnswer) {
+	s.Answer = val
+}
+
+// SetReview sets the value of Review.
+func (s *MockItem) SetReview(val OptMockReview) {
+	s.Review = val
+}
+
+// Ref: #/components/schemas/MockMeasureResult
+type MockMeasureResult struct {
+	Measure  Section           `json:"measure"`
+	Correct  int               `json:"correct"`
+	Total    int               `json:"total"`
+	Score    OptMockScoreRange `json:"score"`
+	Withheld OptMockWithheld   `json:"withheld"`
+	// Признаки небрежности — экран прячет балл за «всё
+	// равно показать».
+	Careless bool `json:"careless"`
+	// Эта мера этой формы у человека уже была — вопросы
+	// знакомы, оценка завышена.
+	Repeat bool `json:"repeat"`
+}
+
+// GetMeasure returns the value of Measure.
+func (s *MockMeasureResult) GetMeasure() Section {
+	return s.Measure
+}
+
+// GetCorrect returns the value of Correct.
+func (s *MockMeasureResult) GetCorrect() int {
+	return s.Correct
+}
+
+// GetTotal returns the value of Total.
+func (s *MockMeasureResult) GetTotal() int {
+	return s.Total
+}
+
+// GetScore returns the value of Score.
+func (s *MockMeasureResult) GetScore() OptMockScoreRange {
+	return s.Score
+}
+
+// GetWithheld returns the value of Withheld.
+func (s *MockMeasureResult) GetWithheld() OptMockWithheld {
+	return s.Withheld
+}
+
+// GetCareless returns the value of Careless.
+func (s *MockMeasureResult) GetCareless() bool {
+	return s.Careless
+}
+
+// GetRepeat returns the value of Repeat.
+func (s *MockMeasureResult) GetRepeat() bool {
+	return s.Repeat
+}
+
+// SetMeasure sets the value of Measure.
+func (s *MockMeasureResult) SetMeasure(val Section) {
+	s.Measure = val
+}
+
+// SetCorrect sets the value of Correct.
+func (s *MockMeasureResult) SetCorrect(val int) {
+	s.Correct = val
+}
+
+// SetTotal sets the value of Total.
+func (s *MockMeasureResult) SetTotal(val int) {
+	s.Total = val
+}
+
+// SetScore sets the value of Score.
+func (s *MockMeasureResult) SetScore(val OptMockScoreRange) {
+	s.Score = val
+}
+
+// SetWithheld sets the value of Withheld.
+func (s *MockMeasureResult) SetWithheld(val OptMockWithheld) {
+	s.Withheld = val
+}
+
+// SetCareless sets the value of Careless.
+func (s *MockMeasureResult) SetCareless(val bool) {
+	s.Careless = val
+}
+
+// SetRepeat sets the value of Repeat.
+func (s *MockMeasureResult) SetRepeat(val bool) {
+	s.Repeat = val
+}
+
+// Ref: #/components/schemas/MockPart
+type MockPart struct {
+	Part   MockPartName   `json:"part"`
+	Status MockPartStatus `json:"status"`
+	// У секции меры; у второй — после закрытия первой.
+	Stage            OptMockStage `json:"stage"`
+	TimeLimitSeconds int          `json:"timeLimitSeconds"`
+	Questions        int          `json:"questions"`
+	StartedAt        OptDateTime  `json:"startedAt"`
+	// Время сервера.
+	Deadline   OptDateTime `json:"deadline"`
+	FinishedAt OptDateTime `json:"finishedAt"`
+	// Закрыта по таймеру.
+	TimedOut bool `json:"timedOut"`
+	// Вопросы идущей и закрытых секций; у ожидающей — нет
+	// (форма не раскрывается заранее).
+	Items []MockItem       `json:"items"`
+	Essay OptMockEssayPart `json:"essay"`
+}
+
+// GetPart returns the value of Part.
+func (s *MockPart) GetPart() MockPartName {
+	return s.Part
+}
+
+// GetStatus returns the value of Status.
+func (s *MockPart) GetStatus() MockPartStatus {
+	return s.Status
+}
+
+// GetStage returns the value of Stage.
+func (s *MockPart) GetStage() OptMockStage {
+	return s.Stage
+}
+
+// GetTimeLimitSeconds returns the value of TimeLimitSeconds.
+func (s *MockPart) GetTimeLimitSeconds() int {
+	return s.TimeLimitSeconds
+}
+
+// GetQuestions returns the value of Questions.
+func (s *MockPart) GetQuestions() int {
+	return s.Questions
+}
+
+// GetStartedAt returns the value of StartedAt.
+func (s *MockPart) GetStartedAt() OptDateTime {
+	return s.StartedAt
+}
+
+// GetDeadline returns the value of Deadline.
+func (s *MockPart) GetDeadline() OptDateTime {
+	return s.Deadline
+}
+
+// GetFinishedAt returns the value of FinishedAt.
+func (s *MockPart) GetFinishedAt() OptDateTime {
+	return s.FinishedAt
+}
+
+// GetTimedOut returns the value of TimedOut.
+func (s *MockPart) GetTimedOut() bool {
+	return s.TimedOut
+}
+
+// GetItems returns the value of Items.
+func (s *MockPart) GetItems() []MockItem {
+	return s.Items
+}
+
+// GetEssay returns the value of Essay.
+func (s *MockPart) GetEssay() OptMockEssayPart {
+	return s.Essay
+}
+
+// SetPart sets the value of Part.
+func (s *MockPart) SetPart(val MockPartName) {
+	s.Part = val
+}
+
+// SetStatus sets the value of Status.
+func (s *MockPart) SetStatus(val MockPartStatus) {
+	s.Status = val
+}
+
+// SetStage sets the value of Stage.
+func (s *MockPart) SetStage(val OptMockStage) {
+	s.Stage = val
+}
+
+// SetTimeLimitSeconds sets the value of TimeLimitSeconds.
+func (s *MockPart) SetTimeLimitSeconds(val int) {
+	s.TimeLimitSeconds = val
+}
+
+// SetQuestions sets the value of Questions.
+func (s *MockPart) SetQuestions(val int) {
+	s.Questions = val
+}
+
+// SetStartedAt sets the value of StartedAt.
+func (s *MockPart) SetStartedAt(val OptDateTime) {
+	s.StartedAt = val
+}
+
+// SetDeadline sets the value of Deadline.
+func (s *MockPart) SetDeadline(val OptDateTime) {
+	s.Deadline = val
+}
+
+// SetFinishedAt sets the value of FinishedAt.
+func (s *MockPart) SetFinishedAt(val OptDateTime) {
+	s.FinishedAt = val
+}
+
+// SetTimedOut sets the value of TimedOut.
+func (s *MockPart) SetTimedOut(val bool) {
+	s.TimedOut = val
+}
+
+// SetItems sets the value of Items.
+func (s *MockPart) SetItems(val []MockItem) {
+	s.Items = val
+}
+
+// SetEssay sets the value of Essay.
+func (s *MockPart) SetEssay(val OptMockEssayPart) {
+	s.Essay = val
+}
+
+// Ref: #/components/schemas/MockPartFinish
+type MockPartFinish struct {
+	// Время сервера по поправке клиента.
+	FinishedAt time.Time `json:"finishedAt"`
+	// Закрыта по таймеру на устройстве.
+	TimedOut bool `json:"timedOut"`
+}
+
+// GetFinishedAt returns the value of FinishedAt.
+func (s *MockPartFinish) GetFinishedAt() time.Time {
+	return s.FinishedAt
+}
+
+// GetTimedOut returns the value of TimedOut.
+func (s *MockPartFinish) GetTimedOut() bool {
+	return s.TimedOut
+}
+
+// SetFinishedAt sets the value of FinishedAt.
+func (s *MockPartFinish) SetFinishedAt(val time.Time) {
+	s.FinishedAt = val
+}
+
+// SetTimedOut sets the value of TimedOut.
+func (s *MockPartFinish) SetTimedOut(val bool) {
+	s.TimedOut = val
+}
+
+// Ref: #/components/schemas/MockPartInfo
+type MockPartInfo struct {
+	Part MockPartName `json:"part"`
+	// 0 — у эссе.
+	Questions        int `json:"questions"`
+	TimeLimitSeconds int `json:"timeLimitSeconds"`
+}
+
+// GetPart returns the value of Part.
+func (s *MockPartInfo) GetPart() MockPartName {
+	return s.Part
+}
+
+// GetQuestions returns the value of Questions.
+func (s *MockPartInfo) GetQuestions() int {
+	return s.Questions
+}
+
+// GetTimeLimitSeconds returns the value of TimeLimitSeconds.
+func (s *MockPartInfo) GetTimeLimitSeconds() int {
+	return s.TimeLimitSeconds
+}
+
+// SetPart sets the value of Part.
+func (s *MockPartInfo) SetPart(val MockPartName) {
+	s.Part = val
+}
+
+// SetQuestions sets the value of Questions.
+func (s *MockPartInfo) SetQuestions(val int) {
+	s.Questions = val
+}
+
+// SetTimeLimitSeconds sets the value of TimeLimitSeconds.
+func (s *MockPartInfo) SetTimeLimitSeconds(val int) {
+	s.TimeLimitSeconds = val
+}
+
+// Ref: #/components/schemas/MockPartName
+type MockPartName string
+
+const (
+	MockPartNameEssay   MockPartName = "essay"
+	MockPartNameVerbal1 MockPartName = "verbal1"
+	MockPartNameVerbal2 MockPartName = "verbal2"
+	MockPartNameQuant1  MockPartName = "quant1"
+	MockPartNameQuant2  MockPartName = "quant2"
+)
+
+// AllValues returns all MockPartName values.
+func (MockPartName) AllValues() []MockPartName {
+	return []MockPartName{
+		MockPartNameEssay,
+		MockPartNameVerbal1,
+		MockPartNameVerbal2,
+		MockPartNameQuant1,
+		MockPartNameQuant2,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s MockPartName) MarshalText() ([]byte, error) {
+	switch s {
+	case MockPartNameEssay:
+		return []byte(s), nil
+	case MockPartNameVerbal1:
+		return []byte(s), nil
+	case MockPartNameVerbal2:
+		return []byte(s), nil
+	case MockPartNameQuant1:
+		return []byte(s), nil
+	case MockPartNameQuant2:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *MockPartName) UnmarshalText(data []byte) error {
+	switch MockPartName(data) {
+	case MockPartNameEssay:
+		*s = MockPartNameEssay
+		return nil
+	case MockPartNameVerbal1:
+		*s = MockPartNameVerbal1
+		return nil
+	case MockPartNameVerbal2:
+		*s = MockPartNameVerbal2
+		return nil
+	case MockPartNameQuant1:
+		*s = MockPartNameQuant1
+		return nil
+	case MockPartNameQuant2:
+		*s = MockPartNameQuant2
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+// Ref: #/components/schemas/MockPartStatus
+type MockPartStatus string
+
+const (
+	MockPartStatusPending  MockPartStatus = "pending"
+	MockPartStatusActive   MockPartStatus = "active"
+	MockPartStatusFinished MockPartStatus = "finished"
+)
+
+// AllValues returns all MockPartStatus values.
+func (MockPartStatus) AllValues() []MockPartStatus {
+	return []MockPartStatus{
+		MockPartStatusPending,
+		MockPartStatusActive,
+		MockPartStatusFinished,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s MockPartStatus) MarshalText() ([]byte, error) {
+	switch s {
+	case MockPartStatusPending:
+		return []byte(s), nil
+	case MockPartStatusActive:
+		return []byte(s), nil
+	case MockPartStatusFinished:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *MockPartStatus) UnmarshalText(data []byte) error {
+	switch MockPartStatus(data) {
+	case MockPartStatusPending:
+		*s = MockPartStatusPending
+		return nil
+	case MockPartStatusActive:
+		*s = MockPartStatusActive
+		return nil
+	case MockPartStatusFinished:
+		*s = MockPartStatusFinished
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+// Ref: #/components/schemas/MockPercentileEdition
+type MockPercentileEdition struct {
+	ID          string    `json:"id"`
+	WindowStart time.Time `json:"windowStart"`
+	WindowEnd   time.Time `json:"windowEnd"`
+}
+
+// GetID returns the value of ID.
+func (s *MockPercentileEdition) GetID() string {
+	return s.ID
+}
+
+// GetWindowStart returns the value of WindowStart.
+func (s *MockPercentileEdition) GetWindowStart() time.Time {
+	return s.WindowStart
+}
+
+// GetWindowEnd returns the value of WindowEnd.
+func (s *MockPercentileEdition) GetWindowEnd() time.Time {
+	return s.WindowEnd
+}
+
+// SetID sets the value of ID.
+func (s *MockPercentileEdition) SetID(val string) {
+	s.ID = val
+}
+
+// SetWindowStart sets the value of WindowStart.
+func (s *MockPercentileEdition) SetWindowStart(val time.Time) {
+	s.WindowStart = val
+}
+
+// SetWindowEnd sets the value of WindowEnd.
+func (s *MockPercentileEdition) SetWindowEnd(val time.Time) {
+	s.WindowEnd = val
+}
+
+// Ref: #/components/schemas/MockResult
+type MockResult struct {
+	AttemptId  uuid.UUID `json:"attemptId"`
+	FormId     string    `json:"formId"`
+	Title      string    `json:"title"`
+	Scope      MockScope `json:"scope"`
+	StartedAt  time.Time `json:"startedAt"`
+	FinishedAt time.Time `json:"finishedAt"`
+	// Время в частях.
+	DurationSeconds int                   `json:"durationSeconds"`
+	Abandoned       bool                  `json:"abandoned"`
+	Percentiles     MockPercentileEdition `json:"percentiles"`
+	// Меры охвата — Verbal, потом Quant.
+	Measures []MockMeasureResult `json:"measures"`
+	// Только если в охвате было эссе; оценка моделью — позже.
+	Essay OptMockEssayResult `json:"essay"`
+}
+
+// GetAttemptId returns the value of AttemptId.
+func (s *MockResult) GetAttemptId() uuid.UUID {
+	return s.AttemptId
+}
+
+// GetFormId returns the value of FormId.
+func (s *MockResult) GetFormId() string {
+	return s.FormId
+}
+
+// GetTitle returns the value of Title.
+func (s *MockResult) GetTitle() string {
+	return s.Title
+}
+
+// GetScope returns the value of Scope.
+func (s *MockResult) GetScope() MockScope {
+	return s.Scope
+}
+
+// GetStartedAt returns the value of StartedAt.
+func (s *MockResult) GetStartedAt() time.Time {
+	return s.StartedAt
+}
+
+// GetFinishedAt returns the value of FinishedAt.
+func (s *MockResult) GetFinishedAt() time.Time {
+	return s.FinishedAt
+}
+
+// GetDurationSeconds returns the value of DurationSeconds.
+func (s *MockResult) GetDurationSeconds() int {
+	return s.DurationSeconds
+}
+
+// GetAbandoned returns the value of Abandoned.
+func (s *MockResult) GetAbandoned() bool {
+	return s.Abandoned
+}
+
+// GetPercentiles returns the value of Percentiles.
+func (s *MockResult) GetPercentiles() MockPercentileEdition {
+	return s.Percentiles
+}
+
+// GetMeasures returns the value of Measures.
+func (s *MockResult) GetMeasures() []MockMeasureResult {
+	return s.Measures
+}
+
+// GetEssay returns the value of Essay.
+func (s *MockResult) GetEssay() OptMockEssayResult {
+	return s.Essay
+}
+
+// SetAttemptId sets the value of AttemptId.
+func (s *MockResult) SetAttemptId(val uuid.UUID) {
+	s.AttemptId = val
+}
+
+// SetFormId sets the value of FormId.
+func (s *MockResult) SetFormId(val string) {
+	s.FormId = val
+}
+
+// SetTitle sets the value of Title.
+func (s *MockResult) SetTitle(val string) {
+	s.Title = val
+}
+
+// SetScope sets the value of Scope.
+func (s *MockResult) SetScope(val MockScope) {
+	s.Scope = val
+}
+
+// SetStartedAt sets the value of StartedAt.
+func (s *MockResult) SetStartedAt(val time.Time) {
+	s.StartedAt = val
+}
+
+// SetFinishedAt sets the value of FinishedAt.
+func (s *MockResult) SetFinishedAt(val time.Time) {
+	s.FinishedAt = val
+}
+
+// SetDurationSeconds sets the value of DurationSeconds.
+func (s *MockResult) SetDurationSeconds(val int) {
+	s.DurationSeconds = val
+}
+
+// SetAbandoned sets the value of Abandoned.
+func (s *MockResult) SetAbandoned(val bool) {
+	s.Abandoned = val
+}
+
+// SetPercentiles sets the value of Percentiles.
+func (s *MockResult) SetPercentiles(val MockPercentileEdition) {
+	s.Percentiles = val
+}
+
+// SetMeasures sets the value of Measures.
+func (s *MockResult) SetMeasures(val []MockMeasureResult) {
+	s.Measures = val
+}
+
+// SetEssay sets the value of Essay.
+func (s *MockResult) SetEssay(val OptMockEssayResult) {
+	s.Essay = val
+}
+
+// Ключ, разбор и проверка — только у закрытой секции.
+// Ref: #/components/schemas/MockReview
+type MockReview struct {
+	TopicId       string           `json:"topicId"`
+	TopicTitle    LocalizedText    `json:"topicTitle"`
+	Difficulty    Difficulty       `json:"difficulty"`
+	Answer        []string         `json:"answer"`
+	NumericAnswer OptNumericAnswer `json:"numericAnswer"`
+	Explanation   Explanation      `json:"explanation"`
+	// Пропуск и «не успел» — неверно.
+	Correct bool `json:"correct"`
+}
+
+// GetTopicId returns the value of TopicId.
+func (s *MockReview) GetTopicId() string {
+	return s.TopicId
+}
+
+// GetTopicTitle returns the value of TopicTitle.
+func (s *MockReview) GetTopicTitle() LocalizedText {
+	return s.TopicTitle
+}
+
+// GetDifficulty returns the value of Difficulty.
+func (s *MockReview) GetDifficulty() Difficulty {
+	return s.Difficulty
+}
+
+// GetAnswer returns the value of Answer.
+func (s *MockReview) GetAnswer() []string {
+	return s.Answer
+}
+
+// GetNumericAnswer returns the value of NumericAnswer.
+func (s *MockReview) GetNumericAnswer() OptNumericAnswer {
+	return s.NumericAnswer
+}
+
+// GetExplanation returns the value of Explanation.
+func (s *MockReview) GetExplanation() Explanation {
+	return s.Explanation
+}
+
+// GetCorrect returns the value of Correct.
+func (s *MockReview) GetCorrect() bool {
+	return s.Correct
+}
+
+// SetTopicId sets the value of TopicId.
+func (s *MockReview) SetTopicId(val string) {
+	s.TopicId = val
+}
+
+// SetTopicTitle sets the value of TopicTitle.
+func (s *MockReview) SetTopicTitle(val LocalizedText) {
+	s.TopicTitle = val
+}
+
+// SetDifficulty sets the value of Difficulty.
+func (s *MockReview) SetDifficulty(val Difficulty) {
+	s.Difficulty = val
+}
+
+// SetAnswer sets the value of Answer.
+func (s *MockReview) SetAnswer(val []string) {
+	s.Answer = val
+}
+
+// SetNumericAnswer sets the value of NumericAnswer.
+func (s *MockReview) SetNumericAnswer(val OptNumericAnswer) {
+	s.NumericAnswer = val
+}
+
+// SetExplanation sets the value of Explanation.
+func (s *MockReview) SetExplanation(val Explanation) {
+	s.Explanation = val
+}
+
+// SetCorrect sets the value of Correct.
+func (s *MockReview) SetCorrect(val bool) {
+	s.Correct = val
+}
+
+// Full — все пять частей; essay — только эссе; verbal, quant — одна
+// мера целиком (обе секции, с баллом). Одна секция из 12
+// вопросов балла не даёт и не предлагается (сводка Даше
+// 07.12.2026).
+// Ref: #/components/schemas/MockScope
+type MockScope string
+
+const (
+	MockScopeFull   MockScope = "full"
+	MockScopeEssay  MockScope = "essay"
+	MockScopeVerbal MockScope = "verbal"
+	MockScopeQuant  MockScope = "quant"
+)
+
+// AllValues returns all MockScope values.
+func (MockScope) AllValues() []MockScope {
+	return []MockScope{
+		MockScopeFull,
+		MockScopeEssay,
+		MockScopeVerbal,
+		MockScopeQuant,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s MockScope) MarshalText() ([]byte, error) {
+	switch s {
+	case MockScopeFull:
+		return []byte(s), nil
+	case MockScopeEssay:
+		return []byte(s), nil
+	case MockScopeVerbal:
+		return []byte(s), nil
+	case MockScopeQuant:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *MockScope) UnmarshalText(data []byte) error {
+	switch MockScope(data) {
+	case MockScopeFull:
+		*s = MockScopeFull
+		return nil
+	case MockScopeEssay:
+		*s = MockScopeEssay
+		return nil
+	case MockScopeVerbal:
+		*s = MockScopeVerbal
+		return nil
+	case MockScopeQuant:
+		*s = MockScopeQuant
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+// Ref: #/components/schemas/MockScoreRange
+type MockScoreRange struct {
+	// Наиболее вероятный балл — мелко.
+	Point int `json:"point"`
+	Low   int `json:"low"`
+	High  int `json:"high"`
+	// Перцентиль ETS нижнего края; 0 — меньше 1 (пустая ячейка
+	// ETS); нет — балла нет в таблице.
+	PercentileLow  OptInt `json:"percentileLow"`
+	PercentileHigh OptInt `json:"percentileHigh"`
+}
+
+// GetPoint returns the value of Point.
+func (s *MockScoreRange) GetPoint() int {
+	return s.Point
+}
+
+// GetLow returns the value of Low.
+func (s *MockScoreRange) GetLow() int {
+	return s.Low
+}
+
+// GetHigh returns the value of High.
+func (s *MockScoreRange) GetHigh() int {
+	return s.High
+}
+
+// GetPercentileLow returns the value of PercentileLow.
+func (s *MockScoreRange) GetPercentileLow() OptInt {
+	return s.PercentileLow
+}
+
+// GetPercentileHigh returns the value of PercentileHigh.
+func (s *MockScoreRange) GetPercentileHigh() OptInt {
+	return s.PercentileHigh
+}
+
+// SetPoint sets the value of Point.
+func (s *MockScoreRange) SetPoint(val int) {
+	s.Point = val
+}
+
+// SetLow sets the value of Low.
+func (s *MockScoreRange) SetLow(val int) {
+	s.Low = val
+}
+
+// SetHigh sets the value of High.
+func (s *MockScoreRange) SetHigh(val int) {
+	s.High = val
+}
+
+// SetPercentileLow sets the value of PercentileLow.
+func (s *MockScoreRange) SetPercentileLow(val OptInt) {
+	s.PercentileLow = val
+}
+
+// SetPercentileHigh sets the value of PercentileHigh.
+func (s *MockScoreRange) SetPercentileHigh(val OptInt) {
+	s.PercentileHigh = val
+}
+
+// S1 — первая секция меры; easy, medium, hard — вариант второй по
+// итогу первой.
+// Ref: #/components/schemas/MockStage
+type MockStage string
+
+const (
+	MockStageS1     MockStage = "s1"
+	MockStageEasy   MockStage = "easy"
+	MockStageMedium MockStage = "medium"
+	MockStageHard   MockStage = "hard"
+)
+
+// AllValues returns all MockStage values.
+func (MockStage) AllValues() []MockStage {
+	return []MockStage{
+		MockStageS1,
+		MockStageEasy,
+		MockStageMedium,
+		MockStageHard,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s MockStage) MarshalText() ([]byte, error) {
+	switch s {
+	case MockStageS1:
+		return []byte(s), nil
+	case MockStageEasy:
+		return []byte(s), nil
+	case MockStageMedium:
+		return []byte(s), nil
+	case MockStageHard:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *MockStage) UnmarshalText(data []byte) error {
+	switch MockStage(data) {
+	case MockStageS1:
+		*s = MockStageS1
+		return nil
+	case MockStageEasy:
+		*s = MockStageEasy
+		return nil
+	case MockStageMedium:
+		*s = MockStageMedium
+		return nil
+	case MockStageHard:
+		*s = MockStageHard
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+// Ref: #/components/schemas/MockStart
+type MockStart struct {
+	FormId string    `json:"formId"`
+	Scope  MockScope `json:"scope"`
+}
+
+// GetFormId returns the value of FormId.
+func (s *MockStart) GetFormId() string {
+	return s.FormId
+}
+
+// GetScope returns the value of Scope.
+func (s *MockStart) GetScope() MockScope {
+	return s.Scope
+}
+
+// SetFormId sets the value of FormId.
+func (s *MockStart) SetFormId(val string) {
+	s.FormId = val
+}
+
+// SetScope sets the value of Scope.
+func (s *MockStart) SetScope(val MockScope) {
+	s.Scope = val
+}
+
+// Почему балла нет (docs/SCORING.md, §6): both_sections_needed — пройдена
+// одна секция меры или пробник закончен раньше; no_answers —
+// в мере нет ни одного ответа.
+// Ref: #/components/schemas/MockWithheld
+type MockWithheld string
+
+const (
+	MockWithheldBothSectionsNeeded MockWithheld = "both_sections_needed"
+	MockWithheldNoAnswers          MockWithheld = "no_answers"
+)
+
+// AllValues returns all MockWithheld values.
+func (MockWithheld) AllValues() []MockWithheld {
+	return []MockWithheld{
+		MockWithheldBothSectionsNeeded,
+		MockWithheldNoAnswers,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s MockWithheld) MarshalText() ([]byte, error) {
+	switch s {
+	case MockWithheldBothSectionsNeeded:
+		return []byte(s), nil
+	case MockWithheldNoAnswers:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *MockWithheld) UnmarshalText(data []byte) error {
+	switch MockWithheld(data) {
+	case MockWithheldBothSectionsNeeded:
+		*s = MockWithheldBothSectionsNeeded
+		return nil
+	case MockWithheldNoAnswers:
+		*s = MockWithheldNoAnswers
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
 }
 
 type Month string
@@ -2256,6 +3824,420 @@ func (o OptLocale) Get() (v Locale, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o OptLocale) Or(d Locale) Locale {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptMockAttemptBrief returns new OptMockAttemptBrief with value set to v.
+func NewOptMockAttemptBrief(v MockAttemptBrief) OptMockAttemptBrief {
+	return OptMockAttemptBrief{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptMockAttemptBrief is optional MockAttemptBrief.
+type OptMockAttemptBrief struct {
+	Value MockAttemptBrief
+	Set   bool
+}
+
+// IsSet returns true if OptMockAttemptBrief was set.
+func (o OptMockAttemptBrief) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptMockAttemptBrief) Reset() {
+	var v MockAttemptBrief
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptMockAttemptBrief) SetTo(v MockAttemptBrief) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptMockAttemptBrief) Get() (v MockAttemptBrief, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptMockAttemptBrief) Or(d MockAttemptBrief) MockAttemptBrief {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptMockEssayPart returns new OptMockEssayPart with value set to v.
+func NewOptMockEssayPart(v MockEssayPart) OptMockEssayPart {
+	return OptMockEssayPart{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptMockEssayPart is optional MockEssayPart.
+type OptMockEssayPart struct {
+	Value MockEssayPart
+	Set   bool
+}
+
+// IsSet returns true if OptMockEssayPart was set.
+func (o OptMockEssayPart) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptMockEssayPart) Reset() {
+	var v MockEssayPart
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptMockEssayPart) SetTo(v MockEssayPart) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptMockEssayPart) Get() (v MockEssayPart, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptMockEssayPart) Or(d MockEssayPart) MockEssayPart {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptMockEssayResult returns new OptMockEssayResult with value set to v.
+func NewOptMockEssayResult(v MockEssayResult) OptMockEssayResult {
+	return OptMockEssayResult{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptMockEssayResult is optional MockEssayResult.
+type OptMockEssayResult struct {
+	Value MockEssayResult
+	Set   bool
+}
+
+// IsSet returns true if OptMockEssayResult was set.
+func (o OptMockEssayResult) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptMockEssayResult) Reset() {
+	var v MockEssayResult
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptMockEssayResult) SetTo(v MockEssayResult) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptMockEssayResult) Get() (v MockEssayResult, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptMockEssayResult) Or(d MockEssayResult) MockEssayResult {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptMockGivenAnswer returns new OptMockGivenAnswer with value set to v.
+func NewOptMockGivenAnswer(v MockGivenAnswer) OptMockGivenAnswer {
+	return OptMockGivenAnswer{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptMockGivenAnswer is optional MockGivenAnswer.
+type OptMockGivenAnswer struct {
+	Value MockGivenAnswer
+	Set   bool
+}
+
+// IsSet returns true if OptMockGivenAnswer was set.
+func (o OptMockGivenAnswer) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptMockGivenAnswer) Reset() {
+	var v MockGivenAnswer
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptMockGivenAnswer) SetTo(v MockGivenAnswer) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptMockGivenAnswer) Get() (v MockGivenAnswer, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptMockGivenAnswer) Or(d MockGivenAnswer) MockGivenAnswer {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptMockPartName returns new OptMockPartName with value set to v.
+func NewOptMockPartName(v MockPartName) OptMockPartName {
+	return OptMockPartName{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptMockPartName is optional MockPartName.
+type OptMockPartName struct {
+	Value MockPartName
+	Set   bool
+}
+
+// IsSet returns true if OptMockPartName was set.
+func (o OptMockPartName) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptMockPartName) Reset() {
+	var v MockPartName
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptMockPartName) SetTo(v MockPartName) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptMockPartName) Get() (v MockPartName, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptMockPartName) Or(d MockPartName) MockPartName {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptMockReview returns new OptMockReview with value set to v.
+func NewOptMockReview(v MockReview) OptMockReview {
+	return OptMockReview{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptMockReview is optional MockReview.
+type OptMockReview struct {
+	Value MockReview
+	Set   bool
+}
+
+// IsSet returns true if OptMockReview was set.
+func (o OptMockReview) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptMockReview) Reset() {
+	var v MockReview
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptMockReview) SetTo(v MockReview) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptMockReview) Get() (v MockReview, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptMockReview) Or(d MockReview) MockReview {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptMockScoreRange returns new OptMockScoreRange with value set to v.
+func NewOptMockScoreRange(v MockScoreRange) OptMockScoreRange {
+	return OptMockScoreRange{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptMockScoreRange is optional MockScoreRange.
+type OptMockScoreRange struct {
+	Value MockScoreRange
+	Set   bool
+}
+
+// IsSet returns true if OptMockScoreRange was set.
+func (o OptMockScoreRange) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptMockScoreRange) Reset() {
+	var v MockScoreRange
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptMockScoreRange) SetTo(v MockScoreRange) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptMockScoreRange) Get() (v MockScoreRange, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptMockScoreRange) Or(d MockScoreRange) MockScoreRange {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptMockStage returns new OptMockStage with value set to v.
+func NewOptMockStage(v MockStage) OptMockStage {
+	return OptMockStage{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptMockStage is optional MockStage.
+type OptMockStage struct {
+	Value MockStage
+	Set   bool
+}
+
+// IsSet returns true if OptMockStage was set.
+func (o OptMockStage) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptMockStage) Reset() {
+	var v MockStage
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptMockStage) SetTo(v MockStage) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptMockStage) Get() (v MockStage, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptMockStage) Or(d MockStage) MockStage {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptMockWithheld returns new OptMockWithheld with value set to v.
+func NewOptMockWithheld(v MockWithheld) OptMockWithheld {
+	return OptMockWithheld{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptMockWithheld is optional MockWithheld.
+type OptMockWithheld struct {
+	Value MockWithheld
+	Set   bool
+}
+
+// IsSet returns true if OptMockWithheld was set.
+func (o OptMockWithheld) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptMockWithheld) Reset() {
+	var v MockWithheld
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptMockWithheld) SetTo(v MockWithheld) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptMockWithheld) Get() (v MockWithheld, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptMockWithheld) Or(d MockWithheld) MockWithheld {
 	if v, ok := o.Get(); ok {
 		return v
 	}
@@ -3590,6 +5572,9 @@ func (s *Role) UnmarshalText(data []byte) error {
 	}
 }
 
+// SaveMockEssayNoContent is response for SaveMockEssay operation.
+type SaveMockEssayNoContent struct{}
+
 // Ref: #/components/schemas/Section
 type Section string
 
@@ -3884,6 +5869,9 @@ func (s *StepState) UnmarshalText(data []byte) error {
 		return errors.Errorf("invalid value: %q", data)
 	}
 }
+
+// SubmitMockAnswersNoContent is response for SubmitMockAnswers operation.
+type SubmitMockAnswersNoContent struct{}
 
 // SubmitTrainingAnswersNoContent is response for SubmitTrainingAnswers operation.
 type SubmitTrainingAnswersNoContent struct{}

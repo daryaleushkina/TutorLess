@@ -6,11 +6,15 @@ package api
 type OperationName = string
 
 const (
+	AbandonMockAttemptOperation          OperationName = "AbandonMockAttempt"
+	FinishMockPartOperation              OperationName = "FinishMockPart"
 	FinishTrainingOperation              OperationName = "FinishTraining"
 	GetExamsOperation                    OperationName = "GetExams"
 	GetHealthOperation                   OperationName = "GetHealth"
 	GetHomeOperation                     OperationName = "GetHome"
 	GetMeOperation                       OperationName = "GetMe"
+	GetMockAttemptOperation              OperationName = "GetMockAttempt"
+	GetMockResultOperation               OperationName = "GetMockResult"
 	GetProgressOperation                 OperationName = "GetProgress"
 	GetProgressCalendarOperation         OperationName = "GetProgressCalendar"
 	GetReviewQueueOperation              OperationName = "GetReviewQueue"
@@ -20,8 +24,10 @@ const (
 	GetTrainingOptionsOperation          OperationName = "GetTrainingOptions"
 	GetWordOperation                     OperationName = "GetWord"
 	GetWordsOperation                    OperationName = "GetWords"
+	ListMocksOperation                   OperationName = "ListMocks"
 	ReportClientErrorOperation           OperationName = "ReportClientError"
 	ReportQuestionOperation              OperationName = "ReportQuestion"
+	SaveMockEssayOperation               OperationName = "SaveMockEssay"
 	SetActiveExamOperation               OperationName = "SetActiveExam"
 	SetLocaleOperation                   OperationName = "SetLocale"
 	SignInForDevelopmentOperation        OperationName = "SignInForDevelopment"
@@ -29,6 +35,9 @@ const (
 	SignInWithIdTokenOperation           OperationName = "SignInWithIdToken"
 	SignInWithTelegramMiniAppOperation   OperationName = "SignInWithTelegramMiniApp"
 	SignOutOperation                     OperationName = "SignOut"
+	StartMockAttemptOperation            OperationName = "StartMockAttempt"
+	StartMockPartOperation               OperationName = "StartMockPart"
 	StartTrainingOperation               OperationName = "StartTraining"
+	SubmitMockAnswersOperation           OperationName = "SubmitMockAnswers"
 	SubmitTrainingAnswersOperation       OperationName = "SubmitTrainingAnswers"
 )

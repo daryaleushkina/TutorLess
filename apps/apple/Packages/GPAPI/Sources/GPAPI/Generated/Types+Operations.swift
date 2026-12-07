@@ -3305,6 +3305,1356 @@ public enum Operations {
             }
         }
     }
+    /// Пробники экзамена — формы, свои попытки и незаконченная попытка (макет X1)
+    ///
+    /// Только проверенные формы. Задания пробника отдельные от тренировок: в тренировки и их счётчики не попадают (решение Даши 07.12.2026). Нет доступа — 403 forbidden.
+    ///
+    /// - Remark: HTTP `GET /api/mocks`.
+    /// - Remark: Generated from `#/paths//api/mocks/get(listMocks)`.
+    public enum ListMocks {
+        public static let id: Swift.String = "listMocks"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/mocks/GET/query`.
+            public struct Query: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/mocks/GET/query/exam`.
+                public var exam: Components.Parameters.WordExam
+                /// Creates a new `Query`.
+                ///
+                /// - Parameters:
+                ///   - exam:
+                public init(exam: Components.Parameters.WordExam) {
+                    self.exam = exam
+                }
+            }
+            public var query: Operations.ListMocks.Input.Query
+            /// - Remark: Generated from `#/paths/api/mocks/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.ListMocks.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.ListMocks.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.ListMocks.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - query:
+            ///   - headers:
+            public init(
+                query: Operations.ListMocks.Input.Query,
+                headers: Operations.ListMocks.Input.Headers = .init()
+            ) {
+                self.query = query
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/mocks/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/mocks/GET/responses/200/content/application\/json`.
+                    case json(Components.Schemas.MockCatalog)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.MockCatalog {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.ListMocks.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.ListMocks.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Формы и попытки
+            ///
+            /// - Remark: Generated from `#/paths//api/mocks/get(listMocks)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.ListMocks.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.ListMocks.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Любая ошибка — машинный код, текст для журнала, id запроса
+            ///
+            /// - Remark: Generated from `#/paths//api/mocks/get(listMocks)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Начать пробник — весь, только эссе или одну меру целиком (макет X2)
+    ///
+    /// Незаконченная попытка человека с той же формой и охватом, где ещё не начата ни одна часть, возвращается как есть (двойное нажатие «Start»). Иначе незаконченная попытка бросается: у человека одна незаконченная попытка. Клиент должен уметь показать все задания формы (X-Training-Capabilities) — иначе 409 unsupported_training. Нет такой проверенной формы — 404 not_found.
+    ///
+    /// - Remark: HTTP `POST /api/mocks/attempts`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/post(startMockAttempt)`.
+    public enum StartMockAttempt {
+        public static let id: Swift.String = "startMockAttempt"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/mocks/attempts/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.StartMockAttempt.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.StartMockAttempt.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.StartMockAttempt.Input.Headers
+            /// - Remark: Generated from `#/paths/api/mocks/attempts/POST/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/mocks/attempts/POST/requestBody/content/application\/json`.
+                case json(Components.Schemas.MockStart)
+            }
+            public var body: Operations.StartMockAttempt.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            ///   - body:
+            public init(
+                headers: Operations.StartMockAttempt.Input.Headers = .init(),
+                body: Operations.StartMockAttempt.Input.Body
+            ) {
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Created: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/mocks/attempts/POST/responses/201/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/mocks/attempts/POST/responses/201/content/application\/json`.
+                    case json(Components.Schemas.MockAttempt)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.MockAttempt {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.StartMockAttempt.Output.Created.Body
+                /// Creates a new `Created`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.StartMockAttempt.Output.Created.Body) {
+                    self.body = body
+                }
+            }
+            /// Попытка создана или возвращена незаконченная той же формы
+            ///
+            /// - Remark: Generated from `#/paths//api/mocks/attempts/post(startMockAttempt)/responses/201`.
+            ///
+            /// HTTP response code: `201 created`.
+            case created(Operations.StartMockAttempt.Output.Created)
+            /// The associated value of the enum case if `self` is `.created`.
+            ///
+            /// - Throws: An error if `self` is not `.created`.
+            /// - SeeAlso: `.created`.
+            public var created: Operations.StartMockAttempt.Output.Created {
+                get throws {
+                    switch self {
+                    case let .created(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "created",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Любая ошибка — машинный код, текст для журнала, id запроса
+            ///
+            /// - Remark: Generated from `#/paths//api/mocks/attempts/post(startMockAttempt)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Своя попытка — продолжить с той же части и того же вопроса
+    ///
+    /// Чужая или несуществующая — 404 not_found. Часть, время которой вышло больше двух минут назад, сервер закрывает сам («вышло время»): устройство, которое отвечало без сети, успевает дослать очередь.
+    ///
+    /// - Remark: HTTP `GET /api/mocks/attempts/{attemptId}`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/get(getMockAttempt)`.
+    public enum GetMockAttempt {
+        public static let id: Swift.String = "getMockAttempt"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/GET/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/GET/path/attemptId`.
+                public var attemptId: Components.Parameters.MockAttemptId
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - attemptId:
+                public init(attemptId: Components.Parameters.MockAttemptId) {
+                    self.attemptId = attemptId
+                }
+            }
+            public var path: Operations.GetMockAttempt.Input.Path
+            /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.GetMockAttempt.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.GetMockAttempt.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.GetMockAttempt.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            public init(
+                path: Operations.GetMockAttempt.Input.Path,
+                headers: Operations.GetMockAttempt.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/GET/responses/200/content/application\/json`.
+                    case json(Components.Schemas.MockAttempt)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.MockAttempt {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.GetMockAttempt.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.GetMockAttempt.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Попытка
+            ///
+            /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/get(getMockAttempt)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.GetMockAttempt.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.GetMockAttempt.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Любая ошибка — машинный код, текст для журнала, id запроса
+            ///
+            /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/get(getMockAttempt)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Запустить таймер части — «The timer starts when you press Start» (макеты X2, X6)
+    ///
+    /// Только следующая по порядку часть: прежние закрыты (прежнюю с вышедшим временем сервер закрывает сам). Повторный вызов для уже идущей части ничего не меняет. Не та часть — 409 mock_part_order; попытка закончена — 409 mock_finished.
+    ///
+    /// - Remark: HTTP `POST /api/mocks/attempts/{attemptId}/parts/{part}/start`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/parts/{part}/start/post(startMockPart)`.
+    public enum StartMockPart {
+        public static let id: Swift.String = "startMockPart"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/parts/{part}/start/POST/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/parts/{part}/start/POST/path/attemptId`.
+                public var attemptId: Components.Parameters.MockAttemptId
+                /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/parts/{part}/start/POST/path/part`.
+                public var part: Components.Parameters.MockPartName
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - attemptId:
+                ///   - part:
+                public init(
+                    attemptId: Components.Parameters.MockAttemptId,
+                    part: Components.Parameters.MockPartName
+                ) {
+                    self.attemptId = attemptId
+                    self.part = part
+                }
+            }
+            public var path: Operations.StartMockPart.Input.Path
+            /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/parts/{part}/start/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.StartMockPart.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.StartMockPart.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.StartMockPart.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            public init(
+                path: Operations.StartMockPart.Input.Path,
+                headers: Operations.StartMockPart.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/parts/{part}/start/POST/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/parts/{part}/start/POST/responses/200/content/application\/json`.
+                    case json(Components.Schemas.MockAttempt)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.MockAttempt {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.StartMockPart.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.StartMockPart.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Попытка с идущей частью — вопросы секции или тема эссе и дедлайн
+            ///
+            /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/parts/{part}/start/post(startMockPart)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.StartMockPart.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.StartMockPart.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Любая ошибка — машинный код, текст для журнала, id запроса
+            ///
+            /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/parts/{part}/start/post(startMockPart)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Ответы секции, накопленные на устройстве (в том числе без сети)
+    ///
+    /// Повтор безопасен: остаётся самый поздний ответ по answeredAt. answeredAt — время сервера по поправке клиента (serverNow); ответ позже дедлайна больше чем на 5 секунд не засчитывается и молча пропускается. Сервер проверяет ответ сам. Часть закрыта — 409 mock_part_finished; не начата — 409 mock_part_order.
+    ///
+    /// - Remark: HTTP `POST /api/mocks/attempts/{attemptId}/parts/{part}/answers`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/parts/{part}/answers/post(submitMockAnswers)`.
+    public enum SubmitMockAnswers {
+        public static let id: Swift.String = "submitMockAnswers"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/parts/{part}/answers/POST/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/parts/{part}/answers/POST/path/attemptId`.
+                public var attemptId: Components.Parameters.MockAttemptId
+                /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/parts/{part}/answers/POST/path/part`.
+                public var part: Components.Parameters.MockPartName
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - attemptId:
+                ///   - part:
+                public init(
+                    attemptId: Components.Parameters.MockAttemptId,
+                    part: Components.Parameters.MockPartName
+                ) {
+                    self.attemptId = attemptId
+                    self.part = part
+                }
+            }
+            public var path: Operations.SubmitMockAnswers.Input.Path
+            /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/parts/{part}/answers/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.SubmitMockAnswers.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.SubmitMockAnswers.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.SubmitMockAnswers.Input.Headers
+            /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/parts/{part}/answers/POST/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/parts/{part}/answers/POST/requestBody/content/application\/json`.
+                case json(Components.Schemas.MockAnswerBatch)
+            }
+            public var body: Operations.SubmitMockAnswers.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            ///   - body:
+            public init(
+                path: Operations.SubmitMockAnswers.Input.Path,
+                headers: Operations.SubmitMockAnswers.Input.Headers = .init(),
+                body: Operations.SubmitMockAnswers.Input.Body
+            ) {
+                self.path = path
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct NoContent: Sendable, Hashable {
+                /// Creates a new `NoContent`.
+                public init() {}
+            }
+            /// Записано
+            ///
+            /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/parts/{part}/answers/post(submitMockAnswers)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            case noContent(Operations.SubmitMockAnswers.Output.NoContent)
+            /// Записано
+            ///
+            /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/parts/{part}/answers/post(submitMockAnswers)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            public static var noContent: Self {
+                .noContent(.init())
+            }
+            /// The associated value of the enum case if `self` is `.noContent`.
+            ///
+            /// - Throws: An error if `self` is not `.noContent`.
+            /// - SeeAlso: `.noContent`.
+            public var noContent: Operations.SubmitMockAnswers.Output.NoContent {
+                get throws {
+                    switch self {
+                    case let .noContent(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "noContent",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Любая ошибка — машинный код, текст для журнала, id запроса
+            ///
+            /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/parts/{part}/answers/post(submitMockAnswers)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Автосохранение текста эссе (макет X3)
+    ///
+    /// Остаётся самый поздний текст по savedAt. Только пока часть эссе идёт; закрыта — 409 mock_part_finished. Оценка эссе моделью — позже, отдельной задачей (решение Даши 07.12.2026).
+    ///
+    /// - Remark: HTTP `PUT /api/mocks/attempts/{attemptId}/essay`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/essay/put(saveMockEssay)`.
+    public enum SaveMockEssay {
+        public static let id: Swift.String = "saveMockEssay"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/essay/PUT/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/essay/PUT/path/attemptId`.
+                public var attemptId: Components.Parameters.MockAttemptId
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - attemptId:
+                public init(attemptId: Components.Parameters.MockAttemptId) {
+                    self.attemptId = attemptId
+                }
+            }
+            public var path: Operations.SaveMockEssay.Input.Path
+            /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/essay/PUT/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.SaveMockEssay.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.SaveMockEssay.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.SaveMockEssay.Input.Headers
+            /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/essay/PUT/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/essay/PUT/requestBody/content/application\/json`.
+                case json(Components.Schemas.MockEssay)
+            }
+            public var body: Operations.SaveMockEssay.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            ///   - body:
+            public init(
+                path: Operations.SaveMockEssay.Input.Path,
+                headers: Operations.SaveMockEssay.Input.Headers = .init(),
+                body: Operations.SaveMockEssay.Input.Body
+            ) {
+                self.path = path
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct NoContent: Sendable, Hashable {
+                /// Creates a new `NoContent`.
+                public init() {}
+            }
+            /// Сохранено
+            ///
+            /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/essay/put(saveMockEssay)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            case noContent(Operations.SaveMockEssay.Output.NoContent)
+            /// Сохранено
+            ///
+            /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/essay/put(saveMockEssay)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            public static var noContent: Self {
+                .noContent(.init())
+            }
+            /// The associated value of the enum case if `self` is `.noContent`.
+            ///
+            /// - Throws: An error if `self` is not `.noContent`.
+            /// - SeeAlso: `.noContent`.
+            public var noContent: Operations.SaveMockEssay.Output.NoContent {
+                get throws {
+                    switch self {
+                    case let .noContent(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "noContent",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Любая ошибка — машинный код, текст для журнала, id запроса
+            ///
+            /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/essay/put(saveMockEssay)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Закрыть часть; после первой секции меры сервер выбирает вариант второй
+    ///
+    /// Вариант второй секции — по числу верных в первой (docs/SCORING.md, §1). Повтор безопасен. Последняя часть охвата заканчивает попытку.
+    ///
+    /// - Remark: HTTP `POST /api/mocks/attempts/{attemptId}/parts/{part}/finish`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/parts/{part}/finish/post(finishMockPart)`.
+    public enum FinishMockPart {
+        public static let id: Swift.String = "finishMockPart"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/parts/{part}/finish/POST/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/parts/{part}/finish/POST/path/attemptId`.
+                public var attemptId: Components.Parameters.MockAttemptId
+                /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/parts/{part}/finish/POST/path/part`.
+                public var part: Components.Parameters.MockPartName
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - attemptId:
+                ///   - part:
+                public init(
+                    attemptId: Components.Parameters.MockAttemptId,
+                    part: Components.Parameters.MockPartName
+                ) {
+                    self.attemptId = attemptId
+                    self.part = part
+                }
+            }
+            public var path: Operations.FinishMockPart.Input.Path
+            /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/parts/{part}/finish/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.FinishMockPart.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.FinishMockPart.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.FinishMockPart.Input.Headers
+            /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/parts/{part}/finish/POST/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/parts/{part}/finish/POST/requestBody/content/application\/json`.
+                case json(Components.Schemas.MockPartFinish)
+            }
+            public var body: Operations.FinishMockPart.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            ///   - body:
+            public init(
+                path: Operations.FinishMockPart.Input.Path,
+                headers: Operations.FinishMockPart.Input.Headers = .init(),
+                body: Operations.FinishMockPart.Input.Body
+            ) {
+                self.path = path
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/parts/{part}/finish/POST/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/parts/{part}/finish/POST/responses/200/content/application\/json`.
+                    case json(Components.Schemas.MockAttempt)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.MockAttempt {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.FinishMockPart.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.FinishMockPart.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Попытка после закрытия части
+            ///
+            /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/parts/{part}/finish/post(finishMockPart)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.FinishMockPart.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.FinishMockPart.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Любая ошибка — машинный код, текст для журнала, id запроса
+            ///
+            /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/parts/{part}/finish/post(finishMockPart)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Закончить пробник досрочно — оставшиеся части не проходятся
+    ///
+    /// Мера без обеих секций остаётся без балла (docs/SCORING.md, §6). Повтор безопасен.
+    ///
+    /// - Remark: HTTP `POST /api/mocks/attempts/{attemptId}/abandon`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/abandon/post(abandonMockAttempt)`.
+    public enum AbandonMockAttempt {
+        public static let id: Swift.String = "abandonMockAttempt"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/abandon/POST/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/abandon/POST/path/attemptId`.
+                public var attemptId: Components.Parameters.MockAttemptId
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - attemptId:
+                public init(attemptId: Components.Parameters.MockAttemptId) {
+                    self.attemptId = attemptId
+                }
+            }
+            public var path: Operations.AbandonMockAttempt.Input.Path
+            /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/abandon/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.AbandonMockAttempt.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.AbandonMockAttempt.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.AbandonMockAttempt.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            public init(
+                path: Operations.AbandonMockAttempt.Input.Path,
+                headers: Operations.AbandonMockAttempt.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/abandon/POST/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/abandon/POST/responses/200/content/application\/json`.
+                    case json(Components.Schemas.MockAttempt)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.MockAttempt {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AbandonMockAttempt.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AbandonMockAttempt.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Законченная попытка
+            ///
+            /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/abandon/post(abandonMockAttempt)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.AbandonMockAttempt.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.AbandonMockAttempt.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Любая ошибка — машинный код, текст для журнала, id запроса
+            ///
+            /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/abandon/post(abandonMockAttempt)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Итог пробника — верные, примерный балл с диапазоном и перцентилями (макет X7)
+    ///
+    /// Только у законченной попытки; незаконченная — 409 mock_in_progress. Балл — наша оценка, не официальная (docs/SCORING.md). Мера без балла — с причиной withheld.
+    ///
+    /// - Remark: HTTP `GET /api/mocks/attempts/{attemptId}/result`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/result/get(getMockResult)`.
+    public enum GetMockResult {
+        public static let id: Swift.String = "getMockResult"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/result/GET/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/result/GET/path/attemptId`.
+                public var attemptId: Components.Parameters.MockAttemptId
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - attemptId:
+                public init(attemptId: Components.Parameters.MockAttemptId) {
+                    self.attemptId = attemptId
+                }
+            }
+            public var path: Operations.GetMockResult.Input.Path
+            /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/result/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.GetMockResult.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.GetMockResult.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.GetMockResult.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            public init(
+                path: Operations.GetMockResult.Input.Path,
+                headers: Operations.GetMockResult.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/result/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/result/GET/responses/200/content/application\/json`.
+                    case json(Components.Schemas.MockResult)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.MockResult {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.GetMockResult.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.GetMockResult.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Итог
+            ///
+            /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/result/get(getMockResult)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.GetMockResult.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.GetMockResult.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Любая ошибка — машинный код, текст для журнала, id запроса
+            ///
+            /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/result/get(getMockResult)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
     /// «Сообщить об ошибке» в задании — в очередь админки
     ///
     /// reportId — UUID жалобы, созданный устройством. Повтор с тем же reportId у того же пользователя и теми же questionId, kind, text и trainingId возвращает 204 без новой записи. Изменение содержимого с тем же reportId — 409 report_id_conflict. Ключи разных пользователей независимы. Без reportId каждый запрос создаёт новую жалобу, как у прежних клиентов.

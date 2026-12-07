@@ -14,7 +14,7 @@ extension Components {
     public enum Schemas {
         /// - Remark: Generated from `#/components/schemas/Error`.
         public struct _Error: Codable, Hashable, Sendable {
-            /// Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, internal. Клиент показывает текст по коду, а не message.
+            /// Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, unsupported_training, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, internal. Клиент показывает текст по коду, а не message.
             ///
             /// - Remark: Generated from `#/components/schemas/Error/code`.
             public var code: Swift.String
@@ -27,7 +27,7 @@ extension Components {
             /// Creates a new `_Error`.
             ///
             /// - Parameters:
-            ///   - code: Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, internal. Клиент показывает текст по коду, а не message.
+            ///   - code: Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, unsupported_training, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, internal. Клиент показывает текст по коду, а не message.
             ///   - message: Для журнала и разработчика, не для экрана
             ///   - requestId:
             public init(
@@ -2459,6 +2459,955 @@ extension Components {
                 case categories
                 case series
                 case description
+            }
+        }
+        /// full — все пять частей; essay — только эссе; verbal, quant — одна мера целиком (обе секции, с баллом). Одна секция из 12 вопросов балла не даёт и не предлагается (сводка Даше 07.12.2026).
+        ///
+        /// - Remark: Generated from `#/components/schemas/MockScope`.
+        @frozen public enum MockScope: String, Codable, Hashable, Sendable, CaseIterable {
+            case full = "full"
+            case essay = "essay"
+            case verbal = "verbal"
+            case quant = "quant"
+        }
+        /// - Remark: Generated from `#/components/schemas/MockPartName`.
+        @frozen public enum MockPartName: String, Codable, Hashable, Sendable, CaseIterable {
+            case essay = "essay"
+            case verbal1 = "verbal1"
+            case verbal2 = "verbal2"
+            case quant1 = "quant1"
+            case quant2 = "quant2"
+        }
+        /// - Remark: Generated from `#/components/schemas/MockPartStatus`.
+        @frozen public enum MockPartStatus: String, Codable, Hashable, Sendable, CaseIterable {
+            case pending = "pending"
+            case active = "active"
+            case finished = "finished"
+        }
+        /// s1 — первая секция меры; easy, medium, hard — вариант второй по итогу первой
+        ///
+        /// - Remark: Generated from `#/components/schemas/MockStage`.
+        @frozen public enum MockStage: String, Codable, Hashable, Sendable, CaseIterable {
+            case s1 = "s1"
+            case easy = "easy"
+            case medium = "medium"
+            case hard = "hard"
+        }
+        /// - Remark: Generated from `#/components/schemas/MockPartInfo`.
+        public struct MockPartInfo: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/MockPartInfo/part`.
+            public var part: Components.Schemas.MockPartName
+            /// 0 — у эссе
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockPartInfo/questions`.
+            public var questions: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/MockPartInfo/timeLimitSeconds`.
+            public var timeLimitSeconds: Swift.Int
+            /// Creates a new `MockPartInfo`.
+            ///
+            /// - Parameters:
+            ///   - part:
+            ///   - questions: 0 — у эссе
+            ///   - timeLimitSeconds:
+            public init(
+                part: Components.Schemas.MockPartName,
+                questions: Swift.Int,
+                timeLimitSeconds: Swift.Int
+            ) {
+                self.part = part
+                self.questions = questions
+                self.timeLimitSeconds = timeLimitSeconds
+            }
+            public enum CodingKeys: String, CodingKey {
+                case part
+                case questions
+                case timeLimitSeconds
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/MockForm`.
+        public struct MockForm: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/MockForm/id`.
+            public var id: Swift.String
+            /// Как на экзамене — «Practice Test 1»
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockForm/title`.
+            public var title: Swift.String
+            /// - Remark: Generated from `#/components/schemas/MockForm/parts`.
+            public var parts: [Components.Schemas.MockPartInfo]
+            /// Creates a new `MockForm`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - title: Как на экзамене — «Practice Test 1»
+            ///   - parts:
+            public init(
+                id: Swift.String,
+                title: Swift.String,
+                parts: [Components.Schemas.MockPartInfo]
+            ) {
+                self.id = id
+                self.title = title
+                self.parts = parts
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case title
+                case parts
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/MockScoreRange`.
+        public struct MockScoreRange: Codable, Hashable, Sendable {
+            /// Наиболее вероятный балл — мелко
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockScoreRange/point`.
+            public var point: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/MockScoreRange/low`.
+            public var low: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/MockScoreRange/high`.
+            public var high: Swift.Int
+            /// Перцентиль ETS нижнего края; 0 — меньше 1 (пустая ячейка ETS); нет — балла нет в таблице
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockScoreRange/percentileLow`.
+            public var percentileLow: Swift.Int?
+            /// - Remark: Generated from `#/components/schemas/MockScoreRange/percentileHigh`.
+            public var percentileHigh: Swift.Int?
+            /// Creates a new `MockScoreRange`.
+            ///
+            /// - Parameters:
+            ///   - point: Наиболее вероятный балл — мелко
+            ///   - low:
+            ///   - high:
+            ///   - percentileLow: Перцентиль ETS нижнего края; 0 — меньше 1 (пустая ячейка ETS); нет — балла нет в таблице
+            ///   - percentileHigh:
+            public init(
+                point: Swift.Int,
+                low: Swift.Int,
+                high: Swift.Int,
+                percentileLow: Swift.Int? = nil,
+                percentileHigh: Swift.Int? = nil
+            ) {
+                self.point = point
+                self.low = low
+                self.high = high
+                self.percentileLow = percentileLow
+                self.percentileHigh = percentileHigh
+            }
+            public enum CodingKeys: String, CodingKey {
+                case point
+                case low
+                case high
+                case percentileLow
+                case percentileHigh
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/MockAttemptBrief`.
+        public struct MockAttemptBrief: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/MockAttemptBrief/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/MockAttemptBrief/formId`.
+            public var formId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/MockAttemptBrief/title`.
+            public var title: Swift.String
+            /// - Remark: Generated from `#/components/schemas/MockAttemptBrief/scope`.
+            public var scope: Components.Schemas.MockScope
+            /// - Remark: Generated from `#/components/schemas/MockAttemptBrief/startedAt`.
+            public var startedAt: Foundation.Date
+            /// - Remark: Generated from `#/components/schemas/MockAttemptBrief/finishedAt`.
+            public var finishedAt: Foundation.Date?
+            /// - Remark: Generated from `#/components/schemas/MockAttemptBrief/abandoned`.
+            public var abandoned: Swift.Bool
+            /// Только у незаконченной — с какой части продолжить
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockAttemptBrief/nextPart`.
+            public var nextPart: Components.Schemas.MockPartName?
+            /// - Remark: Generated from `#/components/schemas/MockAttemptBrief/verbal`.
+            public var verbal: Components.Schemas.MockScoreRange?
+            /// - Remark: Generated from `#/components/schemas/MockAttemptBrief/quant`.
+            public var quant: Components.Schemas.MockScoreRange?
+            /// Creates a new `MockAttemptBrief`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - formId:
+            ///   - title:
+            ///   - scope:
+            ///   - startedAt:
+            ///   - finishedAt:
+            ///   - abandoned:
+            ///   - nextPart: Только у незаконченной — с какой части продолжить
+            ///   - verbal:
+            ///   - quant:
+            public init(
+                id: Swift.String,
+                formId: Swift.String,
+                title: Swift.String,
+                scope: Components.Schemas.MockScope,
+                startedAt: Foundation.Date,
+                finishedAt: Foundation.Date? = nil,
+                abandoned: Swift.Bool,
+                nextPart: Components.Schemas.MockPartName? = nil,
+                verbal: Components.Schemas.MockScoreRange? = nil,
+                quant: Components.Schemas.MockScoreRange? = nil
+            ) {
+                self.id = id
+                self.formId = formId
+                self.title = title
+                self.scope = scope
+                self.startedAt = startedAt
+                self.finishedAt = finishedAt
+                self.abandoned = abandoned
+                self.nextPart = nextPart
+                self.verbal = verbal
+                self.quant = quant
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case formId
+                case title
+                case scope
+                case startedAt
+                case finishedAt
+                case abandoned
+                case nextPart
+                case verbal
+                case quant
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/MockCatalog`.
+        public struct MockCatalog: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/MockCatalog/forms`.
+            public var forms: [Components.Schemas.MockForm]
+            /// Свои попытки, новые сверху; незаконченная — первая
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockCatalog/attempts`.
+            public var attempts: [Components.Schemas.MockAttemptBrief]
+            /// - Remark: Generated from `#/components/schemas/MockCatalog/openAttempt`.
+            public var openAttempt: Components.Schemas.MockAttemptBrief?
+            /// Creates a new `MockCatalog`.
+            ///
+            /// - Parameters:
+            ///   - forms:
+            ///   - attempts: Свои попытки, новые сверху; незаконченная — первая
+            ///   - openAttempt:
+            public init(
+                forms: [Components.Schemas.MockForm],
+                attempts: [Components.Schemas.MockAttemptBrief],
+                openAttempt: Components.Schemas.MockAttemptBrief? = nil
+            ) {
+                self.forms = forms
+                self.attempts = attempts
+                self.openAttempt = openAttempt
+            }
+            public enum CodingKeys: String, CodingKey {
+                case forms
+                case attempts
+                case openAttempt
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/MockStart`.
+        public struct MockStart: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/MockStart/formId`.
+            public var formId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/MockStart/scope`.
+            public var scope: Components.Schemas.MockScope
+            /// Creates a new `MockStart`.
+            ///
+            /// - Parameters:
+            ///   - formId:
+            ///   - scope:
+            public init(
+                formId: Swift.String,
+                scope: Components.Schemas.MockScope
+            ) {
+                self.formId = formId
+                self.scope = scope
+            }
+            public enum CodingKeys: String, CodingKey {
+                case formId
+                case scope
+            }
+        }
+        /// Задание пробника во время секции — Question без ключа, разбора, темы и сложности: проверяет сервер, а на экзамене тему и сложность не показывают. Ключ и разбор — в MockReview после конца секции.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ExamQuestion`.
+        public struct ExamQuestion: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ExamQuestion/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ExamQuestion/questionType`.
+            public var questionType: Components.Schemas.QuestionType
+            /// - Remark: Generated from `#/components/schemas/ExamQuestion/section`.
+            public var section: Components.Schemas.Section
+            /// - Remark: Generated from `#/components/schemas/ExamQuestion/prompt`.
+            public var prompt: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ExamQuestion/condition`.
+            public var condition: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/ExamQuestion/quantityA`.
+            public var quantityA: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/ExamQuestion/quantityB`.
+            public var quantityB: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/ExamQuestion/groups`.
+            public var groups: [Components.Schemas.OptionGroup]
+            /// - Remark: Generated from `#/components/schemas/ExamQuestion/selectCount`.
+            public var selectCount: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/ExamQuestion/numericEntry`.
+            public var numericEntry: Components.Schemas.NumericEntry?
+            /// - Remark: Generated from `#/components/schemas/ExamQuestion/passage`.
+            public var passage: Components.Schemas.Passage?
+            /// - Remark: Generated from `#/components/schemas/ExamQuestion/figure`.
+            public var figure: Components.Schemas.DataFigure?
+            /// Creates a new `ExamQuestion`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - questionType:
+            ///   - section:
+            ///   - prompt:
+            ///   - condition:
+            ///   - quantityA:
+            ///   - quantityB:
+            ///   - groups:
+            ///   - selectCount:
+            ///   - numericEntry:
+            ///   - passage:
+            ///   - figure:
+            public init(
+                id: Swift.String,
+                questionType: Components.Schemas.QuestionType,
+                section: Components.Schemas.Section,
+                prompt: Swift.String,
+                condition: Swift.String? = nil,
+                quantityA: Swift.String? = nil,
+                quantityB: Swift.String? = nil,
+                groups: [Components.Schemas.OptionGroup],
+                selectCount: Swift.Int,
+                numericEntry: Components.Schemas.NumericEntry? = nil,
+                passage: Components.Schemas.Passage? = nil,
+                figure: Components.Schemas.DataFigure? = nil
+            ) {
+                self.id = id
+                self.questionType = questionType
+                self.section = section
+                self.prompt = prompt
+                self.condition = condition
+                self.quantityA = quantityA
+                self.quantityB = quantityB
+                self.groups = groups
+                self.selectCount = selectCount
+                self.numericEntry = numericEntry
+                self.passage = passage
+                self.figure = figure
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case questionType
+                case section
+                case prompt
+                case condition
+                case quantityA
+                case quantityB
+                case groups
+                case selectCount
+                case numericEntry
+                case passage
+                case figure
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/MockGivenAnswer`.
+        public struct MockGivenAnswer: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/MockGivenAnswer/position`.
+            public var position: Swift.Int
+            /// Варианты ответа; пусто у числа, предложения и снятого ответа
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockGivenAnswer/optionIds`.
+            public var optionIds: [Swift.String]
+            /// - Remark: Generated from `#/components/schemas/MockGivenAnswer/numericAnswer`.
+            public var numericAnswer: Components.Schemas.NumericAnswer?
+            /// - Remark: Generated from `#/components/schemas/MockGivenAnswer/sentenceId`.
+            public var sentenceId: Swift.String?
+            /// Отметка «Mark» — вернуться к вопросу
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockGivenAnswer/flagged`.
+            public var flagged: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/MockGivenAnswer/answeredAt`.
+            public var answeredAt: Foundation.Date
+            /// Сколько всего времени человек провёл на вопросе
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockGivenAnswer/elapsedMs`.
+            public var elapsedMs: Swift.Int
+            /// Creates a new `MockGivenAnswer`.
+            ///
+            /// - Parameters:
+            ///   - position:
+            ///   - optionIds: Варианты ответа; пусто у числа, предложения и снятого ответа
+            ///   - numericAnswer:
+            ///   - sentenceId:
+            ///   - flagged: Отметка «Mark» — вернуться к вопросу
+            ///   - answeredAt:
+            ///   - elapsedMs: Сколько всего времени человек провёл на вопросе
+            public init(
+                position: Swift.Int,
+                optionIds: [Swift.String],
+                numericAnswer: Components.Schemas.NumericAnswer? = nil,
+                sentenceId: Swift.String? = nil,
+                flagged: Swift.Bool,
+                answeredAt: Foundation.Date,
+                elapsedMs: Swift.Int
+            ) {
+                self.position = position
+                self.optionIds = optionIds
+                self.numericAnswer = numericAnswer
+                self.sentenceId = sentenceId
+                self.flagged = flagged
+                self.answeredAt = answeredAt
+                self.elapsedMs = elapsedMs
+            }
+            public enum CodingKeys: String, CodingKey {
+                case position
+                case optionIds
+                case numericAnswer
+                case sentenceId
+                case flagged
+                case answeredAt
+                case elapsedMs
+            }
+        }
+        /// Ключ, разбор и проверка — только у закрытой секции
+        ///
+        /// - Remark: Generated from `#/components/schemas/MockReview`.
+        public struct MockReview: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/MockReview/topicId`.
+            public var topicId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/MockReview/topicTitle`.
+            public var topicTitle: Components.Schemas.LocalizedText
+            /// - Remark: Generated from `#/components/schemas/MockReview/difficulty`.
+            public var difficulty: Components.Schemas.Difficulty
+            /// - Remark: Generated from `#/components/schemas/MockReview/answer`.
+            public var answer: [Swift.String]
+            /// - Remark: Generated from `#/components/schemas/MockReview/numericAnswer`.
+            public var numericAnswer: Components.Schemas.NumericAnswer?
+            /// - Remark: Generated from `#/components/schemas/MockReview/explanation`.
+            public var explanation: Components.Schemas.Explanation
+            /// Пропуск и «не успел» — неверно
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockReview/correct`.
+            public var correct: Swift.Bool
+            /// Creates a new `MockReview`.
+            ///
+            /// - Parameters:
+            ///   - topicId:
+            ///   - topicTitle:
+            ///   - difficulty:
+            ///   - answer:
+            ///   - numericAnswer:
+            ///   - explanation:
+            ///   - correct: Пропуск и «не успел» — неверно
+            public init(
+                topicId: Swift.String,
+                topicTitle: Components.Schemas.LocalizedText,
+                difficulty: Components.Schemas.Difficulty,
+                answer: [Swift.String],
+                numericAnswer: Components.Schemas.NumericAnswer? = nil,
+                explanation: Components.Schemas.Explanation,
+                correct: Swift.Bool
+            ) {
+                self.topicId = topicId
+                self.topicTitle = topicTitle
+                self.difficulty = difficulty
+                self.answer = answer
+                self.numericAnswer = numericAnswer
+                self.explanation = explanation
+                self.correct = correct
+            }
+            public enum CodingKeys: String, CodingKey {
+                case topicId
+                case topicTitle
+                case difficulty
+                case answer
+                case numericAnswer
+                case explanation
+                case correct
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/MockItem`.
+        public struct MockItem: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/MockItem/position`.
+            public var position: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/MockItem/question`.
+            public var question: Components.Schemas.ExamQuestion
+            /// - Remark: Generated from `#/components/schemas/MockItem/answer`.
+            public var answer: Components.Schemas.MockGivenAnswer?
+            /// - Remark: Generated from `#/components/schemas/MockItem/review`.
+            public var review: Components.Schemas.MockReview?
+            /// Creates a new `MockItem`.
+            ///
+            /// - Parameters:
+            ///   - position:
+            ///   - question:
+            ///   - answer:
+            ///   - review:
+            public init(
+                position: Swift.Int,
+                question: Components.Schemas.ExamQuestion,
+                answer: Components.Schemas.MockGivenAnswer? = nil,
+                review: Components.Schemas.MockReview? = nil
+            ) {
+                self.position = position
+                self.question = question
+                self.answer = answer
+                self.review = review
+            }
+            public enum CodingKeys: String, CodingKey {
+                case position
+                case question
+                case answer
+                case review
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/MockEssayPart`.
+        public struct MockEssayPart: Codable, Hashable, Sendable {
+            /// Утверждение темы Analyze an Issue
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockEssayPart/claim`.
+            public var claim: Swift.String
+            /// - Remark: Generated from `#/components/schemas/MockEssayPart/instructions`.
+            public var instructions: Swift.String
+            /// Сохранённый текст; пусто — ещё не писал
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockEssayPart/body`.
+            public var body: Swift.String
+            /// - Remark: Generated from `#/components/schemas/MockEssayPart/savedAt`.
+            public var savedAt: Foundation.Date?
+            /// Creates a new `MockEssayPart`.
+            ///
+            /// - Parameters:
+            ///   - claim: Утверждение темы Analyze an Issue
+            ///   - instructions:
+            ///   - body: Сохранённый текст; пусто — ещё не писал
+            ///   - savedAt:
+            public init(
+                claim: Swift.String,
+                instructions: Swift.String,
+                body: Swift.String,
+                savedAt: Foundation.Date? = nil
+            ) {
+                self.claim = claim
+                self.instructions = instructions
+                self.body = body
+                self.savedAt = savedAt
+            }
+            public enum CodingKeys: String, CodingKey {
+                case claim
+                case instructions
+                case body
+                case savedAt
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/MockPart`.
+        public struct MockPart: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/MockPart/part`.
+            public var part: Components.Schemas.MockPartName
+            /// - Remark: Generated from `#/components/schemas/MockPart/status`.
+            public var status: Components.Schemas.MockPartStatus
+            /// У секции меры; у второй — после закрытия первой
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockPart/stage`.
+            public var stage: Components.Schemas.MockStage?
+            /// - Remark: Generated from `#/components/schemas/MockPart/timeLimitSeconds`.
+            public var timeLimitSeconds: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/MockPart/questions`.
+            public var questions: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/MockPart/startedAt`.
+            public var startedAt: Foundation.Date?
+            /// Время сервера
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockPart/deadline`.
+            public var deadline: Foundation.Date?
+            /// - Remark: Generated from `#/components/schemas/MockPart/finishedAt`.
+            public var finishedAt: Foundation.Date?
+            /// Закрыта по таймеру
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockPart/timedOut`.
+            public var timedOut: Swift.Bool
+            /// Вопросы идущей и закрытых секций; у ожидающей — нет (форма не раскрывается заранее)
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockPart/items`.
+            public var items: [Components.Schemas.MockItem]?
+            /// - Remark: Generated from `#/components/schemas/MockPart/essay`.
+            public var essay: Components.Schemas.MockEssayPart?
+            /// Creates a new `MockPart`.
+            ///
+            /// - Parameters:
+            ///   - part:
+            ///   - status:
+            ///   - stage: У секции меры; у второй — после закрытия первой
+            ///   - timeLimitSeconds:
+            ///   - questions:
+            ///   - startedAt:
+            ///   - deadline: Время сервера
+            ///   - finishedAt:
+            ///   - timedOut: Закрыта по таймеру
+            ///   - items: Вопросы идущей и закрытых секций; у ожидающей — нет (форма не раскрывается заранее)
+            ///   - essay:
+            public init(
+                part: Components.Schemas.MockPartName,
+                status: Components.Schemas.MockPartStatus,
+                stage: Components.Schemas.MockStage? = nil,
+                timeLimitSeconds: Swift.Int,
+                questions: Swift.Int,
+                startedAt: Foundation.Date? = nil,
+                deadline: Foundation.Date? = nil,
+                finishedAt: Foundation.Date? = nil,
+                timedOut: Swift.Bool,
+                items: [Components.Schemas.MockItem]? = nil,
+                essay: Components.Schemas.MockEssayPart? = nil
+            ) {
+                self.part = part
+                self.status = status
+                self.stage = stage
+                self.timeLimitSeconds = timeLimitSeconds
+                self.questions = questions
+                self.startedAt = startedAt
+                self.deadline = deadline
+                self.finishedAt = finishedAt
+                self.timedOut = timedOut
+                self.items = items
+                self.essay = essay
+            }
+            public enum CodingKeys: String, CodingKey {
+                case part
+                case status
+                case stage
+                case timeLimitSeconds
+                case questions
+                case startedAt
+                case deadline
+                case finishedAt
+                case timedOut
+                case items
+                case essay
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/MockAttempt`.
+        public struct MockAttempt: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/MockAttempt/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/MockAttempt/formId`.
+            public var formId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/MockAttempt/title`.
+            public var title: Swift.String
+            /// - Remark: Generated from `#/components/schemas/MockAttempt/scope`.
+            public var scope: Components.Schemas.MockScope
+            /// - Remark: Generated from `#/components/schemas/MockAttempt/startedAt`.
+            public var startedAt: Foundation.Date
+            /// - Remark: Generated from `#/components/schemas/MockAttempt/finishedAt`.
+            public var finishedAt: Foundation.Date?
+            /// - Remark: Generated from `#/components/schemas/MockAttempt/abandoned`.
+            public var abandoned: Swift.Bool
+            /// Часы сервера в момент ответа — клиент считает остаток таймера по ним, а не по своим часам
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockAttempt/serverNow`.
+            public var serverNow: Foundation.Date
+            /// - Remark: Generated from `#/components/schemas/MockAttempt/parts`.
+            public var parts: [Components.Schemas.MockPart]
+            /// Creates a new `MockAttempt`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - formId:
+            ///   - title:
+            ///   - scope:
+            ///   - startedAt:
+            ///   - finishedAt:
+            ///   - abandoned:
+            ///   - serverNow: Часы сервера в момент ответа — клиент считает остаток таймера по ним, а не по своим часам
+            ///   - parts:
+            public init(
+                id: Swift.String,
+                formId: Swift.String,
+                title: Swift.String,
+                scope: Components.Schemas.MockScope,
+                startedAt: Foundation.Date,
+                finishedAt: Foundation.Date? = nil,
+                abandoned: Swift.Bool,
+                serverNow: Foundation.Date,
+                parts: [Components.Schemas.MockPart]
+            ) {
+                self.id = id
+                self.formId = formId
+                self.title = title
+                self.scope = scope
+                self.startedAt = startedAt
+                self.finishedAt = finishedAt
+                self.abandoned = abandoned
+                self.serverNow = serverNow
+                self.parts = parts
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case formId
+                case title
+                case scope
+                case startedAt
+                case finishedAt
+                case abandoned
+                case serverNow
+                case parts
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/MockAnswerBatch`.
+        public struct MockAnswerBatch: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/MockAnswerBatch/answers`.
+            public var answers: [Components.Schemas.MockGivenAnswer]
+            /// Creates a new `MockAnswerBatch`.
+            ///
+            /// - Parameters:
+            ///   - answers:
+            public init(answers: [Components.Schemas.MockGivenAnswer]) {
+                self.answers = answers
+            }
+            public enum CodingKeys: String, CodingKey {
+                case answers
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/MockEssay`.
+        public struct MockEssay: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/MockEssay/body`.
+            public var body: Swift.String
+            /// - Remark: Generated from `#/components/schemas/MockEssay/savedAt`.
+            public var savedAt: Foundation.Date
+            /// Creates a new `MockEssay`.
+            ///
+            /// - Parameters:
+            ///   - body:
+            ///   - savedAt:
+            public init(
+                body: Swift.String,
+                savedAt: Foundation.Date
+            ) {
+                self.body = body
+                self.savedAt = savedAt
+            }
+            public enum CodingKeys: String, CodingKey {
+                case body
+                case savedAt
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/MockPartFinish`.
+        public struct MockPartFinish: Codable, Hashable, Sendable {
+            /// Время сервера по поправке клиента
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockPartFinish/finishedAt`.
+            public var finishedAt: Foundation.Date
+            /// Закрыта по таймеру на устройстве
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockPartFinish/timedOut`.
+            public var timedOut: Swift.Bool
+            /// Creates a new `MockPartFinish`.
+            ///
+            /// - Parameters:
+            ///   - finishedAt: Время сервера по поправке клиента
+            ///   - timedOut: Закрыта по таймеру на устройстве
+            public init(
+                finishedAt: Foundation.Date,
+                timedOut: Swift.Bool
+            ) {
+                self.finishedAt = finishedAt
+                self.timedOut = timedOut
+            }
+            public enum CodingKeys: String, CodingKey {
+                case finishedAt
+                case timedOut
+            }
+        }
+        /// Почему балла нет (docs/SCORING.md, §6): both_sections_needed — пройдена одна секция меры или пробник закончен раньше; no_answers — в мере нет ни одного ответа.
+        ///
+        /// - Remark: Generated from `#/components/schemas/MockWithheld`.
+        @frozen public enum MockWithheld: String, Codable, Hashable, Sendable, CaseIterable {
+            case bothSectionsNeeded = "both_sections_needed"
+            case noAnswers = "no_answers"
+        }
+        /// - Remark: Generated from `#/components/schemas/MockMeasureResult`.
+        public struct MockMeasureResult: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/MockMeasureResult/measure`.
+            public var measure: Components.Schemas.Section
+            /// - Remark: Generated from `#/components/schemas/MockMeasureResult/correct`.
+            public var correct: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/MockMeasureResult/total`.
+            public var total: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/MockMeasureResult/score`.
+            public var score: Components.Schemas.MockScoreRange?
+            /// - Remark: Generated from `#/components/schemas/MockMeasureResult/withheld`.
+            public var withheld: Components.Schemas.MockWithheld?
+            /// Признаки небрежности — экран прячет балл за «всё равно показать»
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockMeasureResult/careless`.
+            public var careless: Swift.Bool
+            /// Эта мера этой формы у человека уже была — вопросы знакомы, оценка завышена
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockMeasureResult/repeat`.
+            public var _repeat: Swift.Bool
+            /// Creates a new `MockMeasureResult`.
+            ///
+            /// - Parameters:
+            ///   - measure:
+            ///   - correct:
+            ///   - total:
+            ///   - score:
+            ///   - withheld:
+            ///   - careless: Признаки небрежности — экран прячет балл за «всё равно показать»
+            ///   - _repeat: Эта мера этой формы у человека уже была — вопросы знакомы, оценка завышена
+            public init(
+                measure: Components.Schemas.Section,
+                correct: Swift.Int,
+                total: Swift.Int,
+                score: Components.Schemas.MockScoreRange? = nil,
+                withheld: Components.Schemas.MockWithheld? = nil,
+                careless: Swift.Bool,
+                _repeat: Swift.Bool
+            ) {
+                self.measure = measure
+                self.correct = correct
+                self.total = total
+                self.score = score
+                self.withheld = withheld
+                self.careless = careless
+                self._repeat = _repeat
+            }
+            public enum CodingKeys: String, CodingKey {
+                case measure
+                case correct
+                case total
+                case score
+                case withheld
+                case careless
+                case _repeat = "repeat"
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/MockEssayResult`.
+        public struct MockEssayResult: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/MockEssayResult/words`.
+            public var words: Swift.Int
+            /// Creates a new `MockEssayResult`.
+            ///
+            /// - Parameters:
+            ///   - words:
+            public init(words: Swift.Int) {
+                self.words = words
+            }
+            public enum CodingKeys: String, CodingKey {
+                case words
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/MockPercentileEdition`.
+        public struct MockPercentileEdition: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/MockPercentileEdition/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/MockPercentileEdition/windowStart`.
+            public var windowStart: Swift.String
+            /// - Remark: Generated from `#/components/schemas/MockPercentileEdition/windowEnd`.
+            public var windowEnd: Swift.String
+            /// Creates a new `MockPercentileEdition`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - windowStart:
+            ///   - windowEnd:
+            public init(
+                id: Swift.String,
+                windowStart: Swift.String,
+                windowEnd: Swift.String
+            ) {
+                self.id = id
+                self.windowStart = windowStart
+                self.windowEnd = windowEnd
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case windowStart
+                case windowEnd
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/MockResult`.
+        public struct MockResult: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/MockResult/attemptId`.
+            public var attemptId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/MockResult/formId`.
+            public var formId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/MockResult/title`.
+            public var title: Swift.String
+            /// - Remark: Generated from `#/components/schemas/MockResult/scope`.
+            public var scope: Components.Schemas.MockScope
+            /// - Remark: Generated from `#/components/schemas/MockResult/startedAt`.
+            public var startedAt: Foundation.Date
+            /// - Remark: Generated from `#/components/schemas/MockResult/finishedAt`.
+            public var finishedAt: Foundation.Date
+            /// Время в частях
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockResult/durationSeconds`.
+            public var durationSeconds: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/MockResult/abandoned`.
+            public var abandoned: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/MockResult/percentiles`.
+            public var percentiles: Components.Schemas.MockPercentileEdition
+            /// Меры охвата — Verbal, потом Quant
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockResult/measures`.
+            public var measures: [Components.Schemas.MockMeasureResult]
+            /// Только если в охвате было эссе; оценка моделью — позже
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockResult/essay`.
+            public var essay: Components.Schemas.MockEssayResult?
+            /// Creates a new `MockResult`.
+            ///
+            /// - Parameters:
+            ///   - attemptId:
+            ///   - formId:
+            ///   - title:
+            ///   - scope:
+            ///   - startedAt:
+            ///   - finishedAt:
+            ///   - durationSeconds: Время в частях
+            ///   - abandoned:
+            ///   - percentiles:
+            ///   - measures: Меры охвата — Verbal, потом Quant
+            ///   - essay: Только если в охвате было эссе; оценка моделью — позже
+            public init(
+                attemptId: Swift.String,
+                formId: Swift.String,
+                title: Swift.String,
+                scope: Components.Schemas.MockScope,
+                startedAt: Foundation.Date,
+                finishedAt: Foundation.Date,
+                durationSeconds: Swift.Int,
+                abandoned: Swift.Bool,
+                percentiles: Components.Schemas.MockPercentileEdition,
+                measures: [Components.Schemas.MockMeasureResult],
+                essay: Components.Schemas.MockEssayResult? = nil
+            ) {
+                self.attemptId = attemptId
+                self.formId = formId
+                self.title = title
+                self.scope = scope
+                self.startedAt = startedAt
+                self.finishedAt = finishedAt
+                self.durationSeconds = durationSeconds
+                self.abandoned = abandoned
+                self.percentiles = percentiles
+                self.measures = measures
+                self.essay = essay
+            }
+            public enum CodingKeys: String, CodingKey {
+                case attemptId
+                case formId
+                case title
+                case scope
+                case startedAt
+                case finishedAt
+                case durationSeconds
+                case abandoned
+                case percentiles
+                case measures
+                case essay
             }
         }
     }
