@@ -356,6 +356,7 @@ const WORDS: Record<SpeechLanguage, Record<string, string>> = {
     sqrt: 'square root of', cbrt: 'cube root of', root: 'root of degree', rootOf: 'of', endRoot: 'end root',
     squared: 'squared', cubed: 'cubed', power: 'to the power of', endPower: 'end power', sub: 'sub', endSub: 'end sub',
     repeating: 'repeating', segment: 'segment', abs: 'absolute value of', endAbs: 'end absolute value', and: 'and',
+    wholeAnd: 'point', periodAfter: 'with',
   },
   ru: {
     '+': 'плюс', '−': 'минус', '×': 'умножить на', '÷': 'разделить на', '·': 'умножить на', '±': 'плюс-минус', '=': 'равно',
@@ -366,7 +367,7 @@ const WORDS: Record<SpeechLanguage, Record<string, string>> = {
     denominator: 'знаменатель', endFraction: 'конец дроби', sqrt: 'корень из', cbrt: 'кубический корень из',
     root: 'корень степени', rootOf: 'из', endRoot: 'конец корня', squared: 'в квадрате', cubed: 'в кубе',
     power: 'в степени', endPower: 'конец степени', sub: 'с индексом', endSub: 'конец индекса', repeating: 'в периоде',
-    segment: 'отрезок', abs: 'модуль', endAbs: 'конец модуля', and: 'и',
+    segment: 'отрезок', abs: 'модуль', endAbs: 'конец модуля', and: 'и', wholeAnd: 'целых и', periodAfter: 'и',
   },
 };
 
@@ -392,7 +393,9 @@ function speechOf(node: MathNode, w: Record<string, string>): Token[] {
     case 'row': return node.c.flatMap((item, index) => {
       // Простой модуль, после которого формула продолжается, тоже закрывается вслух: иначе «модуль x y» — это и |x|·y,
       // и |xy|.
-      const spoken = item.k === 'abs' && isSimple(item.c[0]!) && index < node.c.length - 1 ? [...speechOf(item, w), ...closing('endAbs')] : speechOf(item, w);
+      const next = node.c[index + 1];
+      const spoken = item.k === 'num' && next !== undefined && isPeriod(next) ? periodPrefix(item.t, w)
+        : item.k === 'abs' && isSimple(item.c[0]!) && index < node.c.length - 1 ? [...speechOf(item, w), ...closing('endAbs')] : speechOf(item, w);
       const own = fractionNeedsParens(node.c, index) ? [{ t: '(', kind: 'open' } as Token, ...spoken, { t: ')', kind: 'close' } as Token] : spoken;
       return isMixed(node.c, index) ? [word('and'), ...own] : speechNeedsTimes(node.c, index) ? [{ t: w['·']!, kind: 'word' } as Token, ...own] : own;
     });
@@ -411,13 +414,24 @@ function speechOf(node: MathNode, w: Record<string, string>): Token[] {
     case 'sup': return [...speechBase(node.c[0]!, w), ...power(node.c[1]!, w)];
     case 'sub': return [...speechBase(node.c[0]!, w), ...index(node.c[1]!, w)];
     case 'subsup': return [...speechBase(node.c[0]!, w), ...index(node.c[1]!, w), ...power(node.c[2]!, w)];
-    case 'over': {
-      const items = node.c[0]!.k === 'row' ? node.c[0]!.c : [node.c[0]!];
-      const digits = items.every((item) => item.k === 'num');
-      return digits ? [...speechOf(node.c[0]!, w), word('repeating')] : [word('segment'), ...speechOf(node.c[0]!, w)];
-    }
+    case 'over': return isPeriod(node) ? [...speechOf(node.c[0]!, w), word('repeating')] : [word('segment'), ...speechOf(node.c[0]!, w)];
     case 'abs': return [word('abs'), ...speechOf(node.c[0]!, w), ...(isSimple(node.c[0]!) ? [] : closing('endAbs'))];
   }
+}
+
+/** Черта над цифрами — период десятичной дроби; над буквами — отрезок. */
+function isPeriod(node: MathNode): boolean {
+  if (node.k !== 'over') return false;
+  const items = node.c[0]!.k === 'row' ? node.c[0]!.c : [node.c[0]!];
+  return items.every((item) => item.k === 'num');
+}
+
+// Число перед периодом звучит с ним одним числом, как читают в школе: «0 целых и 3 в периоде», «0,1 и 6 в
+// периоде». Без связки чтение экрана делало паузу на знаке («0, 3 в периоде»), будто это два числа (#58, решение
+// Даши 07.12.2026).
+function periodPrefix(t: string, w: Record<string, string>): Token[] {
+  const whole = t.endsWith('{,}') ? t.slice(0, -3) : t.endsWith('.') ? t.slice(0, -1) : undefined;
+  return whole === undefined ? [{ t: numberText(t), kind: 'word' }, { t: w.periodAfter!, kind: 'word' }] : [{ t: whole, kind: 'word' }, { t: w.wholeAnd!, kind: 'word' }];
 }
 
 function speechBase(node: MathNode, w: Record<string, string>): Token[] {

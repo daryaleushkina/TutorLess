@@ -278,6 +278,8 @@ private val WORDS_EN =
         "abs" to "absolute value of",
         "endAbs" to "end absolute value",
         "and" to "and",
+        "wholeAnd" to "point",
+        "periodAfter" to "with",
     )
 private val WORDS_RU =
     mapOf(
@@ -331,9 +333,14 @@ private val WORDS_RU =
         "abs" to "модуль",
         "endAbs" to "конец модуля",
         "and" to "и",
+        "wholeAnd" to "целых и",
+        "periodAfter" to "и",
     )
 
 private fun isSimple(node: MathNode): Boolean = children(node).singleOrNull()?.let { it.k == "num" || it.k == "id" } == true
+
+/** Черта над цифрами — период десятичной дроби; над буквами — отрезок. */
+private fun isPeriod(node: MathNode): Boolean = node.k == "over" && children((node as MathBox).c[0]).all { it.k == "num" }
 
 private class Speaker(
     private val w: Map<String, String>,
@@ -343,6 +350,23 @@ private class Speaker(
     private val comma = Token(",", Kind.Comma)
 
     private fun closing(key: String) = listOf(comma, word(key), comma)
+
+    // Число перед периодом звучит с ним одним числом, как читают в школе: «0 целых и 3 в периоде», «0,1 и 6 в
+    // периоде». Без связки чтение экрана делало паузу на знаке («0, 3 в периоде»), будто это два числа (#58,
+    // решение Даши 07.12.2026).
+    private fun periodPrefix(t: String): List<Token> {
+        val whole =
+            when {
+                t.endsWith("{,}") -> t.dropLast(3)
+                t.endsWith(".") -> t.dropLast(1)
+                else -> null
+            }
+        return if (whole == null) {
+            listOf(Token(numberText(t), Kind.Word), word("periodAfter"))
+        } else {
+            listOf(Token(whole, Kind.Word), word("wholeAnd"))
+        }
+    }
 
     fun of(node: MathNode): List<Token> {
         if (node is MathLeaf) {
@@ -358,8 +382,11 @@ private class Speaker(
             "row" -> {
                 node.c.flatMapIndexed { index, item ->
                     // Простой модуль, после которого формула продолжается, тоже закрывается вслух.
+                    val next = node.c.getOrNull(index + 1)
                     val spoken =
-                        if (item.k == "abs" && isSimple((item as MathBox).c[0]) &&
+                        if (item is MathLeaf && item.k == "num" && next != null && isPeriod(next)) {
+                            periodPrefix(item.t)
+                        } else if (item.k == "abs" && isSimple((item as MathBox).c[0]) &&
                             index < node.c.size - 1
                         ) {
                             of(item) + closing("endAbs")
@@ -418,8 +445,7 @@ private class Speaker(
             }
 
             "over" -> {
-                val digits = children(node.c[0]).all { it.k == "num" }
-                if (digits) of(node.c[0]) + word("repeating") else listOf(word("segment")) + of(node.c[0])
+                if (isPeriod(node)) of(node.c[0]) + word("repeating") else listOf(word("segment")) + of(node.c[0])
             }
 
             "abs" -> {

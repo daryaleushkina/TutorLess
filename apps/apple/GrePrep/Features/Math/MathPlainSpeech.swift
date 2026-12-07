@@ -224,7 +224,7 @@ private let wordsEn: [String: String] = [
     "root": "root of degree", "rootOf": "of", "endRoot": "end root", "squared": "squared", "cubed": "cubed",
     "power": "to the power of", "endPower": "end power", "sub": "sub", "endSub": "end sub",
     "repeating": "repeating", "segment": "segment", "abs": "absolute value of", "endAbs": "end absolute value",
-    "and": "and",
+    "and": "and", "wholeAnd": "point", "periodAfter": "with",
 ]
 private let wordsRu: [String: String] = [
     "+": "плюс", "−": "минус", "×": "умножить на", "÷": "разделить на", "·": "умножить на", "±": "плюс-минус",
@@ -236,12 +236,18 @@ private let wordsRu: [String: String] = [
     "endFraction": "конец дроби", "sqrt": "корень из", "cbrt": "кубический корень из", "root": "корень степени",
     "rootOf": "из", "endRoot": "конец корня", "squared": "в квадрате", "cubed": "в кубе", "power": "в степени",
     "endPower": "конец степени", "sub": "с индексом", "endSub": "конец индекса", "repeating": "в периоде",
-    "segment": "отрезок", "abs": "модуль", "endAbs": "конец модуля", "and": "и",
+    "segment": "отрезок", "abs": "модуль", "endAbs": "конец модуля", "and": "и", "wholeAnd": "целых и",
+    "periodAfter": "и",
 ]
 
 private func isSimple(_ node: MathNode) -> Bool {
     let all = items(node)
     return all.count == 1 && (all[0].kind == "num" || all[0].kind == "id")
+}
+
+/// Черта над цифрами — период десятичной дроби; над буквами — отрезок.
+private func isPeriod(_ node: MathNode) -> Bool {
+    node.kind == "over" && items(node.children[0]).allSatisfy { $0.kind == "num" }
 }
 
 private struct Speaker {
@@ -250,6 +256,15 @@ private struct Speaker {
     private func word(_ key: String) -> Token { Token(t: words[key]!, kind: .word) }
     private var comma: Token { Token(t: ",", kind: .comma) }
     private func closing(_ key: String) -> [Token] { [comma, word(key), comma] }
+
+    // Число перед периодом звучит с ним одним числом, как читают в школе: «0 целых и 3 в периоде», «0,1 и 6 в
+    // периоде». Без связки чтение экрана делало паузу на знаке («0, 3 в периоде»), будто это два числа (#58,
+    // решение Даши 07.12.2026).
+    private func periodPrefix(_ t: String) -> [Token] {
+        if t.hasSuffix("{,}") { return [Token(t: String(t.dropLast(3)), kind: .word), word("wholeAnd")] }
+        if t.hasSuffix(".") { return [Token(t: String(t.dropLast(1)), kind: .word), word("wholeAnd")] }
+        return [Token(t: numberText(t), kind: .word), word("periodAfter")]
+    }
 
     func of(_ node: MathNode) -> [Token] {
         switch node {
@@ -268,9 +283,14 @@ private struct Speaker {
                 return c.indices.flatMap { index -> [Token] in
                     let item = c[index]
                     // Простой модуль, после которого формула продолжается, тоже закрывается вслух.
-                    let spoken =
-                        item.kind == "abs" && isSimple(item.children[0]) && index < c.count - 1
-                        ? of(item) + closing("endAbs") : of(item)
+                    let spoken: [Token] =
+                        if case let .leaf("num", t) = item, index + 1 < c.count, isPeriod(c[index + 1]) {
+                            periodPrefix(t)
+                        } else if item.kind == "abs" && isSimple(item.children[0]) && index < c.count - 1 {
+                            of(item) + closing("endAbs")
+                        } else {
+                            of(item)
+                        }
                     let own =
                         fractionNeedsParens(c, index)
                         ? [Token(t: "(", kind: .open)] + spoken + [Token(t: ")", kind: .close)] : spoken
@@ -292,9 +312,7 @@ private struct Speaker {
             case "sup": return base(c[0]) + power(c[1])
             case "sub": return base(c[0]) + index(c[1])
             case "subsup": return base(c[0]) + index(c[1]) + power(c[2])
-            case "over":
-                let digits = items(c[0]).allSatisfy { $0.kind == "num" }
-                return digits ? of(c[0]) + [word("repeating")] : [word("segment")] + of(c[0])
+            case "over": return isPeriod(node) ? of(c[0]) + [word("repeating")] : [word("segment")] + of(c[0])
             case "abs": return [word("abs")] + of(c[0]) + (isSimple(c[0]) ? [] : closing("endAbs"))
             default: preconditionFailure("unknown node \(kind)")
             }
