@@ -18,7 +18,7 @@ function row(items: MathNode[], breaks = false): ReactNode {
       if (end !== undefined && items.slice(index + 1, end).some(tall)) {
         const fence = <Fence open={item.t} close={CLOSING.get(item.t)!} body={row(items.slice(index + 1, end), true)} />;
         const last = items[end]!;
-        out.push(<Fragment key={index}>{last.k === 'op' ? fence : scriptedBox(last, fence, false)}</Fragment>);
+        out.push(<Fragment key={index}>{last.k === 'op' ? fence : scriptedBox(last, fence, false, true)}</Fragment>);
         index = end;
         continue;
       }
@@ -113,14 +113,15 @@ const SCRIPTS = new Set(['sup', 'sub', 'subsup']);
 // иначе над дробью она висит ниже числителя (#54). Как на Android и Apple: показатель выступает над основанием
 // чуть меньше чем наполовину. Индекс у такого основания — как прежде, от строки.
 const BOXES = new Set(['frac', 'sqrt', 'root', 'abs', 'over']);
-function scriptedBox(item: MathNode, base: ReactNode, middle: boolean): ReactNode {
+function scriptedBox(item: MathNode, base: ReactNode, middle: boolean, tallBase: boolean): ReactNode {
   const scripts = scriptsOf(item);
   const c = (item as Extract<MathNode, { c: MathNode[] }>).c;
   // Степень — и одна, и в паре с индексом (\left(\frac12\right)_n^2, #63): от верха основания, индекс — у его низа,
-  // как на Android и Apple. Показатель-дробь ((8/27)^{2/3}) — как над буквой, от строки (.sup:has(.frac)): от верха
+  // как на Android и Apple. Пара — только у высокого основания (дробь, скобки с дробью): у рамки в одну строку (|x|,
+  // \sqrt{x}) столбец во всю её высоту поднял бы индекс к строке. Показатель-дробь ((8/27)^{2/3}) — как над буквой, от строки (.sup:has(.frac)): от верха
   // основания он висел бы до базовой линии и читался произведением. Его низ — над серединой строчных. Индекс один —
   // как прежде, от строки.
-  const power = item.k === 'sup' ? c[1] : item.k === 'subsup' ? c[2] : undefined;
+  const power = item.k === 'sup' ? c[1] : item.k === 'subsup' && tallBase ? c[2] : undefined;
   if (power === undefined || tall(power)) return <span className={styles.scripted}>{base}{scripts}</span>;
   return <span className={middle ? `${styles.tall} ${styles.tallMiddle}` : styles.tall}>{base}{scripts}</span>;
 }
@@ -129,12 +130,12 @@ function scripted(item: MathNode): ReactNode {
   const base = (item as Extract<MathNode, { c: MathNode[] }>).c[0]!;
   const scripts = scriptsOf(item);
   if (base.k === 'row' && (base.c.length > 1 || SCRIPTS.has(base.c[0]!.k))) {
-    if (tall(base)) return scriptedBox(item, <Fence open="(" close=")" body={row(base.c, true)} />, false);
+    if (tall(base)) return scriptedBox(item, <Fence open="(" close=")" body={row(base.c, true)} />, false, true);
     return <>({row(base.c, true)}<span className={styles.scripted}>){scripts}</span></>;
   }
   // Длинное число в основании может переноситься внутри себя; последняя цифра держится с показателем.
   const leaf = base.k === 'row' && base.c.length === 1 ? base.c[0]! : base;
-  if (BOXES.has(leaf.k)) return scriptedBox(item, node(leaf), leaf.k === 'frac');
+  if (BOXES.has(leaf.k)) return scriptedBox(item, node(leaf), leaf.k === 'frac', tall(leaf));
   const digits = leaf.k === 'num' ? numberText(leaf.t) : '';
   if (digits.length > 1) return <>{digits.slice(0, -1)}<span className={styles.scripted}>{digits.slice(-1)}{scripts}</span></>;
   return <span className={styles.scripted}>{node(base)}{scripts}</span>;
@@ -207,16 +208,23 @@ function useFitToLine(source: string) {
       }
     };
     fit();
-    let width = box.getBoundingClientRect().width;
-    // Наблюдение — за шириной: высота строки меняется от самого уменьшения, и пересчёт по ней зациклился бы.
+    // Пересчёт — при смене ширины строки или её кегля (текст задания после ответа мельче, ширина та же). По высоте нельзя:
+    // её меняет само уменьшение. Сам пересчёт — в следующем кадре, а не внутри уведомления ResizeObserver: иначе
+    // изменение наблюдаемого блока дало бы ошибку цикла наблюдателя, а её ловит общий перехватчик ошибок.
+    const measure = () => `${box.getBoundingClientRect().width}/${getComputedStyle(box).fontSize}`;
+    let seen = measure();
+    let frame = 0;
     const observer = new ResizeObserver(() => {
-      const next = box.getBoundingClientRect().width;
-      if (next !== width) { width = next; fit(); }
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const next = measure();
+        if (next !== seen) { seen = next; fit(); }
+      });
     });
     observer.observe(box);
     let alive = true;
-    void document.fonts?.ready.then(() => { if (alive) fit(); });
-    return () => { alive = false; observer.disconnect(); };
+    void document.fonts?.ready.then(() => { if (alive) { fit(); seen = measure(); } });
+    return () => { alive = false; cancelAnimationFrame(frame); observer.disconnect(); };
   }, [source]);
   return ref;
 }

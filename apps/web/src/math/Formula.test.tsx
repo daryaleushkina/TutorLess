@@ -304,3 +304,21 @@ test('длинный показатель в узкой ячейке умень�
   const short = page.getByTestId('x^2').element().querySelector('[role="math"]')!;
   expect(parseFloat(getComputedStyle(short).fontSize)).toBeCloseTo(32 * 1.08, 1);
 });
+
+test('пара индекс и степень у рамки в одну строку (|x|, корень из x) — как прежде, от строки (#63)', async () => {
+  await render(<p style={{ fontSize: 24 }}><TextWithMath text={'\\(|x|_1^2 + \\sqrt{x}_1^2\\)'} lang="en" /></p>);
+  const groups = [...page.getByRole('math').element().querySelectorAll('[class*="scripts"]')];
+  expect(groups).toHaveLength(2);
+  // Столбец во всю высоту основания нужен только высокому основанию: у низкой рамки индекс поднялся бы к строке.
+  for (const group of groups) expect(group.parentElement!.className).toMatch(/scripted/);
+});
+
+test('уменьшенная формула пересчитывается, когда меняется кегль строки, а не только её ширина (#64)', async () => {
+  await render(<p data-testid="cell" style={{ width: 136, fontSize: 32 }}><TextWithMath text={'\\(2^{(n+1)(n+2)}\\)'} lang="en" /></p>);
+  const cell = page.getByTestId('cell').element() as HTMLElement;
+  const math = cell.querySelector<HTMLElement>('[role="math"]')!;
+  await expect.poll(() => math.style.getPropertyValue('--math-fit')).not.toBe('');
+  // Текст задания после ответа мельче (q-text → body): при той же ширине формула помещается и без уменьшения.
+  cell.style.fontSize = '12px';
+  await expect.poll(() => math.style.getPropertyValue('--math-fit')).toBe('');
+});
