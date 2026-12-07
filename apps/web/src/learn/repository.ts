@@ -105,6 +105,7 @@ export class WordRepository {
       const now = this.now();
       if (!await this.store.put(owner, storedWordSession(session, now, now))) throw new WordSessionOwnerChangedError();
       await this.store.prune(owner);
+      this.confirmed(session.id);
       return session.id;
     } catch (error) {
       if (!(error instanceof WordSessionOwnerChangedError) && generation === this.training.ownerGeneration()) {
@@ -286,6 +287,12 @@ export class WordRepository {
     } catch (error) { this.training.wordStorageFailed(error); throw error; }
   }
 
+  /**
+   * Сервер принял то, что меняет слова человека (старт, отметки «Уже знаю», конец), — сказать экранам этой и соседних
+   * вкладок: карточки словаря (inStudy, known) надо перечитать. Своя запись на устройстве этого не значит.
+   */
+  private confirmed(id: string) { this.store.base.announce({ kind: 'words', ids: [id], confirmed: true }); }
+
   private holdTimer?: ReturnType<typeof setTimeout>;
   requestSync = (): void => { void this.sync().catch((error: unknown) => this.training.wordStorageFailed(error)); };
 
@@ -333,6 +340,7 @@ export class WordRepository {
         const finish = fresh.finish;
         const outcome = await this.send(owner, generation, () => this.api.finish(id, finish), async (summary?: WordSessionSummary) => {
           await this.store.update(owner, id, (s) => ({ ...s, finishSent: true, ...(summary && { summary }) }));
+          this.confirmed(id);
         });
         if (outcome === 'stop') return;
       }
@@ -362,6 +370,7 @@ export class WordRepository {
       const ids = new Set(marks.map((m) => m.wordId));
       await this.store.update(owner, id, (s) => ({ ...s, unsent: s.unsent.filter((key) => !keys.has(key)), unsentKnown: s.unsentKnown.filter((wordId) => !ids.has(wordId)),
         lateKnown: Object.fromEntries(Object.entries(s.lateKnown).filter(([wordId]) => !ids.has(wordId))) }));
+      if (marks.length) this.confirmed(id);
     };
     const batches: { answers: WordAnswer[]; known: WordKnownMark[] }[] = [];
     if (known.length) batches.push({ answers: [], known });

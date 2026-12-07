@@ -8,8 +8,9 @@ import { ReportDraftStore } from './reportDraftStore';
 const ownerSchema = z.object({ userId: z.string().nullable(), revision: z.number().int().nonnegative() });
 const changeSchema = z.discriminatedUnion('kind', [z.object({ kind: z.literal('owner') }),
   z.object({ kind: z.literal('training'), ids: z.array(z.string()), activeChanged: z.boolean() }), z.object({ kind: z.literal('reports') }),
-  // Занятия «Учить слова» живут в той же базе и у того же владельца (learn/store.ts).
-  z.object({ kind: z.literal('words'), ids: z.array(z.string()) })]);
+  // Занятия «Учить слова» живут в той же базе и у того же владельца (learn/store.ts). confirmed — сервер принял то, что
+  // меняет слова человека (старт, отметки «Уже знаю», конец): карточки словаря в кэше устарели.
+  z.object({ kind: z.literal('words'), ids: z.array(z.string()), confirmed: z.boolean().optional() })]);
 export type TrainingChange = z.infer<typeof changeSchema> & { remote?: boolean };
 export interface TrainingOwner { userId: string; revision: number }
 export interface TrainingDB extends DBSchema {

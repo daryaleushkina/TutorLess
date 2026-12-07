@@ -553,6 +553,28 @@ describe('доработки по обзору', () => {
     await expect.element(screen.getByRole('status').filter({ hasText: 'Запомните' })).toBeVisible();
   });
 
+  it('карточка словаря после старта и отправленной «Уже знаю» перечитывается, а не берётся из кэша', async () => {
+    let known = false;
+    const card = () => json({ id: LACONIC, lemma: 'laconic', senses: [{ definition: 'using very few words', translation: 'лаконичный' }], synonyms: [], antonyms: [], inStudy: false, known });
+    learnServer({ [`GET /api/words/${LACONIC}`]: card,
+      [`POST /api/words/sessions/${WORD_SESSION_ID}/answers`]: async (req) => {
+        if (schemas.WordAnswerBatch.parse(await req.clone().json()).known?.some((k) => k.wordId === LACONIC)) known = true;
+        return noContent();
+      } });
+    await claimTrainingStorage();
+    localStorage.setItem('greprep.learn.howSeen', '1');
+    const { screen, router } = await renderApp({ path: `/words/${LACONIC}` });
+    await expect.element(screen.getByRole('button', { name: 'Учить' })).toBeVisible();
+    await expect.element(screen.getByText('Вы отметили, что знаете это слово.')).not.toBeInTheDocument();
+    await router.navigate({ to: '/learn' });
+    await screen.getByRole('button', { name: 'Начать', exact: true }).click();
+    await screen.getByRole('button', { name: 'Уже знаю' }).click();
+    await screen.getByRole('button', { name: 'Закрыть занятие' }).click();
+    await expect.poll(() => known).toBe(true);
+    await router.navigate({ to: '/words/$wordId', params: { wordId: LACONIC } });
+    await expect.element(screen.getByText('Вы отметили, что знаете это слово.')).toBeVisible();
+  });
+
   it('«Уже знаю»: уход из занятия закрывает окно отмены — отметка уходит сразу', async () => {
     const steps = wordSession().steps;
     const { screen, requests, router } = await startSession(wordSession({ steps: [steps[2]!, steps[3]!].map((st, position) => ({ ...st, position })) }));

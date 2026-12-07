@@ -7,13 +7,17 @@ import { WordSessionOfflineError, wordRepository } from './repository';
 
 const LEARN_KEY = 'learn';
 
-/** Записи своей и соседней вкладки перечитываются заново; ушла очередь — счётчики «на сегодня» уже другие. */
+/**
+ * Записи своей и соседней вкладки перечитываются заново; ушла очередь — счётчики «на сегодня» уже другие. Сервер принял
+ * старт, «Уже знаю» или конец — карточки словаря (inStudy, known) тоже: иначе кэш (staleTime 30 с) покажет старые.
+ */
 export function useWordUpdates(): void {
   const client = useQueryClient();
   useEffect(() => wordRepository.store.base.subscribe((change) => {
     if (change.kind !== 'words' && change.kind !== 'owner') return;
     void client.invalidateQueries({ queryKey: [LEARN_KEY] });
     void client.invalidateQueries({ queryKey: ['words-today'] });
+    if (change.kind === 'words' && change.confirmed) void client.invalidateQueries({ queryKey: ['word'] });
   }), [client]);
   useEffect(() => {
     const visible = () => { if (document.visibilityState === 'visible') wordRepository.requestSync(); };
