@@ -113,6 +113,7 @@ type Session struct {
 type TheoryArticle struct {
 	TopicID   string
 	Content   []byte
+	Minutes   int
 	Status    string
 	CreatedAt time.Time
 	UpdatedAt time.Time

@@ -12,24 +12,27 @@ import (
 )
 
 const getTheoryArticle = `-- name: GetTheoryArticle :one
-SELECT a.content, t.title_ru, t.title_en, t.section
+SELECT a.content, a.minutes, t.title_ru, t.title_en, t.section
 FROM theory_articles a JOIN topics t ON t.id = a.topic_id
 WHERE a.topic_id = $1 AND a.status = 'approved'
 `
 
 type GetTheoryArticleRow struct {
 	Content []byte
+	Minutes int
 	TitleRu string
 	TitleEn string
 	Section string
 }
 
-// Одобренная статья темы вместе с названием и разделом темы — заголовок страницы и мини-проверок.
+// Одобренная статья темы вместе с названием и разделом темы — заголовок страницы и мини-проверок. Минуты — из
+// столбца, как у ссылок на статью (ListTrainingItems): страница и ссылка не расходятся.
 func (q *Queries) GetTheoryArticle(ctx context.Context, topicID string) (GetTheoryArticleRow, error) {
 	row := q.db.QueryRow(ctx, getTheoryArticle, topicID)
 	var i GetTheoryArticleRow
 	err := row.Scan(
 		&i.Content,
+		&i.Minutes,
 		&i.TitleRu,
 		&i.TitleEn,
 		&i.Section,
@@ -38,25 +41,32 @@ func (q *Queries) GetTheoryArticle(ctx context.Context, topicID string) (GetTheo
 }
 
 const importTheoryArticle = `-- name: ImportTheoryArticle :execrows
-INSERT INTO theory_articles (topic_id, content, status)
-VALUES ($1, $2, $3)
-ON CONFLICT (topic_id) DO UPDATE SET content = excluded.content,
+INSERT INTO theory_articles (topic_id, content, minutes, status)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (topic_id) DO UPDATE SET content = excluded.content, minutes = excluded.minutes,
   status = CASE WHEN theory_articles.status = 'draft' THEN excluded.status ELSE theory_articles.status END,
   updated_at = now()
 WHERE theory_articles.content IS DISTINCT FROM excluded.content
+  OR theory_articles.minutes <> excluded.minutes
   OR (theory_articles.status = 'draft' AND excluded.status = 'approved')
 `
 
 type ImportTheoryArticleParams struct {
 	TopicID string
 	Content []byte
+	Minutes int
 	Status  string
 }
 
-// Статус только повышается из draft в approved: одобренная и снятая остаются. Точный повтор ничего не пишет и не
-// двигает updated_at.
+// Статус только повышается из draft в approved: одобренная и снятая остаются. Минуты пишутся вместе с документом
+// (минуты, поправленные ручным SQL, импорт возвращает к файлу). Точный повтор ничего не пишет и не двигает updated_at.
 func (q *Queries) ImportTheoryArticle(ctx context.Context, arg ImportTheoryArticleParams) (int64, error) {
-	result, err := q.db.Exec(ctx, importTheoryArticle, arg.TopicID, arg.Content, arg.Status)
+	result, err := q.db.Exec(ctx, importTheoryArticle,
+		arg.TopicID,
+		arg.Content,
+		arg.Minutes,
+		arg.Status,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -143,13 +153,51 @@ func (q *Queries) TheoryChecksElsewhere(ctx context.Context, arg TheoryChecksEls
 	return items, nil
 }
 
+const theoryChecksWithIDs = `-- name: TheoryChecksWithIDs :many
+SELECT a.topic_id, (b.block -> 'question' ->> 'id')::text AS check_id
+FROM theory_articles a
+CROSS JOIN LATERAL jsonb_array_elements(a.content -> 'sections') AS s (section)
+CROSS JOIN LATERAL jsonb_array_elements(s.section -> 'blocks') AS b (block)
+WHERE b.block ->> 'kind' = 'check'
+  AND b.block -> 'question' ->> 'id' = ANY ($1::text[])
+ORDER BY a.topic_id, check_id
+`
+
+type TheoryChecksWithIDsRow struct {
+	TopicID string
+	CheckID string
+}
+
+// Мини-проверки статей любого статуса с теми же id, что у заданий пакета (questionset.Apply): обратная сторона
+// QuestionsWithIDs. Импорт пакета берёт для неё и блокировку импорта теории (LockTheoryImport).
+func (q *Queries) TheoryChecksWithIDs(ctx context.Context, ids []string) ([]TheoryChecksWithIDsRow, error) {
+	rows, err := q.db.Query(ctx, theoryChecksWithIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TheoryChecksWithIDsRow{}
+	for rows.Next() {
+		var i TheoryChecksWithIDsRow
+		if err := rows.Scan(&i.TopicID, &i.CheckID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const theoryImportState = `-- name: TheoryImportState :one
-SELECT status, content IS DISTINCT FROM $1::jsonb AS changed
-FROM theory_articles WHERE topic_id = $2
+SELECT status, (content IS DISTINCT FROM $1::jsonb OR minutes <> $2::smallint)::boolean AS changed
+FROM theory_articles WHERE topic_id = $3
 `
 
 type TheoryImportStateParams struct {
 	Content []byte
+	Minutes int
 	TopicID string
 }
 
@@ -158,9 +206,9 @@ type TheoryImportStateRow struct {
 	Changed bool
 }
 
-// Статья в базе: статус и изменилось ли содержимое. Нет строки — статья новая.
+// Статья в базе: статус и изменилось ли содержимое (документ или минуты). Нет строки — статья новая.
 func (q *Queries) TheoryImportState(ctx context.Context, arg TheoryImportStateParams) (TheoryImportStateRow, error) {
-	row := q.db.QueryRow(ctx, theoryImportState, arg.Content, arg.TopicID)
+	row := q.db.QueryRow(ctx, theoryImportState, arg.Content, arg.Minutes, arg.TopicID)
 	var i TheoryImportStateRow
 	err := row.Scan(&i.Status, &i.Changed)
 	return i, err

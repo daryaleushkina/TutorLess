@@ -41,13 +41,14 @@ func (s *Service) GetTheory(ctx context.Context, params api.GetTheoryParams) (*a
 		return nil, fmt.Errorf("theory %s: %w", params.TopicId, err)
 	}
 	title := training.Text{Ru: row.TitleRu, En: row.TitleEn}
+	// Минуты — из столбца, как у ссылок на статью в тренировках (ListTrainingItems): страница и ссылка не расходятся.
 	out := &api.TheoryArticle{
 		TopicId: params.TopicId, Title: api.LocalizedText{Ru: title.Ru, En: title.En}, Section: api.Section(row.Section),
-		Minutes: a.Minutes, Sections: make([]api.TheorySection, 0, len(a.Sections)),
+		Minutes: row.Minutes, Sections: make([]api.TheorySection, 0, len(a.Sections)),
 	}
 	// Мини-проверка — задание темы статьи: ссылка «Тема: …» из её разбора ведёт на эту же страницу.
 	meta := questionMeta{
-		Section: row.Section, TopicID: params.TopicId, TopicTitle: title, Difficulty: theory.CheckDifficulty, TheoryMinutes: a.Minutes,
+		Section: row.Section, TopicID: params.TopicId, TopicTitle: title, Difficulty: theory.CheckDifficulty, TheoryMinutes: row.Minutes,
 	}
 	for _, sec := range a.Sections {
 		blocks := make([]api.TheoryBlock, 0, len(sec.Blocks))

@@ -129,6 +129,20 @@ func TestParseRejects(t *testing.T) {
 			setBlocks(m, 0, append(list[:4:4], list[5:]...))
 		}, "needs 2 examples"},
 		{"no check", func(m func(...any) map[string]any) { setBlocks(m, 0, without(blocks(m, 0), "check")) }, "1..2 checks"},
+		// Мини-проверки закрывают раздел (FORMAT.md, «Раздел»; TheorySection.blocks в договоре): клиент рисует блоки
+		// по порядку, и проверка посреди раздела спрашивала бы о том, что ещё не объяснено.
+		{"example after a check", func(m func(...any) map[string]any) {
+			list := blocks(m, 0)
+			list[5], list[6] = list[6], list[5]
+		}, "block 7 (example): checks go at the end of a section"},
+		{"example between checks", func(m func(...any) map[string]any) {
+			list := blocks(m, 1)
+			list[5], list[6] = list[6], list[5]
+		}, "block 7 (example): checks go at the end of a section"},
+		{"text after the checks", func(m func(...any) map[string]any) {
+			list := blocks(m, 0)
+			setBlocks(m, 0, append(list, list[0]))
+		}, "block 8 (text): checks go at the end of a section"},
 		{"three checks", func(m func(...any) map[string]any) {
 			list := blocks(m, 1)
 			extra := map[string]any{"kind": "check", "question": map[string]any{}}

@@ -69,20 +69,21 @@ SELECT * FROM trainings WHERE id = $1 AND user_id = $2;
 SELECT * FROM trainings WHERE id = $1 AND user_id = $2 FOR UPDATE;
 
 -- theory_minutes — минуты чтения одобренной статьи теории темы, 0 — статьи нет: ссылка «Тема: … · теория N мин» из
--- разбора и тема «Что повторить» (hasTheory и theoryMinutes в договоре). Подзапрос по первичному ключу theory_articles
--- в том же запросе, а не отдельный: ответ тренировки не получает лишнего обращения к базе. Импорт пишет minutes 1–8.
+-- разбора и тема «Что повторить» (hasTheory и theoryMinutes в договоре). Соединение по первичному ключу theory_articles
+-- в том же запросе, а не отдельный запрос: ответ тренировки не получает лишнего обращения к базе. Минуты — столбцом
+-- (1–8 держит сама таблица): документ статьи на каждое задание не распаковывается.
 -- name: ListTrainingItems :many
 SELECT i.position, i.question_id, i.option_ids, i.dont_know, i.flagged, i.answered_at, i.elapsed_ms, i.correct,
        q.question_type, q.difficulty, q.body, q.answer, q.explanation, q.numeric_answer AS question_numeric_answer,
        p.body AS passage, f.body AS figure, i.numeric_answer, i.sentence_id,
        t.id AS topic_id, t.section, t.title_ru, t.title_en,
-       COALESCE((SELECT (a.content ->> 'minutes')::integer FROM theory_articles a
-                 WHERE a.topic_id = t.id AND a.status = 'approved'), 0)::integer AS theory_minutes
+       COALESCE(a.minutes, 0)::integer AS theory_minutes
 FROM training_items i
 JOIN questions q ON q.id = i.question_id
 JOIN topics t ON t.id = q.topic_id
 LEFT JOIN question_passages p ON p.id = q.passage_id
 LEFT JOIN question_figures f ON f.id = q.figure_id
+LEFT JOIN theory_articles a ON a.topic_id = t.id AND a.status = 'approved'
 WHERE i.training_id = $1
 ORDER BY i.position;
 

@@ -47,6 +47,9 @@ const statuses = `SELECT coalesce(string_agg(topic_id || ':' || status, ',' ORDE
 
 const rows = `SELECT coalesce(jsonb_agg(to_jsonb(a) ORDER BY topic_id)::text, '') FROM theory_articles a`
 
+// minutes — столбец минут, который читают тренировки: «тема:минуты,…».
+const minutes = `SELECT coalesce(string_agg(topic_id || ':' || minutes, ',' ORDER BY topic_id), '') FROM theory_articles`
+
 func apply(t *testing.T, pool *pgxpool.Pool, f File, status string, want int64) {
 	t.Helper()
 	res, err := Apply(context.Background(), pool, f, status)
@@ -68,6 +71,9 @@ func TestApplyStatuses(t *testing.T) {
 	if got := value(t, pool, statuses); got != "contrast-signals:draft,geometry:draft" {
 		t.Fatalf("draft import: %s", got)
 	}
+	if got := value(t, pool, minutes); got != "contrast-signals:2,geometry:2" {
+		t.Fatalf("minutes column: %s", got)
+	}
 	before := value(t, pool, rows)
 	apply(t, pool, f, "draft", 0)
 	if value(t, pool, rows) != before {
@@ -77,7 +83,7 @@ func TestApplyStatuses(t *testing.T) {
 	// Черновик обновляется черновым импортом.
 	edited := parse(t, edit(t, func(m func(...any) map[string]any) { m("articles", 0)["minutes"] = 3 }))
 	apply(t, pool, edited, "draft", 1)
-	if got := value(t, pool, `SELECT content->>'minutes' FROM theory_articles WHERE topic_id = 'contrast-signals'`); got != "3" {
+	if got := value(t, pool, minutes); got != "contrast-signals:3,geometry:2" {
 		t.Fatalf("draft not updated: %s", got)
 	}
 
@@ -111,7 +117,7 @@ func TestApplyStatuses(t *testing.T) {
 	if got := value(t, pool, statuses); got != "contrast-signals:approved,geometry:retired" {
 		t.Fatalf("approved import over retired: %s", got)
 	}
-	if got := value(t, pool, `SELECT (content->>'minutes') || ',' || (updated_at > created_at)::text FROM theory_articles WHERE topic_id = 'geometry'`); got != "4,true" {
+	if got := value(t, pool, `SELECT minutes || ',' || (content->>'minutes') || ',' || (updated_at > created_at)::text FROM theory_articles WHERE topic_id = 'geometry'`); got != "4,4,true" {
 		t.Fatalf("retired content: %s", got)
 	}
 	if _, err := Apply(context.Background(), pool, f, "retired"); err == nil {
@@ -127,6 +133,58 @@ func TestApplyStatuses(t *testing.T) {
 	if value(t, pool, rows) != before {
 		t.Fatal("refused import changed the database")
 	}
+
+	// Минуты, поправленные ручным SQL, — тоже правка видимого: черновой импорт её не перекрывает, одобренный
+	// возвращает минуты из файла.
+	if _, err := pool.Exec(context.Background(), `UPDATE theory_articles SET minutes = 7 WHERE topic_id = 'contrast-signals'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Apply(context.Background(), pool, retired, "draft"); err == nil || !strings.Contains(err.Error(), "article contrast-signals is approved and its content changed") {
+		t.Fatalf("draft over hand-edited minutes: %v", err)
+	}
+	apply(t, pool, retired, "approved", 1)
+	if got := value(t, pool, minutes); got != "contrast-signals:2,geometry:4" {
+		t.Fatalf("approved import over hand-edited minutes: %s", got)
+	}
+	apply(t, pool, retired, "approved", 0)
+}
+
+// Отказ посреди записи — без следа: первая статья файла уже записана в цикле записи, вторая (черновой импорт поверх
+// изменённой одобренной) отклонена, и база остаётся как была, с прежним updated_at первой.
+func TestApplyRollsBackWrittenArticles(t *testing.T) {
+	t.Parallel()
+	pool := withTopics(t)
+	apply(t, pool, parse(t, fixture(t)), "draft", 2)
+	onlyGeometry := parse(t, edit(t, func(m func(...any) map[string]any) {
+		root := m()
+		root["articles"] = root["articles"].([]any)[1:]
+	}))
+	apply(t, pool, onlyGeometry, "approved", 1)
+	if got := value(t, pool, statuses); got != "contrast-signals:draft,geometry:approved" {
+		t.Fatalf("setup: %s", got)
+	}
+
+	// contrast-signals — черновик, его правка проходит и пишется первой; geometry одобрена — её правка черновиком отказ.
+	both := parse(t, edit(t, func(m func(...any) map[string]any) {
+		m("articles", 0)["minutes"] = 3
+		m("articles", 1)["minutes"] = 4
+	}))
+	before := value(t, pool, rows)
+	_, err := Apply(context.Background(), pool, both, "draft")
+	if err == nil || !strings.Contains(err.Error(), "article geometry is approved and its content changed") {
+		t.Fatalf("draft over a changed approved article after a written draft: %v", err)
+	}
+	if value(t, pool, rows) != before {
+		t.Fatalf("refused import left the written article: minutes %s", value(t, pool, minutes))
+	}
+
+	// Сама правка черновика годная: без второй статьи она проходит.
+	onlyContrast := parse(t, edit(t, func(m func(...any) map[string]any) {
+		m("articles", 0)["minutes"] = 3
+		root := m()
+		root["articles"] = root["articles"].([]any)[:1]
+	}))
+	apply(t, pool, onlyContrast, "draft", 1)
 }
 
 // id мини-проверки свой: не id задания и не id проверки статьи другой темы в базе (обзор 07.12.2026).

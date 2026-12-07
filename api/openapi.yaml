@@ -2241,7 +2241,10 @@ components:
             d (команды пути, в том числе дуги A), transform (только translate и rotate), text-anchor (start, middle,
             end), dominant-baseline (auto, middle, central, hanging, alphabetic), class. Классы через пробел — цвета
             даёт тема приложения: line (линия без заливки), thin, dashed, bold, accent (выделенная линия), area (лёгкая
-            заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Подписи —
+            заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Классы
+            группы g действуют на всё внутри неё вместе с классами самого элемента. У каждой фигуры (line, polyline,
+            polygon, path, circle, ellipse, rect) есть штрих (line, accent, muted) или заливка (area, area-accent, point)
+            от своего класса или класса одной из её групп: thin, dashed и bold только меняют линию. Подписи —
             простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos), без
             CDATA. Число — необязательный минус, цифры и дробная часть после точки, без экспоненты, по модулю не больше
             10000 и не длиннее 16 знаков; числа разделены пробелами и не больше чем одной запятой. points — пары x,y

@@ -141,7 +141,8 @@ func write(ctx context.Context, q *db.Queries, a Article, status string) (int64,
 	if err != nil {
 		return 0, fmt.Errorf("encode article %s: %w", a.Topic, err)
 	}
-	state, err := q.TheoryImportState(ctx, db.TheoryImportStateParams{TopicID: a.Topic, Content: content})
+	// Минуты — ещё и столбцом theory_articles.minutes: их читают тренировки, не распаковывая документ.
+	state, err := q.TheoryImportState(ctx, db.TheoryImportStateParams{TopicID: a.Topic, Content: content, Minutes: a.Minutes})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
@@ -149,7 +150,7 @@ func write(ctx context.Context, q *db.Queries, a Article, status string) (int64,
 	case state.Changed && state.Status != "draft" && status == "draft":
 		return 0, fmt.Errorf("article %s is %s and its content changed: %s", a.Topic, state.Status, againOnStage)
 	}
-	n, err := q.ImportTheoryArticle(ctx, db.ImportTheoryArticleParams{TopicID: a.Topic, Content: content, Status: status})
+	n, err := q.ImportTheoryArticle(ctx, db.ImportTheoryArticleParams{TopicID: a.Topic, Content: content, Minutes: a.Minutes, Status: status})
 	if err != nil {
 		return 0, fmt.Errorf("write article %s: %w", a.Topic, err)
 	}

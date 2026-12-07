@@ -17,12 +17,19 @@ func TestValidateSVGAccepts(t *testing.T) {
 		`<svg viewBox="0 0 640 640"></svg>`,
 		`<svg viewBox="0 0 420.5 120"/>`,
 		wrap(`<g class="thin"><line x1="0" y1="0" x2="10" y2="10" class="line dashed"/><rect x="1" y="2" width="3" height="4" rx="1" ry="1" class="area"/></g>`),
-		wrap(`<polyline points="40,30 48,36 40,42" class="line accent"/><polygon points="0,0 10,0 5,8" class="area-accent"/><polyline points=" 1 2 , 3 4 "/>`),
-		wrap(`<path d="M 20.5 70 A 12 12 0 0 1 32.25 81 a 3,3 0 1,0 6,0" class="line"/><path d="M200,40 C200,75 60,75 60,44 S 1 2 3 4 Q 1 2 3 4 T 5 6 L 5 6 7 8 H 7 V 8 Z m1 -0 0.5 .5 l -1 -1 h2 v-2 z"/>`),
+		wrap(`<polyline points="40,30 48,36 40,42" class="line accent"/><polygon points="0,0 10,0 5,8" class="area-accent"/><polyline points=" 1 2 , 3 4 " class="muted"/>`),
+		wrap(`<path d="M 20.5 70 A 12 12 0 0 1 32.25 81 a 3,3 0 1,0 6,0" class="line"/><path d="M200,40 C200,75 60,75 60,44 S 1 2 3 4 Q 1 2 3 4 T 5 6 L 5 6 7 8 H 7 V 8 Z m1 -0 0.5 .5 l -1 -1 h2 v-2 z" class="line"/>`),
 		wrap(`<circle cx="5" cy="5" r="3" class="point"/><ellipse cx="5" cy="5" rx="3" ry="2" class="line muted"/>`),
 		wrap(`<text x="10" y="20" text-anchor="middle" dominant-baseline="middle" class="label">x &lt; 3 &amp; y &gt; 2, 60°, √2, π<tspan dx="1" dy="4" class="label-small">1</tspan></text>`),
-		wrap(`<text x="8" y="90" transform="rotate(-90 8 90)" class="label-small">y</text><g transform="translate(10, 20) rotate(45),translate(-0.5)"><line x1="0" y1="0" x2="1" y2="1"/></g>`),
-		wrap(`<circle cx="10000" cy="-10000" r="0.25"/><rect x="0" y="0" width="1.5" height=".5"/>`),
+		wrap(`<text x="8" y="90" transform="rotate(-90 8 90)" class="label-small">y</text><g transform="translate(10, 20) rotate(45),translate(-0.5)"><line x1="0" y1="0" x2="1" y2="1" class="line"/></g>`),
+		wrap(`<circle cx="10000" cy="-10000" r="0.25" class="point"/><rect x="0" y="0" width="1.5" height=".5" class="area"/>`),
+		// Фигура видна, если штрих или заливку даёт она сама или любая из её групп: на вебе stroke и fill наследуются
+		// по CSS, у Apple классы групп складываются с классами фигуры. Подписи и пустые группы правило не касается.
+		wrap(`<g class="line"><line x1="0" y1="0" x2="1" y2="1" class="thin dashed"/></g>`),
+		wrap(`<g class="area"><g transform="translate(1)"><rect x="0" y="0" width="1" height="1"/></g></g>`),
+		wrap(`<g class="accent dashed"><line x1="0" y1="0" x2="1" y2="1"/><path d="M 0 0 L 1 1"/></g><g class="thin"/>`),
+		wrap(`<polygon points="0,0 1,0 1,1" class="bold muted"/><ellipse cx="5" cy="5" rx="3" ry="2" class="area-accent"/>`),
+		wrap(`<g class="thin"><text x="1" y="1">A</text></g><text x="1" y="2" class="dashed">B<tspan>C</tspan></text>`),
 	} {
 		if err := ValidateSVG(svg); err != nil {
 			t.Errorf("%s: %v", svg, err)
@@ -87,7 +94,17 @@ func TestValidateSVGRejects(t *testing.T) {
 		{"bad baseline", wrap(`<text x="1" y="1" dominant-baseline="bottom">x</text>`), "must be one of"},
 		{"shape inside text", wrap(`<text x="1" y="1"><line x1="0" y1="0" x2="1" y2="1"/></text>`), "<line> is not allowed inside <text>"},
 		{"tspan outside text", wrap(`<tspan>x</tspan>`), "<tspan> is not allowed inside <svg>"},
-		{"child of a shape", wrap(`<rect x="0" y="0" width="1" height="1"><title>x</title></rect>`), "element <title> is not allowed"},
+		{"child of a shape", wrap(`<rect x="0" y="0" width="1" height="1" class="area"><title>x</title></rect>`), "element <title> is not allowed"},
+		// Фигура без штриха и заливки — ни своей, ни от групп — на вебе не рисуется (у корня fill и stroke none):
+		// правило SVG_VISIBLE из check_theory.py.
+		{"line without a class", wrap(`<line x1="0" y1="0" x2="1" y2="1"/>`), `<line class=""> draws nothing`},
+		{"thin line", wrap(`<line x1="0" y1="0" x2="1" y2="1" class="thin"/>`), `<line class="thin"> draws nothing`},
+		{"dashed bold path", wrap(`<path d="M 0 0 L 1 1" class="dashed bold"/>`), `<path class="dashed bold"> draws nothing`},
+		{"label class on a shape", wrap(`<rect x="0" y="0" width="1" height="1" class="label"/>`), `<rect class="label"> draws nothing`},
+		{"thin group", wrap(`<g class="thin"><polyline points="0,0 1,1" class="dashed"/></g>`), `<polyline class="dashed"> draws nothing`},
+		{"nested groups without paint", wrap(`<g class="bold"><g class="dashed"><circle cx="1" cy="1" r="1"/></g></g>`), `<circle class=""> draws nothing`},
+		{"paint of a sibling group", wrap(`<g class="line"/><g><ellipse cx="1" cy="1" rx="1" ry="1"/></g>`), `<ellipse class=""> draws nothing`},
+		{"polygon after a painted group closes", wrap(`<g class="area"><rect x="0" y="0" width="1" height="1"/></g><polygon points="0,0 1,0 1,1"/>`), `<polygon class=""> draws nothing`},
 		{"text outside text", wrap(`loose words`), "text outside <text> and <tspan>"},
 		{"formula in a label", wrap(`<text x="1" y="1">\(x^2\)</text>`), "formulas are not drawn in diagram labels"},
 		{"character reference", wrap(`<text x="1" y="1">&#x202E;x</text>`), "character references are not allowed"},

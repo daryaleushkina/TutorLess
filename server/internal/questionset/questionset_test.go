@@ -679,6 +679,87 @@ func TestConcurrentImports(t *testing.T) {
 	}
 }
 
+// theoryWithCheck — строка статьи теории темы topic с одной мини-проверкой id: в обход импорта теории, как её
+// оставил бы импорт теории до пакета с таким заданием.
+func theoryWithCheck(topic, id, status string) (string, []any) {
+	return `INSERT INTO theory_articles (topic_id, content, minutes, status) VALUES ($1, jsonb_build_object('sections',
+		jsonb_build_array(jsonb_build_object('blocks', jsonb_build_array(jsonb_build_object('kind', 'check',
+		'question', jsonb_build_object('id', $2::text)))))), 2, $3)`, []any{topic, id, status}
+}
+
+// id задания не совпадает с id мини-проверки теории (обзор 07.12.2026): по id клиент держит ответ на проверку, а
+// жалоба идёт по id задания. Импорт теории сверяет проверки с заданиями (theory.checkIDs), импорт пакета — задания с
+// проверками статей любого статуса; совпадение — отказ всего пакета.
+func TestApplyRejectsTheoryCheckIDs(t *testing.T) {
+	t.Parallel()
+	it := newImport(t)
+	it.apply(parsed(t), "approved", 4)
+	s := parsed(t)
+	const check = "a1000000-0000-4000-8000-000000000030"
+	query, args := theoryWithCheck(s.Topics[0].ID, check, "retired")
+	it.exec(query, args...)
+	withCheck := parsed(t)
+	added := withCheck.Questions[3]
+	added.ID = uuid.MustParse(check)
+	withCheck.Questions = append(withCheck.Questions, added)
+	for _, status := range []string{"draft", "approved"} {
+		it.refused(withCheck, status, "question "+check+" has the id of a check in the theory of "+s.Topics[0].ID)
+	}
+	// Без совпадений пакет проходит как обычно.
+	it.apply(parsed(t), "approved", 0)
+}
+
+// Импорт теории и импорт пакета сверяют id друг с другом под одной блокировкой импорта теории: иначе статья с
+// проверкой X и пакет с заданием X, идущие одновременно, не увидели бы друг друга и оба записались бы. Здесь статья
+// с проверкой X ещё не закоммичена; пакет с заданием X ждёт её и после коммита отказывает.
+func TestApplyWaitsForTheoryImport(t *testing.T) {
+	t.Parallel()
+	it := newImport(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	it.apply(parsed(t), "approved", 4)
+	s := parsed(t)
+	const check = "a1000000-0000-4000-8000-000000000031"
+
+	theory, err := it.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		// После Commit откат — пустая операция; нужен, только если тест упал раньше.
+		_ = theory.Rollback(context.WithoutCancel(ctx))
+	}()
+	if err := db.New(theory).LockTheoryImport(ctx); err != nil {
+		t.Fatal(err)
+	}
+	query, args := theoryWithCheck(s.Topics[0].ID, check, "approved")
+	if _, err := theory.Exec(ctx, query, args...); err != nil {
+		t.Fatal(err)
+	}
+
+	withCheck := parsed(t)
+	added := withCheck.Questions[3]
+	added.ID = uuid.MustParse(check)
+	withCheck.Questions = append(withCheck.Questions, added)
+	before := snapshot(t, it.pool)
+	done := make(chan error, 1)
+	go func() {
+		_, err := Apply(ctx, it.pool, withCheck, "approved")
+		done <- err
+	}()
+	it.waitForWaiters(ctx, "advisory", 1, map[string]chan error{"import": done})
+	if err := theory.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	err = <-done
+	if err == nil || !strings.Contains(err.Error(), "question "+check+" has the id of a check in the theory of "+s.Topics[0].ID) {
+		t.Fatalf("import after the theory committed: %v", err)
+	}
+	if snapshot(t, it.pool) != before {
+		t.Fatal("refused import changed the database")
+	}
+}
+
 func TestRetireByID(t *testing.T) {
 	t.Parallel()
 	it := newImport(t)

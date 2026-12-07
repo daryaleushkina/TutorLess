@@ -256,6 +256,27 @@ func TestTheoryLinks(t *testing.T) {
 	if q := question(t, items(t, approved.body)[0]); approved.status != http.StatusOK || q["hasTheory"] != true || q["theoryMinutes"] != 2.0 {
 		t.Fatalf("approved theory link: %d %s", approved.status, approved.raw)
 	}
+
+	// Минуты — столбцом theory_articles.minutes (обзор 07.12.2026): тренировка не распаковывает статью, и испорченный
+	// ручным SQL content (импорт такой не пишет) роняет только страницу статьи, а не тренировки её темы.
+	e.exec(t, `UPDATE theory_articles SET content = jsonb_set(content, '{minutes}', '2.5') WHERE topic_id = 'geometry'`)
+	broken := e.do(t, call{method: "GET", path: "/api/trainings/" + quantID, bearer: token})
+	if broken.status != http.StatusOK {
+		t.Fatalf("training with a broken article: %d %s", broken.status, broken.raw)
+	}
+	if q := question(t, items(t, broken.body)[0]); q["hasTheory"] != true || q["theoryMinutes"] != 2.0 {
+		t.Fatalf("theory link with a broken article: %v", q)
+	}
+	// Страница статьи и ссылки на неё берут минуты из одного места.
+	e.exec(t, `UPDATE theory_articles SET content = jsonb_set(content, '{minutes}', '2'), minutes = 5 WHERE topic_id = 'geometry'`)
+	page := e.do(t, call{method: "GET", path: "/api/theory/geometry", bearer: token, header: allTypes})
+	link := e.do(t, call{method: "GET", path: "/api/trainings/" + quantID, bearer: token})
+	if page.status != http.StatusOK || link.status != http.StatusOK {
+		t.Fatalf("page %d %s, training %d %s", page.status, page.raw, link.status, link.raw)
+	}
+	if q := question(t, items(t, link.body)[0]); page.body["minutes"] != 5.0 || q["theoryMinutes"] != 5.0 {
+		t.Fatalf("minutes of the page %d %v and of the link %v", page.status, page.body["minutes"], q["theoryMinutes"])
+	}
 }
 
 // Мини-проверка Reading в теме Verbal — multiple_choice без passage: короткий отрывок прямо в prompt (FORMAT.md).

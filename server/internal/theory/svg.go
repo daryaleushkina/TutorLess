@@ -39,6 +39,23 @@ var svgClasses = map[string]bool{
 	"point": true, "label": true, "label-small": true, "label-accent": true, "muted": true,
 }
 
+// svgShapes — фигуры: каждой нужен штрих или заливка (svgPaint). Подписи text и tspan цвет берут из темы сами.
+var svgShapes = map[string]bool{
+	"line": true, "polyline": true, "polygon": true, "path": true, "circle": true, "ellipse": true, "rect": true,
+}
+
+// svgPaint — классы, которые делают фигуру видимой (правило SVG_VISIBLE в check_theory.py): штрих дают line, accent
+// и muted, заливку — area, area-accent и point; thin, dashed и bold только меняют линию. На вебе у корня схемы
+// fill и stroke none (Theory.module.css), так что фигура с одними thin или dashed не рисуется вовсе.
+var svgPaint = map[string]bool{"line": true, "accent": true, "muted": true, "area": true, "area-accent": true, "point": true}
+
+// svgFrame — открытый элемент схемы: его имя и есть ли штрих или заливка у него самого или у его групп. Классы
+// группы действуют на фигуры внутри: на вебе stroke и fill наследуются по CSS, у Apple классы складываются.
+type svgFrame struct {
+	name    string
+	painted bool
+}
+
 // svgAttr — проверка значения атрибута; nil — атрибут не из белого списка.
 var svgAttr = map[string]func(string) error{
 	"x": anyNumber, "y": anyNumber, "x1": anyNumber, "y1": anyNumber, "x2": anyNumber, "y2": anyNumber,
@@ -52,8 +69,8 @@ var svgAttr = map[string]func(string) error{
 
 // ValidateSVG проверяет схему по белому списку: корень <svg viewBox="0 0 W H"> (W, H ≤ 640) без width и height,
 // разрешённые элементы, атрибуты, классы и значения (грамматика значений — svgvalues.go), transform — только translate
-// и rotate. Из сущностей — только пять встроенных в XML (&lt; &gt; &amp; &quot; &apos;): числовые ссылки прятали бы
-// невидимые символы; CDATA нет.
+// и rotate; у каждой фигуры — штрих или заливка от своего класса или класса группы (svgPaint). Из сущностей — только
+// пять встроенных в XML (&lt; &gt; &amp; &quot; &apos;): числовые ссылки прятали бы невидимые символы; CDATA нет.
 func ValidateSVG(svg string) error {
 	if strings.TrimSpace(svg) == "" || utf8.RuneCountInString(svg) > MaxSVG {
 		return fmt.Errorf("svg must be 1..%d characters", MaxSVG)
@@ -68,7 +85,7 @@ func ValidateSVG(svg string) error {
 	}
 	dec := xml.NewDecoder(strings.NewReader(svg))
 	dec.Strict = true
-	var stack []string
+	var stack []svgFrame
 	root := false
 	for {
 		tok, err := dec.Token()
@@ -86,12 +103,16 @@ func ValidateSVG(svg string) error {
 			if err := svgElement(t, stack); err != nil {
 				return err
 			}
+			painted, err := svgPainted(t, stack)
+			if err != nil {
+				return err
+			}
 			root = true
-			stack = append(stack, t.Name.Local)
+			stack = append(stack, svgFrame{name: t.Name.Local, painted: painted})
 		case xml.EndElement:
 			stack = stack[:len(stack)-1]
 		case xml.CharData:
-			if len(stack) == 0 || (stack[len(stack)-1] != "text" && stack[len(stack)-1] != "tspan") {
+			if len(stack) == 0 || (stack[len(stack)-1].name != "text" && stack[len(stack)-1].name != "tspan") {
 				if strings.TrimSpace(string(t)) != "" {
 					return errors.New("svg: text outside <text> and <tspan>")
 				}
@@ -115,7 +136,7 @@ func ValidateSVG(svg string) error {
 	return nil
 }
 
-func svgElement(t xml.StartElement, stack []string) error {
+func svgElement(t xml.StartElement, stack []svgFrame) error {
 	name := t.Name.Local
 	// Пространство имён — только SVG (xmlns на корне) или никакого: префиксы (xlink:, svg:) не разрешены.
 	if t.Name.Space != "" && t.Name.Space != svgNamespace {
@@ -133,7 +154,7 @@ func svgElement(t xml.StartElement, stack []string) error {
 		}
 		return svgRoot(t)
 	}
-	parent := stack[len(stack)-1]
+	parent := stack[len(stack)-1].name
 	if !slices.Contains(svgChildren[parent], name) {
 		return fmt.Errorf("svg: <%s> is not allowed inside <%s>", name, parent)
 	}
@@ -157,6 +178,27 @@ func svgElement(t xml.StartElement, stack []string) error {
 		}
 	}
 	return nil
+}
+
+// svgPainted — есть ли штрих или заливка у элемента: свой класс из svgPaint или такой же у одной из его групп.
+// Фигура без них — отказ: клиенты рисуют её по-разному (Android — линией по умолчанию), а на вебе её нет вовсе.
+// Атрибуты элемента уже проверил svgElement, у корня класса не бывает.
+func svgPainted(t xml.StartElement, stack []svgFrame) (bool, error) {
+	painted := len(stack) > 0 && stack[len(stack)-1].painted
+	var class string
+	for _, a := range t.Attr {
+		if a.Name.Space == "" && a.Name.Local == "class" {
+			class = a.Value
+		}
+	}
+	for c := range strings.FieldsSeq(class) {
+		painted = painted || svgPaint[c]
+	}
+	if svgShapes[t.Name.Local] && !painted {
+		return false, fmt.Errorf("svg: <%s class=%q> draws nothing: it needs a stroke (line, accent, muted) or a fill "+
+			"(area, area-accent, point) of its own or from a group; thin, dashed and bold only change the line", t.Name.Local, class)
+	}
+	return painted, nil
 }
 
 // svgRoot — у корня только viewBox «0 0 W H» и необязательный xmlns SVG: размер на экране задаёт клиент.

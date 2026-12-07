@@ -202,6 +202,11 @@ func validateSection(topic string, s Section, checks map[uuid.UUID]string) error
 		if err := validateBlock(b, checks); err != nil {
 			return fmt.Errorf("block %d (%s): %w", i+1, b.Kind, err)
 		}
+		// Мини-проверки закрывают раздел (FORMAT.md, «Раздел»; TheorySection.blocks в договоре): клиенты рисуют
+		// блоки по порядку, и проверка посреди раздела спрашивала бы о том, что ещё не объяснено.
+		if count[KindCheck] > 0 && b.Kind != KindCheck {
+			return fmt.Errorf("block %d (%s): checks go at the end of a section", i+1, b.Kind)
+		}
 		if b.Kind == KindCheck {
 			checks[b.Question.ID] = topic
 		}

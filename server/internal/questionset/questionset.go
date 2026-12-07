@@ -204,6 +204,7 @@ type Result struct {
 //   - В обоих режимах задание из тренировок и материалы под ним не меняются никогда: ответы проверены по
 //     прежнему ключу. Исправление — новым заданием с новым id, старое снимается (RetireByID).
 //   - Статус только повышается из draft в approved: approved и retired остаются. Тема не меняет раздел и экзамен.
+//   - Задание с id мини-проверки статьи теории (любого статуса) — отказ всего пакета (theoryChecks).
 //
 // Импорт держит исключительную блокировку содержимого всю транзакцию, и старт тренировки ждёт его не дольше
 // своего срока (service.dbTimeout, 5 с). Замер 07.12.2026 на локальном Postgres: пакет из 500 заданий целиком,
@@ -222,6 +223,15 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, s Set, status string) (Resul
 		// До проверок: иначе тренировка, начатая между проверкой и записью, получила бы изменённый ключ.
 		if err := im.q.LockQuestionContent(ctx, contentLockKey); err != nil {
 			return fmt.Errorf("lock question content: %w", err)
+		}
+		// И блокировка импорта теории: под ней импорт теории сверяет id мини-проверок с заданиями, а здесь — задания с
+		// мини-проверками; без неё одновременные статья с проверкой X и пакет с заданием X не увидели бы друг друга.
+		// Порядок всегда «содержимое заданий, затем теория»: импорт теории блокировку содержимого не берёт.
+		if err := im.q.LockTheoryImport(ctx); err != nil {
+			return fmt.Errorf("lock theory import: %w", err)
+		}
+		if err := theoryChecks(ctx, im.q, s); err != nil {
+			return err
 		}
 		for _, item := range s.Questions {
 			im.pack[item.ID] = true
@@ -261,6 +271,24 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, s Set, status string) (Resul
 		return Result{}, fmt.Errorf("import question set: %w", err)
 	}
 	return res, nil
+}
+
+// theoryChecks — id задания не совпадает с id мини-проверки статьи теории любого статуса (обзор 07.12.2026): по id
+// клиент держит ответ на проверку, а жалоба идёт по id задания, и общий id смешал бы их. Обратную сторону — проверку
+// с id задания — отклоняет импорт теории (theory.checkIDs).
+func theoryChecks(ctx context.Context, q *db.Queries, s Set) error {
+	ids := make([]string, 0, len(s.Questions))
+	for _, item := range s.Questions {
+		ids = append(ids, item.ID.String())
+	}
+	rows, err := q.TheoryChecksWithIDs(ctx, ids)
+	if err != nil {
+		return fmt.Errorf("read theory checks with question ids: %w", err)
+	}
+	if len(rows) > 0 {
+		return fmt.Errorf("question %s has the id of a check in the theory of %s: give the question its own id", rows[0].CheckID, rows[0].TopicID)
+	}
+	return nil
 }
 
 // importer — одна транзакция Apply: какой статус у импорта, какие задания есть в пакете и какие темы черновой
