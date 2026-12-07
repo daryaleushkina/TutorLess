@@ -358,7 +358,8 @@ func (b *builder) phrase(w Card) (Step, bool) {
 			continue
 		}
 		tokens := PhraseTokens(s.ExampleTranslation)
-		if len(tokens) < phraseMin || len(tokens) > phraseMax {
+		// Ответ — плашки через пробел; длиннее MaxAnswerRunes его не отправить (WordAnswer.value, Check).
+		if len(tokens) < phraseMin || len(tokens) > phraseMax || utf8.RuneCountInString(strings.Join(tokens, " ")) > MaxAnswerRunes {
 			continue
 		}
 		seen := make([]string, 0, len(tokens)+extraTiles)

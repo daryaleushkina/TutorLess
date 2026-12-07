@@ -410,3 +410,27 @@ func TestBuildSkipsOptionsLongerThanAnAnswer(t *testing.T) {
 		}
 	}
 }
+
+// Внешнее ревью 07.12.2026, круг 3: фраза из 2–12 плашек, но длиннее ответа, не выдаётся.
+func TestPhraseLongerThanAnAnswerIsSkipped(t *testing.T) {
+	t.Parallel()
+	w := card(1, "noun")
+	w.Senses[0].ExampleTranslation = strings.Repeat("д", 300) + " " + strings.Repeat("ж", 300)
+	// Слово третье в занятии: круг «перевести» начинается с фразы.
+	familiar := append(cards(30, 2, "noun"), w)
+	for seed := range uint64(10) {
+		_, steps := Build(nil, familiar, cards(10, 6, "noun"), rand.New(rand.NewPCG(seed, 11)))
+		for _, s := range steps {
+			if s.Kind == AssemblePhrase && s.WordID == w.ID {
+				t.Fatalf("seed %d: phrase step with an over-long answer: %d tiles", seed, len(s.Tiles))
+			}
+		}
+		// Короткий пример у того же места даёт фразу: тест смотрит туда, куда нужно.
+		short := familiar[2]
+		short.Senses = []Sense{{Definition: "d", Translation: "т", Example: "A zorb.", ExampleTranslation: "Это зорб тут"}}
+		_, steps = Build(nil, append(slices.Clone(familiar[:2]), short), cards(10, 6, "noun"), rand.New(rand.NewPCG(seed, 11)))
+		if !slices.ContainsFunc(steps, func(s Step) bool { return s.Kind == AssemblePhrase && s.WordID == w.ID }) {
+			t.Fatalf("seed %d: the control word got no phrase step", seed)
+		}
+	}
+}
