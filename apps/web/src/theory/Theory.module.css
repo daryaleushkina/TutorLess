@@ -86,7 +86,8 @@
 .diagramSvg text { fill: var(--color-text); font-family: var(--font-family-text); font-size: var(--diagram-label); font-weight: var(--font-weight-medium); }
 /* Порядок важен: сначала линия и её цвет, затем толщина и штрих — «accent thin» тоньше, чем просто «accent». */
 .dLine { stroke: var(--color-text-2); stroke-width: var(--diagram-stroke); }
-.dMuted { stroke: var(--color-line-strong); }
+/* Вспомогательная линия — всё же графика со смыслом: text-3 держит 3 : 1 (WCAG 1.4.11), как muted у Android и Apple. */
+.dMuted { stroke: var(--color-text-3); }
 .dAccent { stroke: var(--theory-color); stroke-width: var(--diagram-stroke-accent); }
 .dThin { stroke-width: var(--diagram-stroke-thin); }
 .dBold { stroke-width: var(--diagram-stroke-bold); }

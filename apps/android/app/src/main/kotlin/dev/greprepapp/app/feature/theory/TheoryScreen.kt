@@ -551,7 +551,16 @@ private fun Example(
             marks = true,
             tag = "theory.example.prompt",
         )
-        Paragraph(solution, english)
+        // Решение отделено линией и тише условия (text2), как на вебе и Apple: иначе разбор читается продолжением задачи,
+        // и ответ виден раньше, чем ученик подумал.
+        HorizontalDivider(thickness = GpSize.hairline, color = colors.line)
+        MathAwareText(
+            text = solution,
+            style = bodyStyle(Gp.type.explainBody, english),
+            color = colors.text2,
+            english = english,
+            marks = true,
+        )
     }
 }
 
