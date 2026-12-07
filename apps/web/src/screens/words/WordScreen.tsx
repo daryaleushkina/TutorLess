@@ -66,9 +66,11 @@ function LearnAction({ word, exam }: { word: Word; exam: Exam }) {
   const { shell } = useShell();
   const client = useQueryClient();
   const owner = useAccount().id;
-  const [state, setState] = useState<'idle' | 'busy' | 'added' | 'failed' | 'offline'>('idle');
+  const [state, setState] = useState<'idle' | 'busy' | 'added' | 'failed' | 'offline' | 'noCard'>('idle');
   if (state === 'added') return <div className={styles.wordsLearn}><p role="status">{t.learn.learnAdded}</p></div>;
-  if (word.inStudy) return null;
+  // Без значений слово в занятие не попадёт (сервер ответит 409 no_words): кнопку не показываем вовсе.
+  if (word.inStudy || !word.senses.length) return null;
+  if (state === 'noCard') return <div className={styles.wordsLearn}><p role="status">{t.learn.learnNoCard}</p></div>;
   const learn = async () => {
     setState('busy');
     try {
@@ -78,7 +80,7 @@ function LearnAction({ word, exam }: { word: Word; exam: Exam }) {
       await client.invalidateQueries({ queryKey: ['word', owner, exam, word.id] });
     } catch (error) {
       onUnauthorized(client, error, shell === 'telegram');
-      setState(isApiError(error) && error.kind === 'network' ? 'offline' : 'failed');
+      setState(isApiError(error) && error.kind === 'network' ? 'offline' : isApiError(error) && error.code === 'no_words' ? 'noCard' : 'failed');
     }
   };
   const note = state === 'offline' ? t.learn.learnOffline : state === 'failed' ? t.learn.learnFailed : undefined;

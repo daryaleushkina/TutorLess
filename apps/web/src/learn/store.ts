@@ -96,14 +96,17 @@ export class WordSessionStore {
   }
 
   /**
-   * Уборка: три законченных и отправленных занятия и одно незаконченное — с которым работали последним. Неотправленное
-   * не удаляется никогда; решение перепроверяется в транзакции записи.
+   * Уборка: три законченных и отправленных занятия и по одному незаконченному на экзамен — с которым работали последним
+   * (у каждого экзамена своё «Продолжить»). Неотправленное, в том числе «Уже знаю» в окне отмены, не удаляется никогда;
+   * решение перепроверяется в транзакции записи.
    */
   async prune(owner: TrainingOwner): Promise<void> {
     const all = await this.list(owner);
-    const sent = (s: StoredWordSession) => !s.unsent.length && !s.unsentKnown.length && (!s.finish || s.finishSent);
-    const finished = all.filter((s) => s.finish).sort((a, b) => b.touchedAtMillis - a.touchedAtMillis).slice(KEEP_FINISHED);
-    const abandoned = all.filter((s) => !s.finish).sort((a, b) => b.touchedAtMillis - a.touchedAtMillis).slice(1);
+    const sent = (s: StoredWordSession) => !s.unsent.length && !s.unsentKnown.length && !s.heldKnown.length && (!s.finish || s.finishSent);
+    const latest = (a: StoredWordSession, b: StoredWordSession) => b.touchedAtMillis - a.touchedAtMillis;
+    const finished = all.filter((s) => s.finish).sort(latest).slice(KEEP_FINISHED);
+    const unfinished = all.filter((s) => !s.finish).sort(latest);
+    const abandoned = unfinished.filter((s) => unfinished.find((other) => other.session.exam === s.session.exam) !== s);
     const candidates = [...finished, ...abandoned].filter(sent);
     if (!candidates.length) return;
     const removed = await this.base.write(owner, async (tx) => {

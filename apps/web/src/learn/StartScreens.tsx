@@ -8,7 +8,7 @@ import { useBackButton } from '../telegram/hooks';
 import { TrainingActions } from '../training/Action';
 import { useActiveExam } from '../training/exam';
 import { SessionFooter } from '../training/SessionFooter';
-import { useWordsToday } from './hooks';
+import { useActiveWordSession, useWordsToday } from './hooks';
 import { howSeen, markHowSeen } from './howSeen';
 import { BuildIcon, MeetIcon, RecognizeIcon, TranslateIcon, WriteIcon } from './icons';
 import { SESSION_FAMILIAR, SESSION_NEW } from './plan';
@@ -17,10 +17,20 @@ import styles from './Learn.module.css';
 
 /** Сколько слов будет в занятии: до пяти знакомых со сроком и до пяти новых — как собирает сервер. */
 function useComposition() {
-  const today = useWordsToday(useActiveExam());
+  const exam = useActiveExam();
+  const today = useWordsToday(exam);
+  const due = today.data?.due ?? 0;
   const fresh = Math.min(today.data?.newAvailable ?? 0, SESSION_NEW);
-  const familiar = Math.min(today.data?.due ?? 0, SESSION_FAMILIAR);
-  return { today, fresh, familiar, total: fresh + familiar };
+  const familiar = Math.min(due, SESSION_FAMILIAR);
+  // Незаконченное занятие этого экзамена на устройстве: старт и карта продолжают его, а не начинают ещё одно.
+  const active = useActiveWordSession(exam);
+  return { today, due, fresh, familiar, total: fresh + familiar, active };
+}
+
+/** «Продолжить» незаконченное занятие — как на вкладке «Слова» (W1). */
+function useContinue(active: ReturnType<typeof useComposition>['active']) {
+  const navigate = useNavigate();
+  return active ? () => void navigate({ to: '/learn/session/$sessionId', params: { sessionId: active.session.id }, replace: true }) : undefined;
 }
 
 function StartFrame({ back, backLabel, footer, children }: { back: '/words' | '/learn'; backLabel: string; footer: ReactNode; children: ReactNode }) {
@@ -44,15 +54,16 @@ export function LearnStartScreen() {
   const { t } = useI18n();
   const navigate = useNavigate();
   const exam = useActiveExam();
-  const { today, fresh, familiar, total } = useComposition();
+  const { today, due, fresh, familiar, total, active } = useComposition();
   const start = useStartWordSession(exam);
-  const empty = today.isSuccess && total === 0;
+  const resume = useContinue(active);
+  const empty = !resume && today.isSuccess && total === 0;
   // Отказ счётчиков сказан в самом блоке состава; у кнопки — только то, что мешает начать.
-  const note = empty ? t.learn.noWords : start.note;
+  const note = resume ? undefined : empty ? t.learn.noWords : start.note;
   const begin = () => { if (howSeen()) void start.start(); else void navigate({ to: '/learn/how' }); };
   return <StartFrame back="/words" backLabel={t.learn.back} footer={<>
     {note && <p role="status" className={styles.footerNote}>{note}</p>}
-    <TrainingActions primary={{ text: t.learn.start, disabled: start.disabled || empty, busy: start.busy, onClick: begin }} />
+    <TrainingActions primary={resume ? { text: t.learn.continue, disabled: false, onClick: resume } : { text: t.learn.start, disabled: start.disabled || empty, busy: start.busy, onClick: begin }} />
   </>}>
     <div className={styles.prompt}>
       <h1 className={styles.title}>{t.learn.title}</h1>
@@ -61,7 +72,7 @@ export function LearnStartScreen() {
     <section className={styles.count} aria-live="polite" aria-busy={today.isPending}>
       {today.isSuccess ? <>
         <p className={styles.countNumber}><b>{total}</b><span>{t.learn.wordsUnit(total)}</span></p>
-        {total > 0 && <p className={styles.note}>{t.learn.composition(fresh, familiar)}</p>}
+        {total > 0 && <p className={styles.note}>{t.learn.composition(fresh, familiar, due)}</p>}
       </> : <p className={styles.note}>{today.isError ? t.learn.todayFailed : t.learn.todayLoading}</p>}
     </section>
     <Link to="/learn/how" className={styles.row}><span>{t.learn.how}</span><ChevronRightIcon /></Link>
@@ -72,14 +83,15 @@ export function LearnStartScreen() {
 export function LearnHowScreen() {
   const { t } = useI18n();
   const exam = useActiveExam();
-  const { today, total } = useComposition();
+  const { today, total, active } = useComposition();
   const start = useStartWordSession(exam);
+  const resume = useContinue(active);
   useEffect(markHowSeen, []);
   const icons = [MeetIcon, RecognizeIcon, BuildIcon, WriteIcon, TranslateIcon];
-  const empty = today.isSuccess && total === 0;
+  const empty = !resume && today.isSuccess && total === 0;
   return <StartFrame back="/learn" backLabel={t.back} footer={<>
-    {(empty || start.note) && <p role="status" className={styles.footerNote}>{empty ? t.learn.noWords : start.note}</p>}
-    <TrainingActions primary={{ text: total > 0 ? t.learn.startWith(`${total}\u00a0${t.learn.wordsUnit(total)}`) : t.learn.start,
+    {!resume && (empty || start.note) && <p role="status" className={styles.footerNote}>{empty ? t.learn.noWords : start.note}</p>}
+    <TrainingActions primary={resume ? { text: t.learn.continue, disabled: false, onClick: resume } : { text: total > 0 ? t.learn.startWith(`${total}\u00a0${t.learn.wordsUnit(total)}`) : t.learn.start,
       disabled: start.disabled || empty, busy: start.busy, onClick: () => void start.start() }} />
   </>}>
     <div className={styles.prompt}>

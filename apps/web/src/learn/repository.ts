@@ -12,10 +12,18 @@ const PERMANENT = new Set([400, 404, 409, 410, 422]);
 export const WORDS_SYNC_LOCK = 'greprep-words-sync';
 /** Пределы пачки по договору (WordAnswerBatch): 100 попыток и 10 отметок. */
 const BATCH_ANSWERS = 100;
+/** Окно отмены «Уже знаю» — плашка «Слово убрано · Вернуть» (решение Даши 07.12.2026: пять секунд). */
+export const KNOWN_UNDO_MS = 5000;
+/** Занятие сервера больше не принимает ответов (закончено) или его нет — отправлять эту очередь поштучно бессмысленно. */
+const SESSION_GONE = new Set([404, 409]);
 
 /** Занятия нет на устройстве, а взять его с сервера не дала сеть. */
 export class WordSessionOfflineError extends Error {
   constructor() { super('word session is not on this device and the network is unavailable'); this.name = 'WordSessionOfflineError'; }
+}
+/** Пока шёл старт, сменился человек (выход, 401, другой аккаунт): это не сбой хранилища и не ошибка сервера. */
+export class WordSessionOwnerChangedError extends Error {
+  constructor() { super('word session owner changed during start'); this.name = 'WordSessionOwnerChangedError'; }
 }
 
 export interface WordApi {
@@ -31,7 +39,7 @@ const WORD_API: WordApi = {
   finish: (id, body, options) => finishWordSession(id, body, { ...options, keepalive: true }),
 };
 
-type Outcome = 'done' | 'later' | 'stop' | 'split';
+type Outcome = 'done' | 'later' | 'stop' | 'split' | 'gone';
 
 /**
  * Занятия «Учить слова» на устройстве и их очередь — по образцу тренировок: занятие с ключами целиком в IndexedDB,
@@ -56,22 +64,30 @@ export class WordRepository {
     return this.training.activeOwner() === owner && this.training.ownerGeneration() === generation;
   }
 
+  /**
+   * Новое занятие. Сначала уходит очередь прошлых — ответы, отметки «Уже знаю» (окно отмены закрывается: человек пошёл
+   * дальше) и конец: иначе сервер ещё не знает, что новые слова уже выучены или убраны, и выдаст их снова.
+   */
   async start(exam: Exam): Promise<string> {
     await this.training.whenReady();
     const owner = this.training.activeOwner();
     const generation = this.training.ownerGeneration();
     if (!owner) throw new Error('word session start without session');
+    try { await this.releaseKnown(); await this.sync(); }
+    catch (error) { this.training.wordStorageFailed(error); throw error; }
     let saving = false;
     try {
       const session = await this.api.start({ exam });
-      if (!this.isCurrent(owner, generation)) throw new Error('word session owner changed during start');
+      if (!this.isCurrent(owner, generation)) throw new WordSessionOwnerChangedError();
       saving = true;
       const now = this.now();
-      if (!await this.store.put(owner, storedWordSession(session, now, now))) throw new Error('word session owner changed during start');
+      if (!await this.store.put(owner, storedWordSession(session, now, now))) throw new WordSessionOwnerChangedError();
       await this.store.prune(owner);
       return session.id;
     } catch (error) {
-      if (generation === this.training.ownerGeneration()) { if (saving) this.training.wordStorageFailed(error); else this.training.apiFailed(error, 'words API'); }
+      if (!(error instanceof WordSessionOwnerChangedError) && generation === this.training.ownerGeneration()) {
+        if (saving) this.training.wordStorageFailed(error); else this.training.apiFailed(error, 'words API');
+      }
       throw error;
     }
   }
@@ -138,7 +154,12 @@ export class WordRepository {
     try {
       await this.store.update(fetched.owner, id, (local) => {
         if (local.finish) return local;
-        if (server.finish) return { ...server, startedAtMillis: local.startedAtMillis };
+        if (server.finish) {
+          // Закончено на другом устройстве: ответов сервер уже не примет, а свои отметки «Уже знаю» — примет (решение
+          // человека о слове), поэтому они переходят в копию сервера и уходят очередью.
+          const marks = [...local.unsentKnown, ...local.heldKnown].filter((wordId) => server.known[wordId] === undefined);
+          return { ...server, startedAtMillis: local.startedAtMillis, known: { ...server.known, ...Object.fromEntries(marks.map((wordId) => [wordId, local.known[wordId]!])) }, unsentKnown: marks };
+        }
         const attempts = { ...server.attempts, ...local.attempts };
         const known = { ...server.known, ...local.known };
         const seen = [...new Set([...local.seen, ...server.seen])].sort((a, b) => a - b);
@@ -180,11 +201,36 @@ export class WordRepository {
     this.requestSync();
   }
 
-  /** «Уже знаю» на знакомстве (решение Даши 07.12.2026): шаги слова исчезают, отметка — в ту же очередь, что ответы. */
+  /**
+   * «Уже знаю» на знакомстве (решение Даши 07.12.2026): шаги слова исчезают сразу, а отметка пять секунд ждёт — её можно
+   * вернуть (undoKnown). Потом она встаёт в ту же очередь, что ответы: это делает отправка по часам (окно прошло), уход
+   * из занятия и старт нового (releaseKnown). Таймер здесь лишь будит отправку; закрытая страница отправит при следующем
+   * открытии — время отметки хранится в записи.
+   */
   async markKnown(id: string, wordId: string): Promise<void> {
     const now = this.now();
     await this.edit(id, (s) => s.finish || s.known[wordId] !== undefined || !s.session.words.some((w) => w.id === wordId && w.isNew) ? s
-      : finishIfComplete({ ...s, known: { ...s.known, [wordId]: new Date(now).toISOString() }, unsentKnown: [...s.unsentKnown, wordId], showing: undefined, touchedAtMillis: now }, now));
+      : finishIfComplete({ ...s, known: { ...s.known, [wordId]: new Date(now).toISOString() }, heldKnown: [...s.heldKnown, wordId], showing: undefined, touchedAtMillis: now }, now));
+    setTimeout(this.requestSync, KNOWN_UNDO_MS);
+  }
+
+  /** «Вернуть» на плашке: слово и его шаги на месте, экран — снова на знакомстве; конец, если уже стоял, снимается. */
+  async undoKnown(id: string, wordId: string): Promise<void> {
+    await this.edit(id, (s) => {
+      if (!s.heldKnown.includes(wordId) || s.finishSent) return s;
+      const { [wordId]: _removed, ...known } = s.known;
+      const { finish: _finish, ...rest } = s;
+      return { ...rest, known, heldKnown: s.heldKnown.filter((held) => held !== wordId), showing: undefined, touchedAtMillis: this.now() };
+    });
+  }
+
+  /** Окно отмены закрыто досрочно (человек ушёл из занятия или начинает новое): отметки встают в очередь сейчас. */
+  async releaseKnown(id?: string): Promise<void> {
+    const owner = this.training.reportOwner();
+    if (!owner) return;
+    for (const record of await this.store.list(owner)) {
+      if (record.heldKnown.length && (id === undefined || record.session.id === id)) await this.store.update(owner, record.session.id, release(() => true));
+    }
     this.requestSync();
   }
 
@@ -222,15 +268,22 @@ export class WordRepository {
     const generation = this.training.ownerGeneration();
     if (!owner) return;
     const all = (await this.store.list(owner)).sort((a, b) => a.startedAtMillis - b.startedAtMillis);
-    for (const record of all) {
-      const id = record.session.id;
+    const now = this.now();
+    for (const listed of all) {
+      const id = listed.session.id;
+      // Окно отмены «Уже знаю» прошло — отметка встаёт в очередь (по часам: страница могла закрыться раньше таймера).
+      const expired = (wordId: string) => Date.parse(listed.known[wordId]!) + KNOWN_UNDO_MS <= now;
+      if (listed.heldKnown.some(expired)) await this.store.update(owner, id, release(expired));
+      const record = await this.store.get(owner, id);
+      if (!record) continue;
       if (record.unsent.length || record.unsentKnown.length) {
         const outcome = await this.sendQueue(owner, generation, record);
         if (outcome === 'stop') return;
         if (outcome === 'later') continue;
       }
       const fresh = await this.store.get(owner, id);
-      if (fresh?.finish && !fresh.finishSent && !fresh.unsent.length && !fresh.unsentKnown.length) {
+      // Конец — после всех отметок: пока «Уже знаю» можно вернуть, занятие на сервере не закрывается.
+      if (fresh?.finish && !fresh.finishSent && !fresh.unsent.length && !fresh.unsentKnown.length && !fresh.heldKnown.length) {
         const finish = fresh.finish;
         const outcome = await this.send(owner, generation, () => this.api.finish(id, finish), async (summary?: WordSessionSummary) => {
           await this.store.update(owner, id, (s) => ({ ...s, finishSent: true, ...(summary && { summary }) }));
@@ -241,7 +294,11 @@ export class WordRepository {
     await this.store.prune(owner);
   }
 
-  /** Попытки — пачками по пределу договора; отметки «Уже знаю» — с первой пачкой. Постоянный отказ пачки — по одной. */
+  /**
+   * Очередь занятия. Отметки «Уже знаю» — отдельной пачкой и первыми: сервер принимает их и после конца занятия (решение
+   * человека о слове), а ответы после конца — 409. Попытки — пачками по пределу договора; постоянный отказ пачки — по
+   * одной, кроме «занятия нет или оно закончено» (404, 409): тогда очередь этого вида снимается целиком одним отчётом.
+   */
   private async sendQueue(owner: TrainingOwner, generation: number, record: StoredWordSession): Promise<Outcome> {
     const id = record.session.id;
     const answers: WordAnswer[] = record.unsent.map((key) => record.attempts[key]!).sort((a, b) => a.position - b.position || a.attempt - b.attempt)
@@ -252,18 +309,29 @@ export class WordRepository {
       const ids = new Set(marks.map((m) => m.wordId));
       await this.store.update(owner, id, (s) => ({ ...s, unsent: s.unsent.filter((key) => !keys.has(key)), unsentKnown: s.unsentKnown.filter((wordId) => !ids.has(wordId)) }));
     };
+    const batches: { answers: WordAnswer[]; known: WordKnownMark[] }[] = [];
+    if (known.length) batches.push({ answers: [], known });
+    for (let start = 0; start < answers.length; start += BATCH_ANSWERS) batches.push({ answers: answers.slice(start, start + BATCH_ANSWERS), known: [] });
     let outcome: Outcome = 'done';
-    for (let start = 0; start === 0 || start < answers.length; start += BATCH_ANSWERS) {
-      const batch = answers.slice(start, start + BATCH_ANSWERS);
-      const marks = start === 0 ? known : [];
-      outcome = await this.send(owner, generation, () => this.api.answers(id, { answers: batch, ...(marks.length && { known: marks }) }), acknowledge(batch, marks), batch.length + marks.length);
+    for (const batch of batches) {
+      outcome = await this.send(owner, generation, () => this.api.answers(id, { answers: batch.answers, ...(batch.known.length && { known: batch.known }) }),
+        acknowledge(batch.answers, batch.known), batch.answers.length + batch.known.length, true);
+      if (outcome === 'gone') {
+        // Занятия нет или оно закончено: ни одна запись этого вида не пройдёт — снимаем все разом, один отчёт.
+        const rest = batch.known.length ? { answers: [], known } : { answers, known: [] };
+        await acknowledge(rest.answers, rest.known)();
+        outcome = 'done';
+        if (batch.answers.length) break;
+        continue;
+      }
       if (outcome === 'split') {
         // Сервер отклоняет пачку целиком: только отдельный запрос показывает, какая запись неверна.
-        const singles = [...marks.map((mark) => ({ answers: [], known: [mark] })), ...batch.map((answer) => ({ answers: [answer], known: [] }))];
+        const singles = [...batch.known.map((mark) => ({ answers: [], known: [mark] })), ...batch.answers.map((answer) => ({ answers: [answer], known: [] }))];
         for (const single of singles) {
           outcome = await this.send(owner, generation, () => this.api.answers(id, { answers: single.answers, ...(single.known.length && { known: single.known }) }),
-            acknowledge(single.answers, single.known));
+            acknowledge(single.answers, single.known), 1, true);
           if (outcome === 'stop' || outcome === 'later') break;
+          if (outcome === 'gone') { await acknowledge(single.answers.length ? answers : [], single.known.length ? known : [])(); outcome = 'done'; break; }
         }
       }
       if (outcome === 'stop' || outcome === 'later') return outcome;
@@ -271,7 +339,8 @@ export class WordRepository {
     return outcome;
   }
 
-  private async send<T>(owner: TrainingOwner, generation: number, action: () => Promise<T>, done: (result?: T) => Promise<void>, batchSize = 1): Promise<Outcome> {
+  /** gone — запись занятия (ответы, отметки): «занятия нет или оно закончено» снимает всю очередь этого вида одним отчётом. */
+  private async send<T>(owner: TrainingOwner, generation: number, action: () => Promise<T>, done: (result?: T) => Promise<void>, batchSize = 1, gone = false): Promise<Outcome> {
     if (!this.isCurrent(owner, generation) || !await this.store.base.owns(owner)) return 'stop';
     let failure: unknown, result: T | undefined;
     try { result = await action(); } catch (error) { failure = error; }
@@ -281,6 +350,7 @@ export class WordRepository {
     if (failure instanceof ApiError) {
       if (failure.kind === 'network' || failure.status === 401) return 'stop';
       if (PERMANENT.has(failure.status)) {
+        if (gone && SESSION_GONE.has(failure.status)) { this.report(new Error(`words sync rejected: ${failure.status}`)); return 'gone'; }
         if (batchSize > 1) return 'split';
         this.report(new Error(`words sync rejected: ${failure.status}`));
         await done();
@@ -289,6 +359,12 @@ export class WordRepository {
     }
     return 'later';
   }
+}
+
+/** Отметки «Уже знаю», чьё окно отмены закрыто, — в очередь серверу. */
+function release(closed: (wordId: string) => boolean) {
+  return (s: StoredWordSession): StoredWordSession => ({ ...s, heldKnown: s.heldKnown.filter((wordId) => !closed(wordId)),
+    unsentKnown: [...s.unsentKnown, ...s.heldKnown.filter(closed)] });
 }
 
 /** Пройдено всё и вердикт закрыт — конец по часам устройства (сервер ограничит его своим «сейчас»). */

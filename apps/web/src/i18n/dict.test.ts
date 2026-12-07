@@ -105,9 +105,9 @@ describe('все строки-функции отвечают текстом н�
     'progress.unfinished': t.progress.unfinished(4, 10), 'progress.result': t.progress.result(8, 10),
     'progress.topicScore': t.progress.topicScore(2, 4),
     'progress.repeatMistakes': t.progress.repeatMistakes(t.training.questionsCount(6)),
-    'learn.todayDue': t.learn.todayDue(12), 'learn.wordsUnit': t.learn.wordsUnit(10), 'learn.composition': t.learn.composition(5, 5),
-    'learn.startWith': t.learn.startWith('10'), 'learn.progress': t.learn.progress(3, 12), 'learn.collected': t.learn.collected('lac', 4),
-    'learn.removeLetter': t.learn.removeLetter('l'), 'learn.diff': t.learn.diff('ubiquitous', 't', 'o'), 'learn.removeTile': t.learn.removeTile('Его'),
+    'learn.todayDue': t.learn.todayDue(12), 'learn.wordsUnit': t.learn.wordsUnit(10), 'learn.composition': t.learn.composition(5, 5, 12), 'learn.wordOf': t.learn.wordOf(3, 10),
+    'learn.startWith': t.learn.startWith('10'), 'learn.collected': t.learn.collected('lac', 4),
+    'learn.diff': t.learn.diff('ubiquitous', 't', 'o'), 'learn.removeTile': t.learn.removeTile('Его'),
     'learn.learnedUnit': t.learn.learnedUnit(5), 'learn.duration': t.learn.duration(7), 'learn.firstTry': t.learn.firstTry(2),
   });
   for (const locale of ['ru', 'en'] as const) it(locale, () => {

@@ -10,17 +10,19 @@ export interface LearnDict {
   title: string; lead: string; back: string;
   /** W9: «10 слов» — число крупно, единица — этой строкой. */
   wordsUnit: Plural;
-  composition: (fresh: number, familiar: number) => string;
+  /** Состав занятия (W9) с числом «на сегодня» из W1: «5 из 12 на сегодня и 5 новых». */
+  composition: (fresh: number, familiar: number, due: number) => string;
   how: string; todayLoading: string; todayFailed: string; noWords: string; startOffline: string; startFailed: string;
   howTitle: string; howLead: string; howNote: string; steps: readonly { title: string; text: string }[];
   startWith: (count: string) => string;
-  label: string; close: string; progress: (position: number, total: number) => string; offline: string;
+  label: string; close: string; wordOf: (word: number, words: number) => string; offline: string;
+  wordRemoved: string; undo: string; erase: string; learnedList: string; closeSummary: string; learnNoCard: string;
   missingTitle: string; missingText: string; storageText: string; loading: string; failedTitle: string; offlineText: string;
   newWord: string; known: string; next: string; check: string; dontKnow: string; finish: string;
   tasks: Record<'choose_translation' | 'choose_definition' | 'fill_sentence' | 'choose_synonym' | 'assemble_letters' | 'write_meaning' | 'translate_to_en' | 'translate_to_ru' | 'assemble_phrase', string>;
   options: string; gap: string; meaning: string; synonyms: string; antonyms: string;
   right: string; wrong: string; reveal: string; rightDot: string; wrongDot: string; revealColon: string; means: string; answer: string; accepted: string; repeat: string;
-  letters: string; collected: (letters: string, left: number) => string; removeLetter: (letter: string) => string;
+  letters: string; collected: (letters: string, left: number) => string;
   word: string; translation: string; hint: string; hintNote: string;
   almost: string; almostExtra: string; almostMissing: string; almostBoth: string;
   youWrote: string; extra: string; missing: string; diff: (target: string, extra: string, missing: string) => string;
@@ -42,10 +44,11 @@ export const learnRu: LearnDict = {
   title: 'Учить слова', back: 'Назад к\u00a0словам',
   lead: 'Новое слово\u00a0— сначала знакомство, потом узнать, собрать, написать и\u00a0перевести.',
   wordsUnit: ru({ one: 'слово', few: 'слова', many: 'слов', other: 'слова' }),
-  composition: (fresh, familiar) => [fresh && `${fresh}\u00a0${ru({ one: 'новое', few: 'новых', many: 'новых', other: 'новых' })(fresh)}`,
-    familiar && `${familiar}\u00a0${ru({ one: 'знакомое', few: 'знакомых', many: 'знакомых', other: 'знакомых' })(familiar)}`].filter(Boolean).join(' и\u00a0'),
+  composition: (fresh, familiar, due) => [
+    familiar && (due > familiar ? `${familiar} из\u00a0${due} на\u00a0сегодня` : `${familiar}\u00a0${ru({ one: 'знакомое', few: 'знакомых', many: 'знакомых', other: 'знакомых' })(familiar)}`),
+    fresh && `${fresh}\u00a0${ru({ one: 'новое', few: 'новых', many: 'новых', other: 'новых' })(fresh)}`].filter(Boolean).join(' и\u00a0'),
   how: 'Как проходит занятие', todayLoading: 'Считаем слова…', todayFailed: 'Не получилось загрузить слова на\u00a0сегодня.',
-  noWords: 'Слов для занятия пока нет.', startOffline: 'Нет сети\u00a0— занятие начнётся, когда она появится.',
+  noWords: 'Слов для занятия пока нет.', startOffline: 'Нет сети\u00a0— начать получится, когда она появится.',
   startFailed: 'Не получилось начать занятие. Попробуйте ещё раз.',
   howTitle: 'Как проходит занятие', howLead: 'Новое слово проходит пять шагов. Ошиблись\u00a0— шаг вернётся в\u00a0конце занятия.',
   howNote: 'Знакомые слова начинают сразу с\u00a0шага «Узнать».',
@@ -57,7 +60,10 @@ export const learnRu: LearnDict = {
     { title: 'Перевести', text: 'Слово на\u00a0русский или на\u00a0английский, иногда\u00a0— короткую фразу' },
   ],
   startWith: (count) => `Начать · ${count}`,
-  label: 'Учить слова', close: 'Закрыть занятие', progress: (position, total) => `Шаг ${position} из\u00a0${total}`,
+  label: 'Учить слова', close: 'Закрыть занятие',
+  wordOf: (word, words) => `Слово ${word} из\u00a0${words}`,
+  wordRemoved: 'Слово убрано', undo: 'Вернуть', erase: 'Стереть букву', learnedList: 'Слова в\u00a0копилке', closeSummary: 'Закрыть',
+  learnNoCard: 'Этого слова пока нет в\u00a0занятиях\u00a0— у\u00a0него ещё нет карточки.',
   offline: 'Нет сети\u00a0— ответы сохранятся и\u00a0уйдут сами.',
   missingTitle: 'Занятия нет на\u00a0этом устройстве', missingText: 'Начните новое на\u00a0вкладке «Слова».',
   storageText: 'Не получилось сохранить занятие на\u00a0устройстве. Освободите место и\u00a0попробуйте снова.', loading: 'Загружаем занятие…', failedTitle: 'Не получилось загрузить занятие', offlineText: 'Занятие загрузится, когда сеть вернётся.',
@@ -71,11 +77,10 @@ export const learnRu: LearnDict = {
   right: 'Верно', wrong: 'Неверно', reveal: 'Запомните', rightDot: 'Верно.', wrongDot: 'Неверно.', revealColon: 'Запомните:', means: 'значит', answer: 'Правильно:', accepted: 'Принимаем:',
   repeat: 'Шаг вернётся в\u00a0конце занятия.',
   letters: 'Буквы', collected: (letters, left) => letters ? `Собрано: ${letters}, осталось букв: ${left}` : `Осталось букв: ${left}`,
-  removeLetter: (letter) => `Убрать букву ${letter}`,
   word: 'Слово', translation: 'Перевод', hint: 'Подсказать букву', hintNote: 'С\u00a0подсказкой шаг вернётся в\u00a0конце занятия.',
   almost: 'Почти.', almostExtra: 'Одна буква лишняя.', almostMissing: 'Одной буквы не\u00a0хватает.', almostBoth: 'Одна буква лишняя, одной не\u00a0хватает.',
   youWrote: 'Вы написали', extra: 'лишняя', missing: 'пропущена',
-  diff: (target, extra, missing) => [`Верно: ${target}`, extra && `лишняя буква ${extra}`, missing && `пропущена буква ${missing}`].filter(Boolean).join('. '),
+  diff: (target, extra, missing) => [`Верно: ${target}`, extra && `Лишняя буква ${extra}`, missing && `Пропущена буква ${missing}`].filter(Boolean).join('. '),
   rewrite: 'Перепишите слово', rewriteMismatch: 'Пока не\u00a0совпадает\u00a0— сверьтесь с\u00a0буквами выше.',
   phrase: 'Ваш перевод', phraseTiles: 'Слова', removeTile: (tile) => `Убрать «${tile}»`, phraseEmpty: 'Нажимайте слова по\u00a0порядку',
   learnedUnit: ru({ one: 'слово в\u00a0копилке', few: 'слова в\u00a0копилке', many: 'слов в\u00a0копилке', other: 'слова в\u00a0копилке' }),
@@ -84,7 +89,7 @@ export const learnRu: LearnDict = {
   again: 'Вернутся в\u00a0следующих занятиях', alreadyKnown: 'Уже знали', more: 'Ещё занятие', done: 'Готово',
   moreFailed: 'Не получилось начать новое занятие. Попробуйте ещё раз.',
   learn: 'Учить', learnAdded: 'Добавили\u00a0— слово придёт в\u00a0следующем занятии.', learnFailed: 'Не получилось добавить слово. Попробуйте ещё раз.',
-  learnOffline: 'Нет сети\u00a0— добавить слово получится, когда она появится.', markedKnown: 'Вы отметили: знаю',
+  learnOffline: 'Нет сети\u00a0— добавить слово получится, когда она появится.', markedKnown: 'Вы отметили, что знаете это слово.',
 };
 
 export const learnEn: LearnDict = {
@@ -95,7 +100,8 @@ export const learnEn: LearnDict = {
   title: 'Learn words', back: 'Back to words',
   lead: 'A new word starts with an introduction, then you recognize it, build it, write it and translate it.',
   wordsUnit: en('word', 'words'),
-  composition: (fresh, familiar) => [fresh && `${fresh}\u00a0new`, familiar && `${familiar}\u00a0familiar`].filter(Boolean).join(' and '),
+  composition: (fresh, familiar, due) => [familiar && (due > familiar ? `${familiar} of\u00a0${due} for today` : `${familiar}\u00a0familiar`),
+    fresh && `${fresh}\u00a0new`].filter(Boolean).join(' and '),
   how: 'How a session works', todayLoading: 'Counting words…', todayFailed: 'Couldn’t load today’s words.',
   noWords: 'No words for a session yet.', startOffline: 'No connection\u00a0— you can start once it’s back.',
   startFailed: 'Couldn’t start the session. Please try again.',
@@ -109,7 +115,10 @@ export const learnEn: LearnDict = {
     { title: 'Translate', text: 'The word into Russian or English, sometimes a short phrase' },
   ],
   startWith: (count) => `Start · ${count}`,
-  label: 'Learn words', close: 'Close session', progress: (position, total) => `Step ${position} of\u00a0${total}`,
+  label: 'Learn words', close: 'Close session',
+  wordOf: (word, words) => `Word ${word} of\u00a0${words}`,
+  wordRemoved: 'Word removed', undo: 'Undo', erase: 'Erase a letter', learnedList: 'Words banked', closeSummary: 'Close',
+  learnNoCard: 'This word isn’t in sessions yet\u00a0— it has no card.',
   offline: 'No connection\u00a0— answers will be saved and sent automatically.',
   missingTitle: 'This session isn’t on this device', missingText: 'Start a new one on the Words tab.',
   storageText: 'Couldn’t save the session on your device. Free up some space and try again.', loading: 'Loading the session…', failedTitle: 'Couldn’t load the session', offlineText: 'The session will load once you’re back online.',
@@ -123,11 +132,10 @@ export const learnEn: LearnDict = {
   right: 'Correct', wrong: 'Incorrect', reveal: 'Remember', rightDot: 'Correct.', wrongDot: 'Incorrect.', revealColon: 'Remember:', means: 'means', answer: 'Answer:', accepted: 'We accept:',
   repeat: 'This step comes back at the end of the session.',
   letters: 'Letters', collected: (letters, left) => letters ? `Built: ${letters}, letters left: ${left}` : `Letters left: ${left}`,
-  removeLetter: (letter) => `Remove letter ${letter}`,
   word: 'Word', translation: 'Translation', hint: 'Show a letter', hintNote: 'With a hint, the step comes back at the end of the session.',
   almost: 'Almost.', almostExtra: 'One letter too many.', almostMissing: 'One letter is missing.', almostBoth: 'One letter too many and one missing.',
   youWrote: 'You wrote', extra: 'extra', missing: 'missing',
-  diff: (target, extra, missing) => [`Correct: ${target}`, extra && `extra letter ${extra}`, missing && `missing letter ${missing}`].filter(Boolean).join('. '),
+  diff: (target, extra, missing) => [`Correct: ${target}`, extra && `Extra letter ${extra}`, missing && `Missing letter ${missing}`].filter(Boolean).join('. '),
   rewrite: 'Type the word again', rewriteMismatch: 'Not quite yet\u00a0— check the letters above.',
   phrase: 'Your translation', phraseTiles: 'Words', removeTile: (tile) => `Remove “${tile}”`, phraseEmpty: 'Tap the words in order',
   learnedUnit: en('word banked', 'words banked'),
@@ -136,5 +144,5 @@ export const learnEn: LearnDict = {
   again: 'Coming back in the next sessions', alreadyKnown: 'Already knew', more: 'Another session', done: 'Done',
   moreFailed: 'Couldn’t start a new session. Please try again.',
   learn: 'Learn', learnAdded: 'Added\u00a0— the word will come in your next session.', learnFailed: 'Couldn’t add the word. Please try again.',
-  learnOffline: 'No connection\u00a0— you can add the word once it’s back.', markedKnown: 'You marked it as known',
+  learnOffline: 'No connection\u00a0— you can add the word once it’s back.', markedKnown: 'You marked this word as known.',
 };

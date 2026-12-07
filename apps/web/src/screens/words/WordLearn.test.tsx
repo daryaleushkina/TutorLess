@@ -22,12 +22,12 @@ it('отмеченное «Уже знаю» говорит об этом и в�
   let current = { ...word, known: true };
   fakeServer({ ...me, [`GET /api/words/${id}`]: () => json(current) });
   const { screen, queryClient } = await renderApp({ path: `/words/${id}` });
-  await expect.element(screen.getByText('Вы отметили: знаю')).toBeVisible();
+  await expect.element(screen.getByText('Вы отметили, что знаете это слово.')).toBeVisible();
   await expect.element(screen.getByRole('button', { name: 'Учить' })).toBeVisible();
   current = { ...word, inStudy: true };
   await queryClient.invalidateQueries({ queryKey: ['word'] });
   await expect.element(screen.getByRole('button', { name: 'Учить' })).not.toBeInTheDocument();
-  await expect.element(screen.getByText('Вы отметили: знаю')).not.toBeInTheDocument();
+  await expect.element(screen.getByText('Вы отметили, что знаете это слово.')).not.toBeInTheDocument();
 });
 
 it('отказ сервера и оборванная сеть — своя строка у кнопки, повтор доступен', async () => {
@@ -40,4 +40,17 @@ it('отказ сервера и оборванная сеть — своя ст
   await screen.getByRole('button', { name: 'Учить' }).click();
   await expect.element(screen.getByText('Нет сети\u00a0— добавить слово получится, когда она появится.')).toBeVisible();
   await expect.element(screen.getByRole('button', { name: 'Учить' })).toBeEnabled();
+});
+
+it('без значений «Учить» нет; 409 no_words — понятная строка вместо кнопки', async () => {
+  let current: typeof word = { ...word, senses: [] };
+  fakeServer({ ...me, [`GET /api/words/${id}`]: () => json(current), [`POST /api/words/${id}/learn`]: () => apiError(409, 'no_words') });
+  const { screen, queryClient } = await renderApp({ path: `/words/${id}` });
+  await expect.element(screen.getByRole('heading', { level: 1, name: 'zorble' })).toBeVisible();
+  await expect.element(screen.getByRole('button', { name: 'Учить' })).not.toBeInTheDocument();
+  current = word;
+  await queryClient.invalidateQueries({ queryKey: ['word'] });
+  await screen.getByRole('button', { name: 'Учить' }).click();
+  await expect.element(screen.getByRole('status').filter({ hasText: 'Этого слова пока нет в\u00a0занятиях\u00a0— у\u00a0него ещё нет карточки.' })).toBeVisible();
+  await expect.element(screen.getByRole('button', { name: 'Учить' })).not.toBeInTheDocument();
 });

@@ -16,6 +16,9 @@ export const storedWordSessionSchema = z.object({
   unsent: z.array(z.string()),
   known: z.record(z.string(), z.string()),
   unsentKnown: z.array(z.string()),
+  // «Уже знаю», которое ещё можно вернуть (плашка «Слово убрано · Вернуть», решение Даши 07.12.2026): в очередь серверу
+  // отметка встаёт, когда окно отмены прошло, человек ушёл из занятия или начал новое. Старые записи без поля читаются.
+  heldKnown: z.array(z.string()).default([]),
   seen: z.array(z.number().int().nonnegative()),
   showing: entrySchema.optional(),
   // Когда с занятием работали последний раз: уборка оставляет незаконченное, с которым работали последним.
@@ -32,6 +35,7 @@ export const storedWordSessionSchema = z.object({
     s.unsent.every((key) => s.attempts[key] !== undefined) &&
     Object.keys(s.known).every((id) => words.some((w) => w.id === id && w.isNew)) &&
     s.unsentKnown.every((id) => s.known[id] !== undefined) &&
+    s.heldKnown.every((id) => s.known[id] !== undefined && !s.unsentKnown.includes(id)) &&
     s.seen.every((position) => step(position)?.kind === 'intro') &&
     (s.showing === undefined || step(s.showing.position) !== undefined);
 }, 'invalid stored word session');
@@ -49,7 +53,7 @@ export function storedWordSession(session: WordSession, startedAtMillis: number,
   const seen = session.steps.filter((s) => s.kind === 'intro' && answered.some((position) => position > s.position)).map((s) => s.position);
   return storedWordSessionSchema.parse({
     session: { ...session, answers: [], known: [] }, startedAtMillis, attempts, unsent: [],
-    known: Object.fromEntries(session.known.map((k) => [k.wordId, k.markedAt])), unsentKnown: [], seen, touchedAtMillis,
+    known: Object.fromEntries(session.known.map((k) => [k.wordId, k.markedAt])), unsentKnown: [], heldKnown: [], seen, touchedAtMillis,
     ...(session.finishedAt && { finish: { finishedAt: session.finishedAt } }), finishSent: Boolean(session.finishedAt),
   });
 }

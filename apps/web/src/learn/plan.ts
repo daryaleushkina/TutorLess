@@ -70,11 +70,20 @@ export function complete(state: PlanState): boolean {
   return currentEntry(state) === undefined;
 }
 
-/** «N из M» по шагам: N — шаг на экране, M — все шаги с возвращёнными и без шагов слов «Уже знаю». */
-export function progress(state: PlanState): { position: number; total: number } {
+/**
+ * Шапка занятия (решение Даши 07.12.2026, по макету): «Слово N из M» — сколько слов уже начато из тех, что учатся
+ * (без «Уже знаю»); полоса — доля пройденных шагов по первым попыткам: повтор после ошибки её не двигает, назад она не
+ * идёт, а «Уже знаю» лишь убирает шаги слова из знаменателя.
+ */
+export function wordProgress(state: PlanState): { word: number; words: number; fraction: number } {
+  const { steps, words } = state.session;
   const plan = buildPlan(state);
   const current = currentEntry(state, plan);
-  return { position: current ? current.index + 1 : plan.length, total: plan.length };
+  const learning = (wordId: string) => state.known[wordId] === undefined;
+  const reached = current ? plan.slice(0, current.index + 1) : plan;
+  const started = new Set(reached.map((entry) => steps[entry.position]!.wordId).filter(learning));
+  const firsts = plan.filter((entry) => entry.attempt === 1);
+  return { word: started.size, words: words.filter((w) => learning(w.id)).length, fraction: firsts.filter((entry) => isDone(state, entry)).length / firsts.length };
 }
 
 /**

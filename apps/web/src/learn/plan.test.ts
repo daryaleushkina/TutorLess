@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { attemptResult, EPHEMERAL, LACONIC, OBDURATE, wordSession } from '../test/learn';
-import { activeSeconds, attemptKey, buildPlan, complete, currentEntry, isDone, localSummary, MAX_ATTEMPT, needsRepeat, progress, wordResults, type PlanState } from './plan';
+import { activeSeconds, attemptKey, buildPlan, complete, currentEntry, isDone, localSummary, MAX_ATTEMPT, needsRepeat, wordProgress, wordResults, type PlanState } from './plan';
 
 const session = wordSession();
 const state = (over: Partial<PlanState> = {}): PlanState => ({ session, attempts: {}, known: {}, seen: [], ...over });
@@ -10,7 +10,6 @@ const positions = (s: PlanState) => buildPlan(s).map((e) => `${e.position}/${e.a
 describe('план занятия', () => {
   test('сначала — шаги сервера по порядку, первая попытка каждого', () => {
     expect(positions(state())).toEqual(session.steps.map((s) => `${s.position}/1`));
-    expect(progress(state())).toEqual({ position: 1, total: 12 });
   });
   test('ошибка, «почти верно», «Не знаю» и подсказка возвращают шаг в конец следующей попыткой', () => {
     const s = state({ seen: [0, 2], attempts: attempts(
@@ -21,7 +20,7 @@ describe('план занятия', () => {
       attemptResult({ position: 5, verdict: 'correct', value: 'obdurate' }),
     ) });
     expect(positions(s).slice(12)).toEqual(['1/2', '3/2', '4/2', '7/2']);
-    expect(progress(s)).toEqual({ position: 7, total: 16 });
+    expect(currentEntry(s)?.index).toBe(6);
     // Повтор тоже может не выйти: тогда третья попытка.
     const again = { ...s, attempts: { ...s.attempts, ...attempts(attemptResult({ position: 1, attempt: 2, verdict: 'wrong', value: 'easy to see' })) } };
     expect(positions(again).slice(12)).toEqual(['1/2', '3/2', '4/2', '7/2', '1/3']);
@@ -34,7 +33,7 @@ describe('план занятия', () => {
     const s = state({ known: { [LACONIC]: '2026-12-07T09:00:30Z' } });
     expect(positions(s)).toEqual(['0/1', '1/1', '2/1', '4/1', '5/1', '7/1', '8/1', '10/1']);
     expect(isDone(s, { position: 0, attempt: 1 })).toBe(true);
-    expect(progress(s)).toEqual({ position: 2, total: 8 });
+    expect(wordProgress(s)).toMatchObject({ word: 1, words: 2 });
     // Повторы шагов слова тоже исчезают, даже если ответы уже были (другое устройство).
     const answered = { ...s, attempts: attempts(attemptResult({ position: 3, verdict: 'wrong', value: '' })) };
     expect(positions(answered)).not.toContain('3/2');
@@ -46,17 +45,34 @@ describe('план занятия', () => {
     // Шаг, которого больше нет в плане (слово отметили на другом устройстве), не держит экран.
     expect(currentEntry({ ...s, showing: { position: 3, attempt: 1 }, known: { [LACONIC]: 'x' } })?.entry).toEqual({ position: 2, attempt: 1 });
   });
-  test('всё пройдено — занятие закончено, счётчик на последнем шаге', () => {
+  test('всё пройдено — занятие закончено', () => {
     const all = Object.fromEntries(session.steps.filter((s) => s.kind !== 'intro').map((s) => [attemptKey(s.position, 1), attemptResult({ position: s.position })]));
     const s = state({ seen: [0, 2], attempts: all });
     expect(complete(s)).toBe(true);
-    expect(progress(s)).toEqual({ position: 12, total: 12 });
     expect(complete({ ...s, showing: { position: 11, attempt: 1 } })).toBe(false);
   });
   test('needsRepeat: верно без подсказки — единственная засчитанная попытка', () => {
     expect(needsRepeat({ verdict: 'correct', hinted: false })).toBe(false);
     expect(needsRepeat({ verdict: 'correct', hinted: true })).toBe(true);
     expect(needsRepeat({ verdict: 'almost', hinted: false })).toBe(true);
+  });
+});
+
+describe('шапка: слово N из M и полоса', () => {
+  test('счёт по словам: начатые из учащихся; полоса — по первым попыткам, повтор её не двигает', () => {
+    expect(wordProgress(state())).toEqual({ word: 1, words: 3, fraction: 0 });
+    const s = state({ seen: [0], attempts: attempts(attemptResult({ position: 1, verdict: 'wrong', value: 'easy to see' })), showing: { position: 1, attempt: 1 } });
+    expect(wordProgress(s)).toEqual({ word: 2, words: 3, fraction: 2 / 12 });
+    // Повтор в конце: слов и полосы он не меняет.
+    const all = Object.fromEntries(session.steps.filter((st) => st.kind !== 'intro').map((st) => [attemptKey(st.position, 1), attemptResult({ position: st.position, verdict: st.position === 1 ? 'wrong' : 'correct' })]));
+    expect(wordProgress(state({ seen: [0, 2], attempts: all }))).toEqual({ word: 3, words: 3, fraction: 1 });
+  });
+  test('«Уже знаю» уменьшает число слов; полоса не отступает', () => {
+    const before = wordProgress(state({ seen: [0], attempts: attempts(attemptResult({ position: 1 })) }));
+    const after = wordProgress(state({ seen: [0], attempts: attempts(attemptResult({ position: 1 })), known: { [OBDURATE]: 'x' } }));
+    expect(after.words).toBe(before.words - 1);
+    expect(after.word).toBe(2);
+    expect(after.fraction).toBeGreaterThan(before.fraction);
   });
 });
 

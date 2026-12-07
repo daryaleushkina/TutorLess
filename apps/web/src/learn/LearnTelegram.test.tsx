@@ -1,4 +1,4 @@
-import { expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { claimTrainingStorage, fakeServer, json, renderApp, user } from '../test/app';
 import { WORD_SESSION_ID, wordCard, wordSession, wordsToday } from '../test/learn';
 import { wordRepository } from './repository';
@@ -6,15 +6,18 @@ import { wordRepository } from './repository';
 const sdk = vi.hoisted(() => {
   let visible = false;
   const handlers = new Set<() => void>();
-  return { visible: () => visible, clickBack: () => { for (const handler of handlers) handler(); },
+  return { visible: () => visible, handlers: () => handlers.size, clickBack: () => { for (const handler of handlers) handler(); },
     backButton: { show: { ifAvailable: vi.fn(() => { visible = true; }) }, hide: { ifAvailable: vi.fn(() => { visible = false; }) },
       onClick: { ifAvailable: vi.fn((handler: () => void) => { handlers.add(handler); return { ok: true, data: () => { handlers.delete(handler); } }; }) } },
     swipeBehavior: { disableVertical: { isAvailable: vi.fn(() => true), ifAvailable: vi.fn() }, enableVertical: { ifAvailable: vi.fn() }, isVerticalEnabled: vi.fn(() => true) },
     miniApp: { ready: { ifAvailable: vi.fn() } },
-    hapticFeedback: { impactOccurred: { ifAvailable: vi.fn() } },
+    hapticFeedback: { impactOccurred: { ifAvailable: vi.fn() }, notificationOccurred: { ifAvailable: vi.fn() } },
   };
 });
 vi.mock('@tma.js/sdk-react', () => sdk);
+// Раскрытие вердикта мгновенное: «Дальше» сразу принимает нажатие (защиту от двойного касания проверяет Learn.test.tsx).
+beforeEach(() => document.documentElement.style.setProperty('--motion-duration-reveal', '0ms'));
+afterEach(() => document.documentElement.style.removeProperty('--motion-duration-reveal'));
 const launch = { initDataRaw: 'fixture', languageCode: 'ru' };
 const steps = wordSession().steps;
 const one = wordSession({ words: [wordCard()], steps: [{ ...steps[9]!, position: 0 }] });
@@ -49,8 +52,12 @@ test('Telegram: в занятии свайп выключен, «назад» з
   await expect.poll(() => sdk.swipeBehavior.disableVertical.ifAvailable.mock.calls.length).toBeGreaterThan(0);
   await screen.getByRole('textbox').fill('laconic');
   await screen.getByRole('button', { name: 'Проверить' }).click();
+  // Вердикт — хаптика итога Telegram.
+  await expect.poll(() => sdk.hapticFeedback.notificationOccurred.ifAvailable.mock.calls).toEqual([['success']]);
   await screen.getByRole('button', { name: 'К итогу' }).click();
   await expect.element(screen.getByRole('button', { name: 'Готово' })).toBeVisible();
+  // На итоге у «назад» Telegram один обработчик.
+  expect(sdk.handlers()).toBe(1);
   await expect.poll(() => sdk.swipeBehavior.enableVertical.ifAvailable.mock.calls.length).toBeGreaterThan(0);
   sdk.clickBack();
   await expect.poll(() => router.state.location.pathname).toBe('/words');

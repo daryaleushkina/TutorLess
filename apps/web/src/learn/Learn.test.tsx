@@ -1,13 +1,13 @@
 import { schemas, type WordAnswerBatch, type WordSession, type WordSessionSummary } from '@greprep/api-client';
 import { onlineManager } from '@tanstack/react-query';
 import { userEvent } from 'vitest/browser';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiError, claimTrainingStorage, fakeServer, json, renderApp, user, type Handler } from '../test/app';
 import { attemptResult, EPHEMERAL, LACONIC, OBDURATE, WORD_SESSION_ID, wordCard, wordSession, wordsToday } from '../test/learn';
 import { trainingRepository } from '../training/repository';
 import { TrainingStorageBlockedError } from '../training/store';
 import { storedWordSession } from './model';
-import { wordRepository } from './repository';
+import { KNOWN_UNDO_MS, wordRepository } from './repository';
 
 const SECOND = '00000000-0000-4000-8000-00000000b002';
 const summary: WordSessionSummary = { newCount: 1, reviewedCount: 1, durationSeconds: 420, words: [
@@ -15,6 +15,10 @@ const summary: WordSessionSummary = { newCount: 1, reviewedCount: 1, durationSec
   { wordId: EPHEMERAL, lemma: 'ephemeral', translation: 'мимолётный', result: 'again' },
   { wordId: OBDURATE, lemma: 'obdurate', translation: 'упрямый', result: 'known' }] };
 const noContent = () => new Response(null, { status: 204 });
+// «Дальше» не принимает нажатий, пока раскрывается вердикт (защита от двойного касания): в тестах хода занятия раскрытие
+// мгновенное, а саму защиту проверяет свой тест со временем из токенов.
+beforeEach(() => document.documentElement.style.setProperty('--motion-duration-reveal', '0ms'));
+afterEach(() => document.documentElement.style.removeProperty('--motion-duration-reveal'));
 
 function learnServer(over: Record<string, Handler> = {}, session: WordSession = wordSession()) {
   let started = 0;
@@ -69,7 +73,7 @@ describe('W1 — «N слов на сегодня» на вкладке «Сло
     await wordRepository.store.put(owner, { ...storedWordSession(wordSession(), Date.now()), seen: [0] });
     const { screen, router } = await renderApp({ path: '/words' });
     await expect.element(screen.getByRole('heading', { name: 'Занятие не\u00a0закончено' })).toBeVisible();
-    await expect.element(screen.getByText('Шаг 2 из\u00a012')).toBeVisible();
+    await expect.element(screen.getByText('Слово 2 из\u00a03')).toBeVisible();
     await screen.getByRole('link', { name: 'Продолжить' }).click();
     await expect.poll(() => router.state.location.pathname).toBe(`/learn/session/${WORD_SESSION_ID}`);
     await expect.element(screen.getByText('Выберите определение')).toBeVisible();
@@ -77,12 +81,13 @@ describe('W1 — «N слов на сегодня» на вкладке «Сло
 });
 
 describe('W9 и W21 — старт и карта занятия', () => {
-  it('состав занятия; первый раз «Начать» ведёт на карту, оттуда — в занятие; дальше — сразу', async () => {
+  it('состав занятия; первый раз «Начать» ведёт на карту, оттуда — в занятие; незаконченное — «Продолжить»', async () => {
     const { requests } = learnServer();
     await claimTrainingStorage();
     const { screen, router } = await renderApp({ path: '/learn' });
     await expect.element(screen.getByRole('heading', { level: 1, name: 'Учить слова' })).toBeVisible();
-    await expect.element(screen.getByText('5\u00a0новых и\u00a05\u00a0знакомых')).toBeVisible();
+    // Число «на сегодня» из W1 (12) связано с составом: в занятие идут 5 из них и 5 новых.
+    await expect.element(screen.getByText('5 из\u00a012 на\u00a0сегодня и\u00a05\u00a0новых')).toBeVisible();
     await expect.element(screen.getByText(/сказать/)).not.toBeInTheDocument();
     await screen.getByRole('button', { name: 'Начать', exact: true }).click();
     await expect.element(screen.getByRole('heading', { level: 1, name: 'Как проходит занятие' })).toBeVisible();
@@ -90,9 +95,12 @@ describe('W9 и W21 — старт и карта занятия', () => {
     await screen.getByRole('button', { name: 'Начать · 10\u00a0слов' }).click();
     await expect.poll(() => router.state.location.pathname).toBe(`/learn/session/${WORD_SESSION_ID}`);
     expect(requests.filter((r) => r.method === 'POST' && new URL(r.url).pathname === '/api/words/sessions')).toHaveLength(1);
+    // Карта показана один раз; занятие не закончено — старт предлагает продолжить его, а не начать второе.
+    expect(localStorage.getItem('greprep.learn.howSeen')).toBe('1');
     await router.navigate({ to: '/learn' });
-    await screen.getByRole('button', { name: 'Начать', exact: true }).click();
-    await expect.poll(() => router.state.location.pathname).toBe(`/learn/session/${SECOND}`);
+    await screen.getByRole('button', { name: 'Продолжить' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe(`/learn/session/${WORD_SESSION_ID}`);
+    expect(requests.filter((r) => r.method === 'POST' && new URL(r.url).pathname === '/api/words/sessions')).toHaveLength(1);
   });
   it('карта открывается ссылкой со старта; «Назад» на сайте возвращает на старт, со старта — к словам', async () => {
     learnServer({ 'GET /api/words/today': () => json(wordsToday({ due: 2, newAvailable: 0 })) });
@@ -119,7 +127,7 @@ describe('W9 и W21 — старт и карта занятия', () => {
     await queryClient.resetQueries({ queryKey: ['words-today'] });
     await expect.element(screen.getByRole('button', { name: 'Начать', exact: true })).toBeEnabled();
     onlineManager.setOnline(false);
-    await expect.element(screen.getByText('Нет сети\u00a0— занятие начнётся, когда она появится.')).toBeVisible();
+    await expect.element(screen.getByText('Нет сети\u00a0— начать получится, когда она появится.')).toBeVisible();
   });
   it('старт: 409 no_words, сбой сервера и сбой счётчиков — своя строка у кнопки', async () => {
     let start: Handler = () => apiError(409, 'no_words');
@@ -134,7 +142,7 @@ describe('W9 и W21 — старт и карта занятия', () => {
     await expect.element(screen.getByText('Не получилось начать занятие. Попробуйте ещё раз.')).toBeVisible();
     start = () => Promise.reject(new TypeError('Failed to fetch'));
     await screen.getByRole('button', { name: 'Начать', exact: true }).click();
-    await expect.element(screen.getByText('Нет сети\u00a0— занятие начнётся, когда она появится.')).toBeVisible();
+    await expect.element(screen.getByText('Нет сети\u00a0— начать получится, когда она появится.')).toBeVisible();
   });
   it('без сети начать нельзя', async () => {
     learnServer();
@@ -142,7 +150,7 @@ describe('W9 и W21 — старт и карта занятия', () => {
     await expect.element(screen.getByRole('button', { name: 'Начать', exact: true })).toBeEnabled();
     onlineManager.setOnline(false);
     await expect.element(screen.getByRole('button', { name: 'Начать', exact: true })).toBeDisabled();
-    await expect.element(screen.getByText('Нет сети\u00a0— занятие начнётся, когда она появится.')).toBeVisible();
+    await expect.element(screen.getByText('Нет сети\u00a0— начать получится, когда она появится.')).toBeVisible();
   });
   it('закрытое хранилище браузера: карта показывается снова, занятие всё равно начинается', async () => {
     learnServer();
@@ -160,14 +168,14 @@ describe('W9 и W21 — старт и карта занятия', () => {
 });
 
 describe('занятие', () => {
-  it('полное занятие: знакомство, «Уже знаю», ошибка и повтор, подсказка, «почти верно», итог и «Ещё занятие»', { timeout: 30_000 }, async () => {
+  it('полное занятие: знакомство, «Уже знаю» и «Вернуть», ошибка и повтор, подсказка, «почти верно», итог и «Ещё занятие»', { timeout: 40_000 }, async () => {
     const { screen, router, requests } = await startSession();
     const check = () => screen.getByRole('button', { name: 'Проверить' }).click();
     const next = () => screen.getByRole('button', { name: 'Дальше' }).click();
     // 0: знакомство laconic.
     await expect.element(screen.getByRole('heading', { level: 1, name: 'laconic' })).toBeVisible();
     await expect.element(screen.getByText('Новое слово')).toBeVisible();
-    await expect.element(screen.getByText('1 из 12')).toBeVisible();
+    await expect.element(screen.getByText('Слово 1 из\u00a03')).toBeVisible();
     await next();
     // 1: определение ephemeral — ошибка, шаг вернётся.
     await expect.element(screen.getByRole('heading', { name: 'Выберите определение' })).toBeVisible();
@@ -176,12 +184,21 @@ describe('занятие', () => {
     await check();
     await expect.element(screen.getByRole('status').filter({ hasText: 'Неверно' })).toBeVisible();
     await expect.element(screen.getByText('Шаг вернётся в\u00a0конце занятия.')).toBeVisible();
-    await expect.element(screen.getByText('2 из 13')).toBeVisible();
+    // Повтор после ошибки счёт слов не меняет.
+    await expect.element(screen.getByText('Слово 2 из\u00a03')).toBeVisible();
     await next();
     // 2: знакомство obdurate — «Уже знаю»: три шага слова исчезают.
     await expect.element(screen.getByRole('heading', { level: 1, name: 'obdurate' })).toBeVisible();
     await screen.getByRole('button', { name: 'Уже знаю' }).click();
-    await expect.element(screen.getByText('4 из 10')).toBeVisible();
+    await expect.element(screen.getByRole('status').filter({ hasText: 'Слово убрано' })).toBeVisible();
+    await expect.element(screen.getByText('Слово 2 из\u00a02')).toBeVisible();
+    // «Вернуть» — слово и его шаги на месте; отметка ещё не ушла серверу.
+    await screen.getByRole('button', { name: 'Вернуть' }).click();
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'obdurate' })).toBeVisible();
+    await expect.element(screen.getByText('Слово 3 из\u00a03')).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: 'Вернуть' })).not.toBeInTheDocument();
+    await screen.getByRole('button', { name: 'Уже знаю' }).click();
+    await expect.element(screen.getByText('Слово 2 из\u00a02')).toBeVisible();
     // 3: перевод laconic — верно, карточка слова.
     await screen.getByRole('radio', { name: 'лаконичный, немногословный' }).click();
     await check();
@@ -201,7 +218,7 @@ describe('занятие', () => {
     await expect.element(screen.getByRole('heading', { name: 'Соберите слово' })).toBeVisible();
     const tiles = screen.getByRole('group', { name: 'Буквы' });
     for (const letter of ['l', 'a', 'c', 'o', 'n', 'i']) await tiles.getByRole('button', { name: letter, exact: true }).first().click();
-    await screen.getByRole('button', { name: 'Убрать букву i' }).click();
+    await screen.getByRole('button', { name: 'Стереть букву' }).click();
     for (const letter of ['i', 'c']) await tiles.getByRole('button', { name: letter, exact: true }).first().click();
     await check();
     await expect.element(screen.getByRole('status').filter({ hasText: 'Верно' })).toBeVisible();
@@ -212,7 +229,7 @@ describe('занятие', () => {
     await userEvent.keyboard('{Enter}');
     await expect.element(screen.getByText('Почти.')).toBeVisible();
     await expect.element(screen.getByRole('status').filter({ hasText: 'Одной буквы не\u00a0хватает.' })).toBeVisible();
-    await expect.element(screen.getByRole('img', { name: 'Верно: ephemeral. пропущена буква a' })).toBeVisible();
+    await expect.element(screen.getByRole('img', { name: 'Верно: ephemeral. Пропущена буква a' })).toBeVisible();
     await screen.getByRole('textbox', { name: 'Перепишите слово' }).fill('ephemerl');
     await check();
     await expect.element(screen.getByText('Пока не\u00a0совпадает\u00a0— сверьтесь с\u00a0буквами выше.')).toBeVisible();
@@ -243,7 +260,12 @@ describe('занятие', () => {
     await expect.element(screen.getByText('За\u00a07\u00a0минут, с\u00a0первого верного ответа')).toBeVisible();
     await expect.element(screen.getByRole('heading', { name: 'Вернутся в\u00a0следующих занятиях' })).toBeVisible();
     await expect.element(screen.getByRole('heading', { name: 'Уже знали' })).toBeVisible();
-    await expect.poll(() => requests.some((r) => new URL(r.url).pathname === `/api/words/sessions/${WORD_SESSION_ID}/finish`)).toBe(true);
+    // Список «в копилке» — со своим заголовком для диктора; на сайте итог закрывается крестиком «Закрыть».
+    await expect.element(screen.getByRole('heading', { level: 2, name: 'Слова в\u00a0копилке' })).toBeInTheDocument();
+    await expect.element(screen.getByRole('link', { name: 'Закрыть', exact: true })).toBeVisible();
+    // Конец уходит серверу, когда закрылось окно отмены «Уже знаю», — после отметки.
+    await expect.poll(() => requests.some((r) => new URL(r.url).pathname === `/api/words/sessions/${WORD_SESSION_ID}/finish`), { timeout: KNOWN_UNDO_MS + 4000 }).toBe(true);
+    await expect.element(screen.getByText('Слово убрано')).not.toBeInTheDocument();
     const sent = await bodies(requests, `/api/words/sessions/${WORD_SESSION_ID}/answers`);
     expect(sent.flatMap((b) => b.known ?? []).map((k) => k.wordId)).toEqual([OBDURATE]);
     expect(sent.flatMap((b) => b.answers).map((a) => `${a.position}/${a.attempt}/${a.hinted ? 'h' : ''}`).sort())
@@ -266,11 +288,19 @@ describe('занятие', () => {
       await screen.getByRole('button', { name: 'Дальше' }).click();
     };
     await dontKnow('лаконичный, немногословный');
-    await dontKnow('laconic');
+    // После «Не знаю» в ячейках сборки — верное слово.
+    await screen.getByRole('button', { name: 'Не знаю' }).click();
+    await expect.element(screen.getByRole('img', { name: 'Собрано: laconic, осталось букв: 0' })).toBeVisible();
+    await expect.element(screen.getByRole('status').filter({ hasText: 'Запомните: laconic.' })).toBeVisible();
+    await screen.getByRole('button', { name: 'Дальше' }).click();
     await dontKnow('Запомните: упрямый, твёрдый');
     await dontKnow('«Её лаконичный ответ закончил разговор»');
+    // Подпись пропуска читается на языке интерфейса: она не внутри английского текста.
+    await expect.element(screen.getByRole('img', { name: 'пропуск' })).toBeVisible();
+    expect(screen.getByRole('img', { name: 'пропуск' }).element().closest('[lang="en"]')).toBeNull();
     await dontKnow('упрямый');
-    await expect.element(screen.getByText('6 из 10')).toBeVisible();
+    // Все шаги вернутся: первый повтор — снова первый шаг.
+    await expect.element(screen.getByRole('heading', { name: 'Выберите перевод' })).toBeVisible();
   });
 
   it('неверные буквы, фраза и перевод — «Неверно» и правильный ответ', { timeout: 20_000 }, async () => {
@@ -289,10 +319,11 @@ describe('занятие', () => {
     await screen.getByRole('textbox').fill('добрый');
     await screen.getByRole('button', { name: 'Проверить' }).click();
     await expect.element(screen.getByRole('status').filter({ hasText: 'Неверно. Принимаем: упрямый, твёрдый' })).toBeVisible();
-    // Enter в поле после вердикта — «Дальше».
-    await screen.getByRole('textbox').click();
+    // После вердикта написанное — поле только для чтения, неверное помечено; Enter на сайте — «Дальше».
+    await expect.element(screen.getByRole('textbox', { name: 'Перевод' })).toHaveAttribute('aria-invalid', 'true');
+    await expect.element(screen.getByRole('textbox', { name: 'Перевод' })).toHaveAttribute('aria-readonly', 'true');
     await userEvent.keyboard('{Enter}');
-    await expect.element(screen.getByText('4 из 6')).toBeVisible();
+    await expect.element(screen.getByRole('heading', { name: 'Соберите слово' })).toBeVisible();
   });
 
   it('«почти верно»: замена, лишняя буква в переводе на русский; подсказка продолжает верное начало', { timeout: 20_000 }, async () => {
@@ -305,7 +336,7 @@ describe('занятие', () => {
     // Пустой Enter ничего не отправляет, а заполненный проверяет.
     await screen.getByRole('button', { name: 'Проверить' }).click();
     await expect.element(screen.getByRole('status').filter({ hasText: 'Одна буква лишняя, одной не\u00a0хватает.' })).toBeVisible();
-    await expect.element(screen.getByRole('img', { name: 'Верно: laconic. лишняя буква m. пропущена буква n' })).toBeVisible();
+    await expect.element(screen.getByRole('img', { name: 'Верно: laconic. Лишняя буква m. Пропущена буква n' })).toBeVisible();
     // Пустой Enter в поле «Перепишите слово» ничего не делает.
     await screen.getByRole('textbox', { name: 'Перепишите слово' }).click();
     await userEvent.keyboard('{Enter}');
@@ -317,7 +348,7 @@ describe('занятие', () => {
     await screen.getByRole('textbox').fill('упрямыйй');
     await screen.getByRole('button', { name: 'Проверить' }).click();
     await expect.element(screen.getByRole('status').filter({ hasText: 'Одна буква лишняя.' })).toBeVisible();
-    await expect.element(screen.getByRole('img', { name: 'Верно: упрямый. лишняя буква й' })).toBeVisible();
+    await expect.element(screen.getByRole('img', { name: 'Верно: упрямый. Лишняя буква й' })).toBeVisible();
   });
 
   it('сайт: буквы набираются с клавиатуры, Backspace убирает последнюю, Enter проверяет', async () => {
@@ -333,7 +364,7 @@ describe('занятие', () => {
     await expect.element(screen.getByRole('status').filter({ hasText: 'Верно' })).toBeVisible();
     // После проверки буквы с клавиатуры не набираются.
     await userEvent.keyboard('{Backspace}');
-    await expect.element(screen.getByRole('group', { name: /Собрано: laconic/ })).toBeVisible();
+    await expect.element(screen.getByRole('img', { name: /Собрано: laconic/ })).toBeVisible();
     await expect.element(screen.getByRole('button', { name: 'К итогу' })).toBeVisible();
   });
 
@@ -342,7 +373,7 @@ describe('занятие', () => {
     await claimTrainingStorage();
     const { screen } = await renderApp({ path: `/learn/session/${WORD_SESSION_ID}` });
     await expect.element(screen.getByRole('heading', { level: 1, name: 'obdurate' })).toBeVisible();
-    await expect.element(screen.getByText('3 из 12')).toBeVisible();
+    await expect.element(screen.getByText('Слово 3 из\u00a03')).toBeVisible();
   });
 
   it('всё пройдено на другом устройстве, а конца нет — занятие заканчивается здесь', async () => {
@@ -388,6 +419,83 @@ describe('занятие', () => {
     await screen.getByRole('button', { name: 'К итогу' }).click();
     await expect.element(screen.getByRole('heading', { level: 1, name: 'Занятие пройдено' })).toBeVisible();
     await expect.element(screen.getByText('Слова с\u00a0ошибками вернутся в\u00a0следующих занятиях.')).toBeVisible();
+  });
+});
+
+describe('доработки по обзору', () => {
+  const two = () => { const steps = wordSession().steps; return wordSession({ steps: [steps[1]!, steps[3]!].map((st, position) => ({ ...st, position })) }); };
+
+  it('W1: пока счётчики грузятся, место блока держит скелет', async () => {
+    let release = () => {};
+    learnServer({ 'GET /api/words/today': () => new Promise<Response>((resolve) => { release = () => resolve(json(wordsToday())); }) });
+    const { screen } = await renderApp({ path: '/words' });
+    await expect.poll(() => document.querySelector('[data-skeleton]')).not.toBeNull();
+    release();
+    await expect.element(screen.getByRole('heading', { name: '12 слов на\u00a0сегодня' })).toBeVisible();
+    expect(document.querySelector('[data-skeleton]')).toBeNull();
+  });
+
+  it('W9 и W21: незаконченное занятие продолжается, нового не создаём', async () => {
+    const { requests } = learnServer();
+    await claimTrainingStorage();
+    const owner = trainingRepository.reportOwner() ?? await trainingRepository.store.signIn(user().id);
+    await wordRepository.store.put(owner, storedWordSession(wordSession(), Date.now()));
+    const { screen, router } = await renderApp({ path: '/learn/how' });
+    await screen.getByRole('button', { name: 'Продолжить' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe(`/learn/session/${WORD_SESSION_ID}`);
+    await router.navigate({ to: '/learn' });
+    await screen.getByRole('button', { name: 'Продолжить' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe(`/learn/session/${WORD_SESSION_ID}`);
+    expect(requests.filter((r) => r.method === 'POST' && new URL(r.url).pathname === '/api/words/sessions')).toHaveLength(0);
+  });
+
+  it('двойное касание: «Дальше» сразу после вердикта не срабатывает', async () => {
+    // Окно защиты — время раскрытия вердикта из токенов; здесь оно растянуто, чтобы второе нажатие наверняка попало в него.
+    document.documentElement.style.setProperty('--motion-duration-reveal', '1500ms');
+    const { screen } = await startSession(two());
+    await screen.getByRole('radio', { name: 'lasting a very short time' }).click();
+    await screen.getByRole('button', { name: 'Проверить' }).click();
+    await screen.getByRole('button', { name: 'Дальше' }).click();
+    await expect.element(screen.getByRole('status').filter({ hasText: 'Верно' })).toBeVisible();
+    await expect.element(screen.getByRole('heading', { name: 'Выберите определение' })).toBeVisible();
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await screen.getByRole('button', { name: 'Дальше' }).click();
+    await expect.element(screen.getByRole('heading', { name: 'Выберите перевод' })).toBeVisible();
+  });
+
+  it('сайт: вариант — буквой, цифрой и стрелками; Enter проверяет, вердикт в фокусе, Enter ведёт дальше', async () => {
+    const { screen } = await startSession(two());
+    await expect.element(screen.getByRole('heading', { name: 'Выберите определение' })).toBeVisible();
+    await userEvent.keyboard('d');
+    await expect.element(screen.getByRole('radio', { name: 'easy to see' })).toBeChecked();
+    await screen.getByRole('radio', { name: 'easy to see' }).click();
+    await userEvent.keyboard('{ArrowDown}');
+    await expect.element(screen.getByRole('radio', { name: 'refusing to change an opinion' })).toBeChecked();
+    await expect.element(screen.getByRole('radio', { name: 'refusing to change an opinion' })).toHaveFocus();
+    await userEvent.keyboard('{ArrowUp}');
+    await expect.element(screen.getByRole('radio', { name: 'easy to see' })).toBeChecked();
+    await userEvent.keyboard('2');
+    await expect.element(screen.getByRole('radio', { name: 'lasting a very short time' })).toBeChecked();
+    await userEvent.keyboard('{Enter}');
+    await expect.element(screen.getByRole('status').filter({ hasText: 'Верно' })).toHaveFocus();
+    // После ответа — четыре варианта с пометками, как в разборе тренировки.
+    await expect.element(screen.getByRole('radio', { name: /lasting a very short time/ })).toHaveAttribute('data-result', 'correct');
+    await userEvent.keyboard('{Enter}');
+    await expect.element(screen.getByRole('heading', { name: 'Выберите перевод' })).toBeVisible();
+    await screen.getByRole('radio', { name: 'мимолётный' }).click();
+    await userEvent.keyboard('{Enter}');
+    await expect.element(screen.getByRole('radio', { name: /мимолётный/ })).toHaveAttribute('data-result', 'wrong');
+    await expect.element(screen.getByRole('radio', { name: /лаконичный/ })).toHaveAttribute('data-result', 'missed');
+  });
+
+  it('«Уже знаю»: уход из занятия закрывает окно отмены — отметка уходит сразу', async () => {
+    const steps = wordSession().steps;
+    const { screen, requests, router } = await startSession(wordSession({ steps: [steps[2]!, steps[3]!].map((st, position) => ({ ...st, position })) }));
+    await screen.getByRole('button', { name: 'Уже знаю' }).click();
+    await expect.element(screen.getByText('Слово убрано')).toBeVisible();
+    await screen.getByRole('button', { name: 'Закрыть занятие' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe('/words');
+    await expect.poll(async () => (await bodies(requests, `/api/words/sessions/${WORD_SESSION_ID}/answers`)).flatMap((b) => b.known ?? []).map((k) => k.wordId)).toEqual([OBDURATE]);
   });
 });
 

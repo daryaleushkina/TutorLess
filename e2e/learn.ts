@@ -9,6 +9,17 @@ import { expect, navLink, type Me } from './fixtures';
 const miniApp = (page: Page) => new URL(page.url()).pathname.startsWith('/tg/');
 const sessionsPath = '/api/words/sessions';
 
+/**
+ * «Дальше» не принимает нажатий, пока раскрывается вердикт (защита от двойного касания, время — токен
+ * --motion-duration-reveal). Робот жмёт быстрее человека: в сценариях раскрытие мгновенное, саму защиту проверяет
+ * Learn.test.tsx. На вид экрана это не влияет — анимации в сквозных тестах и так выключены (reducedMotion).
+ */
+async function instantVerdicts(page: Page) {
+  const apply = () => document.documentElement.style.setProperty('--motion-duration-reveal', '0ms');
+  await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => document.documentElement.style.setProperty('--motion-duration-reveal', '0ms')));
+  await page.evaluate(apply);
+}
+
 /** «Назад»: в мини-аппе — кнопка Telegram, на сайте — своя (в занятии «Закрыть занятие»). */
 async function closeSession(page: Page) {
   if (miniApp(page)) await page.locator('#tg-mock-back').click();
@@ -68,10 +79,13 @@ export async function answerStep(page: Page, session: WordSession, mode: 'right'
 }
 
 const summaryHeading = (page: Page) => page.getByRole('heading', { level: 1, name: /в\sкопилке|Занятие пройдено/ });
-/** Шаг на экране и «N из M»: после «Дальше» старый шаг виден, пока идёт запись, — ждём, что он сменился. */
+/**
+ * Шаг на экране, «Слово N из M» и вердикт: после «Дальше» старый шаг виден, пока идёт запись, — ждём, что он сменился
+ * (повтор того же шага отличается тем, что вердикта ещё нет).
+ */
 const marker = (page: Page) => page.evaluate(() => {
   const step = document.querySelector<HTMLElement>('[data-step]');
-  return step ? `${step.dataset.step}:${step.querySelector('[aria-label^="Шаг"]')?.textContent}` : 'summary';
+  return step ? `${step.dataset.step}:${step.querySelector('[aria-label^="Слово"]')?.textContent}:${Boolean(step.querySelector('[role="status"][data-result]'))}` : 'summary';
 });
 async function moveOn(page: Page, act: () => Promise<void>) {
   const before = await marker(page);
@@ -85,13 +99,14 @@ const next = (page: Page) => moveOn(page, () => page.getByRole('button', { name:
  * итог «в копилке» / «вернутся» / «уже знали», затем «Ещё занятие» — сразу новое, с оставшимся шестым словом.
  */
 export async function learnFlow(page: Page, me: Me) {
+  await instantVerdicts(page);
   await openStart(page);
   await expect(page.getByText('5\u00a0новых', { exact: true })).toBeVisible();
   const session = await startLearn(page, true);
   expect(session.words.map((w) => w.lemma)).toEqual(['zorble', 'zorbling', 'flimble', 'glimlet', 'thrumple']);
   const known = new Set(session.words.slice(1, 4).map((w) => w.id));
   const missed = session.words[0]!.id;
-  await expect(page.getByText(`1 из ${session.steps.length}`, { exact: true })).toBeVisible();
+  await expect(page.getByText(`Слово 1 из\u00a0${session.words.length}`, { exact: true })).toBeVisible();
   let mistake = false, knownSeen = 0;
   for (let guard = 0; guard < 40 && !await summaryHeading(page).isVisible(); guard++) {
     const step = await currentStep(page, session);
@@ -99,8 +114,9 @@ export async function learnFlow(page: Page, me: Me) {
       if (known.has(step.wordId)) {
         knownSeen++;
         await moveOn(page, () => page.getByRole('button', { name: 'Уже знаю', exact: true }).click());
-        // Шаги слова исчезают сразу: в плане остаются знакомство и шаги других слов.
-        await expect(page.getByText(new RegExp(`^\\d+ из ${session.steps.length - 4 * knownSeen + (mistake ? 1 : 0)}$`))).toBeVisible();
+        // Шаги слова исчезают сразу, слов в счёте меньше; пять секунд видна плашка «Слово убрано · Вернуть».
+        await expect(page.getByText(new RegExp(`^Слово \\d+ из\u00a0${session.words.length - knownSeen}$`))).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Вернуть', exact: true })).toBeVisible();
       } else await next(page);
       continue;
     }
@@ -118,8 +134,9 @@ export async function learnFlow(page: Page, me: Me) {
   await expect(again.getByText('zorble', { exact: true })).toBeVisible();
   const knew = page.getByRole('heading', { name: 'Уже знали' }).locator('..');
   for (const lemma of ['zorbling', 'flimble', 'glimlet']) await expect(knew.getByText(lemma, { exact: true })).toBeVisible();
-  // Конец ушёл: сервер оценил два слова, три убрал из изучения; новым осталось одно — шестое.
-  await expect.poll(async () => schemas.WordsToday.parse(await me.api('GET', '/words/today?exam=gre')).newAvailable).toBe(1);
+  // Конец ушёл (после того как закрылось окно отмены последнего «Уже знаю»): сервер оценил два слова, три убрал из
+  // изучения; новым осталось одно — шестое.
+  await expect.poll(async () => schemas.WordsToday.parse(await me.api('GET', '/words/today?exam=gre')).newAvailable, { timeout: 15_000 }).toBe(1);
   const started = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === sessionsPath);
   await page.getByRole('button', { name: 'Ещё занятие', exact: true }).click();
   const more = schemas.WordSession.parse(await (await started).json());
@@ -132,19 +149,21 @@ export async function learnFlow(page: Page, me: Me) {
 }
 
 /**
- * «Учить» на карточке: слово, отмеченное «Уже знаю», карточка показывает с «Вы отметили: знаю»; «Учить» возвращает его,
- * и следующее занятие начинается с него.
+ * «Учить» на карточке: слово, отмеченное «Уже знаю», карточка показывает с «Вы отметили, что знаете это слово»; «Учить»
+ * возвращает его, и следующее занятие начинается с него. Уход из занятия закрывает окно отмены — отметка уходит сразу.
  */
 export async function learnFromCard(page: Page, me: Me) {
+  await instantVerdicts(page);
   await openStart(page);
   const session = await startLearn(page, true);
   const first = session.words[0]!;
   await page.getByRole('button', { name: 'Уже знаю', exact: true }).click();
-  await expect.poll(async () => schemas.Word.parse(await me.api('GET', `/words/${first.id}?exam=gre`)).known).toBe(true);
+  await expect(page.getByText('Слово убрано', { exact: true })).toBeVisible();
   await closeSession(page);
+  await expect.poll(async () => schemas.Word.parse(await me.api('GET', `/words/${first.id}?exam=gre`)).known).toBe(true);
   await page.getByRole('searchbox', { name: 'Найти слово' }).fill(first.lemma);
   await page.getByRole('link', { name: new RegExp(`^${first.lemma}\\b`) }).first().click();
-  await expect(page.getByText('Вы отметили: знаю', { exact: true })).toBeVisible();
+  await expect(page.getByText('Вы отметили, что знаете это слово.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Учить', exact: true }).click();
   await expect(page.getByText('Добавили\u00a0— слово придёт в\u00a0следующем занятии.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Учить', exact: true })).toHaveCount(0);
@@ -156,6 +175,7 @@ export async function learnFromCard(page: Page, me: Me) {
 
 /** Без сети: начатое занятие идёт дальше, вердикт — на устройстве, ответы уходят, когда сеть вернётся. */
 export async function learnOffline(page: Page, me: Me) {
+  await instantVerdicts(page);
   await openStart(page);
   const session = await startLearn(page, true);
   await page.context().setOffline(true);
@@ -175,6 +195,7 @@ export async function learnOffline(page: Page, me: Me) {
 
 // Постоянное занятие для снимков: те же выдуманные слова, варианты, буквы и плашки — в одном порядке на каждом прогоне.
 const ZORBLE = '0b5e0000-0000-4000-8000-00000000e001', FLIMBLE = '0b5e0000-0000-4000-8000-00000000e002', THRUMPLE = '0b5e0000-0000-4000-8000-00000000e003';
+const ZORBLESCENCE = '0b5e0000-0000-4000-8000-00000000e004';
 const SHOT_ID = '0b5e0000-0000-4000-8000-00000000e100';
 const zorble = { id: ZORBLE, lemma: 'zorble', partOfSpeech: 'noun', ipa: '/ˈzɔːrbəl/', isNew: true, synonyms: ['flimble', 'glimlet'], antonyms: ['thrumple'],
   senses: [{ definition: 'An imaginary object used in a software test.', translation: 'Выдуманный предмет для теста.', example: 'The zorble glows in the test scene.', exampleTranslation: 'Зорбл светится в тестовой сцене.' },
@@ -183,18 +204,22 @@ const flimble = { id: FLIMBLE, lemma: 'flimble', isNew: true, synonyms: [], anto
   senses: [{ definition: 'To wobble gently in a test scene.', translation: 'тихо покачиваться', example: 'The lamps flimble when the scene starts.', exampleTranslation: 'Лампы тихо покачиваются, когда начинается сцена.' }] };
 const thrumple = { id: THRUMPLE, lemma: 'thrumple', isNew: false, synonyms: [], antonyms: [],
   senses: [{ definition: 'To hum without stopping.', translation: 'гудеть без остановки', example: 'The old fan will thrumple all night.', exampleTranslation: 'Старый вентилятор будет гудеть всю ночь.' }] };
-const screenSession = (steps: Omit<WordStep, 'position'>[], words = [zorble, flimble, thrumple]): WordSession => schemas.WordSession.parse({
+// Длинное слово (12 букв): ячейки сборки W11 должны уместиться в одну строку на телефоне 393 точки.
+const zorblescence = { id: ZORBLESCENCE, lemma: 'zorblescence', isNew: true, synonyms: [], antonyms: [],
+  senses: [{ definition: 'The soft glow of a zorble.', translation: 'мягкое свечение зорбла' }] };
+const screenSession = (steps: Omit<WordStep, 'position'>[], words: unknown[] = [zorble, flimble, thrumple]): WordSession => schemas.WordSession.parse({
   id: SHOT_ID, exam: 'gre', startedAt: '2026-12-07T09:00:00Z', words, steps: steps.map((s, position) => ({ ...s, position })), answers: [], known: [] });
 const stepsShot = screenSession([
   { wordId: ZORBLE, kind: 'intro' },
   { wordId: ZORBLE, kind: 'choose_translation', sense: 0, prompt: 'zorble', options: ['тихо покачиваться', 'Выдуманный предмет для теста.', 'гудеть без остановки', 'крошечный огонёк'], answerIndex: 1 },
   { wordId: FLIMBLE, kind: 'fill_sentence', sense: 0, gapSentence: 'The lamps ___ when the scene starts.', options: ['zorble', 'thrumple', 'flimble', 'plindle'], answerIndex: 2 },
   { wordId: ZORBLE, kind: 'assemble_letters', sense: 0, prompt: 'Выдуманный предмет для теста.', letters: ['r', 'z', 'e', 'o', 'b', 'l'], accepted: ['zorble'] },
+  { wordId: ZORBLESCENCE, kind: 'assemble_letters', sense: 0, prompt: 'мягкое свечение зорбла', letters: ['c', 'z', 'e', 'n', 'o', 's', 'r', 'e', 'b', 'c', 'l', 'e'], accepted: ['zorblescence'] },
   { wordId: ZORBLE, kind: 'write_meaning', sense: 0, prompt: 'Выдуманный предмет для теста.', accepted: ['zorble'] },
   { wordId: ZORBLE, kind: 'translate_to_ru', prompt: 'zorble', accepted: ['Выдуманный предмет для теста.', 'Название выдуманного объекта.'] },
   { wordId: FLIMBLE, kind: 'assemble_phrase', sense: 0, prompt: 'The lamps flimble when the scene starts.',
     tiles: ['сцена', 'Лампы', 'гудеть', 'когда', 'тихо', 'начинается', 'стопку', 'покачиваются'], tileOrder: [1, 4, 7, 3, 5, 0] },
-]);
+], [zorble, flimble, thrumple, zorblescence]);
 const summaryShot = screenSession([
   { wordId: ZORBLE, kind: 'intro' }, { wordId: FLIMBLE, kind: 'intro' },
   { wordId: ZORBLE, kind: 'write_meaning', sense: 0, prompt: 'Выдуманный предмет для теста.', accepted: ['zorble'] },
@@ -218,12 +243,13 @@ async function routeSession(page: Page, session: WordSession, today = { due: 12,
 
 /** Экраны «Учить слова» по порядку — для снимков (checkScreen) и для axe: inspect зовётся на каждом. */
 export async function learnScreens(page: Page, inspect: (name: string) => Promise<void>) {
+  await instantVerdicts(page);
   await routeSession(page, stepsShot);
   await navLink(page, 'Слова').click();
   await expect(page.getByRole('heading', { name: '12 слов на\u00a0сегодня' })).toBeVisible();
   await inspect('learn-today');
   await page.getByRole('link', { name: 'Начать', exact: true }).click();
-  await expect(page.getByText('5\u00a0новых и\u00a05\u00a0знакомых')).toBeVisible();
+  await expect(page.getByText('5 из\u00a012 на\u00a0сегодня и\u00a05\u00a0новых')).toBeVisible();
   await inspect('learn-start');
   await page.getByRole('button', { name: 'Начать', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Как проходит занятие' })).toBeVisible();
@@ -248,6 +274,15 @@ export async function learnScreens(page: Page, inspect: (name: string) => Promis
   await inspect('learn-letters');
   await page.getByRole('button', { name: 'Не знаю', exact: true }).click();
   await page.getByRole('button', { name: 'Дальше', exact: true }).click();
+  await expect(page.getByRole('img', { name: 'Осталось букв: 12' })).toBeVisible();
+  for (const letter of ['z', 'o', 'r', 'b']) await bank.getByRole('button', { name: letter, exact: true }).first().click();
+  // Двенадцать ячеек — в одну строку.
+  const cells = await page.locator('[role="img"][aria-label^="Собрано"] > span').evaluateAll((spans) => new Set(spans.map((span) => span.getBoundingClientRect().top)).size);
+  expect(cells).toBe(1);
+  await inspect('learn-letters-long');
+  await page.getByRole('button', { name: 'Не знаю', exact: true }).click();
+  await expect(page.getByRole('img', { name: 'Собрано: zorblescence, осталось букв: 0' })).toBeVisible();
+  await page.getByRole('button', { name: 'Дальше', exact: true }).click();
   await page.getByRole('textbox').fill('zorbl');
   await inspect('learn-write');
   await page.getByRole('button', { name: 'Проверить', exact: true }).click();
@@ -268,6 +303,7 @@ export async function learnScreens(page: Page, inspect: (name: string) => Promis
 
 /** Итог W17 на постоянном занятии: «в копилке», «вернутся», «уже знали» и время сервера. */
 export async function learnSummaryScreen(page: Page, inspect: (name: string) => Promise<void>) {
+  await instantVerdicts(page);
   await routeSession(page, summaryShot);
   await page.evaluate(() => localStorage.setItem('greprep.learn.howSeen', '1'));
   await openStart(page);
@@ -276,17 +312,23 @@ export async function learnSummaryScreen(page: Page, inspect: (name: string) => 
   await page.getByRole('button', { name: 'Дальше', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'flimble' })).toBeVisible();
   await page.getByRole('button', { name: 'Уже знаю', exact: true }).click();
+  // W10 после «Уже знаю»: плашка «Слово убрано · Вернуть» поверх следующего шага.
+  await expect(page.getByRole('button', { name: 'Вернуть', exact: true })).toBeVisible();
+  await expect(page.getByText('Слово 1 из\u00a02', { exact: true })).toBeVisible();
+  await inspect('learn-known');
   await page.getByRole('textbox').fill('zorble');
   await page.getByRole('button', { name: 'Проверить', exact: true }).click();
   await page.getByRole('button', { name: 'Дальше', exact: true }).click();
   await page.getByRole('radio', { name: 'тихо покачиваться', exact: true }).click();
   await page.getByRole('button', { name: 'Проверить', exact: true }).click();
   await page.getByRole('button', { name: 'Дальше', exact: true }).click();
-  await expect(page.getByText('5 из 5', { exact: true })).toBeVisible();
+  await expect(page.getByText('Слово 2 из\u00a02', { exact: true })).toBeVisible();
   await page.getByRole('radio', { name: 'гудеть без остановки', exact: true }).click();
   await page.getByRole('button', { name: 'Проверить', exact: true }).click();
   await page.getByRole('button', { name: 'К итогу', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: /^\+1\s*слово\sв\sкопилке$/ })).toBeVisible();
-  await expect(page.getByText('За\u00a07\u00a0минут, с\u00a0первого верного ответа')).toBeVisible();
+  // Итог сервера приходит, когда закрылось окно отмены «Уже знаю»; тогда же уходит и плашка.
+  await expect(page.getByText('За\u00a07\u00a0минут, с\u00a0первого верного ответа')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('button', { name: 'Вернуть', exact: true })).toBeHidden({ timeout: 15_000 });
   await inspect('learn-summary');
 }

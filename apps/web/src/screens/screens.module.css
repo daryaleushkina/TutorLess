@@ -279,6 +279,12 @@ li + li .wordsRow { border-top: var(--size-hairline) solid var(--color-line); }
 .todayAction { display: inline-flex; align-items: center; justify-content: center; margin-top: var(--space-14); min-height: var(--size-button); padding: 0 var(--space-24); border-radius: var(--radius-full); background: var(--color-accent); color: var(--color-on-accent); font: var(--font-button); letter-spacing: var(--tracking-button); text-decoration: none; }
 .todayAction:active { transform: scale(var(--motion-press-scale)); }
 @media (prefers-reduced-motion: reduce) { .todayAction:active { transform: none; } }
+/* Скелет блока W1: высота как у числа и кнопки. */
+.todaySkeletonTitle, .todaySkeletonAction { display: block; border-radius: var(--radius-full); background: var(--color-surface-2); animation: today-pulse var(--motion-duration-pulse) ease-in-out infinite; }
+.todaySkeletonTitle { width: 62%; height: 1lh; font: var(--font-num-l); }
+.todaySkeletonAction { height: var(--size-button); margin-top: var(--space-14); }
+@keyframes today-pulse { 50% { opacity: var(--opacity-disabled); } }
+@media (prefers-reduced-motion: reduce) { .todaySkeletonTitle, .todaySkeletonAction { animation: none; } }
 /* На широком сайте кнопка — по тексту, как главные кнопки панелей сессии: во всю карточку она тяжелее самого числа. */
 @media (min-width: 900px) { .todayAction { align-self: flex-start; padding-inline: var(--space-32); } }
 

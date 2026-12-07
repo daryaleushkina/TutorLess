@@ -43,8 +43,9 @@ export function WordCardView({ word, level, headingRef, badge }: { word: WordCar
 export type VerdictKind = 'correct' | 'wrong' | 'reveal' | 'almost';
 
 /** Вердикт: «верно» и «неверно» — цветом и значком (DESIGN.md, «Правило двух цветов ответа»), «почти» и «Не знаю» — спокойно. */
-export function Verdict({ kind, title, children, note }: { kind: VerdictKind; title: string; children?: ReactNode; note?: string }) {
-  return <div className={styles.verdict} data-result={kind} role="status">
+export function Verdict({ kind, title, children, note, focusRef }: { kind: VerdictKind; title: string; children?: ReactNode; note?: string; focusRef?: Ref<HTMLDivElement> }) {
+  // Фокус на вердикт (tabIndex -1) — его читает диктор, а поле ввода теряет фокус и прячет клавиатуру.
+  return <div ref={focusRef} tabIndex={-1} className={styles.verdict} data-result={kind} role="status">
     <span className={styles.verdictIcon} aria-hidden="true">{kind === 'correct' ? <CheckIcon /> : kind === 'wrong' ? <CrossIcon /> : kind === 'almost' ? <HintIcon /> : <RecognizeIcon />}</span>
     <div><span><b>{title}</b>{children}</span>{note && <small>{note}</small>}</div>
   </div>;
