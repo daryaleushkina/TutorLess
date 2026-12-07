@@ -39,6 +39,13 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
   const [dragging, setDragging] = useState(false);
   // Свёрнутая шторка оставляет число и перенос, открывая вопрос на коротком телефоне (решение Даши 13.11.2026).
   const [collapsed, setCollapsed] = useState(false);
+  // Новое открытие — с клавишами, а шторка, закрытая свёрнутой, уезжает свёрнутой: сброс — по открытию, во время
+  // рендера. Сброс при закрытии разворачивал бы клавиши на ходу внутри уезжающей шторки.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setCollapsed(false);
+  }
   const keysId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const keys = useRef<HTMLDivElement>(null);
@@ -144,7 +151,7 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
     window.addEventListener('resize', fit);
     return () => { observer.disconnect(); window.removeEventListener('resize', fit); };
   }, [open, windowMode]);
-  useEffect(() => { if (!open) { drag.current = null; setDragging(false); setCollapsed(false); } }, [open]);
+  useEffect(() => { if (!open) { drag.current = null; setDragging(false); } }, [open]);
   // В «Проверке» окно остаётся открытым при «Дальше»: на новом вопросе оно заново обходит поле ответа.
   useLayoutEffect(() => { if (open && windowMode) layout.current(positionRef.current); }, [questionId, open, windowMode]);
   const keysCollapsed = collapsed && !windowMode;

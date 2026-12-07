@@ -104,7 +104,9 @@ const SCRIPTS = new Set(['sup', 'sub', 'subsup']);
 const BOXES = new Set(['frac', 'sqrt', 'root', 'abs', 'over']);
 function scriptedBox(item: MathNode, base: ReactNode, middle: boolean): ReactNode {
   const scripts = scriptsOf(item);
-  if (item.k !== 'sup') return <span className={styles.scripted}>{base}{scripts}</span>;
+  // Показатель-дробь ((8/27)^{2/3}) — как над буквой, от строки (.sup:has(.frac)): от верха основания он висел бы
+  // до базовой линии и читался произведением. Его низ — над серединой строчных, как на Android и Apple.
+  if (item.k !== 'sup' || tall((item as Extract<MathNode, { c: MathNode[] }>).c[1]!)) return <span className={styles.scripted}>{base}{scripts}</span>;
   return <span className={middle ? `${styles.tall} ${styles.tallMiddle}` : styles.tall}>{base}{scripts}</span>;
 }
 

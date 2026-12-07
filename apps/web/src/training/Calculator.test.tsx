@@ -258,6 +258,31 @@ test('шторка сворачивается и разворачивается 
   await expect.element(key).toBeVisible();
 });
 
+// Закрытая свёрнутой шторка уезжает свёрнутой: клавиши не разворачиваются на ходу, а новое открытие — сразу с ними.
+test('свёрнутая шторка уходит свёрнутой и открывается снова с клавишами, без движения клавиш', async () => {
+  const { screen } = await boot();
+  const trigger = screen.getByRole('button', { name: 'Калькулятор', exact: true });
+  await trigger.click();
+  const dialog = screen.getByRole('dialog', { name: 'Калькулятор', exact: true });
+  const sheet = dialog.element() as HTMLElement;
+  const key = dialog.getByRole('button', { name: '7', exact: true });
+  await expect.element(key).toBeVisible();
+  const collapse = dialog.getByRole('button', { name: 'Свернуть клавиши', exact: true });
+  const fold = document.getElementById(collapse.element().getAttribute('aria-controls')!)!.parentElement!;
+  await collapse.click();
+  await expect.element(key).not.toBeInTheDocument();
+  await expect.poll(() => fold.getAnimations().length).toBe(0);
+  await dialog.getByRole('button', { name: 'Закрыть калькулятор' }).click();
+  // Два кадра: эффекты закрытия успели бы развернуть клавиши.
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  expect(fold.hasAttribute('data-folded')).toBe(true);
+  expect(fold.getAnimations()).toHaveLength(0);
+  await expect.poll(() => getComputedStyle(sheet).display).toBe('none');
+  await trigger.click();
+  await expect.element(key).toBeVisible();
+  expect(fold.getAnimations()).toHaveLength(0);
+});
+
 test('широкое окно: перетаскивание, границы, альтернатива жесту и переход к шторке', async () => {
   await page.viewport(1280, 800);
   try {

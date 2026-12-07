@@ -29,7 +29,9 @@
 .fold { display: grid; grid-template-rows: 1fr;
   transition: grid-template-rows var(--motion-duration-reveal) var(--motion-easing-out), margin-top var(--motion-duration-reveal) var(--motion-easing-out), visibility var(--motion-duration-reveal); }
 .fold[data-folded] { grid-template-rows: 0fr; margin-top: calc(-1 * var(--space-10)); visibility: hidden; }
-.fold > .keys { min-height: 0; }
+/* Клавиши гаснут, пока складываются: без этого их срезала бы жёсткая невидимая линия над кнопкой переноса. */
+.fold > .keys { min-height: 0; transition: opacity var(--motion-duration-reveal) var(--motion-easing-out); }
+.fold[data-folded] > .keys { opacity: 0; }
 /* Обрезка — только пока клавиши едут или сложены: у развёрнутых видно кольцо фокуса крайних клавиш. */
 .fold[data-moving] > .keys, .fold[data-folded] > .keys { overflow: hidden; }
 /* Высота дисплея не меняется ни от длинного выражения, ни от ошибки: иначе клавиши в окне съезжают под курсором. */
@@ -68,4 +70,4 @@
 .fold, .display, .transfer { flex-shrink: 0; }
 .key:active, .trigger:active, .dialog .transfer:not(:disabled):active { transform: scale(var(--motion-press-scale)); }
 @media (hover: hover) and (pointer: fine) { .trigger:hover { background: var(--color-surface-2); } }
-@media (prefers-reduced-motion: reduce) { .dialog, .dialog[open], .window, .window[open], .key:active, .trigger:active, .dialog .transfer:not(:disabled):active { transform: none; } .close[data-collapse] svg, .fold { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .dialog, .dialog[open], .window, .window[open], .key:active, .trigger:active, .dialog .transfer:not(:disabled):active { transform: none; } .close[data-collapse] svg, .fold, .fold > .keys { transition: none; } }

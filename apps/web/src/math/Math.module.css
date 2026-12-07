@@ -82,9 +82,6 @@
 .tall { display: inline-flex; align-items: flex-start; vertical-align: baseline; white-space: nowrap; max-width: 100%; }
 .tallMiddle { vertical-align: middle; }
 .tall > .sup { line-height: 1; margin-top: -0.19em; }
-/* Под корнем показатель занимает свою высоту: черта корня проходит над ним, как на Android и Apple, а не сквозь него, и
-   степень над корнем (\sqrt{x^2}^3) встаёт выше внутренней, а не рядом с ней — «x²³». */
-.radicand .sup { line-height: normal; }
 
 /* Скобки вокруг дроби — во всю высоту содержимого, как знак корня; у содержимого без дробей — знаки шрифта. */
 .fence { display: inline-flex; align-items: stretch; vertical-align: baseline; max-width: 100%; line-height: 1.15; }

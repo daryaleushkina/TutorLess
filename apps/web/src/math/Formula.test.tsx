@@ -250,3 +250,14 @@ test('скобки без дроби — обычные знаки шрифта'
   expect(root.querySelectorAll('svg[data-bracket]')).toHaveLength(0);
   expect(root.textContent).toBe('(x+1)2−[y]');
 });
+
+test('дробный показатель над скобками и корнем целиком над серединой строчных', async () => {
+  await render(<p style={{ fontSize: 24 }}><TextWithMath text={'\\(\\left(\\frac{8}{27}\\right)^{\\frac{2}{3}} = \\sqrt{x}^{\\frac{1}{2}}\\)'} lang="en" /></p>);
+  const root = page.getByRole('math').element();
+  const equals = textBox([...root.querySelectorAll('span')].find((span) => span.textContent === '=')!);
+  const middle = (equals.top + equals.bottom) / 2;
+  const denominators = [...root.querySelectorAll('[class*="sup"] [class*="fracDen"]')].map((denominator) => denominator.getBoundingClientRect());
+  expect(denominators).toHaveLength(2);
+  // Как у 27^{2/3}: знаменатель показателя не опускается к базовой линии, иначе «(8/27)^{2/3}» читается произведением.
+  for (const denominator of denominators) expect(denominator.bottom).toBeLessThanOrEqual(middle + 1);
+});
