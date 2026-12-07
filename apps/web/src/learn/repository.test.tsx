@@ -451,6 +451,20 @@ describe('с сервера', () => {
     expect(Object.keys(loaded.attempts)).toEqual(['1/1', '3/1']);
     expect(loaded.session.answers).toEqual([]);
   });
+  test('законченное на сервере: загрузка и сверка сами запускают отправку — итог и отметки приходят без внешних событий', async () => {
+    const finished = wordSession({ finishedAt: '2026-12-07T09:03:00Z' });
+    const m = make(); await signedIn(m); m.auto.mockRestore();
+    m.api.get.mockResolvedValueOnce(finished);
+    await m.repo.load(WORD_SESSION_ID);
+    await expect.poll(async () => (await m.repo.get(WORD_SESSION_ID))?.summary).toEqual(summary);
+    expect(m.api.finish).toHaveBeenCalledExactlyOnceWith(WORD_SESSION_ID, { finishedAt: '2026-12-07T09:03:00Z' });
+    const n = make();
+    await seed(n, { known: { [LACONIC]: '2026-12-07T09:00:30Z' }, unsentKnown: [LACONIC] }); n.auto.mockRestore();
+    n.api.get.mockResolvedValueOnce(finished);
+    await n.repo.reconcile(WORD_SESSION_ID);
+    await expect.poll(async () => (await n.repo.get(WORD_SESSION_ID))?.summary).toEqual(summary);
+    expect(n.api.answers).toHaveBeenCalledExactlyOnceWith(WORD_SESSION_ID, { answers: [], known: [{ wordId: LACONIC, markedAt: '2026-12-07T09:00:30Z' }] });
+  });
   test('чужое или удалённое — нет; без сети — своя ошибка; сбой сервера — ошибка с отчётом', async () => {
     const m = make(); await signedIn(m);
     m.api.get.mockRejectedValueOnce(fail(404));

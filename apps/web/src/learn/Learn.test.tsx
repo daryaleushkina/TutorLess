@@ -540,6 +540,19 @@ describe('доработки по обзору', () => {
     expect(starts()).toBe(2);
   });
 
+  it('сайт: Enter на «Уже знаю» и «Не знаю» делает их действие, а не главное', async () => {
+    const steps = wordSession().steps;
+    const { screen } = await startSession(wordSession({ steps: [steps[2]!, steps[3]!].map((st, position) => ({ ...st, position })) }));
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'obdurate' })).toBeVisible();
+    screen.getByRole('button', { name: 'Уже знаю' }).element().focus();
+    await userEvent.keyboard('{Enter}');
+    await expect.element(screen.getByText('Слово убрано')).toBeVisible();
+    await expect.element(screen.getByRole('heading', { name: 'Выберите перевод' })).toBeVisible();
+    screen.getByRole('button', { name: 'Не знаю' }).element().focus();
+    await userEvent.keyboard('{Enter}');
+    await expect.element(screen.getByRole('status').filter({ hasText: 'Запомните' })).toBeVisible();
+  });
+
   it('«Уже знаю»: уход из занятия закрывает окно отмены — отметка уходит сразу', async () => {
     const steps = wordSession().steps;
     const { screen, requests, router } = await startSession(wordSession({ steps: [steps[2]!, steps[3]!].map((st, position) => ({ ...st, position })) }));

@@ -156,8 +156,12 @@ export class WordRepository {
   async load(id: string): Promise<StoredWordSession | undefined> {
     const fetched = await this.fetchSession(id);
     if (!fetched) return undefined;
-    try { return await this.store.add(fetched.owner, storedWordSession(fetched.session, Date.parse(fetched.session.startedAt), this.now())); }
+    let stored: StoredWordSession | undefined;
+    try { stored = await this.store.add(fetched.owner, storedWordSession(fetched.session, Date.parse(fetched.session.startedAt), this.now())); }
     catch (error) { this.training.wordStorageFailed(error); return undefined; }
+    // Законченное на сервере ждёт итога (повторный конец): отправка запускается сразу, а не до следующего события сети.
+    if (stored?.finish && !stored.finishSent) this.requestSync();
+    return stored;
   }
 
   /**
@@ -173,31 +177,42 @@ export class WordRepository {
     try { fetched = await this.fetchSession(id); } catch { return; }
     if (!fetched) return;
     const server = storedWordSession(fetched.session, Date.parse(fetched.session.startedAt), this.now());
+    // Сверка что-то записала (копию сервера с концом и поздними отметками, попытки, конец по пройденному) — отправка
+    // запускается сразу: итог и отметки не ждут следующего события сети.
+    let changed = false;
     try {
       await this.store.update(fetched.owner, id, (local) => {
-        if (local.finish) return local;
-        if (server.finish) {
-          // Закончено на другом устройстве: ответов сервер уже не примет, а свои отметки «Уже знаю» — примет (решение
-          // человека о слове). Итог они не меняют (по договору), поэтому уходят отдельной очередью, а не в known копии;
-          // итог — серверный: копия повторит конец и сохранит то, что он отдаст.
-          const marks = [...local.unsentKnown, ...local.heldKnown].filter((wordId) => server.known[wordId] === undefined);
-          return { ...server, startedAtMillis: local.startedAtMillis, lateKnown: Object.fromEntries(marks.map((wordId) => [wordId, local.known[wordId]!])) };
-        }
-        // Попытку, которую сервер уже подтвердил, решает сервер: на ту же (позиция, попытка) могли позже ответить на другом
-        // устройстве. Но рассудил он только то, что ушло к нему до запроса и с тех пор не менялось (как `judged` в
-        // тренировках): ответ, данный и отправленный, пока шёл запрос, в его снимок мог не попасть. Своя неотправленная
-        // остаётся — она уйдёт очередью; попытки, которой здесь нет, берутся с сервера.
-        const judged = (key: string) => before.attempts[key] !== undefined && !before.unsent.includes(key) && !local.unsent.includes(key)
-          && JSON.stringify(before.attempts[key]) === JSON.stringify(local.attempts[key]);
-        const attempts = { ...local.attempts, ...Object.fromEntries(Object.entries(server.attempts).filter(([key]) => !local.attempts[key] || judged(key))) };
-        const known = { ...server.known, ...local.known };
-        const seen = [...new Set([...local.seen, ...server.seen])].sort((a, b) => a - b);
-        const merged = { ...local, attempts, known, seen };
-        const same = (a?: StoredWordSession['attempts'][string], b?: StoredWordSession['attempts'][string]) => a !== undefined && b !== undefined && a.value === b.value && a.verdict === b.verdict && a.hinted === b.hinted;
-        return Object.keys(attempts).every((key) => same(attempts[key], local.attempts[key])) && Object.keys(known).length === Object.keys(local.known).length
-          && seen.length === local.seen.length ? local : finishIfComplete(merged, this.now());
+        const next = this.merge(before, local, server);
+        changed = next !== local;
+        return next;
       });
-    } catch (error) { this.training.wordStorageFailed(error); }
+    } catch (error) { this.training.wordStorageFailed(error); return; }
+    if (changed) this.requestSync();
+  }
+
+  /** Сверка одной записи: копия на устройстве (`local`), снимок до запроса (`before`) и ответ сервера. */
+  private merge(before: StoredWordSession, local: StoredWordSession, server: StoredWordSession): StoredWordSession {
+    if (local.finish) return local;
+    if (server.finish) {
+      // Закончено на другом устройстве: ответов сервер уже не примет, а свои отметки «Уже знаю» — примет (решение
+      // человека о слове). Итог они не меняют (по договору), поэтому уходят отдельной очередью, а не в known копии;
+      // итог — серверный: копия повторит конец и сохранит то, что он отдаст.
+      const marks = [...local.unsentKnown, ...local.heldKnown].filter((wordId) => server.known[wordId] === undefined);
+      return { ...server, startedAtMillis: local.startedAtMillis, lateKnown: Object.fromEntries(marks.map((wordId) => [wordId, local.known[wordId]!])) };
+    }
+    // Попытку, которую сервер уже подтвердил, решает сервер: на ту же (позиция, попытка) могли позже ответить на другом
+    // устройстве. Но рассудил он только то, что ушло к нему до запроса и с тех пор не менялось (как `judged` в
+    // тренировках): ответ, данный и отправленный, пока шёл запрос, в его снимок мог не попасть. Своя неотправленная
+    // остаётся — она уйдёт очередью; попытки, которой здесь нет, берутся с сервера.
+    const judged = (key: string) => before.attempts[key] !== undefined && !before.unsent.includes(key) && !local.unsent.includes(key)
+      && JSON.stringify(before.attempts[key]) === JSON.stringify(local.attempts[key]);
+    const attempts = { ...local.attempts, ...Object.fromEntries(Object.entries(server.attempts).filter(([key]) => !local.attempts[key] || judged(key))) };
+    const known = { ...server.known, ...local.known };
+    const seen = [...new Set([...local.seen, ...server.seen])].sort((a, b) => a - b);
+    const merged = { ...local, attempts, known, seen };
+    const same = (a?: StoredWordSession['attempts'][string], b?: StoredWordSession['attempts'][string]) => a !== undefined && b !== undefined && a.value === b.value && a.verdict === b.verdict && a.hinted === b.hinted;
+    return Object.keys(attempts).every((key) => same(attempts[key], local.attempts[key])) && Object.keys(known).length === Object.keys(local.known).length
+      && seen.length === local.seen.length ? local : finishIfComplete(merged, this.now());
   }
 
   /** Ответ на шаг: вердикт сразу на устройстве (те же правила, что у сервера), попытка — в очередь. */

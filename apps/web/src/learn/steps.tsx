@@ -33,7 +33,8 @@ export interface StepProps {
 
 /**
  * Клавиши сайта — как в тренировке (SessionScreen): Enter — главное действие экрана («Проверить» или «Дальше»), буквы a–d
- * и цифры 1–4 — вариант. Поля ввода и ссылки оставляют свои клавиши; поле ответа само отправляет форму по Enter.
+ * и цифры 1–4 — вариант. Поля ввода и ссылки оставляют свои клавиши; поле ответа само отправляет форму по Enter, а кнопка
+ * в фокусе — сама нажимается.
  */
 function useStepKeys(primary: () => void, choose?: (index: number) => void) {
   const { shell } = useShell();
@@ -45,7 +46,10 @@ function useStepKeys(primary: () => void, choose?: (index: number) => void) {
       if (event.defaultPrevented || event.repeat || event.ctrlKey || event.altKey || event.metaKey || document.querySelector('dialog[open]')) return;
       if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable="true"], a')) return;
       const index = Math.max('abcd'.indexOf(event.key.toLowerCase()), '1234'.indexOf(event.key));
-      if (event.key === 'Enter') { event.preventDefault(); keys.current.primary(); }
+      // Enter на кнопке — её собственное нажатие («Уже знаю», «Не знаю», «Подсказать букву», «Стереть букву», «Вернуть»,
+      // буква, плашка); главное действие — только с варианта ответа и не с элементов управления.
+      const control = event.target instanceof Element && event.target.closest('button:not([role="radio"]), [role="button"], summary');
+      if (event.key === 'Enter') { if (control) return; event.preventDefault(); keys.current.primary(); }
       else if (keys.current.choose && event.key.length === 1 && index >= 0) { event.preventDefault(); keys.current.choose(index); }
     };
     window.addEventListener('keydown', key);
