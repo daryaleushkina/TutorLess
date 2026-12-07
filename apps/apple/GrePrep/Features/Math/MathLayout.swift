@@ -7,17 +7,27 @@ import Foundation
 // контекст картинки перевёрнут один раз, и геометрия переносится без пересчёта знаков.
 
 /// Бокс формулы: ширина, высота над и под базовой линией и рисование от левого края на базовой линии.
+///
+/// ascent и descent — по строке шрифта: столько места бокс занимает в строке. tallAscent и tallDescent — высота и
+/// глубина только высоких частей (дробь, корень, черта, модуль, вложенная степень), от них считается показатель
+/// степени. Буквы, цифры, знаки и скобки высоты не дают: поля строки шрифта над «x» и «)» подняли бы показатель выше,
+/// чем на вебе, где подъём над ними один и тот же (#59).
 struct MathBoxLayout {
     let width: CGFloat
     let ascent: CGFloat
     let descent: CGFloat
+    let tallAscent: CGFloat
+    let tallDescent: CGFloat
     let draw: (CGContext, CGFloat, CGFloat) -> Void
 
     /// Бокс, уменьшенный целиком преобразованием контекста: ширина ровно в factor раз меньше. Повторная вёрстка в
     /// мелком кегле её не гарантирует — ширины букв округляются, а линия дроби не тоньше пикселя.
     func scaled(by factor: CGFloat) -> MathBoxLayout {
         let original = self
-        return MathBoxLayout(width: width * factor, ascent: ascent * factor, descent: descent * factor) { ctx, x, y in
+        return MathBoxLayout(
+            width: width * factor, ascent: ascent * factor, descent: descent * factor,
+            tallAscent: tallAscent * factor, tallDescent: tallDescent * factor
+        ) { ctx, x, y in
             ctx.saveGState()
             ctx.translateBy(x: x, y: y)
             ctx.scaleBy(x: factor, y: factor)
@@ -62,10 +72,13 @@ private enum Ratio {
     static let absMargin: CGFloat = 0.08  // .abs
 }
 
-/// Подъём показателя: от верха основания и не ниже доли кегля; весь показатель — и знаменатель дроби в нём
-/// (27^{2/3}) — стоит над серединой строчных букв основания.
-func mathSupRaise(baseAscent: CGFloat, upAscent: CGFloat, upDescent: CGFloat, em: CGFloat) -> CGFloat {
-    max(Ratio.supRaiseMin * em, baseAscent - Ratio.supRaiseTop * upAscent, upDescent + Ratio.supClearance * em)
+/// Подъём показателя: над буквой, цифрой и скобкой — доля кегля, как на вебе (решение Даши 06.12.2026: веб — образец
+/// формул; #59); над дробью, корнем, чертой и степенью — от их верха. Дробь в показателе (27^{2/3}) стоит над серединой
+/// строчных букв основания; хвосты букв и скобок показателя, как и на вебе, могут опускаться ниже.
+private func supRaise(base: MathBoxLayout, up: MathBoxLayout, em: CGFloat) -> CGFloat {
+    max(
+        Ratio.supRaiseMin * em, base.tallAscent - Ratio.supRaiseTop * up.ascent,
+        up.tallDescent + Ratio.supClearance * em)
 }
 
 /// Где стоит часть формулы — как классы-предки на вебе: в показателе или индексе знаки теснее
@@ -102,14 +115,19 @@ struct MathLayouter {
         var descent: CGFloat = 0
         var leading: CGFloat = 0
         let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
-        return MathBoxLayout(width: width, ascent: ascent, descent: descent) { ctx, x, baseline in
+        // Лист — буквы одной строки: высоких частей у него нет.
+        return MathBoxLayout(width: width, ascent: ascent, descent: descent, tallAscent: 0, tallDescent: 0) {
+            ctx, x, baseline in
             ctx.textPosition = CGPoint(x: x, y: baseline)
             CTLineDraw(line, ctx)
         }
     }
 
     private func padded(_ box: MathBoxLayout, left: CGFloat, right: CGFloat) -> MathBoxLayout {
-        MathBoxLayout(width: box.width + left + right, ascent: box.ascent, descent: box.descent) { ctx, x, y in
+        MathBoxLayout(
+            width: box.width + left + right, ascent: box.ascent, descent: box.descent, tallAscent: box.tallAscent,
+            tallDescent: box.tallDescent
+        ) { ctx, x, y in
             box.draw(ctx, x + left, y)
         }
     }
@@ -117,7 +135,8 @@ struct MathLayouter {
     private func hstack(_ boxes: [MathBoxLayout]) -> MathBoxLayout {
         MathBoxLayout(
             width: boxes.reduce(0) { $0 + $1.width }, ascent: boxes.map(\.ascent).max() ?? 0,
-            descent: boxes.map(\.descent).max() ?? 0
+            descent: boxes.map(\.descent).max() ?? 0, tallAscent: boxes.map(\.tallAscent).max() ?? 0,
+            tallDescent: boxes.map(\.tallDescent).max() ?? 0
         ) { ctx, x, y in
             var at = x
             for box in boxes {
@@ -185,7 +204,9 @@ struct MathLayouter {
         let barWidth = max(num.width, den.width) + 2 * pad
         let ascent = axis + rule / 2 + gap + num.descent + num.ascent
         let descent = -axis + rule / 2 + gap + den.ascent + den.descent
-        return MathBoxLayout(width: barWidth + 2 * margin, ascent: ascent, descent: descent) { ctx, x, baseline in
+        return MathBoxLayout(
+            width: barWidth + 2 * margin, ascent: ascent, descent: descent, tallAscent: ascent, tallDescent: descent
+        ) { ctx, x, baseline in
             let left = x + margin
             let bar = baseline - axis
             num.draw(ctx, left + (barWidth - num.width) / 2, bar - rule / 2 - gap - num.descent)
@@ -203,7 +224,10 @@ struct MathLayouter {
         let padRight = Ratio.radicandPadRight * em
         let ascent = body.ascent + padTop + rule
         let width = sign + padLeft + body.width + padRight
-        return MathBoxLayout(width: width, ascent: ascent, descent: body.descent) { ctx, x, baseline in
+        // Знак корня тянется на всю высоту бокса, вниз — до низа выражения.
+        return MathBoxLayout(
+            width: width, ascent: ascent, descent: body.descent, tallAscent: ascent, tallDescent: body.descent
+        ) { ctx, x, baseline in
             let top = baseline - ascent
             let height = ascent + body.descent
             // Тот же знак, что на вебе (viewBox 10 × 20), растянутый на высоту выражения.
@@ -233,8 +257,10 @@ struct MathLayouter {
         // Низ показателя — чуть выше середины знака, как в печатном наборе.
         let indexBaseline = radical.descent - Ratio.indexHeight * (radical.ascent + radical.descent) - index.descent
         let ascent = max(radical.ascent, -indexBaseline + index.ascent)
-        return MathBoxLayout(width: shift + radical.width, ascent: ascent, descent: radical.descent) {
-            ctx, x, baseline in
+        return MathBoxLayout(
+            width: shift + radical.width, ascent: ascent, descent: radical.descent, tallAscent: ascent,
+            tallDescent: radical.tallDescent
+        ) { ctx, x, baseline in
             index.draw(ctx, x, baseline + indexBaseline)
             radical.draw(ctx, x + shift, baseline)
         }
@@ -259,8 +285,7 @@ struct MathLayouter {
         let em = em(scale)
         let up = sup.map { layout($0, scale: scale * Ratio.scriptScale, place: script) }
         let down = sub.map { layout($0, scale: scale * Ratio.scriptScale, place: script) }
-        var raise =
-            up.map { mathSupRaise(baseAscent: base.ascent, upAscent: $0.ascent, upDescent: $0.descent, em: em) } ?? 0
+        var raise = up.map { supRaise(base: base, up: $0, em: em) } ?? 0
         let lower = down.map { _ in max(Ratio.subLowerMin * em, base.descent - Ratio.subLowerBottom * em) } ?? 0
         if let up, let down {
             // Степень и индекс не наползают друг на друга.
@@ -272,9 +297,16 @@ struct MathLayouter {
         // Высокий индекс (дробь в индексе) может подняться выше основания — бокс включает и его.
         let ascent = max(base.ascent, up.map { raise + $0.ascent } ?? 0, down.map { $0.ascent - lower } ?? 0)
         let descent = max(base.descent, down.map { lower + $0.descent } ?? 0)
+        // Показатель и индекс — высокие части целиком: внешний показатель (x²)³ встаёт над внутренним. Основание —
+        // только своими высокими частями: у (x₁)² показатель стоит как над буквой.
+        let tallAscent = max(
+            base.tallAscent, up.map { raise + $0.ascent } ?? 0, down.map { $0.ascent - lower } ?? 0)
+        let tallDescent = max(base.tallDescent, down.map { lower + $0.descent } ?? 0)
         let shift = raise
-        return MathBoxLayout(width: base.width + gapX + scriptsWidth, ascent: ascent, descent: descent) {
-            ctx, x, baseline in
+        return MathBoxLayout(
+            width: base.width + gapX + scriptsWidth, ascent: ascent, descent: descent, tallAscent: tallAscent,
+            tallDescent: tallDescent
+        ) { ctx, x, baseline in
             base.draw(ctx, x, baseline)
             up?.draw(ctx, x + base.width + gapX, baseline - shift)
             down?.draw(ctx, x + base.width + gapX, baseline + lower)
@@ -285,7 +317,9 @@ struct MathLayouter {
         let rule = rule(scale)
         let gap = Ratio.overlineGap * em(scale)
         let ascent = body.ascent + gap + rule
-        return MathBoxLayout(width: body.width, ascent: ascent, descent: body.descent) { ctx, x, baseline in
+        return MathBoxLayout(
+            width: body.width, ascent: ascent, descent: body.descent, tallAscent: ascent, tallDescent: body.tallDescent
+        ) { ctx, x, baseline in
             ctx.fill(CGRect(x: x, y: baseline - ascent, width: body.width, height: rule))
             body.draw(ctx, x, baseline)
         }
@@ -297,7 +331,11 @@ struct MathLayouter {
         let pad = Ratio.absPad * em
         let margin = Ratio.absMargin * em
         let width = 2 * margin + 2 * rule + 2 * pad + body.width
-        return MathBoxLayout(width: width, ascent: body.ascent, descent: body.descent) { ctx, x, baseline in
+        // Черты модуля — на всю высоту и глубину выражения.
+        return MathBoxLayout(
+            width: width, ascent: body.ascent, descent: body.descent, tallAscent: body.ascent,
+            tallDescent: body.descent
+        ) { ctx, x, baseline in
             let top = baseline - body.ascent
             let height = body.ascent + body.descent
             ctx.fill(CGRect(x: x + margin, y: top, width: rule, height: height))

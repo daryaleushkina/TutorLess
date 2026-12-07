@@ -21,11 +21,20 @@ import kotlin.math.max
  * как на вебе (apps/web/src/math/Math.module.css): формула растёт вместе с текстом и режимом «Крупнее».
  */
 
-/** Бокс формулы: ширина, высота над и под базовой линией и рисование от левого края на базовой линии. */
+/**
+ * Бокс формулы: ширина, высота над и под базовой линией и рисование от левого края на базовой линии.
+ *
+ * ascent и descent — по строке шрифта: столько места бокс занимает в строке. tallAscent и tallDescent — высота и глубина
+ * только высоких частей (дробь, корень, черта, модуль, вложенная степень), от них считается показатель степени. Буквы,
+ * цифры, знаки и скобки высоты не дают: поля строки шрифта над «x» и «)» подняли бы показатель выше, чем на вебе, где
+ * подъём над ними один и тот же (#59).
+ */
 internal class MathBoxLayout(
     val width: Float,
     val ascent: Float,
     val descent: Float,
+    val tallAscent: Float,
+    val tallDescent: Float,
     val draw: DrawScope.(x: Float, baseline: Float) -> Unit,
 )
 
@@ -53,7 +62,7 @@ internal fun isUnarySign(
  */
 internal fun MathBoxLayout.scaledBy(factor: Float): MathBoxLayout {
     val original = this
-    return MathBoxLayout(width * factor, ascent * factor, descent * factor) { x, baseline ->
+    return MathBoxLayout(width * factor, ascent * factor, descent * factor, tallAscent * factor, tallDescent * factor) { x, baseline ->
         withTransform({ scale(factor, factor, Offset(x, baseline)) }) { original.draw(this, x, baseline) }
     }
 }
@@ -90,15 +99,15 @@ private const val ABS_PAD = 0.16f // .abs
 private const val ABS_MARGIN = 0.08f // .abs
 
 /**
- * Подъём показателя: от верха основания и не ниже доли кегля; весь показатель — и знаменатель дроби в нём
- * (27^{2/3}) — стоит над серединой строчных букв основания.
+ * Подъём показателя: над буквой, цифрой и скобкой — доля кегля, как на вебе (решение Даши 06.12.2026: веб — образец
+ * формул; #59); над дробью, корнем, чертой и степенью — от их верха. Дробь в показателе (27^{2/3}) стоит над серединой
+ * строчных букв основания; хвосты букв и скобок показателя, как и на вебе, могут опускаться ниже.
  */
-internal fun supRaise(
-    baseAscent: Float,
-    upAscent: Float,
-    upDescent: Float,
+private fun supRaise(
+    base: MathBoxLayout,
+    up: MathBoxLayout,
     em: Float,
-): Float = maxOf(SUP_RAISE_MIN * em, baseAscent - SUP_RAISE_TOP * upAscent, upDescent + SUP_CLEARANCE * em)
+): Float = maxOf(SUP_RAISE_MIN * em, base.tallAscent - SUP_RAISE_TOP * up.ascent, up.tallDescent + SUP_CLEARANCE * em)
 
 /**
  * Где стоит часть формулы — как классы-предки на вебе: в показателе или индексе знаки теснее
@@ -141,7 +150,8 @@ internal class MathLayouter(
                 maxLines = 1,
             )
         val ascent = measured.firstBaseline
-        return MathBoxLayout(measured.size.width.toFloat(), ascent, measured.size.height - ascent) { x, baseline ->
+        // Лист — буквы одной строки: высоких частей у него нет.
+        return MathBoxLayout(measured.size.width.toFloat(), ascent, measured.size.height - ascent, 0f, 0f) { x, baseline ->
             drawText(measured, topLeft = Offset(x, baseline - ascent))
         }
     }
@@ -150,12 +160,16 @@ internal class MathLayouter(
         box: MathBoxLayout,
         left: Float,
         right: Float,
-    ) = MathBoxLayout(box.width + left + right, box.ascent, box.descent) { x, baseline -> box.draw(this, x + left, baseline) }
+    ) = MathBoxLayout(box.width + left + right, box.ascent, box.descent, box.tallAscent, box.tallDescent) { x, baseline ->
+        box.draw(this, x + left, baseline)
+    }
 
     private fun hstack(boxes: List<MathBoxLayout>): MathBoxLayout {
         val ascent = boxes.maxOfOrNull { it.ascent } ?: 0f
         val descent = boxes.maxOfOrNull { it.descent } ?: 0f
-        return MathBoxLayout(boxes.sumOf { it.width.toDouble() }.toFloat(), ascent, descent) { x, baseline ->
+        val tallAscent = boxes.maxOfOrNull { it.tallAscent } ?: 0f
+        val tallDescent = boxes.maxOfOrNull { it.tallDescent } ?: 0f
+        return MathBoxLayout(boxes.sumOf { it.width.toDouble() }.toFloat(), ascent, descent, tallAscent, tallDescent) { x, baseline ->
             var at = x
             for (box in boxes) {
                 box.draw(this, at, baseline)
@@ -239,7 +253,7 @@ internal class MathLayouter(
         val barWidth = max(num.width, den.width) + 2 * pad
         val ascent = axis + rule / 2 + gap + num.descent + num.ascent
         val descent = -axis + rule / 2 + gap + den.ascent + den.descent
-        return MathBoxLayout(barWidth + 2 * margin, ascent, descent) { x, baseline ->
+        return MathBoxLayout(barWidth + 2 * margin, ascent, descent, ascent, descent) { x, baseline ->
             val left = x + margin
             val bar = baseline - axis
             num.draw(this, left + (barWidth - num.width) / 2, bar - rule / 2 - gap - num.descent)
@@ -260,7 +274,8 @@ internal class MathLayouter(
         val padRight = RADICAND_PAD_RIGHT * em
         val ascent = body.ascent + padTop + rule
         val width = sign + padLeft + body.width + padRight
-        return MathBoxLayout(width, ascent, body.descent) { x, baseline ->
+        // Знак корня тянется на всю высоту бокса, вниз — до низа выражения.
+        return MathBoxLayout(width, ascent, body.descent, ascent, body.descent) { x, baseline ->
             val top = baseline - ascent
             val height = ascent + body.descent
             // Тот же знак, что на вебе (viewBox 10 × 20), растянутый на высоту выражения.
@@ -294,7 +309,7 @@ internal class MathLayouter(
         // Низ показателя — чуть выше середины знака, как в печатном наборе.
         val indexBaseline = radical.descent - INDEX_HEIGHT * (radical.ascent + radical.descent) - index.descent
         val ascent = max(radical.ascent, -indexBaseline + index.ascent)
-        return MathBoxLayout(shift + radical.width, ascent, radical.descent) { x, baseline ->
+        return MathBoxLayout(shift + radical.width, ascent, radical.descent, ascent, radical.tallDescent) { x, baseline ->
             index.draw(this, x, baseline + indexBaseline)
             radical.draw(this, x + shift, baseline)
         }
@@ -325,7 +340,7 @@ internal class MathLayouter(
         val script = place.copy(script = true)
         val up = sup?.let { layout(it, scale * SCRIPT_SCALE, script) }
         val down = sub?.let { layout(it, scale * SCRIPT_SCALE, script) }
-        var raise = up?.let { supRaise(base.ascent, it.ascent, it.descent, em) } ?: 0f
+        var raise = up?.let { supRaise(base, it, em) } ?: 0f
         val lower = down?.let { max(SUB_LOWER_MIN * em, base.descent - SUB_LOWER_BOTTOM * em) } ?: 0f
         if (up != null && down != null) {
             // Степень и индекс не наползают друг на друга.
@@ -337,7 +352,11 @@ internal class MathLayouter(
         // Высокий индекс (дробь в индексе) может подняться выше основания — бокс включает и его.
         val ascent = maxOf(base.ascent, up?.let { raise + it.ascent } ?: 0f, down?.let { it.ascent - lower } ?: 0f)
         val descent = max(base.descent, down?.let { lower + it.descent } ?: 0f)
-        return MathBoxLayout(base.width + gapX + scriptsWidth, ascent, descent) { x, baseline ->
+        // Показатель и индекс — высокие части целиком: внешний показатель (x²)³ встаёт над внутренним. Основание — только
+        // своими высокими частями: у (x₁)² показатель стоит как над буквой.
+        val tallAscent = maxOf(base.tallAscent, up?.let { raise + it.ascent } ?: 0f, down?.let { it.ascent - lower } ?: 0f)
+        val tallDescent = max(base.tallDescent, down?.let { lower + it.descent } ?: 0f)
+        return MathBoxLayout(base.width + gapX + scriptsWidth, ascent, descent, tallAscent, tallDescent) { x, baseline ->
             base.draw(this, x, baseline)
             up?.draw(this, x + base.width + gapX, baseline - raise)
             down?.draw(this, x + base.width + gapX, baseline + lower)
@@ -351,7 +370,7 @@ internal class MathLayouter(
         val rule = rule(scale)
         val gap = OVERLINE_GAP * em(scale)
         val ascent = body.ascent + gap + rule
-        return MathBoxLayout(body.width, ascent, body.descent) { x, baseline ->
+        return MathBoxLayout(body.width, ascent, body.descent, ascent, body.tallDescent) { x, baseline ->
             drawRect(color, topLeft = Offset(x, baseline - ascent), size = Size(body.width, rule))
             body.draw(this, x, baseline)
         }
@@ -366,7 +385,8 @@ internal class MathLayouter(
         val pad = ABS_PAD * em
         val margin = ABS_MARGIN * em
         val width = 2 * margin + 2 * rule + 2 * pad + body.width
-        return MathBoxLayout(width, body.ascent, body.descent) { x, baseline ->
+        // Черты модуля — на всю высоту и глубину выражения.
+        return MathBoxLayout(width, body.ascent, body.descent, body.ascent, body.descent) { x, baseline ->
             val top = baseline - body.ascent
             val height = body.ascent + body.descent
             drawRect(color, topLeft = Offset(x + margin, top), size = Size(rule, height))
