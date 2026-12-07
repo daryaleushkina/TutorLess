@@ -114,8 +114,11 @@ as_pg "$tag-a" pgbackrest --stanza=main check
 say "tutorless-offsite restore-test — пробное восстановление рядом с живой базой, как по воскресеньям на сервере"
 # Скрипт — через bash, а не запуском: смонтированный с Мака файл Docker Desktop запустить не даёт. Настройки
 # доступа в образе Postgres лежат в папке данных, а не в /etc, как в Debian.
+# Метка в очереди живой базы: restore стирает очередь своей папки, и проба не должна задеть общую.
+as_pg "$tag-a" sh -c 'mkdir -p /var/spool/pgbackrest/archive/main && touch /var/spool/pgbackrest/archive/main/drill-marker'
 as_pg "$tag-a" env TUTORLESS_PG_HBA="$pgdata/pg_hba.conf" TUTORLESS_PG_IDENT="$pgdata/pg_ident.conf" \
   bash /opt/tutorless-offsite restore-test
+as_pg "$tag-a" test -e /var/spool/pgbackrest/archive/main/drill-marker || fail "restore-test стёр очередь архива живой базы"
 # Пробный кластер не писал свой журнал в хранилище: линия времени настоящей базы осталась первой.
 as_pg "$tag-a" pgbackrest --stanza=main check
 docker rm -f -v "$tag-a" >/dev/null

@@ -1,7 +1,9 @@
 [Unit]
 Description=Tutorless nightly database dump
 After=postgresql.service
-Requires=postgresql.service
+
+# Без Requires=: юнит копии не должен сам поднимать остановленный Postgres (обслуживание, восстановление из
+# копии) и не должен гаснуть вместе с ним при перезапуске — без базы скрипт сам громко падает.
 
 [Service]
 Type=oneshot

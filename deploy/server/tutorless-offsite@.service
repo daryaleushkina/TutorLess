@@ -2,7 +2,9 @@
 Description=Tutorless offsite database copy: %i (pgBackRest to Backblaze B2)
 After=postgresql.service network-online.target
 Wants=network-online.target
-Requires=postgresql.service
+
+# Без Requires=: юнит копии не должен сам поднимать остановленный Postgres (обслуживание, восстановление из
+# копии) и не должен гаснуть вместе с ним при перезапуске — без базы скрипт сам громко падает.
 
 [Service]
 Type=oneshot

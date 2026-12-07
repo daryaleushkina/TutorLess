@@ -40,7 +40,11 @@ take_lock() {
 # времени стала бы «последней» для настоящего восстановления. Ошибки проверяются явно: функция идёт и внутри «||»,
 # где set -e не действует, а пробный кластер гасится при любом исходе.
 restore_test() {
-  local dir=/var/lib/postgresql/tutorless-restore-test port=5499 bin=/usr/lib/postgresql/18/bin
+  # Своя папка очереди и блокировок: restore стирает очередь архива целиком, а archive-get и archive-push делят файл
+  # блокировки — с общими папками проба сбивала бы отправку WAL живой базы. Параметры командной строки restore
+  # переносит в restore_command, так что и archive-get пробы идёт в свои папки.
+  local base=/var/lib/postgresql/tutorless-restore-test port=5499 bin=/usr/lib/postgresql/18/bin
+  local dir="$base/data" spool="$base/spool" lockdir="$base/lock"
   local ok=1 recovering=t found='' size free
   # В Debian настройки доступа лежат не в папке данных, а в /etc; репетиция на Маке подставляет свои.
   local hba="${TUTORLESS_PG_HBA:-/etc/postgresql/18/main/pg_hba.conf}"
@@ -48,7 +52,7 @@ restore_test() {
   # Пробная копия ляжет на тот же диск, что живая база: нужен запас — её размер и ещё два, чтобы живой базе осталось
   # место под журнал. Не хватает — тревога, а не переполненный диск под боем.
   size="$(pgbackrest --stanza="$stanza" info --output=json | jq -r '.[0].backup[-1].info.size // empty')" || size=
-  free="$(df --output=avail -B1 "${dir%/*}" | tail -n 1 | tr -d ' ')" || free=
+  free="$(df --output=avail -B1 "${base%/*}" | tail -n 1 | tr -d ' ')" || free=
   if [ -z "$size" ] || [ -z "$free" ]; then
     echo "tutorless-offsite: нет копии для пробного восстановления или не узнать свободное место" >&2
     return 1
@@ -57,10 +61,11 @@ restore_test() {
     echo "tutorless-offsite: для пробного восстановления мало места — свободно $free байт, копия $size" >&2
     return 1
   fi
-  rm -rf -- "$dir"
-  install -d -m 700 "$dir" || return 1
+  rm -rf -- "$base"
+  install -d -m 700 "$base" "$dir" "$spool" "$lockdir" || return 1
   # Папка свежая — сверять с ней нечего (delta из pgbackrest.conf только предупреждала бы в журнале).
-  if pgbackrest --stanza="$stanza" --pg1-path="$dir" restore --archive-mode=off --no-delta; then
+  if pgbackrest --stanza="$stanza" --pg1-path="$dir" --spool-path="$spool" --lock-path="$lockdir" \
+    restore --archive-mode=off --no-delta; then
     cat > "$dir/postgresql.conf" <<EOF
 port = $port
 listen_addresses = ''
@@ -91,7 +96,7 @@ EOF
     echo "tutorless-offsite: пробное восстановление не удалось (вышел из восстановления: $recovering, баз боя и стенда: ${found:-?})" >&2
     tail -n 30 "$dir/server.log" >&2 2>/dev/null || true
   fi
-  rm -rf -- "$dir"
+  rm -rf -- "$base"
   return "$ok"
 }
 
@@ -100,7 +105,8 @@ EOF
 # минуту» неполное. Ответ — время последнего выброса после последней полной копии или пусто.
 dropped_since_full() {
   local last last_full
-  last="$(grep -hs 'dropped WAL file' /var/log/pgbackrest/"$stanza"-archive-push*.log | tail -n 1 | cut -c1-19)" || last=
+  # И в старых журналах: logrotate пакета раз в неделю уносит строку в .log.1 и .gz, а тревога держится до полной.
+  last="$(zgrep -hs 'dropped WAL file' /var/log/pgbackrest/"$stanza"-archive-push*.log* | cut -c1-19 | sort | tail -n 1)" || last=
   [ -n "$last" ] || return 0
   last_full="$(pgbackrest --stanza="$stanza" info --output=json |
     jq -r '[.[0].backup[] | select(.type == "full") | .timestamp.stop] | max // 0')" || return 1

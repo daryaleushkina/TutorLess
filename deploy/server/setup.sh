@@ -116,6 +116,9 @@ install -d -m 755 /etc/pgbackrest
 install -m 644 "$here/pgbackrest.conf" /etc/pgbackrest/pgbackrest.conf
 install -d -m 750 -o root -g postgres /etc/pgbackrest/conf.d
 install -d -m 750 -o postgres -g postgres /var/spool/pgbackrest /var/log/pgbackrest
+# Замок копий (tutorless-offsite): файл — у postgres, иначе, созданный здесь от root, он не открылся бы копиям.
+offsite_lock=/var/spool/pgbackrest/tutorless-offsite.lock
+[ -e "$offsite_lock" ] || install -m 640 -o postgres -g postgres /dev/null "$offsite_lock"
 offsite=no
 if [ -f /etc/pgbackrest/conf.d/repo.conf ]; then
   offsite=yes
@@ -128,13 +131,30 @@ if [ "$offsite" = yes ]; then
 else
   rm -f /etc/postgresql/18/main/conf.d/archive.conf
 fi
-systemctl restart postgresql
+# Перезапуск — под замком копий: идущую копию он оборвал бы, и пришла бы ложная тревога. Ждём её до 3 часов.
+flock -w 10800 "$offsite_lock" systemctl restart postgresql
 # Кластер, восстановленный из копии (docs/HANDOFF.md, «Восстановить после гибели сервера»), сначала проигрывает журнал
-# и до конца восстановления только читает: роли и хранилище копий — после.
-for _ in $(seq 3600); do
-  [ "$(runuser -u postgres -- psql -XAtqc 'select pg_is_in_recovery()' 2>/dev/null)" = f ] && break
+# и до конца восстановления только читает: роли и хранилище копий — после. Ждём, пока кластер жив, — до часа, со
+# строкой раз в минуту; упал — сразу ошибка (restart postgresql в Debian сам падение кластера не замечает).
+waited=0
+until [ "$(runuser -u postgres -- psql -XAtqc 'select pg_is_in_recovery()' 2>/dev/null)" = f ]; do
+  if ! systemctl is-active --quiet postgresql@18-main; then
+    echo "setup: Postgres не запустился — journalctl -u postgresql@18-main" >&2
+    exit 1
+  fi
+  waited=$((waited + 1))
+  if [ "$waited" -ge 3600 ]; then
+    echo "setup: Postgres за час не вышел из восстановления" >&2
+    exit 1
+  fi
+  [ $((waited % 60)) -ne 0 ] || echo "setup: Postgres ещё восстанавливается — $((waited / 60)) мин"
   sleep 1
 done
+
+# Пароль — через стандартный вход psql, а не аргументом: в списке процессов его не видно.
+set_role() { # $1 — create или alter, $2 — роль, $3 — пароль
+  printf "%s role %s with login password '%s';\n" "$1" "$2" "$3" | runuser -u postgres -- psql -q -v ON_ERROR_STOP=1
+}
 
 for env in prod stage; do
   role="tutorless_$env"
@@ -144,14 +164,14 @@ for env in prod stage; do
     # окружения нового сервера завёл первый запуск setup. На живом сервере пароль тот же — ничего не меняется.
     pass="$(sed -n "s|^DATABASE_URL=postgres://$role:\([^@]*\)@.*|\1|p" "$envfile")"
     if [ -n "$pass" ] && runuser -u postgres -- psql -tAc "select 1 from pg_roles where rolname = '$role'" | grep -q 1; then
-      runuser -u postgres -- psql -q -c "alter role $role with login password '$pass'"
+      set_role alter "$role" "$pass"
     fi
   else
     pass="$(openssl rand -hex 24)"
     if runuser -u postgres -- psql -tAc "select 1 from pg_roles where rolname = '$role'" | grep -q 1; then
-      runuser -u postgres -- psql -q -c "alter role $role with login password '$pass'"
+      set_role alter "$role" "$pass"
     else
-      runuser -u postgres -- psql -q -c "create role $role with login password '$pass'"
+      set_role create "$role" "$pass"
     fi
     if [ "$env" = prod ]; then
       port=8090
@@ -189,11 +209,23 @@ systemctl daemon-reload
 systemctl enable tutorless@prod tutorless@stage >/dev/null
 systemctl enable --now tutorless-backup.timer >/dev/null
 if [ "$offsite" = yes ]; then
-  # Хранилище создаётся один раз. На новом сервере, куда кластер восстановлен из копии (docs/HANDOFF.md), оно уже
-  # есть и совпадает с кластером; а свежий кластер рядом с хранилищем старого stanza-create не примет — setup
-  # остановится, а не перепишет копии.
-  runuser -u postgres -- pgbackrest --stanza=main stanza-create
-  runuser -u postgres -- pgbackrest --stanza=main check
+  # Хранилище создаётся один раз, когда его ещё нет: stanza-create берёт все блокировки pgBackRest без ожидания и
+  # упал бы, пока идёт копия или отправка WAL. Существующее проверяет check — блокировок он не берёт, а кластер, не
+  # совпадающий с хранилищем (свежий рядом с копиями старого сервера), не примет: setup остановится, а не перепишет
+  # копии. Всё — под замком копий (tutorless-offsite), чтобы не столкнуться с ночной. Не вышло — архив выключается
+  # обратно: иначе журнал копился бы без хранилища и без тревоги.
+  offsite_fail() {
+    echo "setup: хранилище копий не проверено — архив WAL выключен снова" >&2
+    rm -f /etc/postgresql/18/main/conf.d/archive.conf
+    systemctl restart postgresql
+    exit 1
+  }
+  # Код 1 у pgBackRest — «missing stanza path»: хранилища ещё нет.
+  stanza_code="$(runuser -u postgres -- pgbackrest --stanza=main info --output=json | jq -r '.[0].status.code')" || offsite_fail
+  runuser -u postgres -- flock -w 10800 "$offsite_lock" sh -c '
+    if [ "$1" = 1 ]; then pgbackrest --stanza=main stanza-create; fi
+    pgbackrest --stanza=main check
+  ' sh "$stanza_code" || offsite_fail
   systemctl enable --now tutorless-offsite-full.timer tutorless-offsite-diff.timer tutorless-offsite-wal.timer >/dev/null
   # Полная копия сразу, а не в воскресенье, если копий ещё нет или последняя — с другой линии времени (кластер
   # восстановлен из копии и пошёл своей линией): разностной не на что опереться. Сбой info — ошибка setup, а не
