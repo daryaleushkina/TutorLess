@@ -1,9 +1,20 @@
 import { expect, test, vi } from 'vitest';
 import { e2eSlot } from '../tools/dev/e2e-slot';
 
-test('слот 0 сохраняет прежние адреса и имена', () => {
-  expect(e2eSlot()).toEqual({ slot: 0, webPort: 5191, apiPort: 8093, oidcPort: 8094, browsersPort: 3556,
-    database: 'greprep_web_e2e', composeProject: 'greprep', buildDir: 'dist-e2e', outputDir: 'test-results', reportDir: 'playwright-report' });
+test('без E2E_SLOT слот 0 сохраняет прежние адреса и имена', () => {
+  // Гейт можно пустить на своём слоте (`E2E_SLOT=3 git push`): тест не должен наследовать его (#57).
+  vi.stubEnv('E2E_SLOT', undefined);
+  try {
+    expect(e2eSlot()).toEqual({ slot: 0, webPort: 5191, apiPort: 8093, oidcPort: 8094, browsersPort: 3556,
+      database: 'greprep_web_e2e', composeProject: 'greprep', buildDir: 'dist-e2e', outputDir: 'test-results', reportDir: 'playwright-report' });
+  } finally { vi.unstubAllEnvs(); }
+});
+
+test('слот из окружения доходит до адресов', () => {
+  vi.stubEnv('E2E_SLOT', '3');
+  try {
+    expect(e2eSlot()).toMatchObject({ slot: 3, webPort: 5251, apiPort: 8153 });
+  } finally { vi.unstubAllEnvs(); }
 });
 
 test('два слота не делят ни порты, ни имена, ни каталоги сборки и результатов', () => {
