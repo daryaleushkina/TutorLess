@@ -2,6 +2,7 @@
 // эталонный снимок. Новый экран или состояние — новая строка здесь (AGENTS.md, «Тесты»).
 import { checkScreen, expect, miniAppUrl, navLink, signInitData, test } from '../fixtures';
 import { historyMasks, historyTrainingMasks, openHistory, openHistoryTraining, openProgress, progressMasks, progressNumbers, seedProgress } from '../progress';
+import { mockScreens } from '../mock';
 
 test('«Тренировка»', async ({ miniApp: page }) => {
   await expect(page.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.', { exact: true })).toBeVisible();
@@ -9,6 +10,8 @@ test('«Тренировка»', async ({ miniApp: page }) => {
 });
 
 test('пустые вкладки и настройки', async ({ miniApp: page }) => {
+  // Без проверенных форм вкладка «Экзамен» — прежняя строка о том, что здесь будет; у стенда форма есть.
+  await page.route('**/api/mocks?**', (route) => route.fulfill({ json: { forms: [], attempts: [] } }));
   await navLink(page, 'Экзамен').click();
   await expect(page.getByText('Здесь будут пробные экзамены GRE и эссе с оценкой.')).toBeVisible();
   await checkScreen(page, 'exam');
@@ -153,6 +156,7 @@ test('«Вся история» G7 и тренировка из истории G
   await checkScreen(page, 'progress-history-item', { mask: historyTrainingMasks(page) });
 });
 
+test('пробник X1–X7: вкладка, старт, эссе, пауза, вопрос, Review и итог', async ({ miniApp }) => { await mockScreens(miniApp); });
 import { learnScreens, learnSummaryScreen } from '../learn';
 test('учить слова: W1, старт, карта и шаги занятия', async ({ miniApp: page }) => learnScreens(page, (name) => checkScreen(page, name)));
 test('учить слова: итог W17', async ({ miniApp: page }) => learnSummaryScreen(page, (name) => checkScreen(page, name)));

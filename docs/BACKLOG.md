@@ -50,3 +50,6 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#62](https://github.com/daryaleushkina/TutorLess/issues/62) Android и Apple: длинная группа в растянутых скобках в узкой ячейке уменьшается, а не переносится
 - [#63](https://github.com/daryaleushkina/TutorLess/issues/63) Формулы: степень при индексе у высокого основания (\left(\frac12\right)_n^2) — на вебе от строки, на Android и Apple от бокса
 - [#64](https://github.com/daryaleushkina/TutorLess/issues/64) Формулы: длинный или составной показатель в узкой ячейке QC не переносится
+- [#65](https://github.com/daryaleushkina/TutorLess/issues/65) Пробник в «Прогрессе» и «Всей истории»: последний балл и попытки
+- [#66](https://github.com/daryaleushkina/TutorLess/issues/66) Пробник: клавиши выбора ответа и Enter на вопросах, как в тренировке
+- [#67](https://github.com/daryaleushkina/TutorLess/issues/67) Тренировка: после сбоя сервера (5xx) очередь ответов ждёт только сеть или возврат на вкладку

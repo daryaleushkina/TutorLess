@@ -66,6 +66,10 @@ test('«Прогресс» с данными, вся история и трен�
   expect((await axe(page).analyze()).violations).toEqual([]);
 });
 
+import { mockAccessibility } from '../mock';
+test('пробник X1–X7 и разбор ошибок без нарушений', async ({ miniApp: page }) => {
+  await mockAccessibility(page, async () => { expect((await axe(page).analyze()).violations).toEqual([]); });
+});
 import { learnScreens, learnSummaryScreen } from '../learn';
 test('учить слова: W1, старт, карта и шаги без нарушений', async ({ miniApp: page }) => {
   // Тринадцать проверок axe подряд под нагрузкой всех проектов дольше обычной минуты теста.

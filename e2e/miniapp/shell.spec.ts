@@ -16,7 +16,7 @@ test('каждая вкладка возвращает к своему экра�
   await navLink(page, 'Слова').click();
   await expect(page.getByRole('searchbox', { name: 'Найти слово' })).toBeVisible();
   await navLink(page, 'Экзамен').click();
-  await expect(page.getByText('Здесь будут пробные экзамены GRE и эссе с оценкой.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Пробный экзамен 1' })).toBeVisible();
   await navLink(page, 'Тренировка').click();
   await expect(page).toHaveURL(/\/training\/new\?section=quant$/);
   await expect(page.getByRole('button', { name: '5', exact: true })).toHaveAttribute('aria-pressed', 'true');

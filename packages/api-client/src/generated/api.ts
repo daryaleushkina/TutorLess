@@ -28,6 +28,9 @@ import {
   ExamList,
   Health,
   Home,
+  MockAttempt,
+  MockCatalog,
+  MockResult,
   Progress,
   ProgressCalendar,
   ReviewQueue,
@@ -61,7 +64,12 @@ import type {
   GetWordsTodayParams,
   IdTokenSignIn,
   LearnWordParams,
+  ListMocksParams,
   LocaleChoice,
+  MockAnswerBatch,
+  MockEssay,
+  MockPartFinish,
+  MockStart,
   QuestionReport,
   TelegramMiniAppSignIn,
   TrainingFinish,
@@ -2859,6 +2867,841 @@ export const useFinishTraining = <TError = ErrorType<Error>,
       > => {
       return useMutation(getFinishTrainingMutationOptions(options), queryClient);
     }
+
+export const getListMocksUrl = (params: ListMocksParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/mocks?${stringifiedParams}` : `/api/mocks`
+}
+
+/**
+ * Только проверенные формы. Задания пробника отдельные от тренировок: в тренировки и их счётчики не попадают (решение Даши 07.12.2026). Нет доступа — 403 forbidden.
+ * @summary Пробники экзамена — формы, свои попытки и незаконченная попытка (макет X1)
+ */
+export const listMocks = async (params: ListMocksParams, options?: Parameters<typeof http>[1]): Promise<MockCatalog> => {
+
+  return http<MockCatalog>(getListMocksUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+    ,
+    schema: MockCatalog
+  }
+);}
+
+
+
+
+
+export const getListMocksQueryKey = (params?: ListMocksParams,) => {
+    return [
+    `/api/mocks`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListMocksQueryOptions = <TData = Awaited<ReturnType<typeof listMocks>>, TError = ErrorType<Error>>(params: ListMocksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMocks>>, TError, TData>>, request?: SecondParameter<typeof http>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListMocksQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listMocks>>> = ({ signal }) => listMocks(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listMocks>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListMocksQueryResult = NonNullable<Awaited<ReturnType<typeof listMocks>>>
+export type ListMocksQueryError = ErrorType<Error>
+
+
+export function useListMocks<TData = Awaited<ReturnType<typeof listMocks>>, TError = ErrorType<Error>>(
+ params: ListMocksParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMocks>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listMocks>>,
+          TError,
+          Awaited<ReturnType<typeof listMocks>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListMocks<TData = Awaited<ReturnType<typeof listMocks>>, TError = ErrorType<Error>>(
+ params: ListMocksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMocks>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listMocks>>,
+          TError,
+          Awaited<ReturnType<typeof listMocks>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListMocks<TData = Awaited<ReturnType<typeof listMocks>>, TError = ErrorType<Error>>(
+ params: ListMocksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMocks>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Пробники экзамена — формы, свои попытки и незаконченная попытка (макет X1)
+ */
+
+export function useListMocks<TData = Awaited<ReturnType<typeof listMocks>>, TError = ErrorType<Error>>(
+ params: ListMocksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMocks>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListMocksQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getStartMockAttemptUrl = () => {
+
+
+
+
+  return `/api/mocks/attempts`
+}
+
+/**
+ * Незаконченная попытка человека с той же формой и охватом, где ещё не начата ни одна часть, возвращается как есть (двойное нажатие «Start»). Иначе незаконченная попытка бросается: у человека одна незаконченная попытка. Клиент должен уметь показать все задания формы (X-Training-Capabilities) — иначе 409 unsupported_training. Нет такой проверенной формы — 404 not_found.
+ * @summary Начать пробник — весь, только эссе или одну меру целиком (макет X2)
+ */
+export const startMockAttempt = async (mockStart: MockStart, options?: Parameters<typeof http>[1]): Promise<MockAttempt> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return http<MockAttempt>(getStartMockAttemptUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(mockStart),
+    schema: MockAttempt
+  }
+);}
+
+
+
+
+
+export const getStartMockAttemptMutationKey = () => ['startMockAttempt'] as const;
+
+export const getStartMockAttemptMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startMockAttempt>>, TError,StartMockAttemptMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+): UseMutationOptions<Awaited<ReturnType<typeof startMockAttempt>>, TError,StartMockAttemptMutationVariables, TContext> => {
+
+const mutationKey = getStartMockAttemptMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof startMockAttempt>>, StartMockAttemptMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  startMockAttempt(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StartMockAttemptMutationResult = NonNullable<Awaited<ReturnType<typeof startMockAttempt>>>
+    export type StartMockAttemptMutationBody = MockStart
+    export type StartMockAttemptMutationError = ErrorType<Error>
+    export type StartMockAttemptMutationVariables = {data: MockStart}
+
+    /**
+ * @summary Начать пробник — весь, только эссе или одну меру целиком (макет X2)
+ */
+export const useStartMockAttempt = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startMockAttempt>>, TError,StartMockAttemptMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof startMockAttempt>>,
+        TError,
+        StartMockAttemptMutationVariables,
+        TContext
+      > => {
+      return useMutation(getStartMockAttemptMutationOptions(options), queryClient);
+    }
+
+export const getGetMockAttemptUrl = (attemptId: string,) => {
+
+
+
+
+  return `/api/mocks/attempts/${attemptId}`
+}
+
+/**
+ * Чужая или несуществующая — 404 not_found. Часть, время которой вышло больше двух минут назад, сервер закрывает сам («вышло время»): устройство, которое отвечало без сети, успевает дослать очередь.
+ * @summary Своя попытка — продолжить с той же части и того же вопроса
+ */
+export const getMockAttempt = async (attemptId: string, options?: Parameters<typeof http>[1]): Promise<MockAttempt> => {
+
+  return http<MockAttempt>(getGetMockAttemptUrl(attemptId),
+  {
+    ...options,
+    method: 'GET'
+
+    ,
+    schema: MockAttempt
+  }
+);}
+
+
+
+
+
+export const getGetMockAttemptQueryKey = (attemptId: string,) => {
+    return [
+    `/api/mocks/attempts/${attemptId}`
+    ] as const;
+    }
+
+
+export const getGetMockAttemptQueryOptions = <TData = Awaited<ReturnType<typeof getMockAttempt>>, TError = ErrorType<Error>>(attemptId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMockAttempt>>, TError, TData>>, request?: SecondParameter<typeof http>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMockAttemptQueryKey(attemptId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMockAttempt>>> = ({ signal }) => getMockAttempt(attemptId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: attemptId !== null && attemptId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMockAttempt>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetMockAttemptQueryResult = NonNullable<Awaited<ReturnType<typeof getMockAttempt>>>
+export type GetMockAttemptQueryError = ErrorType<Error>
+
+
+export function useGetMockAttempt<TData = Awaited<ReturnType<typeof getMockAttempt>>, TError = ErrorType<Error>>(
+ attemptId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMockAttempt>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMockAttempt>>,
+          TError,
+          Awaited<ReturnType<typeof getMockAttempt>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetMockAttempt<TData = Awaited<ReturnType<typeof getMockAttempt>>, TError = ErrorType<Error>>(
+ attemptId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMockAttempt>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMockAttempt>>,
+          TError,
+          Awaited<ReturnType<typeof getMockAttempt>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetMockAttempt<TData = Awaited<ReturnType<typeof getMockAttempt>>, TError = ErrorType<Error>>(
+ attemptId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMockAttempt>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Своя попытка — продолжить с той же части и того же вопроса
+ */
+
+export function useGetMockAttempt<TData = Awaited<ReturnType<typeof getMockAttempt>>, TError = ErrorType<Error>>(
+ attemptId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMockAttempt>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetMockAttemptQueryOptions(attemptId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getStartMockPartUrl = (attemptId: string,
+    part: 'essay' | 'verbal1' | 'verbal2' | 'quant1' | 'quant2',) => {
+
+
+
+
+  return `/api/mocks/attempts/${attemptId}/parts/${part}/start`
+}
+
+/**
+ * Только следующая по порядку часть: прежние закрыты (прежнюю с вышедшим временем сервер закрывает сам). Повторный вызов для уже идущей части ничего не меняет. Не та часть — 409 mock_part_order; попытка закончена — 409 mock_finished.
+ * @summary Запустить таймер части — «The timer starts when you press Start» (макеты X2, X6)
+ */
+export const startMockPart = async (attemptId: string,
+    part: 'essay' | 'verbal1' | 'verbal2' | 'quant1' | 'quant2', options?: Parameters<typeof http>[1]): Promise<MockAttempt> => {
+
+  return http<MockAttempt>(getStartMockPartUrl(attemptId,part),
+  {
+    ...options,
+    method: 'POST'
+
+    ,
+    schema: MockAttempt
+  }
+);}
+
+
+
+
+
+export const getStartMockPartMutationKey = () => ['startMockPart'] as const;
+
+export const getStartMockPartMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startMockPart>>, TError,StartMockPartMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+): UseMutationOptions<Awaited<ReturnType<typeof startMockPart>>, TError,StartMockPartMutationVariables, TContext> => {
+
+const mutationKey = getStartMockPartMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof startMockPart>>, StartMockPartMutationVariables> = (props) => {
+          const {attemptId,part} = props ?? {};
+
+          return  startMockPart(attemptId,part,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StartMockPartMutationResult = NonNullable<Awaited<ReturnType<typeof startMockPart>>>
+
+    export type StartMockPartMutationError = ErrorType<Error>
+    export type StartMockPartMutationVariables = {attemptId: string;part: 'essay' | 'verbal1' | 'verbal2' | 'quant1' | 'quant2'}
+
+    /**
+ * @summary Запустить таймер части — «The timer starts when you press Start» (макеты X2, X6)
+ */
+export const useStartMockPart = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startMockPart>>, TError,StartMockPartMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof startMockPart>>,
+        TError,
+        StartMockPartMutationVariables,
+        TContext
+      > => {
+      return useMutation(getStartMockPartMutationOptions(options), queryClient);
+    }
+
+export const getSubmitMockAnswersUrl = (attemptId: string,
+    part: 'essay' | 'verbal1' | 'verbal2' | 'quant1' | 'quant2',) => {
+
+
+
+
+  return `/api/mocks/attempts/${attemptId}/parts/${part}/answers`
+}
+
+/**
+ * Повтор безопасен: остаётся самый поздний ответ по answeredAt. answeredAt — время сервера по поправке клиента (serverNow); ответ позже дедлайна больше чем на 5 секунд не засчитывается и молча пропускается. Сервер проверяет ответ сам. Часть закрыта — 409 mock_part_finished; не начата — 409 mock_part_order.
+ * @summary Ответы секции, накопленные на устройстве (в том числе без сети)
+ */
+export const submitMockAnswers = async (attemptId: string,
+    part: 'essay' | 'verbal1' | 'verbal2' | 'quant1' | 'quant2',
+    mockAnswerBatch: MockAnswerBatch, options?: Parameters<typeof http>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return http<void>(getSubmitMockAnswersUrl(attemptId,part),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(mockAnswerBatch)
+  }
+);}
+
+
+
+
+
+export const getSubmitMockAnswersMutationKey = () => ['submitMockAnswers'] as const;
+
+export const getSubmitMockAnswersMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof submitMockAnswers>>, TError,SubmitMockAnswersMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+): UseMutationOptions<Awaited<ReturnType<typeof submitMockAnswers>>, TError,SubmitMockAnswersMutationVariables, TContext> => {
+
+const mutationKey = getSubmitMockAnswersMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof submitMockAnswers>>, SubmitMockAnswersMutationVariables> = (props) => {
+          const {attemptId,part,data} = props ?? {};
+
+          return  submitMockAnswers(attemptId,part,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SubmitMockAnswersMutationResult = NonNullable<Awaited<ReturnType<typeof submitMockAnswers>>>
+    export type SubmitMockAnswersMutationBody = MockAnswerBatch
+    export type SubmitMockAnswersMutationError = ErrorType<Error>
+    export type SubmitMockAnswersMutationVariables = {attemptId: string;part: 'essay' | 'verbal1' | 'verbal2' | 'quant1' | 'quant2';data: MockAnswerBatch}
+
+    /**
+ * @summary Ответы секции, накопленные на устройстве (в том числе без сети)
+ */
+export const useSubmitMockAnswers = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof submitMockAnswers>>, TError,SubmitMockAnswersMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof submitMockAnswers>>,
+        TError,
+        SubmitMockAnswersMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSubmitMockAnswersMutationOptions(options), queryClient);
+    }
+
+export const getSaveMockEssayUrl = (attemptId: string,) => {
+
+
+
+
+  return `/api/mocks/attempts/${attemptId}/essay`
+}
+
+/**
+ * Остаётся самый поздний текст по savedAt. Только пока часть эссе идёт; закрыта — 409 mock_part_finished. Оценка эссе моделью — позже, отдельной задачей (решение Даши 07.12.2026).
+ * @summary Автосохранение текста эссе (макет X3)
+ */
+export const saveMockEssay = async (attemptId: string,
+    mockEssay: MockEssay, options?: Parameters<typeof http>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return http<void>(getSaveMockEssayUrl(attemptId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(mockEssay)
+  }
+);}
+
+
+
+
+
+export const getSaveMockEssayMutationKey = () => ['saveMockEssay'] as const;
+
+export const getSaveMockEssayMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveMockEssay>>, TError,SaveMockEssayMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+): UseMutationOptions<Awaited<ReturnType<typeof saveMockEssay>>, TError,SaveMockEssayMutationVariables, TContext> => {
+
+const mutationKey = getSaveMockEssayMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof saveMockEssay>>, SaveMockEssayMutationVariables> = (props) => {
+          const {attemptId,data} = props ?? {};
+
+          return  saveMockEssay(attemptId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SaveMockEssayMutationResult = NonNullable<Awaited<ReturnType<typeof saveMockEssay>>>
+    export type SaveMockEssayMutationBody = MockEssay
+    export type SaveMockEssayMutationError = ErrorType<Error>
+    export type SaveMockEssayMutationVariables = {attemptId: string;data: MockEssay}
+
+    /**
+ * @summary Автосохранение текста эссе (макет X3)
+ */
+export const useSaveMockEssay = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveMockEssay>>, TError,SaveMockEssayMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof saveMockEssay>>,
+        TError,
+        SaveMockEssayMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSaveMockEssayMutationOptions(options), queryClient);
+    }
+
+export const getFinishMockPartUrl = (attemptId: string,
+    part: 'essay' | 'verbal1' | 'verbal2' | 'quant1' | 'quant2',) => {
+
+
+
+
+  return `/api/mocks/attempts/${attemptId}/parts/${part}/finish`
+}
+
+/**
+ * Вариант второй секции — по числу верных в первой (docs/SCORING.md, §1). Повтор безопасен. Последняя часть охвата заканчивает попытку.
+ * @summary Закрыть часть; после первой секции меры сервер выбирает вариант второй
+ */
+export const finishMockPart = async (attemptId: string,
+    part: 'essay' | 'verbal1' | 'verbal2' | 'quant1' | 'quant2',
+    mockPartFinish: MockPartFinish, options?: Parameters<typeof http>[1]): Promise<MockAttempt> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return http<MockAttempt>(getFinishMockPartUrl(attemptId,part),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(mockPartFinish),
+    schema: MockAttempt
+  }
+);}
+
+
+
+
+
+export const getFinishMockPartMutationKey = () => ['finishMockPart'] as const;
+
+export const getFinishMockPartMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof finishMockPart>>, TError,FinishMockPartMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+): UseMutationOptions<Awaited<ReturnType<typeof finishMockPart>>, TError,FinishMockPartMutationVariables, TContext> => {
+
+const mutationKey = getFinishMockPartMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof finishMockPart>>, FinishMockPartMutationVariables> = (props) => {
+          const {attemptId,part,data} = props ?? {};
+
+          return  finishMockPart(attemptId,part,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type FinishMockPartMutationResult = NonNullable<Awaited<ReturnType<typeof finishMockPart>>>
+    export type FinishMockPartMutationBody = MockPartFinish
+    export type FinishMockPartMutationError = ErrorType<Error>
+    export type FinishMockPartMutationVariables = {attemptId: string;part: 'essay' | 'verbal1' | 'verbal2' | 'quant1' | 'quant2';data: MockPartFinish}
+
+    /**
+ * @summary Закрыть часть; после первой секции меры сервер выбирает вариант второй
+ */
+export const useFinishMockPart = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof finishMockPart>>, TError,FinishMockPartMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof finishMockPart>>,
+        TError,
+        FinishMockPartMutationVariables,
+        TContext
+      > => {
+      return useMutation(getFinishMockPartMutationOptions(options), queryClient);
+    }
+
+export const getAbandonMockAttemptUrl = (attemptId: string,) => {
+
+
+
+
+  return `/api/mocks/attempts/${attemptId}/abandon`
+}
+
+/**
+ * Мера без обеих секций остаётся без балла (docs/SCORING.md, §6). Повтор безопасен.
+ * @summary Закончить пробник досрочно — оставшиеся части не проходятся
+ */
+export const abandonMockAttempt = async (attemptId: string, options?: Parameters<typeof http>[1]): Promise<MockAttempt> => {
+
+  return http<MockAttempt>(getAbandonMockAttemptUrl(attemptId),
+  {
+    ...options,
+    method: 'POST'
+
+    ,
+    schema: MockAttempt
+  }
+);}
+
+
+
+
+
+export const getAbandonMockAttemptMutationKey = () => ['abandonMockAttempt'] as const;
+
+export const getAbandonMockAttemptMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof abandonMockAttempt>>, TError,AbandonMockAttemptMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+): UseMutationOptions<Awaited<ReturnType<typeof abandonMockAttempt>>, TError,AbandonMockAttemptMutationVariables, TContext> => {
+
+const mutationKey = getAbandonMockAttemptMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof abandonMockAttempt>>, AbandonMockAttemptMutationVariables> = (props) => {
+          const {attemptId} = props ?? {};
+
+          return  abandonMockAttempt(attemptId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AbandonMockAttemptMutationResult = NonNullable<Awaited<ReturnType<typeof abandonMockAttempt>>>
+
+    export type AbandonMockAttemptMutationError = ErrorType<Error>
+    export type AbandonMockAttemptMutationVariables = {attemptId: string}
+
+    /**
+ * @summary Закончить пробник досрочно — оставшиеся части не проходятся
+ */
+export const useAbandonMockAttempt = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof abandonMockAttempt>>, TError,AbandonMockAttemptMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof abandonMockAttempt>>,
+        TError,
+        AbandonMockAttemptMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAbandonMockAttemptMutationOptions(options), queryClient);
+    }
+
+export const getGetMockResultUrl = (attemptId: string,) => {
+
+
+
+
+  return `/api/mocks/attempts/${attemptId}/result`
+}
+
+/**
+ * Только у законченной попытки; незаконченная — 409 mock_in_progress. Балл — наша оценка, не официальная (docs/SCORING.md). Мера без балла — с причиной withheld.
+ * @summary Итог пробника — верные, примерный балл с диапазоном и перцентилями (макет X7)
+ */
+export const getMockResult = async (attemptId: string, options?: Parameters<typeof http>[1]): Promise<MockResult> => {
+
+  return http<MockResult>(getGetMockResultUrl(attemptId),
+  {
+    ...options,
+    method: 'GET'
+
+    ,
+    schema: MockResult
+  }
+);}
+
+
+
+
+
+export const getGetMockResultQueryKey = (attemptId: string,) => {
+    return [
+    `/api/mocks/attempts/${attemptId}/result`
+    ] as const;
+    }
+
+
+export const getGetMockResultQueryOptions = <TData = Awaited<ReturnType<typeof getMockResult>>, TError = ErrorType<Error>>(attemptId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMockResult>>, TError, TData>>, request?: SecondParameter<typeof http>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMockResultQueryKey(attemptId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMockResult>>> = ({ signal }) => getMockResult(attemptId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: attemptId !== null && attemptId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMockResult>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetMockResultQueryResult = NonNullable<Awaited<ReturnType<typeof getMockResult>>>
+export type GetMockResultQueryError = ErrorType<Error>
+
+
+export function useGetMockResult<TData = Awaited<ReturnType<typeof getMockResult>>, TError = ErrorType<Error>>(
+ attemptId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMockResult>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMockResult>>,
+          TError,
+          Awaited<ReturnType<typeof getMockResult>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetMockResult<TData = Awaited<ReturnType<typeof getMockResult>>, TError = ErrorType<Error>>(
+ attemptId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMockResult>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMockResult>>,
+          TError,
+          Awaited<ReturnType<typeof getMockResult>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetMockResult<TData = Awaited<ReturnType<typeof getMockResult>>, TError = ErrorType<Error>>(
+ attemptId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMockResult>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Итог пробника — верные, примерный балл с диапазоном и перцентилями (макет X7)
+ */
+
+export function useGetMockResult<TData = Awaited<ReturnType<typeof getMockResult>>, TError = ErrorType<Error>>(
+ attemptId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMockResult>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetMockResultQueryOptions(attemptId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getReportQuestionUrl = (questionId: string,) => {
 

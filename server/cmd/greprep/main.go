@@ -7,8 +7,9 @@
 //	greprep import-word-cards — карточки слов из приватного JSONL (--exam, --file); статус не меняется
 //	greprep import-recalls    — набор заданий экзамена со слов сдававших, внутренняя справка (--exam, --file)
 //	greprep import-questions  — импорт пакета заданий JSON из приватного репозитория контента (--file, --status, --confirm-reviewed)
-//	greprep seed-dev          — набор заданий и слов для разработки (локально и на стенде; в бою запрещено)
-//	greprep retire-dev-seed   — снять задания набора для разработки с показа (слова набора остаются); вернуть — seed-dev
+//	greprep import-mock-form  — импорт формы пробника: задания и раскладка секций (--file, --status, --confirm-reviewed)
+//	greprep seed-dev          — набор заданий, слов и форма пробника для разработки (локально и на стенде; в бою запрещено)
+//	greprep retire-dev-seed   — снять задания и форму пробника набора для разработки с показа (слова набора остаются); вернуть — seed-dev
 //	greprep retire-questions  — снять с показа названные задания (старую версию исправленного)
 //
 // Настройки — переменные окружения (server/.env.example).
@@ -41,6 +42,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
 	"github.com/daryaleushkina/greprepapp/server/internal/devseed"
 	"github.com/daryaleushkina/greprepapp/server/internal/migrations"
+	"github.com/daryaleushkina/greprepapp/server/internal/mockform"
 	"github.com/daryaleushkina/greprepapp/server/internal/questionset"
 	"github.com/daryaleushkina/greprepapp/server/internal/recalls"
 	"github.com/daryaleushkina/greprepapp/server/internal/words"
@@ -59,7 +61,7 @@ func main() {
 
 func run(ctx context.Context, log *slog.Logger, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: greprep serve | migrate up | migrate status | seed-dev | retire-dev-seed | import-words --exam gre --file <csv> --limit 1000 [--status draft|approved] | import-word-cards --exam gre --file <jsonl> | import-recalls --exam gre --file <json> | import-questions --file <json|-> [--status draft|approved [--confirm-reviewed]] | retire-questions <uuid> [<uuid> ...]")
+		return errors.New("usage: greprep serve | migrate up | migrate status | seed-dev | retire-dev-seed | import-words --exam gre --file <csv> --limit 1000 [--status draft|approved] | import-word-cards --exam gre --file <jsonl> | import-recalls --exam gre --file <json> | import-questions --file <json|-> [--status draft|approved [--confirm-reviewed]] | import-mock-form --file <json|-> [--status draft|approved [--confirm-reviewed]] | retire-questions <uuid> [<uuid> ...]")
 	}
 	cfg, err := config.Load()
 	if err != nil {
@@ -74,6 +76,8 @@ func run(ctx context.Context, log *slog.Logger, args []string) error {
 		return importRecalls(ctx, log, cfg, args[1:])
 	case args[0] == "import-questions":
 		return importQuestions(ctx, log, cfg, args[1:], os.Stdin)
+	case args[0] == "import-mock-form":
+		return importMockForm(ctx, log, cfg, args[1:], os.Stdin)
 	case args[0] == "serve":
 		return serve(ctx, log, cfg)
 	case args[0] == "migrate" && len(args) == 2 && args[1] == "up":
@@ -239,6 +243,80 @@ func importQuestions(ctx context.Context, log *slog.Logger, cfg config.Config, a
 	return nil
 }
 
+// importMockForm — форма пробника из приватного репозитория контента: задания (место — пробник, в тренировки они
+// не попадают) и раскладка секций одной транзакцией. Правила статуса — как у import-questions: по умолчанию
+// черновик, в бою одобренной идёт только форма, проверенная на стенде (--confirm-reviewed).
+func importMockForm(ctx context.Context, log *slog.Logger, cfg config.Config, args []string, stdin io.Reader) error {
+	flags := flag.NewFlagSet("import-mock-form", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	file := flags.String("file", "", "JSON path or - for stdin")
+	status := flags.String("status", "draft", "draft or approved")
+	reviewed := flags.Bool("confirm-reviewed", false, "the form was reviewed on stage")
+	if err := flags.Parse(args); err != nil {
+		return fmt.Errorf("import-mock-form arguments: %w", err)
+	}
+	if flags.NArg() != 0 || *file == "" || (*status != "draft" && *status != "approved") || (*reviewed && *status != "approved") {
+		return errors.New("usage: import-mock-form --file <json|-> [--status draft|approved [--confirm-reviewed]]")
+	}
+	if cfg.Env == config.EnvProduction && *status == "approved" && !*reviewed {
+		return errors.New("import-mock-form: --status approved in production needs --confirm-reviewed: only a form reviewed on stage goes live as approved")
+	}
+	source := *file
+	var data []byte
+	var err error
+	if *file == "-" {
+		source = "stdin"
+		data, err = io.ReadAll(stdin)
+	} else {
+		data, err = os.ReadFile(*file)
+	}
+	if err != nil {
+		return fmt.Errorf("read mock form %s: %w", source, err)
+	}
+	form, err := mockform.Parse(data)
+	if err != nil {
+		return fmt.Errorf("mock form %s: %w", source, err)
+	}
+	dev, err := devseed.Load()
+	if err != nil {
+		return err
+	}
+	devForm, err := devseed.LoadMockForm()
+	if err != nil {
+		return err
+	}
+	// Ни набор разработки, ни его выдуманная форма (ключи — в публичном репозитории) в бой не попадают.
+	shared := append(questionset.SharedIDs(form.Set, dev), questionset.SharedIDs(form.Set, devForm.Set)...)
+	// Место формы разработки в списке — тоже её: настоящая форма на нём не встала бы рядом с ней на стенде.
+	if form.Layout.Form == devForm.Layout.Form || form.Layout.Order == devForm.Layout.Order {
+		shared = append(shared, form.Layout.Form)
+	}
+	if len(shared) > 0 {
+		return fmt.Errorf("mock form %s reuses dev seed ids (%s)", source, strings.Join(shared[:min(len(shared), 5)], ", "))
+	}
+	if moved := questionset.MovedTopics(form.Set, dev); len(moved) > 0 {
+		return fmt.Errorf("mock form %s puts dev seed topics in another section (%s)", source, strings.Join(moved, "; "))
+	}
+	ictx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	pool, err := importPool(ictx, cfg)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	res, err := mockform.Apply(ictx, pool, form, *status)
+	if err != nil {
+		return err
+	}
+	for _, id := range res.KeptTopics {
+		log.Warn("topic kept", slog.String("topic", id), slog.String("reason", "people see its questions; a renamed or moved topic goes in with --status approved after review on stage"))
+	}
+	log.Info("mock form import", slog.String("form", form.Layout.Form), slog.Int("questions", len(form.Set.Questions)),
+		slog.Int64("changed", res.Changed), slog.Int64("topics_changed", res.Topics), slog.Int64("materials_changed", res.Materials),
+		slog.String("status", *status))
+	return nil
+}
+
 // importPool — небольшой пул для разовой команды: Postgres на том же сервере обслуживает бой и стенд.
 func importPool(ctx context.Context, cfg config.Config) (*pgxpool.Pool, error) {
 	pcfg, err := pgxpool.ParseConfig(cfg.DatabaseURL)
@@ -314,6 +392,13 @@ func seedDev(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	if err := devseed.Apply(sctx, pool, set); err != nil {
 		return err
 	}
+	form, err := devseed.LoadMockForm()
+	if err != nil {
+		return err
+	}
+	if err := devseed.ApplyMockForm(sctx, pool, form); err != nil {
+		return err
+	}
 	cards, err := devseed.LoadWords()
 	if err != nil {
 		return err
@@ -321,7 +406,7 @@ func seedDev(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	if err := devseed.ApplyWords(sctx, pool, cards); err != nil {
 		return err
 	}
-	log.Info("dev seed", slog.Int("topics", len(set.Topics)), slog.Int("questions", len(set.Questions)), slog.Int("words", len(cards)))
+	log.Info("dev seed", slog.Int("topics", len(set.Topics)), slog.Int("questions", len(set.Questions)), slog.Int("words", len(cards)), slog.String("mock_form", form.Layout.Form))
 	return nil
 }
 
@@ -344,7 +429,16 @@ func retireDevSeed(ctx context.Context, log *slog.Logger, cfg config.Config) err
 	if err != nil {
 		return err
 	}
-	log.Info("dev seed retired", slog.Int("questions", len(set.Questions)), slog.Int64("retired", retired))
+	form, err := devseed.LoadMockForm()
+	if err != nil {
+		return err
+	}
+	// Форма уходит из списка пробников; её задания и так не видны в тренировках, а начатые попытки доживают.
+	formRetired, err := mockform.SetStatus(rctx, pool, form.Layout.Form, "retired")
+	if err != nil {
+		return err
+	}
+	log.Info("dev seed retired", slog.Int("questions", len(set.Questions)), slog.Int64("retired", retired), slog.Bool("mock_form_retired", formRetired))
 	return nil
 }
 

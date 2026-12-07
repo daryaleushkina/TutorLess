@@ -1,4 +1,4 @@
-export { ExamScreen } from './screens/placeholder/SectionPlaceholder';
+export { ExamScreen } from './screens/exam/ExamScreen';
 export { ProgressScreen } from './screens/progress/ProgressScreen';
 export { HistoryScreen } from './screens/progress/HistoryScreen';
 export { HistoryTrainingScreen } from './screens/progress/HistoryTrainingScreen';

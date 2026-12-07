@@ -13,6 +13,27 @@ type UnimplementedHandler struct{}
 
 var _ Handler = UnimplementedHandler{}
 
+// AbandonMockAttempt implements abandonMockAttempt operation.
+//
+// Мера без обеих секций остаётся без балла (docs/SCORING.md, §6).
+// Повтор безопасен.
+//
+// POST /api/mocks/attempts/{attemptId}/abandon
+func (UnimplementedHandler) AbandonMockAttempt(ctx context.Context, params AbandonMockAttemptParams) (r *MockAttempt, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// FinishMockPart implements finishMockPart operation.
+//
+// Вариант второй секции — по числу верных в первой
+// (docs/SCORING.md, §1). Повтор безопасен. Последняя часть охвата
+// заканчивает попытку.
+//
+// POST /api/mocks/attempts/{attemptId}/parts/{part}/finish
+func (UnimplementedHandler) FinishMockPart(ctx context.Context, req *MockPartFinish, params FinishMockPartParams) (r *MockAttempt, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // FinishTraining implements finishTraining operation.
 //
 // Повторный вызов возвращает тот же итог.
@@ -79,6 +100,29 @@ func (UnimplementedHandler) GetHome(ctx context.Context, params GetHomeParams) (
 //
 // GET /api/me
 func (UnimplementedHandler) GetMe(ctx context.Context) (r *User, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// GetMockAttempt implements getMockAttempt operation.
+//
+// Чужая или несуществующая — 404 not_found. Часть, время
+// которой вышло больше двух минут назад, сервер
+// закрывает сам («вышло время»): устройство, которое
+// отвечало без сети, успевает дослать очередь.
+//
+// GET /api/mocks/attempts/{attemptId}
+func (UnimplementedHandler) GetMockAttempt(ctx context.Context, params GetMockAttemptParams) (r *MockAttempt, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// GetMockResult implements getMockResult operation.
+//
+// Только у законченной попытки; незаконченная — 409
+// mock_in_progress. Балл — наша оценка, не официальная (docs/SCORING.md).
+// Мера без балла — с причиной withheld.
+//
+// GET /api/mocks/attempts/{attemptId}/result
+func (UnimplementedHandler) GetMockResult(ctx context.Context, params GetMockResultParams) (r *MockResult, _ error) {
 	return r, ht.ErrNotImplemented
 }
 
@@ -241,6 +285,17 @@ func (UnimplementedHandler) LearnWord(ctx context.Context, params LearnWordParam
 	return ht.ErrNotImplemented
 }
 
+// ListMocks implements listMocks operation.
+//
+// Только проверенные формы. Задания пробника отдельные
+// от тренировок: в тренировки и их счётчики не попадают
+// (решение Даши 07.12.2026). Нет доступа — 403 forbidden.
+//
+// GET /api/mocks
+func (UnimplementedHandler) ListMocks(ctx context.Context, params ListMocksParams) (r *MockCatalog, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // ReportClientError implements reportClientError operation.
 //
 // Можно без входа (ошибка до входа тоже важна). Размер
@@ -262,6 +317,17 @@ func (UnimplementedHandler) ReportClientError(ctx context.Context, req *ClientEr
 //
 // POST /api/questions/{questionId}/reports
 func (UnimplementedHandler) ReportQuestion(ctx context.Context, req *QuestionReport, params ReportQuestionParams) error {
+	return ht.ErrNotImplemented
+}
+
+// SaveMockEssay implements saveMockEssay operation.
+//
+// Остаётся самый поздний текст по savedAt. Только пока часть
+// эссе идёт; закрыта — 409 mock_part_finished. Оценка эссе моделью
+// — позже, отдельной задачей (решение Даши 07.12.2026).
+//
+// PUT /api/mocks/attempts/{attemptId}/essay
+func (UnimplementedHandler) SaveMockEssay(ctx context.Context, req *MockEssay, params SaveMockEssayParams) error {
 	return ht.ErrNotImplemented
 }
 
@@ -336,6 +402,34 @@ func (UnimplementedHandler) SignOut(ctx context.Context) (r *SignOutNoContent, _
 	return r, ht.ErrNotImplemented
 }
 
+// StartMockAttempt implements startMockAttempt operation.
+//
+// Незаконченная попытка человека с той же формой и
+// охватом, где ещё не начата ни одна часть, возвращается
+// как есть (двойное нажатие «Start»). Иначе незаконченная
+// попытка бросается: у человека одна незаконченная
+// попытка. Клиент должен уметь показать все задания
+// формы (X-Training-Capabilities) — иначе 409 unsupported_training. Нет такой
+// проверенной формы — 404 not_found.
+//
+// POST /api/mocks/attempts
+func (UnimplementedHandler) StartMockAttempt(ctx context.Context, req *MockStart, params StartMockAttemptParams) (r *MockAttempt, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// StartMockPart implements startMockPart operation.
+//
+// Только следующая по порядку часть: прежние закрыты
+// (прежнюю с вышедшим временем сервер закрывает сам).
+// Повторный вызов для уже идущей части ничего не меняет.
+// Не та часть — 409 mock_part_order; попытка закончена — 409
+// mock_finished.
+//
+// POST /api/mocks/attempts/{attemptId}/parts/{part}/start
+func (UnimplementedHandler) StartMockPart(ctx context.Context, params StartMockPartParams) (r *MockAttempt, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // StartTraining implements startTraining operation.
 //
 // Всё нужное для сессии приходит одним ответом, чтобы
@@ -373,6 +467,20 @@ func (UnimplementedHandler) StartTraining(ctx context.Context, req *TrainingRequ
 // POST /api/words/sessions
 func (UnimplementedHandler) StartWordSession(ctx context.Context, req *WordSessionRequest) (r *WordSession, _ error) {
 	return r, ht.ErrNotImplemented
+}
+
+// SubmitMockAnswers implements submitMockAnswers operation.
+//
+// Повтор безопасен: остаётся самый поздний ответ по
+// answeredAt. answeredAt — время сервера по поправке клиента
+// (serverNow); ответ позже дедлайна больше чем на 5 секунд не
+// засчитывается и молча пропускается. Сервер проверяет
+// ответ сам. Часть закрыта — 409 mock_part_finished; не начата — 409
+// mock_part_order.
+//
+// POST /api/mocks/attempts/{attemptId}/parts/{part}/answers
+func (UnimplementedHandler) SubmitMockAnswers(ctx context.Context, req *MockAnswerBatch, params SubmitMockAnswersParams) error {
+	return ht.ErrNotImplemented
 }
 
 // SubmitTrainingAnswers implements submitTrainingAnswers operation.

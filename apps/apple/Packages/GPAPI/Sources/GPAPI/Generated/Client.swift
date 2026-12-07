@@ -2461,6 +2461,737 @@ public struct Client: APIProtocol {
             }
         )
     }
+    /// Пробники экзамена — формы, свои попытки и незаконченная попытка (макет X1)
+    ///
+    /// Только проверенные формы. Задания пробника отдельные от тренировок: в тренировки и их счётчики не попадают (решение Даши 07.12.2026). Нет доступа — 403 forbidden.
+    ///
+    /// - Remark: HTTP `GET /api/mocks`.
+    /// - Remark: Generated from `#/paths//api/mocks/get(listMocks)`.
+    public func listMocks(_ input: Operations.ListMocks.Input) async throws -> Operations.ListMocks.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.ListMocks.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/api/mocks",
+                    parameters: []
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .get
+                )
+                suppressMutabilityWarning(&request)
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: true,
+                    name: "exam",
+                    value: input.query.exam
+                )
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                return (request, nil)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 200:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Operations.ListMocks.Output.Ok.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.MockCatalog.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .ok(.init(body: body))
+                default:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses._Error.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas._Error.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .`default`(
+                        statusCode: response.status.code,
+                        .init(body: body)
+                    )
+                }
+            }
+        )
+    }
+    /// Начать пробник — весь, только эссе или одну меру целиком (макет X2)
+    ///
+    /// Незаконченная попытка человека с той же формой и охватом, где ещё не начата ни одна часть, возвращается как есть (двойное нажатие «Start»). Иначе незаконченная попытка бросается: у человека одна незаконченная попытка. Клиент должен уметь показать все задания формы (X-Training-Capabilities) — иначе 409 unsupported_training. Нет такой проверенной формы — 404 not_found.
+    ///
+    /// - Remark: HTTP `POST /api/mocks/attempts`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/post(startMockAttempt)`.
+    public func startMockAttempt(_ input: Operations.StartMockAttempt.Input) async throws -> Operations.StartMockAttempt.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.StartMockAttempt.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/api/mocks/attempts",
+                    parameters: []
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .post
+                )
+                suppressMutabilityWarning(&request)
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                let body: OpenAPIRuntime.HTTPBody?
+                switch input.body {
+                case let .json(value):
+                    body = try converter.setRequiredRequestBodyAsJSON(
+                        value,
+                        headerFields: &request.headerFields,
+                        contentType: "application/json; charset=utf-8"
+                    )
+                }
+                return (request, body)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 201:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Operations.StartMockAttempt.Output.Created.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.MockAttempt.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .created(.init(body: body))
+                default:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses._Error.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas._Error.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .`default`(
+                        statusCode: response.status.code,
+                        .init(body: body)
+                    )
+                }
+            }
+        )
+    }
+    /// Своя попытка — продолжить с той же части и того же вопроса
+    ///
+    /// Чужая или несуществующая — 404 not_found. Часть, время которой вышло больше двух минут назад, сервер закрывает сам («вышло время»): устройство, которое отвечало без сети, успевает дослать очередь.
+    ///
+    /// - Remark: HTTP `GET /api/mocks/attempts/{attemptId}`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/get(getMockAttempt)`.
+    public func getMockAttempt(_ input: Operations.GetMockAttempt.Input) async throws -> Operations.GetMockAttempt.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.GetMockAttempt.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/api/mocks/attempts/{}",
+                    parameters: [
+                        input.path.attemptId
+                    ]
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .get
+                )
+                suppressMutabilityWarning(&request)
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                return (request, nil)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 200:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Operations.GetMockAttempt.Output.Ok.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.MockAttempt.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .ok(.init(body: body))
+                default:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses._Error.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas._Error.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .`default`(
+                        statusCode: response.status.code,
+                        .init(body: body)
+                    )
+                }
+            }
+        )
+    }
+    /// Запустить таймер части — «The timer starts when you press Start» (макеты X2, X6)
+    ///
+    /// Только следующая по порядку часть: прежние закрыты (прежнюю с вышедшим временем сервер закрывает сам). Повторный вызов для уже идущей части ничего не меняет. Не та часть — 409 mock_part_order; попытка закончена — 409 mock_finished.
+    ///
+    /// - Remark: HTTP `POST /api/mocks/attempts/{attemptId}/parts/{part}/start`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/parts/{part}/start/post(startMockPart)`.
+    public func startMockPart(_ input: Operations.StartMockPart.Input) async throws -> Operations.StartMockPart.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.StartMockPart.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/api/mocks/attempts/{}/parts/{}/start",
+                    parameters: [
+                        input.path.attemptId,
+                        input.path.part
+                    ]
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .post
+                )
+                suppressMutabilityWarning(&request)
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                return (request, nil)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 200:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Operations.StartMockPart.Output.Ok.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.MockAttempt.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .ok(.init(body: body))
+                default:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses._Error.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas._Error.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .`default`(
+                        statusCode: response.status.code,
+                        .init(body: body)
+                    )
+                }
+            }
+        )
+    }
+    /// Ответы секции, накопленные на устройстве (в том числе без сети)
+    ///
+    /// Повтор безопасен: остаётся самый поздний ответ по answeredAt. answeredAt — время сервера по поправке клиента (serverNow); ответ позже дедлайна больше чем на 5 секунд не засчитывается и молча пропускается. Сервер проверяет ответ сам. Часть закрыта — 409 mock_part_finished; не начата — 409 mock_part_order.
+    ///
+    /// - Remark: HTTP `POST /api/mocks/attempts/{attemptId}/parts/{part}/answers`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/parts/{part}/answers/post(submitMockAnswers)`.
+    public func submitMockAnswers(_ input: Operations.SubmitMockAnswers.Input) async throws -> Operations.SubmitMockAnswers.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.SubmitMockAnswers.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/api/mocks/attempts/{}/parts/{}/answers",
+                    parameters: [
+                        input.path.attemptId,
+                        input.path.part
+                    ]
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .post
+                )
+                suppressMutabilityWarning(&request)
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                let body: OpenAPIRuntime.HTTPBody?
+                switch input.body {
+                case let .json(value):
+                    body = try converter.setRequiredRequestBodyAsJSON(
+                        value,
+                        headerFields: &request.headerFields,
+                        contentType: "application/json; charset=utf-8"
+                    )
+                }
+                return (request, body)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 204:
+                    return .noContent(.init())
+                default:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses._Error.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas._Error.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .`default`(
+                        statusCode: response.status.code,
+                        .init(body: body)
+                    )
+                }
+            }
+        )
+    }
+    /// Автосохранение текста эссе (макет X3)
+    ///
+    /// Остаётся самый поздний текст по savedAt. Только пока часть эссе идёт; закрыта — 409 mock_part_finished. Оценка эссе моделью — позже, отдельной задачей (решение Даши 07.12.2026).
+    ///
+    /// - Remark: HTTP `PUT /api/mocks/attempts/{attemptId}/essay`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/essay/put(saveMockEssay)`.
+    public func saveMockEssay(_ input: Operations.SaveMockEssay.Input) async throws -> Operations.SaveMockEssay.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.SaveMockEssay.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/api/mocks/attempts/{}/essay",
+                    parameters: [
+                        input.path.attemptId
+                    ]
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .put
+                )
+                suppressMutabilityWarning(&request)
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                let body: OpenAPIRuntime.HTTPBody?
+                switch input.body {
+                case let .json(value):
+                    body = try converter.setRequiredRequestBodyAsJSON(
+                        value,
+                        headerFields: &request.headerFields,
+                        contentType: "application/json; charset=utf-8"
+                    )
+                }
+                return (request, body)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 204:
+                    return .noContent(.init())
+                default:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses._Error.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas._Error.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .`default`(
+                        statusCode: response.status.code,
+                        .init(body: body)
+                    )
+                }
+            }
+        )
+    }
+    /// Закрыть часть; после первой секции меры сервер выбирает вариант второй
+    ///
+    /// Вариант второй секции — по числу верных в первой (docs/SCORING.md, §1). Повтор безопасен. Последняя часть охвата заканчивает попытку.
+    ///
+    /// - Remark: HTTP `POST /api/mocks/attempts/{attemptId}/parts/{part}/finish`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/parts/{part}/finish/post(finishMockPart)`.
+    public func finishMockPart(_ input: Operations.FinishMockPart.Input) async throws -> Operations.FinishMockPart.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.FinishMockPart.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/api/mocks/attempts/{}/parts/{}/finish",
+                    parameters: [
+                        input.path.attemptId,
+                        input.path.part
+                    ]
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .post
+                )
+                suppressMutabilityWarning(&request)
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                let body: OpenAPIRuntime.HTTPBody?
+                switch input.body {
+                case let .json(value):
+                    body = try converter.setRequiredRequestBodyAsJSON(
+                        value,
+                        headerFields: &request.headerFields,
+                        contentType: "application/json; charset=utf-8"
+                    )
+                }
+                return (request, body)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 200:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Operations.FinishMockPart.Output.Ok.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.MockAttempt.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .ok(.init(body: body))
+                default:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses._Error.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas._Error.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .`default`(
+                        statusCode: response.status.code,
+                        .init(body: body)
+                    )
+                }
+            }
+        )
+    }
+    /// Закончить пробник досрочно — оставшиеся части не проходятся
+    ///
+    /// Мера без обеих секций остаётся без балла (docs/SCORING.md, §6). Повтор безопасен.
+    ///
+    /// - Remark: HTTP `POST /api/mocks/attempts/{attemptId}/abandon`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/abandon/post(abandonMockAttempt)`.
+    public func abandonMockAttempt(_ input: Operations.AbandonMockAttempt.Input) async throws -> Operations.AbandonMockAttempt.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.AbandonMockAttempt.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/api/mocks/attempts/{}/abandon",
+                    parameters: [
+                        input.path.attemptId
+                    ]
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .post
+                )
+                suppressMutabilityWarning(&request)
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                return (request, nil)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 200:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Operations.AbandonMockAttempt.Output.Ok.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.MockAttempt.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .ok(.init(body: body))
+                default:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses._Error.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas._Error.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .`default`(
+                        statusCode: response.status.code,
+                        .init(body: body)
+                    )
+                }
+            }
+        )
+    }
+    /// Итог пробника — верные, примерный балл с диапазоном и перцентилями (макет X7)
+    ///
+    /// Только у законченной попытки; незаконченная — 409 mock_in_progress. Балл — наша оценка, не официальная (docs/SCORING.md). Мера без балла — с причиной withheld.
+    ///
+    /// - Remark: HTTP `GET /api/mocks/attempts/{attemptId}/result`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/result/get(getMockResult)`.
+    public func getMockResult(_ input: Operations.GetMockResult.Input) async throws -> Operations.GetMockResult.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.GetMockResult.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/api/mocks/attempts/{}/result",
+                    parameters: [
+                        input.path.attemptId
+                    ]
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .get
+                )
+                suppressMutabilityWarning(&request)
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                return (request, nil)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 200:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Operations.GetMockResult.Output.Ok.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.MockResult.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .ok(.init(body: body))
+                default:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses._Error.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas._Error.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .`default`(
+                        statusCode: response.status.code,
+                        .init(body: body)
+                    )
+                }
+            }
+        )
+    }
     /// «Сообщить об ошибке» в задании — в очередь админки
     ///
     /// reportId — UUID жалобы, созданный устройством. Повтор с тем же reportId у того же пользователя и теми же questionId, kind, text и trainingId возвращает 204 без новой записи. Изменение содержимого с тем же reportId — 409 report_id_conflict. Ключи разных пользователей независимы. Без reportId каждый запрос создаёт новую жалобу, как у прежних клиентов.

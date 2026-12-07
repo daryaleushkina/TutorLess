@@ -14,6 +14,8 @@ import { ShellProvider, useShell } from './shellContext';
 import type { Shell } from './shell';
 import type { TelegramLaunch } from './telegram/sdk';
 import { bindVisibleViewport } from './layout/visibleViewport';
+import { useMockUpdates } from './mock/hooks';
+import { mockRepository } from './mock/repository';
 
 interface Props {
   queryClient: QueryClient;
@@ -25,6 +27,8 @@ interface Props {
 export function App({ queryClient, router, shell, launch }: Props): ReactNode {
   useEffect(bindVisibleViewport, []);
   useEffect(() => bindTrainingSession(queryClient, shell), [queryClient, shell]);
+  // Пробники хранят свою очередь отдельно от тренировок, а за входом следуют так же.
+  useEffect(() => bindTrainingSession(queryClient, shell, mockRepository), [queryClient, shell]);
   useEffect(() => {
     // После первого кадра с содержимым или скелетом: раньше — заглушка Telegram сменится пустым экраном (навык).
     if (shell === 'telegram') telegramRuntime()?.miniApp.ready.ifAvailable();
@@ -48,6 +52,7 @@ export function App({ queryClient, router, shell, launch }: Props): ReactNode {
 function Localized({ children }: { children: ReactNode }): ReactNode {
   const { session } = useSession();
   useTrainingUpdates();
+  useMockUpdates();
   useWordUpdates();
   const { launch } = useShell();
   let locale: Locale;

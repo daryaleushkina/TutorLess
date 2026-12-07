@@ -7,12 +7,14 @@ import { afterEach, beforeEach, vi } from 'vitest';
 import { applyTheme, readTheme } from '../styles/theme';
 import { setTelegramRuntime } from '../telegram/runtime';
 import { trainingRepository } from '../training/repository';
+import { mockRepository } from '../mock/repository';
 import { resetReauthForTests } from '../session/session';
 
 beforeEach(() => { applyTheme(readTheme()); delete document.documentElement.dataset.textSize; });
 
 afterEach(async () => {
   await trainingRepository.signOut();
+  await mockRepository.signOut();
   setTelegramRuntime(null);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
