@@ -1,0 +1,618 @@
+package service
+
+import (
+	"bytes"
+	"context"
+	cryptorand "crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/big"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/daryaleushkina/greprepapp/server/internal/api"
+	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
+	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/wordlearn"
+	"github.com/daryaleushkina/greprepapp/server/internal/words"
+)
+
+// wordPoolSize — сколько других слов экзамена берётся для лишних вариантов: хватает на три варианта той же
+// части речи у каждого из десяти слов, а читать весь словарь на каждый старт не нужно.
+const wordPoolSize = 120
+
+// GetWordsToday — счётчики для блока «N слов на сегодня» (W1).
+func (s *Service) GetWordsToday(ctx context.Context, params api.GetWordsTodayParams) (*api.WordsToday, error) {
+	p, err := s.trainee(ctx)
+	if err != nil {
+		return nil, err
+	}
+	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	if err := s.wordExam(qctx, params.Exam); err != nil {
+		return nil, err
+	}
+	row, err := s.q.GetWordsToday(qctx, db.GetWordsTodayParams{UserID: p.user.ID, ExamID: string(params.Exam), Now: s.now()})
+	if err != nil {
+		return nil, fmt.Errorf("words today: %w", err)
+	}
+	return &api.WordsToday{Due: row.Due, NewAvailable: row.NewAvailable, Queued: row.Queued}, nil
+}
+
+// LearnWord — «Учить» на карточке: слово первым среди новых.
+func (s *Service) LearnWord(ctx context.Context, params api.LearnWordParams) error {
+	p, err := s.trainee(ctx)
+	if err != nil {
+		return err
+	}
+	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	if err := s.wordExam(qctx, params.Exam); err != nil {
+		return err
+	}
+	// Тот же поиск, что у карточки: неодобренное и чужого экзамена не находится.
+	word, err := s.q.GetWord(qctx, db.GetWordParams{ID: params.WordId, ExamID: string(params.Exam)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apperr.New(http.StatusNotFound, apperr.NotFound, "word not found", nil)
+	} else if err != nil {
+		return fmt.Errorf("get word to learn: %w", err)
+	}
+	// Слово без карточки в занятие не попадёт, пока её не импортируют: «придёт в следующем занятии» было бы неправдой.
+	senses, err := words.ParseSenses(word.Senses)
+	if err != nil {
+		return fmt.Errorf("word %s: %w", word.ID, err)
+	}
+	if len(senses) == 0 {
+		return apperr.New(http.StatusConflict, apperr.NoWords, "word has no card yet", nil)
+	}
+	err = s.q.QueueWord(qctx, db.QueueWordParams{UserID: p.user.ID, WordID: params.WordId, ExamID: string(params.Exam), At: s.now()})
+	if err != nil {
+		return fmt.Errorf("queue word: %w", err)
+	}
+	return nil
+}
+
+// cryptoRandom — случайность занятия из crypto/rand: занятия разных людей не повторяют друг друга, общий
+// генератор не нужен под мьютексом. Чисел на занятие — сотни, скорость не важна.
+type cryptoRandom struct{}
+
+var _ wordlearn.Random = cryptoRandom{}
+
+func (cryptoRandom) IntN(n int) int {
+	v, err := cryptorand.Int(cryptorand.Reader, big.NewInt(int64(n)))
+	if err != nil {
+		// С Go 1.24 crypto/rand.Reader не возвращает ошибок: без источника случайности ОС процесс падает сам.
+		panic(fmt.Sprintf("crypto/rand: %v", err))
+	}
+	return int(v.Int64())
+}
+
+// Shuffle — тасование Фишера — Йетса.
+func (r cryptoRandom) Shuffle(n int, swap func(i, j int)) {
+	for i := n - 1; i > 0; i-- {
+		swap(i, r.IntN(i+1))
+	}
+}
+
+func (r cryptoRandom) Perm(n int) []int {
+	p := make([]int, n)
+	for i := range p {
+		p[i] = i
+	}
+	r.Shuffle(n, func(i, j int) { p[i], p[j] = p[j], p[i] })
+	return p
+}
+
+// StartWordSession собирает занятие и отдаёт его целиком, чтобы оно дожило без сети.
+func (s *Service) StartWordSession(ctx context.Context, req *api.WordSessionRequest) (*api.WordSession, error) {
+	p, err := s.trainee(ctx)
+	if err != nil {
+		return nil, err
+	}
+	exam := string(req.Exam)
+	tctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	var session *api.WordSession
+	err = pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		if exists, err := q.WordExamExists(tctx, exam); err != nil {
+			return fmt.Errorf("find word exam: %w", err)
+		} else if !exists {
+			return apperr.Invalid("unknown exam", nil)
+		}
+		now := s.now()
+		dueRows, err := q.ListDueWords(tctx, db.ListDueWordsParams{UserID: p.user.ID, ExamID: exam, Now: now, MaxCount: wordlearn.MaxFamiliar})
+		if err != nil {
+			return fmt.Errorf("list due words: %w", err)
+		}
+		newRows, err := q.ListNewWords(tctx, db.ListNewWordsParams{UserID: p.user.ID, ExamID: exam, MaxCount: wordlearn.MaxNew})
+		if err != nil {
+			return fmt.Errorf("list new words: %w", err)
+		}
+		if len(dueRows)+len(newRows) == 0 {
+			return apperr.New(http.StatusConflict, apperr.NoWords, "no words to learn", nil)
+		}
+		poolRows, err := q.ListWordPool(tctx, db.ListWordPoolParams{ExamID: exam, PoolSize: wordPoolSize})
+		if err != nil {
+			return fmt.Errorf("list word pool: %w", err)
+		}
+		familiar, err := mapCards(dueRows, func(r db.ListDueWordsRow) wordRow { return wordRow(r) })
+		if err != nil {
+			return err
+		}
+		news, err := mapCards(newRows, func(r db.ListNewWordsRow) wordRow { return wordRow(r) })
+		if err != nil {
+			return err
+		}
+		pool, err := mapCards(poolRows, func(r db.ListWordPoolRow) wordRow { return wordRow(r) })
+		if err != nil {
+			return err
+		}
+		cards, steps := wordlearn.Build(news, familiar, pool, cryptoRandom{})
+		wordsJSON, err := json.Marshal(cards)
+		if err != nil {
+			return fmt.Errorf("encode session words: %w", err)
+		}
+		stepsJSON, err := json.Marshal(steps)
+		if err != nil {
+			return fmt.Errorf("encode session steps: %w", err)
+		}
+		ws, err := q.CreateWordSession(tctx, db.CreateWordSessionParams{UserID: p.user.ID, ExamID: exam, StartedAt: now, Words: wordsJSON, Steps: stepsJSON})
+		if err != nil {
+			return fmt.Errorf("create word session: %w", err)
+		}
+		ids := make([]uuid.UUID, 0, len(news))
+		for _, c := range news {
+			ids = append(ids, c.ID)
+		}
+		if err := q.IntroduceWords(tctx, db.IntroduceWordsParams{UserID: p.user.ID, At: now, WordIds: ids}); err != nil {
+			return fmt.Errorf("introduce words: %w", err)
+		}
+		session, err = wordSessionOf(ws, cards, steps, nil, nil)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("start word session: %w", err)
+	}
+	return session, nil
+}
+
+// GetWordSession — своё занятие с попытками, которые уже дошли.
+func (s *Service) GetWordSession(ctx context.Context, params api.GetWordSessionParams) (*api.WordSession, error) {
+	p, err := s.trainee(ctx)
+	if err != nil {
+		return nil, err
+	}
+	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	ws, err := s.q.GetWordSession(qctx, db.GetWordSessionParams{ID: params.SessionId, UserID: p.user.ID})
+	if err != nil {
+		return nil, wordSessionLookupError(err)
+	}
+	cards, steps, err := decodeWordSession(ws)
+	if err != nil {
+		return nil, err
+	}
+	answers, err := s.q.ListWordSessionAnswers(qctx, ws.ID)
+	if err != nil {
+		return nil, fmt.Errorf("list word answers: %w", err)
+	}
+	known, err := s.q.ListWordSessionKnown(qctx, ws.ID)
+	if err != nil {
+		return nil, fmt.Errorf("list known words: %w", err)
+	}
+	return wordSessionOf(ws, cards, steps, answers, known)
+}
+
+// SubmitWordAnswers записывает попытки из очереди устройства; верность считает сервер.
+func (s *Service) SubmitWordAnswers(ctx context.Context, req *api.WordAnswerBatch, params api.SubmitWordAnswersParams) error {
+	p, err := s.trainee(ctx)
+	if err != nil {
+		return err
+	}
+	if len(req.Answers) == 0 && len(req.Known) == 0 {
+		return apperr.Invalid("empty answer batch", nil)
+	}
+	tctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	err = pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		ws, err := q.LockWordSession(tctx, db.LockWordSessionParams{ID: params.SessionId, UserID: p.user.ID})
+		if err != nil {
+			return wordSessionLookupError(err)
+		}
+		cards, steps, err := decodeWordSession(ws)
+		if err != nil {
+			return err
+		}
+		// «Уже знаю» — решение человека о слове, а не ответ занятия: отметка из очереди устройства принимается и после
+		// конца (занятие могли закончить на другом устройстве), иначе слово молча осталось бы в изучении. Итог занятия
+		// она уже не меняет. Ответы после конца — 409.
+		if ws.FinishedAt != nil && (len(req.Answers) > 0 || len(req.Known) == 0) {
+			return apperr.New(http.StatusConflict, apperr.WordSessionFinished, "word session is finished", nil)
+		}
+		if err := saveKnownMarks(tctx, q, p.user.ID, ws, cards, req.Known, s.now()); err != nil {
+			return err
+		}
+		for _, a := range req.Answers {
+			if a.Position >= len(steps) {
+				return apperr.Invalid(fmt.Sprintf("position %d is outside the session", a.Position), nil)
+			}
+			verdict, err := wordlearn.Check(steps[a.Position], a.Value)
+			if errors.Is(err, wordlearn.ErrBadAnswer) {
+				return apperr.Invalid(fmt.Sprintf("answer at position %d", a.Position), err)
+			}
+			if err != nil {
+				return fmt.Errorf("check answer at position %d: %w", a.Position, err)
+			}
+			// Время ответа — по часам устройства (отвечали без сети), но не раньше начала и не позже, чем ответ
+			// дошёл: ответ из «будущего» исказил бы минуты дня и навсегда закрыл попытку для замены.
+			err = q.SaveWordAnswer(tctx, db.SaveWordAnswerParams{
+				SessionID: ws.ID, Position: a.Position, Attempt: a.Attempt, Value: a.Value,
+				Correct: verdict == wordlearn.Correct, Almost: verdict == wordlearn.Almost, Hinted: a.Hinted.Or(false),
+				AnsweredAt: clampTime(a.AnsweredAt, ws.StartedAt, s.now()),
+			})
+			if err != nil {
+				return fmt.Errorf("save word answer: %w", err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("submit word answers: %w", err)
+	}
+	return nil
+}
+
+// saveKnownMarks — «Уже знаю» из пачки: только новые слова этого занятия (знакомство есть только у них). Отметка
+// ложится и в занятие (другое устройство пропустит шаги слова), и человеку — слово убирается из изучения сразу,
+// даже если занятие бросят (решение Даши 07.12.2026).
+func saveKnownMarks(ctx context.Context, q *db.Queries, userID uuid.UUID, ws db.WordSession, cards []wordlearn.Card, marks []api.WordKnownMark, now time.Time) error {
+	// Тот же порядок блокировок строк user_words, что у завершения занятия, — по id слова.
+	marks = slices.Clone(marks)
+	slices.SortFunc(marks, func(a, b api.WordKnownMark) int { return bytes.Compare(a.WordId[:], b.WordId[:]) })
+	for _, m := range marks {
+		i := slices.IndexFunc(cards, func(c wordlearn.Card) bool { return c.ID == m.WordId })
+		if i < 0 || !cards[i].New {
+			return apperr.Invalid(fmt.Sprintf("word %s is not a new word of this session", m.WordId), nil)
+		}
+		at := clampTime(m.MarkedAt, ws.StartedAt, now)
+		// Поздняя отметка (занятие уже закончено) убирает слово у человека, но в занятие не пишется: его итог закреплён
+		// первым finish, и повтор finish должен отдать тот же итог.
+		if ws.FinishedAt == nil {
+			if err := q.SaveWordSessionKnown(ctx, db.SaveWordSessionKnownParams{SessionID: ws.ID, WordID: m.WordId, MarkedAt: at}); err != nil {
+				return fmt.Errorf("save known mark: %w", err)
+			}
+		}
+		if err := q.MarkUserWordKnown(ctx, db.MarkUserWordKnownParams{UserID: userID, WordID: m.WordId, ExamID: ws.ExamID, MarkedAt: at}); err != nil {
+			return fmt.Errorf("mark word known: %w", err)
+		}
+	}
+	return nil
+}
+
+// FinishWordSession закрывает занятие и ставит оценки FSRS; повторный вызов отдаёт тот же итог без новых оценок.
+func (s *Service) FinishWordSession(ctx context.Context, req *api.WordSessionFinish, params api.FinishWordSessionParams) (*api.WordSessionSummary, error) {
+	p, err := s.trainee(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	var summary *api.WordSessionSummary
+	err = pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		ws, err := q.LockWordSession(tctx, db.LockWordSessionParams{ID: params.SessionId, UserID: p.user.ID})
+		if err != nil {
+			return wordSessionLookupError(err)
+		}
+		cards, steps, err := decodeWordSession(ws)
+		if err != nil {
+			return err
+		}
+		rows, err := q.ListWordSessionAnswers(tctx, ws.ID)
+		if err != nil {
+			return fmt.Errorf("list word answers: %w", err)
+		}
+		answers := learnAnswers(rows)
+		knownRows, err := q.ListWordSessionKnown(tctx, ws.ID)
+		if err != nil {
+			return fmt.Errorf("list known words: %w", err)
+		}
+		known := make(map[uuid.UUID]bool, len(knownRows))
+		for _, k := range knownRows {
+			known[k.WordID] = true
+		}
+		results := wordlearn.Results(cards, steps, answers, known)
+		if ws.FinishedAt == nil {
+			// Конец — по часам устройства (занятие могли закончить без сети), в пределах от начала до «сейчас».
+			end := clampTime(req.FinishedAt, ws.StartedAt, s.now())
+			if err := q.FinishWordSession(tctx, db.FinishWordSessionParams{ID: ws.ID, FinishedAt: &end}); err != nil {
+				return fmt.Errorf("finish word session: %w", err)
+			}
+			// Строки слов блокируются по порядку id, а не показа: два занятия с общими словами, законченные разом, иначе
+			// могли бы взять блокировки навстречу друг другу и упасть взаимной блокировкой.
+			byID := slices.Clone(cards)
+			slices.SortFunc(byID, func(a, b wordlearn.Card) int { return bytes.Compare(a.ID[:], b.ID[:]) })
+			for _, c := range byID {
+				if r := results[c.ID]; r == wordlearn.Learned || r == wordlearn.Again {
+					known, err := reviewWord(tctx, q, p.user.ID, ws.ExamID, c.ID, r == wordlearn.Learned, end)
+					if err != nil {
+						return err
+					}
+					if known {
+						// Итог закрепляется в занятии: повторный finish отдаёт тот же known, а не learned/again.
+						if err := q.SaveWordSessionKnown(tctx, db.SaveWordSessionKnownParams{SessionID: ws.ID, WordID: c.ID, MarkedAt: end}); err != nil {
+							return fmt.Errorf("save known result: %w", err)
+						}
+						results[c.ID] = wordlearn.Known
+					}
+				}
+			}
+		}
+		summary = wordSummaryOf(ws, cards, results, answers)
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("finish word session: %w", err)
+	}
+	return summary, nil
+}
+
+// reviewWord — оценка слова в расписании FSRS. Строка слова блокируется: другое устройство, закончившее занятие
+// с тем же словом одновременно, повторит своё повторение после этого, а не поверх него.
+//
+// Слово, убранное «Уже знаю» в другом занятии (брошенное занятие оставляет новые слова новыми, и следующее берёт их
+// снова), не оценивается: отметка человека главнее ответов старого занятия. known = true — оценки не было.
+func reviewWord(ctx context.Context, q *db.Queries, userID uuid.UUID, exam string, wordID uuid.UUID, good bool, at time.Time) (known bool, err error) {
+	memory := wordlearn.Memory{State: wordlearn.StateNew}
+	row, err := q.LockUserWord(ctx, db.LockUserWordParams{UserID: userID, WordID: wordID})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return false, fmt.Errorf("lock user word: %w", err)
+	case row.KnownAt != nil:
+		return true, nil
+	default:
+		memory = memoryOf(row)
+	}
+	next, err := wordlearn.Review(memory, good, at)
+	if err != nil {
+		return false, fmt.Errorf("review word %s: %w", wordID, err)
+	}
+	err = q.SaveUserWordReview(ctx, db.SaveUserWordReviewParams{
+		UserID: userID, WordID: wordID, ExamID: exam, State: string(next.State),
+		Stability: &next.Stability, Difficulty: &next.Difficulty, DueAt: &next.DueAt,
+		Reps: next.Reps, Lapses: next.Lapses, LastReviewAt: &next.LastReviewAt,
+	})
+	if err != nil {
+		return false, fmt.Errorf("save word review: %w", err)
+	}
+	return false, nil
+}
+
+func memoryOf(row db.UserWord) wordlearn.Memory {
+	m := wordlearn.Memory{State: wordlearn.State(row.State), Reps: row.Reps, Lapses: row.Lapses}
+	if row.Stability != nil {
+		m.Stability = *row.Stability
+	}
+	if row.Difficulty != nil {
+		m.Difficulty = *row.Difficulty
+	}
+	if row.DueAt != nil {
+		m.DueAt = *row.DueAt
+	}
+	if row.LastReviewAt != nil {
+		m.LastReviewAt = *row.LastReviewAt
+	}
+	return m
+}
+
+// wordSessionLookupError — чужое занятие неотличимо от несуществующего.
+func wordSessionLookupError(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apperr.New(http.StatusNotFound, apperr.NotFound, "word session not found", nil)
+	}
+	return fmt.Errorf("get word session: %w", err)
+}
+
+// wordRow — общие поля строк словаря из трёх запросов состава занятия.
+type wordRow struct {
+	ID           uuid.UUID
+	Lemma        string
+	PartOfSpeech *string
+	Ipa          *string
+	AudioKey     *string
+	Senses       []byte
+	Synonyms     []string
+	Antonyms     []string
+}
+
+func mapCards[T any](rows []T, field func(T) wordRow) ([]wordlearn.Card, error) {
+	out := make([]wordlearn.Card, 0, len(rows))
+	for _, r := range rows {
+		c, err := cardOf(field(r))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+// cardOf проверяет карточку из базы тем же разбором, что карточку словаря: испорченная — 500, а не занятие с
+// пустыми вариантами.
+func cardOf(r wordRow) (wordlearn.Card, error) {
+	senses, err := words.ParseSenses(r.Senses)
+	if err != nil {
+		return wordlearn.Card{}, fmt.Errorf("word %s: %w", r.ID, err)
+	}
+	if len(senses) == 0 {
+		return wordlearn.Card{}, fmt.Errorf("word %s has no meanings", r.ID)
+	}
+	c := wordlearn.Card{ID: r.ID, Lemma: r.Lemma, Synonyms: r.Synonyms, Antonyms: r.Antonyms}
+	if r.PartOfSpeech != nil {
+		c.PartOfSpeech = *r.PartOfSpeech
+	}
+	if r.Ipa != nil {
+		c.IPA = *r.Ipa
+	}
+	if r.AudioKey != nil {
+		c.AudioKey = *r.AudioKey
+	}
+	for _, s := range senses {
+		c.Senses = append(c.Senses, wordlearn.Sense{
+			Definition: s.Definition, Translation: s.Translation, Example: s.Example.Or(""), ExampleTranslation: s.ExampleTranslation.Or(""),
+			PartOfSpeech: s.PartOfSpeech.Or(""),
+		})
+	}
+	return c, nil
+}
+
+// decodeWordSession — снимок карточек и шаги из строки занятия; повреждённое содержимое — ошибка сервера.
+func decodeWordSession(ws db.WordSession) ([]wordlearn.Card, []wordlearn.Step, error) {
+	var cards []wordlearn.Card
+	var steps []wordlearn.Step
+	for _, part := range []struct {
+		name string
+		raw  []byte
+		into any
+	}{{"words", ws.Words, &cards}, {"steps", ws.Steps, &steps}} {
+		d := json.NewDecoder(bytes.NewReader(part.raw))
+		d.DisallowUnknownFields()
+		if err := d.Decode(part.into); err != nil {
+			return nil, nil, fmt.Errorf("decode word session %s %s: %w", ws.ID, part.name, err)
+		}
+	}
+	for i, s := range steps {
+		if s.Position != i || !slices.ContainsFunc(cards, func(c wordlearn.Card) bool { return c.ID == s.WordID }) {
+			return nil, nil, fmt.Errorf("word session %s: step %d does not match the session", ws.ID, i)
+		}
+	}
+	return cards, steps, nil
+}
+
+func learnAnswers(rows []db.ListWordSessionAnswersRow) []wordlearn.Answer {
+	out := make([]wordlearn.Answer, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, wordlearn.Answer{
+			Position: r.Position, Attempt: r.Attempt, Value: r.Value, Verdict: verdictOf(r.Correct, r.Almost),
+			Hinted: r.Hinted, AnsweredAt: r.AnsweredAt,
+		})
+	}
+	return out
+}
+
+func verdictOf(correct, almost bool) wordlearn.Verdict {
+	switch {
+	case correct:
+		return wordlearn.Correct
+	case almost:
+		return wordlearn.Almost
+	}
+	return wordlearn.Wrong
+}
+
+func wordSessionOf(ws db.WordSession, cards []wordlearn.Card, steps []wordlearn.Step, answers []db.ListWordSessionAnswersRow, known []db.ListWordSessionKnownRow) (*api.WordSession, error) {
+	out := &api.WordSession{
+		ID: ws.ID, Exam: api.Exam(ws.ExamID), StartedAt: ws.StartedAt,
+		Words: make([]api.WordCard, 0, len(cards)), Steps: make([]api.WordStep, 0, len(steps)),
+		Answers: make([]api.WordAnswerResult, 0, len(answers)), Known: make([]api.WordKnownMark, 0, len(known)),
+	}
+	if ws.FinishedAt != nil {
+		out.FinishedAt = api.NewOptDateTime(*ws.FinishedAt)
+	}
+	for _, c := range cards {
+		out.Words = append(out.Words, apiWordCard(c))
+		// Отметки — в порядке слов занятия, чтобы ответ не зависел от порядка строк в базе.
+		if i := slices.IndexFunc(known, func(k db.ListWordSessionKnownRow) bool { return k.WordID == c.ID }); i >= 0 {
+			out.Known = append(out.Known, api.WordKnownMark{WordId: c.ID, MarkedAt: known[i].MarkedAt})
+		}
+	}
+	for _, s := range steps {
+		out.Steps = append(out.Steps, apiWordStep(s))
+	}
+	for _, a := range answers {
+		out.Answers = append(out.Answers, api.WordAnswerResult{
+			Position: a.Position, Attempt: a.Attempt, Value: a.Value, Hinted: a.Hinted, AnsweredAt: a.AnsweredAt,
+			Verdict: api.WordVerdict(verdictOf(a.Correct, a.Almost)),
+		})
+	}
+	if err := out.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid word session %s in storage: %w", ws.ID, err)
+	}
+	return out, nil
+}
+
+func apiWordCard(c wordlearn.Card) api.WordCard {
+	senses := make([]api.WordSense, 0, len(c.Senses))
+	for _, s := range c.Senses {
+		sense := api.WordSense{Definition: s.Definition, Translation: s.Translation}
+		if s.Example != "" {
+			sense.Example = api.NewOptString(s.Example)
+		}
+		if s.ExampleTranslation != "" {
+			sense.ExampleTranslation = api.NewOptString(s.ExampleTranslation)
+		}
+		sense.PartOfSpeech = optString(s.PartOfSpeech)
+		senses = append(senses, sense)
+	}
+	out := api.WordCard{
+		ID: c.ID, Lemma: c.Lemma, PartOfSpeech: optString(c.PartOfSpeech), Ipa: optString(c.IPA), AudioKey: optString(c.AudioKey),
+		Senses: senses, Synonyms: nonNil(c.Synonyms), Antonyms: nonNil(c.Antonyms), IsNew: c.New,
+	}
+	return out
+}
+
+func apiWordStep(s wordlearn.Step) api.WordStep {
+	out := api.WordStep{
+		Position: s.Position, WordId: s.WordID, Kind: api.WordStepKind(s.Kind),
+		Prompt: optString(s.Prompt), GapSentence: optString(s.GapSentence),
+		Options: s.Options, Letters: s.Letters, Accepted: s.Accepted, Tiles: s.Tiles, TileOrder: s.TileOrder,
+	}
+	if s.Sense != nil {
+		out.Sense = api.NewOptInt(*s.Sense)
+	}
+	if s.AnswerIndex != nil {
+		out.AnswerIndex = api.NewOptInt(*s.AnswerIndex)
+	}
+	return out
+}
+
+func wordSummaryOf(ws db.WordSession, cards []wordlearn.Card, results map[uuid.UUID]wordlearn.Result, answers []wordlearn.Answer) *api.WordSessionSummary {
+	out := &api.WordSessionSummary{
+		Words:           make([]api.WordResult, 0, len(cards)),
+		DurationSeconds: wordlearn.ActiveSeconds(ws.StartedAt, answers, maxAnswerGap),
+	}
+	for _, c := range cards {
+		r := results[c.ID]
+		out.Words = append(out.Words, api.WordResult{WordId: c.ID, Lemma: c.Lemma, Translation: c.Senses[0].Translation, Result: api.WordResultResult(r)})
+		switch {
+		case r == wordlearn.Unfinished || r == wordlearn.Known:
+		case c.New:
+			out.NewCount++
+		default:
+			out.ReviewedCount++
+		}
+	}
+	return out
+}
+
+func optString(v string) api.OptString {
+	if v == "" {
+		return api.OptString{}
+	}
+	return api.NewOptString(v)
+}
+
+func nonNil(v []string) []string {
+	if v == nil {
+		return []string{}
+	}
+	return v
+}

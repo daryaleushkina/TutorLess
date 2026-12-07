@@ -157,3 +157,6 @@ test('«Вся история» G7 и тренировка из истории G
 });
 
 test('пробник X1–X7: вкладка, старт, эссе, пауза, вопрос, Review и итог', async ({ miniApp }) => { await mockScreens(miniApp); });
+import { learnScreens, learnSummaryScreen } from '../learn';
+test('учить слова: W1, старт, карта и шаги занятия', async ({ miniApp: page }) => learnScreens(page, (name) => checkScreen(page, name)));
+test('учить слова: итог W17', async ({ miniApp: page }) => learnSummaryScreen(page, (name) => checkScreen(page, name)));

@@ -28,6 +28,7 @@
 .listHeading h2 { margin: 0; }
 .session, .readTraining { --training-color: var(--color-verbal-ink); --training-fill: var(--color-verbal); --training-tint: var(--color-verbal-soft); width: 100%; }
 .session[data-section='quant'], .readTraining[data-section='quant'] { --training-color: var(--color-quant-ink); --training-fill: var(--color-quant); --training-tint: var(--color-quant-soft); }
+.session[data-section='words'] { --training-color: var(--color-words-ink); --training-fill: var(--color-words); --training-tint: var(--color-words-soft); }
 /* Запас под шторкой калькулятора: любую строку вопроса можно поднять над ней (--calculator-cover — AppLayout.module.css). */
 .session { padding-bottom: var(--calculator-cover); }
 .sessionHeader { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); padding-bottom: var(--space-4); background: var(--color-bg); }

@@ -19,6 +19,7 @@ import { useShell } from '../shellContext';
 import { loadSections } from '../sections';
 import { useTrainingSwipes } from '../telegram/hooks';
 import { useStoredTraining } from '../training/hooks';
+import { useStoredWordSession } from '../learn/hooks';
 import styles from './AppLayout.module.css';
 import { TabHistoryProvider, useTabHistory } from './TabsContext';
 import { TAB_ROOTS, tabForHref } from './tabHistory';
@@ -49,9 +50,13 @@ export function AppGate(): ReactNode {
   const questionId = useMatch({ from: '/app/training/$trainingId', shouldThrow: false, select: (match) => match.params.trainingId });
   const report = useMatch({ from: '/app/training/$trainingId/report/$position', shouldThrow: false, select: () => true });
   const training = useStoredTraining(questionId ?? '', shell === 'telegram' && Boolean(questionId));
+  // Незаконченное занятие словами — так же: случайный свайп не закрывает мини-апп посреди шага.
+  const wordSessionId = useMatch({ from: '/app/learn/session/$sessionId', shouldThrow: false, select: (match) => match.params.sessionId });
+  const words = useStoredWordSession(wordSessionId ?? '', shell === 'telegram' && Boolean(wordSessionId));
   // Один владелец свайпа переживает переход вопрос ↔ жалоба, включая загрузку ленивого маршрута.
   useTrainingSwipes(shell === 'telegram' && session.status === 'signedIn' &&
-    (Boolean(report) || Boolean(questionId && (training.isPending || training.data && !training.data.finish))));
+    (Boolean(report) || Boolean(questionId && (training.isPending || training.data && !training.data.finish))
+      || Boolean(wordSessionId && (words.isPending || words.data && !words.data.finish))));
   if (session.status === 'signedOut') {
     return <Navigate to="/signin" search={{ ...(!session.signedOutByUser && returnToSearch(returnTo.current)), ...(session.expired && { reason: 'expired' }) }} replace />;
   }
@@ -174,13 +179,17 @@ export function FocusFooter({ children, inlineOnWide = false }: { children: Reac
   return inlineOnWide && shell === 'site' && wide ? children : host && createPortal(children, host);
 }
 
-export function FocusLayout({ children, footer, training = false, wide = false, session = false, tabs = false }: { children: ReactNode; footer?: ReactNode; training?: boolean; wide?: boolean; session?: boolean; tabs?: boolean }): ReactNode {
+/**
+ * scrollable — прокрутку можно взять с клавиатуры (WCAG 2.1.1, axe scrollable-region-focusable): экраны слов, где в
+ * прокручиваемой части нет ни одной кнопки (карточка, итог), а все действия — в панели снизу.
+ */
+export function FocusLayout({ children, footer, training = false, wide = false, session = false, tabs = false, scrollable = false }: { children: ReactNode; footer?: ReactNode; training?: boolean; wide?: boolean; session?: boolean; tabs?: boolean; scrollable?: boolean }): ReactNode {
   const { shell } = useShell();
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   if (tabs) return <FooterHost.Provider value={host}><ShellFrame training wide={wide} footer={<div className={styles.footerHost} ref={setHost} />}>{children}</ShellFrame></FooterHost.Provider>;
   return (
     <FooterHost.Provider value={host}><div className={styles.frame} data-shell={shell} data-nested data-training={training || undefined} data-wide={wide || undefined} data-session={session || undefined} data-footer={Boolean(footer) || undefined}>
-      <main className={`app-shell ${styles.main}`} id="main">
+      <main className={`app-shell ${styles.main}`} id="main" tabIndex={scrollable ? 0 : undefined}>
         <div className={styles.column}>{children}</div>
       </main>
       {footer}

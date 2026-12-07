@@ -3,25 +3,9 @@
 // как на экзамене. Кавычки в русском — только «ёлочки».
 import type { Section } from '@greprep/api-client';
 import type { Locale } from './locale';
+import { en, ru, type Plural } from './plural';
+import { learnEn, learnRu, type LearnDict } from './learn';
 import { mockEn, mockRu, type MockDict } from './mock';
-
-type Plural = (n: number) => string;
-
-const ruRules = new Intl.PluralRules('ru');
-const enRules = new Intl.PluralRules('en');
-
-/** Русские формы: one — 1, 21; few — 2–4, 22–24; many — 5–20, 25–30; other — дроби. */
-function ru(forms: { one: string; few: string; many: string; other: string }): Plural {
-  return (n) => {
-    const rule = ruRules.select(n);
-    const form = rule === 'one' ? forms.one : rule === 'few' ? forms.few : rule === 'many' ? forms.many : forms.other;
-    return form.replace('#', String(n));
-  };
-}
-
-function en(one: string, other: string): Plural {
-  return (n) => (enRules.select(n) === 'one' ? one : other).replace('#', String(n));
-}
 
 const topicCountRu = ru({ one: '# тема', few: '# темы', many: '# тем', other: '# темы' });
 const availableCountRu = ru({ one: '# задание', few: '# задания', many: '# заданий', other: '# задания' });
@@ -273,6 +257,8 @@ type TrainingDict = typeof trainingRu & { questionsCount: Plural };
 
 export interface Dict {
   training: TrainingDict;
+  /** «Учить слова»: блок «на сегодня», старт, карта занятия, шаги и итог (i18n/learn.ts). */
+  learn: LearnDict;
   back: string;
   tabs: { train: string; words: string; exam: string; progress: string; settings: string; sections: string };
   sections: Record<Section, string>;
@@ -323,6 +309,7 @@ export interface Dict {
 }
 
 const dictRu: Dict = {
+  learn: learnRu,
   training: { ...trainingRu, questionsCount: ru({ one: "#\u00a0вопрос", few: "#\u00a0вопроса", many: "#\u00a0вопросов", other: "#\u00a0вопроса" }) },
   back: 'Назад',
   tabs: { train: 'Тренировка', words: 'Слова', exam: 'Экзамен', progress: 'Прогресс', settings: 'Профиль', sections: 'Разделы' },
@@ -413,6 +400,7 @@ const dictRu: Dict = {
 };
 
 const dictEn: Dict = {
+  learn: learnEn,
   training: { ...trainingEn, questionsCount: en("#\u00a0question", "#\u00a0questions") },
   back: 'Back',
   tabs: { train: 'Practice', words: 'Words', exam: 'Exam', progress: 'Progress', settings: 'Profile', sections: 'Sections' },

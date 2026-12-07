@@ -13,10 +13,18 @@ import (
 )
 
 const getFirstAnswerAt = `-- name: GetFirstAnswerAt :one
-SELECT i.answered_at::timestamptz AS first_answer_at
-FROM trainings tr JOIN training_items i ON i.training_id = tr.id
-WHERE tr.user_id = $1 AND tr.exam_id = $2 AND i.answered_at IS NOT NULL
-ORDER BY i.answered_at LIMIT 1
+SELECT first.answered_at::timestamptz AS first_answer_at FROM (
+  (SELECT i.answered_at
+   FROM trainings tr JOIN training_items i ON i.training_id = tr.id
+   WHERE tr.user_id = $1 AND tr.exam_id = $2 AND i.answered_at IS NOT NULL
+   ORDER BY i.answered_at LIMIT 1)
+  UNION ALL
+  (SELECT a.answered_at
+   FROM word_sessions ws JOIN word_session_answers a ON a.session_id = ws.id
+   WHERE ws.user_id = $1 AND ws.exam_id = $2
+   ORDER BY a.answered_at LIMIT 1)
+) first
+ORDER BY first.answered_at LIMIT 1
 `
 
 type GetFirstAnswerAtParams struct {
@@ -24,8 +32,8 @@ type GetFirstAnswerAtParams struct {
 	ExamID string
 }
 
-// Самый ранний сохранённый ответ по экзамену — до какого месяца календарь листается назад; ответов нет —
-// pgx.ErrNoRows.
+// Самый ранний сохранённый ответ по экзамену — в тренировке или занятии словами: до какого месяца календарь
+// листается назад; ответов нет — pgx.ErrNoRows.
 func (q *Queries) GetFirstAnswerAt(ctx context.Context, arg GetFirstAnswerAtParams) (time.Time, error) {
 	row := q.db.QueryRow(ctx, getFirstAnswerAt, arg.UserID, arg.ExamID)
 	var first_answer_at time.Time

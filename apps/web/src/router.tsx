@@ -9,6 +9,9 @@
 //   /exam/mock/$attemptId            попытка: эссе, вопрос, Review и пауза между частями (X3–X6)
 //   /exam/mock/$attemptId/result     итог пробника X7
 //   /exam/mock/$attemptId/review/$part/$position разбор ошибки пробника
+//   /learn            «Учить слова»: старт W9 (ленивый маршрут, вне вкладок, как тренировка)
+//   /learn/how        карта занятия W21
+//   /learn/session/$sessionId занятие словами и итог W17
 //   /signin           вход               (только сайт)
 //   /auth/callback    возврат от провайдера входа (только сайт)
 import type { QueryClient } from '@tanstack/react-query';
@@ -80,6 +83,12 @@ const builderRoute = createRoute({ getParentRoute: () => appRoute, path: 'traini
 }).lazy(() => import('./training/routes.lazy').then((m) => m.builderRoute));
 const trainingRoute = createRoute({ getParentRoute: () => appRoute, path: 'training/$trainingId', validateSearch: z.object({ language: z.enum(['ru', 'en']).optional().catch(undefined) }) })
   .lazy(() => import('./training/routes.lazy').then((m) => m.sessionRoute));
+const learnStartRoute = createRoute({ getParentRoute: () => appRoute, path: 'learn' })
+  .lazy(() => import('./learn/routes.lazy').then((m) => m.startRoute));
+const learnHowRoute = createRoute({ getParentRoute: () => appRoute, path: 'learn/how' })
+  .lazy(() => import('./learn/routes.lazy').then((m) => m.howRoute));
+const learnSessionRoute = createRoute({ getParentRoute: () => appRoute, path: 'learn/session/$sessionId' })
+  .lazy(() => import('./learn/routes.lazy').then((m) => m.sessionRoute));
 
 // history — разбор открыт из тренировки истории (G8): «Назад» и «К итогу» ведут туда. Значение — откуда открыли G8:
 // фильтр «Всей истории» (all — без фильтра) или progress — с «Прогресса».
@@ -115,7 +124,8 @@ const routeTree = rootRoute.addChildren([
   signInRoute,
   callbackRoute,
   appRoute.addChildren([tabsRoute.addChildren([homeRoute, wordsRoute, wordRoute, examRoute, progressRoute, historyRoute, historyItemRoute, settingsRoute]), builderRoute, trainingRoute, reviewRoute, reviewItemRoute, reportRoute,
-    mockStartRoute, mockAttemptRoute, mockResultRoute, mockReviewRoute]),
+    mockStartRoute, mockAttemptRoute, mockResultRoute, mockReviewRoute,
+    learnStartRoute, learnHowRoute, learnSessionRoute]),
 ]);
 
 /** history — для тестов (память вместо адресной строки); в приложении — адресная строка браузера. */

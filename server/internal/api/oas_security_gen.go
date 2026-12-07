@@ -41,6 +41,7 @@ var operationRolesBearerAuth = map[string][]string{
 	AbandonMockAttemptOperation:    []string{},
 	FinishMockPartOperation:        []string{},
 	FinishTrainingOperation:        []string{},
+	FinishWordSessionOperation:     []string{},
 	GetHomeOperation:               []string{},
 	GetMeOperation:                 []string{},
 	GetMockAttemptOperation:        []string{},
@@ -53,7 +54,10 @@ var operationRolesBearerAuth = map[string][]string{
 	GetTrainingHistoryOperation:    []string{},
 	GetTrainingOptionsOperation:    []string{},
 	GetWordOperation:               []string{},
+	GetWordSessionOperation:        []string{},
 	GetWordsOperation:              []string{},
+	GetWordsTodayOperation:         []string{},
+	LearnWordOperation:             []string{},
 	ListMocksOperation:             []string{},
 	ReportClientErrorOperation:     []string{},
 	ReportQuestionOperation:        []string{},
@@ -64,8 +68,10 @@ var operationRolesBearerAuth = map[string][]string{
 	StartMockAttemptOperation:      []string{},
 	StartMockPartOperation:         []string{},
 	StartTrainingOperation:         []string{},
+	StartWordSessionOperation:      []string{},
 	SubmitMockAnswersOperation:     []string{},
 	SubmitTrainingAnswersOperation: []string{},
+	SubmitWordAnswersOperation:     []string{},
 }
 
 // GetRolesForBearerAuth returns the required roles for the given operation.
@@ -94,6 +100,7 @@ var operationRolesCookieAuth = map[string][]string{
 	AbandonMockAttemptOperation:    []string{},
 	FinishMockPartOperation:        []string{},
 	FinishTrainingOperation:        []string{},
+	FinishWordSessionOperation:     []string{},
 	GetHomeOperation:               []string{},
 	GetMeOperation:                 []string{},
 	GetMockAttemptOperation:        []string{},
@@ -106,7 +113,10 @@ var operationRolesCookieAuth = map[string][]string{
 	GetTrainingHistoryOperation:    []string{},
 	GetTrainingOptionsOperation:    []string{},
 	GetWordOperation:               []string{},
+	GetWordSessionOperation:        []string{},
 	GetWordsOperation:              []string{},
+	GetWordsTodayOperation:         []string{},
+	LearnWordOperation:             []string{},
 	ListMocksOperation:             []string{},
 	ReportClientErrorOperation:     []string{},
 	ReportQuestionOperation:        []string{},
@@ -117,8 +127,10 @@ var operationRolesCookieAuth = map[string][]string{
 	StartMockAttemptOperation:      []string{},
 	StartMockPartOperation:         []string{},
 	StartTrainingOperation:         []string{},
+	StartWordSessionOperation:      []string{},
 	SubmitMockAnswersOperation:     []string{},
 	SubmitTrainingAnswersOperation: []string{},
+	SubmitWordAnswersOperation:     []string{},
 }
 
 // GetRolesForCookieAuth returns the required roles for the given operation.

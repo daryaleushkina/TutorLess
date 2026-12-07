@@ -5,6 +5,7 @@ import { useEffect, type ReactNode } from 'react';
 import { ErrorBoundary } from './errors/ErrorBoundary';
 import { I18nProvider } from './i18n/i18n';
 import { useTrainingUpdates } from './training/hooks';
+import { useWordUpdates } from './learn/hooks';
 import { bindTrainingSession } from './training/session';
 import { browserLocale, telegramLocale, type Locale } from './i18n/locale';
 import type { makeRouter } from './router';
@@ -52,6 +53,7 @@ function Localized({ children }: { children: ReactNode }): ReactNode {
   const { session } = useSession();
   useTrainingUpdates();
   useMockUpdates();
+  useWordUpdates();
   const { launch } = useShell();
   let locale: Locale;
   if (session.status === 'signedIn') locale = session.user.locale;

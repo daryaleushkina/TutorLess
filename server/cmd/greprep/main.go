@@ -4,11 +4,12 @@
 //	greprep migrate up        — применить новые миграции (выкладка делает это до переключения сборки)
 //	greprep migrate status    — какие миграции применены
 //	greprep import-words      — импорт приватного CSV словаря (--exam, --file, --limit, --status)
+//	greprep import-word-cards — карточки слов из приватного JSONL (--exam, --file); статус не меняется
 //	greprep import-recalls    — набор заданий экзамена со слов сдававших, внутренняя справка (--exam, --file)
 //	greprep import-questions  — импорт пакета заданий JSON из приватного репозитория контента (--file, --status, --confirm-reviewed)
 //	greprep import-mock-form  — импорт формы пробника: задания и раскладка секций (--file, --status, --confirm-reviewed)
-//	greprep seed-dev          — набор заданий для разработки (локально и на стенде; в бою запрещено)
-//	greprep retire-dev-seed   — снять набор для разработки с показа; вернуть — seed-dev
+//	greprep seed-dev          — набор заданий, слов и форма пробника для разработки (локально и на стенде; в бою запрещено)
+//	greprep retire-dev-seed   — снять задания и форму пробника набора для разработки с показа (слова набора остаются); вернуть — seed-dev
 //	greprep retire-questions  — снять с показа названные задания (старую версию исправленного)
 //
 // Настройки — переменные окружения (server/.env.example).
@@ -60,7 +61,7 @@ func main() {
 
 func run(ctx context.Context, log *slog.Logger, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: greprep serve | migrate up | migrate status | seed-dev | retire-dev-seed | import-words --exam gre --file <csv> --limit 1000 [--status draft|approved] | import-recalls --exam gre --file <json> | import-questions --file <json|-> [--status draft|approved [--confirm-reviewed]] | import-mock-form --file <json|-> [--status draft|approved [--confirm-reviewed]] | retire-questions <uuid> [<uuid> ...]")
+		return errors.New("usage: greprep serve | migrate up | migrate status | seed-dev | retire-dev-seed | import-words --exam gre --file <csv> --limit 1000 [--status draft|approved] | import-word-cards --exam gre --file <jsonl> | import-recalls --exam gre --file <json> | import-questions --file <json|-> [--status draft|approved [--confirm-reviewed]] | import-mock-form --file <json|-> [--status draft|approved [--confirm-reviewed]] | retire-questions <uuid> [<uuid> ...]")
 	}
 	cfg, err := config.Load()
 	if err != nil {
@@ -69,6 +70,8 @@ func run(ctx context.Context, log *slog.Logger, args []string) error {
 	switch {
 	case args[0] == "import-words":
 		return importWords(ctx, log, cfg, args[1:])
+	case args[0] == "import-word-cards":
+		return importWordCards(ctx, log, cfg, args[1:])
 	case args[0] == "import-recalls":
 		return importRecalls(ctx, log, cfg, args[1:])
 	case args[0] == "import-questions":
@@ -368,8 +371,8 @@ func migrateStatus(ctx context.Context, log *slog.Logger, cfg config.Config) err
 	return nil
 }
 
-// seedDev записывает набор заданий для разработки (internal/devseed). В бою не запускается: контент для
-// людей приходит через админку после проверки Даши.
+// seedDev записывает набор заданий и 30 слов с карточками для разработки (internal/devseed). В бою не
+// запускается: контент для людей приходит через админку после проверки Даши.
 func seedDev(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	if cfg.Env == config.EnvProduction {
 		return errors.New("seed-dev is not allowed with APP_ENV=production")
@@ -395,7 +398,14 @@ func seedDev(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	if err := devseed.ApplyMockForm(sctx, pool, form); err != nil {
 		return err
 	}
-	log.Info("dev seed", slog.Int("topics", len(set.Topics)), slog.Int("questions", len(set.Questions)), slog.String("mock_form", form.Layout.Form))
+	cards, err := devseed.LoadWords()
+	if err != nil {
+		return err
+	}
+	if err := devseed.ApplyWords(sctx, pool, cards); err != nil {
+		return err
+	}
+	log.Info("dev seed", slog.Int("topics", len(set.Topics)), slog.Int("questions", len(set.Questions)), slog.Int("words", len(cards)), slog.String("mock_form", form.Layout.Form))
 	return nil
 }
 

@@ -108,7 +108,8 @@ func (s *Service) wordExam(ctx context.Context, exam api.Exam) error {
 
 // GetWord проверяет права до чтения содержимого; id никогда не обходит экзамен и статус.
 func (s *Service) GetWord(ctx context.Context, p api.GetWordParams) (*api.Word, error) {
-	if _, err := s.trainee(ctx); err != nil {
+	who, err := s.trainee(ctx)
+	if err != nil {
 		return nil, err
 	}
 	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
@@ -127,7 +128,11 @@ func (s *Service) GetWord(ctx context.Context, p api.GetWordParams) (*api.Word, 
 	if err != nil {
 		return nil, err
 	}
-	res := &api.Word{ID: row.ID, Lemma: row.Lemma, PartOfSpeech: wordOptional(row.PartOfSpeech), Ipa: wordOptional(row.Ipa), AudioKey: wordOptional(row.AudioKey), Senses: senses, Synonyms: row.Synonyms, Antonyms: row.Antonyms}
+	study, err := s.q.WordStudy(qctx, db.WordStudyParams{UserID: who.user.ID, WordID: row.ID})
+	if err != nil {
+		return nil, fmt.Errorf("word study: %w", err)
+	}
+	res := &api.Word{ID: row.ID, Lemma: row.Lemma, PartOfSpeech: wordOptional(row.PartOfSpeech), Ipa: wordOptional(row.Ipa), AudioKey: wordOptional(row.AudioKey), Senses: senses, Synonyms: row.Synonyms, Antonyms: row.Antonyms, InStudy: study.InStudy, Known: study.Known}
 	if err := res.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid word in storage: %w", err)
 	}

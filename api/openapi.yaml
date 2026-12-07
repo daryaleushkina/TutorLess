@@ -258,8 +258,9 @@ paths:
       operationId: getProgressCalendar
       summary: Календарь месяца на «Прогрессе» — дни с занятиями и время (макет G1)
       description: >-
-        Пропуски не отмечаются (PRODUCT.md, «Статистика»): приходят только дни с ответами. Время считается
-        так же, как WeekStats, но для календарного месяца в tz. Нет доступа к тренировкам — 403 forbidden.
+        Пропуски не отмечаются (PRODUCT.md, «Статистика»): приходят только дни с ответами — в тренировках или
+        в занятиях словами. Время считается так же, как WeekStats, но для календарного месяца в tz. Нет доступа
+        к тренировкам — 403 forbidden.
       tags: [trainings]
       parameters:
         - name: exam
@@ -371,19 +372,158 @@ paths:
       description: >-
         Платное содержимое доступно через права тренировок. Неодобренное слово,
         слово другого экзамена или неизвестный id — 404. Экзамен передаётся явно.
-        Незаполненные поля отсутствуют, массивы могут быть пустыми.
+        Незаполненные поля отсутствуют, массивы могут быть пустыми. inStudy — слово уже в изучении
+        у этого человека: добавлено кнопкой «Учить» или было в занятии; known — убрано из изучения кнопкой
+        «Уже знаю» (тогда inStudy = false).
       parameters:
         - { $ref: '#/components/parameters/WordExam' }
-        - name: wordId
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/WordId'
       responses:
         '200':
           description: Карточка слова
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Word' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/words/{wordId}/learn:
+    post:
+      operationId: learnWord
+      summary: «Учить» на карточке — слово первым среди новых (макет W7, карточка словаря)
+      description: >-
+        Добавленное слово приходит в следующем занятии раньше слов по рейтингу; добавленные между собой —
+        по времени добавления. Повтор безопасен: время первого добавления не меняется. Слово, которое уже
+        учится (было оценено в занятии), не меняется. Слово, убранное кнопкой «Уже знаю», возвращается в
+        изучение и встаёт первым (решение Даши 07.12.2026); отметка «Уже знаю» из очереди устройства, пришедшая
+        позже, его не убирает. Слово без карточки — 409 no_words: в занятие оно не придёт, пока карточку не импортируют. Слово без карточки встаёт в очередь и попадёт в занятие,
+        когда карточка появится. Неодобренное слово, слово другого экзамена или неизвестный id — 404. Доступ —
+        права тренировок.
+      tags: [words]
+      parameters:
+        - { $ref: '#/components/parameters/WordExam' }
+        - $ref: '#/components/parameters/WordId'
+      responses:
+        '204':
+          description: Слово в очереди на изучение
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/words/today:
+    get:
+      operationId: getWordsToday
+      summary: Сколько слов ждёт занятия (макет W1)
+      description: >-
+        due — «N слов на сегодня»: знакомые слова, срок повторения которых наступил. newAvailable — новые
+        слова, которые можно учить (одобренные, с карточкой, ещё не оценённые). queued — сколько из них
+        добавлено кнопкой «Учить». Режим скрыт, если due и newAvailable — нули. Сроков и дат клиент не
+        получает: расписание человеку не показывается (PRODUCT.md, «Словарь»). Доступ — права тренировок.
+      tags: [words]
+      parameters:
+        - { $ref: '#/components/parameters/WordExam' }
+      responses:
+        '200':
+          description: Счётчики слов
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WordsToday' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/words/sessions:
+    post:
+      operationId: startWordSession
+      summary: Начать занятие «Учить слова» — карточки и все шаги с ключами сразу (макеты W9, W21)
+      description: >-
+        Всё нужное приходит одним ответом, чтобы начатое занятие дожило без сети, как тренировка. Состав —
+        до 5 знакомых слов, срок которых наступил (раньше срок — раньше), и до 5 новых: сначала добавленные
+        кнопкой «Учить», потом по рейтингу. Только одобренные слова с карточкой. Слова чередуются: новое,
+        знакомое, новое… Шаги одного слова идут через шаги других слов. Новое слово: intro → один шаг «узнать»
+        → assemble_letters → write_meaning → один шаг «перевести»; знакомое: «узнать» → write_meaning →
+        «перевести». Шаг, невозможный по карточке (нет примера со словом, синонимов, лишних вариантов), не
+        выдаётся. Нет ни одного слова — 409 no_words. Доступ — права тренировок. Новые виды шагов (диктант,
+        «сказать вслух») появятся только по явному флагу запроса: установленные клиенты их не получат.
+      tags: [words]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WordSessionRequest' }
+      responses:
+        '201':
+          description: Занятие создано
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WordSession' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/words/sessions/{sessionId}:
+    get:
+      operationId: getWordSession
+      summary: Своё занятие словами с ответами, которые дошли до сервера
+      description: >-
+        Для устройства, на котором занятия нет (второе устройство, очищенное хранилище), и для сверки очереди.
+        Чужое или несуществующее — 404 not_found.
+      tags: [words]
+      parameters:
+        - $ref: '#/components/parameters/WordSessionId'
+      responses:
+        '200':
+          description: Занятие и сохранённые попытки
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WordSession' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/words/sessions/{sessionId}/answers:
+    post:
+      operationId: submitWordAnswers
+      summary: Ответы занятия словами, накопленные на устройстве (в том числе без сети)
+      description: >-
+        Попытка — ответ на шаг; ошибка или «почти верно» возвращают шаг в конец занятия (клиент), и следующий
+        ответ на тот же шаг — следующая попытка. Повторная отправка безопасна: попытка (position, attempt)
+        заменяется более поздней по answeredAt, а не дублируется. Сервер сам проверяет ответ по ключу шага
+        (api/conformance/word-answers.json) — клиенту для итога не верит. Время ответа — по часам устройства в
+        пределах от начала занятия до «сейчас» сервера. В той же пачке — отметки «Уже знаю» (known): слово сразу
+        убирается из изучения у человека, даже если занятие не закончат; повтор безопасен. Неверный ввод (шаг
+        знакомства, позиция вне занятия, вариант не из списка, буквы или плашки не из шага, «Уже знаю» не на новом
+        слове занятия, пустая пачка) — 400 bad_request, вся пачка не записывается. После завершения — 409
+        word_session_finished, кроме пачки из одних отметок «Уже знаю»: она принимается (занятие могли закончить на
+        другом устройстве), итог занятия не меняет. Слово, убранное «Уже знаю» в другом занятии, при завершении этого
+        не оценивается и в итоге — known. Чужое или несуществующее — 404.
+      tags: [words]
+      parameters:
+        - $ref: '#/components/parameters/WordSessionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WordAnswerBatch' }
+      responses:
+        '204':
+          description: Записано
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/words/sessions/{sessionId}/finish:
+    post:
+      operationId: finishWordSession
+      summary: Закончить занятие словами — итог (макет W17); оценки уходят в расписание
+      description: >-
+        Первый вызов закрывает занятие и ставит оценку FSRS каждому слову с ответами: все задания слова верны с
+        первой попытки и без подсказки — Good, хотя бы одно нет — Again; слово, до заданий которого не дошли или
+        прошли не все без ошибок, не оценивается. Повторный вызов возвращает тот же итог и не оценивает снова.
+        Конец — по часам устройства в пределах от начала до «сейчас» сервера. Чужое или несуществующее — 404.
+      tags: [words]
+      parameters:
+        - $ref: '#/components/parameters/WordSessionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WordSessionFinish' }
+      responses:
+        '200':
+          description: Итог
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WordSessionSummary' }
         default: { $ref: '#/components/responses/Error' }
 
   /api/me/exam:
@@ -807,6 +947,16 @@ components:
       in: query
       required: true
       schema: { $ref: '#/components/schemas/Exam' }
+    WordId:
+      name: wordId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    WordSessionId:
+      name: sessionId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     TrainingCapabilities:
       name: X-Training-Capabilities
       in: header
@@ -855,8 +1005,9 @@ components:
           type: string
           description: >-
             Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests,
-            invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, unsupported_training,
-            mock_part_order, mock_part_finished, mock_finished, mock_in_progress, internal. Клиент показывает текст по коду, а не message.
+            invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words,
+            word_session_finished, unsupported_training, mock_part_order, mock_part_finished, mock_finished, mock_in_progress,
+            internal. Клиент показывает текст по коду, а не message.
           examples: [unauthorized]
         message:
           type: string
@@ -1083,9 +1234,11 @@ components:
       required: [days, answers, minutes]
       description: >-
         Текущая календарная неделя в tz: от понедельника 00:00 включительно до следующего понедельника
-        00:00 исключительно (учитываются переходы летнего времени). days — число местных дат с ответами,
-        answers — число сохранённых ответов в этом интервале. Ответы сессии упорядочены по answeredAt,
-        при совпадении — по позиции. Для каждого ответа интервал начинается с предыдущего answeredAt,
+        00:00 исключительно (учитываются переходы летнего времени). Сессия — тренировка или занятие словами
+        (решение Даши 07.12.2026: время слов входит в минуты дня и недели, точность — только по заданиям).
+        days — число местных дат с ответами, answers — число сохранённых ответов в этом интервале: позиций
+        тренировок и попыток занятий словами. Ответы сессии упорядочены по answeredAt, при совпадении — по
+        позиции и попытке. Для каждого ответа интервал начинается с предыдущего answeredAt,
         для первого — со startedAt. Каждый интервал ограничен 300 секундами: пауза дольше — человек отошёл.
         Время сессии ограничено timeLimitSeconds, если лимит есть, включая расход до начала недели.
         Для ответов недели берётся только часть интервала после её начала; первый ответ учитывает время
@@ -1221,7 +1374,9 @@ components:
         firstMonth:
           type: [string, 'null']
           pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
-          description: Месяц первого ответа в tz — дальше назад листать нечего; ответов нет — null
+          description: >-
+            Месяц первого ответа (тренировки или занятия словами) в tz — дальше назад листать нечего; ответов
+            нет — null
 
     CalendarDay:
       type: object
@@ -1347,7 +1502,7 @@ components:
     Word:
       type: object
       additionalProperties: false
-      required: [id, lemma, senses, synonyms, antonyms]
+      required: [id, lemma, senses, synonyms, antonyms, inStudy, known]
       properties:
         id: { type: string, format: uuid }
         lemma: { type: string, minLength: 1, maxLength: 128 }
@@ -1366,6 +1521,293 @@ components:
           type: array
           maxItems: 100
           items: { type: string, minLength: 1, maxLength: 128 }
+        inStudy:
+          type: boolean
+          description: Слово уже учится у этого человека — кнопки «Учить» нет
+        known:
+          type: boolean
+          description: Убрано из изучения кнопкой «Уже знаю» — карточка говорит об этом, «Учить» его возвращает
+
+    WordsToday:
+      type: object
+      additionalProperties: false
+      required: [due, newAvailable, queued]
+      properties:
+        due:
+          type: integer
+          minimum: 0
+          description: Знакомые слова, срок повторения которых наступил, — «N слов на сегодня»
+        newAvailable:
+          type: integer
+          minimum: 0
+          description: Новые слова, которые можно учить, включая queued
+        queued:
+          type: integer
+          minimum: 0
+          description: Новые слова, добавленные кнопкой «Учить»; придут первыми
+
+    WordSessionRequest:
+      type: object
+      additionalProperties: false
+      required: [exam]
+      properties:
+        exam: { $ref: '#/components/schemas/Exam' }
+
+    WordSession:
+      type: object
+      additionalProperties: false
+      required: [id, exam, startedAt, words, steps, answers, known]
+      description: >-
+        Занятие целиком: карточки слов на момент старта (правка словаря начатое занятие не меняет) и шаги с
+        ключами — клиент без сети показывает вердикт сам по тем же правилам, что сервер.
+      properties:
+        id: { type: string, format: uuid }
+        exam: { $ref: '#/components/schemas/Exam' }
+        startedAt: { type: string, format: date-time }
+        finishedAt:
+          type: string
+          format: date-time
+          description: Нет — занятие не закончено
+        words:
+          type: array
+          minItems: 1
+          maxItems: 10
+          description: Слова в порядке занятия
+          items: { $ref: '#/components/schemas/WordCard' }
+        steps:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: Шаги по порядку; position — индекс в этом массиве
+          items: { $ref: '#/components/schemas/WordStep' }
+        answers:
+          type: array
+          maxItems: 5000
+          description: Попытки, дошедшие до сервера, по position, затем attempt; у нового занятия — пусто
+          items: { $ref: '#/components/schemas/WordAnswerResult' }
+        known:
+          type: array
+          maxItems: 10
+          description: Отметки «Уже знаю», дошедшие до сервера, в порядке слов занятия; у нового занятия — пусто
+          items: { $ref: '#/components/schemas/WordKnownMark' }
+
+    WordCard:
+      type: object
+      additionalProperties: false
+      required: [id, lemma, senses, synonyms, antonyms, isNew]
+      description: Карточка слова занятия — поля как у Word; у каждого слова есть хотя бы одно значение
+      properties:
+        id: { type: string, format: uuid }
+        lemma: { type: string, minLength: 1, maxLength: 128 }
+        partOfSpeech: { type: string, minLength: 1, maxLength: 128 }
+        ipa: { type: string, minLength: 1, maxLength: 256 }
+        audioKey: { type: string, minLength: 1, maxLength: 512 }
+        senses:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { $ref: '#/components/schemas/WordSense' }
+        synonyms:
+          type: array
+          maxItems: 100
+          items: { type: string, minLength: 1, maxLength: 128 }
+        antonyms:
+          type: array
+          maxItems: 100
+          items: { type: string, minLength: 1, maxLength: 128 }
+        isNew:
+          type: boolean
+          description: Новое слово — со знакомством (макет W10) и сборкой из букв; иначе знакомое на повторении
+
+    WordStepKind:
+      type: string
+      enum: [intro, choose_translation, choose_definition, fill_sentence, choose_synonym, assemble_letters,
+        write_meaning, translate_to_ru, translate_to_en, assemble_phrase]
+      description: >-
+        intro — знакомство (W10), ответа не принимает. «Узнать» (W3–W6): choose_translation — выбрать перевод
+        слова prompt; choose_definition — выбрать определение; fill_sentence — выбрать слово в пропуск
+        gapSentence; choose_synonym — выбрать синоним слова prompt. assemble_letters — собрать слово из letters по
+        переводу prompt (W11, только новые). write_meaning — написать слово по-английски по переводу prompt и
+        определению значения sense (W12). «Перевести»: translate_to_ru — написать перевод слова prompt, верен любой
+        из accepted (W18); translate_to_en — написать слово по переводу prompt (W19); assemble_phrase — собрать
+        перевод примера prompt из плашек tiles (W20).
+
+    WordStep:
+      type: object
+      additionalProperties: false
+      required: [position, wordId, kind]
+      description: >-
+        Поля по видам. Выбор (choose_*, fill_sentence): options — ровно 4 разных варианта, answerIndex — верный;
+        ответ — текст варианта как есть. assemble_letters: letters — перемешанные буквы слова, accepted — слово;
+        ответ — все буквы подряд. write_meaning, translate_to_en, translate_to_ru: accepted — верные ответы; ответ —
+        текст с клавиатуры. assemble_phrase: tiles — плашки фразы и две лишние вперемешку, tileOrder — индексы
+        плашек верной фразы по порядку; ответ — выбранные плашки через один пробел. Пустой ответ — «Не знаю».
+        Проверка (общая с клиентами, api/conformance/word-answers.json): ответы сравниваются в нормальной форме
+        (Unicode NFC, нижний регистр, «ё» как «е», ’ и ‘ как ', неразрывные дефисы как -, пробелы схлопнуты,
+        по краям нет пробелов и знаков .,;:!?…"«»“”„); у write_meaning, translate_to_en и translate_to_ru ответ
+        на одну правку Дамерау–Левенштейна (вставка, удаление, замена, перестановка соседних букв) от принятого
+        слова длиной от 5 букв — «почти верно», не засчитывается.
+      properties:
+        position: { type: integer, minimum: 0, maximum: 49 }
+        wordId: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/WordStepKind' }
+        sense:
+          type: integer
+          minimum: 0
+          maximum: 99
+          description: Индекс значения слова в WordCard.senses, на котором построен шаг; нет — у intro и translate_to_ru
+        prompt:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          description: Что показать крупно — слово, перевод значения или пример (по виду шага)
+        gapSentence:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          description: Только fill_sentence — пример, где слово заменено ровно одним «___»
+        options:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items: { type: string, minLength: 1, maxLength: 4096 }
+        answerIndex: { type: integer, minimum: 0, maximum: 3 }
+        letters:
+          type: array
+          minItems: 3
+          maxItems: 20
+          description: По одной букве; ответ — все буквы подряд
+          items: { type: string, minLength: 1, maxLength: 1 }
+        accepted:
+          type: array
+          minItems: 1
+          maxItems: 400
+          items: { type: string, minLength: 1, maxLength: 4096 }
+        tiles:
+          type: array
+          minItems: 4
+          maxItems: 14
+          items: { type: string, minLength: 1, maxLength: 4096 }
+        tileOrder:
+          type: array
+          minItems: 2
+          maxItems: 12
+          items: { type: integer, minimum: 0, maximum: 13 }
+
+    WordAnswer:
+      type: object
+      additionalProperties: false
+      required: [position, attempt, value, answeredAt]
+      properties:
+        position: { type: integer, minimum: 0, maximum: 49 }
+        attempt:
+          type: integer
+          minimum: 1
+          maximum: 100
+          description: 1 — первый ответ на шаг; шаг, вернувшийся в конец занятия, — 2, 3…
+        value:
+          type: string
+          maxLength: 512
+          description: Ответ по правилам WordStep; пустая строка — «Не знаю»
+        hinted:
+          type: boolean
+          default: false
+          description: Ответ с подсказкой буквы (W12) — с первой попытки не засчитывается
+        answeredAt: { type: string, format: date-time }
+
+    WordAnswerBatch:
+      type: object
+      additionalProperties: false
+      required: [answers]
+      description: Хотя бы одна попытка или отметка «Уже знаю»
+      properties:
+        answers:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/WordAnswer' }
+        known:
+          type: array
+          maxItems: 10
+          description: Новые слова занятия, отмеченные «Уже знаю» на знакомстве (W10)
+          items: { $ref: '#/components/schemas/WordKnownMark' }
+
+    WordKnownMark:
+      type: object
+      additionalProperties: false
+      required: [wordId, markedAt]
+      description: >-
+        «Уже знаю» (решение Даши 07.12.2026): слово убирается из изучения без проверки, шаги его в занятии
+        пропускаются. Вернуть — «Учить» на карточке словаря.
+      properties:
+        wordId: { type: string, format: uuid }
+        markedAt: { type: string, format: date-time }
+
+    WordVerdict:
+      type: string
+      enum: [correct, almost, wrong]
+      description: almost — «почти верно» (W13), не засчитывается
+
+    WordAnswerResult:
+      type: object
+      additionalProperties: false
+      required: [position, attempt, value, hinted, answeredAt, verdict]
+      properties:
+        position: { type: integer, minimum: 0, maximum: 49 }
+        attempt: { type: integer, minimum: 1, maximum: 100 }
+        value: { type: string, maxLength: 512 }
+        hinted: { type: boolean }
+        answeredAt: { type: string, format: date-time }
+        verdict: { $ref: '#/components/schemas/WordVerdict' }
+
+    WordSessionFinish:
+      type: object
+      additionalProperties: false
+      required: [finishedAt]
+      properties:
+        finishedAt: { type: string, format: date-time }
+
+    WordSessionSummary:
+      type: object
+      additionalProperties: false
+      required: [words, newCount, reviewedCount, durationSeconds]
+      properties:
+        words:
+          type: array
+          maxItems: 10
+          description: Слова в порядке занятия
+          items: { $ref: '#/components/schemas/WordResult' }
+        newCount:
+          type: integer
+          minimum: 0
+          description: Новые слова занятия, получившие оценку, — теперь они в расписании
+        reviewedCount:
+          type: integer
+          minimum: 0
+          description: Знакомые слова занятия, получившие оценку
+        durationSeconds:
+          type: integer
+          minimum: 0
+          description: Время занятия по правилам WeekStats — промежутки между ответами до 300 секунд, первый — от startedAt
+
+    WordResult:
+      type: object
+      additionalProperties: false
+      required: [wordId, lemma, translation, result]
+      properties:
+        wordId: { type: string, format: uuid }
+        lemma: { type: string, minLength: 1, maxLength: 128 }
+        translation:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          description: Перевод первого значения
+        result:
+          type: string
+          enum: [learned, again, unfinished, known]
+          description: >-
+            learned — все задания слова верны с первой попытки («в копилке»); again — была ошибка, слово вернётся;
+            unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было;
+            known — «Уже знаю» на знакомстве: без оценки, из изучения убрано
 
     WordSense:
       type: object
@@ -1376,6 +1818,14 @@ components:
         translation: { type: string, minLength: 1, maxLength: 4096 }
         example: { type: string, minLength: 1, maxLength: 4096 }
         exampleTranslation: { type: string, minLength: 1, maxLength: 4096 }
+        partOfSpeech:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: >-
+            Часть речи этого значения, когда она не та, что у слова (precipitate — глагол, второе значение —
+            прилагательное «опрометчивый»). Нет поля — как у слова. Строка, а не enum: новая часть речи не должна
+            ломать установленные приложения (#4); импорт карточек пишет noun, verb, adjective или adverb.
 
     ExamChoice:
       type: object

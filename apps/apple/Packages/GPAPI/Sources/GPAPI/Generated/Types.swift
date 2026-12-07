@@ -73,7 +73,7 @@ public protocol APIProtocol: Sendable {
     func getProgress(_ input: Operations.GetProgress.Input) async throws -> Operations.GetProgress.Output
     /// Календарь месяца на «Прогрессе» — дни с занятиями и время (макет G1)
     ///
-    /// Пропуски не отмечаются (PRODUCT.md, «Статистика»): приходят только дни с ответами. Время считается так же, как WeekStats, но для календарного месяца в tz. Нет доступа к тренировкам — 403 forbidden.
+    /// Пропуски не отмечаются (PRODUCT.md, «Статистика»): приходят только дни с ответами — в тренировках или в занятиях словами. Время считается так же, как WeekStats, но для календарного месяца в tz. Нет доступа к тренировкам — 403 forbidden.
     ///
     /// - Remark: HTTP `GET /api/progress/calendar`.
     /// - Remark: Generated from `#/paths//api/progress/calendar/get(getProgressCalendar)`.
@@ -99,11 +99,53 @@ public protocol APIProtocol: Sendable {
     func getWords(_ input: Operations.GetWords.Input) async throws -> Operations.GetWords.Output
     /// Карточка одобренного слова своего экзамена
     ///
-    /// Платное содержимое доступно через права тренировок. Неодобренное слово, слово другого экзамена или неизвестный id — 404. Экзамен передаётся явно. Незаполненные поля отсутствуют, массивы могут быть пустыми.
+    /// Платное содержимое доступно через права тренировок. Неодобренное слово, слово другого экзамена или неизвестный id — 404. Экзамен передаётся явно. Незаполненные поля отсутствуют, массивы могут быть пустыми. inStudy — слово уже в изучении у этого человека: добавлено кнопкой «Учить» или было в занятии; known — убрано из изучения кнопкой «Уже знаю» (тогда inStudy = false).
     ///
     /// - Remark: HTTP `GET /api/words/{wordId}`.
     /// - Remark: Generated from `#/paths//api/words/{wordId}/get(getWord)`.
     func getWord(_ input: Operations.GetWord.Input) async throws -> Operations.GetWord.Output
+    /// «Учить» на карточке — слово первым среди новых (макет W7, карточка словаря)
+    ///
+    /// Добавленное слово приходит в следующем занятии раньше слов по рейтингу; добавленные между собой — по времени добавления. Повтор безопасен: время первого добавления не меняется. Слово, которое уже учится (было оценено в занятии), не меняется. Слово, убранное кнопкой «Уже знаю», возвращается в изучение и встаёт первым (решение Даши 07.12.2026); отметка «Уже знаю» из очереди устройства, пришедшая позже, его не убирает. Слово без карточки — 409 no_words: в занятие оно не придёт, пока карточку не импортируют. Слово без карточки встаёт в очередь и попадёт в занятие, когда карточка появится. Неодобренное слово, слово другого экзамена или неизвестный id — 404. Доступ — права тренировок.
+    ///
+    /// - Remark: HTTP `POST /api/words/{wordId}/learn`.
+    /// - Remark: Generated from `#/paths//api/words/{wordId}/learn/post(learnWord)`.
+    func learnWord(_ input: Operations.LearnWord.Input) async throws -> Operations.LearnWord.Output
+    /// Сколько слов ждёт занятия (макет W1)
+    ///
+    /// due — «N слов на сегодня»: знакомые слова, срок повторения которых наступил. newAvailable — новые слова, которые можно учить (одобренные, с карточкой, ещё не оценённые). queued — сколько из них добавлено кнопкой «Учить». Режим скрыт, если due и newAvailable — нули. Сроков и дат клиент не получает: расписание человеку не показывается (PRODUCT.md, «Словарь»). Доступ — права тренировок.
+    ///
+    /// - Remark: HTTP `GET /api/words/today`.
+    /// - Remark: Generated from `#/paths//api/words/today/get(getWordsToday)`.
+    func getWordsToday(_ input: Operations.GetWordsToday.Input) async throws -> Operations.GetWordsToday.Output
+    /// Начать занятие «Учить слова» — карточки и все шаги с ключами сразу (макеты W9, W21)
+    ///
+    /// Всё нужное приходит одним ответом, чтобы начатое занятие дожило без сети, как тренировка. Состав — до 5 знакомых слов, срок которых наступил (раньше срок — раньше), и до 5 новых: сначала добавленные кнопкой «Учить», потом по рейтингу. Только одобренные слова с карточкой. Слова чередуются: новое, знакомое, новое… Шаги одного слова идут через шаги других слов. Новое слово: intro → один шаг «узнать» → assemble_letters → write_meaning → один шаг «перевести»; знакомое: «узнать» → write_meaning → «перевести». Шаг, невозможный по карточке (нет примера со словом, синонимов, лишних вариантов), не выдаётся. Нет ни одного слова — 409 no_words. Доступ — права тренировок. Новые виды шагов (диктант, «сказать вслух») появятся только по явному флагу запроса: установленные клиенты их не получат.
+    ///
+    /// - Remark: HTTP `POST /api/words/sessions`.
+    /// - Remark: Generated from `#/paths//api/words/sessions/post(startWordSession)`.
+    func startWordSession(_ input: Operations.StartWordSession.Input) async throws -> Operations.StartWordSession.Output
+    /// Своё занятие словами с ответами, которые дошли до сервера
+    ///
+    /// Для устройства, на котором занятия нет (второе устройство, очищенное хранилище), и для сверки очереди. Чужое или несуществующее — 404 not_found.
+    ///
+    /// - Remark: HTTP `GET /api/words/sessions/{sessionId}`.
+    /// - Remark: Generated from `#/paths//api/words/sessions/{sessionId}/get(getWordSession)`.
+    func getWordSession(_ input: Operations.GetWordSession.Input) async throws -> Operations.GetWordSession.Output
+    /// Ответы занятия словами, накопленные на устройстве (в том числе без сети)
+    ///
+    /// Попытка — ответ на шаг; ошибка или «почти верно» возвращают шаг в конец занятия (клиент), и следующий ответ на тот же шаг — следующая попытка. Повторная отправка безопасна: попытка (position, attempt) заменяется более поздней по answeredAt, а не дублируется. Сервер сам проверяет ответ по ключу шага (api/conformance/word-answers.json) — клиенту для итога не верит. Время ответа — по часам устройства в пределах от начала занятия до «сейчас» сервера. В той же пачке — отметки «Уже знаю» (known): слово сразу убирается из изучения у человека, даже если занятие не закончат; повтор безопасен. Неверный ввод (шаг знакомства, позиция вне занятия, вариант не из списка, буквы или плашки не из шага, «Уже знаю» не на новом слове занятия, пустая пачка) — 400 bad_request, вся пачка не записывается. После завершения — 409 word_session_finished, кроме пачки из одних отметок «Уже знаю»: она принимается (занятие могли закончить на другом устройстве), итог занятия не меняет. Слово, убранное «Уже знаю» в другом занятии, при завершении этого не оценивается и в итоге — known. Чужое или несуществующее — 404.
+    ///
+    /// - Remark: HTTP `POST /api/words/sessions/{sessionId}/answers`.
+    /// - Remark: Generated from `#/paths//api/words/sessions/{sessionId}/answers/post(submitWordAnswers)`.
+    func submitWordAnswers(_ input: Operations.SubmitWordAnswers.Input) async throws -> Operations.SubmitWordAnswers.Output
+    /// Закончить занятие словами — итог (макет W17); оценки уходят в расписание
+    ///
+    /// Первый вызов закрывает занятие и ставит оценку FSRS каждому слову с ответами: все задания слова верны с первой попытки и без подсказки — Good, хотя бы одно нет — Again; слово, до заданий которого не дошли или прошли не все без ошибок, не оценивается. Повторный вызов возвращает тот же итог и не оценивает снова. Конец — по часам устройства в пределах от начала до «сейчас» сервера. Чужое или несуществующее — 404.
+    ///
+    /// - Remark: HTTP `POST /api/words/sessions/{sessionId}/finish`.
+    /// - Remark: Generated from `#/paths//api/words/sessions/{sessionId}/finish/post(finishWordSession)`.
+    func finishWordSession(_ input: Operations.FinishWordSession.Input) async throws -> Operations.FinishWordSession.Output
     /// Выбрать активный экзамен аккаунта (решение Даши 09.10.2026)
     ///
     /// - Remark: HTTP `PUT /api/me/exam`.
@@ -361,7 +403,7 @@ extension APIProtocol {
     }
     /// Календарь месяца на «Прогрессе» — дни с занятиями и время (макет G1)
     ///
-    /// Пропуски не отмечаются (PRODUCT.md, «Статистика»): приходят только дни с ответами. Время считается так же, как WeekStats, но для календарного месяца в tz. Нет доступа к тренировкам — 403 forbidden.
+    /// Пропуски не отмечаются (PRODUCT.md, «Статистика»): приходят только дни с ответами — в тренировках или в занятиях словами. Время считается так же, как WeekStats, но для календарного месяца в tz. Нет доступа к тренировкам — 403 forbidden.
     ///
     /// - Remark: HTTP `GET /api/progress/calendar`.
     /// - Remark: Generated from `#/paths//api/progress/calendar/get(getProgressCalendar)`.
@@ -413,7 +455,7 @@ extension APIProtocol {
     }
     /// Карточка одобренного слова своего экзамена
     ///
-    /// Платное содержимое доступно через права тренировок. Неодобренное слово, слово другого экзамена или неизвестный id — 404. Экзамен передаётся явно. Незаполненные поля отсутствуют, массивы могут быть пустыми.
+    /// Платное содержимое доступно через права тренировок. Неодобренное слово, слово другого экзамена или неизвестный id — 404. Экзамен передаётся явно. Незаполненные поля отсутствуют, массивы могут быть пустыми. inStudy — слово уже в изучении у этого человека: добавлено кнопкой «Учить» или было в занятии; known — убрано из изучения кнопкой «Уже знаю» (тогда inStudy = false).
     ///
     /// - Remark: HTTP `GET /api/words/{wordId}`.
     /// - Remark: Generated from `#/paths//api/words/{wordId}/get(getWord)`.
@@ -426,6 +468,102 @@ extension APIProtocol {
             path: path,
             query: query,
             headers: headers
+        ))
+    }
+    /// «Учить» на карточке — слово первым среди новых (макет W7, карточка словаря)
+    ///
+    /// Добавленное слово приходит в следующем занятии раньше слов по рейтингу; добавленные между собой — по времени добавления. Повтор безопасен: время первого добавления не меняется. Слово, которое уже учится (было оценено в занятии), не меняется. Слово, убранное кнопкой «Уже знаю», возвращается в изучение и встаёт первым (решение Даши 07.12.2026); отметка «Уже знаю» из очереди устройства, пришедшая позже, его не убирает. Слово без карточки — 409 no_words: в занятие оно не придёт, пока карточку не импортируют. Слово без карточки встаёт в очередь и попадёт в занятие, когда карточка появится. Неодобренное слово, слово другого экзамена или неизвестный id — 404. Доступ — права тренировок.
+    ///
+    /// - Remark: HTTP `POST /api/words/{wordId}/learn`.
+    /// - Remark: Generated from `#/paths//api/words/{wordId}/learn/post(learnWord)`.
+    public func learnWord(
+        path: Operations.LearnWord.Input.Path,
+        query: Operations.LearnWord.Input.Query,
+        headers: Operations.LearnWord.Input.Headers = .init()
+    ) async throws -> Operations.LearnWord.Output {
+        try await learnWord(Operations.LearnWord.Input(
+            path: path,
+            query: query,
+            headers: headers
+        ))
+    }
+    /// Сколько слов ждёт занятия (макет W1)
+    ///
+    /// due — «N слов на сегодня»: знакомые слова, срок повторения которых наступил. newAvailable — новые слова, которые можно учить (одобренные, с карточкой, ещё не оценённые). queued — сколько из них добавлено кнопкой «Учить». Режим скрыт, если due и newAvailable — нули. Сроков и дат клиент не получает: расписание человеку не показывается (PRODUCT.md, «Словарь»). Доступ — права тренировок.
+    ///
+    /// - Remark: HTTP `GET /api/words/today`.
+    /// - Remark: Generated from `#/paths//api/words/today/get(getWordsToday)`.
+    public func getWordsToday(
+        query: Operations.GetWordsToday.Input.Query,
+        headers: Operations.GetWordsToday.Input.Headers = .init()
+    ) async throws -> Operations.GetWordsToday.Output {
+        try await getWordsToday(Operations.GetWordsToday.Input(
+            query: query,
+            headers: headers
+        ))
+    }
+    /// Начать занятие «Учить слова» — карточки и все шаги с ключами сразу (макеты W9, W21)
+    ///
+    /// Всё нужное приходит одним ответом, чтобы начатое занятие дожило без сети, как тренировка. Состав — до 5 знакомых слов, срок которых наступил (раньше срок — раньше), и до 5 новых: сначала добавленные кнопкой «Учить», потом по рейтингу. Только одобренные слова с карточкой. Слова чередуются: новое, знакомое, новое… Шаги одного слова идут через шаги других слов. Новое слово: intro → один шаг «узнать» → assemble_letters → write_meaning → один шаг «перевести»; знакомое: «узнать» → write_meaning → «перевести». Шаг, невозможный по карточке (нет примера со словом, синонимов, лишних вариантов), не выдаётся. Нет ни одного слова — 409 no_words. Доступ — права тренировок. Новые виды шагов (диктант, «сказать вслух») появятся только по явному флагу запроса: установленные клиенты их не получат.
+    ///
+    /// - Remark: HTTP `POST /api/words/sessions`.
+    /// - Remark: Generated from `#/paths//api/words/sessions/post(startWordSession)`.
+    public func startWordSession(
+        headers: Operations.StartWordSession.Input.Headers = .init(),
+        body: Operations.StartWordSession.Input.Body
+    ) async throws -> Operations.StartWordSession.Output {
+        try await startWordSession(Operations.StartWordSession.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Своё занятие словами с ответами, которые дошли до сервера
+    ///
+    /// Для устройства, на котором занятия нет (второе устройство, очищенное хранилище), и для сверки очереди. Чужое или несуществующее — 404 not_found.
+    ///
+    /// - Remark: HTTP `GET /api/words/sessions/{sessionId}`.
+    /// - Remark: Generated from `#/paths//api/words/sessions/{sessionId}/get(getWordSession)`.
+    public func getWordSession(
+        path: Operations.GetWordSession.Input.Path,
+        headers: Operations.GetWordSession.Input.Headers = .init()
+    ) async throws -> Operations.GetWordSession.Output {
+        try await getWordSession(Operations.GetWordSession.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Ответы занятия словами, накопленные на устройстве (в том числе без сети)
+    ///
+    /// Попытка — ответ на шаг; ошибка или «почти верно» возвращают шаг в конец занятия (клиент), и следующий ответ на тот же шаг — следующая попытка. Повторная отправка безопасна: попытка (position, attempt) заменяется более поздней по answeredAt, а не дублируется. Сервер сам проверяет ответ по ключу шага (api/conformance/word-answers.json) — клиенту для итога не верит. Время ответа — по часам устройства в пределах от начала занятия до «сейчас» сервера. В той же пачке — отметки «Уже знаю» (known): слово сразу убирается из изучения у человека, даже если занятие не закончат; повтор безопасен. Неверный ввод (шаг знакомства, позиция вне занятия, вариант не из списка, буквы или плашки не из шага, «Уже знаю» не на новом слове занятия, пустая пачка) — 400 bad_request, вся пачка не записывается. После завершения — 409 word_session_finished, кроме пачки из одних отметок «Уже знаю»: она принимается (занятие могли закончить на другом устройстве), итог занятия не меняет. Слово, убранное «Уже знаю» в другом занятии, при завершении этого не оценивается и в итоге — known. Чужое или несуществующее — 404.
+    ///
+    /// - Remark: HTTP `POST /api/words/sessions/{sessionId}/answers`.
+    /// - Remark: Generated from `#/paths//api/words/sessions/{sessionId}/answers/post(submitWordAnswers)`.
+    public func submitWordAnswers(
+        path: Operations.SubmitWordAnswers.Input.Path,
+        headers: Operations.SubmitWordAnswers.Input.Headers = .init(),
+        body: Operations.SubmitWordAnswers.Input.Body
+    ) async throws -> Operations.SubmitWordAnswers.Output {
+        try await submitWordAnswers(Operations.SubmitWordAnswers.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Закончить занятие словами — итог (макет W17); оценки уходят в расписание
+    ///
+    /// Первый вызов закрывает занятие и ставит оценку FSRS каждому слову с ответами: все задания слова верны с первой попытки и без подсказки — Good, хотя бы одно нет — Again; слово, до заданий которого не дошли или прошли не все без ошибок, не оценивается. Повторный вызов возвращает тот же итог и не оценивает снова. Конец — по часам устройства в пределах от начала до «сейчас» сервера. Чужое или несуществующее — 404.
+    ///
+    /// - Remark: HTTP `POST /api/words/sessions/{sessionId}/finish`.
+    /// - Remark: Generated from `#/paths//api/words/sessions/{sessionId}/finish/post(finishWordSession)`.
+    public func finishWordSession(
+        path: Operations.FinishWordSession.Input.Path,
+        headers: Operations.FinishWordSession.Input.Headers = .init(),
+        body: Operations.FinishWordSession.Input.Body
+    ) async throws -> Operations.FinishWordSession.Output {
+        try await finishWordSession(Operations.FinishWordSession.Input(
+            path: path,
+            headers: headers,
+            body: body
         ))
     }
     /// Выбрать активный экзамен аккаунта (решение Даши 09.10.2026)

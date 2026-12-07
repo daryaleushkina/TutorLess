@@ -11,6 +11,37 @@ import (
 	"github.com/google/uuid"
 )
 
+const existingWordLemmas = `-- name: ExistingWordLemmas :many
+SELECT lower(lemma)::text AS lemma FROM words
+WHERE exam_id = $1 AND lower(lemma) = ANY ($2::text[])
+`
+
+type ExistingWordLemmasParams struct {
+	ExamID string
+	Lemmas []string
+}
+
+// Какие из lemma (в нижнем регистре) есть в словаре экзамена.
+func (q *Queries) ExistingWordLemmas(ctx context.Context, arg ExistingWordLemmasParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, existingWordLemmas, arg.ExamID, arg.Lemmas)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var lemma string
+		if err := rows.Scan(&lemma); err != nil {
+			return nil, err
+		}
+		items = append(items, lemma)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getWord = `-- name: GetWord :one
 SELECT id, exam_id, lemma, rank, status, part_of_speech, ipa, audio_key, senses, synonyms, antonyms, created_at, updated_at FROM words WHERE id = $1 AND exam_id = $2 AND status = 'approved'
 `
@@ -123,6 +154,81 @@ func (q *Queries) ListWords(ctx context.Context, arg ListWordsParams) ([]ListWor
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateWordCard = `-- name: UpdateWordCard :execrows
+UPDATE words
+SET part_of_speech = $1::text, senses = $2::jsonb,
+    synonyms = $3::text[], antonyms = $4::text[], updated_at = now()
+WHERE exam_id = $5 AND lower(lemma) = lower($6::text)
+  AND (part_of_speech IS DISTINCT FROM $1::text OR senses <> $2::jsonb
+    OR synonyms <> $3::text[] OR antonyms <> $4::text[])
+`
+
+type UpdateWordCardParams struct {
+	PartOfSpeech *string
+	Senses       []byte
+	Synonyms     []string
+	Antonyms     []string
+	ExamID       string
+	Lemma        string
+}
+
+// Карточка из файла контента (greprep import-word-cards): слово уже есть в словаре, статус не меняется —
+// одобренная карточка не становится черновиком. Неизменившаяся строка не трогается: повтор не двигает
+// updated_at.
+func (q *Queries) UpdateWordCard(ctx context.Context, arg UpdateWordCardParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateWordCard,
+		arg.PartOfSpeech,
+		arg.Senses,
+		arg.Synonyms,
+		arg.Antonyms,
+		arg.ExamID,
+		arg.Lemma,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const upsertDevWord = `-- name: UpsertDevWord :execrows
+INSERT INTO words (exam_id, lemma, rank, status, part_of_speech, senses, synonyms, antonyms)
+VALUES ($1, $2, $3, 'approved', $4,
+        $5, $6, $7)
+ON CONFLICT (exam_id, lower(lemma)) DO UPDATE
+SET status = 'approved', part_of_speech = EXCLUDED.part_of_speech, senses = EXCLUDED.senses,
+    synonyms = EXCLUDED.synonyms, antonyms = EXCLUDED.antonyms, updated_at = now()
+WHERE jsonb_array_length(words.senses) = 0 AND words.status <> 'retired'
+`
+
+type UpsertDevWordParams struct {
+	ExamID       string
+	Lemma        string
+	Rank         int
+	PartOfSpeech *string
+	Senses       []byte
+	Synonyms     []string
+	Antonyms     []string
+}
+
+// Набор слов для разработки (greprep seed-dev): новое слово — одобренным с карточкой. Существующее получает
+// карточку и одобрение, только если карточки у него ещё нет и оно не снято: на стенде список слов уже
+// импортирован, а настоящую карточку, пришедшую импортом, набор разработки не затирает.
+func (q *Queries) UpsertDevWord(ctx context.Context, arg UpsertDevWordParams) (int64, error) {
+	result, err := q.db.Exec(ctx, upsertDevWord,
+		arg.ExamID,
+		arg.Lemma,
+		arg.Rank,
+		arg.PartOfSpeech,
+		arg.Senses,
+		arg.Synonyms,
+		arg.Antonyms,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const wordExamExists = `-- name: WordExamExists :one

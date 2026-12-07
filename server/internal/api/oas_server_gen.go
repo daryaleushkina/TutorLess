@@ -29,6 +29,19 @@ type Handler interface {
 	//
 	// POST /api/trainings/{trainingId}/finish
 	FinishTraining(ctx context.Context, req *TrainingFinish, params FinishTrainingParams) (*TrainingSummary, error)
+	// FinishWordSession implements finishWordSession operation.
+	//
+	// Первый вызов закрывает занятие и ставит оценку FSRS
+	// каждому слову с ответами: все задания слова верны с
+	// первой попытки и без подсказки — Good, хотя бы одно нет —
+	// Again; слово, до заданий которого не дошли или прошли не
+	// все без ошибок, не оценивается. Повторный вызов
+	// возвращает тот же итог и не оценивает снова. Конец — по
+	// часам устройства в пределах от начала до «сейчас»
+	// сервера. Чужое или несуществующее — 404.
+	//
+	// POST /api/words/sessions/{sessionId}/finish
+	FinishWordSession(ctx context.Context, req *WordSessionFinish, params FinishWordSessionParams) (*WordSessionSummary, error)
 	// GetExams implements getExams operation.
 	//
 	// Экзамены и разделы в порядке прохождения.
@@ -92,9 +105,10 @@ type Handler interface {
 	// GetProgressCalendar implements getProgressCalendar operation.
 	//
 	// Пропуски не отмечаются (PRODUCT.md, «Статистика»): приходят
-	// только дни с ответами. Время считается так же, как
-	// WeekStats, но для календарного месяца в tz. Нет доступа к
-	// тренировкам — 403 forbidden.
+	// только дни с ответами — в тренировках или в занятиях
+	// словами. Время считается так же, как WeekStats, но для
+	// календарного месяца в tz. Нет доступа к тренировкам — 403
+	// forbidden.
 	//
 	// GET /api/progress/calendar
 	GetProgressCalendar(ctx context.Context, params GetProgressCalendarParams) (*ProgressCalendar, error)
@@ -144,10 +158,20 @@ type Handler interface {
 	// Неодобренное слово, слово другого экзамена или
 	// неизвестный id — 404. Экзамен передаётся явно.
 	// Незаполненные поля отсутствуют, массивы могут быть
-	// пустыми.
+	// пустыми. inStudy — слово уже в изучении у этого человека:
+	// добавлено кнопкой «Учить» или было в занятии; known —
+	// убрано из изучения кнопкой «Уже знаю» (тогда inStudy = false).
 	//
 	// GET /api/words/{wordId}
 	GetWord(ctx context.Context, params GetWordParams) (*Word, error)
+	// GetWordSession implements getWordSession operation.
+	//
+	// Для устройства, на котором занятия нет (второе
+	// устройство, очищенное хранилище), и для сверки очереди.
+	// Чужое или несуществующее — 404 not_found.
+	//
+	// GET /api/words/sessions/{sessionId}
+	GetWordSession(ctx context.Context, params GetWordSessionParams) (*WordSession, error)
 	// GetWords implements getWords operation.
 	//
 	// Доступ через те же права, что у тренировок; без прав —
@@ -159,6 +183,37 @@ type Handler interface {
 	//
 	// GET /api/words
 	GetWords(ctx context.Context, params GetWordsParams) (*WordList, error)
+	// GetWordsToday implements getWordsToday operation.
+	//
+	// Due — «N слов на сегодня»: знакомые слова, срок
+	// повторения которых наступил. newAvailable — новые слова,
+	// которые можно учить (одобренные, с карточкой, ещё не
+	// оценённые). queued — сколько из них добавлено кнопкой
+	// «Учить». Режим скрыт, если due и newAvailable — нули. Сроков и
+	// дат клиент не получает: расписание человеку не
+	// показывается (PRODUCT.md, «Словарь»). Доступ — права
+	// тренировок.
+	//
+	// GET /api/words/today
+	GetWordsToday(ctx context.Context, params GetWordsTodayParams) (*WordsToday, error)
+	// LearnWord implements learnWord operation.
+	//
+	// Добавленное слово приходит в следующем занятии раньше
+	// слов по рейтингу; добавленные между собой — по времени
+	// добавления. Повтор безопасен: время первого
+	// добавления не меняется. Слово, которое уже учится (было
+	// оценено в занятии), не меняется. Слово, убранное
+	// кнопкой «Уже знаю», возвращается в изучение и встаёт
+	// первым (решение Даши 07.12.2026); отметка «Уже знаю» из
+	// очереди устройства, пришедшая позже, его не убирает.
+	// Слово без карточки — 409 no_words: в занятие оно не придёт,
+	// пока карточку не импортируют. Слово без карточки
+	// встаёт в очередь и попадёт в занятие, когда карточка
+	// появится. Неодобренное слово, слово другого экзамена
+	// или неизвестный id — 404. Доступ — права тренировок.
+	//
+	// POST /api/words/{wordId}/learn
+	LearnWord(ctx context.Context, params LearnWordParams) error
 	// ListMocks implements listMocks operation.
 	//
 	// Только проверенные формы. Задания пробника отдельные
@@ -278,6 +333,26 @@ type Handler interface {
 	//
 	// POST /api/trainings
 	StartTraining(ctx context.Context, req *TrainingRequest, params StartTrainingParams) (*TrainingSession, error)
+	// StartWordSession implements startWordSession operation.
+	//
+	// Всё нужное приходит одним ответом, чтобы начатое
+	// занятие дожило без сети, как тренировка. Состав — до 5
+	// знакомых слов, срок которых наступил (раньше срок —
+	// раньше), и до 5 новых: сначала добавленные кнопкой
+	// «Учить», потом по рейтингу. Только одобренные слова с
+	// карточкой. Слова чередуются: новое, знакомое, новое…
+	// Шаги одного слова идут через шаги других слов. Новое
+	// слово: intro → один шаг «узнать» → assemble_letters → write_meaning →
+	// один шаг «перевести»; знакомое: «узнать» → write_meaning →
+	// «перевести». Шаг, невозможный по карточке (нет примера
+	// со словом, синонимов, лишних вариантов), не выдаётся.
+	// Нет ни одного слова — 409 no_words. Доступ — права
+	// тренировок. Новые виды шагов (диктант, «сказать вслух»)
+	// появятся только по явному флагу запроса:
+	// установленные клиенты их не получат.
+	//
+	// POST /api/words/sessions
+	StartWordSession(ctx context.Context, req *WordSessionRequest) (*WordSession, error)
 	// SubmitMockAnswers implements submitMockAnswers operation.
 	//
 	// Повтор безопасен: остаётся самый поздний ответ по
@@ -301,6 +376,32 @@ type Handler interface {
 	//
 	// POST /api/trainings/{trainingId}/answers
 	SubmitTrainingAnswers(ctx context.Context, req *AnswerBatch, params SubmitTrainingAnswersParams) error
+	// SubmitWordAnswers implements submitWordAnswers operation.
+	//
+	// Попытка — ответ на шаг; ошибка или «почти верно»
+	// возвращают шаг в конец занятия (клиент), и следующий
+	// ответ на тот же шаг — следующая попытка. Повторная
+	// отправка безопасна: попытка (position, attempt) заменяется
+	// более поздней по answeredAt, а не дублируется. Сервер сам
+	// проверяет ответ по ключу шага (api/conformance/word-answers.json) —
+	// клиенту для итога не верит. Время ответа — по часам
+	// устройства в пределах от начала занятия до «сейчас»
+	// сервера. В той же пачке — отметки «Уже знаю» (known): слово
+	// сразу убирается из изучения у человека, даже если
+	// занятие не закончат; повтор безопасен. Неверный ввод
+	// (шаг знакомства, позиция вне занятия, вариант не из
+	// списка, буквы или плашки не из шага, «Уже знаю» не на
+	// новом слове занятия, пустая пачка) — 400 bad_request, вся
+	// пачка не записывается. После завершения — 409
+	// word_session_finished, кроме пачки из одних отметок «Уже знаю»:
+	// она принимается (занятие могли закончить на другом
+	// устройстве), итог занятия не меняет. Слово, убранное
+	// «Уже знаю» в другом занятии, при завершении этого не
+	// оценивается и в итоге — known. Чужое или несуществующее
+	// — 404.
+	//
+	// POST /api/words/sessions/{sessionId}/answers
+	SubmitWordAnswers(ctx context.Context, req *WordAnswerBatch, params SubmitWordAnswersParams) error
 	// NewError creates *ErrorStatusCode from error returned by handler.
 	//
 	// Used for common default response.

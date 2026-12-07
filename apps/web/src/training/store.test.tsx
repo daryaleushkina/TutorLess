@@ -122,7 +122,7 @@ test('get переносит нечитаемую запись отдельно�
   expect(report).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('private') }));
 });
 
-test('обновление IndexedDB 1 → 2 сохраняет владельца и тренировку', async () => {
+test('обновление IndexedDB 1 → 3 сохраняет владельца и тренировку', async () => {
   const name = `training-migration-${crypto.randomUUID()}`;
   const db = await openDB(name, 1, { upgrade(db) { db.createObjectStore('trainings'); db.createObjectStore('quarantine'); db.createObjectStore('meta'); } });
   const t = savedTraining();
@@ -130,8 +130,19 @@ test('обновление IndexedDB 1 → 2 сохраняет владельц
   const { store } = makeStore(name); const owner = await store.signIn('a');
   expect(await store.get(owner, t.session.id)).toEqual(t); expect(await store.reports(owner)).toEqual([]);
   const inspected = await openDB(name);
-  try { expect(inspected.version).toBe(2); expect([...inspected.objectStoreNames]).toEqual(['meta', 'quarantine', 'reports', 'trainings']); }
+  try { expect(inspected.version).toBe(3); expect([...inspected.objectStoreNames]).toEqual(['meta', 'quarantine', 'reports', 'trainings', 'wordSessions']); }
   finally { inspected.close(); }
+});
+
+test('обновление IndexedDB 2 → 3 добавляет занятия словами, сохраняя тренировки и жалобы', async () => {
+  const name = `training-migration-${crypto.randomUUID()}`;
+  const db = await openDB(name, 2, { upgrade(db) { for (const key of ['trainings', 'quarantine', 'meta', 'reports']) db.createObjectStore(key); } });
+  const t = savedTraining(); const pending = { id: crypto.randomUUID(), questionId: crypto.randomUUID(), report: { kind: 'other' as const }, order: 1 };
+  await db.put('meta', { userId: 'a', revision: 1 }, 'owner'); await db.put('trainings', t, `a/${t.session.id}`); await db.put('reports', pending, `a/${pending.id}`); db.close();
+  const { store } = makeStore(name); const owner = await store.signIn('a');
+  expect(owner.revision).toBe(1);
+  expect(await store.get(owner, t.session.id)).toEqual(t); expect(await store.reports(owner)).toEqual([pending]);
+  expect(await store.readWords(owner, (tx) => tx.objectStore('wordSessions').count())).toBe(0);
 });
 
 test('жалобы: нечитаемое из очереди в карантин без содержания, чужой владелец не читает и не пишет', async () => {

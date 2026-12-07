@@ -82,7 +82,7 @@ it('R2: фоновый сетевой отказ сохраняет загруж
 
 it('R4: ссылка и возврат используют применённый запрос во время задержки ввода', async () => {
   fakeServer({ ...boot, 'GET /api/words': () => json({ words: [item] }),
-    [`GET /api/words/${id}`]: () => json({ ...item, senses: [], synonyms: [], antonyms: [] }) });
+    [`GET /api/words/${id}`]: () => json({ ...item, senses: [], synonyms: [], antonyms: [], inStudy: false, known: false }) });
   const { screen, router } = await renderApp({ path: '/words?q=zor' });
   const link = screen.getByRole('link', { name: 'zorble', exact: true });
   await expect.element(link).toBeVisible();
@@ -99,7 +99,7 @@ it('R4: ссылка и возврат используют применённы
 
 it('R4: пустой поиск не пишет q в карточку и возврат', async () => {
   fakeServer({ ...boot, 'GET /api/words': () => json({ words: [item] }),
-    [`GET /api/words/${id}`]: () => json({ ...item, senses: [], synonyms: [], antonyms: [] }) });
+    [`GET /api/words/${id}`]: () => json({ ...item, senses: [], synonyms: [], antonyms: [], inStudy: false, known: false }) });
   const { screen, router } = await renderApp({ path: '/words' });
   const link = screen.getByRole('link', { name: 'zorble', exact: true });
   await expect.element(link).toHaveAttribute('href', `/words/${id}`);

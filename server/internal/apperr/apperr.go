@@ -26,7 +26,11 @@ const (
 	TrainingFinished Code = "training_finished"
 	// ReportIDConflict — ключ жалобы уже принят с другим содержимым.
 	ReportIDConflict Code = "report_id_conflict"
-	Internal         Code = "internal"
+	// NoWords — для занятия словами нет ни одного слова: знакомые не подошли по сроку, новых с карточкой нет.
+	NoWords Code = "no_words"
+	// WordSessionFinished — занятие словами закончено, ответы больше не принимаются.
+	WordSessionFinished Code = "word_session_finished"
+	Internal            Code = "internal"
 )
 
 // Error — ошибка с кодом для клиента и причиной для журнала.

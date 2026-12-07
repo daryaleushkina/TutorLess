@@ -14,6 +14,10 @@ extension Components {
     public enum Parameters {
         /// - Remark: Generated from `#/components/parameters/WordExam`.
         public typealias WordExam = Components.Schemas.Exam
+        /// - Remark: Generated from `#/components/parameters/WordId`.
+        public typealias WordId = Swift.String
+        /// - Remark: Generated from `#/components/parameters/WordSessionId`.
+        public typealias WordSessionId = Swift.String
         /// Через запятую: поддерживаемые QuestionType и формы passage, figure. Без заголовка — четыре старых типа и только задания без текста/рисунка. Заголовок задаёт полный список; query types на главной и в конструкторе дополнительно сужает его. Неизвестная или пустая возможность — 400 bad_request. Неподдерживаемая сессия целиком — 409 unsupported_training: позиции и итог не обрезаются. Тот же заголовок отправляется при старте, чтении, ответах и завершении.
         ///
         /// - Remark: Generated from `#/components/parameters/TrainingCapabilities`.

@@ -1,0 +1,151 @@
+/* «Учить слова»: старт W9, карта занятия W21, шаги и итог W17. Устройство — по макетам design/night-studio
+   (screens/w.js, wl.js), вид — стиль B на токенах (DESIGN.md): цвет раздела слов — метка, а не заливка. */
+.screen { display: flex; flex-direction: column; gap: var(--space-24); }
+.back { align-self: flex-start; min-height: var(--size-tap-target); display: inline-flex; align-items: center; gap: var(--space-8); color: var(--color-text); text-decoration: none; font: var(--font-body); }
+.back svg { width: var(--size-icon-sm); height: var(--size-icon-sm); flex: none; }
+.title { font: var(--font-h1); letter-spacing: var(--tracking-h1); }
+.lead { font: var(--font-lead); letter-spacing: var(--tracking-lead); color: var(--color-text-2); }
+.note { font: var(--font-meta); letter-spacing: var(--tracking-meta); color: var(--color-text-3); }
+.footerNote { font: var(--font-meta); color: var(--color-text-2); text-align: center; }
+
+/* W9: состав занятия — крупное число цветом раздела и подпись. */
+.count { display: flex; flex-direction: column; gap: var(--space-8); padding: var(--space-20); border-radius: var(--radius-l); background: var(--color-surface); border: var(--size-hairline) solid var(--color-line); }
+.countNumber { display: flex; align-items: baseline; gap: var(--space-12); }
+.countNumber b { font: var(--font-num-l); letter-spacing: var(--tracking-num-l); color: var(--color-words-ink); }
+.countNumber span { font: var(--font-num-label); letter-spacing: var(--tracking-num-label); }
+.row { display: flex; align-items: center; gap: var(--space-12); min-height: var(--size-section-row); padding: var(--space-12) var(--space-16); border-radius: var(--radius-l); background: var(--color-surface); border: var(--size-hairline) solid var(--color-line); color: var(--color-text); text-decoration: none; font: var(--font-section-name); letter-spacing: var(--tracking-section-name); }
+.row > span { flex: 1; }
+.row svg { width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--color-text-3); flex: none; }
+
+/* W21: шаги занятия — значок в кружке и линия между ними. */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; }
+.step { position: relative; display: flex; gap: var(--space-14); padding-bottom: var(--space-20); }
+.step:not(:last-child)::before { content: ''; position: absolute; left: calc(var(--space-20) - var(--size-hairline)); top: var(--space-40); bottom: 0; width: calc(var(--size-hairline) * 2); background: var(--color-line); }
+.stepIcon { display: grid; place-items: center; flex: none; width: var(--space-40); height: var(--space-40); border-radius: var(--radius-full); background: var(--color-surface); border: var(--size-hairline) solid var(--color-line-strong); color: var(--color-text); }
+.stepIcon svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
+.step div { display: flex; flex-direction: column; gap: var(--space-4); padding-top: var(--space-8); }
+.step b { font: var(--font-h3); letter-spacing: var(--tracking-h3); }
+.step span { font: var(--font-meta); color: var(--color-text-2); }
+
+/* Шаг занятия: задание, крупное слово или перевод, ответ. */
+.ask { display: flex; flex-direction: column; gap: var(--space-24); flex: 1; }
+.prompt { display: flex; flex-direction: column; gap: var(--space-8); }
+.task { font: var(--font-meta); letter-spacing: var(--tracking-meta); color: var(--color-text-3); }
+.task:focus { outline: none; }
+.promptWord { font: var(--font-word-title); letter-spacing: var(--tracking-word-title); overflow-wrap: anywhere; }
+.promptTitle { font: var(--font-prompt-title); letter-spacing: var(--tracking-prompt-title); overflow-wrap: anywhere; }
+.definition { font: var(--font-sense-en); letter-spacing: var(--tracking-sense-en); color: var(--color-text-2); }
+.sentence { font: var(--font-q-text); letter-spacing: var(--tracking-q-text); overflow-wrap: anywhere; }
+.gap { display: inline-block; min-width: var(--space-72); border-bottom: calc(var(--size-hairline) * 2) solid currentColor; vertical-align: baseline; }
+.phrasePrompt { font: var(--font-q-text); letter-spacing: var(--tracking-q-text); overflow-wrap: anywhere; }
+.phrasePrompt b { color: var(--color-words-ink); font-weight: var(--font-weight-bold); }
+
+/* Карточка слова: знакомство W10 и после ответа W7. */
+.card { display: flex; flex-direction: column; gap: var(--space-20); }
+.badge { align-self: flex-start; padding: var(--space-4) var(--space-12); border-radius: var(--radius-full); background: var(--color-words-soft); color: var(--color-words-ink); font: var(--font-caption); font-weight: var(--font-weight-semibold); }
+.headword { font: var(--font-headword); letter-spacing: var(--tracking-headword); overflow-wrap: anywhere; }
+.headword:focus { outline: none; }
+.cardTranslation { font: var(--font-h3); letter-spacing: var(--tracking-h3); }
+.card section h3 { color: var(--color-text-3); font: var(--font-meta); }
+
+/* Вердикт: слово, значок и цвет только у «верно» и «неверно»; «почти» и «Не знаю» — спокойно. */
+.verdict { display: flex; align-items: flex-start; gap: var(--space-12); padding: var(--space-14) var(--space-16); border-radius: var(--radius-m); background: var(--color-surface-2); font: var(--font-body); }
+.verdict > div { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; overflow-wrap: anywhere; }
+.verdict b { font-weight: var(--font-weight-bold); }
+.verdict[data-result='correct'] b { color: var(--color-right); }
+.verdict[data-result='wrong'] b { color: var(--color-wrong); }
+.verdict small { font: var(--font-meta); color: var(--color-text-2); }
+/* Фокус на вердикт ставится программно — для диктора и чтобы спрятать клавиатуру; кольцо у не нажимаемого блока не нужно. */
+.verdict:focus { outline: none; }
+.verdictIcon { display: grid; place-items: center; flex: none; width: var(--space-28); height: var(--space-28); border-radius: var(--radius-full); background: var(--color-surface); color: var(--color-text-2); }
+.verdict[data-result='correct'] .verdictIcon { background: var(--color-right-soft); color: var(--color-right); }
+.verdict[data-result='wrong'] .verdictIcon { background: var(--color-wrong-soft); color: var(--color-wrong); }
+.verdictIcon svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
+@media (prefers-reduced-motion: no-preference) {
+  .verdict { transition: opacity var(--motion-duration-reveal) var(--motion-easing-out), translate var(--motion-duration-reveal) var(--motion-easing-out); }
+  @starting-style { .verdict { opacity: 0; translate: 0 var(--space-8); } }
+}
+
+/* Ввод слова: W12, W18, W19 и переписывание W13. */
+.field { display: flex; align-items: center; gap: var(--space-12); min-height: calc(var(--size-opt) + var(--space-8)); padding: var(--space-8) var(--space-16); border: calc(var(--size-hairline) * 2) solid var(--color-line-strong); border-radius: var(--radius-m); background: var(--color-surface); }
+.field:focus-within { border-color: var(--color-text); }
+.field[data-result='correct'] { border-color: var(--color-right); }
+.field[data-result='wrong'] { border-color: var(--color-wrong); }
+.field input { flex: 1; min-width: 0; border: 0; background: none; color: var(--color-text); font: var(--font-input-display); letter-spacing: var(--tracking-input-display); caret-color: var(--color-text); }
+.field input:focus-visible { outline: none; }
+.field input:read-only { color: var(--color-text); }
+/* Перевод на русский длиннее слова: шрифт заголовка задания, а после ответа написанное переносится целиком. */
+.field[data-lang='ru'] input, .field[data-lang='ru'] .fieldValue { font: var(--font-prompt-title); letter-spacing: var(--tracking-prompt-title); }
+.fieldValue { flex: 1; min-width: 0; padding-block: var(--space-4); overflow-wrap: anywhere; font: var(--font-input-display); letter-spacing: var(--tracking-input-display); }
+.fieldLabel { display: flex; flex-direction: column; gap: var(--space-8); font: var(--font-meta); color: var(--color-text-2); }
+.lang { flex: none; padding: var(--space-2) var(--space-8); border-radius: var(--radius-s); background: var(--color-surface-2); color: var(--color-text-2); font: var(--font-caption); font-weight: var(--font-weight-bold); }
+.hint { align-self: flex-start; display: inline-flex; align-items: center; gap: var(--space-8); min-height: var(--size-tap-target); padding: var(--space-8) var(--space-16); border: 0; border-radius: var(--radius-full); background: var(--color-surface-2); color: var(--color-text); font: var(--font-action); }
+.hint svg { width: var(--size-icon-sm); height: var(--size-icon-sm); flex: none; }
+.hint:disabled { opacity: var(--opacity-disabled); }
+.answerBlock { display: flex; flex-direction: column; gap: var(--space-12); }
+
+/* Сборка из букв W11: ячейки всегда в одну строку — сетка по числу букв (--letters), у длинного слова уже промежутки и
+   мельче буква. Пустая ячейка — подчёркивание цветом третьего текста: видно и в светлой теме. */
+.slots { --letters: 1; /* число букв задаёт шаг (style), здесь — запасное */ display: grid; grid-template-columns: repeat(var(--letters), minmax(0, var(--space-40))); gap: var(--space-6); }
+.slots[data-long] { gap: var(--space-2); }
+.slot { display: grid; place-items: center; min-width: 0; height: var(--space-48); border-bottom: calc(var(--size-hairline) * 2) solid var(--color-text-3); border-radius: var(--radius-s) var(--radius-s) 0 0; color: var(--color-text); font: var(--font-input-letter); letter-spacing: var(--tracking-input-letter); }
+.slots[data-long] .slot { font: var(--font-h2); letter-spacing: var(--tracking-h2); }
+.slot[data-filled] { background: var(--color-surface-2); border-bottom-color: var(--color-text); }
+.slot[data-next] { border-bottom-color: var(--color-text); }
+.slots[data-result='correct'] .slot { border-bottom-color: var(--color-right); }
+.slots[data-result='wrong'] .slot { border-bottom-color: var(--color-wrong); }
+.tiles { display: flex; flex-wrap: wrap; gap: var(--space-8); }
+/* Взятая буква или плашка оставляет пустое место: соседи не съезжают. */
+.tile[data-used], .chip[data-used] { visibility: hidden; }
+.tile { display: grid; place-items: center; min-width: var(--space-48); min-height: var(--space-48); padding: 0 var(--space-12); border: var(--size-hairline) solid var(--color-line); border-radius: var(--radius-m); background: var(--color-surface); color: var(--color-text); font: var(--font-input-letter); letter-spacing: var(--tracking-input-letter); }
+
+/* Фраза из плашек W20. */
+.answerLine { display: flex; flex-wrap: wrap; align-content: flex-start; gap: var(--space-8); min-height: calc(var(--size-tap-target) + var(--space-16)); padding-bottom: var(--space-12); border-bottom: var(--size-hairline) solid var(--color-line-strong); }
+.answerLine > .placeholder { color: var(--color-text-3); font: var(--font-meta); align-self: center; }
+.chip { min-height: var(--size-tap-target); padding: var(--space-8) var(--space-14); border: var(--size-hairline) solid var(--color-line); border-radius: var(--radius-m); background: var(--color-surface); color: var(--color-text); font: var(--font-opt); letter-spacing: var(--tracking-opt); }
+.answerLine .chip { background: var(--color-surface-3); border-color: transparent; }
+.answerLine[data-result='correct'] .chip { box-shadow: inset 0 0 0 calc(var(--size-hairline) * 2) var(--color-right); }
+.answerLine[data-result='wrong'] .chip { box-shadow: inset 0 0 0 calc(var(--size-hairline) * 2) var(--color-wrong); }
+.chip:disabled, .tile:disabled { cursor: default; }
+
+/* «Почти верно» W13: сравнение по буквам. */
+.diff { display: flex; flex-wrap: wrap; gap: var(--space-2); font: var(--font-input-letter); letter-spacing: var(--tracking-input-letter); }
+.diff span { display: grid; place-items: center; min-width: var(--space-20); padding: 0 var(--space-2); border-radius: var(--radius-s); }
+.diff [data-kind='extra'], .key[data-kind='extra'] { color: var(--color-wrong); text-decoration: line-through; text-decoration-thickness: calc(var(--size-hairline) * 2); }
+.diff [data-kind='missing'], .key[data-kind='missing'] { color: var(--color-right); background: var(--color-right-soft); }
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-16); font: var(--font-meta); color: var(--color-text-2); }
+.legend > span { display: inline-flex; align-items: center; gap: var(--space-6); }
+.key { display: inline-grid; place-items: center; min-width: var(--space-24); height: var(--space-24); border-radius: var(--radius-s); background: var(--color-surface-2); font: var(--font-action); }
+.yours { font-weight: var(--font-weight-bold); color: var(--color-text); }
+
+/* Итог W17. */
+.summaryCard { display: flex; flex-direction: column; gap: var(--space-8); padding: var(--space-24); border-radius: var(--radius-l); background: var(--color-surface); border: var(--size-hairline) solid var(--color-line); }
+.summaryCard h1 { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-4) var(--space-12); font: var(--font-num-label); letter-spacing: var(--tracking-num-label); }
+.summaryCard h1 b { font: var(--font-num-xl); letter-spacing: var(--tracking-num-xl); color: var(--color-words-ink); }
+.summaryCard h1:focus { outline: none; }
+.summaryCard p { font: var(--font-body); color: var(--color-text-2); }
+.results { display: flex; flex-direction: column; gap: var(--space-12); }
+.results h2 { font: var(--font-h3); letter-spacing: var(--tracking-h3); color: var(--color-text-2); }
+.results ul { list-style: none; margin: 0; padding: 0 var(--space-16); border-radius: var(--radius-l); background: var(--color-surface); border: var(--size-hairline) solid var(--color-line); }
+.results li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-4) var(--space-12); padding: var(--space-14) 0; }
+.results li + li { border-top: var(--size-hairline) solid var(--color-line); }
+.results li b { font: var(--font-h3); letter-spacing: var(--tracking-h3); }
+.results li span { font: var(--font-meta); color: var(--color-text-3); }
+
+/* Нажатие: как у вариантов тренировки — масштаб из токенов, без движения при уменьшенной анимации. Переход фона не
+   заменяет переход масштаба из base.css: оба перечислены. */
+.tile, .chip, .hint { transition: background-color var(--motion-duration-press) var(--motion-easing-out), transform var(--motion-duration-press) var(--motion-easing-out); }
+.tile:not(:disabled):active, .chip:not(:disabled):active, .hint:not(:disabled):active { transform: scale(var(--motion-press-scale)); }
+@media (hover: hover) and (pointer: fine) { .tile:not(:disabled):hover, .chip:not(:disabled):hover, .row:hover { background: var(--color-surface-2); } .answerLine .chip:not(:disabled):hover { background: var(--color-surface-2); } }
+@media (prefers-reduced-motion: reduce) { .tile:active, .chip:active, .hint:active { transform: none; } .tile, .chip, .hint { transition: none; } }
+
+/* Плашка «Слово убрано · Вернуть» — над панелью действий, как подтверждение жалобы в тренировке. */
+.undo { position: fixed; z-index: 2; bottom: calc(var(--app-inset-bottom) + var(--size-button) + var(--space-32)); left: calc(var(--layout-gutter) + var(--app-inset-left)); right: calc(var(--layout-gutter) + var(--app-inset-right));
+  max-width: var(--layout-content-max); margin-inline: auto; display: flex; align-items: center; justify-content: space-between; gap: var(--space-12);
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-16); border-radius: var(--radius-m); background: var(--color-text); color: var(--color-bg); font: var(--font-meta); }
+.undo button { min-height: var(--size-tap-target); padding: 0 var(--space-16); border: 0; border-radius: var(--radius-s); background: transparent; color: var(--color-bg); font: var(--font-action); font-weight: var(--font-weight-bold); }
+@media (prefers-reduced-motion: no-preference) {
+  .undo { transition: opacity var(--motion-duration-reveal) var(--motion-easing-out), translate var(--motion-duration-reveal) var(--motion-easing-out); }
+  @starting-style { .undo { opacity: 0; translate: 0 var(--space-8); } }
+}
+@media (min-width: 900px) { .title { font: var(--font-h1-wide); letter-spacing: var(--tracking-h1-wide); } }

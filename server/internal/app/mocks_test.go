@@ -20,27 +20,27 @@ import (
 // allCaps — веб объявляет все типы, тексты и рисунки; пробник без них не начинается.
 var allCaps = map[string]string{"X-Training-Capabilities": "text_completion,sentence_equivalence,quantitative_comparison,multiple_choice,multiple_choice_multi,numeric_entry,select_in_passage,passage,figure"}
 
-// testClock — часы сервера, которые тест двигает сам: таймер пробника считается по ним.
-type testClock struct {
+// mockClock — часы сервера, которые тест двигает сам: таймер пробника считается по ним.
+type mockClock struct {
 	mu  sync.Mutex
 	now time.Time
 }
 
-func (c *testClock) Now() time.Time {
+func (c *mockClock) Now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.now
 }
 
-func (c *testClock) advance(d time.Duration) {
+func (c *mockClock) advance(d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.now = c.now.Add(d)
 }
 
-func newMockEnv(t *testing.T) (*env, *testClock, mockform.Form) {
+func newMockEnv(t *testing.T) (*env, *mockClock, mockform.Form) {
 	t.Helper()
-	clock := &testClock{now: time.Now().UTC().Truncate(time.Second)}
+	clock := &mockClock{now: time.Now().UTC().Truncate(time.Second)}
 	e := newEnvWithClock(t, nil, clock.Now)
 	e.seed(t)
 	form, err := devseed.LoadMockForm()
@@ -146,7 +146,7 @@ func (e *env) answerSection(t *testing.T, token, attempt string, form mockform.F
 	}
 }
 
-func (e *env) runSection(t *testing.T, token, attempt string, form mockform.Form, clock *testClock, part string, correct int) map[string]any {
+func (e *env) runSection(t *testing.T, token, attempt string, form mockform.Form, clock *mockClock, part string, correct int) map[string]any {
 	t.Helper()
 	a := e.mockPart(t, token, attempt, part, "start", nil)
 	e.answerSection(t, token, attempt, form, partOf(t, a, part), correct, clock.Now())
