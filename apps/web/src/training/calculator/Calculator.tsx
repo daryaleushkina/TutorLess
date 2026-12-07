@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject, type TransitionEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDownIcon } from '../../components/icons';
 import { useI18n } from '../../i18n/i18n';
@@ -41,6 +41,9 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
   const [collapsed, setCollapsed] = useState(false);
   const keysId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  const keys = useRef<HTMLDivElement>(null);
+  const fold = useRef<HTMLDivElement>(null);
+  const updateCover = useRef<(() => void) | null>(null);
   const drag = useRef<{ pointer: number; offset: Position } | null>(null);
   const positionRef = useRef(stored.position);
   const side = useRef<'left' | 'right' | null>(null);
@@ -122,11 +125,17 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
       if (!main) return;
       // Шторка лежит поверх низа вопроса: внизу прокрутки столько же места, чтобы любую строку можно было поднять над ней.
       // offsetTop не учитывает transform, поэтому въезд шторки снизу не искажает замер.
-      const cover = () => main.style.setProperty('--calculator-cover', `${Math.max(0, main.getBoundingClientRect().bottom - sheet.offsetTop)}px`);
+      // Пока клавиши складываются, запас не пересчитывается каждый кадр (иначе вопрос перекладывается 15 раз за движение):
+      // его обновит конец движения.
+      const cover = () => {
+        if (fold.current?.hasAttribute('data-moving')) return;
+        main.style.setProperty('--calculator-cover', `${Math.max(0, main.getBoundingClientRect().bottom - sheet.offsetTop)}px`);
+      };
       cover();
+      updateCover.current = cover;
       const observer = new ResizeObserver(cover);
       observer.observe(sheet); observer.observe(main);
-      return () => { observer.disconnect(); main.style.removeProperty('--calculator-cover'); };
+      return () => { observer.disconnect(); updateCover.current = null; main.style.removeProperty('--calculator-cover'); };
     }
     const fit = () => layout.current(positionRef.current);
     fit();
@@ -138,16 +147,28 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
   useEffect(() => { if (!open) { drag.current = null; setDragging(false); setCollapsed(false); } }, [open]);
   // В «Проверке» окно остаётся открытым при «Дальше»: на новом вопросе оно заново обходит поле ответа.
   useLayoutEffect(() => { if (open && windowMode) layout.current(positionRef.current); }, [questionId, open, windowMode]);
-  const keysHidden = collapsed && !windowMode;
-  useLayoutEffect(() => {
+  const keysCollapsed = collapsed && !windowMode;
+  // Шторку сворачивают ради поля ответа: оно поднимается над ней вместе с движением шторки — сразу к её конечному верху.
+  // Запас прокрутки ещё от развёрнутой шторки (обновится в конце движения), его хватает.
+  const liftAnswer = () => {
+    const sheet = dialog.current!;
     const main = document.querySelector('main');
-    if (!keysHidden || !main) return;
-    // Шторку сворачивают ради поля ответа: оно поднимается над ней. Запас прокрутки ещё от развёрнутой шторки, его хватает.
-    const fields = [...main.querySelectorAll('input')];
-    if (fields.length === 0) return;
-    const hidden = Math.max(...fields.map((field) => field.getBoundingClientRect().bottom)) + gutterOf(dialog.current!) - dialog.current!.offsetTop;
+    const fields = main ? [...main.querySelectorAll('input')] : [];
+    if (!main || fields.length === 0) return;
+    const style = getComputedStyle(sheet);
+    // Без клавиш шторка короче на их высоту и промежуток, но не выше потолка: длинная шторка на коротком телефоне упирается в него.
+    const content = sheet.scrollHeight + parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth) - fold.current!.offsetHeight - parseFloat(style.rowGap);
+    const ceiling = parseFloat(style.maxHeight);
+    const top = sheet.offsetTop + sheet.offsetHeight - (Number.isFinite(ceiling) ? Math.min(ceiling, content) : content);
+    const hidden = Math.max(...fields.map((field) => field.getBoundingClientRect().bottom)) + gutterOf(sheet) - top;
     if (hidden > 0) main.scrollBy({ top: hidden, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-  }, [keysHidden]);
+  };
+  // Движение клавиш — строки сетки (CSS); data-moving держит обрезку на время движения и откладывает пересчёт запаса.
+  const moving = (event: TransitionEvent<HTMLDivElement>, on: boolean) => {
+    if (event.target !== event.currentTarget || event.propertyName !== 'grid-template-rows') return;
+    event.currentTarget.toggleAttribute('data-moving', on);
+    if (!on) updateCover.current?.();
+  };
   return createPortal(<dialog ref={dialog} open={open} role="dialog" aria-label={text.calculator} tabIndex={-1} className={`${styles.dialog} ${windowMode ? styles.window : ''}`}
     data-calculator data-mode={windowMode ? 'window' : 'sheet'} data-covers-main={windowMode ? undefined : ''}
     onKeyDown={(event) => {
@@ -177,8 +198,8 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
       <div className={styles.headActions}>
         {windowMode ? <button type="button" className={styles.close} aria-label={text.calculator_swap} onClick={swapSide}>
           <SessionIcon><path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4" /></SessionIcon></button>
-          : <button type="button" className={styles.close} data-collapse aria-controls={keysId} aria-expanded={!keysHidden}
-            aria-label={keysHidden ? text.calculator_expand : text.calculator_collapse} onClick={() => setCollapsed(!collapsed)}><ChevronDownIcon /></button>}
+          : <button type="button" className={styles.close} data-collapse aria-controls={keysId} aria-expanded={!keysCollapsed}
+            aria-label={keysCollapsed ? text.calculator_expand : text.calculator_collapse} onClick={() => { if (!collapsed) liftAnswer(); setCollapsed(!collapsed); }}><ChevronDownIcon /></button>}
         <button type="button" className={styles.close} aria-label={text.calculator_close} onClick={onClose}><Cross /></button>
       </div>
     </div>
@@ -192,13 +213,16 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
     <span className="visually-hidden" aria-live="polite" aria-atomic="true">{announced.current}</span>
     {/* Клавиша не забирает фокус по нажатию указателем (Chrome иначе фокусирует кнопку, и Enter повторил бы её вместо «=»);
         фокус уходит в окно, чтобы дальше считать с клавиатуры. С клавиатуры Tab по клавишам и Enter на них работают как обычно. */}
-    <div id={keysId} className={styles.keys} hidden={keysHidden} data-error={Boolean(state.error)} onMouseDown={(event) => {
+    <div ref={fold} className={styles.fold} data-folded={keysCollapsed || undefined} onTransitionRun={(event) => moving(event, true)}
+      onTransitionEnd={(event) => moving(event, false)} onTransitionCancel={(event) => moving(event, false)}>
+    <div ref={keys} id={keysId} className={styles.keys} data-error={Boolean(state.error)} onMouseDown={(event) => {
       if (!(event.target instanceof Element) || !event.target.closest('button')) return;
       event.preventDefault();
       if (!dialog.current?.contains(document.activeElement)) dialog.current?.focus({ preventScroll: true });
     }}>{KEYS.map((key) => <button key={key} type="button" className={styles.key}
       data-kind={/^[0-9.]$/.test(key) ? 'digit' : key === '=' ? 'equals' : OPERATORS.has(key) ? 'operator' : 'function'} data-clear={key === 'C' || undefined}
       aria-label={key in text.calculator_keys ? text.calculator_keys[key as keyof typeof text.calculator_keys] : key} onClick={() => press(key)}>{key === '.' && locale === 'ru' ? ',' : key}</button>)}</div>
+    </div>
     {onTransfer && <><button type="button" className={styles.transfer} disabled={Boolean(reason)} aria-describedby={reason ? reasonId : undefined}
       onClick={() => { if (answer !== undefined && !reason) onTransfer(localNumber(answer, locale)); }}>{text.calculator_transfer}</button>
       {/* Причина — для чтения с экрана: видимая строка появлялась бы и пропадала, сдвигая клавиши под пальцем. */}

@@ -22,7 +22,16 @@
 /* Стрелка вниз сворачивает клавиши, вверх — возвращает их. */
 .close[data-collapse] svg { transition: transform var(--motion-duration-press) var(--motion-easing-out); }
 .close[data-collapse][aria-expanded='false'] svg { transform: rotate(180deg); }
-.keys[hidden] { display: none; }
+/* Свёрнутые клавиши складываются под дисплей движением, а не скачком (#49): строка сетки 1fr → 0fr тянет за собой верх
+   шторки, кнопка переноса остаётся внизу. Высоту через interpolate-size не анимировать — его нет в WebView iOS; строки
+   сетки анимируются с Safari 16, а где нет — клавиши прячутся скачком, как раньше. Отрицательный отступ убирает
+   промежуток над сложенными клавишами; visibility в конце выводит их из фокуса и чтения с экрана. */
+.fold { display: grid; grid-template-rows: 1fr;
+  transition: grid-template-rows var(--motion-duration-reveal) var(--motion-easing-out), margin-top var(--motion-duration-reveal) var(--motion-easing-out), visibility var(--motion-duration-reveal); }
+.fold[data-folded] { grid-template-rows: 0fr; margin-top: calc(-1 * var(--space-10)); visibility: hidden; }
+.fold > .keys { min-height: 0; }
+/* Обрезка — только пока клавиши едут или сложены: у развёрнутых видно кольцо фокуса крайних клавиш. */
+.fold[data-moving] > .keys, .fold[data-folded] > .keys { overflow: hidden; }
 /* Высота дисплея не меняется ни от длинного выражения, ни от ошибки: иначе клавиши в окне съезжают под курсором. */
 .display { display: grid; gap: var(--space-2); padding: var(--space-8) var(--space-14); border-radius: var(--radius-s); background: var(--color-bg); text-align: right; font-variant-numeric: tabular-nums; min-width: 0; }
 .expressionLine { display: flex; gap: var(--space-8); align-items: baseline; font: var(--font-caption); color: var(--color-text-3); height: 1lh; min-width: 0; }
@@ -56,7 +65,7 @@
 /* Над шторкой — только шапка вопроса: на iPhone в Telegram калькулятор с переносом помещается целиком, без прокрутки. */
 .dialog:not(.window) { max-height: calc(var(--app-height) - var(--app-inset-top) - var(--space-72)); }
 .heading { position: sticky; top: calc(-1 * var(--space-10)); background: var(--color-surface); z-index: 1; }
-.keys, .display, .transfer { flex-shrink: 0; }
+.fold, .display, .transfer { flex-shrink: 0; }
 .key:active, .trigger:active, .dialog .transfer:not(:disabled):active { transform: scale(var(--motion-press-scale)); }
 @media (hover: hover) and (pointer: fine) { .trigger:hover { background: var(--color-surface-2); } }
-@media (prefers-reduced-motion: reduce) { .dialog, .dialog[open], .window, .window[open], .key:active, .trigger:active, .dialog .transfer:not(:disabled):active { transform: none; } .close[data-collapse] svg { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .dialog, .dialog[open], .window, .window[open], .key:active, .trigger:active, .dialog .transfer:not(:disabled):active { transform: none; } .close[data-collapse] svg, .fold { transition: none; } }

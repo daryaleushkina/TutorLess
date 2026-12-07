@@ -205,6 +205,59 @@ test('шторка сворачивается до дисплея и разво�
   } finally { await page.viewport(390, 844); }
 });
 
+// Шторка сворачивается движением, а не скачком (#49): клавиши складываются под дисплей, верх шторки сползает к нему;
+// разворачивается обратно тем же путём. Клавиши уходят из чтения с экрана, когда движение кончилось.
+test('шторка сворачивается и разворачивается движением, без скачка', async () => {
+  const { screen } = await boot();
+  await screen.getByRole('button', { name: 'Калькулятор', exact: true }).click();
+  const dialog = screen.getByRole('dialog', { name: 'Калькулятор', exact: true });
+  const sheet = dialog.element() as HTMLElement;
+  const key = dialog.getByRole('button', { name: '7', exact: true });
+  await expect.element(key).toBeVisible();
+  const collapse = dialog.getByRole('button', { name: 'Свернуть клавиши', exact: true });
+  const fold = document.getElementById(collapse.element().getAttribute('aria-controls')!)!.parentElement!;
+  // Въезд шторки при открытии закончился.
+  await expect.poll(() => sheet.getAnimations({ subtree: true }).length).toBe(0);
+  const top = () => sheet.getBoundingClientRect().top;
+  const expandedTop = top();
+  // Движение на паузе, чтобы проверить его начало и середину, а не то, что успело проехать до проверки.
+  const motion = () => {
+    const animations = fold.getAnimations();
+    expect(animations.map((animation) => (animation as CSSTransition).transitionProperty)).toContain('grid-template-rows');
+    animations.forEach((animation) => animation.pause());
+    const duration = Number(animations[0]!.effect!.getComputedTiming().duration);
+    expect(duration).toBeGreaterThan(0);
+    return { at: (time: number) => animations.forEach((animation) => { animation.currentTime = time; }), duration, play: () => animations.forEach((animation) => animation.play()) };
+  };
+
+  await collapse.click();
+  const folding = motion();
+  folding.at(0);
+  expect(top()).toBeCloseTo(expandedTop, 0);
+  folding.at(folding.duration / 2);
+  const halfway = top();
+  expect(halfway).toBeGreaterThan(expandedTop + 1);
+  folding.play();
+  await expect.element(key).not.toBeInTheDocument();
+  await expect.poll(() => fold.getAnimations().length).toBe(0);
+  const collapsedTop = top();
+  expect(collapsedTop).toBeGreaterThan(halfway);
+  // Над сложенными клавишами нет лишнего промежутка: дисплей и перенос стоят как без них.
+  const display = screen.getByTestId('calculator-display').element().parentElement!.getBoundingClientRect();
+  const transfer = screen.getByRole('button', { name: 'Перенести в ответ', exact: true }).element().getBoundingClientRect();
+  expect(transfer.top - display.bottom).toBeCloseTo(parseFloat(getComputedStyle(sheet).rowGap), 0);
+
+  await dialog.getByRole('button', { name: 'Показать клавиши', exact: true }).click();
+  const unfolding = motion();
+  unfolding.at(0);
+  // Шторка начинает с того же верха: подъём — движением.
+  expect(top()).toBeCloseTo(collapsedTop, 0);
+  unfolding.play();
+  await expect.poll(() => fold.getAnimations().length).toBe(0);
+  expect(top()).toBeCloseTo(expandedTop, 0);
+  await expect.element(key).toBeVisible();
+});
+
 test('широкое окно: перетаскивание, границы, альтернатива жесту и переход к шторке', async () => {
   await page.viewport(1280, 800);
   try {
