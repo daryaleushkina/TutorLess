@@ -15,6 +15,7 @@ import { sectionLang } from '../training/sectionLang';
 import { SessionFooter } from '../training/SessionFooter';
 import { useOnline } from '../useOnline';
 import { theoryMissing, useTheory } from './query';
+import { useLeaveTheory } from './returnPoint';
 import { TheoryBlockView } from './TheoryBlocks';
 import type { TheoryOrigin } from './TheoryLink';
 import styles from './Theory.module.css';
@@ -22,11 +23,14 @@ import training from '../training/Training.module.css';
 
 type TheorySearch = Partial<TheoryOrigin> & { language?: Locale };
 
-/** Куда ведут «Назад» и кнопка Telegram: в разбор вопроса, в тренировку (сессия или итог) или, по прямой ссылке, на главную. */
+/**
+ * Куда ведут «Назад» и кнопка Telegram: в разбор вопроса, в тренировку (сессия или итог) или, по прямой ссылке, на главную.
+ * В тренировку — без сброса прокрутки маршрутизатором: экран сам вернёт её к строке темы (returnPoint.ts).
+ */
 export function theoryParent({ training, position, filter, history, language }: TheorySearch) {
   if (training === undefined) return { to: '/' } as const;
-  if (position === undefined) return { to: '/training/$trainingId', params: { trainingId: training }, search: { language } } as const;
-  return { to: '/training/$trainingId/review/$position', params: { trainingId: training, position }, search: { filter, language, history } } as const;
+  if (position === undefined) return { to: '/training/$trainingId', params: { trainingId: training }, search: { language }, resetScroll: false } as const;
+  return { to: '/training/$trainingId/review/$position', params: { trainingId: training, position }, search: { filter, language, history }, resetScroll: false } as const;
 }
 
 /**
@@ -42,6 +46,7 @@ export function TheoryScreen() {
   const navigate = useNavigate();
   const parent = theoryParent(search);
   useBackButton(shell === 'telegram' ? () => void navigate(parent) : null);
+  useLeaveTheory();
   const query = useTheory(topicId);
   const online = useOnline();
   const article = query.data;

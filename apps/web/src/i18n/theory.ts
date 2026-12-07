@@ -24,7 +24,6 @@ export interface TheoryDict {
   failedTitle: string;
   diagramFailed: string;
   tableScroll: string;
-  diagramScroll: string;
 }
 
 export const theoryRu: TheoryDict = {
@@ -43,11 +42,10 @@ export const theoryRu: TheoryDict = {
   loading: 'Загружаем теорию…',
   offlineText: 'Теория загрузится, когда сеть вернётся.',
   missingTitle: 'Теории по\u00a0этой теме пока нет',
-  missingText: 'Её можно потренировать — разбор есть у\u00a0каждого задания.',
+  missingText: 'У\u00a0каждого задания этой темы есть подробный разбор.',
   failedTitle: 'Не получилось загрузить теорию',
   diagramFailed: 'Схему не\u00a0удалось нарисовать. Что на\u00a0ней:',
   tableScroll: 'Таблица листается по\u00a0горизонтали',
-  diagramScroll: 'Схема листается по\u00a0горизонтали',
 };
 
 export const theoryEn: TheoryDict = {
@@ -66,9 +64,8 @@ export const theoryEn: TheoryDict = {
   loading: 'Loading theory…',
   offlineText: 'The theory will load once you’re back online.',
   missingTitle: 'No theory for this topic yet',
-  missingText: 'You can still practice it — every question comes with an explanation.',
+  missingText: 'Every question on this topic comes with a full explanation.',
   failedTitle: 'Couldn’t load the theory',
   diagramFailed: 'Couldn’t draw the diagram. What it shows:',
   tableScroll: 'The table scrolls horizontally',
-  diagramScroll: 'The diagram scrolls horizontally',
 };

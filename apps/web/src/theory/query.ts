@@ -18,9 +18,11 @@ export function theoryQuery(owner: string, topicId: string) {
     queryKey: ['theory', owner, topicId],
     // Тема из адреса — внешний ввод: сгенерированный клиент вставляет её в путь как есть, «../» увёл бы запрос.
     // Точки encodeURIComponent не кодирует, а «.» и «..» браузер схлопнул бы в соседний путь — таких тем не бывает.
-    queryFn: ({ signal }) => topicId === '.' || topicId === '..'
+    // Без signal: уход со страницы до ответа не обрывает запрос — статья всё равно ляжет в кэш и потом откроется без
+    // сети, а оборванный запрос React Query откатил бы в «не загружено».
+    queryFn: () => topicId === '.' || topicId === '..'
       ? Promise.reject(new ApiError('server', { status: 404, code: 'not_found', message: 'theory topic is a dot segment' }))
-      : getTheory(encodeURIComponent(topicId), { signal, headers: TRAINING_HEADERS }),
+      : getTheory(encodeURIComponent(topicId), { headers: TRAINING_HEADERS }),
     staleTime: THEORY_STALE_MS,
     gcTime: THEORY_KEEP_MS,
   });

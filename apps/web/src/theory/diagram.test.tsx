@@ -54,6 +54,13 @@ describe('разбор схемы', () => {
     expect(nodes[9]).toEqual({ tag: 'text', attributes: { x: '1', y: '1' }, classes: [], children: ['ok'] });
   });
 
+  test('как на сервере: у элемента пространство имён SVG или никакого — и без xmlns на корне, и со своим xmlns', () => {
+    const plainRoot = parseDiagram('<svg viewBox="0 0 10 10"><circle xmlns="http://www.w3.org/2000/svg" r="1"/><line x1="0" y1="0" x2="1" y2="1"/></svg>')!;
+    expect(plainRoot.children.map((node) => (node as DiagramElement).tag)).toEqual(['circle', 'line']);
+    const svgRoot = parseDiagram(svg('<circle xmlns="" r="1"/><x:rect xmlns:x="https://example.com/x" width="1" height="1"/>'))!;
+    expect(svgRoot.children.map((node) => (node as DiagramElement).tag)).toEqual(['circle']);
+  });
+
   test('как на сервере: у элемента не больше 15 предков, считая svg — глубже не рисуем', () => {
     const deep = (levels: number) => '<g>'.repeat(levels) + '<circle r="1"/>' + '</g>'.repeat(levels);
     const leaf = (node: DiagramElement): DiagramElement => node.children.length ? leaf(node.children[0] as DiagramElement) : node;
@@ -86,10 +93,15 @@ describe('схема на экране', () => {
     expect(screen.container.querySelector('figcaption')?.textContent).toContain('x');
   });
 
-  test('схема шире колонки не сжимается мельче 80 % — рамка листается и становится областью', async () => {
+  test('схема шире колонки ужимается до неё без прокрутки, узкая — не больше 115 % задуманной', async () => {
     const screen = await render(<div style={{ width: '300px' }}><DiagramFigure svg={svg('<line x1="0" y1="0" x2="600" y2="100" class="line"/>', 'viewBox="0 0 600 120"')} alt="Длинная" caption={undefined} language="ru" /></div>);
-    await expect.element(screen.getByRole('region', { name: 'Схема листается по\u00a0горизонтали' })).toBeVisible();
-    expect(screen.getByRole('img', { name: 'Длинная' }).element().getBoundingClientRect().width).toBeCloseTo(480, 0);
+    const figure = screen.getByRole('figure').element();
+    // Рамка 300 минус поля по 16 и линии рамки по 1.
+    expect(screen.getByRole('img', { name: 'Длинная' }).element().getBoundingClientRect().width).toBeCloseTo(266, 0);
+    expect(figure.scrollWidth).toBe(figure.clientWidth);
+    expect(screen.getByRole('region').elements()).toHaveLength(0);
+    const narrow = await render(<div style={{ width: '600px' }}><DiagramFigure svg={svg('<line x1="0" y1="0" x2="200" y2="100" class="line"/>')} alt="Узкая" caption={undefined} language="ru" /></div>);
+    expect(narrow.getByRole('img', { name: 'Узкая' }).element().getBoundingClientRect().width).toBeCloseTo(230, 0);
   });
 
   test('не разобралась — вместо схемы её описание словами', async () => {

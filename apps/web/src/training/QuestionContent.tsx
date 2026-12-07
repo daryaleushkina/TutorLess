@@ -11,7 +11,7 @@ import { plainText } from '../math/math';
 import styles from './Training.module.css';
 import { NumericAnswer } from './NumericAnswer';
 import { Passage } from './Passage';
-import { TheoryTopicRow, type TheoryOrigin } from '../theory/TheoryLink';
+import { TheoryTopicRow, type TheoryOrigin, type TheoryReturnTo } from '../theory/TheoryLink';
 
 export const BLANKS = ['(i)', '(ii)', '(iii)'];
 
@@ -106,8 +106,8 @@ export function RichText({ text, language }: { text: string; language: Locale })
  * theory — откуда открыта теория строкой «Тема: …» (макет R4; только у задания с hasTheory); heading — уровень
  * заголовка «Разбор»: внутри мини-проверки он ниже заголовка проверки.
  */
-export function Explanation({ question: q, chosen, language, onLanguage, theory, heading: Heading = 'h2' }: {
-  question: Question; chosen: string[]; language: Locale; onLanguage?: (language: Locale) => void; theory?: TheoryOrigin; heading?: 'h2' | 'h4';
+export function Explanation({ question: q, chosen, language, onLanguage, theory, theoryReturn, heading: Heading = 'h2' }: {
+  question: Question; chosen: string[]; language: Locale; onLanguage?: (language: Locale) => void; theory?: TheoryOrigin; theoryReturn?: TheoryReturnTo; heading?: 'h2' | 'h4';
 }) {
   const { locale } = useI18n();
   const [open, setOpen] = useState(false);
@@ -126,7 +126,7 @@ export function Explanation({ question: q, chosen, language, onLanguage, theory,
 
       </div>
       {open && <div id={whyNotId} className={styles.whyNotBody}>{wrong.map((item) => <p key={item.optionId} data-testid="explanation-option"><RichText text={item.text[language]} language={language} /></p>)}</div>}
-      {theory && q.hasTheory && <TheoryTopicRow topicId={q.topicId} title={q.topicTitle} minutes={q.theoryMinutes} origin={theory} language={language} />}
+      {theory && q.hasTheory && <TheoryTopicRow topicId={q.topicId} title={q.topicTitle} minutes={q.theoryMinutes} origin={theory} returnTo={theoryReturn} language={language} />}
     </div>
   </section>;
 }

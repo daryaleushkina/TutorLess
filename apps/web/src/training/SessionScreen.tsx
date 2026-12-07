@@ -29,6 +29,7 @@ import { FigureQuestion } from './DataFigure';
 import { Calculator, CalculatorButton } from './calculator/Calculator';
 import { clearSessionCalculator } from './calculator/store';
 import { ReviewTopic } from '../theory/TheoryLink';
+import { restoreTheoryReturn, useTheoryReturn } from '../theory/returnPoint';
 
 const EXIT_WAIT_MS = 1500;
 
@@ -76,7 +77,10 @@ function ActiveSession({ incoming }: { incoming: StoredTraining }) {
   const text = t.training;
   const navigate = useNavigate();
   const [confirmation, setConfirmation] = useState<'exit' | 'finish'>();
-  const [pastExplanation, setPastExplanation] = useState(false);
+  // Вернулись из теории: тот же вопрос или итог, разбор (и раскрытый разбор прошлого вопроса) и прокрутка — как были.
+  const returned = useTheoryReturn();
+  const theoryReturn = useRef(returned);
+  const [pastExplanation, setPastExplanation] = useState(() => Boolean(theoryReturn.current?.explanation && theoryReturn.current.position === incoming.position));
   const [calculatorOpen, setCalculatorOpen] = useState(false);
   const [externalValue, setExternalValue] = useState<string>();
   const calculatorButton = useRef<HTMLButtonElement>(null);
@@ -85,7 +89,12 @@ function ActiveSession({ incoming }: { incoming: StoredTraining }) {
   useEffect(() => { if (!calculatorAvailable) setCalculatorOpen(false); }, [calculatorAvailable]);
   useEffect(() => { setExternalValue(undefined); }, [s.position]);
   useEffect(() => { if (s.training.finish) clearSessionCalculator(s.training.session.id); }, [s.training.finish, s.training.session.id]);
-  useEffect(() => { setPastExplanation(false); }, [s.position]);
+  const shownPosition = useRef(s.position);
+  useEffect(() => {
+    if (shownPosition.current === s.position) return;
+    shownPosition.current = s.position;
+    setPastExplanation(false);
+  }, [s.position]);
   const exiting = useRef(false);
   const exit = () => {
     if (exiting.current) return;
@@ -105,6 +114,10 @@ function ActiveSession({ incoming }: { incoming: StoredTraining }) {
   const secondary = s.overview ? { text: text.overview_back(s.position + 1), onClick: () => s.setOverview(false) } : s.checkMode && s.position > 0 ? { text: text.previous_question, icon: <BackIcon />, onClick: s.previous } : s.checkMode ? undefined : !s.revealed ? { text: text.question_dont_know, onClick: s.dontKnow } : undefined;
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
+    const back = theoryReturn.current;
+    if (back && !s.overview && (back.summary ? Boolean(s.training.finish) : !s.training.finish && back.position === s.position)) return restoreTheoryReturn(back);
+    // Точка возврата — только для первого показа: следующий вопрос, обзор или итог открываются сверху.
+    theoryReturn.current = undefined;
     document.querySelector('main')?.scrollTo({ top: 0 });
     heading.current?.focus({ preventScroll: true });
   }, [s.position, s.overview, s.training.finish]);
@@ -157,7 +170,7 @@ function ActiveSession({ incoming }: { incoming: StoredTraining }) {
           <Options key={s.question.id} question={s.question} selection={s.selection} revealed={s.revealed} compact={s.browsingPast} onSelect={s.select} onChange={(values) => { s.change(values); setExternalValue(undefined); }} onSubmit={s.primary} externalValue={externalValue} />
         </section>
         {s.browsingPast && !pastExplanation && <button className={styles.textButton} onClick={() => setPastExplanation(true)}>{text.show_explanation}</button>}
-        {s.revealed && (!s.browsingPast || pastExplanation) && <Explanation question={s.question} chosen={s.answer ? answerFormat(s.question)?.decode(s.answer) ?? [] : []} language={language} theory={{ training: s.training.session.id }} onLanguage={(language) => { setLanguage(language); void navigate({ to: '/training/$trainingId', params: { trainingId: s.training.session.id }, search: { language }, replace: true }); }} />}
+        {s.revealed && (!s.browsingPast || pastExplanation) && <Explanation question={s.question} chosen={s.answer ? answerFormat(s.question)?.decode(s.answer) ?? [] : []} language={language} theory={{ training: s.training.session.id }} theoryReturn={{ position: s.position, explanation: s.browsingPast }} onLanguage={(language) => { setLanguage(language); void navigate({ to: '/training/$trainingId', params: { trainingId: s.training.session.id }, search: { language }, replace: true }); }} />}
       </div>;
   return <FocusLayout training wide session footer={
     <SessionFooter>

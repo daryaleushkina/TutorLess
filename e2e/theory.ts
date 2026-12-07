@@ -32,7 +32,7 @@ async function contrastArticle(page: Page) {
   await expect(page.getByText('Теория · Verbal · 2 мин чтения')).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'Сигнал переворачивает подсказку' })).toBeVisible();
   await expect(page.getByRole('table').getByRole('row')).toHaveCount(3);
-  await expect(page.getByRole('region', { name: 'Пример' })).toHaveCount(2);
+  await expect(page.getByRole('group', { name: 'Пример' })).toHaveCount(2);
 }
 
 /**
@@ -50,7 +50,7 @@ export async function theoryFromExplanation(page: Page) {
   await contrastArticle(page);
   await expect(page).toHaveURL(new RegExp(`/theory/contrast-signals\\?training=${session.id}`));
 
-  const check = page.getByRole('region', { name: 'Проверьте себя' });
+  const check = page.getByRole('group', { name: 'Проверьте себя' });
   await expect(check.getByRole('button', { name: 'Проверить' })).toBeDisabled();
   await check.getByRole('radio', { name: 'thorough', exact: true }).click();
   await check.getByRole('button', { name: 'Проверить' }).click();
@@ -100,7 +100,7 @@ export async function geometryArticle(page: Page) {
   await expect(diagram).toBeVisible();
   await expect(diagram.locator('polygon')).toHaveCount(1);
   await expect(diagram.locator('text')).toHaveCount(3);
-  const checks = page.getByRole('region', { name: 'Проверьте себя' });
+  const checks = page.getByRole('group', { name: 'Проверьте себя' });
   await expect(checks).toHaveCount(2);
   await checks.nth(0).getByRole('radio', { name: 'Quantity B is greater.' }).click();
   await checks.nth(0).getByRole('button', { name: 'Проверить' }).click();
@@ -134,7 +134,7 @@ export async function theoryScreens(page: Page) {
   await page.goto(`${prefix(page)}/theory/geometry`);
   await expect(page.getByRole('img', { name: /^Треугольник/ })).toBeVisible();
   await checkScreen(page, 'theory-geometry');
-  const check = page.getByRole('region', { name: 'Проверьте себя' }).last();
+  const check = page.getByRole('group', { name: 'Проверьте себя' }).last();
   await check.getByRole('textbox', { name: 'Ответ' }).fill('40');
   await check.getByRole('button', { name: 'Проверить' }).click();
   await expect(check.getByText('Неверно.', { exact: true })).toBeVisible();

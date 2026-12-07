@@ -1,8 +1,8 @@
 import type { LocalizedText, Question, TheoryBlock } from '@greprep/api-client';
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { AlertIcon } from '../components/icons';
 import { dictionaries } from '../i18n/dict';
-import { useI18n } from '../i18n/i18n';
+import { I18nProvider, useI18n } from '../i18n/i18n';
 import type { Locale } from '../i18n/locale';
 import { TrainingSecondaryAction } from '../training/Action';
 import { answerFormat, draftAnswer } from '../training/answerFormats';
@@ -25,23 +25,32 @@ export function TheoryBlockView({ block, language }: { block: TheoryBlock; langu
       <li key={index}><RichText text={item[language]} language={language} /></li>)}</ol> : null;
     case 'traps': return block.items ? <Traps items={block.items} language={language} /> : null;
     case 'table': return block.head && block.rows ? <Table head={block.head} rows={block.rows} language={language} /> : null;
-    case 'example': return block.prompt && block.solution ? <section className={styles.example} aria-label={text.example}>
-      <p className={styles.exampleLabel} aria-hidden="true">{text.example}</p>
-      <p className={styles.examplePrompt} lang="en"><RichText text={block.prompt} language="en" /></p>
-      <p className={styles.exampleSolution}><RichText text={block.solution[language]} language={language} /></p>
-    </section> : null;
+    case 'example': return block.prompt && block.solution ? <Example prompt={block.prompt} solution={block.solution[language]} label={text.example} language={language} /> : null;
     case 'diagram': return block.svg && block.alt ? <DiagramFigure svg={block.svg} alt={block.alt[language]} caption={block.caption?.[language]} language={language} /> : null;
     case 'check': return block.question && answerFormat(block.question) ? <TheoryCheck question={block.question} language={language} /> : null;
     default: return null;
   }
 }
 
+/*
+ * Ловушки, примеры и проверки повторяются в каждом разделе под одним именем — это группы, а не области страницы:
+ * <section> с именем стал бы ориентиром, и диктор показал бы в списке ориентиров десяток одинаковых «Пример».
+ */
 function Traps({ items, language }: { items: LocalizedText[]; language: Locale }) {
   const headingId = useId();
-  return <section className={styles.traps} aria-labelledby={headingId}>
+  return <div role="group" className={styles.traps} aria-labelledby={headingId}>
     <h3 id={headingId}>{dictionaries[language].theory.traps}</h3>
     <ul role="list">{items.map((item, index) => <li key={index}><AlertIcon /><span><RichText text={item[language]} language={language} /></span></li>)}</ul>
-  </section>;
+  </div>;
+}
+
+function Example({ prompt, solution, label, language }: { prompt: string; solution: string; label: string; language: Locale }) {
+  const labelId = useId();
+  return <div role="group" className={styles.example} aria-labelledby={labelId}>
+    <p id={labelId} className={styles.exampleLabel}>{label}</p>
+    <p className={styles.examplePrompt} lang="en"><RichText text={prompt} language="en" /></p>
+    <p className={styles.exampleSolution}><RichText text={solution} language={language} /></p>
+  </div>;
 }
 
 /**
@@ -65,28 +74,42 @@ function Table({ head, rows, language }: { head: LocalizedText[]; rows: NonNulla
 /**
  * Мини-проверка: задание в том же виде, что в тренировке, — те же варианты, поле числа, вердикт и разбор с «Почему не».
  * Ответ проверяется на устройстве (тем же gradeTrainingAnswer: дробь — по значению), никуда не отправляется и в
- * статистику не идёт. Главная кнопка экрана — «Потренировать», поэтому «Проверить» здесь вторая.
+ * статистику не идёт. Главная кнопка экрана — «Потренировать», поэтому «Проверить» здесь вторая. Обвязка (подсказка,
+ * подписи вариантов и поля, вердикт) — на языке статьи, как всё вокруг: язык интерфейса может быть другим.
  */
 function TheoryCheck({ question, language }: { question: Question; language: Locale }) {
-  const { t } = useI18n();
-  const text = dictionaries[language];
+  return <I18nProvider locale={language}><CheckBody question={question} /></I18nProvider>;
+}
+
+function CheckBody({ question }: { question: Question }) {
+  const { t, locale } = useI18n();
   const format = answerFormat(question)!;
   const headingId = useId();
+  const verdict = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState<string[]>([]);
+  const [limit, setLimit] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const answer = draftAnswer(question, selection);
   const complete = format.isComplete(question, answer);
   const reveal = () => { if (complete) setRevealed(true); };
-  return <section className={styles.check} aria-labelledby={headingId}>
-    <div className={styles.checkHead}><h3 id={headingId}>{text.theory.check}</h3><p className={training.note}>{text.theory.checkNote}</p></div>
+  // Кнопка «Проверить» исчезает — фокус не теряется, а переходит на вердикт (с него диктор и продолжит).
+  useEffect(() => { if (revealed) verdict.current?.focus(); }, [revealed]);
+  const select = (id: string) => {
+    // Третий ответ в Sentence Equivalence не выбирается: подсказка «выберите два» объявляется (как в тренировке).
+    const next = format.select(question, selection, id);
+    setLimit(next.limit);
+    setSelection(next.value);
+  };
+  return <div role="group" className={styles.check} aria-labelledby={headingId}>
+    <div className={styles.checkHead}><h3 id={headingId}>{t.theory.check}</h3><p className={training.note}>{t.theory.checkNote}</p></div>
     <div className={training.question} data-revealed={revealed}>
-      {revealed ? <Verdict question={question} answer={answer} language={language} />
-        : <p className={training.note}>{format.instruction(question, t.training)}</p>}
+      {revealed ? <div ref={verdict} tabIndex={-1} className={styles.verdict}><Verdict question={question} answer={answer} language={locale} /></div>
+        : <p className={training.note} role={limit ? 'status' : undefined}>{format.instruction(question, t.training)}</p>}
       <QuestionPrompt question={question} selection={revealed ? question.answer : selection} revealed={revealed} />
-      <Options question={question} selection={selection} revealed={revealed} onSelect={(id) => setSelection((value) => format.select(question, value, id).value)}
-        onChange={setSelection} onSubmit={reveal} />
+      <Options question={question} selection={selection} revealed={revealed} onSelect={select}
+        onChange={(value) => { setLimit(false); setSelection(value); }} onSubmit={reveal} />
     </div>
-    {revealed ? <Explanation question={question} chosen={selection} language={language} heading="h4" />
+    {revealed ? <Explanation question={question} chosen={selection} language={locale} heading="h4" />
       : <div className={styles.checkAction}><TrainingSecondaryAction text={t.training.question_check} disabled={!complete} onClick={reveal} /></div>}
-  </section>;
+  </div>;
 }

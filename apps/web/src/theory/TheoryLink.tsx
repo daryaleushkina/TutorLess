@@ -1,11 +1,18 @@
 import type { LocalizedText, Section } from '@greprep/api-client';
 import { Link } from '@tanstack/react-router';
-import { useId } from 'react';
+import { useId, type MouseEvent } from 'react';
 import { BookIcon, ChevronRightIcon } from '../components/icons';
 import { dictionaries } from '../i18n/dict';
 import { useI18n } from '../i18n/i18n';
 import type { Locale } from '../i18n/locale';
 import styles from '../training/Training.module.css';
+import { useRememberTheoryReturn, type TheoryReturn } from './returnPoint';
+
+/** Переход в этой вкладке: с модификатором ссылка открывается рядом, и возвращаться сюда из неё некому. */
+const plainClick = (event: MouseEvent) => event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+
+/** Где на экране тренировки была ссылка: вопрос сессии (и раскрыт ли разбор прошлого) или итог. */
+export type TheoryReturnTo = Pick<TheoryReturn, 'position' | 'summary' | 'explanation'>;
 
 /**
  * Откуда открыли теорию: тренировка (её сессия или итог) и, если из разбора вопроса, — позиция с фильтром и
@@ -23,9 +30,13 @@ export interface TheoryOrigin {
  * (Question.theoryMinutes, решение Даши 07.12.2026): статья заранее не запрашивается. Сессия, сохранённая до
  * появления поля, — строка без минут.
  */
-export function TheoryTopicRow({ topicId, title, minutes, origin, language }: { topicId: string; title: LocalizedText; minutes?: number; origin: TheoryOrigin; language: Locale }) {
+export function TheoryTopicRow({ topicId, title, minutes, origin, returnTo = {}, language }: {
+  topicId: string; title: LocalizedText; minutes?: number; origin: TheoryOrigin; returnTo?: TheoryReturnTo; language: Locale;
+}) {
   const text = dictionaries[language].theory;
-  return <Link to="/theory/$topicId" params={{ topicId }} search={{ ...origin, language }} className={styles.topicRow}>
+  const remember = useRememberTheoryReturn();
+  return <Link to="/theory/$topicId" params={{ topicId }} search={{ ...origin, language }} className={styles.topicRow} data-theory-topic={topicId}
+    onClick={(event) => { if (plainClick(event)) remember({ ...returnTo, topic: topicId }); }}>
     <BookIcon /><span>{text.topic(title[language])}{minutes !== undefined && text.topicMinutes(minutes)}</span><ChevronRightIcon />
   </Link>;
 }
@@ -34,10 +45,11 @@ export function TheoryTopicRow({ topicId, title, minutes, origin, language }: { 
 export function ReviewTopic({ topicId, title, note, theory, training }: { topicId: string; title: LocalizedText; note: string; theory: boolean; training: string }) {
   const { t, locale } = useI18n();
   const noteId = useId();
+  const remember = useRememberTheoryReturn();
   const content = <><i aria-hidden="true" /><div className={styles.reviewTopicText}><h3>{title[locale]}</h3><p id={noteId} className={styles.note}>{note}</p></div></>;
   if (!theory) return <div className={styles.reviewTopic}>{content}</div>;
-  return <Link to="/theory/$topicId" params={{ topicId }} search={{ training }} className={styles.reviewTopic} data-theory
-    aria-label={t.theory.reviewLink(title[locale])} aria-describedby={noteId}>
+  return <Link to="/theory/$topicId" params={{ topicId }} search={{ training }} className={styles.reviewTopic} data-theory data-theory-topic={topicId}
+    onClick={(event) => { if (plainClick(event)) remember({ summary: true, topic: topicId }); }} aria-label={t.theory.reviewLink(title[locale])} aria-describedby={noteId}>
     {content}<span className={styles.reviewTopicTheory} aria-hidden="true"><BookIcon />{t.theory.review}</span><ChevronRightIcon />
   </Link>;
 }

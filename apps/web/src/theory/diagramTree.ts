@@ -68,6 +68,7 @@ const ATTRIBUTES: Record<string, [keyof DiagramAttributes, (value: string) => bo
   'dominant-baseline': ['dominantBaseline', oneOf('auto', 'middle', 'central', 'hanging', 'alphabetic')],
 };
 
+const svgSpace = (element: Element) => element.namespaceURI === null || element.namespaceURI === SVG_NAMESPACE;
 const isClass = (name: string): name is DiagramClass => (DIAGRAM_CLASSES as readonly string[]).includes(name);
 // Только свои ключи таблиц: имя элемента или атрибута «constructor» не должно находить свойство прототипа.
 const isShape = (name: string): name is DiagramShape => name !== 'svg' && Object.hasOwn(CHILDREN, name);
@@ -79,8 +80,7 @@ const isShape = (name: string): name is DiagramShape => name !== 'svg' && Object
 export function parseDiagram(source: string): Diagram | null {
   const parsed = new DOMParser().parseFromString(source, 'image/svg+xml');
   const root = parsed.documentElement;
-  if (parsed.doctype || parsed.getElementsByTagName('parsererror').length || root.localName !== 'svg' ||
-    root.namespaceURI !== null && root.namespaceURI !== SVG_NAMESPACE) return null;
+  if (parsed.doctype || parsed.getElementsByTagName('parsererror').length || root.localName !== 'svg' || !svgSpace(root)) return null;
   const box = viewBoxValue.exec(root.getAttribute('viewBox') ?? '');
   const width = Number(box?.[1]), height = Number(box?.[2]);
   if (!box || !(width > 0 && width <= MAX_SIDE && height > 0 && height <= MAX_SIDE)) return null;
@@ -93,7 +93,8 @@ export function parseDiagram(source: string): Diagram | null {
         if (allowed.includes('tspan') || parent.localName === 'tspan') out.push(node.nodeValue ?? '');
         continue;
       }
-      if (!(node instanceof Element) || node.namespaceURI !== root.namespaceURI || !isShape(node.localName) || !allowed.includes(node.localName)) continue;
+      // Как на сервере: у каждого элемента пространство имён SVG или никакого (xmlns на корне может и не быть).
+      if (!(node instanceof Element) || !svgSpace(node) || !isShape(node.localName) || !allowed.includes(node.localName)) continue;
       if (depth >= MAX_DEPTH || --budget < 0) continue;
       const attributes: DiagramAttributes = {};
       for (const attribute of node.attributes) {

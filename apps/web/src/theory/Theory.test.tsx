@@ -59,11 +59,15 @@ test('статья: пометка раздела и время, разделы 
   await expect.element(screen.getByRole('columnheader', { name: 'Фигура' })).toBeVisible();
   await expect.element(screen.getByRole('rowheader', { name: 'четырёхугольник' })).toBeVisible();
   await expect.element(screen.getByRole('img', { name: 'Треугольник с углом x наверху.' })).toBeVisible();
-  const example = screen.getByRole('region', { name: 'Пример' });
+  const example = screen.getByRole('group', { name: 'Пример' });
   // Переносы строк условия сохраняются (white-space: pre-wrap).
   expect(example.getByText(/^Two angles measure/).element().closest('p')?.textContent).toBe('Two angles measure 35° and 95°.\nWhat is the third?');
   // Пустые блоки не рисуются: один пример, одна схема, две мини-проверки.
-  expect(screen.getByRole('region', { name: 'Пример' }).elements()).toHaveLength(1);
+  expect(screen.getByRole('group', { name: 'Пример' }).elements()).toHaveLength(1);
+  // Повторяющиеся блоки — группы, а не ориентиры: в списке ориентиров только разделы статьи.
+  expect(screen.getByRole('region').elements().map((region) => region.getAttribute('aria-labelledby') && document.getElementById(region.getAttribute('aria-labelledby')!)?.textContent))
+    .toEqual(['Углы треугольника', 'Доли']);
+  await expect.element(screen.getByRole('group', { name: 'Ловушки' })).toBeVisible();
   expect(screen.getByRole('figure').elements()).toHaveLength(1);
   expect(screen.getByRole('heading', { name: 'Проверьте себя' }).elements()).toHaveLength(2);
   await expect.element(screen.getByRole('button', { name: 'Потренировать' })).toBeVisible();
@@ -94,12 +98,14 @@ test('RU/EN меняет язык статьи и запоминается в а
 
 test('мини-проверка: ответ на устройстве — «Неверно» и «Почему не»; дробь — по значению; на сервер ничего не уходит', async () => {
   const { screen, server } = await open('/theory/geometry');
-  const checks = screen.getByRole('region', { name: 'Проверьте себя' });
+  const checks = screen.getByRole('group', { name: 'Проверьте себя' });
   const first = checks.first();
   await expect.element(first.getByRole('button', { name: 'Проверить' })).toBeDisabled();
   await first.getByRole('radio', { name: 'Quantity B is greater.' }).click();
   await first.getByRole('button', { name: 'Проверить' }).click();
   await expect.element(first.getByText('Неверно.', { exact: true })).toBeVisible();
+  // Кнопка исчезла — фокус на вердикте, а не потерян.
+  expect(document.activeElement?.textContent).toBe('Неверно.');
   await expect.element(first.getByRole('heading', { level: 4, name: 'Разбор' })).toBeVisible();
   // Сегмента языка у разбора проверки нет: язык общий для страницы.
   expect(first.getByRole('group', { name: 'Язык разбора' }).elements()).toHaveLength(0);
@@ -115,6 +121,34 @@ test('мини-проверка: ответ на устройстве — «Не
   await expect.element(second.getByText('Верно.', { exact: true })).toBeVisible();
   await expect.element(second.getByText('50 / 56')).toBeVisible();
   expect(server.requests.filter((r) => r.method !== 'GET').map((r) => new URL(r.url).pathname)).toEqual([]);
+});
+
+test('мини-проверка — на языке статьи: подсказка, подписи поля, кнопка и вердикт, даже если интерфейс на другом', async () => {
+  const { screen } = await open('/theory/geometry?language=en');
+  const checks = screen.getByRole('group', { name: 'Check yourself' });
+  await expect.element(checks.first().getByText('Doesn’t count toward your stats')).toBeVisible();
+  const second = checks.nth(1);
+  await expect.element(second.getByRole('textbox', { name: 'Numerator' })).toBeVisible();
+  await second.getByRole('textbox', { name: 'Numerator' }).fill('1');
+  await second.getByRole('textbox', { name: 'Denominator' }).fill('2');
+  await second.getByRole('button', { name: 'Check answer' }).click();
+  await expect.element(second.getByText('Incorrect.', { exact: true })).toBeVisible();
+  await expect.element(second.getByRole('heading', { level: 4, name: 'Explanation' })).toBeVisible();
+  // Кнопки и подписи самого экрана — на языке интерфейса.
+  await expect.element(screen.getByRole('button', { name: 'Потренировать' })).toBeVisible();
+});
+
+test('мини-проверка Sentence Equivalence: третий ответ не выбирается, подсказка «два слова» объявляется', async () => {
+  const se: Question = schemas.Question.parse({ ...questionFixture('sentence_equivalence'), id: '7e000000-0000-4000-8000-000000000013', topicId: 'geometry',
+    explanation: { solution: text('Оба значат «ясный».', 'Both mean “clear”.'), options: [{ optionId: 'B', text: text('Не то.', 'Not that.') }] } });
+  const { screen } = await open('/theory/geometry', () => json(article({ sections: [{ id: 'se', title: text('Пары', 'Pairs'), blocks: [{ kind: 'check', question: se }] }] })));
+  const check = screen.getByRole('group', { name: 'Проверьте себя' });
+  await check.getByRole('checkbox', { name: 'A word 0' }).click();
+  await check.getByRole('checkbox', { name: 'B word 0' }).click();
+  expect(check.getByRole('status').elements()).toHaveLength(0);
+  await check.getByRole('checkbox', { name: 'C word 0' }).click();
+  await expect.element(check.getByRole('status')).toHaveTextContent('Выберите два слова.');
+  await expect.element(check.getByRole('checkbox', { name: 'C word 0' })).not.toBeChecked();
 });
 
 test('«Потренировать» — конструктор «Практики» с этой темой и типом, где её заданий больше', async () => {
@@ -152,6 +186,8 @@ test('«Назад» из теории, открытой в тренировке
 test('статьи нет — спокойный экран без повтора и без «Потренировать»', async () => {
   const { screen } = await open('/theory/geometry', () => apiError(404, 'not_found'));
   await expect.element(screen.getByRole('heading', { name: 'Теории по\u00a0этой теме пока нет' })).toBeVisible();
+  // Кнопки «Потренировать» здесь нет — и текст её не обещает.
+  await expect.element(screen.getByText('У\u00a0каждого задания этой темы есть подробный разбор.')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Попробовать снова' }).elements()).toHaveLength(0);
   expect(screen.getByRole('button', { name: 'Потренировать' }).elements()).toHaveLength(0);
 });
@@ -221,6 +257,8 @@ test('разбор: строка «Тема: … · теория N мин» то
   expect(router.state.location.search).toEqual({ training: training.session.id, position: 0, filter: 'mistakes', language: 'en' });
   await screen.getByRole('link', { name: 'Назад', exact: true }).click();
   await expect.element(screen.getByRole('heading', { level: 1, name: 'Вопрос 1' })).toBeVisible();
+  // Вернулись к строке темы, а не в начало вопроса.
+  await expect.poll(() => document.activeElement?.textContent).toBe('Topic: Geometry · theory, 4\u00a0min');
   await screen.getByRole('button', { name: 'Следующий', exact: true }).click();
   await expect.element(screen.getByRole('heading', { level: 1, name: 'Вопрос 2' })).toBeVisible();
   expect(screen.getByRole('link', { name: /^(Тема|Topic):/ }).elements()).toHaveLength(0);
@@ -268,4 +306,66 @@ test('«Что повторить»: тема с теорией — ссылка
   expect(router.state.location.search).toEqual({ training: training.session.id });
   await screen.getByRole('link', { name: 'Назад', exact: true }).click();
   await expect.element(screen.getByRole('heading', { name: 'Что повторить' })).toBeVisible();
+  await expect.poll(() => document.activeElement?.getAttribute('aria-label')).toBe('Теория: Геометрия');
+});
+
+// Длинный разбор — экран листается, и место возврата видно по прокрутке.
+const longTheory = (over: Partial<StoredTraining> = {}) => {
+  const training = withTheory(over);
+  const solution = text('Длинное решение по шагам. '.repeat(60), 'A long step-by-step solution. '.repeat(60));
+  training.session.items = training.session.items.map((item) => ({ ...item, question: { ...item.question, explanation: { ...item.question.explanation, solution } } }));
+  return training;
+};
+const main = () => document.querySelector('main')!;
+
+test('«Назад» из теории в сессию — тот же разбор, прокрутка и фокус на строке темы; следующий вопрос и новое открытие — сверху', async () => {
+  const training = longTheory();
+  const { screen, router } = await boot(training);
+  await router.navigate({ to: '/training/$trainingId', params: { trainingId: training.session.id } });
+  await screen.getByRole('radio', { name: 'Quantity B is greater.' }).click();
+  await screen.getByRole('button', { name: 'Проверить', exact: true }).click();
+  const row = screen.getByRole('link', { name: /^Тема: Геометрия/ });
+  await expect.element(row).toBeInTheDocument();
+  row.element().scrollIntoView({ block: 'center' });
+  const top = main().scrollTop;
+  expect(top).toBeGreaterThan(100);
+  await row.click();
+  await expect.element(screen.getByRole('heading', { level: 1, name: 'Геометрия' })).toBeVisible();
+  await screen.getByRole('link', { name: 'Назад', exact: true }).click();
+  await expect.poll(() => document.activeElement?.textContent).toMatch(/^Тема: Геометрия/);
+  await expect.element(screen.getByText('Неверно.', { exact: true })).toBeVisible();
+  expect(Math.abs(main().scrollTop - top)).toBeLessThan(2);
+  await screen.getByRole('button', { name: 'Дальше', exact: true }).click();
+  await expect.poll(() => document.activeElement?.tagName).toBe('H1');
+  expect(main().scrollTop).toBe(0);
+  // Точка возврата использована: новое открытие той же тренировки — сверху, с фокусом на заголовке.
+  await router.navigate({ to: '/' });
+  await router.navigate({ to: '/training/$trainingId', params: { trainingId: training.session.id } });
+  await expect.poll(() => document.activeElement?.tagName).toBe('H1');
+});
+
+test('разбор прошлого вопроса, раскрытый кнопкой, после теории остаётся раскрытым', async () => {
+  const training = longTheory({ position: 0, practiceReturnPosition: 1, answers: { 0: givenAnswer({ optionIds: ['B'] }) } });
+  const { screen, router } = await boot(training);
+  await router.navigate({ to: '/training/$trainingId', params: { trainingId: training.session.id } });
+  await screen.getByRole('button', { name: 'Показать разбор', exact: true }).click();
+  await screen.getByRole('link', { name: /^Тема: Геометрия/ }).click();
+  await expect.element(screen.getByRole('heading', { level: 1, name: 'Геометрия' })).toBeVisible();
+  await screen.getByRole('link', { name: 'Назад', exact: true }).click();
+  await expect.poll(() => document.activeElement?.textContent).toMatch(/^Тема: Геометрия/);
+  expect(screen.getByRole('button', { name: 'Показать разбор', exact: true }).elements()).toHaveLength(0);
+});
+
+test('из теории ушли не назад, а дальше — тренировка потом открывается сверху', async () => {
+  const training = longTheory();
+  const { screen, router } = await boot(training);
+  await router.navigate({ to: '/training/$trainingId', params: { trainingId: training.session.id } });
+  await screen.getByRole('radio', { name: 'Quantity B is greater.' }).click();
+  await screen.getByRole('button', { name: 'Проверить', exact: true }).click();
+  await screen.getByRole('link', { name: /^Тема: Геометрия/ }).click();
+  await expect.element(screen.getByRole('heading', { level: 1, name: 'Геометрия' })).toBeVisible();
+  await router.navigate({ to: '/' });
+  await router.navigate({ to: '/training/$trainingId', params: { trainingId: training.session.id } });
+  await expect.poll(() => document.activeElement?.tagName).toBe('H1');
+  expect(main().scrollTop).toBe(0);
 });

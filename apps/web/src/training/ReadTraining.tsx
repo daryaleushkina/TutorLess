@@ -8,6 +8,7 @@ import { useStoredTraining, useTrainingStorage } from './hooks';
 import { trainingRepository } from './repository';
 import type { StoredTraining } from './model';
 import styles from './Training.module.css';
+import { restoreTheoryReturn, useTheoryReturn } from '../theory/returnPoint';
 import { TrainingFeedback } from './TrainingFeedback';
 
 /** Глубокая ссылка не обходит состояние сессии: разбор доступен только после её окончания. */
@@ -35,7 +36,13 @@ export function ReadTraining({ id, finishedOnly = false, wide = false, backButto
 
 export function TrainingHeading({ children, className = styles.title }: { children: ReactNode; className?: string }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { document.querySelector('main')?.scrollTo({ top: 0 }); heading.current?.focus({ preventScroll: true }); }, []);
+  // Вернулись из теории в разбор вопроса — к строке темы и прокрутке, как были (theory/returnPoint.ts).
+  const back = useTheoryReturn();
+  useEffect(() => {
+    if (back) return restoreTheoryReturn(back);
+    document.querySelector('main')?.scrollTo({ top: 0 });
+    heading.current?.focus({ preventScroll: true });
+  }, [back]);
   return <h1 ref={heading} tabIndex={-1} className={className}>{children}</h1>;
 }
 

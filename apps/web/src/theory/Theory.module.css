@@ -54,20 +54,18 @@
 
 /*
  * Схема: цвета — только из темы, по классам договора (их значения не зависят от темы: класс → роль → токен).
- * Толщины и кегль — в единицах самой схемы: авторы рисуют viewBox шириной 300–640 в расчёте на показ 1 : 1 (подписи
- * в 13–16 единиц, точки r = 5), поэтому ширина держится между 80 % и 115 % задуманной: мельче подписи не читаются
- * (тогда рамка листается), крупнее — схема становится плакатом.
+ * Толщины и кегль — в единицах самой схемы: авторы рисуют viewBox не шире 360 под колонку телефона (подписи в 13–16
+ * единиц, точки r = 5), поэтому схема ужимается до колонки без прокрутки (решение Даши 07.12.2026) и растёт не больше
+ * чем до 115 % задуманной: крупнее она становится плакатом.
  */
 .diagram { margin: 0; display: grid; gap: var(--space-10); padding: var(--space-16); border-radius: var(--radius-l); background: var(--color-surface); border: var(--size-hairline) solid var(--color-line); min-width: 0; }
-.diagramFrame { min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; }
 .diagramSvg {
   /* Ширина viewBox приходит из разметки схемы (style у svg, Diagram.tsx); здесь — предел договора на случай без неё. */
   --diagram-width: 640px;
-  --diagram-min-scale: 0.8; --diagram-max-scale: 1.15;
+  --diagram-max-scale: 1.15;
   --diagram-stroke: 2; --diagram-stroke-thin: 1.25; --diagram-stroke-bold: 3; --diagram-stroke-accent: 2.5; --diagram-dash: 6 5;
   --diagram-label: 16px; --diagram-label-small: 13px;
-  display: block; width: 100%; height: auto; margin-inline: auto;
-  min-width: calc(var(--diagram-width) * var(--diagram-min-scale)); max-width: calc(var(--diagram-width) * var(--diagram-max-scale));
+  display: block; width: 100%; height: auto; margin-inline: auto; max-width: calc(var(--diagram-width) * var(--diagram-max-scale));
   fill: none; stroke: none; stroke-linecap: round; stroke-linejoin: round;
 }
 .diagramSvg text { fill: var(--color-text); font-family: var(--font-family-text); font-size: var(--diagram-label); font-weight: var(--font-weight-medium); }
@@ -94,6 +92,8 @@
 .checkHead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-4) var(--space-12); }
 .checkHead h3 { font: var(--font-h3); letter-spacing: var(--tracking-h3); }
 .checkAction { display: flex; }
+/* Вердикт получает фокус после «Проверить» (кнопка исчезает); это не элемент управления — рамка фокуса не нужна. */
+.verdict:focus { outline: none; }
 
 @media (min-width: 900px) {
   .title { font: var(--font-h1-wide); letter-spacing: var(--tracking-h1-wide); }
