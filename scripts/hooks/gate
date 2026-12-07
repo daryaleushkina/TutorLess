@@ -33,6 +33,10 @@ skipped=""
 # Уборка при выходе с любым исходом: части гейта дописывают сюда свои команды (временные файлы, браузеры слота).
 cleanup=""
 trap 'eval "$cleanup"' EXIT
+# dash (sh в Ubuntu и Actions) при сигнале не зовёт обработчик EXIT — выходим сами, и уборка идёт и при Ctrl-C.
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 if [ -f server/go.mod ]; then
   ran="$ran бэкенд"
