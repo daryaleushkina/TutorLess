@@ -6,6 +6,8 @@ typealias UserDTO = Components.Schemas.User
 typealias Exam = Components.Schemas.Exam
 typealias ExamInfo = Components.Schemas.ExamInfo
 typealias HomeDTO = Components.Schemas.Home
+typealias TheoryArticle = Components.Schemas.TheoryArticle
+typealias TheoryBlock = Components.Schemas.TheoryBlock
 
 /// Успешный вход: токен уходит в Keychain, пользователь — на экран.
 struct SignedIn: Sendable, Equatable {
@@ -199,6 +201,17 @@ struct API: Sendable {
         case .noContent:
             await connection.succeeded()
             return
+        case let .default(status, error): throw failure(status, error)
+        }
+    }
+
+    /// Статья теории по теме (R18). Мини-проверки приходят только тех видов, что в X-Training-Capabilities.
+    func theory(_ topicID: String) async throws(APIFailure) -> TheoryArticle {
+        let output = try await call { try await client.getTheory(path: .init(topicId: topicID)) }
+        switch output {
+        case let .ok(ok):
+            guard case let .json(value) = ok.body else { throw .unexpected("theory: unexpected body") }
+            return await confirmed(value)
         case let .default(status, error): throw failure(status, error)
         }
     }

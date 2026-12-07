@@ -1,0 +1,218 @@
+import CoreGraphics
+import SwiftUI
+import Testing
+
+@testable import GrePrep
+
+@Suite("Схемы теории: белый список SVG")
+struct TheoryDiagramTests {
+    private func svg(_ body: String, viewBox: String = "0 0 200 100") -> String {
+        #"<svg viewBox="\#(viewBox)" xmlns="http://www.w3.org/2000/svg">\#(body)</svg>"#
+    }
+
+    private func shapes(_ diagram: TheoryDiagram?) -> [TheoryDiagram.Shape] {
+        diagram?.marks.compactMap { if case let .shape(shape) = $0 { shape } else { nil } } ?? []
+    }
+
+    private func labels(_ diagram: TheoryDiagram?) -> [TheoryDiagram.Label] {
+        diagram?.marks.compactMap { if case let .label(label) = $0 { label } else { nil } } ?? []
+    }
+
+    private func close(_ a: CGRect, _ b: CGRect, _ tolerance: CGFloat = 0.01) -> Bool {
+        abs(a.minX - b.minX) < tolerance && abs(a.minY - b.minY) < tolerance && abs(a.width - b.width) < tolerance
+            && abs(a.height - b.height) < tolerance
+    }
+
+    @Test("схема статьи стенда: треугольник, точка и подписи с нижним индексом")
+    func standArticle() throws {
+        let block = try #require(
+            TheoryFixture.article("geometry").sections[0].blocks.first { $0.kind == "diagram" })
+        let source = try #require(block.svg)
+        let diagram = try #require(TheoryDiagram.parse(source))
+        #expect(diagram.viewBox == CGRect(x: 0, y: 0, width: 200, height: 120))
+        let figures = shapes(diagram)
+        #expect(figures.count == 2)
+        #expect(figures[0].classes == [.line, .area])
+        #expect(figures[0].fillable)
+        #expect(close(figures[0].path.cgPath.boundingBoxOfPath, CGRect(x: 20, y: 20, width: 160, height: 80)))
+        #expect(figures[1].classes == .point)
+        #expect(close(figures[1].path.cgPath.boundingBoxOfPath, CGRect(x: 67, y: 17, width: 6, height: 6)))
+        let texts = labels(diagram)
+        #expect(texts.map { $0.runs.map(\.text).joined() } == ["50°", "60°", "x1"])
+        let x = texts[2]
+        #expect(x.anchor == .middle)
+        #expect(x.origin == CGPoint(x: 70, y: 44))
+        // Индекс мельче и сдвинут вниз, а цвет остаётся акцентным, как у всей подписи.
+        #expect(x.runs[1].shift == CGVector(dx: 0, dy: 4))
+        #expect(x.runs[1].classes == [.labelSmall, .labelAccent])
+        #expect(x.runs[0].classes == .labelAccent)
+    }
+
+    @Test("незнакомое пропускается с поддеревом, лишние атрибуты не читаются")
+    func whitelist() throws {
+        let diagram = try #require(
+            TheoryDiagram.parse(
+                svg(
+                    #"""
+                    <script>alert(1)</script>
+                    <foreignObject><text x="1" y="1">чужое</text></foreignObject>
+                    <image href="https://example.com/x.png" width="10" height="10"/>
+                    <rect x="10" y="10" width="20" height="20" fill="red" style="stroke:red" onclick="x()" class="line glow"/>
+                    <text x="5" y="5" class="label">A<image/><b>жирный</b><tspan dx="2">B</tspan></text>
+                    """#)))
+        #expect(shapes(diagram).count == 1)
+        #expect(shapes(diagram)[0].classes == .line)
+        #expect(labels(diagram).map { $0.runs.map(\.text).joined() } == ["AB"])
+    }
+
+    @Test(
+        "не схема: нет корня svg, нет viewBox, битый XML",
+        arguments: [
+            #"<g><line x1="0" y1="0" x2="1" y2="1"/></g>"#,
+            #"<svg><line x1="0" y1="0" x2="1" y2="1"/></svg>"#,
+            #"<svg viewBox="0 0 0 10"/>"#,
+            #"<svg viewBox="0 0 10"/>"#,
+            #"<svg viewBox="0 0 10 10"><line"#,
+        ])
+    func rejected(source: String) {
+        #expect(TheoryDiagram.parse(source) == nil)
+    }
+
+    @Test("translate и rotate групп и фигур — по правилам SVG")
+    func transforms() throws {
+        let diagram = TheoryDiagram.parse(
+            svg(
+                #"""
+                <g transform="translate(10, 5)"><g transform="translate(5)"><line x1="0" y1="0" x2="10" y2="0" class="line"/></g></g>
+                <line x1="0" y1="0" x2="10" y2="0" transform="rotate(90)" class="line"/>
+                <line x1="10" y1="0" x2="20" y2="0" transform="rotate(180 10 0)" class="line"/>
+                <line x1="0" y1="0" x2="10" y2="0" transform="translate(50 50) rotate(90)" class="line"/>
+                <line x1="0" y1="0" x2="10" y2="0" transform="scale(3) translate(1 1)" class="line"/>
+                <text x="0" y="0" transform="rotate(-90 20 20)" class="label">y</text>
+                """#))
+        let boxes = shapes(diagram).map { $0.path.cgPath.boundingBoxOfPath }
+        #expect(close(boxes[0], CGRect(x: 15, y: 5, width: 10, height: 0)))
+        #expect(close(boxes[1], CGRect(x: 0, y: 0, width: 0, height: 10)))
+        #expect(close(boxes[2], CGRect(x: 0, y: 0, width: 10, height: 0)))
+        #expect(close(boxes[3], CGRect(x: 50, y: 50, width: 0, height: 10)))
+        // Незнакомая функция (scale) пропускается, известная — применяется.
+        #expect(close(boxes[4], CGRect(x: 1, y: 1, width: 10, height: 0)))
+        let rotated = try #require(labels(diagram).first).transform
+        let corner = CGPoint(x: 20, y: 20).applying(rotated)
+        #expect(abs(corner.x - 20) < 0.01 && abs(corner.y - 20) < 0.01)
+    }
+
+    @Test("фигуры: прямоугольник со скруглением, круг, эллипс, ломаная и многоугольник")
+    func primitives() {
+        let diagram = TheoryDiagram.parse(
+            svg(
+                #"""
+                <rect x="1" y="2" width="30" height="10" rx="40" class="line"/>
+                <circle cx="50" cy="50" r="5" class="point"/>
+                <ellipse cx="100" cy="50" rx="20" ry="10" class="area"/>
+                <polyline points="0,0 10,10 20,0 30" class="line"/>
+                <polygon points="0 0, 10 0, 5 8" class="area-accent"/>
+                <circle cx="1" cy="1" r="0" class="point"/>
+                <polyline points="5,5" class="line"/>
+                """#))
+        let figures = shapes(diagram)
+        #expect(figures.count == 5)
+        #expect(close(figures[0].path.cgPath.boundingBoxOfPath, CGRect(x: 1, y: 2, width: 30, height: 10)))
+        #expect(close(figures[1].path.cgPath.boundingBoxOfPath, CGRect(x: 45, y: 45, width: 10, height: 10)))
+        #expect(close(figures[2].path.cgPath.boundingBoxOfPath, CGRect(x: 80, y: 40, width: 40, height: 20)))
+        // Нечётное число координат: последняя без пары отбрасывается.
+        #expect(close(figures[3].path.cgPath.boundingBoxOfPath, CGRect(x: 0, y: 0, width: 20, height: 10)))
+        #expect(!figures[3].fillable)
+        #expect(figures[4].fillable)
+        #expect(figures[4].classes == .areaAccent)
+    }
+
+    @Test("путь: относительные команды, H/V, отражения S и T, неявный lineto после M")
+    func pathCommands() throws {
+        let path = try #require(
+            PathData.path("m10 10 10 0 v10 h-10 z M0,0 C0,10 10,10 10,0 S20,-10 20,0 Q25,10 30,0 T40,0"))
+        let box = path.cgPath.boundingBoxOfPath
+        #expect(abs(box.minX) < 0.01 && abs(box.maxX - 40) < 0.01)
+        #expect(abs(box.maxY - 20) < 0.01)
+        #expect(PathData.path("") == nil)
+        #expect(PathData.path("L10 10") == nil)
+        // Числа после Z без команды — испорченный хвост: нарисовано то, что разобрано до него.
+        let tail = try #require(PathData.path("M0 0 L10 0 Z 5 5"))
+        #expect(close(tail.cgPath.boundingBoxOfPath, CGRect(x: 0, y: 0, width: 10, height: 0)))
+    }
+
+    @Test("дуги: полуокружность, слитные флаги, малые радиусы растут, нулевой радиус — прямая")
+    func arcs() throws {
+        let half = try #require(PathData.path("M0,50 A50,50 0 0,1 100,50"))
+        #expect(close(half.cgPath.boundingBoxOfPath, CGRect(x: 0, y: 0, width: 100, height: 50), 0.5))
+        let other = try #require(PathData.path("M0,50 A50,50 0 0 0 100,50"))
+        #expect(close(other.cgPath.boundingBoxOfPath, CGRect(x: 0, y: 50, width: 100, height: 50), 0.5))
+        // «a10 10 0 01 20 20»: флаги слитно — законная запись SVG.
+        let compact = try #require(PathData.path("M0 0a10 10 0 0120 0"))
+        #expect(abs(compact.cgPath.boundingBoxOfPath.width - 20) < 0.5)
+        let grown = try #require(PathData.path("M0,0 A1,1 0 0,1 100,0"))
+        #expect(close(grown.cgPath.boundingBoxOfPath, CGRect(x: 0, y: -50, width: 100, height: 50), 0.5))
+        let flat = try #require(PathData.path("M0,0 A0,10 0 0,1 30,0"))
+        #expect(close(flat.cgPath.boundingBoxOfPath, CGRect(x: 0, y: 0, width: 30, height: 0)))
+        // Пересечение двух кругов — фигура из двух дуг, как на схемах Venn в статьях.
+        let lens = try #require(PathData.path("M210,50 A100,100 0 0,1 210,210 A100,100 0 0,1 210,50 Z"))
+        #expect(lens.cgPath.boundingBoxOfPath.minY > 49 && lens.cgPath.boundingBoxOfPath.maxY < 211)
+    }
+
+    @Test(
+        "дуга с исчезающе малыми или огромными числами — отрезок, а не NaN и падение",
+        arguments: [
+            "M0 0 A1e-200 1e-200 0 0 1 10 10", "M0 0 A1e-200 5 0 0 1 10 10", "M0 0 A1e300 1e300 0 0 1 10 10",
+            "M0 0 A5 5 1e300 0 1 10 10",
+        ])
+    func degenerateArcs(d: String) throws {
+        let path = try #require(PathData.path(d))
+        let box = path.cgPath.boundingBoxOfPath
+        #expect(box.minX.isFinite && box.maxX.isFinite && box.minY.isFinite && box.maxY.isFinite)
+        #expect(TheoryDiagram.parse(svg(#"<path d="\#(d)" class="line"/>"#)) != nil)
+    }
+
+    @Test(
+        "числа SVG подряд",
+        arguments: [
+            ("-5-3", [-5, -3] as [CGFloat]), (".5.5", [0.5, 0.5]), ("1e-2,2E1", [0.01, 20]),
+            ("10,20 30", [10, 20, 30]),
+            ("1e", [1]), ("+4", [4]),
+        ])
+    func numbers(text: String, expected: [CGFloat]) {
+        var scanner = NumberScanner(text)
+        var numbers: [CGFloat] = []
+        while let number = scanner.number() { numbers.append(number) }
+        #expect(numbers.count == expected.count)
+        for (value, wanted) in zip(numbers, expected) { #expect(abs(value - wanted) < 0.0001) }
+    }
+
+    @Test("подпись: пробелы как в SVG, сущности XML, якорь и базовая линия")
+    func labelText() {
+        let diagram = TheoryDiagram.parse(
+            svg(
+                #"""
+                <text x="10" y="20" dx="2" dy="-1" text-anchor="end" dominant-baseline="central" class="label-small muted">
+                  a  &lt;
+                  b <tspan x="40" y="41" class="label">c</tspan>
+                </text>
+                <text x="1" y="1" text-anchor="middle" dominant-baseline="hanging">  </text>
+                <text x="1" y="1" text-anchor="start" dominant-baseline="alphabetic"><tspan dy="3"></tspan>d</text>
+                """#))
+        let texts = labels(diagram)
+        #expect(texts.count == 2)
+        #expect(texts[0].runs.map(\.text) == ["a < b ", "c"])
+        #expect(texts[0].origin == CGPoint(x: 12, y: 19))
+        #expect(texts[0].anchor == .end)
+        #expect(texts[0].baseline == .middle)
+        #expect(texts[0].runs[0].classes == [.labelSmall, .muted])
+        #expect(texts[0].runs[1].classes == [.label, .muted])
+        #expect(texts[0].runs[1].x == 40 && texts[0].runs[1].y == 41)
+        #expect(texts[1].runs.map(\.text) == ["d"])
+        #expect(texts[1].baseline == .alphabetic)
+        #expect(
+            TheoryDiagram.Classes(attribute: "line  thin\tdashed bold accent unknown") == [
+                .line, .thin, .dashed, .bold, .accent,
+            ])
+    }
+}

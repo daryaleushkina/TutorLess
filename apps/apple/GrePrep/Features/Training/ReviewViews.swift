@@ -27,6 +27,7 @@ private struct TrainingReviewContent: View {
     @Bindable var model: ReviewModel
     @State private var opened: Int?
     @State private var reportPosition: Int?
+    @State private var theory: TheoryRoute?
     @FocusState private var keyboardFocus: Bool
     @Environment(\.hasHardwareKeyboard) private var hasKeyboard
     @State private var wideWindow = false
@@ -77,6 +78,7 @@ private struct TrainingReviewContent: View {
             }
             .onChange(of: wide, initial: true) { _, value in wideWindow = value }
         }
+        .theoryNavigation(model.trainings, route: $theory)
         #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -89,7 +91,8 @@ private struct TrainingReviewContent: View {
         #if os(iOS)
             .background {
                 ReviewKeyCommands(
-                    enabled: hasKeyboard && reportPosition == nil && opened == nil && model.training != nil,
+                    enabled: hasKeyboard && reportPosition == nil && opened == nil && theory == nil
+                        && model.training != nil,
                     move: model.moveSelection,
                     open: {
                         if !wideWindow, let p = model.selectedPosition { opened = p }
@@ -98,17 +101,18 @@ private struct TrainingReviewContent: View {
             }
         #endif
         .onKeyPress(.upArrow) {
-            guard usesSwiftUIKeyboard, reportPosition == nil, opened == nil else { return .ignored }
+            guard usesSwiftUIKeyboard, reportPosition == nil, opened == nil, theory == nil else { return .ignored }
             model.moveSelection(-1)
             return .handled
         }
         .onKeyPress(.downArrow) {
-            guard usesSwiftUIKeyboard, reportPosition == nil, opened == nil else { return .ignored }
+            guard usesSwiftUIKeyboard, reportPosition == nil, opened == nil, theory == nil else { return .ignored }
             model.moveSelection(1)
             return .handled
         }
         .onKeyPress(.return) {
-            guard usesSwiftUIKeyboard, !wideWindow, reportPosition == nil, opened == nil, let p = model.selectedPosition
+            guard usesSwiftUIKeyboard, !wideWindow, reportPosition == nil, opened == nil, theory == nil,
+                let p = model.selectedPosition
             else {
                 return .ignored
             }
@@ -242,6 +246,7 @@ struct TrainingReviewItemView: View {
     let screen: SessionModel.Screen
     let trainings: TrainingModel
     var onReport: () -> Void = {}
+    @State private var theory: TheoryRoute?
     var body: some View {
         ScrollView {
             ReviewQuestionView(screen: screen, trainings: trainings, onReport: onReport)
@@ -252,6 +257,7 @@ struct TrainingReviewItemView: View {
             #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
             #endif
+            .theoryNavigation(trainings, route: $theory)
     }
 }
 

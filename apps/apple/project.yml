@@ -117,6 +117,9 @@ targets:
       # Открытый набор разработки нужен реалистичным снимкам всех четырёх типов.
       - path: ../../server/internal/devseed/questions.json
         buildPhase: resources
+      # Две свои маленькие статьи теории — те же, что у сервера и стенда e2e веба (не платный контент).
+      - path: ../../server/internal/theory/testdata/theory.json
+        buildPhase: resources
     dependencies:
       - target: GrePrep
       - package: SnapshotTesting

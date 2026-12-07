@@ -260,6 +260,40 @@ final class TrainingStore: @unchecked Sendable {
         try removeIfPresent(file(id))
     }
 
+    /// Последняя открытая статья теории — для чтения без сети (R18). Одна на владельца: лежит в каталоге
+    /// тренировок, поэтому выход и смена аккаунта стирают её вместе с ними (`clear`).
+    private struct SavedTheory: Codable {
+        let ownerID: String
+        let article: TheoryArticle
+    }
+    private var theoryURL: URL { directory.appending(path: "theory.json") }
+
+    func saveTheory(_ article: TheoryArticle, ownerID: String) throws {
+        try write(JSONEncoder().encode(SavedTheory(ownerID: ownerID, article: article)), to: theoryURL)
+    }
+
+    /// Статью сняли (404) или прав на неё нет (403): её копия не переживает ответ сервера.
+    func removeTheory(topicID: String) throws {
+        guard FileManager.default.fileExists(atPath: theoryURL.path) else { return }
+        let saved: String?
+        do {
+            saved = try JSONDecoder().decode(SavedTheory.self, from: Data(contentsOf: theoryURL)).article.topicId
+        } catch {
+            // Нечитаемый файл тоже убирается: нельзя сказать, что в нём не снятая статья.
+            saved = nil
+        }
+        guard saved == nil || saved == topicID else { return }
+        try removeIfPresent(theoryURL)
+    }
+
+    /// Только своя и только эта тема; чужой владелец или битый файл — как нет статьи.
+    func theory(topicID: String, ownerID: String) throws -> TheoryArticle? {
+        guard !requiresClear, FileManager.default.fileExists(atPath: theoryURL.path) else { return nil }
+        let saved = try JSONDecoder().decode(SavedTheory.self, from: Data(contentsOf: theoryURL))
+        guard saved.ownerID == ownerID, saved.article.topicId == topicID else { return nil }
+        return saved.article
+    }
+
     func clear() throws {
         try lock.withLock {
             try draftsLock.withLock {

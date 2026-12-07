@@ -87,6 +87,11 @@ struct TrainingFlow: View {
                 }
             }
         }
+        // Новая сессия — новый стек: страницы, открытые поверх прошлой (теория, её конструктор), SwiftUI иначе
+        // оставляет над сменившимся корнем.
+        .id(sessionID)
+        // «Потренировать» со страницы теории: новая сессия заменяет весь стек, как «Повторить» в итоге.
+        .environment(\.trainingStarted, TrainingStartedAction { sessionID = $0 })
         .tint(Color(.text))
         .onAppear {
             // State(initialValue:) вычислялся при каждом пересчёте родителя, даже если SwiftUI сохранял State.

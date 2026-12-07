@@ -15,6 +15,9 @@ final class TrainingModel {
     @ObservationIgnored private var edits: Task<Void, Never>?
     @ObservationIgnored private var needsClear = false
     private(set) var revision = 0
+    /// Статьи теории этого входа — копия для чтения без сети; минуты строки темы приходят с заданием.
+    private(set) var theoryArticles: [String: TheoryArticle] = [:]
+    @ObservationIgnored private var theoryRequests: [String: Task<Result<TheoryArticle, APIFailure>, Never>] = [:]
     var reviewClosed = false
     var exam: Exam? = .gre
 
@@ -52,6 +55,7 @@ final class TrainingModel {
 
     func connect(api: API, ownerID: String?, credentialID: String? = nil) {
         revision = access.renew()
+        forgetTheory()
         let epoch = revision
         let repository = repository
         let clearPrevious = needsClear
@@ -72,9 +76,73 @@ final class TrainingModel {
             }
         }
         trainings = [:]
+        forgetTheory()
         let repository = repository
         let epoch = revision
         connection = Task { await repository.disconnect(clear: clear, revision: epoch) }
+    }
+
+    private func forgetTheory() {
+        theoryArticles = [:]
+        // Запросы прежнего входа не отменяются, но их ответ отбрасывает проверка поколения.
+        theoryRequests = [:]
+    }
+
+    /// Один запрос на тему: повторное открытие страницы ждёт уже идущий ответ. Статья всегда с сервера; копия в
+    /// памяти — для чтения без сети, не вместо ответа сервера.
+    func fetchTheory(_ topicID: String) async -> Result<TheoryArticle, APIFailure> {
+        let epoch = revision
+        let task: Task<Result<TheoryArticle, APIFailure>, Never>
+        if let running = theoryRequests[topicID] {
+            task = running
+        } else {
+            let repository = repository
+            let connection = connection
+            task = Task {
+                await connection?.value
+                do { return .success(try await repository.theory(topicID, epoch: epoch)) } catch {
+                    return .failure(APIFailure(error))
+                }
+            }
+            theoryRequests[topicID] = task
+        }
+        let result = await task.value
+        guard revision == epoch else { return .failure(.cancelled) }
+        if theoryRequests[topicID] == task { theoryRequests[topicID] = nil }
+        switch result {
+        case let .success(article):
+            theoryArticles[topicID] = article
+        case let .failure(.server(status, _, _)) where status == 403 || status == 404:
+            // Статью сняли или прав на неё больше нет: копия не переживает ответ — ни в памяти, ни на диске.
+            theoryArticles[topicID] = nil
+            let repository = repository
+            enqueue { await repository.forgetTheory(topicID, epoch: epoch) }
+        case .failure:
+            break
+        }
+        return result
+    }
+
+    /// Страница теории: свежая статья запоминается на диске; без сети — копия из памяти этого входа или последняя
+    /// открытая с диска, если это она.
+    func openTheory(_ topicID: String) async throws(APIFailure) -> TheoryArticle {
+        let epoch = revision
+        switch await fetchTheory(topicID) {
+        case let .success(article):
+            let repository = repository
+            enqueue { await repository.rememberTheory(article, epoch: epoch) }
+            return article
+        case .failure(.offline):
+            if let cached = theoryArticles[topicID] { return cached }
+            await connection?.value
+            guard revision == epoch,
+                let saved = await repository.rememberedTheory(topicID, epoch: epoch), revision == epoch
+            else { throw .offline }
+            theoryArticles[topicID] = saved
+            return saved
+        case let .failure(failure):
+            throw failure
+        }
     }
 
     func sync() {

@@ -151,7 +151,7 @@ struct TrainingReviewTests {
         let (trainings, id) = try await ready()
         let screen = try #require(ReviewModel(id: id, trainings: trainings).screen(0))
         func containsExplanation(_ value: Any) -> Bool {
-            if value is SessionExplanation { return true }
+            if value is SessionExplanation<SessionModel> { return true }
             if value is SessionQuestion { return false }
             let mirror = Mirror(reflecting: value)
             if mirror.displayStyle == .class { return false }

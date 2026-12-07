@@ -1,0 +1,328 @@
+import Foundation
+import GPAPI
+import Testing
+
+@testable import GrePrep
+
+@MainActor
+@Suite("Теория по темам: загрузка, офлайн и мини-проверка")
+struct TheoryModelTests {
+    let server = StubServer()
+
+    private func trainings(
+        store: TrainingStore = temporaryTrainingStore(), owner: String = "person", reports: Reports = Reports()
+    ) -> TrainingModel {
+        let trainings = TrainingModel(store: store, report: { message, _ in reports.add(message) }, unauthorized: {})
+        trainings.connect(
+            api: API(config: server.config(), session: server.session, tokens: MemoryTokenStore("t")), ownerID: owner)
+        return trainings
+    }
+
+    private var contrast: TheoryArticle { TheoryFixture.article("contrast-signals") }
+
+    @Test("статья приходит, запрос несёт возможности клиента, минуты остаются для строки темы")
+    func loads() async throws {
+        server.on("GET /api/theory/contrast-signals", .json(200, TheoryFixture.json(contrast)))
+        let trainings = trainings()
+        let model = TheoryModel(topicID: "contrast-signals", trainings: trainings)
+        guard case .loading = model.content else {
+            Issue.record("до ответа — загрузка")
+            return
+        }
+        await model.load()
+        #expect(model.article == contrast)
+        #expect(trainings.theoryArticles["contrast-signals"] == contrast)
+        let request = try #require(server.requests("GET /api/theory/contrast-signals").first)
+        let capabilities = request.headers.first { $0.key.lowercased() == "x-training-capabilities" }?.value
+        #expect(capabilities == API.trainingTypes.map(\.rawValue).joined(separator: ","))
+        #expect(model.practice == BuilderPrefill(section: .verbal, topicID: "contrast-signals"))
+        // Новое открытие — снова с сервера: копия в памяти не подменяет ответ (статью могли снять).
+        let again = TheoryModel(topicID: "contrast-signals", trainings: trainings)
+        guard case .loading = again.content else {
+            Issue.record("копия из памяти не показывается до ответа сервера")
+            return
+        }
+        await again.load()
+        #expect(again.article == contrast)
+        #expect(server.requests("GET /api/theory/contrast-signals").count == 2)
+    }
+
+    @Test("два открытия одной темы ждут один запрос")
+    func concurrentOpensShareRequest() async {
+        let gate = StubServer.Gate()
+        server.on("GET /api/theory/contrast-signals", .gated(gate, 200, TheoryFixture.json(contrast)))
+        let trainings = trainings()
+        let first = Task { await trainings.fetchTheory("contrast-signals") }
+        await eventually { server.requests("GET /api/theory/contrast-signals").count == 1 }
+        let second = Task { await trainings.fetchTheory("contrast-signals") }
+        gate.open()
+        #expect((try? await first.value.get()) == contrast)
+        #expect((try? await second.value.get()) == contrast)
+        #expect(server.requests("GET /api/theory/contrast-signals").count == 1)
+        #expect(trainings.theoryArticles["contrast-signals"] == contrast)
+    }
+
+    @Test("404 — статьи нет; сбой сервера — ошибка с повтором и отчётом")
+    func failures() async {
+        server.on("GET /api/theory/cause-effect", .json(404, Fixture.error("not_found")))
+        let reports = Reports()
+        let trainings = trainings(reports: reports)
+        let missing = TheoryModel(topicID: "cause-effect", trainings: trainings)
+        await missing.load()
+        guard case .unavailable(.missing) = missing.content else {
+            Issue.record("404 — «статьи нет»: \(missing.content)")
+            return
+        }
+        server.on("GET /api/theory/geometry", .json(500, Fixture.error("internal")))
+        let broken = TheoryModel(topicID: "geometry", trainings: trainings)
+        await broken.load()
+        guard case .unavailable(.failed) = broken.content else {
+            Issue.record("500 — ошибка: \(broken.content)")
+            return
+        }
+        #expect(reports.messages.contains { $0.hasPrefix("training theory:") })
+        // Повтор после сбоя идёт на сервер заново и показывает статью.
+        server.on("GET /api/theory/geometry", .json(200, TheoryFixture.json(TheoryFixture.article("geometry"))))
+        await broken.load()
+        #expect(broken.article?.topicId == "geometry")
+    }
+
+    @Test("без сети открывается последняя открытая статья, другая — честное «нет сети»")
+    func offlineReadsLastOpened() async throws {
+        let store = temporaryTrainingStore()
+        server.on("GET /api/theory/contrast-signals", .json(200, TheoryFixture.json(contrast)))
+        let online = trainings(store: store)
+        _ = try await online.openTheory("contrast-signals")
+        await eventually { (try? store.theory(topicID: "contrast-signals", ownerID: "person")) != nil }
+
+        server.on("GET /api/theory/contrast-signals", .failure(.notConnectedToInternet))
+        server.on("GET /api/theory/geometry", .failure(.notConnectedToInternet))
+        let offline = trainings(store: store)
+        let model = TheoryModel(topicID: "contrast-signals", trainings: offline)
+        await model.load()
+        #expect(model.article == contrast)
+        let other = TheoryModel(topicID: "geometry", trainings: offline)
+        await other.load()
+        guard case .unavailable(.offline) = other.content else {
+            Issue.record("другая статья без сети — «нет сети»: \(other.content)")
+            return
+        }
+        // Чужой аккаунт на том же устройстве сохранённую статью не видит.
+        #expect(try store.theory(topicID: "contrast-signals", ownerID: "someone") == nil)
+    }
+
+    @Test("без сети в том же входе — копия из памяти; сеть вернулась — снова с сервера")
+    func offlineUsesMemoryCopy() async throws {
+        server.on(
+            "GET /api/theory/contrast-signals", .json(200, TheoryFixture.json(contrast)),
+            .failure(.notConnectedToInternet), .json(200, TheoryFixture.json(contrast)))
+        let trainings = trainings()
+        _ = try await trainings.openTheory("contrast-signals")
+        let page = TheoryModel(topicID: "contrast-signals", trainings: trainings)
+        await page.load()
+        #expect(page.article == contrast)
+        let online = TheoryModel(topicID: "contrast-signals", trainings: trainings)
+        await online.load()
+        #expect(online.article == contrast)
+        #expect(server.requests("GET /api/theory/contrast-signals").count == 3)
+    }
+
+    @Test("404 и 403 стирают копию — из памяти и с диска — и закрывают уже открытую страницу", arguments: [404, 403])
+    func goneArticleIsForgotten(status: Int) async throws {
+        let store = temporaryTrainingStore()
+        let reports = Reports()
+        server.on(
+            "GET /api/theory/contrast-signals", .json(200, TheoryFixture.json(contrast)),
+            .json(status, Fixture.error(status == 404 ? "not_found" : "forbidden")))
+        let trainings = trainings(store: store, reports: reports)
+        let page = TheoryModel(topicID: "contrast-signals", trainings: trainings)
+        await page.load()
+        #expect(page.article == contrast)
+        await eventually { (try? store.theory(topicID: "contrast-signals", ownerID: "person")) != nil }
+        await page.load()
+        switch page.content {
+        case .unavailable(.missing) where status == 404, .unavailable(.failed) where status == 403: break
+        default: Issue.record("\(status) — страница закрыта: \(page.content)")
+        }
+        #expect(trainings.theoryArticles["contrast-signals"] == nil)
+        await eventually { (try? store.theory(topicID: "contrast-signals", ownerID: "person")) == nil }
+        // Без сети снятая статья не возвращается ни из памяти, ни с диска.
+        server.on("GET /api/theory/contrast-signals", .failure(.notConnectedToInternet))
+        let offline = TheoryModel(topicID: "contrast-signals", trainings: trainings)
+        await offline.load()
+        guard case .unavailable(.offline) = offline.content else {
+            Issue.record("снятая статья без сети — «нет сети»: \(offline.content)")
+            return
+        }
+        // 4xx — не сбой приложения: в отчёт не попадает.
+        #expect(!reports.messages.contains { $0.hasPrefix("training theory:") })
+    }
+
+    @Test("в хранилище: убирается только копия этой темы, нечитаемый файл — тоже")
+    func storeRemovesOnlyThatTopic() throws {
+        let store = temporaryTrainingStore()
+        try store.saveOwner("person")
+        try store.saveTheory(contrast, ownerID: "person")
+        try store.removeTheory(topicID: "geometry")
+        #expect(try store.theory(topicID: "contrast-signals", ownerID: "person") == contrast)
+        try store.removeTheory(topicID: "contrast-signals")
+        #expect(try store.theory(topicID: "contrast-signals", ownerID: "person") == nil)
+        try store.removeTheory(topicID: "contrast-signals")
+        try Data("{".utf8).write(to: store.directory.appending(path: "theory.json"))
+        try store.removeTheory(topicID: "geometry")
+        #expect(!FileManager.default.fileExists(atPath: store.directory.appending(path: "theory.json").path))
+    }
+
+    @Test("выход стирает сохранённую статью вместе с тренировками, а память входа — сразу")
+    func signOutForgets() async throws {
+        let store = temporaryTrainingStore()
+        server.on("GET /api/theory/contrast-signals", .json(200, TheoryFixture.json(contrast)))
+        let trainings = trainings(store: store)
+        _ = try await trainings.openTheory("contrast-signals")
+        await eventually { (try? store.theory(topicID: "contrast-signals", ownerID: "person")) != nil }
+        trainings.disconnect(clear: true)
+        #expect(trainings.theoryArticles.isEmpty)
+        await eventually { (try? store.theory(topicID: "contrast-signals", ownerID: "person")) == nil }
+    }
+
+    @Test("поздний ответ прежнего входа не попадает в память нового")
+    func lateAnswerIsDropped() async {
+        let gate = StubServer.Gate()
+        server.on("GET /api/theory/contrast-signals", .gated(gate, 200, TheoryFixture.json(contrast)))
+        let trainings = trainings()
+        let request = Task { await trainings.fetchTheory("contrast-signals") }
+        await eventually { !server.requests("GET /api/theory/contrast-signals").isEmpty }
+        trainings.disconnect(clear: false)
+        gate.open()
+        let result = await request.value
+        #expect(throws: APIFailure.cancelled) { try result.get() }
+        #expect(trainings.theoryArticles.isEmpty)
+    }
+
+    @Test("мини-проверка: выбор, «Проверить» только с полным ответом, разбор на языке страницы")
+    func check() throws {
+        let page = TheoryModel(topicID: "contrast-signals", trainings: trainings())
+        let block = try #require(contrast.sections[0].blocks.first { $0.kind == "check" })
+        let question = try #require(block.question)
+        let check = page.check(question)
+        #expect(page.check(question) === check)
+        #expect(!check.canCheck && !check.screen.revealed)
+        check.check()
+        #expect(!check.checked)
+        check.select("C")
+        check.select("A")
+        #expect(check.selection == ["A"])
+        check.whyNotOpen = true
+        check.check()
+        #expect(check.checked && check.screen.revealed && !check.whyNotOpen)
+        #expect(check.screen.question == question && check.screen.training.session.mode == .practice)
+        #expect(!TrainingRules.isCorrect(question, check.screen.selection))
+        // После проверки ответ не меняется: разбор описывает именно его.
+        check.select("B")
+        #expect(check.selection == ["A"])
+        #expect(TrainingText.verdict(question, chosen: check.selection, english: false).hasPrefix("Неверно."))
+        check.english = true
+        #expect(page.english == true)
+        page.english = false
+        #expect(check.english == false)
+    }
+
+    @Test("мини-проверка с двумя ответами подсказывает, сколько осталось")
+    func checkMissingNote() throws {
+        let page = TheoryModel(topicID: "contrast-signals", trainings: trainings())
+        let question = TrainingFixture.sample(.sentenceEquivalence)
+        let check = page.check(question)
+        #expect(check.missingNote == nil)
+        check.select(question.answer[0])
+        #expect(check.missingNote == "Выберите ещё один ответ")
+        check.select(question.answer[1])
+        check.check()
+        #expect(TrainingRules.isCorrect(question, check.selection))
+    }
+
+    @Test("схема разбирается один раз на страницу; битая — nil")
+    func diagramCache() throws {
+        let page = TheoryModel(topicID: "geometry", trainings: trainings())
+        let svg = try #require(
+            TheoryFixture.article("geometry").sections[0].blocks.first { $0.kind == "diagram" }?.svg)
+        #expect(page.diagram(svg) != nil)
+        #expect(page.diagram(svg) == page.diagram(svg))
+        #expect(page.diagram("<svg>") == nil)
+        #expect(page.diagram("<svg>") == nil)
+    }
+
+    @Test("незнакомый вид блока не ломает статью: она разбирается и открывается")
+    func unknownBlockKindDecodes() async throws {
+        let json = TheoryFixture.json(contrast).replacingOccurrences(
+            of: #""kind":"traps""#, with: #""kind":"video","url":"https:\/\/example.com""#)
+        #expect(json.contains(#""kind":"video""#))
+        server.on("GET /api/theory/contrast-signals", .json(200, json))
+        let page = TheoryModel(topicID: "contrast-signals", trainings: trainings())
+        await page.load()
+        let kinds = try #require(page.article).sections.flatMap(\.blocks).map(\.kind)
+        #expect(kinds.contains("video") && !kinds.contains("traps"))
+    }
+
+    @Test("проверки видов вне возможностей клиента сервер не прислал — раздел без них")
+    func unsupportedChecksAreAbsent() {
+        let geometry = TheoryFixture.article("geometry")
+        let checks = geometry.sections.flatMap(\.blocks).compactMap(\.question)
+        #expect(checks.map(\.questionType) == [.quantitativeComparison])
+    }
+}
+
+@MainActor
+@Suite("Теория: вход из итога и «Потренировать»")
+struct TheoryEntryTests {
+    let server = StubServer()
+
+    @Test("«Что повторить» несёт признак статьи и минуты чтения от задания")
+    func summaryKeepsTheoryFlag() {
+        var q = TrainingFixture.sample(.textCompletion)
+        q.hasTheory = true
+        q.theoryMinutes = 3
+        var t = TrainingFixture.stored(finished: true)
+        t.session.items = [.init(position: 0, question: q)]
+        t.answers = [:]
+        #expect(TrainingRules.result(t).review.first?.hasTheory == true)
+        #expect(TrainingRules.result(t).review.first?.theoryMinutes == 3)
+        q.hasTheory = nil
+        q.theoryMinutes = nil
+        t.session.items = [.init(position: 0, question: q)]
+        #expect(TrainingRules.result(t).review.first?.hasTheory == nil)
+        #expect(TrainingRules.result(t).review.first?.theoryMinutes == nil)
+    }
+
+    private func builder(_ prefill: BuilderPrefill) -> BuilderModel {
+        let trainings = TrainingModel(store: temporaryTrainingStore(), report: { _, _ in }, unauthorized: {})
+        return BuilderModel(trainings: trainings, prefill: prefill, loadsOnInit: false)
+    }
+
+    @Test("«Потренировать»: «Практика» по одной теме в типе, где у неё больше заданий")
+    func practicePrefill() {
+        var options = TrainingFixture.options
+        options.types[1].topics = [
+            .init(
+                id: "contrast", title: .init(ru: "Противопоставление", en: "Contrast"),
+                available: .init(easy: 9, medium: 9, hard: 9))
+        ]
+        let model = builder(BuilderPrefill(section: .verbal, topicID: "contrast"))
+        model.use(options)
+        #expect(model.form.type == .sentenceEquivalence)
+        #expect(model.form.topicIDs == ["contrast"] && model.form.mode == .practice && model.preset == nil)
+        #expect(model.request?.topicIds == ["contrast"])
+        // При равном числе заданий — первый тип каталога.
+        options.types[1].topics[0].available = .init(easy: 5, medium: 7, hard: 2)
+        let tie = builder(BuilderPrefill(section: .verbal, topicID: "contrast"))
+        tie.use(options)
+        #expect(tie.form.type == .textCompletion)
+    }
+
+    @Test("темы нет в каталоге — обычная форма раздела")
+    func practiceUnknownTopic() {
+        let model = builder(BuilderPrefill(section: .quant, topicID: "geometry"))
+        model.use(TrainingFixture.options)
+        #expect(model.form.section == .quant && model.form.topicIDs == nil)
+        #expect(model.form.type == .quantitativeComparison)
+    }
+}

@@ -145,6 +145,48 @@ actor TrainingRepository {
         }
     }
 
+    func theory(_ topicID: String, epoch: Int) async throws(APIFailure) -> TheoryArticle {
+        guard let api, revision == epoch, access.isCurrent(epoch) else { throw .cancelled }
+        do {
+            let article = try await api.theory(topicID)
+            guard access.isCurrent(epoch) else { throw APIFailure.cancelled }
+            return article
+        } catch {
+            let failure = APIFailure(error)
+            await handle(failure, what: "theory", epoch: epoch)
+            throw failure
+        }
+    }
+
+    /// Открытая статья — на диск владельца, под тем же замком поколения, что тренировки: поздний ответ после
+    /// выхода не запишет платный текст вышедшего. Не записалась — страница всё равно открыта, сбой — в отчёт.
+    func rememberTheory(_ article: TheoryArticle, epoch: Int) {
+        guard storageAvailable, let ownerID else { return }
+        do {
+            try access.withCurrent(epoch) { try store.saveTheory(article, ownerID: ownerID) }
+        } catch {
+            reportStorage(error)
+        }
+    }
+
+    func forgetTheory(_ topicID: String, epoch: Int) {
+        do {
+            try access.withCurrent(epoch) { try store.removeTheory(topicID: topicID) }
+        } catch {
+            reportStorage(error)
+        }
+    }
+
+    func rememberedTheory(_ topicID: String, epoch: Int) -> TheoryArticle? {
+        guard access.isCurrent(epoch), revision == epoch, let ownerID else { return nil }
+        do {
+            return try access.withCurrent(epoch) { try store.theory(topicID: topicID, ownerID: ownerID) } ?? nil
+        } catch {
+            reportStorage(error)
+            return nil
+        }
+    }
+
     func start(_ request: TrainingRequest, epoch: Int) async throws(APIFailure) -> String {
         guard let api, revision == epoch, access.isCurrent(epoch) else { throw .cancelled }
         do {

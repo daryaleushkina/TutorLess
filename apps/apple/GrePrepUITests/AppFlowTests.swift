@@ -382,14 +382,15 @@ final class AppFlowTests: XCTestCase {
 
     /// quantTopics — раздел Quant (тип по умолчанию — сравнение величин) и только эти темы, по заданию на тему.
     private func startSession(
-        _ app: XCUIApplication, check: Bool = false, threeBlanks: Bool = false, quantTopics topics: [String]? = nil,
-        beforeKeyboardDismissal: () -> Void = {}
+        _ app: XCUIApplication, check: Bool = false, threeBlanks: Bool = false, quantTopics: [String]? = nil,
+        verbalTopics: [String]? = nil, beforeKeyboardDismissal: () -> Void = {}
     ) {
+        let topics = quantTopics ?? verbalTopics
         signIn(app)
         app.swipeUp()
         app.buttons["home.configure"].tap()
         XCTAssertTrue(app.buttons["builder.start"].waitForExistence(timeout: 10))
-        if topics != nil {
+        if quantTopics != nil {
             let quant = app.segmentedControls["builder.section"].buttons["Quant"]
             quant.tap()
             let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: quant)
@@ -472,6 +473,121 @@ final class AppFlowTests: XCTestCase {
             predicate: NSPredicate(format: "label CONTAINS %@", "With x equals 0.25: x squared equals 0.0625"),
             object: solution)
         XCTAssertEqual(XCTWaiter.wait(for: [english], timeout: 5), .completed, solution.label)
+    }
+
+    /// Теория по теме (R18) через интерфейс: строка темы в разборе, «Что повторить», RU/EN, мини-проверка на
+    /// устройстве и «Потренировать» — конструктор с одной темой статьи и новая сессия вместо стека. Нужен сервер со
+    /// статьями стенда: после `seed-dev` — `greprep import-theory --status approved --file
+    /// server/internal/theory/testdata/theory.json` (у темы contrast-signals статья есть).
+    func testTheoryFromExplanationAndSummaryToPractice() throws {
+        let app = launch(reset: true)
+        startSession(app, verbalTopics: ["contrast-signals"])
+        choose(app, correct: false)
+        app.buttons["question.check"].tap()
+        XCTAssertTrue(app.staticTexts["explanation.verdict"].waitForExistence(timeout: 5))
+        let link = app.buttons["theory.link"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5), "нет строки темы в разборе")
+        reveal(link, in: app)
+        // Минуты чтения — из статьи, которую строка загрузила заранее.
+        let minutes = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label CONTAINS %@", "Теория · 2 мин"), object: link)
+        XCTAssertEqual(XCTWaiter.wait(for: [minutes], timeout: 10), .completed, link.label)
+        XCTAssertTrue(link.label.contains("Тема: Слова-сигналы контраста"), link.label)
+        try capture("theory-link")
+        link.tap()
+        let title = app.staticTexts["theory.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "страница теории не открылась")
+        XCTAssertEqual(title.label, "Слова-сигналы контраста")
+        XCTAssertEqual(app.staticTexts["theory.kicker"].label, "Теория · Verbal · 2 мин чтения")
+        try capture("theory")
+        app.segmentedControls["theory.language"].buttons["EN"].tap()
+        let english = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "Contrast signal words"), object: title)
+        XCTAssertEqual(XCTWaiter.wait(for: [english], timeout: 5), .completed, title.label)
+        // Пометка и подписи блоков — на языке статьи, кнопка — на языке интерфейса.
+        XCTAssertEqual(app.staticTexts["theory.kicker"].label, "Theory · Verbal · 2 min read")
+        XCTAssertEqual(app.buttons["theory.practice"].label, "Потренировать")
+        app.segmentedControls["theory.language"].buttons["RU"].tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        app.buttons["question.next"].tap()
+        let summaryTheory = app.buttons["summary.theory.contrast-signals"]
+        XCTAssertTrue(summaryTheory.waitForExistence(timeout: 5), "в «Что повторить» нет ссылки на теорию")
+        try capture("summary-theory")
+        summaryTheory.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+
+        // Мини-проверка: ответ проверяется на устройстве, разбор — теми же компонентами, что в тренировке.
+        let check = app.descendants(matching: .any)["theory.check.flip-the-clue.6"]
+        let option = check.buttons["option.C"]
+        reveal(option, in: app)
+        option.tap()
+        let submit = check.buttons["theory.check.submit"]
+        reveal(submit, in: app)
+        submit.tap()
+        let verdict = check.staticTexts["explanation.verdict"]
+        XCTAssertTrue(verdict.waitForExistence(timeout: 5))
+        XCTAssertTrue(verdict.label.hasPrefix("Неверно."), verdict.label)
+        XCTAssertFalse(check.links["theory.link"].exists || check.buttons["theory.link"].exists)
+        reveal(check.buttons["explanation.whyNotToggle"], in: app)
+        try capture("theory-check")
+
+        app.buttons["theory.practice"].tap()
+        let start = app.buttons["builder.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10), "«Потренировать» не открыл конструктор")
+        let topic = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label CONTAINS %@", "1 из"), object: app.buttons["builder.topics"])
+        XCTAssertEqual(XCTWaiter.wait(for: [topic], timeout: 10), .completed, app.buttons["builder.topics"].label)
+        let ready = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in start.isEnabled && start.isHittable }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        start.tap()
+        XCTAssertTrue(app.staticTexts["session.progress"].waitForExistence(timeout: 10))
+        // Новая сессия — корень потока: страницы теории и прошлой сессии под ней нет.
+        XCTAssertTrue(app.buttons["training.close"].exists)
+        XCTAssertFalse(app.staticTexts["theory.title"].exists)
+    }
+
+    /// Схема статьи на устройстве: тема geometry (Quant) — треугольник из разобранного SVG, для диктора — словесное
+    /// описание; проверка вида «число» приложению не пришла (его нет в X-Training-Capabilities). Сервер — как выше.
+    func testTheoryDiagramFromQuantExplanation() throws {
+        let app = launch(reset: true)
+        startSession(app, quantTopics: ["geometry"])
+        app.buttons["option.A"].tap()
+        app.buttons["question.check"].tap()
+        let link = app.buttons["theory.link"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5), "нет строки темы в разборе")
+        reveal(link, in: app)
+        link.tap()
+        let title = app.staticTexts["theory.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertEqual(title.label, "Геометрия")
+        let diagram = app.descendants(matching: .any)["theory.diagram"]
+        reveal(diagram, in: app)
+        // Схема целиком в кадре, а не только её верх у нижней кнопки: медленный жест с удержанием — без инерции.
+        let top = app.navigationBars.firstMatch.frame.maxY
+        if diagram.frame.minY > top {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+            from.press(
+                forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: top - diagram.frame.minY)),
+                withVelocity: .slow, thenHoldForDuration: 0.5)
+        }
+        XCTAssertEqual(
+            diagram.label, "Треугольник с углами 50 и 60 градусов у основания и неизвестным углом x наверху.")
+        try capture("theory-diagram")
+        let checks = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "theory.check.triangle-angles."))
+        XCTAssertEqual(checks.count, 1, "на странице должна быть одна проверка — сравнение величин")
+    }
+
+    /// Прокрутка до элемента: длинная страница теории и разбор под заданием не помещаются в экран iPhone.
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        var swipes = 0
+        while !(element.exists && element.isHittable), swipes < 10 {
+            app.swipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(element.isHittable, "не дотянулись до \(element)")
     }
 
     private func choose(_ app: XCUIApplication, correct: Bool) {

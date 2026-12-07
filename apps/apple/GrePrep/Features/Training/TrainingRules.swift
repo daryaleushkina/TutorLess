@@ -119,10 +119,12 @@ enum TrainingRules {
                 topics[index].mistakes += 1
                 topics[index].positions.append(item.position)
             } else {
+                // Итог считается на устройстве: признак статьи теории берётся у задания, как у сервера.
                 topics.append(
                     .init(
                         topicId: question.topicId, title: question.topicTitle, mistakes: 1,
-                        positions: [item.position]))
+                        positions: [item.position], hasTheory: question.hasTheory,
+                        theoryMinutes: question.theoryMinutes))
             }
         }
         // Индекс встречи — явный второй ключ: равные темы сохраняют порядок первого вопроса.

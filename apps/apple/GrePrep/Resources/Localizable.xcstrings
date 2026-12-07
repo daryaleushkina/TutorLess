@@ -3016,6 +3016,106 @@
           }
         }
       }
+    },
+    "Загружаем теорию": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading theory"
+          }
+        }
+      }
+    },
+    "Не получилось загрузить теорию": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t load the theory"
+          }
+        }
+      }
+    },
+    "Потренировать": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Practice"
+          }
+        }
+      }
+    },
+    "Статья по этой теме сейчас недоступна.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The article for this topic isn’t available right now."
+          }
+        }
+      }
+    },
+    "Тема: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Topic: %@"
+          }
+        }
+      }
+    },
+    "Теории по этой теме пока нет": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No theory for this topic yet"
+          }
+        }
+      }
+    },
+    "Теория": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theory"
+          }
+        }
+      }
+    },
+    "Теория · %lld мин": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theory · %lld min"
+          }
+        }
+      }
+    },
+    "Эта статья ещё не сохранена на устройстве. Откроем её, когда появится сеть.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This article isn’t saved on your device yet. We’ll open it once you’re back online."
+          }
+        }
+      }
+    },
+    "Язык теории": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theory language"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

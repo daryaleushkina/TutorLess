@@ -370,8 +370,17 @@ struct SessionQuestion: View {
     }
 }
 
-struct SessionExplanation: View {
-    @Bindable var model: SessionModel
+/// Состояние разбора — язык и «Почему не …?»: его держит сессия тренировки и мини-проверка теории (R18).
+@MainActor
+protocol ExplanationControls: AnyObject, Observable {
+    var english: Bool? { get set }
+    var whyNotOpen: Bool { get set }
+}
+
+extension SessionModel: ExplanationControls {}
+
+struct SessionExplanation<Model: ExplanationControls>: View {
+    @Bindable var model: Model
     let screen: SessionModel.Screen
     @Environment(\.locale) private var locale
     @ScaledMetric(relativeTo: .title) private var nodeSize = GPSize.icon
@@ -410,6 +419,10 @@ struct SessionExplanation: View {
                             .background(Color(.surface), in: RoundedRectangle(cornerRadius: GPRadius.l))
                             .accessibilityIdentifier("explanation.whyNot")
                     }
+                }
+                // Тема для повторения — последней в разборе (DESIGN.md, «Сессия и разбор»), только если есть статья.
+                if q.hasTheory == true {
+                    TheoryTopicLink(topicID: q.topicId, title: q.topicTitle, minutes: q.theoryMinutes)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }.background(alignment: .leading) {

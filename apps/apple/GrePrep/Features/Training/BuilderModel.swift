@@ -15,6 +15,8 @@ enum TrainingPresetKind: String, CaseIterable {
 struct BuilderPrefill: Hashable, Sendable {
     let section: Components.Schemas.Section
     var type: Components.Schemas.QuestionType?
+    /// «Потренировать» со страницы теории (R18): «Практика» только по этой теме.
+    var topicID: String?
 }
 
 struct BuilderForm: Equatable {
@@ -109,7 +111,9 @@ final class BuilderModel {
         self.options = options
         if firstLoad {
             preset = prefill == nil ? presets.firstIndex { $0.kind == TrainingPresetKind.last.rawValue } : nil
-            if let prefill {
+            if let prefill, let topicID = prefill.topicID {
+                form = topicForm(section: prefill.section, topicID: topicID)
+            } else if let prefill {
                 form = defaultForm(section: prefill.section, type: prefill.type)
             } else if let preset {
                 form = formOf(presets[preset].request)
@@ -203,6 +207,24 @@ final class BuilderModel {
             ?? (section == .quant ? .quantitativeComparison : .textCompletion)
         return BuilderForm(section: section, type: chosen)
     }
+    /// Тип — тот, где у темы больше всего заданий (макет R18); темы нет ни в одном типе — обычная форма раздела.
+    private func topicForm(section: Components.Schemas.Section, topicID: String) -> BuilderForm {
+        let best = (options?.types ?? []).filter { $0.section == section }.compactMap { type in
+            type.topics.first { $0.id == topicID }.map { (type: type.questionType, count: total($0)) }
+        }.enumerated().max { lhs, rhs in
+            // Равные — по порядку каталога: первый тип раздела побеждает.
+            lhs.element.count == rhs.element.count ? lhs.offset > rhs.offset : lhs.element.count < rhs.element.count
+        }?.element
+        guard let best else { return defaultForm(section: section, type: nil) }
+        var form = defaultForm(section: section, type: best.type)
+        form.topicIDs = [topicID]
+        form.mode = .practice
+        return form
+    }
+    private func total(_ topic: Components.Schemas.TrainingTopic) -> Int {
+        topic.available.easy + topic.available.medium + topic.available.hard
+    }
+
     private func formOf(_ request: TrainingRequest) -> BuilderForm {
         var f = defaultForm(section: request.section, type: request.questionTypes.first)
         f.countText = String(request.count)

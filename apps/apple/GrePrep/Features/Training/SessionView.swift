@@ -67,8 +67,9 @@ private struct TrainingSessionContent: View {
     @State private var wideWindow = false
     @State private var review = false
     @State private var reportPosition: Int?
+    @State private var theory: TheoryRoute?
 
-    private var keyboardEnabled: Bool { hasKeyboard && !review && reportPosition == nil }
+    private var keyboardEnabled: Bool { hasKeyboard && !review && reportPosition == nil && theory == nil }
 
     var body: some View {
         GeometryReader { geometry in
@@ -162,6 +163,7 @@ private struct TrainingSessionContent: View {
         .navigationDestination(isPresented: $review) {
             TrainingReviewView(id: model.id, trainings: model.trainings, onClose: onClose)
         }
+        .theoryNavigation(model.trainings, route: $theory)
         .sheet(isPresented: Binding(get: { reportPosition != nil }, set: { if !$0 { reportPosition = nil } })) {
             if let position = reportPosition {
                 QuestionReportView(
@@ -411,6 +413,7 @@ struct SessionSummary: View {
     let screen: SessionModel.Screen
     let result: Components.Schemas.TrainingSummary
     let wide: Bool
+    @Environment(\.openTheory) private var openTheory
     private var section: StudySection { StudySection(screen.training.session.section) }
     var body: some View {
         VStack(alignment: .leading, spacing: GPSpace.s24) {
@@ -439,25 +442,54 @@ struct SessionSummary: View {
             } else {
                 Text("Что повторить").gpText(\.h2).accessibilityAddTraits(.isHeader)
                 ForEach(result.review, id: \.topicId) { topic in
-                    HStack(alignment: .top, spacing: GPSpace.s12) {
-                        Circle().fill(section.color).frame(width: GPSpace.s8, height: GPSpace.s8).padding(
-                            .top, GPSpace.s8
-                        ).accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: GPSpace.s4) {
-                            Text(verbatim: topic.title.localized).gpText(\.h3)
-                            let places = TrainingCopy.positions(topic.positions)
-                            let location =
-                                topic.positions.count == 1
-                                ? String(interface: "вопрос \(places)") : String(interface: "вопросы \(places)")
-                            Text("\(TrainingCopy.mistakes(topic.mistakes)) · \(location)")
-                                .gpText(\.meta).foregroundStyle(Color(.text2))
+                    // Тема со статьёй ведёт на теорию (R18); без статьи — строка как была.
+                    if topic.hasTheory == true, let openTheory {
+                        Button {
+                            openTheory.open(topic.topicId)
+                        } label: {
+                            reviewTopic(topic, minutes: topic.theoryMinutes)
                         }
-                    }.accessibilityElement(children: .combine)
+                        .buttonStyle(PressScaleStyle()).accessibilityIdentifier("summary.theory.\(topic.topicId)")
+                    } else {
+                        reviewTopic(topic, minutes: nil, theory: false)
+                    }
                 }
             }
         }.foregroundStyle(Color(.text)).frame(maxWidth: GPLayout.contentMax, alignment: .leading)
             .accessibilityElement(children: .contain).accessibilityIdentifier("summary")
     }
+    private func reviewTopic(_ topic: Components.Schemas.TopicToReview, minutes: Int?, theory: Bool = true)
+        -> some View
+    {
+        HStack(alignment: .top, spacing: GPSpace.s12) {
+            Circle().fill(section.color).frame(width: GPSpace.s8, height: GPSpace.s8).padding(
+                .top, GPSpace.s8
+            ).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: GPSpace.s4) {
+                Text(verbatim: topic.title.localized).gpText(\.h3)
+                let places = TrainingCopy.positions(topic.positions)
+                let location =
+                    topic.positions.count == 1
+                    ? String(interface: "вопрос \(places)") : String(interface: "вопросы \(places)")
+                Text("\(TrainingCopy.mistakes(topic.mistakes)) · \(location)")
+                    .gpText(\.meta).foregroundStyle(Color(.text2))
+                if theory {
+                    HStack(spacing: GPSpace.s6) {
+                        Image(systemName: "book").accessibilityHidden(true)
+                        if let minutes { Text("Теория · \(minutes) мин") } else { Text("Теория") }
+                    }.gpText(\.meta).foregroundStyle(Color(.text2))
+                }
+            }.frame(maxWidth: theory ? .infinity : nil, alignment: .leading)
+            if theory {
+                Image(systemName: "chevron.forward").foregroundStyle(Color(.text3)).padding(.top, GPSpace.s4)
+                    .accessibilityHidden(true)
+            }
+        }
+        // Строка без статьи остаётся прежней; со статьёй — вся нажимается.
+        .frame(minHeight: theory ? GPSize.tapTarget : nil).contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
     private var summaryLine: String {
         let t = screen.training
         let time = TrainingRules.summaryMinutes(
