@@ -591,7 +591,8 @@ sh ../scripts/hooks/gate                          # всё, что провер�
   отметок (проверено 07.12.2026). Включить: Даша заводит проект в Healthchecks и подключает в нём
   Telegram; ключ API проекта (read-write) — в буфер и `sh deploy/healthchecks.sh` (заводит проверки
   и сроки, повтор безопасен); ключ отметок (Settings → Ping key) — в буфер, `sh deploy/put-secret.sh
-  root@62.83.173.55 server HC_PING_KEY` и `pbpaste | gh secret set HC_PING_KEY`. Расписание
+  root@62.83.173.55 server HC_PING_KEY` и `pbpaste | gh secret set HC_PING_KEY`, затем `gh workflow
+  enable uptime.yml` — до секрета workflow выключен (`gh workflow disable`, 07.12.2026). Расписание
   GitHub выключается после 60 дней без коммитов в репозитории.
 - **Грабли:** rsync на macOS (openrsync) не понимает `--chmod`, а на свежем Debian rsync нет —
   bootstrap копирует tar поверх ssh. `mktemp -d` создаёт папку 700, rsync переносит её права на
