@@ -3,7 +3,7 @@
 import type { Page } from '@playwright/test';
 import { pickInitialExam } from '../shellFlows';
 import { e2eSlot } from '../../tools/dev/e2e-slot';
-import { expect, test } from '../fixtures';
+import { expect, newPersonName, test } from '../fixtures';
 
 const PROVIDERS = [
   ['Вход с Apple', 'apple'],
@@ -35,7 +35,7 @@ test('без входа — экран входа: две официальные
 
 for (const [button, provider] of PROVIDERS) {
   test(`вход «${button}» → «Тренировка»; после перезагрузки — всё ещё вошли; «Выйти» — снова вход`, async ({ page }, testInfo) => {
-    await loginAs(page, `${provider}-${testInfo.testId}`);
+    await loginAs(page, newPersonName(provider, testInfo));
     await page.goto('/signin');
     // Нажатие только запускает уход. Всю цепочку перенаправлений ждём как навигацию до конечного адреса.
     await page.getByRole('button', { name: button }).click({ noWaitAfter: true });
@@ -82,7 +82,7 @@ test('чужой или подделанный возврат — «Не пол�
 
 test('вход подменой — для разработки и стенда', async ({ page }, testInfo) => {
   await page.goto('/signin');
-  await page.getByPlaceholder('Имя тестового пользователя').fill(`dev-${testInfo.testId}`);
+  await page.getByPlaceholder('Имя тестового пользователя').fill(newPersonName('dev', testInfo));
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
   await pickInitialExam(page);
   await expect(page.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.')).toBeVisible();
@@ -92,7 +92,7 @@ test('глубокая ссылка → вход подменой → тот ж�
   await page.goto('/words?source=link#details');
   await page.waitForURL((url) => url.pathname === '/signin');
   expect(new URL(page.url()).searchParams.get('returnTo')).toBe('/words?source=link#details');
-  await page.getByPlaceholder('Имя тестового пользователя').fill(`deep-${info.testId}`);
+  await page.getByPlaceholder('Имя тестового пользователя').fill(newPersonName('deep', info));
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
   await page.waitForURL((url) => url.pathname === '/words');
   await pickInitialExam(page);
@@ -108,7 +108,7 @@ test('глубокая ссылка → отмена у провайдера →
   await page.waitForURL((url) => url.pathname === '/signin' && url.searchParams.get('reason') === 'cancelled');
   expect(new URL(page.url()).searchParams.get('returnTo')).toBe('/settings');
   await page.unroute(`http://127.0.0.1:${e2eSlot().oidcPort}/auth?**`);
-  await loginAs(page, `google-deep-${info.testId}`);
+  await loginAs(page, newPersonName('google-deep', info));
   await page.getByRole('button', { name: 'Войти с аккаунтом Google' }).click({ noWaitAfter: true });
   await page.waitForURL((url) => url.pathname === '/settings');
   await pickInitialExam(page);
@@ -117,7 +117,7 @@ test('глубокая ссылка → отмена у провайдера →
 
 test('чужой адрес возврата → вход → «Тренировка»', async ({ page }, info) => {
   await page.goto(`/signin?returnTo=${encodeURIComponent('//evil.example/path')}`);
-  await page.getByPlaceholder('Имя тестового пользователя').fill(`unsafe-${info.testId}`);
+  await page.getByPlaceholder('Имя тестового пользователя').fill(newPersonName('unsafe', info));
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
   await page.waitForURL((url) => url.pathname === '/');
     await pickInitialExam(page);
@@ -131,7 +131,7 @@ test('401 на конструкторе → повторный вход → то
   expect(new URL(page.url()).searchParams.get('returnTo')).toBe('/training/new?source=expired#details');
   await expect(page.getByRole('alert')).toHaveText('Вход закончился — войдите снова.');
   await page.unroute('**/api/trainings/options?**');
-  await page.getByPlaceholder('Имя тестового пользователя').fill(`expired-${info.testId}`);
+  await page.getByPlaceholder('Имя тестового пользователя').fill(newPersonName('expired', info));
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
   await page.waitForURL((url) => url.pathname === '/training/new');
   await pickInitialExam(page);
@@ -143,7 +143,7 @@ test('намеренный выход из настроек → новый че�
   await page.getByRole('button', { name: 'Выйти', exact: true }).click();
   await page.waitForURL((url) => url.pathname === '/signin');
   expect(new URL(page.url()).searchParams.has('returnTo')).toBe(false);
-  await page.getByPlaceholder('Имя тестового пользователя').fill(`next-${info.testId}`);
+  await page.getByPlaceholder('Имя тестового пользователя').fill(newPersonName('next', info));
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
   await page.waitForURL((url) => url.pathname === '/');
     await pickInitialExam(page);
@@ -162,7 +162,7 @@ for (const failure of ['expired', 'missing-code'] as const) {
     await page.goto(`/auth/callback?state=attempt-state${failure === 'expired' ? '&code=c' : ''}`);
     await page.waitForURL((url) => url.pathname === '/signin' && url.searchParams.get('reason') === 'failed');
     expect(new URL(page.url()).searchParams.get('returnTo')).toBe('/settings');
-    await loginAs(page, `retry-${failure}-${info.testId}`);
+    await loginAs(page, newPersonName(`retry-${failure}`, info));
     await page.getByRole('button', { name: 'Войти с аккаунтом Google' }).click({ noWaitAfter: true });
     await page.waitForURL((url) => url.pathname === '/settings');
   await pickInitialExam(page);
@@ -174,7 +174,7 @@ test.describe('английский браузер', () => {
   test.use({ locale: 'en-US' });
 
   test('вход и новый аккаунт — по-английски', async ({ page }, testInfo) => {
-    await loginAs(page, `google-en-${testInfo.testId}`);
+    await loginAs(page, newPersonName('google-en', testInfo));
     await page.goto('/signin');
     await expect(page.getByText('Exam-style questions with explanations for every mistake in your language.')).toBeVisible();
     await page.getByRole('button', { name: 'Sign in with Google' }).click({ noWaitAfter: true });

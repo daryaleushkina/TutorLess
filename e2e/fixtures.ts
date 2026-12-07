@@ -1,7 +1,7 @@
 // Общее для сквозных тестов: свой человек на каждый тест, приложение, открытое под ним, и проверка экрана
 // (вёрстка + эталонный снимок).
 import { createHmac, randomInt } from 'node:crypto';
-import { expect, test as base, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { expect, test as base, type BrowserContext, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { E2E_BOT_TOKEN, type TgOptions } from '../playwright.config';
 import { schemas, type User } from '../packages/api-client/src';
 import { telegramLocale } from '../apps/web/src/i18n/locale';
@@ -36,6 +36,15 @@ export function signInitData(user: TelegramUser, authDate = Math.floor(Date.now(
 }
 
 /** id Telegram из «тестового» диапазона: у каждого теста свой человек, тесты идут параллельно. */
+/**
+ * Имя человека, которого ещё нет в базе. testId у повтора тот же, что у первой попытки, а она могла уже выбрать
+ * этому человеку экзамен — и повтор ждал бы выбор экзамена, которого не будет (#28). Отсюда случайный хвост.
+ * Для входа подменой имя не длиннее 64 знаков (DevSignIn.name): testId — 41, хвост — до 10, приставка — до 12.
+ */
+export function newPersonName(prefix: string, info: TestInfo): string {
+  return `${prefix}-${info.testId}-${randomInt(1e9)}`;
+}
+
 export const newTelegramUser = (over: Partial<TelegramUser> = {}): TelegramUser => ({
   id: 8_000_000_000_000 + randomInt(1_000_000_000),
   first_name: 'Тест',
@@ -176,7 +185,7 @@ export const test = base.extend<Fixtures>({
     watch(page);
     // Вход подменой тем же запросом, что делает экран входа: кука __Host-session ложится в браузер этого теста.
     const res = await page.request.post('/api/auth/dev', {
-      data: { name: `site-${testInfo.testId}-${randomInt(1e9)}`, transport: 'cookie', clientKind: 'web', locale: 'ru' },
+      data: { name: newPersonName('site', testInfo), transport: 'cookie', clientKind: 'web', locale: 'ru' },
     });
     expect(res.status(), await res.text()).toBe(200);
     const selected = await page.request.put('/api/me/exam', { data: { exam: 'gre' } });
