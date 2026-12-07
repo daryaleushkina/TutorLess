@@ -112,6 +112,28 @@ struct MathTextTests {
         }
     }
 
+    @Test func bracketsAroundAFractionStretchAndCarryTheExponentAboveThem() throws {
+        // \left(\frac{1}{2}\right)^3: скобки во всю высоту дроби, показатель — от их верха, как над самой дробью, а
+        // не на высоте буквенного над «)» (#54, как на вебе).
+        let three = try exponent("3")
+        let fraction = layouter.layout(try Math.parse("\\frac{1}{2}"))
+        let expected = fraction.ascent - 0.55 * three.ascent
+        for source in ["\\left(\\frac{1}{2}\\right)^3", "\\left[\\frac{1}{2}\\right]^3", "{\\frac{1}{2}+1}^3"] {
+            #expect(abs(try raise(source, exponent: "3") - expected) < 0.01, "\(source)")
+        }
+        // Две скобки по 0,34 кегля и поля по 0,05 — как на вебе.
+        let group = layouter.layout(try Math.parse("\\left(\\frac{1}{2}\\right)"))
+        #expect(abs(group.width - fraction.width - 2 * (0.34 + 0.05) * 32) < 0.01)
+    }
+
+    @Test func formulaDoesNotWrapInsideBracketsStretchedOverAFraction() throws {
+        // Перенос после «−» внутри скобок оторвал бы «1)» от «(x/3» — группа переносится только целиком.
+        let parts = MathPieces.split(try Math.parse("2\\left(\\frac{x}{3} - 1\\right) = 5 - x"))
+        #expect(parts.map(\.count) == [7, 2, 1])
+        // Без дроби внутри скобки — обычные знаки, и перенос внутри них возможен, как раньше.
+        #expect(MathPieces.split(try Math.parse("2(x - 1) = 5")).count == 3)
+    }
+
     @Test func fractionalExponentSitsAboveTheBase() throws {
         let up = try exponent("\\frac{2}{3}")
         // Низ дробного показателя — над серединой строчных букв основания (27^{2/3}).

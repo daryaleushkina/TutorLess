@@ -62,10 +62,13 @@ private fun TextStyle.lineHeightPx(density: androidx.compose.ui.unit.Density): F
 internal fun pieces(tree: MathNode): List<List<MathNode>> {
     val items = (tree as? MathBox)?.takeIf { it.k == "row" }?.c ?: listOf(tree)
     val out = mutableListOf<MutableList<MathNode>>(mutableListOf())
+    // Внутри скобок, растянутых на высоту дроби, переноса нет: группа рисуется одним боксом, как на вебе (#54).
+    var stretchedUntil = -1
     items.forEachIndexed { index, item ->
         out.last() += item
+        if (index > stretchedUntil) stretchedEnd(items, index)?.let { stretchedUntil = it }
         val op = (item as? MathLeaf)?.takeIf { it.k == "op" }?.t
-        if (op != null && op in BREAKABLE && !isUnarySign(items, index) && index > 0 && index < items.size - 1) {
+        if (op != null && op in BREAKABLE && !isUnarySign(items, index) && index > 0 && index < items.size - 1 && index >= stretchedUntil) {
             out += mutableListOf<MathNode>()
         }
     }

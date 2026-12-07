@@ -20,10 +20,13 @@ enum MathPieces {
     static func split(_ tree: MathNode) -> [[MathNode]] {
         let items = tree.kind == "row" ? tree.children : [tree]
         var out: [[MathNode]] = [[]]
+        // Внутри скобок, растянутых на высоту дроби, переноса нет: группа рисуется одним боксом, как на вебе (#54).
+        var stretchedUntil = -1
         for (index, item) in items.enumerated() {
             out[out.count - 1].append(item)
+            if index > stretchedUntil, let end = mathStretchedEnd(items, index) { stretchedUntil = end }
             if case let .leaf("op", op) = item, breakable.contains(op), !mathIsUnarySign(items, index), index > 0,
-                index < items.count - 1
+                index < items.count - 1, index >= stretchedUntil
             {
                 out.append([])
             }

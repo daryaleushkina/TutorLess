@@ -70,6 +70,74 @@ private enum Ratio {
     static let overlineGap: CGFloat = 0.06  // .over
     static let absPad: CGFloat = 0.16  // .abs
     static let absMargin: CGFloat = 0.08  // .abs
+    static let bracket: CGFloat = 0.34  // .bracket
+    static let fencedPad: CGFloat = 0.05  // .fenced
+}
+
+private let closingBracket = ["(": ")", "[": "]"]
+
+/// Знак, которым кончается член строки: сама скобка или скобка-основание степени — «\right)^3».
+private func closingSign(_ item: MathNode) -> String? {
+    if case let .leaf("op", t) = item { return t }
+    guard ["sup", "sub", "subsup"].contains(item.kind) else { return nil }
+    let base = item.children[0]
+    let leaf = base.kind == "row" && base.children.count == 1 ? base.children[0] : base
+    if case let .leaf("op", t) = leaf { return t }
+    return nil
+}
+
+/// Высокое — дробь где угодно, кроме показателей и индексов: под корнем, в модуле, в основании степени.
+private func isTall(_ node: MathNode) -> Bool {
+    switch node.kind {
+    case "frac": true
+    case "row", "sqrt", "abs", "over": node.children.contains(where: isTall)
+    case "root": isTall(node.children[1])
+    case "sup", "sub", "subsup": isTall(node.children[0])
+    default: false
+    }
+}
+
+/// Где кончаются скобки, растянутые на высоту дроби (#54, как на вебе): индекс парной закрывающей, если внутри есть
+/// дробь. Иначе nil, и скобки остаются знаками шрифта. Перенос строки внутри таких скобок не ставится.
+func mathStretchedEnd(_ items: [MathNode], _ start: Int) -> Int? {
+    guard case let .leaf("op", opening) = items[start], let closing = closingBracket[opening] else { return nil }
+    var depth = 0
+    for index in start..<items.count {
+        if case .leaf("op", opening) = items[index] {
+            depth += 1
+        } else if closingSign(items[index]) == closing {
+            depth -= 1
+            if depth == 0 { return items[(start + 1)..<index].contains(where: isTall) ? index : nil }
+        }
+    }
+    return nil
+}
+
+/// Растянутые скобки — те же контуры, что на вебе (viewBox 10 × 40, Formula.tsx): штрих толще в середине, концы
+/// тоньше. Круглая — наружная и внутренняя кубические кривые, квадратная — многоугольник.
+private let roundBrackets: [String: [CGFloat]] = [
+    "(": [9.2, 0.6, 2.4, 8.4, 2.4, 31.6, 9.2, 39.4, 9.8, 38.9, 5.6, 31, 5.6, 9, 9.8, 1.1],
+    ")": [0.8, 0.6, 7.6, 8.4, 7.6, 31.6, 0.8, 39.4, 0.2, 38.9, 4.4, 31, 4.4, 9, 0.2, 1.1],
+]
+private let squareBrackets: [String: [CGFloat]] = [
+    "[": [8.6, 0.4, 3.2, 0.4, 3.2, 39.6, 8.6, 39.6, 8.6, 38.5, 5.4, 38.5, 5.4, 1.5, 8.6, 1.5],
+    "]": [1.4, 0.4, 6.8, 0.4, 6.8, 39.6, 1.4, 39.6, 1.4, 38.5, 4.6, 38.5, 4.6, 1.5, 1.4, 1.5],
+]
+
+private func bracketPath(_ sign: String, _ point: (CGFloat, CGFloat) -> CGPoint) -> CGPath {
+    let path = CGMutablePath()
+    let round = roundBrackets[sign]
+    let v = round ?? squareBrackets[sign]!
+    path.move(to: point(v[0], v[1]))
+    if round == nil {
+        for i in stride(from: 2, to: v.count, by: 2) { path.addLine(to: point(v[i], v[i + 1])) }
+    } else {
+        path.addCurve(to: point(v[6], v[7]), control1: point(v[2], v[3]), control2: point(v[4], v[5]))
+        path.addLine(to: point(v[8], v[9]))
+        path.addCurve(to: point(v[14], v[15]), control1: point(v[10], v[11]), control2: point(v[12], v[13]))
+    }
+    path.closeSubpath()
+    return path
 }
 
 /// Подъём показателя: над буквой, цифрой и скобкой — доля кегля, как на вебе (решение Даши 06.12.2026: веб — образец
@@ -176,15 +244,51 @@ struct MathLayouter {
     func row(_ items: [MathNode], scale: CGFloat, place: MathPlace = MathPlace()) -> MathBoxLayout {
         // В показателе, индексе и показателе корня знаки теснее, как в печатном наборе.
         let binaryPad = em(scale) * (place.script ? Ratio.binaryPadScript : Ratio.binaryPad)
-        return hstack(
-            items.indices.map { index in
-                let box = layout(items[index], scale: scale, place: place)
-                guard case let .leaf("op", op) = items[index] else { return box }
+        var boxes: [MathBoxLayout] = []
+        var index = 0
+        while index < items.count {
+            if let end = mathStretchedEnd(items, index), case let .leaf("op", opening) = items[index] {
+                // Скобки вокруг дроби — во всю её высоту; степень после «)» — над всей группой, как над дробью.
+                let body = row(Array(items[(index + 1)..<end]), scale: scale, place: place)
+                let group = fence(opening, closingBracket[opening]!, body: body, scale: scale)
+                let last = items[end]
+                boxes.append(last.kind == "op" ? group : scriptedOn(group, last, scale: scale, place: place))
+                index = end + 1
+                continue
+            }
+            let box = layout(items[index], scale: scale, place: place)
+            if case let .leaf("op", op) = items[index] {
                 if mathBinary.contains(op) && !mathIsUnarySign(items, index) {
-                    return padded(box, left: binaryPad, right: binaryPad)
+                    boxes.append(padded(box, left: binaryPad, right: binaryPad))
+                } else {
+                    boxes.append(op == "," ? padded(box, left: 0, right: Ratio.commaPad * em(scale)) : box)
                 }
-                return op == "," ? padded(box, left: 0, right: Ratio.commaPad * em(scale)) : box
-            })
+            } else {
+                boxes.append(box)
+            }
+            index += 1
+        }
+        return hstack(boxes)
+    }
+
+    // Скобки на высоту содержимого (#54): бокс скобок — высокая часть, от его верха считается степень.
+    private func fence(_ opening: String, _ closing: String, body: MathBoxLayout, scale: CGFloat) -> MathBoxLayout {
+        let em = em(scale)
+        let bracket = Ratio.bracket * em
+        let pad = Ratio.fencedPad * em
+        let width = 2 * bracket + 2 * pad + body.width
+        return MathBoxLayout(
+            width: width, ascent: body.ascent, descent: body.descent, tallAscent: body.ascent,
+            tallDescent: body.descent
+        ) { ctx, x, baseline in
+            let top = baseline - body.ascent
+            let height = body.ascent + body.descent
+            for (sign, left) in [(opening, x), (closing, x + width - bracket)] {
+                ctx.addPath(bracketPath(sign) { CGPoint(x: left + $0 * bracket / 10, y: top + $1 * height / 40) })
+                ctx.fillPath()
+            }
+            body.draw(ctx, x + bracket + pad, baseline)
+        }
     }
 
     private func fraction(_ numerator: MathNode, _ denominator: MathNode, scale: CGFloat, place: MathPlace)
@@ -279,7 +383,22 @@ struct MathLayouter {
     private func scripted(_ baseNode: MathNode, sup: MathNode?, sub: MathNode?, scale: CGFloat, place: MathPlace)
         -> MathBoxLayout
     {
-        let base = base(baseNode, scale: scale, place: place)
+        scriptedBox(base(baseNode, scale: scale, place: place), sup: sup, sub: sub, scale: scale, place: place)
+    }
+
+    /// Показатели «\right)^3»: основание — уже свёрстанные растянутые скобки.
+    private func scriptedOn(_ base: MathBoxLayout, _ node: MathNode, scale: CGFloat, place: MathPlace) -> MathBoxLayout {
+        let c = node.children
+        switch node.kind {
+        case "sup": return scriptedBox(base, sup: c[1], sub: nil, scale: scale, place: place)
+        case "sub": return scriptedBox(base, sup: nil, sub: c[1], scale: scale, place: place)
+        default: return scriptedBox(base, sup: c[2], sub: c[1], scale: scale, place: place)
+        }
+    }
+
+    private func scriptedBox(
+        _ base: MathBoxLayout, sup: MathNode?, sub: MathNode?, scale: CGFloat, place: MathPlace
+    ) -> MathBoxLayout {
         var script = place
         script.script = true
         let em = em(scale)

@@ -229,6 +229,35 @@ class MathTextTest {
         raises.forEach { (source, raise) -> assertTrue("$source: raise ${raise / EM} em", raise > 0.5f * EM) }
     }
 
+    @Test fun bracketsAroundAFractionStretchAndCarryTheExponentAboveThem() {
+        // \left(\frac{1}{2}\right)^3: скобки во всю высоту дроби, показатель — от их верха, как над самой дробью, а не на
+        // высоте буквенного над «)» (#54, как на вебе).
+        val raises = mutableMapOf<String, Float>()
+        var expected = 0f
+        var fraction = 0f
+        var group = 0f
+        withLayouter(EM) { layouter ->
+            val three = layouter.layout(parseMath("3"), SCRIPT, MathPlace(script = true))
+            expected = layouter.layout(parseMath("\\frac{1}{2}")).ascent - 0.55f * three.ascent
+            for (source in listOf("\\left(\\frac{1}{2}\\right)^3", "\\left[\\frac{1}{2}\\right]^3", "{\\frac{1}{2}+1}^3")) {
+                raises[source] = layouter.raiseOf(source, "3")
+            }
+            fraction = layouter.layout(parseMath("\\frac{1}{2}")).width
+            group = layouter.layout(parseMath("\\left(\\frac{1}{2}\\right)")).width
+        }
+        raises.forEach { (source, raise) -> assertEquals(source, expected, raise, 0.01f) }
+        // Две скобки по 0,34 кегля и поля по 0,05 — как на вебе.
+        assertEquals(fraction + 2 * (0.34f + 0.05f) * EM, group, 0.01f)
+    }
+
+    @Test fun formulaDoesNotWrapInsideBracketsStretchedOverAFraction() {
+        // Перенос после «−» внутри скобок оторвал бы «1)» от «(x/3» — группа переносится только целиком.
+        val parts = pieces(parseMath("2\\left(\\frac{x}{3} - 1\\right) = 5 - x"))
+        assertEquals(listOf(7, 2, 1), parts.map { it.size })
+        // Без дроби внутри скобки — обычные знаки, и перенос внутри них возможен, как раньше.
+        assertEquals(3, pieces(parseMath("2(x - 1) = 5")).size)
+    }
+
     @Test fun textWithALineBreakKeepsEveryWordAndTallSubscriptsStayInsideTheBox() {
         var broken = 0f
         var spaced = 0f

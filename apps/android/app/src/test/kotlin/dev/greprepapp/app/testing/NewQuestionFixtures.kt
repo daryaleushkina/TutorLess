@@ -208,7 +208,7 @@ object NewQuestionFixtures {
     val formulaNumber =
         number.copy(
             id = "00000000-0000-4000-8000-0000000000f3",
-            prompt = "What is the value of \\(2^{3} \\times \\frac{1}{4} + \\overline{AB}\\) if \\(AB = 1\\)?",
+            prompt = "What is the value of \\(2^{3} \\times \\left(\\frac{1}{2}\\right)^2 + \\overline{AB}\\) if \\(AB = 1\\)?",
             numericEntry = NumericEntry(NumericEntry.Format.NUMBER),
             numericAnswer = NumericAnswer(number = "3"),
         )

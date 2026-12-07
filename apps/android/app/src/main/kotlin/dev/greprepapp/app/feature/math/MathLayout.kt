@@ -56,6 +56,52 @@ internal fun isUnarySign(
     return prev == null || (prev is MathLeaf && prev.k == "op" && prev.t !in POSTFIX)
 }
 
+private val CLOSING = mapOf("(" to ")", "[" to "]")
+
+/** Знак, которым кончается член строки: сама скобка или скобка-основание степени — «\right)^3». */
+private fun closingSign(item: MathNode): String? {
+    if (item is MathLeaf) return item.t.takeIf { item.k == "op" }
+    item as MathBox
+    if (item.k !in setOf("sup", "sub", "subsup")) return null
+    val base = item.c[0]
+    val leaf = if (base is MathBox && base.k == "row" && base.c.size == 1) base.c[0] else base
+    return (leaf as? MathLeaf)?.takeIf { it.k == "op" }?.t
+}
+
+/** Высокое — дробь где угодно, кроме показателей и индексов: под корнем, в модуле, в основании степени. */
+private fun tall(node: MathNode): Boolean =
+    node is MathBox &&
+        when (node.k) {
+            "frac" -> true
+            "row", "sqrt", "abs", "over" -> node.c.any(::tall)
+            "root" -> tall(node.c[1])
+            "sup", "sub", "subsup" -> tall(node.c[0])
+            else -> false
+        }
+
+/**
+ * Где кончаются скобки, растянутые на высоту дроби (#54, как на вебе): индекс парной закрывающей, если внутри есть
+ * дробь. Иначе null, и скобки остаются знаками шрифта. Перенос строки внутри таких скобок не ставится.
+ */
+internal fun stretchedEnd(
+    items: List<MathNode>,
+    start: Int,
+): Int? {
+    val open = (items[start] as? MathLeaf)?.takeIf { it.k == "op" }?.t ?: return null
+    val close = CLOSING[open] ?: return null
+    var depth = 0
+    for (index in start until items.size) {
+        val item = items[index]
+        if (item is MathLeaf && item.k == "op" && item.t == open) {
+            depth++
+        } else if (closingSign(item) == close) {
+            depth--
+            if (depth == 0) return index.takeIf { items.subList(start + 1, index).any(::tall) }
+        }
+    }
+    return null
+}
+
 /**
  * Бокс, уменьшенный целиком преобразованием холста: ширина ровно в factor раз меньше. Повторная вёрстка в мелком
  * кегле её не гарантирует — ширины букв округляются, а линия дроби не тоньше пикселя.
@@ -97,6 +143,42 @@ private const val SCRIPT_GAP = 0.04f // .id: от основания до пок
 private const val OVERLINE_GAP = 0.06f // .over
 private const val ABS_PAD = 0.16f // .abs
 private const val ABS_MARGIN = 0.08f // .abs
+private const val BRACKET = 0.34f // .bracket
+private const val FENCED_PAD = 0.05f // .fenced
+
+// Растянутые скобки — те же контуры, что на вебе (viewBox 10 × 40, Formula.tsx): штрих толще в середине, концы тоньше.
+// Круглая — наружная и внутренняя кубические кривые, квадратная — многоугольник.
+private val ROUND_BRACKETS =
+    mapOf(
+        "(" to floatArrayOf(9.2f, 0.6f, 2.4f, 8.4f, 2.4f, 31.6f, 9.2f, 39.4f, 9.8f, 38.9f, 5.6f, 31f, 5.6f, 9f, 9.8f, 1.1f),
+        ")" to floatArrayOf(0.8f, 0.6f, 7.6f, 8.4f, 7.6f, 31.6f, 0.8f, 39.4f, 0.2f, 38.9f, 4.4f, 31f, 4.4f, 9f, 0.2f, 1.1f),
+    )
+private val SQUARE_BRACKETS =
+    mapOf(
+        "[" to floatArrayOf(8.6f, 0.4f, 3.2f, 0.4f, 3.2f, 39.6f, 8.6f, 39.6f, 8.6f, 38.5f, 5.4f, 38.5f, 5.4f, 1.5f, 8.6f, 1.5f),
+        "]" to floatArrayOf(1.4f, 0.4f, 6.8f, 0.4f, 6.8f, 39.6f, 1.4f, 39.6f, 1.4f, 38.5f, 4.6f, 38.5f, 4.6f, 1.5f, 1.4f, 1.5f),
+    )
+
+/** Контур скобки в прямоугольнике: point переводит точку viewBox 10 × 40 в пиксели. */
+private fun bracketPath(
+    sign: String,
+    point: (Float, Float) -> Offset,
+): Path =
+    Path().apply {
+        val round = ROUND_BRACKETS[sign]
+        val v = round ?: SQUARE_BRACKETS.getValue(sign)
+        point(v[0], v[1]).let { moveTo(it.x, it.y) }
+        if (round == null) {
+            for (i in 2 until v.size step 2) point(v[i], v[i + 1]).let { lineTo(it.x, it.y) }
+        } else {
+            for (from in intArrayOf(2, 10)) {
+                val (a, b, c) = Triple(point(v[from], v[from + 1]), point(v[from + 2], v[from + 3]), point(v[from + 4], v[from + 5]))
+                cubicTo(a.x, a.y, b.x, b.y, c.x, c.y)
+                if (from == 2) point(v[8], v[9]).let { lineTo(it.x, it.y) }
+            }
+        }
+        close()
+    }
 
 /**
  * Подъём показателя: над буквой, цифрой и скобкой — доля кегля, как на вебе (решение Даши 06.12.2026: веб — образец
@@ -221,16 +303,30 @@ internal class MathLayouter(
     ): MathBoxLayout {
         // В показателе, индексе и показателе корня знаки теснее, как в печатном наборе.
         val binaryPad = em(scale) * if (place.script) BINARY_PAD_SCRIPT else BINARY_PAD
-        val boxes =
-            items.mapIndexed { index, item ->
-                val box = layout(item, scale, place)
-                val op = (item as? MathLeaf)?.takeIf { it.k == "op" }?.t
+        val boxes = mutableListOf<MathBoxLayout>()
+        var index = 0
+        while (index < items.size) {
+            val item = items[index]
+            val end = stretchedEnd(items, index)
+            if (end != null) {
+                // Скобки вокруг дроби — во всю её высоту; степень после «)» — над всей группой, как над дробью.
+                val open = (item as MathLeaf).t
+                val group = fence(open, CLOSING.getValue(open), row(items.subList(index + 1, end), scale, place), scale)
+                val last = items[end]
+                boxes += if (last is MathLeaf) group else scriptedOn(group, last as MathBox, scale, place)
+                index = end + 1
+                continue
+            }
+            val box = layout(item, scale, place)
+            val op = (item as? MathLeaf)?.takeIf { it.k == "op" }?.t
+            boxes +=
                 when {
                     op != null && op in BINARY && !isUnarySign(items, index) -> padded(box, binaryPad, binaryPad)
                     op == "," -> padded(box, 0f, COMMA_PAD * em(scale))
                     else -> box
                 }
-            }
+            index++
+        }
         return hstack(boxes)
     }
 
@@ -315,6 +411,27 @@ internal class MathLayouter(
         }
     }
 
+    // Скобки на высоту содержимого (#54): бокс скобок — высокая часть, от его верха считается степень.
+    private fun fence(
+        open: String,
+        close: String,
+        body: MathBoxLayout,
+        scale: Float,
+    ): MathBoxLayout {
+        val em = em(scale)
+        val bracket = BRACKET * em
+        val pad = FENCED_PAD * em
+        val width = 2 * bracket + 2 * pad + body.width
+        return MathBoxLayout(width, body.ascent, body.descent, body.ascent, body.descent) { x, baseline ->
+            val top = baseline - body.ascent
+            val height = body.ascent + body.descent
+            for ((sign, left) in listOf(open to x, close to x + width - bracket)) {
+                drawPath(bracketPath(sign) { px, py -> Offset(left + px * bracket / 10f, top + py * height / 40f) }, color)
+            }
+            body.draw(this, x + bracket + pad, baseline)
+        }
+    }
+
     // Основание из нескольких членов или со своим индексом — в скобках, как на вебе: иначе x²³ читается степенью 23.
     private fun base(
         node: MathNode,
@@ -334,8 +451,28 @@ internal class MathLayouter(
         sub: MathNode?,
         scale: Float,
         place: MathPlace,
+    ): MathBoxLayout = scriptedBox(base(baseNode, scale, place), sup, sub, scale, place)
+
+    /** Показатели «\right)^3»: основание — уже свёрстанные растянутые скобки. */
+    private fun scriptedOn(
+        base: MathBoxLayout,
+        node: MathBox,
+        scale: Float,
+        place: MathPlace,
+    ): MathBoxLayout =
+        when (node.k) {
+            "sup" -> scriptedBox(base, sup = node.c[1], sub = null, scale = scale, place = place)
+            "sub" -> scriptedBox(base, sup = null, sub = node.c[1], scale = scale, place = place)
+            else -> scriptedBox(base, sup = node.c[2], sub = node.c[1], scale = scale, place = place)
+        }
+
+    private fun scriptedBox(
+        base: MathBoxLayout,
+        sup: MathNode?,
+        sub: MathNode?,
+        scale: Float,
+        place: MathPlace,
     ): MathBoxLayout {
-        val base = base(baseNode, scale, place)
         val em = em(scale)
         val script = place.copy(script = true)
         val up = sup?.let { layout(it, scale * SCRIPT_SCALE, script) }
