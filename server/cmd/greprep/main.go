@@ -278,7 +278,16 @@ func importMockForm(ctx context.Context, log *slog.Logger, cfg config.Config, ar
 	if err != nil {
 		return err
 	}
-	if shared := questionset.SharedIDs(form.Set, dev); len(shared) > 0 {
+	devForm, err := devseed.LoadMockForm()
+	if err != nil {
+		return err
+	}
+	// Ни набор разработки, ни его выдуманная форма (ключи — в публичном репозитории) в бой не попадают.
+	shared := append(questionset.SharedIDs(form.Set, dev), questionset.SharedIDs(form.Set, devForm.Set)...)
+	if form.Layout.Form == devForm.Layout.Form {
+		shared = append(shared, form.Layout.Form)
+	}
+	if len(shared) > 0 {
 		return fmt.Errorf("mock form %s reuses dev seed ids (%s)", source, strings.Join(shared[:min(len(shared), 5)], ", "))
 	}
 	if moved := questionset.MovedTopics(form.Set, dev); len(moved) > 0 {

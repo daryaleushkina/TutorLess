@@ -10,6 +10,13 @@ const PERMANENT = new Set([400, 404, 409, 410, 422]);
 export const MOCK_SYNC_LOCK = 'greprep-mock-sync';
 // Предел тела keepalive в браузерах — 64 КБ на все такие запросы страницы: длинное эссе уходит обычным запросом.
 const KEEPALIVE_BODY = 32_000;
+// Повтор очереди после сбоя сервера (5xx, ответ не по договору): 2 с, 4 с, 8 с… не реже раза в минуту. Без сети
+// таймера нет — круг запускают событие online и возврат на вкладку (useMockUpdates).
+const RETRY_FIRST_MS = 2_000;
+const RETRY_MAX_MS = 60_000;
+/** Запланировать run через ms; возвращает отмену. */
+export type MockLater = (run: () => void, ms: number) => () => void;
+const LATER: MockLater = (run, ms) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer); };
 
 /** Попытки нет на устройстве, а взять её с сервера не дала сеть. */
 export class MockOfflineError extends Error {
@@ -42,6 +49,8 @@ const MOCK_API: MockApi = {
 };
 
 type Outcome = 'done' | 'later' | 'stop' | 'split';
+/** Итог круга очереди: всё дошло, что-то отложено сбоем сервера, круг прерван (нет сети, 401, сменился человек). */
+type Round = 'done' | 'later' | 'stop';
 /** Сколько всего человек провёл на вопросе, когда уходит с него. */
 interface Spent { position: number; ms: number }
 
@@ -76,10 +85,13 @@ export class MockRepository {
   private generation = 0;
   private running: Promise<void> | undefined;
   private again = false;
+  private retry: (() => void) | undefined;
+  private failures = 0;
   private unauthorized: (error: ApiError) => void = () => {};
 
   constructor(readonly store = new MockStore(), private api: MockApi = MOCK_API, private report = reportError,
-    private now: () => number = () => Date.now(), private locks: LockManager | null | undefined = globalThis.navigator?.locks) {
+    private now: () => number = () => Date.now(), private locks: LockManager | null | undefined = globalThis.navigator?.locks,
+    private later: MockLater = LATER) {
     // Другая вкладка вошла или вышла — перечитываем владельца, как тренировки: по очереди, последнее чтение — после
     // последнего сигнала. Другой человек в соседней вкладке не перезаписывается: эта вкладка ждёт своего входа.
     store.subscribe((change) => {
@@ -122,7 +134,7 @@ export class MockRepository {
   }
 
   /** 401 оставляет владельца и его очередь на диске до следующего входа. */
-  pause(): void { this.generation++; this.authenticated = false; this.setStatus('loading'); }
+  pause(): void { this.generation++; this.authenticated = false; this.setStatus('loading'); this.planRetry('stop'); }
 
   async signOut(): Promise<void> {
     const userId = this.userId;
@@ -216,7 +228,10 @@ export class MockRepository {
     await this.ready();
     // Без Web Locks очередь не отправляется (как в sync), но чтение допустимо: с неотправленным load его не делает.
     if (!this.locks) { this.report(new Error('mock sync unavailable: Web Locks missing')); return await this.load(id, true); }
-    return await this.locks.request(MOCK_SYNC_LOCK, async () => { await this.syncOnce(); return await this.load(id, true); });
+    let round: Round = 'done';
+    const fresh = await this.locks.request(MOCK_SYNC_LOCK, async () => { round = await this.syncOnce(); return await this.load(id, true); });
+    this.planRetry(round);
+    return fresh;
   }
 
   /** required — действие человека: несохранённое — ошибка на экране; служебная запись (позиция) — молча. */
@@ -313,20 +328,40 @@ export class MockRepository {
   private async runSync() {
     if (!this.current()) return;
     if (!this.locks) { this.report(new Error('mock sync unavailable: Web Locks missing')); return; }
+    let round: Round = 'done';
     await this.locks.request(MOCK_SYNC_LOCK, async () => {
-      do { this.again = false; await this.syncOnce(); } while (this.again);
+      do { this.again = false; round = await this.syncOnce(); } while (this.again);
     });
+    this.planRetry(round);
   }
 
-  private async syncOnce() {
+  /**
+   * Сбой сервера откладывает очередь — следующий круг сам, с нарастающей задержкой: иначе ответы ждали бы
+   * перезагрузки, а итог вечно показывал бы «Отправляем ответы…». Новый круг отменяет прежний повтор; всё дошло,
+   * нет сети, 401 или выход — повтора нет, а задержка снова с начала.
+   */
+  private planRetry(round: Round) {
+    this.retry?.();
+    this.retry = undefined;
+    if (round !== 'later') { this.failures = 0; return; }
+    const delay = Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** this.failures);
+    this.failures++;
+    this.retry = this.later(() => { this.retry = undefined; this.requestSync(); }, delay);
+  }
+
+  private async syncOnce(): Promise<Round> {
     const owner = this.current();
     const generation = this.generation;
-    if (!owner) return;
+    if (!owner) return 'stop';
+    let round: Round = 'done';
     const pending = (await this.store.list(owner)).filter(hasPending).sort((a, b) => a.openedAt - b.openedAt);
     for (const stored of pending) {
-      if (await this.syncAttempt(owner, generation, stored.attempt.id) === 'stop') return;
+      const outcome = await this.syncAttempt(owner, generation, stored.attempt.id);
+      if (outcome === 'stop') return 'stop';
+      if (outcome === 'later') round = 'later';
     }
     await this.store.prune(owner);
+    return round;
   }
 
   private async syncAttempt(owner: MockOwner, generation: number, id: string): Promise<Outcome> {

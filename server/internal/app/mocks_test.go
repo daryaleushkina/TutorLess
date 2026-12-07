@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/daryaleushkina/greprepapp/server/internal/devseed"
 	"github.com/daryaleushkina/greprepapp/server/internal/mockform"
 	"github.com/daryaleushkina/greprepapp/server/internal/questionset"
@@ -570,5 +572,50 @@ func TestMockStartPartChecksTheClient(t *testing.T) {
 	wantError(t, r, http.StatusConflict, "unsupported_training")
 	if q1 := partOf(t, e.mockCall(t, token, "GET", "/api/mocks/attempts/"+id, nil).body, "quant1"); q1["status"] != "pending" || q1["deadline"] != nil {
 		t.Fatalf("quant1 after a refused start = %v", q1)
+	}
+}
+
+// Тема эссе — та, с которой попытку создали: исправление темы в форме начатую попытку не меняет.
+func TestMockAttemptKeepsItsEssayPrompt(t *testing.T) {
+	t.Parallel()
+	e, _, form := newMockEnv(t)
+	token, _ := e.devSignIn(t, "essay-prompt", "")
+	id := e.startMock(t, token, "essay")["id"].(string)
+	e.mockPart(t, token, id, "essay", "start", nil)
+	changed := form
+	changed.Layout.Essay.Claim = "Museums should be free for everyone."
+	if _, err := mockform.Apply(context.Background(), e.pool, changed, "approved"); err != nil {
+		t.Fatal(err)
+	}
+	got := partOf(t, e.mockCall(t, token, "GET", "/api/mocks/attempts/"+id, nil).body, "essay")["essay"].(map[string]any)
+	if got["claim"] != form.Layout.Essay.Claim {
+		t.Fatalf("started attempt shows claim %q", got["claim"])
+	}
+	e.mockCall(t, token, "POST", "/api/mocks/attempts/"+id+"/abandon", nil)
+	next := e.startMock(t, token, "essay")["id"].(string)
+	got = partOf(t, e.mockPart(t, token, next, "essay", "start", nil), "essay")["essay"].(map[string]any)
+	if got["claim"] != changed.Layout.Essay.Claim {
+		t.Fatalf("new attempt shows claim %q", got["claim"])
+	}
+}
+
+// Снятое задание закрывает форму для новых попыток; начатая доживает на своей копии.
+func TestMockFormWithRetiredQuestionIsClosed(t *testing.T) {
+	t.Parallel()
+	e, _, form := newMockEnv(t)
+	token, _ := e.devSignIn(t, "retired", "")
+	id := e.startMock(t, token, "verbal")["id"].(string)
+	if _, err := questionset.RetireByID(context.Background(), e.pool, []uuid.UUID{form.Layout.Quant.Hard[3]}); err != nil {
+		t.Fatal(err)
+	}
+	list := e.mockCall(t, token, "GET", "/api/mocks?exam=gre", nil)
+	if forms := list.body["forms"].([]any); len(forms) != 0 {
+		t.Fatalf("a form with a retired question is listed: %s", list.raw)
+	}
+	e.mockCall(t, token, "POST", "/api/mocks/attempts/"+id+"/abandon", nil)
+	wantError(t, e.mockCall(t, token, "POST", "/api/mocks/attempts", map[string]any{"formId": "dev-practice-1", "scope": "verbal"}), http.StatusNotFound, "not_found")
+	// Прежняя попытка читается и показывает итог.
+	if r := e.mockCall(t, token, "GET", "/api/mocks/attempts/"+id+"/result", nil); r.status != http.StatusOK {
+		t.Fatalf("old attempt result: %d %s", r.status, r.raw)
 	}
 }

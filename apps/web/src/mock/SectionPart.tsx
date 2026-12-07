@@ -46,6 +46,9 @@ export function SectionPart({ stored, part, now }: { stored: StoredMock; part: M
   })) as Record<number, MockGivenAnswer>;
   const [answers, setAnswers] = useState(() => ofPart(stored.answers));
   const [drafts, setDrafts] = useState<Record<number, string[]>>({});
+  // Время вопроса не меньше elapsedMs его ответа: копия с другого устройства приходит без своего elapsed, и отсчёт с
+  // нуля перезаписал бы Mark-ом 60 с одной секундой — честная попытка вышла бы небрежной.
+  const [floors, setFloors] = useState(() => { const given = ofPart(stored.answers); return floorsOf(given, Object.keys(given).map(Number)); });
   // Копия обновилась (сверка с сервером, другая вкладка): ответ другого устройства — сразу в выборе и в Review, иначе
   // следующее действие перезаписало бы его старым. Своя правка, которой в копии ещё нет, остаётся (adoptAnswers).
   // Подстройка во время отрисовки, а не в эффекте: экран ни разу не покажет старый ответ рядом с новой копией.
@@ -53,7 +56,11 @@ export function SectionPart({ stored, part, now }: { stored: StoredMock; part: M
   if (seen !== stored.answers) {
     const adopted = adoptAnswers(answers, ofPart(seen), ofPart(stored.answers));
     setSeen(stored.answers); setAnswers(adopted.answers);
-    if (adopted.replaced.length) setDrafts((current) => Object.fromEntries(Object.entries(current).filter(([at]) => !adopted.replaced.includes(Number(at)))));
+    if (adopted.replaced.length) {
+      setDrafts((current) => Object.fromEntries(Object.entries(current).filter(([at]) => !adopted.replaced.includes(Number(at)))));
+      // Ответ другого устройства несёт его время на вопросе; свой, легший в копию, его не меняет — время уже здесь.
+      setFloors((current) => ({ ...current, ...floorsOf(adopted.answers, adopted.replaced, current) }));
+    }
   }
   const [review, setReview] = useState(false);
   const [sheet, setSheet] = useState<'leave' | 'end'>();
@@ -81,7 +88,7 @@ export function SectionPart({ stored, part, now }: { stored: StoredMock; part: M
     draft.current = undefined;
     if (pending) void write(pending);
   };
-  const spent = (at: number) => Math.min(MAX_ELAPSED_MS, elapsed.current[at]! + (at === position ? Date.now() - shownAt.current : 0));
+  const spent = (at: number) => Math.min(MAX_ELAPSED_MS, Math.max(elapsed.current[at]!, floors[at] ?? 0) + (at === position ? Date.now() - shownAt.current : 0));
   const makeAnswer = (ids: string[], flagged: boolean): MockGivenAnswer => ({ position, ...(format?.encode(question, ids) ?? { optionIds: [] }), flagged,
     answeredAt: serverTime(Date.now(), stored.offsetMs), elapsedMs: spent(position) });
   const change = (ids: string[]) => {
@@ -200,6 +207,14 @@ export function SectionPart({ stored, part, now }: { stored: StoredMock; part: M
       </TrainingSheet>}
     </div>
   </FocusLayout>;
+}
+
+/** Нижние границы времени вопросов из elapsedMs ответов на позициях at; прежняя граница не уменьшается. */
+function floorsOf(answers: Record<number, MockGivenAnswer>, at: number[], current: Record<number, number> = {}): Record<number, number> {
+  return Object.fromEntries(at.flatMap((position) => {
+    const given = answers[position];
+    return given ? [[position, Math.max(current[position] ?? 0, given.elapsedMs)]] : [];
+  }));
 }
 
 function Flag() { return <SessionIcon><path d="M5 21V4h11l-2 4 2 4H5" /></SessionIcon>; }

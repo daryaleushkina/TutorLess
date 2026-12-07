@@ -318,6 +318,41 @@ describe('X4–X5 — секция', () => {
     expect(calls().indexOf(`POST /api/mocks/attempts/${ATTEMPT_ID}/parts/verbal1/answers`)).toBeGreaterThan(-1);
     expect(calls().indexOf(`POST /api/mocks/attempts/${ATTEMPT_ID}/parts/verbal1/answers`)).toBeLessThan(calls().indexOf(read));
   });
+  test('открыт без сети — сверка, когда сеть вернулась: часть закрылась по времени, пока сети не было', async () => {
+    const attempt = mockAttempt({ scope: 'verbal', parts: [activePart('verbal1'), pendingPart('verbal2')] });
+    const server = mockServer(mockAttempt({ scope: 'verbal', parts: [finishedPart('verbal1', { timedOut: true }), pendingPart('verbal2')] }));
+    const { screen, router, server: http } = await boot({ path: '/exam', stored: local(attempt), handlers: server.handlers });
+    onlineManager.setOnline(false);
+    await router.navigate({ href: `/exam/mock/${ATTEMPT_ID}` });
+    await expect.element(screen.getByRole('heading', { name: 'Question 1 of 12' })).toBeVisible();
+    const read = () => http.requests.some((r) => r.method === 'GET' && new URL(r.url).pathname === `/api/mocks/attempts/${ATTEMPT_ID}`);
+    expect(read()).toBe(false);
+    onlineManager.setOnline(true);
+    await expect.poll(read).toBe(true);
+    await expect.element(screen.getByRole('heading', { name: 'Time’s up: Verbal 1' })).toBeVisible();
+  });
+  test('продолжение на другом устройстве: время вопроса — от elapsedMs ответа сервера, а не с нуля', async () => {
+    // Иначе Mark через секунду перезаписал бы 60 с одной секундой — и честная попытка вышла бы небрежной.
+    const withAnswers = (given: Record<number, number>) => activePart('verbal1', { items: items('verbal1', 12, (position) =>
+      given[position] ? { answer: answer(position, { elapsedMs: given[position] }) } : {}) });
+    const deadline = withAnswers({}).deadline;
+    const attempt = mockAttempt({ scope: 'verbal', parts: [{ ...withAnswers({ 0: 60_000 }), deadline }, pendingPart('verbal2')] });
+    // Сверка приносит ещё ответ другого устройства на второй вопрос.
+    const server = mockServer(mockAttempt({ scope: 'verbal', parts: [{ ...withAnswers({ 0: 60_000, 1: 45_000 }), deadline }, pendingPart('verbal2')] }));
+    const { gate, served, handlers } = held(server.handlers);
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, stored: storedMock(attempt, Date.now()), handlers });
+    const stored = async (position: number) => (await mockRepository.get(ATTEMPT_ID))?.answers[`verbal1/${position}`];
+    await screen.getByRole('button', { name: 'Mark' }).click();
+    await expect.poll(async () => (await stored(0))?.flagged).toBe(true);
+    expect((await stored(0))!.elapsedMs).toBeGreaterThanOrEqual(60_000);
+    gate();
+    await expect.poll(async () => served() !== undefined && (await mockRepository.get(ATTEMPT_ID))?.attempt.serverNow === served()).toBe(true);
+    await screen.getByRole('button', { name: 'Next' }).click();
+    await expect.element(screen.getByRole('radio', { name: 'alpha' })).toHaveAttribute('aria-checked', 'true');
+    await screen.getByRole('button', { name: 'Mark' }).click();
+    await expect.poll(async () => (await stored(1))?.flagged).toBe(true);
+    expect((await stored(1))!.elapsedMs).toBeGreaterThanOrEqual(45_000);
+  });
   test('ответ во время сверки при открытии: снимок сервера без него не заменяет подтверждённый ответ старым', async () => {
     // Плохой порядок: сервер сделал снимок до ответа, а подтверждение ответа пришло раньше снимка. Вне замка очереди
     // копия брала снимок поверх подтверждённого ответа — и следующее действие перезаписало бы выбор старым.

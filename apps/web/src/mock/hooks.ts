@@ -1,6 +1,7 @@
-import { onlineManager, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useSession } from '../session/session';
+import { useOnline } from '../useOnline';
 import { MockOfflineError, mockRepository } from './repository';
 
 /** Ключи запросов пробника: копии на устройстве — ['mock', …], сервер — ['mocks', …] (список X1) и ['mock-result', …]. */
@@ -38,20 +39,23 @@ export function useStoredMock(id: string) {
 }
 
 /**
- * Один раз при открытии с сетью копия сверяется с сервером: часть могла закрыться по времени, попытку могли
- * продолжить на другом устройстве. Не в queryFn: его перезапускает каждая запись ответа.
+ * Копия сверяется с сервером при открытии с сетью и заново — когда сеть вернулась: часть могла закрыться по
+ * времени, попытку могли продолжить на другом устройстве. Не в queryFn: его перезапускает каждая запись ответа.
  */
 export function useMockRefresh(id: string): void {
   const storage = useMockStorage();
+  const online = useOnline();
   const done = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (storage !== 'ready' || done.current === id || !onlineManager.isOnline()) return;
+    // Без сети сверки нет, а после её возврата нужна новая: пока сети не было, сервер мог уйти вперёд.
+    if (!online) { done.current = undefined; return; }
+    if (storage !== 'ready' || done.current === id) return;
     done.current = id;
     // Сначала очередь, потом сверка, и обе под замком очереди (refresh): чтение после дедлайна закрывает часть на
     // сервере, а снимок не должен лечь поверх ответа, подтверждённого во время чтения.
     // Фон: отказы сервера уже обработаны в refresh (401 — вход, сбой — отчёт); без сети работает своя копия.
     void mockRepository.refresh(id).catch(() => {});
-  }, [storage, id]);
+  }, [storage, id, online]);
 }
 
 /** Незаконченная попытка на устройстве — «Продолжить» на вкладке «Экзамен», даже без сети. */

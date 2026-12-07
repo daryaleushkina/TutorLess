@@ -42,13 +42,13 @@ func (q *Queries) CreateMockAnswers(ctx context.Context, arg CreateMockAnswersPa
 }
 
 const createMockAttempt = `-- name: CreateMockAttempt :one
-INSERT INTO mock_attempts (user_id, form_id, scope, scale, percentile_edition, started_at)
-SELECT $1, f.id, $2, s.id, e.id, $3
+INSERT INTO mock_attempts (user_id, form_id, scope, scale, percentile_edition, essay_claim, essay_instructions, started_at)
+SELECT $1, f.id, $2, s.id, e.id, f.essay_claim, f.essay_instructions, $3
 FROM mock_forms f
 JOIN score_scales s ON s.exam_id = f.exam_id AND s.active
 JOIN score_percentile_editions e ON e.exam_id = f.exam_id AND e.active
 WHERE f.id = $4
-RETURNING id, user_id, form_id, scope, scale, percentile_edition, started_at, finished_at, abandoned, verbal_point, verbal_low, verbal_high, quant_point, quant_low, quant_high
+RETURNING id, user_id, form_id, scope, scale, percentile_edition, essay_claim, essay_instructions, started_at, finished_at, abandoned, verbal_point, verbal_low, verbal_high, quant_point, quant_low, quant_high
 `
 
 type CreateMockAttemptParams struct {
@@ -74,6 +74,8 @@ func (q *Queries) CreateMockAttempt(ctx context.Context, arg CreateMockAttemptPa
 		&i.Scope,
 		&i.Scale,
 		&i.PercentileEdition,
+		&i.EssayClaim,
+		&i.EssayInstructions,
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.Abandoned,
@@ -164,7 +166,9 @@ func (q *Queries) FinishMockPart(ctx context.Context, arg FinishMockPartParams) 
 }
 
 const getApprovedMockForm = `-- name: GetApprovedMockForm :one
-SELECT id, exam_id, title, position, status, essay_claim, essay_instructions, created_at, updated_at FROM mock_forms WHERE id = $1 AND status = 'approved'
+SELECT f.id, f.exam_id, f.title, f.position, f.status, f.essay_claim, f.essay_instructions, f.created_at, f.updated_at FROM mock_forms f
+WHERE f.id = $1 AND f.status = 'approved'
+  AND NOT EXISTS (SELECT 1 FROM mock_form_items i JOIN questions q ON q.id = i.question_id WHERE i.form_id = f.id AND q.status <> 'approved')
 `
 
 func (q *Queries) GetApprovedMockForm(ctx context.Context, id string) (MockForm, error) {
@@ -185,7 +189,7 @@ func (q *Queries) GetApprovedMockForm(ctx context.Context, id string) (MockForm,
 }
 
 const getMockAttempt = `-- name: GetMockAttempt :one
-SELECT a.id, a.user_id, a.form_id, a.scope, a.scale, a.percentile_edition, a.started_at, a.finished_at, a.abandoned, a.verbal_point, a.verbal_low, a.verbal_high, a.quant_point, a.quant_low, a.quant_high, f.title, f.exam_id, f.essay_claim, f.essay_instructions
+SELECT a.id, a.user_id, a.form_id, a.scope, a.scale, a.percentile_edition, a.essay_claim, a.essay_instructions, a.started_at, a.finished_at, a.abandoned, a.verbal_point, a.verbal_low, a.verbal_high, a.quant_point, a.quant_low, a.quant_high, f.title, f.exam_id
 FROM mock_attempts a JOIN mock_forms f ON f.id = a.form_id
 WHERE a.id = $1 AND a.user_id = $2
 `
@@ -202,6 +206,8 @@ type GetMockAttemptRow struct {
 	Scope             string
 	Scale             string
 	PercentileEdition string
+	EssayClaim        string
+	EssayInstructions string
 	StartedAt         time.Time
 	FinishedAt        *time.Time
 	Abandoned         bool
@@ -213,8 +219,6 @@ type GetMockAttemptRow struct {
 	QuantHigh         *int
 	Title             string
 	ExamID            string
-	EssayClaim        string
-	EssayInstructions string
 }
 
 // Своя попытка; чужая не находится, как и несуществующая.
@@ -228,6 +232,8 @@ func (q *Queries) GetMockAttempt(ctx context.Context, arg GetMockAttemptParams) 
 		&i.Scope,
 		&i.Scale,
 		&i.PercentileEdition,
+		&i.EssayClaim,
+		&i.EssayInstructions,
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.Abandoned,
@@ -239,8 +245,6 @@ func (q *Queries) GetMockAttempt(ctx context.Context, arg GetMockAttemptParams) 
 		&i.QuantHigh,
 		&i.Title,
 		&i.ExamID,
-		&i.EssayClaim,
-		&i.EssayInstructions,
 	)
 	return i, err
 }
@@ -525,7 +529,10 @@ func (q *Queries) ListMockFormItems(ctx context.Context, formID string) ([]ListM
 
 const listMockForms = `-- name: ListMockForms :many
 
-SELECT id, title FROM mock_forms WHERE exam_id = $1 AND status = 'approved' ORDER BY position, id
+SELECT f.id, f.title FROM mock_forms f
+WHERE f.exam_id = $1 AND f.status = 'approved'
+  AND NOT EXISTS (SELECT 1 FROM mock_form_items i JOIN questions q ON q.id = i.question_id WHERE i.form_id = f.id AND q.status <> 'approved')
+ORDER BY f.position, f.id
 `
 
 type ListMockFormsRow struct {
@@ -534,6 +541,8 @@ type ListMockFormsRow struct {
 }
 
 // Пробник GRE (макеты X1–X7): формы, попытки, части, ответы, эссе и таблицы балла (docs/SCORING.md).
+// Форма открыта для новых попыток, только если проверена она и все её задания: снятое задание (retire-questions)
+// закрывает форму до импорта с заменой, а начатые попытки доживают на своей копии раскладки.
 func (q *Queries) ListMockForms(ctx context.Context, examID string) ([]ListMockFormsRow, error) {
 	rows, err := q.db.Query(ctx, listMockForms, examID)
 	if err != nil {
@@ -656,7 +665,7 @@ func (q *Queries) ListScorePercentiles(ctx context.Context, edition string) ([]L
 }
 
 const lockMockAttempt = `-- name: LockMockAttempt :one
-SELECT a.id, a.user_id, a.form_id, a.scope, a.scale, a.percentile_edition, a.started_at, a.finished_at, a.abandoned, a.verbal_point, a.verbal_low, a.verbal_high, a.quant_point, a.quant_low, a.quant_high, f.title, f.exam_id, f.essay_claim, f.essay_instructions
+SELECT a.id, a.user_id, a.form_id, a.scope, a.scale, a.percentile_edition, a.essay_claim, a.essay_instructions, a.started_at, a.finished_at, a.abandoned, a.verbal_point, a.verbal_low, a.verbal_high, a.quant_point, a.quant_low, a.quant_high, f.title, f.exam_id
 FROM mock_attempts a JOIN mock_forms f ON f.id = a.form_id
 WHERE a.id = $1 AND a.user_id = $2
 FOR UPDATE OF a
@@ -674,6 +683,8 @@ type LockMockAttemptRow struct {
 	Scope             string
 	Scale             string
 	PercentileEdition string
+	EssayClaim        string
+	EssayInstructions string
 	StartedAt         time.Time
 	FinishedAt        *time.Time
 	Abandoned         bool
@@ -685,8 +696,6 @@ type LockMockAttemptRow struct {
 	QuantHigh         *int
 	Title             string
 	ExamID            string
-	EssayClaim        string
-	EssayInstructions string
 }
 
 // Та же под блокировкой: старт, ответы и закрытие частей одной попытки идут по очереди.
@@ -700,6 +709,8 @@ func (q *Queries) LockMockAttempt(ctx context.Context, arg LockMockAttemptParams
 		&i.Scope,
 		&i.Scale,
 		&i.PercentileEdition,
+		&i.EssayClaim,
+		&i.EssayInstructions,
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.Abandoned,
@@ -711,14 +722,12 @@ func (q *Queries) LockMockAttempt(ctx context.Context, arg LockMockAttemptParams
 		&i.QuantHigh,
 		&i.Title,
 		&i.ExamID,
-		&i.EssayClaim,
-		&i.EssayInstructions,
 	)
 	return i, err
 }
 
 const lockOpenMockAttempt = `-- name: LockOpenMockAttempt :one
-SELECT id, user_id, form_id, scope, scale, percentile_edition, started_at, finished_at, abandoned, verbal_point, verbal_low, verbal_high, quant_point, quant_low, quant_high FROM mock_attempts WHERE user_id = $1 AND finished_at IS NULL FOR UPDATE
+SELECT id, user_id, form_id, scope, scale, percentile_edition, essay_claim, essay_instructions, started_at, finished_at, abandoned, verbal_point, verbal_low, verbal_high, quant_point, quant_low, quant_high FROM mock_attempts WHERE user_id = $1 AND finished_at IS NULL FOR UPDATE
 `
 
 func (q *Queries) LockOpenMockAttempt(ctx context.Context, userID uuid.UUID) (MockAttempt, error) {
@@ -731,6 +740,8 @@ func (q *Queries) LockOpenMockAttempt(ctx context.Context, userID uuid.UUID) (Mo
 		&i.Scope,
 		&i.Scale,
 		&i.PercentileEdition,
+		&i.EssayClaim,
+		&i.EssayInstructions,
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.Abandoned,

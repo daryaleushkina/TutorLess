@@ -368,3 +368,13 @@ func TestRetireDevSeed(t *testing.T) {
 		t.Fatalf("retire next to a pack: %s", got)
 	}
 }
+
+// Выдуманная форма разработки (её ключи в публичном репозитории) в бой не импортируется.
+func TestImportMockFormRefusesTheDevForm(t *testing.T) {
+	t.Parallel()
+	cfg := config.Config{Env: config.EnvProduction, DatabaseURL: "://bad"}
+	err := importMockForm(context.Background(), slog.New(slog.DiscardHandler), cfg, []string{"--status", "approved", "--confirm-reviewed", "--file", "../../internal/devseed/mock-form.json"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "reuses dev seed ids") {
+		t.Fatalf("dev form import: %v", err)
+	}
+}

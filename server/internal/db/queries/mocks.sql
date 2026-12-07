@@ -1,10 +1,17 @@
 -- Пробник GRE (макеты X1–X7): формы, попытки, части, ответы, эссе и таблицы балла (docs/SCORING.md).
 
+-- Форма открыта для новых попыток, только если проверена она и все её задания: снятое задание (retire-questions)
+-- закрывает форму до импорта с заменой, а начатые попытки доживают на своей копии раскладки.
 -- name: ListMockForms :many
-SELECT id, title FROM mock_forms WHERE exam_id = $1 AND status = 'approved' ORDER BY position, id;
+SELECT f.id, f.title FROM mock_forms f
+WHERE f.exam_id = $1 AND f.status = 'approved'
+  AND NOT EXISTS (SELECT 1 FROM mock_form_items i JOIN questions q ON q.id = i.question_id WHERE i.form_id = f.id AND q.status <> 'approved')
+ORDER BY f.position, f.id;
 
 -- name: GetApprovedMockForm :one
-SELECT * FROM mock_forms WHERE id = $1 AND status = 'approved';
+SELECT f.* FROM mock_forms f
+WHERE f.id = $1 AND f.status = 'approved'
+  AND NOT EXISTS (SELECT 1 FROM mock_form_items i JOIN questions q ON q.id = i.question_id WHERE i.form_id = f.id AND q.status <> 'approved');
 
 -- Что нужно уметь показать клиенту, чтобы пройти меры охвата: типы, тексты, рисунки.
 -- name: MockFormNeeds :one
@@ -28,8 +35,8 @@ SELECT * FROM mock_attempts WHERE user_id = $1 AND finished_at IS NULL FOR UPDAT
 
 -- Новая попытка считается по действующим таблицам экзамена формы; попытка помнит их версии.
 -- name: CreateMockAttempt :one
-INSERT INTO mock_attempts (user_id, form_id, scope, scale, percentile_edition, started_at)
-SELECT sqlc.arg(user_id), f.id, sqlc.arg(scope), s.id, e.id, sqlc.arg(started_at)
+INSERT INTO mock_attempts (user_id, form_id, scope, scale, percentile_edition, essay_claim, essay_instructions, started_at)
+SELECT sqlc.arg(user_id), f.id, sqlc.arg(scope), s.id, e.id, f.essay_claim, f.essay_instructions, sqlc.arg(started_at)
 FROM mock_forms f
 JOIN score_scales s ON s.exam_id = f.exam_id AND s.active
 JOIN score_percentile_editions e ON e.exam_id = f.exam_id AND e.active
@@ -41,13 +48,13 @@ INSERT INTO mock_parts (attempt_id, part, position, stage, time_limit_seconds) V
 
 -- Своя попытка; чужая не находится, как и несуществующая.
 -- name: GetMockAttempt :one
-SELECT a.*, f.title, f.exam_id, f.essay_claim, f.essay_instructions
+SELECT a.*, f.title, f.exam_id
 FROM mock_attempts a JOIN mock_forms f ON f.id = a.form_id
 WHERE a.id = $1 AND a.user_id = $2;
 
 -- Та же под блокировкой: старт, ответы и закрытие частей одной попытки идут по очереди.
 -- name: LockMockAttempt :one
-SELECT a.*, f.title, f.exam_id, f.essay_claim, f.essay_instructions
+SELECT a.*, f.title, f.exam_id
 FROM mock_attempts a JOIN mock_forms f ON f.id = a.form_id
 WHERE a.id = $1 AND a.user_id = $2
 FOR UPDATE OF a;

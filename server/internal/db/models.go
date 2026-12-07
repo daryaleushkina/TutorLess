@@ -83,6 +83,8 @@ type MockAttempt struct {
 	Scope             string
 	Scale             string
 	PercentileEdition string
+	EssayClaim        string
+	EssayInstructions string
 	StartedAt         time.Time
 	FinishedAt        *time.Time
 	Abandoned         bool

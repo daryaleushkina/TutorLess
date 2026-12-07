@@ -11,7 +11,9 @@ const opened: { name: string; store: MockStore }[] = [];
 afterEach(async () => { for (const { store } of opened) await store.close(); for (const name of new Set(opened.map((s) => s.name))) await deleteDB(name); opened.length = 0; });
 const fail = (status: number, kind: 'server' | 'network' | 'contract' = 'server', code = 'fixture') => new ApiError(kind, { status, code, message: 'fixture' });
 
-function make(name = `mock-test-${crypto.randomUUID()}`, locks: LockManager | null = navigator.locks) {
+/** Таймер повтора очереди для тестов: что и с какой задержкой запланировано, что отменено. */
+type Later = (run: () => void, ms: number) => () => void;
+function make(name = `mock-test-${crypto.randomUUID()}`, locks: LockManager | null = navigator.locks, later?: Later) {
   const report = vi.fn();
   const store = new MockStore(name, report); opened.push({ name, store });
   const sections = mockAttempt({ parts: [activePart('verbal1'), pendingPart('verbal2')], scope: 'verbal' });
@@ -21,12 +23,12 @@ function make(name = `mock-test-${crypto.randomUUID()}`, locks: LockManager | nu
     finish: vi.fn(async (): Promise<MockAttempt> => mockAttempt({ parts: [finishedPart('verbal1'), pendingPart('verbal2')], scope: 'verbal' })),
     abandon: vi.fn(async () => mockAttempt({ parts: [finishedPart('verbal1'), pendingPart('verbal2')], scope: 'verbal', finishedAt: new Date().toISOString(), abandoned: true })),
   } satisfies MockApi;
-  const repo = new MockRepository(store, api, report, () => Date.now(), locks);
+  const repo = new MockRepository(store, api, report, () => Date.now(), locks, later);
   const auto = vi.spyOn(repo, 'requestSync').mockImplementation(() => {});
   return { repo, store, api, report, auto, name };
 }
-async function seeded(attempt = mockAttempt({ parts: [activePart('verbal1'), pendingPart('verbal2')], scope: 'verbal' })) {
-  const m = make();
+async function seeded(attempt = mockAttempt({ parts: [activePart('verbal1'), pendingPart('verbal2')], scope: 'verbal' }), later?: Later) {
+  const m = make(undefined, undefined, later);
   await m.repo.signedIn('a');
   const owner = (await m.store.currentOwner())!;
   await m.store.upsert(owner, attempt.id, () => storedMock(attempt, Date.now()));
@@ -311,6 +313,39 @@ describe('очередь', () => {
     await m.repo.sync();
     expect(m.api.answers).toHaveBeenLastCalledWith(ATTEMPT_ID, 'verbal1', [expect.objectContaining({ optionIds: ['C'] })]);
     expect((await m.repo.get(ATTEMPT_ID))!.unsent).toEqual([]);
+  });
+  test('сбой сервера — повтор с нарастающей задержкой до потолка; успех сбрасывает; без сети — ждём online', async () => {
+    // Иначе очередь висит до перезагрузки, а итог вечно «Отправляем ответы…».
+    const planned: number[] = [], cancelled: number[] = [];
+    let retry: (() => void) | undefined;
+    const m = await seeded(undefined, (run, ms) => { planned.push(ms); retry = run; return () => { cancelled.push(ms); }; });
+    await m.repo.answer(ATTEMPT_ID, 'verbal1', answer(0));
+    m.api.answers.mockRejectedValue(fail(503));
+    await m.repo.sync();
+    expect(planned).toEqual([2_000]);
+    const syncs = m.auto.mock.calls.length;
+    retry!();
+    expect(m.auto).toHaveBeenCalledTimes(syncs + 1);
+    for (let round = 0; round < 6; round++) await m.repo.sync();
+    expect(planned).toEqual([2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000]);
+    // Новый круг до срока отменяет прежний повтор.
+    expect(cancelled).toEqual([4_000, 8_000, 16_000, 32_000, 60_000]);
+    m.api.answers.mockResolvedValue(undefined);
+    await m.repo.sync();
+    expect((await m.repo.get(ATTEMPT_ID))!.unsent).toEqual([]);
+    expect(planned).toHaveLength(7);
+    expect(cancelled).toHaveLength(6);
+    // Без сети повтора по таймеру нет — круг запустит событие online; после успеха задержка снова с начала.
+    await m.repo.answer(ATTEMPT_ID, 'verbal1', answer(1));
+    m.api.answers.mockRejectedValueOnce(fail(0, 'network'));
+    await m.repo.sync();
+    expect(planned).toHaveLength(7);
+    m.api.answers.mockRejectedValueOnce(fail(502));
+    await m.repo.sync();
+    expect(planned.at(-1)).toBe(2_000);
+    // Выход отменяет запланированный повтор.
+    await m.repo.signOut();
+    expect(cancelled).toHaveLength(7);
   });
   test('без сети и при 401 круг прерывается; сбой сервера откладывает только эту попытку', async () => {
     const m = await seeded();

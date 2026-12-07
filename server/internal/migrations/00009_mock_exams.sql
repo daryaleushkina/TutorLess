@@ -100,6 +100,9 @@ CREATE TABLE mock_attempts (
   scope              text        NOT NULL CHECK (scope IN ('full', 'essay', 'verbal', 'quant')),
   scale              text        NOT NULL REFERENCES score_scales (id),
   percentile_edition text        NOT NULL REFERENCES score_percentile_editions (id),
+  -- Тема эссе на момент создания: исправление темы в форме не подменяет задание уже начатой попытки.
+  essay_claim        text        NOT NULL CHECK (char_length(essay_claim) BETWEEN 1 AND 2000),
+  essay_instructions text        NOT NULL CHECK (char_length(essay_instructions) BETWEEN 1 AND 2000),
   started_at         timestamptz NOT NULL,
   finished_at        timestamptz,
   -- Брошена: человек начал другую попытку или закрыл эту, не пройдя части. Балла за меру без обеих секций нет.
