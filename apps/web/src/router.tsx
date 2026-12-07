@@ -5,6 +5,10 @@
 //   /settings         настройки          (на компьютере — пункт панели, на телефоне — аватар в шапке)
 //   /training/new     конструктор        (ленивый маршрут)
 //   /training/$trainingId локальная сессия и итог
+//   /exam/start/$formId              старт пробника X2 (ленивый маршрут, вне вкладок, как тренировка)
+//   /exam/mock/$attemptId            попытка: эссе, вопрос, Review и пауза между частями (X3–X6)
+//   /exam/mock/$attemptId/result     итог пробника X7
+//   /exam/mock/$attemptId/review/$part/$position разбор ошибки пробника
 //   /signin           вход               (только сайт)
 //   /auth/callback    возврат от провайдера входа (только сайт)
 import type { QueryClient } from '@tanstack/react-query';
@@ -92,10 +96,26 @@ const reportRoute = createRoute({ getParentRoute: () => appRoute, path: 'trainin
   validateSearch: z.object({ returnTo: z.enum(['session', 'review']).catch('session').default('session'), language: z.enum(['ru', 'en']).optional().catch(undefined), filter: z.enum(['all', 'mistakes', 'flagged']).optional().catch(undefined), history: historyOrigin }),
 }).lazy(() => import('./training/routes.lazy').then((m) => m.reportRoute));
 
+// Пробник: X2–X7 и разбор — один ленивый кусок (mock/routes.lazy.tsx), вкладка «Экзамен» (X1) — в пакете разделов.
+// one — «Одна секция» без выбранной меры: X2 спросит, какую.
+const mockStartRoute = createRoute({ getParentRoute: () => appRoute, path: 'exam/start/$formId',
+  validateSearch: z.object({ scope: z.enum(['full', 'one', 'essay', 'verbal', 'quant']).catch('full').default('full') }),
+}).lazy(() => import('./mock/routes.lazy').then((m) => m.startRoute));
+const mockAttemptRoute = createRoute({ getParentRoute: () => appRoute, path: 'exam/mock/$attemptId' })
+  .lazy(() => import('./mock/routes.lazy').then((m) => m.attemptRoute));
+const mockResultRoute = createRoute({ getParentRoute: () => appRoute, path: 'exam/mock/$attemptId/result' })
+  .lazy(() => import('./mock/routes.lazy').then((m) => m.resultRoute));
+const mockQuestion = z.object({ attemptId: z.string(), part: schemas.MockPartName.nullable().catch(null), position: z.string().regex(/^(0|[1-9]\d?)$/).transform(Number).nullable().catch(null) });
+const mockReviewRoute = createRoute({ getParentRoute: () => appRoute, path: 'exam/mock/$attemptId/review/$part/$position',
+  params: { parse: (params: Record<string, string>) => mockQuestion.parse(params), stringify: (params: z.infer<typeof mockQuestion>) => ({ ...params, part: String(params.part), position: String(params.position) }) },
+  validateSearch: z.object({ language: z.enum(['ru', 'en']).optional().catch(undefined) }),
+}).lazy(() => import('./mock/routes.lazy').then((m) => m.reviewRoute));
+
 const routeTree = rootRoute.addChildren([
   signInRoute,
   callbackRoute,
-  appRoute.addChildren([tabsRoute.addChildren([homeRoute, wordsRoute, wordRoute, examRoute, progressRoute, historyRoute, historyItemRoute, settingsRoute]), builderRoute, trainingRoute, reviewRoute, reviewItemRoute, reportRoute]),
+  appRoute.addChildren([tabsRoute.addChildren([homeRoute, wordsRoute, wordRoute, examRoute, progressRoute, historyRoute, historyItemRoute, settingsRoute]), builderRoute, trainingRoute, reviewRoute, reviewItemRoute, reportRoute,
+    mockStartRoute, mockAttemptRoute, mockResultRoute, mockReviewRoute]),
 ]);
 
 /** history — для тестов (память вместо адресной строки); в приложении — адресная строка браузера. */

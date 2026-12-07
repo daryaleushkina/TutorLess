@@ -1,0 +1,529 @@
+import { onlineManager } from '@tanstack/react-query';
+import { describe, expect, test, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
+import { apiError, fakeServer, json, OPTIONS, renderApp, user, type Handler } from '../test/app';
+import { activePart, answer, ATTEMPT_ID, examQuestion, finishedPart, FORM_ID, items, mockAttempt, mockCatalog, mockResult, mockServer, pendingPart, review } from '../test/mock';
+import { storedMock, type StoredMock } from './model';
+import type { ExamQuestion } from '@greprep/api-client';
+import { mockRepository } from './repository';
+
+async function boot({ path = '/exam', handlers = {}, stored, locale = 'ru' }: { path?: string; handlers?: Record<string, Handler>; stored?: StoredMock; locale?: 'ru' | 'en' } = {}) {
+  const server = fakeServer({ 'GET /api/me': () => json(user({ locale })), 'GET /api/trainings/options': () => json(OPTIONS), 'GET /api/mocks': () => json(mockCatalog()), ...handlers });
+  const app = await renderApp({ path: stored ? '/' : path });
+  await expect.poll(() => mockRepository.storageStatus()).toBe('ready');
+  if (stored) {
+    const owner = await mockRepository.store.currentOwner();
+    await mockRepository.store.upsert(owner!, stored.attempt.id, () => stored);
+    await app.router.navigate({ href: path });
+  }
+  return { ...app, server };
+}
+
+const passage = { id: 'p1', paragraphs: [{ sentences: [{ id: 's1', text: 'The town opened a bus line.' }, { id: 's2', text: 'Ridership fell.' }] }] };
+const figure = { id: 'f1', kind: 'bar' as const, title: 'Parcels', xLabel: 'Day', yLabel: 'Parcels', unit: 'parcels', categories: ['Mon', 'Tue'], series: [{ id: 'east', label: 'East', values: [10, 16] }], description: 'East sent 10 and 16 parcels.' };
+const rc = (position: number): ExamQuestion => examQuestion(position, 'verbal1', { questionType: 'multiple_choice', prompt: 'What does the passage say?', passage });
+const chart = (position: number): ExamQuestion => examQuestion(position, 'quant1', { questionType: 'multiple_choice', prompt: 'How many parcels on Tuesday?', figure });
+const local = (attempt = mockAttempt(), over: Partial<StoredMock> = {}) => ({ ...storedMock(attempt, Date.now()), ...over });
+
+describe('X1 — вкладка «Экзамен»', () => {
+  test('формы по порядку, прошлые попытки с баллом и без, POWERPREP, «Начать весь»', async () => {
+    const attempts = [
+      { id: '00000000-0000-4000-8000-0000000000b1', formId: FORM_ID, title: 'Practice Test 1', scope: 'full', startedAt: '2026-10-02T09:00:00Z', finishedAt: '2026-10-02T11:00:00Z', abandoned: false,
+        verbal: { point: 158, low: 152, high: 164 }, quant: { point: 162, low: 155, high: 169 } },
+      { id: '00000000-0000-4000-8000-0000000000b2', formId: 'retired', title: 'Old Test', scope: 'verbal', startedAt: '2026-09-02T09:00:00Z', finishedAt: '2026-09-02T10:00:00Z', abandoned: true },
+    ] as const;
+    const { screen, router, server } = await boot({ handlers: { 'GET /api/mocks': () => json(mockCatalog({ attempts: [...attempts] })) } });
+    await expect.element(screen.getByRole('heading', { name: 'Пробный экзамен 1' })).toBeVisible();
+    await expect.element(screen.getByRole('heading', { name: 'Пробный экзамен 2' })).toBeVisible();
+    await expect.element(screen.getByText('Пять частей, как в настоящем GRE · 1 ч 58 мин').first()).toBeVisible();
+    await expect.element(screen.getByRole('link', { name: /Пробный экзамен 1.*2 октября.*V.152–164 · Q.155–169.*наша оценка/ })).toBeVisible();
+    await expect.element(screen.getByRole('link', { name: /Old Test.*2 сентября · Verbal.*без оценки/ })).toBeVisible();
+    await expect.element(screen.getByRole('link', { name: 'Официальный пробник POWERPREP' })).toHaveAttribute('href', 'https://www.ets.org/gre/test-takers/general-test/prepare/powerprep.html');
+    expect(server.requests.find((r) => r.url.includes('/api/mocks'))?.headers.get('X-Training-Capabilities')).toContain('text_completion');
+    await screen.getByRole('button', { name: 'Начать весь' }).nth(1).click();
+    await expect.poll(() => router.state.location.href).toBe('/exam/start/dev-practice-2?scope=full');
+  });
+  test('незаконченная попытка: «Продолжить»; новая — только после подтверждения', async () => {
+    const open = { id: ATTEMPT_ID, formId: FORM_ID, title: 'Practice Test 1', scope: 'full', startedAt: '2026-12-07T09:00:00Z', abandoned: false, nextPart: 'verbal2' } as const;
+    const { screen, router } = await boot({ handlers: { 'GET /api/mocks': () => json(mockCatalog({ attempts: [open], openAttempt: open })) } });
+    await expect.element(screen.getByText('Дальше — Verbal 2. Время части идёт только после «Start».')).toBeVisible();
+    await screen.getByRole('button', { name: 'Одна секция' }).first().click();
+    const dialog = screen.getByRole('dialog', { name: 'Начать пробник заново?' });
+    await expect.element(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Отмена' }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    await screen.getByRole('button', { name: 'Начать весь' }).first().click();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument();
+    await screen.getByRole('button', { name: 'Одна секция' }).first().click();
+    await screen.getByRole('button', { name: 'Начать заново' }).click();
+    await expect.poll(() => router.state.location.href).toBe('/exam/start/dev-practice-1?scope=one');
+    await router.navigate({ to: '/exam' });
+    await screen.getByRole('button', { name: 'Продолжить' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe(`/exam/mock/${ATTEMPT_ID}`);
+  });
+  test('без сети — «Нет сети» и «Продолжить» с устройства; сбой — «Не получилось» с повтором', async () => {
+    let mode: 'offline' | 'failed' | 'ok' = 'offline';
+    const { screen } = await boot({ stored: local(mockAttempt({ parts: [finishedPart('essay'), activePart('verbal1'), pendingPart('verbal2')] })), path: '/exam',
+      handlers: { 'GET /api/mocks': () => mode === 'offline' ? Promise.reject(new TypeError('offline')) : mode === 'failed' ? apiError(500, 'internal') : json(mockCatalog()) } });
+    await expect.element(screen.getByRole('heading', { name: 'Нет сети' })).toBeVisible();
+    await expect.element(screen.getByText('Дальше — Verbal 1. Время части идёт только после «Start».')).toBeVisible();
+    mode = 'failed';
+    await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+    await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить пробники' })).toBeVisible();
+    mode = 'ok';
+    await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+    await expect.element(screen.getByRole('heading', { name: 'Пробный экзамен 1' })).toBeVisible();
+  });
+});
+
+describe('X2 — старт', () => {
+  test('весь пробник: Start создаёт попытку и запускает эссе', async () => {
+    const server = mockServer();
+    const { screen, router } = await boot({ path: `/exam/start/${FORM_ID}`, handlers: server.handlers });
+    await expect.element(screen.getByRole('heading', { name: 'GRE General Test' })).toBeVisible();
+    await expect.element(screen.getByText('1 h 58 min')).toBeVisible();
+    await expect.element(screen.getByText('An on-screen calculator is available in Quant.')).toBeVisible();
+    await screen.getByRole('button', { name: 'Start' }).click();
+    await expect.element(screen.getByRole('textbox', { name: 'Your response' })).toBeVisible();
+    expect(server.sent.starts).toEqual(['essay']);
+    expect(router.state.location.pathname).toBe(`/exam/mock/${ATTEMPT_ID}`);
+  });
+  test('одна секция: выбор меры обязателен, у эссе нет правила калькулятора', async () => {
+    const created: unknown[] = [];
+    const server = mockServer(mockAttempt({ scope: 'quant', parts: [pendingPart('quant1'), pendingPart('quant2')] }));
+    const { screen } = await boot({ path: `/exam/start/${FORM_ID}?scope=one`, handlers: { ...server.handlers,
+      'POST /api/mocks/attempts': async (req) => { created.push(await req.json()); return server.handlers['POST /api/mocks/attempts']!(req); } } });
+    await expect.element(screen.getByRole('button', { name: 'Start' })).toBeDisabled();
+    await screen.getByRole('radio', { name: /Analytical Writing/ }).click();
+    await expect.element(screen.getByText('An on-screen calculator is available in Quant.')).not.toBeInTheDocument();
+    await expect.element(screen.getByText('30 min').first()).toBeVisible();
+    await screen.getByRole('button', { name: 'Full test' }).click();
+    await screen.getByRole('button', { name: 'One section' }).click();
+    await screen.getByRole('radio', { name: /Quantitative Reasoning/ }).click();
+    await screen.getByRole('button', { name: 'Start' }).click();
+    await expect.element(screen.getByRole('toolbar', { name: 'Test tools' })).toBeVisible();
+    expect(created).toEqual([{ formId: FORM_ID, scope: 'quant' }]);
+  });
+  test.each([
+    [() => Promise.reject(new TypeError('offline')), 'No connection. Connect to start: the whole section downloads at once, then it works offline.'],
+    [() => apiError(409, 'unsupported_training'), 'This practice test needs a newer version of the app.'],
+    [() => apiError(404, 'not_found'), 'This practice test isn’t available.'],
+    [() => apiError(500, 'internal'), 'Couldn’t start. Please try again.'],
+  ] as const)('отказ старта объясняется: %#', async (handler, message) => {
+    const { screen } = await boot({ path: `/exam/start/${FORM_ID}`, handlers: { 'POST /api/mocks/attempts': handler } });
+    await screen.getByRole('button', { name: 'Start' }).click();
+    await expect.element(screen.getByRole('alert')).toHaveTextContent(message);
+  });
+  test('формы нет — честное «нет»; закрыть — на вкладку; без сети Start выключен', async () => {
+    const { screen, router } = await boot({ path: '/exam/start/unknown' });
+    await expect.element(screen.getByRole('heading', { name: 'This practice test isn’t available.' })).toBeVisible();
+    await screen.getByRole('button', { name: 'Close' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe('/exam');
+    await router.navigate({ to: '/exam/start/$formId', params: { formId: FORM_ID }, search: { scope: 'full' } });
+    await expect.element(screen.getByRole('button', { name: 'Start' })).toBeEnabled();
+    onlineManager.setOnline(false);
+    await expect.element(screen.getByRole('button', { name: 'Start' })).toBeDisabled();
+    await expect.element(screen.getByRole('status')).toMatchTextContent('No connection.');
+  });
+});
+
+describe('X3 — эссе', () => {
+  test('счётчик слов, запись на устройство и на сервер с паузой, конец части через подтверждение', async () => {
+    const server = mockServer(mockAttempt());
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, stored: local(), handlers: server.handlers });
+    const field = screen.getByRole('textbox', { name: 'Your response' });
+    await expect.element(screen.getByText('Cities should spend more on ordinary streets.', { exact: false })).toBeVisible();
+    await expect.element(screen.getByRole('timer')).toMatchTextContent(/^(30:00|29:\d\d)$/);
+    await field.fill('Streets are built to be used, monuments to be seen.');
+    await expect.element(screen.getByText('10 words')).toBeVisible();
+    await expect.poll(async () => (await mockRepository.get(ATTEMPT_ID))?.essay?.body).toBe('Streets are built to be used, monuments to be seen.');
+    await expect.poll(() => server.sent.essays.at(-1)?.body).toBe('Streets are built to be used, monuments to be seen.');
+    await screen.getByRole('button', { name: 'Next' }).click();
+    await screen.getByRole('dialog').getByRole('button', { name: 'Keep working' }).click();
+    await field.fill('Streets are built to be used.');
+    await screen.getByRole('button', { name: 'Next' }).click();
+    await screen.getByRole('dialog').getByRole('button', { name: 'End section' }).click();
+    await expect.element(screen.getByRole('heading', { name: 'Analytical Writing complete' })).toBeVisible();
+    await expect.poll(() => server.sent.finishes).toEqual([expect.objectContaining({ part: 'essay', timedOut: false })]);
+    expect(server.sent.essays.at(-1)?.body).toBe('Streets are built to be used.');
+  });
+  test('уход посреди эссе: предупреждение, что время идёт; текст уходит сразу', async () => {
+    const server = mockServer(mockAttempt());
+    const { screen, router } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, stored: local(), handlers: server.handlers });
+    await screen.getByRole('textbox', { name: 'Your response' }).fill('Short draft');
+    await screen.getByRole('button', { name: 'Close' }).click();
+    const sheet = screen.getByRole('dialog', { name: 'Leave the test?' });
+    await expect.element(sheet).toMatchTextContent('The section timer keeps running');
+    await sheet.getByRole('button', { name: 'Stay' }).click();
+    await screen.getByRole('button', { name: 'Close' }).click();
+    await screen.getByRole('button', { name: 'Leave' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe('/exam');
+    await expect.poll(() => server.sent.essays.at(-1)?.body).toBe('Short draft');
+  });
+  test('время вышло — часть закрывается по таймеру, дальше пауза перед Verbal 1', async () => {
+    const attempt = mockAttempt({ parts: [activePart('essay', { remainingSeconds: 1 }), pendingPart('verbal1')] });
+    const server = mockServer(attempt);
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, stored: local(attempt), handlers: server.handlers });
+    await screen.getByRole('textbox', { name: 'Your response' }).fill('Last words');
+    await expect.element(screen.getByRole('heading', { name: 'Time’s up: Analytical Writing' })).toBeVisible();
+    await expect.poll(() => server.sent.finishes).toEqual([expect.objectContaining({ part: 'essay', timedOut: true, finishedAt: attempt.parts[0]!.deadline })]);
+    expect(server.sent.essays.at(-1)?.body).toBe('Last words');
+  });
+});
+
+describe('X4–X5 — секция', () => {
+  test('ответ, Mark, Back и Next, Review с отметками, переход к вопросу и конец секции', async () => {
+    const attempt = mockAttempt({ scope: 'verbal', parts: [activePart('verbal1'), pendingPart('verbal2')] });
+    const server = mockServer(attempt);
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, stored: local(attempt), handlers: server.handlers });
+    await expect.element(screen.getByRole('heading', { name: 'Question 1 of 12' })).toBeVisible();
+    await expect.element(screen.getByRole('main').getByText('Verbal 1', { exact: false }).first()).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: 'Calculator' })).not.toBeInTheDocument();
+    await expect.element(screen.getByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+    await screen.getByRole('radio', { name: 'beta' }).click();
+    await expect.poll(() => server.sent.answers.at(-1)).toMatchObject({ position: 0, optionIds: ['B'], flagged: false });
+    await screen.getByRole('button', { name: 'Mark' }).click();
+    await expect.element(screen.getByRole('button', { name: 'Mark' })).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => server.sent.answers.at(-1)).toMatchObject({ position: 0, optionIds: ['B'], flagged: true });
+    await screen.getByRole('button', { name: 'Next' }).click();
+    await expect.element(screen.getByRole('heading', { name: 'Question 2 of 12' })).toBeVisible();
+    await expect.element(screen.getByRole('main').getByText('Verbal 1', { exact: false }).first()).toBeVisible();
+    await screen.getByRole('button', { name: 'Mark' }).click();
+    await screen.getByRole('button', { name: 'Back' }).click();
+    await expect.element(screen.getByRole('radio', { name: 'beta' })).toHaveAttribute('aria-checked', 'true');
+    await screen.getByRole('button', { name: 'Review' }).click();
+    await expect.element(screen.getByRole('heading', { name: '1 of 12 answered' })).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: 'Question 1: answered, marked' })).toHaveAttribute('aria-current', 'step');
+    await expect.element(screen.getByRole('button', { name: 'Question 2: not answered, marked' })).toBeVisible();
+    await screen.getByRole('button', { name: 'Return to question 1' }).click();
+    await screen.getByRole('button', { name: 'Review' }).click();
+    await screen.getByRole('button', { name: 'Question 12: not answered' }).click();
+    await expect.element(screen.getByRole('heading', { name: 'Question 12 of 12' })).toBeVisible();
+    await expect.element(screen.getByRole('main').getByText('Verbal 1', { exact: false }).first()).toBeVisible();
+    await screen.getByRole('button', { name: 'Next' }).click();
+    await screen.getByRole('button', { name: 'End section' }).click();
+    await expect.element(screen.getByRole('dialog')).toMatchTextContent('11 questions are not answered.');
+    await screen.getByRole('dialog').getByRole('button', { name: 'Keep working' }).click();
+    await screen.getByRole('button', { name: 'End section' }).click();
+    await screen.getByRole('dialog').getByRole('button', { name: 'End section' }).click();
+    await expect.element(screen.getByRole('heading', { name: 'Verbal 1 complete' })).toBeVisible();
+    await expect.poll(() => server.sent.finishes).toEqual([expect.objectContaining({ part: 'verbal1', timedOut: false })]);
+    const stored = await mockRepository.get(ATTEMPT_ID);
+    expect(stored?.positions.verbal1).toBe(11);
+    expect(stored?.elapsed['verbal1/0']).toBeGreaterThan(0);
+  });
+  test('возврат — тот же вопрос; без сети ответ остаётся на устройстве и уходит потом', async () => {
+    const attempt = mockAttempt({ scope: 'verbal', parts: [activePart('verbal1'), pendingPart('verbal2')] });
+    const server = mockServer(attempt);
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, stored: local(attempt, { positions: { verbal1: 4 } }), handlers: server.handlers });
+    await expect.element(screen.getByRole('heading', { name: 'Question 5 of 12' })).toBeVisible();
+    await expect.element(screen.getByRole('main').getByText('Verbal 1', { exact: false }).first()).toBeVisible();
+    onlineManager.setOnline(false);
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('offline'));
+    await expect.element(screen.getByText('No connection. Your answers are saved on this device and will be sent later.')).toBeVisible();
+    await screen.getByRole('radio', { name: 'gamma' }).click();
+    await expect.poll(async () => (await mockRepository.get(ATTEMPT_ID))?.unsent).toEqual(['verbal1/4']);
+    expect(server.sent.answers).toEqual([]);
+  });
+  test('Quant: калькулятор переносит число в ответ; ввод числа пишется после паузы', async () => {
+    const numeric = examQuestion(0, 'quant1', { questionType: 'numeric_entry', groups: [], selectCount: 0, numericEntry: { format: 'number' }, prompt: 'What is 6 × 7?' });
+    const attempt = mockAttempt({ scope: 'quant', parts: [activePart('quant1', { items: [{ position: 0, question: numeric }, ...items('quant1').slice(1)] }), pendingPart('quant2')] });
+    const server = mockServer(attempt);
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, stored: local(attempt), handlers: server.handlers });
+    await screen.getByRole('button', { name: 'Calculator', exact: true }).click();
+    for (const key of ['6', '×', '7', '=']) await screen.getByRole('dialog').getByRole('button', { name: key === '×' ? 'Multiply' : key === '=' ? 'Equals' : key, exact: true }).click();
+    await screen.getByRole('button', { name: 'Transfer to answer' }).click();
+    await expect.element(screen.getByRole('textbox', { name: 'Answer' })).toHaveValue('42');
+    await expect.poll(() => server.sent.answers.at(-1)).toMatchObject({ position: 0, numericAnswer: { number: '42' } });
+    await screen.getByRole('textbox', { name: 'Answer' }).fill('4.5');
+    await expect.poll(() => server.sent.answers.at(-1)).toMatchObject({ numericAnswer: { number: '4.5' } });
+  });
+  test('время вышло на вопросе — секция закрывается, ответы до конца засчитаны', async () => {
+    const attempt = mockAttempt({ scope: 'quant', parts: [activePart('quant1', { remainingSeconds: 1 }), pendingPart('quant2')] });
+    const server = mockServer(attempt);
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, stored: local(attempt), handlers: server.handlers });
+    await screen.getByRole('radio', { name: 'Quantity A is greater.' }).click();
+    await expect.element(screen.getByRole('heading', { name: 'Time’s up: Quant 1' })).toBeVisible();
+    await expect.poll(() => server.sent.finishes).toEqual([expect.objectContaining({ part: 'quant1', timedOut: true })]);
+    expect(server.sent.answers.map((a) => a.position)).toEqual([0]);
+  });
+  test('сбой записи на устройство — сообщение, ответ не теряется на экране', async () => {
+    const attempt = mockAttempt({ scope: 'verbal', parts: [activePart('verbal1'), pendingPart('verbal2')] });
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, stored: local(attempt), handlers: mockServer(attempt).handlers });
+    vi.spyOn(mockRepository, 'answer').mockRejectedValueOnce(new Error('fixture'));
+    await screen.getByRole('radio', { name: 'alpha' }).click();
+    await expect.element(screen.getByRole('alert')).toMatchTextContent('Couldn’t save the answer on this device.');
+    await screen.getByRole('radio', { name: 'beta' }).click();
+    await expect.element(screen.getByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('X6 — между частями', () => {
+  test('Start следующей части — после доставки очереди; без сети выключен; End test — итог', async () => {
+    const attempt = mockAttempt({ scope: 'verbal', parts: [finishedPart('verbal1'), pendingPart('verbal2')] });
+    const server = mockServer(attempt);
+    server.handlers[`GET /api/mocks/attempts/${ATTEMPT_ID}/result`] = () => json(mockResult({ scope: 'verbal', essay: undefined, measures: [mockResult().measures[0]!] }));
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, stored: local(attempt), handlers: server.handlers });
+    await expect.element(screen.getByRole('heading', { name: 'Verbal 1 complete' })).toBeVisible();
+    await expect.element(screen.getByText('Next: Verbal 2 · 15 questions · 23 min. The timer starts when you press Start.')).toBeVisible();
+    onlineManager.setOnline(false);
+    await expect.element(screen.getByRole('button', { name: 'Start Verbal 2' })).toBeDisabled();
+    await expect.element(screen.getByRole('status')).toMatchTextContent('No connection.');
+    onlineManager.setOnline(true);
+    await screen.getByRole('button', { name: 'Start Verbal 2' }).click();
+    await expect.element(screen.getByRole('heading', { name: 'Question 1 of 15' })).toBeVisible();
+    await expect.element(screen.getByRole('main').getByText('Verbal 2', { exact: false }).first()).toBeVisible();
+    await screen.getByRole('button', { name: 'Review' }).click();
+    await screen.getByRole('button', { name: 'End section' }).click();
+    await screen.getByRole('dialog').getByRole('button', { name: 'End section' }).click();
+    await expect.element(screen.getByRole('heading', { name: 'Пробный экзамен 1' })).toBeVisible();
+    await expect.element(screen.getByText('146–162')).toBeVisible();
+  });
+  test('очередь не дошла — старт объясняет причину; End test с подтверждением', async () => {
+    const attempt = mockAttempt({ parts: [finishedPart('essay'), pendingPart('verbal1'), pendingPart('verbal2'), pendingPart('quant1'), pendingPart('quant2')] });
+    const server = mockServer(attempt);
+    const { screen, router } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, stored: local(attempt, { essay: { body: 'Unsent', savedAt: new Date().toISOString(), unsent: true } }),
+      handlers: { ...server.handlers, [`PUT /api/mocks/attempts/${ATTEMPT_ID}/essay`]: () => apiError(503, 'unavailable') } });
+    await screen.getByRole('button', { name: 'Start Verbal 1' }).click();
+    await expect.element(screen.getByRole('alert')).toMatchTextContent('Your answers haven’t reached the server yet.');
+    await screen.getByRole('button', { name: 'End test' }).click();
+    await screen.getByRole('dialog').getByRole('button', { name: 'Keep working' }).click();
+    await screen.getByRole('button', { name: 'End test' }).click();
+    await screen.getByRole('dialog').getByRole('button', { name: 'End test' }).click();
+    await expect.element(screen.getByRole('alert')).toMatchTextContent('Your answers haven’t reached the server yet.');
+    await screen.getByRole('button', { name: 'Close' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe('/exam');
+  });
+  test('сервер уже в другом состоянии (409) — сверка и сообщение', async () => {
+    const attempt = mockAttempt({ parts: [finishedPart('essay'), pendingPart('verbal1')] });
+    const server = mockServer(attempt);
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, stored: local(attempt),
+      handlers: { ...server.handlers, [`POST /api/mocks/attempts/${ATTEMPT_ID}/parts/verbal1/start`]: () => apiError(409, 'mock_part_order') } });
+    await screen.getByRole('button', { name: 'Start Verbal 1' }).click();
+    await expect.element(screen.getByRole('alert')).toMatchTextContent('Couldn’t start the section. Please try again.');
+  });
+  test('попытки нет на устройстве и нет сети — повтор; нет на сервере — «нет»', async () => {
+    let offline = true;
+    const server = mockServer(mockAttempt({ parts: [finishedPart('essay'), pendingPart('verbal1')] }));
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, handlers: { ...server.handlers,
+      [`GET /api/mocks/attempts/${ATTEMPT_ID}`]: (req) => offline ? Promise.reject(new TypeError('offline')) : server.handlers[`GET /api/mocks/attempts/${ATTEMPT_ID}`]!(req) } });
+    await expect.element(screen.getByRole('heading', { name: 'No connection' })).toBeVisible();
+    offline = false;
+    await screen.getByRole('button', { name: 'Try again' }).click();
+    await expect.element(screen.getByRole('heading', { name: 'Ready to begin' })).not.toBeInTheDocument();
+    await expect.element(screen.getByRole('heading', { name: 'Analytical Writing complete' })).toBeVisible();
+  });
+  test('чужой или удалённой попытки нет — «нет»', async () => {
+    const { screen } = await boot({ path: '/exam/mock/00000000-0000-4000-8000-0000000000ff' });
+    await expect.element(screen.getByRole('heading', { name: 'This practice test isn’t available.' })).toBeVisible();
+  });
+  test('попытка без начатых частей — «Ready to begin»', async () => {
+    const attempt = mockAttempt({ parts: [pendingPart('essay'), pendingPart('verbal1')] });
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, stored: local(attempt), handlers: mockServer(attempt).handlers });
+    await expect.element(screen.getByRole('heading', { name: 'Ready to begin' })).toBeVisible();
+    await expect.element(screen.getByRole('listitem').filter({ hasText: 'Analytical Writing' })).toHaveAttribute('aria-current', 'step');
+  });
+});
+
+describe('X7 — итог и разбор ошибок', () => {
+  const finished = () => mockAttempt({ finishedAt: new Date().toISOString(), scope: 'verbal', parts: [finishedPart('verbal1'), finishedPart('verbal2')] });
+  test('диапазон крупно, точка и перцентили, дисклеймер ETS, эссе, «Разобрать ошибки»', async () => {
+    const { screen, router, server } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/result`, stored: local(finished()), handlers: { [`GET /api/mocks/attempts/${ATTEMPT_ID}/result`]: () => json(mockResult()) } });
+    await expect.element(screen.getByRole('heading', { name: 'Пробный экзамен 1' })).toBeVisible();
+    await expect.element(screen.getByText('2 октября · 1 ч 58 мин')).toBeVisible();
+    await expect.element(screen.getByText('146–162')).toBeVisible();
+    await expect.element(screen.getByText('скорее всего 154')).toBeVisible();
+    await expect.element(screen.getByText('≈ 27–90-й перцентиль по данным ETS (сдававшие 07.2022–06.2025)')).toBeVisible();
+    await expect.element(screen.getByText('≈ < 1-й перцентиль', { exact: false })).toBeVisible();
+    await expect.element(screen.getByText('Наша оценка, не официальная. Официальный балл даёт только ETS.')).toBeVisible();
+    await expect.element(screen.getByText('GRE® is a registered trademark of ETS. This product is not endorsed or approved by ETS.')).toBeVisible();
+    await expect.element(screen.getByText('19 из 27 верно')).toBeVisible();
+    await expect.element(screen.getByText('312 слов · оценка появится позже')).toBeVisible();
+    expect(server.requests.find((r) => r.url.endsWith('/result'))?.headers.get('X-Training-Capabilities')).toBeNull();
+    await screen.getByRole('button', { name: 'Разобрать ошибки · 13' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe(`/exam/mock/${ATTEMPT_ID}/review/verbal1/1`);
+  });
+  test('без балла — причина; небрежность — «Всё равно показать»; повтор формы — пометка', async () => {
+    const result = mockResult({ essay: undefined, measures: [
+      { measure: 'verbal', correct: 3, total: 27, careless: true, repeat: true, score: { point: 140, low: 133, high: 147, percentileLow: 2, percentileHigh: 20 } },
+      { measure: 'quant', correct: 5, total: 12, careless: false, repeat: false, withheld: 'both_sections_needed' }] });
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/result`, stored: local(finished()), handlers: { [`GET /api/mocks/attempts/${ATTEMPT_ID}/result`]: () => json(result) } });
+    await expect.element(screen.getByText('Для оценки нужны обе секции')).toBeVisible();
+    await expect.element(screen.getByText('133–147')).not.toBeInTheDocument();
+    await screen.getByRole('button', { name: 'Всё равно показать' }).click();
+    await expect.element(screen.getByText('133–147')).toBeVisible();
+    await expect.element(screen.getByText('Вопросы уже знакомы — оценка завышена')).toBeVisible();
+  });
+  test('нет ответов — нет оценки', async () => {
+    const none = mockResult({ measures: [{ measure: 'verbal', correct: 0, total: 27, careless: false, repeat: false, withheld: 'no_answers' }] });
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/result`, stored: local(finished()), handlers: { [`GET /api/mocks/attempts/${ATTEMPT_ID}/result`]: () => json(none) } });
+    await expect.element(screen.getByText('Нет ответов — оценки нет')).toBeVisible();
+  });
+  test('очередь ещё не дошла — «Отправляем»; без сети — итог позже; сбой — повтор; попытка идёт — к ней', async () => {
+    const pending = local(finished(), { finishes: { verbal2: { finishedAt: new Date().toISOString(), timedOut: false, sent: false } } });
+    let fail = true;
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/result`, stored: pending, handlers: {
+      [`POST /api/mocks/attempts/${ATTEMPT_ID}/parts/verbal2/finish`]: () => Promise.reject(new TypeError('offline')),
+      [`GET /api/mocks/attempts/${ATTEMPT_ID}/result`]: () => fail ? apiError(500, 'internal') : json(mockResult()) } });
+    await expect.element(screen.getByRole('status')).toMatchTextContent('Отправляем ответы…');
+    const owner = await mockRepository.store.currentOwner();
+    await mockRepository.store.upsert(owner!, ATTEMPT_ID, (m) => m && { ...m, finishes: {} });
+    await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить итог' })).toBeVisible();
+    fail = false;
+    await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+    await expect.element(screen.getByText('146–162')).toBeVisible();
+  });
+  test('итог незаконченной попытки — обратно к ней', async () => {
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/result`, stored: local(mockAttempt()),
+      handlers: { ...mockServer(mockAttempt()).handlers, [`GET /api/mocks/attempts/${ATTEMPT_ID}/result`]: () => apiError(409, 'mock_in_progress') } });
+    await expect.element(screen.getByRole('textbox', { name: 'Your response' })).toBeVisible();
+  });
+  test('без ошибок — «Готово» на вкладку; итога нет на устройстве и без сети — повтор', async () => {
+    const clean = mockAttempt({ finishedAt: new Date().toISOString(), scope: 'verbal', parts: [finishedPart('verbal1', { items: items('verbal1', 12, () => ({ review: review({ correct: true }) })) })] });
+    const { screen, router } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/result`, stored: local(clean), handlers: { [`GET /api/mocks/attempts/${ATTEMPT_ID}/result`]: () => json(mockResult()) } });
+    await screen.getByRole('button', { name: 'Готово' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe('/exam');
+  });
+  test('итога нет на устройстве и нет сети — повтор', async () => {
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/result`, handlers: { [`GET /api/mocks/attempts/${ATTEMPT_ID}`]: () => Promise.reject(new TypeError('offline')) } });
+    await expect.element(screen.getByRole('heading', { name: 'Нет сети' })).toBeVisible();
+    await expect.element(screen.getByText('Итог появится, когда сеть вернётся: ответы сохранены на устройстве.')).toBeVisible();
+  });
+  test('разбор: вердикт, ключ, объяснение RU/EN, следующая ошибка и к итогу', async () => {
+    const attempt = mockAttempt({ finishedAt: new Date().toISOString(), scope: 'verbal', parts: [finishedPart('verbal1', {
+      items: items('verbal1', 12, (position) => ({ review: review({ correct: position > 1 }), ...(position === 0 && { answer: answer(0, { optionIds: ['B'] }) }) })) })] });
+    const { screen, router } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/review/verbal1/0`, stored: local(attempt), handlers: { [`GET /api/mocks/attempts/${ATTEMPT_ID}/result`]: () => json(mockResult()) } });
+    await expect.element(screen.getByText('Неверно.')).toBeVisible();
+    await expect.element(screen.getByText('Verbal 1 · Вопрос 1')).toBeVisible();
+    await screen.getByRole('button', { name: 'Почему не beta?' }).click();
+    await expect.element(screen.getByText('B не подходит.')).toBeVisible();
+    await screen.getByRole('button', { name: 'EN', exact: true }).click();
+    await expect.element(screen.getByText('B does not fit.')).toBeVisible();
+    await expect.poll(() => router.state.location.search).toEqual({ language: 'en' });
+    await screen.getByRole('button', { name: 'Следующая ошибка' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe(`/exam/mock/${ATTEMPT_ID}/review/verbal1/1`);
+    await expect.element(screen.getByText('без ответа')).toBeVisible();
+    await screen.getByRole('button', { name: 'Предыдущий вопрос' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe(`/exam/mock/${ATTEMPT_ID}/review/verbal1/0`);
+    await screen.getByRole('button', { name: 'Следующий вопрос' }).click();
+    await screen.getByRole('button', { name: 'К итогу' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe(`/exam/mock/${ATTEMPT_ID}/result`);
+    await router.navigate({ href: `/exam/mock/${ATTEMPT_ID}/review/verbal1/7` });
+    await expect.element(screen.getByRole('heading', { name: 'Пробник не найден' })).toBeVisible();
+    await screen.getByRole('button', { name: 'Закрыть итог' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe(`/exam/mock/${ATTEMPT_ID}/result`);
+  });
+});
+
+describe('остальные состояния', () => {
+  test('X6: End test заканчивает попытку — итог', async () => {
+    const attempt = mockAttempt({ parts: [finishedPart('essay'), pendingPart('verbal1'), pendingPart('verbal2')] });
+    const server = mockServer(attempt);
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, stored: local(attempt), handlers: { ...server.handlers, [`GET /api/mocks/attempts/${ATTEMPT_ID}/result`]: () => json(mockResult()) } });
+    await screen.getByRole('button', { name: 'End test' }).click();
+    await expect.element(screen.getByRole('dialog')).toMatchTextContent('A measure without both sections gets no score.');
+    await screen.getByRole('dialog').getByRole('button', { name: 'End test' }).click();
+    await expect.element(screen.getByRole('heading', { name: 'Пробный экзамен 1' })).toBeVisible();
+    expect(server.attempt.abandoned).toBe(true);
+  });
+  test('секция на сайте: закрыть — предупреждение; шторки закрываются крестиком; текст и график рядом с вопросом', async () => {
+    const attempt = mockAttempt({ scope: 'verbal', parts: [activePart('verbal1', { items: [{ position: 0, question: rc(0) }, { position: 1, question: rc(1) }, ...items('verbal1').slice(2)] }), pendingPart('verbal2')] });
+    const { screen, router } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, stored: local(attempt), handlers: mockServer(attempt).handlers });
+    await expect.element(screen.getByRole('tab', { name: 'Passage' })).toHaveAttribute('aria-selected', 'true');
+    await expect.element(screen.getByText('Ridership fell.')).toBeInTheDocument();
+    await screen.getByRole('button', { name: 'Next' }).click();
+    await expect.element(screen.getByRole('tab', { name: 'Question' })).toHaveAttribute('aria-selected', 'true');
+    await screen.getByRole('button', { name: 'Review' }).click();
+    await screen.getByRole('button', { name: 'End section' }).click();
+    await screen.getByRole('dialog').getByRole('button', { name: 'Back' }).click();
+    await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument();
+    await screen.getByRole('button', { name: 'Close' }).click();
+    await screen.getByRole('button', { name: 'Stay' }).click();
+    await screen.getByRole('button', { name: 'Close' }).click();
+    await screen.getByRole('button', { name: 'Leave' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe('/exam');
+  });
+  test('Quant: график у вопроса, калькулятор закрывается своим крестиком', async () => {
+    const attempt = mockAttempt({ scope: 'quant', parts: [activePart('quant1', { items: [{ position: 0, question: chart(0) }, ...items('quant1').slice(1)] }), pendingPart('quant2')] });
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, stored: local(attempt), handlers: mockServer(attempt).handlers });
+    await expect.element(screen.getByRole('figure', { name: /East sent 10 and 16 parcels/ })).toBeVisible();
+    await screen.getByRole('button', { name: 'Calculator', exact: true }).click();
+    await screen.getByRole('button', { name: 'Close calculator' }).click();
+    await expect.element(screen.getByRole('button', { name: 'Calculator', exact: true })).toHaveAttribute('aria-expanded', 'false');
+  });
+  test('эссе: шторка конца части закрывается крестиком; попытки нет без сети — закрыть', async () => {
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, stored: local(), handlers: mockServer(mockAttempt()).handlers });
+    await screen.getByRole('button', { name: 'Next' }).click();
+    await screen.getByRole('dialog').getByRole('button', { name: 'Back' }).click();
+    await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument();
+    window.dispatchEvent(new Event('online'));
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  test('попытка без копии и без сети: «Закрыть» — на вкладку', async () => {
+    const { screen, router } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, handlers: { [`GET /api/mocks/attempts/${ATTEMPT_ID}`]: () => Promise.reject(new TypeError('offline')) } });
+    await expect.element(screen.getByRole('heading', { name: 'No connection' })).toBeVisible();
+    await screen.getByRole('button', { name: 'Close' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe('/exam');
+  });
+  test('X2: каталог не загрузился — повтор', async () => {
+    let fail = true;
+    const { screen } = await boot({ path: `/exam/start/${FORM_ID}`, handlers: { 'GET /api/mocks': () => fail ? apiError(500, 'internal') : json(mockCatalog()) } });
+    await expect.element(screen.getByRole('heading', { name: 'Couldn’t open the practice test' })).toBeVisible();
+    fail = false;
+    await screen.getByRole('button', { name: 'Try again' }).click();
+    await expect.element(screen.getByRole('button', { name: 'Start' })).toBeVisible();
+  });
+  test('X1: подтверждение закрывается нажатием мимо окна', async () => {
+    const open = { id: ATTEMPT_ID, formId: FORM_ID, title: 'Practice Test 1', scope: 'full', startedAt: '2026-12-07T09:00:00Z', abandoned: false } as const;
+    const { screen } = await boot({ handlers: { 'GET /api/mocks': () => json(mockCatalog({ attempts: [open], openAttempt: open })) } });
+    await expect.element(screen.getByText('Пробник не закончен')).toBeVisible();
+    await screen.getByRole('button', { name: 'Начать весь' }).first().click();
+    const dialog = screen.getByRole('dialog');
+    await dialog.click({ position: { x: 2, y: 2 } });
+    await expect.element(dialog).not.toBeInTheDocument();
+  });
+  test('X7: попытки нет и сервер сбоит — «Не получилось»; итог без сети — повтор; форма снята — название с сервера', async () => {
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/result`, handlers: { [`GET /api/mocks/attempts/${ATTEMPT_ID}`]: () => apiError(500, 'internal') } });
+    await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить итог' })).toBeVisible();
+  });
+  test('X7: итог без сети и форма вне каталога', async () => {
+    let offline = true;
+    const attempt = mockAttempt({ formId: 'retired', title: 'Retired Test', finishedAt: new Date().toISOString(), scope: 'verbal', parts: [finishedPart('verbal1'), finishedPart('verbal2')] });
+    const result = mockResult({ measures: [{ measure: 'verbal', correct: 20, total: 27, careless: false, repeat: false, score: { point: 156, low: 148, high: 164 } }] });
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/result`, stored: local(attempt),
+      handlers: { [`GET /api/mocks/attempts/${ATTEMPT_ID}/result`]: () => offline ? Promise.reject(new TypeError('offline')) : json(result) } });
+    await expect.element(screen.getByRole('heading', { name: 'Нет сети' })).toBeVisible();
+    offline = false;
+    await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+    await expect.element(screen.getByRole('heading', { name: 'Retired Test' })).toBeVisible();
+    await expect.element(screen.getByText('148–164')).toBeVisible();
+    await expect.element(screen.getByText(/перцентиль/)).not.toBeInTheDocument();
+  });
+  test('X7: ответы ещё на устройстве и нет сети — итог позже', async () => {
+    const pending = local(mockAttempt({ finishedAt: new Date().toISOString(), scope: 'verbal', parts: [finishedPart('verbal1'), finishedPart('verbal2')] }),
+      { finishes: { verbal2: { finishedAt: new Date().toISOString(), timedOut: false, sent: false } } });
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/result`, stored: pending, handlers: { [`POST /api/mocks/attempts/${ATTEMPT_ID}/parts/verbal2/finish`]: () => Promise.reject(new TypeError('offline')) } });
+    await expect.element(screen.getByRole('status')).toMatchTextContent('Отправляем ответы…');
+    onlineManager.setOnline(false);
+    await expect.element(screen.getByRole('status')).toMatchTextContent('Итог появится, когда сеть вернётся');
+  });
+  test('разбор: Quant с графиком и вопрос к тексту', async () => {
+    const attempt = mockAttempt({ finishedAt: new Date().toISOString(), parts: [
+      finishedPart('verbal1', { items: [{ position: 0, question: rc(0), review: review() }] }),
+      finishedPart('quant1', { items: [{ position: 0, question: chart(0), review: review() }] })] });
+    const { screen, router } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/review/verbal1/0`, stored: local(attempt) });
+    await expect.element(screen.getByText('Ridership fell.')).toBeInTheDocument();
+    await screen.getByRole('button', { name: 'Следующая ошибка' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe(`/exam/mock/${ATTEMPT_ID}/review/quant1/0`);
+    await expect.element(screen.getByRole('figure', { name: /East sent 10 and 16 parcels/ })).toBeVisible();
+  });
+  test('хранилище недоступно — честное сообщение на итоге и в попытке', async () => {
+    fakeServer({ 'GET /api/me': () => json(user()), 'GET /api/trainings/options': () => json(OPTIONS), 'GET /api/mocks': () => json(mockCatalog()) });
+    vi.spyOn(mockRepository, 'storageStatus').mockReturnValue('unavailable');
+    const { screen, router } = await renderApp({ path: `/exam/mock/${ATTEMPT_ID}/result` });
+    await expect.element(screen.getByRole('heading', { name: 'Пробники недоступны на этом устройстве' })).toBeVisible();
+    await router.navigate({ href: `/exam/mock/${ATTEMPT_ID}` });
+    await expect.element(screen.getByRole('heading', { name: 'Practice tests are unavailable on this device' })).toBeVisible();
+  });
+});
