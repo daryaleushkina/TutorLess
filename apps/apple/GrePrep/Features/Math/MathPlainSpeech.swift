@@ -224,7 +224,7 @@ private let wordsEn: [String: String] = [
     "root": "root of degree", "rootOf": "of", "endRoot": "end root", "squared": "squared", "cubed": "cubed",
     "power": "to the power of", "endPower": "end power", "sub": "sub", "endSub": "end sub",
     "repeating": "repeating", "segment": "segment", "abs": "absolute value of", "endAbs": "end absolute value",
-    "and": "and", "wholeAnd": "point", "periodAfter": "with",
+    "and": "and", "wholeAnd": "point", "wholeOneAnd": "point", "periodAfter": "with",
 ]
 private let wordsRu: [String: String] = [
     "+": "плюс", "−": "минус", "×": "умножить на", "÷": "разделить на", "·": "умножить на", "±": "плюс-минус",
@@ -237,7 +237,7 @@ private let wordsRu: [String: String] = [
     "rootOf": "из", "endRoot": "конец корня", "squared": "в квадрате", "cubed": "в кубе", "power": "в степени",
     "endPower": "конец степени", "sub": "с индексом", "endSub": "конец индекса", "repeating": "в периоде",
     "segment": "отрезок", "abs": "модуль", "endAbs": "конец модуля", "and": "и", "wholeAnd": "целых и",
-    "periodAfter": "и",
+    "wholeOneAnd": "целая и", "periodAfter": "и",
 ]
 
 private func isSimple(_ node: MathNode) -> Bool {
@@ -261,9 +261,11 @@ private struct Speaker {
     // периоде». Без связки чтение экрана делало паузу на знаке («0, 3 в периоде»), будто это два числа (#58,
     // решение Даши 07.12.2026).
     private func periodPrefix(_ t: String) -> [Token] {
-        if t.hasSuffix("{,}") { return [Token(t: String(t.dropLast(3)), kind: .word), word("wholeAnd")] }
-        if t.hasSuffix(".") { return [Token(t: String(t.dropLast(1)), kind: .word), word("wholeAnd")] }
-        return [Token(t: numberText(t), kind: .word), word("periodAfter")]
+        let whole = t.hasSuffix("{,}") ? String(t.dropLast(3)) : t.hasSuffix(".") ? String(t.dropLast(1)) : nil
+        guard let whole else { return [Token(t: numberText(t), kind: .word), word("periodAfter")] }
+        // «1 целая», «21 целая», но «11 целых»: согласование с числом, как читают вслух.
+        let one = whole.hasSuffix("1") && !whole.hasSuffix("11")
+        return [Token(t: whole, kind: .word), word(one ? "wholeOneAnd" : "wholeAnd")]
     }
 
     func of(_ node: MathNode) -> [Token] {

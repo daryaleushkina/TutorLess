@@ -2934,6 +2934,102 @@
       }
     },
     {
+      "name": "decimal_comma_repeating_one",
+      "source": "1{,}\\overline{3}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "1{,}"
+          },
+          {
+            "k": "over",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "3"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "1,3̅",
+      "speech": {
+        "en": "1 point 3 repeating",
+        "ru": "1 целая и 3 в периоде"
+      }
+    },
+    {
+      "name": "decimal_comma_repeating_twenty_one",
+      "source": "21{,}\\overline{6}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "21{,}"
+          },
+          {
+            "k": "over",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "6"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "21,6̅",
+      "speech": {
+        "en": "21 point 6 repeating",
+        "ru": "21 целая и 6 в периоде"
+      }
+    },
+    {
+      "name": "decimal_comma_repeating_eleven",
+      "source": "11{,}\\overline{3}",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "11{,}"
+          },
+          {
+            "k": "over",
+            "c": [
+              {
+                "k": "row",
+                "c": [
+                  {
+                    "k": "num",
+                    "t": "3"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "plain": "11,3̅",
+      "speech": {
+        "en": "11 point 3 repeating",
+        "ru": "11 целых и 3 в периоде"
+      }
+    },
+    {
       "name": "repeating_decimal_in_equation",
       "source": "\\frac{1}{3} = 0{,}\\overline{3}",
       "tree": {

@@ -12,7 +12,10 @@
   max-height: calc(var(--app-height) - var(--app-inset-top) - var(--size-button)); overflow: auto; overscroll-behavior: contain; border: var(--size-hairline) solid var(--color-line); border-radius: var(--radius-l) var(--radius-l) 0 0; background: var(--color-surface); color: var(--color-text);
   box-shadow: 0 calc(-1 * var(--space-10)) var(--space-40) calc(-1 * var(--space-10)) rgb(from var(--color-on-accent) r g b / var(--opacity-disabled)); z-index: 6;
   transform: translateY(100%); transition: transform var(--motion-duration-reveal) var(--motion-easing-out), display var(--motion-duration-reveal) allow-discrete; }
-.dialog[open] { display: flex; flex-direction: column; gap: var(--space-10); transform: none; }
+/* Колонка и промежуток — у шторки и без open: при закрытии display ещё держится (allow-discrete), и без них
+   содержимое уезжающей шторки выстроилось бы в строку. */
+.dialog { flex-direction: column; gap: var(--space-10); }
+.dialog[open] { display: flex; transform: none; }
 @starting-style { .dialog[open] { transform: translateY(100%); } }
 .heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); flex: none; }
 .heading h2 { margin: 0; font: var(--font-action); font-weight: var(--font-weight-bold); }

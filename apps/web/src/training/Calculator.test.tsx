@@ -278,6 +278,9 @@ test('свёрнутая шторка уходит свёрнутой и отк�
   await dialog.getByRole('button', { name: 'Закрыть калькулятор' }).click();
   // Два кадра: эффекты закрытия успели бы развернуть клавиши.
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  // Шторка ещё уезжает и держит колонку: без open её содержимое выстроилось бы в строку.
+  expect(getComputedStyle(sheet).display).toBe('flex');
+  expect(getComputedStyle(sheet).flexDirection).toBe('column');
   expect(fold.hasAttribute('data-folded')).toBe(true);
   expect(fold.getAnimations()).toHaveLength(0);
   await expect.poll(() => getComputedStyle(sheet).display).toBe('none');

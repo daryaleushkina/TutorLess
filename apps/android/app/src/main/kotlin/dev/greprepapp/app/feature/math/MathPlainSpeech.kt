@@ -279,6 +279,7 @@ private val WORDS_EN =
         "endAbs" to "end absolute value",
         "and" to "and",
         "wholeAnd" to "point",
+        "wholeOneAnd" to "point",
         "periodAfter" to "with",
     )
 private val WORDS_RU =
@@ -334,6 +335,7 @@ private val WORDS_RU =
         "endAbs" to "конец модуля",
         "and" to "и",
         "wholeAnd" to "целых и",
+        "wholeOneAnd" to "целая и",
         "periodAfter" to "и",
     )
 
@@ -364,7 +366,8 @@ private class Speaker(
         return if (whole == null) {
             listOf(Token(numberText(t), Kind.Word), word("periodAfter"))
         } else {
-            listOf(Token(whole, Kind.Word), word("wholeAnd"))
+            // «1 целая», «21 целая», но «11 целых»: согласование с числом, как читают вслух.
+            listOf(Token(whole, Kind.Word), word(if (Regex("(^|[^1])1$").containsMatchIn(whole)) "wholeOneAnd" else "wholeAnd"))
         }
     }
 

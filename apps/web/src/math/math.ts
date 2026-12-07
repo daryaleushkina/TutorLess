@@ -356,7 +356,7 @@ const WORDS: Record<SpeechLanguage, Record<string, string>> = {
     sqrt: 'square root of', cbrt: 'cube root of', root: 'root of degree', rootOf: 'of', endRoot: 'end root',
     squared: 'squared', cubed: 'cubed', power: 'to the power of', endPower: 'end power', sub: 'sub', endSub: 'end sub',
     repeating: 'repeating', segment: 'segment', abs: 'absolute value of', endAbs: 'end absolute value', and: 'and',
-    wholeAnd: 'point', periodAfter: 'with',
+    wholeAnd: 'point', wholeOneAnd: 'point', periodAfter: 'with',
   },
   ru: {
     '+': 'плюс', '−': 'минус', '×': 'умножить на', '÷': 'разделить на', '·': 'умножить на', '±': 'плюс-минус', '=': 'равно',
@@ -367,7 +367,8 @@ const WORDS: Record<SpeechLanguage, Record<string, string>> = {
     denominator: 'знаменатель', endFraction: 'конец дроби', sqrt: 'корень из', cbrt: 'кубический корень из',
     root: 'корень степени', rootOf: 'из', endRoot: 'конец корня', squared: 'в квадрате', cubed: 'в кубе',
     power: 'в степени', endPower: 'конец степени', sub: 'с индексом', endSub: 'конец индекса', repeating: 'в периоде',
-    segment: 'отрезок', abs: 'модуль', endAbs: 'конец модуля', and: 'и', wholeAnd: 'целых и', periodAfter: 'и',
+    segment: 'отрезок', abs: 'модуль', endAbs: 'конец модуля', and: 'и', wholeAnd: 'целых и', wholeOneAnd: 'целая и',
+    periodAfter: 'и',
   },
 };
 
@@ -431,7 +432,9 @@ function isPeriod(node: MathNode): boolean {
 // Даши 07.12.2026).
 function periodPrefix(t: string, w: Record<string, string>): Token[] {
   const whole = t.endsWith('{,}') ? t.slice(0, -3) : t.endsWith('.') ? t.slice(0, -1) : undefined;
-  return whole === undefined ? [{ t: numberText(t), kind: 'word' }, { t: w.periodAfter!, kind: 'word' }] : [{ t: whole, kind: 'word' }, { t: w.wholeAnd!, kind: 'word' }];
+  if (whole === undefined) return [{ t: numberText(t), kind: 'word' }, { t: w.periodAfter!, kind: 'word' }];
+  // «1 целая», «21 целая», но «11 целых»: согласование с числом, как читают вслух.
+  return [{ t: whole, kind: 'word' }, { t: (/(^|[^1])1$/.test(whole) ? w.wholeOneAnd : w.wholeAnd)!, kind: 'word' }];
 }
 
 function speechBase(node: MathNode, w: Record<string, string>): Token[] {
