@@ -42,10 +42,13 @@ WHERE exam_id = sqlc.arg(exam_id) AND status = 'approved' AND jsonb_array_length
 ORDER BY random()
 LIMIT sqlc.arg(pool_size)::integer;
 
--- Новые слова занятия теперь «в изучении»; время первого показа не перезаписывается.
+-- Новые слова занятия теперь «в изучении»; время первого показа не перезаписывается. Строки берутся по порядку id —
+-- как в завершении занятия и отметках «Уже знаю»: иначе старт и конец двух занятий с общими словами могли бы
+-- заблокировать друг друга.
 -- name: IntroduceWords :exec
 INSERT INTO user_words (user_id, word_id, exam_id, introduced_at)
 SELECT sqlc.arg(user_id), w.id, w.exam_id, sqlc.arg(at)::timestamptz FROM words w WHERE w.id = ANY (sqlc.arg(word_ids)::uuid[])
+ORDER BY w.id
 ON CONFLICT (user_id, word_id) DO UPDATE SET introduced_at = coalesce(user_words.introduced_at, EXCLUDED.introduced_at);
 
 -- «Учить»: слово встаёт в очередь новых. Повтор не сдвигает время; оценённое слово не меняется; убранное «Уже

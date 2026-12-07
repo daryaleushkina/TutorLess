@@ -125,6 +125,7 @@ func (q *Queries) GetWordsToday(ctx context.Context, arg GetWordsTodayParams) (G
 const introduceWords = `-- name: IntroduceWords :exec
 INSERT INTO user_words (user_id, word_id, exam_id, introduced_at)
 SELECT $1, w.id, w.exam_id, $2::timestamptz FROM words w WHERE w.id = ANY ($3::uuid[])
+ORDER BY w.id
 ON CONFLICT (user_id, word_id) DO UPDATE SET introduced_at = coalesce(user_words.introduced_at, EXCLUDED.introduced_at)
 `
 
@@ -134,7 +135,9 @@ type IntroduceWordsParams struct {
 	WordIds []uuid.UUID
 }
 
-// Новые слова занятия теперь «в изучении»; время первого показа не перезаписывается.
+// Новые слова занятия теперь «в изучении»; время первого показа не перезаписывается. Строки берутся по порядку id —
+// как в завершении занятия и отметках «Уже знаю»: иначе старт и конец двух занятий с общими словами могли бы
+// заблокировать друг друга.
 func (q *Queries) IntroduceWords(ctx context.Context, arg IntroduceWordsParams) error {
 	_, err := q.db.Exec(ctx, introduceWords, arg.UserID, arg.At, arg.WordIds)
 	return err
