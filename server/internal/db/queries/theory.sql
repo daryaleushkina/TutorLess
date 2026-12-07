@@ -29,3 +29,19 @@ WHERE theory_articles.content IS DISTINCT FROM excluded.content
 SELECT a.content, t.title_ru, t.title_en, t.section
 FROM theory_articles a JOIN topics t ON t.id = a.topic_id
 WHERE a.topic_id = $1 AND a.status = 'approved';
+
+-- Задания с теми же id, что у мини-проверок файла: id проверки должен быть своим — по id клиенты держат ответ и
+-- жалобу, а задание с тем же id в тренировке выглядело бы той же проверкой.
+-- name: QuestionsWithIDs :many
+SELECT id FROM questions WHERE id = ANY (sqlc.arg(ids)::uuid[]) ORDER BY id;
+
+-- Мини-проверки с теми же id в статьях других тем (статьи тем из файла импорт перепишет и не считаются).
+-- name: TheoryChecksElsewhere :many
+SELECT a.topic_id, (b.block -> 'question' ->> 'id')::text AS check_id
+FROM theory_articles a
+CROSS JOIN LATERAL jsonb_array_elements(a.content -> 'sections') AS s (section)
+CROSS JOIN LATERAL jsonb_array_elements(s.section -> 'blocks') AS b (block)
+WHERE b.block ->> 'kind' = 'check'
+  AND a.topic_id <> ALL (sqlc.arg(topics)::text[])
+  AND b.block -> 'question' ->> 'id' = ANY (sqlc.arg(ids)::text[])
+ORDER BY a.topic_id, check_id;

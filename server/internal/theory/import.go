@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -27,7 +28,8 @@ type Result struct {
 //     содержимое обновляется.
 //   - Статус только повышается из draft в approved: approved и retired остаются.
 //
-// Тема каждой статьи должна быть в базе, мини-проверки — подходить к её экзамену и разделу; иначе отказ всего файла.
+// Тема каждой статьи должна быть в базе, мини-проверки — подходить к её экзамену и разделу, а их id — не совпадать с
+// заданиями и с проверками статей других тем (checkIDs); иначе отказ всего файла.
 func Apply(ctx context.Context, pool *pgxpool.Pool, f File, status string) (Result, error) {
 	if status != "draft" && status != "approved" {
 		return Result{}, errors.New("status must be draft or approved")
@@ -43,6 +45,9 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, f File, status string) (Resu
 			return fmt.Errorf("lock theory import: %w", err)
 		}
 		if err := checkTopics(ctx, q, f); err != nil {
+			return err
+		}
+		if err := checkIDs(ctx, q, f); err != nil {
 			return err
 		}
 		for _, a := range f.Articles {
@@ -86,6 +91,44 @@ func checkTopics(ctx context.Context, q *db.Queries, f File) error {
 				}
 			}
 		}
+	}
+	return nil
+}
+
+// checkIDs — id мини-проверки свой: не совпадает ни с заданием, ни с проверкой статьи другой темы в базе (обзор
+// 07.12.2026). По id клиент держит ответ на проверку, а жалоба на задание идёт по id задания: общий id смешал бы их.
+// Проверки статей из файла сравнены между собой в Validate, а их прежние версии в базе импорт перепишет.
+func checkIDs(ctx context.Context, q *db.Queries, f File) error {
+	owner := map[string]string{}
+	var ids []uuid.UUID
+	var texts, topics []string
+	for _, a := range f.Articles {
+		topics = append(topics, a.Topic)
+		for _, s := range a.Sections {
+			for _, b := range s.Blocks {
+				if b.Kind == KindCheck {
+					ids = append(ids, b.Question.ID)
+					texts = append(texts, b.Question.ID.String())
+					owner[b.Question.ID.String()] = a.Topic
+				}
+			}
+		}
+	}
+	questions, err := q.QuestionsWithIDs(ctx, ids)
+	if err != nil {
+		return fmt.Errorf("read questions with check ids: %w", err)
+	}
+	if len(questions) > 0 {
+		id := questions[0].String()
+		return fmt.Errorf("article %s: check %s has the id of a question: give the check its own id", owner[id], id)
+	}
+	elsewhere, err := q.TheoryChecksElsewhere(ctx, db.TheoryChecksElsewhereParams{Topics: topics, Ids: texts})
+	if err != nil {
+		return fmt.Errorf("read checks of other articles: %w", err)
+	}
+	if len(elsewhere) > 0 {
+		r := elsewhere[0]
+		return fmt.Errorf("article %s: check %s is already in the article of %s: give the check its own id", owner[r.CheckID], r.CheckID, r.TopicID)
 	}
 	return nil
 }

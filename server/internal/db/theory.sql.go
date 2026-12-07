@@ -7,6 +7,8 @@ package db
 
 import (
 	"context"
+
+	"github.com/google/uuid"
 )
 
 const getTheoryArticle = `-- name: GetTheoryArticle :one
@@ -71,6 +73,74 @@ SELECT pg_advisory_xact_lock(hashtext('theory_articles'))
 func (q *Queries) LockTheoryImport(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockTheoryImport)
 	return err
+}
+
+const questionsWithIDs = `-- name: QuestionsWithIDs :many
+SELECT id FROM questions WHERE id = ANY ($1::uuid[]) ORDER BY id
+`
+
+// Задания с теми же id, что у мини-проверок файла: id проверки должен быть своим — по id клиенты держат ответ и
+// жалобу, а задание с тем же id в тренировке выглядело бы той же проверкой.
+func (q *Queries) QuestionsWithIDs(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, questionsWithIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const theoryChecksElsewhere = `-- name: TheoryChecksElsewhere :many
+SELECT a.topic_id, (b.block -> 'question' ->> 'id')::text AS check_id
+FROM theory_articles a
+CROSS JOIN LATERAL jsonb_array_elements(a.content -> 'sections') AS s (section)
+CROSS JOIN LATERAL jsonb_array_elements(s.section -> 'blocks') AS b (block)
+WHERE b.block ->> 'kind' = 'check'
+  AND a.topic_id <> ALL ($1::text[])
+  AND b.block -> 'question' ->> 'id' = ANY ($2::text[])
+ORDER BY a.topic_id, check_id
+`
+
+type TheoryChecksElsewhereParams struct {
+	Topics []string
+	Ids    []string
+}
+
+type TheoryChecksElsewhereRow struct {
+	TopicID string
+	CheckID string
+}
+
+// Мини-проверки с теми же id в статьях других тем (статьи тем из файла импорт перепишет и не считаются).
+func (q *Queries) TheoryChecksElsewhere(ctx context.Context, arg TheoryChecksElsewhereParams) ([]TheoryChecksElsewhereRow, error) {
+	rows, err := q.db.Query(ctx, theoryChecksElsewhere, arg.Topics, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TheoryChecksElsewhereRow{}
+	for rows.Next() {
+		var i TheoryChecksElsewhereRow
+		if err := rows.Scan(&i.TopicID, &i.CheckID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const theoryImportState = `-- name: TheoryImportState :one
