@@ -35,8 +35,6 @@ class MathString(
     val placesPx: List<Float> = emptyList(),
 )
 
-private val BREAKABLE = setOf("+", "−", "×", "÷", "·", "±", "=", "≠", "<", ">", "≤", "≥", "≈", "≅", "∼", "∥", "⊥", ",")
-
 // Короткая формула («AB = 1») — одно место: переезжает на строку целиком. Длинная делится после знаков, как на вебе.
 private const val WHOLE_UP_TO = 16
 
@@ -58,39 +56,35 @@ private fun TextStyle.lineHeightPx(density: androidx.compose.ui.unit.Density): F
         }
     }
 
-/** Части верхней строки формулы для переноса: граница — после знака операции или запятой, но не после знака числа. */
-internal fun pieces(tree: MathNode): List<List<MathNode>> {
-    val items = (tree as? MathBox)?.takeIf { it.k == "row" }?.c ?: listOf(tree)
-    val out = mutableListOf<MutableList<MathNode>>(mutableListOf())
-    // Внутри скобок, растянутых на высоту дроби, переноса нет: группа рисуется одним боксом, как на вебе (#54).
-    var stretchedUntil = -1
-    items.forEachIndexed { index, item ->
-        out.last() += item
-        if (index > stretchedUntil) stretchedEnd(items, index)?.let { stretchedUntil = it }
-        val op = (item as? MathLeaf)?.takeIf { it.k == "op" }?.t
-        if (op != null && op in BREAKABLE && !isUnarySign(items, index) && index > 0 && index < items.size - 1 && index >= stretchedUntil) {
-            out += mutableListOf<MathNode>()
-        }
-    }
-    return out.filter { it.isNotEmpty() }
-}
+/**
+ * Части верхней строки формулы для переноса: граница — после знака операции или запятой, но не после знака числа. Группа
+ * в скобках, растянутых на высоту дроби, — одно место: длинная переносится внутри своих скобок (#62).
+ */
+internal fun pieces(tree: MathNode): List<List<MathNode>> = breakPieces((tree as? MathBox)?.takeIf { it.k == "row" }?.c ?: listOf(tree))
 
-/** Кусок формулы для одного места в тексте и его масштаб (меньше 1 — только если не помещается в колонку). */
+/**
+ * Кусок формулы для одного места в тексте и его масштаб (меньше 1 — только если не помещается в колонку). wrapped — в
+ * куске группа, перенесённая внутри растянутых скобок: в несколько строк.
+ */
 internal class Chunk(
     val items: List<MathNode>,
     val box: MathBoxLayout,
     val scale: Float,
+    val wrapped: Boolean = false,
 )
 
 /**
  * Раскладка по ширине колонки: части собираются обратно, пока помещаются, — короткая формула («AB = 1») остаётся
- * целой и переезжает на строку целиком, длинная переносится после знаков. Часть шире колонки (длинная дробь в
- * узкой ячейке QC при «Крупнее») уменьшается до её ширины: иначе её обрезал бы край карточки.
+ * целой и переезжает на строку целиком, длинная переносится после знаков. Часть шире колонки переносится внутри
+ * растянутых скобок, если они в ней есть (#62), а что не поместилось и так (длинная дробь в узкой ячейке QC при
+ * «Крупнее»), уменьшается до ширины колонки: иначе её обрезал бы край карточки. centered — формула по центру ячейки
+ * (величины QC): строки перенесённой группы тоже по центру.
  */
 internal fun planChunks(
     tree: MathNode,
     layouter: MathLayouter,
     maxWidthPx: Float,
+    centered: Boolean = false,
 ): List<Chunk> {
     val whole = (tree as? MathBox)?.takeIf { it.k == "row" }?.c ?: listOf(tree)
     val wholeBox = layouter.row(whole, 1f)
@@ -100,13 +94,13 @@ internal fun planChunks(
     for (piece in pieces(tree)) {
         val joined = current + piece
         if (current.isNotEmpty() && layouter.row(joined, 1f).width > maxWidthPx) {
-            out += fit(current, layouter, maxWidthPx)
+            out += fit(current, layouter, maxWidthPx, centered)
             current = piece.toMutableList()
         } else {
             current = joined.toMutableList()
         }
     }
-    if (current.isNotEmpty()) out += fit(current, layouter, maxWidthPx)
+    if (current.isNotEmpty()) out += fit(current, layouter, maxWidthPx, centered)
     return out
 }
 
@@ -114,11 +108,18 @@ private fun fit(
     items: List<MathNode>,
     layouter: MathLayouter,
     maxWidthPx: Float,
+    centered: Boolean,
 ): Chunk {
     val box = layouter.row(items, 1f)
     if (box.width <= maxWidthPx) return Chunk(items, box, 1f)
-    val scale = maxWidthPx / box.width
-    return Chunk(items, box.scaledBy(scale), scale)
+    // Как на вебе (.fenced переносит строки): группа в растянутых скобках переносится внутри них и сохраняет кегль (#62,
+    // решение Даши 07.12.2026). Уменьшается то, что шире колонки и после переноса, — уже перенесённое: оно уже, и
+    // кегль выходит крупнее.
+    val wrapped = layouter.wrapped(items, 1f, maxWidthPx, centered)
+    val laid = wrapped ?: box
+    if (laid.width <= maxWidthPx) return Chunk(items, laid, 1f, wrapped != null)
+    val scale = maxWidthPx / laid.width
+    return Chunk(items, laid.scaledBy(scale), scale, wrapped != null)
 }
 
 /** Текст без формул или с битой записью — как набран; в разборе — с выделением *…*. */
@@ -130,6 +131,7 @@ private fun plainOrMarked(
 /**
  * Текст с формулами \( … \) для Text: каждая формула — место нужного размера на базовой линии строки, TalkBack читает её
  * озвучку (alternateText). marks — разметка разборов: *слово* курсивом. Битая разметка показывается как есть.
+ * centered — текст по центру (величины QC): строки длинной группы в растянутых скобках тоже по центру (#62).
  */
 @Composable
 fun rememberMathString(
@@ -139,10 +141,11 @@ fun rememberMathString(
     english: Boolean,
     marks: Boolean = false,
     maxWidthPx: Float = Float.MAX_VALUE,
+    centered: Boolean = false,
 ): MathString {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    return remember(text, style, color, english, marks, density, maxWidthPx) {
+    return remember(text, style, color, english, marks, density, maxWidthPx, centered) {
         // Выделение *…* разбирается раньше формул: оно может обнимать формулу, как на вебе.
         val pieces = if (marks) markedPieces(text) else listOf(text to false)
         val segmented =
@@ -179,21 +182,33 @@ fun rememberMathString(
                                     MathLayouter(measurer, style.copy(fontSize = style.fontSize * MATH_SIZE), MathFamily, emPx, color, 1f)
                                 val tree = parseMath(segment.source)
                                 val speech = treeSpeech(tree, english)
-                                planChunks(tree, layouter, maxWidthPx).forEachIndexed { index, chunk ->
+                                planChunks(tree, layouter, maxWidthPx, centered).forEachIndexed { index, chunk ->
                                     val box = chunk.box
-                                    val needed = max(box.ascent - center, box.descent + center)
-                                    // Простая формула — буквы почти того же кегля, что текст: место не выше строки, и
-                                    // интервал абзаца не меняется. Дробь, корень, степень занимают свою высоту.
-                                    val half = if (chunk.items.all { it is MathLeaf }) min(needed, lineHeightPx / 2) else needed
-                                    tallest = max(tallest, 2 * half)
+                                    // Место — по середине строки текста; базовая линия формулы — на базовой линии текста,
+                                    // поэтому место симметрично и берёт большую из половин.
+                                    val (height, baseline) =
+                                        if (chunk.wrapped) {
+                                            // Группа в несколько строк (#62) — почти во всю колонку и стоит в строке текста
+                                            // одна: место ровно её высоты, середина группы — на середине строки. С базовой
+                                            // линией по первой строке место вышло бы выше группы на всю её глубину —
+                                            // пустая полоса над формулой; на вебе строка растёт только вниз.
+                                            box.ascent + box.descent to box.ascent
+                                        } else {
+                                            val needed = max(box.ascent - center, box.descent + center)
+                                            // Простая формула — буквы почти того же кегля, что текст: место не выше строки,
+                                            // и интервал абзаца не меняется. Дробь, корень, степень занимают свою высоту.
+                                            val half = if (chunk.items.all { it is MathLeaf }) min(needed, lineHeightPx / 2) else needed
+                                            2 * half to half + center
+                                        }
+                                    tallest = max(tallest, height)
                                     places += box.width
                                     val id = "math${content.size}"
                                     content[id] =
                                         with(density) {
                                             InlineTextContent(
-                                                Placeholder(box.width.toSp(), (2 * half).toSp(), PlaceholderVerticalAlign.TextCenter),
+                                                Placeholder(box.width.toSp(), height.toSp(), PlaceholderVerticalAlign.TextCenter),
                                             ) {
-                                                Canvas(Modifier.fillMaxSize()) { box.draw(this, 0f, half + center) }
+                                                Canvas(Modifier.fillMaxSize()) { box.draw(this, 0f, baseline) }
                                             }
                                         }
                                     // Озвучка всей формулы — на первом куске; остальные куски чтение экрана пропускает.
@@ -297,7 +312,9 @@ private fun MathAwareTextIn(
     maxWidthPx: Float,
     modifier: Modifier = Modifier,
 ) {
-    val math = rememberMathString(text, style, color, english, marks, maxWidthPx)
+    // Выравнивание — параметром Text или в стиле: Text берёт параметр, а без него — стиль.
+    val centered = (textAlign ?: style.textAlign) == androidx.compose.ui.text.style.TextAlign.Center
+    val math = rememberMathString(text, style, color, english, marks, maxWidthPx, centered)
     // Дробь или корень выше межстрочного интервала: при заданном интервале они налезли бы на соседние строки, поэтому
     // такой абзац переходит на естественный интервал, и строка с формулой растёт по её высоте. Вырастить одну строку
     // при заданном интервале Compose не умеет: LineHeightStyleSpan считает высоту раз на абзац, и Mode.Minimum тоже

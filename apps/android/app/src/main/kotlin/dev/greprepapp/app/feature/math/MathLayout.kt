@@ -28,6 +28,12 @@ import kotlin.math.max
  * только высоких частей (дробь, корень, черта, модуль, вложенная степень), от них считается показатель степени. Буквы,
  * цифры, знаки и скобки высоты не дают: поля строки шрифта над «x» и «)» подняли бы показатель выше, чем на вебе, где
  * подъём над ними один и тот же (#59).
+ *
+ * frameAscent и frameDescent — насколько бокс раздвигает строку, в которой стоит, сверх строки шрифта: это рамки (дробь,
+ * корень, модуль, черта, растянутые скобки) и то, что стоит от их верха. Показатель и индекс буквы строку не раздвигают —
+ * на вебе у .sup и .sub line-height 0, — а рамка внутри них раздвигает. От этой меры считаются черта корня (#61) и
+ * интервал между строками в растянутых скобках (#62). В tallAscent показатель буквы входит целиком — внешний показатель
+ * (x²)³ встаёт над внутренним, — а сюда нет: черта корня над x² — на высоте черты над x.
  */
 internal class MathBoxLayout(
     val width: Float,
@@ -35,10 +41,13 @@ internal class MathBoxLayout(
     val descent: Float,
     val tallAscent: Float,
     val tallDescent: Float,
+    val frameAscent: Float,
+    val frameDescent: Float,
     val draw: DrawScope.(x: Float, baseline: Float) -> Unit,
 )
 
 private val BINARY = setOf("+", "−", "×", "÷", "·", "±", "=", "≠", "<", ">", "≤", "≥", "≈", "≅", "∼", "∥", "⊥")
+private val BREAKABLE = BINARY + ","
 private val POSTFIX = setOf(")", "]", "}", "!", "%", "°", "′")
 private const val GREEK = "πθαβ"
 
@@ -84,7 +93,8 @@ private fun tall(node: MathNode): Boolean =
 
 /**
  * Где кончаются скобки, растянутые на высоту дроби (#54, как на вебе): индекс парной закрывающей, если внутри есть
- * дробь. Иначе null, и скобки остаются знаками шрифта. Перенос строки внутри таких скобок не ставится.
+ * дробь. Иначе null, и скобки остаются знаками шрифта. Такая группа — одно место в тексте: строка формулы внутри неё не
+ * делится, а длинная группа переносится внутри своих скобок (#62).
  */
 internal fun stretchedEnd(
     items: List<MathNode>,
@@ -108,15 +118,51 @@ internal fun stretchedEnd(
 }
 
 /**
+ * Части строки для переноса: граница — после знака операции или запятой, но не после знака числа и не внутри скобок,
+ * растянутых на высоту дроби. Так делятся и верхняя строка формулы в тексте (MathText), и строки внутри растянутых
+ * скобок (#62) — переносы в обоих местах одни, как <wbr> после .bin и .comma на вебе.
+ */
+internal fun breakPieces(items: List<MathNode>): List<List<MathNode>> {
+    val out = mutableListOf<MutableList<MathNode>>(mutableListOf())
+    var stretchedUntil = -1
+    items.forEachIndexed { index, item ->
+        out.last() += item
+        if (index > stretchedUntil) stretchedEnd(items, index)?.let { stretchedUntil = it }
+        val op = (item as? MathLeaf)?.takeIf { it.k == "op" }?.t
+        if (op != null && op in BREAKABLE && !isUnarySign(items, index) && index > 0 && index < items.size - 1 && index >= stretchedUntil) {
+            out += mutableListOf<MathNode>()
+        }
+    }
+    return out.filter { it.isNotEmpty() }
+}
+
+/**
  * Бокс, уменьшенный целиком преобразованием холста: ширина ровно в factor раз меньше. Повторная вёрстка в мелком
  * кегле её не гарантирует — ширины букв округляются, а линия дроби не тоньше пикселя.
  */
 internal fun MathBoxLayout.scaledBy(factor: Float): MathBoxLayout {
     val original = this
-    return MathBoxLayout(width * factor, ascent * factor, descent * factor, tallAscent * factor, tallDescent * factor) { x, baseline ->
+    return MathBoxLayout(
+        width * factor,
+        ascent * factor,
+        descent * factor,
+        tallAscent * factor,
+        tallDescent * factor,
+        frameAscent * factor,
+        frameDescent * factor,
+    ) { x, baseline ->
         withTransform({ scale(factor, factor, Offset(x, baseline)) }) { original.draw(this, x, baseline) }
     }
 }
+
+/** Рамка — дробь, корень, модуль, черта, скобки: высокая часть, и строку она раздвигает вся. */
+private fun frame(
+    width: Float,
+    ascent: Float,
+    descent: Float,
+    tallDescent: Float = descent,
+    draw: DrawScope.(x: Float, baseline: Float) -> Unit,
+) = MathBoxLayout(width, ascent, descent, ascent, tallDescent, ascent, descent, draw)
 
 // Доли кегля — те же, что в apps/web/src/math/Math.module.css; в скобках — класс или свойство стиля веба.
 private const val FRACTION_SCALE = 0.92f // .frac
@@ -150,6 +196,7 @@ private const val ABS_PAD = 0.16f // .abs
 private const val ABS_MARGIN = 0.08f // .abs
 private const val BRACKET = 0.34f // .bracket
 private const val FENCED_PAD = 0.05f // .fenced
+private const val FENCE_LINE = 1.15f // .fence: line-height строк внутри растянутых скобок
 
 // Растянутые скобки — те же контуры, что на вебе (viewBox 10 × 40, Formula.tsx): штрих толще в середине, концы тоньше.
 // Круглая — наружная и внутренняя кубические кривые, квадратная — многоугольник.
@@ -237,17 +284,30 @@ internal class MathLayouter(
                 maxLines = 1,
             )
         val ascent = measured.firstBaseline
-        // Лист — буквы одной строки: высоких частей у него нет.
-        return MathBoxLayout(measured.size.width.toFloat(), ascent, measured.size.height - ascent, 0f, 0f) { x, baseline ->
+        // Лист — буквы одной строки: высоких частей у него нет, и сверх строки шрифта строку он не раздвигает.
+        return MathBoxLayout(measured.size.width.toFloat(), ascent, measured.size.height - ascent, 0f, 0f, 0f, 0f) { x, baseline ->
             drawText(measured, topLeft = Offset(x, baseline - ascent))
         }
     }
+
+    // Строка шрифта в кегле scale — подъём и спуск, одни у любого листа: у прямого и курсивного Source Serif 4 они равны.
+    private val fontLines = HashMap<Float, MathBoxLayout>()
+
+    private fun fontLine(scale: Float) = fontLines.getOrPut(scale) { leaf("0", italic = false, scale = scale) }
 
     private fun padded(
         box: MathBoxLayout,
         left: Float,
         right: Float,
-    ) = MathBoxLayout(box.width + left + right, box.ascent, box.descent, box.tallAscent, box.tallDescent) { x, baseline ->
+    ) = MathBoxLayout(
+        box.width + left + right,
+        box.ascent,
+        box.descent,
+        box.tallAscent,
+        box.tallDescent,
+        box.frameAscent,
+        box.frameDescent,
+    ) { x, baseline ->
         box.draw(this, x + left, baseline)
     }
 
@@ -256,7 +316,10 @@ internal class MathLayouter(
         val descent = boxes.maxOfOrNull { it.descent } ?: 0f
         val tallAscent = boxes.maxOfOrNull { it.tallAscent } ?: 0f
         val tallDescent = boxes.maxOfOrNull { it.tallDescent } ?: 0f
-        return MathBoxLayout(boxes.sumOf { it.width.toDouble() }.toFloat(), ascent, descent, tallAscent, tallDescent) { x, baseline ->
+        val frameAscent = boxes.maxOfOrNull { it.frameAscent } ?: 0f
+        val frameDescent = boxes.maxOfOrNull { it.frameDescent } ?: 0f
+        val width = boxes.sumOf { it.width.toDouble() }.toFloat()
+        return MathBoxLayout(width, ascent, descent, tallAscent, tallDescent, frameAscent, frameDescent) { x, baseline ->
             var at = x
             for (box in boxes) {
                 box.draw(this, at, baseline)
@@ -305,34 +368,124 @@ internal class MathLayouter(
         items: List<MathNode>,
         scale: Float,
         place: MathPlace = MathPlace(),
-    ): MathBoxLayout {
+    ): MathBoxLayout = hstack(slots(items, scale, place).map { it.box })
+
+    /**
+     * Строка шире maxWidth, где есть скобки, растянутые на высоту дроби (#62, решение Даши 07.12.2026: как .fence и
+     * .fenced на вебе): группа переносится внутри своих скобок, пока строка не поместится, — сначала самая широкая.
+     * null — переносить нечего: растянутых скобок нет, или группу не разделить. centered — строки группы по центру, как
+     * формула в ячейке (величины QC); иначе от левого края.
+     */
+    fun wrapped(
+        items: List<MathNode>,
+        scale: Float,
+        maxWidth: Float,
+        centered: Boolean = false,
+        place: MathPlace = MathPlace(),
+    ): MathBoxLayout? {
+        val slots = slots(items, scale, place)
+        var total = slots.sumOf { it.box.width.toDouble() }.toFloat()
+        var wrapped = false
+        for (slot in slots.filter { it.wrap != null }.sortedByDescending { it.box.width }) {
+            if (total <= maxWidth) break
+            // Группе — что осталось от колонки при прежней ширине остальных членов. Не осталось ничего (рядом вторая длинная
+            // группа, ещё не перенесённая) — самые узкие строки: каждая часть на своей, и следующей группе места больше.
+            val room = max(0f, maxWidth - (total - slot.box.width))
+            val box = slot.wrap?.invoke(room, centered)
+            if (box != null) {
+                total += box.width - slot.box.width
+                slot.box = box
+                wrapped = true
+            }
+        }
+        return if (wrapped) hstack(slots.map { it.box }) else null
+    }
+
+    /**
+     * Член строки: бокс, а у группы в растянутых скобках — ещё её вёрстка с переносом в заданную ширину (#62), строки — по
+     * центру или от левого края.
+     */
+    private class Slot(
+        var box: MathBoxLayout,
+        val wrap: ((width: Float, centered: Boolean) -> MathBoxLayout?)? = null,
+    )
+
+    private fun slots(
+        items: List<MathNode>,
+        scale: Float,
+        place: MathPlace,
+    ): List<Slot> {
         // В показателе, индексе и показателе корня знаки теснее, как в печатном наборе.
         val binaryPad = em(scale) * if (place.script) BINARY_PAD_SCRIPT else BINARY_PAD
-        val boxes = mutableListOf<MathBoxLayout>()
+        val slots = mutableListOf<Slot>()
         var index = 0
         while (index < items.size) {
             val item = items[index]
             val end = stretchedEnd(items, index)
             if (end != null) {
-                // Скобки вокруг дроби — во всю её высоту; степень после «)» — над всей группой, как над дробью.
-                val open = (item as MathLeaf).t
-                val group = fence(open, CLOSING.getValue(open), row(items.subList(index + 1, end), scale, place), scale)
-                val last = items[end]
-                boxes += if (last is MathLeaf) group else scriptedOn(group, last as MathBox, scale, place)
+                slots += group((item as MathLeaf).t, items.subList(index + 1, end), items[end], scale, place)
                 index = end + 1
                 continue
             }
             val box = layout(item, scale, place)
             val op = (item as? MathLeaf)?.takeIf { it.k == "op" }?.t
-            boxes +=
-                when {
-                    op != null && op in BINARY && !isUnarySign(items, index) -> padded(box, binaryPad, binaryPad)
-                    op == "," -> padded(box, 0f, COMMA_PAD * em(scale))
-                    else -> box
-                }
+            slots +=
+                Slot(
+                    when {
+                        op != null && op in BINARY && !isUnarySign(items, index) -> padded(box, binaryPad, binaryPad)
+                        op == "," -> padded(box, 0f, COMMA_PAD * em(scale))
+                        else -> box
+                    },
+                )
             index++
         }
-        return hstack(boxes)
+        return slots
+    }
+
+    /** Скобки вокруг дроби — во всю высоту содержимого; степень после «)» — над всей группой, как над дробью. */
+    private fun group(
+        open: String,
+        inner: List<MathNode>,
+        last: MathNode,
+        scale: Float,
+        place: MathPlace,
+    ): Slot {
+        fun laid(
+            lines: List<MathBoxLayout>,
+            centered: Boolean = false,
+        ): MathBoxLayout {
+            val fence = fence(open, CLOSING.getValue(open), lines, scale, centered)
+            return if (last is MathLeaf) fence else scriptedOn(fence, last as MathBox, scale, place)
+        }
+        val body = row(inner, scale, place)
+        val whole = laid(listOf(body))
+        return Slot(whole) { width, centered ->
+            // Скобки, поля и показатель от переноса не меняются: строкам остаётся ширина группы без них.
+            val lines = lines(inner, scale, place, width - (whole.width - body.width))
+            if (lines.size > 1) laid(lines, centered) else null
+        }
+    }
+
+    /** Строки группы: части после тех же знаков, что и у формулы в тексте, собираются, пока помещаются в width. */
+    private fun lines(
+        items: List<MathNode>,
+        scale: Float,
+        place: MathPlace,
+        width: Float,
+    ): List<MathBoxLayout> {
+        val out = mutableListOf<MathBoxLayout>()
+        var current = emptyList<MathNode>()
+        for (piece in breakPieces(items)) {
+            val joined = current + piece
+            if (current.isNotEmpty() && row(joined, scale, place).width > width) {
+                out += row(current, scale, place)
+                current = piece
+            } else {
+                current = joined
+            }
+        }
+        if (current.isNotEmpty()) out += row(current, scale, place)
+        return out
     }
 
     private fun fraction(
@@ -354,7 +507,7 @@ internal class MathLayouter(
         val barWidth = max(num.width, den.width) + 2 * pad
         val ascent = axis + rule / 2 + gap + num.descent + num.ascent
         val descent = -axis + rule / 2 + gap + den.ascent + den.descent
-        return MathBoxLayout(barWidth + 2 * margin, ascent, descent, ascent, descent) { x, baseline ->
+        return frame(barWidth + 2 * margin, ascent, descent) { x, baseline ->
             val left = x + margin
             val bar = baseline - axis
             num.draw(this, left + (barWidth - num.width) / 2, bar - rule / 2 - gap - num.descent)
@@ -373,10 +526,17 @@ internal class MathLayouter(
         val padTop = RADICAND_PAD_TOP * em
         val padLeft = RADICAND_PAD_LEFT * em
         val padRight = RADICAND_PAD_RIGHT * em
-        val ascent = body.ascent + padTop + rule
+        // Черта — над строкой шрифта выражения и над его рамками, но не над показателями букв (#61, решение Даши 07.12.2026,
+        // вариант «А», как на вебе: у .sup line-height 0, и строки текста с корнем ровные). Мера — строка шрифта, а не
+        // ascent выражения: в нём показатель x² целиком, 0,42 + 0,7 · 1,04 ≈ 1,14 кегля против 1,04 у строки, и черта
+        // √(x²+y²) вставала выше, чем у √(x+y). Сама «2» ниже строки: верх цифры — 0,42 + 0,7 · 0,66 ≈ 0,88 кегля, — и
+        // остаётся под чертой с зазором около 0,27 кегля. Рамки в выражении и в его показателях (дробь, корень)
+        // поднимают черту, как на вебе.
+        val ascent = max(fontLine(scale).ascent, body.frameAscent) + padTop + rule
         val width = sign + padLeft + body.width + padRight
-        // Знак корня тянется на всю высоту бокса, вниз — до низа выражения.
-        return MathBoxLayout(width, ascent, body.descent, ascent, body.descent) { x, baseline ->
+        // Знак корня тянется на всю высоту бокса, вниз — до низа выражения. Верх бокса — черта: от неё встаёт внешняя
+        // степень √(x²)³, выше внутренней «2».
+        return frame(width, ascent, body.descent) { x, baseline ->
             val top = baseline - ascent
             val height = ascent + body.descent
             // Тот же знак, что на вебе (viewBox 10 × 20), растянутый на высоту выражения.
@@ -410,30 +570,68 @@ internal class MathLayouter(
         // Низ показателя — чуть выше середины знака, как в печатном наборе.
         val indexBaseline = radical.descent - INDEX_HEIGHT * (radical.ascent + radical.descent) - index.descent
         val ascent = max(radical.ascent, -indexBaseline + index.ascent)
-        return MathBoxLayout(shift + radical.width, ascent, radical.descent, ascent, radical.tallDescent) { x, baseline ->
+        return frame(shift + radical.width, ascent, radical.descent, radical.tallDescent) { x, baseline ->
             index.draw(this, x, baseline + indexBaseline)
             radical.draw(this, x + shift, baseline)
         }
     }
 
-    // Скобки на высоту содержимого (#54): бокс скобок — высокая часть, от его верха считается степень.
+    // Скобки на высоту содержимого (#54): бокс скобок — высокая часть, от его верха считается степень. Строк внутри может
+    // быть несколько (#62): скобки — на высоту всех.
     private fun fence(
         open: String,
         close: String,
-        body: MathBoxLayout,
+        lines: List<MathBoxLayout>,
         scale: Float,
+        centered: Boolean = false,
     ): MathBoxLayout {
         val em = em(scale)
         val bracket = BRACKET * em
         val pad = FENCED_PAD * em
+        val body = lines.singleOrNull() ?: stacked(lines, scale, centered)
         val width = 2 * bracket + 2 * pad + body.width
-        return MathBoxLayout(width, body.ascent, body.descent, body.ascent, body.descent) { x, baseline ->
+        return frame(width, body.ascent, body.descent) { x, baseline ->
             val top = baseline - body.ascent
             val height = body.ascent + body.descent
             for ((sign, left) in listOf(open to x, close to x + width - bracket)) {
                 drawPath(bracketPath(sign) { px, py -> Offset(left + px * bracket / 10f, top + py * height / 40f) }, color)
             }
             body.draw(this, x + bracket + pad, baseline)
+        }
+    }
+
+    /**
+     * Строки внутри растянутых скобок (#62), как .fenced на вебе: базовая линия — у первой строки, как у flex-элемента;
+     * строки — с интервалом line-height 1,15 у .fence. Буквы занимают строку шрифта с этим интервалом, а рамки (дроби)
+     * раздвигают свою строку на всю высоту, поэтому строки не налезают друг на друга. Показатель буквы строку не
+     * раздвигает, как на вебе (frameAscent): «2» встаёт на 0,88 кегля, а строка выше — до хвоста «y» на 0,25, и
+     * 0,88 + 0,25 меньше 1,15. Верх первой строки и низ последней — по их боксам, как у группы в одну строку.
+     *
+     * Строки выравниваются по ячейке, как text-align, который .fenced наследует на вебе (и align на Apple): в величинах QC
+     * (centered) — по центру самой широкой, иначе — от левого края.
+     */
+    private fun stacked(
+        lines: List<MathBoxLayout>,
+        scale: Float,
+        centered: Boolean,
+    ): MathBoxLayout {
+        val font = fontLine(scale)
+        // Поля строки поровну над буквами и под ними, как в CSS; у Source Serif 4 они отрицательные — строка шрифта 1,37.
+        val leading = (FENCE_LINE * em(scale) - font.ascent - font.descent) / 2
+        val strutAscent = font.ascent + leading
+        val strutDescent = font.descent + leading
+        val baselines = mutableListOf(0f)
+        for (index in 1 until lines.size) {
+            val above = lines[index - 1]
+            baselines += baselines.last() + max(strutDescent, above.frameDescent) + max(strutAscent, lines[index].frameAscent)
+        }
+        val ascent = lines.first().ascent
+        val descent = baselines.last() + lines.last().descent
+        val width = lines.maxOf { it.width }
+        return frame(width, ascent, descent) { x, baseline ->
+            lines.forEachIndexed { index, line ->
+                line.draw(this, x + if (centered) (width - line.width) / 2 else 0f, baseline + baselines[index])
+            }
         }
     }
 
@@ -498,7 +696,25 @@ internal class MathLayouter(
         // своими высокими частями: у (x₁)² показатель стоит как над буквой.
         val tallAscent = maxOf(base.tallAscent, up?.let { raise + it.ascent } ?: 0f, down?.let { it.ascent - lower } ?: 0f)
         val tallDescent = max(base.tallDescent, down?.let { lower + it.descent } ?: 0f)
-        return MathBoxLayout(base.width + gapX + scriptsWidth, ascent, descent, tallAscent, tallDescent) { x, baseline ->
+        // Строку (frameAscent) показатель и индекс буквы не раздвигают — на вебе у .sup и .sub line-height 0, — только
+        // рамки внутри них. Целиком её занимают показатель, поднятый от верха высокого основания (на вебе .tall > .sup с
+        // line-height 1; здесь и (x²)³ — иначе внешняя «3» прошла бы сквозь черту корня над ней), и пара показатель —
+        // индекс (.scripts — строчный блок).
+        val whole = (up != null && down != null) || raise > SUP_RAISE_MIN * em
+        val frameAscent =
+            maxOf(
+                base.frameAscent,
+                up?.let { raise + if (whole) it.ascent else it.frameAscent } ?: 0f,
+                down?.let { (if (whole) it.ascent else it.frameAscent) - lower } ?: 0f,
+            )
+        val frameDescent =
+            maxOf(
+                base.frameDescent,
+                down?.let { lower + if (whole) it.descent else it.frameDescent } ?: 0f,
+                up?.let { (if (whole) it.descent else it.frameDescent) - raise } ?: 0f,
+            )
+        val width = base.width + gapX + scriptsWidth
+        return MathBoxLayout(width, ascent, descent, tallAscent, tallDescent, frameAscent, frameDescent) { x, baseline ->
             base.draw(this, x, baseline)
             up?.draw(this, x + base.width + gapX, baseline - raise)
             down?.draw(this, x + base.width + gapX, baseline + lower)
@@ -512,7 +728,7 @@ internal class MathLayouter(
         val rule = rule(scale)
         val gap = OVERLINE_GAP * em(scale)
         val ascent = body.ascent + gap + rule
-        return MathBoxLayout(body.width, ascent, body.descent, ascent, body.tallDescent) { x, baseline ->
+        return frame(body.width, ascent, body.descent, body.tallDescent) { x, baseline ->
             drawRect(color, topLeft = Offset(x, baseline - ascent), size = Size(body.width, rule))
             body.draw(this, x, baseline)
         }
@@ -528,7 +744,7 @@ internal class MathLayouter(
         val margin = ABS_MARGIN * em
         val width = 2 * margin + 2 * rule + 2 * pad + body.width
         // Черты модуля — на всю высоту и глубину выражения.
-        return MathBoxLayout(width, body.ascent, body.descent, body.ascent, body.descent) { x, baseline ->
+        return frame(width, body.ascent, body.descent) { x, baseline ->
             val top = baseline - body.ascent
             val height = body.ascent + body.descent
             drawRect(color, topLeft = Offset(x + margin, top), size = Size(rule, height))
