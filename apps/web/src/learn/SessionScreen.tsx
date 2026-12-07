@@ -144,7 +144,7 @@ function Summary({ session }: { session: StoredWordSession }) {
     {title && <h2>{title}</h2>}
     <ul>{items.map((w) => <li key={w.wordId}><b lang="en">{w.lemma}</b><span lang="ru">{w.translation}</span></li>)}</ul>
   </section>;
-  return <FocusLayout training session footer={<SessionFooter>
+  return <FocusLayout scrollable training session footer={<SessionFooter>
     {more.note && <p role="status" className={styles.footerNote}>{more.note}</p>}
     <div className={training.summaryActions}><TrainingActions secondary={{ text: t.learn.more, disabled: more.disabled, busy: more.busy, onClick: () => void more.start() }}
       primary={{ text: t.learn.done, disabled: false, onClick: done }} /></div>

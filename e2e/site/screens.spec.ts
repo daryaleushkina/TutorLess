@@ -141,3 +141,7 @@ test('«Вся история» G7 и тренировка из истории G
   await openHistoryTraining(page);
   await checkScreen(page, 'progress-history-item', { mask: historyTrainingMasks(page) });
 });
+
+import { learnScreens, learnSummaryScreen } from '../learn';
+test('учить слова: W1, старт, карта и шаги занятия', async ({ site: page }) => learnScreens(page, (name) => checkScreen(page, name)));
+test('учить слова: итог W17', async ({ site: page }) => learnSummaryScreen(page, (name) => checkScreen(page, name)));

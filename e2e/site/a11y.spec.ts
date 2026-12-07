@@ -74,3 +74,11 @@ test('«Прогресс» с данными, вся история и трен�
   await openHistoryTraining(page);
   expect(await violations(page)).toEqual([]);
 });
+
+import { learnScreens, learnSummaryScreen } from '../learn';
+test('учить слова: W1, старт, карта и шаги без нарушений', async ({ site: page }) => {
+  // Тринадцать проверок axe подряд под нагрузкой всех проектов дольше обычной минуты теста.
+  test.slow();
+  await learnScreens(page, async () => { expect(await violations(page)).toEqual([]); });
+});
+test('учить слова: итог без нарушений', async ({ site: page }) => learnSummaryScreen(page, async () => { expect(await violations(page)).toEqual([]); }));

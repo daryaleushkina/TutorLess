@@ -15,7 +15,8 @@ export const wordCard = (over: Partial<WordCard> = {}): WordCard => schemas.Word
 export const WORDS: WordCard[] = [
   wordCard(),
   wordCard({ id: EPHEMERAL, lemma: 'ephemeral', isNew: false, ipa: '/ɪˈfem(ə)rəl/', senses: [{ definition: 'lasting a very short time', translation: 'мимолётный' }], synonyms: [], antonyms: [] }),
-  wordCard({ id: OBDURATE, lemma: 'obdurate', ipa: undefined, senses: [
+  // Без части речи и транскрипции: строки под словом нет.
+  wordCard({ id: OBDURATE, lemma: 'obdurate', partOfSpeech: undefined, ipa: undefined, senses: [
     { definition: 'refusing to change an opinion', translation: 'упрямый', example: 'The obdurate judge ignored us.', exampleTranslation: 'Упрямый судья нас не слушал.' },
     { definition: 'hard to the touch', translation: 'твёрдый', partOfSpeech: 'noun' },
   ], synonyms: ['stubborn'], antonyms: [] }),

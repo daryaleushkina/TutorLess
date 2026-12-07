@@ -37,7 +37,7 @@
 .definition { font: var(--font-sense-en); letter-spacing: var(--tracking-sense-en); color: var(--color-text-2); }
 .sentence { font: var(--font-q-text); letter-spacing: var(--tracking-q-text); overflow-wrap: anywhere; }
 .gap { display: inline-block; min-width: var(--space-72); border-bottom: calc(var(--size-hairline) * 2) solid currentColor; vertical-align: baseline; }
-.phrasePrompt { font: var(--font-sentence-assembly); letter-spacing: var(--tracking-sentence-assembly); overflow-wrap: anywhere; }
+.phrasePrompt { font: var(--font-q-text); letter-spacing: var(--tracking-q-text); overflow-wrap: anywhere; }
 .phrasePrompt b { color: var(--color-words-ink); font-weight: var(--font-weight-bold); }
 
 /* Карточка слова: знакомство W10 и после ответа W7. */

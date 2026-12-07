@@ -27,7 +27,7 @@ function StartFrame({ back, backLabel, footer, children }: { back: '/words' | '/
   const { shell } = useShell();
   const navigate = useNavigate();
   useBackButton(shell === 'telegram' ? () => void navigate({ to: back }) : null);
-  return <FocusLayout session footer={<SessionFooter>{footer}</SessionFooter>}>
+  return <FocusLayout scrollable session footer={<SessionFooter>{footer}</SessionFooter>}>
     <div className={styles.screen}>
       {shell === 'site' && <Link to={back} className={styles.back}><BackIcon />{backLabel}</Link>}
       {children}
@@ -47,7 +47,8 @@ export function LearnStartScreen() {
   const { today, fresh, familiar, total } = useComposition();
   const start = useStartWordSession(exam);
   const empty = today.isSuccess && total === 0;
-  const note = empty ? t.learn.noWords : start.note ?? (today.isError ? t.learn.todayFailed : undefined);
+  // Отказ счётчиков сказан в самом блоке состава; у кнопки — только то, что мешает начать.
+  const note = empty ? t.learn.noWords : start.note;
   const begin = () => { if (howSeen()) void start.start(); else void navigate({ to: '/learn/how' }); };
   return <StartFrame back="/words" backLabel={t.learn.back} footer={<>
     {note && <p role="status" className={styles.footerNote}>{note}</p>}

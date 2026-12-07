@@ -65,3 +65,11 @@ test('«Прогресс» с данными, вся история и трен�
   await openHistoryTraining(page);
   expect((await axe(page).analyze()).violations).toEqual([]);
 });
+
+import { learnScreens, learnSummaryScreen } from '../learn';
+test('учить слова: W1, старт, карта и шаги без нарушений', async ({ miniApp: page }) => {
+  // Тринадцать проверок axe подряд под нагрузкой всех проектов дольше обычной минуты теста.
+  test.slow();
+  await learnScreens(page, async () => { expect((await axe(page).analyze()).violations).toEqual([]); });
+});
+test('учить слова: итог без нарушений', async ({ miniApp: page }) => learnSummaryScreen(page, async () => { expect((await axe(page).analyze()).violations).toEqual([]); }));

@@ -32,14 +32,15 @@ export interface StepProps {
 }
 
 /** Экран шага: шапка с «N из M», предупреждения и своя панель действий; новый шаг — сверху, фокус на задании. */
-function StepFrame({ header, notices, footer, focus, children }: { header: ReactNode; notices: ReactNode; footer: ReactNode; focus: RefObject<HTMLElement | null>; children: ReactNode }) {
+function StepFrame({ step, header, notices, footer, focus, children }: { step: WordStep; header: ReactNode; notices: ReactNode; footer: ReactNode; focus: RefObject<HTMLElement | null>; children: ReactNode }) {
   const { shell } = useShell();
   useEffect(() => {
     document.querySelector('main')?.scrollTo({ top: 0 });
     focus.current?.focus({ preventScroll: true });
   }, [focus]);
-  return <FocusLayout training session footer={<SessionFooter>{footer}</SessionFooter>}>
-    <div className={`${training.session} ${training.screen}`} data-shell={shell} data-section="words">
+  return <FocusLayout scrollable training session footer={<SessionFooter>{footer}</SessionFooter>}>
+    {/* data-step — позиция шага: по ней сквозные тесты находят ключ шага в ответе сервера. */}
+    <div className={`${training.session} ${training.screen}`} data-shell={shell} data-section="words" data-step={step.position}>
       {header}
       {notices}
       <div className={styles.ask}>{children}</div>
@@ -52,21 +53,19 @@ function useNext(props: StepProps) {
   return { text: props.last ? t.learn.finish : t.learn.next, disabled: props.busy, onClick: props.onNext };
 }
 
-/** Вердикт ответа: «Не знаю» — спокойно, с ответом (решение Даши 07.12.2026: это ошибка, шаг вернётся). */
-function verdictKind(attempt: WordAnswerResult): VerdictKind {
-  return attempt.value === '' ? 'reveal' : attempt.verdict === 'correct' ? 'correct' : attempt.verdict === 'almost' ? 'almost' : 'wrong';
-}
-
-function useVerdictTitle() {
-  const { t } = useI18n();
-  return (kind: VerdictKind) => kind === 'correct' ? t.learn.right : kind === 'wrong' ? t.learn.wrong : kind === 'almost' ? t.learn.almost : t.learn.reveal;
+/**
+ * Вердикт ответа: «Не знаю» — спокойно, с ответом (решение Даши 07.12.2026: это ошибка, шаг вернётся). «Почти верно»
+ * бывает только у ввода с клавиатуры — его показывает своё сравнение по буквам (AlmostView).
+ */
+function verdictKind(attempt: WordAnswerResult): Exclude<VerdictKind, 'almost'> {
+  return attempt.value === '' ? 'reveal' : attempt.verdict === 'correct' ? 'correct' : 'wrong';
 }
 
 /**
  * Вердикт ввода (буквы, слово, фраза): «Верно.» (у перевода на русский — с принятыми вариантами), «Неверно. Правильно:
  * …», «Запомните: …» после «Не знаю». quiet — верный ответ не повторяется (фраза уже собрана на экране).
  */
-function AnswerVerdict({ kind, note, answer, label, quiet = false }: { kind: VerdictKind; note?: string; answer: ReactNode; label?: string; quiet?: boolean }) {
+function AnswerVerdict({ kind, note, answer, label, quiet = false }: { kind: Exclude<VerdictKind, 'almost'>; note?: string; answer: ReactNode; label?: string; quiet?: boolean }) {
   const { t } = useI18n();
   const title = kind === 'correct' ? t.learn.rightDot : kind === 'reveal' ? t.learn.revealColon : t.learn.wrongDot;
   const shown = kind === 'reveal' ? <> {answer}</> : kind === 'correct' && (quiet || !label) ? null : <> {label ?? t.learn.answer} {answer}</>;
@@ -81,7 +80,7 @@ function repeatNote(props: StepProps, text: string): string | undefined {
 export function IntroStep(props: StepProps) {
   const { t } = useI18n();
   const heading = useRef<HTMLHeadingElement>(null);
-  return <StepFrame header={props.header} notices={props.notices} focus={heading} footer={
+  return <StepFrame step={props.step} header={props.header} notices={props.notices} focus={heading} footer={
     <TrainingActions secondary={{ text: t.learn.known, disabled: props.busy, onClick: props.onKnown }}
       primary={{ text: props.last ? t.learn.finish : t.learn.next, disabled: props.busy, onClick: props.onSeen }} />}>
     <WordCardView word={props.word} level={1} headingRef={heading} badge={t.learn.newWord} />
@@ -92,6 +91,9 @@ function Task({ step, focus }: { step: WordStep; focus?: RefObject<HTMLHeadingEl
   const { t } = useI18n();
   return <h1 ref={focus} tabIndex={-1} className={styles.task}>{t.learn.tasks[step.kind as keyof typeof t.learn.tasks]}</h1>;
 }
+
+/** Перевод в кавычках и в списке «Принимаем»: точка в конце перевода — не часть ответа (нормальная форма её тоже срезает). */
+const plain = (variant: string) => variant.replace(/[.…]+$/u, '');
 
 /** Перевод и определение значения шага: подсказка для сборки из букв и для «написать по значению». */
 function senseOf(step: WordStep, word: WordCard) { return word.senses[step.sense ?? 0] ?? word.senses[0]!; }
@@ -105,22 +107,21 @@ function Gapped({ text }: { text: string }) {
 /** W3–W6 — выбрать перевод, определение, слово в пропуск или синоним из четырёх; после ответа — карточка слова (W7). */
 export function ChoiceStep(props: StepProps) {
   const { t } = useI18n();
-  const title = useVerdictTitle();
   const { step, word, attempt } = props;
   const [selected, setSelected] = useState<string>();
   const heading = useRef<HTMLHeadingElement>(null);
   const next = useNext(props);
   const translation = senseOf(step, word).translation;
   const kind = attempt && verdictKind(attempt);
-  return <StepFrame header={props.header} notices={props.notices} focus={heading} footer={attempt ? <TrainingActions primary={next} />
+  return <StepFrame step={props.step} header={props.header} notices={props.notices} focus={heading} footer={attempt ? <TrainingActions primary={next} />
     : <TrainingActions secondary={{ text: t.learn.dontKnow, disabled: props.busy, onClick: () => props.onAnswer('') }}
-      primary={{ text: t.learn.check, disabled: props.busy || selected === undefined, onClick: () => { if (selected !== undefined) props.onAnswer(selected); } }} />}>
+      primary={{ text: t.learn.check, disabled: props.busy || selected === undefined, onClick: () => props.onAnswer(selected!) }} />}>
     <div className={styles.prompt}>
       <Task step={step} focus={heading} />
-      {!attempt && (step.kind === 'fill_sentence' ? <Gapped text={step.gapSentence ?? ''} /> : <><p className={styles.promptWord} lang="en">{step.prompt}</p><WordMeta word={word} /></>)}
+      {!attempt && (step.kind === 'fill_sentence' ? <Gapped text={step.gapSentence!} /> : <><p className={styles.promptWord} lang="en">{step.prompt}</p><WordMeta word={word} /></>)}
     </div>
     {kind ? <>
-      <Verdict kind={kind} title={title(kind)} note={repeatNote(props, t.learn.repeat)}> — <span lang="en">{word.lemma}</span> {t.learn.means} «{translation}».</Verdict>
+      <Verdict kind={kind} title={kind === 'correct' ? t.learn.right : kind === 'wrong' ? t.learn.wrong : t.learn.reveal} note={repeatNote(props, t.learn.repeat)}> — <span lang="en">{word.lemma}</span> {t.learn.means} «{plain(translation)}».</Verdict>
       <WordCardView word={word} level={2} />
     </> : <div role="radiogroup" aria-label={t.learn.options} className={training.options} lang={step.kind === 'choose_translation' ? 'ru' : 'en'}>
       {step.options?.map((option) => <button key={option} type="button" role="radio" aria-checked={selected === option} className={training.option} disabled={props.busy} onClick={() => setSelected(option)}>
@@ -135,7 +136,8 @@ export function LettersStep(props: StepProps) {
   const { t } = useI18n();
   const { shell } = useShell();
   const { step, word, attempt } = props;
-  const letters = step.letters ?? [];
+  // Поля шага по виду гарантирует договор (WordStep): у сборки есть буквы и принятое слово, у фразы — плашки и порядок.
+  const letters = step.letters!;
   const [picked, setPicked] = useState<number[]>([]);
   const heading = useRef<HTMLHeadingElement>(null);
   const next = useNext(props);
@@ -158,7 +160,7 @@ export function LettersStep(props: StepProps) {
     return () => window.removeEventListener('keydown', key);
   }, [shell]);
   const kind = attempt && verdictKind(attempt);
-  return <StepFrame header={props.header} notices={props.notices} focus={heading} footer={attempt ? <TrainingActions primary={next} />
+  return <StepFrame step={props.step} header={props.header} notices={props.notices} focus={heading} footer={attempt ? <TrainingActions primary={next} />
     : <TrainingActions secondary={{ text: t.learn.dontKnow, disabled: props.busy, onClick: () => props.onAnswer('') }}
       primary={{ text: t.learn.check, disabled: props.busy || !complete, onClick: () => props.onAnswer(picked.map((i) => letters[i]).join('')) }} />}>
     <div className={styles.prompt}>
@@ -201,11 +203,11 @@ export function TypedStep(props: StepProps) {
   const input = useRef<HTMLInputElement>(null);
   const next = useNext(props);
   const russian = step.kind === 'translate_to_ru';
-  const accepted = step.accepted ?? [];
+  const accepted = step.accepted!;
   if (attempt?.verdict === 'almost') return <AlmostView {...props} attempt={attempt} />;
   const kind = attempt && verdictKind(attempt);
   const submit = () => { if (attempt) props.onNext(); else if (normalizeAnswer(value)) props.onAnswer(value, hints); };
-  return <StepFrame header={props.header} notices={props.notices} focus={input} footer={attempt ? <TrainingActions primary={next} />
+  return <StepFrame step={props.step} header={props.header} notices={props.notices} focus={input} footer={attempt ? <TrainingActions primary={next} />
     : <TrainingActions secondary={{ text: t.learn.dontKnow, disabled: props.busy, onClick: () => props.onAnswer('', hints) }}
       primary={{ text: t.learn.check, disabled: props.busy || !normalizeAnswer(value), onClick: submit }} />}>
     <form className={styles.answerBlock} onSubmit={(event) => { event.preventDefault(); if (!props.busy) submit(); }}>
@@ -221,12 +223,12 @@ export function TypedStep(props: StepProps) {
         <span className={styles.lang} aria-hidden="true">{russian ? 'RU' : 'EN'}</span>
       </label>
       {step.kind === 'write_meaning' && !attempt && <>
-        <button type="button" className={styles.hint} disabled={props.busy || normalizeAnswer(value) === normalizeAnswer(accepted[0] ?? '')}
-          onClick={() => { setValue(hinted(accepted[0] ?? '', value)); setHints(true); input.current?.focus(); }}><HintIcon />{t.learn.hint}</button>
+        <button type="button" className={styles.hint} disabled={props.busy || normalizeAnswer(value) === normalizeAnswer(accepted[0]!)}
+          onClick={() => { setValue(hinted(accepted[0]!, value)); setHints(true); input.current?.focus(); }}><HintIcon />{t.learn.hint}</button>
         <p className={styles.note}>{t.learn.hintNote}</p>
       </>}
     </form>
-    {kind && (russian ? <AnswerVerdict kind={kind} note={repeatNote(props, t.learn.repeat)} label={t.learn.accepted} answer={<span lang="ru">{accepted.join(', ')}</span>} />
+    {kind && (russian ? <AnswerVerdict kind={kind} note={repeatNote(props, t.learn.repeat)} label={t.learn.accepted} answer={<span lang="ru">{accepted.map(plain).join(', ')}</span>} />
       : <AnswerVerdict kind={kind} note={repeatNote(props, t.learn.repeat)} answer={<span lang="en">{accepted[0]}</span>} />)}
   </StepFrame>;
 }
@@ -239,7 +241,8 @@ function AlmostView(props: StepProps & { attempt: WordAnswerResult }) {
   const [mismatch, setMismatch] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const russian = step.kind === 'translate_to_ru';
-  const target = almostTarget(step.accepted ?? [], attempt.value) ?? step.accepted?.[0] ?? '';
+  // Вердикт «почти» с другого устройства считан теми же правилами, так что цель есть; запасной вариант — первое принятое.
+  const target = almostTarget(step.accepted!, attempt.value) ?? step.accepted![0]!;
   const marks = letterDiff(attempt.value, target);
   const extra = marks.filter((m) => m.kind === 'extra').map((m) => m.letter).join(', ');
   const missing = marks.filter((m) => m.kind === 'missing').map((m) => m.letter).join(', ');
@@ -248,7 +251,7 @@ function AlmostView(props: StepProps & { attempt: WordAnswerResult }) {
     if (props.busy || !normalizeAnswer(value)) return;
     if (normalizeAnswer(value) === normalizeAnswer(target)) props.onNext(); else setMismatch(true);
   };
-  return <StepFrame header={props.header} notices={props.notices} focus={heading} footer={<>
+  return <StepFrame step={props.step} header={props.header} notices={props.notices} focus={heading} footer={<>
     {mismatch && <p role="status" className={styles.footerNote}>{t.learn.rewriteMismatch}</p>}
     <TrainingActions primary={{ text: t.learn.check, disabled: props.busy || !normalizeAnswer(value), onClick: check }} />
   </>}>
@@ -289,19 +292,19 @@ function Highlighted({ text, lemma }: { text: string; lemma: string }) {
 export function PhraseStep(props: StepProps) {
   const { t } = useI18n();
   const { step, word, attempt } = props;
-  const tiles = step.tiles ?? [];
+  const tiles = step.tiles!;
   const [placed, setPlaced] = useState<number[]>([]);
   const heading = useRef<HTMLHeadingElement>(null);
   const next = useNext(props);
   const kind = attempt && verdictKind(attempt);
-  const right = (step.tileOrder ?? []).map((i) => tiles[i]).join(' ');
+  const right = step.tileOrder!.map((i) => tiles[i]).join(' ');
   const shown = attempt ? attempt.value.split(' ').filter(Boolean) : placed.map((i) => tiles[i]!);
-  return <StepFrame header={props.header} notices={props.notices} focus={heading} footer={attempt ? <TrainingActions primary={next} />
+  return <StepFrame step={props.step} header={props.header} notices={props.notices} focus={heading} footer={attempt ? <TrainingActions primary={next} />
     : <TrainingActions secondary={{ text: t.learn.dontKnow, disabled: props.busy, onClick: () => props.onAnswer('') }}
       primary={{ text: t.learn.check, disabled: props.busy || !placed.length, onClick: () => props.onAnswer(placed.map((i) => tiles[i]).join(' ')) }} />}>
     <div className={styles.prompt}>
       <Task step={step} focus={heading} />
-      <p className={styles.phrasePrompt} lang="en"><Highlighted text={step.prompt ?? ''} lemma={word.lemma} /></p>
+      <p className={styles.phrasePrompt} lang="en"><Highlighted text={step.prompt!} lemma={word.lemma} /></p>
     </div>
     <div className={styles.answerLine} role="group" aria-label={t.learn.phrase} lang="ru" data-result={kind === 'correct' ? 'correct' : kind ? 'wrong' : undefined}>
       {shown.length ? shown.map((tile, index) => attempt ? <span key={index} className={styles.chip}>{tile}</span>
