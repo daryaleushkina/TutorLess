@@ -180,7 +180,7 @@ export async function formulaScreens(page: Page) {
     groups: [{ options: ['\\(\\frac{5}{3}\\)', '\\(2\\sqrt{2}\\)', '\\(3^{1.5}\\)', '\\(|{-2.5}|\\)', '\\(\\sqrt[3]{27}\\)'].map((text, i) => ({ id: 'ABCDE'[i]!, text })) }], selectCount: 1,
     answer: ['B'], numericEntry: undefined, numericAnswer: undefined,
     explanation: { solution: { ru: 'Возведём в квадрат: \\(\\frac{(x+1)^2}{4} = x^2 - 4\\).', en: 'Square both sides: \\(\\frac{(x+1)^2}{4} = x^2 - 4\\).' }, options: [] } };
-  const number: Question = { ...base, id: '00000000-0000-4000-8000-0000000000f3', prompt: 'What is the value of \\(2^{3} \\times \\frac{1}{4} + \\overline{AB}\\) if \\(AB = 1\\)?', numericEntry: { format: 'number' }, numericAnswer: { number: '3' } };
+  const number: Question = { ...base, id: '00000000-0000-4000-8000-0000000000f3', prompt: 'What is the value of \\(2^{3} \\times \\left(\\frac{1}{2}\\right)^2 + \\overline{AB}\\) if \\(AB = 1\\)?', numericEntry: { format: 'number' }, numericAnswer: { number: '3' } };
   await page.clock.setFixedTime(new Date('2026-10-12T09:00:00Z'));
   await page.route('**/api/trainings', async (route) => {
     const response = await route.fetch(); const session = schemas.TrainingSession.parse(await response.json());
@@ -203,6 +203,8 @@ export async function formulaScreens(page: Page) {
   await page.getByRole('button', { name: 'Проверить', exact: true }).click();
   await page.getByRole('button', { name: 'Дальше', exact: true }).click();
   await page.getByRole('textbox', { name: 'Ответ', exact: true }).fill('3');
+  // Скобки вокруг дроби — во всю её высоту, степень — над ними (#54).
+  await expect(page.locator('svg[data-bracket="("]')).toBeVisible();
   await checkScreen(page, 'training-formulas-number');
 }
 
