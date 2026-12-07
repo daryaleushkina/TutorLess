@@ -563,19 +563,27 @@ struct MathPicture {
     let scale: CGFloat
     /// Часть картинки ниже базовой линии, pt; отрицательная — картинка целиком выше неё.
     let descent: CGFloat
+    /// Картинка, разрезанная по базовой линии (по ряду пикселей у неё): верх — над линией, низ — под ней. nil — под
+    /// линией меньше полпикселя или вся картинка под ней: резать нечего. Режется один раз, при создании: новые CGImage
+    /// при каждом body сбивали бы сравнение SwiftUI, и текст раскладывался бы заново.
+    let halves: (top: CGImage, below: CGImage)?
     /// Ширина в тексте, pt.
     var width: CGFloat { CGFloat(image.width) / scale }
     var height: CGFloat { CGFloat(image.height) / scale }
 
-    /// Картинка, разрезанная по базовой линии (по ряду пикселей у неё): верх — над линией, низ — под ней. nil — под
-    /// линией меньше полпикселя или вся картинка под ней: резать нечего.
-    var halves: (top: CGImage, below: CGImage)? {
+    init(image: CGImage, scale: CGFloat, descent: CGFloat) {
+        self.image = image
+        self.scale = scale
+        self.descent = descent
         let rows = image.height - Int((descent * scale).rounded())
-        guard rows > 0, rows < image.height,
+        if rows > 0, rows < image.height,
             let top = image.cropping(to: CGRect(x: 0, y: 0, width: image.width, height: rows)),
             let below = image.cropping(to: CGRect(x: 0, y: rows, width: image.width, height: image.height - rows))
-        else { return nil }
-        return (top, below)
+        {
+            halves = (top, below)
+        } else {
+            halves = nil
+        }
     }
 }
 
