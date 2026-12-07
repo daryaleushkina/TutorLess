@@ -73,6 +73,29 @@ test('статья: пометка раздела и время, разделы 
   await expect.element(screen.getByRole('button', { name: 'Потренировать' })).toBeVisible();
 });
 
+test('таблица из трёх столбцов с длинными ячейками на телефоне — карточки строк с подписями столбцов, для диктора — та же таблица', async () => {
+  const wide = article({ sections: [{ id: 'cheat', title: text('Шпаргалка', 'Cheat sheet'), blocks: [{ kind: 'table',
+    head: [text('Фигура', 'Shape'), text('Сумма углов', 'Angle sum'), text('\\(x^2\\)')],
+    rows: [{ cells: [text('треугольник'), text('сумма углов всегда сто восемьдесят', 'always one hundred eighty'), text('\\(9\\)')] }] }] }] });
+  const { screen } = await open('/theory/geometry', () => json(wide));
+  const cell = screen.getByRole('cell', { name: /сумма углов всегда/ });
+  await expect.element(cell).toBeVisible();
+  // Строка — карточка, шапка спрятана от глаз, подпись столбца — над значением; таблица не листается.
+  expect(getComputedStyle(cell.element().closest('tr')!).display).toBe('grid');
+  await expect.element(cell.getByText('Сумма углов')).toBeVisible();
+  expect(screen.getByRole('region', { name: 'Таблица листается по\u00a0горизонтали' }).elements()).toHaveLength(0);
+  await expect.element(screen.getByRole('columnheader', { name: 'Сумма углов' })).toBeInTheDocument();
+  await expect.element(screen.getByRole('rowheader', { name: 'треугольник' })).toBeVisible();
+  // Подпись — только глазам: имя ячейки для диктора — само значение.
+  expect(cell.element().querySelector('[aria-hidden="true"]')?.textContent).toBe('Сумма углов');
+  // Короткие ячейки (числа, формулы) — сетка, как была.
+  const grid = article({ sections: [{ id: 'cheat', title: text('Шпаргалка', 'Cheat sheet'), blocks: [{ kind: 'table',
+    head: [text('n'), text('\\(n^2\\)'), text('\\(n^3\\)')], rows: [{ cells: [text('2'), text('4'), text('8')] }] }] }] });
+  const narrow = await open('/theory/geometry', () => json(grid));
+  await expect.element(narrow.screen.getByRole('cell', { name: '8' })).toBeVisible();
+  expect(getComputedStyle(narrow.screen.getByRole('cell', { name: '8' }).element().closest('tr')!).display).toBe('table-row');
+});
+
 test('незнакомый вид блока (договор: открытая строка) пропускается вместе со своими полями, статья остаётся', async () => {
   const future = { ...article(), sections: [{ id: 'angles', title: text('Углы треугольника', 'Angles of a triangle'), blocks: [
     { kind: 'video', text: text('Видео из будущей версии.', 'A video from a future version.'), url: 'https://example.com/v.mp4' },

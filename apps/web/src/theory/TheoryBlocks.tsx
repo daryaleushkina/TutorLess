@@ -53,20 +53,29 @@ function Example({ prompt, solution, label, language }: { prompt: string; soluti
   </div>;
 }
 
+/** Ячейка короче (по записи, с разметкой формул) — таблица остаётся сеткой и на телефоне, как у Android: числа, короткие слова. */
+const SHORT_CELL = 14;
+
 /**
  * Шпаргалка: настоящая таблица (диктор читает заголовки столбцов и строк). Первый столбец — заголовок строки, как
- * слово-сигнал в макете R18. Узкий экран не сжимает ячейки до нечитаемого: таблица листается по горизонтали в
- * своей рамке, и тогда рамка — область с подписью и местом в табуляции (клавиатура листает стрелками).
+ * слово-сигнал в макете R18. Таблица из трёх и больше столбцов с длинными ячейками на узкой колонке складывается в
+ * карточки строк «подпись столбца — значение» (Theory.module.css, `data-fold`), как у Android и Apple: в сетке такие
+ * столбцы сжимаются до слова в строке. Подпись — элементом (в шапках бывают формулы), диктору она не нужна: столбец он
+ * называет по шапке. Роли таблицы прописаны явно — при `display: block` браузер иначе забыл бы, что
+ * это таблица. Что и так не помещается, листается по горизонтали в своей рамке, и тогда рамка — область с подписью и
+ * местом в табуляции (клавиатура листает стрелками).
  */
 function Table({ head, rows, language }: { head: LocalizedText[]; rows: NonNullable<TheoryBlock['rows']>; language: Locale }) {
   const [frame, overflow] = useOverflow<HTMLDivElement>();
+  const fold = head.length >= 3 && rows.some((row) => row.cells.some((cell) => cell[language].length > SHORT_CELL));
   return <div ref={frame} className={styles.tableFrame} tabIndex={overflow ? 0 : undefined} role={overflow ? 'region' : undefined}
     aria-label={overflow ? dictionaries[language].theory.tableScroll : undefined}>
-    <table className={styles.table}>
-      <thead><tr>{head.map((cell, index) => <th key={index} scope="col"><RichText text={cell[language]} language={language} /></th>)}</tr></thead>
-      <tbody>{rows.map((row, index) => <tr key={index}>{row.cells.map((cell, column) => column === 0
-        ? <th key={column} scope="row"><RichText text={cell[language]} language={language} /></th>
-        : <td key={column}><RichText text={cell[language]} language={language} /></td>)}</tr>)}</tbody>
+    <table className={styles.table} role="table" data-fold={fold || undefined}>
+      <thead role="rowgroup"><tr role="row">{head.map((cell, index) => <th key={index} scope="col" role="columnheader"><RichText text={cell[language]} language={language} /></th>)}</tr></thead>
+      <tbody role="rowgroup">{rows.map((row, index) => <tr key={index} role="row">{row.cells.map((cell, column) => column === 0
+        ? <th key={column} scope="row" role="rowheader"><RichText text={cell[language]} language={language} /></th>
+        : <td key={column} role="cell">{fold && head[column] && <span className={styles.cellLabel} aria-hidden="true"><RichText text={head[column][language]} language={language} /></span>}
+          <RichText text={cell[language]} language={language} /></td>)}</tr>)}</tbody>
     </table>
   </div>;
 }
