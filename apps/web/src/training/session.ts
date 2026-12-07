@@ -3,8 +3,11 @@ import { onUnauthorized, SESSION_KEY, type SessionData } from '../session/sessio
 import type { Shell } from '../shell';
 import { trainingRepository, type TrainingRepository } from './repository';
 
+/** Что нужно от хранилища устройства: тренировки и пробники (mock/repository.ts) следуют за входом одинаково. */
+type DeviceRepository = Pick<TrainingRepository, 'setUnauthorizedHandler' | 'pause' | 'signOut' | 'signedIn'>;
+
 /** Единственная связь с авторизацией. Сбой устройства не меняет успешный ответ сервера о входе или выходе. */
-export function bindTrainingSession(client: QueryClient, shell: Shell, repository: TrainingRepository = trainingRepository): () => void {
+export function bindTrainingSession(client: QueryClient, shell: Shell, repository: DeviceRepository = trainingRepository): () => void {
   let previous: string | undefined;
   repository.setUnauthorizedHandler((error) => onUnauthorized(client, error, shell === 'telegram'));
   const update = () => {
