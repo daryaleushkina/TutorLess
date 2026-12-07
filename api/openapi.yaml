@@ -2176,21 +2176,22 @@ components:
             По порядку на экране. В разделе есть text, steps, traps и два example; table и diagram — по месту;
             check (1–2) — в конце, но может не прийти, если клиент не умеет его тип.
 
-    TheoryBlockKind:
-      type: string
-      enum: [text, steps, traps, table, example, diagram, check]
-      description: >-
-        text — абзац (text); steps — приём по шагам, нумерованный список (items, 2–6); traps — ловушки, список
-        (items, 2–5); table — шпаргалка (head, rows); example — разобранный пример: условие по-английски, как на
-        экзамене (prompt), и разбор (solution); diagram — схема (svg, alt, caption); check — мини-проверка (question).
-
     TheoryBlock:
       type: object
       additionalProperties: false
       required: [kind]
-      description: Одна плоская схема на все виды блока; у каждого вида — только его поля (TheoryBlockKind).
+      description: Одна плоская схема на все виды блока; у каждого вида — только его поля (kind).
       properties:
-        kind: { $ref: '#/components/schemas/TheoryBlockKind' }
+        kind:
+          type: string
+          minLength: 1
+          maxLength: 32
+          description: >-
+            Вид блока. Открытый список, не enum (как TrainingPreset.kind): новый вид появится без обновления приложений,
+            а незнакомый клиент пропускает — статья остаётся. Сейчас сервер пишет только эти: text — абзац (text); steps
+            — приём по шагам, нумерованный список (items, 2–6); traps — ловушки, список (items, 2–5); table — шпаргалка
+            (head, rows); example — разобранный пример: условие по-английски, как на экзамене (prompt), и разбор
+            (solution); diagram — схема (svg, alt, caption); check — мини-проверка (question).
         text: { $ref: '#/components/schemas/LocalizedText' }
         items:
           type: array
@@ -2229,7 +2230,11 @@ components:
             end), dominant-baseline (auto, middle, central, hanging, alphabetic), class. Классы через пробел — цвета
             даёт тема приложения: line (линия без заливки), thin, dashed, bold, accent (выделенная линия), area (лёгкая
             заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Подписи —
-            простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos).
+            простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos), без
+            CDATA. Число — необязательный минус, цифры и дробная часть после точки, без экспоненты, по модулю не больше
+            10000 и не длиннее 16 знаков; числа разделены пробелами и не больше чем одной запятой. points — пары x,y
+            (не меньше двух); d начинается с M или m, у каждой команды (M L H V C S Q T A Z, строчные — относительные)
+            группы ровно из своего числа аргументов, флаги дуги — 0 или 1.
         alt:
           $ref: '#/components/schemas/LocalizedText'
           description: Полное словесное описание схемы для экранного диктора; простой текст
@@ -2240,7 +2245,9 @@ components:
           $ref: '#/components/schemas/Question'
           description: >-
             Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section —
-            темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt.
+            темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt. id
+            свой: не совпадает ни с заданием, ни с другой проверкой. Жалоба (POST /api/questions/{questionId}/reports)
+            на мини-проверку не отправляется — это не задание из базы.
 
     TheoryTableRow:
       type: object

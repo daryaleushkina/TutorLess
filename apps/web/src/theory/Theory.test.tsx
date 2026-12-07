@@ -69,6 +69,18 @@ test('статья: пометка раздела и время, разделы 
   await expect.element(screen.getByRole('button', { name: 'Потренировать' })).toBeVisible();
 });
 
+test('незнакомый вид блока (договор: открытая строка) пропускается вместе со своими полями, статья остаётся', async () => {
+  const future = { ...article(), sections: [{ id: 'angles', title: text('Углы треугольника', 'Angles of a triangle'), blocks: [
+    { kind: 'video', text: text('Видео из будущей версии.', 'A video from a future version.'), url: 'https://example.com/v.mp4' },
+    { kind: 'text', text: text('Сумма углов — \\(180^\\circ\\).', 'The angles add up to \\(180^\\circ\\).') },
+  ] }] };
+  const { screen } = await open('/theory/geometry', () => json(future));
+  await expect.element(screen.getByRole('heading', { level: 2, name: 'Углы треугольника' })).toBeVisible();
+  await expect.element(screen.getByText(/^Сумма углов/)).toBeVisible();
+  expect(screen.getByText('Видео из будущей версии.').elements()).toHaveLength(0);
+  expect(screen.getByRole('heading', { name: 'Не получилось загрузить теорию' }).elements()).toHaveLength(0);
+});
+
 test('RU/EN меняет язык статьи и запоминается в адресе; подписи интерфейса остаются', async () => {
   const { screen, router } = await open('/theory/geometry');
   await screen.getByRole('button', { name: 'EN', exact: true }).click();

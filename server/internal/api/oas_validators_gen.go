@@ -3670,8 +3670,20 @@ func (s *TheoryBlock) Validate() error {
 
 	var failures []validate.FieldError
 	if err := func() error {
-		if err := s.Kind.Validate(); err != nil {
-			return err
+		if err := (validate.String{
+			MinLength:     1,
+			MinLengthSet:  true,
+			MaxLength:     32,
+			MaxLengthSet:  true,
+			Email:         false,
+			Hostname:      false,
+			Regex:         nil,
+			MinNumeric:    0,
+			MinNumericSet: false,
+			MaxNumeric:    0,
+			MaxNumericSet: false,
+		}).Validate(string(s.Kind)); err != nil {
+			return errors.Wrap(err, "string")
 		}
 		return nil
 	}(); err != nil {
@@ -3836,27 +3848,6 @@ func (s *TheoryBlock) Validate() error {
 		return &validate.Error{Fields: failures}
 	}
 	return nil
-}
-
-func (s TheoryBlockKind) Validate() error {
-	switch s {
-	case "text":
-		return nil
-	case "steps":
-		return nil
-	case "traps":
-		return nil
-	case "table":
-		return nil
-	case "example":
-		return nil
-	case "diagram":
-		return nil
-	case "check":
-		return nil
-	default:
-		return errors.Errorf("invalid value: %v", s)
-	}
 }
 
 func (s *TheorySection) Validate() error {

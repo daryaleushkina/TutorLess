@@ -2852,24 +2852,14 @@ extension Components {
                 case blocks
             }
         }
-        /// text — абзац (text); steps — приём по шагам, нумерованный список (items, 2–6); traps — ловушки, список (items, 2–5); table — шпаргалка (head, rows); example — разобранный пример: условие по-английски, как на экзамене (prompt), и разбор (solution); diagram — схема (svg, alt, caption); check — мини-проверка (question).
-        ///
-        /// - Remark: Generated from `#/components/schemas/TheoryBlockKind`.
-        @frozen public enum TheoryBlockKind: String, Codable, Hashable, Sendable, CaseIterable {
-            case text = "text"
-            case steps = "steps"
-            case traps = "traps"
-            case table = "table"
-            case example = "example"
-            case diagram = "diagram"
-            case check = "check"
-        }
-        /// Одна плоская схема на все виды блока; у каждого вида — только его поля (TheoryBlockKind).
+        /// Одна плоская схема на все виды блока; у каждого вида — только его поля (kind).
         ///
         /// - Remark: Generated from `#/components/schemas/TheoryBlock`.
         public struct TheoryBlock: Codable, Hashable, Sendable {
+            /// Вид блока. Открытый список, не enum (как TrainingPreset.kind): новый вид появится без обновления приложений, а незнакомый клиент пропускает — статья остаётся. Сейчас сервер пишет только эти: text — абзац (text); steps — приём по шагам, нумерованный список (items, 2–6); traps — ловушки, список (items, 2–5); table — шпаргалка (head, rows); example — разобранный пример: условие по-английски, как на экзамене (prompt), и разбор (solution); diagram — схема (svg, alt, caption); check — мини-проверка (question).
+            ///
             /// - Remark: Generated from `#/components/schemas/TheoryBlock/kind`.
-            public var kind: Components.Schemas.TheoryBlockKind
+            public var kind: Swift.String
             /// - Remark: Generated from `#/components/schemas/TheoryBlock/text`.
             public var text: Components.Schemas.LocalizedText?
             /// - Remark: Generated from `#/components/schemas/TheoryBlock/items`.
@@ -2888,7 +2878,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/TheoryBlock/solution`.
             public var solution: Components.Schemas.LocalizedText?
-            /// Схема — подмножество SVG, которое клиент рисует из разобранного дерева, а не вставкой разметки. Корень — svg с viewBox «0 0 W H» (W, H ≤ 640), без width и height, с необязательным xmlns SVG. Элементы: g, line, polyline, polygon, path, circle, ellipse, rect, text, tspan (фигуры пустые, в text — только tspan). Атрибуты: x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, width, height, dx, dy (одно число), points (пары x,y), d (команды пути, в том числе дуги A), transform (только translate и rotate), text-anchor (start, middle, end), dominant-baseline (auto, middle, central, hanging, alphabetic), class. Классы через пробел — цвета даёт тема приложения: line (линия без заливки), thin, dashed, bold, accent (выделенная линия), area (лёгкая заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Подписи — простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos).
+            /// Схема — подмножество SVG, которое клиент рисует из разобранного дерева, а не вставкой разметки. Корень — svg с viewBox «0 0 W H» (W, H ≤ 640), без width и height, с необязательным xmlns SVG. Элементы: g, line, polyline, polygon, path, circle, ellipse, rect, text, tspan (фигуры пустые, в text — только tspan). Атрибуты: x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, width, height, dx, dy (одно число), points (пары x,y), d (команды пути, в том числе дуги A), transform (только translate и rotate), text-anchor (start, middle, end), dominant-baseline (auto, middle, central, hanging, alphabetic), class. Классы через пробел — цвета даёт тема приложения: line (линия без заливки), thin, dashed, bold, accent (выделенная линия), area (лёгкая заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Подписи — простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos), без CDATA. Число — необязательный минус, цифры и дробная часть после точки, без экспоненты, по модулю не больше 10000 и не длиннее 16 знаков; числа разделены пробелами и не больше чем одной запятой. points — пары x,y (не меньше двух); d начинается с M или m, у каждой команды (M L H V C S Q T A Z, строчные — относительные) группы ровно из своего числа аргументов, флаги дуги — 0 или 1.
             ///
             /// - Remark: Generated from `#/components/schemas/TheoryBlock/svg`.
             public var svg: Swift.String?
@@ -2900,26 +2890,26 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/TheoryBlock/caption`.
             public var caption: Components.Schemas.LocalizedText?
-            /// Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section — темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt.
+            /// Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section — темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt. id свой: не совпадает ни с заданием, ни с другой проверкой. Жалоба (POST /api/questions/{questionId}/reports) на мини-проверку не отправляется — это не задание из базы.
             ///
             /// - Remark: Generated from `#/components/schemas/TheoryBlock/question`.
             public var question: Components.Schemas.Question?
             /// Creates a new `TheoryBlock`.
             ///
             /// - Parameters:
-            ///   - kind:
+            ///   - kind: Вид блока. Открытый список, не enum (как TrainingPreset.kind): новый вид появится без обновления приложений, а незнакомый клиент пропускает — статья остаётся. Сейчас сервер пишет только эти: text — абзац (text); steps — приём по шагам, нумерованный список (items, 2–6); traps — ловушки, список (items, 2–5); table — шпаргалка (head, rows); example — разобранный пример: условие по-английски, как на экзамене (prompt), и разбор (solution); diagram — схема (svg, alt, caption); check — мини-проверка (question).
             ///   - text:
             ///   - items:
             ///   - head: Шапка таблицы; в каждой строке столько же ячеек
             ///   - rows:
             ///   - prompt: Условие примера по-английски; формулы — как в Question.prompt
             ///   - solution: Разбор примера
-            ///   - svg: Схема — подмножество SVG, которое клиент рисует из разобранного дерева, а не вставкой разметки. Корень — svg с viewBox «0 0 W H» (W, H ≤ 640), без width и height, с необязательным xmlns SVG. Элементы: g, line, polyline, polygon, path, circle, ellipse, rect, text, tspan (фигуры пустые, в text — только tspan). Атрибуты: x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, width, height, dx, dy (одно число), points (пары x,y), d (команды пути, в том числе дуги A), transform (только translate и rotate), text-anchor (start, middle, end), dominant-baseline (auto, middle, central, hanging, alphabetic), class. Классы через пробел — цвета даёт тема приложения: line (линия без заливки), thin, dashed, bold, accent (выделенная линия), area (лёгкая заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Подписи — простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos).
+            ///   - svg: Схема — подмножество SVG, которое клиент рисует из разобранного дерева, а не вставкой разметки. Корень — svg с viewBox «0 0 W H» (W, H ≤ 640), без width и height, с необязательным xmlns SVG. Элементы: g, line, polyline, polygon, path, circle, ellipse, rect, text, tspan (фигуры пустые, в text — только tspan). Атрибуты: x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, width, height, dx, dy (одно число), points (пары x,y), d (команды пути, в том числе дуги A), transform (только translate и rotate), text-anchor (start, middle, end), dominant-baseline (auto, middle, central, hanging, alphabetic), class. Классы через пробел — цвета даёт тема приложения: line (линия без заливки), thin, dashed, bold, accent (выделенная линия), area (лёгкая заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Подписи — простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos), без CDATA. Число — необязательный минус, цифры и дробная часть после точки, без экспоненты, по модулю не больше 10000 и не длиннее 16 знаков; числа разделены пробелами и не больше чем одной запятой. points — пары x,y (не меньше двух); d начинается с M или m, у каждой команды (M L H V C S Q T A Z, строчные — относительные) группы ровно из своего числа аргументов, флаги дуги — 0 или 1.
             ///   - alt: Полное словесное описание схемы для экранного диктора; простой текст
             ///   - caption: Подпись под схемой; формулы — как в тексте
-            ///   - question: Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section — темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt.
+            ///   - question: Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section — темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt. id свой: не совпадает ни с заданием, ни с другой проверкой. Жалоба (POST /api/questions/{questionId}/reports) на мини-проверку не отправляется — это не задание из базы.
             public init(
-                kind: Components.Schemas.TheoryBlockKind,
+                kind: Swift.String,
                 text: Components.Schemas.LocalizedText? = nil,
                 items: [Components.Schemas.LocalizedText]? = nil,
                 head: [Components.Schemas.LocalizedText]? = nil,

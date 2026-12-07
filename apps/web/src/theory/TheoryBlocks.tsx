@@ -13,8 +13,9 @@ import styles from './Theory.module.css';
 import { useOverflow } from './useOverflow';
 
 /**
- * Блок статьи по виду (TheoryBlock.kind; незнакомый вид отсекает ещё схема договора). Блок без полей своего вида и
- * мини-проверка вида, которого клиент не умеет, не рисуются.
+ * Блок статьи по виду (TheoryBlock.kind). Вид в договоре — открытая строка: незнакомый (из более новой версии сервера)
+ * пропускается, статья остаётся. Блок без полей своего вида и мини-проверка вида, которого клиент не умеет, тоже не
+ * рисуются.
  */
 export function TheoryBlockView({ block, language }: { block: TheoryBlock; language: Locale }) {
   const text = dictionaries[language].theory;
@@ -31,6 +32,7 @@ export function TheoryBlockView({ block, language }: { block: TheoryBlock; langu
     </section> : null;
     case 'diagram': return block.svg && block.alt ? <DiagramFigure svg={block.svg} alt={block.alt[language]} caption={block.caption?.[language]} language={language} /> : null;
     case 'check': return block.question && answerFormat(block.question) ? <TheoryCheck question={block.question} language={language} /> : null;
+    default: return null;
   }
 }
 

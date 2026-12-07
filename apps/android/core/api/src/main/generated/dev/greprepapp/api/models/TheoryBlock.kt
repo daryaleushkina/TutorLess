@@ -25,7 +25,6 @@ package dev.greprepapp.api.models
 
 import dev.greprepapp.api.models.LocalizedText
 import dev.greprepapp.api.models.Question
-import dev.greprepapp.api.models.TheoryBlockKind
 import dev.greprepapp.api.models.TheoryTableRow
 
 import kotlinx.serialization.Serializable
@@ -33,26 +32,27 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Contextual
 
 /**
- * Одна плоская схема на все виды блока; у каждого вида — только его поля (TheoryBlockKind).
+ * Одна плоская схема на все виды блока; у каждого вида — только его поля (kind).
  *
- * @param kind 
+ * @param kind Вид блока. Открытый список, не enum (как TrainingPreset.kind): новый вид появится без обновления приложений, а незнакомый клиент пропускает — статья остаётся. Сейчас сервер пишет только эти: text — абзац (text); steps — приём по шагам, нумерованный список (items, 2–6); traps — ловушки, список (items, 2–5); table — шпаргалка (head, rows); example — разобранный пример: условие по-английски, как на экзамене (prompt), и разбор (solution); diagram — схема (svg, alt, caption); check — мини-проверка (question).
  * @param text 
  * @param items 
  * @param head Шапка таблицы; в каждой строке столько же ячеек
  * @param rows 
  * @param prompt Условие примера по-английски; формулы — как в Question.prompt
  * @param solution Разбор примера
- * @param svg Схема — подмножество SVG, которое клиент рисует из разобранного дерева, а не вставкой разметки. Корень — svg с viewBox «0 0 W H» (W, H ≤ 640), без width и height, с необязательным xmlns SVG. Элементы: g, line, polyline, polygon, path, circle, ellipse, rect, text, tspan (фигуры пустые, в text — только tspan). Атрибуты: x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, width, height, dx, dy (одно число), points (пары x,y), d (команды пути, в том числе дуги A), transform (только translate и rotate), text-anchor (start, middle, end), dominant-baseline (auto, middle, central, hanging, alphabetic), class. Классы через пробел — цвета даёт тема приложения: line (линия без заливки), thin, dashed, bold, accent (выделенная линия), area (лёгкая заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Подписи — простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos).
+ * @param svg Схема — подмножество SVG, которое клиент рисует из разобранного дерева, а не вставкой разметки. Корень — svg с viewBox «0 0 W H» (W, H ≤ 640), без width и height, с необязательным xmlns SVG. Элементы: g, line, polyline, polygon, path, circle, ellipse, rect, text, tspan (фигуры пустые, в text — только tspan). Атрибуты: x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, width, height, dx, dy (одно число), points (пары x,y), d (команды пути, в том числе дуги A), transform (только translate и rotate), text-anchor (start, middle, end), dominant-baseline (auto, middle, central, hanging, alphabetic), class. Классы через пробел — цвета даёт тема приложения: line (линия без заливки), thin, dashed, bold, accent (выделенная линия), area (лёгкая заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Подписи — простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos), без CDATA. Число — необязательный минус, цифры и дробная часть после точки, без экспоненты, по модулю не больше 10000 и не длиннее 16 знаков; числа разделены пробелами и не больше чем одной запятой. points — пары x,y (не меньше двух); d начинается с M или m, у каждой команды (M L H V C S Q T A Z, строчные — относительные) группы ровно из своего числа аргументов, флаги дуги — 0 или 1.
  * @param alt Полное словесное описание схемы для экранного диктора; простой текст
  * @param caption Подпись под схемой; формулы — как в тексте
- * @param question Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section — темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt.
+ * @param question Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section — темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt. id свой: не совпадает ни с заданием, ни с другой проверкой. Жалоба (POST /api/questions/{questionId}/reports) на мини-проверку не отправляется — это не задание из базы.
  */
 @Serializable
 
 data class TheoryBlock (
 
-    @Contextual @SerialName(value = "kind")
-    val kind: TheoryBlockKind,
+    /* Вид блока. Открытый список, не enum (как TrainingPreset.kind): новый вид появится без обновления приложений, а незнакомый клиент пропускает — статья остаётся. Сейчас сервер пишет только эти: text — абзац (text); steps — приём по шагам, нумерованный список (items, 2–6); traps — ловушки, список (items, 2–5); table — шпаргалка (head, rows); example — разобранный пример: условие по-английски, как на экзамене (prompt), и разбор (solution); diagram — схема (svg, alt, caption); check — мини-проверка (question). */
+    @SerialName(value = "kind")
+    val kind: kotlin.String,
 
     @SerialName(value = "text")
     val text: LocalizedText? = null,
@@ -75,7 +75,7 @@ data class TheoryBlock (
     @SerialName(value = "solution")
     val solution: LocalizedText? = null,
 
-    /* Схема — подмножество SVG, которое клиент рисует из разобранного дерева, а не вставкой разметки. Корень — svg с viewBox «0 0 W H» (W, H ≤ 640), без width и height, с необязательным xmlns SVG. Элементы: g, line, polyline, polygon, path, circle, ellipse, rect, text, tspan (фигуры пустые, в text — только tspan). Атрибуты: x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, width, height, dx, dy (одно число), points (пары x,y), d (команды пути, в том числе дуги A), transform (только translate и rotate), text-anchor (start, middle, end), dominant-baseline (auto, middle, central, hanging, alphabetic), class. Классы через пробел — цвета даёт тема приложения: line (линия без заливки), thin, dashed, bold, accent (выделенная линия), area (лёгкая заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Подписи — простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos). */
+    /* Схема — подмножество SVG, которое клиент рисует из разобранного дерева, а не вставкой разметки. Корень — svg с viewBox «0 0 W H» (W, H ≤ 640), без width и height, с необязательным xmlns SVG. Элементы: g, line, polyline, polygon, path, circle, ellipse, rect, text, tspan (фигуры пустые, в text — только tspan). Атрибуты: x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, width, height, dx, dy (одно число), points (пары x,y), d (команды пути, в том числе дуги A), transform (только translate и rotate), text-anchor (start, middle, end), dominant-baseline (auto, middle, central, hanging, alphabetic), class. Классы через пробел — цвета даёт тема приложения: line (линия без заливки), thin, dashed, bold, accent (выделенная линия), area (лёгкая заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Подписи — простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos), без CDATA. Число — необязательный минус, цифры и дробная часть после точки, без экспоненты, по модулю не больше 10000 и не длиннее 16 знаков; числа разделены пробелами и не больше чем одной запятой. points — пары x,y (не меньше двух); d начинается с M или m, у каждой команды (M L H V C S Q T A Z, строчные — относительные) группы ровно из своего числа аргументов, флаги дуги — 0 или 1. */
     @SerialName(value = "svg")
     val svg: kotlin.String? = null,
 
@@ -87,7 +87,7 @@ data class TheoryBlock (
     @SerialName(value = "caption")
     val caption: LocalizedText? = null,
 
-    /* Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section — темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt. */
+    /* Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section — темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt. id свой: не совпадает ни с заданием, ни с другой проверкой. Жалоба (POST /api/questions/{questionId}/reports) на мини-проверку не отправляется — это не задание из базы. */
     @SerialName(value = "question")
     val question: Question? = null
 

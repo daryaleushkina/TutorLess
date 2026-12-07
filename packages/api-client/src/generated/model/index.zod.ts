@@ -2362,11 +2362,6 @@ export const TrainingSummary = zod.object({
 export type TrainingSummary = zod.input<typeof TrainingSummary>;
 export type TrainingSummaryOutput = zod.output<typeof TrainingSummary>;
 
-export const TheoryBlockKind = zod.enum(['text', 'steps', 'traps', 'table', 'example', 'diagram', 'check']).describe('text — абзац (text); steps — приём по шагам, нумерованный список (items, 2–6); traps — ловушки, список (items, 2–5); table — шпаргалка (head, rows); example — разобранный пример: условие по-английски, как на экзамене (prompt), и разбор (solution); diagram — схема (svg, alt, caption); check — мини-проверка (question).')
-
-export type TheoryBlockKind = zod.input<typeof TheoryBlockKind>;
-export type TheoryBlockKindOutput = zod.output<typeof TheoryBlockKind>;
-
 export const theoryTableRowCellsMax = 6;
 
 
@@ -2379,6 +2374,8 @@ export const TheoryTableRow = zod.object({
 
 export type TheoryTableRow = zod.input<typeof TheoryTableRow>;
 export type TheoryTableRowOutput = zod.output<typeof TheoryTableRow>;
+
+export const theoryBlockKindMax = 32;
 
 export const theoryBlockItemsMin = 2;
 export const theoryBlockItemsMax = 6;
@@ -2474,7 +2471,7 @@ export const theoryBlockQuestionExplanationOptionsMax = 18;
 
 
 export const TheoryBlock = zod.object({
-  "kind": zod.enum(['text', 'steps', 'traps', 'table', 'example', 'diagram', 'check']).describe('text — абзац (text); steps — приём по шагам, нумерованный список (items, 2–6); traps — ловушки, список (items, 2–5); table — шпаргалка (head, rows); example — разобранный пример: условие по-английски, как на экзамене (prompt), и разбор (solution); diagram — схема (svg, alt, caption); check — мини-проверка (question).'),
+  "kind": zod.string().min(1).max(theoryBlockKindMax).describe('Вид блока. Открытый список, не enum (как TrainingPreset.kind): новый вид появится без обновления приложений, а незнакомый клиент пропускает — статья остаётся. Сейчас сервер пишет только эти: text — абзац (text); steps — приём по шагам, нумерованный список (items, 2–6); traps — ловушки, список (items, 2–5); table — шпаргалка (head, rows); example — разобранный пример: условие по-английски, как на экзамене (prompt), и разбор (solution); diagram — схема (svg, alt, caption); check — мини-проверка (question).'),
   "text": zod.object({
   "ru": zod.string(),
   "en": zod.string()
@@ -2498,7 +2495,7 @@ export const TheoryBlock = zod.object({
   "ru": zod.string(),
   "en": zod.string()
 }).optional().describe('Разбор примера'),
-  "svg": zod.string().min(1).max(theoryBlockSvgMax).optional().describe('Схема — подмножество SVG, которое клиент рисует из разобранного дерева, а не вставкой разметки. Корень — svg с viewBox «0 0 W H» (W, H ≤ 640), без width и height, с необязательным xmlns SVG. Элементы: g, line, polyline, polygon, path, circle, ellipse, rect, text, tspan (фигуры пустые, в text — только tspan). Атрибуты: x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, width, height, dx, dy (одно число), points (пары x,y), d (команды пути, в том числе дуги A), transform (только translate и rotate), text-anchor (start, middle, end), dominant-baseline (auto, middle, central, hanging, alphabetic), class. Классы через пробел — цвета даёт тема приложения: line (линия без заливки), thin, dashed, bold, accent (выделенная линия), area (лёгкая заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Подписи — простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos).'),
+  "svg": zod.string().min(1).max(theoryBlockSvgMax).optional().describe('Схема — подмножество SVG, которое клиент рисует из разобранного дерева, а не вставкой разметки. Корень — svg с viewBox «0 0 W H» (W, H ≤ 640), без width и height, с необязательным xmlns SVG. Элементы: g, line, polyline, polygon, path, circle, ellipse, rect, text, tspan (фигуры пустые, в text — только tspan). Атрибуты: x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, width, height, dx, dy (одно число), points (пары x,y), d (команды пути, в том числе дуги A), transform (только translate и rotate), text-anchor (start, middle, end), dominant-baseline (auto, middle, central, hanging, alphabetic), class. Классы через пробел — цвета даёт тема приложения: line (линия без заливки), thin, dashed, bold, accent (выделенная линия), area (лёгкая заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Подписи — простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos), без CDATA. Число — необязательный минус, цифры и дробная часть после точки, без экспоненты, по модулю не больше 10000 и не длиннее 16 знаков; числа разделены пробелами и не больше чем одной запятой. points — пары x,y (не меньше двух); d начинается с M или m, у каждой команды (M L H V C S Q T A Z, строчные — относительные) группы ровно из своего числа аргументов, флаги дуги — 0 или 1.'),
   "alt": zod.object({
   "ru": zod.string(),
   "en": zod.string()
@@ -2578,14 +2575,16 @@ export const TheoryBlock = zod.object({
 })).max(theoryBlockQuestionExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
 }).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.'),
   "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.')
-}).optional().describe('Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section — темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt.')
-}).describe('Одна плоская схема на все виды блока; у каждого вида — только его поля (TheoryBlockKind).')
+}).optional().describe('Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section — темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt. id свой: не совпадает ни с заданием, ни с другой проверкой. Жалоба (POST /api/questions/{questionId}/reports) на мини-проверку не отправляется — это не задание из базы.')
+}).describe('Одна плоская схема на все виды блока; у каждого вида — только его поля (kind).')
 
 export type TheoryBlock = zod.input<typeof TheoryBlock>;
 export type TheoryBlockOutput = zod.output<typeof TheoryBlock>;
 
 export const theorySectionIdMin = 2;
 export const theorySectionIdMax = 40;
+
+export const theorySectionBlocksItemKindMax = 32;
 
 export const theorySectionBlocksItemItemsMin = 2;
 export const theorySectionBlocksItemItemsMax = 6;
@@ -2689,7 +2688,7 @@ export const TheorySection = zod.object({
   "en": zod.string()
 }),
   "blocks": zod.array(zod.object({
-  "kind": zod.enum(['text', 'steps', 'traps', 'table', 'example', 'diagram', 'check']).describe('text — абзац (text); steps — приём по шагам, нумерованный список (items, 2–6); traps — ловушки, список (items, 2–5); table — шпаргалка (head, rows); example — разобранный пример: условие по-английски, как на экзамене (prompt), и разбор (solution); diagram — схема (svg, alt, caption); check — мини-проверка (question).'),
+  "kind": zod.string().min(1).max(theorySectionBlocksItemKindMax).describe('Вид блока. Открытый список, не enum (как TrainingPreset.kind): новый вид появится без обновления приложений, а незнакомый клиент пропускает — статья остаётся. Сейчас сервер пишет только эти: text — абзац (text); steps — приём по шагам, нумерованный список (items, 2–6); traps — ловушки, список (items, 2–5); table — шпаргалка (head, rows); example — разобранный пример: условие по-английски, как на экзамене (prompt), и разбор (solution); diagram — схема (svg, alt, caption); check — мини-проверка (question).'),
   "text": zod.object({
   "ru": zod.string(),
   "en": zod.string()
@@ -2713,7 +2712,7 @@ export const TheorySection = zod.object({
   "ru": zod.string(),
   "en": zod.string()
 }).optional().describe('Разбор примера'),
-  "svg": zod.string().min(1).max(theorySectionBlocksItemSvgMax).optional().describe('Схема — подмножество SVG, которое клиент рисует из разобранного дерева, а не вставкой разметки. Корень — svg с viewBox «0 0 W H» (W, H ≤ 640), без width и height, с необязательным xmlns SVG. Элементы: g, line, polyline, polygon, path, circle, ellipse, rect, text, tspan (фигуры пустые, в text — только tspan). Атрибуты: x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, width, height, dx, dy (одно число), points (пары x,y), d (команды пути, в том числе дуги A), transform (только translate и rotate), text-anchor (start, middle, end), dominant-baseline (auto, middle, central, hanging, alphabetic), class. Классы через пробел — цвета даёт тема приложения: line (линия без заливки), thin, dashed, bold, accent (выделенная линия), area (лёгкая заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Подписи — простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos).'),
+  "svg": zod.string().min(1).max(theorySectionBlocksItemSvgMax).optional().describe('Схема — подмножество SVG, которое клиент рисует из разобранного дерева, а не вставкой разметки. Корень — svg с viewBox «0 0 W H» (W, H ≤ 640), без width и height, с необязательным xmlns SVG. Элементы: g, line, polyline, polygon, path, circle, ellipse, rect, text, tspan (фигуры пустые, в text — только tspan). Атрибуты: x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, width, height, dx, dy (одно число), points (пары x,y), d (команды пути, в том числе дуги A), transform (только translate и rotate), text-anchor (start, middle, end), dominant-baseline (auto, middle, central, hanging, alphabetic), class. Классы через пробел — цвета даёт тема приложения: line (линия без заливки), thin, dashed, bold, accent (выделенная линия), area (лёгкая заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Подписи — простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos), без CDATA. Число — необязательный минус, цифры и дробная часть после точки, без экспоненты, по модулю не больше 10000 и не длиннее 16 знаков; числа разделены пробелами и не больше чем одной запятой. points — пары x,y (не меньше двух); d начинается с M или m, у каждой команды (M L H V C S Q T A Z, строчные — относительные) группы ровно из своего числа аргументов, флаги дуги — 0 или 1.'),
   "alt": zod.object({
   "ru": zod.string(),
   "en": zod.string()
@@ -2793,8 +2792,8 @@ export const TheorySection = zod.object({
 })).max(theorySectionBlocksItemQuestionExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
 }).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.'),
   "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.')
-}).optional().describe('Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section — темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt.')
-}).describe('Одна плоская схема на все виды блока; у каждого вида — только его поля (TheoryBlockKind).')).max(theorySectionBlocksMax).describe('По порядку на экране. В разделе есть text, steps, traps и два example; table и diagram — по месту; check (1–2) — в конце, но может не прийти, если клиент не умеет его тип.')
+}).optional().describe('Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section — темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt. id свой: не совпадает ни с заданием, ни с другой проверкой. Жалоба (POST /api/questions/{questionId}/reports) на мини-проверку не отправляется — это не задание из базы.')
+}).describe('Одна плоская схема на все виды блока; у каждого вида — только его поля (kind).')).max(theorySectionBlocksMax).describe('По порядку на экране. В разделе есть text, steps, traps и два example; table и diagram — по месту; check (1–2) — в конце, но может не прийти, если клиент не умеет его тип.')
 })
 
 export type TheorySection = zod.input<typeof TheorySection>;
@@ -2806,6 +2805,8 @@ export const theoryArticleMinutesMax = 8;
 
 export const theoryArticleSectionsItemIdMin = 2;
 export const theoryArticleSectionsItemIdMax = 40;
+
+export const theoryArticleSectionsItemBlocksItemKindMax = 32;
 
 export const theoryArticleSectionsItemBlocksItemItemsMin = 2;
 export const theoryArticleSectionsItemBlocksItemItemsMax = 6;
@@ -2919,7 +2920,7 @@ export const TheoryArticle = zod.object({
   "en": zod.string()
 }),
   "blocks": zod.array(zod.object({
-  "kind": zod.enum(['text', 'steps', 'traps', 'table', 'example', 'diagram', 'check']).describe('text — абзац (text); steps — приём по шагам, нумерованный список (items, 2–6); traps — ловушки, список (items, 2–5); table — шпаргалка (head, rows); example — разобранный пример: условие по-английски, как на экзамене (prompt), и разбор (solution); diagram — схема (svg, alt, caption); check — мини-проверка (question).'),
+  "kind": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemKindMax).describe('Вид блока. Открытый список, не enum (как TrainingPreset.kind): новый вид появится без обновления приложений, а незнакомый клиент пропускает — статья остаётся. Сейчас сервер пишет только эти: text — абзац (text); steps — приём по шагам, нумерованный список (items, 2–6); traps — ловушки, список (items, 2–5); table — шпаргалка (head, rows); example — разобранный пример: условие по-английски, как на экзамене (prompt), и разбор (solution); diagram — схема (svg, alt, caption); check — мини-проверка (question).'),
   "text": zod.object({
   "ru": zod.string(),
   "en": zod.string()
@@ -2943,7 +2944,7 @@ export const TheoryArticle = zod.object({
   "ru": zod.string(),
   "en": zod.string()
 }).optional().describe('Разбор примера'),
-  "svg": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemSvgMax).optional().describe('Схема — подмножество SVG, которое клиент рисует из разобранного дерева, а не вставкой разметки. Корень — svg с viewBox «0 0 W H» (W, H ≤ 640), без width и height, с необязательным xmlns SVG. Элементы: g, line, polyline, polygon, path, circle, ellipse, rect, text, tspan (фигуры пустые, в text — только tspan). Атрибуты: x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, width, height, dx, dy (одно число), points (пары x,y), d (команды пути, в том числе дуги A), transform (только translate и rotate), text-anchor (start, middle, end), dominant-baseline (auto, middle, central, hanging, alphabetic), class. Классы через пробел — цвета даёт тема приложения: line (линия без заливки), thin, dashed, bold, accent (выделенная линия), area (лёгкая заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Подписи — простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos).'),
+  "svg": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemSvgMax).optional().describe('Схема — подмножество SVG, которое клиент рисует из разобранного дерева, а не вставкой разметки. Корень — svg с viewBox «0 0 W H» (W, H ≤ 640), без width и height, с необязательным xmlns SVG. Элементы: g, line, polyline, polygon, path, circle, ellipse, rect, text, tspan (фигуры пустые, в text — только tspan). Атрибуты: x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, width, height, dx, dy (одно число), points (пары x,y), d (команды пути, в том числе дуги A), transform (только translate и rotate), text-anchor (start, middle, end), dominant-baseline (auto, middle, central, hanging, alphabetic), class. Классы через пробел — цвета даёт тема приложения: line (линия без заливки), thin, dashed, bold, accent (выделенная линия), area (лёгкая заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Подписи — простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos), без CDATA. Число — необязательный минус, цифры и дробная часть после точки, без экспоненты, по модулю не больше 10000 и не длиннее 16 знаков; числа разделены пробелами и не больше чем одной запятой. points — пары x,y (не меньше двух); d начинается с M или m, у каждой команды (M L H V C S Q T A Z, строчные — относительные) группы ровно из своего числа аргументов, флаги дуги — 0 или 1.'),
   "alt": zod.object({
   "ru": zod.string(),
   "en": zod.string()
@@ -3023,8 +3024,8 @@ export const TheoryArticle = zod.object({
 })).max(theoryArticleSectionsItemBlocksItemQuestionExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
 }).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.'),
   "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.')
-}).optional().describe('Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section — темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt.')
-}).describe('Одна плоская схема на все виды блока; у каждого вида — только его поля (TheoryBlockKind).')).max(theoryArticleSectionsItemBlocksMax).describe('По порядку на экране. В разделе есть text, steps, traps и два example; table и diagram — по месту; check (1–2) — в конце, но может не прийти, если клиент не умеет его тип.')
+}).optional().describe('Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section — темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt. id свой: не совпадает ни с заданием, ни с другой проверкой. Жалоба (POST /api/questions/{questionId}/reports) на мини-проверку не отправляется — это не задание из базы.')
+}).describe('Одна плоская схема на все виды блока; у каждого вида — только его поля (kind).')).max(theoryArticleSectionsItemBlocksMax).describe('По порядку на экране. В разделе есть text, steps, traps и два example; table и diagram — по месту; check (1–2) — в конце, но может не прийти, если клиент не умеет его тип.')
 })).min(1).max(theoryArticleSectionsMax)
 }).describe('Статья теории по теме заданий (макет R18, решения Даши 07.12.2026). Текст во всех LocalizedText и в prompt примера — разметка разбора: *выделение* и формулы \\( … \\) (api/conformance/math.json); переводы строк в prompt сохраняются. Исключения — alt схемы и подписи внутри svg: простой текст.')
 

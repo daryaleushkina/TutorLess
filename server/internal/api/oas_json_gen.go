@@ -7711,7 +7711,7 @@ func (s *TheoryBlock) Encode(e *jx.Encoder) {
 func (s *TheoryBlock) encodeFields(e *jx.Encoder) {
 	{
 		e.FieldStart("kind")
-		s.Kind.Encode(e)
+		e.Str(s.Kind)
 	}
 	{
 		if s.Text.Set {
@@ -7813,7 +7813,9 @@ func (s *TheoryBlock) Decode(d *jx.Decoder) error {
 		case "kind":
 			requiredBitSet[0] |= 1 << 0
 			if err := func() error {
-				if err := s.Kind.Decode(d); err != nil {
+				v, err := d.Str()
+				s.Kind = string(v)
+				if err != nil {
 					return err
 				}
 				return nil
@@ -7994,56 +7996,6 @@ func (s *TheoryBlock) MarshalJSON() ([]byte, error) {
 
 // UnmarshalJSON implements stdjson.Unmarshaler.
 func (s *TheoryBlock) UnmarshalJSON(data []byte) error {
-	d := jx.DecodeBytes(data)
-	return s.Decode(d)
-}
-
-// Encode encodes TheoryBlockKind as json.
-func (s TheoryBlockKind) Encode(e *jx.Encoder) {
-	e.Str(string(s))
-}
-
-// Decode decodes TheoryBlockKind from json.
-func (s *TheoryBlockKind) Decode(d *jx.Decoder) error {
-	if s == nil {
-		return errors.New("invalid: unable to decode TheoryBlockKind to nil")
-	}
-	v, err := d.StrBytes()
-	if err != nil {
-		return err
-	}
-	// Try to use constant string.
-	switch TheoryBlockKind(v) {
-	case TheoryBlockKindText:
-		*s = TheoryBlockKindText
-	case TheoryBlockKindSteps:
-		*s = TheoryBlockKindSteps
-	case TheoryBlockKindTraps:
-		*s = TheoryBlockKindTraps
-	case TheoryBlockKindTable:
-		*s = TheoryBlockKindTable
-	case TheoryBlockKindExample:
-		*s = TheoryBlockKindExample
-	case TheoryBlockKindDiagram:
-		*s = TheoryBlockKindDiagram
-	case TheoryBlockKindCheck:
-		*s = TheoryBlockKindCheck
-	default:
-		*s = TheoryBlockKind(v)
-	}
-
-	return nil
-}
-
-// MarshalJSON implements stdjson.Marshaler.
-func (s TheoryBlockKind) MarshalJSON() ([]byte, error) {
-	e := jx.Encoder{}
-	s.Encode(&e)
-	return e.Bytes(), nil
-}
-
-// UnmarshalJSON implements stdjson.Unmarshaler.
-func (s *TheoryBlockKind) UnmarshalJSON(data []byte) error {
 	d := jx.DecodeBytes(data)
 	return s.Decode(d)
 }

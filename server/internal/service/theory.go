@@ -91,7 +91,7 @@ func optText(t *training.Text) api.OptLocalizedText {
 // apiTheoryBlock — блок в виде договора: у каждого вида только его поля (их проверил импорт).
 func apiTheoryBlock(b theory.Block, meta questionMeta) api.TheoryBlock {
 	out := api.TheoryBlock{
-		Kind: api.TheoryBlockKind(b.Kind), Text: optText(b.Text), Items: apiTexts(b.Items), Head: apiTexts(b.Head),
+		Kind: string(b.Kind), Text: optText(b.Text), Items: apiTexts(b.Items), Head: apiTexts(b.Head),
 		Prompt: optString(b.Prompt), Solution: optText(b.Solution), Svg: optString(b.SVG), Alt: optText(b.Alt),
 		Caption: optText(b.Caption),
 	}

@@ -4086,10 +4086,19 @@ func (s *TheoryArticle) SetSections(val []TheorySection) {
 }
 
 // Одна плоская схема на все виды блока; у каждого вида —
-// только его поля (TheoryBlockKind).
+// только его поля (kind).
 // Ref: #/components/schemas/TheoryBlock
 type TheoryBlock struct {
-	Kind  TheoryBlockKind  `json:"kind"`
+	// Вид блока. Открытый список, не enum (как TrainingPreset.kind): новый
+	// вид появится без обновления приложений, а незнакомый
+	// клиент пропускает — статья остаётся. Сейчас сервер
+	// пишет только эти: text — абзац (text); steps — приём по шагам,
+	// нумерованный список (items, 2–6); traps — ловушки, список (items,
+	// 2–5); table — шпаргалка (head, rows); example — разобранный пример:
+	// условие по-английски, как на экзамене (prompt), и разбор
+	// (solution); diagram — схема (svg, alt, caption); check — мини-проверка
+	// (question).
+	Kind  string           `json:"kind"`
 	Text  OptLocalizedText `json:"text"`
 	Items []LocalizedText  `json:"items"`
 	// Шапка таблицы; в каждой строке столько же ячеек.
@@ -4112,7 +4121,14 @@ type TheoryBlock struct {
 	// (выделенная линия), area (лёгкая заливка), area-accent, point
 	// (залитая точка), label (подпись), label-small, label-accent, muted.
 	// Подписи — простой текст, формулы не верстаются.
-	// Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos).
+	// Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos),
+	// без CDATA. Число — необязательный минус, цифры и дробная
+	// часть после точки, без экспоненты, по модулю не больше
+	// 10000 и не длиннее 16 знаков; числа разделены пробелами и
+	// не больше чем одной запятой. points — пары x,y (не меньше
+	// двух); d начинается с M или m, у каждой команды (M L H V C S Q T A
+	// Z, строчные — относительные) группы ровно из своего
+	// числа аргументов, флаги дуги — 0 или 1.
 	Svg OptString `json:"svg"`
 	// Полное словесное описание схемы для экранного
 	// диктора; простой текст.
@@ -4122,12 +4138,15 @@ type TheoryBlock struct {
 	// Мини-проверка в том же виде, что задание тренировки, с
 	// ключом и разбором. topicId, topicTitle и section — темы статьи,
 	// difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading —
-	// прямо в prompt.
+	// прямо в prompt. id свой: не совпадает ни с заданием, ни с
+	// другой проверкой. Жалоба (POST /api/questions/{questionId}/reports) на
+	// мини-проверку не отправляется — это не задание из
+	// базы.
 	Question OptQuestion `json:"question"`
 }
 
 // GetKind returns the value of Kind.
-func (s *TheoryBlock) GetKind() TheoryBlockKind {
+func (s *TheoryBlock) GetKind() string {
 	return s.Kind
 }
 
@@ -4182,7 +4201,7 @@ func (s *TheoryBlock) GetQuestion() OptQuestion {
 }
 
 // SetKind sets the value of Kind.
-func (s *TheoryBlock) SetKind(val TheoryBlockKind) {
+func (s *TheoryBlock) SetKind(val string) {
 	s.Kind = val
 }
 
@@ -4234,88 +4253,6 @@ func (s *TheoryBlock) SetCaption(val OptLocalizedText) {
 // SetQuestion sets the value of Question.
 func (s *TheoryBlock) SetQuestion(val OptQuestion) {
 	s.Question = val
-}
-
-// Text — абзац (text); steps — приём по шагам, нумерованный
-// список (items, 2–6); traps — ловушки, список (items, 2–5); table —
-// шпаргалка (head, rows); example — разобранный пример: условие
-// по-английски, как на экзамене (prompt), и разбор (solution); diagram
-// — схема (svg, alt, caption); check — мини-проверка (question).
-// Ref: #/components/schemas/TheoryBlockKind
-type TheoryBlockKind string
-
-const (
-	TheoryBlockKindText    TheoryBlockKind = "text"
-	TheoryBlockKindSteps   TheoryBlockKind = "steps"
-	TheoryBlockKindTraps   TheoryBlockKind = "traps"
-	TheoryBlockKindTable   TheoryBlockKind = "table"
-	TheoryBlockKindExample TheoryBlockKind = "example"
-	TheoryBlockKindDiagram TheoryBlockKind = "diagram"
-	TheoryBlockKindCheck   TheoryBlockKind = "check"
-)
-
-// AllValues returns all TheoryBlockKind values.
-func (TheoryBlockKind) AllValues() []TheoryBlockKind {
-	return []TheoryBlockKind{
-		TheoryBlockKindText,
-		TheoryBlockKindSteps,
-		TheoryBlockKindTraps,
-		TheoryBlockKindTable,
-		TheoryBlockKindExample,
-		TheoryBlockKindDiagram,
-		TheoryBlockKindCheck,
-	}
-}
-
-// MarshalText implements encoding.TextMarshaler.
-func (s TheoryBlockKind) MarshalText() ([]byte, error) {
-	switch s {
-	case TheoryBlockKindText:
-		return []byte(s), nil
-	case TheoryBlockKindSteps:
-		return []byte(s), nil
-	case TheoryBlockKindTraps:
-		return []byte(s), nil
-	case TheoryBlockKindTable:
-		return []byte(s), nil
-	case TheoryBlockKindExample:
-		return []byte(s), nil
-	case TheoryBlockKindDiagram:
-		return []byte(s), nil
-	case TheoryBlockKindCheck:
-		return []byte(s), nil
-	default:
-		return nil, errors.Errorf("invalid value: %q", s)
-	}
-}
-
-// UnmarshalText implements encoding.TextUnmarshaler.
-func (s *TheoryBlockKind) UnmarshalText(data []byte) error {
-	switch TheoryBlockKind(data) {
-	case TheoryBlockKindText:
-		*s = TheoryBlockKindText
-		return nil
-	case TheoryBlockKindSteps:
-		*s = TheoryBlockKindSteps
-		return nil
-	case TheoryBlockKindTraps:
-		*s = TheoryBlockKindTraps
-		return nil
-	case TheoryBlockKindTable:
-		*s = TheoryBlockKindTable
-		return nil
-	case TheoryBlockKindExample:
-		*s = TheoryBlockKindExample
-		return nil
-	case TheoryBlockKindDiagram:
-		*s = TheoryBlockKindDiagram
-		return nil
-	case TheoryBlockKindCheck:
-		*s = TheoryBlockKindCheck
-		return nil
-	default:
-		return errors.Errorf("invalid value: %q", data)
-	}
 }
 
 // Ref: #/components/schemas/TheorySection
