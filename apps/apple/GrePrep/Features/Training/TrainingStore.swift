@@ -272,7 +272,7 @@ final class TrainingStore: @unchecked Sendable {
         try write(JSONEncoder().encode(SavedTheory(ownerID: ownerID, article: article)), to: theoryURL)
     }
 
-    /// Статью сняли (404) или прав на неё нет (403): её копия не переживает ответ сервера.
+    /// Статью сняли (404): её копия не переживает ответ сервера, копия другой темы остаётся.
     func removeTheory(topicID: String) throws {
         guard FileManager.default.fileExists(atPath: theoryURL.path) else { return }
         let saved: String?
@@ -283,6 +283,12 @@ final class TrainingStore: @unchecked Sendable {
             saved = nil
         }
         guard saved == nil || saved == topicID else { return }
+        try removeIfPresent(theoryURL)
+    }
+
+    /// Прав на теорию нет (403): сервер отказывает по роли аккаунта, а не по статье, поэтому копия убирается
+    /// без сверки темы — иначе без сети открылась бы платная статья другой темы.
+    func removeTheory() throws {
         try removeIfPresent(theoryURL)
     }
 

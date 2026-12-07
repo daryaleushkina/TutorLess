@@ -42,6 +42,14 @@ final class TheoryModel {
         return nil
     }
 
+    /// Появление страницы (`.task`): только первая загрузка — она же записывает статью как последнюю открытую.
+    /// Возврат на страницу (например, из «Потренировать») статью не перезапрашивает, как веб и Android; ошибку
+    /// снимают «Повторить», вернувшаяся сеть и активация приложения.
+    func appear() async {
+        guard case .loading = content else { return }
+        await load()
+    }
+
     func load() async {
         guard !loading else { return }
         loading = true
@@ -62,9 +70,11 @@ final class TheoryModel {
         }
     }
 
-    /// Модель проверки живёт со страницей: ответ не сбрасывается при перерисовке и прокрутке.
+    /// Модель проверки живёт со страницей: ответ не сбрасывается при перерисовке и прокрутке. Пришло задание с тем
+    /// же id, но другим (статья загрузилась заново, а ключ или разбор на сервере исправили) — проверка новая: старая
+    /// сверяла бы ответ со старым ключом.
     func check(_ question: Question) -> TheoryCheckModel {
-        if let existing = checks[question.id] { return existing }
+        if let existing = checks[question.id], existing.question == question { return existing }
         let model = TheoryCheckModel(question: question, page: self)
         checks[question.id] = model
         return model

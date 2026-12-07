@@ -382,6 +382,11 @@ extension SessionModel: ExplanationControls {}
 struct SessionExplanation<Model: ExplanationControls>: View {
     @Bindable var model: Model
     let screen: SessionModel.Screen
+    /// Свой переключатель RU/EN. В мини-проверке теории его нет: язык там — язык всей страницы, и у неё уже есть
+    /// переключатель наверху (как на вебе и Android).
+    var showsLanguage = true
+    /// Фокус VoiceOver на вердикте — там, где разбор появляется вместо нажатой кнопки (мини-проверка теории).
+    var verdictFocus: AccessibilityFocusState<Bool>.Binding?
     @Environment(\.locale) private var locale
     @ScaledMetric(relativeTo: .title) private var nodeSize = GPSize.icon
     private var english: Bool { model.english ?? (locale.language.languageCode?.identifier == "en") }
@@ -398,16 +403,18 @@ struct SessionExplanation<Model: ExplanationControls>: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: GPSpace.s12) {
                 Text(verbatim: TrainingText.verdict(q, chosen: chosen, english: english)).gpText(\.answer)
-                    .fontWeight(.semibold).accessibilityAddTraits(.isHeader).accessibilityIdentifier(
-                        "explanation.verdict")
+                    .fontWeight(.semibold).accessibilityAddTraits(.isHeader).modifier(VerdictFocus(focus: verdictFocus))
+                    .accessibilityIdentifier("explanation.verdict")
                 MathAwareText(
                     text: english ? q.explanation.solution.en : q.explanation.solution.ru, role: \.explainBody,
                     english: english, marks: true
                 ).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("explanation.solution")
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: GPSpace.s8) { controls(wrongAvailable: !wrong.isEmpty) }
-                    VStack(alignment: .leading, spacing: GPSpace.s8) { controls(wrongAvailable: !wrong.isEmpty) }
+                if !wrong.isEmpty || showsLanguage {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: GPSpace.s8) { controls(wrongAvailable: !wrong.isEmpty) }
+                        VStack(alignment: .leading, spacing: GPSpace.s8) { controls(wrongAvailable: !wrong.isEmpty) }
+                    }
                 }
                 if model.whyNotOpen {
                     ForEach(wrong, id: \.optionId) { explanation in
@@ -453,9 +460,20 @@ struct SessionExplanation<Model: ExplanationControls>: View {
                 .accessibilityValue(model.whyNotOpen ? Text("Развёрнуто") : Text("Свёрнуто"))
                 .accessibilityIdentifier("explanation.whyNotToggle")
         }
-        Picker("Язык разбора", selection: Binding(get: { english }, set: { model.english = $0 })) {
-            Text(verbatim: "RU").tag(false)
-            Text(verbatim: "EN").tag(true)
-        }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("explanation.language")
+        if showsLanguage {
+            Picker("Язык разбора", selection: Binding(get: { english }, set: { model.english = $0 })) {
+                Text(verbatim: "RU").tag(false)
+                Text(verbatim: "EN").tag(true)
+            }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("explanation.language")
+        }
+    }
+}
+
+/// `accessibilityFocused` только при переданной привязке: в тренировке разбор фокус VoiceOver не забирает.
+private struct VerdictFocus: ViewModifier {
+    let focus: AccessibilityFocusState<Bool>.Binding?
+
+    func body(content: Content) -> some View {
+        if let focus { content.accessibilityFocused(focus) } else { content }
     }
 }

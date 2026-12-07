@@ -54,12 +54,7 @@ private struct TheoryContent: View {
         #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
         #endif
-        .task {
-            // Ошибку снимает «Повторить» или вернувшаяся сеть; при появлении — только первая загрузка и запись
-            // показанной статьи как последней открытой.
-            if case .unavailable = model.content { return }
-            await model.load()
-        }
+        .task { await model.appear() }
         .onChange(of: app.network.isOnline) { _, online in
             if online, case .unavailable = model.content { Task { await model.load() } }
         }
@@ -425,6 +420,10 @@ private struct TheoryCheckView: View {
     let model: TheoryCheckModel
     let english: Bool
     let id: String
+    /// «Проверить» с фокусом VoiceOver исчезает, и без переноса фокус уходит куда придётся — вердикт не слышен.
+    /// Фокус ставится в onChange: разбор вставлен тем же обновлением (так в WWDC21 «SwiftUI Accessibility: Beyond
+    /// the basics»). Веб так же фокусирует вердикт. Без VoiceOver ничего не меняется.
+    @AccessibilityFocusState private var verdictFocused: Bool
 
     var body: some View {
         let screen = model.screen
@@ -434,7 +433,8 @@ private struct TheoryCheckView: View {
                 .accessibilityAddTraits(.isHeader)
             SessionQuestion(screen: screen, onSelect: model.select)
             if model.checked {
-                SessionExplanation(model: model, screen: screen)
+                // Язык разбора — язык страницы: второй переключатель RU/EN здесь не нужен.
+                SessionExplanation(model: model, screen: screen, showsLanguage: false, verdictFocus: $verdictFocused)
             } else {
                 VStack(alignment: .leading, spacing: GPSpace.s8) {
                     if let note = model.missingNote {
@@ -449,5 +449,8 @@ private struct TheoryCheckView: View {
             }
         }
         .accessibilityElement(children: .contain).accessibilityIdentifier("theory.check.\(id)")
+        .onChange(of: model.checked) { _, checked in
+            if checked { verdictFocused = true }
+        }
     }
 }

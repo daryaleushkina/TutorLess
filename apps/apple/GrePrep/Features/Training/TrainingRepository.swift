@@ -169,9 +169,19 @@ actor TrainingRepository {
         }
     }
 
+    /// 404: копия этой темы.
     func forgetTheory(_ topicID: String, epoch: Int) {
         do {
             try access.withCurrent(epoch) { try store.removeTheory(topicID: topicID) }
+        } catch {
+            reportStorage(error)
+        }
+    }
+
+    /// 403: копия любой темы — прав нет на всю теорию аккаунта.
+    func forgetTheory(epoch: Int) {
+        do {
+            try access.withCurrent(epoch) { try store.removeTheory() }
         } catch {
             reportStorage(error)
         }

@@ -158,6 +158,144 @@ struct TheoryModelTests {
         #expect(!reports.messages.contains { $0.hasPrefix("training theory:") })
     }
 
+    @Test("403 — прав нет на весь аккаунт: копия другой темы без сети не открывается ни из памяти, ни с диска")
+    func forbiddenForgetsEveryTopic() async throws {
+        let store = temporaryTrainingStore()
+        let geometry = TheoryFixture.article("geometry")
+        server.on(
+            "GET /api/theory/geometry", .json(200, TheoryFixture.json(geometry)), .failure(.notConnectedToInternet))
+        server.on("GET /api/theory/contrast-signals", .json(403, Fixture.error("forbidden")))
+        let trainings = trainings(store: store)
+        let open = TheoryModel(topicID: "geometry", trainings: trainings)
+        await open.load()
+        #expect(open.article == geometry)
+        await eventually { (try? store.theory(topicID: "geometry", ownerID: "person")) != nil }
+        // Сервер отказывает по роли (`trainee`), а не по статье: отказ на одной теме значит — прав нет ни на одну.
+        let denied = TheoryModel(topicID: "contrast-signals", trainings: trainings)
+        await denied.load()
+        guard case .unavailable(.failed) = denied.content else {
+            Issue.record("403 — «не получилось загрузить»: \(denied.content)")
+            return
+        }
+        #expect(trainings.theoryArticles.isEmpty)
+        // Сразу без сети — без ожидания: чтение с диска идёт после уже поставленного удаления.
+        let offline = TheoryModel(topicID: "geometry", trainings: trainings)
+        await offline.load()
+        guard case .unavailable(.offline) = offline.content else {
+            Issue.record("статья другой темы после 403 без сети — «нет сети»: \(offline.content)")
+            return
+        }
+        #expect(try store.theory(topicID: "geometry", ownerID: "person") == nil)
+        // И в следующем входе того же человека копии нет.
+        let next = TheoryModel(topicID: "geometry", trainings: self.trainings(store: store))
+        await next.load()
+        guard case .unavailable(.offline) = next.content else {
+            Issue.record("после 403 копии нет и в новом входе: \(next.content)")
+            return
+        }
+    }
+
+    @Test("401, затем вход другого человека: без сети копия прежнего не открывается")
+    func expiredSessionThenOtherAccount() async throws {
+        let store = temporaryTrainingStore()
+        server.on(
+            "GET /api/theory/contrast-signals", .json(200, TheoryFixture.json(contrast)),
+            .json(401, Fixture.error("unauthorized")), .failure(.notConnectedToInternet))
+        let trainings = trainings(store: store)
+        // Как AppModel: истёкшая сессия выходит без стирания данных (`disconnect(clear: false)`).
+        trainings.onUnauthorized = { [weak trainings] in trainings?.disconnect(clear: false) }
+        let page = TheoryModel(topicID: "contrast-signals", trainings: trainings)
+        await page.load()
+        #expect(page.article == contrast)
+        await eventually { (try? store.theory(topicID: "contrast-signals", ownerID: "person")) != nil }
+        await #expect(throws: APIFailure.self) { try await trainings.openTheory("contrast-signals") }
+        #expect(trainings.theoryArticles.isEmpty)
+        // 401 файл оставляет: тот же человек, войдя снова, прочтёт статью без сети.
+        #expect(try store.theory(topicID: "contrast-signals", ownerID: "person") == contrast)
+        trainings.connect(
+            api: API(config: server.config(), session: server.session, tokens: MemoryTokenStore("t2")),
+            ownerID: "someone")
+        let other = TheoryModel(topicID: "contrast-signals", trainings: trainings)
+        await other.load()
+        guard case .unavailable(.offline) = other.content else {
+            Issue.record("копия прежнего человека не показывается новому: \(other.content)")
+            return
+        }
+        // Вход другого человека стёр файл вместе с тренировками.
+        #expect(!FileManager.default.fileExists(atPath: store.directory.appending(path: "theory.json").path))
+    }
+
+    @Test("503 от прокси — как «нет сети»: открывается копия из памяти и с диска, без копии — «Нет сети»")
+    func proxyUnavailableOpensCopy() async throws {
+        let store = temporaryTrainingStore()
+        let reports = Reports()
+        server.on("GET /api/theory/contrast-signals", .json(200, TheoryFixture.json(contrast)), .status(503))
+        server.on("GET /api/theory/geometry", .status(503))
+        let trainings = trainings(store: store, reports: reports)
+        _ = try await trainings.openTheory("contrast-signals")
+        await eventually { (try? store.theory(topicID: "contrast-signals", ownerID: "person")) != nil }
+        let memory = TheoryModel(topicID: "contrast-signals", trainings: trainings)
+        await memory.load()
+        #expect(memory.article == contrast)
+        let disk = TheoryModel(topicID: "contrast-signals", trainings: self.trainings(store: store, reports: reports))
+        await disk.load()
+        #expect(disk.article == contrast)
+        let missing = TheoryModel(topicID: "geometry", trainings: trainings)
+        await missing.load()
+        guard case .unavailable(.offline) = missing.content else {
+            Issue.record("503 прокси без копии — «нет сети», а не сбой: \(missing.content)")
+            return
+        }
+        // Сервер недоступен — не ошибка приложения: в отчёт не попадает.
+        #expect(!reports.messages.contains { $0.hasPrefix("training theory:") })
+    }
+
+    @Test("возврат на страницу (из «Потренировать») статью не перезапрашивает: грузит только первое появление")
+    func appearLoadsOnce() async {
+        server.on("GET /api/theory/contrast-signals", .json(200, TheoryFixture.json(contrast)))
+        server.on("GET /api/theory/geometry", .failure(.notConnectedToInternet))
+        let trainings = trainings()
+        let page = TheoryModel(topicID: "contrast-signals", trainings: trainings)
+        await page.appear()
+        #expect(page.article == contrast)
+        await page.appear()
+        #expect(server.requests("GET /api/theory/contrast-signals").count == 1)
+        // Ошибку появление тоже не повторяет: её снимают «Повторить», вернувшаяся сеть и активация приложения.
+        let offline = TheoryModel(topicID: "geometry", trainings: trainings)
+        await offline.appear()
+        await offline.appear()
+        #expect(server.requests("GET /api/theory/geometry").count == 1)
+    }
+
+    @Test("статья перезагрузилась с исправленным ключом — проверка новая; то же задание — та же проверка")
+    func checkFollowsChangedQuestion() async throws {
+        let section = try #require(contrast.sections.firstIndex { $0.blocks.contains { $0.kind == "check" } })
+        let block = try #require(contrast.sections[section].blocks.firstIndex { $0.kind == "check" })
+        let original = try #require(contrast.sections[section].blocks[block].question)
+        var fixed = contrast
+        var corrected = original
+        corrected.answer = ["D"]
+        corrected.explanation.solution = .init(ru: "Исправленный разбор.", en: "Corrected explanation.")
+        fixed.sections[section].blocks[block].question = corrected
+        server.on(
+            "GET /api/theory/contrast-signals", .json(200, TheoryFixture.json(contrast)),
+            .json(200, TheoryFixture.json(fixed)))
+        let page = TheoryModel(topicID: "contrast-signals", trainings: trainings())
+        await page.load()
+        let first = page.check(original)
+        first.select("B")
+        first.check()
+        #expect(page.check(original) === first)
+        // Повторная загрузка («Повторить» после сбоя) принесла задание с тем же id, но новым ключом и разбором.
+        await page.load()
+        let reloaded = try #require(page.article?.sections[section].blocks[block].question)
+        #expect(reloaded == corrected)
+        let renewed = page.check(reloaded)
+        #expect(renewed !== first)
+        #expect(renewed.question == corrected && !renewed.checked && renewed.selection.isEmpty)
+        #expect(page.check(reloaded) === renewed)
+    }
+
     @Test("в хранилище: убирается только копия этой темы, нечитаемый файл — тоже")
     func storeRemovesOnlyThatTopic() throws {
         let store = temporaryTrainingStore()
@@ -171,6 +309,16 @@ struct TheoryModelTests {
         try Data("{".utf8).write(to: store.directory.appending(path: "theory.json"))
         try store.removeTheory(topicID: "geometry")
         #expect(!FileManager.default.fileExists(atPath: store.directory.appending(path: "theory.json").path))
+    }
+
+    @Test("в хранилище: 403 убирает копию любой темы, без файла — без ошибки")
+    func storeRemovesAnyTopic() throws {
+        let store = temporaryTrainingStore()
+        try store.saveOwner("person")
+        try store.saveTheory(contrast, ownerID: "person")
+        try store.removeTheory()
+        #expect(try store.theory(topicID: "contrast-signals", ownerID: "person") == nil)
+        try store.removeTheory()
     }
 
     @Test("выход стирает сохранённую статью вместе с тренировками, а память входа — сразу")

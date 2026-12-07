@@ -172,6 +172,49 @@ struct TheoryDiagramTests {
         #expect(TheoryDiagram.parse(svg(#"<path d="\#(d)" class="line"/>"#)) != nil)
     }
 
+    /// Сущности раскрывал бы сам XMLParser (в атрибутах — даже простые): сервер, веб и Android DOCTYPE не пропускают,
+    /// и здесь он — не схема, а словесное описание. Взрыв сущностей не вешает разбор.
+    @Test(
+        "DOCTYPE и внутренние сущности — не схема, разбор не падает и не зависает", .timeLimit(.minutes(1)),
+        arguments: ["сущность в атрибуте", "пустой DOCTYPE", "миллиард смешков", "квадратичный взрыв"])
+    func doctype(kind: String) throws {
+        let source = try #require(Self.doctypes[kind])
+        #expect(TheoryDiagram.parse(source) == nil)
+    }
+
+    private static var doctypes: [String: String] {
+        let root = #"<svg viewBox="0 0 10 10">"#
+        // 10⁹ раз «lol» из полкилобайта разметки.
+        let laughs = (1...9).map { level in
+            let body = String(repeating: "&l\(level - 1);", count: 10)
+            return #"<!ENTITY l\#(level) "\#(body)">"#
+        }
+        // Одна большая сущность и много ссылок на неё в атрибуте.
+        let big = String(repeating: "x", count: 50_000)
+        let references = String(repeating: "&a;", count: 100)
+        return [
+            "сущность в атрибуте":
+                #"<!DOCTYPE svg [<!ENTITY a "line">]>\#(root)<rect class="&a;" width="1" height="1"/></svg>"#,
+            "пустой DOCTYPE": #"<!DOCTYPE svg>\#(root)<rect class="line" width="1" height="1"/></svg>"#,
+            "миллиард смешков":
+                #"<!DOCTYPE svg [<!ENTITY l0 "lol">\#(laughs.joined())]>\#(root)<text x="1" y="1">&l9;</text>"#
+                + #"<rect class="&l9;" width="1" height="1"/></svg>"#,
+            "квадратичный взрыв":
+                #"<!DOCTYPE svg [<!ENTITY a "\#(big)">]>\#(root)<rect class="\#(references)" width="1" height="1"/>"#
+                + "</svg>",
+        ]
+    }
+
+    /// Сервер не пропускает вложенность глубже 16 (клиенты веба и Android обходят дерево рекурсивно). Здесь разбор
+    /// не рекурсивный: глубина не роняет его стеком и не вешает.
+    @Test("вложенность глубже 16 — разбор не падает и не зависает", .timeLimit(.minutes(1)), arguments: [17, 100_000])
+    func deepNesting(depth: Int) {
+        let source = svg(
+            String(repeating: "<g>", count: depth) + #"<rect class="line" width="1" height="1"/>"#
+                + String(repeating: "</g>", count: depth))
+        #expect(TheoryDiagram.parse(source)?.viewBox == CGRect(x: 0, y: 0, width: 200, height: 100))
+    }
+
     @Test(
         "числа SVG подряд",
         arguments: [

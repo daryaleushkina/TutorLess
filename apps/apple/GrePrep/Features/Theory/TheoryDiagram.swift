@@ -76,9 +76,13 @@ struct TheoryDiagram: Equatable, Sendable {
         init(rawValue: Int) { self.rawValue = rawValue }
     }
 
-    /// nil — не схема: нет корня svg с viewBox, битый XML. Экран тогда показывает словесное описание.
+    /// nil — не схема: нет корня svg с viewBox, битый XML, DOCTYPE. Экран тогда показывает словесное описание.
     static func parse(_ svg: String) -> TheoryDiagram? {
-        guard let data = svg.data(using: .utf8) else { return nil }
+        // Внутренние сущности DOCTYPE XMLParser раскрывает сам, в атрибутах — даже без запроса. Сервер такие схемы
+        // не пропускает, веб и Android их не рисуют — здесь тоже, до разбора.
+        guard svg.range(of: "<!DOCTYPE", options: .caseInsensitive) == nil, let data = svg.data(using: .utf8) else {
+            return nil
+        }
         let reader = Reader()
         let parser = XMLParser(data: data)
         parser.shouldResolveExternalEntities = false

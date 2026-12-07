@@ -18,6 +18,8 @@ final class TrainingModel {
     /// Статьи теории этого входа — копия для чтения без сети; минуты строки темы приходят с заданием.
     private(set) var theoryArticles: [String: TheoryArticle] = [:]
     @ObservationIgnored private var theoryRequests: [String: Task<Result<TheoryArticle, APIFailure>, Never>] = [:]
+    /// Последняя поставленная в очередь запись или удаление копии теории на диске.
+    @ObservationIgnored private var theoryWrites: Task<Void, Never>?
     var reviewClosed = false
     var exam: Exam? = .gre
 
@@ -112,11 +114,17 @@ final class TrainingModel {
         switch result {
         case let .success(article):
             theoryArticles[topicID] = article
-        case let .failure(.server(status, _, _)) where status == 403 || status == 404:
-            // Статью сняли или прав на неё больше нет: копия не переживает ответ — ни в памяти, ни на диске.
+        case let .failure(.server(status, _, _)) where status == 404:
+            // Статью сняли: копия этой темы не переживает ответ — ни в памяти, ни на диске.
             theoryArticles[topicID] = nil
             let repository = repository
-            enqueue { await repository.forgetTheory(topicID, epoch: epoch) }
+            theoryWrites = enqueue { await repository.forgetTheory(topicID, epoch: epoch) }
+        case let .failure(.server(status, _, _)) where status == 403:
+            // 403 приходит из проверки роли аккаунта (`trainee` на сервере), а не статьи: прав нет на всю теорию.
+            // Копия любой темы уходит из памяти и с диска — иначе без сети открылась бы другая платная статья.
+            theoryArticles = [:]
+            let repository = repository
+            theoryWrites = enqueue { await repository.forgetTheory(epoch: epoch) }
         case .failure:
             break
         }
@@ -130,10 +138,12 @@ final class TrainingModel {
         switch await fetchTheory(topicID) {
         case let .success(article):
             let repository = repository
-            enqueue { await repository.rememberTheory(article, epoch: epoch) }
+            theoryWrites = enqueue { await repository.rememberTheory(article, epoch: epoch) }
             return article
         case .failure(.offline):
             if let cached = theoryArticles[topicID] { return cached }
+            // Диск читается после уже поставленных записей теории: удаление после 403 или 404 могло ещё не дойти.
+            await theoryWrites?.value
             await connection?.value
             guard revision == epoch,
                 let saved = await repository.rememberedTheory(topicID, epoch: epoch), revision == epoch
@@ -244,13 +254,17 @@ final class TrainingModel {
         return true
     }
 
-    private func enqueue(_ action: @escaping @Sendable () async -> Void) {
+    /// Правки — по очереди; задача правки — тем, кому нужно дождаться именно её (`theoryWrites`).
+    @discardableResult
+    private func enqueue(_ action: @escaping @Sendable () async -> Void) -> Task<Void, Never> {
         let previous = edits
         let connection = connection
-        edits = Task {
+        let task = Task {
             await connection?.value
             await previous?.value
             await action()
         }
+        edits = task
+        return task
     }
 }
