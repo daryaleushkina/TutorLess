@@ -181,8 +181,11 @@ docker exec -u root "$tag-d" chmod 750 /var/lib/pgbackrest/archive/main
 sql "$tag-d" "alter system reset archive_command"
 sql "$tag-d" "select pg_reload_conf()" >/dev/null
 sleep 2
-as_pg "$tag-d" pgbackrest --stanza=main check
-as_pg "$tag-d" pgbackrest --stanza=main backup --type=full
+# Новая полная — настоящим путём tutorless-offsite full: замок, check, копия, verify с разбором отчёта и restore-test.
+sql "$tag-d" "create database tutorless_prod"
+sql "$tag-d" "create database tutorless_stage"
+as_pg "$tag-d" env TUTORLESS_PG_HBA="$pgdata/pg_hba.conf" TUTORLESS_PG_IDENT="$pgdata/pg_ident.conf" \
+  bash /opt/tutorless-offsite full || fail "tutorless-offsite full не прошёл"
 as_pg "$tag-d" bash /opt/tutorless-offsite wal || fail "после новой полной копии wal всё ещё поднимает тревогу"
 
 say "репетиция прошла: копия восстанавливается на момент времени и до конца журнала, выброшенный журнал виден"

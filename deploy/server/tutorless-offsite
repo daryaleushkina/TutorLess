@@ -107,6 +107,17 @@ dropped_since_full() {
   if [ "$(date -u -d "$last" +%s)" -gt "$last_full" ]; then echo "$last"; fi
 }
 
+# verify находит испорченные файлы копий и журнала, но код выхода у него и тогда бывает 0: решает итог в отчёте
+# (без --verbose при успехе отчёт пустой, с ним — «status: ok»).
+verify_repo() {
+  local report
+  report="$(pgbackrest --stanza="$stanza" verify --output=text --verbose)" || { printf '%s\n' "$report" >&2; return 1; }
+  if ! printf '%s\n' "$report" | grep -q 'status: ok' || printf '%s\n' "$report" | grep -q 'status: error'; then
+    printf 'tutorless-offsite: verify нашёл ошибки в хранилище:\n%s\n' "$report" >&2
+    return 1
+  fi
+}
+
 case "$what" in
   full | diff)
     slug=db-backup
@@ -117,7 +128,7 @@ case "$what" in
       take_lock &&
         pgbackrest --stanza="$stanza" check &&
         pgbackrest --stanza="$stanza" backup --type="$what" &&
-        { [ "$what" != full ] || { pgbackrest --stanza="$stanza" verify && restore_test; }; }
+        { [ "$what" != full ] || { verify_repo && restore_test; }; }
     } || status=$?
     mark "$status"
     exit "$status"
@@ -129,13 +140,19 @@ case "$what" in
   wal)
     slug=db-wal
     # Архиватор повторяет неудачную отправку каждую минуту: пока последняя ошибка свежее последнего успеха,
-    # журнал не уходит, и потеря при гибели сервера растёт.
+    # журнал не уходит, и потеря при гибели сервера растёт. Команду, убитую сигналом или с кодом 126/127, Postgres
+    # в pg_stat_archiver не записывает (архиватор просто перезапускается) — такой сбой виден по файлам .ready,
+    # которые ждут отправки дольше 10 минут (archive_timeout — 2 минуты).
     state="$(psql -XAtq -c "select case
         when current_setting('archive_mode') <> 'on' then 'off'
-        when last_failed_time is not null and (last_archived_time is null or last_failed_time > last_archived_time)
-          then 'failing: ' || last_failed_wal || ' at ' || last_failed_time
+        when a.last_failed_time is not null and (a.last_archived_time is null or a.last_failed_time > a.last_archived_time)
+          then 'failing: ' || a.last_failed_wal || ' at ' || a.last_failed_time
+        when s.oldest is not null and s.oldest < now() - interval '10 minutes'
+          then 'stuck: ' || s.waiting || ' WAL waiting since ' || s.oldest
         else 'ok' end
-      from pg_stat_archiver")"
+      from pg_stat_archiver a,
+        (select min(modification) as oldest, count(*) as waiting
+           from pg_ls_archive_statusdir() where name like '%.ready') s")"
     if [ "$state" = ok ]; then
       dropped="$(dropped_since_full)" || dropped="не проверить — pgbackrest info не ответил"
       [ -z "$dropped" ] || state="журнал выброшен из переполненной очереди ($dropped UTC), до новой полной копии восстановление неполное"

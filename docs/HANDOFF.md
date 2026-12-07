@@ -486,8 +486,10 @@ sh ../scripts/hooks/gate                          # всё, что провер�
   два её размера), кластер на порту 5499 только через сокет, базы боя и стенда на месте; с
   `--archive-mode=off`, чтобы пробный кластер не писал свой журнал в хранилище настоящей базы. Не
   удалось что-то из этого — тревога `db-backup`. Журнал pgBackRest — `/var/log/pgbackrest`.
-  - **Включить:** Даша заводит аккаунт Backblaze (регион EU Central), закрытую корзину и ключ
-    приложения только на неё (Read and Write). Сначала `sh deploy/bootstrap.sh root@62.83.173.55` —
+  - **Включить:** Даша заводит аккаунт Backblaze (регион EU Central), закрытую корзину с
+    Lifecycle Settings «Keep only the last version of the file» и ключ приложения только на неё (Read
+    and Write). Без этого правила B2 хранит все версии: удаление через S3 лишь прячет файл, и
+    копии, которые pgBackRest удалил по сроку, лежат и оплачиваются вечно. Сначала `sh deploy/bootstrap.sh root@62.83.173.55` —
     он ставит pgBackRest и `tutorless-server-secret`, копия пока выключена. Затем из буфера обмена по
     одному: `sh deploy/put-secret.sh root@62.83.173.55 server B2_BUCKET`, `… B2_ENDPOINT` (Endpoint
     со страницы корзины, `s3.<регион>.backblazeb2.com`), `… B2_KEY_ID`, `… B2_APP_KEY`; пароль

@@ -18,7 +18,8 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    # Лежит сервер — каждый из четырёх адресов съедает до 25 с (10 с и один повтор через 5 с), 100 с в сумме.
+    timeout-minutes: 5
     steps:
       - name: Бой и стенд отвечают — отметка в Healthchecks
         env:
@@ -37,7 +38,7 @@ jobs:
             # Страница (Caddy и сборка) и /api/health (сервер и база — 503 без базы).
             status=0
             for path in / /api/health; do
-              if ! curl -fsS --max-time 15 --retry 2 --retry-delay 5 -o /dev/null "$base$path"; then
+              if ! curl -fsS --max-time 10 --retry 1 --retry-delay 5 -o /dev/null "$base$path"; then
                 echo "::warning::$base$path не отвечает"
                 status=1
               fi
