@@ -30,6 +30,9 @@ cd "$root"
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 ran=""
 skipped=""
+# Уборка при выходе с любым исходом: части гейта дописывают сюда свои команды (временные файлы, браузеры слота).
+cleanup=""
+trap 'eval "$cleanup"' EXIT
 
 if [ -f server/go.mod ]; then
   ran="$ran бэкенд"
@@ -65,7 +68,7 @@ if [ -f server/go.mod ]; then
 
   echo "gate: бэкенд — go test -race и покрытие ≥ ${GO_COVERAGE_MIN}%" >&2
   cover="$(mktemp)"
-  trap 'rm -f "$cover" "$cover.own"' EXIT
+  cleanup="$cleanup rm -f '$cover' '$cover.own';"
   (cd server && go test -race -count=1 -coverpkg=./internal/... -coverprofile="$cover" ./...)
   grep -v -E '/internal/(api|db|oidctest|testdb)/' "$cover" > "$cover.own"
   total="$(cd server && go tool cover -func="$cover.own" | awk '/^total:/ { sub("%", "", $3); print $3 }')"
@@ -126,7 +129,11 @@ if [ -f package.json ]; then
   pnpm --silent coverage >&2
 
   echo "gate: веб — сквозные тесты (стенд server/cmd/e2estack, браузеры в Docker)" >&2
-  if ! docker compose --profile e2e up -d --wait postgres browsers >&2; then
+  # Браузеры — своего E2E_SLOT (tools/dev/e2e-slot.ts): гейт можно пустить на своём слоте рядом с чужим прогоном
+  # (E2E_SLOT=3 git push). На слоте 0 это прежний проект Compose «greprep»; браузеры другого слота гаснут после
+  # прогона при любом исходе — они нужны только этому гейту (согласие Даши 07.12.2026).
+  if [ "${E2E_SLOT:-0}" != 0 ]; then cleanup="$cleanup pnpm --silent e2e:browsers down >&2 || true;"; fi
+  if ! docker compose up -d --wait postgres >&2 || ! pnpm --silent e2e:browsers up >&2; then
     echo "gate: Postgres или браузеры e2e не поднялись (запущен ли Docker?)" >&2
     exit 1
   fi
