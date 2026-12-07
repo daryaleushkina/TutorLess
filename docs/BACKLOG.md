@@ -53,3 +53,4 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#55](https://github.com/daryaleushkina/TutorLess/issues/55) Android: a paragraph with a fraction loses its designed line spacing
 - [#58](https://github.com/daryaleushkina/TutorLess/issues/58) Формулы: период десятичной дроби озвучивается как список («0, 3 в периоде»)
 - [#59](https://github.com/daryaleushkina/TutorLess/issues/59) Android: показатель степени висит выше строчной буквы (x²), не как на вебе
+- [#60](https://github.com/daryaleushkina/TutorLess/issues/60) Android и Apple: индексы и вложенные степени ещё считаются по строке шрифта, не как на вебе
