@@ -18,21 +18,45 @@ stanza=main
 
 # Отметка: пусто — успех, start — начало, число — код выхода (0 — успех, иначе тревога). Не дошла — копию это
 # не валит: Healthchecks сам поднимет тревогу, если отметки нет в срок.
+# Адрес с ключом уходит в curl конфигом со стандартного входа, а не аргументом: в списке процессов ключа не видно,
+# и подделать отметки «всё хорошо» с ним некому.
 mark() {
   [ -n "${HC_PING_KEY:-}" ] || return 0
-  curl -fsS --max-time 10 --retry 3 -o /dev/null "https://hc-ping.com/$HC_PING_KEY/$slug${1:+/$1}" \
+  printf 'url = "https://hc-ping.com/%s/%s"\n' "$HC_PING_KEY" "$slug${1:+/$1}" |
+    curl -fsS --max-time 10 --retry 3 -o /dev/null -K - \
     || echo "tutorless-offsite: отметка $slug${1:+/$1} не дошла до Healthchecks" >&2
 }
 
-# Копия, которую ни разу не поднимали, — не копия. Восстанавливаем во временную папку и запускаем на своём порту
-# только через сокет в этой папке. archive-mode=off: пробный кластер не пишет свой журнал в хранилище настоящей
-# базы — иначе его новая линия времени стала бы «последней» для настоящего восстановления. Ошибки проверяются
-# явно: функция идёт и внутри «||», где set -e не действует, а пробный кластер надо погасить при любом исходе.
+# Одна копия за раз: пропущенная воскресная полная (Persistent) и ночная разностная, или полная, которую запустил
+# setup, иначе столкнулись бы на блокировке pgBackRest и дали ложную тревогу. Вторая ждёт первую до 3 часов.
+take_lock() {
+  exec 9>/var/spool/pgbackrest/tutorless-offsite.lock || return 1
+  flock -w 10800 9 || { echo "tutorless-offsite: другая копия идёт дольше 3 часов" >&2; return 1; }
+}
+
+# Копия, которую ни разу не поднимали, — не копия. Восстанавливаем в папку рядом с домом postgres (не в /var/tmp:
+# туда пишут все, и чужая ссылка на месте папки увела бы восстановление) и запускаем только через сокет в этой
+# папке. archive-mode=off: пробный кластер не пишет свой журнал в хранилище настоящей базы — иначе его новая линия
+# времени стала бы «последней» для настоящего восстановления. Ошибки проверяются явно: функция идёт и внутри «||»,
+# где set -e не действует, а пробный кластер гасится при любом исходе.
 restore_test() {
-  local dir=/var/tmp/tutorless-restore-test port=5499 bin=/usr/lib/postgresql/18/bin ok=1 recovering=t found=
+  local dir=/var/lib/postgresql/tutorless-restore-test port=5499 bin=/usr/lib/postgresql/18/bin
+  local ok=1 recovering=t found='' size free
   # В Debian настройки доступа лежат не в папке данных, а в /etc; репетиция на Маке подставляет свои.
   local hba="${TUTORLESS_PG_HBA:-/etc/postgresql/18/main/pg_hba.conf}"
   local ident="${TUTORLESS_PG_IDENT:-/etc/postgresql/18/main/pg_ident.conf}"
+  # Пробная копия ляжет на тот же диск, что живая база: нужен запас — её размер и ещё два, чтобы живой базе осталось
+  # место под журнал. Не хватает — тревога, а не переполненный диск под боем.
+  size="$(pgbackrest --stanza="$stanza" info --output=json | jq -r '.[0].backup[-1].info.size // empty')" || size=
+  free="$(df --output=avail -B1 "${dir%/*}" | tail -n 1 | tr -d ' ')" || free=
+  if [ -z "$size" ] || [ -z "$free" ]; then
+    echo "tutorless-offsite: нет копии для пробного восстановления или не узнать свободное место" >&2
+    return 1
+  fi
+  if [ "$free" -lt $((size * 3)) ]; then
+    echo "tutorless-offsite: для пробного восстановления мало места — свободно $free байт, копия $size" >&2
+    return 1
+  fi
   rm -rf -- "$dir"
   install -d -m 700 "$dir" || return 1
   # Папка свежая — сверять с ней нечего (delta из pgbackrest.conf только предупреждала бы в журнале).
@@ -45,9 +69,10 @@ hba_file = '$hba'
 ident_file = '$ident'
 shared_buffers = 128MB
 EOF
-    if "$bin/pg_ctl" -D "$dir" -l "$dir/server.log" -w -t 900 start >/dev/null; then
-      # Без цели восстановления сервер проигрывает весь журнал из хранилища и выходит из восстановления сам.
-      for _ in $(seq 900); do
+    # Без цели восстановления сервер проигрывает весь журнал из хранилища и выходит из восстановления сам; за
+    # неделю журнала это минуты, срок — с запасом на час.
+    if "$bin/pg_ctl" -D "$dir" -l "$dir/server.log" -w -t 3600 start >/dev/null; then
+      for _ in $(seq 3600); do
         recovering="$(psql -XAtq -h "$dir" -p "$port" -d postgres -c 'select pg_is_in_recovery()' 2>/dev/null)" || recovering=t
         [ "$recovering" = t ] || break
         sleep 1
@@ -55,7 +80,11 @@ EOF
       found="$(psql -XAtq -h "$dir" -p "$port" -d postgres -c \
         "select count(*) from pg_database where datname in ('tutorless_prod', 'tutorless_stage')")" || found=
       if [ "$recovering" = f ] && [ "$found" = 2 ]; then ok=0; fi
-      "$bin/pg_ctl" -D "$dir" -m fast -w stop >/dev/null || true
+    fi
+    # Гасим, даже если pg_ctl не дождался запуска: иначе папку удалили бы под работающим сервером, а он держал бы
+    # порт и следующий restore-test.
+    if [ -f "$dir/postmaster.pid" ]; then
+      "$bin/pg_ctl" -D "$dir" -m fast -w -t 120 stop >/dev/null || "$bin/pg_ctl" -D "$dir" -m immediate -w stop >/dev/null || true
     fi
   fi
   if [ "$ok" != 0 ]; then
@@ -66,6 +95,18 @@ EOF
   return "$ok"
 }
 
+# B2 был недоступен дольше, чем вмещает очередь (archive-push-queue-max), — pgBackRest выбросил часть журнала и
+# ответил Postgres «успех»: по pg_stat_archiver этого не видно. До следующей полной копии восстановление «на любую
+# минуту» неполное. Ответ — время последнего выброса после последней полной копии или пусто.
+dropped_since_full() {
+  local last last_full
+  last="$(grep -hs 'dropped WAL file' /var/log/pgbackrest/"$stanza"-archive-push*.log | tail -n 1 | cut -c1-19)" || last=
+  [ -n "$last" ] || return 0
+  last_full="$(pgbackrest --stanza="$stanza" info --output=json |
+    jq -r '[.[0].backup[] | select(.type == "full") | .timestamp.stop] | max // 0')" || return 1
+  if [ "$(date -u -d "$last" +%s)" -gt "$last_full" ]; then echo "$last"; fi
+}
+
 case "$what" in
   full | diff)
     slug=db-backup
@@ -73,7 +114,8 @@ case "$what" in
     status=0
     {
       # check: настройки, доступ к хранилищу и то, что WAL прямо сейчас доходит до архива.
-      pgbackrest --stanza="$stanza" check &&
+      take_lock &&
+        pgbackrest --stanza="$stanza" check &&
         pgbackrest --stanza="$stanza" backup --type="$what" &&
         { [ "$what" != full ] || { pgbackrest --stanza="$stanza" verify && restore_test; }; }
     } || status=$?
@@ -81,6 +123,7 @@ case "$what" in
     exit "$status"
     ;;
   restore-test)
+    take_lock
     restore_test
     ;;
   wal)
@@ -93,10 +136,14 @@ case "$what" in
           then 'failing: ' || last_failed_wal || ' at ' || last_failed_time
         else 'ok' end
       from pg_stat_archiver")"
+    if [ "$state" = ok ]; then
+      dropped="$(dropped_since_full)" || dropped="не проверить — pgbackrest info не ответил"
+      [ -z "$dropped" ] || state="журнал выброшен из переполненной очереди ($dropped UTC), до новой полной копии восстановление неполное"
+    fi
     case "$state" in
       ok) mark 0 ;;
       *)
-        echo "tutorless-offsite: архив WAL не уходит — $state" >&2
+        echo "tutorless-offsite: архив WAL — $state" >&2
         mark 1
         exit 1
         ;;

@@ -13,17 +13,21 @@ here="$(cd "$(dirname "$0")" && pwd)"
 tag="tutorless-backup-drill-$$"
 image="$tag:local"
 repo="$tag-repo"
+# Второе хранилище — для опыта с переполненной очередью: в первом журнал должен остаться непрерывным.
+repo_d="$tag-repo-d"
 pgdata=/var/lib/postgresql/18/docker
 cipher="$(openssl rand -base64 36)"
 work="$(mktemp -d)"
 
 cleanup() {
-  docker rm -f "$tag-a" "$tag-b" "$tag-c" >/dev/null 2>&1 || true
-  docker volume rm -f "$repo" >/dev/null 2>&1 || true
+  docker rm -f "$tag-a" "$tag-b" "$tag-c" "$tag-d" >/dev/null 2>&1 || true
+  docker volume rm -f "$repo" "$repo_d" >/dev/null 2>&1 || true
   docker image rm -f "$image" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 say() { printf '\n== %s\n' "$*"; }
 fail() { echo "backup-drill: $*" >&2; exit 1; }
@@ -37,7 +41,7 @@ echo "include '/etc/tutorless/postgres-archive.conf'" >> "$PGDATA/postgresql.con
 EOF
 cat > "$work/Dockerfile" <<'EOF'
 FROM postgres:18.6
-RUN apt-get update -q && apt-get install -y -q --no-install-recommends pgbackrest \
+RUN apt-get update -q && apt-get install -y -q --no-install-recommends pgbackrest jq \
  && rm -rf /var/lib/apt/lists/* \
  && install -d -o postgres -g postgres -m 750 /var/spool/pgbackrest /var/log/pgbackrest /var/lib/pgbackrest
 COPY --chmod=755 10-archive.sh /docker-entrypoint-initdb.d/10-archive.sh
@@ -60,7 +64,7 @@ run_pg() { # $1 — имя контейнера; дальше — аргумен
     -v "$work/repo.conf:/etc/pgbackrest/conf.d/repo.conf:ro" \
     -v "$here/server/postgres-archive.conf:/etc/tutorless/postgres-archive.conf:ro" \
     -v "$here/server/tutorless-offsite:/opt/tutorless-offsite:ro" \
-    -v "$repo:/var/lib/pgbackrest" "$@" >/dev/null
+    -v "${vol:-$repo}:/var/lib/pgbackrest" "$@" >/dev/null
 }
 as_pg() { name="$1"; shift; docker exec -u postgres "$name" "$@"; }
 sql() { as_pg "$1" psql -XAtq -v ON_ERROR_STOP=1 -c "$2"; }
@@ -141,4 +145,41 @@ restore_into "$tag-c"
 got="$(sql "$tag-c" "select count(*) from drill")"
 [ "$got" = 2000 ] || fail "до конца журнала ждали 2000 строк, получили: $got"
 
-say "репетиция прошла: копия восстанавливается на момент времени и до конца журнала"
+docker rm -f "$tag-c" >/dev/null
+
+say "переполненная очередь: pgBackRest выбрасывает WAL, tutorless-offsite wal поднимает тревогу до новой полной"
+vol="$repo_d"
+docker volume create "$repo_d" >/dev/null
+docker run --rm -v "$repo_d:/repo" "$image" chown postgres:postgres /repo
+run_pg "$tag-d" "$image"
+wait_ready "$tag-d"
+as_pg "$tag-d" pgbackrest --stanza=main stanza-create
+as_pg "$tag-d" pgbackrest --stanza=main backup --type=full
+as_pg "$tag-d" bash /opt/tutorless-offsite wal || fail "архив исправен, а wal поднял тревогу"
+# Хранилище «недоступно» (как B2 в сбое), очередь — две страницы журнала вместо 4 ГБ.
+docker exec -u root "$tag-d" chmod 000 /var/lib/pgbackrest/archive/main
+sql "$tag-d" "alter system set archive_command = 'pgbackrest --stanza=main --archive-push-queue-max=32MiB archive-push %p'"
+sql "$tag-d" "select pg_reload_conf()" >/dev/null
+sql "$tag-d" "create table churn (n int)"
+i=0
+until as_pg "$tag-d" sh -c "grep -qs 'dropped WAL file' /var/log/pgbackrest/main-archive-push*.log"; do
+  i=$((i + 1)); [ "$i" -lt 90 ] || fail "pgBackRest так и не выбросил WAL из переполненной очереди"
+  sql "$tag-d" "insert into churn select generate_series(1, 20000)"
+  sql "$tag-d" "select pg_switch_wal()" >/dev/null
+  sleep 2
+done
+# Архиватор Postgres тем временем видит «успех» — тревогу даёт только журнал pgBackRest.
+if as_pg "$tag-d" bash /opt/tutorless-offsite wal 2>"$work/wal.err"; then
+  fail "журнал выброшен, а tutorless-offsite wal молчит"
+fi
+grep -q 'выброшен' "$work/wal.err" || { cat "$work/wal.err" >&2; fail "wal упал не из-за выброшенного журнала"; }
+# Хранилище вернулось, новая полная копия — непрерывность восстановлена, тревога снимается.
+docker exec -u root "$tag-d" chmod 750 /var/lib/pgbackrest/archive/main
+sql "$tag-d" "alter system reset archive_command"
+sql "$tag-d" "select pg_reload_conf()" >/dev/null
+sleep 2
+as_pg "$tag-d" pgbackrest --stanza=main check
+as_pg "$tag-d" pgbackrest --stanza=main backup --type=full
+as_pg "$tag-d" bash /opt/tutorless-offsite wal || fail "после новой полной копии wal всё ещё поднимает тревогу"
+
+say "репетиция прошла: копия восстанавливается на момент времени и до конца журнала, выброшенный журнал виден"

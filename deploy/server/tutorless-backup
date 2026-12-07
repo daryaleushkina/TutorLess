@@ -4,6 +4,17 @@
 # провайдера (tutorless-offsite: pgBackRest → Backblaze B2).
 set -euo pipefail
 
+# Отметка в Healthchecks.io (db-dump): ключ даёт systemd из /etc/tutorless/monitoring.env, нет — без отметки. Адрес
+# с ключом — конфигом curl со стандартного входа, чтобы ключа не было в списке процессов.
+mark() {
+  [ -n "${HC_PING_KEY:-}" ] || return 0
+  printf 'url = "https://hc-ping.com/%s/db-dump%s"\n' "$HC_PING_KEY" "${1:+/$1}" |
+    curl -fsS --max-time 10 --retry 3 -o /dev/null -K - \
+    || echo "tutorless-backup: отметка db-dump${1:+/$1} не дошла до Healthchecks" >&2
+}
+# Копия не удалась — отметка об ошибке сразу, а не тревога через сутки без отметки.
+trap 'mark fail' ERR
+
 dir=/var/backups/tutorless
 stamp="$(date -u +%Y%m%dT%H%MZ)"
 for db in tutorless_prod tutorless_stage; do
@@ -13,8 +24,5 @@ done
 find "$dir" -name '*.dump' -mtime +14 -delete
 find "$dir" -name '*.dump.tmp' -mtime +1 -delete
 
-# Копия удалась — отметка в Healthchecks.io (db-dump): нет её в срок — тревога Даше в Telegram.
-if [ -n "${HC_PING_KEY:-}" ]; then
-  curl -fsS --max-time 10 --retry 3 -o /dev/null "https://hc-ping.com/$HC_PING_KEY/db-dump" \
-    || echo "tutorless-backup: отметка db-dump не дошла до Healthchecks" >&2
-fi
+# Копия удалась: нет этой отметки в срок — тревога Даше в Telegram.
+mark ""

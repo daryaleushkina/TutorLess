@@ -32,7 +32,7 @@ log "пакеты"
 apt-get update -q
 apt-get -y -q upgrade
 apt-get install -y -q --no-install-recommends \
-  ca-certificates curl gnupg nftables unattended-upgrades apt-listchanges rsync sudo \
+  ca-certificates curl gnupg jq nftables unattended-upgrades apt-listchanges rsync sudo \
   debian-keyring debian-archive-keyring apt-transport-https
 
 # Postgres 18 — из репозитория PGDG: в Debian 13 своя версия 17, а локально и в тестах у нас 18.
@@ -129,11 +129,24 @@ else
   rm -f /etc/postgresql/18/main/conf.d/archive.conf
 fi
 systemctl restart postgresql
+# Кластер, восстановленный из копии (docs/HANDOFF.md, «Восстановить после гибели сервера»), сначала проигрывает журнал
+# и до конца восстановления только читает: роли и хранилище копий — после.
+for _ in $(seq 3600); do
+  [ "$(runuser -u postgres -- psql -XAtqc 'select pg_is_in_recovery()' 2>/dev/null)" = f ] && break
+  sleep 1
+done
 
 for env in prod stage; do
   role="tutorless_$env"
   envfile="/etc/tutorless/$env.env"
-  if [ ! -f "$envfile" ]; then
+  if [ -f "$envfile" ]; then
+    # Пароль роли — из файла окружения: у кластера, восстановленного из копии, роли со старыми паролями, а файлы
+    # окружения нового сервера завёл первый запуск setup. На живом сервере пароль тот же — ничего не меняется.
+    pass="$(sed -n "s|^DATABASE_URL=postgres://$role:\([^@]*\)@.*|\1|p" "$envfile")"
+    if [ -n "$pass" ] && runuser -u postgres -- psql -tAc "select 1 from pg_roles where rolname = '$role'" | grep -q 1; then
+      runuser -u postgres -- psql -q -c "alter role $role with login password '$pass'"
+    fi
+  else
     pass="$(openssl rand -hex 24)"
     if runuser -u postgres -- psql -tAc "select 1 from pg_roles where rolname = '$role'" | grep -q 1; then
       runuser -u postgres -- psql -q -c "alter role $role with login password '$pass'"
@@ -182,8 +195,13 @@ if [ "$offsite" = yes ]; then
   runuser -u postgres -- pgbackrest --stanza=main stanza-create
   runuser -u postgres -- pgbackrest --stanza=main check
   systemctl enable --now tutorless-offsite-full.timer tutorless-offsite-diff.timer tutorless-offsite-wal.timer >/dev/null
-  # Первой копии ещё нет — полная сразу, а не в воскресенье.
-  if ! runuser -u postgres -- pgbackrest --stanza=main info --output=json | grep -q '"label"'; then
+  # Полная копия сразу, а не в воскресенье, если копий ещё нет или последняя — с другой линии времени (кластер
+  # восстановлен из копии и пошёл своей линией): разностной не на что опереться. Сбой info — ошибка setup, а не
+  # лишняя полная копия.
+  info="$(runuser -u postgres -- pgbackrest --stanza=main info --output=json)"
+  last_timeline="$(printf '%s' "$info" | jq -r '.[0].backup[-1].archive.start // "" | .[0:8]')"
+  timeline="$(printf '%08X' "$(runuser -u postgres -- psql -XAtqc 'select timeline_id from pg_control_checkpoint()')")"
+  if [ "$last_timeline" != "$timeline" ]; then
     systemctl start --no-block tutorless-offsite@full.service
   fi
 else

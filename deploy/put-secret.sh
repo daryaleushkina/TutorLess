@@ -12,9 +12,9 @@
 # Область server — настройки всего сервера, а не среды (docs/HANDOFF.md, «Копия базы у другого провайдера»):
 #   B2_BUCKET, B2_ENDPOINT, B2_KEY_ID, B2_APP_KEY, BACKUP_CIPHER_PASS — копия pgBackRest в Backblaze B2;
 #   HC_PING_KEY — ключ отметок Healthchecks.io.
-#   Записывает их на сервере deploy/server/tutorless-server-secret. Пароль шифрования задаётся один раз: со сменой
-#   старые копии не прочитать, поэтому другой пароль поверх существующего не записывается. Включает копию
-#   следующий запуск deploy/bootstrap.sh.
+#   Записывает их на сервере deploy/server/tutorless-server-secret — его ставит deploy/bootstrap.sh, он же потом
+#   включает копию. Пароль шифрования задаётся один раз: со сменой старые копии не прочитать, поэтому другой пароль
+#   поверх существующего не записывается.
 #   security find-generic-password -s tutorless-backup-cipher -w |
 #     sh deploy/put-secret.sh root@62.83.173.55 server BACKUP_CIPHER_PASS
 set -eu
@@ -56,6 +56,10 @@ fi
 # Значение идёт через stdin, не через аргументы: в списке процессов сервера его не видно.
 if [ "$env" = server ]; then
   # Куда и с какими правами писать — знает tutorless-server-secret на сервере (его ставит setup.sh).
+  if ! ssh "$target" test -x /usr/local/sbin/tutorless-server-secret; then
+    echo "put-secret: на сервере ещё нет tutorless-server-secret — сначала sh deploy/bootstrap.sh $target" >&2
+    exit 1
+  fi
   printf '%s\n' "$value" | ssh "$target" /usr/local/sbin/tutorless-server-secret "$name"
 elif [ "$name" = STAGE_DEV_AUTH ]; then
   printf '%s\n' "$value" | ssh "$target" "sh -c '
