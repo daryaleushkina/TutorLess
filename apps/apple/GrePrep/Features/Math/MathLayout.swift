@@ -389,7 +389,8 @@ struct MathLayouter {
     }
 
     /// Показатели «\right)^3»: основание — уже свёрстанные растянутые скобки.
-    private func scriptedOn(_ base: MathBoxLayout, _ node: MathNode, scale: CGFloat, place: MathPlace) -> MathBoxLayout {
+    private func scriptedOn(_ base: MathBoxLayout, _ node: MathNode, scale: CGFloat, place: MathPlace) -> MathBoxLayout
+    {
         let c = node.children
         switch node.kind {
         case "sup": return scriptedBox(base, sup: c[1], sub: nil, scale: scale, place: place)
