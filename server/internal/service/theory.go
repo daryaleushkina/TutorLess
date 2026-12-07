@@ -45,14 +45,21 @@ func (s *Service) GetTheory(ctx context.Context, params api.GetTheoryParams) (*a
 		TopicId: params.TopicId, Title: api.LocalizedText{Ru: title.Ru, En: title.En}, Section: api.Section(row.Section),
 		Minutes: a.Minutes, Sections: make([]api.TheorySection, 0, len(a.Sections)),
 	}
+	// Мини-проверка — задание темы статьи: ссылка «Тема: …» из её разбора ведёт на эту же страницу.
+	meta := questionMeta{
+		Section: row.Section, TopicID: params.TopicId, TopicTitle: title, Difficulty: theory.CheckDifficulty, HasTheory: true,
+	}
 	for _, sec := range a.Sections {
 		blocks := make([]api.TheoryBlock, 0, len(sec.Blocks))
 		for _, b := range sec.Blocks {
-			if b.Kind == theory.KindCheck && !slices.Contains(caps.Types, api.QuestionType(b.Question.Type)) {
-				continue
-			}
-			meta := questionMeta{
-				Section: row.Section, TopicID: params.TopicId, TopicTitle: title, Difficulty: theory.CheckDifficulty, HasTheory: true,
+			if b.Kind == theory.KindCheck {
+				// Форму проверил импорт; проверка без задания — испорченная строка базы, как битое задание тренировки.
+				if b.Question == nil {
+					return nil, fmt.Errorf("theory %s: check without a question", params.TopicId)
+				}
+				if !slices.Contains(caps.Types, api.QuestionType(b.Question.Type)) {
+					continue
+				}
 			}
 			blocks = append(blocks, apiTheoryBlock(b, meta))
 		}

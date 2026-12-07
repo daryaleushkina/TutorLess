@@ -152,8 +152,15 @@ func TestTheoryRefusals(t *testing.T) {
 	}
 	wantError(t, e.do(t, call{method: "GET", path: "/api/theory/geometry", bearer: token, header: map[string]string{"X-Training-Capabilities": "essay"}}), http.StatusBadRequest, "bad_request")
 
-	// Будущая незнакомая роль платный контент не получает: отказ до чтения статьи.
+	// Испорченная строка базы (импорт такую не пишет) — 500, а не обрезанная статья.
 	e.exec(t, "UPDATE theory_articles SET status = 'approved'")
+	e.exec(t, `UPDATE theory_articles SET content = jsonb_set(content, '{sections,0,blocks,6}', '{"kind":"check"}') WHERE topic_id = 'contrast-signals'`)
+	e.exec(t, `UPDATE theory_articles SET content = '{"minutes":"two"}' WHERE topic_id = 'geometry'`)
+	for _, topic := range []string{"geometry", "contrast-signals"} {
+		wantError(t, e.do(t, call{method: "GET", path: "/api/theory/" + topic, bearer: token}), http.StatusInternalServerError, "internal")
+	}
+
+	// Будущая незнакомая роль платный контент не получает: отказ до чтения статьи.
 	e.exec(t, "ALTER TABLE users DROP CONSTRAINT users_role_check")
 	e.exec(t, "UPDATE users SET role='editor' WHERE id=$1", id)
 	e.exec(t, "ALTER TABLE theory_articles RENAME TO unavailable_theory")
