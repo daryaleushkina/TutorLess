@@ -314,6 +314,19 @@ func TestCookieSession(t *testing.T) {
 	if strings.Contains(set, "Domain=") {
 		t.Fatalf("__Host- cookie must not have Domain: %q", set)
 	}
+	// Признак входа для Caddy: / вошедшему — приложение, а не лендинг. Кука сессии — Strict, и при переходе
+	// с другого сайта (поиск, Telegram, письмо) браузер её не шлёт; признак — Lax, без токена, живёт столько же.
+	cookies := setCookies(t, r.header)
+	session, hint := cookies["__Host-session"], cookies["__Host-signed-in"]
+	if hint == nil {
+		t.Fatalf("sign-in must set the signed-in hint: %q", r.header.Values("Set-Cookie"))
+	}
+	if hint.Value != "1" || hint.Path != "/" || !hint.HttpOnly || !hint.Secure || hint.SameSite != http.SameSiteLaxMode || hint.Domain != "" {
+		t.Fatalf("hint cookie attributes: %+v", hint)
+	}
+	if hint.MaxAge != session.MaxAge || hint.MaxAge <= 0 {
+		t.Fatalf("hint must live as long as the session: hint %d, session %d", hint.MaxAge, session.MaxAge)
+	}
 	if me := e.do(t, call{method: "GET", path: "/api/me", client: client}); me.status != http.StatusOK {
 		t.Fatalf("me with cookie: %d %s", me.status, me.raw)
 	}
@@ -326,10 +339,31 @@ func TestCookieSession(t *testing.T) {
 	}
 
 	out := e.do(t, call{method: "POST", path: "/api/auth/logout", client: client, header: map[string]string{"Sec-Fetch-Site": "same-origin"}})
-	if out.status != http.StatusNoContent || !strings.Contains(out.header.Get("Set-Cookie"), "Max-Age=0") {
-		t.Fatalf("logout: %d, Set-Cookie %q", out.status, out.header.Get("Set-Cookie"))
+	gone := setCookies(t, out.header)
+	if out.status != http.StatusNoContent || gone["__Host-session"] == nil || gone["__Host-session"].MaxAge >= 0 {
+		t.Fatalf("logout: %d, Set-Cookie %q", out.status, out.header.Values("Set-Cookie"))
+	}
+	if gone["__Host-signed-in"] == nil || gone["__Host-signed-in"].MaxAge >= 0 {
+		t.Fatalf("logout must clear the signed-in hint: %q", out.header.Values("Set-Cookie"))
 	}
 	wantError(t, e.do(t, call{method: "GET", path: "/api/me", client: client}), http.StatusUnauthorized, "unauthorized")
+}
+
+// setCookies — куки ответа по имени (Max-Age=0 в заголовке http.Cookie хранит как -1).
+func setCookies(t *testing.T, h http.Header) map[string]*http.Cookie {
+	t.Helper()
+	out := map[string]*http.Cookie{}
+	for _, line := range h.Values("Set-Cookie") {
+		c, err := http.ParseSetCookie(line)
+		if err != nil {
+			t.Fatalf("Set-Cookie %q: %v", line, err)
+		}
+		if _, dup := out[c.Name]; dup {
+			t.Fatalf("cookie %s set twice: %q", c.Name, h.Values("Set-Cookie"))
+		}
+		out[c.Name] = c
+	}
+	return out
 }
 
 func TestStrictInput(t *testing.T) {

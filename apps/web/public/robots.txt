@@ -1,0 +1,7 @@
+# Индексируется только лендинг (/ и /en/); экраны приложения закрыты <meta name="robots" content="noindex">
+# в apps/web/index.html, стенд — заголовком X-Robots-Tag в deploy/server/Caddyfile.
+User-agent: *
+Disallow: /api/
+Disallow: /tg/
+
+Sitemap: https://tutorless.app/sitemap.xml

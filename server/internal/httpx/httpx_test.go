@@ -126,3 +126,61 @@ func TestFromContextOutsideRequest(t *testing.T) {
 		t.Fatal("FromContext must not return nil")
 	}
 }
+
+func TestSignedInHintFollowsSessionCookie(t *testing.T) {
+	cases := map[string]struct {
+		set  []string
+		body bool
+		want string
+	}{
+		"sign-in":           {set: []string{"__Host-session=tok; Path=/; Max-Age=60; HttpOnly; Secure; SameSite=Strict"}, want: "__Host-signed-in=1; Path=/; Max-Age=60; HttpOnly; Secure; SameSite=Lax"},
+		"sign-out":          {set: []string{"__Host-session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict"}, want: "__Host-signed-in=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"},
+		"body without code": {set: []string{"__Host-session=tok; Path=/; Max-Age=60"}, body: true, want: "__Host-signed-in=1; Path=/; Max-Age=60; HttpOnly; Secure; SameSite=Lax"},
+		"other cookie":      {set: []string{"other=1; Path=/"}},
+		"broken line":       {set: []string{"=; nonsense"}},
+		"no cookies":        {},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			h := SignedInHint("__Host-session", "__Host-signed-in", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				for _, line := range tc.set {
+					w.Header().Add("Set-Cookie", line)
+				}
+				if tc.body {
+					_, _ = w.Write([]byte("{}"))
+					_, _ = w.Write([]byte("{}"))
+					return
+				}
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/auth/dev", nil))
+			got := rec.Header().Values("Set-Cookie")
+			if tc.want == "" {
+				if len(got) != len(tc.set) {
+					t.Fatalf("no hint expected: %q", got)
+				}
+				return
+			}
+			if len(got) != len(tc.set)+1 || got[len(got)-1] != tc.want {
+				t.Fatalf("Set-Cookie %q, want hint %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSignedInHintKeepsFlushAndWriteErrors(t *testing.T) {
+	h := SignedInHint("s", "h", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			t.Errorf("flush through the hint writer: %v", err)
+		}
+		if _, err := w.Write([]byte("x")); err == nil || !strings.Contains(err.Error(), "write response") {
+			t.Errorf("write error must be wrapped: %v", err)
+		}
+	}))
+	h.ServeHTTP(failingWriter{httptest.NewRecorder()}, httptest.NewRequest(http.MethodGet, "/", nil))
+}
+
+type failingWriter struct{ *httptest.ResponseRecorder }
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }

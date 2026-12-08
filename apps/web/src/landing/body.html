@@ -1,0 +1,338 @@
+<svg width="0" height="0" class="sprite" aria-hidden="true">
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.6A8.2 8.2 0 1 1 9.4 4a6.6 6.6 0 0 0 10.6 10.6Z"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.6v12.8c0 .8.9 1.3 1.6.8l9.6-6.4a1 1 0 0 0 0-1.6L9.6 4.8C8.9 4.3 8 4.8 8 5.6Z"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></symbol>
+  <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4Z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5.5 21V4.5M5.5 4.5h11l-2 4 2 4h-11"/></symbol>
+  <symbol id="i-skip" viewBox="0 0 24 24"><path d="M5 6.5l7 5.5-7 5.5ZM13 6.5l7 5.5-7 5.5Z"/></symbol>
+  <symbol id="i-laptop" viewBox="0 0 24 24"><path d="M5 6.5A1.5 1.5 0 0 1 6.5 5h11A1.5 1.5 0 0 1 19 6.5V16H5ZM2.5 19h19"/></symbol>
+  <symbol id="i-tg" viewBox="0 0 24 24"><path d="M20.6 4.6 3.4 11.3c-.8.3-.8 1.4 0 1.7l4.3 1.5 1.7 5.2c.2.6 1 .8 1.5.3l2.4-2.3 4.6 3.4c.6.4 1.4.1 1.6-.6l2.6-13.4c.2-.9-.6-1.6-1.5-1.3Z"/><path d="m7.7 14.5 9.1-6.4-6.7 7.4"/></symbol>
+  <symbol id="i-apple" viewBox="0 0 24 24"><path d="M16.4 12.7c0-2.5 2-3.7 2.1-3.8-1.2-1.7-3-1.9-3.6-2-1.5-.2-3 .9-3.8.9-.8 0-2-.9-3.3-.9-1.7 0-3.3 1-4.1 2.5-1.8 3.1-.5 7.6 1.3 10.1.8 1.2 1.8 2.6 3.1 2.5 1.3 0 1.7-.8 3.3-.8 1.5 0 1.9.8 3.3.8 1.4 0 2.2-1.2 3-2.5 1-1.4 1.4-2.8 1.4-2.8 0 0-2.7-1-2.7-4ZM14 5.2c.7-.8 1.2-2 1-3.2-1 .1-2.2.7-2.9 1.5-.6.7-1.2 1.9-1.1 3.1 1.1.1 2.3-.6 3-1.4Z"/></symbol>
+  <symbol id="i-gplay" viewBox="0 0 24 24"><path d="M4.2 2.6c-.3.3-.4.7-.4 1.2v16.4c0 .5.1.9.4 1.2l9.2-9.4Z"/><path d="m16.5 15.3-3.1-3.3-9.2 9.4c.4.4 1 .4 1.6.1Z" opacity=".75"/><path d="m16.5 8.7-10.7-6c-.6-.3-1.2-.3-1.6.1l9.2 9.2Z" opacity=".85"/><path d="m20.3 10.9-3.8-2.2-3.1 3.3 3.1 3.3 3.8-2.2c.9-.5.9-1.7 0-2.2Z" opacity=".6"/></symbol>
+</svg>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="{{homeHref}}" aria-label="{{brandLabel}}"><span class="brand-dot" aria-hidden="true"></span><span>Tutorless</span></a>
+    <!-- Языки — обычные ссылки: у каждой версии свой адрес (/ и /en/), поисковик видит обе. -->
+    <div class="lang" role="group" aria-label="{{langLabel}}"><a href="/" hreflang="ru" lang="ru" data-locale="ru" aria-label="RU, русский" aria-current="{{ruCurrent}}">RU</a><a href="/en/" hreflang="en" lang="en" data-locale="en" aria-label="EN, English" aria-current="{{enCurrent}}">EN</a></div>
+    <!-- Значок и имя кнопки темы переключает CSS по data-theme: без мигания до скрипта. -->
+    <button class="theme" type="button"><svg class="ico i-sun" aria-hidden="true"><use href="#i-sun"/></svg><svg class="ico i-moon" aria-hidden="true"><use href="#i-moon"/></svg><span class="sr to-light">{{themeToLight}}</span><span class="sr to-dark">{{themeToDark}}</span></button>
+    <a class="link" href="/signin" data-keep-locale>{{signIn}}</a>
+    <a class="pill" href="#get">{{download}}</a>
+  </div>
+</header>
+
+<main>
+<!-- ============ Герой ============ -->
+<section class="hero" id="hero" aria-labelledby="h1">
+  <div class="glow" aria-hidden="true"><i class="blob a"></i><i class="blob b"></i><i class="blob c"></i></div>
+  <div class="wrap">
+    <div>
+      <h1 class="h1" id="h1">
+        <span class="sr">{{heroTitle}}</span>
+        <span class="h1-vis" aria-hidden="true"><span class="swap"><span class="swap-w gre on" data-x="gre">GRE</span><span class="swap-w toefl" data-x="toefl">TOEFL</span><span class="swap-w sat" data-x="sat">SAT</span><span class="swap-w gmat" data-x="gmat">GMAT</span></span><br><span>{{heroTail}}</span></span>
+      </h1>
+      <p class="lede">{{heroLede}}</p>
+      <ul class="exams" aria-label="{{examsLabel}}">
+        <li class="ex gre">GRE</li>
+        <li class="ex toefl">TOEFL</li>
+        <li class="ex sat">SAT</li>
+        <li class="ex gmat">GMAT</li>
+      </ul>
+      <div class="cta-row">
+        <a class="cta" href="/signin" data-keep-locale><span>{{start}}</span> <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      </div>
+    </div>
+
+    <div class="stage hero-stage" style="--mh:470px; --dh:600px" role="img" aria-label="{{heroStageLabel}}">
+      <div class="st d-only" style="--l:4px;--t:30px;--w:196px; --r:-6deg; --z:3">
+        <div class="fl" style="--fd:7.5s;--fdl:-2s"><div class="card sk lilac word">
+          <div class="word-h"><span class="hw">lucid</span><span class="round"><svg class="ico"><use href="#i-speaker"/></svg></span></div>
+          <span class="ipa">/ˈluːsɪd/</span>
+          <span class="word-tr">{{lucidShort}}</span>
+        </div></div>
+      </div>
+      <div class="st" style="--l:368px;--t:0;--w:226px; --ml:206px;--mt:0;--mw:150px; --r:6deg; --z:4">
+        <div class="fl" style="--fd:6.5s;--fdl:-1s"><div class="card sk sc" data-hero-score data-x="gre">
+          <div class="sv-wrap">
+          <div class="sv on" data-x="gre"><span class="sk-l">{{practiceShort}} · GRE</span><div class="score-row"><div><span class="num">158</span><span>Verbal</span></div><div><span class="num">164</span><span>Quant</span></div></div></div>
+          <div class="sv" data-x="toefl"><span class="sk-l">{{practiceShort}} · TOEFL</span><div class="score-row"><div><span class="num">{{toeflBand}}</span><span>Reading</span></div><div><span class="num">6</span><span>Listening</span></div></div></div>
+          <div class="sv" data-x="sat"><span class="sk-l">{{practiceShort}} · SAT</span><div><span class="num">1450</span><span>Reading and Writing 710, Math 740</span></div></div>
+          <div class="sv" data-x="gmat"><span class="sk-l">{{practiceShort}} · GMAT</span><div><span class="num">655</span><span>Quant 84, Verbal 83, Data Insights 80</span></div></div>
+          </div>
+          <span class="sk-foot">{{ourEstimate}}</span>
+        </div></div>
+      </div>
+      <div class="st" style="--l:66px;--t:168px;--w:360px; --ml:0;--mt:98px;--mw:300px; --r:-2.5deg; --z:2">
+        <div class="fl" style="--fd:9s;--fdl:-5s"><div class="card q" data-hero-question data-s="checked">
+          <div class="q-top"><span>Verbal · Text Completion</span><b>{{questionCount}}</b></div>
+          <div class="bar"><i style="--v:.3"></i></div>
+          <p class="q-text">Although the report was praised for its concision, several objections were dismissed in a&nbsp;single <span class="blank">meticulous</span> sentence.</p>
+          <div class="opts">
+            <div class="opt p"><span class="o"></span>perfunctory<svg class="ico mk ok"><use href="#i-check"/></svg></div>
+            <div class="opt m"><span class="tap"></span><span class="o"></span>meticulous<svg class="ico mk x"><use href="#i-x"/></svg></div>
+            <div class="opt opt-3"><span class="o"></span>impassioned</div>
+          </div>
+          <div class="q-btn"><span class="b1">{{check}}</span><span class="b2">{{next}}</span></div>
+        </div></div>
+      </div>
+      <div class="st" style="--l:302px;--t:392px;--w:296px; --ml:82px;--mt:318px;--mw:272px; --r:2deg; --z:5">
+        <div class="fl" style="--fd:8.5s;--fdl:-6s"><div class="pop" data-hero-explain><div class="card bub">
+          <div class="bub-h"><svg class="ico"><use href="#i-x"/></svg><span>{{wrong}}</span></div>
+          <p>{{heroExplain}}</p>
+          <div class="seg"><span class="cur">RU</span><span>EN</span><span>UZ</span><span>KK</span></div>
+        </div></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ Сцена на месте ============ -->
+<section class="scene" id="inside" aria-labelledby="inside-h">
+  <h2 class="sr" id="inside-h">{{insideTitle}}</h2>
+  <div class="scene-pin"><div class="wrap scene-grid">
+    <div class="feats">
+
+      <div class="feat on">
+        <div class="feat-head">
+          <h3>{{mistakesTitle}}</h3>
+          <p><span>{{mistakesText}}</span></p>
+          <button class="feat-btn" type="button" aria-controls="stk-0" aria-expanded="true"><span class="sr">{{mistakesTitle}}</span></button>
+          <span class="prog" aria-hidden="true"><i></i></span>
+        </div>
+        <div class="stage stack on" id="stk-0" style="--mh:392px" role="img" aria-label="{{mistakesLabel}}">
+          <div class="st" style="--l:0;--t:36px;--w:340px; --ml:0;--mt:0;--mw:300px; --r:-3deg; --z:1">
+            <div class="fl" style="--fd:8s;--fdl:-2s"><div class="card q" data-s="checked">
+              <div class="q-top"><span>Verbal · Text Completion</span><b>{{questionCount}}</b></div>
+              <p class="q-text">…several objections were dismissed in a&nbsp;single <span class="blank">meticulous</span> sentence.</p>
+              <div class="opts">
+                <div class="opt p"><span class="o"></span>perfunctory<svg class="ico mk ok"><use href="#i-check"/></svg></div>
+                <div class="opt m"><span class="o"></span>meticulous<svg class="ico mk x"><use href="#i-x"/></svg></div>
+              </div>
+            </div></div>
+          </div>
+          <div class="st" style="--l:196px;--t:214px;--w:344px; --ml:52px;--mt:170px;--mw:300px; --r:2deg; --z:2">
+            <div class="fl" style="--fd:7s;--fdl:-4s"><div class="card bub">
+              <div class="row"><div class="bub-h"><svg class="ico"><use href="#i-x"/></svg><span>{{wrong}}</span></div><div class="seg"><span class="cur">RU</span><span>EN</span><span>UZ</span><span>KK</span></div></div>
+              <p>{{mistakesExplain}}</p>
+              <p class="dim">{{mistakesTrap}}</p>
+            </div></div>
+          </div>
+          <div class="st d-only" style="--l:330px;--t:20px;--w:200px; --r:6deg; --z:3">
+            <div class="fl" style="--fd:6.5s;--fdl:-1s"><div class="card sk pink"><span class="sk-l">{{reviewTopic}}</span><div class="sk-h">{{reviewTopicName}}</div></div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="feat">
+        <div class="feat-head">
+          <h3>{{wordsTitle}}</h3>
+          <p><span>{{wordsText}}</span></p>
+          <button class="feat-btn" type="button" aria-controls="stk-1" aria-expanded="false"><span class="sr">{{wordsTitle}}</span></button>
+          <span class="prog" aria-hidden="true"><i></i></span>
+        </div>
+        <div class="stage stack" id="stk-1" style="--mh:380px" role="img" aria-label="{{wordsLabel}}">
+          <div class="st" style="--l:24px;--t:40px;--w:370px; --ml:0;--mt:0;--mw:310px; --r:-2deg; --z:1">
+            <div class="fl" style="--fd:8.5s;--fdl:-3s"><div class="card pad col">
+              <div class="row"><span class="lab">{{wordsCount}}</span><span class="round plain"><svg class="ico"><use href="#i-speaker"/></svg></span></div>
+              <div><div class="big-word">lucid</div><div class="ipa on-paper">adjective · /ˈluːsɪd/</div></div>
+              <div class="meaning">{{lucidMeaning}}</div>
+              <div class="ex-sent">Her <b>lucid</b> explanation made the&nbsp;rule click.</div>
+              <div class="steps"><span class="done">{{stepHear}}</span><span class="done">{{stepSpot}}</span><span class="done">{{stepBuild}}</span><span class="done">{{stepWrite}}</span><span class="done">{{stepTranslate}}</span><span class="cur">{{stepSay}}</span></div>
+            </div></div>
+          </div>
+          <div class="st" style="--l:300px;--t:350px;--w:232px; --ml:120px;--mt:300px;--mw:226px; --r:4deg; --z:2">
+            <div class="fl" style="--fd:6.8s;--fdl:-2s"><div class="card sk mint line">
+              <span class="round"><svg class="ico"><use href="#i-mic"/></svg></span>
+              <div><span class="sk-l">{{heard}}</span><div class="sk-h">“lucid”</div></div>
+              <svg class="ico tick"><use href="#i-check"/></svg>
+            </div></div>
+          </div>
+          <div class="st d-only" style="--l:370px;--t:-44px;--w:196px; --r:-6deg; --z:3">
+            <div class="fl" style="--fd:7.4s;--fdl:-5s"><div class="card sk mango col tight"><span class="sk-l">{{buildWord}}</span><div class="lt"><i>l</i><i>u</i><i>c</i><i class="e"></i><i class="e"></i></div><div class="lt loose"><i>d</i><i>i</i></div></div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="feat">
+        <div class="feat-head">
+          <h3>{{mockTitle}}</h3>
+          <p><span>{{mockText}}</span></p>
+          <button class="feat-btn" type="button" aria-controls="stk-2" aria-expanded="false"><span class="sr">{{mockTitle}}</span></button>
+          <span class="prog" aria-hidden="true"><i></i></span>
+        </div>
+        <div class="stage stack" id="stk-2" style="--mh:400px" role="img" aria-label="{{mockLabel}}">
+          <div class="st" style="--l:0;--t:44px;--w:360px; --ml:0;--mt:0;--mw:306px; --r:-2deg; --z:1">
+            <div class="fl" style="--fd:8s;--fdl:-1s"><div class="card pad col wide">
+              <div class="row"><span class="lab">{{mockName}}</span><svg class="ico dim"><use href="#i-clock"/></svg></div>
+              <div><div class="timer">14:32</div><div class="timer-sub">{{mockProgress}}</div></div>
+              <div class="map"><span class="done">{{mockEssay}}</span><span class="done">Verbal 1</span><span class="done">Verbal 2</span><span class="done">Quant 1</span><span class="cur">Quant 2</span></div>
+              <div class="chips"><span><svg class="ico"><use href="#i-flag"/></svg><span>{{mockMark}}</span></span><span><svg class="ico"><use href="#i-skip"/></svg><span>{{mockSkip}}</span></span></div>
+            </div></div>
+          </div>
+          <div class="st" style="--l:262px;--t:262px;--w:270px; --ml:96px;--mt:232px;--mw:240px; --r:4deg; --z:2">
+            <div class="fl" style="--fd:7s;--fdl:-4s"><div class="card sk mango score">
+              <span class="sk-l">{{mockResult}}</span>
+              <div class="score-row"><div><span class="num">158</span><span>Verbal</span></div><div><span class="num">164</span><span>Quant</span></div></div>
+              <span class="sk-foot">{{mockNote}}</span>
+            </div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="feat">
+        <div class="feat-head">
+          <h3>{{essayTitle}}</h3>
+          <p><span>{{essayText}}</span></p>
+          <button class="feat-btn" type="button" aria-controls="stk-3" aria-expanded="false"><span class="sr">{{essayTitle}}</span></button>
+          <span class="prog" aria-hidden="true"><i></i></span>
+        </div>
+        <div class="stage stack" id="stk-3" style="--mh:400px" role="img" aria-label="{{essayLabel}}">
+          <div class="st" style="--l:10px;--t:96px;--w:390px; --ml:0;--mt:16px;--mw:306px; --r:-2deg; --z:1">
+            <div class="fl" style="--fd:8.6s;--fdl:-2s"><div class="card pad col">
+              <span class="lab">Analytical Writing · Issue</span>
+              <p class="essay">Governments should fund public transport before new roads. <del>Also</del> <mark>Moreover</mark>, cities that did so saw cleaner air within a&nbsp;decade.</p>
+              <div class="note">{{essayNote}}</div>
+            </div></div>
+          </div>
+          <div class="st" style="--l:356px;--t:40px;--w:164px; --ml:208px;--mt:0;--mw:136px; --r:8deg; --z:3">
+            <div class="fl" style="--fd:6.4s;--fdl:-3s"><div class="card sk pink"><span class="num">{{essayScore}}</span><span class="sk-foot under">{{essayOutOf}}</span></div></div>
+          </div>
+          <div class="st" style="--l:214px;--t:304px;--w:300px; --ml:60px;--mt:300px;--mw:280px; --r:3deg; --z:2">
+            <div class="fl" style="--fd:7.6s;--fdl:-5s"><div class="card sk sky col tight">
+              <div class="row"><span class="sk-l">TOEFL · Speaking</span><span class="round"><svg class="ico"><use href="#i-mic"/></svg></span></div>
+              <div class="tip">{{stressTip}}</div>
+            </div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="feat">
+        <div class="feat-head">
+          <h3>{{weakTitle}}</h3>
+          <p><span>{{weakText}}</span></p>
+          <button class="feat-btn" type="button" aria-controls="stk-4" aria-expanded="false"><span class="sr">{{weakTitle}}</span></button>
+          <span class="prog" aria-hidden="true"><i></i></span>
+        </div>
+        <div class="stage stack" id="stk-4" style="--mh:340px" role="img" aria-label="{{weakLabel}}">
+          <div class="st" style="--l:0;--t:50px;--w:370px; --ml:0;--mt:0;--mw:306px; --r:-2deg; --z:1">
+            <div class="fl" style="--fd:8s;--fdl:-3s"><div class="card pad col wide">
+              <div class="row"><span class="lab">{{accuracy}}</span><span class="lab">GRE</span></div>
+              <ul class="acc">
+                <li><span>Text Completion</span><span class="b"><i style="--v:.61"></i></span><span class="p">61%</span></li>
+                <li class="weak"><span>Reading</span><span class="b"><i style="--v:.52"></i></span><span class="p">52%</span></li>
+                <li><span>Comparison</span><span class="b"><i style="--v:.81"></i></span><span class="p">81%</span></li>
+                <li><span>{{problemSolving}}</span><span class="b"><i style="--v:.70"></i></span><span class="p">70%</span></li>
+              </ul>
+              <span class="lab">{{monthStats}}</span>
+            </div></div>
+          </div>
+          <div class="st" style="--l:270px;--t:296px;--w:262px; --ml:84px;--mt:262px;--mw:252px; --r:4deg; --z:2">
+            <div class="fl" style="--fd:6.8s;--fdl:-1s"><div class="card sk tomato line">
+              <div><div class="sk-h">{{reviewMistakes}}</div><span class="sk-l">{{mistakesCount}}</span></div>
+              <span class="round end"><svg class="ico f"><use href="#i-play"/></svg></span>
+            </div></div>
+          </div>
+          <div class="st d-only" style="--l:330px;--t:0;--w:200px; --r:-5deg; --z:3">
+            <div class="fl" style="--fd:7.2s;--fdl:-4s"><div class="card sk lilac"><span class="sk-l">{{weakSpot}}</span><div class="sk-h">{{weakSpotName}}</div></div></div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div></div>
+</section>
+
+<!-- ============ Экзамены ============ -->
+<section class="exams-sec" id="exams" aria-labelledby="exams-h">
+  <div class="wrap sec-h">
+    <div>
+      <h2 class="h2" id="exams-h">{{examsTitle}}</h2>
+      <p class="sub">{{examsSub}}</p>
+    </div>
+    <div class="arrows">
+      <button class="arrow" type="button" data-dir="-1" aria-controls="exams-track" aria-label="{{back}}" disabled><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg></button>
+      <button class="arrow" type="button" data-dir="1" aria-controls="exams-track" aria-label="{{next}}"><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+    </div>
+  </div>
+  <!-- Готов только GRE; у остальных наклейка «скоро» (решение Даши 08.12.2026). Вышел экзамен — убрать его span.soon. -->
+  <!-- tabindex: ленту можно листать стрелками клавиатуры, а не только мышью и пальцем. -->
+  <ul class="track" id="exams-track" aria-label="{{examsLabel}}" tabindex="0">
+    <li class="xc gre">
+      <div class="xc-shot" aria-hidden="true">
+        <div class="mini card"><span class="lab">Quant · Quantitative Comparison</span>
+          <div class="qc"><div><small>Quantity A</small><b>3<sup>4</sup></b></div><div><small>Quantity B</small><b>2<sup>6</sup></b></div></div>
+          <div class="pick ok">Quantity A is greater<svg class="ico"><use href="#i-check"/></svg></div>
+        </div>
+        <div class="mini-sc sk tomato"><span class="sk-l">{{practiceShort}}</span><div><span class="num">164</span><span>Quant, Verbal 158</span></div></div>
+      </div>
+      <h3 class="xc-name">GRE</h3>
+      <ul class="xc-secs"><li>Verbal</li><li>Quant</li><li>Analytical Writing</li><li>{{vocabulary}}</li></ul>
+    </li>
+    <li class="xc toefl">
+      <div class="xc-shot" aria-hidden="true">
+        <div class="mini card"><span class="lab">Listening · Lecture</span>
+          <div class="player"><span class="round dark"><svg class="ico f"><use href="#i-play"/></svg></span><span class="wave"><i style="height:30%" class="past"></i><i style="height:70%" class="past"></i><i style="height:45%" class="past"></i><i style="height:90%" class="past"></i><i style="height:55%" class="past"></i><i style="height:35%"></i><i style="height:80%"></i><i style="height:50%"></i><i style="height:65%"></i><i style="height:30%"></i><i style="height:75%"></i><i style="height:40%"></i></span><span class="lab">1:12</span></div>
+          <p class="mq">What is the professor mainly discussing?</p>
+        </div>
+        <div class="mini-sc sk pink"><span class="sk-l">{{practiceShort}}</span><div><span class="num">{{toeflBand}}</span><span>{{overall}}</span></div></div>
+      </div>
+      <h3 class="xc-name">TOEFL <span class="soon">{{soon}}</span></h3>
+      <ul class="xc-secs"><li>Reading</li><li>Listening</li><li>Writing</li><li>Speaking</li><li>{{vocabulary}}</li></ul>
+    </li>
+    <li class="xc sat">
+      <div class="xc-shot" aria-hidden="true">
+        <div class="mini card"><span class="lab">{{satProgress}}</span>
+          <p class="mq">If 3x&nbsp;−&nbsp;7&nbsp;=&nbsp;11, what is the value of&nbsp;x?</p>
+          <div class="pick ok"><span class="ans">6</span><svg class="ico"><use href="#i-check"/></svg></div>
+        </div>
+        <div class="mini-sc sk mango"><span class="sk-l">{{practiceShort}}</span><div><span class="num">1450</span><span>Math 740</span></div></div>
+      </div>
+      <h3 class="xc-name">SAT <span class="soon">{{soon}}</span></h3>
+      <ul class="xc-secs"><li>Reading and Writing</li><li>Math</li></ul>
+    </li>
+    <li class="xc gmat">
+      <div class="xc-shot" aria-hidden="true">
+        <div class="mini card"><span class="lab">Quantitative Reasoning</span>
+          <p class="mq">If 20% of&nbsp;n is 18, what is the value of&nbsp;n?</p>
+          <div class="opts-row"><span>72</span><span class="ok">90<svg class="ico"><use href="#i-check"/></svg></span><span>108</span></div>
+        </div>
+        <div class="mini-sc sk mint"><span class="sk-l">{{practiceShort}}</span><div><span class="num">655</span><span>Verbal 83</span></div></div>
+      </div>
+      <h3 class="xc-name">GMAT <span class="soon">{{soon}}</span></h3>
+      <ul class="xc-secs"><li>Quantitative Reasoning</li><li>Verbal Reasoning</li><li>Data Insights</li></ul>
+    </li>
+  </ul>
+</section>
+
+<!-- ============ Скачать ============ -->
+<!-- Адреса App Store, Google Play и Mac — в texts.ts (downloads): пока их нет, плитка «скоро» и не нажимается. -->
+<section class="get" id="get" aria-labelledby="get-h">
+  <div class="wrap">
+    <h2 class="h2 get-h" id="get-h">{{getTitle}}</h2>
+    <div class="tiles">
+      <a class="tile" {{appStoreAttrs}}><svg class="ico f" aria-hidden="true"><use href="#i-apple"/></svg><span><b>App Store</b><small>{{iphoneIpad}}</small></span>{{appStoreSoon}}</a>
+      <a class="tile" {{googlePlayAttrs}}><svg class="ico f" aria-hidden="true"><use href="#i-gplay"/></svg><span><b>Google Play</b><small>Android</small></span>{{googlePlaySoon}}</a>
+      <a class="tile" {{macAttrs}}><svg class="ico" aria-hidden="true"><use href="#i-laptop"/></svg><span><b>Mac</b><small>{{macFile}}</small></span>{{macSoon}}</a>
+      <a class="tile" href="https://t.me/tutorlessbot"><svg class="ico" aria-hidden="true"><use href="#i-tg"/></svg><span><b>Telegram</b><small>{{miniApp}}</small></span></a>
+    </div>
+  </div>
+</section>
+
+<!-- Кнопка, закреплённая внизу на телефоне; внутри main — чтобы не висеть вне ориентиров страницы. -->
+<div class="dock"><a class="cta" href="/signin" data-keep-locale>{{start}}</a></div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p>©&nbsp;Tutorless, 2026</p>
+    <p lang="en">GRE® and TOEFL® are registered trademarks of Educational Testing Service (ETS). SAT® is a registered trademark of the College Board. GMAT™ is a trademark of the Graduate Management Admission Council (GMAC). This product is not endorsed or approved by ETS, the College Board or GMAC.</p>
+  </div>
+</footer>

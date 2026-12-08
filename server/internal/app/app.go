@@ -42,6 +42,7 @@ func Handler(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.L
 	h = httpx.CrossOrigin(h)
 	h = limiter.Limit([]string{"/api/auth/", "/api/client-errors"}, h)
 	h = httpx.MaxBody(maxBody, h)
+	h = httpx.SignedInHint(service.CookieName, service.SignedInCookieName, h)
 	h = httpx.SecureHeaders(h)
 	h = httpx.Recover(log, h)
 	h = httpx.Log(log, h)

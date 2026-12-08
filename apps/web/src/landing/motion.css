@@ -1,0 +1,54 @@
+/* Движение лендинга — как в макете design/landing-v2/b-stickers.html. Пара motion.ts + motion.css заменяется целиком,
+   когда Даша выберет вариант анимации; остальная страница от неё не зависит: без этих файлов она стоит в итоговом кадре.
+
+   Длительности дольше --motion-duration-reveal и кривая --ease-io — хореография макета, в токенах их нет: у
+   приложения движение короткое (DESIGN.md, «Elevation & Depth»). */
+
+:root { --ease-io: cubic-bezier(0.77, 0, 0.175, 1); }
+
+/* ---------- Наклейки ждут раздачи ----------
+   До раскладки наклейки скрыты, иначе они мелькнут на месте и прыгнут в колоду. scripting: enabled — без класса от
+   скрипта в <head>: без JS наклейки видны сразу. Запасной показ через 2,5 с — если скрипт не загрузился; когда
+   motion.ts запущен (.motion-ready), стопки ниже первого экрана ждут своей раздачи сколько нужно. */
+@media (scripting: enabled) {
+  .stage:not(.dealt) .st { opacity: 0; animation: deal-fallback 0s linear 2.5s forwards; }
+  .motion-ready .stage:not(.dealt) .st { animation: none; }
+}
+@keyframes deal-fallback { to { opacity: 1; } }
+
+/* ---------- Свечение дрейфует, наклейки парят — только пока секция на экране (.live) ---------- */
+.blob { will-change: transform; }
+.live .blob.a { animation: drift-a 22s var(--ease-io) infinite alternate; }
+.live .blob.b { animation: drift-b 26s var(--ease-io) infinite alternate; }
+.live .blob.c { animation: drift-c 19s var(--ease-io) infinite alternate; }
+@keyframes drift-a { to { transform: translate3d(-14vmax, 10vmax, 0) scale(1.12); } }
+@keyframes drift-b { to { transform: translate3d(-8vmax, -12vmax, 0) scale(0.9); } }
+@keyframes drift-c { to { transform: translate3d(16vmax, -6vmax, 0) scale(1.08); } }
+.fl { will-change: transform; }
+.live .fl, .stack.on .fl { animation: float var(--fd, 7s) var(--ease-io) var(--fdl, 0s) infinite alternate; }
+.scene:not(.live) .stack .fl { animation-play-state: paused; }
+@keyframes float { from { transform: translate3d(0, -5px, 0) rotate(-0.5deg); } to { transform: translate3d(0, 5px, 0) rotate(0.6deg); } }
+@media (min-width: 1024px) { .stack:not(.on):not(.out) .fl { animation: none; } }
+
+/* ---------- Слово в заголовке: новое всплывает снизу, старое уходит вверх ---------- */
+.swap-w { transform: translateY(45%) rotate(-2deg); filter: blur(6px); transition: transform 560ms var(--motion-easing-out), opacity 300ms ease, filter 400ms var(--motion-easing-out); }
+.swap-w.on { transform: rotate(-2deg); filter: none; }
+.swap-w.off { transform: translateY(-45%) rotate(-2deg); opacity: 0; filter: blur(6px); transition-duration: 280ms, 200ms, 280ms; }
+.sc { transition: background-color 420ms ease; }
+.sv { transform: translateY(8px); filter: blur(4px); transition: opacity var(--motion-duration-reveal) ease, transform 420ms var(--motion-easing-out), filter 320ms var(--motion-easing-out); }
+.sv.on { transform: none; filter: none; }
+
+/* ---------- Задача решается на глазах: касание, пузырь разбора, маркер ---------- */
+.q[data-s="pick"] .opt.m .tap { animation: tap 520ms var(--motion-easing-out); }
+@keyframes tap { 0% { opacity: 0.35; transform: scale(0.6); } 100% { opacity: 0; transform: scale(1.9); } }
+.pop { transform-origin: 8% 0; transition: transform 380ms var(--motion-easing-out), opacity var(--motion-duration-reveal) ease; }
+.pop.wait { opacity: 0; transform: scale(0.92) translateY(10px); transition-duration: 180ms, 160ms; }
+.pop.wait mark::before, .pop.nohl mark::before { transform: scaleX(0); }
+.pop mark::before { transition: transform 520ms var(--motion-easing-out) 120ms; }
+
+/* Меньше движения: всё стоит на месте и сразу в итоговом виде; цвет и прозрачность остаются. */
+@media (prefers-reduced-motion: reduce) {
+  .fl, .live .fl, .stack.on .fl, .live .blob.a, .live .blob.b, .live .blob.c { animation: none !important; }
+  .swap-w, .swap-w.on, .swap-w.off { transform: rotate(-2deg); filter: none; transition: opacity 300ms ease; }
+  .sv, .sv.on { transform: none; filter: none; transition: opacity var(--motion-duration-reveal) ease; }
+}

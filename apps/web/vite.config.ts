@@ -1,8 +1,10 @@
 import { execSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import babel from '@rolldown/plugin-babel';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
+import { landingPages } from './src/landing/pages.ts';
 
 // Одно приложение на мини-апп Telegram (/tg/…) и сайт (всё остальное): оболочка выбирается при запуске
 // (src/shell.ts). API — тот же адрес: в разработке запросы /api проксирует Vite, в бою — Caddy.
@@ -45,6 +47,8 @@ export default defineConfig({
     // Разработка и e2e — по https с самоподписанным сертификатом, как в бою: кука сессии __Host-session — Secure, а
     // WebKit (Safari, iPhone) на http://localhost её не сохраняет, и вход на сайте сразу «заканчивался» бы.
     basicSsl(),
+    // Лендинг для невошедших на / и /en/ — статические страницы (src/landing/pages.ts).
+    landingPages(),
   ],
   define: { 'import.meta.env.VITE_APP_VERSION': JSON.stringify(process.env.GP_APP_VERSION ?? gitSha()) },
   // Свой порт и strictPort: на этом Маке рядом живут другие стеки, и чужой dev-сервер на 5173 нельзя принять
@@ -54,6 +58,12 @@ export default defineConfig({
   build: {
     target: 'es2023', sourcemap: true,
     rolldownOptions: {
+      // Приложение и две страницы лендинга: русская (/) и английская (/en/).
+      input: {
+        app: fileURLToPath(new URL('./index.html', import.meta.url)),
+        landing: fileURLToPath(new URL('./landing.html', import.meta.url)),
+        'landing-en': fileURLToPath(new URL('./en/index.html', import.meta.url)),
+      },
       output: {
         // React меняется реже экранов и кэшируется отдельно. SDK Telegram сюда не входит: сайт его не скачивает.
         codeSplitting: { groups: [{ name: 'react', test: /\/node_modules\/(react|react-dom|scheduler)\// }] },

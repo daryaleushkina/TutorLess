@@ -243,3 +243,57 @@ func ClientIP(r *http.Request) string {
 	}
 	return host
 }
+
+// SignedInHint ставит рядом с кукой сессии сайта куку-признак входа hint и стирает её вместе с ней.
+// Признак читает Caddy: вошедшему / — приложение, остальным — лендинг (deploy/server/Caddyfile). Сама кука
+// сессии — SameSite=Strict, и при переходе на сайт по ссылке с другого сайта (поиск, Telegram, письмо) браузер
+// её не шлёт: вошедший увидел бы лендинг. Признак — SameSite=Lax и без токена: доступа он не даёт, только
+// выбирает страницу. Срок — тот же, что у сессии. Так делает GitHub (кука logged_in).
+func SignedInHint(session, hint string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(&hintWriter{ResponseWriter: w, session: session, hint: hint}, r)
+	})
+}
+
+type hintWriter struct {
+	http.ResponseWriter
+	session, hint string
+	done          bool
+}
+
+func (w *hintWriter) addHint() {
+	if w.done {
+		return
+	}
+	w.done = true
+	h := w.Header()
+	for _, line := range h.Values("Set-Cookie") {
+		c, err := http.ParseSetCookie(line)
+		if err != nil || c.Name != w.session {
+			continue
+		}
+		value := "1"
+		if c.MaxAge < 0 {
+			value = ""
+		}
+		mark := &http.Cookie{Name: w.hint, Value: value, Path: "/", MaxAge: c.MaxAge, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}
+		h.Add("Set-Cookie", mark.String())
+		return
+	}
+}
+
+func (w *hintWriter) WriteHeader(code int) {
+	w.addHint()
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *hintWriter) Write(b []byte) (int, error) {
+	w.addHint()
+	n, err := w.ResponseWriter.Write(b)
+	if err != nil {
+		return n, fmt.Errorf("write response: %w", err)
+	}
+	return n, nil
+}
+
+func (w *hintWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }

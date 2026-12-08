@@ -23,8 +23,9 @@ test.beforeEach(async ({ page, watch }) => {
   watch(page);
 });
 
-test('без входа — экран входа: две официальные кнопки, условия, дисклеймер ETS', async ({ page }) => {
+test('без входа — лендинг, «Войти» → экран входа: две официальные кнопки, условия, дисклеймер ETS', async ({ page }) => {
   await page.goto('/');
+  await page.getByRole('banner').getByRole('link', { name: 'Войти', exact: true }).click();
   await page.waitForURL((url) => url.pathname === '/signin');
   expect(new URL(page.url()).searchParams.has('returnTo')).toBe(false);
   for (const [name] of PROVIDERS) await expect(page.getByRole('button', { name })).toBeVisible();
@@ -57,8 +58,10 @@ for (const [button, provider] of PROVIDERS) {
     }
     await page.getByRole('button', { name: 'Выйти' }).click();
     await expect(page.getByRole('button', { name: button })).toBeVisible();
+    // Выход стирает куку сессии: / снова лендинг, а не приложение.
     await page.goto('/');
-    await page.waitForURL((url) => url.pathname === '/signin');
+    await expect(page.getByRole('banner').getByRole('link', { name: 'Войти', exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\/$/);
   });
 }
 

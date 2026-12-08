@@ -44,6 +44,24 @@
 		root * /opt/tutorless/{args[0]}/current/web
 		# index.html и остальное — сверять каждый раз, иначе после выкладки браузер держит старую сборку.
 		header Cache-Control "no-cache"
+		# Лендинг (apps/web/src/landing/pages.ts, то же правило в Vite для e2e): невошедшему / — landing.html,
+		# /en/ — английская версия; вошедшему / — приложение, /en/ — переадресация в него. Кто вошёл — по куке
+		# сессии (Strict: при переходе с другого сайта браузер её не шлёт) или признаку входа __Host-signed-in
+		# (Lax, без токена, его ставит сервер рядом с сессией). Ответ зависит от куки — Vary, чтобы кэш не смешал.
+		@landing path / /en /en/
+		header @landing Vary Cookie
+		@member_en {
+			path /en /en/
+			header_regexp Cookie (^|;\s*)__Host-(session|signed-in)=
+		}
+		redir @member_en / 302
+		@guest {
+			path /
+			not header_regexp Cookie (^|;\s*)__Host-(session|signed-in)=
+		}
+		rewrite @guest /landing.html
+		@guest_en path /en /en/
+		rewrite @guest_en /en/index.html
 		# Одно приложение на сайт и мини-апп (/tg/…): любой путь без файла — index.html, маршрут решает роутер.
 		try_files {path} /index.html
 		file_server
