@@ -4,7 +4,7 @@ import { page } from 'vitest/browser';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import body from './body.html?raw';
 import { initCarousel } from './carousel';
-import { bindLocaleSwitch, LOCALE_STORAGE_KEY, localeCookie, pageStorage } from './prefs';
+import { appEntryHref, bindLocaleSwitch, forwardExamLabel, LOCALE_STORAGE_KEY, localeCookie, pageStorage } from './prefs';
 import { initScene, SCENE_CHANGE, type SceneChange } from './scene';
 import { fillTemplate } from './template';
 import { landingTexts } from './texts';
@@ -36,11 +36,14 @@ const q = <T extends Element>(selector: string) => {
 };
 
 describe('тема', () => {
-  it('кнопка меняет тему и запоминает её для приложения', () => {
+  it('кнопка меняет тему и запоминает её для приложения', async () => {
     // Тему перед каждым тестом ставит общая настройка (test/setup.ts) — от неё и считаем.
     const before = html.dataset.theme;
     const after = before === 'dark' ? 'light' : 'dark';
     q<HTMLButtonElement>('.theme').click();
+    // Переходы цвета выключены на время смены и включаются через кадр.
+    expect(html.classList.contains('theme-instant')).toBe(true);
+    await expect.poll(() => html.classList.contains('theme-instant')).toBe(false);
     expect(html.dataset.theme).toBe(after);
     expect(localStorage.getItem('greprep.theme')).toBe(after);
     q<HTMLButtonElement>('.theme').click();
@@ -54,7 +57,7 @@ describe('язык', () => {
   function header(locale: 'ru' | 'en') {
     const scope = document.createElement('div');
     scope.innerHTML = fillTemplate(body, landingTexts[locale]);
-    const env = { setCookie: vi.fn<(cookie: string) => void>(), reload: vi.fn<() => void>() };
+    const env = { setCookie: vi.fn<(cookie: string) => void>(), reload: vi.fn<() => void>(), theme: () => 'light' as const };
     bindLocaleSwitch(scope, locale, pageStorage(() => localStorage), env);
     const button = (l: string) => {
       const el = scope.querySelector<HTMLButtonElement>(`.lang button[data-locale="${l}"]`);
@@ -83,16 +86,18 @@ describe('язык', () => {
     expect(env.reload).not.toHaveBeenCalled();
   });
 
-  it('«Войти» и «Начать» уносят в приложение язык страницы', () => {
+  it('«Войти» и «Начать» уносят в приложение язык и тему страницы', () => {
     const { scope } = header('en');
     const links = scope.querySelectorAll<HTMLAnchorElement>('a[data-keep-locale]');
     expect(links.length).toBeGreaterThanOrEqual(2);
     for (const link of links) {
       expect(link.getAttribute('href')).toBe('/signin');
       localStorage.removeItem(LOCALE_STORAGE_KEY);
+      localStorage.removeItem('greprep.theme');
       link.addEventListener('click', (event) => event.preventDefault());
       link.click();
       expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('en');
+      expect(localStorage.getItem('greprep.theme')).toBe('light');
     }
   });
 
@@ -103,10 +108,16 @@ describe('язык', () => {
     expect(warn).toHaveBeenCalled();
   });
 
-  it('кнопки страницы привязаны: текущий язык не перезагружает страницу', () => {
-    const current = q<HTMLButtonElement>('.lang button[data-locale="ru"]');
-    current.click();
-    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBeNull();
+  it('метка экзамена из адреса едет во вход и дальше в кабинет; посторонняя — нет', () => {
+    expect(appEntryHref('')).toBe('/signin');
+    expect(appEntryHref('?utm_source=tg')).toBe('/signin');
+    expect(appEntryHref('?exam=toefl&utm_source=tg')).toBe('/signin?returnTo=%2Ftraining%3Fexam%3Dtoefl');
+    for (const bad of ['?exam=', '?exam=TOEFL', '?exam=gre%26x%3D1', '?exam=//evil', '?exam=averyverylongexam']) expect(appEntryHref(bad), bad).toBe('/signin');
+    const { scope } = header('ru');
+    forwardExamLabel(scope, '?exam=gre');
+    const links = scope.querySelectorAll<HTMLAnchorElement>('a[data-keep-locale]');
+    expect(links.length).toBeGreaterThanOrEqual(2);
+    for (const link of links) expect(link.getAttribute('href')).toBe('/signin?returnTo=%2Ftraining%3Fexam%3Dgre');
   });
 });
 

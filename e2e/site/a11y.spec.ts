@@ -11,7 +11,7 @@ async function violations(page: Page) {
   return results.violations;
 }
 
-for (const [locale, signIn] of [['ru', 'Войти'], ['en', 'Log in']] as const) {
+for (const [locale, signIn] of [['ru', 'Войти'], ['en', 'Sign in']] as const) {
   test(`лендинг (${locale}) без нарушений`, async ({ page, watch, baseURL }) => {
     watch(page);
     // Язык лендинга на одном адресе выбирает кука переключателя (apps/web/src/landing/pages.ts).

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { browserLocale } from '../i18n/locale.ts';
-import { fillTemplate, landingHead, landingLocale, landingPages, landingRoute, renderLanding } from './pages.ts';
+import { fillTemplate, LANDING_LANGUAGE_RULES, landingHead, landingLocale, landingPages, landingRoute, renderLanding } from './pages.ts';
 import { landingTexts } from './texts.ts';
 
 const signedIn = 'theme=dark; __Host-session=abc; other=1';
@@ -29,6 +29,23 @@ describe('язык страницы на /', () => {
     expect(landingLocale('greprep.locale=english', 'ru')).toBe('ru');
     expect(landingLocale('greprep.locale=de', 'en-US')).toBe('en');
     expect(landingLocale('xgreprep.locale=en', 'ru')).toBe('ru');
+  });
+
+  it('правило то же, что в Caddy: регулярные выражения совпадают с deploy/server/Caddyfile', () => {
+    const caddyfile = readFileSync(new URL('../../../../deploy/server/Caddyfile', import.meta.url), 'utf8');
+    const inCaddy = new Set(Array.from(caddyfile.matchAll(/r'([^']+)'/g), (m) => m[1]));
+    for (const [name, rule] of Object.entries(LANDING_LANGUAGE_RULES)) {
+      expect(inCaddy, name).toContain(`${rule.flags.includes('i') ? '(?i)' : ''}${rule.source}`);
+    }
+  });
+
+  it('несколько кук и необычные заголовки — как в Caddy', () => {
+    // Английский выбор где угодно в заголовке Cookie главнее (Caddy ищет по всему заголовку).
+    expect(landingLocale('greprep.locale=ru; greprep.locale=en', 'ru')).toBe('en');
+    expect(landingLocale('greprep.locale=xx; greprep.locale=ru', 'en')).toBe('ru');
+    // Пробел перед «;» и пустой первый язык: Caddy не видит английского первым — и мы тоже.
+    expect(landingLocale(undefined, 'en ;q=0.9')).toBe('ru');
+    expect(landingLocale(undefined, ',en')).toBe('ru');
   });
 
   it('лендинг на / — всем, вошёл человек или нет; остальные пути — приложению', () => {
@@ -85,6 +102,13 @@ describe('голова страницы', () => {
 });
 
 describe('страница целиком', () => {
+  it('«$&» и подобное в текстах — текст, а не шаблон замены; сущности в атрибутах не портятся', () => {
+    const shell = '<head><!--landing-head--></head><body><!--landing-body--></body>';
+    const page = renderLanding(shell, 'ru', '<p>Цена $&nbsp;20 и $` и $\'</p>');
+    expect(page).toContain("<p>Цена $&nbsp;20 и $` и $'</p>");
+    expect(page).not.toMatch(/<p>[^<]*<!--landing-body-->/);
+  });
+
   it('заполняет оболочку головой и телом', () => {
     const shell = '<html><head><!--landing-head--></head><body><!--landing-body--></body></html>';
     const page = renderLanding(shell, 'ru', '<p>{{description}}</p>');

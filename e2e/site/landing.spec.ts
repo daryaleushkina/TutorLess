@@ -24,14 +24,40 @@ test.describe('невошедший', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   });
 
-  test('узкие телефоны: наклейки не растягивают страницу вбок', async ({ page }) => {
-    for (const width of [320, 340, 360, 375]) {
-      await page.setViewportSize({ width, height: 740 });
+  // Ширины телефонов и планшета, где ломалось на ревью: шапка вылезала (421–447 px, iPhone Plus и Pro Max), наклейки
+  // растягивали страницу (360–375), заголовок уходил под карточку (1024).
+  for (const locale of ['ru', 'en'] as const) {
+    test(`ширины от 320 до 1024 (${locale}): ничего шире экрана, шапка и заголовок на месте`, async ({ page, baseURL }) => {
+      await page.context().addCookies([{ name: 'greprep.locale', value: locale, url: baseURL ?? '' }]);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.goto('/');
-      await expect(signIn(page, 'Войти')).toBeVisible();
-      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `ширина ${width}`).toBeLessThanOrEqual(0);
-    }
-  });
+      for (const width of [320, 340, 360, 375, 390, 414, 430, 447, 480, 768, 1024]) {
+        await page.setViewportSize({ width, height: 800 });
+        const layout = await page.evaluate(() => {
+          const items = [...document.querySelectorAll('header.top .wrap > *')].map((el) => el.getBoundingClientRect());
+          let headerOverlap = 0;
+          for (let i = 1; i < items.length; i++) headerOverlap = Math.max(headerOverlap, items[i - 1]!.right - items[i]!.left);
+          const range = document.createRange();
+          range.selectNodeContents(document.querySelector('.h1-vis')!);
+          const titleRight = Math.max(...Array.from(range.getClientRects(), (r) => r.right));
+          const stickers = [...document.querySelectorAll<HTMLElement>('.hero-stage .st')].filter((el) => el.offsetParent).map((el) => el.getBoundingClientRect().left);
+          return {
+            pageOverflow: document.documentElement.scrollWidth - innerWidth,
+            headerOverflow: items.at(-1)!.right - innerWidth,
+            headerOverlap,
+            themeWidth: document.querySelector('.theme')!.getBoundingClientRect().width,
+            // На компьютере заголовок и стопка стоят рядом: заголовок не заходит на наклейки.
+            titleOverStack: innerWidth >= 1024 ? titleRight - Math.min(...stickers) : 0,
+          };
+        });
+        expect(layout.pageOverflow, `${width}: страница шире экрана`).toBeLessThanOrEqual(0);
+        expect(layout.headerOverflow, `${width}: шапка за краем`).toBeLessThanOrEqual(0);
+        expect(layout.headerOverlap, `${width}: элементы шапки налезают`).toBeLessThanOrEqual(0);
+        expect(layout.themeWidth, `${width}: кнопка темы сжата`).toBeGreaterThanOrEqual(36);
+        expect(layout.titleOverStack, `${width}: заголовок под наклейками`).toBeLessThanOrEqual(0);
+      }
+    });
+  }
 
   test('«Скачать» ведёт к способам установки', async ({ page }) => {
     await page.goto('/');
@@ -49,7 +75,7 @@ test.describe('невошедший', () => {
     await expect(page.getByRole('button', { name: 'EN, English' })).toHaveAttribute('aria-pressed', 'true');
     // Выбор главнее русского браузера и переживает новый заход.
     await page.goto('/');
-    await expect(signIn(page, 'Log in')).toBeVisible();
+    await expect(signIn(page, 'Sign in')).toBeVisible();
     await page.getByRole('main').getByRole('link', { name: /Get started/ }).first().click();
     await page.waitForURL((url) => url.pathname === '/signin');
     await expect(page.getByRole('button', { name: 'Sign in with Apple' })).toBeVisible();
@@ -102,7 +128,7 @@ test.describe('вошедший', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Practice' })).toBeVisible();
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-    await expect(signIn(page, 'Log in')).toBeVisible();
+    await expect(signIn(page, 'Sign in')).toBeVisible();
   });
 
   test('/ — тоже лендинг, «Войти» сразу в кабинет без экрана входа', async ({ site: page }) => {

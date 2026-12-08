@@ -14,6 +14,8 @@ import { useI18n } from '../../i18n/i18n';
 import type { SignInReason } from '../../router';
 import { useSession } from '../../session/session';
 import { useShell } from '../../shellContext';
+import { useOnline } from '../../useOnline';
+import { FullScreenStatus } from '../../components/FullScreenStatus';
 import { SignInButtons } from './SignInButtons';
 import styles from './SignIn.module.css';
 
@@ -21,6 +23,7 @@ export function SignInScreen(): ReactNode {
   const { t, locale } = useI18n();
   const { shell } = useShell();
   const { session, signedIn } = useSession();
+  const online = useOnline();
   const { reason, returnTo = HOME_PATH } = useSearch({ from: '/signin' });
   const navigate = useNavigate();
   const [busy, setBusy] = useState<Provider | null>(null);
@@ -38,6 +41,9 @@ export function SignInScreen(): ReactNode {
 
   if (shell === 'telegram') return <Navigate to={HOME_PATH} replace />;
   if (session.status === 'signedIn') return <Navigate<RegisteredRouter, string, string> href={returnTo} replace />;
+  // «Войти» на лендинге ведёт сюда и вошедших: пока сессия проверяется, кнопки входа не показываем — иначе вошедший
+  // успел бы начать лишний вход. Без сети проверка ждёт сети, а вход и так объяснит, что её нет.
+  if (session.status === 'loading' && online) return <FullScreenStatus live title={BRAND_NAME} text={t.signIn.checking} />;
 
   const reasonText: Record<SignInReason, string> = {
     expired: t.signIn.expired,

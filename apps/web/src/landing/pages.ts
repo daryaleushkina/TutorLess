@@ -8,7 +8,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Connect, Plugin } from 'vite';
-import { LOCALE_COOKIE } from './locale.ts';
 import { fillTemplate } from './template.ts';
 import { landingTexts, type LandingLocale } from './texts.ts';
 
@@ -20,24 +19,33 @@ export const SITE_ORIGIN = 'https://tutorless.app';
 
 export { fillTemplate };
 
-function cookieValue(cookie: string | undefined, name: string): string | null {
-  for (const part of (cookie ?? '').split(';')) {
-    const [key, ...rest] = part.trim().split('=');
-    if (key === name) return rest.join('=');
-  }
-  return null;
-}
+/**
+ * Правило языка — те же регулярные выражения, что в выражении Caddy (deploy/server/Caddyfile; pages.test.ts сверяет
+ * их с файлом): так Caddy и Vite отдают одну страницу на любой заголовок, а не только на те, что шлют браузеры.
+ */
+export const LANDING_LANGUAGE_RULES = {
+  /** Выбор переключателя: английский, если есть такая кука (Caddy видит весь заголовок Cookie). */
+  chosenEn: /(^|;\s*)greprep\.locale=en(;|$)/,
+  /** Есть ли выбор вообще: без него решает браузер. */
+  chosenAny: /(^|;\s*)greprep\.locale=(ru|en)(;|$)/,
+  /** Браузер первым просит английский… */
+  browserEn: /^\s*en([-;,]|$)/i,
+  /** …и русского не знает — правило browserLocale приложения (i18n/locale.ts). */
+  browserRu: /(^|,)\s*ru([-;,]|$)/i,
+} as const;
 
 /**
  * Язык страницы: выбор человека, иначе браузер — английский, только если первый язык английский и русского в
  * списке нет (то же правило, что browserLocale приложения: аудитория русскоязычная, а браузер в СНГ часто на
- * казахском или немецком). Accept-Language без заголовка (поисковые роботы) — русский.
+ * казахском или немецком). Без заголовка Accept-Language (поисковые роботы) — русский.
  */
 export function landingLocale(cookie: string | undefined, acceptLanguage: string | undefined): LandingLocale {
-  const chosen = cookieValue(cookie, LOCALE_COOKIE);
-  if (chosen === 'ru' || chosen === 'en') return chosen;
-  const tags = (acceptLanguage ?? '').split(',').map((part) => part.split(';')[0]!.trim().toLowerCase().split('-')[0]).filter(Boolean);
-  return tags[0] === 'en' && !tags.includes('ru') ? 'en' : 'ru';
+  const rules = LANDING_LANGUAGE_RULES;
+  const cookies = cookie ?? '';
+  const language = acceptLanguage ?? '';
+  if (rules.chosenEn.test(cookies)) return 'en';
+  if (rules.chosenAny.test(cookies)) return 'ru';
+  return rules.browserEn.test(language) && !rules.browserRu.test(language) ? 'en' : 'ru';
 }
 
 /** Что отдать на запрос: страницу лендинга нужного языка на / или null — обычный путь приложения. */
@@ -47,7 +55,8 @@ export function landingRoute(path: string, cookie: string | undefined, acceptLan
 
 /** Значение атрибута: тексты — доверенный HTML, но в атрибуте кавычка или угловая скобка сломали бы разметку. */
 function attr(value: string): string {
-  return value.replace(/<[^>]*>/g, '').replaceAll('&nbsp;', ' ').replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+  // Сущности (&mdash;, &#8209;) — уже готовая разметка: экранируем только «голый» амперсанд.
+  return value.replace(/<[^>]*>/g, '').replaceAll('&nbsp;', ' ').replace(/&(?![a-z]+;|#\d+;)/gi, '&amp;').replaceAll('"', '&quot;');
 }
 
 /**
@@ -92,8 +101,9 @@ export function landingHead(locale: LandingLocale): string {
 /** Страница лендинга целиком: оболочка landing.html или en/index.html с головой и телом на её языке. */
 export function renderLanding(shell: string, locale: LandingLocale, body: string): string {
   return shell
-    .replace('<!--landing-head-->', landingHead(locale))
-    .replace('<!--landing-body-->', fillTemplate(body, landingTexts[locale]));
+    // Заменитель — функция: в строке-замене «$&» и подобные значили бы шаблон, а не текст.
+    .replace('<!--landing-head-->', () => landingHead(locale))
+    .replace('<!--landing-body-->', () => fillTemplate(body, landingTexts[locale]));
 }
 
 function localeOf(file: string): LandingLocale | null {

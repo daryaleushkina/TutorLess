@@ -58,10 +58,11 @@ for (const [button, provider] of PROVIDERS) {
     }
     await page.getByRole('button', { name: 'Выйти' }).click();
     await expect(page.getByRole('button', { name: button })).toBeVisible();
-    // Выход стирает куку сессии: / снова лендинг, а не приложение.
-    await page.goto('/');
-    await expect(page.getByRole('banner').getByRole('link', { name: 'Войти', exact: true })).toBeVisible();
-    await expect(page).toHaveURL(/\/$/);
+    // Выход закрыл сессию на сервере: полная загрузка кабинета снова ведёт на вход. (Лендинг на / открыт всем и
+    // выхода не проверяет.)
+    await page.goto('/training');
+    await page.waitForURL((url) => url.pathname === '/signin');
+    await expect(page.getByRole('button', { name: button })).toBeVisible();
   });
 }
 
@@ -146,6 +147,9 @@ test('намеренный выход из настроек → новый че�
   await page.getByRole('button', { name: 'Выйти', exact: true }).click();
   await page.waitForURL((url) => url.pathname === '/signin');
   expect(new URL(page.url()).searchParams.has('returnTo')).toBe(false);
+  // Сессия закрыта и на сервере: полная загрузка кабинета снова ведёт на вход.
+  await page.goto('/training');
+  await page.waitForURL((url) => url.pathname === '/signin');
   await page.getByPlaceholder('Имя тестового пользователя').fill(newPersonName('next', info));
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
   await page.waitForURL((url) => url.pathname === '/training');

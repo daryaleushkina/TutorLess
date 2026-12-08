@@ -38,9 +38,10 @@
   --lilac: var(--color-exam-sat);
   --sky: var(--color-exam-gmat);
   --pink: var(--color-speaking);
-  /* Текст на наклейке всегда тёмный (контраст от 6 : 1) — тот же, что на томатной кнопке. */
+  /* Текст на наклейке всегда тёмный — тот же, что на томатной кнопке. Второстепенный — 88 %: на томатной наклейке
+     это 5,3 : 1 (при 74 % было 4,2 : 1, ниже AA); глянец лежит под текстом (.sk::after, z-index: -1). */
   --on-st: var(--color-on-accent);
-  --on-st-2: color-mix(in srgb, var(--on-st) 74%, transparent);
+  --on-st-2: color-mix(in srgb, var(--on-st) 88%, transparent);
   --on-st-soft: color-mix(in srgb, var(--on-st) 12%, transparent);
   --head-bg: color-mix(in srgb, var(--bg) 80%, transparent);
   --font: var(--font-family-text);
@@ -118,9 +119,13 @@ section[id] { scroll-margin-top: calc(var(--head-h) + var(--space-8)); }
 .brand-dot { width: 14px; height: 14px; border-radius: 5px; background: var(--cta); transform: rotate(-12deg); box-shadow: 5px -3px 0 -1px var(--mango); }
 .lang { display: inline-flex; flex: none; padding: var(--space-4); border-radius: var(--radius-full); box-shadow: inset 0 0 0 1px var(--line-2); }
 .lang button { appearance: none; border: 0; background: none; font-family: inherit; cursor: pointer; min-width: 36px; height: 34px; display: inline-grid; place-items: center; padding: 0 var(--space-8); border-radius: var(--radius-full); color: var(--ink-3); font-weight: 700; font-size: 13px; letter-spacing: 0.03em; text-decoration: none; transition: background-color var(--motion-duration-press) ease, color var(--motion-duration-press) ease, transform var(--motion-duration-press) var(--motion-easing-out); }
-.lang button:active { transform: scale(0.95); }
+.lang button:active { transform: scale(var(--motion-press-scale)); }
 .lang button[aria-pressed="true"] { background: var(--ink); color: var(--bg); cursor: default; }
 @media (hover: hover) and (pointer: fine) { .lang button[aria-pressed="false"]:hover { color: var(--ink); } }
+/* В режиме принудительных цветов заливка пропадает: выбранный язык — рамкой. */
+@media (forced-colors: active) { .lang button[aria-pressed="true"] { outline: 2px solid CanvasText; outline-offset: -2px; } }
+/* Смена темы — мгновенно: иначе десятки переходов цвета перекрашивают страницу с опозданием (prefs.ts). */
+.theme-instant *, .theme-instant *::before, .theme-instant *::after { transition: none !important; }
 .ink { color: var(--ink); }
 u.stress { text-decoration-thickness: 2px; text-underline-offset: 3px; }
 .theme { width: var(--size-icon-button); height: var(--size-icon-button); display: grid; place-items: center; border: 0; border-radius: var(--radius-s); background: none; color: var(--ink-2); cursor: pointer; transition: color var(--motion-duration-press) ease, background-color var(--motion-duration-press) ease; }
@@ -135,7 +140,7 @@ u.stress { text-decoration-thickness: 2px; text-underline-offset: 3px; }
   .link:hover { color: var(--ink); }
 }
 .link, .pill { white-space: nowrap; }
-@media (max-width: 420px) {
+@media (max-width: 480px) {
   .link { padding: 0 var(--space-6); font-size: 15px; }
   .pill { padding: 0 var(--space-12); font-size: 15px; }
   .top .wrap { gap: var(--space-2); }
@@ -143,9 +148,9 @@ u.stress { text-decoration-thickness: 2px; text-underline-offset: 3px; }
   .theme { width: 38px; }
   .lang button { min-width: 30px; height: 32px; padding: 0 var(--space-6); font-size: 12px; }
 }
-/* Узкие телефоны (375 — iPhone SE и mini, 360 — массовые Android): в макете шапка вылезала за край и срезала
-   «Скачать». Ужимаем переключатель и поля ссылок, а на самых узких (320) оставляем от имени только знак — имя
-   остаётся в aria-label ссылки. */
+/* Узкие телефоны (430 — iPhone Plus и Pro Max, 375 — SE и mini, 360 — массовые Android): полной шапке нужно до 475 px
+   по-русски и 448 по-английски, в макете она вылезала за край и срезала «Скачать». Ужимаем переключатель и поля
+   ссылок, а уже 360 оставляем от имени только знак — имя остаётся в aria-label ссылки. */
 @media (max-width: 400px) {
   .lang { padding: var(--space-2); }
   .lang button { min-width: 28px; padding: 0 var(--space-4); }
@@ -157,7 +162,13 @@ u.stress { text-decoration-thickness: 2px; text-underline-offset: 3px; }
   .link, .pill { font-size: 14px; }
   .pill { padding: 0 var(--space-8); }
 }
-@media (max-width: 340px) {
+@media (max-width: 380px) {
+  /* Английская шапка длиннее русской («Sign in», «Download»): кнопке темы оставляем её 36 px за счёт переключателя. */
+  .theme { flex: none; width: 36px; }
+  .lang button { min-width: 26px; padding: 0 var(--space-2); }
+  .top .wrap { gap: 0; }
+}
+@media (max-width: 360px) {
   .brand span:not(.brand-dot) { display: none; }
 }
 
@@ -174,6 +185,12 @@ u.stress { text-decoration-thickness: 2px; text-underline-offset: 3px; }
 .hero { position: relative; isolation: isolate; padding: var(--space-20) 0 var(--space-40); overflow-x: clip; }
 .hero .wrap { display: grid; gap: var(--space-24); }
 .h1 { font-weight: 800; font-size: clamp(50px, 13.4vw, 96px); line-height: 0.92; letter-spacing: -0.04em; }
+/* На компьютере колонка заголовка уже экрана (справа стопка 600 px): размер — от колонки. «репетитора» шириной около
+   5 em, поэтому 19,5 % колонки; на 1024 px — около 62 px, с 1300 px — 96 px, как в макете. */
+@media (min-width: 1024px) {
+  .hero .wrap > :first-child { container-type: inline-size; }
+  .h1 { font-size: clamp(50px, 19.5cqi, 96px); }
+}
 .h1-vis { display: block; }
 /* Сменяемое слово — на цветной наклейке; ширина ячейки по самому длинному слову, поэтому строка не прыгает.
    Видно только слово с .on; как они сменяют друг друга — motion.css. */
@@ -220,8 +237,9 @@ u.stress { text-decoration-thickness: 2px; text-underline-offset: 3px; }
   .st:hover .card.sk { box-shadow: 0 0 0 4px var(--rim), var(--sh-lift); }
 }
 /* Цветной стикер: вырубка с белым кантом, как настоящая наклейка. */
-.sk { border-radius: var(--radius-l); padding: var(--space-16) var(--space-20); color: var(--on-st); box-shadow: 0 0 0 4px var(--rim), var(--sh); }
-.sk::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: var(--gloss); }
+.sk { border-radius: var(--radius-l); padding: var(--space-16) var(--space-20); color: var(--on-st); box-shadow: 0 0 0 4px var(--rim), var(--sh); isolation: isolate; }
+/* Глянец — над заливкой наклейки, но под текстом: иначе верх наклейки бледнел до 2,4 : 1. */
+.sk::after { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; background: var(--gloss); }
 .sk.mango { background: var(--mango); } .sk.mint { background: var(--mint); } .sk.lilac { background: var(--lilac); }
 .sk.pink { background: var(--pink); } .sk.sky { background: var(--sky); } .sk.tomato { background: var(--tomato); }
 .sk-l { font-weight: 600; font-size: 13px; color: var(--on-st-2); }
@@ -420,13 +438,13 @@ mark::before { content: ''; position: absolute; z-index: -1; left: -3px; right: 
 .sub { margin-top: var(--space-12); font-size: 18px; color: var(--ink-2); text-wrap: pretty; }
 .arrows { display: none; gap: var(--space-8); }
 .arrow { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; border: 0; background: var(--paper); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--line-2); cursor: pointer; transition: transform var(--motion-duration-press) var(--motion-easing-out), opacity var(--motion-duration-reveal) ease; }
-.arrow:active { transform: scale(0.95); }
+.arrow:active { transform: scale(var(--motion-press-scale)); }
 .arrow:disabled { opacity: 0.35; cursor: default; }
 .track { display: flex; gap: var(--space-16); margin-top: var(--space-32); padding: var(--space-20) max(var(--space-16), (100% - 1240px) / 2) var(--space-40); overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-inline: max(var(--space-16), (100% - 1240px) / 2); overscroll-behavior-x: contain; scrollbar-width: none; }
 .track::-webkit-scrollbar { display: none; }
 /* Лента во всю ширину: обводка фокуса — внутри, иначе её срежет край окна. */
 .track:focus-visible { outline-offset: -3px; border-radius: var(--radius-l); }
-.xc { position: relative; flex: none; width: 300px; scroll-snap-align: start; padding: var(--space-14) var(--space-14) var(--space-24); border-radius: var(--radius-l); color: var(--on-st); box-shadow: 0 0 0 4px var(--rim), var(--sh); display: grid; gap: var(--space-14); align-content: start; transform: rotate(var(--r, 0deg)); }
+.xc { position: relative; flex: none; width: min(300px, 100vw - 2 * var(--space-16) - var(--space-32)); scroll-snap-align: start; padding: var(--space-14) var(--space-14) var(--space-24); border-radius: var(--radius-l); color: var(--on-st); box-shadow: 0 0 0 4px var(--rim), var(--sh); display: grid; gap: var(--space-14); align-content: start; transform: rotate(var(--r, 0deg)); }
 .xc.gre { background: var(--mango); --r: -1deg; }
 .xc.toefl { background: var(--mint); --r: 1deg; }
 .xc.sat { background: var(--lilac); --r: -0.8deg; }
@@ -478,7 +496,7 @@ mark::before { content: ''; position: absolute; z-index: -1; left: -3px; right: 
 .get-h { font-size: clamp(36px, 8vw, 52px); }
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-10); margin-top: var(--space-28); }
 .tile { position: relative; display: grid; gap: var(--space-14); padding: var(--space-20); border-radius: var(--radius-l); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); text-decoration: none; transition: transform var(--motion-duration-reveal) var(--motion-easing-out), box-shadow var(--motion-duration-reveal) ease; }
-.tile:any-link:active { transform: scale(0.98); }
+.tile:any-link:active { transform: scale(var(--motion-press-scale)); }
 .tile .ico { width: 28px; height: 28px; }
 .tile b { display: block; font-weight: 750; font-size: 19px; letter-spacing: -0.02em; line-height: 1.15; }
 .tile small { display: block; margin-top: var(--space-2); font-size: 14px; color: var(--ink-3); }

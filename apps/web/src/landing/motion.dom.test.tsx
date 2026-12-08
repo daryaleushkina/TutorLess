@@ -261,6 +261,17 @@ describe('кнопка паузы', () => {
     expect(words()[0]?.style.clipPath).toMatch(/^polygon\(/);
   });
 
+  it('пауза, нажатая, когда герой вне экрана, тоже ставит итоговый кадр', () => {
+    start();
+    // Герой ещё не показывался (низкое окно, телефон): задача стоит в начале.
+    expect(question().dataset.s).toBe('idle');
+    toggle().click();
+    expect(question().dataset.s).toBe('checked');
+    expect(explain().classList.contains('wait')).toBe(false);
+    see(q('.hero-stage'));
+    expect(question().dataset.s).toBe('checked');
+  });
+
   it('пауза, выбранная раньше, действует с загрузки: без раздачи, отклейки и переворота', async () => {
     localStorage.setItem(MOTION_STORAGE_KEY, 'paused');
     start();

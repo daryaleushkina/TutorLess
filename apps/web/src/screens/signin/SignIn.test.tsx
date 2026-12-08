@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiError, fakeServer, json, renderApp, OPTIONS, user } from '../../test/app';
 
@@ -43,6 +44,24 @@ describe('вход на сайте', () => {
     await expect.element(screen.getByRole('button', { name: 'Вход с Apple' })).toBeVisible();
     await expect.element(screen.getByRole('button', { name: 'Войти с аккаунтом Google' })).toBeVisible();
     await expect.element(screen.getByText(/registered trademarks of Educational Testing Service/)).toBeVisible();
+  });
+
+  it('вошедший с лендинга («Войти») не видит кнопок входа, пока проверяется сессия, и попадает в кабинет', async () => {
+    let answer: (res: Response) => void = () => {};
+    fakeServer({ 'GET /api/me': () => new Promise<Response>((resolve) => { answer = resolve; }) });
+    const { screen, router } = await renderApp({ path: '/signin' });
+    await expect.element(screen.getByText('Проверяем вход…')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Вход с Apple' }).elements()).toHaveLength(0);
+    answer(json(user()));
+    await expect.poll(() => router.state.location.pathname).toBe('/training');
+  });
+
+  it('без сети вход показывает кнопки и объяснение сразу, не ждёт сессию', async () => {
+    // Тот же источник сети, что у приложения (useOnline): TanStack ставит запрос сессии на паузу. Сеть вернёт setup.ts.
+    onlineManager.setOnline(false);
+    fakeServer({ 'GET /api/me': () => new Promise<Response>(() => {}) });
+    const { screen } = await renderApp({ path: '/signin' });
+    await expect.element(screen.getByRole('button', { name: 'Вход с Apple' })).toBeVisible();
   });
 
   it.each([

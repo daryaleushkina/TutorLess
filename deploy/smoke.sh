@@ -1,5 +1,5 @@
 #!/bin/sh
-# Проверка среды после выкладки: та ли версия, отдаются ли сайт и мини-апп, закрыт ли вход подменой.
+# Проверка среды после выкладки: та ли версия, отдаются ли кабинет, мини-апп и лендинг, закрыт ли вход подменой.
 #   sh deploy/smoke.sh stage https://stage.tutorless.app <коммит>   (STAGE_DEV_AUTH=stage:<пароль>)
 #   sh deploy/smoke.sh prod https://tutorless.app <коммит>
 # На стенде вход подменой без пароля — 401, с паролем — сессия и /api/me; в бою он отвечает 404.
@@ -20,11 +20,21 @@ case "$health" in
   *) fail "в /api/health не $sha: $health" ;;
 esac
 
-for path in / /tg/ /progress; do
+for path in /training /tg/ /progress; do
   body="$(curl -fsS --max-time 10 "$base$path")" || fail "$path не открылся"
   case "$body" in
     *'<div id="root">'*) ;;
     *) fail "$path — не страница приложения" ;;
+  esac
+done
+
+# Главная — лендинг всем (решение Даши 09.12.2026), язык — по выбору или браузеру (deploy/server/Caddyfile). Нет
+# лендинга — на сервере старый Caddyfile: правило ставит повторный bootstrap (docs/HANDOFF.md, «Сервер и выкладка»).
+for lang in ru en; do
+  body="$(curl -fsS --max-time 10 -H "Accept-Language: $lang" "$base/")" || fail "/ ($lang) не открылся"
+  case "$body" in
+    *"<html lang=\"$lang\">"*'data-page="landing"'*) ;;
+    *) fail "/ ($lang) — не лендинг на $lang" ;;
   esac
 done
 

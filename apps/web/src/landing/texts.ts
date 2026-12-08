@@ -29,7 +29,8 @@ const ru = {
   title: 'Tutorless — экзамен без репетитора',
   description: 'Подготовка к GRE без репетитора: вопросы как на экзамене и разбор каждой ошибки на вашем языке.',
 
-  // Шапка. Переключатель языка — обычные ссылки; текущая помечена aria-current.
+  // Шапка. Переключатель языка — кнопки; выбранная помечена aria-pressed.
+  pageLang: 'ru',
   homeHref: '/',
   brandLabel: 'Tutorless, на главную',
   langLabel: 'Язык',
@@ -142,6 +143,7 @@ const en: LandingTexts = {
   title: 'Tutorless — your exam, no tutor',
   description: 'Prepare for the GRE without a tutor: exam-style questions and every mistake explained in your language.',
 
+  pageLang: 'en',
   homeHref: '/',
   brandLabel: 'Tutorless, home',
   langLabel: 'Language',
@@ -149,7 +151,7 @@ const en: LandingTexts = {
   enCurrent: 'true',
   themeToLight: 'Light theme',
   themeToDark: 'Dark theme',
-  signIn: 'Log in',
+  signIn: 'Sign in',
   download: 'Download',
 
   heroTitle: 'GRE, TOEFL, SAT and GMAT prep without a&nbsp;tutor',

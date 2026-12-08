@@ -61,6 +61,8 @@ const appRoute = createRoute({ getParentRoute: () => rootRoute, id: 'app', compo
 const tabsRoute = createRoute({ getParentRoute: () => appRoute, id: 'tabs', component: TabsLayout });
 
 // Старый адрес главной: параметры и якорь переезжают вместе с ним (метка ?exam= и адреса возврата старых ссылок).
+// Работает внутри приложения и в мини-аппе (/tg/); полную загрузку / сайта сервер отдаёт лендингу, а метку оттуда
+// переносят «Войти» и «Начать» (landing/prefs.ts, appEntryHref).
 const rootIndexRoute = createRoute({ getParentRoute: () => rootRoute, path: '/',
   beforeLoad: ({ location }) => { throw redirect({ to: HOME_PATH, search: location.search, hash: location.hash, replace: true }); } });
 const homeRoute = createRoute({ getParentRoute: () => tabsRoute, path: 'training', component: HomeScreen });

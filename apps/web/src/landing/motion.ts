@@ -446,7 +446,11 @@ export function startMotion(root: HTMLElement): () => void {
       plan = solveSchedule(isFirst).map(({ at, step }) => window.setTimeout(() => run(step), at));
     }
     solve = (on) => {
-      if (on === running) return;
+      if (on === running) {
+        // Пауза, нажатая, пока герой вне экрана: задача стоит в начале — ставим итоговый кадр сразу.
+        if (!on && state.paused) final();
+        return;
+      }
       running = on;
       if (on) {
         idle();

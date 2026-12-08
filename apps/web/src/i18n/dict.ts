@@ -291,6 +291,8 @@ export interface Dict {
   exams: { title: string; lead: string; gre: string; toefl: string; chooseFailed: string; changeFailed: string; offline: string; note: string };
   signIn: {
     tagline: string; title: string;
+    /** Пока проверяется сессия: вошедший с лендинга не видит кнопок входа. */
+    checking: string;
     apple: string;
     google: string;
     legal: string;
@@ -374,6 +376,7 @@ const dictRu: Dict = {
   signIn: {
     title: 'GRE® и TOEFL® без репетитора',
     tagline: 'Вопросы как на настоящем экзамене и разбор каждой ошибки на вашем языке.',
+    checking: 'Проверяем вход…',
     apple: 'Вход с Apple',
     google: 'Войти с аккаунтом Google',
     legal: 'Продолжая, вы принимаете условия и политику конфиденциальности.',
@@ -463,6 +466,7 @@ const dictEn: Dict = {
   signIn: {
     title: 'GRE® and TOEFL® without a tutor',
     tagline: 'Exam-style questions with explanations for every mistake in your language.',
+    checking: 'Checking your sign-in…',
     apple: 'Sign in with Apple',
     google: 'Sign in with Google',
     legal: 'By continuing, you accept the terms and the privacy policy.',
