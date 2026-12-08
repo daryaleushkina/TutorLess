@@ -11,6 +11,18 @@ async function violations(page: Page) {
   return results.violations;
 }
 
+for (const [locale, signIn] of [['ru', 'Войти'], ['en', 'Log in']] as const) {
+  test(`лендинг (${locale}) без нарушений`, async ({ page, watch, baseURL }) => {
+    watch(page);
+    // Язык лендинга на одном адресе выбирает кука переключателя (apps/web/src/landing/pages.ts).
+    await page.context().addCookies([{ name: 'greprep.locale', value: locale, url: baseURL ?? '' }]);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    await expect(page.getByRole('banner').getByRole('link', { name: signIn, exact: true })).toBeVisible();
+    expect(await violations(page)).toEqual([]);
+  });
+}
+
 test('вход без нарушений', async ({ page, watch }) => {
   watch(page);
   await page.goto('/signin');

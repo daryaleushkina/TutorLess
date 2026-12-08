@@ -29,9 +29,6 @@ import (
 // куку нельзя подложить с поддомена (OWASP Session Management Cheat Sheet).
 const CookieName = "__Host-session"
 
-// SignedInCookieName — признак входа на сайте для Caddy (httpx.SignedInHint): без токена, SameSite=Lax.
-const SignedInCookieName = "__Host-signed-in"
-
 // touchEvery — как часто продлевать срок простоя сессии. Не на каждый запрос: иначе каждый запрос — запись.
 const touchEvery = time.Hour
 

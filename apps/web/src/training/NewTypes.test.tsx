@@ -32,7 +32,7 @@ function paste(field: Element, value: string) {
 async function boot(questions: Question[], over: Partial<StoredTraining> = {}, check = false) {
   fakeServer({ 'GET /api/me': () => json(user()), 'GET /api/trainings/options': () => json(OPTIONS) });
   vi.spyOn(trainingRepository, 'requestSync').mockImplementation(() => {});
-  const app = await renderApp({ path: '/' });
+  const app = await renderApp({ path: '/training' });
   await expect.element(app.screen.getByRole('heading', { name: 'Тренировка' })).toBeVisible();
   const owner = await trainingRepository.store.currentOwner();
   if (!owner) throw new Error('fixture owner missing');
@@ -603,7 +603,7 @@ test('крестик выходит после неудачной записи; 
   await screen.getByRole('textbox', { name: 'Ответ', exact: true }).fill('22,5');
   await expect.element(screen.getByRole('alert')).toBeVisible();
   await screen.getByRole('button', { name: 'Закрыть тренировку', exact: true }).click();
-  await expect.poll(() => router.state.location.pathname).toBe('/');
+  await expect.poll(() => router.state.location.pathname).toBe('/training');
   expect(trainingRepository.store.leavingDrafts.take(trainingRepository.reportOwner()!)).toEqual([expect.objectContaining({ id: training.session.id, draft: expect.objectContaining({ ids: ['22,5'] }) })]);
 });
 
@@ -619,7 +619,7 @@ test('зависшая запись: крестик ждёт не больше 1
     const started = performance.now();
     (screen.getByRole('button', { name: 'Закрыть тренировку', exact: true }).element() as HTMLElement).click();
     expect(router.state.location.pathname).toContain('/training/');
-    await expect.poll(() => router.state.location.pathname).toBe('/');
+    await expect.poll(() => router.state.location.pathname).toBe('/training');
     expect(performance.now() - started).toBeGreaterThanOrEqual(1450);
     expect(performance.now() - started).toBeLessThan(2200);
   } finally { release(); }

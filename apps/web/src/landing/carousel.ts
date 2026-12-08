@@ -38,11 +38,17 @@ export function initCarousel(section: HTMLElement, reduceMotion: boolean): () =>
   next.addEventListener('click', onNext);
   track.addEventListener('scroll', sync, { passive: true });
   addEventListener('resize', sync);
+  // Ширина ленты меняется и без прокрутки: догрузился шрифт, разложились карточки. Без этого стрелка «вперёд»
+  // оставалась бы выключенной с первого кадра, пока человек сам не прокрутит ленту.
+  const grown = new ResizeObserver(sync);
+  grown.observe(track);
+  for (const item of track.children) grown.observe(item);
   sync();
   return () => {
     back.removeEventListener('click', onBack);
     next.removeEventListener('click', onNext);
     track.removeEventListener('scroll', sync);
     removeEventListener('resize', sync);
+    grown.disconnect();
   };
 }

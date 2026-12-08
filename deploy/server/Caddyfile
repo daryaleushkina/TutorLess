@@ -44,24 +44,34 @@
 		root * /opt/tutorless/{args[0]}/current/web
 		# index.html и остальное — сверять каждый раз, иначе после выкладки браузер держит старую сборку.
 		header Cache-Control "no-cache"
-		# Лендинг (apps/web/src/landing/pages.ts, то же правило в Vite для e2e): невошедшему / — landing.html,
-		# /en/ — английская версия; вошедшему / — приложение, /en/ — переадресация в него. Кто вошёл — по куке
-		# сессии (Strict: при переходе с другого сайта браузер её не шлёт) или признаку входа __Host-signed-in
-		# (Lax, без токена, его ставит сервер рядом с сессией). Ответ зависит от куки — Vary, чтобы кэш не смешал.
-		@landing path / /en /en/
-		header @landing Vary Cookie
-		@member_en {
-			path /en /en/
-			header_regexp Cookie (^|;\s*)__Host-(session|signed-in)=
-		}
-		redir @member_en / 302
-		@guest {
+		# Лендинг (apps/web/src/landing/pages.ts, то же правило в Vite для e2e): / — всем, вошёл человек или нет
+		# (решение Даши 09.12.2026, кабинет — на своих адресах). Адрес один, страница — на языке человека: выбор
+		# переключателя (кука greprep.locale), без выбора — английская, только если браузер первым просит английский и
+		# русского не знает (правило browserLocale приложения). Ответ зависит от них — Vary, чтобы кэш не смешал.
+		@landing path /
+		header @landing Vary "Cookie, Accept-Language"
+		@landing_en expression <<CEL
+			path('/') && (
+				header_regexp('Cookie', r'(^|;\s*)greprep\.locale=en(;|$)') || (
+					!header_regexp('Cookie', r'(^|;\s*)greprep\.locale=(ru|en)(;|$)') &&
+					header_regexp('Accept-Language', r'(?i)^\s*en([-;,]|$)') &&
+					!header_regexp('Accept-Language', r'(?i)(^|,)\s*ru([-;,]|$)')
+				)
+			)
+			CEL
+		@landing_ru {
 			path /
-			not header_regexp Cookie (^|;\s*)__Host-(session|signed-in)=
+			not expression <<CEL
+				header_regexp('Cookie', r'(^|;\s*)greprep\.locale=en(;|$)') || (
+					!header_regexp('Cookie', r'(^|;\s*)greprep\.locale=(ru|en)(;|$)') &&
+					header_regexp('Accept-Language', r'(?i)^\s*en([-;,]|$)') &&
+					!header_regexp('Accept-Language', r'(?i)(^|,)\s*ru([-;,]|$)')
+				)
+				CEL
 		}
-		rewrite @guest /landing.html
-		@guest_en path /en /en/
-		rewrite @guest_en /en/index.html
+		# Условия взаимоисключающие: порядок двух rewrite в Caddy от записи не зависит.
+		rewrite @landing_en /landing-en.html
+		rewrite @landing_ru /landing.html
 		# Одно приложение на сайт и мини-апп (/tg/…): любой путь без файла — index.html, маршрут решает роутер.
 		try_files {path} /index.html
 		file_server

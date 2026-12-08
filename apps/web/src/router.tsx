@@ -1,5 +1,9 @@
 // Маршруты. Одно дерево на обе оболочки: мини-апп живёт под /tg (basepath), сайт — в корне.
-//   /                 «Тренировка»          (вкладка)
+// Главная — /training: корень / сайта отдаёт лендинг и вошедшим (решение Даши 09.12.2026), а у кабинета нет общего
+// префикса. / внутри приложения и /tg/, который открывает бот, переадресуют на главную.
+//   /                 переадресация на /training (мини-апп и переходы внутри приложения; полную загрузку / на сайте
+//                     сервер отдаёт лендингу)
+//   /training         «Тренировка»          (вкладка, главная)
 //   /words /exam /progress               (вкладки)
 //   /progress/history[/$trainingId]       вся история G7 и тренировка из истории G8 (внутри вкладки «Прогресс»)
 //   /settings         настройки          (на компьютере — пункт панели, на телефоне — аватар в шапке)
@@ -16,10 +20,11 @@
 //   /signin           вход               (только сайт)
 //   /auth/callback    возврат от провайдера входа (только сайт)
 import type { QueryClient } from '@tanstack/react-query';
-import { createRootRouteWithContext, createRoute, createRouter, createLazyRoute, lazyRouteComponent, Outlet, type RouterHistory } from '@tanstack/react-router';
+import { createRootRouteWithContext, createRoute, createRouter, createLazyRoute, lazyRouteComponent, Outlet, redirect, type RouterHistory } from '@tanstack/react-router';
 import { schemas } from '@greprep/api-client';
 import { z } from 'zod';
 import { safeReturnTo } from './auth/returnTo';
+import { HOME_PATH } from './homePath';
 import { SectionUnavailable } from './errors/SectionUnavailable';
 import { loadSections, SectionLoadError } from './sections';
 import { Crashed, reportRouteError } from './errors/ErrorBoundary';
@@ -55,7 +60,10 @@ const callbackRoute = createRoute({ getParentRoute: () => rootRoute, path: 'auth
 const appRoute = createRoute({ getParentRoute: () => rootRoute, id: 'app', component: AppGate });
 const tabsRoute = createRoute({ getParentRoute: () => appRoute, id: 'tabs', component: TabsLayout });
 
-const homeRoute = createRoute({ getParentRoute: () => tabsRoute, path: '/', component: HomeScreen });
+// Старый адрес главной: параметры и якорь переезжают вместе с ним (метка ?exam= и адреса возврата старых ссылок).
+const rootIndexRoute = createRoute({ getParentRoute: () => rootRoute, path: '/',
+  beforeLoad: ({ location }) => { throw redirect({ to: HOME_PATH, search: location.search, hash: location.hash, replace: true }); } });
+const homeRoute = createRoute({ getParentRoute: () => tabsRoute, path: 'training', component: HomeScreen });
 // Фабрика маршрутов загружается с первым экраном. Иначе WebKit может закэшировать отказ её
 // общего чанка в офлайне; новый URL пакета разделов не сбрасывает отказ статической зависимости.
 const wordsRoute = createRoute({ getParentRoute: () => tabsRoute, path: 'words', validateSearch: wordSearch, errorComponent: SectionUnavailable })
@@ -128,6 +136,7 @@ const mockReviewRoute = createRoute({ getParentRoute: () => appRoute, path: 'exa
 }).lazy(() => import('./mock/routes.lazy').then((m) => m.reviewRoute));
 
 const routeTree = rootRoute.addChildren([
+  rootIndexRoute,
   signInRoute,
   callbackRoute,
   appRoute.addChildren([tabsRoute.addChildren([homeRoute, wordsRoute, wordRoute, examRoute, progressRoute, historyRoute, historyItemRoute, settingsRoute]), builderRoute, trainingRoute, reviewRoute, reviewItemRoute, reportRoute,

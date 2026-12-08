@@ -26,13 +26,13 @@ describe('настройки', () => {
     await screen.getByPlaceholder('Имя тестового пользователя').fill('Новый');
     await screen.getByRole('button', { name: 'Войти', exact: true }).click();
     await expect.element(screen.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.')).toBeVisible();
-    expect(router.state.location.pathname).toBe('/');
+    expect(router.state.location.pathname).toBe('/training');
   });
 
   it('сессия уже кончилась (вышли в другой вкладке) — «Выйти» всё равно выходит и стирает данные', async () => {
     const { requests } = fakeServer({ ...signedIn, 'POST /api/auth/logout': () => apiError(401, 'unauthorized') });
     // Сначала «Тренировка»: план человека оказывается в кэше, потом — настройки.
-    const { screen, router, queryClient } = await renderApp({ path: '/' });
+    const { screen, router, queryClient } = await renderApp({ path: '/training' });
     await expect.element(screen.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.')).toBeVisible();
     expect(queryClient.getQueryData(['training-options', user().id, 'gre'])).toBeDefined();
     await router.navigate({ to: '/settings' });

@@ -1,7 +1,7 @@
-// Лендинг на / и /en/ (apps/web/src/landing): кто что видит по куке входа, язык, переходы в приложение.
+// Лендинг на / (apps/web/src/landing): всем, вошёл человек или нет; язык на одном адресе; переходы в кабинет.
 // Правило адреса то же, что в Caddy (deploy/server/Caddyfile): стенд e2e отдаёт страницы через vite preview с тем же
 // плагином (src/landing/pages.ts).
-import { expect, test } from '../fixtures';
+import { expect, newPersonName, test } from '../fixtures';
 
 const signIn = (page: import('@playwright/test').Page, name: string) => page.getByRole('banner').getByRole('link', { name, exact: true });
 
@@ -24,6 +24,15 @@ test.describe('невошедший', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   });
 
+  test('узкие телефоны: наклейки не растягивают страницу вбок', async ({ page }) => {
+    for (const width of [320, 340, 360, 375]) {
+      await page.setViewportSize({ width, height: 740 });
+      await page.goto('/');
+      await expect(signIn(page, 'Войти')).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `ширина ${width}`).toBeLessThanOrEqual(0);
+    }
+  });
+
   test('«Скачать» ведёт к способам установки', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('banner').getByRole('link', { name: 'Скачать', exact: true }).click();
@@ -31,26 +40,24 @@ test.describe('невошедший', () => {
     await expect(page.getByRole('heading', { level: 2, name: 'Скачать Tutorless' })).toBeInViewport();
   });
 
-  test('«Начать» — экран входа на языке страницы', async ({ page }) => {
-    await page.goto('/en/');
+  test('переключатель языка: тот же адрес, английская страница, выбор помнится и уходит во вход', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'EN, English' }).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveTitle('Tutorless — your exam, no tutor');
+    await expect(page.getByRole('button', { name: 'EN, English' })).toHaveAttribute('aria-pressed', 'true');
+    // Выбор главнее русского браузера и переживает новый заход.
+    await page.goto('/');
+    await expect(signIn(page, 'Log in')).toBeVisible();
     await page.getByRole('main').getByRole('link', { name: /Get started/ }).first().click();
     await page.waitForURL((url) => url.pathname === '/signin');
     await expect(page.getByRole('button', { name: 'Sign in with Apple' })).toBeVisible();
-  });
-
-  test('переключатель языка: английская версия и выбор помнится', async ({ page }) => {
     await page.goto('/');
-    await page.getByRole('link', { name: 'EN, English' }).click();
-    await page.waitForURL((url) => url.pathname === '/en/');
-    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-    await expect(page).toHaveTitle('Tutorless — your exam, no tutor');
-    await expect(signIn(page, 'Log in')).toBeVisible();
-    // Выбор главнее русского браузера: / сам уходит на английскую версию.
-    await page.goto('/');
-    await page.waitForURL((url) => url.pathname === '/en/');
-    await page.getByRole('link', { name: 'RU, русский' }).click();
-    await page.waitForURL((url) => url.pathname === '/');
+    await page.getByRole('button', { name: 'RU, русский' }).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
     await expect(signIn(page, 'Войти')).toBeVisible();
+    await expect(page).toHaveURL(/\/$/);
   });
 
   test('тема: кнопка меняет её, выбор переживает перезагрузку', async ({ page }) => {
@@ -73,23 +80,63 @@ test.describe('невошедший', () => {
 
 test.describe('английский браузер', () => {
   test.use({ locale: 'en-US' });
-  test('/ без выбора уходит на /en/', async ({ page, watch }) => {
+  test('/ без выбора — английская страница на том же адресе', async ({ page, watch }) => {
     watch(page);
     await page.goto('/?from=ad#get');
-    await page.waitForURL((url) => url.pathname === '/en/');
-    expect(new URL(page.url()).search).toBe('?from=ad');
-    expect(new URL(page.url()).hash).toBe('#get');
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    expect(new URL(page.url()).pathname).toBe('/');
+    expect(new URL(page.url()).search).toBe('?from=ad');
+    await expect(page.getByRole('heading', { level: 2, name: 'Get Tutorless' })).toBeInViewport();
   });
 });
 
 test.describe('вошедший', () => {
-  test('/ — приложение, /en/ — переадресация в приложение', async ({ site: page }) => {
+  test('лендинг на языке аккаунта, даже при русском браузере', async ({ page, watch }, testInfo) => {
+    watch(page);
+    const res = await page.request.post('/api/auth/dev', {
+      data: { name: newPersonName('landing-en', testInfo), transport: 'cookie', clientKind: 'web', locale: 'en' },
+    });
+    expect(res.status(), await res.text()).toBe(200);
+    expect((await page.request.put('/api/me/exam', { data: { exam: 'gre' } })).status()).toBe(200);
+    await page.goto('/training');
+    await expect(page.getByRole('heading', { level: 1, name: 'Practice' })).toBeVisible();
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1, name: 'Тренировка' })).toBeVisible();
-    await expect(page.getByRole('banner').getByRole('link', { name: 'Войти', exact: true })).toHaveCount(0);
-    await page.goto('/en/');
-    await page.waitForURL((url) => url.pathname === '/');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(signIn(page, 'Log in')).toBeVisible();
+  });
+
+  test('/ — тоже лендинг, «Войти» сразу в кабинет без экрана входа', async ({ site: page }) => {
+    await page.goto('/');
+    await page.getByRole('banner').getByRole('link', { name: 'Войти', exact: true }).click();
+    await page.waitForURL((url) => url.pathname === '/training');
     await expect(page.getByRole('heading', { level: 1, name: 'Тренировка' })).toBeVisible();
   });
+});
+
+// Эталоны лендинга: неподвижный итоговый кадр («уменьшить движение»), каждая часть страницы отдельно — сцена
+// функций на компьютере прилипает, и снимок всей страницы её бы не показал. Вёрстка — страница не шире экрана
+// (карусель экзаменов и пятна фона выходят за край намеренно и обрезаны своими рамками).
+test.describe('снимки', () => {
+  for (const locale of ['ru', 'en'] as const) {
+    test(`лендинг (${locale}) по частям`, async ({ page, watch, baseURL }) => {
+      watch(page);
+      await page.context().addCookies([{ name: 'greprep.locale', value: locale, url: baseURL ?? '' }]);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.goto('/');
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+      const parts = locale === 'ru' ? ['hero', 'inside', 'exams', 'get'] : ['hero'];
+      for (const part of parts) {
+        // Экран, где часть начинается сразу под закреплённой шапкой, — как его видит человек при прокрутке.
+        await page.evaluate((id) => {
+          const el = document.getElementById(id);
+          const header = document.querySelector('header.top');
+          if (!el || !header) throw new Error(`нет #${id} или шапки`);
+          scrollTo({ top: id === 'hero' ? 0 : el.getBoundingClientRect().top + scrollY - header.getBoundingClientRect().height, behavior: 'instant' });
+        }, part);
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        await expect(page).toHaveScreenshot(`landing-${locale}-${part}.png`);
+      }
+    });
+  }
 });

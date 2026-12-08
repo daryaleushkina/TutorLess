@@ -187,7 +187,7 @@ test('статья из памяти — только без сети: откр�
   // Снова открыли при живой сети — пока сервер не ответил, статьи из памяти нет.
   let answer: (response: Response) => void = () => {};
   reply = () => new Promise<Response>((resolve) => { answer = resolve; });
-  await router.navigate({ to: '/' });
+  await router.navigate({ to: '/training' });
   await router.navigate({ to: '/theory/$topicId', params: { topicId: 'geometry' } });
   await expect.element(screen.getByText('Загружаем теорию…')).toBeVisible();
   expect(screen.getByRole('heading', { level: 1, name: 'Геометрия' }).elements()).toHaveLength(0);
@@ -213,7 +213,7 @@ test('статья из памяти — только без сети: откр�
   await screen.getByRole('button', { name: 'Попробовать снова' }).click();
   await expect.poll(() => queryClient.getQueryState(['theory', owner, 'geometry'])?.fetchStatus).toBe('idle');
   expect(screen.getByRole('heading', { level: 1, name: 'Геометрия' }).elements()).toHaveLength(0);
-  await router.navigate({ to: '/' });
+  await router.navigate({ to: '/training' });
   await router.navigate({ to: '/theory/$topicId', params: { topicId: 'geometry' } });
   await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить теорию' })).toBeVisible();
   expect(screen.getByRole('heading', { level: 1, name: 'Геометрия' }).elements()).toHaveLength(0);
@@ -248,7 +248,7 @@ test('«Назад» из теории, открытой в тренировке
   await expect.poll(() => fromTraining.router.state.location.pathname).toBe(`/training/${id}`);
   await fromTraining.router.navigate({ to: '/theory/$topicId', params: { topicId: 'geometry' } });
   await fromTraining.screen.getByRole('link', { name: 'Назад', exact: true }).click();
-  await expect.poll(() => fromTraining.router.state.location.pathname).toBe('/');
+  await expect.poll(() => fromTraining.router.state.location.pathname).toBe('/training');
 });
 
 test('статьи нет — спокойный экран без повтора и без «Потренировать»', async () => {
@@ -299,7 +299,7 @@ test('без сети: открытая статья читается из па�
 async function boot(training: StoredTraining, theory: Handler = () => json(article())) {
   const server = fakeServer({ ...signedIn, 'GET /api/theory/geometry': theory });
   vi.spyOn(trainingRepository, 'requestSync').mockImplementation(() => {});
-  const app = await renderApp({ path: '/' });
+  const app = await renderApp({ path: '/training' });
   await expect.element(app.screen.getByRole('heading', { level: 1 })).toBeVisible();
   const owner = await trainingRepository.store.currentOwner();
   if (!owner) throw new Error('fixture owner missing');
@@ -407,7 +407,7 @@ test('«Назад» из теории в сессию — тот же разб�
   await expect.poll(() => document.activeElement?.tagName).toBe('H1');
   expect(main().scrollTop).toBe(0);
   // Точка возврата использована: новое открытие той же тренировки — сверху, с фокусом на заголовке.
-  await router.navigate({ to: '/' });
+  await router.navigate({ to: '/training' });
   await router.navigate({ to: '/training/$trainingId', params: { trainingId: training.session.id } });
   await expect.poll(() => document.activeElement?.tagName).toBe('H1');
 });
@@ -460,7 +460,7 @@ test('из теории ушли не назад, а дальше — трени
   await screen.getByRole('button', { name: 'Проверить', exact: true }).click();
   await screen.getByRole('link', { name: /^Тема: Геометрия/ }).click();
   await expect.element(screen.getByRole('heading', { level: 1, name: 'Геометрия' })).toBeVisible();
-  await router.navigate({ to: '/' });
+  await router.navigate({ to: '/training' });
   await router.navigate({ to: '/training/$trainingId', params: { trainingId: training.session.id } });
   await expect.poll(() => document.activeElement?.tagName).toBe('H1');
   expect(main().scrollTop).toBe(0);

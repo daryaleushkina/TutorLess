@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { apiError, fakeServer, json, renderApp, OPTIONS, user } from '../../test/app';
 
 /** Попытка, которую оставил бы beginSignIn перед уходом к провайдеру. */
-function storeAttempt(state = 'state-1', returnTo = '/') {
+function storeAttempt(state = 'state-1', returnTo = '/training') {
   sessionStorage.setItem(
     'greprep.signIn',
     JSON.stringify({
@@ -29,7 +29,7 @@ describe('возврат от провайдера', () => {
     });
     const { screen, router } = await renderApp({ path: '/auth/callback?code=c-1&state=state-1' });
     await expect.element(screen.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.')).toBeVisible();
-    expect(router.state.location.pathname).toBe('/');
+    expect(router.state.location.pathname).toBe('/training');
     const body: unknown = await requests.find((r) => r.url.endsWith('/api/auth/oidc/code'))?.json();
     expect(body).toEqual({
       provider: 'google',
@@ -159,8 +159,8 @@ describe('гонка с запросом «кто вошёл»', () => {
     await expect.element(screen.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.')).toBeVisible();
     // Ответ /api/me пришёл (и обработан, пока экран «Тренировка») — сессия осталась.
     await expect.poll(() => meReturned).toBe(true);
-    await expect.poll(() => router.state.location.pathname).toBe('/');
-    expect(router.state.location.pathname).toBe('/');
+    await expect.poll(() => router.state.location.pathname).toBe('/training');
+    expect(router.state.location.pathname).toBe('/training');
     await expect.element(screen.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.')).toBeVisible();
   });
 });

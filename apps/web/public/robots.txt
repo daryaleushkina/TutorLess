@@ -1,4 +1,4 @@
-# Индексируется только лендинг (/ и /en/); экраны приложения закрыты <meta name="robots" content="noindex">
+# Индексируется только лендинг на главной (/); экраны приложения закрыты <meta name="robots" content="noindex">
 # в apps/web/index.html, стенд — заголовком X-Robots-Tag в deploy/server/Caddyfile.
 User-agent: *
 Disallow: /api/

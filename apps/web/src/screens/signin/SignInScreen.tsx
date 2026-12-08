@@ -8,6 +8,7 @@ import { AlertIcon, OfflineIcon } from '../../components/icons';
 import { KeepHyphenated } from '../../components/KeepHyphenated';
 import { BRAND_NAME, DEV_SIGN_IN, providerConfig, type Provider } from '../../config';
 import { GRE_DISCLAIMER } from '../../i18n/dict';
+import { HOME_PATH } from '../../homePath';
 import { leaveTo } from '../../leave';
 import { useI18n } from '../../i18n/i18n';
 import type { SignInReason } from '../../router';
@@ -20,7 +21,7 @@ export function SignInScreen(): ReactNode {
   const { t, locale } = useI18n();
   const { shell } = useShell();
   const { session, signedIn } = useSession();
-  const { reason, returnTo = '/' } = useSearch({ from: '/signin' });
+  const { reason, returnTo = HOME_PATH } = useSearch({ from: '/signin' });
   const navigate = useNavigate();
   const [busy, setBusy] = useState<Provider | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -35,7 +36,7 @@ export function SignInScreen(): ReactNode {
     return () => window.removeEventListener('pageshow', restored);
   }, []);
 
-  if (shell === 'telegram') return <Navigate to="/" replace />;
+  if (shell === 'telegram') return <Navigate to={HOME_PATH} replace />;
   if (session.status === 'signedIn') return <Navigate<RegisteredRouter, string, string> href={returnTo} replace />;
 
   const reasonText: Record<SignInReason, string> = {

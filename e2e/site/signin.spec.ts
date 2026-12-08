@@ -40,11 +40,11 @@ for (const [button, provider] of PROVIDERS) {
     await page.goto('/signin');
     // Нажатие только запускает уход. Всю цепочку перенаправлений ждём как навигацию до конечного адреса.
     await page.getByRole('button', { name: button }).click({ noWaitAfter: true });
-    await page.waitForURL((url) => url.pathname === '/');
+    await page.waitForURL((url) => url.pathname === '/training');
     const home = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/home');
     await pickInitialExam(page);
     await expect(page.getByRole('heading', { level: 1, name: 'Тренировка' })).toBeVisible();
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(/\/training$/);
     await home;
     await page.reload();
     await expect(page.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.')).toBeVisible();
@@ -122,7 +122,7 @@ test('чужой адрес возврата → вход → «Трениров
   await page.goto(`/signin?returnTo=${encodeURIComponent('//evil.example/path')}`);
   await page.getByPlaceholder('Имя тестового пользователя').fill(newPersonName('unsafe', info));
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
-  await page.waitForURL((url) => url.pathname === '/');
+  await page.waitForURL((url) => url.pathname === '/training');
     await pickInitialExam(page);
   await expect(page.getByRole('heading', { level: 1, name: 'Тренировка' })).toBeVisible();
 });
@@ -148,7 +148,7 @@ test('намеренный выход из настроек → новый че�
   expect(new URL(page.url()).searchParams.has('returnTo')).toBe(false);
   await page.getByPlaceholder('Имя тестового пользователя').fill(newPersonName('next', info));
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
-  await page.waitForURL((url) => url.pathname === '/');
+  await page.waitForURL((url) => url.pathname === '/training');
     await pickInitialExam(page);
   await expect(page.getByRole('heading', { level: 1, name: 'Тренировка' })).toBeVisible();
 });
@@ -181,7 +181,7 @@ test.describe('английский браузер', () => {
     await page.goto('/signin');
     await expect(page.getByText('Exam-style questions with explanations for every mistake in your language.')).toBeVisible();
     await page.getByRole('button', { name: 'Sign in with Google' }).click({ noWaitAfter: true });
-    await page.waitForURL((url) => url.pathname === '/');
+    await page.waitForURL((url) => url.pathname === '/training');
     await pickInitialExam(page);
     await expect(page.getByRole('heading', { level: 1, name: 'Practice' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Text Completion' })).toBeVisible();

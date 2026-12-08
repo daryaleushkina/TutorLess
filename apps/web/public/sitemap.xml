@@ -1,16 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Публичные страницы — две языковые версии лендинга (apps/web/src/landing/pages.ts). -->
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+<!-- Публичная страница — лендинг на главной (apps/web/src/landing/pages.ts); язык сервер выбирает сам. -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://tutorless.app/</loc>
-    <xhtml:link rel="alternate" hreflang="ru" href="https://tutorless.app/" />
-    <xhtml:link rel="alternate" hreflang="en" href="https://tutorless.app/en/" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://tutorless.app/" />
-  </url>
-  <url>
-    <loc>https://tutorless.app/en/</loc>
-    <xhtml:link rel="alternate" hreflang="ru" href="https://tutorless.app/" />
-    <xhtml:link rel="alternate" hreflang="en" href="https://tutorless.app/en/" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://tutorless.app/" />
   </url>
 </urlset>

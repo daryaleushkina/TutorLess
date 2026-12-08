@@ -12,7 +12,7 @@ const boot = async (path = '/training/new', options = trainingOptions()) => {
 };
 test('с «Тренировка» можно открыть конструктор со всеми полями', async () => {
   fakeServer({ 'GET /api/me': () => json(user()), 'GET /api/trainings/options': () => json(trainingOptions()) });
-  const { screen } = await renderApp({ path: '/' });
+  const { screen } = await renderApp({ path: '/training' });
   await screen.getByRole('link', { name: 'Настроить тренировку' }).click();
   await expect.element(screen.getByRole('heading', { name: 'Новая тренировка' })).toBeVisible();
   await expect.element(screen.getByRole('button', { name: '10', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -149,7 +149,7 @@ test('нет локальной тренировки — объяснение; �
   const owner = await trainingRepository.store.signIn(user().id); const { storedTraining } = await import('./model');
   await trainingRepository.store.put(owner, storedTraining(trainingSession(), Date.now()));
   await trainingRepository.moveTo(trainingSession().id, 2); await trainingRepository.answer(trainingSession().id, givenAnswer());
-  await router.navigate({ to: '/' });
+  await router.navigate({ to: '/training' });
   await expect.element(screen.getByRole('link', { name: /Вопрос 3 из 3/ })).toBeVisible();
   window.dispatchEvent(new Event('online')); document.dispatchEvent(new Event('visibilitychange'));
   await expect.poll(() => trainingRepository.requestSync).toHaveBeenCalled();

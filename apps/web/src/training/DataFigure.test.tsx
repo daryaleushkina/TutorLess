@@ -113,7 +113,7 @@ for (const [yLabel, unit, expected] of [['Orders', 'orders', 'Orders'], ['Orders
 async function bootFigures(data = figure, check = false, nextData = data) {
   fakeServer({ 'GET /api/me': () => json(user()), 'GET /api/trainings/options': () => json(OPTIONS) });
   vi.spyOn(trainingRepository, 'requestSync').mockImplementation(() => {});
-  const app = await renderApp({ path: '/' });
+  const app = await renderApp({ path: '/training' });
   await expect.element(app.screen.getByRole('heading', { name: 'Тренировка' })).toBeVisible();
   const owner = await trainingRepository.store.currentOwner(); if (!owner) throw new Error('fixture owner missing');
   const q = { ...questionFixture('multiple_choice'), figure: data };

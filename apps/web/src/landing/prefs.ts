@@ -1,10 +1,10 @@
-// Тема и язык лендинга. Тему до первого кадра ставит скрипт в <head> (pages.ts), язык задан адресом страницы
-// (/ — русский, /en/ — английский). Здесь — только переключение и запоминание выбора для приложения.
+// Тема и язык лендинга. Тему до первого кадра ставит скрипт в <head> (pages.ts). Язык страницы выбрал сервер (кука
+// выбора или язык браузера, pages.ts); переключатель запоминает выбор и просит страницу заново — адрес тот же.
 import { applyTheme, THEME_STORAGE_KEY, type Theme } from '../styles/theme';
+import { localeCookie, LOCALE_STORAGE_KEY } from './locale';
 import type { LandingLocale } from './texts';
 
-/** Ключ языка — тот же, что у приложения (App.tsx, LOCALE_KEY): экран входа откроется на языке лендинга. */
-export const LOCALE_STORAGE_KEY = 'greprep.locale';
+export { localeCookie, LOCALE_STORAGE_KEY };
 
 /** Хранилище с теми методами localStorage, что нужны лендингу: в тестах — подмена. */
 export type PrefsStorage = Pick<Storage, 'setItem'>;
@@ -57,21 +57,28 @@ export function bindThemeToggle(button: HTMLElement, root: HTMLElement, storage:
   });
 }
 
+/** Что делает страница при смене языка: в тестах — подмена. */
+export interface LocaleSwitchEnv {
+  setCookie: (cookie: string) => void;
+  reload: () => void;
+}
+
 /**
- * Язык: переключатель — обычные ссылки на / и /en/, а вход и «Начать» ведут в приложение. Перед любым таким переходом
- * запоминаем язык, чтобы приложение открылось на нём же: ссылке переключателя — её язык (data-locale), ссылкам в
- * приложение (data-keep-locale) — язык этой страницы.
+ * Язык (решение Даши 09.12.2026: один адрес). Кнопка другого языка запоминает выбор — для сервера кукой, для
+ * приложения в хранилище — и просит страницу заново. «Войти» и «Начать» (data-keep-locale) уносят в приложение язык
+ * этой страницы: человек с русским браузером, выбравший английский, и вход увидит по-английски.
  */
-export function bindLocaleLinks(scope: ParentNode, pageLocale: LandingLocale, storage: PrefsStorage): void {
-  for (const link of scope.querySelectorAll<HTMLAnchorElement>('a[data-locale], a[data-keep-locale]')) {
-    link.addEventListener('click', (event) => {
-      const target = parseLocale(link.dataset.locale) ?? pageLocale;
-      // Ссылка на текущий язык — та же страница: перезагрузка ничего не даст.
-      if (link.dataset.locale !== undefined && target === pageLocale) {
-        event.preventDefault();
-        return;
-      }
+export function bindLocaleSwitch(scope: ParentNode, pageLocale: LandingLocale, storage: PrefsStorage, env: LocaleSwitchEnv): void {
+  for (const button of scope.querySelectorAll<HTMLButtonElement>('button[data-locale]')) {
+    button.addEventListener('click', () => {
+      const target = parseLocale(button.dataset.locale);
+      if (target === null || target === pageLocale) return;
       remember(storage, LOCALE_STORAGE_KEY, target);
+      env.setCookie(localeCookie(target));
+      env.reload();
     });
+  }
+  for (const link of scope.querySelectorAll<HTMLAnchorElement>('a[data-keep-locale]')) {
+    link.addEventListener('click', () => remember(storage, LOCALE_STORAGE_KEY, pageLocale));
   }
 }

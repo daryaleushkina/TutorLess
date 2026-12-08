@@ -20,8 +20,8 @@
 <header class="top">
   <div class="wrap">
     <a class="brand" href="{{homeHref}}" aria-label="{{brandLabel}}"><span class="brand-dot" aria-hidden="true"></span><span>Tutorless</span></a>
-    <!-- Языки — обычные ссылки: у каждой версии свой адрес (/ и /en/), поисковик видит обе. -->
-    <div class="lang" role="group" aria-label="{{langLabel}}"><a href="/" hreflang="ru" lang="ru" data-locale="ru" aria-label="RU, русский" aria-current="{{ruCurrent}}">RU</a><a href="/en/" hreflang="en" lang="en" data-locale="en" aria-label="EN, English" aria-current="{{enCurrent}}">EN</a></div>
+    <!-- Языки — кнопки: адрес один, страницу нужного языка отдаёт сервер (pages.ts); выбор запоминает prefs.ts. -->
+    <div class="lang" role="group" aria-label="{{langLabel}}"><button type="button" lang="ru" data-locale="ru" aria-label="RU, русский" aria-pressed="{{ruCurrent}}">RU</button><button type="button" lang="en" data-locale="en" aria-label="EN, English" aria-pressed="{{enCurrent}}">EN</button></div>
     <!-- Значок и имя кнопки темы переключает CSS по data-theme: без мигания до скрипта. -->
     <button class="theme" type="button"><svg class="ico i-sun" aria-hidden="true"><use href="#i-sun"/></svg><svg class="ico i-moon" aria-hidden="true"><use href="#i-moon"/></svg><span class="sr to-light">{{themeToLight}}</span><span class="sr to-dark">{{themeToDark}}</span></button>
     <a class="link" href="/signin" data-keep-locale>{{signIn}}</a>
@@ -40,12 +40,16 @@
         <span class="h1-vis" aria-hidden="true"><span class="swap"><span class="swap-w gre on" data-x="gre">GRE</span><span class="swap-w toefl" data-x="toefl">TOEFL</span><span class="swap-w sat" data-x="sat">SAT</span><span class="swap-w gmat" data-x="gmat">GMAT</span></span><br><span>{{heroTail}}</span></span>
       </h1>
       <p class="lede">{{heroLede}}</p>
-      <ul class="exams" aria-label="{{examsLabel}}">
-        <li class="ex gre">GRE</li>
-        <li class="ex toefl">TOEFL</li>
-        <li class="ex sat">SAT</li>
-        <li class="ex gmat">GMAT</li>
-      </ul>
+      <div class="exams-row">
+        <ul class="exams" aria-label="{{examsLabel}}">
+          <li class="ex gre">GRE</li>
+          <li class="ex toefl">TOEFL</li>
+          <li class="ex sat">SAT</li>
+          <li class="ex gmat">GMAT</li>
+        </ul>
+        <!-- Пауза всего бесконечного движения (WCAG 2.2.2): видна, когда motion.ts запущен; имя меняется с действием. -->
+        <button class="motion-toggle" type="button"><svg class="ico f i-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4.2" height="14" rx="1.3"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.3"/></svg><svg class="ico f i-play" aria-hidden="true"><use href="#i-play"/></svg><span class="sr to-pause">{{motionPause}}</span><span class="sr to-play">{{motionPlay}}</span></button>
+      </div>
       <div class="cta-row">
         <a class="cta" href="/signin" data-keep-locale><span>{{start}}</span> <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></a>
       </div>

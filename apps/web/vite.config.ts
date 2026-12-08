@@ -47,7 +47,7 @@ export default defineConfig({
     // Разработка и e2e — по https с самоподписанным сертификатом, как в бою: кука сессии __Host-session — Secure, а
     // WebKit (Safari, iPhone) на http://localhost её не сохраняет, и вход на сайте сразу «заканчивался» бы.
     basicSsl(),
-    // Лендинг для невошедших на / и /en/ — статические страницы (src/landing/pages.ts).
+    // Лендинг на / — статическая страница на языке человека (src/landing/pages.ts).
     landingPages(),
   ],
   define: { 'import.meta.env.VITE_APP_VERSION': JSON.stringify(process.env.GP_APP_VERSION ?? gitSha()) },
@@ -58,11 +58,11 @@ export default defineConfig({
   build: {
     target: 'es2023', sourcemap: true,
     rolldownOptions: {
-      // Приложение и две страницы лендинга: русская (/) и английская (/en/).
+      // Приложение и лендинг на двух языках: на / сервер отдаёт страницу языка человека (src/landing/pages.ts).
       input: {
         app: fileURLToPath(new URL('./index.html', import.meta.url)),
         landing: fileURLToPath(new URL('./landing.html', import.meta.url)),
-        'landing-en': fileURLToPath(new URL('./en/index.html', import.meta.url)),
+        'landing-en': fileURLToPath(new URL('./landing-en.html', import.meta.url)),
       },
       output: {
         // React меняется реже экранов и кэшируется отдельно. SDK Telegram сюда не входит: сайт его не скачивает.

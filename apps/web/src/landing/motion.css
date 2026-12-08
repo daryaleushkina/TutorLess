@@ -1,22 +1,40 @@
-/* Движение лендинга — как в макете design/landing-v2/b-stickers.html. Пара motion.ts + motion.css заменяется целиком,
-   когда Даша выберет вариант анимации; остальная страница от неё не зависит: без этих файлов она стоит в итоговом кадре.
+/* Движение лендинга — вариант v3 «Отклейка» (motion.ts). Пара motion.ts + motion.css заменяется целиком; остальная
+   страница от неё не зависит: без этих файлов она стоит в итоговом кадре.
 
-   Длительности дольше --motion-duration-reveal и кривая --ease-io — хореография макета, в токенах их нет: у
-   приложения движение короткое (DESIGN.md, «Elevation & Depth»). */
+   Длительности дольше --motion-duration-reveal, кривая --ease-io, тени и цвета изнанки — хореография и вид лендинга,
+   в токенах их нет: у приложения движение короткое и плоское (DESIGN.md, «Elevation & Depth»). Числа отклейки и
+   переворота — в одном блоке в начале motion.ts. */
 
-:root { --ease-io: cubic-bezier(0.77, 0, 0.175, 1); }
+:root {
+  --ease-io: cubic-bezier(0.77, 0, 0.175, 1);
+  /* Изнанка наклейки — бумага-подложка; у сгиба блик (--back-2) и тень (--back-4). В тёмной теме подложка тоже
+     светлая, как кант, но приглушена. */
+  --back-1: #EEE6DA; --back-2: #FFFDF8; --back-3: #E6DBCC; --back-4: #C9BBA9;
+  /* Тень наклейки-слова — фильтром по настоящей форме (лицо + загнутый угол), не box-shadow рамки. */
+  --word-sh-1: rgb(90 50 30 / 0.08); --word-sh-2: rgb(90 50 30 / 0.2);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --back-1: #DDD3C5; --back-2: #F6EEE3; --back-3: #D6C9B8; --back-4: #AE9F8C;
+    --word-sh-1: rgb(0 0 0 / 0.35); --word-sh-2: rgb(0 0 0 / 0.55);
+  }
+}
+:root[data-theme="dark"] {
+  --back-1: #DDD3C5; --back-2: #F6EEE3; --back-3: #D6C9B8; --back-4: #AE9F8C;
+  --word-sh-1: rgb(0 0 0 / 0.35); --word-sh-2: rgb(0 0 0 / 0.55);
+}
 
 /* ---------- Наклейки ждут раздачи ----------
-   До раскладки наклейки скрыты, иначе они мелькнут на месте и прыгнут в колоду. scripting: enabled — без класса от
-   скрипта в <head>: без JS наклейки видны сразу. Запасной показ через 2,5 с — если скрипт не загрузился; когда
-   motion.ts запущен (.motion-ready), стопки ниже первого экрана ждут своей раздачи сколько нужно. */
+   До раскладки наклейки скрыты, иначе они мелькнут на месте и прыгнут в колоду. scripting: enabled — без JS наклейки
+   видны сразу. Запасной показ через 2,5 с — если скрипт не загрузился; когда motion.ts запущен (.motion-ready),
+   стопки ниже первого экрана ждут своей раздачи сколько нужно. */
 @media (scripting: enabled) {
   .stage:not(.dealt) .st { opacity: 0; animation: deal-fallback 0s linear 2.5s forwards; }
   .motion-ready .stage:not(.dealt) .st { animation: none; }
 }
 @keyframes deal-fallback { to { opacity: 1; } }
 
-/* ---------- Свечение дрейфует, наклейки парят — только пока секция на экране (.live) ---------- */
+/* ---------- Свечение дрейфует, наклейки парят — пока секция на экране (.live) и пауза не нажата ---------- */
 .blob { will-change: transform; }
 .live .blob.a { animation: drift-a 22s var(--ease-io) infinite alternate; }
 .live .blob.b { animation: drift-b 26s var(--ease-io) infinite alternate; }
@@ -29,11 +47,16 @@
 .scene:not(.live) .stack .fl { animation-play-state: paused; }
 @keyframes float { from { transform: translate3d(0, -5px, 0) rotate(-0.5deg); } to { transform: translate3d(0, 5px, 0) rotate(0.6deg); } }
 @media (min-width: 1024px) { .stack:not(.on):not(.out) .fl { animation: none; } }
+/* Пауза: парение и свечение замирают там, где были, — без рывка на начало. */
+.motion-paused .fl, .motion-paused .blob { animation-play-state: paused !important; }
 
-/* ---------- Слово в заголовке: новое всплывает снизу, старое уходит вверх ---------- */
-.swap-w { transform: translateY(45%) rotate(-2deg); filter: blur(6px); transition: transform 560ms var(--motion-easing-out), opacity 300ms ease, filter 400ms var(--motion-easing-out); }
-.swap-w.on { transform: rotate(-2deg); filter: none; }
-.swap-w.off { transform: translateY(-45%) rotate(-2deg); opacity: 0; filter: blur(6px); transition-duration: 280ms, 200ms, 280ms; }
+/* ---------- Слово в заголовке — наклейка, которую отклеивают ---------- */
+.swap { filter: drop-shadow(0 2px 2px var(--word-sh-1)) drop-shadow(0 12px 14px var(--word-sh-2)); }
+.swap-w { box-shadow: 0 0 0 0.05em var(--rim); }
+/* Изнанка: тот же размер, что у слова, отражена через линию сгиба (transform задаёт motion.ts от левого верхнего угла). */
+.flap { grid-area: 1 / 1; justify-self: start; align-self: start; position: relative; z-index: 2; display: block; transform-origin: 0 0; pointer-events: none; filter: drop-shadow(0 0 0.02em rgb(28 20 36 / 0.35)); }
+.flap[hidden] { display: none; }
+.flap-in { position: absolute; border-radius: 0.19em; }
 .sc { transition: background-color 420ms ease; }
 .sv { transform: translateY(8px); filter: blur(4px); transition: opacity var(--motion-duration-reveal) ease, transform 420ms var(--motion-easing-out), filter 320ms var(--motion-easing-out); }
 .sv.on { transform: none; filter: none; }
@@ -46,9 +69,35 @@
 .pop.wait mark::before, .pop.nohl mark::before { transform: scaleX(0); }
 .pop mark::before { transition: transform 520ms var(--motion-easing-out) 120ms; }
 
+/* ---------- Карточки сцены переворачиваются, как наклейки ----------
+   На время переворота лицо прячется спиной (backface-visibility), а сзади видна подложка с косой штриховкой. */
+.st.flipping { transform-style: preserve-3d; }
+.st.flipping > .fl { -webkit-backface-visibility: hidden; backface-visibility: hidden; }
+.st.flipping::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius-l);
+  background: repeating-linear-gradient(-45deg, rgb(28 20 36 / 0.06) 0 2px, transparent 2px 12px), linear-gradient(160deg, var(--back-2), var(--back-1));
+  box-shadow: 0 0 0 4px var(--rim), var(--sh); transform: rotate3d(0.22, 1, 0, 180deg); -webkit-backface-visibility: hidden; backface-visibility: hidden; }
+
+/* ---------- Кнопка паузы (WCAG 2.2.2) ----------
+   Видна, только когда motion.ts запущен и движение есть: без скрипта и при «уменьшить движение» останавливать нечего.
+   Телефон — в конце строки экзаменов, компьютер — в правом нижнем углу героя, как пауза у каруселей Apple. */
+.motion-toggle { display: none; }
+.motion-ready .motion-toggle { display: grid; place-items: center; flex: none; width: var(--size-icon-button); height: var(--size-icon-button); margin-left: auto; padding: 0; border: 0; border-radius: var(--radius-full); background: var(--paper); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--line-2); cursor: pointer; transition: transform var(--motion-duration-press) var(--motion-easing-out), background-color var(--motion-duration-press) ease; }
+.motion-ready .motion-toggle[hidden] { display: none; }
+.motion-toggle .ico { width: 16px; height: 16px; }
+.motion-toggle:active { transform: scale(var(--motion-press-scale)); }
+@media (hover: hover) and (pointer: fine) { .motion-toggle:hover { background: var(--paper-2); } }
+/* Значок и имя — по действию: идёт движение — «Остановить», стоит — «Продолжить». */
+.motion-toggle .i-play, .motion-toggle .to-play { display: none; }
+.motion-paused .motion-toggle .i-pause, .motion-paused .motion-toggle .to-pause { display: none; }
+.motion-paused .motion-toggle .i-play { display: block; }
+.motion-paused .motion-toggle .to-play { display: inline; }
+@media (min-width: 1024px) {
+  .motion-ready .motion-toggle { position: absolute; z-index: 6; right: calc((100% - min(1240px, 100% - 2 * var(--space-32))) / 2); bottom: var(--space-24); }
+}
+
 /* Меньше движения: всё стоит на месте и сразу в итоговом виде; цвет и прозрачность остаются. */
 @media (prefers-reduced-motion: reduce) {
   .fl, .live .fl, .stack.on .fl, .live .blob.a, .live .blob.b, .live .blob.c { animation: none !important; }
-  .swap-w, .swap-w.on, .swap-w.off { transform: rotate(-2deg); filter: none; transition: opacity 300ms ease; }
   .sv, .sv.on { transform: none; filter: none; transition: opacity var(--motion-duration-reveal) ease; }
+  .motion-ready .motion-toggle { display: none; }
 }

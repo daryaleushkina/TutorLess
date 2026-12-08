@@ -12,7 +12,7 @@ test('T3: сохраняем один выбор, второй не нажима
   const held = new Promise<Response>((done) => { resolve = done; });
   let fail = true;
   const server = fakeServer({ ...fresh, 'PUT /api/me/exam': () => fail ? held : json(user({ activeExam: 'toefl' })), 'GET /api/trainings/options': () => json(trainingOptions({ types: [] })) });
-  const { screen } = await renderApp({ path: '/' });
+  const { screen } = await renderApp({ path: '/training' });
   const gre = screen.getByRole('button', { name: /^GRE/ });
   await gre.click();
   await expect.element(gre).toHaveAttribute('aria-busy', 'true');
@@ -28,7 +28,7 @@ test('T3: сохраняем один выбор, второй не нажима
 
 test('T3: нет сети после загрузки каталога, сетевой отказ, затем повтор', async () => {
   fakeServer({ ...fresh, 'PUT /api/me/exam': () => { throw new TypeError('offline'); } });
-  const { screen } = await renderApp({ path: '/' });
+  const { screen } = await renderApp({ path: '/training' });
   await expect.element(screen.getByRole('button', { name: /^GRE/ })).toBeVisible();
   onlineManager.setOnline(false);
   await screen.getByRole('button', { name: /^GRE/ }).click();
@@ -41,7 +41,7 @@ test('T3: нет сети после загрузки каталога, сете
 test('T3: каталог не загрузился, повтор получает экзамены сервера', async () => {
   let fail = true;
   fakeServer({ ...fresh, 'GET /api/exams': () => fail ? apiError(500, 'internal') : json(EXAMS) });
-  const { screen } = await renderApp({ path: '/' });
+  const { screen } = await renderApp({ path: '/training' });
   await expect.element(screen.getByRole('alert')).toBeVisible();
   fail = false;
   await screen.getByRole('button', { name: 'Попробовать снова' }).click();
@@ -50,7 +50,7 @@ test('T3: каталог не загрузился, повтор получае�
 
 test('T7: ошибка смены оставляет окно открытым, выбранный экзамен закрывает его', async () => {
   fakeServer({ ...boot, 'PUT /api/me/exam': () => apiError(500, 'internal') });
-  const { screen } = await renderApp({ path: '/' });
+  const { screen } = await renderApp({ path: '/training' });
   await screen.getByRole('button', { name: 'Экзамен: GRE, сменить' }).click();
   const dialog = screen.getByRole('dialog', { name: 'Экзамен' });
   await dialog.getByRole('button', { name: /TOEFL/ }).click();
@@ -63,7 +63,7 @@ test('T7: сохраняет экзамен, закрывается по Escape 
   await page.viewport(1280, 800);
   try {
     const server = fakeServer({ ...boot, 'PUT /api/me/exam': () => json(user({ activeExam: 'toefl' })) });
-    const { screen } = await renderApp({ path: '/' });
+    const { screen } = await renderApp({ path: '/training' });
     await screen.getByRole('button', { name: 'Экзамен: GRE, сменить' }).click();
     await screen.getByRole('dialog').getByRole('button', { name: /TOEFL/ }).click();
     await expect.element(screen.getByRole('button', { name: 'Экзамен: TOEFL, сменить' })).toBeVisible();
@@ -79,7 +79,7 @@ test('T7: сохраняет экзамен, закрывается по Escape 
 
 test('T7: телефон закрывает шторку свайпом за ручку и нативной отменой', async () => {
   fakeServer(boot);
-  const { screen } = await renderApp({ path: '/' });
+  const { screen } = await renderApp({ path: '/training' });
   const open = () => screen.getByRole('button', { name: 'Экзамен: GRE, сменить' }).click();
   await open();
   const dialog = screen.getByRole('dialog').element();
@@ -101,13 +101,13 @@ test('метка экзамена Telegram выбирает только изв�
 
 test('T3: сетевой отказ каталога отличается от серверного', async () => {
   fakeServer({ ...fresh, 'GET /api/exams': () => { throw new TypeError('offline'); } });
-  const { screen } = await renderApp({ path: '/' });
+  const { screen } = await renderApp({ path: '/training' });
   await expect.element(screen.getByRole('alert')).toHaveTextContent('Нет сети — выбрать экзамен получится, когда она вернётся.Попробовать снова');
 });
 
 test('T7: затемнение закрывает шторку', async () => {
   fakeServer(boot);
-  const { screen } = await renderApp({ path: '/' });
+  const { screen } = await renderApp({ path: '/training' });
   await screen.getByRole('button', { name: 'Экзамен: GRE, сменить' }).click();
   screen.getByRole('dialog').element().dispatchEvent(new MouseEvent('click', { bubbles: true }));
   await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument();

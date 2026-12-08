@@ -298,7 +298,7 @@ describe('G8 «Тренировка из истории»', () => {
     expect(router.state.location.search).toEqual({ from: 'progress' });
     // Разбор из истории — шаг «Прогресса» (#52): «Тренировка» открывает главную, а не снова разбор.
     await screen.getByRole('navigation', { name: 'Разделы' }).getByRole('link', { name: 'Тренировка', exact: true }).click();
-    await expect.poll(() => router.state.location.pathname).toBe('/');
+    await expect.poll(() => router.state.location.pathname).toBe('/training');
     await screen.getByRole('navigation', { name: 'Разделы' }).getByRole('link', { name: 'Прогресс' }).click();
     await expect.poll(() => router.state.location.pathname).toBe(`/progress/history/${id(1)}`);
     await screen.getByRole('link', { name: 'Назад' }).click();

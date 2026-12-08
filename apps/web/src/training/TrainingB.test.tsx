@@ -9,7 +9,7 @@ import { reportSavedFeedback } from './TrainingFeedback';
 async function boot(training: StoredTraining) {
   fakeServer({ 'GET /api/me': () => json(user()), 'GET /api/trainings/options': () => json(OPTIONS) });
   vi.spyOn(trainingRepository, 'requestSync').mockImplementation(() => {});
-  const app = await renderApp({ path: '/' });
+  const app = await renderApp({ path: '/training' });
   await expect.element(app.screen.getByRole('heading', { name: 'Тренировка' })).toBeVisible();
   const owner = await trainingRepository.store.currentOwner();
   if (!owner) throw new Error('fixture owner missing');

@@ -46,6 +46,9 @@ const ru = {
   heroLede: 'Вопросы как на&nbsp;настоящем экзамене и&nbsp;разбор каждой ошибки на&nbsp;вашем языке.',
   examsLabel: 'Экзамены',
   start: 'Начать',
+  // Кнопка паузы движения в герое (WCAG 2.2.2): имя — действие, которое она сделает.
+  motionPause: 'Остановить анимацию',
+  motionPlay: 'Продолжить анимацию',
   heroStageLabel: 'Вопрос GRE Verbal с разбором ошибки, примерный балл пробного экзамена и слово с транскрипцией',
   lucidShort: 'ясный',
   practiceShort: 'Пробник',
@@ -139,7 +142,7 @@ const en: LandingTexts = {
   title: 'Tutorless — your exam, no tutor',
   description: 'Prepare for the GRE without a tutor: exam-style questions and every mistake explained in your language.',
 
-  homeHref: '/en/',
+  homeHref: '/',
   brandLabel: 'Tutorless, home',
   langLabel: 'Language',
   ruCurrent: 'false',
@@ -154,6 +157,8 @@ const en: LandingTexts = {
   heroLede: 'Questions just like the real exam, with every mistake explained in&nbsp;your language.',
   examsLabel: 'Exams',
   start: 'Get started',
+  motionPause: 'Pause animation',
+  motionPlay: 'Play animation',
   heroStageLabel: 'A GRE Verbal question with the mistake explained, a practice test score and a word with its pronunciation',
   lucidShort: 'clear',
   practiceShort: 'Practice test',

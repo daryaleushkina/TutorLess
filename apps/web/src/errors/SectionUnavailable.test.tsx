@@ -14,7 +14,7 @@ describe('недоступный пакет разделов', () => {
   it('«Нет сети» оставляет вкладки и кэш; повтор догружает пакет', async () => {
     const { requests } = fakeServer({ 'GET /api/me': () => json(user()), 'GET /api/trainings/options': () => json(OPTIONS),
       'GET /api/progress': () => json({ sections: [], types: [], weakTopic: null }) });
-    const { screen, router, queryClient } = await renderApp({ path: '/' });
+    const { screen, router, queryClient } = await renderApp({ path: '/training' });
     await expect.element(screen.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.')).toBeVisible();
     await screen.getByRole('link', { name: 'Прогресс', exact: true }).click();
     await expect.element(screen.getByRole('heading', { name: 'Нет сети', exact: true })).toBeVisible();

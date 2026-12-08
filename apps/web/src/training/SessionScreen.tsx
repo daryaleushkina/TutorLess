@@ -6,6 +6,7 @@ import { BackIcon, OfflineIcon, ChevronRightIcon } from '../components/icons';
 import { StatusScreen } from '../components/StatusScreen';
 import { useI18n } from '../i18n/i18n';
 import { FocusLayout } from '../layout/AppLayout';
+import { HOME_PATH } from '../homePath';
 import { useShell } from '../shellContext';
 import { TrainingStorageBlocked } from './ReadTraining';
 import { useBackButton } from '../telegram/hooks';
@@ -41,7 +42,7 @@ export function SessionScreen() {
   const training = useStoredTraining(trainingId);
   const storage = useTrainingStorage();
   const ready = storage !== 'blocked' && storage !== 'unavailable' && !training.isPending && Boolean(training.data);
-  useBackButton(shell === 'telegram' && !ready ? () => void navigate({ to: '/' }) : null);
+  useBackButton(shell === 'telegram' && !ready ? () => void navigate({ to: HOME_PATH }) : null);
   // #50: копию на устройстве могли продолжить на другом — один раз при открытии с сетью ответы сервера сливаются с
   // ней. Не в queryFn useStoredTraining: её перезапускает каждое изменение хранилища, и каждый ответ тянул бы всю
   // сессию заново. Ждём готового хранилища: при холодном старте (перезагрузка, прямая ссылка, повторный запуск мини-аппа)
@@ -58,7 +59,7 @@ export function SessionScreen() {
   }
   return <FocusLayout training wide session>
     <div className={styles.screen}>
-      {shell === 'site' && <Link to="/" className={styles.back}>{t.training.question_close}</Link>}
+      {shell === 'site' && <Link to={HOME_PATH} className={styles.back}>{t.training.question_close}</Link>}
       {storage === 'blocked' ? <TrainingStorageBlocked /> : storage === 'unavailable' ? <StatusScreen title={t.training.training_storage_title} text={t.training.training_storage_message} /> : training.isPending ? <p role="status">{t.home.loading}</p> :
         training.offline || training.failed ? <StatusScreen live title={training.offline ? t.home.offlineTitle : t.home.failedTitle}
           text={training.offline ? t.home.offlineText : t.home.failedText} action={{ label: t.home.retry, onClick: () => void training.refetch() }} /> :
@@ -102,7 +103,7 @@ function ActiveSession({ incoming }: { incoming: StoredTraining }) {
     let timer: ReturnType<typeof setTimeout>;
     const deadline = new Promise<void>((resolve) => { timer = setTimeout(resolve, EXIT_WAIT_MS); });
     // Черновик страхует журнал ухода; отказ или зависание записи не удерживают человека на экране.
-    void Promise.race([s.flush(), deadline]).then(() => { clearTimeout(timer); void navigate({ to: '/' }); });
+    void Promise.race([s.flush(), deadline]).then(() => { clearTimeout(timer); void navigate({ to: HOME_PATH }); });
   };
   const close = () => { if (s.checkMode && !s.training.finish) setConfirmation('exit'); else exit(); };
   useBackButton(shell === 'telegram' && (s.training.finish || !s.overview && !confirmation) ? calculatorOpen && calculatorAvailable ? closeCalculator : close : null);
@@ -225,7 +226,7 @@ function Summary({ training }: { training: StoredTraining }) {
   const line = time.limitMinutes === undefined
     ? <>{section}{' · '}{[...training.session.questionTypes.map((type) => TYPE_LABELS[type]), duration].join(' · ')}</>
     : <>{text.mode_check}{' · '}{section}{' · '}{text.summary_of_limit(duration, time.limitMinutes)}</>;
-  const close = () => void navigate({ to: '/' });
+  const close = () => void navigate({ to: HOME_PATH });
   return <FocusLayout training session footer={
     <SessionFooter>
       {repeat.note && <p role="status" className={styles.note}>{repeat.note}</p>}
@@ -235,7 +236,7 @@ function Summary({ training }: { training: StoredTraining }) {
     </SessionFooter>
   }>
     <div className={`${styles.screen} ${styles.session} ${styles.summary}`} data-shell={shell} data-section={training.session.section}>
-      {shell === 'site' && <Link to="/" className={styles.close} aria-label={text.summary_done}><BackIcon /></Link>}
+      {shell === 'site' && <Link to={HOME_PATH} className={styles.close} aria-label={text.summary_done}><BackIcon /></Link>}
       <section className={styles.summaryCard}>
         <p className={styles.note}>{line}</p>
         <h1 className={styles.score} aria-label={text.summary_correct_of(result.correct, result.total)}><span>{result.correct}</span><small><span>{text.summary_of(result.total)}</span><span>{text.review_correct}</span></small></h1>

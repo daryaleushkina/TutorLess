@@ -21,6 +21,16 @@ const signedIn = { 'POST /api/auth/telegram-mini-app': () => json({ token: 'fixt
 const launch = { initDataRaw: 'fixture', languageCode: 'ru' };
 const back = () => sdk.clickBack();
 
+test('бот открывает /tg/ — мини-апп переадресует на /tg/training с параметрами запуска', async () => {
+  fakeServer(signedIn);
+  const { screen, router } = await renderApp({ path: '/tg/?tgWebAppStartParam=gre', shell: 'telegram', launch });
+  await expect.element(screen.getByRole('heading', { level: 1, name: 'Тренировка', exact: true })).toBeVisible();
+  expect(router.state.location.pathname).toBe('/training');
+  expect(router.history.location.pathname).toBe('/tg/training');
+  expect(router.history.location.search).toBe('?tgWebAppStartParam=gre');
+  expect(router.history.canGoBack()).toBe(false);
+});
+
 test('Telegram «назад» выходит после отказа записи ответа', async () => {
   fakeServer({ ...signedIn, 'POST /api/trainings': () => json(trainingSession()) });
   vi.spyOn(trainingRepository, 'requestSync').mockImplementation(() => {});
@@ -30,7 +40,7 @@ test('Telegram «назад» выходит после отказа запис�
   await screen.getByRole('button', { name: 'Не знаю', exact: true }).click();
   await expect.element(screen.getByRole('alert')).toBeVisible();
   back();
-  await expect.poll(() => router.state.location.pathname).toBe('/');
+  await expect.poll(() => router.state.location.pathname).toBe('/training');
 });
 
 for (const state of ['missing', 'loading', 'unavailable', 'blocked'] as const) test(`жалоба: Telegram «назад» доступна при состоянии ${state}`, async () => {

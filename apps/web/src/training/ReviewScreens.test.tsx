@@ -11,7 +11,7 @@ const completed = (): StoredTraining => ({ ...storedTraining(trainingSession({ m
 async function boot(training = completed(), locale: 'ru' | 'en' = 'ru') {
   fakeServer({ 'GET /api/me': () => json(user({ locale })), 'GET /api/trainings/options': () => json(OPTIONS) });
   vi.spyOn(trainingRepository, 'requestSync').mockImplementation(() => {});
-  const app = await renderApp({ path: '/' });
+  const app = await renderApp({ path: '/training' });
   await expect.element(app.screen.getByRole('heading', { level: 1 })).toBeVisible();
   const owner = await trainingRepository.store.currentOwner();
   if (!owner) throw new Error('fixture owner missing');

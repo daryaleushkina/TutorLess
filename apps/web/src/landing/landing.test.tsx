@@ -4,7 +4,7 @@ import { page } from 'vitest/browser';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import body from './body.html?raw';
 import { initCarousel } from './carousel';
-import { LOCALE_STORAGE_KEY, pageStorage } from './prefs';
+import { bindLocaleSwitch, LOCALE_STORAGE_KEY, localeCookie, pageStorage } from './prefs';
 import { initScene, SCENE_CHANGE, type SceneChange } from './scene';
 import { fillTemplate } from './template';
 import { landingTexts } from './texts';
@@ -50,30 +50,49 @@ describe('тема', () => {
 });
 
 describe('язык', () => {
-  it('ссылка на другой язык запоминает его перед переходом', () => {
-    const en = q<HTMLAnchorElement>('a[data-locale="en"]');
-    const click = new MouseEvent('click', { bubbles: true, cancelable: true });
-    en.dispatchEvent(click);
+  /** Шапка отдельно от страницы: обработчики main.ts перезагрузили бы страницу теста, здесь — подмена. */
+  function header(locale: 'ru' | 'en') {
+    const scope = document.createElement('div');
+    scope.innerHTML = fillTemplate(body, landingTexts[locale]);
+    const env = { setCookie: vi.fn<(cookie: string) => void>(), reload: vi.fn<() => void>() };
+    bindLocaleSwitch(scope, locale, pageStorage(() => localStorage), env);
+    const button = (l: string) => {
+      const el = scope.querySelector<HTMLButtonElement>(`.lang button[data-locale="${l}"]`);
+      if (!el) throw new Error(`нет кнопки ${l}`);
+      return el;
+    };
+    return { scope, env, button };
+  }
+
+  it('кнопка другого языка запоминает выбор для сервера и приложения и просит страницу заново', () => {
+    const { env, button } = header('ru');
+    expect(button('ru').getAttribute('aria-pressed')).toBe('true');
+    expect(button('en').getAttribute('aria-pressed')).toBe('false');
+    button('en').click();
     expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('en');
+    expect(env.setCookie).toHaveBeenCalledWith(localeCookie('en'));
+    expect(localeCookie('en')).toBe('greprep.locale=en; Path=/; Max-Age=31536000; SameSite=Lax; Secure');
+    expect(env.reload).toHaveBeenCalledOnce();
   });
 
-  it('ссылка на текущий язык никуда не ведёт и ничего не меняет', () => {
-    localStorage.removeItem(LOCALE_STORAGE_KEY);
-    const ru = q<HTMLAnchorElement>('a[data-locale="ru"]');
-    const click = new MouseEvent('click', { bubbles: true, cancelable: true });
-    ru.dispatchEvent(click);
-    expect(click.defaultPrevented).toBe(true);
+  it('кнопка текущего языка ничего не делает', () => {
+    const { env, button } = header('en');
+    button('en').click();
     expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBeNull();
+    expect(env.setCookie).not.toHaveBeenCalled();
+    expect(env.reload).not.toHaveBeenCalled();
   });
 
   it('«Войти» и «Начать» уносят в приложение язык страницы', () => {
-    const links = document.querySelectorAll<HTMLAnchorElement>('a[data-keep-locale]');
+    const { scope } = header('en');
+    const links = scope.querySelectorAll<HTMLAnchorElement>('a[data-keep-locale]');
     expect(links.length).toBeGreaterThanOrEqual(2);
     for (const link of links) {
       expect(link.getAttribute('href')).toBe('/signin');
       localStorage.removeItem(LOCALE_STORAGE_KEY);
-      link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-      expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('ru');
+      link.addEventListener('click', (event) => event.preventDefault());
+      link.click();
+      expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('en');
     }
   });
 
@@ -82,6 +101,12 @@ describe('язык', () => {
     const storage = pageStorage(() => { throw new DOMException('denied', 'SecurityError'); });
     expect(() => storage.setItem('k', 'v')).not.toThrow();
     expect(warn).toHaveBeenCalled();
+  });
+
+  it('кнопки страницы привязаны: текущий язык не перезагружает страницу', () => {
+    const current = q<HTMLButtonElement>('.lang button[data-locale="ru"]');
+    current.click();
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBeNull();
   });
 });
 
@@ -145,6 +170,21 @@ describe('карусель экзаменов', () => {
     track.scrollLeft = track.scrollWidth;
     await expect.poll(() => next.disabled).toBe(true);
     back.click();
+    await expect.poll(() => next.disabled).toBe(false);
+    off();
+  });
+
+  it('стрелки пересчитываются, когда лента выросла после загрузки (шрифт, карточки)', async () => {
+    await page.viewport(1440, 900);
+    const section = q<HTMLElement>('.exams-sec');
+    const track = q<HTMLElement>('.exams-sec .track');
+    const next = q<HTMLButtonElement>('.exams-sec .arrow[data-dir="1"]');
+    const cards = [...track.children] as HTMLElement[];
+    // Лента ещё узкая: всё помещается, листать некуда.
+    for (const card of cards.slice(1)) card.style.display = 'none';
+    const off = initCarousel(section, true);
+    await expect.poll(() => next.disabled).toBe(true);
+    for (const card of cards.slice(1)) card.style.display = '';
     await expect.poll(() => next.disabled).toBe(false);
     off();
   });

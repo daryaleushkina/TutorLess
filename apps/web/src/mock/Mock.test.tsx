@@ -9,7 +9,7 @@ import { MOCK_SYNC_LOCK, mockRepository } from './repository';
 
 async function boot({ path = '/exam', handlers = {}, stored, locale = 'ru' }: { path?: string; handlers?: Record<string, Handler>; stored?: StoredMock; locale?: 'ru' | 'en' } = {}) {
   const server = fakeServer({ 'GET /api/me': () => json(user({ locale })), 'GET /api/trainings/options': () => json(OPTIONS), 'GET /api/mocks': () => json(mockCatalog()), ...handlers });
-  const app = await renderApp({ path: stored ? '/' : path });
+  const app = await renderApp({ path: stored ? '/training' : path });
   await expect.poll(() => mockRepository.storageStatus()).toBe('ready');
   if (stored) {
     const owner = await mockRepository.store.currentOwner();

@@ -29,7 +29,7 @@ test('тема и размер текста сохраняются на устр
   await screen.getByRole('button', { name: 'Светлая', exact: true }).click();
   await screen.getByRole('button', { name: 'Крупнее', exact: true }).click();
   expect(document.documentElement.dataset.textSize).toBe('large');
-  await router.navigate({ to: '/' });
+  await router.navigate({ to: '/training' });
   await router.navigate({ to: '/settings' });
   await expect.element(screen.getByRole('button', { name: 'Крупнее', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await screen.getByRole('button', { name: 'Обычный', exact: true }).click();

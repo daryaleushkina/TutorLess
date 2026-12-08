@@ -22,7 +22,7 @@ const number = (): Question => ({ ...questionFixture('numeric_entry'), groups: [
 async function boot(questions: Question[] = [number(), number()], check = false, locale: 'ru' | 'en' = 'ru') {
   fakeServer({ 'GET /api/me': () => json(user({ locale })), 'GET /api/trainings/options': () => json(trainingOptions()) });
   vi.spyOn(trainingRepository, 'requestSync').mockImplementation(() => {});
-  const app = await renderApp({ path: '/' });
+  const app = await renderApp({ path: '/training' });
   await expect.element(app.screen.getByRole('heading', { level: 1 })).toBeVisible();
   const owner = await trainingRepository.store.currentOwner();
   if (!owner) throw new Error('fixture owner missing');

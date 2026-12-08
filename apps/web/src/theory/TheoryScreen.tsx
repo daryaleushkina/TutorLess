@@ -9,6 +9,7 @@ import { dictionaries } from '../i18n/dict';
 import { useI18n } from '../i18n/i18n';
 import type { Locale } from '../i18n/locale';
 import { FocusLayout } from '../layout/AppLayout';
+import { HOME_PATH } from '../homePath';
 import { useShell } from '../shellContext';
 import { useBackButton } from '../telegram/hooks';
 import { TrainingActions } from '../training/Action';
@@ -30,7 +31,7 @@ type TheorySearch = Partial<TheoryOrigin> & { language?: Locale };
  * В тренировку — без сброса прокрутки маршрутизатором: экран сам вернёт её к строке темы (returnPoint.ts).
  */
 export function theoryParent({ training, position, filter, history, language }: TheorySearch) {
-  if (training === undefined) return { to: '/' } as const;
+  if (training === undefined) return { to: HOME_PATH } as const;
   if (position === undefined) return { to: '/training/$trainingId', params: { trainingId: training }, search: { language }, resetScroll: false } as const;
   return { to: '/training/$trainingId/review/$position', params: { trainingId: training, position }, search: { filter, language, history }, resetScroll: false } as const;
 }

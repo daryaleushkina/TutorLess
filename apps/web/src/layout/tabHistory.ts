@@ -1,8 +1,10 @@
-export const TAB_ROOTS = { train: '/', words: '/words', exam: '/exam', progress: '/progress' } as const;
+import { HOME_PATH } from '../homePath';
+
+export const TAB_ROOTS = { train: HOME_PATH, words: '/words', exam: '/exam', progress: '/progress' } as const;
 export type Tab = keyof typeof TAB_ROOTS;
 
 export function tabForPath(path: string): Tab | undefined {
-  if (path === '/' || path.startsWith('/training/')) return 'train';
+  if (path === HOME_PATH || path.startsWith(`${HOME_PATH}/`)) return 'train';
   for (const tab of ['words', 'exam', 'progress'] as const) {
     if (path === TAB_ROOTS[tab] || path.startsWith(`${TAB_ROOTS[tab]}/`)) return tab;
   }
@@ -23,7 +25,7 @@ export function tabForHref(href: string): Tab | undefined {
 export class TabHistory {
   private addresses: Record<Tab, string> = { ...TAB_ROOTS };
   active: Tab = 'train';
-  profileBack = '/';
+  profileBack: string = HOME_PATH;
   visit(href: string): void {
     const tab = tabForHref(href);
     if (!tab) return;

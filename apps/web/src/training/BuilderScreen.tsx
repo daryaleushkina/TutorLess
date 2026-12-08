@@ -8,6 +8,7 @@ import { useI18n } from '../i18n/i18n';
 import { FocusFooter, FocusLayout } from '../layout/AppLayout';
 import { useTabDraft } from '../layout/TabsContext';
 import { useActiveExam } from './exam';
+import { HOME_PATH } from '../homePath';
 import { useShell } from '../shellContext';
 import { useSession } from '../session/session';
 import { useBackButton } from '../telegram/hooks';
@@ -40,9 +41,9 @@ function BuilderStatus({ offline, unavailable, retry }: { offline: boolean; unav
   const { t } = useI18n();
   const { shell } = useShell();
   const navigate = useNavigate();
-  useBackButton(shell === 'telegram' ? () => void navigate({ to: '/' }) : null);
+  useBackButton(shell === 'telegram' ? () => void navigate({ to: HOME_PATH }) : null);
   return <FocusLayout tabs><div className={styles.screen}>
-    {shell === 'site' && <Link to="/" className={styles.back}><BackIcon />{t.back}</Link>}
+    {shell === 'site' && <Link to={HOME_PATH} className={styles.back}><BackIcon />{t.back}</Link>}
     <h1 className={styles.title}>{t.training.training_new}</h1>
     {unavailable || offline ? <StatusScreen heading="h2" live title={offline ? t.training.training_offline_title : t.training.training_failed_title}
       text={offline ? t.training.training_offline_message : t.training.training_failed_message}
@@ -78,7 +79,7 @@ function ReadyBuilder({ options }: { options: TrainingOptions }) {
     setState((previous) => ({ ...previous, form: change(previous.form), preset: undefined }));
     setProblem(null);
   };
-  const back = () => { if (topics) { setTopics(false); return; } discardForm(); discardTopics(); void navigate({ to: '/' }); };
+  const back = () => { if (topics) { setTopics(false); return; } discardForm(); discardTopics(); void navigate({ to: HOME_PATH }); };
   useBackButton(shell === 'telegram' && !typesOpen ? back : null);
 
   const start = async () => {

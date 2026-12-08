@@ -1,41 +1,41 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { browserLocale } from '../i18n/locale.ts';
-import { fillTemplate, hasSession, landingHead, landingPages, landingRedirect, landingRoute, renderLanding } from './pages.ts';
+import { fillTemplate, landingHead, landingLocale, landingPages, landingRoute, renderLanding } from './pages.ts';
 import { landingTexts } from './texts.ts';
 
 const signedIn = 'theme=dark; __Host-session=abc; other=1';
 
-describe('кто вошёл', () => {
-  it('видит куку сессии или признак входа среди других, но не похожие по началу', () => {
-    expect(hasSession(signedIn)).toBe(true);
-    expect(hasSession('__Host-session=x')).toBe(true);
-    // Пришёл по ссылке с другого сайта: Strict-сессии в запросе нет, Lax-признак есть.
-    expect(hasSession('theme=dark; __Host-signed-in=1')).toBe(true);
-    expect(hasSession(undefined)).toBe(false);
-    expect(hasSession('')).toBe(false);
-    expect(hasSession('x__Host-session=1; __Host-sessionx=2; __Host-signed-inx=3')).toBe(false);
-  });
-});
-
-describe('адрес страницы', () => {
-  it('невошедшему / и /en/ — лендинг на своём языке', () => {
-    expect(landingRoute('/', undefined)).toEqual({ serve: '/landing.html' });
-    expect(landingRoute('/en/', 'theme=dark')).toEqual({ serve: '/en/index.html' });
-    expect(landingRoute('/en', undefined)).toEqual({ serve: '/en/index.html' });
+describe('язык страницы на /', () => {
+  it('без выбора — правило браузера приложения (browserLocale)', () => {
+    const cases: Array<[string | undefined, readonly string[]]> = [
+      ['en-US,en;q=0.9', ['en-US', 'en']],
+      ['en-GB, de;q=0.5', ['en-GB', 'de']],
+      ['ru-RU,ru;q=0.9,en;q=0.8', ['ru-RU', 'ru', 'en']],
+      ['en-US,ru;q=0.5', ['en-US', 'ru']],
+      ['kk-KZ,en;q=0.8', ['kk-KZ', 'en']],
+      ['EN-us', ['en-us']],
+      ['de', ['de']],
+      ['english', ['english']],
+      [undefined, []],
+      ['', []],
+    ];
+    for (const [header, languages] of cases) expect(landingLocale(undefined, header), String(header)).toBe(browserLocale(languages));
   });
 
-  it('вошедшему / — приложение, /en/ — переадресация в приложение', () => {
-    expect(landingRoute('/', signedIn)).toBeNull();
-    expect(landingRoute('/en/', signedIn)).toEqual({ redirect: '/' });
-    expect(landingRoute('/en', signedIn)).toEqual({ redirect: '/' });
+  it('выбор переключателя главнее браузера, чужое значение не считается выбором', () => {
+    expect(landingLocale('greprep.locale=ru', 'en-US')).toBe('ru');
+    expect(landingLocale('a=1; greprep.locale=en; b=2', 'ru')).toBe('en');
+    expect(landingLocale('greprep.locale=english', 'ru')).toBe('ru');
+    expect(landingLocale('greprep.locale=de', 'en-US')).toBe('en');
+    expect(landingLocale('xgreprep.locale=en', 'ru')).toBe('ru');
   });
 
-  it('остальные пути — приложению, с входом и без', () => {
-    for (const path of ['/signin', '/words', '/tg/', '/english', '/en/words']) {
-      expect(landingRoute(path, undefined)).toBeNull();
-      expect(landingRoute(path, signedIn)).toBeNull();
-    }
+  it('лендинг на / — всем, вошёл человек или нет; остальные пути — приложению', () => {
+    expect(landingRoute('/', undefined, 'ru')).toBe('/landing.html');
+    expect(landingRoute('/', signedIn, 'ru')).toBe('/landing.html');
+    expect(landingRoute('/', 'greprep.locale=en', 'ru')).toBe('/landing-en.html');
+    for (const path of ['/training', '/signin', '/words', '/tg/', '/en/', '/landing.html']) expect(landingRoute(path, undefined, 'en')).toBeNull();
   });
 });
 
@@ -60,14 +60,15 @@ describe('тексты', () => {
 });
 
 describe('голова страницы', () => {
-  it('язык, адрес, языковые версии и превью ссылки', () => {
+  it('язык, один адрес на оба языка и превью ссылки', () => {
     const head = landingHead('en');
     expect(head).toContain(`<title>${landingTexts.en.title}</title>`);
-    expect(head).toContain('<link rel="canonical" href="https://tutorless.app/en/" />');
-    expect(head).toContain('hreflang="ru" href="https://tutorless.app/"');
-    expect(head).toContain('hreflang="x-default" href="https://tutorless.app/"');
+    expect(head).toContain('<link rel="canonical" href="https://tutorless.app/" />');
+    expect(head).not.toContain('hreflang');
     expect(head).toContain('<meta property="og:locale" content="en_US" />');
+    expect(head).toContain('<meta property="og:locale:alternate" content="ru_RU" />');
     expect(landingHead('ru')).toContain('<meta property="og:locale" content="ru_RU" />');
+    expect(landingHead('ru')).toContain('<link rel="canonical" href="https://tutorless.app/" />');
   });
 
   it('тема до первого кадра: выбор человека, иначе системная', () => {
@@ -94,7 +95,7 @@ describe('страница целиком', () => {
 });
 
 describe('плагин Vite', () => {
-  type Middleware = (req: { url?: string; headers: { cookie?: string } }, res: FakeResponse, next: () => void) => void;
+  type Middleware = (req: { url?: string; headers: { cookie?: string; 'accept-language'?: string } }, res: FakeResponse, next: () => void) => void;
   class FakeResponse {
     statusCode = 200;
     headers = new Map<string, string>();
@@ -114,8 +115,8 @@ describe('плагин Vite', () => {
     if (!use) throw new Error('плагин не поставил обработчик');
     return use;
   }
-  function call(fn: Middleware, url: string, cookie?: string) {
-    const req = { url, headers: cookie === undefined ? {} : { cookie } };
+  function call(fn: Middleware, url: string, cookie?: string, language?: string) {
+    const req = { url, headers: { ...(cookie !== undefined && { cookie }), ...(language !== undefined && { 'accept-language': language }) } };
     const res = new FakeResponse();
     let passed = false;
     fn(req, res, () => { passed = true; });
@@ -123,23 +124,21 @@ describe('плагин Vite', () => {
   }
 
   for (const kind of ['configureServer', 'configurePreviewServer'] as const) {
-    it(`${kind}: / по куке, параметры адреса сохраняются`, () => {
+    it(`${kind}: / — лендинг на языке человека, параметры адреса сохраняются`, () => {
       const fn = middleware(kind);
-      const guest = call(fn, '/?utm_source=tg');
-      expect(guest.passed).toBe(true);
-      expect(guest.req.url).toBe('/landing.html?utm_source=tg');
-      expect(guest.res.headers.get('Vary')).toBe('Cookie');
+      const ru = call(fn, '/?utm_source=tg');
+      expect(ru.passed).toBe(true);
+      expect(ru.req.url).toBe('/landing.html?utm_source=tg');
+      expect(ru.res.headers.get('Vary')).toBe('Cookie, Accept-Language');
+      const en = call(fn, '/', 'greprep.locale=en');
+      expect(en.req.url).toBe('/landing-en.html');
+      const browser = call(fn, '/', undefined, 'en-US,en;q=0.9');
+      expect(browser.req.url).toBe('/landing-en.html');
       const member = call(fn, '/', signedIn);
-      expect(member.passed).toBe(true);
-      expect(member.req.url).toBe('/');
-      const english = call(fn, '/en/', signedIn);
-      expect(english.passed).toBe(false);
-      expect(english.res.statusCode).toBe(302);
-      expect(english.res.headers.get('Location')).toBe('/');
-      expect(english.res.ended).toBe(true);
-      const other = call(fn, '/signin');
+      expect(member.req.url).toBe('/landing.html');
+      const other = call(fn, '/training');
       expect(other.passed).toBe(true);
-      expect(other.req.url).toBe('/signin');
+      expect(other.req.url).toBe('/training');
       expect(other.res.headers.has('Vary')).toBe(false);
       expect(call(fn, '').req.url).toBe('/landing.html');
     });
@@ -166,46 +165,7 @@ describe('плагин Vite', () => {
     const transform = landingPages().transformIndexHtml as { handler: (html: string, ctx: { path: string }) => string };
     const shell = '<head><!--landing-head--></head><body><!--landing-body--></body>';
     expect(transform.handler(shell, { path: '/landing.html' })).toContain('<meta property="og:locale" content="ru_RU" />');
-    expect(transform.handler(shell, { path: '/en/index.html' })).toContain('<meta property="og:locale" content="en_US" />');
+    expect(transform.handler(shell, { path: '/landing-en.html' })).toContain('<meta property="og:locale" content="en_US" />');
     expect(transform.handler(shell, { path: '/index.html' })).toBe(shell);
-  });
-});
-
-describe('язык до первого кадра', () => {
-  const chrome = 'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/131.0 Safari/537.36';
-
-  it('без выбора русская / уходит на английскую по правилу приложения', () => {
-    for (const languages of [['en-US'], ['en-GB', 'de'], ['ru'], ['en', 'ru'], ['kk', 'en'], ['de'], []]) {
-      const expected = browserLocale(languages) === 'en' ? '/en/' : null;
-      expect(landingRedirect('ru', null, languages, chrome), languages.join(',')).toBe(expected);
-    }
-  });
-
-  it('английскую без выбора не трогаем: человек открыл её сам', () => {
-    expect(landingRedirect('en', null, ['ru'], chrome)).toBeNull();
-  });
-
-  it('сохранённый выбор главнее браузера, на своей странице — никуда', () => {
-    expect(landingRedirect('ru', 'en', ['ru'], chrome)).toBe('/en/');
-    expect(landingRedirect('en', 'ru', ['en-US'], chrome)).toBe('/');
-    expect(landingRedirect('en', 'en', ['ru'], chrome)).toBeNull();
-    expect(landingRedirect('ru', 'ru', ['en-US'], chrome)).toBeNull();
-    expect(landingRedirect('ru', 'de', ['en-US'], chrome)).toBe('/en/');
-  });
-
-  it('роботы поисковиков видят каждую версию по её адресу', () => {
-    for (const ua of ['Mozilla/5.0 (compatible; Googlebot/2.1)', 'Mozilla/5.0 (compatible; YandexBot/3.0)', 'TelegramBot (like TwitterBot)', 'facebookexternalhit/1.1 Slurp']) {
-      expect(landingRedirect('ru', 'en', ['en-US'], ua), ua).toBeNull();
-    }
-  });
-
-  it('встроена в голову страницы и работает без окружения модуля', () => {
-    const head = landingHead('ru');
-    const source = /const target = \((function[\s\S]*?)\)\('ru'/.exec(head)?.[1];
-    expect(source).toBeDefined();
-    const fn = new Function(`return (${source})`)() as typeof landingRedirect;
-    expect(fn('ru', null, ['en-US'], chrome)).toBe('/en/');
-    expect(fn('ru', null, ['ru'], chrome)).toBeNull();
-    expect(landingHead('en')).toContain(`)('en', saved, navigator.languages, navigator.userAgent)`);
   });
 });

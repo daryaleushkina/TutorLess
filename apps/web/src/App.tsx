@@ -8,6 +8,7 @@ import { useTrainingUpdates } from './training/hooks';
 import { useWordUpdates } from './learn/hooks';
 import { bindTrainingSession } from './training/session';
 import { browserLocale, telegramLocale, type Locale } from './i18n/locale';
+import { localeCookie, LOCALE_STORAGE_KEY } from './landing/locale';
 import type { makeRouter } from './router';
 import { SessionProvider, useSession } from './session/session';
 import { ShellProvider, useShell } from './shellContext';
@@ -73,7 +74,7 @@ function Localized({ children }: { children: ReactNode }): ReactNode {
  * Язык последнего аккаунта на этом устройстве: после выхода или конца сессии экран входа остаётся на языке
  * человека, а не переключается на язык браузера. Хранилище может быть недоступно — тогда язык по браузеру.
  */
-const LOCALE_KEY = 'greprep.locale';
+const LOCALE_KEY = LOCALE_STORAGE_KEY;
 
 function rememberedLocale(): Locale | null {
   try {
@@ -90,4 +91,7 @@ function rememberLocale(locale: Locale): void {
   } catch {
     // Удобство, а не данные: без хранилища экран входа просто будет на языке браузера.
   }
+  // Лендинг на / — на языке аккаунта: сервер выбирает его страницу по этой куке (landing/pages.ts). В мини-апп
+  // лендинга нет, но кука ему не мешает.
+  document.cookie = localeCookie(locale);
 }

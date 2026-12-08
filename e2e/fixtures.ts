@@ -52,7 +52,10 @@ export const newTelegramUser = (over: Partial<TelegramUser> = {}): TelegramUser 
   ...over,
 });
 
-/** Адрес мини-аппа с подменой Telegram (apps/web/src/telegram/mockEnv.ts) и подписанной initData. */
+/**
+ * Адрес мини-аппа с подменой Telegram (apps/web/src/telegram/mockEnv.ts) и подписанной initData. По умолчанию — /tg/,
+ * как открывает бот: приложение само переадресует на главную /tg/training.
+ */
 export function miniAppUrl(user: TelegramUser, o: TgOptions, path = '/'): string {
   const q = new URLSearchParams({ tgTheme: o.tgTheme, tgPlatform: o.tgPlatform, tgInsets: o.tgInsets, tgInitData: signInitData(user) });
   return `/tg${path}?${q.toString()}`;
@@ -167,6 +170,8 @@ export const test = base.extend<Fixtures>({
     await me.api('PUT', '/me/exam', { exam: 'gre' });
     await page.goto(miniAppUrl(tgUser, { tgTheme, tgPlatform, tgInsets }));
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 30_000 });
+    // Бот открывает /tg/, главная мини-аппа — /tg/training; параметры запуска переезжают вместе с адресом.
+    await expect(page).toHaveURL((url) => url.pathname === '/tg/training' && url.searchParams.has('tgInitData'));
     // Отступы выреза приходят от Telegram после первой отрисовки — ждём их, иначе снимки «до» и «после» разные.
     const [safeTop, , contentTop] = tgInsets.split(',');
     const inset = (name: string) => page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name);
@@ -191,7 +196,7 @@ export const test = base.extend<Fixtures>({
     const selected = await page.request.put('/api/me/exam', { data: { exam: 'gre' } });
     expect(selected.status(), await selected.text()).toBe(200);
     siteUsers.set(page.context(), schemas.User.parse(await selected.json()));
-    await page.goto('/');
+    await page.goto('/training');
     await expect(page.getByRole('heading', { level: 1, name: 'Тренировка' })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.', { exact: true })).toBeVisible({ timeout: 30_000 });
     await page.evaluate(() => document.fonts.ready.then(() => undefined));

@@ -18,7 +18,7 @@ const launch = { initDataRaw: 'fixture', languageCode: 'ru' };
 async function boot(path: string, stored?: StoredMock, handlers: Record<string, Handler> = {}) {
   fakeServer({ 'POST /api/auth/telegram-mini-app': () => json({ token: 'fixture', expiresAt: '2026-12-08T00:00:00Z', user: user() }), 'GET /api/trainings/options': () => json(OPTIONS),
     'GET /api/mocks': () => json(mockCatalog()), ...handlers });
-  const app = await renderApp({ path: stored ? '/' : path, shell: 'telegram', launch });
+  const app = await renderApp({ path: stored ? '/training' : path, shell: 'telegram', launch });
   await expect.poll(() => mockRepository.storageStatus()).toBe('ready');
   if (stored) {
     await mockRepository.store.upsert((await mockRepository.store.currentOwner())!, stored.attempt.id, () => stored);

@@ -10,7 +10,7 @@ import { TrainingRules } from './rules';
 async function boot(training: StoredTraining = storedTraining(trainingSession(), Date.now()), handlers: Record<string, Handler> = {}, locale: 'ru' | 'en' = 'ru', shell: 'site' | 'telegram' = 'site') {
   fakeServer({ 'GET /api/me': () => json(user({ locale })), 'GET /api/trainings/options': () => json(OPTIONS), ...handlers });
   vi.spyOn(trainingRepository, 'requestSync').mockImplementation(() => {});
-  const app = await renderApp({ path: '/', shell });
+  const app = await renderApp({ path: '/training', shell });
   await expect.element(app.screen.getByRole('heading', { name: 'Тренировка' })).toBeVisible();
   const owner = await trainingRepository.store.currentOwner();
   if (!owner) throw new Error('fixture owner missing');
@@ -324,7 +324,7 @@ test('выбор и позиция восстанавливаются при п�
   await screen.getByRole('link', { name: /Продолжить тренировку/ }).click();
   await expect.element(screen.getByLabelText('Вопрос 2 из 3')).toBeVisible();
   await screen.getByRole('button', { name: 'Не знаю', exact: true }).click();
-  await router.navigate({ to: '/' });
+  await router.navigate({ to: '/training' });
   await screen.getByRole('link', { name: /Продолжить тренировку/ }).click();
   await expect.element(screen.getByRole('radio')).not.toBeInTheDocument();
 });

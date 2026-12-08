@@ -10,7 +10,7 @@ test('настоящий 401 очереди сохраняет ответы; в�
   const server = fakeServer({ 'GET /api/me': () => json(user()), 'GET /api/trainings/options': () => json(OPTIONS),
     'POST /api/auth/dev': () => json({ expiresAt: '2026-11-06T00:00:00Z', user: user() }),
     ['POST /api/trainings/' + trainingSession().id + '/answers']: () => expired ? apiError(401, 'unauthorized') : new Response(null, { status: 204 }) });
-  const { screen } = await renderApp({ path: '/' }); await expect.element(screen.getByRole('heading', { name: 'Тренировка' })).toBeVisible();
+  const { screen } = await renderApp({ path: '/training' }); await expect.element(screen.getByRole('heading', { name: 'Тренировка' })).toBeVisible();
   const owner = await trainingRepository.store.signIn(user().id);
   await trainingRepository.store.put(owner, { ...storedTraining(trainingSession(), Date.now()), answers: { 0: givenAnswer() }, unsent: [0] });
   await trainingRepository.sync(); await expect.element(screen.getByText('Вход закончился — войдите снова.')).toBeVisible();
@@ -22,14 +22,14 @@ test('настоящий 401 очереди сохраняет ответы; в�
 });
 test('скрытая вкладка не отправляет; возврат отправляет', async () => {
   fakeServer({ 'GET /api/me': () => json(user()), 'GET /api/trainings/options': () => json(OPTIONS) });
-  const { screen } = await renderApp({ path: '/' }); await expect.element(screen.getByRole('heading', { name: 'Тренировка' })).toBeVisible();
+  const { screen } = await renderApp({ path: '/training' }); await expect.element(screen.getByRole('heading', { name: 'Тренировка' })).toBeVisible();
   const sync = vi.spyOn(trainingRepository, 'requestSync').mockImplementation(() => {});
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden'); document.dispatchEvent(new Event('visibilitychange')); expect(sync).not.toHaveBeenCalled();
 });
 test('ошибка IndexedDB оставляет вход рабочим, а тренировку недоступной', async () => {
   fakeServer({ 'GET /api/me': () => json(user()), 'GET /api/trainings/options': () => json(trainingOptions()) });
   vi.spyOn(trainingRepository.store, 'signIn').mockRejectedValueOnce(new Error('storage unavailable'));
-  const { screen } = await renderApp({ path: '/' });
+  const { screen } = await renderApp({ path: '/training' });
   await expect.element(screen.getByRole('heading', { name: 'Тренировка' })).toBeVisible();
   await screen.getByRole('link', { name: 'Настроить тренировку' }).click();
   await expect.element(screen.getByText('Нет места на устройстве')).toBeVisible();
@@ -41,7 +41,7 @@ test('сбой очистки после выхода на сервере не �
   fakeServer({ 'GET /api/me': () => json(who), 'GET /api/trainings/options': () => json(OPTIONS),
     'POST /api/auth/logout': () => new Response(null, { status: 204 }),
     'POST /api/auth/dev': () => json({ expiresAt: '2026-11-06T00:00:00Z', user: who }) });
-  const { screen, router } = await renderApp({ path: '/' });
+  const { screen, router } = await renderApp({ path: '/training' });
   await expect.element(screen.getByRole('heading', { name: 'Тренировка' })).toBeVisible();
   const owner = await trainingRepository.store.signIn(who.id);
   await trainingRepository.store.put(owner, { ...storedTraining(trainingSession(), Date.now()), answers: { 0: givenAnswer() }, unsent: [0] });
@@ -58,7 +58,7 @@ test('сбой очистки после выхода на сервере не �
 
 test('изменение одной тренировки не инвалидирует другую', async () => {
   fakeServer({ 'GET /api/me': () => json(user()), 'GET /api/trainings/options': () => json(OPTIONS) });
-  const { screen, queryClient } = await renderApp({ path: '/' });
+  const { screen, queryClient } = await renderApp({ path: '/training' });
   await expect.element(screen.getByRole('heading', { name: 'Тренировка' })).toBeVisible();
   vi.spyOn(trainingRepository, 'requestSync').mockImplementation(() => {});
   const owner = await trainingRepository.store.signIn(user().id);
@@ -71,7 +71,7 @@ test('изменение одной тренировки не инвалидир
 
 test('после сбоя хранилища кэш не предлагает недоступную тренировку', async () => {
   fakeServer({ 'GET /api/me': () => json(user()), 'GET /api/trainings/options': () => json(OPTIONS) });
-  const { screen } = await renderApp({ path: '/' });
+  const { screen } = await renderApp({ path: '/training' });
   await expect.element(screen.getByRole('link', { name: 'Настроить тренировку' })).toBeVisible();
   const owner = await trainingRepository.store.signIn(user().id);
   await trainingRepository.store.put(owner, storedTraining(trainingSession(), Date.now()));

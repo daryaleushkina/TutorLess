@@ -5,6 +5,7 @@
 import { z } from 'zod';
 import type { Provider, ProviderConfig } from '../config';
 import { codeChallenge, randomToken } from './pkce';
+import { HOME_PATH } from '../homePath';
 import { safeReturnTo } from './returnTo';
 
 /** Что помнит вкладка между уходом к провайдеру и возвратом. */
@@ -35,7 +36,7 @@ export interface AttemptStorage {
  * У Apple на сайте без scope: с name/email Apple требует response_mode=form_post (POST на наш адрес), а сайт —
  * статика. Имя у Apple сайт не получит — сервер назовёт аккаунт сам.
  */
-export async function beginSignIn(provider: Provider, config: ProviderConfig, origin: string, storage: AttemptStorage, now = Date.now(), returnTo: unknown = '/'): Promise<string> {
+export async function beginSignIn(provider: Provider, config: ProviderConfig, origin: string, storage: AttemptStorage, now = Date.now(), returnTo: unknown = HOME_PATH): Promise<string> {
   const attempt: Attempt = {
     provider,
     state: randomToken(),

@@ -8,7 +8,7 @@ const signedIn = { 'GET /api/me': () => json(user({ activeExam: 'gre' })) };
 
 test('главная: первая тренировка и только разделы из options', async () => {
   fakeServer({ ...signedIn, 'GET /api/trainings/options': () => json(trainingOptions()) });
-  const { screen } = await renderApp({ path: '/' });
+  const { screen } = await renderApp({ path: '/training' });
   await expect.element(screen.getByRole('heading', { level: 1, name: 'Тренировка', exact: true })).toBeVisible();
   await expect.element(screen.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.', { exact: true })).toBeVisible();
   await expect.element(screen.getByRole('link', { name: /^Verbal/ })).toBeVisible();
@@ -17,10 +17,20 @@ test('главная: первая тренировка и только разд
   expect(screen.getByText('Повторить мои ошибки').elements()).toHaveLength(0);
 });
 
+// Решение Даши 09.12.2026: / сайта — лендинг и для вошедших, главная приложения — /training. Переход на / внутри
+// приложения (старые ссылки, адрес возврата после входа) ведёт на главную с теми же параметрами и якорем.
+test('старый адрес главной / → /training с параметрами и якорем, без лишнего шага в истории', async () => {
+  fakeServer({ ...signedIn, 'GET /api/trainings/options': () => json(trainingOptions()) });
+  const { screen, router } = await renderApp({ path: '/?exam=gre#start' });
+  await expect.element(screen.getByRole('heading', { level: 1, name: 'Тренировка', exact: true })).toBeVisible();
+  expect(router.state.location.href).toBe('/training?exam=gre#start');
+  expect(router.history.canGoBack()).toBe(false);
+});
+
 test('«Начать» отправляет доступный набор, сессия — без вкладок', async () => {
   const server = fakeServer({ ...signedIn, 'GET /api/trainings/options': () => json(trainingOptions()),
     'POST /api/trainings': () => json(trainingSession()) });
-  const { screen } = await renderApp({ path: '/' });
+  const { screen } = await renderApp({ path: '/training' });
   await screen.getByRole('button', { name: 'Начать', exact: true }).click();
   await expect.element(screen.getByRole('button', { name: 'Закрыть тренировку' })).toBeVisible();
   expect(screen.getByRole('navigation', { name: 'Разделы' }).elements()).toHaveLength(0);
@@ -31,7 +41,7 @@ test('«Начать» отправляет доступный набор, се�
 test('ошибка загрузки, повтор и устаревшие данные', async () => {
   let fail = true;
   fakeServer({ ...signedIn, 'GET /api/trainings/options': () => fail ? apiError(500, 'internal') : json(trainingOptions()) });
-  const { screen, queryClient } = await renderApp({ path: '/' });
+  const { screen, queryClient } = await renderApp({ path: '/training' });
   await expect.element(screen.getByText('Не получилось загрузить тренировку')).toBeVisible();
   fail = false;
   await screen.getByRole('button', { name: 'Попробовать снова' }).click();
@@ -45,19 +55,19 @@ test('ошибка загрузки, повтор и устаревшие дан
 test('нет сети при загрузке, восстановление и запрет нового старта без сети', async () => {
   fakeServer({ ...signedIn, 'GET /api/trainings/options': () => json(trainingOptions()) });
   onlineManager.setOnline(false);
-  const { screen, router } = await renderApp({ path: '/' });
+  const { screen, router } = await renderApp({ path: '/training' });
   await expect.element(screen.getByText('Тренировка загрузится, когда сеть вернётся.')).toBeVisible();
   onlineManager.setOnline(true);
   await expect.element(screen.getByRole('button', { name: 'Начать', exact: true })).toBeVisible();
   onlineManager.setOnline(false);
   await screen.getByRole('button', { name: 'Начать', exact: true }).click();
   await expect.element(screen.getByText('Чтобы начать, нужна сеть: задания скачаются целиком, и дальше можно без неё.')).toBeVisible();
-  expect(router.state.location.pathname).toBe('/');
+  expect(router.state.location.pathname).toBe('/training');
 });
 
 test('недоступные вопросы: нет кнопки старта и выдуманных разделов', async () => {
   fakeServer({ ...signedIn, 'GET /api/trainings/options': () => json(trainingOptions({ types: [], presets: [] })) });
-  const { screen } = await renderApp({ path: '/' });
+  const { screen } = await renderApp({ path: '/training' });
   await expect.element(screen.getByText('Пока нет доступных заданий')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Начать', exact: true }).elements()).toHaveLength(0);
 });
@@ -67,7 +77,7 @@ test.each(['practice', 'check'] as const)('прошлый набор: режим
   const options = trainingOptions();
   options.presets.unshift({ kind: 'last', request: { exam: 'gre', section: 'quant', questionTypes: ['multiple_choice'], count: 3, mode } });
   fakeServer({ ...signedIn, 'GET /api/trainings/options': () => json(options), 'GET /api/home': () => json({ ...HOME, lastTraining: { request: options.presets[0]!.request, size: 3 } }) });
-  const { screen } = await renderApp({ path: '/' });
+  const { screen } = await renderApp({ path: '/training' });
   await expect.element(screen.getByRole('heading', { name: 'Multiple Choice', exact: true })).toBeVisible();
   await expect.element(screen.getByText('Как в прошлый раз', { exact: true })).toBeVisible();
   await screen.getByRole('link', { name: 'Настроить тренировку' }).click();
@@ -78,7 +88,7 @@ test.each(['practice', 'check'] as const)('прошлый набор: режим
 test('первый доступный раздел Quant открывает соответствующий конструктор', async () => {
   const options = trainingOptions(); options.types = options.types.filter((type) => type.section === 'quant');
   fakeServer({ ...signedIn, 'GET /api/trainings/options': () => json(options) });
-  const { screen } = await renderApp({ path: '/' });
+  const { screen } = await renderApp({ path: '/training' });
   await screen.getByRole('link', { name: 'Настроить тренировку' }).click();
   await expect.element(screen.getByRole('button', { name: /^Тип/ })).toHaveTextContent('ТипQuantitative Comparison');
 });
@@ -89,7 +99,7 @@ test('главная ещё не знает о прошлом наборе — �
   const options = trainingOptions();
   options.presets.unshift({ kind: 'last', request: { exam: 'gre', section: 'quant', questionTypes: ['multiple_choice'], count: 3, mode: 'check' } });
   fakeServer({ ...signedIn, 'GET /api/trainings/options': () => json(options), 'GET /api/home': () => json({ ...HOME, lastTraining: null }) });
-  const { screen } = await renderApp({ path: '/' });
+  const { screen } = await renderApp({ path: '/training' });
   await expect.element(screen.getByText('Как в прошлый раз', { exact: true })).not.toBeInTheDocument();
   await screen.getByRole('link', { name: 'Настроить тренировку' }).click();
   await expect.element(screen.getByRole('button', { name: /^Тип/ })).toHaveTextContent('ТипMultiple Choice');
@@ -108,10 +118,10 @@ test.each([
       if (failure === 'network') throw new TypeError('Failed to fetch');
       return apiError(failure === 'empty' ? 409 : 500, failure === 'empty' ? 'no_questions' : 'internal');
     } });
-  const { screen, router } = await renderApp({ path: '/' });
+  const { screen, router } = await renderApp({ path: '/training' });
   await screen.getByRole('button', { name: 'Начать', exact: true }).click();
   await expect.element(screen.getByRole('alert')).toHaveTextContent(message);
-  expect(router.state.location.pathname).toBe('/');
+  expect(router.state.location.pathname).toBe('/training');
   fail = false;
   await screen.getByRole('button', { name: 'Начать', exact: true }).click();
   await expect.element(screen.getByRole('button', { name: 'Закрыть тренировку' })).toBeVisible();
@@ -121,7 +131,7 @@ test('запрос старта в пути не отправляется два
   let release = (_response: Response) => {};
   const pending = new Promise<Response>((resolve) => { release = resolve; });
   const server = fakeServer({ ...signedIn, 'GET /api/trainings/options': () => json(trainingOptions()), 'POST /api/trainings': () => pending });
-  const { screen } = await renderApp({ path: '/' });
+  const { screen } = await renderApp({ path: '/training' });
   const start = screen.getByRole('button', { name: 'Начать', exact: true });
   await expect.element(start).toBeEnabled();
   start.element().dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -135,14 +145,14 @@ test('запрос старта в пути не отправляется два
 test('ошибка хранилища объясняет недоступность старта', async () => {
   vi.spyOn(trainingRepository, 'storageStatus').mockReturnValue('unavailable');
   fakeServer({ ...signedIn, 'GET /api/trainings/options': () => json(trainingOptions()) });
-  const { screen } = await renderApp({ path: '/' });
+  const { screen } = await renderApp({ path: '/training' });
   await expect.element(screen.getByRole('button', { name: 'Начать', exact: true })).toBeDisabled();
   await expect.element(screen.getByRole('alert')).toHaveTextContent('Не получилось сохранить тренировку на устройстве. Освободите место и попробуйте снова.');
 });
 
 test('объяснение «нужна сеть» исчезает при возвращении сети', async () => {
   fakeServer({ ...signedIn, 'GET /api/trainings/options': () => json(trainingOptions()) });
-  const { screen } = await renderApp({ path: '/' });
+  const { screen } = await renderApp({ path: '/training' });
   await expect.element(screen.getByRole('button', { name: 'Начать', exact: true })).toBeVisible();
   onlineManager.setOnline(false);
   await screen.getByRole('button', { name: 'Начать', exact: true }).click();
@@ -155,7 +165,7 @@ test('TOEFL: до ответа каталога скелет содержит ч
   let release = (_response: Response) => {};
   const pending = new Promise<Response>((resolve) => { release = resolve; });
   fakeServer({ 'GET /api/me': () => json(user({ activeExam: 'toefl' })), 'GET /api/exams': () => pending, 'GET /api/trainings/options': () => json(trainingOptions({ types: [] })) });
-  const { screen } = await renderApp({ path: '/' });
+  const { screen } = await renderApp({ path: '/training' });
   await expect.element(screen.getByRole('heading', { name: 'Разделы', level: 2 })).toBeVisible();
   await expect.element(screen.getByRole('status').filter({ hasText: 'Загружаем тренировку' })).toBeInTheDocument();
   expect(screen.getByRole('status').filter({ hasText: 'Загружаем тренировку' }).element().parentElement?.querySelector('ul[aria-hidden="true"]')?.children).toHaveLength(4);

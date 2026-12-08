@@ -35,7 +35,7 @@ describe('вход на сайте', () => {
 
   it('без сессии — на вход: две официальные кнопки, условия и дисклеймер ETS', async () => {
     fakeServer(signedOut);
-    const { screen, router } = await renderApp({ path: '/' });
+    const { screen, router } = await renderApp({ path: '/training' });
     await expect.element(screen.getByRole('button', { name: 'Вход с Apple' })).toBeVisible();
     expect(router.state.location.pathname).toBe('/signin');
     expect(router.state.location.search).toEqual({});
@@ -65,7 +65,7 @@ describe('вход на сайте', () => {
     await screen.getByPlaceholder('Имя тестового пользователя').fill('Тест');
     await screen.getByRole('button', { name: 'Войти', exact: true }).click();
     await expect.element(screen.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.')).toBeVisible();
-    expect(router.state.location.pathname).toBe('/');
+    expect(router.state.location.pathname).toBe('/training');
     const body: unknown = await requests.find((r) => r.url.endsWith('/api/auth/dev'))?.json();
     expect(body).toEqual({ name: 'Тест', transport: 'cookie', clientKind: 'web', locale: 'ru' });
   });
@@ -100,7 +100,7 @@ describe('вход на сайте', () => {
     fakeServer({ 'GET /api/me': () => json(user()), 'GET /api/trainings/options': () => json(OPTIONS) });
     const { screen, router } = await renderApp({ path: '/signin' });
     await expect.element(screen.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.')).toBeVisible();
-    expect(router.state.location.pathname).toBe('/');
+    expect(router.state.location.pathname).toBe('/training');
   });
 
   it('язык аккаунта запоминается: после выхода вход — на нём, а не на языке браузера', async () => {

@@ -9,7 +9,7 @@ const home = { lastTraining: null, sections: [{ section: 'verbal', total: 10, co
 test('T1: главная получает статистику своего экзамена, «Сегодня» больше не запрашивается', async () => {
   const server = fakeServer({ 'GET /api/me': () => json(user({ activeExam: 'gre' })), 'GET /api/exams': () => json(exams),
     'GET /api/home': () => json(home), 'GET /api/trainings/options': () => json(trainingOptions()) });
-  const { screen } = await renderApp({ path: '/' });
+  const { screen } = await renderApp({ path: '/training' });
   await expect.element(screen.getByRole('heading', { level: 1, name: 'Тренировка' })).toBeVisible();
   await expect.element(screen.getByText('70 %')).toBeVisible();
   await expect.element(screen.getByRole('button', { name: /Повторить мои ошибки/ })).toBeVisible();
@@ -22,7 +22,7 @@ test('T3: новый аккаунт выбирает только экзамен
   const server = fakeServer({ 'GET /api/me': () => json(user({ activeExam: null })), 'GET /api/exams': () => json(exams),
     'PUT /api/me/exam': () => json(user({ activeExam: 'toefl' })), 'GET /api/home': () => json({ ...home, sections: [], mistakes: 0, weakSpot: null, week: { days: 0, answers: 0, minutes: 0 } }),
     'GET /api/trainings/options': () => json({ ...trainingOptions(), types: [], presets: [] }) });
-  const { screen } = await renderApp({ path: '/' });
+  const { screen } = await renderApp({ path: '/training' });
   await expect.element(screen.getByRole('heading', { name: 'К какому экзамену готовитесь?' })).toBeVisible();
   await screen.getByRole('button', { name: /TOEFL/ }).click();
   await expect.element(screen.getByRole('heading', { level: 1, name: 'Тренировка' })).toBeVisible();

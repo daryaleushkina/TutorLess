@@ -10,6 +10,7 @@ import type { Locale } from '../../i18n/locale';
 import { BackLink } from '../../layout/AppLayout';
 import { useTabHistory } from '../../layout/TabsContext';
 import { SESSION_KEY, useAccount, useSession, type SessionData } from '../../session/session';
+import { HOME_PATH } from '../../homePath';
 import { useShell } from '../../shellContext';
 import { applyTheme, readTheme, saveTheme, type Theme } from '../../styles/theme';
 import { useBackButton } from '../../telegram/hooks';
@@ -67,7 +68,7 @@ export function SettingsScreen(): ReactNode {
   const identity = shell === 'telegram' ? 'telegram' : account.identities.find((entry) => entry.provider === 'apple' || entry.provider === 'google')?.provider;
   const provider = identity === 'apple' ? t.signIn.apple : identity === 'google' ? t.signIn.google : t.settings.telegram;
   return <section className={styles.profileScreen}>
-    {shell === 'site' && <BackLink fallback="/" narrowOnly />}
+    {shell === 'site' && <BackLink fallback={HOME_PATH} narrowOnly />}
     <h1 className={styles.profileTitle}>{t.navigation.profile}</h1>
     <div className={styles.me}><span className={styles.avatar} aria-hidden="true">{Array.from(account.name.trim())[0]?.toLocaleUpperCase()}</span><span><b>{account.name}</b><small>{provider}</small></span></div>
     <ul className={styles.profileList}>

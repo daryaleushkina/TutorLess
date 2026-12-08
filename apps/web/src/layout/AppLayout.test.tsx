@@ -28,7 +28,7 @@ describe('разделы', () => {
 
   it('телефон: панель вкладок ведёт по разделам; профиль — из шапки, с «Назад» и без капсулы', async () => {
     fakeServer(signedIn);
-    const { screen, router } = await renderApp({ path: '/' });
+    const { screen, router } = await renderApp({ path: '/training' });
     const tabs = screen.getByRole('navigation', { name: 'Разделы' }).last();
     await tabs.getByRole('link', { name: 'Слова' }).click();
     await expect.element(screen.getByRole('searchbox', { name: 'Найти слово' })).toBeVisible();
@@ -48,7 +48,7 @@ describe('разделы', () => {
   it('компьютер: боковая панель с настройками внизу, капсулы нет', async () => {
     await page.viewport(1280, 800);
     fakeServer(signedIn);
-    const { screen } = await renderApp({ path: '/' });
+    const { screen } = await renderApp({ path: '/training' });
     const side = screen.getByRole('navigation', { name: 'Разделы' }).first();
     await expect.element(side.getByRole('link', { name: /Профиль/ })).toBeVisible();
     // Капсулы нет (скрытое не в дереве доступности): навигация одна — панель.

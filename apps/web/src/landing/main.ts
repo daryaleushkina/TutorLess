@@ -6,7 +6,7 @@ import '../styles/fonts.css';
 import './landing.css';
 import { initCarousel } from './carousel';
 import { startMotion } from './motion';
-import { bindLocaleLinks, bindThemeToggle, pageStorage, parseLocale } from './prefs';
+import { bindLocaleSwitch, bindThemeToggle, pageStorage, parseLocale } from './prefs';
 import { initScene, SCENE_DESKTOP_QUERY } from './scene';
 
 const html = document.documentElement;
@@ -16,7 +16,10 @@ const storage = pageStorage(() => localStorage);
 
 const themeButton = document.querySelector<HTMLElement>('.theme');
 if (themeButton) bindThemeToggle(themeButton, html, storage, () => systemDark.matches);
-bindLocaleLinks(document, parseLocale(html.lang) ?? 'ru', storage);
+bindLocaleSwitch(document, parseLocale(html.lang) ?? 'ru', storage, {
+  setCookie: (cookie) => { document.cookie = cookie; },
+  reload: () => location.reload(),
+});
 
 // Движение подписывается на смену стопок до того, как сцена впервые посчитает прокрутку.
 startMotion(document.body);

@@ -23,6 +23,7 @@ import { useStoredWordSession } from '../learn/hooks';
 import styles from './AppLayout.module.css';
 import { TabHistoryProvider, useTabHistory } from './TabsContext';
 import { TAB_ROOTS, tabForHref } from './tabHistory';
+import { HOME_PATH } from '../homePath';
 
 export function AppGate(): ReactNode {
   const { session } = useSession();
@@ -79,7 +80,7 @@ export function AppGate(): ReactNode {
 }
 
 const TABS = [
-  { to: '/', key: 'train', Icon: TrainIcon },
+  { to: HOME_PATH, key: 'train', Icon: TrainIcon },
   { to: '/words', key: 'words', Icon: WordsIcon },
   { to: '/exam', key: 'exam', Icon: ExamIcon },
   { to: '/progress', key: 'progress', Icon: ProgressIcon },
@@ -204,7 +205,7 @@ export function FocusLayout({ children, footer, training = false, wide = false, 
  * «Назад» на сайте для вложенных экранов (в мини-аппе — кнопка «назад» Telegram). narrowOnly — только уже 600 px:
  * шире у того же экрана есть панель разделов.
  */
-export function BackLink({ fallback, narrowOnly = false }: { fallback: '/' | '/progress'; narrowOnly?: boolean }): ReactNode {
+export function BackLink({ fallback, narrowOnly = false }: { fallback: typeof HOME_PATH | '/progress'; narrowOnly?: boolean }): ReactNode {
   const { t } = useI18n();
   const router = useRouter();
   return (

@@ -8,6 +8,7 @@ import { BRAND_NAME } from '../../config';
 import { useI18n } from '../../i18n/i18n';
 import { useActiveExam } from '../../training/exam';
 import { useAccount, useSession } from '../../session/session';
+import { HOME_PATH } from '../../homePath';
 import { useShell } from '../../shellContext';
 import { useBackButton } from '../../telegram/hooks';
 import { useOnline } from '../../useOnline';
@@ -53,7 +54,7 @@ export function ExamSelection({ anchor, close }: { anchor?: HTMLElement; close?:
       await signedIn(user);
       close?.();
       // Форма другого экзамена не остаётся активной после смены.
-      if (anchor) await router.navigate({ to: '/', replace: true });
+      if (anchor) await router.navigate({ to: HOME_PATH, replace: true });
     } catch (error) {
       setProblem(isApiError(error) && error.kind === 'network' ? 'offline' : 'failed');
     } finally { saving.current = false; setBusy(null); }
