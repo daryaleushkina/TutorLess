@@ -33,7 +33,6 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#15](https://github.com/daryaleushkina/TutorLess/issues/15) Приложение Apple: правила вёрстки в тестах и прогон на iOS 18 в CI
 - [#38](https://github.com/daryaleushkina/TutorLess/issues/38) Агенты gp-explorer и gp-click-path: стенд под наш сервер вместо LifeCommit
 - [#48](https://github.com/daryaleushkina/TutorLess/issues/48) Android-гейт возвращает в src/test/snapshots 102 старых снимка удалённых тестов
-- [#53](https://github.com/daryaleushkina/TutorLess/issues/53) e2e: screenshot tolerance 0.2% lets small text changes pass (training-b-number lacks the new "meters" unit)
 
 ## Без метки
 
