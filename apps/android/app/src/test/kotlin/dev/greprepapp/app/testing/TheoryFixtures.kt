@@ -137,8 +137,8 @@ object TheoryFixtures {
             "<polygon points=\"20,100 180,100 70,20\" class=\"line area\"/>" +
             "<circle cx=\"70\" cy=\"20\" r=\"3\" class=\"point\"/>" +
             "<text x=\"34\" y=\"94\" class=\"label-small\">50°</text>" +
-            "<text x=\"150\" y=\"94\" class=\"label-small\">60°</text>" +
-            "<text x=\"70\" y=\"44\" text-anchor=\"middle\" class=\"label-accent\">" +
+            "<text x=\"128\" y=\"94\" class=\"label-small\">60°</text>" +
+            "<text x=\"72\" y=\"58\" text-anchor=\"middle\" class=\"label-accent\">" +
             "x<tspan dy=\"4\" class=\"label-small\">1</tspan></text>" +
             "</svg>"
 
