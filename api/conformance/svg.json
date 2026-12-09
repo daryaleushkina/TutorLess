@@ -244,7 +244,7 @@
     }
   ],
   "styles": {
-    "description": "Оформление по классам — каскад как в CSS (Theory.module.css): каждое свойство берётся от ближайшего элемента, чей класс его задаёт — сначала свои классы, потом родитель (text для tspan, группа для text и фигур), потом группы выше. Внутри одного элемента классы применяются в порядке line, muted, accent, thin, bold, dashed, area, area-accent, point (point с accent — accent), label, label-small, label-accent. Подписи никогда не обводятся; accent красит только линии и точки, подпись — только label-accent. Значения — токены темы (accent — *-ink раздела, accent-soft — *-soft раздела), толщина и кегль — в единицах схемы. path — индексы элементов от корня svg через «/», текст не считается. При stroke none толщина не проверяется (в случаях — 0).",
+    "description": "Оформление по классам — каскад как в CSS (Theory.module.css): каждое свойство берётся от ближайшего элемента, чей класс его задаёт — сначала свои классы, потом родитель (text для tspan, группа для text и фигур), потом группы выше. Внутри одного элемента классы применяются в порядке правил Theory.module.css: у фигур — line, muted, accent, thin, bold, dashed, area, area-accent, point (point с accent — accent); у подписей — label, label-small, label-accent, muted (muted последним: приглушённая подпись остаётся приглушённой). Подписи никогда не обводятся; accent красит только линии и точки, подпись — только label-accent. Значения — токены темы (accent — *-ink раздела, accent-soft — *-soft раздела), толщина и кегль — в единицах схемы. path — индексы элементов от корня svg через «/», текст не считается. При stroke none толщина не проверяется (в случаях — 0).",
     "cases": [
       {
         "name": "own_line_beats_group_accent",
@@ -450,6 +450,18 @@
             "size": 16,
             "color": "text-3",
             "bold": false
+          }
+        ]
+      },
+      {
+        "name": "muted_label_accent_stays_muted",
+        "svg": "<svg viewBox=\"0 0 100 100\"><text x=\"1\" y=\"9\" class=\"label-accent muted\">z</text></svg>",
+        "expect": [
+          {
+            "path": "0",
+            "size": 16,
+            "color": "text-3",
+            "bold": true
           }
         ]
       }
