@@ -1,0 +1,28 @@
+#!/bin/sh
+# Сквозные тесты веба — часть гейта. Её зовут scripts/hooks/gate (весь прогон, на Маке перед пушем) и задания-шарды
+# GitHub Actions (.github/workflows/deploy.yml: sh scripts/hooks/gate-e2e --shard=2/6). Аргументы уходят в
+# playwright test. Стенд — server/cmd/e2estack, браузеры и Postgres — в Docker (compose.yaml); зависимости
+# (pnpm install) ставит вызывающий.
+#
+# Браузеры — своего E2E_SLOT (tools/dev/e2e-slot.ts): гейт можно пустить на своём слоте рядом с чужим прогоном
+# (E2E_SLOT=3 git push). На слоте 0 это прежний проект Compose «greprep»; браузеры другого слота гаснут после
+# прогона при любом исходе — они нужны только этому прогону (согласие Даши 07.12.2026).
+#
+# Правка этой папки — только с согласия Даши (.claude/hooks/protect-gates.mjs).
+
+set -eu
+
+cd "$(git rev-parse --show-toplevel)"
+cleanup=":"
+trap 'eval "$cleanup"' EXIT
+# dash (sh в Ubuntu и Actions) при сигнале не зовёт обработчик EXIT — выходим сами, и уборка идёт и при Ctrl-C.
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+if [ "${E2E_SLOT:-0}" != 0 ]; then cleanup="pnpm --silent e2e:browsers down >&2 || true"; fi
+if ! docker compose up -d --wait postgres >&2 || ! pnpm --silent e2e:browsers up >&2; then
+  echo "gate: Postgres или браузеры e2e не поднялись (запущен ли Docker?)" >&2
+  exit 1
+fi
+pnpm --silent e2e "$@" >&2

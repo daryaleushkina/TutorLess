@@ -7,23 +7,28 @@ name: Deploy
 # Включается переменной репозитория DEPLOY_ENABLED=true. Нужны: переменная DEPLOY_HOST (адрес сервера), секреты
 # DEPLOY_SSH_KEY (закрытый ключ пользователя deploy), DEPLOY_KNOWN_HOSTS (ключ сервера) и STAGE_DEV_AUTH
 # (stage:<пароль> входа подменой на стенде — им smoke проверяет вход).
+#
+# Ручной запуск на ветке (gh workflow run deploy.yml --ref <ветка>) проверяет её тем же гейтом и шардами, но ничего
+# не выкладывает: выкладка — только с main.
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
+# Выкладки main идут по очереди; проверка ветки — в своей очереди и не вытесняет ждущую выкладку.
 concurrency:
-  group: deploy
+  group: deploy-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   # Тот же гейт, что pre-push на Маке: пуш из облачной сессии не должен попасть в бой непроверенным.
   # Apple и Android здесь не проверяются (нет macOS-раннера и эмулятора): их часть гейта проходит pre-push на
   # Маке, поэтому база гейта — сам коммит, и apple-touched/android-touched видят пустую разницу.
+  # Сквозные тесты веба идут не здесь, а заданием e2e ниже — шардами параллельно с этим (решение Даши 08.12.2026).
   gate:
     if: vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -37,21 +42,52 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - name: Гейт (scripts/hooks/gate)
+      - name: Гейт без сквозных тестов (scripts/hooks/gate)
         env:
           GATE_BASE: ${{ github.sha }}
+          GATE_E2E: shards
         run: sh scripts/hooks/gate
+
+  # Сквозные тесты веба — шесть машин, каждая гоняет свою часть (playwright --shard). На одной машине в два потока
+  # они шли 30–46 минут и упирались в лимит; шардами — несколько минут. Репозиторий публичный — минуты бесплатны.
+  # Число шардов — длина списка shard; Playwright делит тесты поровну по числу, в порядке проектов
+  # (playwright.config.ts). Все шарды доходят до конца и при чужом падении: отчёт — по каждому.
+  e2e:
+    if: vars.DEPLOY_ENABLED == 'true'
+    name: e2e ${{ matrix.shard }}/${{ strategy.job-total }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+      # Стенд e2e — сервер Go (server/cmd/e2estack).
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Сквозные тесты, шард ${{ matrix.shard }} из ${{ strategy.job-total }} (scripts/hooks/gate-e2e)
+        run: sh scripts/hooks/gate-e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: e2e-report
+          name: e2e-report-${{ matrix.shard }}
           path: |
             test-results/
             playwright-report/
           retention-days: 7
 
   release:
-    needs: gate
+    needs: [gate, e2e]
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

@@ -21,7 +21,7 @@ Apple (iPhone, iPad, Mac), приложение Android и веб (мини-ап
 | `.claude/hooks/block-no-verify.mjs`    | Claude не обходит git-хуки (`--no-verify`, подмена `core.hooksPath`) |
 | `.claude/hooks/protect-gates.mjs`      | правка git-хуков, CI и снижение порога покрытия — только с согласия Даши |
 | `.claude/settings.json`                | хуки Claude и запреты: деплой руками, чтение `.env`, `core.hooksPath`; пересъёмка эталонов снимков — с вопросом |
-| `scripts/hooks/`                       | `commit-msg` (автор и подписи ИИ), `pre-push` (гейт на уходящем в `main` коммите), `gate` (сами проверки — общие для хука и Actions, там же порог покрытия), `gate-apple` и `gate-android` (части гейта для приложений), `apple-touched` и `android-touched` (нужна ли часть в этом пуше) |
+| `scripts/hooks/`                       | `commit-msg` (автор и подписи ИИ), `pre-push` (гейт на уходящем в `main` коммите), `gate` (сами проверки — общие для хука и Actions, там же порог покрытия), `gate-e2e` (сквозные тесты веба — из `gate` целиком, в Actions шардами), `gate-apple` и `gate-android` (части гейта для приложений), `apple-touched` и `android-touched` (нужна ли часть в этом пуше) |
 | `api/openapi.yaml`                     | договор API — источник правды для сервера и всех клиентов |
 | `server/`                              | бэкенд на Go: `cmd/greprep` (запуск, миграции), `internal/*` (ниже, «Бэкенд») |
 | `compose.yaml`                         | локальный Postgres 18 на порту 55432; браузеры e2e (профиль `e2e`, порт 3556) |
@@ -594,7 +594,11 @@ sh ../scripts/hooks/gate                          # всё, что провер�
   языках, кабинет на `/training`), и со старым Caddyfile стенд покраснеет, а бой не выложится. Правило лендинга
   совместимо со старой сборкой: нет `landing.html` — `/` отдаёт приложение.
 - **Автовыкладка:** `.github/workflows/deploy.yml` — вливание в `main` → гейт → стенд → smoke →
-  бой → smoke. Включается переменной `DEPLOY_ENABLED=true`; нужны `DEPLOY_HOST`,
+  бой → smoke. Гейт в Actions — задания параллельно: `gate` (бэкенд, модульные тесты веба, сборка —
+  `GATE_E2E=shards sh scripts/hooks/gate`, без сквозных) и шесть шардов `e2e` (`sh scripts/hooks/gate-e2e
+  --shard=N/6`); выкладка ждёт все. До шардов (08.12.2026) сквозные шли на одной машине 30–46 минут и
+  упирались в лимит задания; шардами гейт — минуты (решение Даши 08.12.2026). Ветку до вливания можно проверить
+  тем же гейтом: `gh workflow run deploy.yml --ref <ветка>` — выкладка идёт только с `main`. Включается переменной `DEPLOY_ENABLED=true`; нужны `DEPLOY_HOST`,
   `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `STAGE_DEV_AUTH`. Включена с 07.12.2026 (проверочные
   прогоны 47680638513 и 47697883251 зелёные целиком). Красный гейт в CI ничего не выкладывает;
   выключить — `gh variable set DEPLOY_ENABLED --body false`, тогда выкладывают вручную
@@ -1148,7 +1152,13 @@ pnpm e2e:browsers down    # погасить и удалить только бр
   прогону (время начала, дата) закрывается маской `checkScreen(…, { mask })`, а гонка теста — ожиданием, а не
   допуском. Проекты: `tg-ios-*`, `tg-android-*`
   (мини-апп, обе темы), `site-desktop-light`, `site-desktop-safari-dark`, `site-medium`/`site-medium-dark` (760 px), `site-phone`/`site-phone-dark`.
-  Всего десять проектов. Фикстура `site` открывает `/training`, `miniApp` — `/tg/`, как бот, и проверяет переадресацию на `/tg/training`.
+  Всего десять проектов. Вид — снимки, axe, тема и вёрстка — проверяется на всех десяти, поведение — на пяти
+  основных (`tg-ios-light`, `tg-android-light`, `site-desktop-light`, `site-desktop-safari-dark`, `site-phone`;
+  решение Даши 08.12.2026): прогон короче на треть. Остальные пять берут только файлы про вид (`screens`, `a11y`,
+  `theme`, `layout`, `session-layout`) и сценарии с тегом `@look` (`test('…', { tag: LOOK }, …)`, `e2e/look.ts`).
+  Снимок (`checkScreen`, `expectScreenshot`) и axe (`expectAccessible`) в сценарии без тега вне этих файлов
+  роняют его, тег без снимка и axe — тоже; прямой `toHaveScreenshot` и axe мимо `fixtures.ts` запрещает
+  `scripts/e2e-look.test.ts`. Фикстура `site` открывает `/training`, `miniApp` — `/tg/`, как бот, и проверяет переадресацию на `/tg/training`.
   Фикстуры ждут готовую главную с первой поясняющей строкой и `document.fonts.ready`, а мини-апп — ещё оба верхних отступа Telegram:
   видимый заголовок скелета не означает, что геометрия первого экрана устоялась.
   Кнопка провайдера нажимается с `noWaitAfter`, затем `page.waitForURL` ждёт конечный адрес цепочки OIDC;
@@ -1182,10 +1192,11 @@ pnpm e2e:browsers down    # погасить и удалить только бр
   и гасит их после прогона при любом исходе (на слоте 0 браузеры остаются, как раньше).
   Пушить при этом всё равно по очереди: второй пуш поверх ушедшего `main` отклонят.
 - Новый экран или состояние — строка в `e2e/miniapp/screens.spec.ts` или `e2e/site/screens.spec.ts` с
-  `checkScreen`; доступность — `e2e/*/a11y.spec.ts` (axe, WCAG 2.2 AA).
+  `checkScreen`; доступность — `e2e/*/a11y.spec.ts` (`expectAccessible`: axe, WCAG 2.2 AA). Снимок или axe
+  в другом файле — с тегом `@look`, иначе сценарий не пройдёт.
   Safe area, клавиатура, загрузка и отсутствие вызовов родных кнопок — `e2e/miniapp/actions.spec.ts`.
 - Тренировки: `pnpm e2e training.spec.ts training-types.spec.ts training-b.spec.ts screens.spec.ts a11y.spec.ts layout.spec.ts --workers=2 --repeat-each=3` — все десять
-  проектов; очередь, отказы и экраны — в модульных тестах `src/training`. У договора пока нет чтения жалоб:
+  проектов (поведение — на пяти основных); очередь, отказы и экраны — в модульных тестах `src/training`. У договора пока нет чтения жалоб:
   `reportCount` в `e2e/training.ts` определяет владельца через `me.api('GET', '/me')` и проверяет только число
   записей его тренировки через `psql` в базе выбранного слота; текст жалоб не читает и не выводит.
 ## Приложение Apple

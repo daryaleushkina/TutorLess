@@ -8,8 +8,8 @@
 #   приложение Android (apps/android): gate-android — когда пуш задевает приложение, договор, токены или гейт
 #   (android-touched), без эмулятора (решение Даши 06.10.2026);
 #   веб (package.json): Node 24 → зависимости по lockfile → клиент API и токены свежие, контраст токенов → typecheck →
-#   oxlint → vitest и порог покрытия (vitest.config.ts) → e2e (браузеры в Docker, compose.yaml) → сборка; при каждом
-#   пуше (согласие Даши 07.10.2026).
+#   oxlint → vitest и порог покрытия (vitest.config.ts) → e2e (gate-e2e, браузеры в Docker, compose.yaml; в GitHub
+#   Actions — отдельными шардами, GATE_E2E=shards) → сборка; при каждом пуше (согласие Даши 07.10.2026).
 #
 # Порог покрытия — здесь, а правка этой папки — только с согласия Даши (.claude/hooks/protect-gates.mjs):
 # AGENTS.md, «Порог не опускать; подняли покрытие — поднять и порог».
@@ -132,23 +132,23 @@ if [ -f package.json ]; then
   pnpm --silent exec playwright install chromium >/dev/null
   pnpm --silent coverage >&2
 
-  echo "gate: веб — сквозные тесты (стенд server/cmd/e2estack, браузеры в Docker)" >&2
-  # Браузеры — своего E2E_SLOT (tools/dev/e2e-slot.ts): гейт можно пустить на своём слоте рядом с чужим прогоном
-  # (E2E_SLOT=3 git push). На слоте 0 это прежний проект Compose «greprep»; браузеры другого слота гаснут после
-  # прогона при любом исходе — они нужны только этому гейту (согласие Даши 07.12.2026).
-  if [ "${E2E_SLOT:-0}" != 0 ]; then cleanup="$cleanup pnpm --silent e2e:browsers down >&2 || true;"; fi
-  if ! docker compose up -d --wait postgres >&2 || ! pnpm --silent e2e:browsers up >&2; then
-    echo "gate: Postgres или браузеры e2e не поднялись (запущен ли Docker?)" >&2
-    exit 1
+  if [ "${GATE_E2E:-}" = shards ] && [ "${GITHUB_ACTIONS:-}" = true ]; then
+    # В GitHub Actions сквозные тесты идут отдельными заданиями-шардами параллельно с остальным гейтом
+    # (.github/workflows/deploy.yml): на одной машине они занимали 30–46 минут (решение Даши 08.12.2026). Выкладка
+    # ждёт и этот гейт, и все шарды. На Маке переменная не действует — перед пушем идёт весь прогон.
+    skipped="$skipped e2e"
+    echo "gate: веб — сквозные тесты идут отдельными шардами (deploy.yml)" >&2
+  else
+    echo "gate: веб — сквозные тесты (стенд server/cmd/e2estack, браузеры в Docker)" >&2
+    sh "$hooks/gate-e2e"
   fi
-  pnpm --silent e2e >&2
 
   echo "gate: веб — сборка" >&2
   pnpm --silent build >/dev/null
 fi
 
 if [ -n "$ran" ]; then
-  echo "gate: зелёный —$ran" >&2
+  echo "gate: зелёный —$ran${skipped:+ (пропущено:$skipped)}" >&2
 elif [ -n "$skipped" ]; then
   echo "gate: зелёный — проверять нечего (пропущено:$skipped)" >&2
 else
