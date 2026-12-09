@@ -30,7 +30,7 @@ test('переключатель берёт экзамен аккаунта, п�
   await expect(page.getByRole('button', { name: 'Экзамен: TOEFL, сменить' })).toHaveAttribute('aria-haspopup', 'dialog');
   await page.getByRole('link', { name: 'Профиль', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Профиль' })).toBeAttached();
-  await expect(page.getByRole('button', { name: 'Выйти' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Выйти', exact: true })).toHaveCount(0);
   await page.locator('#tg-mock-back').click();
   await expect(page.getByRole('heading', { name: 'Тренировка', exact: true })).toBeVisible();
   const account = schemas.User.parse(await me.api('GET', '/me'));

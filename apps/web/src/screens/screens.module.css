@@ -25,6 +25,8 @@ li + li .setting::before, li.setting + li.setting::before { position: absolute; 
 .legal { display: flex; flex-direction: column; gap: var(--space-8); padding: 0 var(--space-4); color: var(--color-text-3); font: var(--font-caption); }
 .error { display: flex; gap: var(--space-8); color: var(--color-text-2); font: var(--font-meta); }
 .error svg { width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--color-wrong); flex: none; }
+.done { display: flex; gap: var(--space-8); color: var(--color-text-2); font: var(--font-meta); }
+.done svg { width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--color-right); flex: none; }
 @media (min-width: 900px) { .profileTitle { position: static; width: auto; height: auto; overflow: visible; clip-path: none; } }
 html[data-text-size='large'] .setting { flex-wrap: wrap; }
 html[data-text-size='large'] .setting > .segment { margin-left: auto; }
