@@ -1,20 +1,21 @@
 package dev.greprepapp.app.feature.theory
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,12 +31,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,19 +44,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -122,9 +125,15 @@ fun TheoryScreen(
         hiltViewModel<TheoryViewModel, TheoryViewModel.Factory>(key = topicId) { it.create(topicId) },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    // Экран снова в композиции — вернулись на страницу из глубины стопки (выше были конструктор, сессия, другая теория):
-    // статья перезапрашивается (TheoryViewModel.shown), права на неё за это время могли закрыть.
-    LaunchedEffect(viewModel) { viewModel.shown() }
+    // Экран уходит из композиции, когда сверху кладут другой (конструктор, сессию, другую теорию), и при пересоздании
+    // Activity (поворот, сплит, растянутое окно: configChanges — только uiMode). Возврат — только первое: статья
+    // перезапрашивается (TheoryViewModel.shown), права на неё за это время могли закрыть. rememberSaveable их не
+    // различил бы — навигация тоже восстанавливает сохранённое состояние.
+    val activity = LocalActivity.current
+    DisposableEffect(viewModel, activity) {
+        viewModel.shown()
+        onDispose { if (activity?.isChangingConfigurations != true) viewModel.left() }
+    }
     TheoryContent(
         state = state,
         actions =
@@ -292,7 +301,7 @@ private fun Header(
 ) {
     // Как на макете R18 (решение Даши 07.12.2026): пометка «● Теория · Verbal · 2 мин чтения» — на языке статьи, под ней
     // крупный заголовок темы и рядом RU/EN, как в разборе.
-    Column(verticalArrangement = Arrangement.spacedBy(GpSpace.s12)) {
+    Column(verticalArrangement = Arrangement.spacedBy(GpSpace.s12), modifier = Modifier.testTag("theory.header")) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GpSpace.s8)) {
             Box(Modifier.size(GpSize.sectionMark).background(section.color(Gp.colors), CircleShape))
             Text(
@@ -308,25 +317,32 @@ private fun Header(
                 modifier = Modifier.testTag("theory.meta"),
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GpSpace.s12)) {
-            Text(
-                text = article.title.pick(english),
-                style = if (Gp.isWide) Gp.type.h1Wide else Gp.type.h1,
-                color = Gp.colors.text,
-                modifier = Modifier.weight(1f).semantics { heading() }.testTag("theory.title"),
-            )
-            LanguageSwitch(english = english, onChange = onLanguage)
-        }
         // Тихая строка «Нет сети — это сохранённая копия» — на языке интерфейса: это состояние приложения, а не текст
         // статьи. Живая область стоит всегда: строка, появившаяся внутри неё, объявляется и посреди чтения (как role=status
-        // у веба), а живая область, появившаяся сама, TalkBack не объявляет.
-        Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-            if (offline) {
-                StatusLine(
-                    R.drawable.ic_wifi_off,
-                    stringResource(R.string.theory_offline_copy),
-                    Modifier.testTag("theory.offlineCopy"),
+        // у веба), а живая область, появившаяся сама, TalkBack не объявляет. Пустая она места не занимает, как
+        // visually-hidden у веба: поэтому она — в одной ячейке с заголовком, а отступ 12 — у самой строки.
+        Column {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(GpSpace.s12),
+                modifier = Modifier.testTag("theory.titleRow"),
+            ) {
+                Text(
+                    text = article.title.pick(english),
+                    style = if (Gp.isWide) Gp.type.h1Wide else Gp.type.h1,
+                    color = Gp.colors.text,
+                    modifier = Modifier.weight(1f).semantics { heading() }.testTag("theory.title"),
                 )
+                LanguageSwitch(english = english, onChange = onLanguage)
+            }
+            Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                if (offline) {
+                    StatusLine(
+                        R.drawable.ic_wifi_off,
+                        stringResource(R.string.theory_offline_copy),
+                        Modifier.padding(top = GpSpace.s12).testTag("theory.offlineCopy"),
+                    )
+                }
             }
         }
     }
@@ -370,7 +386,11 @@ private fun Block(
         TheoryKind.DIAGRAM -> {
             val svg = block.svg
             val alt = block.alt
-            if (svg != null && alt != null) Diagram(svg, alt.pick(english), block.caption?.pick(english), palette, english, onOpenDiagram)
+            if (svg != null &&
+                alt != null
+            ) {
+                DiagramCard(svg, alt.pick(english), block.caption?.pick(english), palette, english, onOpenDiagram)
+            }
         }
 
         TheoryKind.CHECK -> {
@@ -626,18 +646,20 @@ private fun Example(
 /**
  * Схема в карточке (DESIGN.md, «Схема теории (R18)»): surface, кромка line, радиус l, поле 16; подпись — в карточке под
  * схемой, по центру. Не нарисовалась — «Схему не удалось нарисовать. Что на ней:» и описание, как на вебе. Нажатие на всю
- * карточку открывает схему во весь экран, в углу — тихий значок «развернуть». Для диктора карточка — картинка с полным
- * описанием и подпись, а открывает схему кнопка в углу с подписью на языке статьи: слой нажатия поверх карточки без
- * семантики, иначе он склеил бы картинку, подпись и кнопку в один узел.
+ * карточку открывает схему во весь экран, в углу — тихий значок «развернуть». Нажатие — обычный clickable на слое под
+ * схемой: в прокрутке он ждёт, нажатие это или начало прокрутки, и рябь не мигает, когда страницу листают пальцем по
+ * карточке. Слой — без семантики и под схемой, а не поверх неё: для диктора карточка — картинка с полным описанием и
+ * подпись (поиск касанием находит картинку), а открывает схему кнопка в углу с подписью на языке статьи.
  */
 @Composable
-private fun Diagram(
+internal fun DiagramCard(
     svg: String,
     alt: String,
     caption: String?,
     palette: DiagramPalette,
     english: Boolean,
     onOpen: () -> Unit,
+    interaction: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
     val colors = Gp.colors
     val shape = RoundedCornerShape(GpRadius.l)
@@ -648,8 +670,17 @@ private fun Diagram(
                 .fillMaxWidth()
                 .clip(shape)
                 .background(colors.surface)
-                .border(GpSize.hairline, colors.line, shape),
+                .border(GpSize.hairline, colors.line, shape)
+                .testTag("theory.diagram.card"),
         ) {
+            if (diagram != null) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .clearAndSetSemantics {}
+                        .clickable(interactionSource = interaction, indication = ripple(), onClick = onOpen),
+                )
+            }
             Column(Modifier.fillMaxWidth().padding(GpSpace.s16), verticalArrangement = Arrangement.spacedBy(GpSpace.s10)) {
                 if (diagram != null) {
                     DiagramCanvas(diagram, alt, palette, Modifier.testTag("theory.diagram"))
@@ -678,25 +709,6 @@ private fun Diagram(
                 }
             }
             if (diagram != null) {
-                val interaction = remember { MutableInteractionSource() }
-                val open by rememberUpdatedState(onOpen)
-                Box(
-                    Modifier
-                        .matchParentSize()
-                        .indication(interaction, ripple())
-                        .pointerInput(interaction) {
-                            detectTapGestures(
-                                onPress = { at ->
-                                    val press = PressInteraction.Press(at)
-                                    interaction.emit(press)
-                                    interaction.emit(
-                                        if (tryAwaitRelease()) PressInteraction.Release(press) else PressInteraction.Cancel(press),
-                                    )
-                                },
-                                onTap = { open() },
-                            )
-                        },
-                )
                 IconButton(onClick = onOpen, modifier = Modifier.align(Alignment.TopEnd).testTag("theory.diagram.open")) {
                     Icon(
                         painterResource(R.drawable.ic_open_in_full),
@@ -731,71 +743,97 @@ private fun MiniCheck(
     // иначе страница прыгала бы к последнему вердикту.
     var revealedBefore by remember { mutableStateOf(check.revealed) }
     InLanguage(english) {
-        Column(
-            modifier = Modifier.fillMaxWidth().testTag("theory.check.${question.id}"),
-            verticalArrangement = Arrangement.spacedBy(GpSpace.s16),
-        ) {
-            // Заголовок и заметка — в строку по базовой линии; не помещаются (крупный шрифт) — заметка уходит вниз.
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(GpSpace.s12),
-                verticalArrangement = Arrangement.spacedBy(GpSpace.s4),
+        // Как .check у веба: проверка отделена линией line и отступом 24, как разбор от задания.
+        Column(Modifier.fillMaxWidth().testTag("theory.check.${question.id}")) {
+            HorizontalDivider(thickness = GpSize.hairline, color = Gp.colors.line, modifier = Modifier.testTag("theory.check.rule"))
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(top = GpSpace.s24),
+                verticalArrangement = Arrangement.spacedBy(GpSpace.s16),
             ) {
-                Text(
-                    stringResource(if (english) R.string.theory_check_en else R.string.theory_check_ru),
-                    style = Gp.type.h3,
-                    color = Gp.colors.text,
-                    modifier = Modifier.alignByBaseline().semantics { heading() },
-                )
-                Text(
-                    stringResource(if (english) R.string.theory_check_note_en else R.string.theory_check_note_ru),
-                    style = Gp.type.meta,
-                    color = Gp.colors.text3,
-                    modifier = Modifier.alignByBaseline().testTag("theory.check.note"),
-                )
-            }
-            Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("theory.check.verdictRegion")) {
-                if (answer != null) {
-                    AnswerVerdict(
-                        question,
-                        answer,
-                        english,
-                        Modifier.focusRequester(verdict).focusable().testTag("theory.check.verdict"),
+                // Как .checkHead у веба: заголовок слева, заметка прижата вправо по базовой линии; не помещаются (крупный
+                // шрифт) — заметка уходит на свою строку.
+                FlowRow(
+                    horizontalArrangement = SpreadWithGap,
+                    verticalArrangement = Arrangement.spacedBy(GpSpace.s4),
+                    modifier = Modifier.fillMaxWidth().testTag("theory.check.head"),
+                ) {
+                    Text(
+                        stringResource(if (english) R.string.theory_check_en else R.string.theory_check_ru),
+                        style = Gp.type.h3,
+                        color = Gp.colors.text,
+                        modifier = Modifier.alignByBaseline().semantics { heading() },
                     )
-                    LaunchedEffect(Unit) {
-                        if (!revealedBefore) verdict.requestFocus()
-                        revealedBefore = true
+                    Text(
+                        stringResource(if (english) R.string.theory_check_note_en else R.string.theory_check_note_ru),
+                        style = Gp.type.meta,
+                        color = Gp.colors.text3,
+                        modifier = Modifier.alignByBaseline().testTag("theory.check.note"),
+                    )
+                }
+                // Вердикт и задание — одна ячейка: пустая живая область вердикта не даёт шага отступа (как visually-hidden у
+                // веба), а появившийся вердикт отделён от задания своим отступом.
+                Column {
+                    Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("theory.check.verdictRegion")) {
+                        if (answer != null) {
+                            AnswerVerdict(
+                                question,
+                                answer,
+                                english,
+                                Modifier.focusRequester(verdict).focusable().testTag("theory.check.verdict"),
+                            )
+                            Spacer(Modifier.height(GpSpace.s16))
+                            LaunchedEffect(Unit) {
+                                if (!revealedBefore) verdict.requestFocus()
+                                revealedBefore = true
+                            }
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(GpSpace.s16)) {
+                        QuestionContent(
+                            question,
+                            check.response,
+                            revealed = check.revealed,
+                            onEditResponse = { actions.onEdit(question.id, it) },
+                            selectionLimitHit = check.limitHit,
+                        )
                     }
                 }
-            }
-            QuestionContent(
-                question,
-                check.response,
-                revealed = check.revealed,
-                onEditResponse = { actions.onEdit(question.id, it) },
-                selectionLimitHit = check.limitHit,
-            )
-            if (answer == null) {
-                GpSecondaryButton(
-                    text = stringResource(R.string.question_check),
-                    onClick = { actions.onCheck(question.id) },
-                    enabled = check.response.isComplete(question),
-                    modifier = Modifier.testTag("theory.check.submit"),
-                )
-            } else {
-                ExplanationPanel(
-                    question = question,
-                    answer = answer,
-                    english = english,
-                    whyNotOpen = check.whyNotOpen,
-                    onLanguage = actions.onLanguage,
-                    onToggleWhyNot = { actions.onToggleWhyNot(question.id) },
-                    showLanguage = false,
-                    showTopic = false,
-                )
+                if (answer == null) {
+                    GpSecondaryButton(
+                        text = stringResource(R.string.question_check),
+                        onClick = { actions.onCheck(question.id) },
+                        enabled = check.response.isComplete(question),
+                        modifier = Modifier.testTag("theory.check.submit"),
+                    )
+                } else {
+                    ExplanationPanel(
+                        question = question,
+                        answer = answer,
+                        english = english,
+                        whyNotOpen = check.whyNotOpen,
+                        onLanguage = actions.onLanguage,
+                        onToggleWhyNot = { actions.onToggleWhyNot(question.id) },
+                        showLanguage = false,
+                        showTopic = false,
+                    )
+                }
             }
         }
     }
 }
+
+/** Как justify-content: space-between с gap у веба: в строке — по краям, а перенос считается с зазором 12. */
+private val SpreadWithGap =
+    object : Arrangement.Horizontal {
+        override val spacing = GpSpace.s12
+
+        override fun Density.arrange(
+            totalSize: Int,
+            sizes: IntArray,
+            layoutDirection: LayoutDirection,
+            outPositions: IntArray,
+        ) = with(Arrangement.SpaceBetween) { arrange(totalSize, sizes, layoutDirection, outPositions) }
+    }
 
 /** Ячейка короче этого — таблица остаётся сеткой и на телефоне (числа, формулы, короткие слова). */
 private const val SHORT_CELL = 14

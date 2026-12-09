@@ -29,6 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -156,15 +157,24 @@ private fun ZoomStage(
             }.pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
+                    // Один палец двигает увеличенную схему только после порога касания, как detectTransformGestures: палец
+                    // всегда чуть дрожит, а забранное движение отменило бы двойное нажатие (detectTapGestures выше) — и
+                    // вернуть схему целиком одной рукой стало бы нельзя (WCAG 2.5.1).
+                    var travel = Offset.Zero
+                    var dragging = false
                     do {
                         val event = awaitPointerEvent()
                         val fingers = event.changes.count { it.pressed }
                         val width = size.width.toFloat()
                         val height = size.height.toFloat()
+                        val pan = event.calculatePan()
+                        if (fingers == 1 && zoom.zoomed && !dragging) {
+                            travel += pan
+                            dragging = travel.getDistance() > viewConfiguration.touchSlop
+                        }
                         // Целую схему один палец не держит: его движение достаётся листу, и лист смахивается вниз.
-                        if (fingers >= 2 || (fingers == 1 && zoom.zoomed)) {
+                        if (fingers >= 2 || (fingers == 1 && zoom.zoomed && dragging)) {
                             step?.cancel()
-                            val pan = event.calculatePan()
                             zoom =
                                 if (fingers >= 2) {
                                     val center = event.calculateCentroid()

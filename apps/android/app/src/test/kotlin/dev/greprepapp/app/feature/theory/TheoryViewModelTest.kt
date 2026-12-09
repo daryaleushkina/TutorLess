@@ -219,7 +219,8 @@ class TheoryViewModelTest {
         }
 
     // Страница теории ниже в стеке: пока открыты другие экраны, права на платное могли закрыть (403 на другой теме стёр
-    // все копии). Вернулись на неё — статья перезапрашивается; держится она только при сбое сети.
+    // все копии). Вернулись на неё — статья перезапрашивается; держится она только при сбое сети. Пересоздание Activity
+    // (поворот, сплит, другой размер окна) — не возврат: экран снова в композиции, но никуда не уходил.
     @Test fun aPageReturnedToFromBelowInTheStackAsksTheServerAgain() =
         runTest(main.dispatcher) {
             setup()
@@ -231,11 +232,16 @@ class TheoryViewModelTest {
             // Первый показ — та же загрузка, что при создании: второго запроса нет.
             assertEquals(listOf(topic), graph.theoryApi.calls)
             assertEquals(Content.Ready(TheoryFixtures.geometry), vm.state.value.content)
+            vm.shown()
+            advanceUntilIdle()
+            assertEquals(listOf(topic), graph.theoryApi.calls)
             graph.theoryApi.articles[topic] = Reply.NetworkDown
+            vm.left()
             vm.shown()
             advanceUntilIdle()
             assertEquals(Content.Ready(TheoryFixtures.geometry, offline = true), vm.state.value.content)
             graph.theoryApi.articles[topic] = Reply.Error(403)
+            vm.left()
             vm.shown()
             advanceUntilIdle()
             assertEquals(Content.Unavailable(TrainingProblem.Failed), vm.state.value.content)

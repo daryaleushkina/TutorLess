@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -16,12 +17,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
-import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.isSpecified
 import dev.greprepapp.design.Gp
@@ -38,6 +38,8 @@ class MathString(
     val tallestPx: Float = 0f,
     /** Ширины мест под формулы по порядку, px: по ним тесты сверяют раскладку Text. */
     val placesPx: List<Float> = emptyList(),
+    /** Высота букв текста — для маркера выделения (Marker.kt). */
+    val marks: MarkMetrics? = null,
 )
 
 // Короткая формула («AB = 1») — одно место: переезжает на строку целиком. Длинная делится после знаков, как на вебе.
@@ -145,12 +147,11 @@ internal fun alignedShift(
     }
 }
 
-/** Текст без формул или с битой записью — как набран; в разборе — с выделением *…* маркером highlight. */
+/** Текст без формул или с битой записью — как набран; в разборе — с выделением *…* (маркер рисует Marker.kt). */
 private fun plainOrMarked(
     text: String,
     marks: Boolean,
-    highlight: Color,
-): AnnotatedString = if (marks) marked(text, highlight) else AnnotatedString(text)
+): AnnotatedString = if (marks) marked(text) else AnnotatedString(text)
 
 /**
  * Текст с формулами \( … \) для Text: каждая формула — место нужного размера на базовой линии строки, TalkBack читает её
@@ -179,7 +180,7 @@ fun rememberMathString(
             try {
                 pieces.map { (piece, marked) -> mathSegments(piece) to marked }
             } catch (_: MathError) {
-                return@remember MathString(plainOrMarked(text, marks, highlight), emptyMap())
+                return@remember MathString(plainOrMarked(text, marks), emptyMap(), marks = markMetrics(measurer, style))
             }
         val emPx = with(density) { style.fontSize.toPx() } * MATH_SIZE
         val content = mutableMapOf<String, InlineTextContent>()
@@ -189,12 +190,14 @@ fun rememberMathString(
         // Середина букв окружающего текста над базовой линией (без интервала): место формулы центрируется по ней.
         val probe = measurer.measure("x", style.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified))
         val center = probe.firstBaseline - probe.size.height / 2f
+        val letters = MarkMetrics(probe.firstBaseline, probe.size.height.toFloat())
         val string =
             buildAnnotatedString {
                 segmented.forEach { (segments, marked) ->
-                    // Маркер — на весь выделенный кусок вместе с формулами в нём, как <mark> вокруг них на вебе.
-                    if (marked) pushStyle(SpanStyle(background = highlight))
-                    segments.forEach { segment ->
+                    // Маркер — на весь выделенный кусок вместе с формулами в нём, как <mark> вокруг них на вебе: текст
+                    // закрашивает Marker.kt по раскладке строки, формулу — её собственное место (у PlaceholderSpan фона нет).
+                    if (marked) pushStringAnnotation(MARK, "")
+                    segments.forEachIndexed { position, segment ->
                         when (segment) {
                             is Segment.Text -> {
                                 append(segment.text)
@@ -205,7 +208,9 @@ fun rememberMathString(
                                 val layouter = MathLayouter(measurer, mathStyle, MathFamily, emPx, color, 1f, fonts)
                                 val tree = parseMath(segment.source)
                                 val speech = treeSpeech(tree, english)
-                                planChunks(tree, layouter, maxWidthPx, align).forEachIndexed { index, chunk ->
+                                val chunks = planChunks(tree, layouter, maxWidthPx, align)
+                                pushStringAnnotation(MATH, "")
+                                chunks.forEachIndexed { index, chunk ->
                                     val box = chunk.box
                                     // Место — по середине строки текста; базовая линия формулы — на базовой линии текста,
                                     // поэтому место симметрично и берёт большую из половин.
@@ -232,25 +237,43 @@ fun rememberMathString(
                                     tallest = max(tallest, height)
                                     places += width
                                     val id = "math${content.size}"
+                                    // Маркер под формулой — во всю её высоту и не ниже букв строки; поле и скругление — только
+                                    // если выделение ею начинается или кончается.
+                                    val opens = marked && position == 0 && index == 0
+                                    val closes = marked && position == segments.lastIndex && index == chunks.lastIndex
                                     content[id] =
                                         with(density) {
                                             InlineTextContent(
                                                 Placeholder(width.toSp(), height.toSp(), PlaceholderVerticalAlign.TextCenter),
                                             ) {
-                                                Canvas(Modifier.fillMaxSize()) { box.draw(this, shift, baseline) }
+                                                Canvas(Modifier.fillMaxSize()) {
+                                                    if (marked) {
+                                                        drawMark(
+                                                            shift,
+                                                            min(baseline - letters.ascent, baseline - box.ascent),
+                                                            shift + box.width,
+                                                            max(baseline - letters.ascent + letters.height, baseline + box.descent),
+                                                            opens,
+                                                            closes,
+                                                            highlight,
+                                                        )
+                                                    }
+                                                    box.draw(this, shift, baseline)
+                                                }
                                             }
                                         }
                                     // Озвучка всей формулы — на первом куске; остальные куски чтение экрана пропускает.
                                     if (index > 0) append(BREAK)
                                     appendInlineContent(id, if (index == 0) speech else JOINER)
                                 }
+                                pop()
                             }
                         }
                     }
                     if (marked) pop()
                 }
             }
-        MathString(string, content, tallest, places)
+        MathString(string, content, tallest, places, letters)
     }
 }
 
@@ -273,12 +296,10 @@ internal fun markedPieces(text: String): List<Pair<String, Boolean>> {
 
 /**
  * Разметка разборов: *слово* — маркером, как <mark> на вебе (договор Explanation; DESIGN.md, «Маркер»; решение Даши
- * 07.12.2026): фон highlight, цвет текста прежний. Курсивом выделение было только у Android — у Onest курсива нет.
+ * 07.12.2026): фон highlight, цвет текста прежний. Выделенный кусок помечается аннотацией MARK, сам маркер рисует
+ * Marker.kt. Курсивом выделение было только у Android — у Onest курсива нет.
  */
-fun marked(
-    text: String,
-    highlight: Color,
-): AnnotatedString =
+internal fun marked(text: String): AnnotatedString =
     buildAnnotatedString {
         var rest = text
         while (true) {
@@ -289,7 +310,9 @@ fun marked(
                 break
             }
             append(rest.substring(0, start))
-            withStyle(SpanStyle(background = highlight)) { append(rest.substring(start + 1, end)) }
+            pushStringAnnotation(MARK, "")
+            append(rest.substring(start + 1, end))
+            pop()
             rest = rest.substring(end + 1)
         }
     }
@@ -312,12 +335,22 @@ fun MathAwareText(
 ) {
     val tagged = if (tag != null) Modifier.testTag(tag) else Modifier
     if (!hasMath(text)) {
+        val string = remember(text, marks) { plainOrMarked(text, marks) }
+        val layout = remember { mutableStateOf<TextLayoutResult?>(null) }
+        // Маркер — последним в цепочке: рисует в той же системе координат, что и раскладка текста, после полей строки.
+        val marker =
+            if (string.hasStringAnnotations(MARK, 0, string.length)) {
+                Modifier.marker(string, layout, rememberMarkMetrics(style), Gp.colors.highlight)
+            } else {
+                Modifier
+            }
         androidx.compose.material3.Text(
-            plainOrMarked(text, marks, Gp.colors.highlight),
+            string,
             style = style,
             color = color,
-            modifier = modifier.then(tagged),
+            modifier = modifier.then(tagged).then(marker),
             textAlign = textAlign,
+            onTextLayout = { layout.value = it },
         )
         return
     }
@@ -376,12 +409,21 @@ private fun MathAwareTextIn(
         } else {
             style
         }
+    val layout = remember { mutableStateOf<TextLayoutResult?>(null) }
+    val metrics = math.marks
+    val marker =
+        if (metrics != null && math.text.hasStringAnnotations(MARK, 0, math.text.length)) {
+            Modifier.marker(math.text, layout, metrics, Gp.colors.highlight)
+        } else {
+            Modifier
+        }
     androidx.compose.material3.Text(
         math.text,
         style = shown,
         color = color,
-        modifier = (if (textAlign != null) modifier.fillMaxWidth() else modifier),
+        modifier = (if (textAlign != null) modifier.fillMaxWidth() else modifier).then(marker),
         textAlign = textAlign,
         inlineContent = math.inlineContent,
+        onTextLayout = { layout.value = it },
     )
 }

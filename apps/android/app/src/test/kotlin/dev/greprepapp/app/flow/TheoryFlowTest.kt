@@ -271,6 +271,24 @@ class TheoryFlowTest {
         compose.waitUntilDoesNotExist(hasTestTag("theory.title"), TIMEOUT)
     }
 
+    // Пересоздание Activity (поворот, сплит, растянутое окно) — не возврат на страницу: статью заново не спрашиваем.
+    @Test fun recreatingTheActivityDoesNotAskForTheArticleAgain() {
+        server.theory[TheoryFixtures.contrast.topicId] = TheoryFixtures.contrast
+        server.nextSession = Fixtures.session(Fixtures.tc1.copy(hasTheory = true, theoryMinutes = 2), Fixtures.se)
+        startTraining()
+        click("option.A")
+        click("question.check")
+        compose.onNodeWithTag("question.theory").performScrollTo().performClick()
+        waitFor("theory.title")
+        compose.waitForIdle()
+        val asked = server.requests.count { it.target.startsWith("/api/theory/") }
+        assertEquals(1, asked)
+        scenario!!.recreate()
+        waitFor("theory.title")
+        compose.waitForIdle()
+        assertEquals(asked, server.requests.count { it.target.startsWith("/api/theory/") })
+    }
+
     private companion object {
         const val TIMEOUT = 10_000L
     }

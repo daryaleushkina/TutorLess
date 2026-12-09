@@ -1,6 +1,7 @@
 package dev.greprepapp.app.feature.math
 
 import android.content.res.Configuration
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
@@ -11,6 +12,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalConfiguration
@@ -22,6 +25,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
@@ -30,6 +34,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.greprepapp.app.feature.training.PromptText
 import dev.greprepapp.app.testing.Fixtures
@@ -73,38 +78,96 @@ class MathTextTest {
         compose.onNodeWithTag("text").assertTextEquals("Корень: кубический корень из 8 равно 2.")
     }
 
-    /** Выделенные куски подписи: текст и есть ли у куска курсив. */
-    private fun marks(tag: String): Pair<List<Pair<String, androidx.compose.ui.graphics.Color?>>, Boolean> {
-        val text =
-            compose
-                .onNodeWithTag(tag)
-                .fetchSemanticsNode()
-                .config[androidx.compose.ui.semantics.SemanticsProperties.Text]
-                .single()
-        val spans = text.spanStyles.filter { it.item.background != androidx.compose.ui.graphics.Color.Unspecified }
-        return spans.map { text.text.substring(it.start, it.end) to it.item.background } to
-            text.spanStyles.any { it.item.fontStyle == androidx.compose.ui.text.font.FontStyle.Italic }
-    }
-
-    // Решение Даши 07.12.2026: *выделение* — маркером, как <mark> на вебе (DESIGN.md, «Маркер»): фон highlight, цвет текста
-    // прежний. Курсива у Onest нет, а у Apple его не видно вовсе — платформы выглядели по-разному.
-    @Test fun emphasisIsAHighlighterInTextAndAroundFormulas() {
-        var highlight = androidx.compose.ui.graphics.Color.Unspecified
+    // Решение Даши 07.12.2026: *выделение* — маркером, как <mark> на вебе (DESIGN.md, «Маркер»), а не курсивом: у Onest
+    // курсива нет, а у Apple его не видно вовсе. Звёздочки уходят, текст и озвучка — прежние; сам маркер — тесты ниже.
+    @Test fun emphasisIsNotItalicAndLosesItsStars() {
         compose.setContent {
             GpTheme {
-                highlight = Gp.colors.highlight
                 androidx.compose.foundation.layout.Column {
                     MathAwareText("Слова *although* и *yet*.", Gp.type.explainBody, Gp.colors.text, false, marks = true, tag = "plain")
                     MathAwareText("Корень *\\(x\\) больше* нуля.", Gp.type.explainBody, Gp.colors.text, false, marks = true, tag = "math")
                 }
             }
         }
-        assertEquals(listOf("although" to highlight, "yet" to highlight) to false, marks("plain"))
-        // Маркер обнимает и формулу внутри выделения: один кусок «x больше», как <mark> вокруг формулы на вебе.
-        val (math, italic) = marks("math")
-        assertEquals(highlight, math.single().second)
-        assertTrue(math.single().first, math.single().first.endsWith(" больше"))
-        assertTrue(!italic)
+        for (tag in listOf("plain", "math")) {
+            val text =
+                compose
+                    .onNodeWithTag(tag)
+                    .fetchSemanticsNode()
+                    .config[androidx.compose.ui.semantics.SemanticsProperties.Text]
+                    .single()
+            assertTrue(text.text, '*' !in text.text)
+            assertTrue(text.spanStyles.none { it.item.fontStyle == androidx.compose.ui.text.font.FontStyle.Italic })
+        }
+    }
+
+    /**
+     * Полосы маркера в кадре текста на белом: ряды пикселей, где не меньше трёх точек цвета маркера поверх белого, —
+     * сплошными кусками сверху вниз. Robolectric изредка отдаёт кадр, где окно ещё не нарисовано (одноцветный, как в
+     * SnapshotBase): тогда текст собирается заново, до трёх попыток.
+     */
+    private fun highlightBands(text: String): List<IntRange> {
+        var highlight = Color.Unspecified
+        val attempt = androidx.compose.runtime.mutableIntStateOf(0)
+        compose.setContent {
+            androidx.compose.runtime.key(attempt.intValue) {
+                GpTheme(darkTheme = false) {
+                    highlight = Gp.colors.highlight
+                    Box(Modifier.background(Color.White).width(220.dp)) {
+                        MathAwareText(text, Gp.type.explainBody, Gp.colors.text, english = false, marks = true, tag = "marked")
+                    }
+                }
+            }
+        }
+        repeat(CAPTURE_ATTEMPTS) {
+            compose.waitForIdle()
+            val image =
+                compose
+                    .onNodeWithTag("marked")
+                    .captureToImage()
+                    .asAndroidBitmap()
+            if ((0 until image.height).any { y -> (0 until image.width).any { x -> image.getPixel(x, y) != image.getPixel(0, 0) } }) {
+                return bands(image, highlight)
+            }
+            attempt.intValue++
+        }
+        error("кадр текста так и не нарисовался за $CAPTURE_ATTEMPTS попытки")
+    }
+
+    private fun bands(
+        image: android.graphics.Bitmap,
+        highlight: Color,
+    ): List<IntRange> {
+        val expected = highlight.compositeOver(Color.White)
+        val target = intArrayOf((expected.red * 255).toInt(), (expected.green * 255).toInt(), (expected.blue * 255).toInt())
+        val rows =
+            (0 until image.height).filter { y ->
+                (0 until image.width).count { x ->
+                    val p = image.getPixel(x, y)
+                    abs(android.graphics.Color.red(p) - target[0]) <= 3 &&
+                        abs(android.graphics.Color.green(p) - target[1]) <= 3 &&
+                        abs(android.graphics.Color.blue(p) - target[2]) <= 3
+                } >= 3
+            }
+        val bands = mutableListOf<IntRange>()
+        for (y in rows) {
+            val last = bands.lastOrNull()
+            if (last != null && last.last + 1 == y) bands[bands.lastIndex] = last.first..y else bands += y..y
+        }
+        return bands
+    }
+
+    // Формула внутри *выделения* (в бою: «*\(2\pi r\) или \(\pi r^2\).*») — тоже под маркером: у места формулы свой фон.
+    @Test fun formulaInsideEmphasisIsHighlightedToo() {
+        assertTrue(highlightBands("*\\(2\\pi r^2\\)*").isNotEmpty())
+    }
+
+    // Как <mark> у веба: маркер — по высоте букв, а не на всю строку, поэтому выделения соседних строк не слипаются.
+    @Test fun highlightCoversLettersNotTheWholeLineSoNeighbourLinesNeverTouch() {
+        val bands = highlightBands("*" + List(10) { "слово" }.joinToString(" ") + "*")
+        assertTrue(bands.toString(), bands.size >= 2)
+        val gap = with(compose.density) { 3.dp.toPx() }
+        bands.zipWithNext().forEach { (upper, lower) -> assertTrue("$bands", lower.first - upper.last > gap) }
     }
 
     @Test fun brokenMarkupStaysReadableAsTyped() {
@@ -754,6 +817,7 @@ class MathTextTest {
     }
 
     private companion object {
+        const val CAPTURE_ATTEMPTS = 3
         const val EM = 20f
         const val BAR_EM = 30f // кегль, при котором сверялся веб: зазор между «2» и чертой там около 0,17 кегля
         const val NARROW = 136 // ячейка величины QC на телефоне при «Крупнее», px
