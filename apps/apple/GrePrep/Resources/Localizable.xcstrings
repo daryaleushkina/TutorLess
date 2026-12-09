@@ -3126,6 +3126,996 @@
           }
         }
       }
+    },
+    "Загружаем эссе": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading the essay"
+          }
+        }
+      }
+    },
+    "Абзац %lld · было и стало": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paragraph %lld · before and after"
+          }
+        }
+      }
+    },
+    "Назад к советам": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back to tips"
+          }
+        }
+      }
+    },
+    "Закрыть эссе": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close essay"
+          }
+        }
+      }
+    },
+    "Текст эссе": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essay text"
+          }
+        }
+      }
+    },
+    "Время вышло": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Time's up"
+          }
+        }
+      }
+    },
+    "Пишите здесь…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start writing here…"
+          }
+        }
+      }
+    },
+    "Эссе пробника можно только читать": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A mock test essay is read-only"
+          }
+        }
+      }
+    },
+    "Нет сети — текст сохранён на устройстве и уйдёт сам.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No connection — your text is saved on this device and will sync by itself."
+          }
+        }
+      }
+    },
+    "Не получилось сохранить на сервере — текст на устройстве, попробуем ещё раз.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't save to the server — your text is on this device, we'll try again."
+          }
+        }
+      }
+    },
+    "Отправить на оценку": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Submit for scoring"
+          }
+        }
+      }
+    },
+    "Оценки на этот месяц закончились — новые будут %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This month's scorings are used up — new ones on %@"
+          }
+        }
+      }
+    },
+    "Останется %lld из %lld оценок": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld of %lld scorings will be left"
+          }
+        }
+      }
+    },
+    "Проверка займёт 1 из %lld оценок — останется %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This check uses 1 of %lld scorings — %lld will be left"
+          }
+        }
+      }
+    },
+    "Осталось %lld из %lld оценок до %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld of %lld scorings left until %@"
+          }
+        }
+      }
+    },
+    "Читаем эссе…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading your essay…"
+          }
+        }
+      }
+    },
+    "Обычно это 10–30 секунд. Можно закрыть — оценка появится в «Моих эссе».": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It usually takes 10–30 seconds. You can close this — the score will appear in My essays."
+          }
+        }
+      }
+    },
+    "Мои эссе": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "My essays"
+          }
+        }
+      }
+    },
+    "Здесь появятся ваши эссе с оценкой.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your scored essays will appear here."
+          }
+        }
+      }
+    },
+    "Эссе · Analyze an Issue": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essay · Analyze an Issue"
+          }
+        }
+      }
+    },
+    "30 минут, оценка примерная": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30 minutes, approximate score"
+          }
+        }
+      }
+    },
+    "оценок осталось": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "scorings left"
+          }
+        }
+      }
+    },
+    "Не оценено": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not scored"
+          }
+        }
+      }
+    },
+    "примерно %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "about %@"
+          }
+        }
+      }
+    },
+    "· Пробник": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "· Mock test"
+          }
+        }
+      }
+    },
+    "Analyze an Issue · 30 минут · осталось %lld из %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Analyze an Issue · 30 minutes · %lld of %lld left"
+          }
+        }
+      }
+    },
+    "Таймер 30 минут": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30-minute timer"
+          }
+        }
+      }
+    },
+    "Темы скоро появятся": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Topics are coming soon"
+          }
+        }
+      }
+    },
+    "Случайная тема": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Random topic"
+          }
+        }
+      }
+    },
+    "Вставьте утверждение темы": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste the topic statement"
+          }
+        }
+      }
+    },
+    "Инструкция — по желанию": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instructions — optional"
+          }
+        }
+      }
+    },
+    "Своя тема": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your own topic"
+          }
+        }
+      }
+    },
+    "Писать на свою тему": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write on this topic"
+          }
+        }
+      }
+    },
+    "Пул тем ETS": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ETS topic pool"
+          }
+        }
+      }
+    },
+    "Нет сети — попробуйте, когда она вернётся.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No connection — try again when it's back."
+          }
+        }
+      }
+    },
+    "Для оценки нужно хотя бы 50 слов": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scoring needs at least 50 words"
+          }
+        }
+      }
+    },
+    "Уберите из текста пометки об оценке — модель их не читает": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove the scoring notes from the text — they aren't read"
+          }
+        }
+      }
+    },
+    "Оценки на этот месяц закончились": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This month's scorings are used up"
+          }
+        }
+      }
+    },
+    "Оценка сейчас недоступна — текст сохранён, попробуйте позже": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scoring is unavailable right now — your text is saved, try again later"
+          }
+        }
+      }
+    },
+    "Не удалось оценить — оценка не потрачена, попробуйте ещё раз": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't score the essay — no scoring was used, try again"
+          }
+        }
+      }
+    },
+    "Не получилось. Попробуйте ещё раз.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Something went wrong. Try again."
+          }
+        }
+      }
+    },
+    "номер в кружке — номер совета": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "circled number = tip number"
+          }
+        }
+      }
+    },
+    "Переписать абзац": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rewrite a paragraph"
+          }
+        }
+      }
+    },
+    "Три совета": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Three tips"
+          }
+        }
+      }
+    },
+    "Советы": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tips"
+          }
+        }
+      }
+    },
+    "Переписанные абзацы": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rewritten paragraphs"
+          }
+        }
+      }
+    },
+    "Абзац %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paragraph %lld"
+          }
+        }
+      }
+    },
+    "Ваш текст": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your text"
+          }
+        }
+      }
+    },
+    "%@ · абзац %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · paragraph %lld"
+          }
+        }
+      }
+    },
+    "Аргумент": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Argument"
+          }
+        }
+      }
+    },
+    "Связность": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coherence"
+          }
+        }
+      }
+    },
+    "Оценка": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Score"
+          }
+        }
+      }
+    },
+    "Оценка примерно от %@ до %@ из 6, ближе к %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Score about %@ to %@ out of 6, closer to %@"
+          }
+        }
+      }
+    },
+    "Тренировочная оценка, не балл ETS": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Practice score, not an ETS score"
+          }
+        }
+      }
+    },
+    "примерно": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "about"
+          }
+        }
+      }
+    },
+    "ближе к %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "closer to %@"
+          }
+        }
+      }
+    },
+    "Совет учтён": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tip applied"
+          }
+        }
+      }
+    },
+    "Частично": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partly"
+          }
+        }
+      }
+    },
+    "Пока нет": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not yet"
+          }
+        }
+      }
+    },
+    "Правьте прямо в тексте. Другой абзац — нажмите на него, свёрнутый раскроется.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit right in the text. To pick another paragraph, tap it and it opens."
+          }
+        }
+      }
+    },
+    "Абзац %lld без совета — правьте, как считаете нужным.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paragraph %lld has no tip — edit it as you see fit."
+          }
+        }
+      }
+    },
+    "выбран абзац %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "paragraph %lld selected"
+          }
+        }
+      }
+    },
+    "Проверяем…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking…"
+          }
+        }
+      }
+    },
+    "Проверить абзац": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the paragraph"
+          }
+        }
+      }
+    },
+    "Совет %lld · абзац %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tip %lld · paragraph %lld"
+          }
+        }
+      }
+    },
+    "Текст абзаца": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paragraph text"
+          }
+        }
+      }
+    },
+    "Абзац %lld · правите сейчас": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paragraph %lld · editing now"
+          }
+        }
+      }
+    },
+    "Абзац %lld · совет %lld · правите сейчас": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paragraph %lld · tip %lld · editing now"
+          }
+        }
+      }
+    },
+    "Балл не пересчитываем: это проверка совета, а не новая оценка.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The score isn't recalculated: this checks the tip, it's not a new score."
+          }
+        }
+      }
+    },
+    "Другой абзац": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another paragraph"
+          }
+        }
+      }
+    },
+    "было": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "before"
+          }
+        }
+      }
+    },
+    "стало": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "after"
+          }
+        }
+      }
+    },
+    "Было: %@ Стало: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Before: %@ After: %@"
+          }
+        }
+      }
+    },
+    "Эссе · %lld слов": {
+      "localizations": {
+        "ru": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Эссе · %lld слово"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Эссе · %lld слова"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Эссе · %lld слов"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Эссе · %lld слова"
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Essay · %lld word"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Essay · %lld words"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld слов": {
+      "localizations": {
+        "ru": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld слово"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld слова"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld слов"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld слова"
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld word"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld words"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Писали %lld минут — дольше 30": {
+      "localizations": {
+        "ru": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Писали %lld минуту — дольше 30"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Писали %lld минуты — дольше 30"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Писали %lld минут — дольше 30"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Писали %lld минуты — дольше 30"
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Wrote for %lld minute — over 30"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Wrote for %lld minutes — over 30"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Ещё %lld мест — найдите сами": {
+      "localizations": {
+        "ru": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Ещё %lld место — найдите сами"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Ещё %lld места — найдите сами"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Ещё %lld мест — найдите сами"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Ещё %lld места — найдите сами"
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld more spot — find it yourself"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld more spots — find them yourself"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld слов в абзаце": {
+      "localizations": {
+        "ru": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld слово в абзаце"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld слова в абзаце"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld слов в абзаце"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld слова в абзаце"
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld word in the paragraph"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld words in the paragraph"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "version": "1.0"

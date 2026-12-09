@@ -245,8 +245,9 @@ final class AppFlowTests: XCTestCase {
         signIn(app)
         app.buttons["Слова"].firstMatch.tap()
         XCTAssertTrue(app.scrollViews["shell.empty.words"].waitForExistence(timeout: 5))
+        // Вкладка «Экзамен» GRE — раздел эссе вместо заглушки (X8–X10, бриф 10.12.2026).
         app.buttons["Экзамен"].firstMatch.tap()
-        XCTAssertTrue(app.scrollViews["shell.empty.exam"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.scrollViews["essay.home"].waitForExistence(timeout: 5))
         app.buttons["Тренировка"].firstMatch.tap()
         XCTAssertTrue(app.buttons["home.configure"].waitForExistence(timeout: 5))
     }
@@ -1164,6 +1165,81 @@ final class AppFlowTests: XCTestCase {
             week.label.hasPrefix("This week,"), "VoiceOver следует английскому аккаунту при русском устройстве")
         XCTAssertTrue(week.label.contains("1 day") && week.label.contains("1 question"))
         try capture("week-account-en-device-ru")
+    }
+
+    /// Своё эссе, длиннее 50 слов: подмена оценщика сервера (APP_ENV=test) цитирует первый и последний абзацы.
+    private let essayText = [
+        "Closing a city center to cars is usually presented as a simple gain for everyone who lives there.",
+        "A single traffic lane moves a few hundred cars an hour, while the same strip given to people becomes a place where they stay and shop.",
+        "In the end the policy helps most residents, but only when it is built around the people the car still serves.",
+    ].joined(separator: "\n\n")
+
+    /// X8 → X9 → «Читаем эссе…» → X10 Б → правка абзаца → «было — стало» → «Мои эссе» → та же оценка снова.
+    func testEssayTopicWriteScoreRewriteAndReopen() throws {
+        let app = launch(reset: true)
+        signIn(app)
+        app.buttons["Экзамен"].firstMatch.tap()
+        let start = app.buttons["essay.new"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["essay.home.empty"].waitForExistence(timeout: 10), "у нового ученика эссе нет")
+        try capture("essay-home")
+        start.tap()
+        let topic = app.buttons["essay.topic.0"]
+        XCTAssertTrue(topic.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.switches["essay.timer"].value as? String, "1", "таймер по умолчанию включён")
+        XCTAssertTrue(app.descendants(matching: .any)["essay.pool"].exists, "ссылка на пул тем ETS")
+        try capture("essay-topics")
+        topic.tap()
+
+        let editor = app.textViews["essay.editor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["essay.timer.value"].exists, "таймер 30 минут идёт")
+        editor.tap()
+        editor.typeText(essayText)
+        let words = app.staticTexts["essay.words"]
+        expectValue(words, label: "65 слов")
+        try capture("essay-writing")
+        app.buttons["essay.submit"].tap()
+
+        let review = app.descendants(matching: .any)["essay.review"]
+        XCTAssertTrue(review.waitForExistence(timeout: 30), "оценка подмены приходит сразу")
+        XCTAssertTrue(app.descendants(matching: .any)["essay.band"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["essay.tip.0"].exists)
+        try capture("essay-review")
+        app.buttons["essay.rewrite"].tap()
+
+        let draft = app.descendants(matching: .any)["essay.draft"]
+        XCTAssertTrue(draft.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["essay.rewrite.tip"].exists, "абзац первого совета выбран")
+        draft.tap()
+        draft.typeText(" Pontevedra in Spain shows how.")
+        try capture("essay-rewrite")
+        app.buttons["essay.check"].tap()
+        let verdict = app.descendants(matching: .any)["essay.verdict"]
+        XCTAssertTrue(verdict.waitForExistence(timeout: 30))
+        XCTAssertTrue(verdict.label.contains("Совет учтён"), verdict.label)
+        try capture("essay-rewritten")
+        app.buttons["essay.rewritten.done"].tap()
+        XCTAssertTrue(review.waitForExistence(timeout: 5))
+        app.buttons["essay.done"].tap()
+
+        let item = app.buttons["essay.item.0"]
+        XCTAssertTrue(item.waitForExistence(timeout: 10))
+        XCTAssertFalse(item.label.contains("Не оценено"), item.label)
+        item.tap()
+        XCTAssertTrue(review.waitForExistence(timeout: 10), "оценённое эссе открывается оценкой")
+        let rewrite = app.buttons["essay.rewrites.0"]
+        reveal(rewrite, in: app)
+        rewrite.tap()
+        XCTAssertTrue(verdict.waitForExistence(timeout: 5))
+        app.buttons["essay.back"].tap()
+        app.buttons["essay.close"].tap()
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+    }
+
+    private func expectValue(_ element: XCUIElement, label: String) {
+        let match = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [match], timeout: 5), .completed, element.label)
     }
 
     func testShellTabHistory() throws {

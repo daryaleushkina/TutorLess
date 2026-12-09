@@ -137,7 +137,46 @@ enum EssayText {
                 j += 1
             }
         }
-        return changes
+        return readable(changes)
+    }
+
+    /// Переписанный абзац совпадает с прежним только служебными словами («the», «in»): такие островки в середине
+    /// правки делают её пёстрой. Одно-два общих слова между правками уходят в правку, а в каждом куске правки сначала
+    /// всё убранное, потом всё добавленное — как «было → стало» на макете X10 Б.
+    private static func readable(_ changes: [Change]) -> [Change] {
+        var parts = changes
+        var changed = true
+        while changed {
+            changed = false
+            var out: [Change] = []
+            var removed = ""
+            var added = ""
+            func close() {
+                if !removed.isEmpty { out.append(.removed(removed)) }
+                if !added.isEmpty { out.append(.added(added)) }
+                removed = ""
+                added = ""
+            }
+            for (index, part) in parts.enumerated() {
+                switch part {
+                case let .removed(text): removed += text
+                case let .added(text): added += text
+                case let .same(text):
+                    let inside = index > 0 && index + 1 < parts.count
+                    if inside, words(text) <= 2, !removed.isEmpty || !added.isEmpty {
+                        removed += text
+                        added += text
+                        changed = true
+                    } else {
+                        close()
+                        out.append(part)
+                    }
+                }
+            }
+            close()
+            parts = out
+        }
+        return parts
     }
 
     /// Слово с пробелом после него: склейка кусков возвращает текст как есть.

@@ -69,6 +69,8 @@ extension ScreenSnapshotTests {
             await model.refresh()
         }
         if screen == .offline { _ = await model.start() }
+        // Раздел эссе вкладки «Экзамен» снимается с уже пришедшим списком, а не с крутилкой загрузки.
+        if screen == .examEmpty { await model.essays.load() }
         let gate = StubServer.Gate()
         var busyTask: Task<Bool, Never>?
         if screen == .examBusy {
@@ -182,6 +184,7 @@ extension ScreenSnapshotTests {
                 config: server.config(), tokens: MemoryTokenStore("t"), cache: cache, network: NetworkMonitor(),
                 session: server.session)
             let model = try #require(app.shell)
+            if screen == .exam { await model.essays.load() }
             let initial: AppTab =
                 screen == .words ? .words : screen == .exam ? .exam : screen == .progress ? .progress : .training
             let view: AnyView =

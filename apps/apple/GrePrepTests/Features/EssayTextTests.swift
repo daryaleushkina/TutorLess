@@ -99,6 +99,12 @@ struct EssayTextTests {
         }
         #expect(old.joined() == before)
         #expect(new.joined() == after)
+        // Переписанный абзац, общий с прежним одним служебным словом: правка целиком, без пёстрых островков.
+        #expect(
+            EssayText.diff("The cities where cars work best pair the ban", "Pontevedra closed the center in 1999") == [
+                .removed("The cities where cars work best pair the ban"),
+                .added("Pontevedra closed the center in 1999"),
+            ])
         #expect(EssayText.diff("Same text.", "Same text.") == [.same("Same text.")])
         #expect(EssayText.diff("", "New text") == [.added("New text")])
         #expect(EssayText.diff("Old text", "") == [.removed("Old text")])

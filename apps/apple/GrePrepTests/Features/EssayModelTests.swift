@@ -327,6 +327,10 @@ struct EssayModelTests {
         #expect(session.phase == .review)
         #expect(session.evaluation == EssayFixture.evaluation())
         #expect(session.scoredParagraphs == EssayFixture.paragraphs)
+        #expect(session.paragraphs == EssayFixture.paragraphs, "переписывать можно абзацы оценённого текста")
+        session.startRewrite()
+        #expect(session.draft == EssayFixture.paragraphs[3])
+        session.backToReview()
         #expect(essays.quota?.remaining == 16)
         let order = server.requests.map { "\($0.method) \($0.path)" }
         let put = try #require(order.firstIndex(of: "PUT /api/essays/\(EssayFixture.id)/body"))

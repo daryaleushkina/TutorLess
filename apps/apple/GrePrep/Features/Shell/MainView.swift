@@ -49,6 +49,7 @@ struct MainView: View {
     var refreshesOnAppear = true
     @State private var navigation: ShellNavigation
     @State private var trainingEntry: TrainingEntry?
+    @State private var essayEntry: EssayEntry?
     private let initialExamPicker: Bool
     #if os(iOS)
         @Environment(\.horizontalSizeClass) private var sizeClass
@@ -81,13 +82,23 @@ struct MainView: View {
                 shell.fullScreenCover(item: $trainingEntry, onDismiss: refreshHome) { entry in
                     TrainingFlow(entry: entry, trainings: app.trainings) { trainingEntry = nil }
                 }
+                .fullScreenCover(item: $essayEntry, onDismiss: refreshEssays) { entry in
+                    EssayFlowView(session: entry.session) { essayEntry = nil }
+                }
             #else
                 ZStack {
-                    shell.accessibilityHidden(trainingEntry != nil).allowsHitTesting(trainingEntry == nil)
+                    let covered = trainingEntry != nil || essayEntry != nil
+                    shell.accessibilityHidden(covered).allowsHitTesting(!covered)
                     if let trainingEntry {
                         TrainingFlow(entry: trainingEntry, trainings: app.trainings) {
                             self.trainingEntry = nil
                             refreshHome()
+                        }.background(Color(.bg))
+                    }
+                    if let essayEntry {
+                        EssayFlowView(session: essayEntry.session) {
+                            self.essayEntry = nil
+                            refreshEssays()
                         }.background(Color(.bg))
                     }
                 }
@@ -180,8 +191,12 @@ struct MainView: View {
             Group {
                 if tab == .training {
                     TrainingHomeView(model: model, onTraining: { trainingEntry = $0 })
+                } else if tab == .exam, model.exam == .gre {
+                    EssayHomeView(
+                        model: model.essays, onTopics: { navigation.openEssayTopics() },
+                        onOpen: { essayEntry = EssayEntry(EssaySession(id: $0.id, essays: model.essays)) })
                 } else {
-                    SectionPlaceholderView(tab: tab, exam: model.exam ?? .gre)
+                    SectionPlaceholderView(tab: tab)
                 }
             }
             .navigationTitle(Text(tab.title))
@@ -206,7 +221,16 @@ struct MainView: View {
                     }
                 #endif
             }
-            .navigationDestination(for: ShellRoute.self) { _ in SettingsView(model: model) }
+            .navigationDestination(for: ShellRoute.self) { route in
+                switch route {
+                case .profile: SettingsView(model: model)
+                case .essayTopics:
+                    EssayTopicsView(essays: model.essays) { essay in
+                        essayEntry = EssayEntry(EssaySession(essay: essay, essays: model.essays))
+                        navigation.closeEssayTopics()
+                    }
+                }
+            }
             .background(Color(.bg).ignoresSafeArea())
         }.id(tab)
     }
@@ -218,19 +242,17 @@ struct MainView: View {
         navigation.openProfile(in: tab)
     }
     private func refreshHome() { if refreshesOnAppear { Task { await model.refresh() } } }
+    /// Эссе закрыли: оценка могла прийти уже после ухода — «Мои эссе» и остаток сверяются с сервером.
+    private func refreshEssays() { Task { await model.essays.load() } }
 }
 
 struct SectionPlaceholderView: View {
     let tab: AppTab
-    let exam: Exam
     @Environment(\.gpWideLayout) private var wide
     private var message: LocalizedStringKey {
         switch tab {
         case .words: "Здесь будут слова: учить, повторять и искать."
-        case .exam:
-            exam == .gre
-                ? "Здесь будут пробные экзамены GRE и эссе с оценкой."
-                : "Здесь будут пробные экзамены TOEFL с оценкой Writing и Speaking."
+        case .exam: "Здесь будут пробные экзамены TOEFL с оценкой Writing и Speaking."
         case .progress: "Здесь будет точность по разделам, история тренировок и примерный балл."
         case .training: "Здесь будут тренировки по четырём частям TOEFL."
         }

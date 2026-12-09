@@ -40,6 +40,8 @@ enum ShellFixture {
         server.on("GET /api/home", .json(200, json(stats)))
         server.on("GET /api/trainings/options", .json(200, json(options)))
         server.on("POST /api/client-errors", .status(204))
+        // Вкладка «Экзамен» GRE — раздел эссе: «Мои эссе» и остаток оценок.
+        server.on("GET /api/essays", .json(200, EssayFixture.listJSON()))
     }
 }
 

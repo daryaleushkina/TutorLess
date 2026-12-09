@@ -233,6 +233,8 @@ final class EssaySession {
 
     private func scored(_ evaluation: EssayEvaluation, quota: EssayQuota?) {
         guard !essays.retired else { return }
+        // Текст эссе — тот, что оценён: правка абзаца сверяется с сервером по нему, а не по тексту при старте.
+        essay?.body = evaluation.body
         essay?.evaluation = evaluation
         essay?.rewrites = []
         if let quota { essays.update(quota) }

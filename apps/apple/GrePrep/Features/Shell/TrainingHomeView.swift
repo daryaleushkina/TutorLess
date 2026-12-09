@@ -315,7 +315,7 @@ struct HomeLoadingView: View {
 }
 
 extension View {
-    fileprivate func surface() -> some View {
+    func surface() -> some View {
         background(Color(.surface), in: RoundedRectangle(cornerRadius: GPRadius.l))
             .overlay(RoundedRectangle(cornerRadius: GPRadius.l).stroke(Color(.line), lineWidth: GPSize.hairline))
     }

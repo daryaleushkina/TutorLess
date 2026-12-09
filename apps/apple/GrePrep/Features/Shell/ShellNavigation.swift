@@ -1,6 +1,10 @@
 import Foundation
 
-enum ShellRoute: Hashable { case profile }
+enum ShellRoute: Hashable {
+    case profile
+    /// X8 — выбор темы эссе во вкладке «Экзамен».
+    case essayTopics
+}
 enum SidebarDestination: Hashable {
     case tab(AppTab)
     case profile
@@ -46,6 +50,14 @@ struct ShellNavigation {
         // iOS 18 повторяет значение TabView при активации окна; это не выбор раздела человеком.
         guard tab != selection else { return }
         selectSidebar(.tab(tab))
+    }
+    /// Темы эссе открываются в стеке вкладки «Экзамен» — с её «Назад» и панелью вкладок, как на X8.
+    mutating func openEssayTopics() {
+        paths[.exam, default: []].append(.essayTopics)
+    }
+    /// Эссе начато: письмо — поверх вкладок, а под ним вкладка возвращается к «Моим эссе», где эссе появится.
+    mutating func closeEssayTopics() {
+        paths[.exam]?.removeAll { $0 == .essayTopics }
     }
     mutating func openProfile(in tab: AppTab) {
         if wide {
