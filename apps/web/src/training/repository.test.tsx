@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { givenAnswer, savedTraining, trainingOptions, trainingSession } from '../test/training';
 import { TrainingOfflineError, TrainingRepository } from './repository';
 import { storedTraining, type StoredTraining } from './model';
-import { TrainingStore, TrainingStorageBlockedError } from './store';
+import { TrainingOwnerChangedError, TrainingStore, TrainingStorageBlockedError } from './store';
 
 const opened: { name: string; store: TrainingStore }[] = [];
 const NOW = Date.parse('2026-10-06T09:00:00Z');
@@ -171,6 +171,26 @@ test('после выхода и входа того же аккаунта в д
   expect(await other.store.get(next, trainingSession().id)).toMatchObject({ position: 2, unsent: [0], finish: { timedOut: false } });
 });
 
+test('запись прежнего владельца, завершённая после смены владельца, не делает хранилище недоступным', async () => {
+  // Касание пришлось на миг, когда другая вкладка вышла и вошла тем же аккаунтом: запись шла от прежней ревизии и
+  // не прошла уже после того, как вкладка приняла новую. Раньше это помечало хранилище недоступным насовсем: экран
+  // «Хранилище недоступно», а get отдавал пустоту, хотя база исправна (так падал тест выше в CI 09.12.2026).
+  const m = make(); const { owner } = await seed(m);
+  const gate = deferred(); const update = m.store.update.bind(m.store);
+  vi.spyOn(m.store, 'update').mockImplementationOnce(async (...args) => { await gate.promise; return update(...args); });
+  const stale = m.repo.moveTo(trainingSession().id, 1);
+  const other = make(m.name); await other.repo.signedIn('a'); await other.repo.signOut(); await other.repo.signedIn('a');
+  const next = await other.store.signIn('a'); expect(next.revision).toBeGreaterThan(owner.revision);
+  await other.store.put(next, savedTraining(trainingSession().id, NOW));
+  await expect.poll(() => m.repo.reportOwner()?.revision).toBe(next.revision);
+  gate.resolve();
+  await expect(stale).rejects.toBeInstanceOf(TrainingOwnerChangedError);
+  expect(m.repo.storageStatus()).toBe('ready');
+  await m.repo.moveTo(trainingSession().id, 2);
+  expect((await m.repo.get(trainingSession().id))?.position).toBe(2);
+  expect(m.report).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('training write not saved') }));
+});
+
 test('ранний сигнал другой вкладки не вытесняет поздний: после выхода и входа тем же аккаунтом вкладка принимает вход', async () => {
   const m = make(); await seed(m);
   // Чтение по сигналу выхода видит «никого» и отвечает, когда сигналы входа и записи уже пришли, а их чтения —
@@ -193,10 +213,20 @@ test('ранний сигнал другой вкладки не вытесня�
   expect(m.repo.storageStatus()).toBe('ready');
 });
 
-test('непринятая запись из-за другой ревизии бросает ошибку и сообщает её', async () => {
+test('непринятая запись из-за другой ревизии бросает ошибку, но хранилище исправно', async () => {
+  // Запись не теряется молча: экран покажет, что действие не сохранилось. Это смена владельца, а не сбой базы:
+  // потерю неотправленного другой вкладке уже сообщил вход ('training account changed').
   const m = make(); await seed(m); const other = make(m.name);
   await other.repo.signedIn('b');
-  await expect(m.repo.moveTo(trainingSession().id, 1)).rejects.toThrow();
+  await expect(m.repo.moveTo(trainingSession().id, 1)).rejects.toBeInstanceOf(TrainingOwnerChangedError);
+  expect(m.repo.storageStatus()).not.toBe('unavailable');
+  expect(m.report).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('training write not saved') }));
+});
+
+test('запись без потерянного владельца, но с исчезнувшей записью — по-прежнему сбой хранилища с отчётом', async () => {
+  const m = make(); await seed(m);
+  await expect(m.repo.moveTo('00000000-0000-4000-8000-0000000000ff', 1)).rejects.toThrow('training write not saved');
+  expect(m.repo.storageStatus()).toBe('unavailable');
   expect(m.report).toHaveBeenCalled();
 });
 

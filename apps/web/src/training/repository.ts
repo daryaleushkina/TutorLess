@@ -442,10 +442,18 @@ export class TrainingRepository {
   }
 
   private async edit(id: string, change: (t: StoredTraining) => StoredTraining) {
+    const owner = this.owner;
     try {
-      const owner = this.owner;
-      if (!owner || !await this.store.update(owner, id, change)) throw new Error('training write not saved: owner or record changed');
-    } catch (error) { this.storageFailed(error); throw error; }
+      if (owner && await this.store.update(owner, id, change)) return;
+      // Владелец сменился, пока шла запись (другая вкладка вышла и вошла): база исправна, а сигнал смены перечитает
+      // владельца. Пометка «хранилище недоступно» пережила бы это перечитывание — экран ошибки и пустые чтения до
+      // перезагрузки.
+      if (owner && (owner !== this.owner || !await this.store.owns(owner))) throw new TrainingOwnerChangedError();
+      throw new Error('training write not saved: owner or record changed');
+    } catch (error) {
+      if (!(error instanceof TrainingOwnerChangedError)) this.storageFailed(error);
+      throw error;
+    }
   }
 
   // Форма помнит ревизию: старое действие после повторного входа не трогает новый черновик.
