@@ -26,7 +26,8 @@ export function useAutoplay(exam: Exam, audioKey: string | undefined, load: bool
     void (async () => {
       const data = await wordRepository.audio(exam, audioKey);
       if (!alive) return;
-      if (typeof data === 'string') { setStatus('failed'); return; }
+      // Отказ, который уже ничего не решает: человек нажал «послушать» и получил файл сам — диктант остаётся на слух.
+      if (typeof data === 'string') { if (!play || wordPlayer.isLatest(revision)) setStatus('failed'); return; }
       setStatus('ready');
       if (!play) return;
       // Браузер не дал играть без жеста — подсказка нажать; не смог сыграть файл вовсе — звука нет, как без файла;

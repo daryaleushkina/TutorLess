@@ -106,7 +106,12 @@ export function useWordSound(exam: Exam, audioKey: string | undefined) {
     setLoad('loading');
     const data = await wordRepository.audio(exam, key);
     if (current.current !== key) return 'cancelled';
-    if (typeof data === 'string') { setLoad(data); return 'failed'; }
+    // Нажали другой звук, пока этот грузился, — его отказ уже не относится к делу.
+    if (typeof data === 'string') {
+      if (!wordPlayer.isLatest(revision)) { setLoad('idle'); return 'cancelled'; }
+      setLoad(data);
+      return 'failed';
+    }
     const result = await wordPlayer.play(key, data, slow, revision);
     // Файл есть, а браузер не сыграл его (не тот формат, запрет) — это видно, а не тихо (AGENTS.md: не удалось действие
     // человека — показать). Отменённое (выбрали другой звук) — не ошибка.

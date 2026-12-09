@@ -301,19 +301,30 @@ export class WordRepository {
     let stop = false;
     const worker = async () => {
       for (let key = missing.shift(); key !== undefined && !stop; key = missing.shift()) {
-        if (await this.downloadOne(owner, record.session.exam, key) === 'stop') stop = true;
+        const result = await this.downloadOne(owner, record.session.exam, key);
+        if (result === 'stop' || result === 'unauthorized') stop = true;
       }
     };
     await Promise.all(Array.from({ length: AUDIO_PARALLEL }, worker));
   }
 
-  /** Файл с сервера и, если есть хранилище, — на устройство. 'stop' — нет сети: остальные качать бессмысленно. */
-  private async downloadOne(owner: TrainingOwner | null | undefined, exam: Exam, key: string): Promise<ArrayBuffer | 'stop' | undefined> {
+  /**
+   * Файл с сервера и, если есть хранилище, — на устройство. 'stop' — нет сети, 'unauthorized' — вход истёк: в обоих
+   * случаях остальные качать бессмысленно.
+   */
+  private async downloadOne(owner: TrainingOwner | null | undefined, exam: Exam, key: string): Promise<ArrayBuffer | 'stop' | 'unauthorized' | undefined> {
     let data: ArrayBuffer;
+    const generation = this.training.ownerGeneration();
     try { data = await this.api.audio(key, exam); }
     catch (error) {
-      // Нет сети — дальше качать бессмысленно; файла нет (переозвучили, слово сняли) — без него; прочее — в отчёт.
+      // Нет сети — дальше качать бессмысленно; вход истёк (401) — общему обработчику входа (мини-апп перевходит, сайт
+      // зовёт войти), и фоновая докачка встаёт до нового входа; файла нет (переозвучили, слово сняли) — без него;
+      // прочее — в отчёт.
       if (error instanceof ApiError && error.kind === 'network') return 'stop';
+      if (error instanceof ApiError && error.status === 401) {
+        if (generation === this.training.ownerGeneration()) this.training.apiFailed(error, 'words API');
+        return 'unauthorized';
+      }
       if (!(error instanceof ApiError && PERMANENT.has(error.status))) this.report(error);
       return undefined;
     }

@@ -735,6 +735,16 @@ describe('звук и голос', () => {
     m.training.pause();
     expect(bytes(await m.repo.audio('gre', AUDIO.laconic))).toBe(`ID3${AUDIO.laconic}`);
   });
+  test('звук: истёкший вход (401) — общему обработчику входа, фоновая докачка встаёт', async () => {
+    const m = make(); await seed(m, { sound: true }, voicedSession());
+    const failed = vi.spyOn(m.training, 'apiFailed');
+    m.api.audio.mockRejectedValue(fail(401, 'server', 'unauthorized'));
+    expect(await m.repo.audio('gre', AUDIO.laconic)).toBe('failed');
+    expect(failed).toHaveBeenCalledWith(expect.objectContaining({ status: 401 }), 'words API');
+    m.api.audio.mockClear();
+    await m.repo.fetchAudio(WORD_SESSION_ID);
+    expect(m.api.audio.mock.calls.length).toBeLessThanOrEqual(4);
+  });
   test('«сказать вслух»: «Дальше» проходит шаг, «Не могу говорить» — все оставшиеся; ответа на него нет; итог не меняется', async () => {
     const m = make(); await seed(m, { microphone: true }, voicedSession());
     const speak = voicedSession().steps.filter((s) => s.kind === 'speak').map((s) => s.position);
