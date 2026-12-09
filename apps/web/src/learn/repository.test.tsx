@@ -81,6 +81,14 @@ describe('начало и чтение', () => {
     await expect(m.repo.start('gre')).rejects.toBeInstanceOf(WordSessionOwnerChangedError);
     expect(m.report).not.toHaveBeenCalled(); expect(m.repo.storageStatus()).toBe('ready');
   });
+  test('запись занятия, пока вкладка перечитывает владельца после выхода в другой вкладке, — смена владельца без отчёта', async () => {
+    const m = make(); await seed(m); const other = make(m.name);
+    await other.training.signedIn('a'); await other.training.signOut();
+    await expect.poll(() => m.training.reportOwner()).toBeNull();
+    await expect(m.repo.next(WORD_SESSION_ID)).rejects.toBeInstanceOf(WordSessionOwnerChangedError);
+    expect(m.repo.storageStatus()).toBe('loading');
+    expect(m.report).not.toHaveBeenCalled();
+  });
   test('запись занятия от прежнего владельца, отклонённая после смены владельца, не выключает хранилище', async () => {
     // Другая вкладка вышла и вошла тем же аккаунтом, пока шла запись: база исправна, как и при старте выше.
     const m = make(); const { owner, stored } = await seed(m);
@@ -264,12 +272,13 @@ describe('ответы, «Уже знаю» и конец', () => {
     await n.repo.seeIntro(WORD_SESSION_ID, 0);
     expect((await n.repo.get(WORD_SESSION_ID))?.finish).toBeUndefined();
   });
-  test('запись без записи на устройстве — отказ и хранилище недоступно', async () => {
+  test('запись без записи на устройстве — отказ и хранилище недоступно; без входа — отказ без сбоя хранилища', async () => {
     const m = make(); await signedIn(m);
     await expect(m.repo.next(WORD_SESSION_ID)).rejects.toThrow('word session write not saved');
     expect(m.repo.storageStatus()).toBe('unavailable');
     const n = make();
-    await expect(n.repo.next(WORD_SESSION_ID)).rejects.toThrow('word session write not saved');
+    await expect(n.repo.next(WORD_SESSION_ID)).rejects.toBeInstanceOf(WordSessionOwnerChangedError);
+    expect(n.repo.storageStatus()).not.toBe('unavailable'); expect(n.report).not.toHaveBeenCalled();
   });
 });
 

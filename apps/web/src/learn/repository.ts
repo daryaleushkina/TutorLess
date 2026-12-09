@@ -284,9 +284,9 @@ export class WordRepository {
     const owner = this.training.reportOwner();
     try {
       if (owner && await this.store.update(owner, id, change)) return;
-      // Владелец сменился, пока шла запись (другая вкладка вышла и вошла), — как при старте, это не сбой хранилища:
-      // пометка «недоступно» пережила бы перечитывание владельца (training/repository.ts, edit).
-      if (owner && (owner !== this.training.reportOwner() || !await this.store.base.owns(owner))) throw new WordSessionOwnerChangedError();
+      // Владельца нет или он сменился, пока шла запись (другая вкладка вышла и вошла), — как при старте, это не сбой
+      // хранилища: пометка «недоступно» пережила бы перечитывание владельца (training/repository.ts, edit).
+      if (!owner || owner !== this.training.reportOwner() || !await this.store.base.owns(owner)) throw new WordSessionOwnerChangedError();
       throw new Error('word session write not saved: owner or record changed');
     } catch (error) {
       if (!(error instanceof WordSessionOwnerChangedError)) this.training.wordStorageFailed(error);

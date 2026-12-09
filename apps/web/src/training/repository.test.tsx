@@ -223,6 +223,15 @@ test('непринятая запись из-за другой ревизии б
   expect(m.report).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('training write not saved') }));
 });
 
+test('запись, пока вкладка перечитывает владельца после выхода в другой вкладке, — смена владельца, а не сбой', async () => {
+  const m = make(); await seed(m); const other = make(m.name);
+  await other.repo.signedIn('a'); await other.repo.signOut();
+  await expect.poll(() => m.repo.reportOwner()).toBeNull();
+  await expect(m.repo.moveTo(trainingSession().id, 1)).rejects.toBeInstanceOf(TrainingOwnerChangedError);
+  expect(m.repo.storageStatus()).toBe('loading');
+  expect(m.report).not.toHaveBeenCalled();
+});
+
 test('запись без потерянного владельца, но с исчезнувшей записью — по-прежнему сбой хранилища с отчётом', async () => {
   const m = make(); await seed(m);
   await expect(m.repo.moveTo('00000000-0000-4000-8000-0000000000ff', 1)).rejects.toThrow('training write not saved');

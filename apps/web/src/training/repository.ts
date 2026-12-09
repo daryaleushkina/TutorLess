@@ -445,10 +445,10 @@ export class TrainingRepository {
     const owner = this.owner;
     try {
       if (owner && await this.store.update(owner, id, change)) return;
-      // Владелец сменился, пока шла запись (другая вкладка вышла и вошла): база исправна, а сигнал смены перечитает
-      // владельца. Пометка «хранилище недоступно» пережила бы это перечитывание — экран ошибки и пустые чтения до
-      // перезагрузки.
-      if (owner && (owner !== this.owner || !await this.store.owns(owner))) throw new TrainingOwnerChangedError();
+      // Владельца нет или он сменился, пока шла запись (другая вкладка вышла и вошла): база исправна, а сигнал смены
+      // перечитает владельца. Пометка «хранилище недоступно» пережила бы это перечитывание — экран ошибки и пустые
+      // чтения до перезагрузки. Сбой хранилища — только запись, не легшая у текущего владельца.
+      if (!owner || owner !== this.owner || !await this.store.owns(owner)) throw new TrainingOwnerChangedError();
       throw new Error('training write not saved: owner or record changed');
     } catch (error) {
       if (!(error instanceof TrainingOwnerChangedError)) this.storageFailed(error);
