@@ -39,9 +39,12 @@ export function WordCardView({ word, level, headingRef, badge, sound }: { word: 
     {word.senses.map((sense, index) => <section className={words.wordsSense} key={index} aria-label={`${t.learn.meaning} ${index + 1}`}>
       {sense.partOfSpeech && sense.partOfSpeech !== word.partOfSpeech && <p className={words.wordsSensePart} lang="en">{sense.partOfSpeech}</p>}
       <p className={styles.cardTranslation} lang="ru">{sense.translation}</p>
-      <p className={words.wordsDefinition} lang="en">{sense.definition}{sound !== undefined && <Listen exam={sound} audioKey={sense.definitionAudioKey} label={t.learn.listenDefinition} />}</p>
+      {/* Текст и тихая кнопка — в строку «текст | кнопка» (как .wl-prompt-en макета): кнопка не переносится одна. */}
+      <p className={sound !== undefined && sense.definitionAudioKey ? `${words.wordsDefinition} ${styles.withListen}` : words.wordsDefinition} lang="en">
+        <span>{sense.definition}</span>{sound !== undefined && <Listen exam={sound} audioKey={sense.definitionAudioKey} label={t.learn.listenDefinition} quiet />}</p>
       {(sense.example || sense.exampleTranslation) && <blockquote className={words.wordsExample}>
-        {sense.example && <p lang="en">{sense.example}{sound !== undefined && <Listen exam={sound} audioKey={sense.exampleAudioKey} label={t.learn.listenExample} />}</p>}
+        {sense.example && <p lang="en" className={sound !== undefined && sense.exampleAudioKey ? styles.withListen : undefined}>
+          <span>{sense.example}</span>{sound !== undefined && <Listen exam={sound} audioKey={sense.exampleAudioKey} label={t.learn.listenExample} quiet />}</p>}
         {sense.exampleTranslation && <p lang="ru">{sense.exampleTranslation}</p>}
       </blockquote>}
     </section>)}

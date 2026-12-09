@@ -1,6 +1,6 @@
 import { getWordsToday, type Exam } from '@greprep/api-client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useSession } from '../session/session';
 import { useTrainingStorage } from '../training/hooks';
 import { wordPlayer, type PlayResult } from './audio';
@@ -61,28 +61,38 @@ export function useStoredWordSession(id: string, enabled = true) {
   return { ...query, data: storage === 'ready' ? query.data : null, offline, failed: query.isError && !offline };
 }
 
-type Load = 'idle' | 'loading' | 'unavailable';
+type Load = 'idle' | 'loading' | 'offline' | 'failed';
 
 /**
  * Звук одного файла: загрузка с устройства или сервера, игра через общий плеер, «играет ли сейчас». Живёт здесь, а не
  * в Listen.tsx: им пользуются и занятие, и карточка словаря, а модуль грузится с первым экраном — общая зависимость двух
  * ленивых пакетов иначе стала бы отдельным файлом и без сети отравила бы повтор import() (sections.build.test.ts).
+ * Отказ не залипает: новое нажатие пробует снова, а вернувшаяся сеть снимает «без сети». Ответ по прежнему файлу
+ * (ушли к другому слову) ничего не меняет.
  */
 export function useWordSound(exam: Exam, audioKey: string | undefined) {
   const [load, setLoad] = useState<Load>('idle');
+  const current = useRef(audioKey);
+  current.current = audioKey;
   const playing = useSyncExternalStore(
     useCallback((notify: () => void) => wordPlayer.subscribe(() => notify()), []),
     () => audioKey !== undefined && wordPlayer.current() === audioKey,
   );
-  // Другой файл — другая попытка: прежний отказ к нему не относится.
   useEffect(() => { setLoad('idle'); }, [audioKey]);
+  useEffect(() => {
+    const online = () => setLoad((was) => was === 'offline' ? 'idle' : was);
+    window.addEventListener('online', online);
+    return () => window.removeEventListener('online', online);
+  }, []);
   const play = async (slow = false): Promise<PlayResult> => {
-    if (!audioKey) return 'failed';
+    const key = audioKey;
+    if (!key) return 'failed';
     setLoad('loading');
-    const data = await wordRepository.audio(exam, audioKey);
-    if (!data) { setLoad('unavailable'); return 'failed'; }
+    const data = await wordRepository.audio(exam, key);
+    if (current.current !== key) return 'failed';
+    if (typeof data === 'string') { setLoad(data); return 'failed'; }
     setLoad('idle');
-    return wordPlayer.play(audioKey, data, slow);
+    return wordPlayer.play(key, data, slow);
   };
-  return { available: audioKey !== undefined && load !== 'unavailable', loading: load === 'loading', playing, play };
+  return { loading: load === 'loading', failure: load === 'offline' || load === 'failed' ? load : undefined, playing, play };
 }

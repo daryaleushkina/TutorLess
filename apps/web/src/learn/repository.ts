@@ -294,8 +294,10 @@ export class WordRepository {
     const record = await this.get(id);
     if (!owner || !record?.sound) return;
     let missing: string[];
+    // Озвучка на устройстве — запас, а не данные занятия: её сбой (место, закрытое хранилище) — в отчёт, а не «хранилище
+    // недоступно» для тренировок и слов.
     try { missing = await this.audioStore.missing(owner, audioKeys(record.session.words)); }
-    catch (error) { this.training.wordStorageFailed(error); return; }
+    catch (error) { this.report(error); return; }
     let stop = false;
     const worker = async () => {
       for (let key = missing.shift(); key !== undefined && !stop; key = missing.shift()) {
@@ -305,7 +307,8 @@ export class WordRepository {
     await Promise.all(Array.from({ length: AUDIO_PARALLEL }, worker));
   }
 
-  private async downloadOne(owner: TrainingOwner, exam: Exam, key: string): Promise<ArrayBuffer | 'stop' | undefined> {
+  /** Файл с сервера и, если есть хранилище, — на устройство. 'stop' — нет сети: остальные качать бессмысленно. */
+  private async downloadOne(owner: TrainingOwner | null | undefined, exam: Exam, key: string): Promise<ArrayBuffer | 'stop' | undefined> {
     let data: ArrayBuffer;
     try { data = await this.api.audio(key, exam); }
     catch (error) {
@@ -314,21 +317,27 @@ export class WordRepository {
       if (!(error instanceof ApiError && PERMANENT.has(error.status))) this.report(error);
       return undefined;
     }
-    try { await this.audioStore.put(owner, key, data); }
-    catch (error) { this.training.wordStorageFailed(error); return 'stop'; }
+    // Не легло на устройство — файл всё равно отдаётся: сейчас он сыграет, а без сети просто не будет запаса.
+    if (owner && this.storageStatus() !== 'unavailable') {
+      try { await this.audioStore.put(owner, key, data); } catch (error) { this.report(error); }
+    }
     return data;
   }
 
-  /** Файл озвучки для плеера: с устройства, а нет здесь — с сервера (и на устройство). undefined — не достать. */
-  async audio(exam: Exam, key: string): Promise<ArrayBuffer | undefined> {
+  /**
+   * Файл озвучки для плеера: с устройства, а нет здесь — с сервера (и на устройство). Без хранилища (закрыто, нет
+   * владельца) — прямо с сервера: карточке словаря запас на устройстве не нужен. Отказ — почему: без сети или иначе.
+   */
+  async audio(exam: Exam, key: string): Promise<ArrayBuffer | 'offline' | 'failed'> {
     const owner = this.training.reportOwner();
-    if (!owner || this.storageStatus() === 'unavailable') return undefined;
-    try {
-      const stored = await this.audioStore.get(owner, key);
-      if (stored) return stored;
-    } catch (error) { this.training.wordStorageFailed(error); }
+    if (owner && this.storageStatus() !== 'unavailable') {
+      try {
+        const stored = await this.audioStore.get(owner, key);
+        if (stored) return stored;
+      } catch (error) { this.report(error); }
+    }
     const fetched = await this.downloadOne(owner, exam, key);
-    return fetched instanceof ArrayBuffer ? fetched : undefined;
+    return fetched instanceof ArrayBuffer ? fetched : fetched === 'stop' ? 'offline' : 'failed';
   }
 
   /**

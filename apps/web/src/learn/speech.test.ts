@@ -52,27 +52,37 @@ describe('listen', () => {
     const a = listen(new AbortController().signal, () => silent);
     silent.onstart?.(); silent.onerror?.({ error: 'no-speech' }); silent.onend?.();
     expect(await a).toEqual({ kind: 'silence' });
-    for (const error of ['not-allowed', 'service-not-allowed', 'audio-capture', 'network']) {
+    for (const error of ['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported']) {
       const r = fake();
       const b = listen(new AbortController().signal, () => r);
       r.onerror?.({ error }); r.onend?.();
       expect(await b).toEqual({ kind: 'unavailable' });
     }
+    const offline = fake();
+    const c = listen(new AbortController().signal, () => offline);
+    offline.onerror?.({ error: 'network' }); offline.onend?.();
+    expect(await c).toEqual({ kind: 'offline' });
     expect(await listen(new AbortController().signal, () => undefined)).toEqual({ kind: 'unavailable' });
     const throwing = fake(); throwing.start = () => { throw new Error('already started'); };
     expect(await listen(new AbortController().signal, () => throwing)).toEqual({ kind: 'unavailable' });
   });
-  it('запись не началась — распознавания нет; затянулась — итог по услышанному', async () => {
+  it('запись не началась в срок — «нажать ещё раз», а не отказ; срок записи — от её начала', async () => {
     vi.useFakeTimers();
     const stuck = fake();
     const a = listen(new AbortController().signal, () => stuck);
     await vi.advanceTimersByTimeAsync(SPEECH_START_MS);
-    expect(await a).toEqual({ kind: 'unavailable' });
+    expect(await a).toEqual({ kind: 'notStarted' });
     expect(stuck.aborted).toBe(true);
+    // Человек думал над запросом доступа почти весь срок — запись всё равно получает полный срок.
     const long = fake();
     const b = listen(new AbortController().signal, () => long);
+    await vi.advanceTimersByTimeAsync(SPEECH_START_MS - 1);
     long.onstart?.(); long.onresult?.(result('laconic'));
-    await vi.advanceTimersByTimeAsync(SPEECH_LISTEN_MS);
+    await vi.advanceTimersByTimeAsync(SPEECH_LISTEN_MS - 1);
+    let settled = false; void b.then(() => { settled = true; });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
     expect(await b).toEqual({ kind: 'heard', alternatives: ['laconic'] });
   });
   it('уход с шага прерывает запись', async () => {

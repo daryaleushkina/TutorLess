@@ -4,8 +4,11 @@
 // мини-аппе шаг не предлагается вовсе.
 import { normalizeAnswer } from './answer';
 
-/** Сколько ждать начала записи: сломанное распознавание (без разрешения, без сервиса) иначе молчит бесконечно. */
-export const SPEECH_START_MS = 4000;
+/**
+ * Сколько ждать начала записи. Первое нажатие спрашивает доступ к микрофону (Safari — ещё и к распознаванию), и
+ * запись начинается только после ответа человека: срок щедрый, а истёкший срок — повод нажать ещё раз, а не отказ.
+ */
+export const SPEECH_START_MS = 15000;
 /** Предел одной попытки: человек мог отвлечься, а микрофон не должен слушать дольше. */
 export const SPEECH_LISTEN_MS = 10000;
 
@@ -50,12 +53,16 @@ export type SpeechOutcome =
   | { kind: 'heard'; alternatives: string[] }
   /** Сказали тишину или ничего не разобрали. */
   | { kind: 'silence' }
-  /** Распознавания нет: не дали микрофон, нет сервиса или языка, оно не запустилось. Шаги «сказать» пропускаются. */
+  /** Распознавания нет: не дали микрофон, нет сервиса, микрофона или языка. Шаги «сказать» пропускаются. */
   | { kind: 'unavailable' }
+  /** Запись не началась в срок (не ответили на запрос доступа): можно нажать ещё раз. */
+  | { kind: 'notStarted' }
+  /** Распознаванию нужна сеть (Chrome), а её нет: можно нажать ещё раз, когда появится. */
+  | { kind: 'offline' }
   /** Попытку прервали (ушли с шага). */
   | { kind: 'aborted' };
 
-const UNAVAILABLE = new Set(['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported', 'network', 'bad-grammar']);
+const UNAVAILABLE = new Set(['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported', 'bad-grammar']);
 
 /**
  * Одна попытка: американский английский, до пяти вариантов. signal прерывает её (уход с шага); сторож времени — если
@@ -88,7 +95,6 @@ export function listen(signal: AbortSignal, make: () => Recognition | undefined 
     recognition.maxAlternatives = 5;
     recognition.continuous = false;
     let started = false;
-    recognition.onstart = () => { started = true; };
     recognition.onresult = (event) => {
       alternatives = [];
       for (let i = 0; i < event.results.length; i++) {
@@ -98,12 +104,16 @@ export function listen(signal: AbortSignal, make: () => Recognition | undefined 
     };
     recognition.onerror = (event) => {
       failure = event.error === 'no-speech' ? { kind: 'silence' } : event.error === 'aborted' ? { kind: 'aborted' }
-        : UNAVAILABLE.has(event.error) ? { kind: 'unavailable' } : { kind: 'silence' };
+        : event.error === 'network' ? { kind: 'offline' } : UNAVAILABLE.has(event.error) ? { kind: 'unavailable' } : { kind: 'silence' };
     };
     recognition.onend = () => finish(failure ?? (alternatives.length ? { kind: 'heard', alternatives } : { kind: 'silence' }));
     if (signal.aborted) { finish({ kind: 'aborted' }); return; }
     try { recognition.start(); } catch { finish({ kind: 'unavailable' }); return; }
-    timers.push(setTimeout(() => { if (!started) stop({ kind: 'unavailable' }); }, SPEECH_START_MS));
-    timers.push(setTimeout(() => stop(alternatives.length ? { kind: 'heard', alternatives } : { kind: 'silence' }), SPEECH_LISTEN_MS));
+    timers.push(setTimeout(() => { if (!started) stop({ kind: 'notStarted' }); }, SPEECH_START_MS));
+    // Срок записи — от её начала: время на запрос доступа в него не входит.
+    recognition.onstart = () => {
+      started = true;
+      timers.push(setTimeout(() => stop(alternatives.length ? { kind: 'heard', alternatives } : { kind: 'silence' }), SPEECH_LISTEN_MS));
+    };
   });
 }

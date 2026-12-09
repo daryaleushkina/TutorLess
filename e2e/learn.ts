@@ -376,8 +376,8 @@ export async function learnVoiceFlow(page: Page, me: Me) {
   if (site) await fakeRecognition(page);
   await page.evaluate(() => localStorage.setItem('greprep.learn.howSeen', '1'));
   await openStart(page);
-  await expect(page.getByRole('switch', { name: 'Без звука' })).toHaveAttribute('aria-checked', 'false');
-  await expect(page.getByRole('switch', { name: 'Без микрофона' })).toHaveCount(site ? 1 : 0);
+  await expect(page.getByRole('switch', { name: 'Звук' })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('switch', { name: 'Микрофон' })).toHaveCount(site ? 1 : 0);
   const audio: string[] = [];
   page.on('response', (r) => { if (new URL(r.url()).pathname.startsWith('/api/words/audio/') && r.ok()) audio.push(new URL(r.url()).pathname); });
   const session = await startLearn(page, false);
@@ -395,10 +395,10 @@ export async function learnVoiceFlow(page: Page, me: Me) {
       await next(page);
     } else if (step.kind === 'speak') {
       await hear(page, lemma === 'flimble' ? `${lemma}s` : lemma);
-      await page.getByRole('button', { name: 'Нажмите и\u00a0скажите' }).click();
+      await page.getByRole('button', { name: 'Сказать слово' }).click();
       if (lemma === 'flimble') {
         // Услышано другое — «это не ошибка»; «Пропустить» идёт дальше без оценки.
-        await expect(page.getByText(`“${lemma}s”`)).toBeVisible();
+        await expect(page.getByText(`«${lemma}s»`)).toBeVisible();
         await skipSpeak(page);
       } else {
         await expect(page.getByText('Узнали:')).toBeVisible();
@@ -407,7 +407,7 @@ export async function learnVoiceFlow(page: Page, me: Me) {
     } else {
       if (step.kind === 'dictation') {
         await expect(page.getByText('Напишите, что услышали')).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Послушать слово ещё раз' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Послушать слово', exact: true })).toBeVisible();
       }
       await answerStep(page, session, 'right');
       await expect(page.getByRole('status').filter({ hasText: 'Верно' })).toBeVisible();
@@ -445,9 +445,18 @@ export async function learnVoiceScreens(page: Page, inspect: (name: string) => P
   await routeSession(page, voiceShot(site));
   await page.route('**/api/words/audio/**', (route) => route.fulfill({ status: 200, contentType: 'audio/mpeg', body: SILENCE }));
   await openStart(page);
+  if (site) {
+    // Старт W9, где браузер распознаёт речь: оба переключателя; один выключен — видно оба состояния.
+    await page.getByRole('switch', { name: 'Микрофон' }).click();
+    await expect(page.getByRole('switch', { name: 'Микрофон' })).toHaveAttribute('aria-checked', 'false');
+    // Курсор после нажатия остался бы над строкой — подсветка наведения попала бы в снимок.
+    await page.mouse.move(0, 0);
+    await inspect('learn-start-voice');
+    await page.getByRole('switch', { name: 'Микрофон' }).click();
+  }
   await page.getByRole('button', { name: 'Начать', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'flimble' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Послушать медленно' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '0,5× — послушать медленно' })).toBeVisible();
   await expect(page.locator('[data-playing]')).toHaveCount(0);
   await inspect('learn-intro-sound');
   await page.getByRole('button', { name: 'Дальше', exact: true }).click();
@@ -461,11 +470,11 @@ export async function learnVoiceScreens(page: Page, inspect: (name: string) => P
   await expect(page.getByText('Скажите вслух')).toBeVisible();
   await inspect('learn-speak');
   await hear(page, 'flimbles');
-  await page.getByRole('button', { name: 'Нажмите и\u00a0скажите' }).click();
-  await expect(page.getByText('“flimbles”')).toBeVisible();
+  await page.getByRole('button', { name: 'Сказать слово' }).click();
+  await expect(page.getByText('«flimbles»')).toBeVisible();
   await inspect('learn-speak-heard');
   await hear(page, 'flimble');
-  await page.getByRole('button', { name: 'Ещё раз' }).click();
+  await page.getByRole('button', { name: 'Сказать ещё раз' }).click();
   await expect(page.getByText('Узнали:')).toBeVisible();
   await inspect('learn-speak-recognized');
 }

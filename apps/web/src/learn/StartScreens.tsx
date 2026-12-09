@@ -47,14 +47,18 @@ function StartFrame({ back, backLabel, footer, children }: { back: '/words' | '/
   </FocusLayout>;
 }
 
-/** Переключатель старта W9: подпись, пояснение и капсула-переключатель (role="switch"). */
+/**
+ * Переключатель старта W9 — вся строка (как в настройках iOS): нажимается и подпись, зона нажатия во всю строку.
+ * Подписи — «Звук» и «Микрофон», включены по умолчанию (решение Даши 09.12.2026: без двойного отрицания макета «Без
+ * звука»); в браузере хранится то же «выключено» (prefs.ts).
+ */
 function PrefSwitch({ pref, label, note }: { pref: LearnPref; label: string; note: string }) {
-  const [on, set] = usePref(pref);
+  const [off, set] = usePref(pref);
   const id = `learn-${pref}`;
-  return <div className={styles.switchRow}>
+  return <button type="button" role="switch" aria-checked={!off} aria-labelledby={id} aria-describedby={`${id}-note`} className={styles.switchRow} onClick={() => set(!off)}>
     <span className={styles.switchText}><span id={id}>{label}</span><small id={`${id}-note`}>{note}</small></span>
-    <button type="button" role="switch" aria-checked={on} aria-labelledby={id} aria-describedby={`${id}-note`} className={styles.switch} onClick={() => set(!on)} />
-  </div>;
+    <span className={styles.switch} aria-hidden="true" />
+  </button>;
 }
 
 /**
@@ -81,7 +85,7 @@ export function LearnStartScreen() {
   </>}>
     <div className={styles.prompt}>
       <h1 className={styles.title}>{t.learn.title}</h1>
-      <p className={styles.lead}>{t.learn.lead}</p>
+      <p className={styles.lead}>{t.learn.lead(speechSupported(shell))}</p>
     </div>
     <section className={styles.count} aria-live="polite" aria-busy={today.isPending}>
       {today.isSuccess ? <>
@@ -90,16 +94,21 @@ export function LearnStartScreen() {
       </> : <p className={styles.note}>{today.isError ? t.learn.todayFailed : t.learn.todayLoading}</p>}
     </section>
     <div className={styles.switches}>
-      <PrefSwitch pref="noSound" label={t.learn.noSound} note={t.learn.noSoundNote} />
-      {speechSupported(shell) && <PrefSwitch pref="noMicrophone" label={t.learn.noMicrophone} note={t.learn.noMicrophoneNote} />}
+      <PrefSwitch pref="noSound" label={t.learn.soundSwitch} note={t.learn.soundSwitchNote} />
+      {speechSupported(shell) && <PrefSwitch pref="noMicrophone" label={t.learn.micSwitch} note={t.learn.micSwitchNote} />}
     </div>
     <Link to="/learn/how" className={styles.row}><span>{t.learn.how}</span><ChevronRightIcon /></Link>
   </StartFrame>;
 }
 
-/** W21 — «Как проходит занятие»: сам перед первым занятием, дальше по ссылке со старта. Шесть шагов, как в макете. */
+/**
+ * W21 — «Как проходит занятие»: сам перед первым занятием, дальше по ссылке со старта. Шесть шагов, как в макете; где
+ * распознавания речи нет (мини-апп), — пять, без «Сказать»: обещать шаг, которого не будет, нельзя.
+ */
 export function LearnHowScreen() {
   const { t } = useI18n();
+  const { shell } = useShell();
+  const speak = speechSupported(shell);
   const exam = useActiveExam();
   const { today, total, active } = useComposition();
   const start = useStartWordSession(exam);
@@ -114,14 +123,14 @@ export function LearnHowScreen() {
   </>}>
     <div className={styles.prompt}>
       <h1 className={styles.title}>{t.learn.howTitle}</h1>
-      <p className={styles.lead}>{t.learn.howLead}</p>
+      <p className={styles.lead}>{t.learn.howLead(speak)}</p>
     </div>
     <ol className={styles.steps}>
-      {t.learn.steps.map((step, index) => {
+      {t.learn.steps.slice(0, speak ? undefined : -1).map((step, index) => {
         const Icon = icons[index]!;
         return <li key={step.title} className={styles.step}><span className={styles.stepIcon}><Icon /></span><div><b>{step.title}</b><span>{step.text}</span></div></li>;
       })}
     </ol>
-    <p className={styles.note}>{t.learn.howNote}</p>
+    <p className={styles.note}>{t.learn.howNote(speak)}</p>
   </StartFrame>;
 }

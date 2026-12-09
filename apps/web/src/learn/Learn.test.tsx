@@ -89,8 +89,8 @@ describe('W9 и W21 — старт и карта занятия', () => {
     // Число «на сегодня» из W1 (12) связано с составом: в занятие идут 5 из них и 5 новых.
     await expect.element(screen.getByText('5 из\u00a012 на\u00a0сегодня и\u00a05\u00a0новых')).toBeVisible();
     // Переключатели W9 (часть 2): по умолчанию звук и микрофон включены; в Chromium сайта распознавание речи есть.
-    await expect.element(screen.getByRole('switch', { name: 'Без звука' })).toHaveAttribute('aria-checked', 'false');
-    await expect.element(screen.getByRole('switch', { name: 'Без микрофона' })).toHaveAttribute('aria-checked', 'false');
+    await expect.element(screen.getByRole('switch', { name: 'Звук' })).toHaveAttribute('aria-checked', 'true');
+    await expect.element(screen.getByRole('switch', { name: 'Микрофон' })).toHaveAttribute('aria-checked', 'true');
     await screen.getByRole('button', { name: 'Начать', exact: true }).click();
     await expect.element(screen.getByRole('heading', { level: 1, name: 'Как проходит занятие' })).toBeVisible();
     await expect.element(screen.getByText('Сказать', { exact: true })).toBeVisible();

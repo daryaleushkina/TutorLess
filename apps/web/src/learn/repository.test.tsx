@@ -676,7 +676,7 @@ describe('хранилище', () => {
 
 // Часть 2 (решения Даши 09.12.2026): флаги старта, озвучка на устройстве, шаги «сказать вслух».
 describe('звук и голос', () => {
-  const bytes = (buffer: ArrayBuffer | undefined) => buffer && new TextDecoder().decode(buffer);
+  const bytes = (buffer: ArrayBuffer | string | undefined) => buffer instanceof ArrayBuffer ? new TextDecoder().decode(buffer) : buffer;
   test('старт со звуком и микрофоном: флаги — серверу и в запись, звук занятия скачивается сам', async () => {
     const m = make(); await signedIn(m);
     m.api.start.mockImplementationOnce(async () => voicedSession());
@@ -707,7 +707,7 @@ describe('звук и голос', () => {
     n.api.audio.mockImplementation(async (key: string) => { if (key === AUDIO.laconic) throw fail(404); if (key === AUDIO.ephemeral) throw fail(500); return new TextEncoder().encode(key).buffer as ArrayBuffer; });
     await n.repo.fetchAudio(WORD_SESSION_ID);
     expect(n.report).toHaveBeenCalledTimes(1);
-    expect(await n.repo.audio('gre', AUDIO.laconicDefinition)).toBeDefined();
+    expect(bytes(await n.repo.audio('gre', AUDIO.laconicDefinition))).toBe(AUDIO.laconicDefinition);
   });
   test('файл для плеера: с устройства, иначе с сервера; не достать — undefined', async () => {
     const m = make(); await seed(m, { sound: true }, voicedSession());
@@ -716,7 +716,24 @@ describe('звук и голос', () => {
     expect(bytes(await m.repo.audio('gre', AUDIO.ephemeral))).toBe(`ID3${AUDIO.ephemeral}`);
     expect(m.api.audio).toHaveBeenCalledTimes(1);
     m.api.audio.mockRejectedValueOnce(fail(0, 'network'));
-    expect(await m.repo.audio('gre', AUDIO.laconic)).toBeUndefined();
+    expect(await m.repo.audio('gre', AUDIO.laconic)).toBe('offline');
+    m.api.audio.mockRejectedValueOnce(fail(404));
+    expect(await m.repo.audio('gre', AUDIO.laconic)).toBe('failed');
+  });
+  test('звук на устройстве — запас: сбой записи не трогает хранилище тренировок, файл всё равно играет; без владельца — с сервера', async () => {
+    const m = make(); const { owner } = await seed(m, { sound: true }, voicedSession());
+    const put = vi.spyOn(m.repo.audioStore, 'put').mockRejectedValue(new DOMException('full', 'QuotaExceededError'));
+    expect(bytes(await m.repo.audio('gre', AUDIO.ephemeral))).toBe(`ID3${AUDIO.ephemeral}`);
+    expect(put).toHaveBeenCalledOnce();
+    expect(m.repo.storageStatus()).toBe('ready');
+    expect(m.report).toHaveBeenCalledWith(expect.objectContaining({ name: 'QuotaExceededError' }));
+    put.mockRestore();
+    vi.spyOn(m.repo.audioStore, 'missing').mockRejectedValueOnce(new Error('fixture read failed'));
+    await m.repo.fetchAudio(WORD_SESSION_ID);
+    expect(m.repo.storageStatus()).toBe('ready');
+    expect(await m.repo.audioStore.missing(owner, [AUDIO.ephemeral])).toEqual([AUDIO.ephemeral]);
+    m.training.pause();
+    expect(bytes(await m.repo.audio('gre', AUDIO.laconic))).toBe(`ID3${AUDIO.laconic}`);
   });
   test('«сказать вслух»: «Дальше» проходит шаг, «Не могу говорить» — все оставшиеся; ответа на него нет; итог не меняется', async () => {
     const m = make(); await seed(m, { microphone: true }, voicedSession());

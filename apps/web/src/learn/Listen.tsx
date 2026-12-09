@@ -1,48 +1,65 @@
 // Кнопки «послушать» (W10, W14 холста; решения Даши 09.12.2026): слово — с медленным вариантом «0,5×», определение и
-// пример — одной кнопкой. Сам звук звучит только на знакомстве и в диктанте (useAutoplay); остальное — по кнопке.
+// пример — тихой кнопкой. Сам звук звучит только на знакомстве и в диктанте (useAutoplay); остальное — по кнопке.
 import type { Exam } from '@greprep/api-client';
 import { useEffect, useState } from 'react';
-import { useI18n } from '../i18n/i18n';
 import { SpeakerIcon } from '../components/icons';
+import { useI18n } from '../i18n/i18n';
 import { wordPlayer } from './audio';
 import { useWordSound } from './hooks';
 import { wordRepository } from './repository';
 import styles from './Learn.module.css';
 
+export type AutoplayStatus = 'off' | 'loading' | 'ready' | 'blocked' | 'missing';
+
 /**
- * Звук сам на знакомстве и в диктанте: шаг открылся — слово звучит; ушли с шага — замолкает. Отказ браузера (без жеста)
- * — тихо: кнопка «послушать» рядом. Итог — достали ли файл: диктант без звука пишется по значению.
+ * Файл звука для шага: load — достать (диктант решает по нему, писать на слух или по значению), play — ещё и сыграть
+ * сам, когда шаг открылся (знакомство, диктант до ответа). Ушли с шага — замолкает. Браузер не дал играть без жеста —
+ * 'blocked': рядом подсказка нажать. Не достать — 'missing'.
  */
-export function useAutoplay(exam: Exam, audioKey: string | undefined, enabled: boolean): 'off' | 'loading' | 'ready' | 'missing' {
-  const [status, setStatus] = useState<'loading' | 'ready' | 'missing'>('loading');
+export function useAutoplay(exam: Exam, audioKey: string | undefined, load: boolean, play = load): AutoplayStatus {
+  const [status, setStatus] = useState<'loading' | 'ready' | 'blocked' | 'failed'>('loading');
   useEffect(() => {
-    if (!enabled || !audioKey) return;
+    if (!load || !audioKey) return;
     let alive = true;
     setStatus('loading');
     void (async () => {
       const data = await wordRepository.audio(exam, audioKey);
       if (!alive) return;
-      setStatus(data ? 'ready' : 'missing');
-      if (data) await wordPlayer.play(audioKey, data);
+      if (typeof data === 'string') { setStatus('failed'); return; }
+      setStatus('ready');
+      if (play && await wordPlayer.play(audioKey, data) === 'blocked' && alive) setStatus('blocked');
     })();
-    return () => { alive = false; wordPlayer.stop(); };
-  }, [exam, audioKey, enabled]);
-  return !enabled ? 'off' : !audioKey ? 'missing' : status;
+    return () => { alive = false; if (play) wordPlayer.stop(); };
+  }, [exam, audioKey, load, play]);
+  return !load ? 'off' : !audioKey || status === 'failed' ? 'missing' : status;
 }
 
 /**
- * Кнопка «послушать» и, для слова, «0,5×». Звука нет (не озвучено) — кнопок нет; не достать (нет сети и файла на
- * устройстве) — кнопка остаётся, но говорит, что звук недоступен. label — что звучит, для диктора.
+ * Кнопка «послушать» и, для слова, «0,5×». Звука нет (не озвучено) — кнопок нет. Не достать — строка рядом говорит
+ * почему (без сети или не загрузился), а новое нажатие пробует снова. Загрузка дольше мгновения видна на значке.
+ * quiet — у определения и примера: тише, чтобы три одинаковые кнопки не спорили со словом. label — что звучит.
  */
-export function Listen({ exam, audioKey, label, slow = false, big = false }: { exam: Exam; audioKey?: string; label: string; slow?: boolean; big?: boolean }) {
+export function Listen({ exam, audioKey, label, slow = false, big = false, quiet = false }: { exam: Exam; audioKey?: string; label: string; slow?: boolean; big?: boolean; quiet?: boolean }) {
   const { t } = useI18n();
   const sound = useWordSound(exam, audioKey);
+  const loading = useDelayed(sound.loading);
   if (!audioKey) return null;
-  const off = !sound.available;
   return <span className={big ? styles.bigAudio : styles.audio}>
-    <button type="button" className={big ? styles.bigPlay : styles.play} aria-label={off ? t.learn.soundUnavailable : label}
-      aria-busy={sound.loading || undefined} aria-disabled={off || undefined} data-playing={sound.playing || undefined}
-      onClick={() => { if (!off) void sound.play(); }}><SpeakerIcon /></button>
-    {slow && !off && <button type="button" className={styles.slow} aria-label={t.learn.listenSlow} onClick={() => void sound.play(true)}>0,5×</button>}
+    <button type="button" className={big ? styles.bigPlay : quiet ? styles.playQuiet : styles.play} aria-label={label}
+      aria-busy={sound.loading || undefined} data-loading={loading || undefined} data-playing={sound.playing || undefined}
+      onClick={() => void sound.play()}><SpeakerIcon /></button>
+    {slow && <button type="button" className={styles.slow} aria-label={`${t.learn.slow} — ${t.learn.listenSlow}`} onClick={() => void sound.play(true)}>{t.learn.slow}</button>}
+    {sound.failure && <span role="status" className={styles.soundNote}>{sound.failure === 'offline' ? t.learn.soundOffline : t.learn.soundFailed}</span>}
   </span>;
+}
+
+/** Загрузка, которая длится дольше 150 мс: мгновенная не мигает значком. */
+export function useDelayed(on: boolean, ms = 150): boolean {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (!on) { setShown(false); return; }
+    const timer = setTimeout(() => setShown(true), ms);
+    return () => clearTimeout(timer);
+  }, [on, ms]);
+  return on && shown;
 }

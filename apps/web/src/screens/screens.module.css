@@ -322,14 +322,23 @@ li + li .wordsRow { border-top: var(--size-hairline) solid var(--color-line); }
 @media (prefers-reduced-motion: reduce) { .wordsLearn button:active { transform: none; } }
 .wordsLearn p { font: var(--font-meta); color: var(--color-text-2); }
 
-/* Строка с «послушать» выравнивается по середине кнопки, как в занятии (learn/Learn.module.css, .metaAudio). */
+/* «Послушать» на карточке словаря — как в занятии (learn/Learn.module.css): у слова — кнопка цветом раздела и «0,5×»,
+   у определения и примера — тихая, в строку «текст | кнопка»; строка с кнопкой выравнивается по её середине. */
 .wordsMetaAudio { align-items: center; }
-/* «Послушать» на карточке словаря — как в занятии (learn/Learn.module.css, .play): значок-кнопка цветом раздела. */
-.wordsListen { display: inline-grid; place-items: center; flex: none; width: var(--size-icon-button); height: var(--size-icon-button); padding: 0; border: 0; vertical-align: middle;
-  margin-inline-start: var(--space-8); border-radius: var(--radius-full); background: var(--color-words-soft); color: var(--color-words-ink); cursor: pointer;
-  transition: transform var(--motion-duration-press) var(--motion-easing-out); }
-.wordsListen svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
-.wordsListen[aria-disabled='true'] { opacity: var(--opacity-disabled); cursor: default; }
-.wordsListen[data-playing] { box-shadow: 0 0 0 calc(var(--size-hairline) * 2) var(--color-words-ink); }
-.wordsListen:not([aria-disabled='true']):active { transform: scale(var(--motion-press-scale)); }
-@media (prefers-reduced-motion: reduce) { .wordsListen { transition: none; } .wordsListen:active { transform: none; } }
+.wordsWithListen { display: flex; align-items: flex-start; gap: var(--space-8); }
+.wordsWithListen > span:first-child { flex: 1; min-width: 0; }
+.wordsWithListen > .wordsAudio { flex: none; margin-block: calc(var(--space-10) * -1); }
+.wordsAudio { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-6); }
+.wordsListen, .wordsListenQuiet { position: relative; display: inline-grid; place-items: center; flex: none; width: var(--size-tap-target); height: var(--size-tap-target); padding: 0; border: 0;
+  border-radius: var(--radius-full); cursor: pointer; transition: transform var(--motion-duration-press) var(--motion-easing-out); }
+.wordsListen { background: var(--color-words-soft); color: var(--color-words-ink); }
+.wordsListenQuiet { background: transparent; color: var(--color-text-3); }
+.wordsListen svg, .wordsListenQuiet svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
+.wordsListen[data-playing], .wordsListenQuiet[data-playing] { box-shadow: 0 0 0 calc(var(--size-hairline) * 2) var(--color-words-ink); }
+.wordsListen[data-loading] > svg, .wordsListenQuiet[data-loading] > svg { opacity: var(--opacity-disabled); }
+.wordsSlow { min-width: var(--space-48); min-height: var(--size-tap-target); padding: 0 var(--space-10); border: 0; border-radius: var(--radius-full); background: var(--color-surface-2);
+  color: var(--color-text-2); font: var(--font-caption); font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; cursor: pointer; }
+.wordsSoundNote { font: var(--font-meta); color: var(--color-text-2); letter-spacing: normal; }
+.wordsListen:active, .wordsListenQuiet:active, .wordsSlow:active { transform: scale(var(--motion-press-scale)); }
+@media (hover: hover) and (pointer: fine) { .wordsSlow:hover, .wordsListenQuiet:hover { background: var(--color-surface-3); } }
+@media (prefers-reduced-motion: reduce) { .wordsListen, .wordsListenQuiet { transition: none; } .wordsListen:active, .wordsListenQuiet:active, .wordsSlow:active { transform: none; } }

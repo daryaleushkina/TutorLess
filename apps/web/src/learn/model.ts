@@ -58,11 +58,15 @@ export type StoredWordSession = z.infer<typeof storedWordSessionSchema>;
  * сервера, — уже отправленные. Знакомство и «сказать вслух» считаются пройденными, если после них на что-то уже
  * ответили: на другом устройстве человек их прошёл, а сервер их не хранит (на них не отвечают). Законченное на сервере
  * занятие приходит без итога: конец повторяется (он идемпотентен и отдаёт тот же итог), поэтому finishSent пока false.
- * flags — переключатели старта; у занятия с другого устройства их нет, и они выводятся из шагов: диктант бывает только
- * со звуком, «сказать вслух» — только с микрофоном.
+ * flags — переключатели старта; у занятия с другого устройства их нет, и они выводятся: звук — по диктанту или озвучке
+ * карточек (без звука на старте устройство всё равно не прочь послушать), «сказать вслух» — по его шагам.
  */
 export function storedWordSession(session: WordSession, startedAtMillis: number, touchedAtMillis = startedAtMillis,
-  flags: { sound: boolean; microphone: boolean } = { sound: session.steps.some((s) => s.kind === 'dictation'), microphone: session.steps.some((s) => s.kind === 'speak') }): StoredWordSession {
+  flags: { sound: boolean; microphone: boolean } = {
+    // Звук — по озвучке в карточках или диктанту: занятие со звуком могло обойтись без диктанта (одно новое слово).
+    sound: session.steps.some((s) => s.kind === 'dictation') || session.words.some((w) => w.audioKey !== undefined),
+    microphone: session.steps.some((s) => s.kind === 'speak'),
+  }): StoredWordSession {
   const attempts = Object.fromEntries(session.answers.map((a) => [attemptKey(a.position, a.attempt), a]));
   const answered = session.answers.map((a) => a.position);
   const seen = session.steps.filter((s) => ungraded(s.kind) && answered.some((position) => position > s.position)).map((s) => s.position);

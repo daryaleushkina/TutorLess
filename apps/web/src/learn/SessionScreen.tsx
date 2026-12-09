@@ -75,7 +75,6 @@ function ActiveWordSession({ incoming }: { incoming: StoredWordSession }) {
   const online = useOnline();
   const [session, setSession] = useState(incoming);
   const [failed, setFailed] = useState(false);
-  const [micOff, setMicOff] = useState(false);
   const pending = useRef(false);
   const id = incoming.session.id;
   // Первое касание в занятии «разблокирует» плеер (iOS): дальше слово на знакомстве и в диктанте звучит само. Ушли из
@@ -135,7 +134,6 @@ function ActiveWordSession({ incoming }: { incoming: StoredWordSession }) {
   const notices = <>
     {!online && <p className={training.offlineNotice} role="status"><OfflineIcon />{t.learn.offline}</p>}
     {failed && <p role="alert" className={styles.note}>{t.learn.storageText}</p>}
-    {micOff && <p role="status" className={styles.note}>{t.learn.speakOff}</p>}
   </>;
   return <>
     <View key={attemptKey(entry.position, entry.attempt)} step={step} word={word} attempt={attempt} attemptNumber={entry.attempt}
@@ -145,7 +143,7 @@ function ActiveWordSession({ incoming }: { incoming: StoredWordSession }) {
       onSeen={() => run(() => wordRepository.see(id, entry.position))}
       onKnown={() => run(() => wordRepository.markKnown(id, word.id))}
       exam={session.session.exam} sound={session.sound}
-      onSkipSpeak={(unavailable) => { if (unavailable) setMicOff(true); run(() => wordRepository.skipSpeak(id)); }} />
+      onSkipSpeak={() => run(() => wordRepository.skipSpeak(id))} />
     {undo}
   </>;
 }
