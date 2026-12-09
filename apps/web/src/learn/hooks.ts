@@ -78,8 +78,12 @@ export function useWordSound(exam: Exam, audioKey: string | undefined) {
     useCallback((notify: () => void) => wordPlayer.subscribe(() => notify()), []),
     () => audioKey !== undefined && wordPlayer.current() === audioKey,
   );
-  useEffect(() => { setLoad('idle'); }, [audioKey]);
-  // Ушли с экрана посреди загрузки — поздний ответ не играет на чужом экране.
+  // Другой файл (другое слово на той же карточке) или ушли с экрана: прежний звук замолкает, если ещё играет, а поздний
+  // ответ загрузки не играет на чужом экране.
+  useEffect(() => {
+    setLoad('idle');
+    return () => { if (audioKey !== undefined && wordPlayer.current() === audioKey) wordPlayer.stop(); };
+  }, [audioKey]);
   useEffect(() => () => { current.current = undefined; }, []);
   useEffect(() => {
     const online = () => setLoad((was) => was === 'offline' ? 'idle' : was);

@@ -184,16 +184,18 @@ type Handler interface {
 	// GetWordAudio implements getWordAudio operation.
 	//
 	// Ключ приходит в карточке (Word.audioKey, WordSense.definitionAudioKey и
-	// exampleAudioKey) и в карточках занятия. Ключ — sha256 файла: один
-	// ключ — всегда один и тот же файл, поэтому ответ
-	// кэшируется бессрочно, но только в браузере человека
-	// (private): звук — платное содержимое, его отдаёт сервер
-	// вошедшему, доступ — права тренировок (решение Даши
-	// 09.12.2026). Ключ не у одобренного слова этого экзамена или
+	// exampleAudioKey) и в карточках занятия; ключ — sha256 файла. Звук
+	// — платное содержимое, его отдаёт сервер вошедшему,
+	// доступ — права тренировок (решение Даши 09.12.2026). Ответ,
+	// как всё API, не кэшируется браузером (no-store): кэш HTTP не
+	// различает аккаунты одного браузера и отдал бы файл
+	// после выхода. Запас на устройстве держит клиент — в
+	// своём хранилище, за владельцем, и стирает при выходе.
+	// Ключ не у одобренного слова этого экзамена или
 	// неизвестный — 404.
 	//
 	// GET /api/words/audio/{audioKey}
-	GetWordAudio(ctx context.Context, params GetWordAudioParams) (*GetWordAudioOKHeaders, error)
+	GetWordAudio(ctx context.Context, params GetWordAudioParams) (GetWordAudioOK, error)
 	// GetWordSession implements getWordSession operation.
 	//
 	// Для устройства, на котором занятия нет (второе

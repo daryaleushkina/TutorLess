@@ -537,6 +537,8 @@ export function SpeakStep(props: StepProps) {
     props.onSkipSpeak();
   });
   const done = state.kind === 'recognized' || state.kind === 'unavailable';
+  // «Образец» (W16) — свой звук шага: его отказ показан над панелью, у самого действия.
+  const sample = useWordSound(props.exam, props.sound ? word.audioKey : undefined);
   useEffect(() => { if (state.kind !== 'idle' && state.kind !== 'listening') verdict.current?.focus({ preventScroll: true }); }, [state.kind]);
   const speak = async () => {
     if (state.kind === 'listening' || done) return;
@@ -557,10 +559,15 @@ export function SpeakStep(props: StepProps) {
   const next = state.kind === 'unavailable' ? () => props.onSkipSpeak() : props.onSeen;
   const tried = state.kind !== 'idle' && state.kind !== 'listening';
   const footer = done ? <TrainingActions primary={{ text: props.last ? t.learn.finish : t.learn.next, disabled: false, onClick: next }} />
-    : <div className={training.actions}>
-      {props.sound && word.audioKey !== undefined && tried && <SampleButton exam={props.exam} audioKey={word.audioKey} />}
-      <TrainingSecondaryAction text={t.learn.speakSkip} disabled={false} onClick={() => { stop(); props.onSeen(); }} />
-    </div>;
+    : <>
+      {sample.failure && <p role="status" className={styles.footerNote}>{sample.failure === 'offline' ? t.learn.soundOffline : t.learn.soundFailed}</p>}
+      <div className={training.actions}>
+        {/* Текстом, как «Пропустить» рядом: кнопка-значок панели — квадрат под один значок, подпись в неё не помещается. */}
+        {props.sound && word.audioKey !== undefined && tried
+          && <TrainingSecondaryAction text={t.learn.speakSample} disabled={false} busy={sample.loading} onClick={() => void sample.play()} />}
+        <TrainingSecondaryAction text={t.learn.speakSkip} disabled={false} onClick={() => { stop(); props.onSeen(); }} />
+      </div>
+    </>;
   const result = state.kind === 'recognized'
     ? <Verdict kind="correct" title={t.learn.speakRecognized} focusRef={verdict}>{' '}<span lang="en">{t.learn.quote(word.lemma)}</span></Verdict>
     : tried && <div ref={verdict} tabIndex={-1} className={styles.heard} role="status">
@@ -587,12 +594,4 @@ export function SpeakStep(props: StepProps) {
     {result}
     {!done && <button type="button" className={styles.quiet} onClick={() => { stop(); props.onSkipSpeak(); }}><MicOffIcon />{t.learn.speakCant}</button>}
   </StepFrame>;
-}
-
-/** «Образец» на W16: слово ещё раз — по кнопке в панели, как в макете. */
-function SampleButton({ exam, audioKey }: { exam: Exam; audioKey: string }) {
-  const { t } = useI18n();
-  const sound = useWordSound(exam, audioKey);
-  // Текстом, как «Пропустить» рядом: кнопка-значок панели — квадрат под один значок, подпись в неё не помещается.
-  return <TrainingSecondaryAction text={t.learn.speakSample} disabled={false} busy={sound.loading} onClick={() => void sound.play()} />;
 }

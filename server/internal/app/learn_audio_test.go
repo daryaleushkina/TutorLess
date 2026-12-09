@@ -93,7 +93,8 @@ func TestWordAudio(t *testing.T) {
 	if r.status != http.StatusOK || r.raw != string(files["laconic"]) || r.header.Get("Content-Type") != "audio/mpeg" {
 		t.Fatalf("audio: %d %q %q", r.status, r.header.Get("Content-Type"), r.raw)
 	}
-	if got := r.header.Values("Cache-Control"); !slices.Equal(got, []string{"private, max-age=31536000, immutable"}) {
+	// Кэш браузера не различает аккаунты: файл не кэшируется (no-store), запас держит клиент за владельцем.
+	if got := r.header.Values("Cache-Control"); !slices.Equal(got, []string{"no-store"}) {
 		t.Fatalf("Cache-Control %q", got)
 	}
 	if r.header.Get("X-Content-Type-Options") != "nosniff" {

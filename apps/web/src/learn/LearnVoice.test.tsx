@@ -7,10 +7,13 @@ import { claimTrainingStorage, fakeServer, json, renderApp, user, type Handler }
 import { AUDIO, EPHEMERAL, LACONIC, voicedSession, WORD_SESSION_ID, wordsToday } from '../test/learn';
 import { trainingRepository } from '../training/repository';
 import { storedWordSession } from './model';
+import { SILENCE, wordPlayer } from './audio';
 import { wordRepository } from './repository';
 
 const noContent = () => new Response(null, { status: 204 });
-const mp3 = (key: string) => () => new Response(new TextEncoder().encode(`ID3${key}`), { status: 200, headers: { 'Content-Type': 'audio/mpeg' } });
+// Настоящий MP3 (тишина плеера): браузер его разбирает, и «играет» не снимается ошибкой декодирования.
+const silence = Uint8Array.from(atob(SILENCE.split(',')[1]!), (c) => c.charCodeAt(0));
+const mp3 = (_key: string) => () => new Response(silence, { status: 200, headers: { 'Content-Type': 'audio/mpeg' } });
 const audioRoutes = Object.fromEntries(Object.values(AUDIO).map((key) => [`GET /api/words/audio/${key}`, mp3(key)]));
 const summary = { newCount: 0, reviewedCount: 0, durationSeconds: 60, words: [] };
 
@@ -181,6 +184,26 @@ describe('звук: отказы и докачка (обзор)', () => {
     vi.spyOn(HTMLMediaElement.prototype, 'play').mockRejectedValue(new DOMException('cannot decode', 'NotSupportedError'));
     await screen.getByRole('button', { name: 'Послушать определение' }).click();
     await expect.element(screen.getByText('Звук не\u00a0загрузился', { exact: true })).toBeVisible();
+  });
+  it('ушли с карточки, пока звучит её звук, — он замолкает, а не играет на следующем шаге', async () => {
+    const session = voicedSession();
+    server(session);
+    const { screen } = await openAt(session, 1);
+    await screen.getByRole('radio', { name: 'lasting a very short time' }).click();
+    await screen.getByRole('button', { name: 'Проверить' }).click();
+    await screen.getByRole('button', { name: 'Послушать ephemeral' }).click();
+    await expect.poll(() => wordPlayer.current()).toBe(AUDIO.ephemeral);
+    await screen.getByRole('button', { name: 'Дальше' }).click();
+    await expect.poll(() => wordPlayer.current()).toBeUndefined();
+  });
+  it('«Образец» не сыграл — над панелью сказано почему', async () => {
+    const session = schemas.WordSession.parse({ ...voicedSession(), steps: [{ position: 0, wordId: LACONIC, kind: 'speak', prompt: 'laconic', accepted: ['laconic'] }] });
+    stubRecognition([{ heard: ['lacrosse'] }]);
+    server(session, { [`GET /api/words/audio/${AUDIO.laconic}`]: () => Promise.reject(new TypeError('Failed to fetch')) });
+    const { screen } = await openAt(session, 0);
+    await screen.getByRole('button', { name: 'Сказать слово' }).click();
+    await screen.getByRole('button', { name: 'Образец' }).click();
+    await expect.element(screen.getByText('Без сети звука нет', { exact: true })).toBeVisible();
   });
   it('занятие с другого устройства: после того как оно легло на устройство, звук занятия качается заранее', async () => {
     const session = voicedSession();

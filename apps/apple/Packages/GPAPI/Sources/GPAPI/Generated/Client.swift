@@ -1463,7 +1463,7 @@ public struct Client: APIProtocol {
     }
     /// Озвучка текста карточки — слова, определения или примера (MP3)
     ///
-    /// Ключ приходит в карточке (Word.audioKey, WordSense.definitionAudioKey и exampleAudioKey) и в карточках занятия. Ключ — sha256 файла: один ключ — всегда один и тот же файл, поэтому ответ кэшируется бессрочно, но только в браузере человека (private): звук — платное содержимое, его отдаёт сервер вошедшему, доступ — права тренировок (решение Даши 09.12.2026). Ключ не у одобренного слова этого экзамена или неизвестный — 404.
+    /// Ключ приходит в карточке (Word.audioKey, WordSense.definitionAudioKey и exampleAudioKey) и в карточках занятия; ключ — sha256 файла. Звук — платное содержимое, его отдаёт сервер вошедшему, доступ — права тренировок (решение Даши 09.12.2026). Ответ, как всё API, не кэшируется браузером (no-store): кэш HTTP не различает аккаунты одного браузера и отдал бы файл после выхода. Запас на устройстве держит клиент — в своём хранилище, за владельцем, и стирает при выходе. Ключ не у одобренного слова этого экзамена или неизвестный — 404.
     ///
     /// - Remark: HTTP `GET /api/words/audio/{audioKey}`.
     /// - Remark: Generated from `#/paths//api/words/audio/{audioKey}/get(getWordAudio)`.
@@ -1499,11 +1499,6 @@ public struct Client: APIProtocol {
             deserializer: { response, responseBody in
                 switch response.status.code {
                 case 200:
-                    let headers: Operations.GetWordAudio.Output.Ok.Headers = .init(cacheControl: try converter.getRequiredHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "Cache-Control",
-                        as: Swift.String.self
-                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Operations.GetWordAudio.Output.Ok.Body
                     let chosenContentType = try converter.bestContentType(
@@ -1524,10 +1519,7 @@ public struct Client: APIProtocol {
                     default:
                         preconditionFailure("bestContentType chose an invalid content type.")
                     }
-                    return .ok(.init(
-                        headers: headers,
-                        body: body
-                    ))
+                    return .ok(.init(body: body))
                 default:
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body

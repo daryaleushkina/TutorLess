@@ -1136,32 +1136,6 @@ func (s GetWordAudioOK) Read(p []byte) (n int, err error) {
 	return s.Data.Read(p)
 }
 
-// GetWordAudioOKHeaders wraps GetWordAudioOK with response headers.
-type GetWordAudioOKHeaders struct {
-	CacheControl string
-	Response     GetWordAudioOK
-}
-
-// GetCacheControl returns the value of CacheControl.
-func (s *GetWordAudioOKHeaders) GetCacheControl() string {
-	return s.CacheControl
-}
-
-// GetResponse returns the value of Response.
-func (s *GetWordAudioOKHeaders) GetResponse() GetWordAudioOK {
-	return s.Response
-}
-
-// SetCacheControl sets the value of CacheControl.
-func (s *GetWordAudioOKHeaders) SetCacheControl(val string) {
-	s.CacheControl = val
-}
-
-// SetResponse sets the value of Response.
-func (s *GetWordAudioOKHeaders) SetResponse(val GetWordAudioOK) {
-	s.Response = val
-}
-
 // Ref: #/components/schemas/GivenAnswer
 type GivenAnswer struct {
 	Position int `json:"position"`

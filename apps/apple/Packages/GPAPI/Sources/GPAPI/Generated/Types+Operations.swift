@@ -2438,7 +2438,7 @@ public enum Operations {
     }
     /// Озвучка текста карточки — слова, определения или примера (MP3)
     ///
-    /// Ключ приходит в карточке (Word.audioKey, WordSense.definitionAudioKey и exampleAudioKey) и в карточках занятия. Ключ — sha256 файла: один ключ — всегда один и тот же файл, поэтому ответ кэшируется бессрочно, но только в браузере человека (private): звук — платное содержимое, его отдаёт сервер вошедшему, доступ — права тренировок (решение Даши 09.12.2026). Ключ не у одобренного слова этого экзамена или неизвестный — 404.
+    /// Ключ приходит в карточке (Word.audioKey, WordSense.definitionAudioKey и exampleAudioKey) и в карточках занятия; ключ — sha256 файла. Звук — платное содержимое, его отдаёт сервер вошедшему, доступ — права тренировок (решение Даши 09.12.2026). Ответ, как всё API, не кэшируется браузером (no-store): кэш HTTP не различает аккаунты одного браузера и отдал бы файл после выхода. Запас на устройстве держит клиент — в своём хранилище, за владельцем, и стирает при выходе. Ключ не у одобренного слова этого экзамена или неизвестный — 404.
     ///
     /// - Remark: HTTP `GET /api/words/audio/{audioKey}`.
     /// - Remark: Generated from `#/paths//api/words/audio/{audioKey}/get(getWordAudio)`.
@@ -2501,20 +2501,6 @@ public enum Operations {
         }
         @frozen public enum Output: Sendable, Hashable {
             public struct Ok: Sendable, Hashable {
-                /// - Remark: Generated from `#/paths/api/words/audio/{audioKey}/GET/responses/200/headers`.
-                public struct Headers: Sendable, Hashable {
-                    /// - Remark: Generated from `#/paths/api/words/audio/{audioKey}/GET/responses/200/headers/Cache-Control`.
-                    public var cacheControl: Swift.String
-                    /// Creates a new `Headers`.
-                    ///
-                    /// - Parameters:
-                    ///   - cacheControl:
-                    public init(cacheControl: Swift.String) {
-                        self.cacheControl = cacheControl
-                    }
-                }
-                /// Received HTTP response headers
-                public var headers: Operations.GetWordAudio.Output.Ok.Headers
                 /// - Remark: Generated from `#/paths/api/words/audio/{audioKey}/GET/responses/200/content`.
                 @frozen public enum Body: Sendable, Hashable {
                     /// - Remark: Generated from `#/paths/api/words/audio/{audioKey}/GET/responses/200/content/audio\/mpeg`.
@@ -2537,13 +2523,8 @@ public enum Operations {
                 /// Creates a new `Ok`.
                 ///
                 /// - Parameters:
-                ///   - headers: Received HTTP response headers
                 ///   - body: Received HTTP response body
-                public init(
-                    headers: Operations.GetWordAudio.Output.Ok.Headers,
-                    body: Operations.GetWordAudio.Output.Ok.Body
-                ) {
-                    self.headers = headers
+                public init(body: Operations.GetWordAudio.Output.Ok.Body) {
                     self.body = body
                 }
             }

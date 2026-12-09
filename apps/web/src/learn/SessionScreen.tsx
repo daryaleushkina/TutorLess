@@ -81,9 +81,12 @@ function ActiveWordSession({ incoming }: { incoming: StoredWordSession }) {
   const [failed, setFailed] = useState(false);
   const pending = useRef(false);
   const id = incoming.session.id;
-  // Первое касание в занятии «разблокирует» плеер (iOS): дальше слово на знакомстве и в диктанте звучит само. Ушли из
-  // занятия — звук замолкает.
+  // Первое касание в занятии со звуком «разблокирует» плеер (iOS): дальше слово на знакомстве и в диктанте звучит само.
+  // Без звука плеер не трогаем вовсе: тихий кадр на iOS занял бы аудиосессию и прервал музыку человека. Ушли из занятия —
+  // звук замолкает.
+  const sound = session.sound;
   useEffect(() => {
+    if (!sound) return;
     const unlock = () => wordPlayer.unlock();
     window.addEventListener('pointerdown', unlock, { capture: true });
     window.addEventListener('keydown', unlock, { capture: true });
@@ -92,7 +95,7 @@ function ActiveWordSession({ incoming }: { incoming: StoredWordSession }) {
       window.removeEventListener('keydown', unlock, { capture: true });
       wordPlayer.stop();
     };
-  }, []);
+  }, [sound]);
   // Запись соседней вкладки или сверка с сервером приходят новой копией — кроме момента, когда пишем сами.
   useEffect(() => { if (!pending.current) setSession(incoming); }, [incoming]);
   // Ушли из занятия — окно отмены «Уже знаю» закрыто: отметки встают в очередь сразу (решение Даши 07.12.2026).

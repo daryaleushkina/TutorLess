@@ -150,33 +150,31 @@ func (s *Service) GetWord(ctx context.Context, p api.GetWordParams) (*api.Word, 
 	return res, nil
 }
 
-// audioCacheControl — файл по ключу не меняется никогда (ключ — sha256 файла), поэтому браузер хранит его
-// бессрочно; private — только у себя: звук платный, общий кэш по дороге его хранить не должен.
-const audioCacheControl = "private, max-age=31536000, immutable"
-
 // GetWordAudio — файл озвучки по ключу: звук — платное содержимое, его отдаёт сервер вошедшему с правами
 // тренировок (решение Даши 09.12.2026), и только у одобренного слова этого экзамена.
-func (s *Service) GetWordAudio(ctx context.Context, p api.GetWordAudioParams) (*api.GetWordAudioOKHeaders, error) {
+func (s *Service) GetWordAudio(ctx context.Context, p api.GetWordAudioParams) (api.GetWordAudioOK, error) {
 	if _, err := s.trainee(ctx); err != nil {
-		return nil, err
+		return api.GetWordAudioOK{}, err
 	}
 	sha, ok := wordaudio.ParseAudioKey(string(p.AudioKey))
 	if !ok {
-		return nil, apperr.Invalid("audio key must be 64 lowercase hex digits", nil)
+		return api.GetWordAudioOK{}, apperr.Invalid("audio key must be 64 lowercase hex digits", nil)
 	}
 	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
 	if err := s.wordExam(qctx, p.Exam); err != nil {
-		return nil, err
+		return api.GetWordAudioOK{}, err
 	}
 	data, err := s.q.GetWordAudio(qctx, db.GetWordAudioParams{AudioSha: sha, ExamID: string(p.Exam)})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, apperr.New(http.StatusNotFound, apperr.NotFound, "word audio not found", err)
+		return api.GetWordAudioOK{}, apperr.New(http.StatusNotFound, apperr.NotFound, "word audio not found", err)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("get word audio: %w", err)
+		return api.GetWordAudioOK{}, fmt.Errorf("get word audio: %w", err)
 	}
-	return &api.GetWordAudioOKHeaders{CacheControl: audioCacheControl, Response: api.GetWordAudioOK{Data: bytes.NewReader(data)}}, nil
+	// Без своего Cache-Control: остаётся no-store всего API (httpx.SecureHeaders). Кэш браузера не различает аккаунты и
+	// отдал бы платный звук после выхода; запас на устройстве — в хранилище клиента за владельцем.
+	return api.GetWordAudioOK{Data: bytes.NewReader(data)}, nil
 }
 
 func wordOptional(value *string) api.OptString {
