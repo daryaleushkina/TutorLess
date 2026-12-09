@@ -38,6 +38,7 @@ import kotlinx.serialization.Contextual
  * @param claim 
  * @param createdAt 
  * @param words 
+ * @param evaluating Идёт оценка — в списке «оценивается»
  * @param band 
  * @param evaluatedAt 
  */
@@ -59,6 +60,10 @@ data class EssaySummary (
 
     @SerialName(value = "words")
     val words: kotlin.Int,
+
+    /* Идёт оценка — в списке «оценивается» */
+    @SerialName(value = "evaluating")
+    val evaluating: kotlin.Boolean,
 
     @SerialName(value = "band")
     val band: EssayBand? = null,

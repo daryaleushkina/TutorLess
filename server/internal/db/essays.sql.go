@@ -128,6 +128,27 @@ func (q *Queries) CreateEssayEvaluation(ctx context.Context, arg CreateEssayEval
 	return i, err
 }
 
+const essayEvaluationPending = `-- name: EssayEvaluationPending :one
+SELECT EXISTS (
+  SELECT 1 FROM essay_evaluations
+  WHERE essay_id = $1 AND kind = $2 AND status = 'pending' AND created_at > $3
+)::boolean
+`
+
+type EssayEvaluationPendingParams struct {
+	EssayID      uuid.UUID
+	Kind         string
+	PendingAfter time.Time
+}
+
+// Идёт ли у эссе оценка этого вида: повтор после потерянного ответа не должен списать вторую.
+func (q *Queries) EssayEvaluationPending(ctx context.Context, arg EssayEvaluationPendingParams) (bool, error) {
+	row := q.db.QueryRow(ctx, essayEvaluationPending, arg.EssayID, arg.Kind, arg.PendingAfter)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const failEssayEvaluation = `-- name: FailEssayEvaluation :exec
 UPDATE essay_evaluations
 SET status = 'failed', error = $1, input_tokens = $2, output_tokens = $3,
@@ -602,7 +623,9 @@ func (q *Queries) ListEssayTopicsForImport(ctx context.Context, ids []string) ([
 
 const listEssays = `-- name: ListEssays :many
 SELECT e.id, e.kind, e.claim, e.body, e.created_at,
-       s.band_low, s.band_high, s.point, s.finished_at AS evaluated_at
+       s.band_low, s.band_high, s.point, s.finished_at AS evaluated_at,
+       EXISTS (SELECT 1 FROM essay_evaluations p
+               WHERE p.essay_id = e.id AND p.status = 'pending' AND p.created_at > $1)::boolean AS evaluating
 FROM essays e
 LEFT JOIN LATERAL (
   SELECT v.band_low, v.band_high, v.point, v.finished_at
@@ -611,10 +634,15 @@ LEFT JOIN LATERAL (
   ORDER BY v.created_at DESC
   LIMIT 1
 ) s ON true
-WHERE e.user_id = $1 AND (e.body <> '' OR s.finished_at IS NOT NULL)
+WHERE e.user_id = $2 AND (e.body <> '' OR s.finished_at IS NOT NULL)
 ORDER BY e.created_at DESC
 LIMIT 200
 `
+
+type ListEssaysParams struct {
+	PendingAfter time.Time
+	UserID       uuid.UUID
+}
 
 type ListEssaysRow struct {
 	ID          uuid.UUID
@@ -626,11 +654,12 @@ type ListEssaysRow struct {
 	BandHigh    *float64
 	Point       *float64
 	EvaluatedAt *time.Time
+	Evaluating  bool
 }
 
 // «Мои эссе»: с последней оценкой; пустые черновики не показываем.
-func (q *Queries) ListEssays(ctx context.Context, userID uuid.UUID) ([]ListEssaysRow, error) {
-	rows, err := q.db.Query(ctx, listEssays, userID)
+func (q *Queries) ListEssays(ctx context.Context, arg ListEssaysParams) ([]ListEssaysRow, error) {
+	rows, err := q.db.Query(ctx, listEssays, arg.PendingAfter, arg.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -648,6 +677,7 @@ func (q *Queries) ListEssays(ctx context.Context, userID uuid.UUID) ([]ListEssay
 			&i.BandHigh,
 			&i.Point,
 			&i.EvaluatedAt,
+			&i.Evaluating,
 		); err != nil {
 			return nil, err
 		}

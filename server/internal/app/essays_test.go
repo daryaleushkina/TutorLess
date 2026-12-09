@@ -104,7 +104,7 @@ func TestEssayTrainingFlow(t *testing.T) {
 
 	es := e.startEssay(t, token, map[string]any{"topicId": "cars", "timed": true})
 	id := es["id"].(string)
-	if es["kind"] != "training" || es["topicId"] != "cars" || es["timed"] != true || es["body"] != "" || es["evaluation"] != nil {
+	if es["kind"] != "training" || es["topicId"] != "cars" || es["timed"] != true || es["body"] != "" || es["evaluation"] != nil || es["evaluating"] != false {
 		t.Fatalf("new essay: %v", es)
 	}
 	text := essayText(300)
@@ -465,10 +465,26 @@ func TestEssayEvaluationOutlivesTheRequest(t *testing.T) {
 	if err := <-gone; err == nil {
 		t.Fatal("the request was not cancelled")
 	}
+	// Пока оценка идёт, эссе и «Мои эссе» говорят об этом, а повтор не запускает вторую и не тратит лимит.
+	if got := e.essayCall(t, token, "GET", "/api/essays/"+id, nil); got.body["evaluating"] != true || got.body["evaluation"] != nil {
+		t.Fatalf("essay while evaluating: %s", got.raw)
+	}
+	mine := e.essayCall(t, token, "GET", "/api/essays", nil)
+	if items := list(mine.body["items"]); len(items) != 1 || items[0]["evaluating"] != true || quotaUsed(t, mine) != 1 {
+		t.Fatalf("my essays while evaluating: %s", mine.raw)
+	}
+	wantError(t, e.essayCall(t, token, "POST", "/api/essays/"+id+"/evaluate", map[string]any{}), http.StatusConflict, "essay_evaluation_pending")
 	close(api.block)
 	waitUntil(t, func() bool {
 		return e.essayCall(t, token, "GET", "/api/essays/"+id, nil).body["evaluation"] != nil
 	})
+	done := e.essayCall(t, token, "GET", "/api/essays/"+id, nil)
+	if done.body["evaluating"] != false || quotaUsed(t, e.essayCall(t, token, "GET", "/api/essays", nil)) != 1 {
+		t.Fatalf("after the evaluation: %s", done.raw)
+	}
+	if api.calls.Load() != 2 {
+		t.Fatalf("model calls: %d, want 2 (one score, one tips)", api.calls.Load())
+	}
 }
 
 // waitUntil — ожидающая проверка без пауз в тесте: опрос до 10 с.

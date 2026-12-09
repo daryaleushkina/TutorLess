@@ -1,0 +1,83 @@
+/* X10 · варианты: обвязка страницы (нейтральная, как catalog.css) и общие куски экрана — только на токенах
+   core.css. Свои правила вариантов лежат в их страницах. */
+
+/* ---------- Обвязка страницы ---------- */
+.v-head { gap: 10px; }
+.v-nav { display: flex; flex-wrap: wrap; gap: 4px; }
+.v-nav a {
+  padding: 5px 11px; border-radius: 999px; border: 1px solid var(--cat-line); background: var(--cat-chip);
+  color: var(--cat-fg); text-decoration: none; font-size: 13px;
+}
+.v-nav a[aria-current="page"] { background: var(--cat-chip-on); color: var(--cat-chip-on-fg); border-color: var(--cat-chip-on); }
+.v-src { margin: 0; color: var(--cat-muted); font-size: 13px; max-width: 120ch; }
+.v-src a { color: inherit; }
+.v-board { padding: 24px; display: grid; gap: 44px; }
+.v-state > h2 { margin: 0; font-size: 20px; font-weight: 600; }
+.v-state > p { margin: 4px 0 16px; color: var(--cat-muted); max-width: 100ch; }
+.v-frames { display: flex; flex-wrap: wrap; gap: 22px 16px; align-items: flex-start; }
+.v-cell { margin: 0; display: grid; gap: 6px; }
+.v-cell figcaption { font-size: 12px; color: var(--cat-muted); }
+/* Снимки: компьютер в натуральную величину, шапка страницы не липнет. */
+.shooting .frame.device-desktop { zoom: 1; }
+.shooting .cat-head { position: static; }
+@media (max-width: 700px) { .v-board { padding-inline: 16px; } }
+
+/* ---------- Общее внутри экрана ---------- */
+.frame { --quote-bg: var(--bg); }
+.frame[data-theme="dark"] { --quote-bg: var(--surface-2); }
+.e-num { font-variant-numeric: tabular-nums; }
+
+/* Фрагмент эссе — отдельной поверхностью, без цветной полосы у края (правило core.css). */
+.e-quote { padding: 11px 14px 12px; border-radius: var(--r-m); background: var(--quote-bg); font-size: 15px; line-height: 1.55; color: var(--text); }
+.e-hl {
+  color: inherit; background: var(--c-essay-soft); border-radius: 3px 3px 0 0;
+  box-shadow: inset 0 -1.5px 0 var(--c-essay); -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+.e-fix { font-weight: 600; color: var(--text); white-space: nowrap; }
+.e-find { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 500; color: var(--c-essay); }
+.e-time { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
+.e-time .ic-sm { color: var(--c-essay); }
+
+/* Полоса на шкале 0–6: отрезок — диапазон, точка — «ближе к». Подписи шкалы обязательны: без них
+   полосу читают по-разному (так жалуются на полосы температуры в Apple Weather). */
+.e-band { display: grid; gap: 7px; }
+.e-band-track {
+  position: relative; height: 6px; border-radius: 3px;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 calc(100% / 6 - 2px), var(--bg) calc(100% / 6 - 2px) calc(100% / 6)),
+    var(--surface-2);
+}
+.frame[data-theme="dark"] .e-band-track { background: repeating-linear-gradient(90deg, transparent 0 calc(100% / 6 - 2px), var(--surface) calc(100% / 6 - 2px) calc(100% / 6)), var(--line-strong); }
+.e-band-range {
+  position: absolute; top: -5px; bottom: -5px; border-radius: 8px;
+  left: calc(var(--from) / 6 * 100%); width: calc((var(--to) - var(--from)) / 6 * 100%);
+  background: var(--c-essay-soft); box-shadow: inset 0 0 0 1.5px var(--c-essay);
+}
+.e-band-dot {
+  position: absolute; top: 50%; left: calc(var(--at) / 6 * 100%); width: 10px; height: 10px; margin: -5px 0 0 -5px;
+  border-radius: 50%; background: var(--c-essay);
+}
+.frame[data-theme="dark"] .e-band-dot { box-shadow: 0 0 10px var(--c-essay); }
+.e-band-scale { display: flex; justify-content: space-between; font-size: 11px; line-height: 1; color: var(--text-3); font-variant-numeric: tabular-nums; }
+
+.e-score { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; color: var(--text-2); font-size: 14px; }
+.e-score-range { color: var(--text); font: var(--thin) 34px/1 var(--font-body); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.e-score-near b { color: var(--text); font-weight: 600; }
+.e-score-note { font-size: 13px; color: var(--text-3); }
+
+.e-verdict {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px 5px 8px; border-radius: 999px;
+  background: var(--right-soft); color: var(--right); font-weight: 600; font-size: 14px; white-space: nowrap;
+}
+.e-verdict .ic-sm { width: 18px; height: 18px; }
+
+/* «Было — стало»: убранное зачёркнуто, добавленное подчёркнуто — цвет не единственный признак. */
+.e-del {
+  color: var(--text-2); background: var(--wrong-soft); border-radius: 3px;
+  text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--wrong) 70%, transparent); text-decoration-thickness: 1px;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+.e-ins {
+  color: var(--text); background: var(--right-soft); border-radius: 3px 3px 0 0;
+  box-shadow: inset 0 -1.5px 0 var(--right); -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
