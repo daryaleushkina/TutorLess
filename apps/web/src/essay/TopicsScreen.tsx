@@ -1,0 +1,101 @@
+// X8 — выбор темы эссе: три своих темы, «Случайная тема», «Вставить свою тему» со ссылкой на пул ETS (темы ETS в
+// приложении не показываем — решение Даши 10.12.2026) и таймер 30 минут, включённый по умолчанию (решение Даши
+// 09.12.2026). Шаг внутри вкладки «Экзамен»: вкладки на месте, вместо шапки раздела — «Назад».
+import { listEssayTopics, startEssay, type EssayStart } from '@greprep/api-client';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { useId, useState, type FormEvent } from 'react';
+import { AlertIcon, BackIcon, ChevronDownIcon, ChevronRightIcon, OfflineIcon, ShuffleIcon } from '../components/icons';
+import { ESSAY_TASK } from '../i18n/essay';
+import { useI18n } from '../i18n/i18n';
+import home from '../screens/home/Home.module.css';
+import screens from '../screens/screens.module.css';
+import { useAccount } from '../session/session';
+import { useShell } from '../shellContext';
+import { useBackButton } from '../telegram/hooks';
+import { useOnline } from '../useOnline';
+import { day, ESSAY_KEY, ESSAYS_KEY, networkFailure, useEssayError } from './hooks';
+import styles from './Essay.module.css';
+
+export const TOPICS_KEY = 'essay-topics';
+const CLAIM_MAX = 1000;
+
+export function TopicsScreen() {
+  const { t, locale } = useI18n();
+  const { shell } = useShell();
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const owner = useAccount().id;
+  const online = useOnline();
+  const describe = useEssayError();
+  const timerHint = useId();
+  const ownForm = useId();
+  const [timed, setTimed] = useState(true);
+  const [owning, setOwning] = useState(false);
+  const [claim, setClaim] = useState('');
+  const [instructions, setInstructions] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  // Родная кнопка Telegram ведёт к родителю маршрута, а не по истории: мини-апп открывают и глубокой ссылкой.
+  useBackButton(shell === 'telegram' ? () => void navigate({ to: '/exam' }) : null);
+  const topics = useQuery({ queryKey: [TOPICS_KEY, owner], queryFn: ({ signal }) => listEssayTopics({ signal }), staleTime: 0 });
+  const offline = !online || topics.fetchStatus === 'paused' || networkFailure(topics.error ?? topics.failureReason);
+  const data = topics.data;
+  const start = (request: Omit<EssayStart, 'timed'>) => {
+    setBusy(true);
+    setError(undefined);
+    void startEssay({ ...request, timed }).then((essay) => {
+      client.setQueryData([ESSAY_KEY, owner, essay.id], essay);
+      void client.invalidateQueries({ queryKey: [ESSAYS_KEY, owner] });
+      // Кнопки ждут, пока откроется письмо: второе нажатие начало бы второе эссе.
+      return navigate({ to: '/exam/essay/$essayId', params: { essayId: essay.id } }).then(() => setBusy(false));
+    }, (failure: unknown) => {
+      setBusy(false);
+      setError(describe(failure, { offline: t.essay.startOffline, other: t.essay.startFailed }));
+    });
+  };
+  const own = (event: FormEvent) => {
+    event.preventDefault();
+    const text = instructions.trim();
+    start({ claim: claim.trim(), ...(text && { instructions: text }) });
+  };
+  return <section className={`${screens.screen} ${styles.topics}`} aria-busy={busy || !data && !offline && !topics.isError}>
+    {shell === 'site' && <Link to="/exam" className={screens.wordsBack}><BackIcon />{t.tabs.exam}</Link>}
+    <div className={styles.topicsHead}>
+      <h1 className={screens.title}>{t.essay.card}</h1>
+      <p className={screens.lead}><span lang="en">{ESSAY_TASK}</span> · {t.essay.minutes}</p>
+      {data && <p className={styles.quota}>{t.essay.quota(data.quota.remaining, data.quota.limit, day(data.quota.resetsAt, locale))}</p>}
+    </div>
+    {data ? <>
+      <label className={styles.switch}>
+        <span className={styles.switchText}><b>{t.essay.timer}</b><small id={timerHint}>{t.essay.timerHint}</small></span>
+        <input type="checkbox" role="switch" checked={timed} aria-describedby={timerHint} onChange={(event) => setTimed(event.target.checked)} />
+      </label>
+      {error && <p role="alert" className={home.notice}><AlertIcon />{error}</p>}
+      {data.topics.length > 0 ? <>
+        <ul className={styles.topicList}>{data.topics.map((topic) => <li key={topic.id}>
+          <button type="button" className={styles.topic} disabled={busy} onClick={() => start({ topicId: topic.id })}>
+            <span lang="en">“{topic.claim}”</span><ChevronRightIcon />
+          </button>
+        </li>)}</ul>
+        <button type="button" className={styles.secondary} disabled={busy} onClick={() => start({ random: true })}><ShuffleIcon />{t.essay.random}</button>
+      </> : <p className={screens.lead}>{t.essay.noTopics}</p>}
+      <div className={styles.own}>
+        <button type="button" className={styles.ownToggle} aria-expanded={owning} aria-controls={ownForm} onClick={() => setOwning(!owning)}>{t.essay.own}<ChevronDownIcon /></button>
+        {owning && <form id={ownForm} className={styles.ownForm} onSubmit={own}>
+          <label>{t.essay.ownClaim}<textarea className={styles.input} lang="en" rows={3} maxLength={CLAIM_MAX} value={claim} onChange={(event) => setClaim(event.target.value)} /></label>
+          <label>{t.essay.ownInstructions}<textarea className={styles.input} lang="en" rows={3} maxLength={CLAIM_MAX} value={instructions} onChange={(event) => setInstructions(event.target.value)} /></label>
+          <div className={styles.ownActions}>
+            <button type="submit" className={styles.secondary} disabled={busy || !claim.trim()}>{t.essay.ownStart}</button>
+            <a className={screens.quietLink} href={data.poolUrl} target="_blank" rel="noreferrer">{t.essay.pool}</a>
+          </div>
+        </form>}
+      </div>
+    </> : offline || topics.isError ? <div className={home.state} role="status">
+      <span className={home.stateIcon}>{offline ? <OfflineIcon /> : <AlertIcon />}</span>
+      <h2>{offline ? t.home.offlineTitle : t.essay.topicsFailed}</h2>
+      <p>{offline ? t.essay.topicsOffline : t.home.failedText}</p>
+      <button className={home.retry} type="button" onClick={() => void topics.refetch()}>{t.home.retry}</button>
+    </div> : <p role="status" className={screens.lead}>{t.essay.topicsLoading}</p>}
+  </section>;
+}

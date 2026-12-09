@@ -34,7 +34,7 @@ describe('разделы', () => {
     await expect.element(screen.getByRole('searchbox', { name: 'Найти слово' })).toBeVisible();
     await expect.element(tabs.getByRole('link', { name: 'Слова' })).toHaveAttribute('aria-current', 'page');
     await tabs.getByRole('link', { name: 'Экзамен' }).click();
-    await expect.element(screen.getByText('Здесь будут пробные экзамены GRE и эссе с оценкой.')).toBeVisible();
+    await expect.element(screen.getByText('Здесь будут пробные экзамены GRE.')).toBeVisible();
     await tabs.getByRole('link', { name: 'Прогресс' }).click();
     await expect.element(screen.getByText('После первой тренировки здесь появятся точность по разделам, слабые темы и календарь занятий.')).toBeVisible();
     await screen.getByRole('link', { name: 'Профиль' }).last().click();

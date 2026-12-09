@@ -286,6 +286,14 @@ li + li .wordsRow { border-top: var(--size-hairline) solid var(--color-line); }
 /* Две кнопки делят ширину карточки: на широком экране главная кнопка главной вкладки (Home) — фиксированной ширины. */
 .mockActions > button { flex: 1 1 auto; min-width: 0; }
 .examScore b { white-space: nowrap; }
+/* Эссе (X8–X10): строка-карточка в главной колонке и «Мои эссе» в боковой. Значок — квадратик цвета эссе (правило метки). */
+.essayCard { border: var(--size-hairline) solid var(--color-line); border-radius: var(--radius-l); }
+.essayIcon { background: var(--color-essay-soft); color: var(--color-essay-ink); }
+.essayCard .essayMeta { white-space: normal; }
+.essayQuota b, .essayQuota small { white-space: nowrap; }
+.essays { display: flex; flex-direction: column; gap: var(--space-10); }
+/* Тема — одна-две строки: длинное утверждение не раздувает список. */
+.essayClaim { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .quietLink { align-self: flex-start; display: inline-flex; align-items: center; min-height: var(--size-tap-target); font: var(--font-meta); color: var(--color-text); text-decoration: underline; text-underline-offset: var(--space-4); }
 .examDialog { position: fixed; inset: auto 0 0; margin: 0; padding: 0; width: 100%; max-width: none; color: var(--color-text); background: var(--color-surface); border: var(--size-hairline) solid var(--color-line); border-radius: calc(var(--radius-l) + var(--space-6)) calc(var(--radius-l) + var(--space-6)) 0 0; }
 .examDialog::backdrop { background: rgb(from var(--color-on-accent) r g b / var(--opacity-disabled)); }

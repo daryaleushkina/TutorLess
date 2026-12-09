@@ -13,6 +13,8 @@
 //   /exam/mock/$attemptId            попытка: эссе, вопрос, Review и пауза между частями (X3–X6)
 //   /exam/mock/$attemptId/result     итог пробника X7
 //   /exam/mock/$attemptId/review/$part/$position разбор ошибки пробника
+//   /exam/essay       выбор темы эссе X8 (шаг внутри вкладки «Экзамен»; ленивый кусок эссе)
+//   /exam/essay/$essayId эссе: письмо X9, ожидание оценки и оценка X10 с правкой абзаца (вне вкладок, как тренировка)
 //   /learn            «Учить слова»: старт W9 (ленивый маршрут, вне вкладок, как тренировка)
 //   /learn/how        карта занятия W21
 //   /learn/session/$sessionId занятие словами и итог W17
@@ -137,12 +139,18 @@ const mockReviewRoute = createRoute({ getParentRoute: () => appRoute, path: 'exa
   validateSearch: z.object({ language: z.enum(['ru', 'en']).optional().catch(undefined) }),
 }).lazy(() => import('./mock/routes.lazy').then((m) => m.reviewRoute));
 
+// Эссе с оценкой (X8–X10) — свой ленивый кусок (essay/routes.lazy.tsx). X8 — внутри вкладки, письмо и оценка — вне её.
+const essayTopicsRoute = createRoute({ getParentRoute: () => tabsRoute, path: 'exam/essay' })
+  .lazy(() => import('./essay/routes.lazy').then((m) => m.topicsRoute));
+const essayRoute = createRoute({ getParentRoute: () => appRoute, path: 'exam/essay/$essayId' })
+  .lazy(() => import('./essay/routes.lazy').then((m) => m.essayRoute));
+
 const routeTree = rootRoute.addChildren([
   rootIndexRoute,
   signInRoute,
   callbackRoute,
-  appRoute.addChildren([tabsRoute.addChildren([homeRoute, wordsRoute, wordRoute, examRoute, progressRoute, historyRoute, historyItemRoute, settingsRoute]), builderRoute, trainingRoute, reviewRoute, reviewItemRoute, reportRoute,
-    mockStartRoute, mockAttemptRoute, mockResultRoute, mockReviewRoute,
+  appRoute.addChildren([tabsRoute.addChildren([homeRoute, wordsRoute, wordRoute, examRoute, essayTopicsRoute, progressRoute, historyRoute, historyItemRoute, settingsRoute]), builderRoute, trainingRoute, reviewRoute, reviewItemRoute, reportRoute,
+    mockStartRoute, mockAttemptRoute, mockResultRoute, mockReviewRoute, essayRoute,
     learnStartRoute, learnHowRoute, learnSessionRoute, theoryRoute]),
 ]);
 
