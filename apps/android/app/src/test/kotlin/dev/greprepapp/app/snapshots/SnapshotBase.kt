@@ -107,7 +107,14 @@ abstract class SnapshotBase(
             dev.greprepapp.app.feature.shell
                 .HomeAction(),
         active: dev.greprepapp.app.feature.training.ContinueTraining? = null,
-    ) = MainScaffold(appVersion = "0.1.0 (1)", onSignOut = {}, initialTab = tab, profile = state) {
+    ) = MainScaffold(
+        appVersion = "0.1.0 (1)",
+        onSignOut = {},
+        initialTab = tab,
+        profile = state,
+        // Вкладка «Экзамен» GRE — раздел «Эссе» (X1 без пробника); у TOEFL — заглушка, как в MainScreen.
+        essays = if (state.exam == dev.greprepapp.api.models.Exam.GRE) EssayScreens.examEssays else null,
+    ) {
         dev.greprepapp.app.feature.shell
             .TrainingHome(state, action, active, {}, {}, {}, {})
     }
