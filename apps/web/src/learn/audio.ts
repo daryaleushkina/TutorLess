@@ -131,10 +131,12 @@ class WordPlayer {
     audio.playbackRate = slow ? 0.5 : 1;
     // playbackRate сбрасывается при смене src в части браузеров: ставим и после загрузки.
     audio.defaultPlaybackRate = audio.playbackRate;
+    const src = audio.src;
     try {
       await audio.play();
-      // Пока браузер начинал играть, звук остановили (ушли с экрана) или выбрали другой — этот замолкает.
-      if (revision !== this.revision || this.held) { this.pause(); return 'cancelled'; }
+      // Пока браузер начинал играть, звук остановили (ушли с экрана) или выбрали другой — этот замолкает. Только если в
+      // плеере всё ещё этот файл: новый звук, уже поставленный другим нажатием, не трогаем.
+      if (revision !== this.revision || this.held) { if (audio.src === src) this.pause(); return 'cancelled'; }
       this.setPlaying(key);
       return 'played';
     } catch (error) {

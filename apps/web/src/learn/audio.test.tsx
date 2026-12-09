@@ -61,3 +61,18 @@ it('прежнюю попытку вытеснило новое нажатие (
   expect(await second).toBe('played');
   expect(wordPlayer.current()).toBe('tapped');
 });
+
+it('раннее проигрывание завершилось позже нового — новое не останавливается', async () => {
+  const pending: (() => void)[] = [];
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => new Promise<void>((r) => { pending.push(r); }));
+  const pause = vi.mocked(HTMLMediaElement.prototype.pause);
+  const first = wordPlayer.play('first', data);
+  const second = wordPlayer.play('second', data);
+  pending[1]!();
+  expect(await second).toBe('played');
+  pause.mockClear();
+  pending[0]!();
+  expect(await first).toBe('cancelled');
+  expect(pause).not.toHaveBeenCalled();
+  expect(wordPlayer.current()).toBe('second');
+});
