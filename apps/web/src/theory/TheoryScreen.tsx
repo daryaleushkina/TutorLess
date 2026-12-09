@@ -71,7 +71,7 @@ export function TheoryScreen() {
     onClick: () => void navigate({ to: '/training/new', search: { section: article.section, topic: article.topicId } }) }} /></SessionFooter>}>
     <div className={styles.screen} data-shell={shell} data-section={article?.section}>
       {shell === 'site' && <Link {...parent} className={training.back}><BackIcon />{t.back}</Link>}
-      {article ? <Article article={article} language={language} onLanguage={setLanguage} />
+      {article ? <Article article={article} language={language} onLanguage={setLanguage} offline={networkDown} />
         : offline ? <StatusScreen live icon={<OfflineIcon />} title={t.home.offlineTitle} text={t.theory.offlineText} action={retry} />
           : gone === 'missing' ? <StatusScreen title={t.theory.missingTitle} text={t.theory.missingText} />
           : gone === 'forbidden' || query.isError ? <StatusScreen live icon={<AlertIcon />} title={t.theory.failedTitle} text={t.home.failedText} action={retry} />
@@ -80,8 +80,12 @@ export function TheoryScreen() {
   </FocusLayout>;
 }
 
-function Article({ article, language, onLanguage }: { article: TheoryArticle; language: Locale; onLanguage: (language: Locale) => void }) {
-  const { locale } = useI18n();
+/**
+ * Статья. Без сети — тихая строка «Нет сети — это сохранённая копия» под заголовком (PRODUCT.md, как у Android): на
+ * языке интерфейса, это состояние приложения, а не текст статьи; живая область объявляет и пропажу сети посреди чтения.
+ */
+function Article({ article, language, onLanguage, offline }: { article: TheoryArticle; language: Locale; onLanguage: (language: Locale) => void; offline: boolean }) {
+  const { t, locale } = useI18n();
   const text = dictionaries[language].theory;
   const titleId = useId();
   return <article className={styles.article} lang={language} aria-labelledby={titleId}>
@@ -92,6 +96,7 @@ function Article({ article, language, onLanguage }: { article: TheoryArticle; la
         <div className={training.segments} role="group" aria-label={dictionaries[locale].theory.language} lang={locale}>{(['ru', 'en'] as const).map((lang) =>
           <button key={lang} type="button" lang={lang} aria-pressed={language === lang} onClick={() => onLanguage(lang)}>{lang.toUpperCase()}</button>)}</div>
       </div>
+      <p role="status" lang={locale} className={offline ? training.offlineNotice : 'visually-hidden'}>{offline && <><OfflineIcon />{t.theory.offlineCopy}</>}</p>
     </header>
     {article.sections.map((section) => <TheorySection key={section.id} section={section} language={language} />)}
   </article>;

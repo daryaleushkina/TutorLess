@@ -142,10 +142,14 @@
 .reviewTopic > i { width: var(--space-8); height: var(--space-8); border-radius: var(--radius-full); background: var(--training-fill); margin-top: var(--space-8); flex: none; }
 .reviewTopic h3 { font: var(--font-h3); margin-bottom: var(--space-4); }
 /* Тема с теорией в «Что повторить»: вся строка ведёт на теорию, справа — «Теория» и шеврон. */
-a.reviewTopic { align-items: center; color: var(--color-text); text-decoration: none; transition: transform var(--motion-duration-press) var(--motion-easing-out); }
+/* Строка-ссылка R15: фон при наведении — подложкой шире строки, чтобы текст не прижимался к краю фона, а разделитель
+   под строкой остался на месте (isolation держит подложку под текстом, а не под фоном экрана). */
+a.reviewTopic { position: relative; isolation: isolate; align-items: center; color: var(--color-text); text-decoration: none; transition: transform var(--motion-duration-press) var(--motion-easing-out); }
+a.reviewTopic::before { content: ''; position: absolute; z-index: -1; inset: var(--space-4) calc(-1 * var(--space-8)); border-radius: var(--radius-m); }
+@media (hover: hover) and (pointer: fine) { a.reviewTopic:hover::before { background: var(--color-surface-2); } }
 a.reviewTopic > i { align-self: flex-start; }
 .reviewTopicText { flex: 1; min-width: 0; }
-.reviewTopicTheory { display: inline-flex; align-items: center; gap: var(--space-6); flex: none; font: var(--font-action); color: var(--color-text-2); }
+.reviewTopicTheory { display: flex; align-items: center; gap: var(--space-6); margin-top: var(--space-4); font: var(--font-meta); letter-spacing: var(--tracking-meta); color: var(--color-text-2); }
 a.reviewTopic svg { width: var(--size-icon-sm); height: var(--size-icon-sm); flex: none; color: var(--color-text-3); }
 .reportLink, .allAnswers { display: inline-flex; align-items: center; gap: var(--space-8); min-height: var(--size-tap-target); color: var(--color-text-2); font: var(--font-action); text-decoration: none; }
 .reportLink svg, .allAnswers svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }

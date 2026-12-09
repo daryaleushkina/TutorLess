@@ -93,6 +93,10 @@ test('«Что повторить»: тема с теорией помечена
   expect(review).toEqual([{ topicId: 'contrast', title: { ru: 'Контраст', en: 'Contrast' }, mistakes: 2, positions: [0, 1], hasTheory: true },
     { topicId: 'cause', title: { ru: 'Причина', en: 'Cause' }, mistakes: 1, positions: [2] }]);
   expect('hasTheory' in review[1]!).toBe(false);
+  // Минуты чтения — от первого задания темы с теорией, у которого они есть; без минут (сессия до theoryMinutes) поля нет.
+  expect(review[0]!.theoryMinutes).toBeUndefined();
+  const timed = { ...session, items: session.items.map((item) => ({ ...item, question: { ...item.question, hasTheory: item.position < 2, ...(item.position === 1 && { theoryMinutes: 3 }) } })) };
+  expect(TrainingRules.result({ ...storedTraining(timed, 0), answers: { 0: wrong(0), 1: wrong(1) } }).review[0]).toMatchObject({ hasTheory: true, theoryMinutes: 3 });
   // Теория у первого же вопроса темы — тоже.
   const first = { ...session, items: session.items.map((item) => ({ ...item, question: { ...item.question, hasTheory: item.position === 0 } })) };
   expect(TrainingRules.result({ ...storedTraining(first, 0), answers: { 0: wrong(0), 1: wrong(1) } }).review[0]?.hasTheory).toBe(true);

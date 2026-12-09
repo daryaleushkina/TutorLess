@@ -41,15 +41,22 @@ export function TheoryTopicRow({ topicId, title, minutes, origin, returnTo = {},
   </Link>;
 }
 
-/** Тема в «Что повторить» итога (R15): с hasTheory вся строка ведёт на теорию, без неё — как раньше. */
-export function ReviewTopic({ topicId, title, note, theory, training }: { topicId: string; title: LocalizedText; note: string; theory: boolean; training: string }) {
+/**
+ * Тема в «Что повторить» итога (R15): с hasTheory вся строка ведёт на теорию, без неё — как раньше. Ссылка на теорию —
+ * третьей строкой под заметкой, «Теория · 2 мин» со значком книги (решение Даши 09.12.2026, как у Apple и Android):
+ * метка справа сжимала название темы в две строки.
+ */
+export function ReviewTopic({ topicId, title, note, theory, minutes, training }: {
+  topicId: string; title: LocalizedText; note: string; theory: boolean; minutes?: number; training: string;
+}) {
   const { t, locale } = useI18n();
   const noteId = useId();
   const remember = useRememberTheoryReturn();
-  const content = <><i aria-hidden="true" /><div className={styles.reviewTopicText}><h3>{title[locale]}</h3><p id={noteId} className={styles.note}>{note}</p></div></>;
-  if (!theory) return <div className={styles.reviewTopic}>{content}</div>;
+  const text = <><h3>{title[locale]}</h3><p id={noteId} className={styles.note}>{note}</p></>;
+  if (!theory) return <div className={styles.reviewTopic}><i aria-hidden="true" /><div className={styles.reviewTopicText}>{text}</div></div>;
   return <Link to="/theory/$topicId" params={{ topicId }} search={{ training }} className={styles.reviewTopic} data-theory data-theory-topic={topicId}
     onClick={(event) => { if (plainClick(event)) remember(event.currentTarget, { summary: true, topic: topicId }); }} aria-label={t.theory.reviewLink(title[locale])} aria-describedby={noteId}>
-    {content}<span className={styles.reviewTopicTheory} aria-hidden="true"><BookIcon />{t.theory.review}</span><ChevronRightIcon />
+    <i aria-hidden="true" /><div className={styles.reviewTopicText}>{text}
+      <p className={styles.reviewTopicTheory} aria-hidden="true"><BookIcon />{t.theory.reviewTheory(minutes)}</p></div><ChevronRightIcon />
   </Link>;
 }

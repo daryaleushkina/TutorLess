@@ -16,9 +16,13 @@ export interface TheoryDict {
   topicMinutes: (minutes: number) => string;
   /** Тема в «Что повторить» ведёт на теорию. */
   review: string;
+  /** Третья строка темы в «Что повторить»: «Теория · 2 мин»; без минут (сессия до theoryMinutes) — «Теория». */
+  reviewTheory: (minutes: number | undefined) => string;
   reviewLink: (title: string) => string;
   loading: string;
   offlineText: string;
+  /** Тихая строка над статьёй, открытой из памяти без сети. */
+  offlineCopy: string;
   missingTitle: string;
   missingText: string;
   failedTitle: string;
@@ -38,9 +42,11 @@ export const theoryRu: TheoryDict = {
   topic: (title) => `Тема: ${title}`,
   topicMinutes: (minutes) => ` · теория ${minutes}\u00a0мин`,
   review: 'Теория',
+  reviewTheory: (minutes) => minutes === undefined ? 'Теория' : `Теория · ${minutes}\u00a0мин`,
   reviewLink: (title) => `Теория: ${title}`,
   loading: 'Загружаем теорию…',
   offlineText: 'Теория загрузится, когда сеть вернётся.',
+  offlineCopy: 'Нет сети\u00a0— это сохранённая копия. Обновим, когда сеть вернётся.',
   missingTitle: 'Теории по\u00a0этой теме пока нет',
   missingText: 'У\u00a0каждого задания этой темы есть подробный разбор.',
   failedTitle: 'Не получилось загрузить теорию',
@@ -60,9 +66,11 @@ export const theoryEn: TheoryDict = {
   topic: (title) => `Topic: ${title}`,
   topicMinutes: (minutes) => ` · theory, ${minutes}\u00a0min`,
   review: 'Theory',
+  reviewTheory: (minutes) => minutes === undefined ? 'Theory' : `Theory · ${minutes}\u00a0min`,
   reviewLink: (title) => `Theory: ${title}`,
   loading: 'Loading theory…',
   offlineText: 'The theory will load once you’re back online.',
+  offlineCopy: 'No connection\u00a0— this is a saved copy. It’ll update once you’re back online.',
   missingTitle: 'No theory for this topic yet',
   missingText: 'Every question on this topic comes with a full explanation.',
   failedTitle: 'Couldn’t load the theory',

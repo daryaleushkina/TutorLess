@@ -290,10 +290,16 @@ test('без сети: открытая статья читается из па�
   offline = false;
   await screen.getByRole('button', { name: 'Попробовать снова' }).click();
   await expect.element(screen.getByRole('heading', { level: 1, name: 'Геометрия' })).toBeVisible();
+  expect(screen.getByText(/сохранённая копия/).elements()).toHaveLength(0);
   onlineManager.setOnline(false);
   await queryClient.invalidateQueries({ queryKey: ['theory'] });
   await expect.element(screen.getByRole('heading', { level: 1, name: 'Геометрия' })).toBeVisible();
   expect(screen.getByRole('heading', { name: 'Нет сети' }).elements()).toHaveLength(0);
+  // Статья из памяти — с тихой строкой под заголовком, как у Android и Apple; сеть вернулась — строки нет.
+  const status = screen.getByRole('status').filter({ hasText: 'Нет сети\u00a0— это сохранённая копия. Обновим, когда сеть вернётся.' });
+  await expect.element(status).toBeVisible();
+  onlineManager.setOnline(true);
+  await expect.poll(() => status.elements().length).toBe(0);
 });
 
 async function boot(training: StoredTraining, theory: Handler = () => json(article())) {
@@ -367,6 +373,11 @@ test('«Что повторить»: тема с теорией — ссылка
   await expect.element(screen.getByRole('heading', { name: 'Что повторить' })).toBeVisible();
   const link = screen.getByRole('link', { name: 'Теория: Геометрия' });
   await expect.element(link).toHaveAccessibleDescription('1 ошибка · вопрос 1');
+  // Теория — третьей строкой под заметкой, с минутами (решение Даши 09.12.2026): название темы она не сжимает.
+  const theoryLine = link.element().querySelector('p[aria-hidden="true"]')!;
+  expect(theoryLine.textContent).toBe('Теория · 4\u00a0мин');
+  const note = link.element().querySelector('h3 + p')!;
+  expect(theoryLine.getBoundingClientRect().top).toBeGreaterThanOrEqual(note.getBoundingClientRect().bottom);
   await expect.element(screen.getByRole('heading', { level: 3, name: 'Углы' })).toBeVisible();
   expect(screen.getByRole('link', { name: 'Теория: Углы' }).elements()).toHaveLength(0);
   await link.click();

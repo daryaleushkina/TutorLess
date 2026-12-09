@@ -253,7 +253,7 @@ function Summary({ training }: { training: StoredTraining }) {
         {result.review.map((topic) => {
           const numbers = topic.positions.map((position) => String(position + 1));
           const list = numbers.length === 1 ? numbers[0]! : `${numbers.slice(0, -1).join(', ')} ${text.summary_and} ${numbers.at(-1)}`;
-          return <ReviewTopic key={topic.topicId} topicId={topic.topicId} title={topic.title} theory={topic.hasTheory === true} training={training.session.id}
+          return <ReviewTopic key={topic.topicId} topicId={topic.topicId} title={topic.title} theory={topic.hasTheory === true} minutes={topic.theoryMinutes} training={training.session.id}
             note={`${text.summary_mistakes(topic.mistakes)} · ${(numbers.length === 1 ? text.summary_question : text.summary_questions)(list)}`} />;
         })}
       </section> : !result.unanswered && <p>{text.summary_perfect}</p>}
