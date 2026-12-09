@@ -126,7 +126,10 @@ struct EssayHomeView: View {
                     .environment(\.locale, Locale(identifier: "en"))
             }
             Spacer(minLength: GPSpace.s8)
-            if let band = item.band {
+            if item.evaluating {
+                // Оценка ещё идёт на сервере (закрыли экран посреди «Читаем эссе…»): эссе откроется ожиданием.
+                Text("Оценивается").gpText(\.caption).foregroundStyle(Color(.essayInk))
+            } else if let band = item.band {
                 Text(verbatim: EssayText.range(band, locale: locale)).gpText(\.statValue).monospacedDigit()
                     .accessibilityLabel(Text("примерно \(EssayText.range(band, locale: locale))"))
             } else {

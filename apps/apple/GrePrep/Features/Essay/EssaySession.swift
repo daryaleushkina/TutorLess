@@ -11,7 +11,8 @@ final class EssaySession {
         case loading
         case unavailable(EssayProblem)
         case writing
-        /// «Читаем эссе…»: оценка занимает 10–30 с (решение Даши 10.12.2026).
+        /// «Читаем эссе…»: оценка занимает 10–30 с (решение Даши 10.12.2026); тот же экран — пока ждём оценку или
+        /// проверку абзаца, ответ на которую потерялся.
         case evaluating
         case review
         case rewriting
@@ -39,9 +40,11 @@ final class EssaySession {
     @ObservationIgnored private var localTask: Task<Void, Never>?
     @ObservationIgnored private var serverTask: Task<Void, Never>?
     @ObservationIgnored private var saving: Task<Bool, Never>?
-    /// Прошлая оценка оборвалась без ответа: сервер мог её довести. Повтор сначала спрашивает эссе, чтобы не
-    /// потратить вторую оценку на тот же текст.
-    @ObservationIgnored private var recheck = false
+
+    /// Ожидание идущей на сервере оценки: эссе перезапрашивается раз в 3 с, но не дольше 3 минут — столько сервер
+    /// держит оценку «идущей» (essayPendingTTL), потом её можно отправить снова.
+    static let pollInterval: Duration = .seconds(3)
+    static let pollAttempts = 60
 
     /// Только что начатое эссе (X8 → X9).
     init(essay: Essay, essays: EssayModel) {
@@ -93,6 +96,9 @@ final class EssaySession {
             let essay = try await essays.api.essay(id)
             guard !essays.retired else { return }
             open(essay)
+            // Оценку этого эссе ещё доводит сервер (закрыли экран посреди «Читаем эссе…»): ждём её, а не даём
+            // отправить снова — повтор списал бы вторую оценку.
+            if essay.evaluating { await waitForServer(after: essay, origin: phase, failure: nil) }
             await restoreDraft(over: essay)
         } catch {
             phase = .unavailable(essays.handle(error, route: "essay") ?? .failed)
@@ -206,19 +212,6 @@ final class EssaySession {
             return
         }
         phase = .evaluating
-        if recheck {
-            do {
-                let fresh = try await essays.api.essay(id)
-                recheck = false
-                if let evaluation = fresh.evaluation, evaluation.body == text {
-                    scored(evaluation, quota: nil)
-                    return
-                }
-            } catch {
-                fail(error)
-                return
-            }
-        }
         guard await flush() else {
             // Выход посреди сохранения: экран прежнего входа уже не показывается.
             if !essays.retired {
@@ -232,8 +225,13 @@ final class EssaySession {
             let result = try await essays.api.evaluateEssay(id, minutes: minutes)
             scored(result.evaluation, quota: result.quota)
         } catch {
-            fail(error)
-            recheck = problem == .offline
+            guard !essays.retired else { return }
+            if mayStillRun(error, route: "essay-evaluate") {
+                await waitForServer(after: essay, origin: .writing, failure: .scoringFailed)
+            } else {
+                phase = .writing
+                problem = essays.handle(error, route: "essay-evaluate")
+            }
         }
     }
 
@@ -255,10 +253,61 @@ final class EssaySession {
         }
     }
 
-    private func fail(_ error: APIFailure) {
-        guard !essays.retired else { return }
-        phase = .writing
-        problem = essays.handle(error, route: "essay-evaluate")
+    /// Ответ потерян (сеть, обрыв, чужое тело) или сервер говорит, что оценка этого эссе уже идёт: результат может
+    /// появиться на сервере, и повторная отправка списала бы вторую оценку (находка обзора Android, 10.12.2026).
+    private func mayStillRun(_ error: APIFailure, route: String) -> Bool {
+        switch error {
+        case .offline: return true
+        case .unexpected:
+            _ = essays.handle(error, route: route)
+            return true
+        case let .server(_, code, _): return code == "essay_evaluation_pending"
+        case .unauthorized, .cancelled: return false
+        }
+    }
+
+    /// «Читаем эссе…», пока сервер не доведёт идущую оценку или проверку абзаца; потом — её результат, а если его нет
+    /// (модель не ответила, оценка снята без списания) — прежний экран, и отправить можно снова.
+    private func waitForServer(after before: Essay, origin: Phase, failure: EssayProblem?) async {
+        phase = .evaluating
+        problem = nil
+        var last = failure
+        for _ in 0..<Self.pollAttempts {
+            do { try await essays.sleep(Self.pollInterval) } catch { return }
+            guard !essays.retired else { return }
+            do {
+                let fresh = try await essays.api.essay(id)
+                guard !essays.retired else { return }
+                if fresh.evaluating { continue }
+                settle(fresh, after: before, origin: origin, failure: failure)
+                return
+            } catch {
+                // Без сети — ждём дальше: сеть вернётся, а оценка на сервере идёт своим чередом.
+                guard let shown = essays.handle(error, route: "essay-wait") else { return }
+                last = shown
+            }
+        }
+        phase = origin
+        problem = last
+    }
+
+    private func settle(_ fresh: Essay, after before: Essay, origin: Phase, failure: EssayProblem?) {
+        if let evaluation = fresh.evaluation, evaluation.id != before.evaluation?.id {
+            essay = fresh
+            scored(evaluation, quota: nil)
+            return
+        }
+        let known = Set(before.rewrites.map(\.id))
+        if let rewrite = fresh.rewrites.last(where: { !known.contains($0.id) }) {
+            essay = fresh
+            edits[rewrite.paragraph] = nil
+            phase = .rewritten(rewrite)
+            Task { await essays.load() }
+            return
+        }
+        essay?.evaluating = false
+        phase = origin
+        problem = failure
     }
 
     // MARK: - Оценка и переписывание абзаца
@@ -300,7 +349,7 @@ final class EssaySession {
 
     /// «Проверить абзац»: тратит одну оценку из 20; нового балла нет.
     func checkRewrite() async {
-        guard phase == .rewriting, canCheck else { return }
+        guard phase == .rewriting, canCheck, let before = essay else { return }
         let index = paragraph
         let text = EssayText.oneParagraph(draft)
         checking = true
@@ -316,7 +365,13 @@ final class EssaySession {
             phase = .rewritten(result.rewrite)
             Task { await essays.load() }
         } catch {
-            problem = essays.handle(error, route: "essay-rewrite")
+            guard !essays.retired else { return }
+            if mayStillRun(error, route: "essay-rewrite") {
+                checking = false
+                await waitForServer(after: before, origin: .rewriting, failure: .scoringFailed)
+            } else {
+                problem = essays.handle(error, route: "essay-rewrite")
+            }
         }
     }
 

@@ -84,12 +84,13 @@ enum EssayFixture {
 
     static func essay(
         body: String = body, timed: Bool = true, kind: Components.Schemas.EssayKind = .training,
-        evaluation: EssayEvaluation? = nil, rewrites: [EssayRewrite] = [], savedAt: Date? = nil
+        evaluation: EssayEvaluation? = nil, rewrites: [EssayRewrite] = [], savedAt: Date? = nil,
+        evaluating: Bool = false
     ) -> Essay {
         Essay(
             id: id, kind: kind, topicId: "car-free", claim: topics[2].claim, instructions: topics[2].instructions,
             body: body, timed: timed, startedAt: started, savedAt: savedAt ?? started.addingTimeInterval(60),
-            words: EssayText.words(body), evaluation: evaluation, rewrites: rewrites)
+            words: EssayText.words(body), evaluating: evaluating, evaluation: evaluation, rewrites: rewrites)
     }
 
     static func listJSON(_ items: [EssaySummary] = summaries, quota: EssayQuota = quota()) -> String {
@@ -98,15 +99,15 @@ enum EssayFixture {
 
     static let summaries: [EssaySummary] = [
         .init(
-            id: id, kind: .training, claim: topics[2].claim, createdAt: started, words: 180,
+            id: id, kind: .training, claim: topics[2].claim, createdAt: started, words: 180, evaluating: false,
             band: .init(low: 3.5, high: 4.5, nearest: 4), evaluatedAt: started.addingTimeInterval(2100)),
         .init(
             id: "1d2c3b4a-5f6e-4d7c-8b9a-0f1e2d3c4b5a", kind: .training, claim: topics[0].claim,
-            createdAt: started.addingTimeInterval(-86_400), words: 40),
+            createdAt: started.addingTimeInterval(-86_400), words: 40, evaluating: false),
         .init(
             id: "2e3d4c5b-6a7f-4e8d-9cab-1f2e3d4c5b6a", kind: .mock,
             claim: "Educational institutions should actively encourage their students to choose fields of study.",
-            createdAt: started.addingTimeInterval(-3 * 86_400), words: 320,
+            createdAt: started.addingTimeInterval(-3 * 86_400), words: 320, evaluating: false,
             band: .init(low: 4, high: 5, nearest: 4.5), evaluatedAt: started.addingTimeInterval(-3 * 86_400)),
     ]
 

@@ -29,6 +29,16 @@ extension ScreenSnapshotTests {
         await assertScreens(
             NavigationStack { EssayHomeView(model: empty) }.environment(app), named: "essay-home-empty",
             devices: [.phone])
+        // Оценка ещё идёт на сервере — «Оценивается» вместо полосы.
+        var items = EssayFixture.summaries
+        items[0].evaluating = true
+        items[0].band = nil
+        server.on("GET /api/essays", .json(200, EssayFixture.listJSON(items)))
+        let evaluating = essays(quota: nil)
+        await evaluating.load()
+        await assertScreens(
+            NavigationStack { EssayHomeView(model: evaluating) }.environment(app), named: "essay-home-evaluating",
+            devices: [.phone], themes: [.dark])
         server.on("GET /api/essays", .failure(.notConnectedToInternet))
         let failed = essays(quota: nil)
         await failed.load()
