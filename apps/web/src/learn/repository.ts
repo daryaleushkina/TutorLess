@@ -37,7 +37,7 @@ export class WordQueuePendingError extends Error {
 }
 /** Пока шёл старт, сменился человек (выход, 401, другой аккаунт): это не сбой хранилища и не ошибка сервера. */
 export class WordSessionOwnerChangedError extends Error {
-  constructor() { super('word session owner changed during start'); this.name = 'WordSessionOwnerChangedError'; }
+  constructor() { super('word session owner changed'); this.name = 'WordSessionOwnerChangedError'; }
 }
 
 export interface WordApi {
@@ -281,10 +281,17 @@ export class WordRepository {
   }
 
   private async edit(id: string, change: (s: StoredWordSession) => StoredWordSession) {
+    const owner = this.training.reportOwner();
     try {
-      const owner = this.training.reportOwner();
-      if (!owner || !await this.store.update(owner, id, change)) throw new Error('word session write not saved: owner or record changed');
-    } catch (error) { this.training.wordStorageFailed(error); throw error; }
+      if (owner && await this.store.update(owner, id, change)) return;
+      // Владелец сменился, пока шла запись (другая вкладка вышла и вошла), — как при старте, это не сбой хранилища:
+      // пометка «недоступно» пережила бы перечитывание владельца (training/repository.ts, edit).
+      if (owner && (owner !== this.training.reportOwner() || !await this.store.base.owns(owner))) throw new WordSessionOwnerChangedError();
+      throw new Error('word session write not saved: owner or record changed');
+    } catch (error) {
+      if (!(error instanceof WordSessionOwnerChangedError)) this.training.wordStorageFailed(error);
+      throw error;
+    }
   }
 
   /**

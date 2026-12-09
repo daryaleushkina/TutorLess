@@ -78,8 +78,26 @@ describe('начало и чтение', () => {
   test('запись не легла (владелец сменился в ту же минуту) — старт отказывает без отчёта', async () => {
     const m = make(); await signedIn(m);
     vi.spyOn(m.repo.store, 'put').mockResolvedValueOnce(false);
-    await expect(m.repo.start('gre')).rejects.toThrow('owner changed during start');
+    await expect(m.repo.start('gre')).rejects.toBeInstanceOf(WordSessionOwnerChangedError);
     expect(m.report).not.toHaveBeenCalled(); expect(m.repo.storageStatus()).toBe('ready');
+  });
+  test('запись занятия от прежнего владельца, отклонённая после смены владельца, не выключает хранилище', async () => {
+    // Другая вкладка вышла и вошла тем же аккаунтом, пока шла запись: база исправна, как и при старте выше.
+    const m = make(); const { owner, stored } = await seed(m);
+    let release = () => {}; const gate = new Promise<void>((resolve) => { release = resolve; });
+    const update = m.repo.store.update.bind(m.repo.store);
+    vi.spyOn(m.repo.store, 'update').mockImplementationOnce(async (...args) => { await gate; return update(...args); });
+    const stale = m.repo.next(WORD_SESSION_ID);
+    const other = make(m.name); await other.training.signedIn('a'); await other.training.signOut(); await other.training.signedIn('a');
+    const next = other.training.reportOwner()!; expect(next.revision).toBeGreaterThan(owner.revision);
+    await other.repo.store.put(next, stored);
+    await expect.poll(() => m.training.reportOwner()?.revision).toBe(next.revision);
+    release();
+    await expect(stale).rejects.toBeInstanceOf(WordSessionOwnerChangedError);
+    expect(m.repo.storageStatus()).toBe('ready');
+    await m.repo.next(WORD_SESSION_ID);
+    expect(await m.repo.get(WORD_SESSION_ID)).toBeDefined();
+    expect(m.report).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('word session write not saved') }));
   });
   test('«Ещё занятие» ждёт очередь прошлого: ответы, отметки (окно отмены закрывается) и конец уходят до старта', async () => {
     const m = make();
