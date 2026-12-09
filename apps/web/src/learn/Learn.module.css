@@ -194,8 +194,7 @@
 .quiet { align-self: center; display: inline-flex; align-items: center; gap: var(--space-8); min-height: var(--size-tap-target); padding: 0 var(--space-12); border: 0; background: transparent;
   color: var(--color-text-2); font: var(--font-meta); cursor: pointer; }
 .quiet svg { width: var(--size-icon-sm); height: var(--size-icon-sm); flex: none; }
-.sampleIcon { display: inline-flex; align-items: center; gap: var(--space-8); }
-.sampleIcon svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
+.metaAudio { align-items: center; }
 
 .play, .bigPlay, .slow, .mic, .quiet { transition: transform var(--motion-duration-press) var(--motion-easing-out), background-color var(--motion-duration-press) var(--motion-easing-out); }
 .play:not([aria-disabled='true']):active, .bigPlay:not([aria-disabled='true']):active, .slow:active, .mic:active { transform: scale(var(--motion-press-scale)); }

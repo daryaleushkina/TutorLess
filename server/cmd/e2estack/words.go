@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"os"
@@ -9,8 +10,15 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/wordaudio"
 	"github.com/daryaleushkina/greprepapp/server/internal/words"
 )
+
+// silence — 0,2 с тишины в MP3 (ffmpeg anullsrc, 216 байт): озвучка выдуманных слов стенда. Звук в e2e не слушают —
+// проверяют, что он скачан, сыгран и что диктант его ждёт.
+//
+//go:embed silence.mp3
+var silence []byte
 
 // Только выдуманный словарь стенда. Реальный список не встраивается ни в тесты, ни в сервер.
 func seedWords(ctx context.Context, pool *pgxpool.Pool) error {
@@ -42,6 +50,17 @@ func seedWords(ctx context.Context, pool *pgxpool.Pool) error {
  INSERT INTO words (exam_id,lemma,rank,status) VALUES ('gre','draftling',7,'draft'),('gre','retireling',8,'retired'),('toefl','foreignling',1,'approved')`)
 	if err != nil {
 		return fmt.Errorf("prepare e2e word cards: %w", err)
+	}
+	// Озвучка (часть 2, e2e/learn.ts, learnVoiceFlow): у zorbling и glimlet — слово, у glimlet ещё определение и пример.
+	// Второе и четвёртое новые слова занятия: со звуком у них диктант. zorble не озвучен — снимки его карточки не
+	// меняются. Байты одни, а ключ файла у каждого свой: к тишине добавлена метка текста (ID3 впереди не нужен).
+	clip := func(lemma string, field wordaudio.Field, text string) wordaudio.Clip {
+		return wordaudio.Clip{Lemma: lemma, Field: field, Text: text, Voice: "e2e-silence", Data: append(append([]byte{}, silence...), text...)}
+	}
+	glimlet := []wordaudio.Clip{clip("glimlet", wordaudio.FieldWord, "glimlet"), clip("glimlet", wordaudio.FieldDefinition, "A tiny light used in a fixture."),
+		clip("glimlet", wordaudio.FieldExample, "A glimlet blinked on the desk.")}
+	if _, err := wordaudio.Import(sctx, pool, "gre", append([]wordaudio.Clip{clip("zorbling", wordaudio.FieldWord, "zorbling")}, glimlet...)); err != nil {
+		return fmt.Errorf("prepare e2e word audio: %w", err)
 	}
 	return nil
 }

@@ -67,13 +67,14 @@ import { mockAccessibility } from '../mock';
 test('пробник X1–X7 и разбор ошибок без нарушений', async ({ miniApp: page }) => {
   await mockAccessibility(page, async () => { await expectAccessible(page); });
 });
-import { learnScreens, learnSummaryScreen } from '../learn';
+import { learnScreens, learnSummaryScreen, learnVoiceScreens } from '../learn';
 test('учить слова: W1, старт, карта и шаги без нарушений', async ({ miniApp: page }) => {
   // Тринадцать проверок axe подряд под нагрузкой всех проектов дольше обычной минуты теста.
   test.slow();
   await learnScreens(page, async () => { await expectAccessible(page); });
 });
 test('учить слова: итог без нарушений', async ({ miniApp: page }) => learnSummaryScreen(page, async () => { await expectAccessible(page); }));
+test('учить слова: звук и голос без нарушений', async ({ miniApp: page }) => learnVoiceScreens(page, async () => { await expectAccessible(page); }));
 
 import { geometryArticle } from '../theory';
 test('R18: теория со схемой, таблицей и решёнными проверками без нарушений', async ({ miniApp: page }) => {

@@ -38,7 +38,7 @@ export function WordScreen() {
           : <>
             <header><h1 className={styles.wordsHeadword} lang="en">{word.lemma}</h1>
               {/* Карточка словаря звучит всегда, когда слово озвучено: переключатель «Без звука» — только для занятия. */}
-              {(word.partOfSpeech || word.ipa || word.audioKey) && <p className={styles.wordsMeta}>{word.partOfSpeech && <span lang="en">{word.partOfSpeech}</span>}{word.ipa && <span className={styles.wordsIpa} lang="en">{word.ipa}</span>}<WordListen exam={exam} audioKey={word.audioKey} label={t.learn.listenWord(word.lemma)} /></p>}
+              {(word.partOfSpeech || word.ipa || word.audioKey) && <p className={word.audioKey ? `${styles.wordsMeta} ${styles.wordsMetaAudio}` : styles.wordsMeta}>{word.partOfSpeech && <span lang="en">{word.partOfSpeech}</span>}{word.ipa && <span className={styles.wordsIpa} lang="en">{word.ipa}</span>}<WordListen exam={exam} audioKey={word.audioKey} label={t.learn.listenWord(word.lemma)} /></p>}
             </header>
             <LearnAction key={word.id} word={word} exam={exam} />
             {word.senses.map((sense, index) => <section className={styles.wordsSense} key={index} aria-label={`${t.words.meaning} ${index + 1}`}>

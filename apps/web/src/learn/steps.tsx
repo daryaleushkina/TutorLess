@@ -11,7 +11,6 @@ import { SessionFooter } from '../training/SessionFooter';
 import training from '../training/Training.module.css';
 import { almostTarget, letterDiff, normalizeAnswer } from './answer';
 import { wordPlayer } from './audio';
-import { SpeakerIcon } from '../components/icons';
 import { EraseIcon, HintIcon, MicIcon, MicOffIcon } from './icons';
 import { useWordSound } from './hooks';
 import { Listen, useAutoplay } from './Listen';
@@ -560,6 +559,6 @@ export function SpeakStep(props: StepProps) {
 function SampleButton({ exam, audioKey }: { exam: Exam; audioKey: string }) {
   const { t } = useI18n();
   const sound = useWordSound(exam, audioKey);
-  return <TrainingSecondaryAction icon={<span className={styles.sampleIcon}><SpeakerIcon />{t.learn.speakSample}</span>} text={t.learn.speakSample}
-    disabled={!sound.available} busy={sound.loading} onClick={() => void sound.play()} />;
+  // Текстом, как «Пропустить» рядом: кнопка-значок панели — квадрат под один значок, подпись в неё не помещается.
+  return <TrainingSecondaryAction text={t.learn.speakSample} disabled={!sound.available} busy={sound.loading} onClick={() => void sound.play()} />;
 }

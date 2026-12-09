@@ -322,6 +322,8 @@ li + li .wordsRow { border-top: var(--size-hairline) solid var(--color-line); }
 @media (prefers-reduced-motion: reduce) { .wordsLearn button:active { transform: none; } }
 .wordsLearn p { font: var(--font-meta); color: var(--color-text-2); }
 
+/* Строка с «послушать» выравнивается по середине кнопки, как в занятии (learn/Learn.module.css, .metaAudio). */
+.wordsMetaAudio { align-items: center; }
 /* «Послушать» на карточке словаря — как в занятии (learn/Learn.module.css, .play): значок-кнопка цветом раздела. */
 .wordsListen { display: inline-grid; place-items: center; flex: none; width: var(--size-icon-button); height: var(--size-icon-button); padding: 0; border: 0; vertical-align: middle;
   margin-inline-start: var(--space-8); border-radius: var(--radius-full); background: var(--color-words-soft); color: var(--color-words-ink); cursor: pointer;

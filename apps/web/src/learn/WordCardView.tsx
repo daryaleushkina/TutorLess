@@ -15,7 +15,8 @@ export function WordMeta({ word, sound }: { word: Pick<WordCard, 'lemma' | 'part
   const { t } = useI18n();
   const listen = sound !== undefined && word.audioKey !== undefined;
   if (!word.partOfSpeech && !word.ipa && !listen) return null;
-  return <p className={words.wordsMeta}>
+  // Кнопки «послушать» выше строки текста: строка выравнивается по их середине, иначе транскрипция прилипает к верху.
+  return <p className={listen ? `${words.wordsMeta} ${styles.metaAudio}` : words.wordsMeta}>
     {word.partOfSpeech && <span lang="en">{word.partOfSpeech}</span>}{word.ipa && <span className={words.wordsIpa} lang="en">{word.ipa}</span>}
     {listen && <Listen exam={sound} audioKey={word.audioKey} label={t.learn.listenWord(word.lemma)} slow />}
   </p>;
