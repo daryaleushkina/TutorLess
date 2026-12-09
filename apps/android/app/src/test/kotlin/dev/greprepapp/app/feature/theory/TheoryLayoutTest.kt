@@ -20,6 +20,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -169,6 +170,24 @@ class TheoryLayoutTest {
         state = UiState(Content.Ready(geometry))
         compose.waitForIdle()
         compose.onAllNodes(viewer).assertCountEquals(0)
+    }
+
+    // Смерть процесса с открытой схемой: ключ листа возвращается, а новая модель начинает с загрузки. Загрузка — не уход
+    // статьи: ключ не сбрасывается, и, когда статья пришла, лист открывается снова.
+    @Test fun anOpenDiagramComesBackAfterProcessDeathOnceTheArticleLoads() {
+        val geometry = TheoryFixtures.geometry
+        var state by mutableStateOf(UiState(Content.Ready(geometry)))
+        val restorer = StateRestorationTester(compose)
+        restorer.setContent { GpTheme { TheoryContent(state, TheoryActions()) } }
+        val viewer = hasTestTag("theory.viewer.stage")
+        compose.onNodeWithTag("theory").performScrollToNode(hasTestTag("theory.diagram.open"))
+        compose.onNodeWithTag("theory.diagram.open").performClick()
+        compose.waitUntil(SHEET_TIMEOUT) { compose.onAllNodes(viewer).fetchSemanticsNodes().isNotEmpty() }
+        state = UiState(Content.Loading)
+        restorer.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        state = UiState(Content.Ready(geometry))
+        compose.waitUntil(SHEET_TIMEOUT) { compose.onAllNodes(viewer).fetchSemanticsNodes().isNotEmpty() }
     }
 
     private companion object {

@@ -145,6 +145,9 @@ internal fun ZoomStage(
     }
     val scope = rememberCoroutineScope()
     var step by remember { mutableStateOf<Job?>(null) }
+
+    /** Куда идёт плавный шаг двойного нажатия; null — шага нет. */
+    var target by remember { mutableStateOf<DiagramZoom?>(null) }
     Box(
         modifier
             .fillMaxWidth()
@@ -152,8 +155,13 @@ internal fun ZoomStage(
             .onSizeChanged {
                 size = it
                 // Сцена сменила размер (поворот, сплит, другое окно): сдвиг в пикселях прежней сцены мог увести
-                // увеличенную схему за край — ограничиваем его заново, как clampZoom по ResizeObserver у веба.
-                zoom = zoom.clamp(stageOf(it))
+                // увеличенную схему за край — ограничиваем его заново, как clampZoom по ResizeObserver у веба. Идёт шаг
+                // двойного нажатия — он не доигрывает до цели прежней сцены: схема сразу встаёт в его цель, ограниченную
+                // новой сценой.
+                val going = target
+                step?.cancel()
+                target = null
+                zoom = (going ?: zoom).clamp(stageOf(it))
             }.semantics { diagramZoom = zoom }
             .testTag("theory.viewer.stage")
             .pointerInput(view.diagram, pad) {
@@ -161,11 +169,13 @@ internal fun ZoomStage(
                     val from = zoom
                     val to = from.toggle(at.x, at.y, stageOf(size))
                     step?.cancel()
+                    target = to
                     step =
                         scope.launch {
                             animate(0f, 1f, animationSpec = tween(GpMotion.REVEAL, easing = GpMotion.EaseOut)) { t, _ ->
                                 zoom = DiagramZoom(lerp(from.scale, to.scale, t), lerp(from.x, to.x, t), lerp(from.y, to.y, t))
                             }
+                            target = null
                         }
                 })
             }.pointerInput(view.diagram, pad) {
@@ -188,6 +198,7 @@ internal fun ZoomStage(
                         // Целую схему один палец не держит: его движение достаётся листу, и лист смахивается вниз.
                         if (fingers >= 2 || (fingers == 1 && zoom.zoomed && dragging)) {
                             step?.cancel()
+                            target = null
                             zoom =
                                 if (fingers >= 2) {
                                     val center = event.calculateCentroid()

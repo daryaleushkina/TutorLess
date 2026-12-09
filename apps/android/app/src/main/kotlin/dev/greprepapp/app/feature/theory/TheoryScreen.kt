@@ -158,9 +158,12 @@ fun TheoryContent(
 ) {
     val ready = state.content as? Content.Ready
     // Схема во весь экран — по месту в статье (раздел и блок): переживает поворот и смерть процесса, как язык и ответы.
-    // Статья ушла (403, 404, без сети и без копии) — открытая схема закрывается и сама потом не откроется (как у веба).
+    // Статья ушла окончательно (403, 404, без сети и без копии) — открытая схема закрывается и сама потом не откроется
+    // (как у веба). Загрузка — не уход: после смерти процесса новая модель начинает с неё, и ключ листа должен дождаться
+    // статьи. Статья пришла без этой схемы — ключ сбрасывает Article.
     var viewer by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(ready == null) { if (ready == null) viewer = null }
+    val gone = state.content is Content.Missing || state.content is Content.Unavailable
+    LaunchedEffect(gone) { if (gone) viewer = null }
     NestedScreen(
         // Решение Даши 07.12.2026: слово «Теория» — в пометке над заголовком (макет R18), панель — только «Назад».
         title = "",

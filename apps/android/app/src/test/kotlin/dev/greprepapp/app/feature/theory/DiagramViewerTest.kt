@@ -89,7 +89,48 @@ class DiagramViewerTest {
         assertEquals(zoom.clamp(stage), zoom)
     }
 
+    // Сцена сменила размер посреди плавного шага двойного нажатия: шаг не доигрывает до цели прежней сцены — итог в
+    // пределах новой.
+    @Test fun aResizeDuringTheDoubleTapStepEndsInsideTheNewStage() {
+        val diagram = SvgDiagramParser.parse(TheoryFixtures.TRIANGLE)!!
+        var height by mutableStateOf(600.dp)
+        compose.setContent {
+            GpTheme {
+                Box(Modifier.width(300.dp).height(height)) {
+                    ZoomStage(
+                        DiagramView(diagram, "Треугольник", null, english = false),
+                        diagramPalette(StudySection.Quant),
+                        Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        stage().performTouchInput { doubleClick(bottomRight - Offset(4f, 4f)) }
+        compose.mainClock.advanceTimeBy(STEP_PART)
+        height = 200.dp
+        compose.mainClock.advanceTimeBy(STEP_REST)
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        val size = stage().fetchSemanticsNode().size
+        val pad = with(compose.density) { GpSpace.s16.toPx() }
+        val stage =
+            DiagramStage(
+                size.width.toFloat(),
+                size.height.toFloat(),
+                fitBox(size.width.toFloat(), size.height.toFloat(), diagram.width, diagram.height, pad),
+            )
+        val zoom = zoom()
+        assertEquals(DiagramZoom.TAP_SCALE, zoom.scale)
+        assertEquals(zoom.clamp(stage), zoom)
+    }
+
     private companion object {
         const val TIMEOUT = 5_000L
+
+        /** Часть шага двойного нажатия (GpMotion.REVEAL — 240 мс) и остаток с запасом. */
+        const val STEP_PART = 64L
+        const val STEP_REST = 1_000L
     }
 }
