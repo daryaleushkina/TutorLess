@@ -128,16 +128,22 @@ private struct EssayWritingView: View {
         .accessibilityElement(children: .contain).accessibilityIdentifier("essay.writing")
     }
 
+    private var compact: Bool { focused && !wide }
+
     private var prompt: some View {
         VStack(alignment: .leading, spacing: GPSpace.s8) {
             if session.remainingSeconds != nil {
                 TimelineView(.periodic(from: .now, by: 1)) { _ in timer }
             }
             if let essay = session.essay {
-                Text(verbatim: "“\(essay.claim)”").gpText(\.h3).fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("essay.claim")
-                Text(verbatim: essay.instructions).gpText(\.meta).foregroundStyle(Color(.text2))
-                    .fixedSize(horizontal: false, vertical: true)
+                // Клавиатура на телефоне съедает половину экрана: пока пишут, тема — в две строки без инструкции,
+                // иначе длинная тема оставила бы полю пару строк.
+                Text(verbatim: "“\(essay.claim)”").gpText(\.h3).lineLimit(compact ? 2 : nil)
+                    .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("essay.claim")
+                if !compact {
+                    Text(verbatim: essay.instructions).gpText(\.meta).foregroundStyle(Color(.text2))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -166,35 +172,37 @@ private struct EssayWritingView: View {
             }
             .background(Color(.surface), in: RoundedRectangle(cornerRadius: GPRadius.m))
         } else {
-            TextEditor(text: $session.body)
-                .gpText(\.explainBody).scrollContentBackground(.hidden).autocorrectionDisabled()
-                #if os(iOS)
-                    .textInputAutocapitalization(.sentences)
-                #endif
-                .focused($focused)
-                .padding(GPSpace.s12)
-                .overlay(alignment: .topLeading) {
-                    if session.body.isEmpty {
-                        Text("Пишите здесь…").gpText(\.explainBody).foregroundStyle(Color(.text3))
-                            .padding(GPSpace.s16).padding(.top, GPSpace.s2).allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .background(Color(.surface), in: RoundedRectangle(cornerRadius: GPRadius.m))
-                .overlay(
-                    RoundedRectangle(cornerRadius: GPRadius.m).stroke(
-                        focused ? Color(.accent) : Color(.lineStrong), lineWidth: focused ? GPSpace.s2 : GPSize.hairline
-                    )
-                )
-                .accessibilityLabel(Text("Текст эссе")).accessibilityIdentifier("essay.editor")
+            VStack(alignment: .trailing, spacing: GPSpace.s6) {
+                field
                 // Счётчик под полем, как у эссе пробника (X3): в панели iOS 26 текст стал бы кнопкой из стекла.
-                .overlay(alignment: .bottomTrailing) {
-                    Text("\(session.words) слов").gpText(\.caption).foregroundStyle(Color(.text3)).monospacedDigit()
-                        .padding(.horizontal, GPSpace.s10).padding(.vertical, GPSpace.s4)
-                        .background(Color(.surface), in: Capsule()).padding(GPSpace.s8)
-                        .accessibilityIdentifier("essay.words")
-                }
+                Text("\(session.words) слов").gpText(\.caption).foregroundStyle(Color(.text3)).monospacedDigit()
+                    .accessibilityIdentifier("essay.words")
+            }
         }
+    }
+
+    private var field: some View {
+        TextEditor(text: $session.body)
+            .gpText(\.explainBody).scrollContentBackground(.hidden).autocorrectionDisabled()
+            #if os(iOS)
+                .textInputAutocapitalization(.sentences)
+            #endif
+            .focused($focused)
+            .padding(GPSpace.s12)
+            .overlay(alignment: .topLeading) {
+                if session.body.isEmpty {
+                    Text("Пишите здесь…").gpText(\.explainBody).foregroundStyle(Color(.text3))
+                        .padding(GPSpace.s16).padding(.top, GPSpace.s2).allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .background(Color(.surface), in: RoundedRectangle(cornerRadius: GPRadius.m))
+            .overlay(
+                RoundedRectangle(cornerRadius: GPRadius.m).stroke(
+                    focused ? Color(.accent) : Color(.lineStrong), lineWidth: focused ? GPSpace.s2 : GPSize.hairline
+                )
+            )
+            .accessibilityLabel(Text("Текст эссе")).accessibilityIdentifier("essay.editor")
     }
 
     private var bottom: some View {

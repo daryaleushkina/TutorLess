@@ -1230,6 +1230,7 @@ final class AppFlowTests: XCTestCase {
         XCTAssertTrue(review.waitForExistence(timeout: 10), "оценённое эссе открывается оценкой")
         let rewrite = app.buttons["essay.rewrites.0"]
         reveal(rewrite, in: app)
+        try capture("essay-reopened")
         rewrite.tap()
         XCTAssertTrue(verdict.waitForExistence(timeout: 5))
         app.buttons["essay.back"].tap()
