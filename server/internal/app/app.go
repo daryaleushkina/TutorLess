@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -45,5 +46,32 @@ func Handler(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.L
 	h = httpx.SecureHeaders(h)
 	h = httpx.Recover(log, h)
 	h = httpx.Log(log, h)
+	// Снаружи всех обёрток: продление срока доходит до самого соединения.
+	h = essayWrites(h)
 	return h, nil
+}
+
+// essayWriteTimeout — оценка эссе ждёт модель (service.essayCallTimeout, 75 с) дольше общего срока записи
+// сервера (WriteTimeout 30 с в cmd/greprep): без продления соединение закрылось бы посреди оценки.
+const essayWriteTimeout = 100 * time.Second
+
+// essayWrites продлевает срок записи ответа для путей оценки эссе.
+func essayWrites(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && isEssayEvaluation(r.URL.Path) {
+			// Не у всех ResponseWriter есть срок (тестовый рекордер): тогда продлевать нечего.
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(essayWriteTimeout))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func isEssayEvaluation(path string) bool {
+	switch {
+	case strings.HasPrefix(path, "/api/essays/"):
+		return strings.HasSuffix(path, "/evaluate") || strings.HasSuffix(path, "/rewrites")
+	case strings.HasPrefix(path, "/api/mocks/attempts/"):
+		return strings.HasSuffix(path, "/essay/evaluate")
+	}
+	return false
 }

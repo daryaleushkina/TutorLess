@@ -109,6 +109,8 @@ func run(ctx context.Context, log *slog.Logger) error {
 		Google:          provider("e2e-google"),
 		SessionIdle:     30 * 24 * time.Hour,
 		SessionAbsolute: 180 * 24 * time.Hour,
+		// Оценка эссе — подменой по длине текста: снимки и сценарии не зависят от сети и не тратят деньги.
+		Essay: config.EssayScoring{Scorer: config.ScorerFake, Model: "claude-sonnet-5-5"},
 	}
 
 	pool, err := pgxpool.New(ctx, dbURL)
@@ -140,6 +142,9 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return err
 	}
 	if err := seedTheory(ctx, pool); err != nil {
+		return err
+	}
+	if err := seedEssayTopics(ctx, pool); err != nil {
 		return err
 	}
 	handler, err := app.Handler(cfg, pool, auth.NewOIDC(nil, cfg.Telegram, cfg.Apple, cfg.Google), log, time.Now)

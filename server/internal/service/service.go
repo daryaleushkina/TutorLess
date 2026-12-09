@@ -21,6 +21,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/auth"
 	"github.com/daryaleushkina/greprepapp/server/internal/config"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/essay"
 	"github.com/daryaleushkina/greprepapp/server/internal/httpx"
 	"github.com/daryaleushkina/greprepapp/server/internal/today"
 )
@@ -44,6 +45,8 @@ type Service struct {
 	log   *slog.Logger
 	now   func() time.Time
 	zones locationCache
+	// scorer — оценщик эссе; nil — оценка выключена (config.EssayScoring).
+	scorer essay.Scorer
 }
 
 var (
@@ -56,7 +59,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.Logge
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{cfg: cfg, pool: pool, q: db.New(pool), oidc: oidc, log: log, now: now}
+	return &Service{cfg: cfg, pool: pool, q: db.New(pool), oidc: oidc, log: log, now: now, scorer: newEssayScorer(cfg.Essay)}
 }
 
 // principal — кто вошёл в этом запросе.

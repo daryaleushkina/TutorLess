@@ -15,6 +15,30 @@ type Handler interface {
 	//
 	// POST /api/mocks/attempts/{attemptId}/abandon
 	AbandonMockAttempt(ctx context.Context, params AbandonMockAttemptParams) (*MockAttempt, error)
+	// EvaluateEssay implements evaluateEssay operation.
+	//
+	// Модель ставит балл по рубрике, калибровка переводит
+	// его в полосу, отдельный вызов даёт три совета. Ответ —
+	// за 10–30 с. До модели: меньше 50 слов — 422 essay_too_short,
+	// служебные пометки об оценке в тексте — 422 essay_meta_text;
+	// лимит исчерпан — 403 essay_limit_reached; оценка выключена — 503
+	// essay_scoring_unavailable; модель не ответила — 502 essay_scoring_failed. Ни
+	// один отказ лимит не тратит. Оборвалось соединение —
+	// сервер доводит оценку, она видна в getEssay.
+	//
+	// POST /api/essays/{essayId}/evaluate
+	EvaluateEssay(ctx context.Context, req *EssayEvaluate, params EvaluateEssayParams) (*EssayEvaluated, error)
+	// EvaluateMockEssay implements evaluateMockEssay operation.
+	//
+	// Только у законченной попытки (иначе 409 mock_in_progress) с
+	// начатой частью эссе. Оценка снимает текст эссе
+	// пробника в «Мои эссе» и идёт в лимит, как оценка
+	// тренировки (решение Даши 09.12.2026). Повтор отдаёт уже
+	// поставленную оценку и лимит не трогает. Отказы — как у
+	// evaluateEssay.
+	//
+	// POST /api/mocks/attempts/{attemptId}/essay/evaluate
+	EvaluateMockEssay(ctx context.Context, params EvaluateMockEssayParams) (*EssayEvaluated, error)
 	// FinishMockPart implements finishMockPart operation.
 	//
 	// Вариант второй секции — по числу верных в первой
@@ -42,6 +66,12 @@ type Handler interface {
 	//
 	// POST /api/words/sessions/{sessionId}/finish
 	FinishWordSession(ctx context.Context, req *WordSessionFinish, params FinishWordSessionParams) (*WordSessionSummary, error)
+	// GetEssay implements getEssay operation.
+	//
+	// Чужое эссе — 404, как несуществующее.
+	//
+	// GET /api/essays/{essayId}
+	GetEssay(ctx context.Context, params GetEssayParams) (*Essay, error)
 	// GetExams implements getExams operation.
 	//
 	// Экзамены и разделы в порядке прохождения.
@@ -231,6 +261,23 @@ type Handler interface {
 	//
 	// POST /api/words/{wordId}/learn
 	LearnWord(ctx context.Context, params LearnWordParams) error
+	// ListEssayTopics implements listEssayTopics operation.
+	//
+	// Свои темы в формате ETS: сначала те, на которые человек
+	// ещё не писал, в случайном порядке. Темы ETS в приложении
+	// не показываются — ETS их не лицензирует; poolUrl ведёт на её
+	// пул, тему оттуда человек вставляет сам (решение Даши
+	// 10.12.2026).
+	//
+	// GET /api/essays/topics
+	ListEssayTopics(ctx context.Context) (*EssayTopics, error)
+	// ListEssays implements listEssays operation.
+	//
+	// «Мои эссе» — от новых к старым, с полосой оценки, и
+	// остаток лимита.
+	//
+	// GET /api/essays
+	ListEssays(ctx context.Context) (*EssayList, error)
 	// ListMocks implements listMocks operation.
 	//
 	// Только проверенные формы. Задания пробника отдельные
@@ -257,6 +304,22 @@ type Handler interface {
 	//
 	// POST /api/questions/{questionId}/reports
 	ReportQuestion(ctx context.Context, req *QuestionReport, params ReportQuestionParams) error
+	// RewriteEssayParagraph implements rewriteEssayParagraph operation.
+	//
+	// Только после оценки (иначе 409 essay_not_scored). Абзац — номер в
+	// тексте последней оценки (абзацы — непустые строки).
+	// Новый абзац заменяет старый в тексте эссе. Отказы
+	// лимита и модели — как у evaluateEssay.
+	//
+	// POST /api/essays/{essayId}/rewrites
+	RewriteEssayParagraph(ctx context.Context, req *EssayRewriteRequest, params RewriteEssayParagraphParams) (*EssayRewritten, error)
+	// SaveEssay implements saveEssay operation.
+	//
+	// Остаётся самый поздний текст по savedAt. Эссе пробника
+	// здесь не правится — 409 essay_read_only.
+	//
+	// PUT /api/essays/{essayId}/body
+	SaveEssay(ctx context.Context, req *EssayBody, params SaveEssayParams) error
 	// SaveMockEssay implements saveMockEssay operation.
 	//
 	// Остаётся самый поздний текст по savedAt. Только пока часть
@@ -315,6 +378,14 @@ type Handler interface {
 	//
 	// POST /api/auth/logout
 	SignOut(ctx context.Context) (*SignOutNoContent, error)
+	// StartEssay implements startEssay operation.
+	//
+	// Ровно одно из topicId, random: true или claim (своя тема; instructions по
+	// желанию, без неё — общая инструкция ETS «agree or disagree»).
+	// Иначе 400. Нет одобренных тем — 409 no_essay_topics.
+	//
+	// POST /api/essays
+	StartEssay(ctx context.Context, req *EssayStart) (*Essay, error)
 	// StartMockAttempt implements startMockAttempt operation.
 	//
 	// Незаконченная попытка человека с той же формой и

@@ -1,0 +1,30 @@
+{
+  "exam": "gre",
+  "topics": [
+    {
+      "id": "dev-car-free-centers",
+      "claim": "A city that closes its center to cars becomes a better place to live for everyone.",
+      "instructions": "Write a response in which you discuss the extent to which you agree or disagree with the statement and explain your reasoning for the position you take. In developing and supporting your position, consider ways in which the statement might or might not hold true."
+    },
+    {
+      "id": "dev-outsider-discoveries",
+      "claim": "The most important discoveries usually come from people working outside the recognized experts of a field.",
+      "instructions": "Write a response in which you discuss the extent to which you agree or disagree with the claim. In developing and supporting your position, address the strongest reasons or examples that could be used to challenge it."
+    },
+    {
+      "id": "dev-local-languages",
+      "claim": "Governments should spend more on keeping local languages alive than on teaching one global language.",
+      "instructions": "Write a response in which you discuss the extent to which you agree or disagree with the recommendation and explain your reasoning. In developing and supporting your position, describe specific circumstances in which following the recommendation would or would not be advantageous."
+    },
+    {
+      "id": "dev-chosen-courses",
+      "claim": "Schools should let students choose most of their own courses from the first year of secondary school.",
+      "instructions": "Write a response in which you discuss your views on the policy and explain your reasoning for the position you take. In developing and supporting your position, consider the likely consequences of the policy and explain how they shape your position."
+    },
+    {
+      "id": "dev-free-museums",
+      "claim": "Some people believe that public museums should be free so that everyone can learn from them. Others believe that visitors should pay, because people value what they pay for.",
+      "instructions": "Write a response in which you discuss which view more closely aligns with your own position and explain your reasoning. In developing and supporting your position, address both of the views presented."
+    }
+  ]
+}

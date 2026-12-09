@@ -863,6 +863,157 @@ paths:
               schema: { $ref: '#/components/schemas/MockResult' }
         default: { $ref: '#/components/responses/Error' }
 
+  /api/mocks/attempts/{attemptId}/essay/evaluate:
+    post:
+      operationId: evaluateMockEssay
+      summary: Оценить эссе законченного пробника моделью (X10) — идёт в лимит оценок
+      description: >-
+        Только у законченной попытки (иначе 409 mock_in_progress) с начатой частью эссе. Оценка снимает текст эссе
+        пробника в «Мои эссе» и идёт в лимит, как оценка тренировки (решение Даши 09.12.2026). Повтор отдаёт уже
+        поставленную оценку и лимит не трогает. Отказы — как у evaluateEssay.
+      tags: [mocks, essays]
+      parameters:
+        - $ref: '#/components/parameters/MockAttemptId'
+      responses:
+        '200':
+          description: Оценка и остаток лимита
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EssayEvaluated' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/essays/topics:
+    get:
+      operationId: listEssayTopics
+      summary: Три темы на выбор для тренировки эссе (макет X8) и остаток лимита
+      description: >-
+        Свои темы в формате ETS: сначала те, на которые человек ещё не писал, в случайном порядке. Темы ETS в
+        приложении не показываются — ETS их не лицензирует; poolUrl ведёт на её пул, тему оттуда человек вставляет
+        сам (решение Даши 10.12.2026).
+      tags: [essays]
+      responses:
+        '200':
+          description: Темы
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EssayTopics' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/essays:
+    get:
+      operationId: listEssays
+      summary: «Мои эссе» — от новых к старым, с полосой оценки, и остаток лимита
+      tags: [essays]
+      responses:
+        '200':
+          description: Список
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EssayList' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: startEssay
+      summary: Начать эссе тренировки (макет X9) — по теме из списка, случайной или своей
+      description: >-
+        Ровно одно из topicId, random: true или claim (своя тема; instructions по желанию, без неё — общая
+        инструкция ETS «agree or disagree»). Иначе 400. Нет одобренных тем — 409 no_essay_topics.
+      tags: [essays]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EssayStart' }
+      responses:
+        '201':
+          description: Новое эссе
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Essay' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/essays/{essayId}:
+    get:
+      operationId: getEssay
+      summary: Эссе с последней оценкой и проверенными после неё абзацами
+      description: Чужое эссе — 404, как несуществующее.
+      tags: [essays]
+      parameters:
+        - $ref: '#/components/parameters/EssayId'
+      responses:
+        '200':
+          description: Эссе
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Essay' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/essays/{essayId}/body:
+    put:
+      operationId: saveEssay
+      summary: Автосохранение текста эссе тренировки
+      description: Остаётся самый поздний текст по savedAt. Эссе пробника здесь не правится — 409 essay_read_only.
+      tags: [essays]
+      parameters:
+        - $ref: '#/components/parameters/EssayId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EssayBody' }
+      responses:
+        '204':
+          description: Сохранено
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/essays/{essayId}/evaluate:
+    post:
+      operationId: evaluateEssay
+      summary: Отправить эссе на оценку (макет X10) — идёт в лимит оценок
+      description: >-
+        Модель ставит балл по рубрике, калибровка переводит его в полосу, отдельный вызов даёт три совета. Ответ —
+        за 10–30 с. До модели: меньше 50 слов — 422 essay_too_short, служебные пометки об оценке в тексте — 422
+        essay_meta_text; лимит исчерпан — 403 essay_limit_reached; оценка выключена — 503
+        essay_scoring_unavailable; модель не ответила — 502 essay_scoring_failed. Ни один отказ лимит не тратит.
+        Оборвалось соединение — сервер доводит оценку, она видна в getEssay.
+      tags: [essays]
+      parameters:
+        - $ref: '#/components/parameters/EssayId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EssayEvaluate' }
+      responses:
+        '200':
+          description: Оценка и остаток лимита
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EssayEvaluated' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/essays/{essayId}/rewrites:
+    post:
+      operationId: rewriteEssayParagraph
+      summary: Проверить переписанный абзац — «было — стало» и комментарий, без нового балла; идёт в лимит
+      description: >-
+        Только после оценки (иначе 409 essay_not_scored). Абзац — номер в тексте последней оценки (абзацы — непустые
+        строки). Новый абзац заменяет старый в тексте эссе. Отказы лимита и модели — как у evaluateEssay.
+      tags: [essays]
+      parameters:
+        - $ref: '#/components/parameters/EssayId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EssayRewriteRequest' }
+      responses:
+        '200':
+          description: Проверка, новый текст эссе и остаток лимита
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EssayRewritten' }
+        default: { $ref: '#/components/responses/Error' }
+
   /api/questions/{questionId}/reports:
     post:
       operationId: reportQuestion
@@ -1010,6 +1161,13 @@ components:
       schema:
         type: string
         format: uuid
+    EssayId:
+      name: essayId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     MockPartName:
       name: part
       in: path
@@ -1034,7 +1192,8 @@ components:
             Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests,
             invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words,
             word_session_finished, unsupported_training, mock_part_order, mock_part_finished, mock_finished, mock_in_progress,
-            internal. Клиент показывает текст по коду, а не message.
+            no_essay_topics, essay_read_only, essay_too_short, essay_meta_text, essay_limit_reached, essay_not_scored,
+            essay_scoring_unavailable, essay_scoring_failed, internal. Клиент показывает текст по коду, а не message.
           examples: [unauthorized]
         message:
           type: string
@@ -2876,6 +3035,222 @@ components:
       required: [words]
       properties:
         words: { type: integer, minimum: 0 }
+        essayId:
+          type: string
+          format: uuid
+          description: Эссе в «Моих эссе» — есть, когда эссе пробника оценено (evaluateMockEssay)
+        band: { $ref: '#/components/schemas/EssayBand' }
+
+    EssayQuota:
+      type: object
+      additionalProperties: false
+      required: [limit, used, remaining, resetsAt]
+      description: >-
+        Лимит оценок за период от даты подписки, до оплаты — от даты регистрации (решение Даши 09.12.2026). В лимит
+        идут оценка эссе, проверка абзаца и оценка эссе пробника.
+      properties:
+        limit: { type: integer, minimum: 0 }
+        used: { type: integer, minimum: 0 }
+        remaining: { type: integer, minimum: 0 }
+        resetsAt: { type: string, format: date-time }
+
+    EssayTopic:
+      type: object
+      additionalProperties: false
+      required: [id, claim, instructions]
+      properties:
+        id: { type: string, maxLength: 64 }
+        claim: { type: string, maxLength: 1000 }
+        instructions: { type: string, maxLength: 1000 }
+
+    EssayTopics:
+      type: object
+      additionalProperties: false
+      required: [topics, poolUrl, quota]
+      properties:
+        topics:
+          type: array
+          maxItems: 3
+          items: { $ref: '#/components/schemas/EssayTopic' }
+        poolUrl:
+          type: string
+          format: uri
+          description: Пул тем Issue на сайте ETS — для «Вставить свою тему»
+        quota: { $ref: '#/components/schemas/EssayQuota' }
+
+    EssayKind:
+      type: string
+      enum: [training, mock]
+
+    EssayStart:
+      type: object
+      additionalProperties: false
+      required: [timed]
+      properties:
+        topicId: { type: string, maxLength: 64 }
+        random: { type: boolean }
+        claim: { type: string, minLength: 1, maxLength: 1000, description: Своя тема — утверждение }
+        instructions: { type: string, maxLength: 1000, description: Своя тема — инструкция ETS к утверждению }
+        timed: { type: boolean, description: Таймер 30 минут (по желанию, решение Даши 09.12.2026) }
+
+    EssayBody:
+      type: object
+      additionalProperties: false
+      required: [body, savedAt]
+      properties:
+        body: { type: string, maxLength: 20000 }
+        savedAt: { type: string, format: date-time }
+
+    EssayEvaluate:
+      type: object
+      additionalProperties: false
+      properties:
+        minutes:
+          type: integer
+          minimum: 0
+          maximum: 1440
+          description: Минуты письма по таймеру клиента; дольше 30 — пометка overTime
+
+    EssayBand:
+      type: object
+      additionalProperties: false
+      required: [low, high, nearest]
+      description: >-
+        Примерная оценка 0–6 шагом 0,5: полоса low–high и ближайший балл (решение Даши 08.12.2026: «примерно
+        3,5–4,5 · ближе к 4»). Тренировочная оценка, не балл ETS.
+      properties:
+        low: { type: number, minimum: 0, maximum: 6 }
+        high: { type: number, minimum: 0, maximum: 6 }
+        nearest: { type: number, minimum: 0, maximum: 6 }
+
+    EssayTipKind:
+      type: string
+      enum: [argument, coherence, language]
+      description: Совет о мысли и доводах, о связности или о повторяющейся ошибке языка — в этом порядке
+
+    EssayTip:
+      type: object
+      additionalProperties: false
+      required: [kind, title, quote, body, paragraph, more]
+      properties:
+        kind: { $ref: '#/components/schemas/EssayTipKind' }
+        title: { type: string, maxLength: 120 }
+        quote: { type: string, maxLength: 1000, description: Фрагмент текста эссе как есть }
+        body: { type: string, maxLength: 1000 }
+        paragraph:
+          type: integer
+          minimum: 0
+          description: Номер абзаца с цитатой в тексте оценки (EssayEvaluation.body; абзацы — непустые строки)
+        more:
+          type: integer
+          minimum: 0
+          description: У совета о языке — сколько ещё мест с той же ошибкой («найдите сами»); у остальных 0
+
+    EssayEvaluation:
+      type: object
+      additionalProperties: false
+      required: [id, essayId, createdAt, body, words, band, tips, overTime]
+      properties:
+        id: { type: string, format: uuid }
+        essayId: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+        body: { type: string, maxLength: 20000, description: Текст, который оценивали }
+        words: { type: integer, minimum: 0 }
+        band: { $ref: '#/components/schemas/EssayBand' }
+        tips:
+          type: array
+          maxItems: 3
+          items: { $ref: '#/components/schemas/EssayTip' }
+        minutes: { type: integer, minimum: 0, maximum: 1440 }
+        overTime: { type: boolean, description: Писали дольше 30 минут }
+
+    EssayRewriteApplied:
+      type: string
+      enum: ['yes', partly, 'no']
+
+    EssayRewrite:
+      type: object
+      additionalProperties: false
+      required: [id, paragraph, before, after, comment, applied, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        paragraph: { type: integer, minimum: 0 }
+        before: { type: string, maxLength: 20000 }
+        after: { type: string, maxLength: 20000 }
+        comment: { type: string, maxLength: 4000 }
+        applied: { $ref: '#/components/schemas/EssayRewriteApplied' }
+        createdAt: { type: string, format: date-time }
+
+    EssayRewriteRequest:
+      type: object
+      additionalProperties: false
+      required: [paragraph, text]
+      properties:
+        paragraph: { type: integer, minimum: 0, maximum: 199 }
+        text: { type: string, minLength: 1, maxLength: 5000 }
+
+    Essay:
+      type: object
+      additionalProperties: false
+      required: [id, kind, claim, instructions, body, timed, startedAt, savedAt, words, rewrites]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/EssayKind' }
+        topicId: { type: string, maxLength: 64 }
+        claim: { type: string, maxLength: 2000 }
+        instructions: { type: string, maxLength: 2000 }
+        body: { type: string, maxLength: 20000 }
+        timed: { type: boolean }
+        startedAt: { type: string, format: date-time }
+        savedAt: { type: string, format: date-time }
+        words: { type: integer, minimum: 0 }
+        evaluation: { $ref: '#/components/schemas/EssayEvaluation' }
+        rewrites:
+          type: array
+          maxItems: 200
+          description: Проверенные абзацы после последней оценки, от старых к новым
+          items: { $ref: '#/components/schemas/EssayRewrite' }
+
+    EssayEvaluated:
+      type: object
+      additionalProperties: false
+      required: [evaluation, quota]
+      properties:
+        evaluation: { $ref: '#/components/schemas/EssayEvaluation' }
+        quota: { $ref: '#/components/schemas/EssayQuota' }
+
+    EssayRewritten:
+      type: object
+      additionalProperties: false
+      required: [rewrite, body, quota]
+      properties:
+        rewrite: { $ref: '#/components/schemas/EssayRewrite' }
+        body: { type: string, maxLength: 20000, description: Текст эссе с новым абзацем }
+        quota: { $ref: '#/components/schemas/EssayQuota' }
+
+    EssaySummary:
+      type: object
+      additionalProperties: false
+      required: [id, kind, claim, createdAt, words]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/EssayKind' }
+        claim: { type: string, maxLength: 2000 }
+        createdAt: { type: string, format: date-time }
+        words: { type: integer, minimum: 0 }
+        band: { $ref: '#/components/schemas/EssayBand' }
+        evaluatedAt: { type: string, format: date-time }
+
+    EssayList:
+      type: object
+      additionalProperties: false
+      required: [items, quota]
+      properties:
+        items:
+          type: array
+          maxItems: 200
+          items: { $ref: '#/components/schemas/EssaySummary' }
+        quota: { $ref: '#/components/schemas/EssayQuota' }
 
     MockPercentileEdition:
       type: object

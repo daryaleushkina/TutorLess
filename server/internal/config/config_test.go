@@ -1,6 +1,7 @@
 package config
 
 import (
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -90,5 +91,48 @@ func TestUnknownEnvAndIdleLongerThanAbsolute(t *testing.T) {
 	_, err := parse(env(map[string]string{"APP_ENV": "prod", "DATABASE_URL": "x", "SESSION_IDLE": "48h", "SESSION_ABSOLUTE": "24h"}))
 	if err == nil || !strings.Contains(err.Error(), "APP_ENV: unknown") || !strings.Contains(err.Error(), "longer than SESSION_ABSOLUTE") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestEssayScoring(t *testing.T) {
+	t.Parallel()
+	base := func(extra map[string]string) map[string]string {
+		m := map[string]string{"DATABASE_URL": "postgres://x", "BOT_TOKEN": "t"}
+		maps.Copy(m, extra)
+		return m
+	}
+	ok := []struct {
+		vars   map[string]string
+		scorer string
+	}{
+		{base(nil), ScorerOff},
+		{base(map[string]string{"ANTHROPIC_API_KEY": "k"}), ScorerAnthropic},
+		{base(map[string]string{"APP_ENV": "production", "ANTHROPIC_API_KEY": "k"}), ScorerAnthropic},
+		{base(map[string]string{"ESSAY_SCORER": "fake"}), ScorerFake},
+		{base(map[string]string{"APP_ENV": "test", "ESSAY_SCORER": "anthropic", "ANTHROPIC_API_KEY": "k", "ANTHROPIC_BASE_URL": "http://127.0.0.1:5555"}), ScorerAnthropic},
+		{base(map[string]string{"ESSAY_SCORER": "off", "ANTHROPIC_API_KEY": "k"}), ScorerOff},
+	}
+	for _, c := range ok {
+		got, err := parse(env(c.vars))
+		if err != nil || got.Essay.Scorer != c.scorer || got.Essay.Model != "claude-sonnet-5-5" {
+			t.Errorf("%v: %+v, %v; want scorer %s", c.vars, got.Essay, err, c.scorer)
+		}
+	}
+	bad := []struct {
+		vars map[string]string
+		want string
+	}{
+		{base(map[string]string{"ESSAY_SCORER": "anthropic"}), "ANTHROPIC_API_KEY"},
+		{base(map[string]string{"APP_ENV": "production", "ESSAY_SCORER": "fake"}), "ESSAY_SCORER"},
+		{base(map[string]string{"APP_ENV": "staging", "ESSAY_SCORER": "fake"}), "ESSAY_SCORER"},
+		{base(map[string]string{"ESSAY_SCORER": "openai"}), "ESSAY_SCORER"},
+		{base(map[string]string{"ANTHROPIC_API_KEY": "k", "ANTHROPIC_BASE_URL": "https://proxy.example.com"}), "ANTHROPIC_BASE_URL"},
+		{base(map[string]string{"APP_ENV": "production", "ANTHROPIC_API_KEY": "k", "ANTHROPIC_BASE_URL": "http://127.0.0.1:1"}), "ANTHROPIC_BASE_URL"},
+		{base(map[string]string{"ANTHROPIC_API_KEY": "k", "ANTHROPIC_BASE_URL": "http://localhost:1"}), "ANTHROPIC_BASE_URL"},
+	}
+	for _, c := range bad {
+		if _, err := parse(env(c.vars)); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%v: err %v, want %s", c.vars, err, c.want)
+		}
 	}
 }

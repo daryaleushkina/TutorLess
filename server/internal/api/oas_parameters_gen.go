@@ -166,6 +166,136 @@ func decodeAbandonMockAttemptParams(args [1]string, argsEscaped bool, r *http.Re
 	return params, nil
 }
 
+// EvaluateEssayParams is parameters of evaluateEssay operation.
+type EvaluateEssayParams struct {
+	EssayId uuid.UUID
+}
+
+func unpackEvaluateEssayParams(packed middleware.Parameters) (params EvaluateEssayParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "essayId",
+			In:   "path",
+		}
+		params.EssayId = packed[key].(uuid.UUID)
+	}
+	return params
+}
+
+func decodeEvaluateEssayParams(args [1]string, argsEscaped bool, r *http.Request) (params EvaluateEssayParams, _ error) {
+	// Decode path: essayId.
+	if err := func() error {
+		param := args[0]
+		if argsEscaped {
+			unescaped, err := url.PathUnescape(args[0])
+			if err != nil {
+				return errors.Wrap(err, "unescape path")
+			}
+			param = unescaped
+		}
+		if len(param) > 0 {
+			d := uri.NewPathDecoder(uri.PathDecoderConfig{
+				Param:   "essayId",
+				Value:   param,
+				Style:   uri.PathStyleSimple,
+				Explode: false,
+			})
+
+			if err := func() error {
+				val, err := d.DecodeValue()
+				if err != nil {
+					return err
+				}
+
+				c, err := conv.ToUUID(val)
+				if err != nil {
+					return err
+				}
+
+				params.EssayId = c
+				return nil
+			}(); err != nil {
+				return err
+			}
+		} else {
+			return validate.ErrFieldRequired
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "essayId",
+			In:   "path",
+			Err:  err,
+		}
+	}
+	return params, nil
+}
+
+// EvaluateMockEssayParams is parameters of evaluateMockEssay operation.
+type EvaluateMockEssayParams struct {
+	AttemptId uuid.UUID
+}
+
+func unpackEvaluateMockEssayParams(packed middleware.Parameters) (params EvaluateMockEssayParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "attemptId",
+			In:   "path",
+		}
+		params.AttemptId = packed[key].(uuid.UUID)
+	}
+	return params
+}
+
+func decodeEvaluateMockEssayParams(args [1]string, argsEscaped bool, r *http.Request) (params EvaluateMockEssayParams, _ error) {
+	// Decode path: attemptId.
+	if err := func() error {
+		param := args[0]
+		if argsEscaped {
+			unescaped, err := url.PathUnescape(args[0])
+			if err != nil {
+				return errors.Wrap(err, "unescape path")
+			}
+			param = unescaped
+		}
+		if len(param) > 0 {
+			d := uri.NewPathDecoder(uri.PathDecoderConfig{
+				Param:   "attemptId",
+				Value:   param,
+				Style:   uri.PathStyleSimple,
+				Explode: false,
+			})
+
+			if err := func() error {
+				val, err := d.DecodeValue()
+				if err != nil {
+					return err
+				}
+
+				c, err := conv.ToUUID(val)
+				if err != nil {
+					return err
+				}
+
+				params.AttemptId = c
+				return nil
+			}(); err != nil {
+				return err
+			}
+		} else {
+			return validate.ErrFieldRequired
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "attemptId",
+			In:   "path",
+			Err:  err,
+		}
+	}
+	return params, nil
+}
+
 // FinishMockPartParams is parameters of finishMockPart operation.
 type FinishMockPartParams struct {
 	AttemptId uuid.UUID
@@ -585,6 +715,71 @@ func decodeFinishWordSessionParams(args [1]string, argsEscaped bool, r *http.Req
 	}(); err != nil {
 		return params, &ogenerrors.DecodeParamError{
 			Name: "sessionId",
+			In:   "path",
+			Err:  err,
+		}
+	}
+	return params, nil
+}
+
+// GetEssayParams is parameters of getEssay operation.
+type GetEssayParams struct {
+	EssayId uuid.UUID
+}
+
+func unpackGetEssayParams(packed middleware.Parameters) (params GetEssayParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "essayId",
+			In:   "path",
+		}
+		params.EssayId = packed[key].(uuid.UUID)
+	}
+	return params
+}
+
+func decodeGetEssayParams(args [1]string, argsEscaped bool, r *http.Request) (params GetEssayParams, _ error) {
+	// Decode path: essayId.
+	if err := func() error {
+		param := args[0]
+		if argsEscaped {
+			unescaped, err := url.PathUnescape(args[0])
+			if err != nil {
+				return errors.Wrap(err, "unescape path")
+			}
+			param = unescaped
+		}
+		if len(param) > 0 {
+			d := uri.NewPathDecoder(uri.PathDecoderConfig{
+				Param:   "essayId",
+				Value:   param,
+				Style:   uri.PathStyleSimple,
+				Explode: false,
+			})
+
+			if err := func() error {
+				val, err := d.DecodeValue()
+				if err != nil {
+					return err
+				}
+
+				c, err := conv.ToUUID(val)
+				if err != nil {
+					return err
+				}
+
+				params.EssayId = c
+				return nil
+			}(); err != nil {
+				return err
+			}
+		} else {
+			return validate.ErrFieldRequired
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "essayId",
 			In:   "path",
 			Err:  err,
 		}
@@ -3255,6 +3450,136 @@ func decodeReportQuestionParams(args [1]string, argsEscaped bool, r *http.Reques
 	}(); err != nil {
 		return params, &ogenerrors.DecodeParamError{
 			Name: "questionId",
+			In:   "path",
+			Err:  err,
+		}
+	}
+	return params, nil
+}
+
+// RewriteEssayParagraphParams is parameters of rewriteEssayParagraph operation.
+type RewriteEssayParagraphParams struct {
+	EssayId uuid.UUID
+}
+
+func unpackRewriteEssayParagraphParams(packed middleware.Parameters) (params RewriteEssayParagraphParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "essayId",
+			In:   "path",
+		}
+		params.EssayId = packed[key].(uuid.UUID)
+	}
+	return params
+}
+
+func decodeRewriteEssayParagraphParams(args [1]string, argsEscaped bool, r *http.Request) (params RewriteEssayParagraphParams, _ error) {
+	// Decode path: essayId.
+	if err := func() error {
+		param := args[0]
+		if argsEscaped {
+			unescaped, err := url.PathUnescape(args[0])
+			if err != nil {
+				return errors.Wrap(err, "unescape path")
+			}
+			param = unescaped
+		}
+		if len(param) > 0 {
+			d := uri.NewPathDecoder(uri.PathDecoderConfig{
+				Param:   "essayId",
+				Value:   param,
+				Style:   uri.PathStyleSimple,
+				Explode: false,
+			})
+
+			if err := func() error {
+				val, err := d.DecodeValue()
+				if err != nil {
+					return err
+				}
+
+				c, err := conv.ToUUID(val)
+				if err != nil {
+					return err
+				}
+
+				params.EssayId = c
+				return nil
+			}(); err != nil {
+				return err
+			}
+		} else {
+			return validate.ErrFieldRequired
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "essayId",
+			In:   "path",
+			Err:  err,
+		}
+	}
+	return params, nil
+}
+
+// SaveEssayParams is parameters of saveEssay operation.
+type SaveEssayParams struct {
+	EssayId uuid.UUID
+}
+
+func unpackSaveEssayParams(packed middleware.Parameters) (params SaveEssayParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "essayId",
+			In:   "path",
+		}
+		params.EssayId = packed[key].(uuid.UUID)
+	}
+	return params
+}
+
+func decodeSaveEssayParams(args [1]string, argsEscaped bool, r *http.Request) (params SaveEssayParams, _ error) {
+	// Decode path: essayId.
+	if err := func() error {
+		param := args[0]
+		if argsEscaped {
+			unescaped, err := url.PathUnescape(args[0])
+			if err != nil {
+				return errors.Wrap(err, "unescape path")
+			}
+			param = unescaped
+		}
+		if len(param) > 0 {
+			d := uri.NewPathDecoder(uri.PathDecoderConfig{
+				Param:   "essayId",
+				Value:   param,
+				Style:   uri.PathStyleSimple,
+				Explode: false,
+			})
+
+			if err := func() error {
+				val, err := d.DecodeValue()
+				if err != nil {
+					return err
+				}
+
+				c, err := conv.ToUUID(val)
+				if err != nil {
+					return err
+				}
+
+				params.EssayId = c
+				return nil
+			}(); err != nil {
+				return err
+			}
+		} else {
+			return validate.ErrFieldRequired
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "essayId",
 			In:   "path",
 			Err:  err,
 		}

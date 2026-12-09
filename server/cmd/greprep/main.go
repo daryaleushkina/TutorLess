@@ -9,6 +9,7 @@
 //	greprep import-questions  — импорт пакета заданий JSON из приватного репозитория контента (--file, --status, --confirm-reviewed)
 //	greprep import-mock-form  — импорт формы пробника: задания и раскладка секций (--file, --status, --confirm-reviewed)
 //	greprep import-theory     — импорт статей теории по темам JSON из приватного репозитория контента (--file, --status, --confirm-reviewed)
+//	greprep import-essay-topics — импорт своих тем эссе JSON из приватного репозитория контента (--file, --status, --confirm-reviewed)
 //	greprep seed-dev          — набор заданий, слов, форма пробника и статьи-образцы теории для разработки (локально и на стенде; в бою запрещено)
 //	greprep retire-dev-seed   — снять задания и форму пробника набора для разработки с показа (слова набора остаются); вернуть — seed-dev
 //	greprep retire-questions  — снять с показа названные задания (старую версию исправленного)
@@ -42,6 +43,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/config"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
 	"github.com/daryaleushkina/greprepapp/server/internal/devseed"
+	"github.com/daryaleushkina/greprepapp/server/internal/essaytopics"
 	"github.com/daryaleushkina/greprepapp/server/internal/migrations"
 	"github.com/daryaleushkina/greprepapp/server/internal/mockform"
 	"github.com/daryaleushkina/greprepapp/server/internal/questionset"
@@ -63,7 +65,7 @@ func main() {
 
 func run(ctx context.Context, log *slog.Logger, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: greprep serve | migrate up | migrate status | seed-dev | retire-dev-seed | import-words --exam gre --file <csv> --limit 1000 [--status draft|approved] | import-word-cards --exam gre --file <jsonl> | import-recalls --exam gre --file <json> | import-questions --file <json|-> [--status draft|approved [--confirm-reviewed]] | import-mock-form --file <json|-> [--status draft|approved [--confirm-reviewed]] | import-theory --file <json|-> [--status draft|approved [--confirm-reviewed]] | retire-questions <uuid> [<uuid> ...]")
+		return errors.New("usage: greprep serve | migrate up | migrate status | seed-dev | retire-dev-seed | import-words --exam gre --file <csv> --limit 1000 [--status draft|approved] | import-word-cards --exam gre --file <jsonl> | import-recalls --exam gre --file <json> | import-questions --file <json|-> [--status draft|approved [--confirm-reviewed]] | import-mock-form --file <json|-> [--status draft|approved [--confirm-reviewed]] | import-theory --file <json|-> [--status draft|approved [--confirm-reviewed]] | import-essay-topics --file <json|-> [--status draft|approved [--confirm-reviewed]] | retire-questions <uuid> [<uuid> ...]")
 	}
 	cfg, err := config.Load()
 	if err != nil {
@@ -80,6 +82,8 @@ func run(ctx context.Context, log *slog.Logger, args []string) error {
 		return importQuestions(ctx, log, cfg, args[1:], os.Stdin)
 	case args[0] == "import-mock-form":
 		return importMockForm(ctx, log, cfg, args[1:], os.Stdin)
+	case args[0] == "import-essay-topics":
+		return importEssayTopics(ctx, log, cfg, args[1:], os.Stdin)
 	case args[0] == "import-theory":
 		return importTheory(ctx, log, cfg, args[1:], os.Stdin)
 	case args[0] == "serve":
@@ -419,7 +423,15 @@ func seedDev(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	if _, err := theory.Apply(sctx, pool, sample, "approved"); err != nil {
 		return err
 	}
-	log.Info("dev seed", slog.Int("topics", len(set.Topics)), slog.Int("questions", len(set.Questions)), slog.Int("words", len(cards)), slog.String("mock_form", form.Layout.Form), slog.Int("theory", len(sample.Articles)))
+	// Свои темы эссе (пять образцов): экран тем X8 и сценарии приложений ждут одобренные темы.
+	topics, err := essaytopics.Parse(essaytopics.Sample)
+	if err != nil {
+		return fmt.Errorf("dev essay topics: %w", err)
+	}
+	if _, err := essaytopics.Apply(sctx, pool, topics, "approved"); err != nil {
+		return err
+	}
+	log.Info("dev seed", slog.Int("topics", len(set.Topics)), slog.Int("questions", len(set.Questions)), slog.Int("words", len(cards)), slog.String("mock_form", form.Layout.Form), slog.Int("theory", len(sample.Articles)), slog.Int("essay_topics", len(topics.Topics)))
 	return nil
 }
 

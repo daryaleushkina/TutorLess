@@ -23,6 +23,36 @@ func (UnimplementedHandler) AbandonMockAttempt(ctx context.Context, params Aband
 	return r, ht.ErrNotImplemented
 }
 
+// EvaluateEssay implements evaluateEssay operation.
+//
+// Модель ставит балл по рубрике, калибровка переводит
+// его в полосу, отдельный вызов даёт три совета. Ответ —
+// за 10–30 с. До модели: меньше 50 слов — 422 essay_too_short,
+// служебные пометки об оценке в тексте — 422 essay_meta_text;
+// лимит исчерпан — 403 essay_limit_reached; оценка выключена — 503
+// essay_scoring_unavailable; модель не ответила — 502 essay_scoring_failed. Ни
+// один отказ лимит не тратит. Оборвалось соединение —
+// сервер доводит оценку, она видна в getEssay.
+//
+// POST /api/essays/{essayId}/evaluate
+func (UnimplementedHandler) EvaluateEssay(ctx context.Context, req *EssayEvaluate, params EvaluateEssayParams) (r *EssayEvaluated, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// EvaluateMockEssay implements evaluateMockEssay operation.
+//
+// Только у законченной попытки (иначе 409 mock_in_progress) с
+// начатой частью эссе. Оценка снимает текст эссе
+// пробника в «Мои эссе» и идёт в лимит, как оценка
+// тренировки (решение Даши 09.12.2026). Повтор отдаёт уже
+// поставленную оценку и лимит не трогает. Отказы — как у
+// evaluateEssay.
+//
+// POST /api/mocks/attempts/{attemptId}/essay/evaluate
+func (UnimplementedHandler) EvaluateMockEssay(ctx context.Context, params EvaluateMockEssayParams) (r *EssayEvaluated, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // FinishMockPart implements finishMockPart operation.
 //
 // Вариант второй секции — по числу верных в первой
@@ -56,6 +86,15 @@ func (UnimplementedHandler) FinishTraining(ctx context.Context, req *TrainingFin
 //
 // POST /api/words/sessions/{sessionId}/finish
 func (UnimplementedHandler) FinishWordSession(ctx context.Context, req *WordSessionFinish, params FinishWordSessionParams) (r *WordSessionSummary, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// GetEssay implements getEssay operation.
+//
+// Чужое эссе — 404, как несуществующее.
+//
+// GET /api/essays/{essayId}
+func (UnimplementedHandler) GetEssay(ctx context.Context, params GetEssayParams) (r *Essay, _ error) {
 	return r, ht.ErrNotImplemented
 }
 
@@ -305,6 +344,29 @@ func (UnimplementedHandler) LearnWord(ctx context.Context, params LearnWordParam
 	return ht.ErrNotImplemented
 }
 
+// ListEssayTopics implements listEssayTopics operation.
+//
+// Свои темы в формате ETS: сначала те, на которые человек
+// ещё не писал, в случайном порядке. Темы ETS в приложении
+// не показываются — ETS их не лицензирует; poolUrl ведёт на её
+// пул, тему оттуда человек вставляет сам (решение Даши
+// 10.12.2026).
+//
+// GET /api/essays/topics
+func (UnimplementedHandler) ListEssayTopics(ctx context.Context) (r *EssayTopics, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// ListEssays implements listEssays operation.
+//
+// «Мои эссе» — от новых к старым, с полосой оценки, и
+// остаток лимита.
+//
+// GET /api/essays
+func (UnimplementedHandler) ListEssays(ctx context.Context) (r *EssayList, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // ListMocks implements listMocks operation.
 //
 // Только проверенные формы. Задания пробника отдельные
@@ -337,6 +399,28 @@ func (UnimplementedHandler) ReportClientError(ctx context.Context, req *ClientEr
 //
 // POST /api/questions/{questionId}/reports
 func (UnimplementedHandler) ReportQuestion(ctx context.Context, req *QuestionReport, params ReportQuestionParams) error {
+	return ht.ErrNotImplemented
+}
+
+// RewriteEssayParagraph implements rewriteEssayParagraph operation.
+//
+// Только после оценки (иначе 409 essay_not_scored). Абзац — номер в
+// тексте последней оценки (абзацы — непустые строки).
+// Новый абзац заменяет старый в тексте эссе. Отказы
+// лимита и модели — как у evaluateEssay.
+//
+// POST /api/essays/{essayId}/rewrites
+func (UnimplementedHandler) RewriteEssayParagraph(ctx context.Context, req *EssayRewriteRequest, params RewriteEssayParagraphParams) (r *EssayRewritten, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// SaveEssay implements saveEssay operation.
+//
+// Остаётся самый поздний текст по savedAt. Эссе пробника
+// здесь не правится — 409 essay_read_only.
+//
+// PUT /api/essays/{essayId}/body
+func (UnimplementedHandler) SaveEssay(ctx context.Context, req *EssayBody, params SaveEssayParams) error {
 	return ht.ErrNotImplemented
 }
 
@@ -419,6 +503,17 @@ func (UnimplementedHandler) SignInWithTelegramMiniApp(ctx context.Context, req *
 //
 // POST /api/auth/logout
 func (UnimplementedHandler) SignOut(ctx context.Context) (r *SignOutNoContent, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// StartEssay implements startEssay operation.
+//
+// Ровно одно из topicId, random: true или claim (своя тема; instructions по
+// желанию, без неё — общая инструкция ETS «agree or disagree»).
+// Иначе 400. Нет одобренных тем — 409 no_essay_topics.
+//
+// POST /api/essays
+func (UnimplementedHandler) StartEssay(ctx context.Context, req *EssayStart) (r *Essay, _ error) {
 	return r, ht.ErrNotImplemented
 }
 

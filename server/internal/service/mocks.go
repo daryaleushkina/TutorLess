@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
-	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -16,6 +14,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/api"
 	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/essay"
 	"github.com/daryaleushkina/greprepapp/server/internal/mock"
 	"github.com/daryaleushkina/greprepapp/server/internal/questionset"
 	"github.com/daryaleushkina/greprepapp/server/internal/training"
@@ -775,9 +774,22 @@ func (s *Service) GetMockResult(ctx context.Context, params api.GetMockResultPar
 	if essayPart, ok := a.part(mock.Essay); ok && essayPart.StartedAt != nil {
 		words := 0
 		if a.essay != nil {
-			words = countWords(a.essay.Body)
+			words = essay.CountWords(a.essay.Body)
 		}
-		out.Essay = api.NewOptMockEssayResult(api.MockEssayResult{Words: words})
+		res := api.MockEssayResult{Words: words}
+		// Оценка эссе пробника — по кнопке на экране итога (evaluateMockEssay): она идёт в лимит.
+		scored, err := s.q.GetMockEssayBand(qctx, db.GetMockEssayBandParams{MockAttemptID: &row.ID, UserID: p.user.ID})
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+		case err != nil:
+			return nil, fmt.Errorf("mock essay band: %w", err)
+		default:
+			if band, ok := storedBand(scored.BandLow, scored.BandHigh, scored.Point); ok {
+				res.EssayId = api.NewOptUUID(scored.ID)
+				res.Band = api.NewOptEssayBand(band)
+			}
+		}
+		out.Essay = api.NewOptMockEssayResult(res)
 	}
 	return out, nil
 }
@@ -824,20 +836,6 @@ func mockDuration(a mockAttempt) int {
 		}
 	}
 	return int(total / time.Second)
-}
-
-// countWords — слова эссе так, как их считает счётчик на экране X3 (countWords в apps/web/src/mock/rules.ts):
-// последовательности букв и цифр; дефис и апостроф — только внутри слова, одинокий тире словом не считается.
-func countWords(text string) int {
-	n := 0
-	for _, token := range strings.FieldsFunc(text, func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '\'' && r != '’' && r != '-'
-	}) {
-		if strings.Trim(token, "'’-") != "" {
-			n++
-		}
-	}
-	return n
 }
 
 func mockResponseOf(a api.MockGivenAnswer) training.Response {

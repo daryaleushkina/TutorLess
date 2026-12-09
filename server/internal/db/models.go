@@ -24,6 +24,75 @@ type ClientError struct {
 	ReceivedAt time.Time
 }
 
+type Essay struct {
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	Kind          string
+	TopicID       *string
+	MockAttemptID *uuid.UUID
+	Claim         string
+	Instructions  string
+	Body          string
+	Timed         bool
+	StartedAt     time.Time
+	SavedAt       time.Time
+	CreatedAt     time.Time
+}
+
+type EssayCalibration struct {
+	ID            string
+	Model         string
+	PromptVersion string
+	Intercept     float64
+	Slope         float64
+	HalfWidth     float64
+	Source        string
+	Active        bool
+	CreatedAt     time.Time
+}
+
+type EssayEvaluation struct {
+	ID            uuid.UUID
+	EssayID       uuid.UUID
+	UserID        uuid.UUID
+	Kind          string
+	Status        string
+	Model         string
+	PromptVersion string
+	Locale        string
+	EssayBody     string
+	Minutes       *int
+	CalibrationID *string
+	Expected      *float64
+	RawScore      *int
+	Point         *float64
+	BandLow       *float64
+	BandHigh      *float64
+	Details       []byte
+	Tips          []byte
+	Paragraph     *int
+	BeforeText    *string
+	AfterText     *string
+	Comment       *string
+	Applied       *string
+	InputTokens   *int
+	OutputTokens  *int
+	Error         *string
+	CreatedAt     time.Time
+	FinishedAt    *time.Time
+}
+
+type EssayTopic struct {
+	ID           string
+	ExamID       string
+	Claim        string
+	Instructions string
+	Position     int
+	Status       string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
 type Exam struct {
 	ID string
 }

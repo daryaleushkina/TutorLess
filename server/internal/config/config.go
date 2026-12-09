@@ -64,6 +64,30 @@ type Config struct {
 	// токена, выход и «выйти на всех устройствах» удаляют сессию сразу, чувствительное — с повторным входом.
 	SessionIdle     time.Duration
 	SessionAbsolute time.Duration
+
+	Essay EssayScoring
+}
+
+// Оценщики эссе (ESSAY_SCORER).
+const (
+	ScorerOff       = "off"
+	ScorerAnthropic = "anthropic"
+	ScorerFake      = "fake"
+)
+
+// AnthropicURL — единственный адрес Claude API в бою: наружу бэкенд ходит только на известные хосты (AGENTS.md).
+const AnthropicURL = "https://api.anthropic.com"
+
+// EssayScoring — оценка эссе моделью (X8–X10). Scorer: anthropic — Claude API по ключу, fake — подмена без сети
+// (только разработка и тесты), off — оценка выключена и отвечает essay_scoring_unavailable. По умолчанию —
+// anthropic, если ключ задан, иначе off: ключ Даша создаёт к выкладке (решение Даши 09.12.2026).
+type EssayScoring struct {
+	Scorer string
+	APIKey string
+	// BaseURL — адрес Claude API; другой, чем AnthropicURL, — только подменный сервер тестов (http://127.0.0.1).
+	BaseURL string
+	// Model — модель оценки; калибровка подогнана под конкретную, и с другой оценка не ставится (service).
+	Model string
 }
 
 // Load читает окружение. Ошибка — с перечнем всего неверного сразу, чтобы чинить за один заход.
@@ -152,7 +176,14 @@ func parse(get func(string) string) (Config, error) {
 		Google:          provider("GOOGLE_OIDC"),
 		SessionIdle:     duration("SESSION_IDLE", 30*24*time.Hour),
 		SessionAbsolute: duration("SESSION_ABSOLUTE", 180*24*time.Hour),
+		Essay: EssayScoring{
+			Scorer:  str("ESSAY_SCORER", ""),
+			APIKey:  str("ANTHROPIC_API_KEY", ""),
+			BaseURL: str("ANTHROPIC_BASE_URL", AnthropicURL),
+			Model:   str("ESSAY_MODEL", "claude-sonnet-5-5"),
+		},
 	}
+	errs = append(errs, essayErrors(&c.Essay, env)...)
 
 	switch c.Env {
 	case EnvDevelopment, EnvTest, EnvStaging, EnvProduction:
@@ -176,4 +207,39 @@ func parse(get func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("config: %w", errors.Join(errs...))
 	}
 	return c, nil
+}
+
+// essayErrors — проверка настроек оценки эссе; пустой Scorer получает значение по умолчанию.
+func essayErrors(e *EssayScoring, env Env) []error {
+	var errs []error
+	if e.Scorer == "" {
+		e.Scorer = ScorerOff
+		if e.APIKey != "" {
+			e.Scorer = ScorerAnthropic
+		}
+	}
+	switch e.Scorer {
+	case ScorerOff:
+	case ScorerAnthropic:
+		if e.APIKey == "" {
+			errs = append(errs, errors.New("ANTHROPIC_API_KEY: required with ESSAY_SCORER=anthropic"))
+		}
+		// http — только подменный сервер тестов на 127.0.0.1 и не в бою, как у OIDC.
+		u, err := url.Parse(e.BaseURL)
+		local := err == nil && u.Scheme == "http" && u.Hostname() == "127.0.0.1" && env != EnvProduction && env != EnvStaging
+		if e.BaseURL != AnthropicURL && !local {
+			errs = append(errs, fmt.Errorf("ANTHROPIC_BASE_URL: only %s outside tests: %q", AnthropicURL, e.BaseURL))
+		}
+	case ScorerFake:
+		// Подмена ставит баллы по длине текста: на стенде и в бою она выдала бы людям выдуманную оценку.
+		if env == EnvProduction || env == EnvStaging {
+			errs = append(errs, fmt.Errorf("ESSAY_SCORER: fake is forbidden with APP_ENV=%s", env))
+		}
+	default:
+		errs = append(errs, fmt.Errorf("ESSAY_SCORER: unknown %q (anthropic, fake, off)", e.Scorer))
+	}
+	if strings.TrimSpace(e.Model) == "" {
+		errs = append(errs, errors.New("ESSAY_MODEL: empty"))
+	}
+	return errs
 }

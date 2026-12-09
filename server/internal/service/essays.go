@@ -1,0 +1,710 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/daryaleushkina/greprepapp/server/internal/api"
+	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
+	"github.com/daryaleushkina/greprepapp/server/internal/config"
+	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/essay"
+)
+
+const (
+	// essayCallTimeout — срок вызовов модели одной оценки, с повторами SDK. Запись ответа для этих путей
+	// продлена в app.Handler (essayWriteTimeout), иначе соединение закрылось бы раньше.
+	essayCallTimeout = 75 * time.Second
+	// essayPendingTTL — идущая оценка держит место в лимите, пока не истёк её срок; зависшая (сервер упал
+	// посреди вызова) после этого лимит не тратит.
+	essayPendingTTL = 3 * time.Minute
+	// essayExam — эссе пока только у GRE (Analyze an Issue).
+	essayExam = "gre"
+)
+
+// Ошибки эссе — коды договора (api/openapi.yaml, Error.code).
+func essayUnavailable() error {
+	return apperr.New(http.StatusServiceUnavailable, "essay_scoring_unavailable", "essay scoring is off", nil)
+}
+
+func essayFailed(err error) error {
+	return apperr.New(http.StatusBadGateway, "essay_scoring_failed", "essay scoring failed", err)
+}
+
+func essayReadOnly() error {
+	return apperr.New(http.StatusConflict, "essay_read_only", "this essay can't be changed", nil)
+}
+
+func essayNotFound() error {
+	return apperr.New(http.StatusNotFound, apperr.NotFound, "essay not found", nil)
+}
+
+// newEssayScorer — оценщик по настройкам; nil — оценка выключена (нет ключа до выкладки, решение Даши 09.12.2026).
+func newEssayScorer(c config.EssayScoring) essay.Scorer {
+	switch c.Scorer {
+	case config.ScorerAnthropic:
+		return essay.NewAnthropic(c.APIKey, c.BaseURL, c.Model, nil)
+	case config.ScorerFake:
+		return essay.Fake{}
+	default:
+		return nil
+	}
+}
+
+// essayQuota — лимит человека на сейчас. q — внутри транзакции с блокировкой человека или просто запросы.
+func (s *Service) essayQuota(ctx context.Context, q *db.Queries, u db.User) (api.EssayQuota, error) {
+	now := s.now()
+	start, next := essay.Period(u.CreatedAt, now)
+	used, err := q.CountEssayEvaluations(ctx, db.CountEssayEvaluationsParams{
+		UserID: u.ID, Since: start, PendingAfter: now.Add(-essayPendingTTL),
+	})
+	if err != nil {
+		return api.EssayQuota{}, fmt.Errorf("count essay evaluations: %w", err)
+	}
+	return api.EssayQuota{
+		Limit: essay.MonthlyLimit, Used: used, Remaining: max(0, essay.MonthlyLimit-used), ResetsAt: next,
+	}, nil
+}
+
+// ListEssayTopics — три темы на выбор (X8) и остаток лимита.
+func (s *Service) ListEssayTopics(ctx context.Context) (*api.EssayTopics, error) {
+	p, err := s.trainee(ctx)
+	if err != nil {
+		return nil, err
+	}
+	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	rows, err := s.q.SuggestEssayTopics(qctx, db.SuggestEssayTopicsParams{ExamID: essayExam, UserID: p.user.ID, Lim: 3})
+	if err != nil {
+		return nil, fmt.Errorf("suggest essay topics: %w", err)
+	}
+	quota, err := s.essayQuota(qctx, s.q, p.user)
+	if err != nil {
+		return nil, err
+	}
+	pool, err := url.Parse(essay.PoolURL)
+	if err != nil {
+		return nil, fmt.Errorf("essay pool url: %w", err)
+	}
+	out := &api.EssayTopics{Topics: make([]api.EssayTopic, 0, len(rows)), PoolUrl: *pool, Quota: quota}
+	for _, r := range rows {
+		out.Topics = append(out.Topics, api.EssayTopic{ID: r.ID, Claim: r.Claim, Instructions: r.Instructions})
+	}
+	return out, nil
+}
+
+// StartEssay — новое эссе тренировки: тема из списка, случайная или своя.
+func (s *Service) StartEssay(ctx context.Context, req *api.EssayStart) (*api.Essay, error) {
+	p, err := s.trainee(ctx)
+	if err != nil {
+		return nil, err
+	}
+	topicID, hasTopic := req.TopicId.Get()
+	random := req.Random.Or(false)
+	claim, hasClaim := req.Claim.Get()
+	instructions, hasInstructions := req.Instructions.Get()
+	chosen := 0
+	for _, b := range []bool{hasTopic, random, hasClaim} {
+		if b {
+			chosen++
+		}
+	}
+	if chosen != 1 || hasInstructions && !hasClaim {
+		return nil, apperr.Invalid("exactly one of topicId, random or claim", nil)
+	}
+	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	params := db.CreateEssayParams{UserID: p.user.ID, Kind: "training", Timed: req.Timed, StartedAt: s.now()}
+	switch {
+	case hasTopic:
+		t, err := s.q.GetApprovedEssayTopic(qctx, topicID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, apperr.New(http.StatusNotFound, apperr.NotFound, "essay topic not found", nil)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("get essay topic: %w", err)
+		}
+		params.TopicID, params.Claim, params.Instructions = &t.ID, t.Claim, t.Instructions
+	case random:
+		rows, err := s.q.SuggestEssayTopics(qctx, db.SuggestEssayTopicsParams{ExamID: essayExam, UserID: p.user.ID, Lim: 1})
+		if err != nil {
+			return nil, fmt.Errorf("random essay topic: %w", err)
+		}
+		if len(rows) == 0 {
+			return nil, apperr.New(http.StatusConflict, "no_essay_topics", "no essay topics yet", nil)
+		}
+		params.TopicID, params.Claim, params.Instructions = &rows[0].ID, rows[0].Claim, rows[0].Instructions
+	default:
+		params.Claim = strings.TrimSpace(claim)
+		params.Instructions = strings.TrimSpace(instructions)
+		if params.Claim == "" {
+			return nil, apperr.Invalid("empty claim", nil)
+		}
+		if params.Instructions == "" {
+			params.Instructions = essay.DefaultInstructions
+		}
+	}
+	e, err := s.q.CreateEssay(qctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("create essay: %w", err)
+	}
+	return apiEssay(e, nil, nil)
+}
+
+// SaveEssay — автосохранение текста; остаётся самый поздний по savedAt.
+func (s *Service) SaveEssay(ctx context.Context, req *api.EssayBody, params api.SaveEssayParams) error {
+	p, err := s.trainee(ctx)
+	if err != nil {
+		return err
+	}
+	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	e, err := s.q.GetEssay(qctx, db.GetEssayParams{ID: params.EssayId, UserID: p.user.ID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return essayNotFound()
+	}
+	if err != nil {
+		return fmt.Errorf("get essay: %w", err)
+	}
+	if e.Kind != "training" {
+		return essayReadOnly()
+	}
+	// Порядок сохранений — по часам устройства как есть: прижатое к началу эссе запоздавшее сохранение сравнялось
+	// бы со свежим и затёрло его. Границы — только от нелепых часов (сутки в обе стороны).
+	savedAt := clampTime(req.SavedAt, e.StartedAt.Add(-24*time.Hour), s.now().Add(24*time.Hour))
+	if _, err := s.q.SaveEssayBody(qctx, db.SaveEssayBodyParams{Body: req.Body, SavedAt: savedAt, ID: e.ID, UserID: p.user.ID}); err != nil {
+		return fmt.Errorf("save essay: %w", err)
+	}
+	return nil // 0 строк — запоздавшее сохранение, свежее уже записано
+}
+
+// ListEssays — «Мои эссе» (решение Даши 09.12.2026) и остаток лимита.
+func (s *Service) ListEssays(ctx context.Context) (*api.EssayList, error) {
+	p, err := s.trainee(ctx)
+	if err != nil {
+		return nil, err
+	}
+	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	rows, err := s.q.ListEssays(qctx, p.user.ID)
+	if err != nil {
+		return nil, fmt.Errorf("list essays: %w", err)
+	}
+	quota, err := s.essayQuota(qctx, s.q, p.user)
+	if err != nil {
+		return nil, err
+	}
+	out := &api.EssayList{Items: make([]api.EssaySummary, 0, len(rows)), Quota: quota}
+	for _, r := range rows {
+		item := api.EssaySummary{
+			ID: r.ID, Kind: api.EssayKind(r.Kind), Claim: r.Claim, CreatedAt: r.CreatedAt, Words: essay.CountWords(r.Body),
+		}
+		if b, ok := storedBand(r.BandLow, r.BandHigh, r.Point); ok {
+			item.Band = api.NewOptEssayBand(b)
+		}
+		if r.EvaluatedAt != nil {
+			item.EvaluatedAt = api.NewOptDateTime(*r.EvaluatedAt)
+		}
+		out.Items = append(out.Items, item)
+	}
+	return out, nil
+}
+
+// GetEssay — эссе с последней оценкой и проверенными после неё абзацами.
+func (s *Service) GetEssay(ctx context.Context, params api.GetEssayParams) (*api.Essay, error) {
+	p, err := s.trainee(ctx)
+	if err != nil {
+		return nil, err
+	}
+	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	e, err := s.q.GetEssay(qctx, db.GetEssayParams{ID: params.EssayId, UserID: p.user.ID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, essayNotFound()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get essay: %w", err)
+	}
+	last, err := s.q.LatestEssayScore(qctx, e.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apiEssay(e, nil, nil)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("latest essay score: %w", err)
+	}
+	rewrites, err := s.q.ListEssayRewritesSince(qctx, db.ListEssayRewritesSinceParams{EssayID: e.ID, Since: last.CreatedAt})
+	if err != nil {
+		return nil, fmt.Errorf("essay rewrites: %w", err)
+	}
+	return apiEssay(e, &last, rewrites)
+}
+
+// EvaluateEssay — оценка эссе тренировки (X10).
+func (s *Service) EvaluateEssay(ctx context.Context, req *api.EssayEvaluate, params api.EvaluateEssayParams) (*api.EssayEvaluated, error) {
+	p, err := s.trainee(ctx)
+	if err != nil {
+		return nil, err
+	}
+	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	e, err := s.q.GetEssay(qctx, db.GetEssayParams{ID: params.EssayId, UserID: p.user.ID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, essayNotFound()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get essay: %w", err)
+	}
+	if e.Kind != "training" {
+		return nil, essayReadOnly()
+	}
+	var minutes *int
+	if m, ok := req.Minutes.Get(); ok {
+		minutes = &m
+	}
+	return s.evaluateEssay(ctx, p.user, e, minutes)
+}
+
+// EvaluateMockEssay — оценка эссе законченного пробника; повтор отдаёт уже поставленную.
+func (s *Service) EvaluateMockEssay(ctx context.Context, params api.EvaluateMockEssayParams) (*api.EssayEvaluated, error) {
+	p, err := s.trainee(ctx)
+	if err != nil {
+		return nil, err
+	}
+	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	m, err := s.q.GetMockEssayForScoring(qctx, db.GetMockEssayForScoringParams{ID: params.AttemptId, UserID: p.user.ID})
+	if err != nil {
+		return nil, mockLookupError(err)
+	}
+	if m.FinishedAt == nil {
+		return nil, apperr.New(http.StatusConflict, "mock_in_progress", "this mock attempt is not finished", nil)
+	}
+	e, err := s.q.GetEssayByMockAttempt(qctx, db.GetEssayByMockAttemptParams{MockAttemptID: &m.ID, UserID: p.user.ID})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		if m.EssayStartedAt == nil || essay.CountWords(m.Body) < essay.MinWords {
+			return nil, essayTooShort()
+		}
+		e, err = s.q.CreateEssay(qctx, db.CreateEssayParams{
+			UserID: p.user.ID, Kind: "mock", MockAttemptID: &m.ID, Claim: m.EssayClaim,
+			Instructions: m.EssayInstructions, Body: m.Body, Timed: true, StartedAt: *m.EssayStartedAt,
+		})
+		var pg *pgconn.PgError
+		if errors.As(err, &pg) && pg.Code == "23505" {
+			// Две вкладки разом: эссе пробника уже снято соседним запросом.
+			e, err = s.q.GetEssayByMockAttempt(qctx, db.GetEssayByMockAttemptParams{MockAttemptID: &m.ID, UserID: p.user.ID})
+		}
+		if err != nil {
+			return nil, fmt.Errorf("mock essay: %w", err)
+		}
+	case err != nil:
+		return nil, fmt.Errorf("get mock essay: %w", err)
+	default:
+		last, err := s.q.LatestEssayScore(qctx, e.ID)
+		if err == nil {
+			ev, err := apiEvaluation(last)
+			if err != nil {
+				return nil, err
+			}
+			quota, err := s.essayQuota(qctx, s.q, p.user)
+			if err != nil {
+				return nil, err
+			}
+			return &api.EssayEvaluated{Evaluation: ev, Quota: quota}, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("latest mock essay score: %w", err)
+		}
+	}
+	return s.evaluateEssay(ctx, p.user, e, nil)
+}
+
+func essayTooShort() error {
+	return apperr.New(http.StatusUnprocessableEntity, "essay_too_short",
+		fmt.Sprintf("an essay needs at least %d words to be scored", essay.MinWords), nil)
+}
+
+// essayGate — проверки до модели: ни одна не тратит лимит.
+func (s *Service) essayGate(body string) error {
+	if s.scorer == nil {
+		return essayUnavailable()
+	}
+	if essay.CountWords(body) < essay.MinWords {
+		return essayTooShort()
+	}
+	if essay.HasMetaText(body) {
+		return apperr.New(http.StatusUnprocessableEntity, "essay_meta_text", "the text contains scoring notes", nil)
+	}
+	return nil
+}
+
+// reserveEssay — проверка лимита и запись идущей оценки под блокировкой человека.
+func (s *Service) reserveEssay(ctx context.Context, u db.User, params db.CreateEssayEvaluationParams) (uuid.UUID, error) {
+	tctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	var id uuid.UUID
+	err := pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		if err := q.LockUserForEssays(tctx, u.ID); err != nil {
+			return fmt.Errorf("lock user: %w", err)
+		}
+		quota, err := s.essayQuota(tctx, q, u)
+		if err != nil {
+			return err
+		}
+		if quota.Remaining <= 0 {
+			return apperr.New(http.StatusForbidden, "essay_limit_reached", "the essay evaluation limit is used up", nil)
+		}
+		params.CreatedAt = s.now()
+		row, err := q.CreateEssayEvaluation(tctx, params)
+		if err != nil {
+			return fmt.Errorf("create essay evaluation: %w", err)
+		}
+		id = row.ID
+		return nil
+	})
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("reserve essay evaluation: %w", err)
+	}
+	return id, nil
+}
+
+// detached — работа с вызовом модели, которая переживает обрыв соединения: оценка оплачена моделью и должна
+// сохраниться, даже если человек закрыл экран (она появится в getEssay). Срок — свой, essayCallTimeout.
+func detached[T any](ctx context.Context, work func(context.Context) (T, error)) (T, error) {
+	type result struct {
+		v   T
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), essayCallTimeout)
+		defer cancel()
+		v, err := work(wctx)
+		done <- result{v, err}
+	}()
+	select {
+	case r := <-done:
+		return r.v, r.err
+	case <-ctx.Done():
+		var zero T
+		return zero, fmt.Errorf("essay request: %w", ctx.Err())
+	}
+}
+
+// evaluateEssay — проверки, место в лимите, балл и советы параллельно, запись результата.
+func (s *Service) evaluateEssay(ctx context.Context, u db.User, e db.Essay, minutes *int) (*api.EssayEvaluated, error) {
+	if err := s.essayGate(e.Body); err != nil {
+		return nil, err
+	}
+	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	cal, err := s.q.GetActiveEssayCalibration(qctx)
+	cancel()
+	if err != nil {
+		return nil, fmt.Errorf("active essay calibration: %w", err)
+	}
+	// Калибровка переводит баллы своей модели: с другой оценка вышла бы неверной, а не просто неточной.
+	if s.scorer.Model() != essay.FakeModel && (s.scorer.Model() != cal.Model || cal.PromptVersion != essay.ScorePromptVersion) {
+		s.log.ErrorContext(ctx, "essay calibration does not match the scorer",
+			slog.String("model", s.scorer.Model()), slog.String("calibration", cal.ID))
+		return nil, essayUnavailable()
+	}
+	id, err := s.reserveEssay(ctx, u, db.CreateEssayEvaluationParams{
+		EssayID: e.ID, UserID: u.ID, Kind: "score", Model: s.scorer.Model(),
+		PromptVersion: essay.ScorePromptVersion + "+" + essay.TipsPromptVersion, Locale: u.Locale,
+		EssayBody: e.Body, Minutes: minutes,
+	})
+	if err != nil {
+		return nil, err
+	}
+	task := essay.Task{Claim: e.Claim, Instructions: e.Instructions}
+	row, err := detached(ctx, func(ctx context.Context) (db.EssayEvaluation, error) {
+		var (
+			wg         sync.WaitGroup
+			score      essay.ScoreResult
+			tips       []essay.Tip
+			su, tu     essay.Usage
+			serr, terr error
+		)
+		wg.Go(func() { score, su, serr = s.scorer.Score(ctx, task, e.Body) })
+		wg.Go(func() { tips, tu, terr = s.scorer.Tips(ctx, task, e.Body, u.Locale) })
+		wg.Wait()
+		usage := su.Add(tu)
+		if err := errors.Join(serr, terr); err != nil {
+			return db.EssayEvaluation{}, s.failEssay(ctx, id, usage, err)
+		}
+		return s.finishScore(ctx, id, cal, score, tips, usage)
+	})
+	if err != nil {
+		return nil, err
+	}
+	ev, err := apiEvaluation(row)
+	if err != nil {
+		return nil, err
+	}
+	qctx, cancel = context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	quota, err := s.essayQuota(qctx, s.q, u)
+	if err != nil {
+		return nil, err
+	}
+	return &api.EssayEvaluated{Evaluation: ev, Quota: quota}, nil
+}
+
+// failEssay — оценка не удалась: она не тратит лимит, человек пробует ещё раз.
+func (s *Service) failEssay(ctx context.Context, id uuid.UUID, usage essay.Usage, cause error) error {
+	msg := cause.Error()
+	if utf8.RuneCountInString(msg) > 1000 {
+		msg = string([]rune(msg)[:1000])
+	}
+	in, out := usage.InputTokens, usage.OutputTokens
+	now := s.now()
+	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	if err := s.q.FailEssayEvaluation(qctx, db.FailEssayEvaluationParams{
+		Error: &msg, InputTokens: &in, OutputTokens: &out, FinishedAt: &now, ID: id,
+	}); err != nil {
+		return fmt.Errorf("fail essay evaluation: %w (after %w)", err, cause)
+	}
+	s.log.WarnContext(ctx, "essay evaluation failed", slog.String("evaluation", id.String()), slog.String("error", msg))
+	return essayFailed(cause)
+}
+
+// essayDetails — ответ модели целиком для разбора спорных оценок; наружу не отдаётся.
+type essayDetails struct {
+	Score essay.ScoreResult `json:"score"`
+}
+
+func (s *Service) finishScore(ctx context.Context, id uuid.UUID, cal db.EssayCalibration, score essay.ScoreResult, tips []essay.Tip, usage essay.Usage) (db.EssayEvaluation, error) {
+	band := essay.BandOf(essay.Calibration{ID: cal.ID, Intercept: cal.Intercept, Slope: cal.Slope, HalfWidth: cal.HalfWidth}, score.Expected)
+	details, err := json.Marshal(essayDetails{Score: score})
+	if err != nil {
+		return db.EssayEvaluation{}, fmt.Errorf("essay details: %w", err)
+	}
+	tipsJSON, err := json.Marshal(tips)
+	if err != nil {
+		return db.EssayEvaluation{}, fmt.Errorf("essay tips: %w", err)
+	}
+	in, out := usage.InputTokens, usage.OutputTokens
+	now := s.now()
+	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	row, err := s.q.FinishEssayScore(qctx, db.FinishEssayScoreParams{
+		CalibrationID: &cal.ID, Expected: &score.Expected, RawScore: &score.Score, Point: &band.Point,
+		BandLow: &band.Low, BandHigh: &band.High, Details: details, Tips: tipsJSON,
+		InputTokens: &in, OutputTokens: &out, FinishedAt: &now, ID: id,
+	})
+	if err != nil {
+		return db.EssayEvaluation{}, fmt.Errorf("finish essay score: %w", err)
+	}
+	return row, nil
+}
+
+// RewriteEssayParagraph — «было — стало» с комментарием, без нового балла (решение Даши 09.12.2026: идёт в лимит).
+func (s *Service) RewriteEssayParagraph(ctx context.Context, req *api.EssayRewriteRequest, params api.RewriteEssayParagraphParams) (*api.EssayRewritten, error) {
+	p, err := s.trainee(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if s.scorer == nil {
+		return nil, essayUnavailable()
+	}
+	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	e, err := s.q.GetEssay(qctx, db.GetEssayParams{ID: params.EssayId, UserID: p.user.ID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, essayNotFound()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get essay: %w", err)
+	}
+	if e.Kind != "training" {
+		return nil, essayReadOnly()
+	}
+	last, err := s.q.LatestEssayScore(qctx, e.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, apperr.New(http.StatusConflict, "essay_not_scored", "score the essay first", nil)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("latest essay score: %w", err)
+	}
+	after := strings.TrimSpace(req.Text)
+	paragraphs := essay.Paragraphs(e.Body)
+	if req.Paragraph >= len(paragraphs) || after == "" || strings.Contains(after, "\n") {
+		return nil, apperr.Invalid("no such paragraph, or the new text is not one paragraph", nil)
+	}
+	if essay.HasMetaText(after) {
+		return nil, apperr.New(http.StatusUnprocessableEntity, "essay_meta_text", "the text contains scoring notes", nil)
+	}
+	before := paragraphs[req.Paragraph]
+	var tips []essay.Tip
+	if err := json.Unmarshal(last.Tips, &tips); err != nil {
+		return nil, fmt.Errorf("stored essay tips: %w", err)
+	}
+	var tip *essay.Tip
+	for i := range tips {
+		if tips[i].Paragraph == req.Paragraph {
+			tip = &tips[i]
+			break
+		}
+	}
+	paragraph := req.Paragraph
+	id, err := s.reserveEssay(ctx, p.user, db.CreateEssayEvaluationParams{
+		EssayID: e.ID, UserID: p.user.ID, Kind: "rewrite", Model: s.scorer.Model(), PromptVersion: essay.RewritePromptVersion,
+		Locale: p.user.Locale, EssayBody: e.Body, Paragraph: &paragraph, BeforeText: &before, AfterText: &after,
+	})
+	if err != nil {
+		return nil, err
+	}
+	task := essay.Task{Claim: e.Claim, Instructions: e.Instructions}
+	res, err := detached(ctx, func(ctx context.Context) (essayRewritten, error) {
+		answer, usage, err := s.scorer.Rewrite(ctx, task, tip, before, after, p.user.Locale)
+		if err != nil {
+			return essayRewritten{}, s.failEssay(ctx, id, usage, err)
+		}
+		return s.finishRewrite(ctx, id, e, paragraph, after, answer, usage)
+	})
+	if err != nil {
+		return nil, err
+	}
+	rw, err := apiRewrite(res.row)
+	if err != nil {
+		return nil, err
+	}
+	qctx2, cancel2 := context.WithTimeout(ctx, dbTimeout)
+	defer cancel2()
+	quota, err := s.essayQuota(qctx2, s.q, p.user)
+	if err != nil {
+		return nil, err
+	}
+	return &api.EssayRewritten{Rewrite: rw, Body: res.body, Quota: quota}, nil
+}
+
+// essayRewritten — записанная проверка абзаца и текст эссе с новым абзацем.
+type essayRewritten struct {
+	row  db.EssayEvaluation
+	body string
+}
+
+// finishRewrite — проверка записана, абзац заменён в тексте эссе; одной транзакцией, чтобы «было — стало» и
+// текст не разошлись.
+func (s *Service) finishRewrite(ctx context.Context, id uuid.UUID, e db.Essay, paragraph int, after string, answer essay.RewriteAnswer, usage essay.Usage) (essayRewritten, error) {
+	var out essayRewritten
+	tctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	err := pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		cur, err := q.LockEssay(tctx, db.LockEssayParams{ID: e.ID, UserID: e.UserID})
+		if err != nil {
+			return fmt.Errorf("lock essay: %w", err)
+		}
+		// Текст мог измениться, пока шёл вызов (автосохранение с другого устройства): заменяем абзац в текущем.
+		body, ok := essay.ReplaceParagraph(cur.Body, paragraph, after)
+		if !ok {
+			body = cur.Body
+		}
+		now := s.now()
+		comment, applied := strings.TrimSpace(answer.Comment), answer.Applied
+		in, outTokens := usage.InputTokens, usage.OutputTokens
+		row, err := q.FinishEssayRewrite(tctx, db.FinishEssayRewriteParams{
+			Comment: &comment, Applied: &applied, InputTokens: &in, OutputTokens: &outTokens, FinishedAt: &now, ID: id,
+		})
+		if err != nil {
+			return fmt.Errorf("finish essay rewrite: %w", err)
+		}
+		if ok {
+			if err := q.SetEssayBody(tctx, db.SetEssayBodyParams{Body: body, SavedAt: now, ID: e.ID}); err != nil {
+				return fmt.Errorf("set essay body: %w", err)
+			}
+		}
+		out.row, out.body = row, body
+		return nil
+	})
+	if err != nil {
+		return out, fmt.Errorf("finish essay rewrite: %w", err)
+	}
+	return out, nil
+}
+
+// storedBand — полоса из столбцов оценки; «ближе к» — от точки, как при оценке.
+func storedBand(low, high, point *float64) (api.EssayBand, bool) {
+	if low == nil || high == nil || point == nil {
+		return api.EssayBand{}, false
+	}
+	b := essay.BandOf(essay.Calibration{Slope: 1, HalfWidth: 0.5}, *point)
+	return api.EssayBand{Low: *low, High: *high, Nearest: b.Nearest}, true
+}
+
+func apiEvaluation(r db.EssayEvaluation) (api.EssayEvaluation, error) {
+	band, ok := storedBand(r.BandLow, r.BandHigh, r.Point)
+	if !ok || r.FinishedAt == nil {
+		return api.EssayEvaluation{}, fmt.Errorf("essay evaluation %s: not a finished score", r.ID)
+	}
+	var tips []essay.Tip
+	if err := json.Unmarshal(r.Tips, &tips); err != nil {
+		return api.EssayEvaluation{}, fmt.Errorf("essay evaluation %s tips: %w", r.ID, err)
+	}
+	out := api.EssayEvaluation{
+		ID: r.ID, EssayId: r.EssayID, CreatedAt: r.CreatedAt, Body: r.EssayBody, Words: essay.CountWords(r.EssayBody),
+		Band: band, Tips: make([]api.EssayTip, 0, len(tips)),
+	}
+	for _, t := range tips {
+		out.Tips = append(out.Tips, api.EssayTip{
+			Kind: api.EssayTipKind(t.Kind), Title: t.Title, Quote: t.Quote, Body: t.Body, Paragraph: t.Paragraph, More: t.More,
+		})
+	}
+	if r.Minutes != nil {
+		out.Minutes = api.NewOptInt(*r.Minutes)
+		out.OverTime = *r.Minutes > essay.TimedMinutes
+	}
+	return out, nil
+}
+
+func apiRewrite(r db.EssayEvaluation) (api.EssayRewrite, error) {
+	if r.Paragraph == nil || r.BeforeText == nil || r.AfterText == nil || r.Comment == nil || r.Applied == nil {
+		return api.EssayRewrite{}, fmt.Errorf("essay rewrite %s: not finished", r.ID)
+	}
+	return api.EssayRewrite{
+		ID: r.ID, Paragraph: *r.Paragraph, Before: *r.BeforeText, After: *r.AfterText, Comment: *r.Comment,
+		Applied: api.EssayRewriteApplied(*r.Applied), CreatedAt: r.CreatedAt,
+	}, nil
+}
+
+func apiEssay(e db.Essay, last *db.EssayEvaluation, rewrites []db.EssayEvaluation) (*api.Essay, error) {
+	out := &api.Essay{
+		ID: e.ID, Kind: api.EssayKind(e.Kind), Claim: e.Claim, Instructions: e.Instructions, Body: e.Body,
+		Timed: e.Timed, StartedAt: e.StartedAt, SavedAt: e.SavedAt, Words: essay.CountWords(e.Body),
+		Rewrites: make([]api.EssayRewrite, 0, len(rewrites)),
+	}
+	if e.TopicID != nil {
+		out.TopicId = api.NewOptString(*e.TopicID)
+	}
+	if last != nil {
+		ev, err := apiEvaluation(*last)
+		if err != nil {
+			return nil, err
+		}
+		out.Evaluation = api.NewOptEssayEvaluation(ev)
+	}
+	for _, r := range rewrites {
+		rw, err := apiRewrite(r)
+		if err != nil {
+			return nil, err
+		}
+		out.Rewrites = append(out.Rewrites, rw)
+	}
+	return out, nil
+}

@@ -1,0 +1,313 @@
+package essay
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+const sampleBody = `Closing a city center to cars is usually presented as simple gain: cleaner air and quieter streets.
+
+The strongest case for the claim is what happens to public space. Shops on car-free streets often report more customers.
+
+In the end, closing a center to cars makes a city better for most of its residents.`
+
+func goodTips() []RawTip {
+	return []RawTip{
+		{Kind: TipLanguage, Title: "Пропущен артикль", Quote: "“presented as simple gain”", Body: "Нужен артикль.", More: 4},
+		{Kind: TipArgument, Title: "Пример общий.", Quote: "...Shops on car-free streets often report more customers…", Body: "Назовите город.", More: 3},
+		{Kind: TipCoherence, Title: "Вывод повторяет вступление", Quote: "makes a city better for most of its residents", Body: "Закончите выводом."},
+	}
+}
+
+func TestCheckTips(t *testing.T) {
+	t.Parallel()
+	tips, err := CheckTips(sampleBody, goodTips())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Порядок показа, абзацы — по тексту, «ещё N» — только у языка, точка в заголовке и многоточия убраны.
+	want := []struct {
+		kind, title, quote string
+		para, more         int
+	}{
+		{TipArgument, "Пример общий", "Shops on car-free streets often report more customers", 1, 0},
+		{TipCoherence, "Вывод повторяет вступление", "makes a city better for most of its residents", 2, 0},
+		{TipLanguage, "Пропущен артикль", "presented as simple gain", 0, 4},
+	}
+	for i, w := range want {
+		g := tips[i]
+		if g.Kind != w.kind || g.Title != w.title || g.Quote != w.quote || g.Paragraph != w.para || g.More != w.more {
+			t.Errorf("tip %d = %+v, want %+v", i, g, w)
+		}
+	}
+
+	bad := map[string]func([]RawTip) []RawTip{
+		"invented quote": func(r []RawTip) []RawTip { r[0].Quote = "presented as a simple gain"; return r },
+		"two of a kind":  func(r []RawTip) []RawTip { r[1].Kind = TipLanguage; return r },
+		"only two":       func(r []RawTip) []RawTip { return r[:2] },
+		"four":           func(r []RawTip) []RawTip { return append(r, r[0]) },
+		"empty title":    func(r []RawTip) []RawTip { r[2].Title = "  "; return r },
+		"long body":      func(r []RawTip) []RawTip { r[2].Body = strings.Repeat("я", 601); return r },
+		"short quote":    func(r []RawTip) []RawTip { r[2].Quote = "…a…"; return r },
+		"negative more":  func(r []RawTip) []RawTip { r[0].More = -1; return r },
+		"unknown kind":   func(r []RawTip) []RawTip { r[2].Kind = "style"; return r },
+	}
+	for name, mutate := range bad {
+		if _, err := CheckTips(sampleBody, mutate(goodTips())); !errors.Is(err, ErrBadTips) {
+			t.Errorf("%s: err = %v, want ErrBadTips", name, err)
+		}
+	}
+}
+
+func TestScoreMessageMatchesTrial(t *testing.T) {
+	t.Parallel()
+	// Калибровка v1 подогнана на этом формате (score.py, user_message): правка — новая версия промпта.
+	got := ScoreMessage(Task{Claim: " Claim. ", Instructions: "Write a response."}, "  Body.\n\nSecond.  ")
+	want := "Task: GRE \"Analyze an Issue\" (current GRE task, 30 minutes)\n\nStatement:\nClaim.\n\nInstructions:\nWrite a response.\n\nEssay:\nBody.\n\nSecond."
+	if got != want {
+		t.Fatalf("ScoreMessage =\n%q\nwant\n%q", got, want)
+	}
+	if !strings.HasPrefix(ScorePrompt, "You are an experienced, trained reader of GRE Analytical Writing") {
+		t.Fatal("score prompt changed: calibration v1 is fitted on the trial rubric")
+	}
+}
+
+func TestValidateAnswers(t *testing.T) {
+	t.Parallel()
+	ok := ScoreResult{Rationale: "r", Position: 4, Development: 4, Organization: 4, Language: 4, Score: 4, Expected: 4.2}
+	if err := ok.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []ScoreResult{
+		{Rationale: "r", Score: 7, Expected: 4},
+		{Rationale: "r", Score: 4, Expected: 6.5},
+		{Rationale: " ", Score: 4, Expected: 4},
+		{Rationale: "r", Language: -1, Expected: 1},
+	} {
+		if r.Validate() == nil {
+			t.Errorf("%+v must fail", r)
+		}
+	}
+	if (RewriteAnswer{Applied: "partly", Comment: "ok"}).Validate() != nil {
+		t.Fatal("valid rewrite rejected")
+	}
+	for _, r := range []RewriteAnswer{{Applied: "maybe", Comment: "x"}, {Applied: "yes", Comment: " "}} {
+		if r.Validate() == nil {
+			t.Errorf("%+v must fail", r)
+		}
+	}
+}
+
+// fakeAPI — подменный Claude API: отдаёт ответы по очереди и запоминает запросы.
+type fakeAPI struct {
+	srv      *httptest.Server
+	replies  []func(w http.ResponseWriter)
+	calls    atomic.Int32
+	requests chan map[string]any
+}
+
+func newFakeAPI(t *testing.T, replies ...func(w http.ResponseWriter)) *fakeAPI {
+	t.Helper()
+	f := &fakeAPI{replies: replies, requests: make(chan map[string]any, len(replies))}
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/messages" || r.Header.Get("Authorization") != "Bearer test-key" {
+			http.Error(w, "unexpected request", http.StatusBadRequest)
+			return
+		}
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		var body map[string]any
+		if err := json.Unmarshal(raw, &body); err != nil {
+			t.Error(err)
+		}
+		f.requests <- body
+		n := int(f.calls.Add(1)) - 1
+		if n >= len(f.replies) {
+			http.Error(w, "too many calls", http.StatusInternalServerError)
+			return
+		}
+		f.replies[n](w)
+	}))
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+func message(stop string, text string) func(w http.ResponseWriter) {
+	return func(w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "application/json")
+		b, err := json.Marshal(map[string]any{
+			"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-sonnet-5-5",
+			"content":     []map[string]any{{"type": "text", "text": text}},
+			"stop_reason": stop, "stop_sequence": nil,
+			"usage": map[string]any{"input_tokens": 900, "output_tokens": 120, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 100},
+		})
+		if err != nil {
+			panic(err)
+		}
+		_, _ = w.Write(b) // ответ подменного сервера в тесте
+	}
+}
+
+func status(code int) func(w http.ResponseWriter) {
+	return func(w http.ResponseWriter) {
+		w.Header().Set("Retry-After-Ms", "1")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(code)
+		_, _ = io.WriteString(w, `{"type":"error","error":{"type":"overloaded_error","message":"busy"}}`) // ответ подменного сервера
+	}
+}
+
+func TestAnthropicScore(t *testing.T) {
+	t.Parallel()
+	api := newFakeAPI(t,
+		status(http.StatusServiceUnavailable),
+		message("end_turn", `{"rationale":"Clear.","position":4,"development":4,"organization":4,"language":4,"score":4,"expected":4.3}`))
+	a := NewAnthropic("test-key", api.srv.URL, "claude-sonnet-5-5", api.srv.Client())
+	res, u, err := a.Score(context.Background(), Task{Claim: "C", Instructions: "I"}, sampleBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Score != 4 || res.Expected != 4.3 || u.InputTokens != 1000 || u.OutputTokens != 120 {
+		t.Fatalf("res %+v usage %+v", res, u)
+	}
+	<-api.requests // ответ 503 повторён SDK
+	req := <-api.requests
+	if req["model"] != "claude-sonnet-5-5" {
+		t.Errorf("model %v", req["model"])
+	}
+	format := req["output_config"].(map[string]any)["format"].(map[string]any)
+	if format["type"] != "json_schema" {
+		t.Errorf("format %v", format)
+	}
+	system := req["system"].([]any)[0].(map[string]any)
+	if system["text"] != ScorePrompt || system["cache_control"] == nil {
+		t.Errorf("system block %v", system)
+	}
+	msgs := req["messages"].([]any)
+	if text := msgs[0].(map[string]any)["content"].([]any)[0].(map[string]any)["text"]; text != ScoreMessage(Task{Claim: "C", Instructions: "I"}, sampleBody) {
+		t.Errorf("user message %v", text)
+	}
+}
+
+func TestAnthropicFailures(t *testing.T) {
+	t.Parallel()
+	cases := map[string]func(w http.ResponseWriter){
+		"refusal":      message("refusal", ""),
+		"cut":          message("max_tokens", `{"rationale":`),
+		"not json":     message("end_turn", "I think it is a 4."),
+		"extra field":  message("end_turn", `{"rationale":"r","position":4,"development":4,"organization":4,"language":4,"score":4,"expected":4,"bonus":1}`),
+		"bad request":  status(http.StatusBadRequest),
+		"out of range": message("end_turn", `{"rationale":"r","position":4,"development":4,"organization":4,"language":4,"score":9,"expected":4}`),
+	}
+	for name, reply := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			api := newFakeAPI(t, reply)
+			a := NewAnthropic("test-key", api.srv.URL, "claude-sonnet-5-5", api.srv.Client())
+			if _, _, err := a.Score(context.Background(), Task{}, sampleBody); err == nil {
+				t.Fatal("want error")
+			}
+		})
+	}
+}
+
+func TestAnthropicTipsRetry(t *testing.T) {
+	t.Parallel()
+	bad, err := json.Marshal(TipsAnswer{Tips: append(goodTips()[:2], RawTip{Kind: TipCoherence, Title: "T", Quote: "not in the essay at all", Body: "B"})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	good, err := json.Marshal(TipsAnswer{Tips: goodTips()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := newFakeAPI(t, message("end_turn", string(bad)), message("end_turn", string(good)))
+	a := NewAnthropic("test-key", api.srv.URL, "claude-sonnet-5-5", api.srv.Client())
+	tips, u, err := a.Tips(context.Background(), Task{}, sampleBody, "ru")
+	if err != nil || len(tips) != 3 {
+		t.Fatalf("tips %v err %v", tips, err)
+	}
+	if u.OutputTokens != 240 {
+		t.Errorf("usage of both calls: %+v", u)
+	}
+	if text := (<-api.requests)["messages"].([]any)[0].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string); !strings.Contains(text, "Language of title and body: Russian") {
+		t.Errorf("tips message %q", text)
+	}
+
+	// Дважды выдуманная цитата — отказ, а не совет с чужим текстом.
+	api2 := newFakeAPI(t, message("end_turn", string(bad)), message("end_turn", string(bad)))
+	a2 := NewAnthropic("test-key", api2.srv.URL, "claude-sonnet-5-5", api2.srv.Client())
+	if _, _, err := a2.Tips(context.Background(), Task{}, sampleBody, "en"); !errors.Is(err, ErrBadTips) {
+		t.Fatalf("err %v, want ErrBadTips", err)
+	}
+}
+
+func TestAnthropicRewrite(t *testing.T) {
+	t.Parallel()
+	api := newFakeAPI(t, message("end_turn", `{"applied":"partly","comment":"Город назван, но результата нет."}`))
+	a := NewAnthropic("test-key", api.srv.URL, "claude-sonnet-5-5", api.srv.Client())
+	tip := &Tip{Title: "Пример общий", Body: "Назовите город."}
+	res, _, err := a.Rewrite(context.Background(), Task{Claim: "C"}, tip, "Before.", "After.", "ru")
+	if err != nil || res.Applied != "partly" {
+		t.Fatalf("res %+v err %v", res, err)
+	}
+	text := (<-api.requests)["messages"].([]any)[0].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	for _, part := range []string{"Tip:\nПример общий. Назовите город.", "=== PARAGRAPH BEFORE START ===\nBefore.", "=== PARAGRAPH AFTER START ===\nAfter."} {
+		if !strings.Contains(text, part) {
+			t.Errorf("rewrite message lacks %q:\n%s", part, text)
+		}
+	}
+	if !strings.Contains(RewriteMessage(Task{}, nil, "a", "b", "en"), "Tip: none") {
+		t.Error("rewrite without a tip")
+	}
+}
+
+func TestFake(t *testing.T) {
+	t.Parallel()
+	var f Fake
+	ctx := context.Background()
+	s, _, err := f.Score(ctx, Task{}, strings.Repeat("word ", 300))
+	if err != nil || s.Expected != 4 || s.Score != 4 {
+		t.Fatalf("fake score %+v %v", s, err)
+	}
+	for _, locale := range []string{"ru", "en"} {
+		tips, _, err := f.Tips(ctx, Task{}, sampleBody, locale)
+		if err != nil || len(tips) != 3 {
+			t.Fatalf("fake tips %v %v", tips, err)
+		}
+		r, _, err := f.Rewrite(ctx, Task{}, nil, "a b", "a c", locale)
+		if err != nil || r.Applied != "yes" || r.Validate() != nil {
+			t.Fatalf("fake rewrite %+v %v", r, err)
+		}
+		r, _, err = f.Rewrite(ctx, Task{}, nil, "same", " same ", locale)
+		if err != nil || r.Applied != "no" {
+			t.Fatalf("fake rewrite unchanged %+v %v", r, err)
+		}
+	}
+	if _, _, err := f.Tips(ctx, Task{}, "  ", "ru"); !errors.Is(err, ErrBadTips) {
+		t.Fatalf("empty: %v", err)
+	}
+	done, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, _, err := f.Score(done, Task{}, "x"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("cancelled: %v", err)
+	}
+	if _, _, err := f.Tips(done, Task{}, "x", "ru"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("cancelled tips: %v", err)
+	}
+	if _, _, err := f.Rewrite(done, Task{}, nil, "a", "b", "ru"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("cancelled rewrite: %v", err)
+	}
+	if f.Model() != FakeModel {
+		t.Fatal("fake model name")
+	}
+}
