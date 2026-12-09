@@ -26,13 +26,19 @@ struct TheoryDiagramSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var zoom = DiagramZoom.fit
     @State private var stage = CGSize.zero
-    /// Перевод пальца от начала перетаскивания на прошлом шаге: жест отдаёт перевод от начала, а сдвиг нужен шагом.
-    @State private var dragged: CGSize?
-    /// Идёт щипок: перетаскивание вторым жестом в это время не двигает схему — её ведёт середина щипка.
-    @State private var pinching = false
-    #if os(macOS)
-        /// Масштаб в начале щипка трекпада: жест отдаёт отношение к началу, а не шаг.
-        @State private var pinchStart: DiagramZoom?
+    /// Перевод пальца, уже отданный схеме: жест сообщает перевод от начала, а сдвиг нужен шагом. `@GestureState`
+    /// сбрасывается и при отмене жеста, а не только в конце: перетаскивание, выключенное посреди движения (щипком
+    /// вернули «вся схема»), звонок или «Пункт управления» иначе оставили бы старый перевод, и следующий сдвиг прыгал.
+    @GestureState private var dragged: CGSize?
+    #if os(iOS)
+        /// Идёт щипок: перетаскивание в это время схему не двигает — её ведёт середина щипка. Распознаватель UIKit
+        /// сообщает и об отмене (`.cancelled`), поэтому хватает обычного состояния.
+        @State private var pinchActive = false
+        private var pinching: Bool { pinchActive }
+    #else
+        /// Масштаб в начале щипка трекпада: жест отдаёт отношение к началу, а не шаг. nil — щипка нет, и после отмены.
+        @GestureState private var pinchStart: DiagramZoom?
+        private var pinching: Bool { pinchStart != nil }
     #endif
 
     private func text(_ ru: String, _ en: String) -> String { item.english ? en : ru }
@@ -87,6 +93,7 @@ struct TheoryDiagramSheet: View {
             .onTapGesture(count: 2) { point in step { $0.toggled(at: point, in: stage) } }
             .accessibilityElement()
             .accessibilityLabel(Text(verbatim: item.alt))
+            .accessibilityValue(Text(verbatim: zoomDescription))
             .accessibilityAddTraits(.isImage)
             .accessibilityZoomAction { action in
                 let factor = action.direction == .zoomIn ? DiagramZoom.stepFactor : 1 / DiagramZoom.stepFactor
@@ -94,6 +101,15 @@ struct TheoryDiagramSheet: View {
                 step { $0.zoomed(by: factor, at: center, in: stage) }
             }
             .accessibilityIdentifier("theory.viewer.diagram")
+    }
+
+    /// Масштаб и сдвиг для диктора и сценариев UI: «Вся схема» или «Масштаб 250 %, сдвиг −120, −80» (точки сцены).
+    private var zoomDescription: String {
+        guard zoom.isZoomed else { return text("Вся схема", "Whole diagram") }
+        let percent = Int((zoom.scale * 100).rounded())
+        let offset = [zoom.x, zoom.y].map { Int($0.rounded()).formatted(.number.sign(strategy: .automatic)) }
+            .map { $0.replacingOccurrences(of: "-", with: "−") }.joined(separator: ", ")
+        return item.english ? "Zoom \(percent)%, offset \(offset)" : "Масштаб \(percent)\u{00A0}%, сдвиг \(offset)"
     }
 
     /// Шаг (двойное нажатие, VoiceOver) — плавно; щипок и перетаскивание идут за рукой без задержки.
@@ -105,21 +121,20 @@ struct TheoryDiagramSheet: View {
     private var pan: some Gesture {
         // Порог по умолчанию — 10 точек, как у веба: короче — это нажатие (двойное нажатие масштабирует).
         DragGesture()
-            .onChanged { value in
-                let previous = dragged ?? .zero
-                dragged = value.translation
+            .updating($dragged) { value, applied, _ in
+                let previous = applied ?? .zero
+                applied = value.translation
                 guard !pinching else { return }
                 let delta = CGSize(
                     width: value.translation.width - previous.width, height: value.translation.height - previous.height)
                 zoom = zoom.panned(by: delta, in: stage)
             }
-            .onEnded { _ in dragged = nil }
     }
 
     #if os(iOS)
         private var pinch: PinchRecognizer {
             PinchRecognizer { active in
-                pinching = active
+                pinchActive = active
             } changed: { from, to, factor in
                 zoom = zoom.pinched(from: from, to: to, magnification: factor, in: stage)
             }
@@ -127,15 +142,10 @@ struct TheoryDiagramSheet: View {
     #else
         private var pinch: some Gesture {
             MagnifyGesture()
-                .onChanged { value in
-                    let start = pinchStart ?? zoom
-                    pinchStart = start
-                    pinching = true
-                    zoom = start.zoomed(by: value.magnification, at: value.startLocation, in: stage)
-                }
-                .onEnded { _ in
-                    pinchStart = nil
-                    pinching = false
+                .updating($pinchStart) { value, start, _ in
+                    let origin = start ?? zoom
+                    start = origin
+                    zoom = origin.zoomed(by: value.magnification, at: value.startLocation, in: stage)
                 }
         }
     #endif

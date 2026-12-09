@@ -655,8 +655,6 @@ enum DiagramStyle {
     static let strokeThin: CGFloat = 1.25
     static let strokeBold: CGFloat = 3
     static let strokeAccent: CGFloat = 2.5
-    /// Обводка без класса толщины (`muted` без `line`) — толщина SVG по умолчанию, как у веба.
-    static let strokePlain: CGFloat = 1
     static let dash: [CGFloat] = [6, 5]
     static let label: CGFloat = 16
     static let labelSmall: CGFloat = 13
@@ -711,6 +709,26 @@ struct TheoryDiagramCanvas: View, Animatable {
         }
     }
 
+    /// Штрих фигуры по классам (свод DESIGN.md): цвет — `accent`, затем `muted`, затем `line`; толщина — `bold`,
+    /// затем `thin`, затем `accent`, иначе 2 (и у `muted` без `line`). nil — штриха нет: у фигуры только заливка.
+    nonisolated static func stroke(_ c: TheoryDiagram.Classes, filled: Bool) -> (
+        ink: TheoryDiagram.LabelStyle.Ink, width: CGFloat
+    )? {
+        let ink: TheoryDiagram.LabelStyle.Ink? =
+            c.contains(.accent) ? .accent : c.contains(.muted) ? .text3 : c.contains(.line) ? .text2 : nil
+        // Фигура без штриха и заливки (договор её не пропускает) рисуется основной линией: иначе её не видно вовсе.
+        guard let ink = ink ?? (filled ? nil : .text2) else { return nil }
+        let width =
+            c.contains(.bold)
+            ? DiagramStyle.strokeBold
+            : c.contains(.thin)
+                ? DiagramStyle.strokeThin
+                : c.contains(.accent)
+                    ? DiagramStyle.strokeAccent
+                    : DiagramStyle.stroke
+        return (ink, width)
+    }
+
     /// Цвета и толщины по классам — как CSS веба (`Theory.module.css`): у линии `text-2`, у вспомогательной `text-3`,
     /// у акцента — `*-ink` раздела; заливки `surface-3` и `*-soft` раздела; точка — `text`, с акцентом — `*-ink`.
     private struct Painter {
@@ -733,22 +751,11 @@ struct TheoryDiagramCanvas: View, Animatable {
                     filled = true
                 }
             }
-            let color: Color? =
-                c.contains(.accent)
-                ? section.ink : c.contains(.muted) ? Color(.text3) : c.contains(.line) ? Color(.text2) : nil
-            // Фигура без штриха и заливки (договор её не пропускает) рисуется основной линией: иначе её не видно вовсе.
-            guard let ink = color ?? (filled ? nil : Color(.text2)) else { return }
-            let width =
-                c.contains(.bold)
-                ? DiagramStyle.strokeBold
-                : c.contains(.thin)
-                    ? DiagramStyle.strokeThin
-                    : c.contains(.accent)
-                        ? DiagramStyle.strokeAccent
-                        : c.contains(.line) || color == nil ? DiagramStyle.stroke : DiagramStyle.strokePlain
+            guard let stroke = TheoryDiagramCanvas.stroke(c, filled: filled) else { return }
             let style = StrokeStyle(
-                lineWidth: width, lineCap: .round, lineJoin: .round, dash: c.contains(.dashed) ? DiagramStyle.dash : [])
-            context.stroke(shape.path, with: .color(ink), style: style)
+                lineWidth: stroke.width, lineCap: .round, lineJoin: .round,
+                dash: c.contains(.dashed) ? DiagramStyle.dash : [])
+            context.stroke(shape.path, with: .color(color(stroke.ink)), style: style)
         }
 
         private func color(_ ink: TheoryDiagram.LabelStyle.Ink) -> Color {

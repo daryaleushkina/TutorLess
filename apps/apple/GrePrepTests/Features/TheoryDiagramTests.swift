@@ -49,6 +49,26 @@ struct TheoryDiagramTests {
         #expect(texts[0].runs[0].style == .init(ink: .text2, small: true, bold: false))
     }
 
+    /// Свод DESIGN.md, «Схема теории (R18)»: `muted` без `line` — толщина 2, как у `line` (было 1, как SVG по умолчанию).
+    @Test("штрих фигуры: цвет и толщина по классам — как свод")
+    func strokeTable() {
+        func stroke(_ classes: TheoryDiagram.Classes, filled: Bool = false) -> String? {
+            TheoryDiagramCanvas.stroke(classes, filled: filled).map { "\($0.ink) \($0.width)" }
+        }
+        #expect(stroke(.line) == "text2 2.0")
+        #expect(stroke(.muted) == "text3 2.0")
+        #expect(stroke([.muted, .dashed]) == "text3 2.0")
+        #expect(stroke([.muted, .thin]) == "text3 1.25")
+        #expect(stroke([.line, .accent]) == "accent 2.5")
+        #expect(stroke([.line, .accent, .bold]) == "accent 3.0")
+        #expect(stroke([.line, .thin, .accent]) == "accent 1.25")
+        #expect(stroke([.line, .muted]) == "text3 2.0")
+        #expect(stroke(.area, filled: true) == nil)
+        #expect(stroke([.point, .accent], filled: true) == "accent 2.5")
+        // Без штриха и заливки (договор не пропускает) — основной линией, чтобы фигура не пропала.
+        #expect(stroke([]) == "text2 2.0")
+    }
+
     @Test("незнакомое пропускается с поддеревом, лишние атрибуты не читаются")
     func whitelist() throws {
         let diagram = try #require(

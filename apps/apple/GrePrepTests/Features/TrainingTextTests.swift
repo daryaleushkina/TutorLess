@@ -52,32 +52,56 @@ struct TrainingTextTests {
         #expect(marked.map(\.1) == [false, true, false])
     }
 
+    /// Пиксели маркера (rgb 67 214 163 поверх белого: зелёный канал заметно выше красного) — их столбцы в точках.
+    private func markerColumns(_ view: some View, scale: CGFloat = 2) throws -> [CGFloat] {
+        let renderer = ImageRenderer(
+            content: view.foregroundStyle(Color.black).gpDesignTokens().environment(\.colorScheme, .light)
+                .background(Color.white))
+        renderer.scale = scale
+        let image = try #require(renderer.cgImage)
+        var rgba = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        rgba.withUnsafeMutableBytes { bytes in
+            CGContext(
+                data: bytes.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
+                bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
+                .draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        }
+        return stride(from: 0, to: rgba.count, by: 4).filter { Int(rgba[$0 + 1]) - Int(rgba[$0]) > 30 }
+            .map { CGFloat(($0 / 4) % image.width) / scale }
+    }
+
     /// У Onest нет курсива: выделение курсивом было не видно вовсе. Теперь — подложка маркера (DESIGN.md, «Маркер»):
     /// под выделенным словом есть пиксели цвета `highlight`, а без выделения их нет нигде; цвет текста прежний.
     @Test("выделение рисуется маркером — и в тексте, и рядом с формулой", arguments: [false, true])
     func emphasisIsHighlighted(math: Bool) throws {
         Fonts.register()
-        func greenPixels(_ text: String) throws -> Int {
-            let view = MathAwareText(text: text, role: \.explainBody, english: true, marks: true)
-                .foregroundStyle(Color.black).gpDesignTokens().environment(\.colorScheme, .light)
-                .fixedSize().padding(4).background(Color.white)
-            let renderer = ImageRenderer(content: view)
-            renderer.scale = 2
-            let image = try #require(renderer.cgImage)
-            var rgba = [UInt8](repeating: 0, count: image.width * image.height * 4)
-            rgba.withUnsafeMutableBytes { bytes in
-                CGContext(
-                    data: bytes.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
-                    bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
-                    .draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-            }
-            // Маркер — зелёный (rgb 67 214 163 поверх белого): зелёный канал заметно выше красного.
-            return stride(from: 0, to: rgba.count, by: 4).count { Int(rgba[$0 + 1]) - Int(rgba[$0]) > 30 }
+        func marker(_ text: String) throws -> Int {
+            try markerColumns(
+                MathAwareText(text: text, role: \.explainBody, english: true, marks: true).fixedSize().padding(4)
+            ).count
         }
         let formula = math ? " \\(x^2\\)" : ""
-        #expect(try greenPixels("Use ornate here\(formula).") == 0)
-        #expect(try greenPixels("Use *ornate* here\(formula).") > 100)
+        #expect(try marker("Use ornate here\(formula).") == 0)
+        #expect(try marker("Use *ornate* here\(formula).") > 100)
+    }
+
+    /// Как `mark` на вебе: висячий пробел в конце строки не подсвечивается, и маркер не выходит за правый край
+    /// колонки дальше своего поля в полточки (было: колонка 110 pt — маркер до 112).
+    @Test("маркер на переносе не захватывает висячий пробел", arguments: [false, true])
+    func highlightStopsAtLineEnd(math: Bool) throws {
+        Fonts.register()
+        let column: CGFloat = 110
+        let pad: CGFloat = 10
+        let formula = math ? " \\(x\\)" : ""
+        let columns = try markerColumns(
+            MathAwareText(
+                text: "*aaaa bbbb cccc dddd eeee ffff gggg hhhh\(formula)*", role: \.explainBody, english: true,
+                marks: true
+            )
+            .frame(width: column, alignment: .leading).padding(pad))
+        let right = try #require(columns.max())
+        #expect(right <= pad + column + GPSpace.s2 / 2, "маркер до \(right) при крае \(pad + column)")
     }
 
     @Test func summaryMatchesAndroidInBothLanguages() {

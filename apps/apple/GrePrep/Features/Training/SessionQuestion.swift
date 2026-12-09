@@ -488,10 +488,8 @@ struct SessionExplanation<Model: ExplanationControls>: View {
                 .accessibilityIdentifier("explanation.whyNotToggle")
         }
         if showsLanguage {
-            Picker("Язык разбора", selection: Binding(get: { english }, set: { model.english = $0 })) {
-                Text(verbatim: "RU").tag(false)
-                Text(verbatim: "EN").tag(true)
-            }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("explanation.language")
+            LanguageSwitch(label: "Язык разбора", english: Binding(get: { english }, set: { model.english = $0 }))
+                .accessibilityIdentifier("explanation.language")
         }
     }
 }

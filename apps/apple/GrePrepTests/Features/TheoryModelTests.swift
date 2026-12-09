@@ -20,6 +20,12 @@ struct TheoryModelTests {
 
     private var contrast: TheoryArticle { TheoryFixture.article("contrast-signals") }
 
+    /// Лежит ли на диске копия темы. Запись и удаление идут в фоне: чтение, упавшее посреди записи, — «ещё не
+    /// известно» (nil), и `eventually` спросит снова, а не примет сбой чтения за ответ.
+    private func saved(_ store: TrainingStore, _ topic: String) -> Bool? {
+        do { return try store.theory(topicID: topic, ownerID: "person") != nil } catch { return nil }
+    }
+
     @Test("статья приходит, запрос несёт возможности клиента, минуты остаются для строки темы")
     func loads() async throws {
         server.on("GET /api/theory/contrast-signals", .json(200, TheoryFixture.json(contrast)))
@@ -93,7 +99,7 @@ struct TheoryModelTests {
         server.on("GET /api/theory/contrast-signals", .json(200, TheoryFixture.json(contrast)))
         let online = trainings(store: store)
         _ = try await online.openTheory("contrast-signals")
-        await eventually { (try? store.theory(topicID: "contrast-signals", ownerID: "person")) != nil }
+        await eventually { saved(store, "contrast-signals") == true }
 
         server.on("GET /api/theory/contrast-signals", .failure(.notConnectedToInternet))
         server.on("GET /api/theory/geometry", .failure(.notConnectedToInternet))
@@ -138,14 +144,14 @@ struct TheoryModelTests {
         let page = TheoryModel(topicID: "contrast-signals", trainings: trainings)
         await page.load()
         #expect(page.article == contrast)
-        await eventually { (try? store.theory(topicID: "contrast-signals", ownerID: "person")) != nil }
+        await eventually { saved(store, "contrast-signals") == true }
         await page.load()
         switch page.content {
         case .unavailable(.missing) where status == 404, .unavailable(.failed) where status == 403: break
         default: Issue.record("\(status) — страница закрыта: \(page.content)")
         }
         #expect(trainings.theoryArticles["contrast-signals"] == nil)
-        await eventually { (try? store.theory(topicID: "contrast-signals", ownerID: "person")) == nil }
+        await eventually { saved(store, "contrast-signals") == false }
         // Без сети снятая статья не возвращается ни из памяти, ни с диска.
         server.on("GET /api/theory/contrast-signals", .failure(.notConnectedToInternet))
         let offline = TheoryModel(topicID: "contrast-signals", trainings: trainings)
@@ -169,7 +175,7 @@ struct TheoryModelTests {
         let open = TheoryModel(topicID: "geometry", trainings: trainings)
         await open.load()
         #expect(open.article == geometry)
-        await eventually { (try? store.theory(topicID: "geometry", ownerID: "person")) != nil }
+        await eventually { saved(store, "geometry") == true }
         // Сервер отказывает по роли (`trainee`), а не по статье: отказ на одной теме значит — прав нет ни на одну.
         let denied = TheoryModel(topicID: "contrast-signals", trainings: trainings)
         await denied.load()
@@ -207,7 +213,7 @@ struct TheoryModelTests {
         let page = TheoryModel(topicID: "contrast-signals", trainings: trainings)
         await page.load()
         #expect(page.article == contrast)
-        await eventually { (try? store.theory(topicID: "contrast-signals", ownerID: "person")) != nil }
+        await eventually { saved(store, "contrast-signals") == true }
         await #expect(throws: APIFailure.self) { try await trainings.openTheory("contrast-signals") }
         #expect(trainings.theoryArticles.isEmpty)
         // 401 файл оставляет: тот же человек, войдя снова, прочтёт статью без сети.
@@ -233,7 +239,7 @@ struct TheoryModelTests {
         server.on("GET /api/theory/geometry", .status(503))
         let trainings = trainings(store: store, reports: reports)
         _ = try await trainings.openTheory("contrast-signals")
-        await eventually { (try? store.theory(topicID: "contrast-signals", ownerID: "person")) != nil }
+        await eventually { saved(store, "contrast-signals") == true }
         let memory = TheoryModel(topicID: "contrast-signals", trainings: trainings)
         await memory.load()
         #expect(memory.article == contrast)
@@ -311,12 +317,71 @@ struct TheoryModelTests {
         }
     }
 
+    @Test("после 403 на другой теме возврат без сети — «Нет сети», а не статья: копий больше нет нигде")
+    func returnOfflineAfterForbiddenElsewhere() async {
+        let geometry = TheoryFixture.article("geometry")
+        server.on(
+            "GET /api/theory/geometry", .json(200, TheoryFixture.json(geometry)), .failure(.notConnectedToInternet))
+        server.on("GET /api/theory/contrast-signals", .json(403, Fixture.error("forbidden")))
+        let trainings = trainings()
+        let page = TheoryModel(topicID: "geometry", trainings: trainings)
+        await page.appear()
+        #expect(page.article == geometry)
+        _ = await trainings.fetchTheory("contrast-signals")
+        await page.appear()
+        guard case .unavailable(.offline) = page.content else {
+            Issue.record("статья, которой больше нет ни в памяти, ни на диске, не держится: \(page.content)")
+            return
+        }
+        #expect(!page.offlineCopy)
+    }
+
+    @Test("сеть вернулась, пока запрос висел, — после его обрыва статья сверяется ещё раз")
+    func onlineDuringRequestIsNotLost() async throws {
+        let store = temporaryTrainingStore()
+        server.on("GET /api/theory/contrast-signals", .json(200, TheoryFixture.json(contrast)))
+        _ = try await trainings(store: store).openTheory("contrast-signals")
+        await eventually { saved(store, "contrast-signals") == true }
+        let gate = StubServer.Gate()
+        server.on(
+            "GET /api/theory/contrast-signals", .gated(gate, 503, ""), .json(200, TheoryFixture.json(contrast)))
+        let page = TheoryModel(topicID: "contrast-signals", trainings: trainings(store: store))
+        let first = Task { await page.appear() }
+        await eventually { server.requests("GET /api/theory/contrast-signals").count == 2 }
+        // Первая загрузка ещё висит, а сеть уже вернулась: сигнал не должен потеряться.
+        await page.online()
+        gate.open()
+        await first.value
+        #expect(server.requests("GET /api/theory/contrast-signals").count == 3)
+        #expect(page.article == contrast && !page.offlineCopy)
+    }
+
+    @Test("статью сняли или закрыли — схема во весь экран закрывается вместе с ней", arguments: [404, 403])
+    func viewerClosesWithArticle(status: Int) async throws {
+        let geometry = TheoryFixture.article("geometry")
+        server.on(
+            "GET /api/theory/geometry", .json(200, TheoryFixture.json(geometry)),
+            .json(200, TheoryFixture.json(geometry)),
+            .json(status, Fixture.error(status == 404 ? "not_found" : "forbidden")))
+        let page = TheoryModel(topicID: "geometry", trainings: trainings())
+        await page.appear()
+        let svg = try #require(geometry.sections.flatMap(\.blocks).first { $0.kind == "diagram" }?.svg)
+        page.viewer = TheoryDiagramItem(
+            id: "geometry.0", diagram: try #require(page.diagram(svg)), alt: "", caption: nil, english: false,
+            section: StudySection(geometry.section))
+        // Статья подтвердилась — лист остаётся открытым.
+        await page.appear()
+        #expect(page.viewer != nil)
+        await page.appear()
+        #expect(page.viewer == nil)
+    }
+
     @Test("копия без сети помечена; сеть вернулась — статья сверяется с сервером, снятая закрывается")
     func copyIsRecheckedWhenOnline() async throws {
         let store = temporaryTrainingStore()
         server.on("GET /api/theory/contrast-signals", .json(200, TheoryFixture.json(contrast)))
         _ = try await trainings(store: store).openTheory("contrast-signals")
-        await eventually { (try? store.theory(topicID: "contrast-signals", ownerID: "person")) != nil }
+        await eventually { saved(store, "contrast-signals") == true }
 
         server.on(
             "GET /api/theory/contrast-signals", .failure(.notConnectedToInternet),
@@ -403,10 +468,10 @@ struct TheoryModelTests {
         server.on("GET /api/theory/contrast-signals", .json(200, TheoryFixture.json(contrast)))
         let trainings = trainings(store: store)
         _ = try await trainings.openTheory("contrast-signals")
-        await eventually { (try? store.theory(topicID: "contrast-signals", ownerID: "person")) != nil }
+        await eventually { saved(store, "contrast-signals") == true }
         trainings.disconnect(clear: true)
         #expect(trainings.theoryArticles.isEmpty)
-        await eventually { (try? store.theory(topicID: "contrast-signals", ownerID: "person")) == nil }
+        await eventually { saved(store, "contrast-signals") == false }
     }
 
     @Test("поздний ответ прежнего входа не попадает в память нового")

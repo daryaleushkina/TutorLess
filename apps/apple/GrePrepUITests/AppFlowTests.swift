@@ -468,7 +468,7 @@ final class AppFlowTests: XCTestCase {
                 + "Например, x равно 0,25: x в квадрате равно 0,0625, корень из x равно 0,5. Больше величина B.")
         if !solution.isHittable { app.swipeUp() }
         try capture("formula-explanation")
-        app.segmentedControls["explanation.language"].buttons["EN"].tap()
+        app.descendants(matching: .any)["explanation.language"].buttons["EN"].tap()
         let english = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "label CONTAINS %@", "With x equals 0.25: x squared equals 0.0625"),
             object: solution)
@@ -501,14 +501,14 @@ final class AppFlowTests: XCTestCase {
         XCTAssertEqual(title.label, "Слова-сигналы контраста")
         XCTAssertEqual(app.staticTexts["theory.kicker"].label, "Теория · Verbal · 2\u{00A0}мин чтения")
         try capture("theory")
-        app.segmentedControls["theory.language"].buttons["EN"].tap()
+        app.descendants(matching: .any)["theory.language"].buttons["EN"].tap()
         let english = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "label == %@", "Contrast signal words"), object: title)
         XCTAssertEqual(XCTWaiter.wait(for: [english], timeout: 5), .completed, title.label)
         // Пометка и подписи блоков — на языке статьи, кнопка — на языке интерфейса.
         XCTAssertEqual(app.staticTexts["theory.kicker"].label, "Theory · Verbal · 2\u{00A0}min read")
         XCTAssertEqual(app.buttons["theory.practice"].label, "Потренировать")
-        app.segmentedControls["theory.language"].buttons["RU"].tap()
+        app.descendants(matching: .any)["theory.language"].buttons["RU"].tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
         app.buttons["question.next"].tap()
@@ -600,7 +600,7 @@ final class AppFlowTests: XCTestCase {
         let open = app.buttons["theory.diagram.open"]
         XCTAssertTrue(open.waitForExistence(timeout: 10))
         reveal(open, in: app)
-        XCTAssertEqual(open.label, "Схема во весь экран")
+        XCTAssertEqual(open.label, "Схема во\u{00A0}весь экран")
         open.tap()
         let viewer = app.descendants(matching: .any)["theory.viewer.diagram"]
         XCTAssertTrue(viewer.waitForExistence(timeout: 5), "лист схемы не открылся")
@@ -615,18 +615,53 @@ final class AppFlowTests: XCTestCase {
 
         open.tap()
         XCTAssertTrue(viewer.waitForExistence(timeout: 5))
+        XCTAssertEqual(viewer.value as? String, "Вся схема")
         viewer.pinch(withScale: 3, velocity: 2)
+        XCTAssertGreaterThan(zoom(viewer).scale, 100)
         try capture("theory-viewer-zoomed")
-        // Увеличенную схему палец двигает и вниз: лист при этом остаётся открытым.
+        // Щипком обратно к «вся схема»: перетаскивание выключается посреди жеста и не должно оставить свой след —
+        // после двойного нажатия сдвиг идёт за пальцем, без прыжка.
+        viewer.pinch(withScale: 0.2, velocity: -2)
+        expectValue(viewer, "Вся схема")
+        viewer.doubleTap()
+        let tapped = zoom(viewer)
+        XCTAssertEqual(tapped.scale, 250)
+        // Увеличенную схему палец двигает вниз — лист остаётся, а схема едет.
         viewer.swipeDown()
         XCTAssertTrue(viewer.exists, "сдвиг увеличенной схемы закрыл лист")
-        // Двойное нажатие возвращает всю схему; смахивание теперь снова закрыло бы лист — закрываем кнопкой.
+        let moved = zoom(viewer)
+        XCTAssertEqual(moved.scale, 250)
+        XCTAssertGreaterThan(moved.y, tapped.y, "схема не сдвинулась вниз: \(viewer.value ?? "")")
+        XCTAssertEqual(moved.x, tapped.x, accuracy: 30, "сдвиг вниз увёл схему вбок: \(viewer.value ?? "")")
+        // Двойное нажатие возвращает всю схему, и смахивание вниз снова закрывает лист.
         viewer.doubleTap()
+        expectValue(viewer, "Вся схема")
+        viewer.swipeDown(velocity: .fast)
+        XCTAssertTrue(viewer.waitForNonExistence(timeout: 5), "смахивание всей схемы не закрыло лист")
+
+        open.tap()
+        XCTAssertTrue(viewer.waitForExistence(timeout: 5))
         let close = app.buttons["theory.viewer.close"]
         XCTAssertEqual(close.label, "Закрыть")
         close.tap()
         XCTAssertTrue(viewer.waitForNonExistence(timeout: 5), "«Закрыть» не закрыла лист")
         XCTAssertTrue(app.staticTexts["theory.title"].exists)
+    }
+
+    /// Масштаб (в процентах) и сдвиг схемы во весь экран — из значения холста для диктора; «Вся схема» — 100, 0, 0.
+    private func zoom(_ viewer: XCUIElement) -> (scale: Int, x: Int, y: Int) {
+        let value = (viewer.value as? String ?? "").replacingOccurrences(of: "−", with: "-")
+        let numbers = value.matches(of: /-?\d+/).compactMap { Int($0.output) }
+        guard numbers.count == 3 else {
+            XCTAssertEqual(value, "Вся схема")
+            return (100, 0, 0)
+        }
+        return (numbers[0], numbers[1], numbers[2])
+    }
+
+    private func expectValue(_ element: XCUIElement, _ value: String) {
+        let match = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [match], timeout: 5), .completed, element.value as? String ?? "")
     }
 
     /// Прокрутка до элемента: длинная страница теории и разбор под заданием не помещаются в экран iPhone.
@@ -678,9 +713,9 @@ final class AppFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["explanation.whyNot"].firstMatch.waitForExistence(timeout: 5))
         if !app.staticTexts["explanation.whyNot"].firstMatch.isHittable { app.swipeUp() }
         try capture("explanation")
-        app.segmentedControls["explanation.language"].buttons["EN"].tap()
+        app.descendants(matching: .any)["explanation.language"].buttons["EN"].tap()
         XCTAssertTrue(app.staticTexts["explanation.verdict"].label.hasPrefix("Incorrect."))
-        app.segmentedControls["explanation.language"].buttons["RU"].tap()
+        app.descendants(matching: .any)["explanation.language"].buttons["RU"].tap()
         app.buttons["question.next"].tap()
         app.buttons["question.dontKnow"].tap()
         XCTAssertTrue(app.staticTexts["explanation.verdict"].waitForExistence(timeout: 5))

@@ -28,6 +28,8 @@ final class TheoryModel {
     @ObservationIgnored private var checks: [String: TheoryCheckModel] = [:]
     @ObservationIgnored private var diagrams: [String: TheoryDiagram?] = [:]
     @ObservationIgnored private var loading = false
+    /// Сеть вернулась посреди запроса: сверить статью ещё раз, когда он закончится.
+    @ObservationIgnored private var recheckAfterLoad = false
 
     init(topicID: String, trainings: TrainingModel) {
         self.topicID = topicID
@@ -47,6 +49,9 @@ final class TheoryModel {
     /// вернётся.
     private(set) var offlineCopy = false
 
+    /// Схема, открытая во весь экран (лист страницы). Закрывается и сама, когда статью сняли или закрыли.
+    var viewer: TheoryDiagramItem?
+
     /// Появление страницы (`.task`): первая загрузка и каждый возврат на неё (например, из «Потренировать»). Пока
     /// страница была под другим экраном, статью могли снять или закрыть (403 на другой теме стирает всю теорию) —
     /// возврат сверяет её с сервером, а держит уже показанную только при сбое сети.
@@ -59,8 +64,13 @@ final class TheoryModel {
         }
     }
 
-    /// Сеть вернулась или приложение снова активно: «Нет сети» и копия без сверки загружаются заново.
+    /// Сеть вернулась или приложение снова активно: «Нет сети» и копия без сверки загружаются заново. Пока идёт
+    /// запрос, сигнал не теряется: страница сверится ещё раз, когда он закончится (запрос мог оборваться ещё без сети).
     func online() async {
+        guard !loading else {
+            recheckAfterLoad = true
+            return
+        }
         switch content {
         case .unavailable: await load()
         case .ready where offlineCopy: await load()
@@ -71,7 +81,6 @@ final class TheoryModel {
     func load(quietly: Bool = false) async {
         guard !loading else { return }
         loading = true
-        defer { loading = false }
         if article == nil, !quietly { content = .loading }
         do {
             let opened = try await trainings.openTheory(topicID)
@@ -80,22 +89,29 @@ final class TheoryModel {
         } catch {
             switch error {
             // Снятую или закрытую статью экран больше не показывает, даже если она уже открыта.
-            case let .server(status, _, _) where status == 404:
-                content = .unavailable(.missing)
-                offlineCopy = false
-            case let .server(status, _, _) where status == 403:
-                content = .unavailable(.failed)
-                offlineCopy = false
+            case let .server(status, _, _) where status == 404: close(.missing)
+            case let .server(status, _, _) where status == 403: close(.failed)
+            // Без сети `openTheory` отдаёт копию из памяти или с диска; ошибка значит — копии нет нигде (её стёр 403
+            // на другой теме): держать статью не на чем, как и на вебе.
+            case .offline: close(.offline)
             default:
-                // Уже показанную статью временный сбой не убирает: её только не удалось освежить. Сервер ответил
-                // ошибкой — сеть есть, и строка «нет сети» не нужна.
-                guard article == nil else {
-                    if error != .offline { offlineCopy = false }
-                    return
-                }
-                content = .unavailable(error == .offline ? .offline : .failed)
+                // Сервер ответил ошибкой: уже показанную статью сбой не убирает — её только не удалось освежить; сеть
+                // есть, и строка «нет сети» не нужна.
+                if article == nil { close(.failed) } else { offlineCopy = false }
             }
         }
+        loading = false
+        if recheckAfterLoad {
+            recheckAfterLoad = false
+            await online()
+        }
+    }
+
+    /// Страница без статьи: вместе со статьёй уходит и открытая во весь экран схема — веб рисует окно только при ней.
+    private func close(_ problem: Problem) {
+        content = .unavailable(problem)
+        offlineCopy = false
+        viewer = nil
     }
 
     /// Модель проверки живёт со страницей: ответ не сбрасывается при перерисовке и прокрутке. Пришло задание с тем

@@ -33,7 +33,25 @@ private struct MathTail: TextAttribute {
 /// Выделение `*…*` в разборах и теории — маркером, как `<mark>` на вебе (DESIGN.md, «Маркер», решение Даши
 /// 07.12.2026): подложка `highlight`, цвет текста прежний. Курсива нет: у Onest нет курсивного начертания, и выделение
 /// было не видно вовсе. Атрибут — у кусков текста и у формул внутри выделения: рамку рисует `MarkedTextRenderer`.
-struct TextHighlight: TextAttribute {}
+struct TextHighlight: TextAttribute {
+    /// Пробел внутри выделения: подсвечивается только между словами одной строки. Висячий пробел в конце строки и
+    /// пробел в её начале — нет, как у `mark` на вебе: иначе маркер вылезал бы за край колонки.
+    var gap = false
+
+    /// Куски выделенного текста: слова и пробелы между ними — каждый со своим атрибутом.
+    static func parts(_ text: String) -> [(String, TextHighlight)] {
+        var out: [(String, TextHighlight)] = []
+        for character in text {
+            let gap = character.isWhitespace
+            if let last = out.last, last.1.gap == gap {
+                out[out.count - 1].0.append(character)
+            } else {
+                out.append((String(character), TextHighlight(gap: gap)))
+            }
+        }
+        return out
+    }
+}
 
 /// Рисует текст как есть: под выделенными кусками — подложку маркера, под верхом каждой глубокой формулы — её низ.
 struct MarkedTextRenderer: TextRenderer {
@@ -41,15 +59,23 @@ struct MarkedTextRenderer: TextRenderer {
         // Сначала маркер всех строк, затем текст: подложка следующей строки не ложится на хвосты букв предыдущей.
         for line in layout {
             var mark: CGRect?
+            // Пробелы после последнего слова: войдут в подложку, только если на этой строке за ними будет ещё слово.
+            var gap: CGRect?
             for run in line {
-                guard run[TextHighlight.self] != nil else {
+                guard let highlight = run[TextHighlight.self] else {
                     if let rect = mark { fill(rect, in: &ctx) }
                     mark = nil
+                    gap = nil
                     continue
                 }
-                // Соседние выделенные куски строки (текст и формула) — одна подложка, без стыков скруглений.
                 let rect = Self.bounds(of: run)
-                mark = mark.map { $0.union(rect) } ?? rect
+                if highlight.gap {
+                    gap = gap.map { $0.union(rect) } ?? rect
+                    continue
+                }
+                // Соседние выделенные куски строки (слова, пробелы и формулы) — одна подложка, без стыков скруглений.
+                mark = mark.map { $0.union(gap ?? rect).union(rect) } ?? rect
+                gap = nil
             }
             if let rect = mark { fill(rect, in: &ctx) }
         }
@@ -390,8 +416,13 @@ private struct MathTextBody: View {
         let pieces = TrainingText.emphasisPieces(text)
         var interpolation = LocalizedStringKey.StringInterpolation(literalCapacity: 0, interpolationCount: pieces.count)
         for (piece, marked) in pieces {
-            let part = Text(verbatim: piece)
-            interpolation.appendInterpolation(marked ? part.customAttribute(TextHighlight()) : part)
+            guard marked else {
+                interpolation.appendInterpolation(Text(verbatim: piece))
+                continue
+            }
+            for (part, highlight) in TextHighlight.parts(piece) {
+                interpolation.appendInterpolation(Text(verbatim: part).customAttribute(highlight))
+            }
         }
         return Text(LocalizedStringKey(stringInterpolation: interpolation))
     }
@@ -450,8 +481,13 @@ private struct MathTextBody: View {
         for (index, item) in items.enumerated() {
             switch item {
             case let .text(value, marked):
-                let part = Text(verbatim: value)
-                interpolation.appendInterpolation(marked ? part.customAttribute(TextHighlight()) : part)
+                if marked {
+                    for (part, highlight) in TextHighlight.parts(value) {
+                        interpolation.appendInterpolation(Text(verbatim: part).customAttribute(highlight))
+                    }
+                } else {
+                    interpolation.appendInterpolation(Text(verbatim: value))
+                }
             case let .math(pictures, marked):
                 // Формула внутри выделения — под той же подложкой, со склейками и местом под линией.
                 func append(_ part: Text) {

@@ -32,7 +32,6 @@ private struct TheoryContent: View {
     @Environment(\.trainingStarted) private var trainingStarted
     @State private var builder: BuilderModel?
     @State private var topics = false
-    @State private var viewer: TheoryDiagramItem?
 
     private var english: Bool { model.english ?? (locale.language.languageCode?.identifier == "en") }
     /// Тихая строка «Нет сети» над статьёй: копия без сверки или сеть пропала посреди чтения (как веб).
@@ -87,7 +86,7 @@ private struct TheoryContent: View {
                 .navigationDestination(isPresented: $topics) { TrainingTopicsView(model: builder) { topics = false } }
             }
         }
-        .sheet(item: $viewer) { item in
+        .sheet(item: $model.viewer) { item in
             TheoryDiagramSheet(item: item)
                 #if os(iOS)
                     // iPad — лист страницы, а не маленькая карточка формы: схеме нужно место.
@@ -116,7 +115,7 @@ private struct TheoryContent: View {
                             ForEach(Array(part.blocks.enumerated()), id: \.offset) { index, block in
                                 TheoryBlockView(
                                     block: block, model: model, section: section, english: english,
-                                    id: "\(part.id).\(index)", openDiagram: { viewer = $0 })
+                                    id: "\(part.id).\(index)", openDiagram: { model.viewer = $0 })
                             }
                         }.accessibilityElement(children: .contain).accessibilityIdentifier("theory.section.\(part.id)")
                     }
@@ -183,10 +182,8 @@ private struct TheoryContent: View {
     }
 
     private var language: some View {
-        Picker("Язык теории", selection: Binding(get: { english }, set: { model.english = $0 })) {
-            Text(verbatim: "RU").tag(false)
-            Text(verbatim: "EN").tag(true)
-        }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("theory.language")
+        LanguageSwitch(label: "Язык теории", english: Binding(get: { english }, set: { model.english = $0 }))
+            .accessibilityIdentifier("theory.language")
     }
 
     private func text(_ value: Components.Schemas.LocalizedText) -> String { english ? value.en : value.ru }
@@ -198,7 +195,7 @@ private struct TheoryContent: View {
             Group {
                 switch problem {
                 case .offline: Label("Нет сети", systemImage: "wifi.slash")
-                case .missing: Text("Теории по этой теме пока нет")
+                case .missing: Text("Теории по\u{00A0}этой теме пока нет")
                 case .failed: Label("Не получилось загрузить теорию", systemImage: "exclamationmark.circle")
                 }
             }
@@ -207,7 +204,7 @@ private struct TheoryContent: View {
             Group {
                 switch problem {
                 case .offline: Text("Теория загрузится, когда сеть вернётся.")
-                case .missing: Text("У каждого задания этой темы есть подробный разбор.")
+                case .missing: Text("У\u{00A0}каждого задания этой темы есть подробный разбор.")
                 case .failed: Text("Мы уже знаем об ошибке. Попробуйте ещё раз чуть позже.")
                 }
             }
@@ -351,7 +348,8 @@ private struct TheoryBlockView: View {
                 VStack(alignment: .leading, spacing: GPSpace.s8) {
                     Text(
                         verbatim: copy(
-                            "Схему не удалось нарисовать. Что на ней:", "Couldn’t draw the diagram. What it shows:"))
+                            "Схему не\u{00A0}удалось нарисовать. Что на\u{00A0}ней:",
+                            "Couldn’t draw the diagram. What it shows:"))
                     Text(verbatim: alt)
                 }
                 .gpText(\.body).foregroundStyle(Color(.text2)).fixedSize(horizontal: false, vertical: true)
@@ -381,7 +379,7 @@ private struct TheoryBlockView: View {
                         .contentShape(RoundedRectangle(cornerRadius: GPRadius.l))
                 }
                 .buttonStyle(DiagramOpenStyle())
-                .accessibilityLabel(Text(verbatim: copy("Схема во весь экран", "Open the diagram full screen")))
+                .accessibilityLabel(Text(verbatim: copy("Схема во\u{00A0}весь экран", "Open the diagram full screen")))
                 .accessibilityIdentifier("theory.diagram.open")
             }
         }

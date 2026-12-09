@@ -3047,16 +3047,6 @@
         }
       }
     },
-    "Теории по этой теме пока нет": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No theory for this topic yet"
-          }
-        }
-      }
-    },
     "Теория": {
       "localizations": {
         "en": {
@@ -3107,22 +3097,32 @@
         }
       }
     },
-    "У каждого задания этой темы есть подробный разбор.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Every question on this topic comes with a full explanation."
-          }
-        }
-      }
-    },
     "Нет сети — это сохранённая копия. Обновим, когда сеть вернётся.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "No connection — this is a saved copy. It’ll update once you’re back online."
+          }
+        }
+      }
+    },
+    "Теории по этой теме пока нет": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No theory for this topic yet"
+          }
+        }
+      }
+    },
+    "У каждого задания этой темы есть подробный разбор.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Every question on this topic comes with a full explanation."
           }
         }
       }
