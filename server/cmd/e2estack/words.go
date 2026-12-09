@@ -70,13 +70,14 @@ func seedWords(ctx context.Context, pool *pgxpool.Pool) error {
 }
 
 // id3Title — тег ID3v2.3 с одним кадром TIT2 (название, ISO-8859-1): стандартное начало MP3, которое читают все движки.
+// Тексты стенда короткие: весь тег меньше 128 байт, и старшие байты размеров — нули (размер тега «синхробезопасный»,
+// по 7 бит в байте, — при таком размере совпадает с обычным).
 func id3Title(text string) []byte {
-	frame := make([]byte, 0, 11+len(text))
-	size := 1 + len(text)
-	frame = append(frame, 'T', 'I', 'T', '2', byte(size>>24), byte(size>>16), byte(size>>8), byte(size), 0, 0, 0)
-	frame = append(frame, text...)
-	n := len(frame)
-	// Размер тега — «синхробезопасный»: по 7 бит в байте.
-	tag := []byte{'I', 'D', '3', 3, 0, 0, byte(n >> 21 & 0x7F), byte(n >> 14 & 0x7F), byte(n >> 7 & 0x7F), byte(n & 0x7F)}
-	return append(tag, frame...)
+	size := 1 + len(text) // байт кодировки и текст
+	tag := 10 + size      // заголовок кадра и кадр
+	if size < 0 || size > 0x7F || tag < 0 || tag > 0x7F {
+		panic("e2e audio text too long for the short ID3 tag: " + text)
+	}
+	out := []byte{'I', 'D', '3', 3, 0, 0, 0, 0, 0, byte(tag), 'T', 'I', 'T', '2', 0, 0, 0, byte(size), 0, 0, 0}
+	return append(out, text...)
 }
