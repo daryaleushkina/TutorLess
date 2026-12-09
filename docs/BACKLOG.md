@@ -54,3 +54,4 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#71](https://github.com/daryaleushkina/TutorLess/issues/71) Android: бегунок SegmentedChoice почти не виден (surface на surface-2, 1,17 : 1)
 - [#72](https://github.com/daryaleushkina/TutorLess/issues/72) Кнопка проверки по-английски: «Check answer» на вебе, «Check» на Android
 - [#73](https://github.com/daryaleushkina/TutorLess/issues/73) Android: проверить на устройстве, что TalkBack читает вердикт мини-проверки теории
+- [#74](https://github.com/daryaleushkina/TutorLess/issues/74) Вердикт и подписи «Quantity A/B»: платформы пишут по-разному
