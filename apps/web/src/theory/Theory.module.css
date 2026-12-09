@@ -103,6 +103,38 @@
 .diagramFailed { display: grid; gap: var(--space-8); font: var(--font-body); color: var(--color-text-2); }
 .caption { font: var(--font-meta); letter-spacing: var(--tracking-meta); color: var(--color-text-2); text-align: center; text-wrap: balance; }
 
+/*
+ * Схема открывается во весь экран нажатием на неё: кнопка лежит поверх всей карточки (картинка остаётся отдельной
+ * картинкой для диктора), значок «развернуть» — тихо в углу, рамка фокуса — по карточке.
+ */
+.diagram:has(.diagramOpen) { position: relative; }
+.diagramOpen { position: absolute; inset: 0; display: flex; align-items: flex-start; justify-content: flex-end; padding: var(--space-10); border: 0; border-radius: inherit; background: transparent; color: var(--color-text-3); cursor: zoom-in; }
+.diagramOpen svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
+@media (hover: hover) and (pointer: fine) { .diagramOpen:hover { color: var(--color-text-2); } }
+
+/*
+ * Просмотр во весь экран (DiagramViewer.tsx): на телефоне и в мини-аппе — весь экран с отступами от вырезов, на сайте
+ * шире 900 — окно над затемнённой статьёй. Сцена ловит щипок и перетаскивание сама (touch-action: none), картинка
+ * сдвигается и масштабируется преобразованием от левого верхнего угла.
+ */
+.viewer { position: fixed; inset: 0; margin: 0; width: 100%; max-width: none; height: var(--app-height); max-height: none; padding: var(--app-inset-top) var(--app-inset-right) var(--app-inset-bottom) var(--app-inset-left); border: 0; background: var(--color-bg); color: var(--color-text); overflow: hidden; }
+.viewer[open] { display: flex; flex-direction: column; }
+.viewer::backdrop { background: rgb(from var(--color-on-accent) r g b / var(--opacity-disabled)); }
+.viewerBar { display: flex; justify-content: flex-end; padding: var(--space-8) var(--space-8) 0; }
+.viewerStage { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: zoom-in; }
+.viewerStage[data-zoomed] { cursor: grab; }
+.viewerStage[data-zoomed]:active { cursor: grabbing; }
+.viewerArt { position: absolute; inset: 0; transform-origin: 0 0; }
+.viewerArt[data-smooth] { transition: transform var(--motion-duration-reveal) var(--motion-easing-out); }
+/* Во весь экран схема заполняет сцену целиком (viewBox вписывается с полями), без предела ×1,15 из статьи. */
+.viewerArt .diagramSvg { width: 100%; height: 100%; max-width: none; padding: var(--space-16); box-sizing: border-box; }
+.viewerCaption { padding: var(--space-12) var(--layout-gutter) var(--space-20); font: var(--font-meta); letter-spacing: var(--tracking-meta); color: var(--color-text-2); text-align: center; text-wrap: balance; }
+@media (prefers-reduced-motion: reduce) { .viewerArt[data-smooth] { transition: none; } }
+@media (min-width: 900px) {
+  .viewer { inset: 0; margin: auto; width: min(calc(100vw - var(--space-48) * 2), var(--layout-session-max)); height: calc(var(--app-height) - var(--space-48) * 2);
+    padding: 0; border: var(--size-hairline) solid var(--color-line); border-radius: var(--radius-l); }
+}
+
 /* Мини-проверка: отделена линией, как разбор от задания; главная кнопка экрана — «Потренировать». */
 .check { display: grid; gap: var(--space-20); padding-top: var(--space-24); border-top: var(--size-hairline) solid var(--color-line); min-width: 0; }
 .checkHead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-4) var(--space-12); }

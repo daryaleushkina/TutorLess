@@ -100,6 +100,20 @@ export async function geometryArticle(page: Page) {
   await expect(diagram).toBeVisible();
   await expect(diagram.locator('polygon')).toHaveCount(1);
   await expect(diagram.locator('text')).toHaveCount(3);
+  // Во весь экран (решение Даши 07.12.2026): нажатие на схему, двойное нажатие — ×2,5 и обратно, «Закрыть» — фокус
+  // обратно на схему.
+  const opener = page.getByRole('button', { name: 'Схема во весь экран' });
+  await opener.click();
+  const viewer = page.getByRole('dialog', { name: 'Схема' });
+  await expect(viewer.getByRole('img', { name: /^Треугольник/ })).toBeVisible();
+  const art = viewer.locator('[style*="transform"]');
+  await art.dblclick();
+  await expect(art).toHaveAttribute('style', /scale\(2\.5\)/);
+  await art.dblclick();
+  await expect(art).toHaveAttribute('style', /scale\(1\)/);
+  await viewer.getByRole('button', { name: 'Закрыть' }).click();
+  await expect(viewer).toHaveCount(0);
+  await expect(opener).toBeFocused();
   const checks = page.getByRole('group', { name: 'Проверьте себя' });
   await expect(checks).toHaveCount(2);
   await checks.nth(0).getByRole('radio', { name: 'Quantity B is greater.' }).click();
@@ -134,6 +148,10 @@ export async function theoryScreens(page: Page) {
   await page.goto(`${prefix(page)}/theory/geometry`);
   await expect(page.getByRole('img', { name: /^Треугольник/ })).toBeVisible();
   await checkScreen(page, 'theory-geometry');
+  await page.getByRole('button', { name: 'Схема во весь экран' }).click();
+  await expect(page.getByRole('dialog', { name: 'Схема' }).getByRole('img', { name: /^Треугольник/ })).toBeVisible();
+  await checkScreen(page, 'theory-diagram-viewer');
+  await page.getByRole('dialog', { name: 'Схема' }).getByRole('button', { name: 'Закрыть' }).click();
   const check = page.getByRole('group', { name: 'Проверьте себя' }).last();
   await check.getByRole('textbox', { name: 'Ответ' }).fill('40');
   await check.getByRole('button', { name: 'Проверить' }).click();

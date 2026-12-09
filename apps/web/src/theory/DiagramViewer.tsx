@@ -1,0 +1,138 @@
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { dictionaries } from '../i18n/dict';
+import { useShell } from '../shellContext';
+import { useBackButton } from '../telegram/hooks';
+import { Cross, RichText } from '../training/QuestionContent';
+import training from '../training/Training.module.css';
+import { DiagramArt } from './Diagram';
+import type { DiagramView } from './diagramContext';
+import { FIT, KEY_FACTOR, MIN_SCALE, panBy, pinch, toggleZoom, wheelFactor, zoomAt, type Point, type Zoom } from './diagramZoom';
+import styles from './Theory.module.css';
+
+/** Сдвиг стрелками увеличенной схемы, пиксели сцены. */
+const ARROW_STEP = 48;
+/** Нажатие, а не перетаскивание: палец сдвинулся меньше, пиксели. */
+const TAP_SLOP = 10;
+/** Второе нажатие считается двойным, если пришло быстрее и ближе к первому. */
+const DOUBLE_TAP_MS = 300;
+const DOUBLE_TAP_DISTANCE = 30;
+
+/**
+ * Схема во весь экран (DESIGN.md, «Схема теории (R18)», решение Даши 07.12.2026): на телефоне и в мини-аппе — на весь
+ * экран, на сайте — окно. Масштаб — щипком, колесом или щипком трекпада, двойным нажатием («вся схема» ↔ ×2,5) и
+ * клавишами + − 0; увеличенную двигают пальцем, мышью или стрелками. Закрыть — Esc, «Назад» Telegram, нажатие мимо
+ * окна или кнопка «Закрыть». Нативный dialog держит фокус внутри и закрывает статью от клавиатуры и диктора; рисуется
+ * внутри экрана теории, чтобы цвета раздела дошли до схемы.
+ */
+export function DiagramViewer({ view, onClose }: { view: DiagramView; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const { shell } = useShell();
+  const text = dictionaries[view.language].theory;
+  const [zoom, setZoom] = useState<Zoom>(FIT);
+  // Плавно — только шаги (клавиши, двойное нажатие); щипок, колесо и перетаскивание идут за рукой без задержки.
+  const [smooth, setSmooth] = useState(false);
+  const pointers = useRef(new Map<number, Point>());
+  const gesture = useRef({ start: { x: 0, y: 0 }, moved: false });
+  const lastTap = useRef<{ time: number; point: Point } | null>(null);
+  useBackButton(shell === 'telegram' ? onClose : null);
+
+  // До удаления из документа: открытый модальный dialog, вынутый из страницы, оставил бы фокус ни на чём.
+  useLayoutEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    // Статья под окном не листается: на телефоне прокрутка иначе уходит под dialog.
+    const root = document.documentElement;
+    const overflow = root.style.overflow;
+    root.style.overflow = 'hidden';
+    return () => { element.close(); root.style.overflow = overflow; };
+  }, []);
+
+  /** Пересчитать масштаб от размера сцены; step — шаг с плавным переходом. */
+  const apply = (next: (zoom: Zoom, width: number, height: number) => Zoom, step = false) => {
+    const box = stage.current!.getBoundingClientRect();
+    setSmooth(step);
+    setZoom((zoom) => next(zoom, box.width, box.height));
+  };
+
+  // Колесо — слушатель не пассивный: иначе браузер не даст отменить прокрутку и масштаб страницы щипком трекпада.
+  useEffect(() => {
+    const element = stage.current!;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const box = element.getBoundingClientRect();
+      const factor = wheelFactor(event.deltaY, event.deltaMode, event.ctrlKey);
+      setSmooth(false);
+      setZoom((zoom) => zoomAt(zoom, factor, event.clientX - box.left, event.clientY - box.top, box.width, box.height));
+    };
+    element.addEventListener('wheel', onWheel, { passive: false });
+    return () => element.removeEventListener('wheel', onWheel);
+  }, []);
+
+  const local = (event: PointerEvent): Point => {
+    const box = stage.current!.getBoundingClientRect();
+    return { x: event.clientX - box.left, y: event.clientY - box.top };
+  };
+
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const point = local(event);
+    pointers.current.set(event.pointerId, point);
+    // Второй палец — щипок, а не нажатие.
+    gesture.current = pointers.current.size === 1 ? { start: point, moved: false } : { ...gesture.current, moved: true };
+  };
+
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const map = pointers.current;
+    const prev = map.get(event.pointerId);
+    if (!prev) return;
+    const next = local(event);
+    map.set(event.pointerId, next);
+    if (Math.hypot(next.x - gesture.current.start.x, next.y - gesture.current.start.y) > TAP_SLOP) gesture.current.moved = true;
+    const other = [...map.entries()].find(([id]) => id !== event.pointerId)?.[1];
+    if (other && map.size === 2) apply((zoom, width, height) => pinch(zoom, prev, next, other, width, height));
+    else if (map.size === 1) apply((zoom, width, height) => panBy(zoom, next.x - prev.x, next.y - prev.y, width, height));
+  };
+
+  const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    const single = pointers.current.size === 1;
+    pointers.current.delete(event.pointerId);
+    if (!single || gesture.current.moved || event.type === 'pointercancel') return;
+    const point = local(event);
+    const previous = lastTap.current;
+    if (previous && event.timeStamp - previous.time < DOUBLE_TAP_MS
+      && Math.hypot(point.x - previous.point.x, point.y - previous.point.y) < DOUBLE_TAP_DISTANCE) {
+      lastTap.current = null;
+      apply((zoom, width, height) => toggleZoom(zoom, point.x, point.y, width, height), true);
+    } else lastTap.current = { time: event.timeStamp, point };
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDialogElement>) => {
+    const center = (zoom: Zoom, width: number, height: number, factor: number) => zoomAt(zoom, factor, width / 2, height / 2, width, height);
+    const arrows: Record<string, [number, number]> = { ArrowLeft: [ARROW_STEP, 0], ArrowRight: [-ARROW_STEP, 0], ArrowUp: [0, ARROW_STEP], ArrowDown: [0, -ARROW_STEP] };
+    if (event.key === '+' || event.key === '=') apply((zoom, w, h) => center(zoom, w, h, KEY_FACTOR), true);
+    else if (event.key === '-' || event.key === '−' || event.key === '_') apply((zoom, w, h) => center(zoom, w, h, 1 / KEY_FACTOR), true);
+    else if (event.key === '0') apply(() => FIT, true);
+    else if (event.key in arrows && zoom.scale > MIN_SCALE) {
+      const [dx, dy] = arrows[event.key]!;
+      apply((current, w, h) => panBy(current, dx, dy, w, h), true);
+    } else return;
+    event.preventDefault();
+  };
+
+  return <dialog ref={dialog} className={styles.viewer} aria-label={text.diagram} lang={view.language} onKeyDown={onKeyDown}
+    onCancel={(event) => { event.preventDefault(); onClose(); }}
+    onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className={styles.viewerBar}>
+      <button type="button" className={training.iconButton} aria-label={text.diagramClose} onClick={onClose}><Cross /></button>
+    </div>
+    <div ref={stage} className={styles.viewerStage} data-zoomed={zoom.scale > MIN_SCALE || undefined}
+      onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
+      <div className={styles.viewerArt} data-smooth={smooth || undefined}
+        style={{ transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` }}>
+        <DiagramArt diagram={view.diagram} alt={view.alt} />
+      </div>
+    </div>
+    {view.caption && <p className={styles.viewerCaption}><RichText text={view.caption} language={view.language} /></p>}
+  </dialog>;
+}

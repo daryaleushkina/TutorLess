@@ -27,6 +27,10 @@ export interface TheoryDict {
   missingText: string;
   failedTitle: string;
   diagramFailed: string;
+  /** Просмотр схемы во весь экран: кнопка на схеме, имя окна и кнопка «Закрыть». */
+  diagramOpen: string;
+  diagram: string;
+  diagramClose: string;
   tableScroll: string;
 }
 
@@ -51,6 +55,9 @@ export const theoryRu: TheoryDict = {
   missingText: 'У\u00a0каждого задания этой темы есть подробный разбор.',
   failedTitle: 'Не получилось загрузить теорию',
   diagramFailed: 'Схему не\u00a0удалось нарисовать. Что на\u00a0ней:',
+  diagramOpen: 'Схема во\u00a0весь экран',
+  diagram: 'Схема',
+  diagramClose: 'Закрыть',
   tableScroll: 'Таблица листается по\u00a0горизонтали',
 };
 
@@ -75,5 +82,8 @@ export const theoryEn: TheoryDict = {
   missingText: 'Every question on this topic comes with a full explanation.',
   failedTitle: 'Couldn’t load the theory',
   diagramFailed: 'Couldn’t draw the diagram. What it shows:',
+  diagramOpen: 'Open the diagram full screen',
+  diagram: 'Diagram',
+  diagramClose: 'Close',
   tableScroll: 'The table scrolls horizontally',
 };

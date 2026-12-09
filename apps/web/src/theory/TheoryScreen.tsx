@@ -1,6 +1,6 @@
 import { isApiError, type TheoryArticle } from '@greprep/api-client';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAccount } from '../session/session';
 import { AlertIcon, BackIcon, OfflineIcon } from '../components/icons';
@@ -17,6 +17,8 @@ import { TrainingHeading } from '../training/ReadTraining';
 import { sectionLang } from '../training/sectionLang';
 import { SessionFooter } from '../training/SessionFooter';
 import { useOnline } from '../useOnline';
+import { OpenDiagramContext, type DiagramView } from './diagramContext';
+import { DiagramViewer } from './DiagramViewer';
 import { forgetOtherTheory, theoryGone, useTheory } from './query';
 import { useLeaveTheory } from './returnPoint';
 import { TheoryBlockView } from './TheoryBlocks';
@@ -48,7 +50,14 @@ export function TheoryScreen() {
   const { shell } = useShell();
   const navigate = useNavigate();
   const parent = theoryParent(search);
-  useBackButton(shell === 'telegram' ? () => void navigate(parent) : null);
+  // Схема во весь экран: «Назад» Telegram закрывает сначала её (свой обработчик у окна), фокус — обратно на схему.
+  const [viewer, setViewer] = useState<DiagramView>();
+  const opener = useRef<HTMLElement>(null);
+  const openDiagram = useCallback((view: DiagramView, from: HTMLElement) => { opener.current = from; setViewer(view); }, []);
+  const closeDiagram = useCallback(() => setViewer(undefined), []);
+  // Фокус — после того, как окно ушло: пока модальное окно открыто, статья под ним недоступна и фокус не примет.
+  useEffect(() => { if (!viewer && opener.current) { opener.current.focus(); opener.current = null; } }, [viewer]);
+  useBackButton(shell === 'telegram' && !viewer ? () => void navigate(parent) : null);
   useLeaveTheory();
   const query = useTheory(topicId);
   const online = useOnline();
@@ -71,11 +80,12 @@ export function TheoryScreen() {
     onClick: () => void navigate({ to: '/training/new', search: { section: article.section, topic: article.topicId } }) }} /></SessionFooter>}>
     <div className={styles.screen} data-shell={shell} data-section={article?.section}>
       {shell === 'site' && <Link {...parent} className={training.back}><BackIcon />{t.back}</Link>}
-      {article ? <Article article={article} language={language} onLanguage={setLanguage} offline={networkDown} />
+      {article ? <OpenDiagramContext value={openDiagram}><Article article={article} language={language} onLanguage={setLanguage} offline={networkDown} /></OpenDiagramContext>
         : offline ? <StatusScreen live icon={<OfflineIcon />} title={t.home.offlineTitle} text={t.theory.offlineText} action={retry} />
           : gone === 'missing' ? <StatusScreen title={t.theory.missingTitle} text={t.theory.missingText} />
           : gone === 'forbidden' || query.isError ? <StatusScreen live icon={<AlertIcon />} title={t.theory.failedTitle} text={t.home.failedText} action={retry} />
             : <p role="status" className={styles.loading}>{t.theory.loading}</p>}
+      {article && viewer && <DiagramViewer view={viewer} onClose={closeDiagram} />}
     </div>
   </FocusLayout>;
 }

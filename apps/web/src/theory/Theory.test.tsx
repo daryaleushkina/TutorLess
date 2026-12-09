@@ -282,6 +282,53 @@ test('тема из адреса уходит в путь закодирован
   expect(server.requests.map((r) => new URL(r.url).pathname)).toContain('/api/theory/a%2Fb');
 });
 
+test('схема во весь экран: нажатие открывает окно, масштаб — колесом, клавишами и двойным нажатием, Esc закрывает', async () => {
+  const { screen } = await open('/theory/geometry');
+  const opener = screen.getByRole('button', { name: 'Схема во\u00a0весь экран' });
+  await opener.click();
+  const dialog = screen.getByRole('dialog', { name: 'Схема' });
+  await expect.element(dialog).toBeVisible();
+  // Та же картинка с тем же описанием для диктора и подпись под ней; статья под окном закрыта от клавиатуры.
+  await expect.element(dialog.getByRole('img', { name: 'Треугольник с углом x наверху.' })).toBeVisible();
+  expect(dialog.element().textContent).toContain('70');
+  const art = () => dialog.element().querySelector<HTMLElement>('[style*="transform"]')!;
+  const scale = () => Number(/scale\(([\d.]+)\)/.exec(art().style.transform)?.[1]);
+  expect(art().style.transform).toBe('translate(0px, 0px) scale(1)');
+  await userEvent.keyboard('+');
+  await expect.poll(scale).toBe(1.25);
+  await userEvent.keyboard('{ArrowLeft}');
+  await userEvent.keyboard('0');
+  await expect.poll(() => art().style.transform).toBe('translate(0px, 0px) scale(1)');
+  // Колесо вверх над сценой — крупнее, и страница при этом не листается и не масштабируется.
+  const stage = art().parentElement!;
+  const box = stage.getBoundingClientRect();
+  const wheel = new WheelEvent('wheel', { deltaY: -200, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2, bubbles: true, cancelable: true });
+  stage.dispatchEvent(wheel);
+  expect(wheel.defaultPrevented).toBe(true);
+  await expect.poll(scale).toBeGreaterThan(1);
+  // Двойное нажатие: увеличенную — обратно целиком, целую — до ×2,5.
+  await userEvent.dblClick(stage);
+  await expect.poll(scale).toBe(1);
+  await userEvent.dblClick(stage);
+  await expect.poll(scale).toBe(2.5);
+  await userEvent.keyboard('{Escape}');
+  await expect.poll(() => dialog.elements().length).toBe(0);
+  await expect.poll(() => document.activeElement?.getAttribute('aria-label')).toBe('Схема во\u00a0весь экран');
+  await expect.element(screen.getByRole('heading', { level: 1, name: 'Геометрия' })).toBeVisible();
+});
+
+test('схема во весь экран закрывается кнопкой «Закрыть» и нажатием мимо окна; подпись кнопки — на языке статьи', async () => {
+  const { screen } = await open('/theory/geometry?language=en');
+  const opener = screen.getByRole('button', { name: 'Open the diagram full screen' });
+  await opener.click();
+  await screen.getByRole('dialog', { name: 'Diagram' }).getByRole('button', { name: 'Close' }).click();
+  await expect.poll(() => screen.getByRole('dialog').elements().length).toBe(0);
+  await opener.click();
+  const dialog = screen.getByRole('dialog', { name: 'Diagram' }).element();
+  dialog.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  await expect.poll(() => screen.getByRole('dialog').elements().length).toBe(0);
+});
+
 test('без сети: открытая статья читается из памяти, неоткрытая — «Нет сети» и повтор', async () => {
   let offline = true;
   const { screen, queryClient } = await open('/theory/geometry', () => offline ? Promise.reject(new TypeError('Failed to fetch')) : json(article()));

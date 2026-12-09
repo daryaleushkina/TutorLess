@@ -97,6 +97,8 @@ export const ChevronDownIcon = (p: IconProps) => <Icon {...p}><path d="M6 9l6 6 
 
 // Книга — теория темы (макет R4, строка «Тема: …», и R18).
 export const BookIcon = (p: IconProps) => <Icon {...p}><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4z" /><path d="M5 17a3 3 0 0 1 3-3h11" /></Icon>;
+/** Развернуть во весь экран: стрелки к углам. */
+export const ExpandIcon = (p: IconProps) => <Icon {...p}><path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5" /></Icon>;
 export const AlertIcon = (p: IconProps) => <Icon {...p}><circle cx="12" cy="12" r="9" /><path d="M12 7v6M12 17h.01" /></Icon>;
 export const RepeatIcon = (p: IconProps) => <Icon {...p}><path d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-1l2 2M18 17a7 7 0 0 1-12 1l-2-2" /></Icon>;
 export const TargetIcon = (p: IconProps) => <Icon {...p}><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1" /></Icon>;

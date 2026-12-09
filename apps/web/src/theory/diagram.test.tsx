@@ -106,6 +106,8 @@ describe('схема на экране', () => {
     expect(element.querySelector('text')?.textContent).toBe('50°');
     expect(getComputedStyle(element.querySelector('polygon')!).fill).not.toBe('none');
     expect(screen.container.querySelector('figcaption')?.textContent).toContain('x');
+    // Вне страницы теории просмотра во весь экран нет — и кнопки для него тоже.
+    expect(screen.getByRole('button').elements()).toHaveLength(0);
   });
 
   test('схема шире колонки ужимается до неё без прокрутки, узкая — не больше 115 % задуманной', async () => {
