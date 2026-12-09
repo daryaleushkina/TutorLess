@@ -51,3 +51,5 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#68](https://github.com/daryaleushkina/TutorLess/issues/68) Android и Apple: показатель буквы раздвигает модуль, черту и числитель; знак корня тянется до индекса — на вебе нет
 - [#69](https://github.com/daryaleushkina/TutorLess/issues/69) Android: снимки планшета иногда падают с OutOfMemoryError в JVM тестов
 - [#70](https://github.com/daryaleushkina/TutorLess/issues/70) Android: знак препинания после перенесённой группы в скобках уходит на следующую строку
+- [#71](https://github.com/daryaleushkina/TutorLess/issues/71) Android: бегунок SegmentedChoice почти не виден (surface на surface-2, 1,17 : 1)
+- [#72](https://github.com/daryaleushkina/TutorLess/issues/72) Кнопка проверки по-английски: «Check answer» на вебе, «Check» на Android
