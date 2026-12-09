@@ -19,7 +19,8 @@ beforeEach(() => {
   document.documentElement.style.setProperty('--motion-duration-reveal', '0ms');
   played = [];
   // Плеер браузера без звука: что и с какой скоростью попросили сыграть.
-  vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async function (this: HTMLMediaElement) { played.push({ src: this.src, rate: this.playbackRate }); });
+  // Тихий кадр разблокировки плеера (audio.ts, unlock) — не слово: в счёт не идёт.
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async function (this: HTMLMediaElement) { if (!this.src.startsWith('data:')) played.push({ src: this.src, rate: this.playbackRate }); });
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
 });
 afterEach(() => { document.documentElement.style.removeProperty('--motion-duration-reveal'); vi.unstubAllGlobals(); });
