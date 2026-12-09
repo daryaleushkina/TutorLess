@@ -53,14 +53,21 @@ extension ScreenSnapshotTests {
     func essayTopicsProblems() async throws {
         let app = try signedInApp()
         server.on("GET /api/essays/topics", .json(200, EssayFixture.topicsJSON([])))
-        server.on("POST /api/essays", .json(409, Fixture.error("no_essay_topics")))
         let empty = EssayTopicsModel(essays: essays())
         await empty.load()
         empty.claim = "Technology makes people less creative."
-        _ = await empty.start(.random)
         await assertScreens(
             NavigationStack { EssayTopicsView(model: empty) }.environment(app), named: "essay-topics-empty",
             devices: [.phone], themes: [.light])
+        // Темы были, а к нажатию «Случайной темы» их сняли: отказ — под кнопкой.
+        server.on("GET /api/essays/topics", .json(200, EssayFixture.topicsJSON()))
+        server.on("POST /api/essays", .json(409, Fixture.error("no_essay_topics")))
+        let gone = EssayTopicsModel(essays: essays())
+        await gone.load()
+        _ = await gone.start(.random)
+        await assertScreens(
+            NavigationStack { EssayTopicsView(model: gone) }.environment(app), named: "essay-topics-start-failed",
+            devices: [.phone], themes: [.light], presentation: .homeBottom)
         server.on("GET /api/essays/topics", .json(500, Fixture.error("internal")))
         let failed = EssayTopicsModel(essays: essays(quota: nil))
         await failed.load()
@@ -176,7 +183,10 @@ extension ScreenSnapshotTests {
         spent.startRewrite()
         spent.select(2)
         server.on("POST /api/essays/\(EssayFixture.id)/rewrites", .json(403, Fixture.error("essay_limit_reached")))
+        server.on("GET /api/essays", .json(200, EssayFixture.listJSON(quota: EssayFixture.quota(remaining: 0))))
         await spent.checkRewrite()
+        // Отказ лимита сверяет остаток с сервером; снимок — после ответа.
+        await eventually { server.requests("GET /api/essays").count == 1 && !spent.essays.loading }
         await assertScreens(flow(spent, app: app), named: "essay-rewrite-limit", devices: [.phone], themes: [.light])
     }
 

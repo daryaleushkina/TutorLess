@@ -4,6 +4,20 @@ import Testing
 
 @Suite("Оболочка: профиль при смене ширины")
 struct ShellNavigationTests {
+    @Test("темы эссе — в стеке «Экзамена»; начатое эссе убирает их, профиль остаётся")
+    func essayTopicsRoute() {
+        var navigation = ShellNavigation(initialTab: .exam)
+        navigation.openEssayTopics()
+        #expect(navigation.paths[.exam] == [.essayTopics])
+        #expect(!navigation.profileIsVisible)
+        navigation.openProfile(in: .exam)
+        #expect(navigation.profileIsVisible)
+        navigation.closeEssayTopics()
+        #expect(navigation.paths[.exam] == [.profile])
+        navigation.closeEssayTopics()
+        #expect(navigation.paths[.exam] == [.profile])
+    }
+
     @Test("повтор значения TabView при активации окна не снимает профиль")
     func tabViewEchoKeepsProfile() {
         var navigation = ShellNavigation(initialTab: .progress)

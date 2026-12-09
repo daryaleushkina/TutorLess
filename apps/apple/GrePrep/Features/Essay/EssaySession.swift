@@ -32,6 +32,9 @@ final class EssaySession {
     private var text = ""
     private var edits: [Int: String] = [:]
     @ObservationIgnored private var serverBody = ""
+    /// Последний текст, записанный на устройство (или пришедший с сервера): копия переписывается при любой правке,
+    /// даже вернувшей текст сервера, — иначе устаревшая копия («AB» после удаления «B») вернула бы стёртое.
+    @ObservationIgnored private var localBody = ""
     @ObservationIgnored private var editedAt: Date
     @ObservationIgnored private var localTask: Task<Void, Never>?
     @ObservationIgnored private var serverTask: Task<Void, Never>?
@@ -100,6 +103,7 @@ final class EssaySession {
         self.essay = essay
         text = essay.body
         serverBody = essay.body
+        localBody = essay.body
         editedAt = essay.savedAt
         phase = essay.evaluation == nil ? .writing : .review
     }
@@ -150,9 +154,11 @@ final class EssaySession {
     }
 
     private func saveLocal() async {
-        guard !essays.retired, !readOnly, text != serverBody else { return }
+        guard !essays.retired, !readOnly, text != localBody else { return }
+        let body = text
         do {
-            try await essays.drafts.save(id, .init(body: text, savedAt: editedAt))
+            try await essays.drafts.save(id, .init(body: body, savedAt: editedAt))
+            localBody = body
         } catch {
             essays.report("essay draft save failed: \(TrainingStore.reason(error))")
         }

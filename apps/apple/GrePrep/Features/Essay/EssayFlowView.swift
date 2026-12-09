@@ -218,7 +218,7 @@ private struct EssayWritingView: View {
                         "exclamationmark.circle",
                         "Не получилось сохранить на сервере\u{00A0}— текст на устройстве, попробуем ещё раз.")
                 }
-                if let problem = session.problem {
+                if let problem = session.essays.visible(session.problem) {
                     EssayProblemText(problem: problem, quota: session.essays.quota)
                         .frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("essay.problem")
                 }

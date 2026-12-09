@@ -97,6 +97,12 @@ final class EssayModel {
 
     func retire() { retired = true }
 
+    /// Отказ под кнопкой; «оценки закончились» уже сказано строкой остатка — второй раз не повторяется.
+    func visible(_ problem: EssayProblem?) -> EssayProblem? {
+        if case .limit = problem, quota?.remaining == 0 { return nil }
+        return problem
+    }
+
     /// Сбой на устройстве — в client_errors, без текста эссе.
     func report(_ message: String) { reportError(message, nil) }
 
@@ -112,7 +118,11 @@ final class EssayModel {
             switch code {
             case "essay_too_short": return .tooShort
             case "essay_meta_text": return .metaText
-            case "essay_limit_reached": return .limit(quota?.resetsAt)
+            case "essay_limit_reached":
+                // Остаток на устройстве устарел (оценки потрачены на другом устройстве): строка под кнопкой
+                // сверяется с сервером, дата сброса — из его ответа.
+                Task { await load() }
+                return .limit(quota?.resetsAt)
             case "essay_scoring_unavailable": return .unavailable
             case "essay_scoring_failed": return .scoringFailed
             case "no_essay_topics": return .noTopics

@@ -3487,12 +3487,12 @@
         }
       }
     },
-    "Уберите из текста пометки об оценке — модель их не читает": {
+    "Уберите из текста пометки об оценке — при проверке их не учитываем": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remove the scoring notes from the text — they aren't read"
+            "value": "Remove the scoring notes from the text — they are not taken into account."
           }
         }
       }

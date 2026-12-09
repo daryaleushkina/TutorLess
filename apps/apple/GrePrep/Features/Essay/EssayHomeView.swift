@@ -322,7 +322,7 @@ struct EssayProblemText: View {
         switch problem {
         case .offline: Text("Нет сети\u{00A0}— попробуйте, когда она вернётся.")
         case .tooShort: Text("Для оценки нужно хотя бы 50\u{00A0}слов")
-        case .metaText: Text("Уберите из текста пометки об оценке\u{00A0}— модель их не читает")
+        case .metaText: Text("Уберите из текста пометки об оценке\u{00A0}— при проверке их не учитываем")
         case let .limit(date):
             if let date = date ?? quota?.resetsAt {
                 Text("Оценки на этот месяц закончились\u{00A0}— новые будут \(EssayText.day(date, locale: locale))")

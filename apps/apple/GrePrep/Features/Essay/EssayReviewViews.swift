@@ -416,7 +416,7 @@ struct EssayRewriteView: View {
                 }
             }
             VStack(spacing: GPSpace.s8) {
-                if let problem = session.problem {
+                if let problem = session.essays.visible(session.problem) {
                     EssayProblemText(problem: problem, quota: session.essays.quota)
                         .frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("essay.problem")
                 }

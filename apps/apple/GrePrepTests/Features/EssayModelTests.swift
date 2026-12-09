@@ -219,6 +219,19 @@ struct EssayModelTests {
         #expect(session.saveProblem == nil)
     }
 
+    @Test("письмо: правка, вернувшая текст сервера, тоже переписывает копию на устройстве")
+    func draftFollowsUndo() async throws {
+        let drafts = temporaryEssayDrafts()
+        server.on("PUT /api/essays/\(EssayFixture.id)/body", .failure(.notConnectedToInternet))
+        let session = EssaySession(essay: EssayFixture.essay(body: "A"), essays: essayModel(server, drafts: drafts))
+        session.body = "AB"
+        #expect(!(await session.flush()))
+        #expect(try await drafts.load(EssayFixture.id)?.body == "AB")
+        session.body = "A"
+        #expect(await session.flush(), "текст сервера уже на сервере")
+        #expect(try await drafts.load(EssayFixture.id)?.body == "A")
+    }
+
     @Test("письмо: пауза автосохранения отменена — сохраняет flush, а не отложенная задача")
     func pendingSavesCancelled() async {
         let gate = StubServer.Gate()
@@ -301,6 +314,38 @@ struct EssayModelTests {
         #expect(!(await draft.flush()))
         await draft.submit()
         #expect(server.requests.isEmpty)
+    }
+
+    @Test("текст на устройстве: только id эссе; нет файла — nil; удаление без файла — не ошибка")
+    func drafts() async throws {
+        let drafts = temporaryEssayDrafts()
+        await #expect(throws: TrainingStorageError.invalidRecord) {
+            try await drafts.save("../outside", .init(body: "a", savedAt: EssayFixture.started))
+        }
+        #expect(try await drafts.load("../outside") == nil)
+        #expect(try await drafts.load(EssayFixture.id) == nil)
+        try await drafts.remove("../outside")
+        try await drafts.remove(EssayFixture.id)
+        try await drafts.save(EssayFixture.id, .init(body: "a", savedAt: EssayFixture.started))
+        #expect(try await drafts.load(EssayFixture.id.uppercased())?.body == "a")
+        try await drafts.remove(EssayFixture.id)
+        #expect(!essayDraftExists(drafts))
+    }
+
+    @Test("текст не записался на устройство — отчёт без текста, сервер всё равно получает правку")
+    func draftSaveFailure() async throws {
+        let reports = Reports()
+        let blocked = FileManager.default.temporaryDirectory.appending(path: "essay-blocked-\(UUID().uuidString)")
+        // На месте каталога — файл: каталог текста не создать.
+        try Data().write(to: blocked)
+        let essays = essayModel(
+            server, drafts: EssayDrafts(directory: blocked.appending(path: "essays")), reports: reports)
+        server.on("PUT /api/essays/\(EssayFixture.id)/body", .status(204))
+        let session = EssaySession(essay: EssayFixture.essay(body: ""), essays: essays)
+        session.body = "Secret essay words"
+        #expect(await session.flush())
+        await eventually { reports.messages.contains { $0.hasPrefix("essay draft save failed") } }
+        #expect(!reports.messages.contains { $0.contains("Secret") })
     }
 
     // MARK: - Оценка
@@ -534,6 +579,11 @@ struct EssayModelTests {
         server.on("POST /api/essays/\(EssayFixture.id)/rewrites", .json(403, Fixture.error("essay_limit_reached")))
         await session.checkRewrite()
         #expect(session.problem == .limit(EssayFixture.resets))
+        #expect(essays.visible(session.problem) == nil, "о лимите уже говорит строка остатка")
+        #expect(essays.visible(.offline) == .offline)
+        essays.update(EssayFixture.quota(remaining: 3))
+        #expect(essays.visible(session.problem) == session.problem)
+        await eventually { server.requests("GET /api/essays").count == 1 }
         #expect(session.phase == .rewriting)
         #expect(session.draft == "Changed.")
         #expect(!session.checking)
