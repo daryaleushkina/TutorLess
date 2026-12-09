@@ -6,7 +6,7 @@ import { Cross, RichText } from '../training/QuestionContent';
 import training from '../training/Training.module.css';
 import { DiagramArt } from './Diagram';
 import type { DiagramView } from './diagramContext';
-import { FIT, KEY_FACTOR, MIN_SCALE, panBy, pinch, toggleZoom, wheelFactor, zoomAt, type Point, type Zoom } from './diagramZoom';
+import { clampZoom, FIT, KEY_FACTOR, MIN_SCALE, panBy, pinch, toggleZoom, wheelFactor, zoomAt, type Point, type Zoom } from './diagramZoom';
 import styles from './Theory.module.css';
 
 /** Сдвиг стрелками увеличенной схемы, пиксели сцены. */
@@ -70,6 +70,18 @@ export function DiagramViewer({ view, onClose }: { view: DiagramView; onClose: (
     };
     element.addEventListener('wheel', onWheel, { passive: false });
     return () => element.removeEventListener('wheel', onWheel);
+  }, []);
+
+  // Сцена сменила размер (поворот телефона, окно браузера): сдвиг в пикселях прежней сцены мог увести увеличенную
+  // схему за край — ограничиваем его заново.
+  useEffect(() => {
+    const element = stage.current!;
+    const resized = new ResizeObserver(() => {
+      setSmooth(false);
+      setZoom((zoom) => clampZoom(zoom, element.clientWidth, element.clientHeight));
+    });
+    resized.observe(element);
+    return () => resized.disconnect();
   }, []);
 
   const local = (event: PointerEvent): Point => {

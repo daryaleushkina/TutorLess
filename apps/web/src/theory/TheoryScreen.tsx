@@ -73,6 +73,9 @@ export function TheoryScreen() {
   const article = query.dataUpdatedAt >= openedAt || networkDown ? loaded : undefined;
   const offline = !article && !gone && networkDown;
   useEffect(() => { if (gone === 'forbidden') forgetOtherTheory(client, owner, topicId); }, [gone, client, owner, topicId]);
+  // Статья ушла (403, 404, сеть без копии) — окно схемы уходит с ней насовсем: иначе «Назад» Telegram остался бы
+  // снятым, а схема открылась бы сама, когда статья вернётся.
+  useEffect(() => { if (!article) setViewer(undefined); }, [article]);
   const language = search.language ?? locale;
   const setLanguage = (next: Locale) => void navigate({ to: '/theory/$topicId', params: { topicId }, search: { ...search, language: next }, replace: true });
   const retry = { label: t.home.retry, onClick: () => void query.refetch() };

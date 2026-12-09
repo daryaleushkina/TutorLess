@@ -97,13 +97,14 @@
 .dAreaAccent { fill: var(--theory-tint); }
 .dPoint { fill: var(--color-text); }
 .dPoint.dAccent { fill: var(--theory-color); }
-/* Классы подписи и muted на группе действуют на подписи внутри (как у Android и Apple и как сервер считает классы групп);
-   свой класс подписи — главнее группового, поэтому групповые правила стоят раньше при той же специфичности. Штриха у
-   подписей нет никогда: stroke линии группы (line, accent, muted) иначе обвёл бы текст. */
-.diagramSvg .dLabel :is(text, tspan) { fill: var(--color-text); font-size: var(--diagram-label); }
-.diagramSvg .dLabelSmall :is(text, tspan) { fill: var(--color-text-2); font-size: var(--diagram-label-small); }
-.diagramSvg .dLabelAccent :is(text, tspan) { fill: var(--theory-color); font-weight: var(--font-weight-bold); }
-.diagramSvg .dMuted :is(text, tspan) { fill: var(--color-text-3); }
+/* Классы подписи и muted на группе действуют на подписи внутри (каскад — api/conformance/svg.json, styles): групповое
+   правило ставит оформление text, а tspan без своего класса наследует уже разрешённое у своего text; свой класс подписи
+   главнее группового, поэтому групповые правила стоят раньше при той же специфичности. Штриха у подписей нет никогда:
+   stroke линии группы (line, accent, muted) иначе обвёл бы текст. */
+.diagramSvg .dLabel text { fill: var(--color-text); font-size: var(--diagram-label); }
+.diagramSvg .dLabelSmall text { fill: var(--color-text-2); font-size: var(--diagram-label-small); }
+.diagramSvg .dLabelAccent text { fill: var(--theory-color); font-weight: var(--font-weight-bold); }
+.diagramSvg .dMuted text { fill: var(--color-text-3); }
 .diagramSvg :is(text, tspan).dLabel { fill: var(--color-text); font-size: var(--diagram-label); }
 .diagramSvg :is(text, tspan).dLabelSmall { fill: var(--color-text-2); font-size: var(--diagram-label-small); }
 .diagramSvg :is(text, tspan).dLabelAccent { fill: var(--theory-color); font-weight: var(--font-weight-bold); }

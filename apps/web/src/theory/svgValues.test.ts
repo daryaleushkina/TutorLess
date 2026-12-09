@@ -10,6 +10,7 @@ const fixture = z.object({
   description: z.string(),
   values: z.object({ number: cases, size: cases, points: cases, path: cases, transform: cases, viewBox: cases }).strict(),
   documents: z.array(z.object({ name: z.string(), svg: z.string(), server: z.boolean(), drawn: z.boolean() }).strict()).min(1),
+  styles: z.object({ description: z.string(), cases: z.array(z.unknown()).min(1) }).strict(),
 }).strict().parse(JSON.parse(readFileSync(new URL('../../../../api/conformance/svg.json', import.meta.url), 'utf8')));
 
 const grammar: Record<keyof typeof fixture.values, (value: string) => boolean> = {

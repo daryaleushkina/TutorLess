@@ -2,28 +2,183 @@
   "description": "Схема статьи теории (R18) — подмножество SVG (FORMAT.md, «Схема — подмножество SVG»). values — грамматика значений атрибутов: сервер (internal/theory/svgvalues.go) отклоняет схему с неверным значением, клиенты (веб, Android, Apple) такой атрибут не рисуют. Каждая реализация обязана решать про каждое значение так же, как здесь. Число — необязательный минус, цифры и дробь после точки, без экспоненты и знака «+», по модулю не больше 10000 и не длиннее 16 знаков; между числами — пробелы и не больше одной запятой; без разделителя числа не склеиваются. documents — схема целиком: server — пройдёт ли она импорт, drawn — нарисует ли её клиент (иначе экран показывает словесное описание).",
   "values": {
     "number": {
-      "valid": ["0", "-0", "1.5", "-3", ".5", "-.5", "00.5", "10000", "-10000", "9999.999", "9999.12345678901"],
-      "invalid": ["", " 1", "1 ", "1e3", "1E3", "+1", "1.", "-", ".", "-.", "1..2", "1.2.3", "10000.5", "10001", "-10001", "1px", "0x10", "NaN", "Infinity", "1,5", "0.00000000000000001", "١"]
+      "valid": [
+        "0",
+        "-0",
+        "1.5",
+        "-3",
+        ".5",
+        "-.5",
+        "00.5",
+        "10000",
+        "-10000",
+        "9999.999",
+        "9999.12345678901"
+      ],
+      "invalid": [
+        "",
+        " 1",
+        "1 ",
+        "1e3",
+        "1E3",
+        "+1",
+        "1.",
+        "-",
+        ".",
+        "-.",
+        "1..2",
+        "1.2.3",
+        "10000.5",
+        "10001",
+        "-10001",
+        "1px",
+        "0x10",
+        "NaN",
+        "Infinity",
+        "1,5",
+        "0.00000000000000001",
+        "١"
+      ]
     },
     "size": {
-      "valid": ["0", "2.5", ".5", "10000"],
-      "invalid": ["-1", "-0", "-.5", "1e2", "", "10001"]
+      "valid": [
+        "0",
+        "2.5",
+        ".5",
+        "10000"
+      ],
+      "invalid": [
+        "-1",
+        "-0",
+        "-.5",
+        "1e2",
+        "",
+        "10001"
+      ]
     },
     "points": {
-      "valid": ["0,0 10,10", "0 0 10 10", "0,0,10,10", " 0,0 10,10 ", "0,0 10,10 20,0", "0 , 0 10 , 10", "-1,-2 -3,-4"],
-      "invalid": ["", "0,0", "0,0 10", "0,,0 1,1", "0-1 2,3", "1e2,0 1,1", "a,b 1,1", "0,0 1,1,", "0,0 1,1 ,", ",0,0 1,1", "0,0 1,1 20000,0", "0.5.5 1,1"]
+      "valid": [
+        "0,0 10,10",
+        "0 0 10 10",
+        "0,0,10,10",
+        " 0,0 10,10 ",
+        "0,0 10,10 20,0",
+        "0 , 0 10 , 10",
+        "-1,-2 -3,-4"
+      ],
+      "invalid": [
+        "",
+        "0,0",
+        "0,0 10",
+        "0,,0 1,1",
+        "0-1 2,3",
+        "1e2,0 1,1",
+        "a,b 1,1",
+        "0,0 1,1,",
+        "0,0 1,1 ,",
+        ",0,0 1,1",
+        "0,0 1,1 20000,0",
+        "0.5.5 1,1"
+      ]
     },
     "path": {
-      "valid": ["M0 0 L10 10", "M0,0 L10,10 Z", "m1 1 l2 2 z", " M0 0", "M 0 0", "M0 0 10 10", "M0 0L10 10", "M0 0 H10 V10 Z", "M0 0 C1 1 2 2 3 3", "M0 0 Q1 1 2 2 T3 3 S4 4 5 5", "M0 0 A5 5 0 0 1 20 20", "M0 0 A5,5,0,1,0,20,20", "M0 0 A5 5 0 0 1 20 20 5 5 0 1 0 30 30", "M0 0 Z L1 1", "M-1 -.5 h-2 v.5"],
-      "invalid": ["", "   ", "L0 0", "M0", "M0 0 L10", "M0 0 X1 1", "M1e2 0", "M0-1", "M0 0 A5 5 0 01 20 20", "M0 0 A5 5 0 2 0 1 1", "M0 0 L10 10 url(x)", "M0 0 Z 1 1", "M0 0 L,10 10", "M0 0 L10 10,", "M0 0 L10001 0", "M0 0 Ł1 1"]
+      "valid": [
+        "M0 0 L10 10",
+        "M0,0 L10,10 Z",
+        "m1 1 l2 2 z",
+        " M0 0",
+        "M 0 0",
+        "M0 0 10 10",
+        "M0 0L10 10",
+        "M0 0 H10 V10 Z",
+        "M0 0 C1 1 2 2 3 3",
+        "M0 0 Q1 1 2 2 T3 3 S4 4 5 5",
+        "M0 0 A5 5 0 0 1 20 20",
+        "M0 0 A5,5,0,1,0,20,20",
+        "M0 0 A5 5 0 0 1 20 20 5 5 0 1 0 30 30",
+        "M0 0 Z L1 1",
+        "M-1 -.5 h-2 v.5"
+      ],
+      "invalid": [
+        "",
+        "   ",
+        "L0 0",
+        "M0",
+        "M0 0 L10",
+        "M0 0 X1 1",
+        "M1e2 0",
+        "M0-1",
+        "M0 0 A5 5 0 01 20 20",
+        "M0 0 A5 5 0 2 0 1 1",
+        "M0 0 L10 10 url(x)",
+        "M0 0 Z 1 1",
+        "M0 0 L,10 10",
+        "M0 0 L10 10,",
+        "M0 0 L10001 0",
+        "M0 0 Ł1 1"
+      ]
     },
     "transform": {
-      "valid": ["translate(10)", "translate(10, 20)", "translate(10 20)", "rotate(45)", "rotate(45 10 10)", "rotate(-90, 8, 90)", "rotate (-90 8 90)", " translate( 1 , 2 ) ", "translate(1) rotate(2)", "translate(1),rotate(2)", "translate(1) , rotate(2)", "translate(1)rotate(2)", "translate(10, 20) rotate(45),translate(-0.5)"],
-      "invalid": ["", "  ", "scale(2)", "skewX(10)", "matrix(1 0 0 1 0 0)", "translate()", "translate(1 2 3)", "rotate(1 2)", "rotate(1 2 3 4)", "translate(1),", "translate(1),,rotate(2)", "translate(1) , , rotate(2)", "translate(1e2)", "translate(1;2)", "translate 1", "translate(1", "translate(20000)", "TRANSLATE(1)"]
+      "valid": [
+        "translate(10)",
+        "translate(10, 20)",
+        "translate(10 20)",
+        "rotate(45)",
+        "rotate(45 10 10)",
+        "rotate(-90, 8, 90)",
+        "rotate (-90 8 90)",
+        " translate( 1 , 2 ) ",
+        "translate(1) rotate(2)",
+        "translate(1),rotate(2)",
+        "translate(1) , rotate(2)",
+        "translate(1)rotate(2)",
+        "translate(10, 20) rotate(45),translate(-0.5)"
+      ],
+      "invalid": [
+        "",
+        "  ",
+        "scale(2)",
+        "skewX(10)",
+        "matrix(1 0 0 1 0 0)",
+        "translate()",
+        "translate(1 2 3)",
+        "rotate(1 2)",
+        "rotate(1 2 3 4)",
+        "translate(1),",
+        "translate(1),,rotate(2)",
+        "translate(1) , , rotate(2)",
+        "translate(1e2)",
+        "translate(1;2)",
+        "translate 1",
+        "translate(1",
+        "translate(20000)",
+        "TRANSLATE(1)"
+      ]
     },
     "viewBox": {
-      "valid": ["0 0 200 120", "0 0 640 640", "0 0 0.5 1", "0 0 360 .5"],
-      "invalid": ["", "0 0 641 10", "0 0 10 641", "0 0 0 10", "0 0 -10 10", "1 0 10 10", "0 1 10 10", "0  0 10 10", " 0 0 10 10", "0 0 10 10 ", "0,0,10,10", "0 0 1e2 10", "0 0 10", "0 0 10 10 10", "-0 0 10 10"]
+      "valid": [
+        "0 0 200 120",
+        "0 0 640 640",
+        "0 0 0.5 1",
+        "0 0 360 .5"
+      ],
+      "invalid": [
+        "",
+        "0 0 641 10",
+        "0 0 10 641",
+        "0 0 0 10",
+        "0 0 -10 10",
+        "1 0 10 10",
+        "0 1 10 10",
+        "0  0 10 10",
+        " 0 0 10 10",
+        "0 0 10 10 ",
+        "0,0,10,10",
+        "0 0 1e2 10",
+        "0 0 10",
+        "0 0 10 10 10",
+        "-0 0 10 10"
+      ]
     }
   },
   "documents": [
@@ -87,5 +242,217 @@
       "server": false,
       "drawn": false
     }
-  ]
+  ],
+  "styles": {
+    "description": "Оформление по классам — каскад как в CSS (Theory.module.css): каждое свойство берётся от ближайшего элемента, чей класс его задаёт — сначала свои классы, потом родитель (text для tspan, группа для text и фигур), потом группы выше. Внутри одного элемента классы применяются в порядке line, muted, accent, thin, bold, dashed, area, area-accent, point (point с accent — accent), label, label-small, label-accent. Подписи никогда не обводятся; accent красит только линии и точки, подпись — только label-accent. Значения — токены темы (accent — *-ink раздела, accent-soft — *-soft раздела), толщина и кегль — в единицах схемы. path — индексы элементов от корня svg через «/», текст не считается. При stroke none толщина не проверяется (в случаях — 0).",
+    "cases": [
+      {
+        "name": "own_line_beats_group_accent",
+        "svg": "<svg viewBox=\"0 0 100 100\"><g class=\"accent\"><line x1=\"0\" y1=\"0\" x2=\"9\" y2=\"9\" class=\"line\"/></g></svg>",
+        "expect": [
+          {
+            "path": "0/0",
+            "stroke": "text-2",
+            "width": 2,
+            "dashed": false,
+            "fill": "none"
+          }
+        ]
+      },
+      {
+        "name": "group_line_own_thin_dashed",
+        "svg": "<svg viewBox=\"0 0 100 100\"><g class=\"line\"><line x1=\"0\" y1=\"0\" x2=\"9\" y2=\"9\" class=\"thin dashed\"/></g></svg>",
+        "expect": [
+          {
+            "path": "0/0",
+            "stroke": "text-2",
+            "width": 1.25,
+            "dashed": true,
+            "fill": "none"
+          }
+        ]
+      },
+      {
+        "name": "accent_thin",
+        "svg": "<svg viewBox=\"0 0 100 100\"><line x1=\"0\" y1=\"0\" x2=\"9\" y2=\"9\" class=\"accent thin\"/></svg>",
+        "expect": [
+          {
+            "path": "0",
+            "stroke": "accent",
+            "width": 1.25,
+            "dashed": false,
+            "fill": "none"
+          }
+        ]
+      },
+      {
+        "name": "line_bold",
+        "svg": "<svg viewBox=\"0 0 100 100\"><line x1=\"0\" y1=\"0\" x2=\"9\" y2=\"9\" class=\"line bold\"/></svg>",
+        "expect": [
+          {
+            "path": "0",
+            "stroke": "text-2",
+            "width": 3,
+            "dashed": false,
+            "fill": "none"
+          }
+        ]
+      },
+      {
+        "name": "muted_dashed_is_two_wide",
+        "svg": "<svg viewBox=\"0 0 100 100\"><line x1=\"0\" y1=\"0\" x2=\"9\" y2=\"9\" class=\"dashed muted\"/></svg>",
+        "expect": [
+          {
+            "path": "0",
+            "stroke": "text-3",
+            "width": 2,
+            "dashed": true,
+            "fill": "none"
+          }
+        ]
+      },
+      {
+        "name": "line_area",
+        "svg": "<svg viewBox=\"0 0 100 100\"><polygon points=\"0,0 9,0 9,9\" class=\"line area\"/></svg>",
+        "expect": [
+          {
+            "path": "0",
+            "stroke": "text-2",
+            "width": 2,
+            "dashed": false,
+            "fill": "surface-3"
+          }
+        ]
+      },
+      {
+        "name": "area_accent_without_stroke",
+        "svg": "<svg viewBox=\"0 0 100 100\"><rect x=\"0\" y=\"0\" width=\"9\" height=\"9\" class=\"area-accent\"/></svg>",
+        "expect": [
+          {
+            "path": "0",
+            "stroke": "none",
+            "width": 0,
+            "dashed": false,
+            "fill": "accent-soft"
+          }
+        ]
+      },
+      {
+        "name": "point_and_accent_point",
+        "svg": "<svg viewBox=\"0 0 100 100\"><circle cx=\"5\" cy=\"5\" r=\"5\" class=\"point\"/><circle cx=\"5\" cy=\"5\" r=\"5\" class=\"point accent\"/></svg>",
+        "expect": [
+          {
+            "path": "0",
+            "stroke": "none",
+            "width": 0,
+            "dashed": false,
+            "fill": "text"
+          },
+          {
+            "path": "1",
+            "stroke": "accent",
+            "width": 2.5,
+            "dashed": false,
+            "fill": "accent"
+          }
+        ]
+      },
+      {
+        "name": "own_label_beats_group_label_small",
+        "svg": "<svg viewBox=\"0 0 100 100\"><g class=\"label-small line\"><text x=\"1\" y=\"9\" class=\"label\">c</text><text x=\"1\" y=\"20\">d</text></g></svg>",
+        "expect": [
+          {
+            "path": "0/0",
+            "size": 16,
+            "color": "text",
+            "bold": false
+          },
+          {
+            "path": "0/1",
+            "size": 13,
+            "color": "text-2",
+            "bold": false
+          }
+        ]
+      },
+      {
+        "name": "own_label_accent_beats_group_muted",
+        "svg": "<svg viewBox=\"0 0 100 100\"><g class=\"muted\"><text x=\"1\" y=\"9\" class=\"label-accent\">x</text><text x=\"1\" y=\"20\">y</text></g></svg>",
+        "expect": [
+          {
+            "path": "0/0",
+            "size": 16,
+            "color": "accent",
+            "bold": true
+          },
+          {
+            "path": "0/1",
+            "size": 16,
+            "color": "text-3",
+            "bold": false
+          }
+        ]
+      },
+      {
+        "name": "tspan_inherits_what_it_does_not_set",
+        "svg": "<svg viewBox=\"0 0 100 100\"><text x=\"1\" y=\"9\" class=\"label-accent\">x<tspan dy=\"4\" class=\"label-small\">1</tspan></text></svg>",
+        "expect": [
+          {
+            "path": "0",
+            "size": 16,
+            "color": "accent",
+            "bold": true
+          },
+          {
+            "path": "0/0",
+            "size": 13,
+            "color": "text-2",
+            "bold": true
+          }
+        ]
+      },
+      {
+        "name": "tspan_without_class_follows_its_text_not_the_group",
+        "svg": "<svg viewBox=\"0 0 100 100\"><g class=\"label-small\"><text x=\"1\" y=\"9\" class=\"label\">a<tspan>b</tspan></text></g></svg>",
+        "expect": [
+          {
+            "path": "0/0/0",
+            "size": 16,
+            "color": "text",
+            "bold": false
+          }
+        ]
+      },
+      {
+        "name": "accent_does_not_colour_labels",
+        "svg": "<svg viewBox=\"0 0 100 100\"><text x=\"1\" y=\"9\" class=\"label\">x<tspan class=\"accent\">1</tspan></text><g class=\"accent\"><text x=\"1\" y=\"20\">A</text></g></svg>",
+        "expect": [
+          {
+            "path": "0/0",
+            "size": 16,
+            "color": "text",
+            "bold": false
+          },
+          {
+            "path": "1/0",
+            "size": 16,
+            "color": "text",
+            "bold": false
+          }
+        ]
+      },
+      {
+        "name": "muted_label",
+        "svg": "<svg viewBox=\"0 0 100 100\"><text x=\"1\" y=\"9\" class=\"muted\">m</text></svg>",
+        "expect": [
+          {
+            "path": "0",
+            "size": 16,
+            "color": "text-3",
+            "bold": false
+          }
+        ]
+      }
+    ]
+  }
 }

@@ -4,6 +4,7 @@ import { render } from 'vitest-browser-react';
 import conformance from '../../../../api/conformance/svg.json';
 import { DiagramFigure } from './Diagram';
 import { parseDiagram, type DiagramElement } from './diagramTree';
+import styles from './Theory.module.css';
 
 const svg = (inner: string, root = 'viewBox="0 0 200 120" xmlns="http://www.w3.org/2000/svg"') => `<svg ${root}>${inner}</svg>`;
 const only = (source: string) => parseDiagram(source)!.children[0] as DiagramElement;
@@ -93,6 +94,40 @@ describe('разбор схемы', () => {
 // viewBox, с DOCTYPE или битую — нет. Чужое внутри верного корня клиент пропускает, а не бросает всю схему.
 test.each(conformance.documents)('общий случай $name', ({ svg: source, drawn }) => {
   expect(parseDiagram(source) !== null).toBe(drawn);
+});
+
+// Каскад оформления (api/conformance/svg.json, styles): вычисленный стиль каждого элемента сводится к токенам темы и
+// сравнивается с ожидаемым — так же, как его сводят Android и Apple. Цвета раздела — от обёртки экрана теории.
+describe('общий каскад оформления', () => {
+  const TOKENS = { text: '--color-text', 'text-2': '--color-text-2', 'text-3': '--color-text-3', 'surface-3': '--color-surface-3', accent: '--color-verbal-ink', 'accent-soft': '--color-verbal-soft' } as const;
+  type Expect = { path: string; stroke?: string; width?: number; dashed?: boolean; fill?: string; size?: number; color?: string; bold?: boolean };
+  const cases = conformance.styles.cases as { name: string; svg: string; expect: Expect[] }[];
+  test.each(cases)('$name', async ({ svg: source, expect: expected }) => {
+    const screen = await render(<div className={styles.screen} data-section="verbal"><DiagramFigure svg={source} alt="Каскад" caption={undefined} language="ru" /></div>);
+    const image = screen.getByRole('img', { name: 'Каскад' }).element();
+    const probe = document.createElement('span');
+    image.parentElement!.append(probe);
+    const token = (value: string) => {
+      if (value === 'none') return 'none';
+      for (const [name, variable] of Object.entries(TOKENS)) {
+        probe.style.color = `var(${variable})`;
+        if (getComputedStyle(probe).color === value) return name;
+      }
+      return value;
+    };
+    const at = (path: string) => path.split('/').reduce<Element>((node, index) => node.children[Number(index)]!, image);
+    for (const want of expected) {
+      const style = getComputedStyle(at(want.path));
+      if (want.size !== undefined) {
+        expect({ size: parseFloat(style.fontSize), color: token(style.fill), bold: Number(style.fontWeight) >= 700 }, `${want.path}`)
+          .toEqual({ size: want.size, color: want.color, bold: want.bold });
+      } else {
+        const stroke = token(style.stroke);
+        expect({ stroke, width: stroke === 'none' ? 0 : parseFloat(style.strokeWidth), dashed: style.strokeDasharray !== 'none', fill: token(style.fill) }, `${want.path}`)
+          .toEqual({ stroke: want.stroke, width: want.width, dashed: want.dashed, fill: want.fill });
+      }
+    }
+  });
 });
 
 describe('схема на экране', () => {

@@ -40,16 +40,18 @@ export function toggleZoom(zoom: Zoom, px: number, py: number, width: number, he
 }
 
 /**
- * Щипок: палец переехал из prev в next, второй стоит в other. Сначала картинка едет за серединой между пальцами, потом
- * масштабируется вокруг новой середины во столько раз, во сколько изменилось расстояние между пальцами.
+ * Щипок: палец переехал из prev в next, второй стоит в other. Масштаб меняется во столько раз, во сколько изменилось
+ * расстояние между пальцами, а точка картинки под прежней серединой переезжает под новую — одним преобразованием, и
+ * ограничивается только итог: если ограничить сдвиг до масштаба, у целой схемы картинка уплывала бы из-под пальцев.
  */
 export function pinch(zoom: Zoom, prev: Point, next: Point, other: Point, width: number, height: number): Zoom {
   const before = Math.hypot(prev.x - other.x, prev.y - other.y);
   const after = Math.hypot(next.x - other.x, next.y - other.y);
   const mid0 = { x: (prev.x + other.x) / 2, y: (prev.y + other.y) / 2 };
   const mid1 = { x: (next.x + other.x) / 2, y: (next.y + other.y) / 2 };
-  const moved = panBy(zoom, mid1.x - mid0.x, mid1.y - mid0.y, width, height);
-  return before > 0 ? zoomAt(moved, after / before, mid1.x, mid1.y, width, height) : moved;
+  const scale = within(zoom.scale * (before > 0 ? after / before : 1), MIN_SCALE, MAX_SCALE);
+  const k = scale / zoom.scale;
+  return clampZoom({ scale, x: mid1.x - (mid0.x - zoom.x) * k, y: mid1.y - (mid0.y - zoom.y) * k }, width, height);
 }
 
 export interface Point { x: number; y: number }

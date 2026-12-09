@@ -317,6 +317,39 @@ test('схема во весь экран: нажатие открывает о�
   await expect.element(screen.getByRole('heading', { level: 1, name: 'Геометрия' })).toBeVisible();
 });
 
+test('схема во весь экран: статья пропала (403) — окно уходит вместе с ней и не открывается само, когда статья вернулась', async () => {
+  let forbidden = false;
+  const { screen, queryClient } = await open('/theory/geometry', () => forbidden ? apiError(403, 'forbidden') : json(article()));
+  await screen.getByRole('button', { name: 'Схема во\u00a0весь экран' }).click();
+  await expect.element(screen.getByRole('dialog', { name: 'Схема' })).toBeVisible();
+  forbidden = true;
+  await queryClient.invalidateQueries({ queryKey: ['theory'] });
+  await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить теорию' })).toBeVisible();
+  expect(screen.getByRole('dialog').elements()).toHaveLength(0);
+  forbidden = false;
+  await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+  await expect.element(screen.getByRole('heading', { level: 1, name: 'Геометрия' })).toBeVisible();
+  expect(screen.getByRole('dialog').elements()).toHaveLength(0);
+});
+
+test('схема во весь экран: окно стало меньше — увеличенная схема остаётся на экране', async () => {
+  const { screen } = await open('/theory/geometry');
+  await screen.getByRole('button', { name: 'Схема во\u00a0весь экран' }).click();
+  const dialog = screen.getByRole('dialog', { name: 'Схема' });
+  await expect.element(dialog).toBeVisible();
+  const art = () => dialog.element().querySelector<HTMLElement>('[style*="transform"]')!;
+  for (let i = 0; i < 8; i++) await userEvent.keyboard('+');
+  for (let i = 0; i < 30; i++) await userEvent.keyboard('{ArrowDown}');
+  const stage = art().parentElement!;
+  await expect.poll(() => /translate\([^,]+, ([-\d.]+)px\)/.exec(art().style.transform)?.[1]).not.toBe('0');
+  stage.style.flex = 'none';
+  stage.style.height = '120px';
+  await expect.poll(() => {
+    const [, y, scale] = /translate\([^,]+, ([-\d.]+)px\) scale\(([\d.]+)\)/.exec(art().style.transform)!;
+    return Number(y) >= stage.clientHeight - stage.clientHeight * Number(scale) - 0.5;
+  }).toBe(true);
+});
+
 test('схема во весь экран закрывается кнопкой «Закрыть» и нажатием мимо окна; подпись кнопки — на языке статьи', async () => {
   const { screen } = await open('/theory/geometry?language=en');
   const opener = screen.getByRole('button', { name: 'Open the diagram full screen' });
