@@ -114,6 +114,8 @@ targets:
         buildPhase: resources
       - path: ../../api/conformance/math.json
         buildPhase: resources
+      - path: ../../api/conformance/svg.json
+        buildPhase: resources
       # Открытый набор разработки нужен реалистичным снимкам всех четырёх типов.
       - path: ../../server/internal/devseed/questions.json
         buildPhase: resources

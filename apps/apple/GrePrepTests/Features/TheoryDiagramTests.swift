@@ -41,11 +41,12 @@ struct TheoryDiagramTests {
         #expect(texts.map { $0.runs.map(\.text).joined() } == ["50°", "60°", "x1"])
         let x = texts[2]
         #expect(x.anchor == .middle)
-        #expect(x.origin == CGPoint(x: 70, y: 44))
-        // Индекс мельче и сдвинут вниз, а цвет остаётся акцентным, как у всей подписи.
+        #expect(x.origin == CGPoint(x: 72, y: 58))
+        // Как CSS веба: индекс мельче, сдвинут вниз и цвета `label-small` (text-2), а жирность наследует от подписи.
         #expect(x.runs[1].shift == CGVector(dx: 0, dy: 4))
-        #expect(x.runs[1].classes == [.labelSmall, .labelAccent])
-        #expect(x.runs[0].classes == .labelAccent)
+        #expect(x.runs[1].style == .init(ink: .text2, small: true, bold: true))
+        #expect(x.runs[0].style == .init(ink: .accent, small: false, bold: true))
+        #expect(texts[0].runs[0].style == .init(ink: .text2, small: true, bold: false))
     }
 
     @Test("незнакомое пропускается с поддеревом, лишние атрибуты не читаются")
@@ -88,6 +89,7 @@ struct TheoryDiagramTests {
                 <line x1="10" y1="0" x2="20" y2="0" transform="rotate(180 10 0)" class="line"/>
                 <line x1="0" y1="0" x2="10" y2="0" transform="translate(50 50) rotate(90)" class="line"/>
                 <line x1="0" y1="0" x2="10" y2="0" transform="scale(3) translate(1 1)" class="line"/>
+                <line x1="0" y1="0" x2="10" y2="0" transform="translate(1 1) translate(1e1)" class="line"/>
                 <text x="0" y="0" transform="rotate(-90 20 20)" class="label">y</text>
                 """#))
         let boxes = shapes(diagram).map { $0.path.cgPath.boundingBoxOfPath }
@@ -95,8 +97,9 @@ struct TheoryDiagramTests {
         #expect(close(boxes[1], CGRect(x: 0, y: 0, width: 0, height: 10)))
         #expect(close(boxes[2], CGRect(x: 0, y: 0, width: 10, height: 0)))
         #expect(close(boxes[3], CGRect(x: 50, y: 50, width: 0, height: 10)))
-        // Незнакомая функция (scale) пропускается, известная — применяется.
-        #expect(close(boxes[4], CGRect(x: 1, y: 1, width: 10, height: 0)))
+        // transform не по грамматике сервера (scale, экспонента) не читается целиком, как на вебе: фигура — без него.
+        #expect(close(boxes[4], CGRect(x: 0, y: 0, width: 10, height: 0)))
+        #expect(close(boxes[5], CGRect(x: 0, y: 0, width: 10, height: 0)))
         let rotated = try #require(labels(diagram).first).transform
         let corner = CGPoint(x: 20, y: 20).applying(rotated)
         #expect(abs(corner.x - 20) < 0.01 && abs(corner.y - 20) < 0.01)
@@ -110,21 +113,27 @@ struct TheoryDiagramTests {
                 <rect x="1" y="2" width="30" height="10" rx="40" class="line"/>
                 <circle cx="50" cy="50" r="5" class="point"/>
                 <ellipse cx="100" cy="50" rx="20" ry="10" class="area"/>
-                <polyline points="0,0 10,10 20,0 30" class="line"/>
+                <polyline points="0,0 10,10 20,0" class="line"/>
                 <polygon points="0 0, 10 0, 5 8" class="area-accent"/>
                 <circle cx="1" cy="1" r="0" class="point"/>
                 <polyline points="5,5" class="line"/>
+                <polyline points="0,0 10,10 20,0 30" class="line"/>
+                <circle cx="1" cy="1" r="-2" class="point"/>
+                <rect x="1e1" y="0" width="5" height="5" class="line"/>
+                <path d="M0 0 L10 0 Z 5 5" class="line"/>
                 """#))
+        // Без пары, с отрицательным радиусом, с испорченным хвостом пути — не по грамматике сервера, не рисуется;
+        // x="1e1" — как отсутствующий: прямоугольник от нуля.
         let figures = shapes(diagram)
-        #expect(figures.count == 5)
+        #expect(figures.count == 6)
         #expect(close(figures[0].path.cgPath.boundingBoxOfPath, CGRect(x: 1, y: 2, width: 30, height: 10)))
         #expect(close(figures[1].path.cgPath.boundingBoxOfPath, CGRect(x: 45, y: 45, width: 10, height: 10)))
         #expect(close(figures[2].path.cgPath.boundingBoxOfPath, CGRect(x: 80, y: 40, width: 40, height: 20)))
-        // Нечётное число координат: последняя без пары отбрасывается.
         #expect(close(figures[3].path.cgPath.boundingBoxOfPath, CGRect(x: 0, y: 0, width: 20, height: 10)))
         #expect(!figures[3].fillable)
         #expect(figures[4].fillable)
         #expect(figures[4].classes == .areaAccent)
+        #expect(close(figures[5].path.cgPath.boundingBoxOfPath, CGRect(x: 0, y: 0, width: 5, height: 5)))
     }
 
     @Test("путь: относительные команды, H/V, отражения S и T, неявный lineto после M")
@@ -216,7 +225,7 @@ struct TheoryDiagramTests {
     }
 
     @Test(
-        "числа SVG подряд",
+        "числа пути подряд (разбор после проверки грамматикой)",
         arguments: [
             ("-5-3", [-5, -3] as [CGFloat]), (".5.5", [0.5, 0.5]), ("1e-2,2E1", [0.01, 20]),
             ("10,20 30", [10, 20, 30]),
@@ -248,8 +257,9 @@ struct TheoryDiagramTests {
         #expect(texts[0].origin == CGPoint(x: 12, y: 19))
         #expect(texts[0].anchor == .end)
         #expect(texts[0].baseline == .middle)
-        #expect(texts[0].runs[0].classes == [.labelSmall, .muted])
-        #expect(texts[0].runs[1].classes == [.label, .muted])
+        // Вид — как CSS веба: `muted` после `label-small`; у tspan свой `label` перекрывает унаследованный цвет.
+        #expect(texts[0].runs[0].style == .init(ink: .text3, small: true, bold: false))
+        #expect(texts[0].runs[1].style == .init(ink: .text, small: false, bold: false))
         #expect(texts[0].runs[1].x == 40 && texts[0].runs[1].y == 41)
         #expect(texts[1].runs.map(\.text) == ["d"])
         #expect(texts[1].baseline == .alphabetic)

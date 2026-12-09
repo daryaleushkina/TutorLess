@@ -4,8 +4,8 @@ import SwiftUI
 
 /// Схема статьи теории (R18): своё дерево из безопасного подмножества SVG (описание `TheoryBlock.svg` в договоре).
 /// Разметка не вставляется как есть: XMLParser читает только белый список элементов и атрибутов, незнакомое
-/// пропускается вместе с поддеревом. Цветов в схеме нет — их даёт тема по классам, поэтому одна схема читается
-/// в светлой и тёмной теме.
+/// пропускается вместе с поддеревом, значения — по грамматике сервера (`SvgValues`). Цветов в схеме нет — их даёт тема
+/// по классам, поэтому одна схема читается в светлой и тёмной теме.
 struct TheoryDiagram: Equatable, Sendable {
     let viewBox: CGRect
     let marks: [Mark]
@@ -39,7 +39,36 @@ struct TheoryDiagram: Equatable, Sendable {
         /// Абсолютная позиция tspan (x, y), если задана.
         let x: CGFloat?
         let y: CGFloat?
-        let classes: Classes
+        let style: LabelStyle
+    }
+
+    /// Вид куска подписи — как его считает CSS веба (`Theory.module.css`): tspan наследует вид своей подписи, а свои
+    /// классы применяет поверх в порядке правил: `label`, `label-small`, `label-accent`, `muted`.
+    struct LabelStyle: Equatable, Sendable {
+        enum Ink: Equatable, Sendable { case text, text2, text3, accent }
+        var ink = Ink.text
+        var small = false
+        var bold = false
+
+        func applying(_ classes: Classes) -> LabelStyle {
+            var style = self
+            if classes.contains(.label) {
+                style.ink = .text
+                style.small = false
+            }
+            if classes.contains(.labelSmall) {
+                style.ink = .text2
+                style.small = true
+            }
+            // `accent` у подписи — тот же цвет раздела, без жирности: штрих, как у линии, тексту не нужен.
+            if classes.contains(.accent) { style.ink = .accent }
+            if classes.contains(.labelAccent) {
+                style.ink = .accent
+                style.bold = true
+            }
+            if classes.contains(.muted) { style.ink = .text3 }
+            return style
+        }
     }
 
     enum Anchor: Equatable, Sendable { case start, middle, end }
@@ -65,7 +94,6 @@ struct TheoryDiagram: Equatable, Sendable {
             "area-accent": .areaAccent, "point": .point, "label": .label, "label-small": .labelSmall,
             "label-accent": .labelAccent, "muted": .muted,
         ]
-        static let labelSizes: Classes = [.label, .labelSmall, .labelAccent]
 
         /// Незнакомый класс пропускается: схема, написанная под новую версию, рисуется тем, что известно.
         init(attribute: String?) {
@@ -76,7 +104,10 @@ struct TheoryDiagram: Equatable, Sendable {
         init(rawValue: Int) { self.rawValue = rawValue }
     }
 
-    /// nil — не схема: нет корня svg с viewBox, битый XML, DOCTYPE. Экран тогда показывает словесное описание.
+    static let svgNamespace = "http://www.w3.org/2000/svg"
+
+    /// nil — не схема: нет корня svg с viewBox «0 0 W H» (W, H ≤ 640), чужое пространство имён корня, битый XML,
+    /// DOCTYPE. Экран тогда показывает словесное описание.
     static func parse(_ svg: String) -> TheoryDiagram? {
         // Внутренние сущности DOCTYPE XMLParser раскрывает сам, в атрибутах — даже без запроса. Сервер такие схемы
         // не пропускает, веб и Android их не рисуют — здесь тоже, до разбора.
@@ -106,13 +137,14 @@ extension TheoryDiagram {
             let anchor: Anchor
             let baseline: Baseline
             let transform: CGAffineTransform
-            let classes: Classes
+            let style: LabelStyle
             var runs: [Run] = []
             /// Атрибуты открытого tspan ждут его текста: сдвиг принадлежит первому куску внутри.
             var pendingShift = CGVector.zero
             var pendingX: CGFloat?
             var pendingY: CGFloat?
-            var spanClasses: [Classes] = []
+            /// Вид открытых tspan: вложенный наследует вид внешнего.
+            var spanStyles: [LabelStyle] = []
         }
 
         private(set) var viewBox: CGRect?
@@ -125,6 +157,12 @@ extension TheoryDiagram {
 
         private static let shapes: Set<String> = ["line", "polyline", "polygon", "path", "circle", "ellipse", "rect"]
 
+        /// Как на сервере и вебе: у элемента пространство имён SVG или никакого. Пространство без префикса задаёт
+        /// `xmlns`; префикс у имени элемента — чужое имя, его нет в белом списке.
+        private static func svgSpace(_ attributes: [String: String]) -> Bool {
+            attributes["xmlns"].map { $0 == TheoryDiagram.svgNamespace } ?? true
+        }
+
         func parser(
             _ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?,
             attributes: [String: String]
@@ -135,16 +173,23 @@ extension TheoryDiagram {
             }
             if !sawRoot {
                 sawRoot = true
-                guard name == "svg", let box = Self.viewBox(attributes["viewBox"]) else {
+                guard name == "svg", Self.svgSpace(attributes),
+                    let size = attributes["viewBox"].flatMap(SvgValues.viewBox)
+                else {
                     parser.abortParsing()
                     return
                 }
-                viewBox = box
+                viewBox = CGRect(origin: .zero, size: size)
                 frames.append(Frame(transform: .identity, classes: []))
                 return
             }
+            guard Self.svgSpace(attributes) else {
+                skipping = 1
+                return
+            }
             let parent = frames.last ?? Frame(transform: .identity, classes: [])
-            let own = Self.transform(attributes["transform"])
+            // transform не по грамматике не читается целиком, как на вебе: элемент рисуется без него.
+            let own = attributes["transform"].flatMap(SvgValues.transform) ?? .identity
             let transform = own.concatenating(parent.transform)
             let classes = Classes(attribute: attributes["class"])
             if var builder = text {
@@ -158,7 +203,7 @@ extension TheoryDiagram {
                     dy: builder.pendingShift.dy + Self.number(attributes["dy"]))
                 builder.pendingX = Self.optionalNumber(attributes["x"]) ?? builder.pendingX
                 builder.pendingY = Self.optionalNumber(attributes["y"]) ?? builder.pendingY
-                builder.spanClasses.append(classes)
+                builder.spanStyles.append((builder.spanStyles.last ?? builder.style).applying(classes))
                 text = builder
                 return
             }
@@ -171,7 +216,7 @@ extension TheoryDiagram {
                 text = TextBuilder(
                     origin: CGPoint(x: x, y: y), anchor: Self.anchor(attributes["text-anchor"]),
                     baseline: Self.baseline(attributes["dominant-baseline"]), transform: transform,
-                    classes: parent.classes.union(classes))
+                    style: LabelStyle().applying(parent.classes.union(classes)))
             case _ where Self.shapes.contains(name):
                 if let path = Self.path(name, attributes) {
                     marks.append(
@@ -189,16 +234,10 @@ extension TheoryDiagram {
 
         func parser(_ parser: XMLParser, foundCharacters string: String) {
             guard skipping == 0, var builder = text else { return }
-            let classes = builder.spanClasses.reduce(builder.classes) { inherited, own in
-                // Размер tspan перекрывает размер text, цвет копится: «x<tspan class="label-small">1</tspan>» в
-                // акцентной подписи — мелкий индекс того же акцентного цвета.
-                own.isDisjoint(with: Classes.labelSizes)
-                    ? inherited.union(own) : inherited.subtracting([.label, .labelSmall]).union(own)
-            }
             builder.runs.append(
                 Run(
                     text: string, shift: builder.pendingShift, x: builder.pendingX, y: builder.pendingY,
-                    classes: classes))
+                    style: builder.spanStyles.last ?? builder.style))
             builder.pendingShift = .zero
             builder.pendingX = nil
             builder.pendingY = nil
@@ -214,7 +253,7 @@ extension TheoryDiagram {
             }
             if var builder = text {
                 if name == "tspan" {
-                    if !builder.spanClasses.isEmpty { builder.spanClasses.removeLast() }
+                    if !builder.spanStyles.isEmpty { builder.spanStyles.removeLast() }
                     text = builder
                     return
                 }
@@ -234,26 +273,15 @@ extension TheoryDiagram {
 
         // MARK: Атрибуты
 
+        /// Значение не по грамматике — как отсутствующее атрибута (веб его тоже не передаёт в разметку).
         static func number(_ value: String?) -> CGFloat { optionalNumber(value) ?? 0 }
 
-        static func optionalNumber(_ value: String?) -> CGFloat? {
-            guard let value, let number = Double(value.trimmingCharacters(in: .whitespaces)), number.isFinite else {
-                return nil
-            }
-            return CGFloat(number)
-        }
+        static func optionalNumber(_ value: String?) -> CGFloat? { value.flatMap(SvgValues.number) }
 
-        static func viewBox(_ value: String?) -> CGRect? {
-            guard let value else { return nil }
-            var scanner = NumberScanner(value)
-            var numbers: [CGFloat] = []
-            while let number = scanner.number() { numbers.append(number) }
-            guard numbers.count == 4, numbers[2] > 0, numbers[3] > 0, scanner.atEnd else { return nil }
-            return CGRect(x: numbers[0], y: numbers[1], width: numbers[2], height: numbers[3])
-        }
+        static func size(_ value: String?) -> CGFloat? { value.flatMap(SvgValues.size) }
 
         static func anchor(_ value: String?) -> Anchor {
-            switch value?.trimmingCharacters(in: .whitespaces) {
+            switch value {
             case "middle": .middle
             case "end": .end
             default: .start
@@ -261,39 +289,11 @@ extension TheoryDiagram {
         }
 
         static func baseline(_ value: String?) -> Baseline {
-            switch value?.trimmingCharacters(in: .whitespaces) {
+            switch value {
             case "middle", "central": .middle
             case "hanging": .hanging
             default: .alphabetic
             }
-        }
-
-        /// Список `translate(x [y])` и `rotate(a [cx cy])` слева направо, как в SVG; прочие функции пропускаются.
-        static func transform(_ value: String?) -> CGAffineTransform {
-            guard let value else { return .identity }
-            var result = CGAffineTransform.identity
-            var rest = Substring(value)
-            while let open = rest.firstIndex(of: "("), let close = rest[open...].firstIndex(of: ")") {
-                let name = rest[..<open].trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: ",")))
-                var scanner = NumberScanner(String(rest[rest.index(after: open)..<close]))
-                var args: [CGFloat] = []
-                while let number = scanner.number() { args.append(number) }
-                var step: CGAffineTransform?
-                switch (name, args.count) {
-                case ("translate", 1): step = CGAffineTransform(translationX: args[0], y: 0)
-                case ("translate", 2): step = CGAffineTransform(translationX: args[0], y: args[1])
-                case ("rotate", 1): step = CGAffineTransform(rotationAngle: args[0] * .pi / 180)
-                case ("rotate", 3):
-                    step = CGAffineTransform(translationX: -args[1], y: -args[2])
-                        .concatenating(CGAffineTransform(rotationAngle: args[0] * .pi / 180))
-                        .concatenating(CGAffineTransform(translationX: args[1], y: args[2]))
-                default: step = nil
-                }
-                // «translate(…) rotate(…)»: сначала поворот точки, потом сдвиг — правая функция ближе к точке.
-                if let step { result = step.concatenating(result) }
-                rest = rest[rest.index(after: close)...]
-            }
-            return result
         }
 
         static func path(_ name: String, _ a: [String: String]) -> Path? {
@@ -304,36 +304,33 @@ extension TheoryDiagram {
                     $0.addLine(to: CGPoint(x: number(a["x2"]), y: number(a["y2"])))
                 }
             case "polyline", "polygon":
-                var scanner = NumberScanner(a["points"] ?? "")
-                var points: [CGPoint] = []
-                while let x = scanner.number(), let y = scanner.number() { points.append(CGPoint(x: x, y: y)) }
-                guard points.count >= 2 else { return nil }
+                guard let points = a["points"].flatMap(SvgValues.points) else { return nil }
                 return Path {
                     $0.addLines(points)
                     if name == "polygon" { $0.closeSubpath() }
                 }
             case "circle":
-                let r = number(a["r"])
-                guard r > 0 else { return nil }
+                guard let r = size(a["r"]), r > 0 else { return nil }
                 return Path(
                     ellipseIn: CGRect(x: number(a["cx"]) - r, y: number(a["cy"]) - r, width: r * 2, height: r * 2))
             case "ellipse":
-                let rx = number(a["rx"])
-                let ry = number(a["ry"])
-                guard rx > 0, ry > 0 else { return nil }
+                guard let rx = size(a["rx"]), let ry = size(a["ry"]), rx > 0, ry > 0 else { return nil }
                 return Path(
                     ellipseIn: CGRect(x: number(a["cx"]) - rx, y: number(a["cy"]) - ry, width: rx * 2, height: ry * 2))
             case "rect":
-                let rect = CGRect(
-                    x: number(a["x"]), y: number(a["y"]), width: number(a["width"]), height: number(a["height"]))
-                guard rect.width > 0, rect.height > 0 else { return nil }
+                guard let width = size(a["width"]), let height = size(a["height"]), width > 0, height > 0 else {
+                    return nil
+                }
+                let rect = CGRect(x: number(a["x"]), y: number(a["y"]), width: width, height: height)
                 // Как в SVG: задан один радиус — второй равен ему; не больше половины стороны.
-                let rx = optionalNumber(a["rx"]) ?? optionalNumber(a["ry"]) ?? 0
-                let ry = optionalNumber(a["ry"]) ?? rx
-                let corner = CGSize(width: min(max(0, rx), rect.width / 2), height: min(max(0, ry), rect.height / 2))
+                let rx = size(a["rx"]) ?? size(a["ry"]) ?? 0
+                let ry = size(a["ry"]) ?? rx
+                let corner = CGSize(width: min(rx, rect.width / 2), height: min(ry, rect.height / 2))
                 return corner == .zero ? Path(rect) : Path(roundedRect: rect, cornerSize: corner)
             case "path":
-                return PathData.path(a["d"] ?? "")
+                // Путь не по грамматике сервера не рисуется вовсе, а не до первой ошибки.
+                guard let d = a["d"], SvgValues.path(d) else { return nil }
+                return PathData.path(d)
             default:
                 return nil
             }
@@ -344,9 +341,9 @@ extension TheoryDiagram {
             // XMLParser отдаёт текст кусками (например, до и после «&lt;»): соседние куски одного вида — один.
             var merged: [Run] = []
             for run in runs {
-                if let last = merged.last, last.classes == run.classes, run.shift == .zero, run.x == nil, run.y == nil {
+                if let last = merged.last, last.style == run.style, run.shift == .zero, run.x == nil, run.y == nil {
                     merged[merged.count - 1] = Run(
-                        text: last.text + run.text, shift: last.shift, x: last.x, y: last.y, classes: last.classes)
+                        text: last.text + run.text, shift: last.shift, x: last.x, y: last.y, style: last.style)
                 } else {
                     merged.append(run)
                 }
@@ -362,12 +359,12 @@ extension TheoryDiagram {
                     previousEndsWithSpace = false
                 }
                 if let last = text.last { previousEndsWithSpace = last == " " }
-                out.append(Run(text: text, shift: run.shift, x: run.x, y: run.y, classes: run.classes))
+                out.append(Run(text: text, shift: run.shift, x: run.x, y: run.y, style: run.style))
             }
             if let last = out.indices.last(where: { !out[$0].text.isEmpty }), out[last].text.hasSuffix(" ") {
                 let run = out[last]
                 out[last] = Run(
-                    text: String(run.text.dropLast()), shift: run.shift, x: run.x, y: run.y, classes: run.classes)
+                    text: String(run.text.dropLast()), shift: run.shift, x: run.x, y: run.y, style: run.style)
             }
             // Пустой кусок со сдвигом сохраняется: dy в SVG двигает и следующий текст.
             out.removeAll { $0.text.isEmpty && $0.shift == .zero && $0.x == nil && $0.y == nil }
@@ -651,104 +648,165 @@ enum PathData {
 
 // MARK: - Рисование
 
-/// Схема по ширине колонки; линии — постоянной толщины в точках, подписи масштабируются вместе с чертежом.
-struct TheoryDiagramView: View {
+/// Свод параметров схемы — `DESIGN.md`, «Схема теории (R18)», один на веб, Apple и Android. Числа — в единицах самой
+/// схемы (viewBox), а не в точках: схема ужимается и растёт целиком, вместе с линиями и подписями.
+enum DiagramStyle {
+    static let stroke: CGFloat = 2
+    static let strokeThin: CGFloat = 1.25
+    static let strokeBold: CGFloat = 3
+    static let strokeAccent: CGFloat = 2.5
+    /// Обводка без класса толщины (`muted` без `line`) — толщина SVG по умолчанию, как у веба.
+    static let strokePlain: CGFloat = 1
+    static let dash: [CGFloat] = [6, 5]
+    static let label: CGFloat = 16
+    static let labelSmall: CGFloat = 13
+    /// В статье схема не крупнее ×1,15 задуманного: крупнее она становится плакатом, крупно её смотрят во весь экран.
+    static let maxScale: CGFloat = 1.15
+}
+
+/// Схема на холсте: вписана в кадр по центру (с полями `inset`), поверх — масштаб и сдвиг просмотра во весь экран.
+/// Одна и та же для статьи и для листа: там она только больше и без предела ×1,15.
+struct TheoryDiagramCanvas: View, Animatable {
     let diagram: TheoryDiagram
     let section: StudySection
-    @Environment(\.gpType) private var type
+    var inset: CGFloat = 0
+    var zoom = DiagramZoom.fit
 
-    /// Крупнее 1,25 подписи схемы на iPad и Mac обгоняли бы текст статьи; на телефоне схема только уменьшается.
-    static let maxScale: CGFloat = 1.25
+    /// Шаг масштаба (двойное нажатие) анимируется: холст рисуется заново на каждом кадре перехода.
+    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
+        get { AnimatablePair(zoom.scale, AnimatablePair(zoom.x, zoom.y)) }
+        set { zoom = DiagramZoom(scale: newValue.first, x: newValue.second.first, y: newValue.second.second) }
+    }
+
+    /// Из координат viewBox в точки холста.
+    nonisolated static func placement(_ box: CGRect, in size: CGSize, inset: CGFloat, zoom: DiagramZoom)
+        -> CGAffineTransform
+    {
+        let width = max(0, size.width - inset * 2)
+        let height = max(0, size.height - inset * 2)
+        let scale = min(width / box.width, height / box.height)
+        let fit = CGAffineTransform(translationX: -box.minX, y: -box.minY)
+            .concatenating(CGAffineTransform(scaleX: scale, y: scale))
+            .concatenating(
+                CGAffineTransform(
+                    translationX: (size.width - box.width * scale) / 2, y: (size.height - box.height * scale) / 2))
+        return fit.concatenating(CGAffineTransform(a: zoom.scale, b: 0, c: 0, d: zoom.scale, tx: zoom.x, ty: zoom.y))
+    }
 
     var body: some View {
-        let box = diagram.viewBox
+        let diagram = diagram
+        let section = section
+        let inset = inset
+        let zoom = zoom
         Canvas { context, size in
-            let scale = size.width / box.width
-            let toView = CGAffineTransform(translationX: -box.minX, y: -box.minY)
-                .concatenating(CGAffineTransform(scaleX: scale, y: scale))
+            let transform = Self.placement(diagram.viewBox, in: size, inset: inset, zoom: zoom)
+            guard transform.a.isFinite, transform.a > 0 else { return }
+            let painter = Painter(section: section)
             for mark in diagram.marks {
                 switch mark {
-                case let .shape(shape): draw(shape, in: context, transform: toView)
-                case let .label(label): draw(label, in: context, transform: toView)
+                case let .shape(shape): painter.draw(shape, in: context, transform: transform)
+                case let .label(label): painter.draw(label, in: context, transform: transform)
                 }
             }
         }
-        .aspectRatio(box.width / box.height, contentMode: .fit)
-        .frame(maxWidth: box.width * Self.maxScale)
     }
 
-    private func ink(_ classes: TheoryDiagram.Classes) -> Color {
-        if classes.contains(.accent) || classes.contains(.labelAccent) { return section.ink }
-        if classes.contains(.muted) { return Color(.text3) }
-        return Color(.text)
-    }
+    /// Цвета и толщины по классам — как CSS веба (`Theory.module.css`): у линии `text-2`, у вспомогательной `text-3`,
+    /// у акцента — `*-ink` раздела; заливки `surface-3` и `*-soft` раздела; точка — `text`, с акцентом — `*-ink`.
+    private struct Painter {
+        let section: StudySection
 
-    private func draw(_ shape: TheoryDiagram.Shape, in context: GraphicsContext, transform: CGAffineTransform) {
-        let path = shape.path.applying(transform)
-        let c = shape.classes
-        if shape.fillable {
-            if c.contains(.point) {
-                context.fill(path, with: .color(ink(c)))
-            } else if c.contains(.areaAccent) {
-                context.fill(path, with: .color(section.tint))
-            } else if c.contains(.area) {
-                context.fill(path, with: .color(Color(.lineStrong)))
+        func draw(_ shape: TheoryDiagram.Shape, in context: GraphicsContext, transform: CGAffineTransform) {
+            var context = context
+            context.concatenate(transform)
+            let c = shape.classes
+            var filled = false
+            if shape.fillable {
+                if c.contains(.point) {
+                    context.fill(shape.path, with: .color(c.contains(.accent) ? section.ink : Color(.text)))
+                    filled = true
+                } else if c.contains(.areaAccent) {
+                    context.fill(shape.path, with: .color(section.tint))
+                    filled = true
+                } else if c.contains(.area) {
+                    context.fill(shape.path, with: .color(Color(.surface3)))
+                    filled = true
+                }
+            }
+            let color: Color? =
+                c.contains(.accent)
+                ? section.ink : c.contains(.muted) ? Color(.text3) : c.contains(.line) ? Color(.text2) : nil
+            // Фигура без штриха и заливки (договор её не пропускает) рисуется основной линией: иначе её не видно вовсе.
+            guard let ink = color ?? (filled ? nil : Color(.text2)) else { return }
+            let width =
+                c.contains(.bold)
+                ? DiagramStyle.strokeBold
+                : c.contains(.thin)
+                    ? DiagramStyle.strokeThin
+                    : c.contains(.accent)
+                        ? DiagramStyle.strokeAccent
+                        : c.contains(.line) || color == nil ? DiagramStyle.stroke : DiagramStyle.strokePlain
+            let style = StrokeStyle(
+                lineWidth: width, lineCap: .round, lineJoin: .round, dash: c.contains(.dashed) ? DiagramStyle.dash : [])
+            context.stroke(shape.path, with: .color(ink), style: style)
+        }
+
+        private func color(_ ink: TheoryDiagram.LabelStyle.Ink) -> Color {
+            switch ink {
+            case .text: Color(.text)
+            case .text2: Color(.text2)
+            case .text3: Color(.text3)
+            case .accent: section.ink
             }
         }
-        // Фигура без классов линии и заливки рисуется основной линией: иначе автор не увидел бы её вовсе.
-        let lineClasses: TheoryDiagram.Classes = [.line, .thin, .bold, .dashed, .accent]
-        let filledOnly = !c.isDisjoint(with: [.point, .area, .areaAccent]) && c.isDisjoint(with: lineClasses)
-        guard !filledOnly else { return }
-        // Толщины — как у веба и Android (2, 1,25 и 3): схема одинаково читается на всех платформах.
-        let width =
-            c.contains(.bold) ? GPSize.hairline * 3 : c.contains(.thin) ? GPSize.hairline * 1.25 : GPSize.hairline * 2
-        let style = StrokeStyle(
-            lineWidth: width, lineCap: .round, lineJoin: .round,
-            dash: c.contains(.dashed) ? [GPSpace.s6, GPSpace.s4] : [])
-        context.stroke(path, with: .color(ink(c)), style: style)
-    }
 
-    /// Размеры подписей — в единицах viewBox, из ролей текста: обычная — body, мелкая — caption.
-    private func labelStyle(_ classes: TheoryDiagram.Classes) -> (font: Font, color: Color) {
-        let accent = classes.contains(.accent) || classes.contains(.labelAccent)
-        if classes.contains(.labelSmall) {
-            let color = accent || classes.contains(.muted) ? ink(classes) : Color(.text2)
-            return (.custom(GPType.fontFamily, fixedSize: type.caption.size).weight(.regular), color)
-        }
-        let weight: Font.Weight = accent ? .semibold : .medium
-        return (.custom(GPType.fontFamily, fixedSize: type.body.size).weight(weight), ink(classes))
-    }
-
-    private func draw(_ label: TheoryDiagram.Label, in context: GraphicsContext, transform: CGAffineTransform) {
-        var context = context
-        context.concatenate(label.transform.concatenating(transform))
-        let unbounded = CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
-        let pieces = label.runs.map { run in
-            let style = labelStyle(run.classes)
-            var text = context.resolve(Text(verbatim: run.text).font(style.font))
-            text.shading = .color(style.color)
-            let size = text.measure(in: unbounded)
-            return (run: run, text: text, size: size, baseline: text.firstBaseline(in: size))
-        }
-        guard let first = pieces.first(where: { !$0.run.text.isEmpty }) else { return }
-        let width = pieces.reduce(0) { $0 + $1.size.width + $1.run.shift.dx }
-        let lift: CGFloat =
-            switch label.baseline {
-            case .alphabetic: 0
-            case .middle: first.baseline - first.size.height / 2
-            case .hanging: first.baseline
+        /// Подписи — шрифт текста, `medium`; `label-accent` — `bold`; кегль 16 и 13 — в единицах схемы.
+        func draw(_ label: TheoryDiagram.Label, in context: GraphicsContext, transform: CGAffineTransform) {
+            var context = context
+            context.concatenate(label.transform.concatenating(transform))
+            let unbounded = CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+            let pieces = label.runs.map { run in
+                let font = Font.custom(
+                    GPType.fontFamily, fixedSize: run.style.small ? DiagramStyle.labelSmall : DiagramStyle.label
+                ).weight(run.style.bold ? .bold : .medium)
+                var text = context.resolve(Text(verbatim: run.text).font(font))
+                text.shading = .color(color(run.style.ink))
+                let size = text.measure(in: unbounded)
+                return (run: run, text: text, size: size, baseline: text.firstBaseline(in: size))
             }
-        var pen = CGPoint(
-            x: label.origin.x - (label.anchor == .middle ? width / 2 : label.anchor == .end ? width : 0),
-            y: label.origin.y + lift)
-        for piece in pieces {
-            if let x = piece.run.x { pen.x = x }
-            if let y = piece.run.y { pen.y = y + lift }
-            pen.x += piece.run.shift.dx
-            pen.y += piece.run.shift.dy
-            guard !piece.run.text.isEmpty else { continue }
-            context.draw(piece.text, at: CGPoint(x: pen.x, y: pen.y - piece.baseline), anchor: .topLeading)
-            pen.x += piece.size.width
+            guard let first = pieces.first(where: { !$0.run.text.isEmpty }) else { return }
+            let width = pieces.reduce(0) { $0 + $1.size.width + $1.run.shift.dx }
+            let lift: CGFloat =
+                switch label.baseline {
+                case .alphabetic: 0
+                case .middle: first.baseline - first.size.height / 2
+                case .hanging: first.baseline
+                }
+            var pen = CGPoint(
+                x: label.origin.x - (label.anchor == .middle ? width / 2 : label.anchor == .end ? width : 0),
+                y: label.origin.y + lift)
+            for piece in pieces {
+                if let x = piece.run.x { pen.x = x }
+                if let y = piece.run.y { pen.y = y + lift }
+                pen.x += piece.run.shift.dx
+                pen.y += piece.run.shift.dy
+                guard !piece.run.text.isEmpty else { continue }
+                context.draw(piece.text, at: CGPoint(x: pen.x, y: pen.y - piece.baseline), anchor: .topLeading)
+                pen.x += piece.size.width
+            }
         }
+    }
+}
+
+/// Схема в статье: по ширине колонки с пропорциями viewBox, без прокрутки вбок и не крупнее ×1,15.
+struct TheoryDiagramView: View {
+    let diagram: TheoryDiagram
+    let section: StudySection
+
+    var body: some View {
+        let box = diagram.viewBox
+        TheoryDiagramCanvas(diagram: diagram, section: section)
+            .aspectRatio(box.width / box.height, contentMode: .fit)
+            .frame(maxWidth: box.width * DiagramStyle.maxScale)
     }
 }
