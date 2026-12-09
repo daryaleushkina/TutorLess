@@ -30,9 +30,12 @@ func (UnimplementedHandler) AbandonMockAttempt(ctx context.Context, params Aband
 // за 10–30 с. До модели: меньше 50 слов — 422 essay_too_short,
 // служебные пометки об оценке в тексте — 422 essay_meta_text;
 // лимит исчерпан — 403 essay_limit_reached; оценка выключена — 503
-// essay_scoring_unavailable; модель не ответила — 502 essay_scoring_failed. Ни
-// один отказ лимит не тратит. Оборвалось соединение —
-// сервер доводит оценку, она видна в getEssay.
+// essay_scoring_unavailable; модель не ответила — 502 essay_scoring_failed;
+// оценка этого эссе уже идёт — 409 essay_evaluation_pending. Ни один
+// отказ лимит не тратит. Оборвалось соединение — сервер
+// доводит оценку, она видна в getEssay, а пока идёт —
+// Essay.evaluating; повтор после потерянного ответа — не evaluate, а
+// ожидание getEssay.
 //
 // POST /api/essays/{essayId}/evaluate
 func (UnimplementedHandler) EvaluateEssay(ctx context.Context, req *EssayEvaluate, params EvaluateEssayParams) (r *EssayEvaluated, _ error) {
@@ -407,7 +410,8 @@ func (UnimplementedHandler) ReportQuestion(ctx context.Context, req *QuestionRep
 // Только после оценки (иначе 409 essay_not_scored). Абзац — номер в
 // тексте последней оценки (абзацы — непустые строки).
 // Новый абзац заменяет старый в тексте эссе. Отказы
-// лимита и модели — как у evaluateEssay.
+// лимита и модели — как у evaluateEssay, проверка этого эссе
+// уже идёт — 409 essay_evaluation_pending.
 //
 // POST /api/essays/{essayId}/rewrites
 func (UnimplementedHandler) RewriteEssayParagraph(ctx context.Context, req *EssayRewriteRequest, params RewriteEssayParagraphParams) (r *EssayRewritten, _ error) {

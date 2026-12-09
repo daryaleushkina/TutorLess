@@ -36,7 +36,9 @@ UPDATE essays SET body = @body, saved_at = @saved_at WHERE id = @id;
 -- name: ListEssays :many
 -- «Мои эссе»: с последней оценкой; пустые черновики не показываем.
 SELECT e.id, e.kind, e.claim, e.body, e.created_at,
-       s.band_low, s.band_high, s.point, s.finished_at AS evaluated_at
+       s.band_low, s.band_high, s.point, s.finished_at AS evaluated_at,
+       EXISTS (SELECT 1 FROM essay_evaluations p
+               WHERE p.essay_id = e.id AND p.status = 'pending' AND p.created_at > @pending_after)::boolean AS evaluating
 FROM essays e
 LEFT JOIN LATERAL (
   SELECT v.band_low, v.band_high, v.point, v.finished_at
@@ -45,7 +47,7 @@ LEFT JOIN LATERAL (
   ORDER BY v.created_at DESC
   LIMIT 1
 ) s ON true
-WHERE e.user_id = $1 AND (e.body <> '' OR s.finished_at IS NOT NULL)
+WHERE e.user_id = @user_id AND (e.body <> '' OR s.finished_at IS NOT NULL)
 ORDER BY e.created_at DESC
 LIMIT 200;
 
@@ -59,6 +61,13 @@ SELECT 1 FROM users WHERE id = $1 FOR UPDATE;
 SELECT count(*)::int FROM essay_evaluations
 WHERE user_id = @user_id AND created_at >= @since
   AND (status = 'done' OR (status = 'pending' AND created_at > @pending_after));
+
+-- name: EssayEvaluationPending :one
+-- Идёт ли у эссе оценка этого вида: повтор после потерянного ответа не должен списать вторую.
+SELECT EXISTS (
+  SELECT 1 FROM essay_evaluations
+  WHERE essay_id = @essay_id AND kind = @kind AND status = 'pending' AND created_at > @pending_after
+)::boolean;
 
 -- name: GetActiveEssayCalibration :one
 SELECT * FROM essay_calibrations WHERE active;
