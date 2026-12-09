@@ -111,6 +111,8 @@ func TestEssayScoring(t *testing.T) {
 		{base(map[string]string{"ESSAY_SCORER": "fake"}), ScorerFake},
 		{base(map[string]string{"APP_ENV": "test", "ESSAY_SCORER": "anthropic", "ANTHROPIC_API_KEY": "k", "ANTHROPIC_BASE_URL": "http://127.0.0.1:5555"}), ScorerAnthropic},
 		{base(map[string]string{"ESSAY_SCORER": "off", "ANTHROPIC_API_KEY": "k"}), ScorerOff},
+		{base(map[string]string{"APP_ENV": "test"}), ScorerFake},
+		{base(map[string]string{"APP_ENV": "staging"}), ScorerOff},
 	}
 	for _, c := range ok {
 		got, err := parse(env(c.vars))

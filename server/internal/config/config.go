@@ -80,7 +80,8 @@ const AnthropicURL = "https://api.anthropic.com"
 
 // EssayScoring — оценка эссе моделью (X8–X10). Scorer: anthropic — Claude API по ключу, fake — подмена без сети
 // (только разработка и тесты), off — оценка выключена и отвечает essay_scoring_unavailable. По умолчанию —
-// anthropic, если ключ задан, иначе off: ключ Даша создаёт к выкладке (решение Даши 09.12.2026).
+// anthropic, если ключ задан, иначе в APP_ENV=test — fake, а в остальных — off: ключ Даша создаёт к выкладке
+// (решение Даши 09.12.2026).
 type EssayScoring struct {
 	Scorer string
 	APIKey string
@@ -213,9 +214,14 @@ func parse(get func(string) string) (Config, error) {
 func essayErrors(e *EssayScoring, env Env) []error {
 	var errs []error
 	if e.Scorer == "" {
-		e.Scorer = ScorerOff
-		if e.APIKey != "" {
+		switch {
+		case e.APIKey != "":
 			e.Scorer = ScorerAnthropic
+		case env == EnvTest:
+			// Тесты (гейты приложений поднимают сервер с APP_ENV=test) оценивают подменой: в сеть не ходят.
+			e.Scorer = ScorerFake
+		default:
+			e.Scorer = ScorerOff
 		}
 	}
 	switch e.Scorer {
