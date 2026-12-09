@@ -73,6 +73,8 @@ type Load = 'idle' | 'loading' | 'offline' | 'failed';
 export function useWordSound(exam: Exam, audioKey: string | undefined) {
   const [load, setLoad] = useState<Load>('idle');
   const current = useRef(audioKey);
+  /** Своё последнее намерение сыграть: уход с экрана отменяет и его, если оно ещё грузится или начинает играть. */
+  const mine = useRef<number | undefined>(undefined);
   current.current = audioKey;
   const playing = useSyncExternalStore(
     useCallback((notify: () => void) => wordPlayer.subscribe(() => notify()), []),
@@ -82,7 +84,10 @@ export function useWordSound(exam: Exam, audioKey: string | undefined) {
   // ответ загрузки не играет на чужом экране.
   useEffect(() => {
     setLoad('idle');
-    return () => { if (audioKey !== undefined && wordPlayer.current() === audioKey) wordPlayer.stop(); };
+    return () => {
+      const pending = mine.current !== undefined && wordPlayer.isLatest(mine.current);
+      if (pending || audioKey !== undefined && wordPlayer.current() === audioKey) wordPlayer.stop();
+    };
   }, [audioKey]);
   useEffect(() => () => { current.current = undefined; }, []);
   useEffect(() => {
@@ -97,6 +102,7 @@ export function useWordSound(exam: Exam, audioKey: string | undefined) {
     // ещё читается из хранилища или сети.
     wordPlayer.unlock();
     const revision = wordPlayer.begin();
+    mine.current = revision;
     setLoad('loading');
     const data = await wordRepository.audio(exam, key);
     if (current.current !== key) return 'cancelled';

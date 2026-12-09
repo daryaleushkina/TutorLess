@@ -528,8 +528,8 @@ export function SpeakStep(props: StepProps) {
   const verdict = useRef<HTMLDivElement>(null);
   const attempt = useRef<AbortController | undefined>(undefined);
   const skipped = useRef(false);
-  // Ушли с шага посреди записи — микрофон выключается.
-  useEffect(() => () => attempt.current?.abort(), []);
+  // Ушли с шага посреди записи — микрофон выключается, а плеер снова может играть.
+  useEffect(() => () => { attempt.current?.abort(); wordPlayer.hold(false); }, []);
   // Занятие начато на устройстве с распознаванием, а открыто там, где его нет (мини-апп): шаги «сказать» пропускаются.
   useEffect(() => {
     if (speechSupported(shell) || skipped.current) return;
@@ -542,12 +542,14 @@ export function SpeakStep(props: StepProps) {
   useEffect(() => { if (state.kind !== 'idle' && state.kind !== 'listening') verdict.current?.focus({ preventScroll: true }); }, [state.kind]);
   const speak = async () => {
     if (state.kind === 'listening' || done) return;
-    // Своё слово из динамика микрофон услышал бы вместо человека.
-    wordPlayer.stop();
+    // Своё слово из динамика микрофон услышал бы вместо человека: на время записи плеер держит тишину, и кнопки
+    // «послушать» выключены.
+    wordPlayer.hold(true);
     const controller = new AbortController();
     attempt.current = controller;
     setState({ kind: 'listening' });
     const outcome = await listen(controller.signal);
+    wordPlayer.hold(false);
     if (controller.signal.aborted) return;
     switch (outcome.kind) {
       case 'heard': setState(spokenMatches(outcome.alternatives, word.lemma) ? { kind: 'recognized' } : { kind: 'heard', text: outcome.alternatives[0]! }); break;
@@ -555,7 +557,7 @@ export function SpeakStep(props: StepProps) {
       default: setState({ kind: outcome.kind });
     }
   };
-  const stop = () => { attempt.current?.abort(); setState({ kind: 'idle' }); };
+  const stop = () => { attempt.current?.abort(); wordPlayer.hold(false); setState({ kind: 'idle' }); };
   const next = state.kind === 'unavailable' ? () => props.onSkipSpeak() : props.onSeen;
   const tried = state.kind !== 'idle' && state.kind !== 'listening';
   const footer = done ? <TrainingActions primary={{ text: props.last ? t.learn.finish : t.learn.next, disabled: false, onClick: next }} />
@@ -583,7 +585,7 @@ export function SpeakStep(props: StepProps) {
     <div className={`${styles.prompt} ${styles.sayPrompt}`}>
       <Task step={step} focus={heading} />
       <p className={styles.promptWord} lang="en">{word.lemma}</p>
-      <WordMeta word={word} sound={props.sound ? props.exam : undefined} />
+      <WordMeta word={word} sound={props.sound ? props.exam : undefined} disabled={state.kind === 'listening'} />
     </div>
     {/* Микрофон стоит на месте и после итога (как в макете W15), но уже не нажимается: запись снова убрала бы «Дальше». */}
     <div className={styles.micWrap}>

@@ -11,14 +11,14 @@ import styles from './Learn.module.css';
  * Часть речи, транскрипция и «послушать» с «0,5×» (W10). sound — экзамен, если звук включён: в занятии «Без звука»
  * кнопок нет (макет W9: «слова — только текстом»).
  */
-export function WordMeta({ word, sound }: { word: Pick<WordCard, 'lemma' | 'partOfSpeech' | 'ipa' | 'audioKey'>; sound?: Exam }) {
+export function WordMeta({ word, sound, disabled = false }: { word: Pick<WordCard, 'lemma' | 'partOfSpeech' | 'ipa' | 'audioKey'>; sound?: Exam; disabled?: boolean }) {
   const { t } = useI18n();
   const listen = sound !== undefined && word.audioKey !== undefined;
   if (!word.partOfSpeech && !word.ipa && !listen) return null;
   // Кнопки «послушать» выше строки текста: строка выравнивается по их середине, иначе транскрипция прилипает к верху.
   return <p className={listen ? `${words.wordsMeta} ${styles.metaAudio}` : words.wordsMeta}>
     {word.partOfSpeech && <span lang="en">{word.partOfSpeech}</span>}{word.ipa && <span className={words.wordsIpa} lang="en">{word.ipa}</span>}
-    {listen && <Listen exam={sound} audioKey={word.audioKey} label={t.learn.listenWord(word.lemma)} slow />}
+    {listen && <Listen exam={sound} audioKey={word.audioKey} label={t.learn.listenWord(word.lemma)} slow disabled={disabled} />}
   </p>;
 }
 

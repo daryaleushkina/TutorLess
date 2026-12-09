@@ -64,6 +64,8 @@ class WordPlayer {
   private playing: string | undefined;
   /** Номер последнего намерения сыграть: файл грузится не мгновенно, и опоздавший не перебивает выбранный позже. */
   private revision = 0;
+  /** Идёт запись микрофона: звук из динамика распознавание приняло бы за голос человека. */
+  private held = false;
 
   private audio(): HTMLAudioElement | undefined {
     if (typeof Audio === 'undefined') return undefined;
@@ -104,6 +106,15 @@ class WordPlayer {
   /** Новое намерение сыграть — до загрузки файла. Номер передаётся в play: устаревший уже не играет. */
   begin(): number { return ++this.revision; }
 
+  /** Намерение revision — ещё последнее (не перебито другим и не остановлено). */
+  isLatest(revision: number): boolean { return revision === this.revision; }
+
+  /** На время записи микрофона — тишина: играющее замолкает, новые намерения отменяются. */
+  hold(on: boolean) {
+    this.held = on;
+    if (on) this.stop();
+  }
+
   /**
    * Играет файл; slow — вполовину медленнее с той же высотой голоса (кнопка «0,5×», W14). revision — номер намерения из
    * begin(): после него выбрали другой звук или остановили — 'cancelled'.
@@ -111,7 +122,7 @@ class WordPlayer {
   async play(key: string, data: ArrayBuffer, slow = false, revision = this.begin()): Promise<PlayResult> {
     const audio = this.audio();
     if (!audio) return 'failed';
-    if (revision !== this.revision) return 'cancelled';
+    if (revision !== this.revision || this.held) return 'cancelled';
     this.pause();
     if (this.url) URL.revokeObjectURL(this.url);
     this.url = URL.createObjectURL(new Blob([data], { type: 'audio/mpeg' }));
@@ -122,6 +133,8 @@ class WordPlayer {
     audio.defaultPlaybackRate = audio.playbackRate;
     try {
       await audio.play();
+      // Пока браузер начинал играть, звук остановили (ушли с экрана) или выбрали другой — этот замолкает.
+      if (revision !== this.revision || this.held) { this.pause(); return 'cancelled'; }
       this.setPlaying(key);
       return 'played';
     } catch (error) {

@@ -33,3 +33,20 @@ it('остановка отменяет и загружающийся звук; 
 it('ключи озвучки занятия — без повторов и пустых', () => {
   expect(audioKeys(voicedSession().words).sort()).toEqual(Object.values(AUDIO).sort());
 });
+
+it('запись микрофона держит тишину: новые намерения отменяются, после записи звук снова играет', async () => {
+  wordPlayer.hold(true);
+  expect(await wordPlayer.play('k', data)).toBe('cancelled');
+  wordPlayer.hold(false);
+  expect(await wordPlayer.play('k', data)).toBe('played');
+});
+
+it('остановили, пока браузер начинал играть, — звук замолкает, а не отмечается играющим', async () => {
+  let resolve: () => void = () => {};
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => new Promise<void>((r) => { resolve = r; }));
+  const playing = wordPlayer.play('k', data);
+  wordPlayer.stop();
+  resolve();
+  expect(await playing).toBe('cancelled');
+  expect(wordPlayer.current()).toBeUndefined();
+});

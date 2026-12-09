@@ -186,6 +186,7 @@
 .bigPlay svg { width: var(--space-40); height: var(--space-40); }
 .bigAudio .soundNote { flex-basis: 100%; text-align: center; }
 /* Играет — кольцо цветом раздела; грузится дольше мгновения — значок приглушён и вокруг вращается дуга. */
+.play:disabled, .slow:disabled { opacity: var(--opacity-disabled); cursor: default; }
 .play[data-playing], .bigPlay[data-playing], .playQuiet[data-playing] { box-shadow: 0 0 0 calc(var(--size-hairline) * 2) var(--color-words-ink); }
 [data-loading] > svg { opacity: var(--opacity-disabled); }
 [data-loading]::after { content: ''; position: absolute; inset: var(--space-4); border-radius: inherit; border: calc(var(--size-hairline) * 2) solid var(--color-words-ink); border-right-color: transparent; }
@@ -210,7 +211,7 @@
 .quiet svg { width: var(--size-icon-sm); height: var(--size-icon-sm); flex: none; }
 
 .play, .playQuiet, .bigPlay, .slow, .mic, .quiet { transition: transform var(--motion-duration-press) var(--motion-easing-out), background-color var(--motion-duration-press) var(--motion-easing-out); }
-.play:active, .playQuiet:active, .bigPlay:active, .slow:active, .mic:not(:disabled):active { transform: scale(var(--motion-press-scale)); }
+.play:not(:disabled):active, .playQuiet:active, .bigPlay:active, .slow:not(:disabled):active, .mic:not(:disabled):active { transform: scale(var(--motion-press-scale)); }
 .mic:disabled:active { transform: none; }
 @media (prefers-reduced-motion: no-preference) {
   .switch, .switch::after { transition: background-color var(--motion-duration-press) var(--motion-easing-out), translate var(--motion-duration-press) var(--motion-easing-out); }

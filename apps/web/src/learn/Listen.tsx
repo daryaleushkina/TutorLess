@@ -40,20 +40,21 @@ export function useAutoplay(exam: Exam, audioKey: string | undefined, load: bool
 }
 
 /**
- * Кнопка «послушать» и, для слова, «0,5×». Звука нет (не озвучено) — кнопок нет. Не достать — строка рядом говорит
+ * Кнопка «послушать» и, для слова, «0,5×». disabled — пока идёт запись микрофона (W15): звук из динамика распознавание
+ * приняло бы за голос человека. Звука нет (не озвучено) — кнопок нет. Не достать — строка рядом говорит
  * почему (без сети или не загрузился), а новое нажатие пробует снова. Загрузка дольше мгновения видна на значке.
  * quiet — у определения и примера: тише, чтобы три одинаковые кнопки не спорили со словом. label — что звучит.
  */
-export function Listen({ exam, audioKey, label, slow = false, big = false, quiet = false }: { exam: Exam; audioKey?: string; label: string; slow?: boolean; big?: boolean; quiet?: boolean }) {
+export function Listen({ exam, audioKey, label, slow = false, big = false, quiet = false, disabled = false }: { exam: Exam; audioKey?: string; label: string; slow?: boolean; big?: boolean; quiet?: boolean; disabled?: boolean }) {
   const { t } = useI18n();
   const sound = useWordSound(exam, audioKey);
   const loading = useDelayed(sound.loading);
   if (!audioKey) return null;
   return <span className={big ? styles.bigAudio : styles.audio}>
     <button type="button" className={big ? styles.bigPlay : quiet ? styles.playQuiet : styles.play} aria-label={label}
-      aria-busy={sound.loading || undefined} data-loading={loading || undefined} data-playing={sound.playing || undefined}
+      aria-busy={sound.loading || undefined} data-loading={loading || undefined} data-playing={sound.playing || undefined} disabled={disabled}
       onClick={() => void sound.play()}><SpeakerIcon /></button>
-    {slow && <button type="button" className={styles.slow} aria-label={`${t.learn.slow} — ${t.learn.listenSlow}`} onClick={() => void sound.play(true)}>{t.learn.slow}</button>}
+    {slow && <button type="button" className={styles.slow} aria-label={`${t.learn.slow} — ${t.learn.listenSlow}`} disabled={disabled} onClick={() => void sound.play(true)}>{t.learn.slow}</button>}
     {sound.failure && <span role="status" className={styles.soundNote}>{sound.failure === 'offline' ? t.learn.soundOffline : t.learn.soundFailed}</span>}
   </span>;
 }

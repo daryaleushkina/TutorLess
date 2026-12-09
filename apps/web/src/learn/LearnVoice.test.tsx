@@ -55,7 +55,7 @@ async function openAt(session: WordSession, position: number, flags = { sound: t
 const right = (s: WordStep) => s.options ? s.options[s.answerIndex!]! : s.tileOrder ? s.tileOrder.map((i) => s.tiles![i]).join(' ') : s.accepted![0]!;
 
 /** Распознавание-подмена: каждый start отдаёт следующий заготовленный итог. */
-function stubRecognition(outcomes: ({ heard: string[] } | { error: string })[]) {
+function stubRecognition(outcomes: ({ heard: string[] } | { error: string } | { pending: true })[]) {
   const starts: unknown[] = [];
   class Recognition {
     lang = ''; interimResults = true; maxAlternatives = 1; continuous = true;
@@ -63,6 +63,8 @@ function stubRecognition(outcomes: ({ heard: string[] } | { error: string })[]) 
     start() {
       starts.push(this);
       const outcome = outcomes.shift() ?? { error: 'no-speech' };
+      // Запись идёт, пока тест её не остановит.
+      if ('pending' in outcome) { setTimeout(() => this.onstart?.(), 0); return; }
       setTimeout(() => {
         this.onstart?.();
         if ('heard' in outcome) this.onresult?.({ results: { length: 1, 0: Object.assign(outcome.heard.map((transcript) => ({ transcript })), { length: outcome.heard.length }) } });
@@ -267,6 +269,19 @@ describe('W15–W16 — сказать вслух', () => {
     server(session);
     const { screen } = await openAt(session, 0);
     await expect.element(screen.getByText('Напишите слово по-английски')).toBeVisible();
+  });
+  it('пока идёт запись, «послушать» выключено: звук из динамика микрофон принял бы за голос', async () => {
+    stubRecognition([{ pending: true }]);
+    const session = speakOnly();
+    server(session);
+    const { screen } = await openAt(session, 0);
+    await expect.element(screen.getByRole('button', { name: 'Послушать laconic' })).toBeEnabled();
+    await screen.getByRole('button', { name: 'Сказать слово' }).click();
+    await expect.element(screen.getByRole('button', { name: 'Остановить запись' })).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: 'Послушать laconic' })).toBeDisabled();
+    await expect.element(screen.getByRole('button', { name: '0,5× — послушать медленно' })).toBeDisabled();
+    await screen.getByRole('button', { name: 'Остановить запись' }).click();
+    await expect.element(screen.getByRole('button', { name: 'Послушать laconic' })).toBeEnabled();
   });
   it('«Не могу говорить сейчас» — все шаги «сказать» этого занятия пройдены', async () => {
     stubRecognition([]);
