@@ -98,7 +98,9 @@ func TestCheckRejectsMalformedSteps(t *testing.T) {
 	}{
 		"choice without key":     {Step{Kind: ChooseDefinition, Options: []string{"a", "b", "c", "d"}}, "a"},
 		"phrase key out of tile": {Step{Kind: AssemblePhrase, Tiles: []string{"a", "b"}, TileOrder: []int{0, 2}}, "a b"},
-		"unknown kind":           {Step{Kind: "dictation", Accepted: []string{"a"}}, "a"},
+		"unknown kind":           {Step{Kind: "hum", Accepted: []string{"a"}}, "a"},
+		"speak takes no answer":  {Step{Kind: Speak, Prompt: "a", Accepted: []string{"a"}}, "a"},
+		"intro takes no answer":  {Step{Kind: Intro}, ""},
 		"too long":               {Step{Kind: WriteMeaning, Accepted: []string{"a"}}, string(long)},
 		"invalid UTF-8":          {Step{Kind: WriteMeaning, Accepted: []string{"a"}}, "\xff"},
 	} {

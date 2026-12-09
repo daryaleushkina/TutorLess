@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// Kind — вид шага занятия (макеты W3–W6, W10–W12, W18–W20).
+// Kind — вид шага занятия (макеты W3–W6, W10–W12, W14–W16, W18–W20).
 type Kind string
 
 const (
@@ -22,9 +22,11 @@ const (
 	ChooseSynonym     Kind = "choose_synonym"
 	AssembleLetters   Kind = "assemble_letters"
 	WriteMeaning      Kind = "write_meaning"
+	Dictation         Kind = "dictation"
 	TranslateToRu     Kind = "translate_to_ru"
 	TranslateToEn     Kind = "translate_to_en"
 	AssemblePhrase    Kind = "assemble_phrase"
+	Speak             Kind = "speak"
 )
 
 // Слов в занятии: до пяти новых и до пяти знакомых (решение Даши 07.12.2026: лимита новых в день нет, сколько
@@ -56,6 +58,9 @@ type Sense struct {
 	Example            string `json:"example,omitempty"`
 	ExampleTranslation string `json:"exampleTranslation,omitempty"`
 	PartOfSpeech       string `json:"partOfSpeech,omitempty"`
+	// Ключи озвучки на момент старта: снимок занятия звучит так, как его начали, даже если звук потом переозвучат.
+	DefinitionAudioKey string `json:"definitionAudioKey,omitempty"`
+	ExampleAudioKey    string `json:"exampleAudioKey,omitempty"`
 }
 
 // Card — слово занятия: снимок карточки на момент старта, чтобы начатое занятие не менялось от правки словаря.
@@ -87,8 +92,9 @@ type Step struct {
 	TileOrder   []int     `json:"tileOrder,omitempty"`
 }
 
-// Graded — шаг, на который отвечают; знакомство только показывает карточку.
-func (s Step) Graded() bool { return s.Kind != Intro }
+// Graded — шаг, на который отвечают. Знакомство только показывает карточку; «сказать вслух» распознаёт
+// устройство, и неузнанное слово — не ошибка (макет W16), поэтому ни то ни другое не оценивается.
+func (s Step) Graded() bool { return s.Kind != Intro && s.Kind != Speak }
 
 // recognize — «узнать» по кругу; translate — «перевести» по кругу. Слово i начинает круг с i-го вида и берёт
 // первый, который позволяет его карточка: так виды в занятии чередуются.
@@ -105,24 +111,37 @@ type Random interface {
 	Perm(n int) []int
 }
 
+// Options — переключатели старта занятия (макет W9).
+type Options struct {
+	// Sound — звук включён: письменный шаг чередуется по словам — по значению или на слух (решение Даши 09.12.2026).
+	Sound bool
+	// Microphone — микрофон включён и устройство распознаёт речь: последний шаг каждого слова — сказать вслух.
+	Microphone bool
+}
+
 // Build собирает занятие: порядок слов (новое, знакомое, новое…) и шаги. Новое слово: знакомство → «узнать» →
-// собрать из букв → написать по значению → «перевести»; знакомое: «узнать» → написать → «перевести». Шаг,
-// невозможный по карточке, пропускается. pool — другие одобренные слова экзамена для лишних вариантов.
-func Build(news, familiar, pool []Card, rnd Random) ([]Card, []Step) {
+// собрать из букв → написать → «перевести» → сказать; знакомое: «узнать» → написать → «перевести» → сказать.
+// Шаг, невозможный по карточке, пропускается. pool — другие одобренные слова экзамена для лишних вариантов.
+func Build(news, familiar, pool []Card, rnd Random, opts Options) ([]Card, []Step) {
 	words := make([]Card, 0, len(news)+len(familiar))
+	byEar := make([]bool, 0, len(news)+len(familiar))
 	for i := range max(len(news), len(familiar)) {
 		if i < len(news) {
 			c := news[i]
 			c.New = true
 			words = append(words, c)
+			// На слух — каждое второе слово своей группы: новые начинают с письма по значению, знакомые — с диктанта,
+			// чтобы и в занятии из одного нового и одного знакомого был и тот и другой шаг.
+			byEar = append(byEar, i%2 == 1)
 		}
 		if i < len(familiar) {
 			c := familiar[i]
 			c.New = false
 			words = append(words, c)
+			byEar = append(byEar, i%2 == 0)
 		}
 	}
-	b := builder{words: words, rnd: rnd}
+	b := builder{words: words, rnd: rnd, opts: opts}
 	b.candidates = slices.Clone(words)
 	for _, c := range pool {
 		if !slices.ContainsFunc(b.candidates, func(w Card) bool { return w.ID == c.ID }) {
@@ -131,7 +150,7 @@ func Build(news, familiar, pool []Card, rnd Random) ([]Card, []Step) {
 	}
 	plans := make([][]Step, len(words))
 	for i, w := range words {
-		plans[i] = b.plan(i, w)
+		plans[i] = b.plan(i, w, byEar[i])
 	}
 	return words, interleave(plans)
 }
@@ -188,9 +207,10 @@ type builder struct {
 	words      []Card
 	candidates []Card
 	rnd        Random
+	opts       Options
 }
 
-func (b *builder) plan(i int, w Card) []Step {
+func (b *builder) plan(i int, w Card, byEar bool) []Step {
 	var steps []Step
 	if w.New {
 		steps = append(steps, Step{WordID: w.ID, Kind: Intro})
@@ -203,9 +223,18 @@ func (b *builder) plan(i int, w Card) []Step {
 			steps = append(steps, s)
 		}
 	}
-	steps = append(steps, Step{WordID: w.ID, Kind: WriteMeaning, Sense: new(0), Prompt: w.Senses[0].Translation, Accepted: []string{w.Lemma}})
+	// Диктант — только у озвученного слова: без звука слова писать на слух нечего.
+	if b.opts.Sound && byEar && w.AudioKey != "" {
+		steps = append(steps, Step{WordID: w.ID, Kind: Dictation, Sense: new(0), Accepted: []string{w.Lemma}})
+	} else {
+		steps = append(steps, Step{WordID: w.ID, Kind: WriteMeaning, Sense: new(0), Prompt: w.Senses[0].Translation, Accepted: []string{w.Lemma}})
+	}
 	if s, ok := b.firstOf(translate, i, w); ok {
 		steps = append(steps, s)
+	}
+	if b.opts.Microphone {
+		// accepted — что устройство должно услышать; шаг не оценивается, ключ нужен экрану W15–W16.
+		steps = append(steps, Step{WordID: w.ID, Kind: Speak, Prompt: w.Lemma, Accepted: []string{w.Lemma}})
 	}
 	return steps
 }
@@ -252,7 +281,7 @@ func (b *builder) step(kind Kind, w Card) (Step, bool) {
 		return Step{WordID: w.ID, Kind: kind, Sense: new(0), Prompt: w.Senses[0].Translation, Accepted: []string{w.Lemma}}, true
 	case AssemblePhrase:
 		return b.phrase(w)
-	case Intro, AssembleLetters, WriteMeaning:
+	case Intro, AssembleLetters, WriteMeaning, Dictation, Speak:
 	}
 	return Step{}, false
 }

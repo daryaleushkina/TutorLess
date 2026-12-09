@@ -3043,6 +3043,177 @@ func (s *Server) handleGetWordRequest(args [1]string, argsEscaped bool, w http.R
 	}
 }
 
+// handleGetWordAudioRequest handles getWordAudio operation.
+//
+// Ключ приходит в карточке (Word.audioKey, WordSense.definitionAudioKey и
+// exampleAudioKey) и в карточках занятия. Ключ — sha256 файла: один
+// ключ — всегда один и тот же файл, поэтому ответ
+// кэшируется бессрочно, но только в браузере человека
+// (private): звук — платное содержимое, его отдаёт сервер
+// вошедшему, доступ — права тренировок (решение Даши
+// 09.12.2026). Ключ не у одобренного слова этого экзамена или
+// неизвестный — 404.
+//
+// GET /api/words/audio/{audioKey}
+func (s *Server) handleGetWordAudioRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	statusWriter := &codeRecorder{ResponseWriter: w}
+	w = statusWriter
+	ctx := r.Context()
+
+	var (
+		err          error
+		opErrContext = ogenerrors.OperationContext{
+			Name: GetWordAudioOperation,
+			ID:   "getWordAudio",
+		}
+	)
+	{
+		type bitset = [1]uint8
+		var satisfied bitset
+		{
+			sctx, ok, err := s.securityBearerAuth(ctx, GetWordAudioOperation, r)
+			if err != nil {
+				err = &ogenerrors.SecurityError{
+					OperationContext: opErrContext,
+					Security:         "BearerAuth",
+					Err:              err,
+				}
+				if encodeErr := encodeErrorResponse(s.h.NewError(ctx, err), w); encodeErr != nil {
+					defer recordError("Security:BearerAuth", err)
+				}
+				return
+			}
+			if ok {
+				satisfied[0] |= 1 << 0
+				ctx = sctx
+			}
+		}
+		{
+			sctx, ok, err := s.securityCookieAuth(ctx, GetWordAudioOperation, r)
+			if err != nil {
+				err = &ogenerrors.SecurityError{
+					OperationContext: opErrContext,
+					Security:         "CookieAuth",
+					Err:              err,
+				}
+				if encodeErr := encodeErrorResponse(s.h.NewError(ctx, err), w); encodeErr != nil {
+					defer recordError("Security:CookieAuth", err)
+				}
+				return
+			}
+			if ok {
+				satisfied[0] |= 1 << 1
+				ctx = sctx
+			}
+		}
+
+		if ok := func() bool {
+		nextRequirement:
+			for _, requirement := range []bitset{
+				{0b00000001},
+				{0b00000010},
+			} {
+				for i, mask := range requirement {
+					if satisfied[i]&mask != mask {
+						continue nextRequirement
+					}
+				}
+				return true
+			}
+			return false
+		}(); !ok {
+			err = &ogenerrors.SecurityError{
+				OperationContext: opErrContext,
+				Err:              ogenerrors.ErrSecurityRequirementIsNotSatisfied,
+			}
+			if encodeErr := encodeErrorResponse(s.h.NewError(ctx, err), w); encodeErr != nil {
+				defer recordError("Security", err)
+			}
+			return
+		}
+	}
+	params, err := decodeGetWordAudioParams(args, argsEscaped, r)
+	if err != nil {
+		err = &ogenerrors.DecodeParamsError{
+			OperationContext: opErrContext,
+			Err:              err,
+		}
+		defer recordError("DecodeParams", err)
+		s.cfg.ErrorHandler(ctx, w, r, err)
+		return
+	}
+
+	var rawBody []byte
+
+	var response *GetWordAudioOKHeaders
+	if m := s.cfg.Middleware; m != nil {
+		mreq := middleware.Request{
+			Context:          ctx,
+			OperationName:    GetWordAudioOperation,
+			OperationSummary: "Озвучка текста карточки — слова, определения или примера (MP3)",
+			OperationID:      "getWordAudio",
+			Body:             nil,
+			RawBody:          rawBody,
+			Params: middleware.Parameters{
+				{
+					Name: "exam",
+					In:   "query",
+				}: params.Exam,
+				{
+					Name: "audioKey",
+					In:   "path",
+				}: params.AudioKey,
+			},
+			Raw: r,
+		}
+
+		type (
+			Request  = struct{}
+			Params   = GetWordAudioParams
+			Response = *GetWordAudioOKHeaders
+		)
+		response, err = middleware.HookMiddleware[
+			Request,
+			Params,
+			Response,
+		](
+			m,
+			mreq,
+			unpackGetWordAudioParams,
+			func(ctx context.Context, request Request, params Params) (response Response, err error) {
+				response, err = s.h.GetWordAudio(ctx, params)
+				return response, err
+			},
+		)
+	} else {
+		response, err = s.h.GetWordAudio(ctx, params)
+	}
+	if err != nil {
+		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+			if err := encodeErrorResponse(errRes, w); err != nil {
+				defer recordError("Internal", err)
+			}
+			return
+		}
+		if errors.Is(err, ht.ErrNotImplemented) {
+			s.cfg.ErrorHandler(ctx, w, r, err)
+			return
+		}
+		if err := encodeErrorResponse(s.h.NewError(ctx, err), w); err != nil {
+			defer recordError("Internal", err)
+		}
+		return
+	}
+
+	if err := encodeGetWordAudioResponse(response, w); err != nil {
+		defer recordError("EncodeResponse", err)
+		if !errors.Is(err, ht.ErrInternalServerErrorResponse) {
+			s.cfg.ErrorHandler(ctx, w, r, err)
+		}
+		return
+	}
+}
+
 // handleGetWordSessionRequest handles getWordSession operation.
 //
 // Для устройства, на котором занятия нет (второе
@@ -5808,9 +5979,13 @@ func (s *Server) handleStartTrainingRequest(args [0]string, argsEscaped bool, w 
 // «перевести». Шаг, невозможный по карточке (нет примера
 // со словом, синонимов, лишних вариантов), не выдаётся.
 // Нет ни одного слова — 409 no_words. Доступ — права
-// тренировок. Новые виды шагов (диктант, «сказать вслух»)
-// появятся только по явному флагу запроса:
-// установленные клиенты их не получат.
+// тренировок. Диктант и «сказать вслух» приходят только
+// по флагам запроса (переключатели «Без звука» и «Без
+// микрофона», макет W9), поэтому установленные клиенты их
+// не получат. sound — письменный шаг чередуется по словам:
+// write_meaning или dictation (решение Даши 09.12.2026), диктант — только
+// у слова с озвучкой (WordCard.audioKey). microphone — последним шагом
+// каждого слова speak.
 //
 // POST /api/words/sessions
 func (s *Server) handleStartWordSessionRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {

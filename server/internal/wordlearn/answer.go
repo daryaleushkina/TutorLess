@@ -94,8 +94,9 @@ func Check(s Step, value string) (Verdict, error) {
 		return "", ErrBadAnswer
 	}
 	switch s.Kind {
-	case Intro:
-		// Знакомство не проверяется: «выучено» — только по ответам на задания (PRODUCT.md, «Словарь»).
+	case Intro, Speak:
+		// Знакомство и «сказать вслух» не проверяются: «выучено» — только по ответам на задания (PRODUCT.md,
+		// «Словарь»), а речь распознаёт устройство, и неузнанное слово — не ошибка (макет W16).
 		return "", ErrBadAnswer
 	case ChooseTranslation, ChooseDefinition, FillSentence, ChooseSynonym:
 		return checkChoice(s, value)
@@ -103,7 +104,7 @@ func Check(s Step, value string) (Verdict, error) {
 		return checkLetters(s, value)
 	case AssemblePhrase:
 		return checkPhrase(s, value)
-	case WriteMeaning, TranslateToRu, TranslateToEn:
+	case WriteMeaning, Dictation, TranslateToRu, TranslateToEn:
 		return checkTyped(s.Accepted, value), nil
 	}
 	return "", ErrBadAnswer

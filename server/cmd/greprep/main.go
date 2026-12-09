@@ -5,6 +5,7 @@
 //	greprep migrate status    — какие миграции применены
 //	greprep import-words      — импорт приватного CSV словаря (--exam, --file, --limit, --status)
 //	greprep import-word-cards — карточки слов из приватного JSONL (--exam, --file); статус не меняется
+//	greprep import-word-audio — озвучка карточек: папка MP3 с manifest.jsonl (--exam, --dir); после карточек
 //	greprep import-recalls    — набор заданий экзамена со слов сдававших, внутренняя справка (--exam, --file)
 //	greprep import-questions  — импорт пакета заданий JSON из приватного репозитория контента (--file, --status, --confirm-reviewed)
 //	greprep import-mock-form  — импорт формы пробника: задания и раскладка секций (--file, --status, --confirm-reviewed)
@@ -63,7 +64,7 @@ func main() {
 
 func run(ctx context.Context, log *slog.Logger, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: greprep serve | migrate up | migrate status | seed-dev | retire-dev-seed | import-words --exam gre --file <csv> --limit 1000 [--status draft|approved] | import-word-cards --exam gre --file <jsonl> | import-recalls --exam gre --file <json> | import-questions --file <json|-> [--status draft|approved [--confirm-reviewed]] | import-mock-form --file <json|-> [--status draft|approved [--confirm-reviewed]] | import-theory --file <json|-> [--status draft|approved [--confirm-reviewed]] | retire-questions <uuid> [<uuid> ...]")
+		return errors.New("usage: greprep serve | migrate up | migrate status | seed-dev | retire-dev-seed | import-words --exam gre --file <csv> --limit 1000 [--status draft|approved] | import-word-cards --exam gre --file <jsonl> | import-word-audio --exam gre --dir <dir> | import-recalls --exam gre --file <json> | import-questions --file <json|-> [--status draft|approved [--confirm-reviewed]] | import-mock-form --file <json|-> [--status draft|approved [--confirm-reviewed]] | import-theory --file <json|-> [--status draft|approved [--confirm-reviewed]] | retire-questions <uuid> [<uuid> ...]")
 	}
 	cfg, err := config.Load()
 	if err != nil {
@@ -74,6 +75,8 @@ func run(ctx context.Context, log *slog.Logger, args []string) error {
 		return importWords(ctx, log, cfg, args[1:])
 	case args[0] == "import-word-cards":
 		return importWordCards(ctx, log, cfg, args[1:])
+	case args[0] == "import-word-audio":
+		return importWordAudio(ctx, log, cfg, args[1:])
 	case args[0] == "import-recalls":
 		return importRecalls(ctx, log, cfg, args[1:])
 	case args[0] == "import-questions":

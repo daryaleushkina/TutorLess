@@ -122,6 +122,26 @@ func (s *AnswerCounts) Validate() error {
 	return nil
 }
 
+func (s AudioKey) Validate() error {
+	alias := (string)(s)
+	if err := (validate.String{
+		MinLength:     0,
+		MinLengthSet:  false,
+		MaxLength:     0,
+		MaxLengthSet:  false,
+		Email:         false,
+		Hostname:      false,
+		Regex:         regexMap["^[0-9a-f]{64}$"],
+		MinNumeric:    0,
+		MinNumericSet: false,
+		MaxNumeric:    0,
+		MaxNumericSet: false,
+	}).Validate(string(alias)); err != nil {
+		return errors.Wrap(err, "string")
+	}
+	return nil
+}
+
 func (s *AuthorizationCodeSignIn) Validate() error {
 	if s == nil {
 		return validate.ErrNilPointer
@@ -7693,20 +7713,8 @@ func (s *Word) Validate() error {
 	if err := func() error {
 		if value, ok := s.AudioKey.Get(); ok {
 			if err := func() error {
-				if err := (validate.String{
-					MinLength:     1,
-					MinLengthSet:  true,
-					MaxLength:     512,
-					MaxLengthSet:  true,
-					Email:         false,
-					Hostname:      false,
-					Regex:         nil,
-					MinNumeric:    0,
-					MinNumericSet: false,
-					MaxNumeric:    0,
-					MaxNumericSet: false,
-				}).Validate(string(value)); err != nil {
-					return errors.Wrap(err, "string")
+				if err := value.Validate(); err != nil {
+					return err
 				}
 				return nil
 			}(); err != nil {
@@ -8182,20 +8190,8 @@ func (s *WordCard) Validate() error {
 	if err := func() error {
 		if value, ok := s.AudioKey.Get(); ok {
 			if err := func() error {
-				if err := (validate.String{
-					MinLength:     1,
-					MinLengthSet:  true,
-					MaxLength:     512,
-					MaxLengthSet:  true,
-					Email:         false,
-					Hostname:      false,
-					Regex:         nil,
-					MinNumeric:    0,
-					MinNumericSet: false,
-					MaxNumeric:    0,
-					MaxNumericSet: false,
-				}).Validate(string(value)); err != nil {
-					return errors.Wrap(err, "string")
+				if err := value.Validate(); err != nil {
+					return err
 				}
 				return nil
 			}(); err != nil {
@@ -8683,6 +8679,42 @@ func (s *WordSense) Validate() error {
 	}(); err != nil {
 		failures = append(failures, validate.FieldError{
 			Name:  "exampleTranslation",
+			Error: err,
+		})
+	}
+	if err := func() error {
+		if value, ok := s.DefinitionAudioKey.Get(); ok {
+			if err := func() error {
+				if err := value.Validate(); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		failures = append(failures, validate.FieldError{
+			Name:  "definitionAudioKey",
+			Error: err,
+		})
+	}
+	if err := func() error {
+		if value, ok := s.ExampleAudioKey.Get(); ok {
+			if err := func() error {
+				if err := value.Validate(); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		failures = append(failures, validate.FieldError{
+			Name:  "exampleAudioKey",
 			Error: err,
 		})
 	}
@@ -9420,11 +9452,15 @@ func (s WordStepKind) Validate() error {
 		return nil
 	case "write_meaning":
 		return nil
+	case "dictation":
+		return nil
 	case "translate_to_ru":
 		return nil
 	case "translate_to_en":
 		return nil
 	case "assemble_phrase":
+		return nil
+	case "speak":
 		return nil
 	default:
 		return errors.Errorf("invalid value: %v", s)

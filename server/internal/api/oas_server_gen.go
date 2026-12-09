@@ -181,6 +181,19 @@ type Handler interface {
 	//
 	// GET /api/words/{wordId}
 	GetWord(ctx context.Context, params GetWordParams) (*Word, error)
+	// GetWordAudio implements getWordAudio operation.
+	//
+	// Ключ приходит в карточке (Word.audioKey, WordSense.definitionAudioKey и
+	// exampleAudioKey) и в карточках занятия. Ключ — sha256 файла: один
+	// ключ — всегда один и тот же файл, поэтому ответ
+	// кэшируется бессрочно, но только в браузере человека
+	// (private): звук — платное содержимое, его отдаёт сервер
+	// вошедшему, доступ — права тренировок (решение Даши
+	// 09.12.2026). Ключ не у одобренного слова этого экзамена или
+	// неизвестный — 404.
+	//
+	// GET /api/words/audio/{audioKey}
+	GetWordAudio(ctx context.Context, params GetWordAudioParams) (*GetWordAudioOKHeaders, error)
 	// GetWordSession implements getWordSession operation.
 	//
 	// Для устройства, на котором занятия нет (второе
@@ -364,9 +377,13 @@ type Handler interface {
 	// «перевести». Шаг, невозможный по карточке (нет примера
 	// со словом, синонимов, лишних вариантов), не выдаётся.
 	// Нет ни одного слова — 409 no_words. Доступ — права
-	// тренировок. Новые виды шагов (диктант, «сказать вслух»)
-	// появятся только по явному флагу запроса:
-	// установленные клиенты их не получат.
+	// тренировок. Диктант и «сказать вслух» приходят только
+	// по флагам запроса (переключатели «Без звука» и «Без
+	// микрофона», макет W9), поэтому установленные клиенты их
+	// не получат. sound — письменный шаг чередуется по словам:
+	// write_meaning или dictation (решение Даши 09.12.2026), диктант — только
+	// у слова с озвучкой (WordCard.audioKey). microphone — последним шагом
+	// каждого слова speak.
 	//
 	// POST /api/words/sessions
 	StartWordSession(ctx context.Context, req *WordSessionRequest) (*WordSession, error)

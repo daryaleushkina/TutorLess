@@ -29,6 +29,11 @@ func ParseSenses(data []byte) ([]api.WordSense, error) {
 		if err := senses[i].Validate(); err != nil {
 			return nil, fmt.Errorf("word sense %d: %w", i+1, err)
 		}
+		// Ключи озвучки ставит сервер по таблице word_audio при ответе: в карточке (файле контента и базе) их нет,
+		// иначе исправленный текст остался бы со старым звуком.
+		if senses[i].DefinitionAudioKey.Set || senses[i].ExampleAudioKey.Set {
+			return nil, fmt.Errorf("word sense %d: audio keys are set by the server, not by the card", i+1)
+		}
 	}
 	return senses, nil
 }
