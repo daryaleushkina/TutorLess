@@ -41,6 +41,9 @@ export function DiagramViewer({ view, onClose }: { view: DiagramView; onClose: (
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
+    // Фокус — на схему, а не на «Закрыть»: клавиши масштаба работают сразу, диктор начинает с описания схемы, крестик —
+    // следующим по Tab, без рамки фокуса на нём при открытии мышью или пальцем.
+    stage.current!.focus({ preventScroll: true });
     // Статья под окном не листается: на телефоне прокрутка иначе уходит под dialog.
     const root = document.documentElement;
     const overflow = root.style.overflow;
@@ -126,7 +129,7 @@ export function DiagramViewer({ view, onClose }: { view: DiagramView; onClose: (
     <div className={styles.viewerBar}>
       <button type="button" className={training.iconButton} aria-label={text.diagramClose} onClick={onClose}><Cross /></button>
     </div>
-    <div ref={stage} className={styles.viewerStage} data-zoomed={zoom.scale > MIN_SCALE || undefined}
+    <div ref={stage} tabIndex={-1} className={styles.viewerStage} data-zoomed={zoom.scale > MIN_SCALE || undefined}
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
       <div className={styles.viewerArt} data-smooth={smooth || undefined}
         style={{ transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` }}>

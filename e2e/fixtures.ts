@@ -272,7 +272,8 @@ export async function checkScreen(page: Page, name: string, opts: { mask?: Locat
         }
       }
       if (scrollable) {
-        const last = [...main.querySelectorAll('*')].filter((el) => el.getBoundingClientRect().height > 0).at(-1);
+        // Открытый dialog — в верхнем слое поверх страницы, а не в её потоке, даже если лежит внутри main (окно схемы).
+        const last = [...main.querySelectorAll('*')].filter((el) => el.getBoundingClientRect().height > 0 && !el.closest('dialog[open]')).at(-1);
         if (last && last.getBoundingClientRect().bottom > f.top + 1) out.push('последнее содержимое прячется под панелью действий');
       }
     }
@@ -293,7 +294,7 @@ export async function checkScreen(page: Page, name: string, opts: { mask?: Locat
       if (over.size) out.push(`поверх капсулы вкладок: ${[...over].slice(0, 3).join(', ')}`);
       if (scrollable) {
         main.scrollTop = main.scrollHeight;
-        const last = [...main.querySelectorAll('*')].filter((c) => c.getBoundingClientRect().height > 0).at(-1);
+        const last = [...main.querySelectorAll('*')].filter((c) => c.getBoundingClientRect().height > 0 && !c.closest('dialog[open]')).at(-1);
         if (last && last.getBoundingClientRect().bottom > b.top + 2) out.push(`последнее (${label(last)}) прячется под капсулой`);
       }
     }
