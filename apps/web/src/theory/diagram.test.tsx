@@ -120,6 +120,14 @@ describe('схема на экране', () => {
     expect(texts[0]!.fill).not.toBe(texts[2]!.fill);
   });
 
+  test('muted без line — толщина 2, как у line; tspan с accent не обводится', async () => {
+    const screen = await render(<DiagramFigure svg={svg('<line x1="0" y1="0" x2="100" y2="0" class="dashed muted"/><text x="1" y="20" class="label">x<tspan class="accent">1</tspan></text>')}
+      alt="Толщины" caption={undefined} language="ru" />);
+    const image = screen.getByRole('img', { name: 'Толщины' }).element();
+    expect(getComputedStyle(image.querySelector('line')!).strokeWidth).toBe('2px');
+    expect(getComputedStyle(image.querySelector('tspan')!).stroke).toBe('none');
+  });
+
   test('схема шире колонки ужимается до неё без прокрутки, узкая — не больше 115 % задуманной', async () => {
     const screen = await render(<div style={{ width: '300px' }}><DiagramFigure svg={svg('<line x1="0" y1="0" x2="600" y2="100" class="line"/>', 'viewBox="0 0 600 120"')} alt="Длинная" caption={undefined} language="ru" /></div>);
     const figure = screen.getByRole('figure').element();

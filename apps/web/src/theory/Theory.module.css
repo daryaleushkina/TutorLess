@@ -83,11 +83,12 @@
   display: block; width: 100%; height: auto; margin-inline: auto; max-width: calc(var(--diagram-width) * var(--diagram-max-scale));
   fill: none; stroke: none; stroke-linecap: round; stroke-linejoin: round;
 }
+.diagramSvg tspan { stroke: none; }
 .diagramSvg text { fill: var(--color-text); stroke: none; font-family: var(--font-family-text); font-size: var(--diagram-label); font-weight: var(--font-weight-medium); }
 /* Порядок важен: сначала линия и её цвет, затем толщина и штрих — «accent thin» тоньше, чем просто «accent». */
 .dLine { stroke: var(--color-text-2); stroke-width: var(--diagram-stroke); }
 /* Вспомогательная линия — всё же графика со смыслом: text-3 держит 3 : 1 (WCAG 1.4.11), как muted у Android и Apple. */
-.dMuted { stroke: var(--color-text-3); }
+.dMuted { stroke: var(--color-text-3); stroke-width: var(--diagram-stroke); }
 .dAccent { stroke: var(--theory-color); stroke-width: var(--diagram-stroke-accent); }
 .dThin { stroke-width: var(--diagram-stroke-thin); }
 .dBold { stroke-width: var(--diagram-stroke-bold); }
