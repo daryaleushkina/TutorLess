@@ -35,13 +35,14 @@ export function TopicsScreen() {
   const [claim, setClaim] = useState('');
   const [instructions, setInstructions] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
+  // Отказ — у того места, откуда начинали: у своей темы внизу экрана его иначе не видно.
+  const [error, setError] = useState<{ text: string; own: boolean }>();
   // Родная кнопка Telegram ведёт к родителю маршрута, а не по истории: мини-апп открывают и глубокой ссылкой.
   useBackButton(shell === 'telegram' ? () => void navigate({ to: '/exam' }) : null);
   const topics = useQuery({ queryKey: [TOPICS_KEY, owner], queryFn: ({ signal }) => listEssayTopics({ signal }), staleTime: 0 });
   const offline = !online || topics.fetchStatus === 'paused' || networkFailure(topics.error ?? topics.failureReason);
   const data = topics.data;
-  const start = (request: Omit<EssayStart, 'timed'>) => {
+  const start = (request: Omit<EssayStart, 'timed'>, own = false) => {
     setBusy(true);
     setError(undefined);
     void startEssay({ ...request, timed }).then((essay) => {
@@ -51,13 +52,13 @@ export function TopicsScreen() {
       return navigate({ to: '/exam/essay/$essayId', params: { essayId: essay.id } }).then(() => setBusy(false));
     }, (failure: unknown) => {
       setBusy(false);
-      setError(describe(failure, { offline: t.essay.startOffline, other: t.essay.startFailed }));
+      setError({ text: describe(failure, { offline: t.essay.startOffline, other: t.essay.startFailed }), own });
     });
   };
   const own = (event: FormEvent) => {
     event.preventDefault();
     const text = instructions.trim();
-    start({ claim: claim.trim(), ...(text && { instructions: text }) });
+    start({ claim: claim.trim(), ...(text && { instructions: text }) }, true);
   };
   return <section className={`${screens.screen} ${styles.topics}`} aria-busy={busy || !data && !offline && !topics.isError}>
     {shell === 'site' && <Link to="/exam" className={screens.wordsBack}><BackIcon />{t.tabs.exam}</Link>}
@@ -71,7 +72,7 @@ export function TopicsScreen() {
         <span className={styles.switchText}><b>{t.essay.timer}</b><small id={timerHint}>{t.essay.timerHint}</small></span>
         <input type="checkbox" role="switch" checked={timed} aria-describedby={timerHint} onChange={(event) => setTimed(event.target.checked)} />
       </label>
-      {error && <p role="alert" className={home.notice}><AlertIcon />{error}</p>}
+      {error && !error.own && <p role="alert" className={home.notice}><AlertIcon />{error.text}</p>}
       {data.topics.length > 0 ? <>
         <ul className={styles.topicList}>{data.topics.map((topic) => <li key={topic.id}>
           <button type="button" className={styles.topic} disabled={busy} onClick={() => start({ topicId: topic.id })}>
@@ -89,6 +90,7 @@ export function TopicsScreen() {
             <button type="submit" className={styles.secondary} disabled={busy || !claim.trim()}>{t.essay.ownStart}</button>
             <a className={screens.quietLink} href={data.poolUrl} target="_blank" rel="noreferrer">{t.essay.pool}</a>
           </div>
+          {error?.own && <p role="alert" className={home.notice}><AlertIcon />{error.text}</p>}
         </form>}
       </div>
     </> : offline || topics.isError ? <div className={home.state} role="status">

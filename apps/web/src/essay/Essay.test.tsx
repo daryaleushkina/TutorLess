@@ -105,6 +105,14 @@ describe('X8 — выбор темы', () => {
     await expect.element(screen.getByRole('alert')).toHaveTextContent(text);
     await expect.element(screen.getByRole('button', { name: 'Случайная тема' })).toBeEnabled();
   });
+  test('своя тема не началась — отказ у формы', async () => {
+    const { screen } = await boot('/exam/essay', { 'POST /api/essays': () => apiError(500, 'internal') });
+    await screen.getByRole('button', { name: 'Вставить свою тему' }).click();
+    await screen.getByRole('textbox', { name: 'Утверждение' }).fill('Every student should work for a year.');
+    await screen.getByRole('button', { name: 'Писать на эту тему' }).click();
+    await expect.element(screen.getByRole('alert')).toHaveTextContent('Не получилось начать эссе. Попробуйте ещё раз.');
+    expect(screen.getByRole('alert').element().closest('form')).not.toBeNull();
+  });
   test('тем пока нет — строка вместо списка, своя тема доступна', async () => {
     const { screen } = await boot('/exam/essay', { 'GET /api/essays/topics': () => json({ ...TOPICS, topics: [] }) });
     await expect.element(screen.getByText('Темы скоро появятся')).toBeVisible();

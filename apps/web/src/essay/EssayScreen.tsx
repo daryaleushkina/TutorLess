@@ -13,7 +13,7 @@ import mock from '../mock/Mock.module.css';
 import { clock } from '../mock/rules';
 import { onUnauthorized, useAccount } from '../session/session';
 import { useShell } from '../shellContext';
-import { useBackButton } from '../telegram/hooks';
+import { useBackButton, useTrainingSwipes } from '../telegram/hooks';
 import { TrainingActions } from '../training/Action';
 import { Cross } from '../training/QuestionContent';
 import { SessionFooter } from '../training/SessionFooter';
@@ -115,6 +115,8 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
   const waiting = useRef<HTMLHeadingElement>(null);
   const now = useNow(essay.timed && !readOnly);
   useBackButton(shell === 'telegram' ? close : null);
+  // Как в части пробника: случайный свайп вниз у верха поля не сворачивает мини-апп посреди эссе.
+  useTrainingSwipes(shell === 'telegram' && !readOnly);
   /** Последний набор — на устройство; не записался (место, запрет данных сайта) — экран скажет. */
   const keep = () => {
     clearTimeout(localTimer.current);
