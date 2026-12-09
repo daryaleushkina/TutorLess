@@ -47,6 +47,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/auth/logout`.
     /// - Remark: Generated from `#/paths//api/auth/logout/post(signOut)`.
     func signOut(_ input: Operations.SignOut.Input) async throws -> Operations.SignOut.Output
+    /// Выйти на других устройствах — удаляются все сессии аккаунта, кроме этой
+    ///
+    /// - Remark: HTTP `POST /api/auth/logout-others`.
+    /// - Remark: Generated from `#/paths//api/auth/logout-others/post(signOutOtherSessions)`.
+    func signOutOtherSessions(_ input: Operations.SignOutOtherSessions.Input) async throws -> Operations.SignOutOtherSessions.Output
     /// Кто вошёл
     ///
     /// - Remark: HTTP `GET /api/me`.
@@ -364,6 +369,13 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//api/auth/logout/post(signOut)`.
     public func signOut(headers: Operations.SignOut.Input.Headers = .init()) async throws -> Operations.SignOut.Output {
         try await signOut(Operations.SignOut.Input(headers: headers))
+    }
+    /// Выйти на других устройствах — удаляются все сессии аккаунта, кроме этой
+    ///
+    /// - Remark: HTTP `POST /api/auth/logout-others`.
+    /// - Remark: Generated from `#/paths//api/auth/logout-others/post(signOutOtherSessions)`.
+    public func signOutOtherSessions(headers: Operations.SignOutOtherSessions.Input.Headers = .init()) async throws -> Operations.SignOutOtherSessions.Output {
+        try await signOutOtherSessions(Operations.SignOutOtherSessions.Input(headers: headers))
     }
     /// Кто вошёл
     ///

@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -178,7 +179,10 @@ func CrossOrigin(next http.Handler) http.Handler {
 }
 
 // Limiter — ограничение частоты по адресу клиента для дорогих и открытых путей (вход, ошибки клиентов).
-// Память ограничена: при переполнении таблица начинается заново — честнее, чем расти без конца.
+// Ключ — адрес IPv4 или сеть IPv6 /64: провайдер выдаёт клиенту целую /64, и по адресу /128 квоту обходили
+// бы сменой адреса. Память ограничена: при переполнении вытесняются клиенты с полной квотой (они ничем не
+// отличаются от новых), а если таких нет — случайная десятая часть. Обнулять всю таблицу нельзя: тогда
+// любой, кто наберёт много адресов, снимал бы ограничение со всех.
 type Limiter struct {
 	rate  rate.Limit
 	burst int
@@ -200,7 +204,7 @@ func (l *Limiter) allow(key string) bool {
 	lim, ok := l.clients[key]
 	if !ok {
 		if len(l.clients) >= maxLimiterClients {
-			l.clients = map[string]*rate.Limiter{}
+			l.evict()
 		}
 		lim = rate.NewLimiter(l.rate, l.burst)
 		l.clients[key] = lim
@@ -208,12 +212,27 @@ func (l *Limiter) allow(key string) bool {
 	return lim.Allow()
 }
 
+// evict — место под новых клиентов (под замком).
+func (l *Limiter) evict() {
+	for k, lim := range l.clients {
+		if lim.Tokens() >= float64(l.burst) {
+			delete(l.clients, k)
+		}
+	}
+	for k := range l.clients {
+		if len(l.clients) < maxLimiterClients*9/10 {
+			break
+		}
+		delete(l.clients, k) // порядок обхода map случаен
+	}
+}
+
 // Limit применяет ограничение к путям с данными префиксами.
 func (l *Limiter) Limit(prefixes []string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for _, p := range prefixes {
 			if strings.HasPrefix(r.URL.Path, p) {
-				if !l.allow(ClientIP(r)) {
+				if !l.allow(limitKey(ClientIP(r))) {
 					w.Header().Set("Retry-After", "60")
 					WriteError(w, r, http.StatusTooManyRequests, "too_many_requests", "rate limit")
 					return
@@ -223,6 +242,23 @@ func (l *Limiter) Limit(prefixes []string, next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// limitKey — адрес IPv4 как есть, IPv6 — его сеть /64.
+func limitKey(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	addr = addr.Unmap()
+	if addr.Is4() {
+		return addr.String()
+	}
+	prefix, err := addr.Prefix(64)
+	if err != nil {
+		return ip
+	}
+	return prefix.String()
 }
 
 // ClientIP — адрес клиента. Сервер слушает только 127.0.0.1 за Caddy, и Caddy (без trusted_proxies)

@@ -84,4 +84,17 @@ interface AuthApi {
     @POST("api/auth/logout")
     suspend fun signOut(): Response<Unit>
 
+    /**
+     * POST api/auth/logout-others
+     * Выйти на других устройствах — удаляются все сессии аккаунта, кроме этой
+     * 
+     * Responses:
+     *  - 204: Остальных сессий больше нет; эта жива
+     *  - 0: Любая ошибка — машинный код, текст для журнала, id запроса
+     *
+     * @return [Unit]
+     */
+    @POST("api/auth/logout-others")
+    suspend fun signOutOtherSessions(): Response<Unit>
+
 }

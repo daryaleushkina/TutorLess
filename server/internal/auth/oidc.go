@@ -42,7 +42,13 @@ const outboundTimeout = 10 * time.Second
 type OIDC struct {
 	client    *http.Client
 	providers map[string]*oidcProvider
+	// discoveryRetry — пауза после неудачной разведки провайдера: пока он лежит, входы сразу получают
+	// «недоступен», а не ждут каждый по outboundTimeout.
+	discoveryRetry time.Duration
 }
+
+// defaultDiscoveryRetry — пауза между попытками разведки недоступного провайдера.
+const defaultDiscoveryRetry = 10 * time.Second
 
 type oidcProvider struct {
 	name string
@@ -53,6 +59,11 @@ type oidcProvider struct {
 	// verifier создаётся один раз: у него общий кэш ключей. VerifierContext заводил бы новый кэш на
 	// каждый вход и каждый раз скачивал ключи заново.
 	verifier *oidc.IDTokenVerifier
+	// loading закрывается, когда идущая разведка закончилась; nil — разведка не идёт.
+	loading chan struct{}
+	// failed и failedAt — последняя неудача разведки (для паузы discoveryRetry).
+	failed   error
+	failedAt time.Time
 }
 
 // NewOIDC — проверка для настроенных провайдеров. Сеть при создании не трогается: адреса ключей
@@ -61,7 +72,7 @@ func NewOIDC(client *http.Client, telegram, apple, google config.Provider) *OIDC
 	if client == nil {
 		client = &http.Client{Timeout: outboundTimeout}
 	}
-	o := &OIDC{client: client, providers: map[string]*oidcProvider{}}
+	o := &OIDC{client: client, providers: map[string]*oidcProvider{}, discoveryRetry: defaultDiscoveryRetry}
 	for name, cfg := range map[string]config.Provider{"telegram": telegram, "apple": apple, "google": google} {
 		if cfg.Enabled() {
 			o.providers[name] = &oidcProvider{name: name, cfg: cfg}
@@ -70,31 +81,63 @@ func NewOIDC(client *http.Client, telegram, apple, google config.Provider) *OIDC
 	return o
 }
 
-// discover — описание провайдера (/.well-known/openid-configuration). Неудача не запоминается:
-// следующий вход попробует снова.
+// discover — описание провайдера (/.well-known/openid-configuration). Сетевой запрос идёт без замка: одновременные
+// входы ждут одну и ту же попытку (каждый — не дольше своего контекста), а после неудачи до конца паузы
+// discoveryRetry сразу получают «недоступен». Удача запоминается навсегда.
 func (o *OIDC) discover(ctx context.Context, name string) (*oidcProvider, *oidc.Provider, error) {
 	p, ok := o.providers[name]
 	if !ok {
 		return nil, nil, fmt.Errorf("%w: %s is not configured", ErrProviderUnavailable, name)
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.provider != nil {
-		return p, p.provider, nil
+	for {
+		p.mu.Lock()
+		switch {
+		case p.provider != nil:
+			prov := p.provider
+			p.mu.Unlock()
+			return p, prov, nil
+		case p.failed != nil && time.Since(p.failedAt) < o.discoveryRetry:
+			err := p.failed
+			p.mu.Unlock()
+			return nil, nil, err
+		case p.loading != nil:
+			loading := p.loading
+			p.mu.Unlock()
+			select {
+			case <-loading:
+				continue
+			case <-ctx.Done():
+				return nil, nil, fmt.Errorf("%w: discover %s: %w", ErrProviderUnavailable, name, ctx.Err())
+			}
+		}
+		loading := make(chan struct{})
+		p.loading = loading
+		p.mu.Unlock()
+
+		// Разведка общая для всех ждущих, поэтому отмена запроса, который её начал, её не обрывает; срок свой.
+		// Ключи go-oidc потом грузит со своим фоновым контекстом и тем же HTTP-клиентом (он берётся отсюда).
+		dctx, cancel := context.WithTimeout(oidc.ClientContext(context.WithoutCancel(ctx), o.client), outboundTimeout)
+		prov, err := oidc.NewProvider(dctx, p.cfg.Issuer)
+		cancel()
+
+		p.mu.Lock()
+		p.loading = nil
+		close(loading)
+		if err != nil {
+			p.failed = fmt.Errorf("%w: discover %s: %w", ErrProviderUnavailable, name, err)
+			p.failedAt = time.Now()
+			err := p.failed
+			p.mu.Unlock()
+			return nil, nil, err
+		}
+		// Получателей у провайдера несколько (у Apple — bundle ID приложения и Services ID сайта), поэтому
+		// встроенная проверка одного client ID выключена и делается в verify по списку.
+		p.provider = prov
+		p.verifier = prov.Verifier(&oidc.Config{SkipClientIDCheck: true})
+		p.failed = nil
+		p.mu.Unlock()
+		return p, prov, nil
 	}
-	// Загрузка описания — со сроком и отменой вместе с запросом. Ключи go-oidc потом грузит со своим
-	// фоновым контекстом и тем же HTTP-клиентом (он берётся из контекста здесь).
-	dctx, cancel := context.WithTimeout(oidc.ClientContext(ctx, o.client), outboundTimeout)
-	defer cancel()
-	prov, err := oidc.NewProvider(dctx, p.cfg.Issuer)
-	if err != nil {
-		return nil, nil, fmt.Errorf("%w: discover %s: %w", ErrProviderUnavailable, name, err)
-	}
-	// Получателей у провайдера несколько (у Apple — bundle ID приложения и Services ID сайта), поэтому
-	// встроенная проверка одного client ID выключена и делается в verify по списку.
-	p.provider = prov
-	p.verifier = prov.Verifier(&oidc.Config{SkipClientIDCheck: true})
-	return p, prov, nil
 }
 
 // VerifyIDToken проверяет id_token, полученный клиентом на устройстве (родная кнопка Apple,
@@ -127,7 +170,12 @@ func (o *OIDC) ExchangeCode(ctx context.Context, provider, code, codeVerifier, r
 	defer cancel()
 	tok, err := conf.Exchange(ectx, code, oauth2.VerifierOption(codeVerifier))
 	if err != nil {
-		return Identity{}, fmt.Errorf("%w: exchange code with %s: %w", ErrInvalidIDToken, provider, err)
+		// Провайдер отказал в коде (4xx: invalid_grant — протухший, чужой или уже обменянный код) — отказ входа.
+		// Сеть, срок и 5xx — провайдер недоступен: это не вина человека, и он может повторить вход.
+		if re, ok := errors.AsType[*oauth2.RetrieveError](err); ok && re.Response != nil && re.Response.StatusCode < http.StatusInternalServerError {
+			return Identity{}, fmt.Errorf("%w: exchange code with %s: %w", ErrInvalidIDToken, provider, err)
+		}
+		return Identity{}, fmt.Errorf("%w: exchange code with %s: %w", ErrProviderUnavailable, provider, err)
 	}
 	raw, ok := tok.Extra("id_token").(string)
 	if !ok || raw == "" {

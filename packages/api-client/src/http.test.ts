@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { ExamList } from './generated/model/index.zod';
-import { ApiError, configureHttp, http, isApiError, lastSeenRequestId } from './http';
+import { ApiError, configureHttp, http, isApiError, lastSeenRequestId, REQUEST_TIMEOUT_MS } from './http';
 
 const Thing = z.object({ id: z.string() });
 
@@ -32,6 +32,38 @@ describe('http', () => {
     expect(new Headers(init?.headers).get('Accept')).toBe('application/json');
     expect(new Headers(init?.headers).has('Authorization')).toBe(false);
     expect(init?.credentials).toBe('same-origin');
+  });
+
+  it('запрос с Bearer не несёт куку сайта: она не подменяет человека мини-аппа', async () => {
+    configureHttp({ getToken: () => 'tok' });
+    const fetch = respond(200, '{"id":"a"}');
+    vi.stubGlobal('fetch', fetch);
+    await http('/api/thing', { schema: Thing });
+    expect(fetch.mock.calls[0]?.[1]?.credentials).toBe('omit');
+  });
+
+  it('замершее соединение — «нет сети» по сроку, а не вечная загрузка', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+      })));
+      const pending = failure(http('/api/thing', { schema: Thing }));
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+      expect(await pending).toMatchObject({ kind: 'network' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('отмена запроса экраном — по-прежнему AbortError, а не «нет сети»', async () => {
+    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+    })));
+    const controller = new AbortController();
+    const pending = http('/api/thing', { schema: Thing, signal: controller.signal });
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
   });
 
   it('токен мини-аппа — в Authorization; свой заголовок не перебивается', async () => {

@@ -643,6 +643,80 @@ export const useSignOut = <TError = ErrorType<Error>,
       return useMutation(getSignOutMutationOptions(options), queryClient);
     }
 
+export const getSignOutOtherSessionsUrl = () => {
+
+
+
+
+  return `/api/auth/logout-others`
+}
+
+/**
+ * @summary Выйти на других устройствах — удаляются все сессии аккаунта, кроме этой
+ */
+export const signOutOtherSessions = async ( options?: Parameters<typeof http>[1]): Promise<void> => {
+
+  return http<void>(getSignOutOtherSessionsUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getSignOutOtherSessionsMutationKey = () => ['signOutOtherSessions'] as const;
+
+export const getSignOutOtherSessionsMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof signOutOtherSessions>>, TError,void, TContext>, request?: SecondParameter<typeof http>}
+): UseMutationOptions<Awaited<ReturnType<typeof signOutOtherSessions>>, TError,void, TContext> => {
+
+const mutationKey = getSignOutOtherSessionsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof signOutOtherSessions>>, void> = () => {
+
+
+          return  signOutOtherSessions(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SignOutOtherSessionsMutationResult = NonNullable<Awaited<ReturnType<typeof signOutOtherSessions>>>
+
+    export type SignOutOtherSessionsMutationError = ErrorType<Error>
+
+
+    /**
+ * @summary Выйти на других устройствах — удаляются все сессии аккаунта, кроме этой
+ */
+export const useSignOutOtherSessions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof signOutOtherSessions>>, TError,void, TContext>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof signOutOtherSessions>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getSignOutOtherSessionsMutationOptions(options), queryClient);
+    }
+
 export const getGetMeUrl = () => {
 
 

@@ -30,6 +30,11 @@ type Provider struct {
 	Signer jose.Signer
 	// broken — описание отдаёт 500 (провайдер недоступен).
 	Broken atomic.Bool
+	// Discoveries — сколько раз запросили описание; DiscoveryDelay — задержка ответа на него.
+	Discoveries    atomic.Int32
+	DiscoveryDelay atomic.Int64
+	// TokenBroken — обмен кода отдаёт 500 (сбой провайдера, а не отказ в коде).
+	TokenBroken atomic.Bool
 	// lastVerifier — code_verifier из последнего обмена кода (проверка PKCE).
 	LastVerifier atomic.Value
 	// codeToken — какой id_token отдать на обмен кода.
@@ -49,6 +54,8 @@ func New(t testing.TB) *Provider {
 	p := &Provider{key: key, Signer: signer}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
+		p.Discoveries.Add(1)
+		time.Sleep(time.Duration(p.DiscoveryDelay.Load())) // тестовый сервер: имитация медленного провайдера
 		if p.Broken.Load() {
 			http.Error(w, "down", http.StatusInternalServerError)
 			return
@@ -67,6 +74,10 @@ func New(t testing.TB) *Provider {
 	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseForm(); err != nil {
 			http.Error(w, "bad form", http.StatusBadRequest)
+			return
+		}
+		if p.TokenBroken.Load() {
+			http.Error(w, "down", http.StatusInternalServerError)
 			return
 		}
 		if r.PostForm.Get("code") != GoodCode {

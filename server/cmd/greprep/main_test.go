@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"strconv"
@@ -376,5 +378,47 @@ func TestImportMockFormRefusesTheDevForm(t *testing.T) {
 	err := importMockForm(context.Background(), slog.New(slog.DiscardHandler), cfg, []string{"--status", "approved", "--confirm-reviewed", "--file", "../../internal/devseed/mock-form.json"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "reuses dev seed ids") {
 		t.Fatalf("dev form import: %v", err)
+	}
+}
+
+// Выкладка (SIGTERM) не обрывает идущие запросы: они дорабатывают со своим контекстом, пока Shutdown ждёт.
+func TestShutdownLetsRequestsFinish(t *testing.T) {
+	t.Parallel()
+	started, release := make(chan struct{}), make(chan struct{})
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-release
+		if err := r.Context().Err(); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() { served <- serveUntilStopped(ctx, newHTTPServer("", h), ln) }()
+
+	status := make(chan int, 1)
+	go func() {
+		res, err := http.Get("http://" + ln.Addr().String())
+		if err != nil {
+			status <- 0
+			return
+		}
+		res.Body.Close()
+		status <- res.StatusCode
+	}()
+	<-started
+	stop() // сигнал остановки посреди запроса
+	close(release)
+	if got := <-status; got != http.StatusNoContent {
+		t.Fatalf("request during shutdown: status %d, want 204", got)
+	}
+	if err := <-served; err != nil {
+		t.Fatalf("serve: %v", err)
 	}
 }

@@ -48,6 +48,21 @@ func (q *Queries) DeleteExpiredSessions(ctx context.Context) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
+const deleteOtherSessions = `-- name: DeleteOtherSessions :exec
+DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2
+`
+
+type DeleteOtherSessionsParams struct {
+	UserID    uuid.UUID
+	TokenHash []byte
+}
+
+// «Выйти на других устройствах»: все сессии аккаунта, кроме текущей.
+func (q *Queries) DeleteOtherSessions(ctx context.Context, arg DeleteOtherSessionsParams) error {
+	_, err := q.db.Exec(ctx, deleteOtherSessions, arg.UserID, arg.TokenHash)
+	return err
+}
+
 const deleteSession = `-- name: DeleteSession :exec
 DELETE FROM sessions WHERE token_hash = $1
 `
@@ -58,7 +73,7 @@ func (q *Queries) DeleteSession(ctx context.Context, tokenHash []byte) error {
 }
 
 const getLiveSession = `-- name: GetLiveSession :one
-SELECT s.token_hash, s.last_seen_at, s.idle_expires_at, u.id, u.name, u.role, u.locale, u.created_at, u.active_exam
+SELECT s.token_hash, s.client_kind, s.last_seen_at, s.idle_expires_at, u.id, u.name, u.role, u.locale, u.created_at, u.active_exam
 FROM sessions s
 JOIN users u ON u.id = s.user_id
 WHERE s.token_hash = $1
@@ -68,6 +83,7 @@ WHERE s.token_hash = $1
 
 type GetLiveSessionRow struct {
 	TokenHash     []byte
+	ClientKind    string
 	LastSeenAt    time.Time
 	IdleExpiresAt time.Time
 	ID            uuid.UUID
@@ -84,6 +100,7 @@ func (q *Queries) GetLiveSession(ctx context.Context, tokenHash []byte) (GetLive
 	var i GetLiveSessionRow
 	err := row.Scan(
 		&i.TokenHash,
+		&i.ClientKind,
 		&i.LastSeenAt,
 		&i.IdleExpiresAt,
 		&i.ID,
@@ -96,20 +113,26 @@ func (q *Queries) GetLiveSession(ctx context.Context, tokenHash []byte) (GetLive
 	return i, err
 }
 
-const touchSession = `-- name: TouchSession :exec
+const touchSession = `-- name: TouchSession :execrows
 UPDATE sessions
 SET last_seen_at = now(),
     idle_expires_at = least($1::timestamptz, absolute_expires_at)
 WHERE token_hash = $2
+  AND last_seen_at < $3::timestamptz
 `
 
 type TouchSessionParams struct {
 	IdleExpiresAt time.Time
 	TokenHash     []byte
+	SeenBefore    time.Time
 }
 
-// Продление простоя — не дальше абсолютного срока.
-func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) error {
-	_, err := q.db.Exec(ctx, touchSession, arg.IdleExpiresAt, arg.TokenHash)
-	return err
+// Продление простоя — не дальше абсолютного срока. Параллельные запросы одной сессии видят старый last_seen_at
+// все разом; условие оставляет запись только первому.
+func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, touchSession, arg.IdleExpiresAt, arg.TokenHash, arg.SeenBefore)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

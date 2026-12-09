@@ -27,7 +27,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -153,7 +152,6 @@ func run(ctx context.Context, log *slog.Logger) error {
 	}
 	errc := make(chan error, len(servers))
 	for _, srv := range servers {
-		srv.BaseContext = func(net.Listener) context.Context { return ctx }
 		go func() { errc <- srv.ListenAndServe() }()
 	}
 	// Playwright ждёт ответа по адресу health — строка в журнал нужна человеку, который запустил стенд руками.

@@ -330,6 +330,13 @@ type Handler interface {
 	//
 	// POST /api/auth/logout
 	SignOut(ctx context.Context) (*SignOutNoContent, error)
+	// SignOutOtherSessions implements signOutOtherSessions operation.
+	//
+	// Выйти на других устройствах — удаляются все сессии
+	// аккаунта, кроме этой.
+	//
+	// POST /api/auth/logout-others
+	SignOutOtherSessions(ctx context.Context) error
 	// StartMockAttempt implements startMockAttempt operation.
 	//
 	// Незаконченная попытка человека с той же формой и

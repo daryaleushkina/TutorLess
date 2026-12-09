@@ -141,6 +141,16 @@ paths:
               schema: { type: string }
         default: { $ref: '#/components/responses/Error' }
 
+  /api/auth/logout-others:
+    post:
+      operationId: signOutOtherSessions
+      summary: Выйти на других устройствах — удаляются все сессии аккаунта, кроме этой
+      tags: [auth]
+      responses:
+        '204':
+          description: Остальных сессий больше нет; эта жива
+        default: { $ref: '#/components/responses/Error' }
+
   /api/me:
     get:
       operationId: getMe

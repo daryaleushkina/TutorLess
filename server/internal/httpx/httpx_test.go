@@ -3,12 +3,15 @@ package httpx
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"golang.org/x/time/rate"
 )
 
 func TestRecoverWritesContractError(t *testing.T) {
@@ -124,5 +127,40 @@ func TestFromContextOutsideRequest(t *testing.T) {
 	t.Parallel()
 	if FromContext(t.Context()) == nil {
 		t.Fatal("FromContext must not return nil")
+	}
+}
+
+func TestLimitKey(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		"203.0.113.7":          "203.0.113.7",
+		"::ffff:203.0.113.7":   "203.0.113.7",
+		"2001:db8:1:2::1":      "2001:db8:1:2::/64",
+		"2001:db8:1:2:ffff::9": "2001:db8:1:2::/64",
+		"2001:db8:1:3::1":      "2001:db8:1:3::/64",
+		"not-an-ip":            "not-an-ip",
+	}
+	for in, want := range cases {
+		if got := limitKey(in); got != want {
+			t.Errorf("limitKey(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Переполнение таблицы не снимает ограничение с тех, кто его исчерпал: вытесняются клиенты с полной квотой.
+func TestLimiterOverflowKeepsSpentQuota(t *testing.T) {
+	t.Parallel()
+	l := NewLimiter(1, 2)
+	l.allow("spender")
+	l.allow("spender")
+	for i := range maxLimiterClients {
+		l.clients[fmt.Sprint("idle-", i)] = rate.NewLimiter(l.rate, l.burst)
+	}
+	l.allow("newcomer")
+	if l.allow("spender") {
+		t.Fatal("overflow reset the quota of a client that had spent it")
+	}
+	if len(l.clients) > maxLimiterClients {
+		t.Fatalf("limiter keeps %d clients, want at most %d", len(l.clients), maxLimiterClients)
 	}
 }

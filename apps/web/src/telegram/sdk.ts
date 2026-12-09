@@ -34,7 +34,11 @@ function launchedByTelegram(): boolean {
   }
 }
 
-export async function startTelegram(): Promise<TelegramStart> {
+/**
+ * onInitData — сразу, как initData известна: вход по ней идёт параллельно с ответом клиента про размеры окна и
+ * полноэкранный режим (до 3 с у неотвечающего клиента), а не после.
+ */
+export async function startTelegram(onInitData?: (initDataRaw: string) => void): Promise<TelegramStart> {
   // Подмена окружения — в разработке и в сборке для e2e (VITE_TELEGRAM_MOCK=1), динамическим импортом: в боевую
   // сборку не попадает ни код, ни тема (условие вычисляется при сборке, ветка вырезается).
   if (import.meta.env.DEV || import.meta.env.VITE_TELEGRAM_MOCK === '1') {
@@ -55,6 +59,8 @@ export async function startTelegram(): Promise<TelegramStart> {
   themeParams.bindCssVars();
   miniApp.bindCssVars();
   initData.restore();
+  const earlyRaw = initData.raw();
+  if (earlyRaw) onInitData?.(earlyRaw);
   backButton.mount.ifAvailable();
   if (import.meta.env.DEV || import.meta.env.VITE_TELEGRAM_MOCK === '1') {
     const { restoreMockChrome } = await import('./mockEnv');

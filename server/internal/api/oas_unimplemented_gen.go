@@ -440,6 +440,16 @@ func (UnimplementedHandler) SignOut(ctx context.Context) (r *SignOutNoContent, _
 	return r, ht.ErrNotImplemented
 }
 
+// SignOutOtherSessions implements signOutOtherSessions operation.
+//
+// Выйти на других устройствах — удаляются все сессии
+// аккаунта, кроме этой.
+//
+// POST /api/auth/logout-others
+func (UnimplementedHandler) SignOutOtherSessions(ctx context.Context) error {
+	return ht.ErrNotImplemented
+}
+
 // StartMockAttempt implements startMockAttempt operation.
 //
 // Незаконченная попытка человека с той же формой и

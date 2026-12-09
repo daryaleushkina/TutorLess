@@ -515,6 +515,12 @@ func encodeSignOutResponse(response *SignOutNoContent, w http.ResponseWriter) er
 	return nil
 }
 
+func encodeSignOutOtherSessionsResponse(response *SignOutOtherSessionsNoContent, w http.ResponseWriter) error {
+	w.WriteHeader(204)
+
+	return nil
+}
+
 func encodeStartMockAttemptResponse(response *MockAttempt, w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(201)

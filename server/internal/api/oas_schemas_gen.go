@@ -6009,6 +6009,9 @@ func (s *SignOutNoContent) SetSetCookie(val OptString) {
 	s.SetCookie = val
 }
 
+// SignOutOtherSessionsNoContent is response for SignOutOtherSessions operation.
+type SignOutOtherSessionsNoContent struct{}
+
 // Ref: #/components/schemas/StepState
 type StepState string
 

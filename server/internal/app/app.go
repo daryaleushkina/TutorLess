@@ -36,11 +36,14 @@ func Handler(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.L
 	if err != nil {
 		return nil, fmt.Errorf("build api server: %w", err)
 	}
-	// Вход и ошибки клиентов открыты без входа — их ограничиваем по частоте с одного адреса.
-	limiter := httpx.NewLimiter(30, 10)
+	// Вход и ошибки клиентов открыты без входа — их ограничиваем по частоте с одного адреса. Квоты раздельные:
+	// падающий экран, который шлёт отчёты, не запирает вход себе и соседям по адресу (NAT оператора, Wi-Fi вуза).
+	signIn := httpx.NewLimiter(30, 10)
+	reports := httpx.NewLimiter(20, 20)
 	var h http.Handler = srv
 	h = httpx.CrossOrigin(h)
-	h = limiter.Limit([]string{"/api/auth/", "/api/client-errors"}, h)
+	h = signIn.Limit([]string{"/api/auth/"}, h)
+	h = reports.Limit([]string{"/api/client-errors"}, h)
 	h = httpx.MaxBody(maxBody, h)
 	h = httpx.SecureHeaders(h)
 	h = httpx.Recover(log, h)

@@ -57,6 +57,31 @@ interface HttpConfig {
 }
 
 const config: HttpConfig = { getToken: () => null, getAuthTag: () => 0, baseUrl: '' };
+
+/**
+ * Срок одного запроса вместе с телом ответа. На мобильной сети соединение часто не рвётся, а замирает (в том
+ * числе при блокировках): без срока экран висел бы в загрузке, а повтор «нет сети» не срабатывал бы.
+ */
+export const REQUEST_TIMEOUT_MS = 15_000;
+
+/**
+ * Сигнал запроса со сроком. Свой, а не AbortSignal.any и AbortSignal.timeout: первого нет в WebView iOS до 17.4.
+ * Срок обрывает запрос с TimeoutError, отмена экраном — с её собственной причиной (AbortError).
+ */
+function withDeadline(signal: AbortSignal | null | undefined): { signal: AbortSignal; done: () => void } {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new DOMException('request timed out', 'TimeoutError')), REQUEST_TIMEOUT_MS);
+  const forward = () => controller.abort(signal?.reason);
+  if (signal?.aborted) forward();
+  else signal?.addEventListener('abort', forward, { once: true });
+  return {
+    signal: controller.signal,
+    done: () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', forward);
+    },
+  };
+}
 let lastRequestId: string | undefined;
 
 export function configureHttp(next: Partial<HttpConfig>): void {
@@ -83,9 +108,28 @@ export async function http<T>(url: string, init: HttpInit = {}): Promise<T> {
   const authTag = config.getAuthTag();
   if (token && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`);
 
+  const deadline = withDeadline(request.signal);
+  try {
+    return await send<T>(url, request, headers, token, authTag, schema, deadline.signal);
+  } finally {
+    deadline.done();
+  }
+}
+
+async function send<T>(
+  url: string,
+  request: RequestInit,
+  headers: Headers,
+  token: string | null,
+  authTag: number,
+  schema: ResponseSchema | undefined,
+  signal: AbortSignal,
+): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(config.baseUrl + url, { ...request, headers, credentials: 'same-origin' });
+    // С Bearer (мини-апп) кука сайта не нужна и вредна: в общем хранилище WebView она может принадлежать
+    // другому аккаунту. Сайт ходит с кукой.
+    res = await fetch(config.baseUrl + url, { ...request, headers, signal, credentials: token ? 'omit' : 'same-origin' });
   } catch (cause) {
     // Отменённый запрос (ушли с экрана) — не «нет сети»: TanStack Query сам его проглотит.
     if (cause instanceof DOMException && cause.name === 'AbortError') throw cause;

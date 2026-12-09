@@ -513,14 +513,10 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{
-		Addr:              cfg.HTTPAddr,
-		Handler:           handler,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-		BaseContext:       func(_ net.Listener) context.Context { return ctx },
+	srv := newHTTPServer(cfg.HTTPAddr, handler)
+	ln, err := net.Listen("tcp", cfg.HTTPAddr)
+	if err != nil {
+		return fmt.Errorf("listen: %w", err)
 	}
 
 	cleanupDone := make(chan struct{})
@@ -529,25 +525,47 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 		cleanup(ctx, log, db.New(pool))
 	}()
 
-	errc := make(chan error, 1)
-	go func() {
-		log.Info("listening", slog.String("addr", cfg.HTTPAddr), slog.String("env", string(cfg.Env)), slog.String("version", cfg.Version))
-		errc <- srv.ListenAndServe()
-	}()
+	log.Info("listening", slog.String("addr", cfg.HTTPAddr), slog.String("env", string(cfg.Env)), slog.String("version", cfg.Version))
+	if err := serveUntilStopped(ctx, srv, ln); err != nil {
+		return err
+	}
+	<-cleanupDone
+	return nil
+}
 
+// shutdownTimeout — сколько идущие запросы дорабатывают после сигнала остановки.
+const shutdownTimeout = 20 * time.Second
+
+// newHTTPServer — сроки соединений за Caddy. IdleTimeout дольше keepalive Caddy (2 мин): иначе Go закрывал бы
+// соединение ровно тогда, когда Caddy берёт его под новый запрос, и POST получал бы 502.
+func newHTTPServer(addr string, h http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           h,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       5 * time.Minute,
+	}
+}
+
+// serveUntilStopped — до сигнала остановки, потом плавная остановка: новые соединения не принимаем, идущие запросы
+// дорабатывают. Caddy тем временем повторяет соединение (lb_try_duration), и выкладка видна людям как
+// короткая пауза, а не ошибка. Контекст запросов не связан с сигналом: иначе SIGTERM отменял бы их сразу,
+// и Shutdown ждал бы уже оборванные.
+func serveUntilStopped(ctx context.Context, srv *http.Server, ln net.Listener) error {
+	errc := make(chan error, 1)
+	go func() { errc <- srv.Serve(ln) }()
 	select {
 	case err := <-errc:
-		return fmt.Errorf("listen: %w", err)
+		return fmt.Errorf("serve: %w", err)
 	case <-ctx.Done():
 	}
-	// Плавная остановка: новые соединения не принимаем, текущие запросы дорабатывают. Caddy тем временем
-	// повторяет соединение (lb_try_duration), и выкладка видна людям как короткая пауза, а не ошибка.
-	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
 	if err := srv.Shutdown(sctx); err != nil {
 		return fmt.Errorf("shutdown: %w", err)
 	}
-	<-cleanupDone
 	return nil
 }
 

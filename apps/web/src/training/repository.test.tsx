@@ -296,6 +296,11 @@ test('401 сохраняет очередь; повторный вход тог�
   await m.repo.sync(); expect(m.api.answers).toHaveBeenCalledTimes(1); expect(await m.store.get(owner, t.session.id)).toMatchObject({ unsent: [0] });
   await m.repo.signedIn('a'); await m.repo.sync(); expect(await m.store.get(owner, t.session.id)).toMatchObject({ unsent: [] });
 });
+test('401, который сессия пропустила (поздний ответ старого входа), не оставляет очередь на паузе', async () => {
+  const m = make(); const { owner, t } = await seed(m); m.repo.setUnauthorizedHandler(() => false);
+  m.api.answers.mockRejectedValueOnce(fail(401)); await m.repo.sync();
+  await m.repo.sync(); expect(m.api.answers).toHaveBeenCalledTimes(2); expect(await m.store.get(owner, t.session.id)).toMatchObject({ unsent: [] });
+});
 test('после 401 вход другого человека удаляет очередь и сообщает потерянные ответы', async () => {
   const m = make(); await seed(m); m.api.answers.mockRejectedValueOnce(fail(401)); await m.repo.sync();
   await m.repo.signedIn('b'); await m.repo.sync(); expect(await m.repo.list()).toEqual([]); expect(m.api.answers).toHaveBeenCalledTimes(1);

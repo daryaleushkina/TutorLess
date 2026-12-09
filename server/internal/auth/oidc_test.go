@@ -3,6 +3,8 @@ package auth
 import (
 	"context"
 	"errors"
+	"runtime"
+	"sync"
 	"testing"
 	"time"
 
@@ -100,6 +102,7 @@ func TestDiscoveryFailureIsRetried(t *testing.T) {
 	t.Parallel()
 	p := oidctest.New(t)
 	o := NewOIDC(p.Srv.Client(), config.Provider{}, p.Config(), config.Provider{})
+	o.discoveryRetry = 0 // пауза после неудачи — в TestDiscoveryFailureIsShared
 	p.Broken.Store(true)
 	if _, err := o.VerifyIDToken(context.Background(), "apple", p.Token(t, "app.bundle", "s", nonce, nil), nonce); !errors.Is(err, ErrProviderUnavailable) {
 		t.Fatalf("err = %v, want ErrProviderUnavailable while provider is down", err)
@@ -145,5 +148,64 @@ func TestExchangeCode(t *testing.T) {
 	}
 	if _, err := o.ExchangeCode(ctx, "google", oidctest.GoodCode, verifier, "https://app.example/auth/callback", ""); !errors.Is(err, ErrProviderUnavailable) {
 		t.Fatalf("unconfigured: err = %v, want ErrProviderUnavailable", err)
+	}
+}
+
+// Провайдер лежит — входы не выстраиваются в очередь по 10 с каждый: одновременные ждут одну попытку, после
+// неудачи до конца паузы «недоступен» приходит сразу, а ждущий уходит по своему сроку.
+func TestDiscoveryFailureIsShared(t *testing.T) {
+	t.Parallel()
+	p := oidctest.New(t)
+	o := NewOIDC(p.Srv.Client(), config.Provider{}, p.Config(), config.Provider{})
+	p.Broken.Store(true)
+	p.DiscoveryDelay.Store(int64(200 * time.Millisecond))
+	ctx := context.Background()
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			if _, err := o.VerifyIDToken(ctx, "apple", "x.y.z", nonce); !errors.Is(err, ErrProviderUnavailable) {
+				t.Errorf("err = %v, want ErrProviderUnavailable", err)
+			}
+		})
+	}
+	wg.Wait()
+	if n := p.Discoveries.Load(); n != 1 {
+		t.Fatalf("discoveries = %d for 8 concurrent sign-ins, want 1", n)
+	}
+	if _, err := o.VerifyIDToken(ctx, "apple", "x.y.z", nonce); !errors.Is(err, ErrProviderUnavailable) || p.Discoveries.Load() != 1 {
+		t.Fatalf("right after a failure: err = %v, discoveries = %d; want ErrProviderUnavailable without a new request", err, p.Discoveries.Load())
+	}
+}
+
+func TestDiscoveryWaitHonoursContext(t *testing.T) {
+	t.Parallel()
+	p := oidctest.New(t)
+	o := NewOIDC(p.Srv.Client(), config.Provider{}, p.Config(), config.Provider{})
+	p.DiscoveryDelay.Store(int64(2 * time.Second))
+	go func() { _, _ = o.VerifyIDToken(context.Background(), "apple", "x.y.z", nonce) }() // разведка идёт
+	for p.Discoveries.Load() == 0 {
+		runtime.Gosched()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := o.VerifyIDToken(ctx, "apple", "x.y.z", nonce); !errors.Is(err, ErrProviderUnavailable) {
+		t.Fatalf("err = %v, want ErrProviderUnavailable", err)
+	}
+	if waited := time.Since(start); waited > time.Second {
+		t.Fatalf("waited %v for someone else's discovery, want about the request deadline", waited)
+	}
+}
+
+// Сбой провайдера при обмене кода (5xx) — «недоступен», а не «код отклонён».
+func TestExchangeCodeProviderDown(t *testing.T) {
+	t.Parallel()
+	p := oidctest.New(t)
+	o := NewOIDC(p.Srv.Client(), p.Config(), config.Provider{}, config.Provider{})
+	p.TokenBroken.Store(true)
+	_, err := o.ExchangeCode(context.Background(), "telegram", oidctest.GoodCode, "pkce-verifier-0123456789-0123456789-0123456789", "https://app.example/auth/callback", "")
+	if !errors.Is(err, ErrProviderUnavailable) {
+		t.Fatalf("err = %v, want ErrProviderUnavailable", err)
 	}
 }
