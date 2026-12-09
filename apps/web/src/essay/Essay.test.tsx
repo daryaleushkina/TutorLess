@@ -258,7 +258,7 @@ describe('X9 — письмо', () => {
     expect(server.sent.evaluations).toEqual([{}]);
   });
   test.each([
-    ['пометки об оценке', () => apiError(422, 'essay_meta_text'), 'Уберите из текста пометки об оценке — с ними эссе не оцениваем'],
+    ['пометки об оценке', () => apiError(422, 'essay_meta_text'), 'Уберите из текста пометки об оценке — при проверке их не учитываем'],
     ['коротко по мнению сервера', () => apiError(422, 'essay_too_short'), 'Для оценки нужно хотя бы 50 слов'],
     ['лимит', () => apiError(403, 'essay_limit_reached'), 'Оценки на этот месяц закончились — новые будут 14 января'],
     ['оценка выключена', () => apiError(503, 'essay_scoring_unavailable'), 'Оценка сейчас недоступна — текст сохранён, попробуйте позже'],
@@ -272,6 +272,30 @@ describe('X9 — письмо', () => {
     await screen.getByRole('button', { name: 'Отправить на оценку' }).click();
     await expect.element(screen.getByRole('alert')).toHaveTextContent(text);
     await expect.element(screen.getByRole('textbox', { name: 'Текст эссе' })).toHaveValue(LONG);
+  });
+  test('ответ оценки потерялся в сети — повтор показывает уже поставленную оценку, вторую не запрашивает', async () => {
+    const server = essayServer(essay({ body: LONG }));
+    const evaluate = server.handlers[`POST /api/essays/${ESSAY_ID}/evaluate`]!;
+    let calls = 0;
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, { ...server.handlers,
+      [`POST /api/essays/${ESSAY_ID}/evaluate`]: async (req) => { calls++; await evaluate(req); throw new TypeError('connection reset'); } });
+    await screen.getByRole('button', { name: 'Отправить на оценку' }).click();
+    await expect.element(screen.getByRole('alert')).toHaveTextContent('Нет сети — текст сохранён, отправьте его, когда сеть вернётся');
+    await screen.getByRole('button', { name: 'Отправить на оценку' }).click();
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'Три совета' })).toBeVisible();
+    expect(calls).toBe(1);
+  });
+  test('ответ потерялся, а оценки на сервере нет — повтор оценивает', async () => {
+    const server = essayServer(essay({ body: LONG }));
+    const evaluate = server.handlers[`POST /api/essays/${ESSAY_ID}/evaluate`]!;
+    let calls = 0;
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, { ...server.handlers,
+      [`POST /api/essays/${ESSAY_ID}/evaluate`]: (req) => ++calls === 1 ? Promise.reject(new TypeError('offline')) : evaluate(req) });
+    await screen.getByRole('button', { name: 'Отправить на оценку' }).click();
+    await expect.element(screen.getByRole('alert')).toBeVisible();
+    await screen.getByRole('button', { name: 'Отправить на оценку' }).click();
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'Три совета' })).toBeVisible();
+    expect(calls).toBe(2);
   });
   test('сохранение перед оценкой не дошло — оценка не запрашивается', async () => {
     const server = essayServer();
@@ -397,7 +421,7 @@ describe('X10 — оценка', () => {
   });
   test.each([
     ['лимит', () => apiError(403, 'essay_limit_reached'), 'Оценки на этот месяц закончились — новые будут 14 января'],
-    ['пометки', () => apiError(422, 'essay_meta_text'), 'Уберите из текста пометки об оценке — с ними эссе не оцениваем'],
+    ['пометки', () => apiError(422, 'essay_meta_text'), 'Уберите из текста пометки об оценке — при проверке их не учитываем'],
   ] as const)('проверка не удалась (%s) — правка на месте, текст по коду', async (_name, reply, text) => {
     const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, { ...essayServer(scored()).handlers, [`POST /api/essays/${ESSAY_ID}/rewrites`]: reply });
     await screen.getByRole('button', { name: 'Переписать абзац' }).click();

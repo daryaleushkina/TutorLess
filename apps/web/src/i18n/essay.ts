@@ -58,7 +58,7 @@ export const essayRu: EssayDict = {
   missing: 'Эссе не найдено',
   errors: {
     tooShort: `Для оценки нужно хотя бы 50${nb}слов`,
-    metaText: 'Уберите из текста пометки об оценке\u00a0— с ними эссе не оцениваем',
+    metaText: 'Уберите из текста пометки об оценке\u00a0— при проверке их не учитываем',
     limit: (date) => date === undefined ? 'Оценки на этот месяц закончились' : `Оценки на этот месяц закончились\u00a0— новые будут ${date}`,
     unavailable: 'Оценка сейчас недоступна\u00a0— текст сохранён, попробуйте позже',
     failed: 'Не удалось оценить\u00a0— оценка не потрачена, попробуйте ещё раз',
@@ -118,7 +118,7 @@ export const essayEn: EssayDict = {
   missing: 'Essay not found',
   errors: {
     tooShort: `A score needs at least 50${nb}words`,
-    metaText: 'Remove the scoring notes from your text\u00a0— we don’t score essays with them',
+    metaText: 'Remove the scoring notes from the text\u00a0— they are not taken into account',
     limit: (date) => date === undefined ? 'You’ve used this month’s scores' : `You’ve used this month’s scores\u00a0— new ones arrive on ${date}`,
     unavailable: 'Scoring isn’t available right now\u00a0— your text is saved, try again later',
     failed: 'Couldn’t score it\u00a0— no score was used, please try again',

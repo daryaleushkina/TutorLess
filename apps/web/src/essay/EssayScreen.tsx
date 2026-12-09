@@ -1,7 +1,7 @@
 // Одно эссе: письмо (X9), ожидание «Читаем эссе…» и оценка (X10, вариант Б «Пометки на тексте» — выбор Даши
 // 10.12.2026, design/night-studio/essay-x10/b.html): советы с номерами, полоса, текст с теми же номерами; правка абзаца
 // прямо в тексте и «было — стало». Неоценённое эссе — письмо; эссе пробника — только чтение.
-import { evaluateEssay, isApiError, rewriteEssayParagraph, saveEssay, type Essay, type EssayBand, type EssayEvaluation, type EssayQuota, type EssayRewrite, type EssayTip } from '@greprep/api-client';
+import { evaluateEssay, getEssay, isApiError, rewriteEssayParagraph, saveEssay, type Essay, type EssayBand, type EssayEvaluation, type EssayQuota, type EssayRewrite, type EssayTip } from '@greprep/api-client';
 import { useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
@@ -20,7 +20,7 @@ import { SessionFooter } from '../training/SessionFooter';
 import training from '../training/Training.module.css';
 import { useOnline } from '../useOnline';
 import { essayDrafts } from './drafts';
-import { applyEssay, day, networkFailure, useEssay, useEssayError, useEssays } from './hooks';
+import { applyEssay, day, ESSAY_KEY, ESSAYS_KEY, networkFailure, useEssay, useEssayError, useEssays } from './hooks';
 import { bandText, countWords, marks, MAX_BODY, MIN_WORDS, minutesSince, oneParagraph, paragraphs, secondsLeft, wordDiff, type Mark } from './rules';
 import styles from './Essay.module.css';
 
@@ -113,6 +113,8 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
   const localTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const sendTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const waiting = useRef<HTMLHeadingElement>(null);
+  // Ответ оценки потерялся в сети: сервер мог её поставить и списать оценку — повтор сначала спрашивает эссе.
+  const lost = useRef(false);
   const now = useNow(essay.timed && !readOnly);
   useBackButton(shell === 'telegram' ? close : null);
   // Как в части пробника: случайный свайп вниз у верха поля не сворачивает мини-апп посреди эссе.
@@ -175,9 +177,20 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
     try {
       // Оценивается текст сервера — сначала он должен получить последний набор.
       if (unsaved !== undefined) throw unsaved;
+      // Повторная отправка после потерянного ответа потратила бы вторую оценку: сначала — есть ли уже оценка.
+      const done = lost.current ? await getEssay(essay.id) : undefined;
+      if (done?.evaluation) {
+        essayDrafts.remove(owner, essay.id);
+        client.setQueryData([ESSAY_KEY, owner, essay.id], done);
+        void client.invalidateQueries({ queryKey: [ESSAYS_KEY, owner] });
+        return;
+      }
       // Минуты — только с таймером: без него «дольше 30» человеку ни о чём не говорит.
       const minutes = essay.timed ? minutesSince(essay.startedAt, Date.now()) : undefined;
-      const result = await evaluateEssay(essay.id, minutes === undefined ? {} : { minutes });
+      const result = await evaluateEssay(essay.id, minutes === undefined ? {} : { minutes }).catch((failure: unknown) => {
+        lost.current = networkFailure(failure);
+        throw failure;
+      });
       essayDrafts.remove(owner, essay.id);
       applyEssay(client, owner, { ...essay, body, evaluation: result.evaluation, rewrites: [] }, result.quota);
     } catch (failure) {
