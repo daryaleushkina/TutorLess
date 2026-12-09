@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>X10 · вариант Б — пометки на тексте</title>
+<!-- Вариант Б «Пометки на тексте»: советы привязаны к самому эссе. Сверху — три коротких пункта с номерами,
+     ниже — полоса, ещё ниже — текст ученика с теми же номерами на полях. На компьютере — рукопись с полями:
+     слева советы и полоса, справа текст. Переписывают прямо в тексте: выбранный абзац раскрывается в поле,
+     остальные свёрнуты; «было — стало» — правкой внутри абзаца. Источники — research/notes.md. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geologica:wght@200;300;400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=Onest:wght@400;500;600&amp;family=Source+Serif+4:ital,opsz,wght@1,8..60,400;1,8..60,500&amp;display=swap">
+<link rel="stylesheet" href="../catalog.css">
+<link rel="stylesheet" href="../core.css">
+<link rel="stylesheet" href="../screens/x.css">
+<link rel="stylesheet" href="common.css">
+<style>
+/* ---------- Б · общее ---------- */
+.vb-layout { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 22px; padding-bottom: 20px; }
+.vb-side { display: flex; flex-direction: column; gap: 18px; }
+.vb-h { padding-top: 4px; }
+.vb-label { font-size: 13px; font-weight: 500; color: var(--text-3); }
+
+/* Пункты-советы: строки с разделителями, номер — тот же, что на полях текста. */
+.vb-list { display: flex; flex-direction: column; margin-top: -6px; }
+.vb-item + .vb-item { border-top: 1px solid var(--line); }
+.vb-item-link { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 0 12px; padding: 14px 0; }
+.vb-marker { display: grid; place-items: center; width: 26px; height: 26px; margin-top: 1px; border-radius: 50%; background: var(--c-essay); color: var(--bg); font: 600 14px/1 var(--font-body); }
+.vb-item-body { display: flex; flex-direction: column; gap: 4px; }
+.vb-kind { font-size: 12.5px; font-weight: 500; color: var(--text-3); }
+.vb-title { font-weight: 600; font-size: 16px; line-height: 1.3; }
+.vb-quote { font-size: 14.5px; line-height: 1.45; color: var(--c-essay); }
+.vb-why { font-size: 14px; line-height: 1.5; color: var(--text-2); }
+.vb-item .e-find { margin-top: 2px; font-size: 13.5px; }
+
+.vb-score { display: flex; flex-direction: column; gap: 10px; padding: 16px 16px 14px; border-radius: var(--r-l); background: var(--surface); }
+.frame:not([data-theme="dark"]) .vb-score { box-shadow: inset 0 0 0 1px var(--line); }
+.vb-score .e-score-range { font-size: 30px; }
+.vb-meta { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-3); padding-inline: 2px; }
+
+/* Текст ученика — «лист»: номера абзацев на полях, пометки — подсветка и кружок с номером совета. */
+.vb-paper { display: flex; flex-direction: column; gap: 12px; padding: 18px 18px 20px; border-radius: var(--r-l); background: var(--surface); }
+.frame:not([data-theme="dark"]) .vb-paper { box-shadow: inset 0 0 0 1px var(--line); }
+.vb-paper-h { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.vb-legend { font-size: 12px; color: var(--text-3); }
+.vb-text { display: flex; flex-direction: column; gap: 12px; font-size: 15px; line-height: 1.65; }
+.vb-text p { position: relative; padding-left: 22px; }
+.vb-pn { position: absolute; left: 0; top: 0.15em; font-size: 12px; line-height: 1.6; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.vb-mark {
+  color: inherit; background: var(--c-essay-soft); border-radius: 3px 3px 0 0;
+  box-shadow: inset 0 -2px 0 var(--c-essay); -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+.vb-sup { display: inline-grid; place-items: center; width: 17px; height: 17px; margin: 0 1px 0 4px; border-radius: 50%; background: var(--c-essay); color: var(--bg); font: 600 11px/1 var(--font-body); vertical-align: 0.3em; }
+
+/* ---------- Б · переписать ---------- */
+.vb-note { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 2px 12px; }
+.vb-note .vb-marker { grid-row: span 3; }
+.vb-howto { font-size: 14px; color: var(--text-2); }
+/* Невыбранные абзацы свёрнуты в строку: нажатие раскрывает абзац в поле. */
+.vb-text .vb-dim { color: var(--text-3); }
+.vb-row { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; }
+.vb-text:has(.vb-dim) { gap: 10px; }
+/* На телефоне вердикт сверху, абзац сразу под ним, служебные строки — в конце. */
+[data-screen="vb-result"] .vb-side { display: contents; }
+[data-screen="vb-result"] .vb-meta { order: 3; }
+.vb-editing {
+  padding: 12px 14px 14px 36px !important; margin-inline: -8px; border-radius: var(--r-m);
+  background: var(--quote-bg); box-shadow: inset 0 0 0 2px var(--accent); color: var(--text);
+}
+.vb-editing .vb-pn { left: 14px; top: 12px; color: var(--accent); font-weight: 600; }
+.vb-editing-tag { display: block; margin-bottom: 6px; font: 500 12px/1.3 var(--font-body); color: var(--accent); }
+.vb-count { align-self: flex-end; font-size: 12px; color: var(--text-3); }
+
+/* Было — стало внутри абзаца: неизменённое тише, новое — в полный цвет (как «авторство» в iA Writer). */
+.vb-diffp { color: var(--text-2); }
+.vb-verdict { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 16px; border-radius: var(--r-l); background: var(--right-soft); }
+.vb-verdict-text { font-size: 15px; line-height: 1.5; color: var(--text); }
+.vb-key { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text-3); }
+.vb-key span { display: inline-flex; align-items: center; gap: 6px; }
+
+@container (min-width: 900px) {
+  [data-screen="vb-result"] .vb-side { display: flex; }
+  .vb-row { font-size: 16px; }
+  .vb-layout { display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: 40px; overflow: hidden; padding: 8px 0 0; }
+  .vb-side, .vb-paper { overflow-y: auto; scrollbar-width: none; min-height: 0; padding-bottom: 24px; }
+  .vb-side::-webkit-scrollbar, .vb-paper::-webkit-scrollbar { display: none; }
+  .vb-h { font-size: 26px; }
+  .vb-paper { padding: 32px 52px 36px 64px; border-radius: var(--r-l) var(--r-l) 0 0; }
+  .vb-text { font-size: 17px; line-height: 1.75; gap: 16px; max-width: 66ch; }
+  .vb-text p { padding-left: 0; }
+  .vb-pn { left: -34px; top: 0.25em; font-size: 13px; }
+  .vb-sup { width: 19px; height: 19px; font-size: 12px; }
+  .vb-text .vb-dim { color: color-mix(in srgb, var(--text-3) 75%, var(--surface)); }
+  .vb-editing { padding: 16px 20px 18px 20px !important; margin-inline: -20px; }
+  .vb-editing .vb-pn { left: -14px; top: 16px; }
+}
+</style>
+<script src="common.js"></script>
+<script src="../icons.js"></script>
+</head>
+<body>
+<header class="cat-head v-head">
+  <nav class="v-nav" aria-label="Варианты"><a href="index.html">Все варианты</a><a href="a.html">А · Карточки</a><a href="b.html" aria-current="page">Б · Пометки на тексте</a><a href="c.html">В · Разбор по одному</a></nav>
+  <div class="cat-title">
+    <h1>X10 · вариант Б — «Пометки на тексте»</h1>
+    <p>Советы привязаны к самому эссе. На телефоне сверху три коротких пункта с номерами и обрывком цитаты, под ними полоса, ещё ниже — текст ученика с теми же номерами в подсвеченных местах. На компьютере — рукопись с полями: слева советы и полоса, справа текст. Переписывают прямо в тексте: выбранный абзац раскрывается в поле, остальные свёрнуты в строку; «было — стало» — правкой внутри абзаца.</p>
+  </div>
+  <p class="v-src">Откуда: подсветка в тексте и сводка сбоку — <a href="https://hemingwayapp.com/">Hemingway Editor</a>; совет, привязанный к месту в документе, и «проверь мою правку» — <a href="https://www.khanmigo.ai/writingcoach">Khan Academy Writing Coach</a>; документ и панель предсказанной оценки рядом — <a href="https://www.grammarly.com/ai-agents/ai-grader">Grammarly AI Grader</a>; новое — в полный цвет, прежнее тише — Authorship в <a href="https://ia.net/writer">iA Writer</a>; подсказка-вопрос вместо готового исправления — <a href="https://writeandimprove.com/free">Write &amp; Improve</a>. Подробно — research/notes.md.</p>
+</header>
+<main id="states" class="v-board"></main>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="sprite"></defs></svg>
+<script>
+const head = (back, title) => `
+    <header class="x-head">
+      <button type="button" class="icon-btn" aria-label="${back ? 'Назад к советам' : 'Закрыть'}"><svg class="ic"><use href="#i-${back ? 'back' : 'close'}"/></svg></button>
+      <span class="x-head-title">${title}</span>
+    </header>`;
+const sup = (n) => `<span class="vb-sup" aria-label="совет ${n}">${n}</span>`;
+const marked = (i) => E.para(i, (n, t) => `<mark class="vb-mark">${t}</mark>${sup(n)}`);
+const pn = (i) => `<span class="vb-pn" aria-hidden="true">${i + 1}</span>`;
+
+const item = (t) => `
+  <li class="vb-item">
+    <a href="#" class="vb-item-link">
+      <span class="vb-marker" aria-hidden="true">${t.n}</span>
+      <span class="vb-item-body">
+        <span class="vb-kind">${t.kind} · абзац&nbsp;${t.para}</span>
+        <b class="vb-title"><span class="sr-only">Совет ${t.n}. </span>${t.title}</b>
+        <span class="vb-quote" lang="en">${t.short}</span>
+        <span class="vb-why">${t.why}</span>
+        ${t.find ? `<span class="e-find"><svg class="ic-sm" aria-hidden="true"><use href="#i-search"/></svg>${t.find}</span>` : ''}
+      </span>
+    </a>
+  </li>`;
+
+const score = `
+<div class="app no-nav vb" data-screen="vb-score">
+  <div class="main">
+    ${head(false, E.txt.words)}
+    <div class="vb-layout scroll" data-scroller>
+      <div class="vb-side" data-scroller>
+        <h1 class="h2 vb-h">Три совета</h1>
+        <ol class="vb-list" role="list">${E.tips.map(item).join('')}</ol>
+        <section class="vb-score" aria-label="Оценка">
+          <h2 class="vb-label">Оценка</h2>
+          <p class="e-score"><span>примерно</span><span class="e-score-range">3,5–4,5</span><span class="e-score-near">ближе к&nbsp;<b>4</b></span></p>
+          ${E.bandBar()}
+          <p class="e-score-note">${E.txt.practice}</p>
+        </section>
+        <div class="vb-meta">
+          <p class="e-time"><svg class="ic-sm" aria-hidden="true"><use href="#i-x-clock"/></svg>${E.txt.time}</p>
+          <p>${E.txt.left}</p>
+        </div>
+      </div>
+      <section class="vb-paper" data-scroller aria-label="Текст эссе с пометками">
+        <div class="vb-paper-h"><h2 class="vb-label">Ваш текст</h2><span class="vb-legend">номер в&nbsp;кружке&nbsp;— номер совета</span></div>
+        <div class="vb-text" lang="en">${E.paras.map((_, i) => `<p>${pn(i)}${marked(i)}</p>`).join('')}</div>
+      </section>
+    </div>
+    <footer class="bottom-bar">
+      <button type="button" class="btn btn-ghost">Готово</button>
+      <button type="button" class="btn btn-primary">Переписать абзац</button>
+    </footer>
+  </div>
+</div>`;
+
+const t1 = E.tips[0];
+const note1 = (extra = '') => `
+  <div class="vb-note">
+    <span class="vb-marker" aria-hidden="true">1</span>
+    <span class="vb-kind">Совет 1 · абзац&nbsp;4</span>
+    <b class="vb-title">${t1.title}</b>
+    <span class="vb-why">${t1.brief}</span>
+  </div>${extra}`;
+const dimRow = (i) => `<p class="vb-dim"><span class="vb-row">${pn(i)}${E.para(i)}</span></p>`;
+
+const edit = `
+<div class="app no-nav vb" data-screen="vb-edit">
+  <div class="main">
+    ${head(true, 'Переписать абзац')}
+    <div class="vb-layout scroll" data-scroller>
+      <div class="vb-side" data-scroller>
+        ${note1()}
+        <p class="vb-howto">Правьте прямо в&nbsp;тексте. Другой абзац&nbsp;— нажмите на&nbsp;него, свёрнутый раскроется.</p>
+      </div>
+      <section class="vb-paper" data-scroller aria-label="Текст эссе">
+        <div class="vb-paper-h"><h2 class="vb-label">Ваш текст</h2><span class="vb-legend">выбран абзац 4</span></div>
+        <div class="vb-text" lang="en">
+          ${[0, 1, 2].map(dimRow).join('')}
+          <p class="vb-editing" role="textbox" aria-multiline="true" aria-label="Абзац 4" tabindex="0">${pn(3)}<span class="vb-editing-tag" lang="ru">Абзац 4 · совет 1 · правите сейчас</span>${E.editing.head}${E.editing.typed}<span class="x-caret"></span>${E.editing.tail}</p>
+          ${dimRow(4)}
+        </div>
+        <span class="vb-count"><span class="x-num">${E.editing.words}</span> слов в&nbsp;абзаце</span>
+      </section>
+    </div>
+    <footer class="bottom-bar x-bottom-note">
+      <button type="button" class="btn btn-primary btn-wide">Проверить абзац</button>
+      <p class="x-note">${E.txt.costs}</p>
+    </footer>
+  </div>
+</div>`;
+
+const result = `
+<div class="app no-nav vb" data-screen="vb-result">
+  <div class="main">
+    ${head(true, 'Абзац 4 · было и&nbsp;стало')}
+    <div class="vb-layout scroll" data-scroller>
+      <div class="vb-side" data-scroller>
+        <section class="vb-verdict" aria-label="Проверка совета 1">
+          <p class="e-verdict"><svg class="ic-sm" aria-hidden="true"><use href="#i-check"/></svg>${E.txt.verdict}</p>
+          <p class="vb-verdict-text">${E.txt.comment}</p>
+        </section>
+        <div class="vb-meta">
+          <p>${E.txt.noScore}</p>
+          <p>${E.txt.leftAfter}</p>
+        </div>
+      </div>
+      <section class="vb-paper" data-scroller aria-label="Абзац 4: было и стало">
+        <div class="vb-paper-h"><h2 class="vb-label">Ваш текст</h2>
+          <span class="vb-key"><span><span class="e-del">&nbsp;было&nbsp;</span></span><span><span class="e-ins">&nbsp;стало&nbsp;</span></span></span>
+        </div>
+        <div class="vb-text" lang="en">
+          ${[0, 1, 2].map(dimRow).join('')}
+          <p class="vb-diffp">${pn(3)}${E.both('e-del', 'e-ins')}</p>
+          ${dimRow(4)}
+        </div>
+      </section>
+    </div>
+    <footer class="bottom-bar">
+      <button type="button" class="btn btn-ghost">Другой абзац</button>
+      <button type="button" class="btn btn-primary">Готово</button>
+    </footer>
+  </div>
+</div>`;
+
+E.mount('b', [
+  { key: 'score', title: 'Оценка: советы с номерами, полоса, текст с теми же номерами', desc: 'Три пункта по порядку важности, у каждого — обрывок цитаты; полный контекст — в тексте ниже, где то же место подсвечено и помечено номером совета. Для совета 3 подсвечено одно место: остальные четыре ученик ищет сам.', html: score },
+  { key: 'edit', title: 'Переписать: абзац раскрывается прямо в тексте', desc: 'Абзац совета 1 уже раскрыт в поле, остальные свёрнуты в строку — нажатие раскрывает любой. Совет — над текстом (на компьютере — слева на полях).', html: edit },
+  { key: 'result', title: 'Переписать: было и стало в самом абзаце', desc: 'Правка видна на месте: убранное зачёркнуто, добавленное подчёркнуто и в полный цвет. Вердикт и комментарий — над текстом; нового балла нет.', html: result },
+]);
+</script>
+</body>
+</html>

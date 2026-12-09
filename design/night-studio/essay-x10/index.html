@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>X10 · три варианта оценки эссе</title>
+<!-- Три варианта экрана X10 «Эссе — оценка» и его продолжения «Переписать абзац» в «Ночной студии».
+     Порядок и тексты — по решениям Даши 08–09.12.2026: советы сверху (аргумент, связность, одна языковая
+     ошибка с «ещё N мест — найдите сами»), полоса «примерно 3,5–4,5 · ближе к 4» под ними, счётчик оценок
+     до даты продления, «было — стало» без нового балла. Снимки — shots/ (shot.mjs), исследование —
+     research/notes.md. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600&amp;display=swap">
+<link rel="stylesheet" href="../catalog.css">
+<link rel="stylesheet" href="common.css">
+<style>
+.ix { padding: 24px; display: grid; gap: 36px; max-width: 1500px; }
+.ix-v { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 20px 32px; align-items: start; padding-top: 24px; border-top: 1px solid var(--cat-line); }
+.ix-v h2 { margin: 0; font-size: 22px; font-weight: 600; }
+.ix-v h2 a { color: inherit; }
+.ix-text { display: grid; gap: 10px; }
+.ix-text p, .ix-text li { margin: 0; color: var(--cat-fg); max-width: 70ch; }
+.ix-text ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.ix-muted { color: var(--cat-muted) !important; font-size: 13px; }
+.ix-pics { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+.ix-pics a { display: block; }
+.ix-pics img { display: block; height: 380px; width: auto; border-radius: 18px; box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 10px 28px rgb(0 0 0 / 0.12); }
+.ix-pics img.wide { border-radius: 10px; height: 236px; }
+.ix-rec { padding: 18px 20px; border-radius: 16px; background: var(--cat-chip); border: 1px solid var(--cat-line); display: grid; gap: 8px; max-width: 110ch; }
+.ix-rec h2 { margin: 0; font-size: 18px; }
+.ix-rec p { margin: 0; }
+@media (max-width: 900px) { .ix-v { grid-template-columns: 1fr; } .ix-pics img { height: 300px; } .ix-pics img.wide { height: 180px; } .ix { padding-inline: 16px; } }
+</style>
+</head>
+<body>
+<header class="cat-head v-head">
+  <nav class="v-nav" aria-label="Варианты"><a href="index.html" aria-current="page">Все варианты</a><a href="a.html">А · Карточки</a><a href="b.html">Б · Пометки на тексте</a><a href="c.html">В · Разбор по одному</a></nav>
+  <div class="cat-title">
+    <h1>X10 · оценка эссе — три варианта</h1>
+    <p>У каждого варианта три состояния: оценка (советы, под ними полоса), «Переписать абзац» и «было — стало». Каждое — телефон и компьютер, светлая и тёмная тема; длинный экран показан ещё и прокрученным вниз. Эссе — из X9; для совета 3 в текст добавлены пять пропусков артикля. Исследование источников — <a href="research/notes.md">research/notes.md</a>, снимки — папка <a href="shots/">shots</a>.</p>
+  </div>
+</header>
+<main class="ix">
+  <section class="ix-v">
+    <div class="ix-text">
+      <h2><a href="a.html">А · Карточки</a></h2>
+      <p>Три совета — три карточки: метка («Аргумент · абзац 4»), заголовок, цитата с подсветкой, «почему и как». Полоса — тихим блоком под ними. Переписать — отдельный экран: абзац выбирают кнопками 1–5, после проверки «было» и «стало» стоят одной карточкой.</p>
+      <ul>
+        <li>Хорошо: привычно, читается за секунды, проще всех в коде на трёх платформах; на компьютере три совета видны разом.</li>
+        <li>Слабее: «как у всех»; цитата оторвана от текста, и «ещё 4 места» искать негде — эссе на экране нет.</li>
+      </ul>
+      <p class="ix-muted">Откуда: Grammarly (карточки), Khan Academy Writing Coach, Apple Writing Tools («Original / Suggestion»), Speak (метка-вердикт), полоса Apple Weather.</p>
+    </div>
+    <div class="ix-pics">
+      <a href="shots/a-1-score-phone-light.png"><img src="shots/a-1-score-phone-light.png" alt="А, оценка, телефон, светлая"></a>
+      <a href="shots/a-3-result-phone-dark.png"><img src="shots/a-3-result-phone-dark.png" alt="А, было и стало, телефон, тёмная"></a>
+      <a href="shots/a-1-score-desktop-dark.png"><img class="wide" src="shots/a-1-score-desktop-dark.png" alt="А, оценка, компьютер, тёмная"></a>
+    </div>
+  </section>
+
+  <section class="ix-v">
+    <div class="ix-text">
+      <h2><a href="b.html">Б · Пометки на тексте</a></h2>
+      <p>Советы привязаны к эссе: три пункта с номерами, под ними полоса, ниже — текст ученика с теми же номерами в подсвеченных местах. На компьютере — рукопись с полями: слева советы и полоса, справа текст. Переписывают прямо в тексте: выбранный абзац раскрывается в поле, остальные свёрнуты; «было — стало» — правкой внутри абзаца.</p>
+      <ul>
+        <li>Хорошо: ученик видит, где именно проблема; «ещё 4 места — найдите сами» работает — текст тут же; правка в контексте соседних абзацев.</li>
+        <li>Слабее: на телефоне плотнее всех; на компьютере полоса уходит ниже первого экрана левой колонки; в коде сложнее (подсветка и правка внутри текста на трёх платформах).</li>
+      </ul>
+      <p class="ix-muted">Откуда: Hemingway Editor (подсветка и сводка), Khan Academy Writing Coach (совет у места, «проверь правку»), Grammarly AI Grader (документ и оценка рядом), iA Writer Authorship (новое в полный цвет), Write &amp; Improve (подсказка без готового ответа).</p>
+    </div>
+    <div class="ix-pics">
+      <a href="shots/b-1-score-phone-light.png"><img src="shots/b-1-score-phone-light.png" alt="Б, оценка, телефон, светлая"></a>
+      <a href="shots/b-3-result-phone-dark.png"><img src="shots/b-3-result-phone-dark.png" alt="Б, было и стало, телефон, тёмная"></a>
+      <a href="shots/b-1-score-desktop-light.png"><img class="wide" src="shots/b-1-score-desktop-light.png" alt="Б, оценка, компьютер, светлая"></a>
+    </div>
+  </section>
+
+  <section class="ix-v">
+    <div class="ix-text">
+      <h2><a href="c.html">В · Разбор по одному</a></h2>
+      <p>Письмо редактора: без карточек, крупный тонкий номер, цитата курсивом с засечками, оценка — сноской под чертой (линейка 0–6 и 20 точек оценок). Переписать — тихая комната письма: подсказка крупно, абзац переключателем, текущее предложение ярче. «Было — стало» — по предложениям, на компьютере в две колонки.</p>
+      <ul>
+        <li>Хорошо: самый «дорогой» и спокойный; каждому совету — воздух; «было — стало» по строкам читается легче всех.</li>
+        <li>Слабее: длинный — на первом экране полтора совета, оценка далеко внизу; курсив с засечками — новый для приложения стиль; эссе целиком тоже не видно.</li>
+      </ul>
+      <p class="ix-muted">Откуда: iA Writer (типографика, фокус на предложении), Khan Academy Writing Coach (ни слова за ученика), Linear (две колонки «было — стало»); от противного — ETS ScoreItNow! (голый балл и общий список критериев).</p>
+    </div>
+    <div class="ix-pics">
+      <a href="shots/c-1-score-phone-dark.png"><img src="shots/c-1-score-phone-dark.png" alt="В, оценка, телефон, тёмная"></a>
+      <a href="shots/c-2-edit-phone-light.png"><img src="shots/c-2-edit-phone-light.png" alt="В, переписать, телефон, светлая"></a>
+      <a href="shots/c-3-result-desktop-dark.png"><img class="wide" src="shots/c-3-result-desktop-dark.png" alt="В, было и стало, компьютер, тёмная"></a>
+    </div>
+  </section>
+
+  <section class="ix-rec">
+    <h2>Рекомендация — Б «Пометки на тексте»</h2>
+    <p>Только в нём текст ученика остаётся на экране: совет 3 без списка мест имеет смысл, когда есть где искать, а правка абзаца видна рядом с соседними. Из В можно взять построчное «было — стало» на компьютере. Если Б покажется слишком плотным на телефоне — запасной путь А: он проще всех в коде, но эссе на экране там нет.</p>
+  </section>
+</main>
+</body>
+</html>
