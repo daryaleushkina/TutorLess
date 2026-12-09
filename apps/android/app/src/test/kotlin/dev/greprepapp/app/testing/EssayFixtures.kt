@@ -137,6 +137,7 @@ object EssayFixtures {
             startedAt = "2026-12-10T11:20:00Z",
             savedAt = "2026-12-10T11:54:00Z",
             words = 312,
+            evaluating = false,
             rewrites = emptyList(),
             topicId = topics[2].id,
         )
@@ -166,13 +167,23 @@ object EssayFixtures {
         EssayList(
             items =
                 listOf(
-                    EssaySummary(ESSAY_ID, EssayKind.TRAINING, topics[2].claim, "2026-12-10T12:00:00Z", 312, band, "2026-12-10T12:00:00Z"),
+                    EssaySummary(
+                        ESSAY_ID,
+                        EssayKind.TRAINING,
+                        topics[2].claim,
+                        "2026-12-10T12:00:00Z",
+                        312,
+                        evaluating = false,
+                        band = band,
+                        evaluatedAt = "2026-12-10T12:00:00Z",
+                    ),
                     EssaySummary(
                         "00000000-0000-0000-0000-0000000000e2",
                         EssayKind.TRAINING,
                         topics[0].claim,
                         "2026-12-08T12:00:00Z",
                         41,
+                        evaluating = false,
                     ),
                     EssaySummary(
                         "00000000-0000-0000-0000-0000000000e3",
@@ -180,8 +191,9 @@ object EssayFixtures {
                         topics[1].claim,
                         "2026-12-02T12:00:00Z",
                         287,
-                        EssayBand(BigDecimal("2.5"), BigDecimal("3.5"), BigDecimal("3")),
-                        "2026-12-02T12:00:00Z",
+                        evaluating = false,
+                        band = EssayBand(BigDecimal("2.5"), BigDecimal("3.5"), BigDecimal("3")),
+                        evaluatedAt = "2026-12-02T12:00:00Z",
                     ),
                 ),
             quota = quota,

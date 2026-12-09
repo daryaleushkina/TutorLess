@@ -192,7 +192,15 @@ private fun EssayRow(
                 )
             }
             val band = item.band
-            if (band != null) {
+            if (item.evaluating) {
+                // Оценка ещё идёт (ушли с «Читаем эссе…»): эссе откроется в ожидании.
+                Text(
+                    stringResource(R.string.essay_mine_evaluating),
+                    style = Gp.type.caption,
+                    color = Gp.colors.essayInk,
+                    modifier = Modifier.testTag("essay.mine.evaluating"),
+                )
+            } else if (band != null) {
                 Column(horizontalAlignment = Alignment.End) {
                     Text(bandRange(band, decimalSeparator()), style = Gp.type.h3, color = Gp.colors.essayInk)
                     Text(stringResource(R.string.essay_mine_about), style = Gp.type.caption, color = Gp.colors.text3)

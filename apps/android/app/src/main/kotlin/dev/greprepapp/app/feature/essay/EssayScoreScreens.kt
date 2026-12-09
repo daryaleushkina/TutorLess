@@ -27,6 +27,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
@@ -567,7 +568,12 @@ private fun DimParagraph(
     ParagraphRow(
         index,
         Modifier.then(
-            if (onClick != null) Modifier.clickable(onClickLabel = label, onClick = onClick) else Modifier,
+            // Свёрнутая строка — одна строка мелкого текста: цель нажатия добирается до 48 dp, как у кнопок Material.
+            if (onClick != null) {
+                Modifier.minimumInteractiveComponentSize().clickable(onClickLabel = label, onClick = onClick)
+            } else {
+                Modifier
+            },
         ),
     ) {
         Text(text, style = Gp.type.meta, color = Gp.colors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)

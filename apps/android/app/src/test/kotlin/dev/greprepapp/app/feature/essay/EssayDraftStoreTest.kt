@@ -85,4 +85,32 @@ class EssayDraftStoreTest {
             store.clear()
             assertNull(store.get("e1"))
         }
+
+    // 401 не стирает неотправленный текст: тот же человек войдёт снова и допишет (решение Даши 09.10.2026, #25).
+    // Вошёл другой — текст прошлого стирается, в отчёт — только число.
+    @Test fun unsentTextOutlivesAnExpiredSessionUntilTheSamePersonReturns() =
+        runTest(main.dispatcher) {
+            val graph = TestGraph(this, main.dispatcher, folder.root)
+            val store = EssayDraftStore(folder.root, graph.reporter)
+            assertNull(store.connect("user-1", "token-1"))
+            assertTrue(store.isConnected("token-1"))
+            store.remember("e1", "Typed in the metro.", 1_000)
+            store.persist("e1")
+            store.expire()
+            // Перезапуск после 401: файл на месте, токен другой — черновики ждут подтверждения /me.
+            val restarted = EssayDraftStore(folder.root, graph.reporter)
+            assertEquals("Typed in the metro.", restarted.get("e1")?.body)
+            assertFalse(restarted.isConnected("token-2"))
+            assertNull(restarted.connect("user-1", "token-2"))
+            assertTrue(restarted.isConnected("token-2"))
+            assertTrue(restarted.get("e1")!!.unsent)
+            assertEquals("essay drafts owner changed: lost unsent=1", restarted.connect("user-2", "token-3"))
+            assertNull(restarted.get("e1"))
+            assertNull(EssayDraftStore(folder.root, graph.reporter).get("e1"))
+            // Испорченный файл владельца — владелец неизвестен, с отчётом.
+            File(folder.root, "essays/owner.state").writeText("{broken")
+            assertFalse(EssayDraftStore(folder.root, graph.reporter).isConnected("token-3"))
+            advanceUntilIdle()
+            assertTrue(graph.publicApi.reports.any { it.message.startsWith("essay drafts owner unreadable") })
+        }
 }

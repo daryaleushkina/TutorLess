@@ -1,8 +1,14 @@
 package dev.greprepapp.app.feature.essay
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -12,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import dev.greprepapp.api.models.EssayKind
 import dev.greprepapp.api.models.EssayRewriteApplied
 import dev.greprepapp.app.feature.essay.EssayTopicsViewModel.Start
@@ -22,6 +29,7 @@ import dev.greprepapp.app.testing.EssayFixtures
 import dev.greprepapp.app.testing.createAppComposeRule
 import dev.greprepapp.design.GpTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -67,6 +75,8 @@ class EssayStatesTest {
         // Остатка ещё нет — строки под кнопкой нет; оценки кончились — вместо «Останется» отказ с датой.
         state = UiState(Content.Writing(EssayFixtures.writing))
         compose.onAllNodesWithTag("essay.note").assertCountEquals(0)
+        // Счётчик слов — не живая область: TalkBack не объявляет каждое набранное слово.
+        compose.onNodeWithTag("essay.words").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
         state = state.copy(quota = EssayFixtures.quota.copy(used = 20, remaining = 0))
         compose.onNodeWithTag("essay.note").assertTextEquals("Оценки на\u00A0этот месяц закончились\u00A0— новые будут 14\u00A0января")
 
@@ -78,6 +88,13 @@ class EssayStatesTest {
         state = state.copy(quota = EssayFixtures.quota.copy(remaining = 0), problem = EssayProblem.NotScored)
         compose.onNodeWithTag("essay.note").assertTextContains("закончились", substring = true)
         compose.onNodeWithTag("essay.error").assertTextContains("Сначала отправьте эссе на\u00A0оценку")
+        // Свёрнутая строка абзаца — цель нажатия не меньше 48 dp.
+        val target =
+            compose
+                .onNodeWithTag("essay.paragraph.0")
+                .fetchSemanticsNode()
+                .touchBoundsInRoot.height
+        assertTrue("цель нажатия $target px", with(compose.density) { target.toDp() } >= 48.dp)
         compose.onNodeWithTag("essay.paragraph.0").performScrollTo().performClick()
 
         // Признак проверки: частично и пока нет.
@@ -100,6 +117,10 @@ class EssayStatesTest {
         state = UiState(Content.Scored(EssayFixtures.scored, EssayFixtures.evaluation.copy(tips = emptyList(), overTime = false)))
         compose.onAllNodesWithTag("essay.tips").assertCountEquals(0)
         compose.onAllNodesWithTag("essay.overtime").assertCountEquals(0)
+
+        // Открыли эссе, пока сервер доводит проверку абзаца, — ожидание, а не старая оценка.
+        state = UiState(scored, evaluating = true)
+        compose.onNodeWithTag("essay.waiting").assertExists()
 
         // Пробник с оценкой — только чтение.
         state = UiState(Content.Scored(EssayFixtures.scored.copy(kind = EssayKind.MOCK), EssayFixtures.evaluation))
@@ -148,6 +169,29 @@ class EssayStatesTest {
         assertEquals(listOf("retry"), calls)
     }
 
+    // Ссылку на пул некому открыть (нет браузера): openUri бросает — экран остаётся и показывает адрес.
+    @Test fun poolLinkThatCannotOpenShowsTheAddress() {
+        val failing =
+            object : UriHandler {
+                override fun openUri(uri: String) = throw IllegalArgumentException("Can't open $uri.")
+            }
+        compose.setContent {
+            GpTheme {
+                CompositionLocalProvider(LocalUriHandler provides failing) {
+                    EssayTopicsContent(
+                        EssayTopicsViewModel.UiState(topics = EssayFixtures.essayTopics, loading = false),
+                        EssayTopicsActions(),
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("essay.pool").performScrollTo().performClick()
+        compose
+            .onNodeWithTag("essay.error")
+            .assertTextContains("Не\u00A0получилось открыть ссылку", substring = true)
+            .assertTextContains(EssayFixtures.essayTopics.poolUrl.toString(), substring = true)
+    }
+
     @Test fun myEssaysStates() {
         var state by mutableStateOf(EssayHomeViewModel.UiState())
         val calls = mutableListOf<String>()
@@ -161,6 +205,10 @@ class EssayStatesTest {
         compose.onNodeWithTag("essay.card").performClick()
         state = EssayHomeViewModel.UiState(EssayFixtures.list.copy(items = emptyList()), loading = false)
         compose.onNodeWithTag("essay.mine.empty").assertTextEquals("Здесь появятся ваши эссе с\u00A0оценками.")
+        // Оценка ещё идёт — «оценивается» вместо полосы.
+        val running = EssayFixtures.list.items[1].copy(evaluating = true)
+        state = EssayHomeViewModel.UiState(EssayFixtures.list.copy(items = listOf(running)), loading = false)
+        compose.onNodeWithTag("essay.mine.${running.id}").assertTextContains("оценивается", substring = true)
         // Список уже был, освежить не вышло — список остаётся, сверху строка о сбое.
         state = EssayHomeViewModel.UiState(EssayFixtures.list, loading = false, problem = EssayProblem.Failed)
         compose.onNodeWithText("Не\u00A0получилось загрузить эссе.").assertExists()

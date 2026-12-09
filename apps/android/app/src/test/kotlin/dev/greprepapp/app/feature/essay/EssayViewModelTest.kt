@@ -205,28 +205,233 @@ class EssayViewModelTest {
             assertEquals(1, graph.essaysApi.evaluations.size)
         }
 
-    @Test fun lostAnswerIsPickedUpInsteadOfScoringTwice() =
+    // Ответ оценки потерялся, а сервер её доводит: «Читаем эссе…» и опрос getEssay, вторая оценка не уходит (не тратится).
+    @Test fun lostScoreResponseWaitsForTheServerInsteadOfScoringTwice() =
         runTest(main.dispatcher) {
             setup()
             val vm = model()
             advanceUntilIdle()
             vm.edit(EssayFixtures.body)
             graph.essaysApi.evaluate = Reply.NetworkDown
+            graph.essaysApi.essays[id] = Reply.Ok(blank.copy(body = EssayFixtures.body, evaluating = true))
+            vm.submit()
+            advanceUntilIdle()
+            assertTrue(vm.state.value.evaluating)
+            val gets = graph.essaysApi.gets
+            // Пока сервер оценивает, повтор ничего не отправляет.
+            vm.submit()
+            later(1)
+            assertEquals(1, graph.essaysApi.evaluations.size)
+            assertEquals(gets, graph.essaysApi.gets)
+            later(2)
+            assertEquals(gets + 1, graph.essaysApi.gets)
+            assertTrue(vm.state.value.evaluating)
+            graph.essaysApi.essays[id] = Reply.Ok(EssayFixtures.scored)
+            later(3)
+            assertEquals(Content.Scored(EssayFixtures.scored, EssayFixtures.evaluation), vm.state.value.content)
+            assertFalse(vm.state.value.evaluating)
+            assertNull(vm.state.value.problem)
+            assertEquals(1, graph.essaysApi.evaluations.size)
+            // Оценённое эссе не пишется: черновик убран.
+            assertNull(graph.essays.draft(id))
+        }
+
+    @Test fun pendingScoreWaitsAndAScoreThatFailedAllowsAnotherTry() =
+        runTest(main.dispatcher) {
+            setup()
+            val vm = model()
+            advanceUntilIdle()
+            vm.edit(EssayFixtures.body)
+            graph.essaysApi.evaluate = Reply.Error(409, "essay_evaluation_pending")
+            graph.essaysApi.essays[id] = Reply.Ok(blank.copy(body = EssayFixtures.body, evaluating = true))
+            vm.submit()
+            advanceUntilIdle()
+            assertTrue(vm.state.value.evaluating)
+            // Сервер закончил, оценки нет: она не удалась и не потрачена — можно отправить снова.
+            graph.essaysApi.essays[id] = Reply.Ok(blank.copy(body = EssayFixtures.body))
+            later(3)
+            assertFalse(vm.state.value.evaluating)
+            assertEquals(EssayProblem.ScoringFailed, vm.state.value.problem)
+            assertTrue(vm.state.value.content is Content.Writing)
+            graph.essaysApi.evaluate =
+                Reply.Ok(
+                    dev.greprepapp.api.models
+                        .EssayEvaluated(EssayFixtures.evaluation, EssayFixtures.quota),
+                )
+            vm.submit()
+            advanceUntilIdle()
+            assertEquals(2, graph.essaysApi.evaluations.size)
+            assertTrue(vm.state.value.content is Content.Scored)
+        }
+
+    @Test fun reopeningWhileTheServerScoresWaitsWithoutSending() =
+        runTest(main.dispatcher) {
+            setup(Reply.Ok(blank.copy(body = EssayFixtures.body, evaluating = true)))
+            val vm = model()
+            advanceUntilIdle()
+            assertTrue(vm.state.value.content is Content.Writing)
+            assertTrue(vm.state.value.evaluating)
+            vm.submit()
+            advanceUntilIdle()
+            assertTrue(graph.essaysApi.evaluations.isEmpty())
+            graph.essaysApi.essays[id] = Reply.Ok(EssayFixtures.scored)
+            later(3)
+            assertEquals(Content.Scored(EssayFixtures.scored, EssayFixtures.evaluation), vm.state.value.content)
+            assertTrue(graph.essaysApi.evaluations.isEmpty())
+        }
+
+    @Test fun waitingGivesUpAndChecksTheServerBeforeSendingAgain() =
+        runTest(main.dispatcher) {
+            setup()
+            val vm = model()
+            advanceUntilIdle()
+            vm.edit(EssayFixtures.body)
+            graph.essaysApi.evaluate = Reply.NetworkDown
+            graph.essaysApi.essays[id] = Reply.NetworkDown
+            vm.submit()
+            advanceUntilIdle()
+            // Сети нет все три с лишним минуты: ожидание кончается «нет сети», текст на месте.
+            repeat(70) { later(3) }
+            assertFalse(vm.state.value.evaluating)
+            assertEquals(EssayProblem.Offline, vm.state.value.problem)
+            assertEquals(EssayFixtures.body, vm.body)
+            // Повтор: сервер не ответил — не отправлять (вторая отправка могла бы потратить вторую оценку).
             vm.submit()
             advanceUntilIdle()
             assertEquals(EssayProblem.Offline, vm.state.value.problem)
-            // Сервер не довёл оценку — повтор оценивает заново.
-            graph.essaysApi.essays[id] = Reply.Ok(blank.copy(body = EssayFixtures.body))
+            assertEquals(1, graph.essaysApi.evaluations.size)
+            // Сервер ещё оценивает — снова ждать, не отправляя.
+            graph.essaysApi.essays[id] = Reply.Ok(blank.copy(body = EssayFixtures.body, evaluating = true))
             vm.submit()
             advanceUntilIdle()
-            assertEquals(2, graph.essaysApi.evaluations.size)
-            // Сервер довёл оценку, а ответ потерялся: повтор показывает её и вторую не тратит.
+            assertTrue(vm.state.value.evaluating)
+            assertEquals(1, graph.essaysApi.evaluations.size)
+            // Сервер довёл оценку — она на экране, вторая не ушла.
             graph.essaysApi.essays[id] = Reply.Ok(EssayFixtures.scored)
+            later(3)
+            assertTrue(vm.state.value.content is Content.Scored)
+            assertEquals(1, graph.essaysApi.evaluations.size)
+        }
+
+    @Test fun afterAWaitThatEndedWithNothingTheNextSubmitScoresOnce() =
+        runTest(main.dispatcher) {
+            setup()
+            val vm = model()
+            advanceUntilIdle()
+            vm.edit(EssayFixtures.body)
+            graph.essaysApi.evaluate = Reply.Error(500, "internal")
+            graph.essaysApi.essays[id] = Reply.Ok(blank.copy(body = EssayFixtures.body, evaluating = true))
+            vm.submit()
+            advanceUntilIdle()
+            repeat(70) { later(3) }
+            assertEquals(EssayProblem.ScoringFailed, vm.state.value.problem)
+            // Сервер так и не оценил: сверка показывает, что оценки нет и она не идёт, — отправляется одна.
+            graph.essaysApi.essays[id] = Reply.Ok(blank.copy(body = EssayFixtures.body))
+            graph.essaysApi.evaluate =
+                Reply.Ok(
+                    dev.greprepapp.api.models
+                        .EssayEvaluated(EssayFixtures.evaluation, EssayFixtures.quota),
+                )
             vm.submit()
             advanceUntilIdle()
             assertEquals(2, graph.essaysApi.evaluations.size)
-            assertEquals(Content.Scored(EssayFixtures.scored, EssayFixtures.evaluation), vm.state.value.content)
+            assertTrue(vm.state.value.content is Content.Scored)
+        }
+
+    // Ответ проверки абзаца потерялся: ждать сервер и показать проверку из rewrites, второй проверки не отправлять.
+    @Test fun lostRewriteResponseShowsTheCheckThatAppeared() =
+        runTest(main.dispatcher) {
+            setup(Reply.Ok(EssayFixtures.scored))
+            val vm = model()
+            advanceUntilIdle()
+            vm.startRewrite()
+            vm.editParagraph(EssayFixtures.REWRITTEN_PARAGRAPH)
+            graph.essaysApi.rewrite = Reply.NetworkDown
+            graph.essaysApi.essays[id] = Reply.Ok(EssayFixtures.scored.copy(evaluating = true))
+            vm.check()
+            advanceUntilIdle()
+            assertTrue(vm.state.value.checking)
+            assertEquals(Stage.Edit(3), vm.state.value.stage)
+            vm.check()
+            later(3)
+            assertEquals(1, graph.essaysApi.rewrites.size)
+            graph.essaysApi.essays[id] = Reply.Ok(EssayFixtures.rewritten)
+            later(3)
+            assertEquals(Stage.Result(EssayFixtures.rewrite.id), vm.state.value.stage)
+            assertFalse(vm.state.value.checking)
+            assertEquals(EssayFixtures.rewritten.body, (vm.state.value.content as Content.Scored).essay.body)
+            assertEquals(1, graph.essaysApi.rewrites.size)
+        }
+
+    @Test fun pendingRewriteWaitsAndWithoutANewCheckAllowsAnother() =
+        runTest(main.dispatcher) {
+            setup(Reply.Ok(EssayFixtures.scored))
+            val vm = model()
+            advanceUntilIdle()
+            vm.startRewrite()
+            vm.editParagraph(EssayFixtures.REWRITTEN_PARAGRAPH)
+            graph.essaysApi.rewrite = Reply.Error(409, "essay_evaluation_pending")
+            graph.essaysApi.essays[id] = Reply.Ok(EssayFixtures.scored.copy(evaluating = true))
+            vm.check()
+            advanceUntilIdle()
+            assertTrue(vm.state.value.checking)
+            graph.essaysApi.essays[id] = Reply.Ok(EssayFixtures.scored)
+            later(3)
+            assertFalse(vm.state.value.checking)
+            assertEquals(EssayProblem.ScoringFailed, vm.state.value.problem)
+            assertEquals(Stage.Edit(3), vm.state.value.stage)
+            graph.essaysApi.rewrite =
+                Reply.Ok(
+                    dev.greprepapp.api.models
+                        .EssayRewritten(EssayFixtures.rewrite, EssayFixtures.rewritten.body, EssayFixtures.quota),
+                )
+            vm.check()
+            advanceUntilIdle()
+            assertEquals(2, graph.essaysApi.rewrites.size)
+            assertEquals(Stage.Result(EssayFixtures.rewrite.id), vm.state.value.stage)
+        }
+
+    @Test fun lostRewriteAfterAFailedWaitIsCheckedBeforeSendingAgain() =
+        runTest(main.dispatcher) {
+            setup(Reply.Ok(EssayFixtures.scored))
+            val vm = model()
+            advanceUntilIdle()
+            vm.startRewrite()
+            vm.editParagraph(EssayFixtures.REWRITTEN_PARAGRAPH)
+            graph.essaysApi.rewrite = Reply.NetworkDown
+            graph.essaysApi.essays[id] = Reply.NetworkDown
+            vm.check()
+            advanceUntilIdle()
+            repeat(70) { later(3) }
+            assertEquals(EssayProblem.Offline, vm.state.value.problem)
+            // Проверка дошла до сервера — повтор показывает её, а не отправляет вторую.
+            graph.essaysApi.essays[id] = Reply.Ok(EssayFixtures.rewritten)
+            vm.check()
+            advanceUntilIdle()
+            assertEquals(Stage.Result(EssayFixtures.rewrite.id), vm.state.value.stage)
+            assertEquals(1, graph.essaysApi.rewrites.size)
+        }
+
+    @Test fun reopeningWhileACheckRunsWaitsForIt() =
+        runTest(main.dispatcher) {
+            setup(Reply.Ok(EssayFixtures.scored.copy(evaluating = true)))
+            val vm = model()
+            advanceUntilIdle()
+            assertTrue(vm.state.value.evaluating)
+            assertTrue(vm.state.value.content is Content.Scored)
+            graph.essaysApi.essays[id] = Reply.Ok(EssayFixtures.rewritten)
+            later(3)
             assertFalse(vm.state.value.evaluating)
+            assertEquals(Stage.Result(EssayFixtures.rewrite.id), vm.state.value.stage)
+            // Проверка не дала нового — просто оценка.
+            graph.essaysApi.essays[id] = Reply.Ok(EssayFixtures.scored.copy(evaluating = true))
+            val again = model()
+            advanceUntilIdle()
+            graph.essaysApi.essays[id] = Reply.Ok(EssayFixtures.scored)
+            later(3)
+            assertFalse(again.state.value.evaluating)
+            assertEquals(Stage.Score, again.state.value.stage)
+            assertNull(again.state.value.problem)
         }
 
     @Test fun rewriteStartsAtTheFirstTipAndShowsBeforeAndAfter() =

@@ -403,6 +403,9 @@
     <string name="essay_mine_about">примерно</string>
     <string name="essay_mine_offline">Нет сети\u00A0— список обновится, когда она вернётся.</string>
     <string name="essay_mine_failed">Не\u00A0получилось загрузить эссе.</string>
+    <string name="essay_mine_evaluating">оценивается</string>
+    <string name="essay_pool_failed">Не\u00A0получилось открыть ссылку\u00A0— на\u00A0телефоне нет браузера. Адрес: %1$s</string>
+    <string name="essay_error_pending">Эссе уже оценивается\u00A0— подождите немного</string>
     <string name="essay_retry">Попробовать снова</string>
     <string name="essay_close">Закрыть</string>
 

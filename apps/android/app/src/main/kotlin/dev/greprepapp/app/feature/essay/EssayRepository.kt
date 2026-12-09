@@ -64,6 +64,9 @@ enum class EssayProblem {
     /** 409 essay_not_scored — абзац проверяется только после оценки. */
     NotScored,
 
+    /** 409 essay_evaluation_pending — оценка или проверка этого эссе уже идёт: ждать её, а не отправлять снова. */
+    Pending,
+
     /** 422 essay_too_short — меньше 50 слов; лимит не тратится. */
     TooShort,
 
@@ -137,8 +140,15 @@ class EssayRepository
 
         suspend fun start(request: EssayStart): EssayResult<Essay> = call("start", { api.startEssay(request) }) { _, essay -> essay }
 
-        /** Черновик на устройстве: набранное, но, возможно, ещё не отправленное. */
-        suspend fun draft(essayId: String): EssayDraft? = withContext(io) { drafts.get(essayId) }
+        /**
+         * Черновик на устройстве: набранное, но, возможно, ещё не отправленное. Только если черновики — этого человека
+         * (ensureOwner: после 401 и нового входа токен другой); не подтвердилось — черновика как бы нет.
+         */
+        suspend fun draft(essayId: String): EssayDraft? {
+            val sessionId = current() ?: return null
+            if (session.ensureOwner(sessionId) is ApiResult.Failed) return null
+            return withContext(io) { drafts.get(essayId) }
+        }
 
         /**
          * Человек набрал текст: в память сразу (сохранение на сервер возьмёт именно его), на диск — следом, по одной записи
@@ -175,7 +185,19 @@ class EssayRepository
         suspend fun sendDraft(essayId: String): EssayResult<Unit> =
             sending.withLock {
                 val sessionId = current() ?: return@withLock EssayResult.Failed(EssayProblem.Failed)
-                val draft = draft(essayId)
+                val owner = session.ensureOwner(sessionId)
+                if (owner is ApiResult.Failed) {
+                    return@withLock EssayResult.Failed(
+                        if (owner.failure ==
+                            ApiFailure.Offline
+                        ) {
+                            EssayProblem.Offline
+                        } else {
+                            EssayProblem.Failed
+                        },
+                    )
+                }
+                val draft = withContext(io) { drafts.get(essayId) }
                 if (draft == null || !draft.unsent) return@withLock EssayResult.Ok(Unit)
                 val body = EssayBody(draft.body, Instant.ofEpochMilli(draft.savedAtMillis).toString())
                 when (val result = apiCallNoContent { api.saveEssay(essayId, body) }) {
@@ -192,6 +214,12 @@ class EssayRepository
                     }
                 }
             }
+
+        /** Оценка пришла не ответом на evaluate, а при ожидании (ответ потерялся): черновик оценённого эссе не нужен. */
+        suspend fun forgetDraft(essayId: String) {
+            val sessionId = current() ?: return
+            write(sessionId) { drafts.remove(essayId) }
+        }
 
         /** Оценка (X10). Удалась — черновик не нужен: оценённое эссе больше не пишется. */
         suspend fun evaluate(
@@ -223,8 +251,11 @@ class EssayRepository
             return result
         }
 
-        /** Лимит кончился: дата, когда придут новые оценки, — из свежего остатка. Не вышло — текст отказа без даты. */
-        private suspend fun refreshQuota() {
+        /**
+         * Свежий остаток: лимит кончился (нужна дата сброса) или оценка пришла не ответом, а ожиданием (ответ с остатком
+         * потерялся). Не вышло — остаётся прежний.
+         */
+        suspend fun refreshQuota() {
             list()
         }
 
@@ -326,6 +357,7 @@ class EssayRepository
                     "no_essay_topics" to EssayProblem.NoTopics,
                     "essay_read_only" to EssayProblem.ReadOnly,
                     "essay_not_scored" to EssayProblem.NotScored,
+                    "essay_evaluation_pending" to EssayProblem.Pending,
                     "essay_too_short" to EssayProblem.TooShort,
                     "essay_meta_text" to EssayProblem.MetaText,
                     "essay_limit_reached" to EssayProblem.LimitReached,

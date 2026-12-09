@@ -191,4 +191,60 @@ class EssayRepositoryTest {
             assertEquals(EssayResult.Failed(EssayProblem.Failed), pending.await())
             assertNull(g.essays.quota.first())
         }
+
+    @Test fun unsentDraftWaitsThroughA401ForTheSamePerson() =
+        runTest(main.dispatcher) {
+            val g = graph()
+            g.essays.keepDraft(id, "Typed offline.", 1_000)
+            advanceUntilIdle()
+            g.essaysApi.save = Reply.Error(401, "unauthorized")
+            assertEquals(EssayResult.Failed(EssayProblem.Failed), g.essays.sendDraft(id))
+            advanceUntilIdle()
+            assertTrue(g.session.state.value is SessionState.SignedOut)
+            // Тот же человек вошёл снова — текст на месте и уходит на сервер.
+            g.session.didSignIn(
+                "token-2",
+                dev.greprepapp.app.testing
+                    .session()
+                    .user.id,
+            )
+            advanceUntilIdle()
+            g.essaysApi.save = Reply.Ok(Unit)
+            assertEquals("Typed offline.", g.essays.draft(id)?.body)
+            assertEquals(EssayResult.Ok(Unit), g.essays.sendDraft(id))
+            assertEquals(
+                "Typed offline.",
+                g.essaysApi.saves
+                    .last()
+                    .second.body,
+            )
+            // Вошёл другой — чужого текста нет.
+            g.essays.keepDraft(id, "Mine, unsent.", 2_000)
+            advanceUntilIdle()
+            g.session.didSignIn("token-3", "someone-else")
+            advanceUntilIdle()
+            assertNull(g.essays.draft(id))
+        }
+
+    @Test fun draftsOfAnUnconfirmedOwnerAreNeitherShownNorSent() =
+        runTest(main.dispatcher) {
+            val g = graph()
+            g.essays.keepDraft(id, "Text.", 1_000)
+            advanceUntilIdle()
+            // Токен на устройстве не совпал с владельцем черновиков, а /me не отвечает: не показывать и не отправлять.
+            g.essayStore.connect("user-1", "another-token")
+            g.ownerReply =
+                dev.greprepapp.api.ApiResult
+                    .Failed(dev.greprepapp.api.ApiFailure.Offline)
+            assertNull(g.essays.draft(id))
+            assertEquals(EssayResult.Failed(EssayProblem.Offline), g.essays.sendDraft(id))
+            g.ownerReply =
+                dev.greprepapp.api.ApiResult
+                    .Failed(
+                        dev.greprepapp.api.ApiFailure
+                            .Unexpected("x"),
+                    )
+            assertEquals(EssayResult.Failed(EssayProblem.Failed), g.essays.sendDraft(id))
+            assertTrue(g.essaysApi.saves.isEmpty())
+        }
 }

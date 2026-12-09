@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Clock
@@ -97,9 +98,9 @@ class EssayViewModel
         data class UiState(
             val content: Content = Content.Loading,
             val stage: Stage = Stage.Score,
-            /** «Читаем эссе…»: оценка в пути. */
+            /** «Читаем эссе…»: оценка в пути или сервер ещё оценивает (ответ потерялся, оценка шла при открытии). */
             val evaluating: Boolean = false,
-            /** Проверка абзаца в пути. */
+            /** Проверка абзаца в пути или сервер ещё её доводит. */
             val checking: Boolean = false,
             /** Последнее действие не удалось: текст — по коду. */
             val problem: EssayProblem? = null,
@@ -136,8 +137,17 @@ class EssayViewModel
         private var lastSentAt = 0L
         private var dirty = false
 
-        /** Оценка оборвалась без ответа: сервер мог её довести — перед новой сначала спросить эссе, чтобы не тратить вторую. */
-        private var checkBeforeEvaluate = false
+        /**
+         * Оценка или проверка оборвалась без ответа, а ожидание кончилось ничем (нет сети): сервер мог её довести. Перед
+         * новой сначала спросить эссе — иначе вторая отправка потратила бы вторую оценку.
+         */
+        private var unsure = false
+
+        /** Ожидание оценки или проверки, которую доводит сервер: getEssay раз в POLL_EVERY, пока не кончится evaluating. */
+        private var awaiting: Job? = null
+
+        /** Что ждём от сервера. */
+        private enum class Awaited { Score, Rewrite }
 
         init {
             load()
@@ -189,9 +199,15 @@ class EssayViewModel
                     }
                 }
             mutableState.update {
-                it.copy(content = content, stage = if (content is Content.Scored) validStage(it.stage, content) else Stage.Score)
+                it.copy(
+                    content = content,
+                    stage = if (content is Content.Scored) validStage(it.stage, content) else Stage.Score,
+                    // Сервер ещё оценивает (ушли с «Читаем эссе…» или ответ потерялся): ждать, а не отправлять снова.
+                    evaluating = essay.evaluating,
+                )
             }
             if (content is Content.Writing) startTicking() else stopTicking()
+            if (essay.evaluating) await(if (content is Content.Scored) Awaited.Rewrite else Awaited.Score)
         }
 
         // ---------- Письмо (X9) ----------
@@ -220,15 +236,7 @@ class EssayViewModel
             if (mutableState.value.evaluating) return
             mutableState.update { it.copy(evaluating = true, problem = null) }
             viewModelScope.launch {
-                if (checkBeforeEvaluate) {
-                    val fresh = repository.essay(essayId)
-                    if (fresh is EssayResult.Ok && fresh.value.evaluation != null) {
-                        checkBeforeEvaluate = false
-                        mutableState.update { it.copy(evaluating = false) }
-                        adopt(fresh.value)
-                        return@launch
-                    }
-                }
+                if (unsure && !confirmed(Awaited.Score)) return@launch
                 dirty = false
                 val saved = repository.sendDraft(essayId)
                 if (saved is EssayResult.Failed) {
@@ -238,7 +246,6 @@ class EssayViewModel
                 val minutes = startedAt?.let { writingMinutes(it, clock.instant()) }
                 when (val result = repository.evaluate(essayId, minutes)) {
                     is EssayResult.Ok -> {
-                        checkBeforeEvaluate = false
                         val evaluation = result.value.evaluation
                         val essay =
                             writing.essay.copy(
@@ -259,8 +266,7 @@ class EssayViewModel
                     }
 
                     is EssayResult.Failed -> {
-                        checkBeforeEvaluate = result.problem == EssayProblem.Offline
-                        fail(result.problem)
+                        afterRefusal(result.problem, Awaited.Score)
                     }
                 }
             }
@@ -269,6 +275,154 @@ class EssayViewModel
         private fun fail(problem: EssayProblem) {
             mutableState.update { it.copy(evaluating = false, checking = false, problem = problem) }
         }
+
+        /**
+         * Оценка или проверка не вернула ответа. Уже идёт (409) — ждать её. Обрыв или ответ не по договору — сервер мог
+         * её принять и довести: тоже ждать, а не отправлять снова. Остальные отказы — до модели, лимит не тронут.
+         */
+        private fun afterRefusal(
+            problem: EssayProblem,
+            what: Awaited,
+        ) {
+            when (problem) {
+                EssayProblem.Pending, EssayProblem.Offline, EssayProblem.Failed -> {
+                    unsure = problem != EssayProblem.Pending
+                    await(what)
+                }
+
+                else -> {
+                    fail(problem)
+                }
+            }
+        }
+
+        /**
+         * Перед новой отправкой после потерянного ответа: что у сервера. Идёт — ждать; уже есть оценка или новая проверка
+         * абзаца — показать её; нет — можно отправлять. true — отправлять. Не узнали — не отправлять: вторая отправка могла
+         * бы потратить вторую оценку.
+         */
+        private suspend fun confirmed(what: Awaited): Boolean {
+            val known = knownRewrites()
+            return when (val fresh = repository.essay(essayId)) {
+                is EssayResult.Ok -> {
+                    val essay = fresh.value
+                    when {
+                        essay.evaluating -> {
+                            await(what)
+                            false
+                        }
+
+                        what == Awaited.Score && essay.evaluation != null -> {
+                            settle(what, essay, known)
+                            false
+                        }
+
+                        what == Awaited.Rewrite && essay.rewrites.any { it.id !in known } -> {
+                            settle(what, essay, known)
+                            false
+                        }
+
+                        else -> {
+                            unsure = false
+                            true
+                        }
+                    }
+                }
+
+                is EssayResult.Failed -> {
+                    fail(fresh.problem)
+                    false
+                }
+            }
+        }
+
+        /**
+         * Ждать, пока сервер доведёт оценку или проверку: на экране «Читаем эссе…» (оценка) или занятая «Проверить абзац»
+         * (правка), запрос эссе — раз в POLL_EVERY по тикам таймера, не дольше AWAIT_MAX (оценка на сервере идёт до трёх
+         * минут). Отправить заново за это время нельзя: кнопки заняты.
+         */
+        private fun await(what: Awaited) {
+            awaiting?.cancel()
+            val known = knownRewrites()
+            val since = clock.instant()
+            var polled: Instant? = null
+            var lastProblem: EssayProblem? = null
+            mutableState.update {
+                if (what == Awaited.Rewrite && it.stage is Stage.Edit) it.copy(checking = true) else it.copy(evaluating = true)
+            }
+            awaiting =
+                viewModelScope.launch {
+                    ticker.ticks().first {
+                        val now = clock.instant()
+                        val previous = polled
+                        if (previous != null && Duration.between(previous, now) < POLL_EVERY) return@first false
+                        polled = now
+                        when (val fresh = repository.essay(essayId)) {
+                            is EssayResult.Ok -> {
+                                if (!fresh.value.evaluating) {
+                                    settle(what, fresh.value, known)
+                                    return@first true
+                                }
+                                lastProblem = null
+                            }
+
+                            is EssayResult.Failed -> {
+                                lastProblem = fresh.problem
+                            }
+                        }
+                        if (Duration.between(since, now) < AWAIT_MAX) return@first false
+                        // Сервер так и не ответил, что закончил: отправлять снова — только после новой сверки (unsure).
+                        unsure = true
+                        fail(lastProblem ?: EssayProblem.ScoringFailed)
+                        true
+                    }
+                }
+        }
+
+        /** Сервер закончил: показать оценку или новую проверку абзаца; нет их — оценка не удалась и не потрачена. */
+        private suspend fun settle(
+            what: Awaited,
+            essay: Essay,
+            known: Set<String>,
+        ) {
+            unsure = false
+            // Ответ с остатком оценок потерялся — остаток с сервера, иначе на экране осталось бы прежнее число.
+            if (essay.evaluation != null) repository.refreshQuota()
+            when (what) {
+                Awaited.Score -> {
+                    if (essay.evaluation != null) {
+                        repository.forgetDraft(essayId)
+                        mutableState.update { it.copy(checking = false) }
+                        adopt(essay)
+                    } else {
+                        fail(EssayProblem.ScoringFailed)
+                    }
+                }
+
+                Awaited.Rewrite -> {
+                    val scored = mutableState.value.content as? Content.Scored
+                    val evaluation = essay.evaluation ?: scored?.evaluation
+                    val checked = essay.rewrites.lastOrNull { it.id !in known }
+                    val wasChecking = mutableState.value.checking
+                    if (evaluation != null) {
+                        mutableState.update { it.copy(content = Content.Scored(essay, evaluation), evaluating = false, checking = false) }
+                    }
+                    when {
+                        checked != null -> setStage(Stage.Result(checked.id))
+                        wasChecking -> fail(EssayProblem.ScoringFailed)
+                        else -> mutableState.update { it.copy(evaluating = false, checking = false) }
+                    }
+                }
+            }
+        }
+
+        private fun knownRewrites(): Set<String> =
+            (mutableState.value.content as? Content.Scored)
+                ?.essay
+                ?.rewrites
+                ?.map { it.id }
+                ?.toSet()
+                .orEmpty()
 
         private fun showBody(value: String) {
             body = value
@@ -333,6 +487,7 @@ class EssayViewModel
             if (mutableState.value.checking || !canCheck()) return
             mutableState.update { it.copy(checking = true, problem = null) }
             viewModelScope.launch {
+                if (unsure && !confirmed(Awaited.Rewrite)) return@launch
                 when (val result = repository.rewrite(essayId, edit.paragraph, editText.trim())) {
                     is EssayResult.Ok -> {
                         val rewritten = result.value
@@ -342,7 +497,7 @@ class EssayViewModel
                     }
 
                     is EssayResult.Failed -> {
-                        fail(result.problem)
+                        afterRefusal(result.problem, Awaited.Rewrite)
                     }
                 }
             }
@@ -419,6 +574,12 @@ class EssayViewModel
 
         private companion object {
             const val SAVE_EVERY_MS = 2_000L
+
+            /** Как часто спрашивать эссе, пока сервер оценивает. */
+            val POLL_EVERY: Duration = Duration.ofSeconds(3)
+
+            /** Сколько ждать: оценка на сервере идёт до трёх минут, с запасом на дорогу. */
+            val AWAIT_MAX: Duration = Duration.ofSeconds(200)
             const val STAGE = "essay.stage"
             const val EDIT_TEXT = "essay.editText"
             const val SCORE = "score"

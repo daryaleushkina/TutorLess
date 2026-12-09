@@ -269,23 +269,75 @@ class EssayFlowTest {
             clickInPlace("essay.submit")
             waitForText("essay.error", text)
         }
-        // Нет сети — своё объяснение; текст на экране.
+        // Нет сети до отправки (свежий текст не ушёл) — своё объяснение, оценка не отправлена; текст на экране.
+        compose.onNodeWithTag("essay.body").performTextInput(" More.")
         server.down = true
         clickInPlace("essay.submit")
         waitForText("essay.error", "Нет сети\u00A0— попробуйте, когда она появится")
         server.down = false
         // Оценки кончились — с датой, когда придут новые; строка под кнопкой не повторяет отказ.
+        val spent = server.essayQuota.used
         server.essayQuota = server.essayQuota.copy(used = 20, remaining = 0)
         clickInPlace("essay.submit")
         waitForText("essay.error", "Оценки на\u00A0этот месяц закончились\u00A0— новые будут 14\u00A0января")
         assertTrue(compose.onAllNodes(hasTestTag("essay.note")).fetchSemanticsNodes().isEmpty())
         compose.onNodeWithTag("essay.body").assertTextContains(EssayFixtures.paragraphs[0], substring = true)
-        // Ни один отказ не потратил оценку.
+        // Ни один отказ не потратил оценку: до лимита счётчик тот же, оценок нет, отправок — ровно по одной на отказ
+        // (короткий текст, три отказа сервера, лимит; без сети оценка не отправлялась).
+        assertEquals(3, spent)
+        assertEquals(5, server.essayEvaluations.size)
         assertTrue(
             server.essays.values
                 .single()
                 .evaluation == null,
         )
+    }
+
+    // Ответ оценки и проверки абзаца потерялся (обрыв), а сервер их довёл: «Читаем эссе…» и опрос эссе, вторая отправка
+    // не уходит и вторую оценку не тратит.
+    @Test fun lostAnswersWaitForTheServerAndNeverSpendTwice() {
+        openExam()
+        click("essay.card")
+        click("essay.topic.car-free-centers")
+        type(EssayFixtures.body)
+        server.essayLoseResponse = true
+        clickInPlace("essay.submit")
+        waitFor("essay.result")
+        assertEquals(1, server.essayEvaluations.size)
+        assertEquals(4, server.essayQuota.used)
+        compose.onNodeWithTag("essay.quota").assertTextEquals("Осталось 16 из\u00A020 оценок до\u00A014\u00A0января")
+
+        clickInPlace("essay.rewrite")
+        waitFor("essay.edit.field")
+        compose.onNodeWithTag("essay.edit.field").performTextClearance()
+        compose.onNodeWithTag("essay.edit.field").performTextInput("Pontevedra shows how a center can close and still serve everyone.")
+        server.essayLoseResponse = true
+        clickInPlace("essay.check")
+        waitFor("essay.verdict")
+        compose.onNodeWithTag("essay.verdict.applied").assertTextEquals("Совет учтён")
+        assertEquals(1, server.essayRewrites.size)
+        assertEquals(5, server.essayQuota.used)
+    }
+
+    // Ушли с «Читаем эссе…», а сервер ещё оценивает: в «Моих эссе» — «оценивается», эссе открывается в ожидании и
+    // ждёт сервер, ничего не отправляя.
+    @Test fun anEssayBeingScoredWaitsInsteadOfScoringAgain() {
+        val running = EssayFixtures.writing.copy(evaluating = true)
+        server.essays[running.id] = running
+        openExam()
+        waitFor("essay.mine.${running.id}")
+        compose.onNodeWithTag("essay.mine.${running.id}").assertTextContains("оценивается", substring = true)
+        click("essay.mine.${running.id}")
+        waitFor("essay.waiting")
+        later(3)
+        compose.onNodeWithTag("essay.waiting").assertExists()
+        // Отправить заново, пока идёт оценка, сервер не даёт (409) — и приложение не пытается.
+        assertTrue(server.essayEvaluations.isEmpty())
+        server.essays[running.id] = EssayFixtures.scored
+        later(3)
+        waitFor("essay.result")
+        assertTrue(server.essayEvaluations.isEmpty())
+        assertEquals(3, server.essayQuota.used)
     }
 
     @Test fun myEssaysOpenTheScoreTheCheckedParagraphAndTheDraft() {

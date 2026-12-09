@@ -29,7 +29,7 @@ import javax.inject.Singleton
 private val CONNECT_TIMEOUT: Duration = Duration.ofSeconds(10)
 private val CALL_TIMEOUT: Duration = Duration.ofSeconds(30)
 
-/** Оценка эссе: сервер отвечает до 60 с (договор, evaluateEssay), с запасом на дорогу. */
+/** Оценка эссе: сервер ждёт модель до 75 с (срок вызова на сервере), с запасом на дорогу — 90. */
 private val SCORING_TIMEOUT: Duration = Duration.ofSeconds(90)
 
 private const val AUTHORIZATION = "Authorization"
@@ -60,7 +60,7 @@ object NetworkModule {
     ): GrePrepApi = GrePrepApi(config.apiBaseUrl, authorized(base, holder))
 
     /**
-     * Оценка эссе и проверка абзаца ждут модель: сервер отвечает до 60 с и доводит оценку, даже если телефон бросил
+     * Оценка эссе и проверка абзаца ждут модель: сервер держит вызов до 75 с и доводит оценку, даже если телефон бросил
      * ожидание. Свой клиент с долгим сроком — только для них; остальные запросы эссе живут по общим срокам.
      */
     @Provides
@@ -77,6 +77,9 @@ object NetworkModule {
                 .newBuilder()
                 .callTimeout(SCORING_TIMEOUT)
                 .readTimeout(SCORING_TIMEOUT)
+                // OkHttp сам повторяет запрос, когда соединение оборвалось, — и POST тоже. Оценка, которую сервер уже
+                // провёл, ушла бы второй раз и потратила вторую оценку; потерянный ответ ждёт экран (getEssay).
+                .retryOnConnectionFailure(false)
                 .build(),
         ).essays
 

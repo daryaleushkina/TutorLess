@@ -135,6 +135,12 @@ class FakeServer(
 
     /** Держит ответ оценки, пока тест не отпустит: видно «Читаем эссе…». */
     @Volatile var essayGate: java.util.concurrent.CountDownLatch? = null
+
+    /**
+     * Следующая оценка или проверка доводится до конца, а ответ теряется по дороге (обрыв соединения): телефон видит «нет
+     * сети», а на сервере результат уже есть — как после ухода в метро посреди «Читаем эссе…».
+     */
+    @Volatile var essayLoseResponse = false
     private val essayCounter = AtomicInteger()
 
     val url get() = server.url("/")
@@ -387,7 +393,16 @@ class FakeServer(
             path == "/api/essays" && request.method == "GET" -> {
                 val items =
                     essays.values.sortedByDescending { it.startedAt }.map {
-                        EssaySummary(it.id, it.kind, it.claim, it.startedAt, words(it.body), it.evaluation?.band, it.evaluation?.createdAt)
+                        EssaySummary(
+                            it.id,
+                            it.kind,
+                            it.claim,
+                            it.startedAt,
+                            words(it.body),
+                            evaluating = it.evaluating,
+                            band = it.evaluation?.band,
+                            evaluatedAt = it.evaluation?.createdAt,
+                        )
                     }
                 json(200, ApiJson.encodeToString(EssayList.serializer(), EssayList(items, essayQuota)))
             }
@@ -414,6 +429,7 @@ class FakeServer(
                         startedAt = now,
                         savedAt = now,
                         words = 0,
+                        evaluating = false,
                         rewrites = emptyList(),
                         topicId = topic?.id,
                     )
@@ -438,6 +454,8 @@ class FakeServer(
             path.endsWith("/evaluate") -> {
                 val essay = essays[id] ?: return error(404, "not_found")
                 essayEvaluations += ApiJson.decodeFromString(EssayEvaluate.serializer(), body)
+                // Оценка этого эссе уже идёт — сервер отказывает и лимит не трогает.
+                if (essay.evaluating) return error(409, "essay_evaluation_pending")
                 essayGate?.await()
                 essayFailure?.let { (status, code) ->
                     essayFailure = null
@@ -448,13 +466,14 @@ class FakeServer(
                 val evaluation = evaluate(essay, ApiJson.decodeFromString(EssayEvaluate.serializer(), body).minutes)
                 spend()
                 essays[id] = essay.copy(evaluation = evaluation, rewrites = emptyList())
-                json(200, ApiJson.encodeToString(EssayEvaluated.serializer(), EssayEvaluated(evaluation, essayQuota)))
+                lost(json(200, ApiJson.encodeToString(EssayEvaluated.serializer(), EssayEvaluated(evaluation, essayQuota))))
             }
 
             path.endsWith("/rewrites") -> {
                 val essay = essays[id] ?: return error(404, "not_found")
                 val ask = ApiJson.decodeFromString(EssayRewriteRequest.serializer(), body)
                 essayRewrites += ask
+                if (essay.evaluating) return error(409, "essay_evaluation_pending")
                 essayFailure?.let { (status, code) ->
                     essayFailure = null
                     return error(status, code)
@@ -479,13 +498,23 @@ class FakeServer(
                 spend()
                 val text = paragraphs.joinToString("\n\n")
                 essays[id] = essay.copy(body = text, rewrites = essay.rewrites + rewrite)
-                json(200, ApiJson.encodeToString(EssayRewritten.serializer(), EssayRewritten(rewrite, text, essayQuota)))
+                lost(json(200, ApiJson.encodeToString(EssayRewritten.serializer(), EssayRewritten(rewrite, text, essayQuota))))
             }
 
             else -> {
                 essays[id]?.let { json(200, ApiJson.encodeToString(Essay.serializer(), it)) } ?: error(404, "not_found")
             }
         }
+    }
+
+    /** Ответ, который не доходит: соединение рвётся до первого байта, а результат на «сервере» уже записан. */
+    private fun lost(response: MockResponse): MockResponse {
+        if (!essayLoseResponse) return response
+        essayLoseResponse = false
+        return response
+            .newBuilder()
+            .onResponseStart(mockwebserver3.SocketEffect.CloseSocket())
+            .build()
     }
 
     private fun spend() {

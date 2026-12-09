@@ -323,6 +323,9 @@
     <string name="essay_mine_about">about</string>
     <string name="essay_mine_offline">No connection — the list will update when you’re back online.</string>
     <string name="essay_mine_failed">Couldn’t load your essays.</string>
+    <string name="essay_mine_evaluating">being scored</string>
+    <string name="essay_pool_failed">Couldn’t open the link — no browser app found. Address: %1$s</string>
+    <string name="essay_error_pending">This essay is already being scored — please wait a moment</string>
     <string name="essay_retry">Try again</string>
     <string name="essay_close">Close</string>
 

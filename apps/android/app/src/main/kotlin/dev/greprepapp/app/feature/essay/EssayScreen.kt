@@ -3,11 +3,13 @@ package dev.greprepapp.app.feature.essay
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -25,6 +27,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -147,10 +150,15 @@ fun EssayContent(
         }
 
         is Content.Scored -> {
-            when (val stage = state.stage) {
-                Stage.Score -> ScoreStage(content, state, actions, modifier)
-                is Stage.Edit -> EditStage(content, stage.paragraph, state, texts, actions, modifier)
-                is Stage.Result -> ResultStage(content, stage.rewriteId, state, actions, modifier)
+            // Открыли эссе, пока сервер доводит проверку абзаца: ждать её, а не показывать старое.
+            if (state.evaluating) {
+                Waiting(actions.onClose, modifier)
+            } else {
+                when (val stage = state.stage) {
+                    Stage.Score -> ScoreStage(content, state, actions, modifier)
+                    is Stage.Edit -> EditStage(content, stage.paragraph, state, texts, actions, modifier)
+                    is Stage.Result -> ResultStage(content, stage.rewriteId, state, actions, modifier)
+                }
             }
         }
     }
@@ -218,7 +226,8 @@ private fun Writing(
                 pluralStringResource(R.plurals.essay_words, texts.words, texts.words),
                 style = Gp.type.meta,
                 color = Gp.colors.text2,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("essay.words"),
+                // Не живая область: TalkBack объявлял бы каждое набранное слово.
+                modifier = Modifier.testTag("essay.words"),
             )
         },
         bottomBar = {
@@ -242,7 +251,12 @@ private fun Writing(
             }
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+            // Поле не меньше пяти строк: на маленьком телефоне с клавиатурой, «Крупнее» и длинной темой оно иначе
+            // сжималось в щель. Тема тогда уступает место и листается внутри карточки.
+            val style = Gp.type.explainBody
+            val fieldMin = with(LocalDensity.current) { (style.lineHeight * FIELD_MIN_LINES).toDp() } + GpSpace.s16 * 2
+            val promptMax = (maxHeight - fieldMin - GpSpace.s12 - GpSpace.s16).coerceAtLeast(GpSize.button)
             Column(
                 Modifier
                     .widthIn(max = GpLayout.contentMax + GpLayout.gutter * 2)
@@ -251,14 +265,14 @@ private fun Writing(
                     .padding(top = GpSpace.s8),
                 verticalArrangement = Arrangement.spacedBy(GpSpace.s12),
             ) {
-                Prompt(essay, timer)
+                Prompt(essay, timer, Modifier.heightIn(max = promptMax), scrolls = true)
                 val colors = Gp.colors
                 val fieldLabel = stringResource(R.string.essay_field_label)
                 OutlinedTextField(
                     value = texts.body,
                     onValueChange = actions.onEdit,
                     placeholder = { Text(stringResource(R.string.essay_field_placeholder), color = colors.text3) },
-                    textStyle = Gp.type.explainBody,
+                    textStyle = style,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, autoCorrectEnabled = false),
                     shape = RoundedCornerShape(GpRadius.m),
                     colors =
@@ -275,6 +289,7 @@ private fun Writing(
                         Modifier
                             .fillMaxWidth()
                             .weight(1f)
+                            .heightIn(min = fieldMin)
                             .padding(bottom = GpSpace.s8)
                             .semantics { contentDescription = fieldLabel }
                             .testTag("essay.body"),
@@ -289,13 +304,25 @@ private fun Writing(
 private fun Prompt(
     essay: Essay,
     timer: Timer?,
+    modifier: Modifier = Modifier,
+    scrolls: Boolean = false,
 ) {
-    EssayCard(modifier = Modifier.fillMaxWidth().testTag("essay.prompt"), padding = PaddingValues(GpSpace.s16)) {
-        Text("“${essay.claim}”", style = Gp.type.h3, color = Gp.colors.text, modifier = Modifier.testTag("essay.claim"))
-        Text(essay.instructions, style = Gp.type.meta, color = Gp.colors.text2)
-        if (timer != null) TimerLine(timer)
+    EssayCard(modifier = modifier.fillMaxWidth().testTag("essay.prompt"), padding = PaddingValues(GpSpace.s16)) {
+        // В письме высота карточки ограничена: длинная тема листается внутри, поле не сжимается. В листаемом экране
+        // (пробник) своя прокрутка карточке не нужна.
+        Column(
+            if (scrolls) Modifier.verticalScroll(rememberScrollState()).testTag("essay.prompt.scroll") else Modifier,
+            verticalArrangement = Arrangement.spacedBy(GpSpace.s12),
+        ) {
+            Text("“${essay.claim}”", style = Gp.type.h3, color = Gp.colors.text, modifier = Modifier.testTag("essay.claim"))
+            Text(essay.instructions, style = Gp.type.meta, color = Gp.colors.text2)
+            if (timer != null) TimerLine(timer)
+        }
     }
 }
+
+/** Поле письма — не ниже пяти строк. */
+private const val FIELD_MIN_LINES = 5
 
 @Composable
 private fun TimerLine(timer: Timer) {

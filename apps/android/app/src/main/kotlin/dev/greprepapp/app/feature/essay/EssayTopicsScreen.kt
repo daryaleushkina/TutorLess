@@ -1,5 +1,6 @@
 package dev.greprepapp.app.feature.essay
 
+import android.content.ActivityNotFoundException
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,9 +28,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -60,7 +65,6 @@ class EssayTopicsActions(
     val onClaim: (String) -> Unit = {},
     val onInstructions: (String) -> Unit = {},
     val onStart: (Start) -> Unit = {},
-    val onPool: (String) -> Unit = {},
     val onRetry: () -> Unit = {},
 )
 
@@ -82,7 +86,6 @@ fun EssayTopicsScreen(
             onStarted(it)
         }
     }
-    val uri = LocalUriHandler.current
     EssayTopicsContent(
         state,
         EssayTopicsActions(
@@ -91,7 +94,6 @@ fun EssayTopicsScreen(
             onClaim = viewModel::setClaim,
             onInstructions = viewModel::setInstructions,
             onStart = viewModel::start,
-            onPool = { url -> uri.openUri(url) },
             onRetry = viewModel::load,
         ),
         modifier,
@@ -283,6 +285,9 @@ private fun OwnTopic(
             focusedLabelColor = colors.text2,
             unfocusedLabelColor = colors.text2,
         )
+    val uri = LocalUriHandler.current
+    // Ссылку некому открыть (нет браузера, его отключили): openUri бросает — показать адрес, а не упасть.
+    var poolFailed by rememberSaveable { mutableStateOf(false) }
     Column(
         Modifier.padding(top = GpSpace.s16).testTag("essay.own"),
         verticalArrangement = Arrangement.spacedBy(GpSpace.s12),
@@ -297,7 +302,7 @@ private fun OwnTopic(
         state.topics?.poolUrl?.toString()?.takeIf { it.startsWith("https://") }?.let { url ->
             // Ссылка — по краю текста над ней, без внутреннего поля кнопки слева.
             TextButton(
-                onClick = { actions.onPool(url) },
+                onClick = { poolFailed = !openLink(uri, url) },
                 contentPadding = PaddingValues(vertical = GpSpace.s8),
                 modifier = Modifier.testTag("essay.pool"),
             ) {
@@ -313,6 +318,9 @@ private fun OwnTopic(
                     modifier = Modifier.padding(start = GpSpace.s6).size(GpSize.iconSm),
                 )
             }
+        }
+        state.topics?.poolUrl?.toString()?.takeIf { poolFailed }?.let { url ->
+            EssayErrorLine(stringResource(R.string.essay_pool_failed, url))
         }
         OutlinedTextField(
             value = state.claim,
@@ -342,3 +350,18 @@ private fun OwnTopic(
         state.startProblem?.takeIf { it.first == Start.Own }?.let { (_, failure) -> EssayErrorLine(failure.message(state.topics?.quota)) }
     }
 }
+
+/** Открыть адрес в браузере; некому открыть — false. */
+private fun openLink(
+    handler: UriHandler,
+    url: String,
+): Boolean =
+    try {
+        handler.openUri(url)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: IllegalArgumentException) {
+        // Compose сам переводит ActivityNotFoundException в IllegalArgumentException («Can't open …»).
+        false
+    }

@@ -121,6 +121,10 @@ internal fun EssayProblem.message(quota: EssayQuota?): String =
             stringResource(R.string.essay_error_not_scored)
         }
 
+        EssayProblem.Pending -> {
+            stringResource(R.string.essay_error_pending)
+        }
+
         EssayProblem.TooShort -> {
             stringResource(R.string.essay_error_too_short)
         }
