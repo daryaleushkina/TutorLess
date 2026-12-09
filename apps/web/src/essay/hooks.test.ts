@@ -1,7 +1,7 @@
 import { ApiError } from '@greprep/api-client';
 import { expect, it } from 'vitest';
 import { dictionaries } from '../i18n/dict';
-import { essayErrorText } from './hooks';
+import { essayErrorText, uncertainFailure } from './hooks';
 
 const t = dictionaries.ru;
 const server = (code: string) => new ApiError('server', { status: 400, code, message: code });
@@ -14,4 +14,17 @@ it('отказ — текст по коду; без кода и не ApiError �
   expect(essayErrorText(new Error('boom'), t, 'ru', undefined)).toBe(t.essay.errors.other);
   expect(essayErrorText(new ApiError('network', { message: 'offline' }), t, 'ru', undefined, { offline: 'offline', other: 'other' })).toBe('offline');
   expect(essayErrorText(server('unknown'), t, 'ru', undefined, { offline: 'offline', other: 'other' })).toBe('other');
+});
+
+it('после каких отказов оценка, может быть, идёт: сеть, ответ не по договору, сбой сервера, «уже идёт»', () => {
+  const status = (code: string, n: number) => new ApiError('server', { status: n, code, message: code });
+  expect(uncertainFailure(new Error('boom'))).toBe(true);
+  expect(uncertainFailure(new ApiError('network', { message: 'offline' }))).toBe(true);
+  expect(uncertainFailure(new ApiError('contract', { status: 200, message: 'bad body' }))).toBe(true);
+  expect(uncertainFailure(status('essay_evaluation_pending', 409))).toBe(true);
+  expect(uncertainFailure(status('internal', 500))).toBe(true);
+  expect(uncertainFailure(status('essay_scoring_failed', 502))).toBe(false);
+  expect(uncertainFailure(status('essay_scoring_unavailable', 503))).toBe(false);
+  expect(uncertainFailure(status('essay_limit_reached', 403))).toBe(false);
+  expect(uncertainFailure(status('essay_too_short', 422))).toBe(false);
 });

@@ -9,7 +9,7 @@ import { OfflineIcon } from '../components/icons';
 import { StatusScreen } from '../components/StatusScreen';
 import { useI18n } from '../i18n/i18n';
 import { MOCK_DISCLAIMER, POWERPREP_URL } from '../i18n/mock';
-import { day, ESSAYS_KEY, useEssayError, useEssays } from '../essay/hooks';
+import { day, ESSAYS_KEY, uncertainFailure, useEssayError, useEssays, WAIT_LIMIT_MS, WAIT_POLL_MS } from '../essay/hooks';
 import { bandText, MIN_WORDS } from '../essay/rules';
 import { FocusFooter, FocusLayout } from '../layout/AppLayout';
 import { useAccount } from '../session/session';
@@ -125,6 +125,8 @@ function MockEssay({ attemptId, essay }: { attemptId: string; essay: MockEssayRe
   const describe = useEssayError();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const retry = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(retry.current), []);
   if (essay.band && essay.essayId) {
     const band = bandText(essay.band, locale);
     return <div className={styles.essayScore}>
@@ -134,7 +136,7 @@ function MockEssay({ attemptId, essay }: { attemptId: string; essay: MockEssayRe
     </div>;
   }
   if (essay.words < MIN_WORDS) return <p className={styles.note}>{t.essay.errors.tooShort}</p>;
-  const evaluate = () => {
+  const evaluate = (started: number) => {
     setBusy(true);
     setError(undefined);
     evaluateMockEssay(attemptId).then((result) => {
@@ -142,12 +144,16 @@ function MockEssay({ attemptId, essay }: { attemptId: string; essay: MockEssayRe
       client.setQueryData<EssayList>([ESSAYS_KEY, owner], (list) => list && { ...list, quota: result.quota });
       void client.invalidateQueries({ queryKey: [ESSAYS_KEY, owner] });
     }, (failure: unknown) => {
+      // Ответ потерялся или оценка уже идёт. Повтор у эссе пробника не тратит оценку и не начинает вторую (договор
+      // evaluateMockEssay: «уже идёт» — 409, готовая — та же), поэтому спрашиваем снова раз в 3 с, до 3 минут.
+      const waiting = uncertainFailure(failure);
+      if (waiting && Date.now() - started < WAIT_LIMIT_MS) { retry.current = setTimeout(() => evaluate(started), WAIT_POLL_MS); return; }
       setBusy(false);
-      setError(describe(failure));
+      setError(waiting ? t.essay.waitLong : describe(failure));
     });
   };
   return <div className={styles.essayScore}>
-    <button type="button" className={styles.evaluate} disabled={busy || quota?.remaining === 0} aria-busy={busy} onClick={evaluate}>
+    <button type="button" className={styles.evaluate} disabled={busy || quota?.remaining === 0} aria-busy={busy} onClick={() => evaluate(Date.now())}>
       {busy ? t.essay.scoring : t.essay.evaluate(quota?.remaining, quota?.limit ?? 0)}
     </button>
     {busy && <p role="status" className={styles.note}>{t.essay.scoringText}</p>}

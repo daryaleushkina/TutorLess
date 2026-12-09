@@ -19,7 +19,7 @@ export interface EssayDict {
   noTopics: string; topicsLoading: string; topicsOffline: string; topicsFailed: string; startFailed: string; startOffline: string;
   close: string; field: string; words: Plural; timeLeft: (minutes: number) => string; timeUp: string;
   submit: string; willRemain: (remaining: number, limit: number, date: string) => string;
-  offline: string; saveFailed: string; localFailed: string; readOnly: string; scoring: string; scoringText: string;
+  offline: string; saveFailed: string; localFailed: string; waitLong: string; evaluating: string; readOnly: string; scoring: string; scoringText: string;
   loading: string; loadOffline: string; loadFailed: string; missing: string;
   errors: { tooShort: string; metaText: string; limit: (date: string | undefined) => string; unavailable: string; failed: string; readOnly: string; offline: string; other: string };
   scoreTitle: (words: number, mock: boolean) => string; tipsTitle: (n: number) => string; kinds: Record<EssayTipKind, string>;
@@ -52,6 +52,7 @@ export const essayRu: EssayDict = {
   offline: 'Нет сети\u00a0— текст сохранён на устройстве и уйдёт на сервер сам.',
   saveFailed: 'Не получилось сохранить на сервере\u00a0— текст остался на устройстве. Попробуем снова, когда вы продолжите.',
   localFailed: 'Не получилось сохранить текст на\u00a0устройстве. Не закрывайте экран, пока он не уйдёт на\u00a0сервер.',
+  waitLong: 'Оценка идёт дольше обычного. Загляните позже\u00a0— она появится в «Моих эссе».', evaluating: 'оценивается',
   readOnly: 'Эссе пробника\u00a0— только для чтения.',
   scoring: 'Читаем эссе…', scoringText: `Обычно это 10–30${nb}секунд. Экран можно закрыть: оценка появится в «Моих эссе».`,
   loading: 'Загружаем эссе', loadOffline: 'Эссе загрузится, когда сеть вернётся.', loadFailed: 'Не получилось загрузить эссе',
@@ -112,6 +113,7 @@ export const essayEn: EssayDict = {
   offline: 'No connection\u00a0— your text is saved on this device and will be sent by itself.',
   saveFailed: 'Couldn’t save to the server\u00a0— your text is still on this device. We’ll try again as you keep writing.',
   localFailed: 'Couldn’t save the text on this device. Keep this screen open until it’s sent to the server.',
+  waitLong: 'Scoring is taking longer than usual. Check back later\u00a0— it will appear in My essays.', evaluating: 'being scored',
   readOnly: 'Practice test essay\u00a0— read only.',
   scoring: 'Reading your essay…', scoringText: `This usually takes 10–30${nb}seconds. You can close this screen: the score will appear in My essays.`,
   loading: 'Loading the essay', loadOffline: 'The essay will load once you’re back online.', loadFailed: 'Couldn’t load the essay',

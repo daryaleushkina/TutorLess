@@ -23,7 +23,7 @@ export function essay(over: Partial<Essay> = {}): Essay {
   // Начали полминуты назад: на таймере «29:…», минут письма — одна.
   const startedAt = new Date(Date.now() - 30_000).toISOString();
   return schemas.Essay.parse({ id: ESSAY_ID, kind: 'training', topicId: 'dev-car-free-centers', claim: CLAIM, instructions: INSTRUCTIONS, body: '', timed: true,
-    startedAt, savedAt: startedAt, words: 0, rewrites: [], ...over });
+    startedAt, savedAt: startedAt, words: 0, evaluating: false, rewrites: [], ...over });
 }
 
 export function evaluation(over: Partial<EssayEvaluation> = {}): EssayEvaluation {

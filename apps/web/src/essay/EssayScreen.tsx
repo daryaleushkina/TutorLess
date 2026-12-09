@@ -1,7 +1,7 @@
 // Одно эссе: письмо (X9), ожидание «Читаем эссе…» и оценка (X10, вариант Б «Пометки на тексте» — выбор Даши
 // 10.12.2026, design/night-studio/essay-x10/b.html): советы с номерами, полоса, текст с теми же номерами; правка абзаца
 // прямо в тексте и «было — стало». Неоценённое эссе — письмо; эссе пробника — только чтение.
-import { evaluateEssay, getEssay, isApiError, rewriteEssayParagraph, saveEssay, type Essay, type EssayBand, type EssayEvaluation, type EssayQuota, type EssayRewrite, type EssayTip } from '@greprep/api-client';
+import { evaluateEssay, isApiError, rewriteEssayParagraph, saveEssay, type Essay, type EssayBand, type EssayEvaluation, type EssayQuota, type EssayRewrite, type EssayTip } from '@greprep/api-client';
 import { useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
@@ -20,7 +20,7 @@ import { SessionFooter } from '../training/SessionFooter';
 import training from '../training/Training.module.css';
 import { useOnline } from '../useOnline';
 import { essayDrafts } from './drafts';
-import { applyEssay, day, ESSAY_KEY, ESSAYS_KEY, networkFailure, useEssay, useEssayError, useEssays } from './hooks';
+import { applyEssay, day, networkFailure, uncertainFailure, useEssay, useEssayError, useEssays, useEssayWait } from './hooks';
 import { bandText, countWords, marks, MAX_BODY, MIN_WORDS, minutesSince, oneParagraph, paragraphs, secondsLeft, wordDiff, type Mark } from './rules';
 import styles from './Essay.module.css';
 
@@ -85,6 +85,16 @@ function useNow(active: boolean) {
   return now;
 }
 
+/** Ожидание оценки (10–30 с, до 3 минут): спокойная полоса цвета эссе и подсказка, что экран можно закрыть. */
+function Reading({ heading }: { heading: Ref<HTMLHeadingElement> }) {
+  const { t } = useI18n();
+  return <div className={styles.scoring} role="status">
+    <span className={styles.reading} aria-hidden="true" />
+    <h1 ref={heading} tabIndex={-1}>{t.essay.scoring}</h1>
+    <p>{t.essay.scoringText}</p>
+  </div>;
+}
+
 const quotaNote = (quota: EssayQuota, text: (remaining: number) => string, limit: (date: string) => string, locale: 'ru' | 'en') =>
   quota.remaining > 0 ? text(quota.remaining - 1) : limit(day(quota.resetsAt, locale));
 
@@ -108,13 +118,13 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
   const [failed, setFailed] = useState(false);
   const [kept, setKept] = useState(true);
   const [error, setError] = useState<string>();
-  const [scoring, setScoring] = useState(false);
+  // sending — запрос оценки в пути, waiting — оценка идёт на сервере (ответ потерялся, «уже идёт» или открыли эссе посреди неё).
+  const [phase, setPhase] = useState<'write' | 'sending' | 'waiting'>(essay.evaluating ? 'waiting' : 'write');
+  const scoring = phase !== 'write';
   const unsent = useRef(draft && { body: draft.body, savedAt: draft.savedAt });
   const localTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const sendTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const waiting = useRef<HTMLHeadingElement>(null);
-  // Ответ оценки потерялся в сети: сервер мог её поставить и списать оценку — повтор сначала спрашивает эссе.
-  const lost = useRef(false);
   const now = useNow(essay.timed && !readOnly);
   useBackButton(shell === 'telegram' ? close : null);
   // Как в части пробника: случайный свайп вниз у верха поля не сворачивает мини-апп посреди эссе.
@@ -168,33 +178,30 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
     };
   }, []);
   useEffect(() => { if (scoring) waiting.current?.focus({ preventScroll: true }); }, [scoring]);
+  // Оценка закончилась: есть — экран оценки придёт из кэша; нет — можно отправить снова.
+  useEssayWait(essay.id, phase === 'waiting', (fresh) => {
+    if (fresh?.evaluation) { essayDrafts.remove(owner, essay.id); return; }
+    setPhase('write');
+    setError(fresh ? t.essay.errors.failed : t.essay.waitLong);
+  });
   const submit = async () => {
     // Счёт слов — то же правило, что у сервера: короткое эссе не уходит и не тратит ни запроса, ни оценки.
     if (countWords(body) < MIN_WORDS) { setError(t.essay.errors.tooShort); return; }
     setError(undefined);
-    setScoring(true);
+    setPhase('sending');
+    // Оценивается текст сервера — сначала он должен получить последний набор; не дошёл — оценка не уходила.
     const unsaved = await send();
+    if (unsaved !== undefined) { setPhase('write'); setError(describe(unsaved)); return; }
     try {
-      // Оценивается текст сервера — сначала он должен получить последний набор.
-      if (unsaved !== undefined) throw unsaved;
-      // Повторная отправка после потерянного ответа потратила бы вторую оценку: сначала — есть ли уже оценка.
-      const done = lost.current ? await getEssay(essay.id) : undefined;
-      if (done?.evaluation) {
-        essayDrafts.remove(owner, essay.id);
-        client.setQueryData([ESSAY_KEY, owner, essay.id], done);
-        void client.invalidateQueries({ queryKey: [ESSAYS_KEY, owner] });
-        return;
-      }
       // Минуты — только с таймером: без него «дольше 30» человеку ни о чём не говорит.
       const minutes = essay.timed ? minutesSince(essay.startedAt, Date.now()) : undefined;
-      const result = await evaluateEssay(essay.id, minutes === undefined ? {} : { minutes }).catch((failure: unknown) => {
-        lost.current = networkFailure(failure);
-        throw failure;
-      });
+      const result = await evaluateEssay(essay.id, minutes === undefined ? {} : { minutes });
       essayDrafts.remove(owner, essay.id);
-      applyEssay(client, owner, { ...essay, body, evaluation: result.evaluation, rewrites: [] }, result.quota);
+      applyEssay(client, owner, { ...essay, body, evaluating: false, evaluation: result.evaluation, rewrites: [] }, result.quota);
     } catch (failure) {
-      setScoring(false);
+      // Ответ потерялся или оценка уже идёт: сервер мог списать оценку — ждём его, а не отправляем снова.
+      if (uncertainFailure(failure)) { setPhase('waiting'); return; }
+      setPhase('write');
       setError(describe(failure));
     }
   };
@@ -211,11 +218,7 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
           ? <span role="timer" className={mock.time} data-low={left <= 60} aria-label={t.essay.timeLeft(Math.ceil(left / 60))}>{clock(left)}</span>
           : <span className={styles.timeUp}>{t.essay.timeUp}</span>)}
       </Head>
-      {scoring ? <div className={styles.scoring} role="status">
-        <span className={styles.reading} aria-hidden="true" />
-        <h1 ref={waiting} tabIndex={-1}>{t.essay.scoring}</h1>
-        <p>{t.essay.scoringText}</p>
-      </div> : <>
+      {scoring ? <Reading heading={waiting} /> : <>
         {readOnly ? <p className={mock.notice}>{t.essay.readOnly}</p>
           : !online ? <p className={mock.notice} role="status"><OfflineIcon />{t.essay.offline}</p>
           : failed && <p className={mock.notice} role="status"><AlertIcon />{t.essay.saveFailed}</p>}
@@ -238,25 +241,50 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
 
 // ---------- X10 — оценка ----------
 
-type Mode = { kind: 'score' } | { kind: 'edit'; paragraph: number } | { kind: 'result'; rewrite: EssayRewrite };
+/** waiting — проверка абзаца идёт на сервере; paragraph — какой проверяли (нет — эссе открыли посреди проверки), before — сколько проверок было. */
+type Mode = { kind: 'score' } | { kind: 'edit'; paragraph: number } | { kind: 'result'; rewrite: EssayRewrite } | { kind: 'waiting'; paragraph?: number; before: number };
 
 function ScoreView({ essay, evaluation, close }: { essay: Essay; evaluation: EssayEvaluation; close: () => void }) {
   const { shell } = useShell();
   const quota = useEssays().data?.quota;
-  const [mode, setMode] = useState<Mode>({ kind: 'score' });
+  const { t } = useI18n();
+  const [mode, setMode] = useState<Mode>(essay.evaluating ? { kind: 'waiting', before: essay.rewrites.length } : { kind: 'score' });
   // Набранное в других абзацах не пропадает, пока человек выбирает, какой проверить.
   const [edits, setEdits] = useState<Record<number, string>>({});
+  // Причина, по которой проверка вернулась к правке (оценка не прошла или идёт слишком долго).
+  const [notice, setNotice] = useState<string>();
   const toScore = () => setMode({ kind: 'score' });
-  const edit = (paragraph: number) => setMode({ kind: 'edit', paragraph });
-  useBackButton(shell === 'telegram' ? mode.kind === 'score' ? close : toScore : null);
+  const edit = (paragraph: number) => { setNotice(undefined); setMode({ kind: 'edit', paragraph }); };
+  useBackButton(shell === 'telegram' ? mode.kind === 'score' || mode.kind === 'waiting' ? close : toScore : null);
+  // Проверка закончилась: новая — «было — стало»; нет — к правке с причиной (или к советам, если открыли посреди неё).
+  useEssayWait(essay.id, mode.kind === 'waiting', (fresh) => {
+    if (mode.kind !== 'waiting') return;
+    const checked = fresh && fresh.rewrites.length > mode.before ? fresh.rewrites.at(-1) : undefined;
+    if (checked) { setMode({ kind: 'result', rewrite: checked }); return; }
+    if (mode.paragraph === undefined) { setMode({ kind: 'score' }); return; }
+    setMode({ kind: 'edit', paragraph: mode.paragraph });
+    setNotice(fresh ? t.essay.errors.failed : t.essay.waitLong);
+  });
+  if (mode.kind === 'waiting') return <WaitView title={t.essay.scoreTitle(evaluation.words, essay.kind === 'mock')} close={close} />;
   // По умолчанию — абзац первого совета; можно выбрать любой (решение Даши 09.12.2026).
   if (mode.kind === 'score') return <ScoreMain essay={essay} evaluation={evaluation} quota={quota} close={close} onRewrite={() => edit(evaluation.tips[0]?.paragraph ?? 0)}
     onResult={(rewrite) => setMode({ kind: 'result', rewrite })} />;
-  if (mode.kind === 'edit') return <EditView essay={essay} evaluation={evaluation} quota={quota} paragraph={mode.paragraph} edits={edits} setEdits={setEdits}
-    onSelect={edit} onBack={toScore} onResult={(rewrite) => setMode({ kind: 'result', rewrite })} />;
+  if (mode.kind === 'edit') return <EditView essay={essay} evaluation={evaluation} quota={quota} paragraph={mode.paragraph} edits={edits} setEdits={setEdits} notice={notice}
+    onSelect={edit} onBack={toScore} onResult={(rewrite) => setMode({ kind: 'result', rewrite })}
+    onWait={(paragraph) => setMode({ kind: 'waiting', paragraph, before: essay.rewrites.length })} />;
   const rewrite = mode.rewrite;
   return <ResultView essay={essay} rewrite={rewrite} quota={quota} onBack={toScore}
     onAnother={() => edit(evaluation.tips.find((tip) => tip.paragraph !== rewrite.paragraph)?.paragraph ?? rewrite.paragraph)} />;
+}
+
+/** Проверка или оценка идёт на сервере: ждём здесь же, без кнопок — повторная отправка списала бы вторую оценку. */
+function WaitView({ title, close }: { title: string; close: () => void }) {
+  const { t } = useI18n();
+  const heading = useHeading();
+  return <FocusLayout training wide session scrollable><div className={mock.screen} data-section="essay">
+    <Head title={title} onClose={close} closeLabel={t.essay.closeScore} />
+    <Reading heading={heading} />
+  </div></FocusLayout>;
 }
 
 function QuotaLine({ quota }: { quota: EssayQuota | undefined }) {
@@ -368,10 +396,10 @@ function Marked({ text, marks: list }: { text: string; marks: Mark[] }) {
 
 // ---------- X10 — переписать абзац ----------
 
-function EditView({ essay, evaluation, quota, paragraph, edits, setEdits, onSelect, onBack, onResult }: {
+function EditView({ essay, evaluation, quota, paragraph, edits, setEdits, notice, onSelect, onBack, onResult, onWait }: {
   essay: Essay; evaluation: EssayEvaluation; quota: EssayQuota | undefined; paragraph: number; edits: Record<number, string>;
-  setEdits: (update: (edits: Record<number, string>) => Record<number, string>) => void;
-  onSelect: (paragraph: number) => void; onBack: () => void; onResult: (rewrite: EssayRewrite) => void;
+  setEdits: (update: (edits: Record<number, string>) => Record<number, string>) => void; notice: string | undefined;
+  onSelect: (paragraph: number) => void; onBack: () => void; onResult: (rewrite: EssayRewrite) => void; onWait: (paragraph: number) => void;
 }) {
   const { t, locale } = useI18n();
   const client = useQueryClient();
@@ -382,7 +410,7 @@ function EditView({ essay, evaluation, quota, paragraph, edits, setEdits, onSele
   const field = useRef<HTMLTextAreaElement>(null);
   const shown = useRef(paragraph);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState(notice);
   // Абзацы — текущего текста: после прошлых проверок в нём уже новые абзацы, номера те же (договор, rewriteEssayParagraph).
   const current = paragraphs(essay.body);
   const before = current[paragraph] ?? '';
@@ -401,10 +429,12 @@ function EditView({ essay, evaluation, quota, paragraph, edits, setEdits, onSele
     setError(undefined);
     try {
       const result = await rewriteEssayParagraph(essay.id, { paragraph, text: next });
-      applyEssay(client, owner, { ...essay, body: result.body, rewrites: [...essay.rewrites, result.rewrite] }, result.quota);
+      applyEssay(client, owner, { ...essay, evaluating: false, body: result.body, rewrites: [...essay.rewrites, result.rewrite] }, result.quota);
       setEdits(({ [paragraph]: _checked, ...rest }) => rest);
       onResult(result.rewrite);
     } catch (failure) {
+      // Ответ потерялся или проверка уже идёт: ждём сервер, а не отправляем снова (вторая оценка из 20).
+      if (uncertainFailure(failure)) { onWait(paragraph); return; }
       setBusy(false);
       setError(describe(failure));
     }

@@ -2,7 +2,7 @@
 // (письмо и оценка) и темы X8. Ключи начинаются с 'essays' и 'essay': после оценки и правки абзаца их перечитывают.
 import { getEssay, isApiError, listEssays, type Essay, type EssayList, type EssayQuota } from '@greprep/api-client';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { Dict } from '../i18n/dict';
 import { useI18n } from '../i18n/i18n';
 import type { Locale } from '../i18n/locale';
@@ -78,6 +78,51 @@ export function useEssayError() {
     onUnauthorized(client, error, shell === 'telegram');
     return essayErrorText(error, t, locale, client.getQueryData<EssayList>([ESSAYS_KEY, owner])?.quota.resetsAt, fallback);
   };
+}
+
+/** Оценка и проверка абзаца на сервере идут до 3 минут; эссе во время них перезапрашиваем раз в 3 с. */
+export const WAIT_POLL_MS = 3000;
+export const WAIT_LIMIT_MS = 180_000;
+
+/**
+ * Отказ, после которого неизвестно, идёт ли оценка: сеть, ответ не по договору, сбой сервера, «оценка уже идёт»
+ * (essay_evaluation_pending). Повторная отправка тогда списала бы вторую оценку, поэтому экран ждёт ответа getEssay.
+ * Отказы по коду (мало слов, пометки, лимит, оценка выключена или не удалась) — окончательные: оценки нет.
+ */
+export function uncertainFailure(error: unknown): boolean {
+  if (!isApiError(error) || error.kind !== 'server' || error.code === 'essay_evaluation_pending') return true;
+  return error.status >= 500 && error.code !== 'essay_scoring_failed' && error.code !== 'essay_scoring_unavailable';
+}
+
+/**
+ * Ожидание идущей оценки: эссе перезапрашивается сразу и потом раз в 3 с, пока сервер не скажет, что оценка
+ * закончилась, но не дольше 3 минут. onSettled — эссе без идущей оценки (кэш уже обновлён) или undefined, если время
+ * вышло. Пока ждём, оценка заново не отправляется (решение после обзора Android, 10.12.2026).
+ */
+export function useEssayWait(id: string, active: boolean, onSettled: (essay: Essay | undefined) => void): void {
+  const client = useQueryClient();
+  const owner = useAccount().id;
+  const settled = useRef(onSettled);
+  useLayoutEffect(() => { settled.current = onSettled; });
+  useEffect(() => {
+    if (!active) return;
+    const started = Date.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    const poll = async () => {
+      const essay = await client.fetchQuery({ queryKey: [ESSAY_KEY, owner, id], queryFn: ({ signal }) => getEssay(id, { signal }), staleTime: 0, retry: false })
+        // Сеть или сбой одного опроса — не конец ожидания: следующий опрос через 3 с (401 обработает кэш запросов).
+        .catch(() => undefined);
+      if (stopped) return;
+      if (essay && !essay.evaluating) {
+        void client.invalidateQueries({ queryKey: [ESSAYS_KEY, owner] });
+        settled.current(essay);
+      } else if (Date.now() - started >= WAIT_LIMIT_MS) settled.current(undefined);
+      else timer = setTimeout(() => void poll(), WAIT_POLL_MS);
+    };
+    void poll();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [active, client, owner, id]);
 }
 
 /** Сеть недоступна (отказ или запрос стоит на паузе) — экран говорит «Нет сети», а не «Не получилось». */

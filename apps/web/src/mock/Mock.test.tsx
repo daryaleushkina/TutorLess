@@ -532,6 +532,26 @@ describe('X7 — итог и разбор ошибок', () => {
     await screen.getByRole('link', { name: 'Советы и текст эссе' }).click();
     await expect.poll(() => router.state.location.pathname).toBe(`/exam/essay/${ESSAY_ID}`);
   });
+  test('эссе пробника: «оценка уже идёт» — ждём и спрашиваем снова, потом полоса', async () => {
+    let calls = 0;
+    const evaluated = { evaluation: evaluation({ essayId: ESSAY_ID }), quota: less(QUOTA) };
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/result`, stored: local(finished()), handlers: { [`GET /api/mocks/attempts/${ATTEMPT_ID}/result`]: () => json(mockResult()),
+      [`POST /api/mocks/attempts/${ATTEMPT_ID}/essay/evaluate`]: () => ++calls === 1 ? apiError(409, 'essay_evaluation_pending') : json(evaluated) } });
+    await screen.getByRole('button', { name: 'Оценить эссе · осталось 20 из 20' }).click();
+    await expect.element(screen.getByRole('button', { name: 'Читаем эссе…' })).toBeDisabled();
+    await expect.element(screen.getByText('примерно 3,5–4,5 · ближе к 4'), { timeout: 8000 }).toBeVisible();
+    expect(calls).toBe(2);
+  });
+  test('эссе пробника: ответа нет дольше трёх минут — причина и кнопка снова', async () => {
+    const original = Date.now;
+    let offset = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => original.call(Date) + offset);
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/result`, stored: local(finished()), handlers: { [`GET /api/mocks/attempts/${ATTEMPT_ID}/result`]: () => json(mockResult()),
+      [`POST /api/mocks/attempts/${ATTEMPT_ID}/essay/evaluate`]: () => { offset = 4 * 60_000; return Promise.reject(new TypeError('offline')); } } });
+    await screen.getByRole('button', { name: 'Оценить эссе · осталось 20 из 20' }).click();
+    await expect.element(screen.getByRole('alert')).toHaveTextContent('Оценка идёт дольше обычного. Загляните позже — она появится в «Моих эссе».');
+    await expect.element(screen.getByRole('button', { name: 'Оценить эссе · осталось 20 из 20' })).toBeEnabled();
+  });
   test('эссе пробника уже оценено — полоса сразу, без кнопки', async () => {
     const result = mockResult({ essay: { words: 312, essayId: ESSAY_ID, band: { low: 3, high: 4, nearest: 3.5 } } });
     const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/result`, stored: local(finished()), handlers: { [`GET /api/mocks/attempts/${ATTEMPT_ID}/result`]: () => json(result) } });

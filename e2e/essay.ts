@@ -135,9 +135,9 @@ const TOPICS = { poolUrl: 'https://www.ets.org/gre/test-takers/general-test/prep
   { id: 'dev-car-free-centers', claim: 'A city that closes its center to cars becomes a better place to live for everyone.', instructions: 'Write a response in which you discuss the extent to which you agree or disagree with the statement and explain your reasoning for the position you take.' },
 ] };
 const MINE: EssayList = { quota: QUOTA, items: [
-  { id: '00000000-0000-4000-8000-00000000e551', kind: 'training', claim: TOPICS.topics[2]!.claim, createdAt: '2026-12-08T10:00:00Z', words: 228, band: { low: 3.5, high: 4.5, nearest: 4 }, evaluatedAt: '2026-12-08T10:31:00Z' },
-  { id: '00000000-0000-4000-8000-00000000e552', kind: 'mock', claim: 'Cities should spend more on ordinary streets than on monuments.', createdAt: '2026-12-02T09:00:00Z', words: 310, band: { low: 3, high: 4, nearest: 3.5 }, evaluatedAt: '2026-12-02T11:05:00Z' },
-  { id: '00000000-0000-4000-8000-00000000e553', kind: 'training', claim: TOPICS.topics[0]!.claim, createdAt: '2026-11-30T18:00:00Z', words: 40 },
+  { id: '00000000-0000-4000-8000-00000000e551', kind: 'training', claim: TOPICS.topics[2]!.claim, createdAt: '2026-12-08T10:00:00Z', words: 228, evaluating: false, band: { low: 3.5, high: 4.5, nearest: 4 }, evaluatedAt: '2026-12-08T10:31:00Z' },
+  { id: '00000000-0000-4000-8000-00000000e552', kind: 'mock', claim: 'Cities should spend more on ordinary streets than on monuments.', createdAt: '2026-12-02T09:00:00Z', words: 310, evaluating: false, band: { low: 3, high: 4, nearest: 3.5 }, evaluatedAt: '2026-12-02T11:05:00Z' },
+  { id: '00000000-0000-4000-8000-00000000e553', kind: 'training', claim: TOPICS.topics[0]!.claim, createdAt: '2026-11-30T18:00:00Z', words: 40, evaluating: false },
 ] };
 
 /** Ответ стенда с постоянным лимитом: остальное — как у сервера. */

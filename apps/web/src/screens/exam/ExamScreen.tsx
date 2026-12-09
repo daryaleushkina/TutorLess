@@ -97,8 +97,9 @@ function MyEssays({ items }: { items: EssaySummary[] }) {
       <Link to="/exam/essay/$essayId" params={{ essayId: item.id }} className={home.row}>
         <span className={home.rowBody}><b lang="en" className={styles.essayClaim}>{item.claim}</b>
           <small>{day(item.createdAt, locale)}{item.kind === 'mock' && ` · ${t.essay.mock}`}</small></span>
-        <span className={`${home.stat} ${styles.examScore}`}>{item.band ? <><b>{bandText(item.band, locale).range}</b><small>{t.essay.about}</small></>
-          : <small>{item.kind === 'mock' ? t.essay.noScore : t.essay.draft}</small>}</span>
+        {/* Идёт оценка или проверка абзаца — «оценивается», а не «черновик» и не прежняя подпись полосы. */}
+        <span className={`${home.stat} ${styles.examScore}`}>{item.band ? <><b>{bandText(item.band, locale).range}</b><small>{item.evaluating ? t.essay.evaluating : t.essay.about}</small></>
+          : <small>{item.evaluating ? t.essay.evaluating : item.kind === 'mock' ? t.essay.noScore : t.essay.draft}</small>}</span>
         <ChevronRightIcon />
       </Link>
     </li>)}</ul>
