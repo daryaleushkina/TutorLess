@@ -1793,6 +1793,10 @@ func (s *Essay) encodeFields(e *jx.Encoder) {
 		e.Int(s.Words)
 	}
 	{
+		e.FieldStart("evaluating")
+		e.Bool(s.Evaluating)
+	}
+	{
 		if s.Evaluation.Set {
 			e.FieldStart("evaluation")
 			s.Evaluation.Encode(e)
@@ -1808,7 +1812,7 @@ func (s *Essay) encodeFields(e *jx.Encoder) {
 	}
 }
 
-var jsonFieldsNameOfEssay = [12]string{
+var jsonFieldsNameOfEssay = [13]string{
 	0:  "id",
 	1:  "kind",
 	2:  "topicId",
@@ -1819,8 +1823,9 @@ var jsonFieldsNameOfEssay = [12]string{
 	7:  "startedAt",
 	8:  "savedAt",
 	9:  "words",
-	10: "evaluation",
-	11: "rewrites",
+	10: "evaluating",
+	11: "evaluation",
+	12: "rewrites",
 }
 
 // Decode decodes Essay from json.
@@ -1948,6 +1953,18 @@ func (s *Essay) Decode(d *jx.Decoder) error {
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"words\"")
 			}
+		case "evaluating":
+			requiredBitSet[1] |= 1 << 2
+			if err := func() error {
+				v, err := d.Bool()
+				s.Evaluating = bool(v)
+				if err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"evaluating\"")
+			}
 		case "evaluation":
 			if err := func() error {
 				s.Evaluation.Reset()
@@ -1959,7 +1976,7 @@ func (s *Essay) Decode(d *jx.Decoder) error {
 				return errors.Wrap(err, "decode field \"evaluation\"")
 			}
 		case "rewrites":
-			requiredBitSet[1] |= 1 << 3
+			requiredBitSet[1] |= 1 << 4
 			if err := func() error {
 				s.Rewrites = make([]EssayRewrite, 0)
 				if err := d.Arr(func(d *jx.Decoder) error {
@@ -1987,7 +2004,7 @@ func (s *Essay) Decode(d *jx.Decoder) error {
 	var failures []validate.FieldError
 	for i, mask := range [2]uint8{
 		0b11111011,
-		0b00001011,
+		0b00010111,
 	} {
 		if result := (requiredBitSet[i] & mask) ^ mask; result != 0 {
 			// Mask only required fields and check equality to mask using XOR.
@@ -3668,6 +3685,10 @@ func (s *EssaySummary) encodeFields(e *jx.Encoder) {
 		e.Int(s.Words)
 	}
 	{
+		e.FieldStart("evaluating")
+		e.Bool(s.Evaluating)
+	}
+	{
 		if s.Band.Set {
 			e.FieldStart("band")
 			s.Band.Encode(e)
@@ -3681,14 +3702,15 @@ func (s *EssaySummary) encodeFields(e *jx.Encoder) {
 	}
 }
 
-var jsonFieldsNameOfEssaySummary = [7]string{
+var jsonFieldsNameOfEssaySummary = [8]string{
 	0: "id",
 	1: "kind",
 	2: "claim",
 	3: "createdAt",
 	4: "words",
-	5: "band",
-	6: "evaluatedAt",
+	5: "evaluating",
+	6: "band",
+	7: "evaluatedAt",
 }
 
 // Decode decodes EssaySummary from json.
@@ -3758,6 +3780,18 @@ func (s *EssaySummary) Decode(d *jx.Decoder) error {
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"words\"")
 			}
+		case "evaluating":
+			requiredBitSet[0] |= 1 << 5
+			if err := func() error {
+				v, err := d.Bool()
+				s.Evaluating = bool(v)
+				if err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"evaluating\"")
+			}
 		case "band":
 			if err := func() error {
 				s.Band.Reset()
@@ -3788,7 +3822,7 @@ func (s *EssaySummary) Decode(d *jx.Decoder) error {
 	// Validate required fields.
 	var failures []validate.FieldError
 	for i, mask := range [1]uint8{
-		0b00011111,
+		0b00111111,
 	} {
 		if result := (requiredBitSet[i] & mask) ^ mask; result != 0 {
 			// Mask only required fields and check equality to mask using XOR.

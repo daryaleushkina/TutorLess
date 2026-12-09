@@ -43,6 +43,7 @@ import kotlinx.serialization.Contextual
  * @param startedAt 
  * @param savedAt 
  * @param words 
+ * @param evaluating Идёт оценка или проверка абзаца (до 3 минут): клиент показывает ожидание и перезапрашивает эссе, а не отправляет оценку заново
  * @param rewrites Проверенные абзацы после последней оценки, от старых к новым
  * @param topicId 
  * @param evaluation 
@@ -77,6 +78,10 @@ data class Essay (
 
     @SerialName(value = "words")
     val words: kotlin.Int,
+
+    /* Идёт оценка или проверка абзаца (до 3 минут): клиент показывает ожидание и перезапрашивает эссе, а не отправляет оценку заново */
+    @SerialName(value = "evaluating")
+    val evaluating: kotlin.Boolean,
 
     /* Проверенные абзацы после последней оценки, от старых к новым */
     @SerialName(value = "rewrites")
