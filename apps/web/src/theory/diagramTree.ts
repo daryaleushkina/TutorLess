@@ -1,6 +1,9 @@
 // Схема статьи теории — подмножество SVG (договор, TheoryBlock.svg; сервер проверяет то же в internal/theory/svg.go).
 // Разметку не вставляем как есть: разбираем в дерево и оставляем только белый список — элементы, атрибуты и классы
-// из договора; незнакомое пропускаем, а не рисуем. Цветов в схеме нет: их дают классы из темы приложения.
+// из договора; незнакомое пропускаем, а не рисуем. Цветов в схеме нет: их дают классы из темы приложения. Значения
+// атрибутов — по грамматике сервера (svgValues.ts), общие случаи — api/conformance/svg.json.
+
+import { svgNumber, svgPath, svgPoints, svgSize, svgTransform, svgViewBox } from './svgValues';
 
 export const DIAGRAM_CLASSES = ['line', 'thin', 'dashed', 'bold', 'accent', 'area', 'area-accent', 'point', 'label', 'label-small', 'label-accent', 'muted'] as const;
 export type DiagramClass = typeof DIAGRAM_CLASSES[number];
@@ -18,19 +21,10 @@ export type DiagramNode = DiagramElement | string;
 export interface Diagram { width: number; height: number; children: DiagramNode[] }
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
-const MAX_SIDE = 640;
 // Как на сервере: клиент обходит дерево рекурсивно, глубже — не рисуем.
 const MAX_DEPTH = 16;
 // Предел договора — 20 000 знаков разметки; больше элементов в ней не поместится.
 const MAX_ELEMENTS = 4000;
-
-const NUMBER = '-?(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)';
-const numberValue = new RegExp(`^${NUMBER}$`);
-const viewBoxValue = new RegExp(`^0 0 (${NUMBER}) (${NUMBER})$`);
-const pathData = /^\s*[Mm][MmLlHhVvCcSsQqTtAaZz0-9.,eE+\-\s]*$/;
-const pointsValue = /^[0-9.,\s-]+$/;
-// Как на сервере (svgvalues.go): пробелы перед скобкой допустимы, между звеньями — пробелы и не больше одной запятой.
-const transformCall = new RegExp(`^\\s*(translate|rotate)\\s*\\(\\s*(${NUMBER}(?:[\\s,]+${NUMBER})*)\\s*\\)`);
 
 /** Что внутри чего: фигуры пустые, в подписи — только tspan (как svgChildren на сервере). */
 const CHILDREN: Record<'svg' | DiagramShape, readonly DiagramShape[]> = {
@@ -40,35 +34,13 @@ const CHILDREN: Record<'svg' | DiagramShape, readonly DiagramShape[]> = {
   line: [], polyline: [], polygon: [], path: [], circle: [], ellipse: [], rect: [],
 };
 
-const anyNumber = (value: string) => numberValue.test(value);
-const size = (value: string) => numberValue.test(value) && !value.startsWith('-');
-function points(value: string): boolean {
-  const count = value.match(new RegExp(NUMBER, 'g'))?.length ?? 0;
-  return pointsValue.test(value) && count >= 4 && count % 2 === 0;
-}
-const oneOf = (...values: string[]) => (value: string) => values.includes(value);
-function transform(value: string): boolean {
-  let rest = value.trim();
-  if (!rest) return false;
-  while (rest) {
-    const call = transformCall.exec(rest);
-    if (!call) return false;
-    const count = call[2]!.split(/[\s,]+/).length;
-    if (call[1] === 'translate' ? count > 2 : count !== 1 && count !== 3) return false;
-    rest = rest.slice(call[0].length).trim();
-    if (rest.startsWith(',')) {
-      rest = rest.slice(1).trim();
-      if (!rest) return false;
-    }
-  }
-  return true;
-}
+const oneOf =(...values: string[]) => (value: string) => values.includes(value);
 
 const ATTRIBUTES: Record<string, [keyof DiagramAttributes, (value: string) => boolean]> = {
-  x: ['x', anyNumber], y: ['y', anyNumber], x1: ['x1', anyNumber], y1: ['y1', anyNumber], x2: ['x2', anyNumber], y2: ['y2', anyNumber],
-  cx: ['cx', anyNumber], cy: ['cy', anyNumber], dx: ['dx', anyNumber], dy: ['dy', anyNumber],
-  r: ['r', size], rx: ['rx', size], ry: ['ry', size], width: ['width', size], height: ['height', size],
-  points: ['points', points], d: ['d', (value) => pathData.test(value)], transform: ['transform', transform],
+  x: ['x', svgNumber], y: ['y', svgNumber], x1: ['x1', svgNumber], y1: ['y1', svgNumber], x2: ['x2', svgNumber], y2: ['y2', svgNumber],
+  cx: ['cx', svgNumber], cy: ['cy', svgNumber], dx: ['dx', svgNumber], dy: ['dy', svgNumber],
+  r: ['r', svgSize], rx: ['rx', svgSize], ry: ['ry', svgSize], width: ['width', svgSize], height: ['height', svgSize],
+  points: ['points', svgPoints], d: ['d', svgPath], transform: ['transform', svgTransform],
   'text-anchor': ['textAnchor', oneOf('start', 'middle', 'end')],
   'dominant-baseline': ['dominantBaseline', oneOf('auto', 'middle', 'central', 'hanging', 'alphabetic')],
 };
@@ -86,9 +58,9 @@ export function parseDiagram(source: string): Diagram | null {
   const parsed = new DOMParser().parseFromString(source, 'image/svg+xml');
   const root = parsed.documentElement;
   if (parsed.doctype || parsed.getElementsByTagName('parsererror').length || root.localName !== 'svg' || !svgSpace(root)) return null;
-  const box = viewBoxValue.exec(root.getAttribute('viewBox') ?? '');
-  const width = Number(box?.[1]), height = Number(box?.[2]);
-  if (!box || !(width > 0 && width <= MAX_SIDE && height > 0 && height <= MAX_SIDE)) return null;
+  const box = svgViewBox(root.getAttribute('viewBox') ?? '');
+  if (!box) return null;
+  const { width, height } = box;
   let budget = MAX_ELEMENTS;
   const walk = (parent: Element, allowed: readonly DiagramShape[], depth: number): DiagramNode[] => {
     const out: DiagramNode[] = [];

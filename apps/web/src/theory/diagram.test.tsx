@@ -1,6 +1,7 @@
 // Разбор схемы теории (белый список SVG) — в браузере: DOMParser есть только там.
 import { describe, expect, test } from 'vitest';
 import { render } from 'vitest-browser-react';
+import conformance from '../../../../api/conformance/svg.json';
 import { DiagramFigure } from './Diagram';
 import { parseDiagram, type DiagramElement } from './diagramTree';
 
@@ -86,6 +87,12 @@ describe('разбор схемы', () => {
     expect(parseDiagram(svg('<line x1="0" y1="0" x2="1" y2="1"/>', 'viewBox="0 0 640 640"'))).toMatchObject({ width: 640, height: 640 });
     expect(parseDiagram('<svg viewBox="0 0 10 10"><text>A &lt; B</text></svg>')!.children).toEqual([{ tag: 'text', attributes: {}, classes: [], children: ['A < B'] }]);
   });
+});
+
+// Общие случаи (api/conformance/svg.json): схему, которую пропускает сервер, клиент рисует, а без корня svg с верным
+// viewBox, с DOCTYPE или битую — нет. Чужое внутри верного корня клиент пропускает, а не бросает всю схему.
+test.each(conformance.documents)('общий случай $name', ({ svg: source, drawn }) => {
+  expect(parseDiagram(source) !== null).toBe(drawn);
 });
 
 describe('схема на экране', () => {
