@@ -3017,16 +3017,6 @@
         }
       }
     },
-    "Загружаем теорию": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loading theory"
-          }
-        }
-      }
-    },
     "Не получилось загрузить теорию": {
       "localizations": {
         "en": {
@@ -3042,17 +3032,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Practice"
-          }
-        }
-      }
-    },
-    "Статья по этой теме сейчас недоступна.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The article for this topic isn’t available right now."
+            "value": "Practice this topic"
           }
         }
       }
@@ -3097,22 +3077,52 @@
         }
       }
     },
-    "Эта статья ещё не сохранена на устройстве. Откроем её, когда появится сеть.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This article isn’t saved on your device yet. We’ll open it once you’re back online."
-          }
-        }
-      }
-    },
     "Язык теории": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Theory language"
+          }
+        }
+      }
+    },
+    "Загружаем теорию…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading theory…"
+          }
+        }
+      }
+    },
+    "Теория загрузится, когда сеть вернётся.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The theory will load once you’re back online."
+          }
+        }
+      }
+    },
+    "У каждого задания этой темы есть подробный разбор.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Every question on this topic comes with a full explanation."
+          }
+        }
+      }
+    },
+    "Нет сети — это сохранённая копия. Обновим, когда сеть вернётся.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No connection — this is a saved copy. It’ll update once you’re back online."
           }
         }
       }

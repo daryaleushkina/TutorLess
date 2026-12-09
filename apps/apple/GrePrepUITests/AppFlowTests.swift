@@ -488,24 +488,25 @@ final class AppFlowTests: XCTestCase {
         let link = app.buttons["theory.link"]
         XCTAssertTrue(link.waitForExistence(timeout: 5), "нет строки темы в разборе")
         reveal(link, in: app)
-        // Минуты чтения — из задания (theoryMinutes): статья заранее не загружается.
+        // Одна строка, как на вебе (R4): тема и минуты чтения на языке разбора. Минуты — из задания (theoryMinutes):
+        // статья заранее не загружается.
         let minutes = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label CONTAINS %@", "Теория · 2 мин"), object: link)
+            predicate: NSPredicate(format: "label == %@", "Тема: Слова-сигналы контраста · теория 2\u{00A0}мин"),
+            object: link)
         XCTAssertEqual(XCTWaiter.wait(for: [minutes], timeout: 10), .completed, link.label)
-        XCTAssertTrue(link.label.contains("Тема: Слова-сигналы контраста"), link.label)
         try capture("theory-link")
         link.tap()
         let title = app.staticTexts["theory.title"]
         XCTAssertTrue(title.waitForExistence(timeout: 10), "страница теории не открылась")
         XCTAssertEqual(title.label, "Слова-сигналы контраста")
-        XCTAssertEqual(app.staticTexts["theory.kicker"].label, "Теория · Verbal · 2 мин чтения")
+        XCTAssertEqual(app.staticTexts["theory.kicker"].label, "Теория · Verbal · 2\u{00A0}мин чтения")
         try capture("theory")
         app.segmentedControls["theory.language"].buttons["EN"].tap()
         let english = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "label == %@", "Contrast signal words"), object: title)
         XCTAssertEqual(XCTWaiter.wait(for: [english], timeout: 5), .completed, title.label)
         // Пометка и подписи блоков — на языке статьи, кнопка — на языке интерфейса.
-        XCTAssertEqual(app.staticTexts["theory.kicker"].label, "Theory · Verbal · 2 min read")
+        XCTAssertEqual(app.staticTexts["theory.kicker"].label, "Theory · Verbal · 2\u{00A0}min read")
         XCTAssertEqual(app.buttons["theory.practice"].label, "Потренировать")
         app.segmentedControls["theory.language"].buttons["RU"].tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -528,6 +529,10 @@ final class AppFlowTests: XCTestCase {
         let verdict = check.staticTexts["explanation.verdict"]
         XCTAssertTrue(verdict.waitForExistence(timeout: 5))
         XCTAssertTrue(verdict.label.hasPrefix("Неверно."), verdict.label)
+        // Вердикт — над условием, на месте подсказки (как на вебе): подсказки после проверки нет.
+        XCTAssertFalse(check.staticTexts["theory.check.instruction"].exists)
+        XCTAssertLessThan(verdict.frame.minY, check.descendants(matching: .any)["question.prompt"].frame.minY)
+        XCTAssertEqual(check.staticTexts["theory.check.note"].label, "Ответ не\u{00A0}идёт в\u{00A0}статистику")
         XCTAssertFalse(check.links["theory.link"].exists || check.buttons["theory.link"].exists)
         reveal(check.buttons["explanation.whyNotToggle"], in: app)
         try capture("theory-check")
@@ -578,6 +583,50 @@ final class AppFlowTests: XCTestCase {
         let checks = app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier BEGINSWITH %@", "theory.check.triangle-angles."))
         XCTAssertEqual(checks.count, 1, "на странице должна быть одна проверка — сравнение величин")
+    }
+
+    /// Схема во весь экран (DESIGN.md, «Схема теории (R18)»): нажатие на карточку открывает лист, для диктора — то же
+    /// описание; щипок и двойное нажатие увеличивают, увеличенную лист не смахивает (жест двигает схему); «Закрыть» и
+    /// смахивание вниз целой схемы закрывают. Сервер — как выше.
+    func testTheoryDiagramFullScreenZoomAndClose() throws {
+        let app = launch(reset: true)
+        startSession(app, quantTopics: ["geometry"])
+        app.buttons["option.A"].tap()
+        app.buttons["question.check"].tap()
+        let link = app.buttons["theory.link"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5), "нет строки темы в разборе")
+        reveal(link, in: app)
+        link.tap()
+        let open = app.buttons["theory.diagram.open"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        reveal(open, in: app)
+        XCTAssertEqual(open.label, "Схема во весь экран")
+        open.tap()
+        let viewer = app.descendants(matching: .any)["theory.viewer.diagram"]
+        XCTAssertTrue(viewer.waitForExistence(timeout: 5), "лист схемы не открылся")
+        XCTAssertEqual(
+            viewer.label, "Треугольник с углами 50 и 60 градусов у основания и неизвестным углом x наверху.")
+        XCTAssertTrue(app.descendants(matching: .any)["theory.viewer.caption"].exists)
+        try capture("theory-viewer")
+        // Смахнуть вниз целую схему — лист закрывается.
+        viewer.swipeDown(velocity: .fast)
+        XCTAssertTrue(viewer.waitForNonExistence(timeout: 5), "смахивание вниз не закрыло лист")
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+
+        open.tap()
+        XCTAssertTrue(viewer.waitForExistence(timeout: 5))
+        viewer.pinch(withScale: 3, velocity: 2)
+        try capture("theory-viewer-zoomed")
+        // Увеличенную схему палец двигает и вниз: лист при этом остаётся открытым.
+        viewer.swipeDown()
+        XCTAssertTrue(viewer.exists, "сдвиг увеличенной схемы закрыл лист")
+        // Двойное нажатие возвращает всю схему; смахивание теперь снова закрыло бы лист — закрываем кнопкой.
+        viewer.doubleTap()
+        let close = app.buttons["theory.viewer.close"]
+        XCTAssertEqual(close.label, "Закрыть")
+        close.tap()
+        XCTAssertTrue(viewer.waitForNonExistence(timeout: 5), "«Закрыть» не закрыла лист")
+        XCTAssertTrue(app.staticTexts["theory.title"].exists)
     }
 
     /// Прокрутка до элемента: длинная страница теории и разбор под заданием не помещаются в экран iPhone.

@@ -131,17 +131,23 @@ final class TrainingModel {
         return result
     }
 
+    /// Статья для страницы и откуда она: `saved` — копия без сверки с сервером (сети не было).
+    struct OpenedTheory: Equatable, Sendable {
+        let article: TheoryArticle
+        let saved: Bool
+    }
+
     /// Страница теории: свежая статья запоминается на диске; без сети — копия из памяти этого входа или последняя
     /// открытая с диска, если это она.
-    func openTheory(_ topicID: String) async throws(APIFailure) -> TheoryArticle {
+    func openTheory(_ topicID: String) async throws(APIFailure) -> OpenedTheory {
         let epoch = revision
         switch await fetchTheory(topicID) {
         case let .success(article):
             let repository = repository
             theoryWrites = enqueue { await repository.rememberTheory(article, epoch: epoch) }
-            return article
+            return OpenedTheory(article: article, saved: false)
         case .failure(.offline):
-            if let cached = theoryArticles[topicID] { return cached }
+            if let cached = theoryArticles[topicID] { return OpenedTheory(article: cached, saved: true) }
             // Диск читается после уже поставленных записей теории: удаление после 403 или 404 могло ещё не дойти.
             await theoryWrites?.value
             await connection?.value
@@ -149,7 +155,7 @@ final class TrainingModel {
                 let saved = await repository.rememberedTheory(topicID, epoch: epoch), revision == epoch
             else { throw .offline }
             theoryArticles[topicID] = saved
-            return saved
+            return OpenedTheory(article: saved, saved: true)
         case let .failure(failure):
             throw failure
         }

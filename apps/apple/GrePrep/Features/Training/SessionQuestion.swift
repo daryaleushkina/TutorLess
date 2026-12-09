@@ -14,7 +14,8 @@ enum TrainingText {
 
     static let blanks = ["(i)", "(ii)", "(iii)"]
 
-    /// Выделения разбора: в договоре курсив обозначен одиночными * вокруг слов, а не внутри слова.
+    /// Выделения разбора и теории: в договоре они обозначены одиночными * вокруг слов, а не внутри слова; рисуются
+    /// маркером (`MarkedTextRenderer`).
     private static func emphasis(_ text: String) -> [(range: Range<String.Index>, content: String)] {
         let pattern = #/\*([^\s*](?:[^*\n]*[^\s*])?)\*/#
         return text.matches(of: pattern).compactMap { match in
@@ -30,7 +31,7 @@ enum TrainingText {
         }
     }
 
-    /// Куски разбора: (текст, выделен ли) — для текста с формулами, где выделение может обнимать формулу.
+    /// Куски разбора: (текст, выделен ли); выделение может обнимать формулу.
     static func emphasisPieces(_ text: String) -> [(String, Bool)] {
         var out: [(String, Bool)] = []
         var start = text.startIndex
@@ -41,32 +42,6 @@ enum TrainingText {
         }
         if start < text.endIndex { out.append((String(text[start...]), false)) }
         return out
-    }
-
-    static func explanation(_ text: String) -> AttributedString {
-        // В договоре курсив обозначен одиночными * вокруг слов. Остальная разметка и математика — текст.
-        var markdown = ""
-        var start = text.startIndex
-        for (range, content) in emphasis(text) {
-            markdown += escapedMarkdown(String(text[start..<range.lowerBound]))
-            markdown += "*" + escapedMarkdown(content) + "*"
-            start = range.upperBound
-        }
-        markdown += escapedMarkdown(String(text[start...]))
-        do {
-            return try AttributedString(
-                markdown: markdown, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
-        } catch {
-            // Если разметка не разобралась, весь текст остаётся доступен без оформления.
-            return AttributedString(text)
-        }
-    }
-
-    private static func escapedMarkdown(_ text: String) -> String {
-        text.reduce(into: "") { result, character in
-            if #"\`*_{}[]<>()#+-.!|~&"#.contains(character) { result.append("\\") }
-            result.append(character)
-        }
     }
 
     enum PromptPart: Equatable {
@@ -114,13 +89,10 @@ enum TrainingText {
 
     static func answerList(_ q: Question, english: Bool) -> String {
         let options = q.groups.flatMap(\.options)
-        // Вариант-предложение — в кавычках и без своей точки (#46); склейка «a, b и c» — как у Android и веба.
+        // Вариант-предложение — в кавычках и без своей точки (#46); склейка «a, b и c» — как у Android и веба. Букв
+        // у вариантов нет (PRODUCT.md, DESIGN.md, «Варианты ответа»): вариант назван своим текстом.
         let words = q.answer.compactMap { id in
-            options.first { $0.id == id }.map {
-                q.groups.count > 1
-                    ? AnswerLabels.label(Math.plainText($0.text), english: english)
-                    : "\($0.id), \(AnswerLabels.label(Math.plainText($0.text), english: english))"
-            }
+            options.first { $0.id == id }.map { AnswerLabels.label(Math.plainText($0.text), english: english) }
         }
         guard words.count > 1 else { return words.joined() }
         return words.dropLast().joined(separator: ", ") + (english ? " and " : " и ") + (words.last ?? "")
@@ -142,7 +114,13 @@ struct SessionQuestion: View {
     let screen: SessionModel.Screen
     let onSelect: (String) -> Void
     var onReport: (() -> Void)?
+    /// Тип задания над условием. В мини-проверке теории его нет, как на вебе: там вопрос — часть статьи.
+    var showsHeading = true
     @Environment(\.textScale) private var textScale
+    /// Язык подписей вокруг задания для диктора («верный», «ваш ответ», «Пропуск 1»): nil — язык интерфейса; в
+    /// мини-проверке теории — язык статьи (видимые подписи там берут его из `locale` окружения).
+    var language: Locale?
+    private var chrome: Locale { language ?? InterfaceLocale.current }
     @Environment(\.gpType) private var type
     @Environment(\.gpWideLayout) private var wide
     var section: StudySection { StudySection(screen.training.session.section) }
@@ -150,9 +128,11 @@ struct SessionQuestion: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: GPSpace.s20) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: GPSpace.s12) { heading }
-                VStack(alignment: .leading, spacing: GPSpace.s4) { heading }
+            if showsHeading {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: GPSpace.s12) { heading }
+                    VStack(alignment: .leading, spacing: GPSpace.s4) { heading }
+                }
             }
             if question.questionType == .quantitativeComparison {
                 quantities
@@ -185,7 +165,7 @@ struct SessionQuestion: View {
                             } label: {
                                 optionRow(option, mark: screen.selection.contains(option.id) ? .selected : .none)
                             }.buttonStyle(PressScaleStyle())
-                                .accessibilityLabel(Text(verbatim: "\(option.id), \(spoken(option.text))"))
+                                .accessibilityLabel(Text(verbatim: spoken(option.text)))
                                 .accessibilityValue(
                                     screen.selection.contains(option.id) ? Text("Выбран") : Text("Не выбран")
                                 )
@@ -247,7 +227,7 @@ struct SessionQuestion: View {
             case let .text(literal): return spoken(literal)
             case let .blank(index):
                 let option = question.groups[index].options.first { chosen.contains($0.id) }
-                return " " + (option.map { spoken($0.text) } ?? String(interface: "Пропуск \(index + 1)")) + " "
+                return " " + (option.map { spoken($0.text) } ?? String("Пропуск \(index + 1)", locale: chrome)) + " "
             }
         }.joined()
     }
@@ -302,15 +282,14 @@ struct SessionQuestion: View {
     private enum Mark { case none, selected, correct, wrong }
     private func optionRow(_ option: Components.Schemas.QuestionOption, mark: Mark) -> some View {
         HStack(spacing: GPSpace.s12) {
-            Text(verbatim: option.id).gpText(\.meta).fontWeight(.semibold)
-                .frame(minWidth: GPSize.icon, minHeight: GPSize.icon)
-                .foregroundStyle(
-                    mark == .selected ? Color(.bg) : mark == .correct ? Color(.right) : Color(.text2)
-                )
-                .background(
-                    mark == .selected ? Color(.text) : mark == .correct ? Color(.surface) : Color(.surface2),
-                    in: Capsule()
-                )
+            ChoiceIndicator(
+                many: question.selectCount != 1, checked: screen.selection.contains(option.id),
+                tint: mark == .correct
+                    ? Color(.right)
+                    : mark == .wrong
+                        ? Color(.wrong)
+                        : mark == .selected
+                            ? Color(.text) : Color(.text3))
             MathAwareText(text: option.text, role: \.opt).frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
             if mark == .correct || mark == .wrong {
@@ -352,21 +331,47 @@ struct SessionQuestion: View {
                     }
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: "\(option.id), \(spoken(option.text))"))
+                .accessibilityLabel(Text(verbatim: spoken(option.text)))
                 .accessibilityValue(
                     Text(
                         verbatim: [
-                            question.answer.contains(option.id) ? String(interface: "верный") : "",
-                            screen.selection.contains(option.id) ? String(interface: "ваш ответ") : "",
+                            question.answer.contains(option.id) ? String("верный", locale: chrome) : "",
+                            screen.selection.contains(option.id) ? String("ваш ответ", locale: chrome) : "",
                         ].filter { !$0.isEmpty }.joined(separator: ", ")))
             }
             let rest = group.options.filter { !question.answer.contains($0.id) && !screen.selection.contains($0.id) }
             if !rest.isEmpty {
-                MathAwareText(text: rest.map { "\($0.id) \($0.text)" }.joined(separator: "   "), role: \.meta)
+                MathAwareText(text: rest.map(\.text).joined(separator: " · "), role: \.meta)
                     .foregroundStyle(Color(.text3)).padding(.horizontal, GPSpace.s12)
                     .accessibilityLabel("Остальные варианты: \(rest.map { spoken($0.text) }.joined(separator: ", "))")
             }
         }
+    }
+}
+
+/// Отметка варианта (DESIGN.md, «Варианты ответа»): овал — один ответ, квадрат — несколько, без букв. Выбранный — овал
+/// с точкой или закрашенный квадрат с галочкой; после проверки — цветом верного или неверного, как на вебе.
+private struct ChoiceIndicator: View {
+    let many: Bool
+    let checked: Bool
+    let tint: Color
+
+    var body: some View {
+        // Овал — настоящий круг: скругление прямоугольника SwiftUI по умолчанию «непрерывное» и даёт не круг.
+        let shape =
+            many
+            ? AnyShape(RoundedRectangle(cornerRadius: GPRadius.s / 2, style: .circular)) : AnyShape(Circle())
+        ZStack {
+            if checked && many {
+                shape.fill(tint)
+                Image(systemName: "checkmark").font(.system(size: GPSpace.s10, weight: .bold)).foregroundStyle(
+                    Color(.bg))
+            } else {
+                shape.stroke(tint, lineWidth: GPSize.hairline * 2).padding(GPSize.hairline)
+                if checked { Circle().fill(tint).frame(width: GPSpace.s10, height: GPSpace.s10) }
+            }
+        }
+        .frame(width: GPSpace.s20, height: GPSpace.s20).accessibilityHidden(true)
     }
 }
 
@@ -385,60 +390,82 @@ struct SessionExplanation<Model: ExplanationControls>: View {
     /// Свой переключатель RU/EN. В мини-проверке теории его нет: язык там — язык всей страницы, и у неё уже есть
     /// переключатель наверху (как на вебе и Android).
     var showsLanguage = true
-    /// Фокус VoiceOver на вердикте — там, где разбор появляется вместо нажатой кнопки (мини-проверка теории).
-    var verdictFocus: AccessibilityFocusState<Bool>.Binding?
+    /// Вердикт с узлом и нитью — в тренировке. Мини-проверка теории показывает вердикт над условием (как веб), а разбор
+    /// под заданием — отдельным блоком «Разбор» за линией.
+    var showsVerdict = true
     @Environment(\.locale) private var locale
     @ScaledMetric(relativeTo: .title) private var nodeSize = GPSize.icon
     private var english: Bool { model.english ?? (locale.language.languageCode?.identifier == "en") }
 
     var body: some View {
-        let chosen = screen.selection
         let q = screen.question
-        let correct = !chosen.isEmpty && TrainingRules.isCorrect(q, chosen)
-        let wrong = q.explanation.options.filter { chosen.contains($0.optionId) && !q.answer.contains($0.optionId) }
-        HStack(alignment: .top, spacing: GPSpace.s14) {
-            Image(systemName: correct ? "checkmark.circle.fill" : "xmark.circle.fill")
-                .gpText(\.h2).foregroundStyle(correct ? Color(.right) : Color(.wrong))
-                .frame(width: nodeSize, height: nodeSize)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: GPSpace.s12) {
-                Text(verbatim: TrainingText.verdict(q, chosen: chosen, english: english)).gpText(\.answer)
-                    .fontWeight(.semibold).accessibilityAddTraits(.isHeader).modifier(VerdictFocus(focus: verdictFocus))
-                    .accessibilityIdentifier("explanation.verdict")
+        let correct = !screen.selection.isEmpty && TrainingRules.isCorrect(q, screen.selection)
+        if showsVerdict {
+            HStack(alignment: .top, spacing: GPSpace.s14) {
+                Image(systemName: correct ? "checkmark.circle.fill" : "xmark.circle.fill")
+                    .gpText(\.h2).foregroundStyle(correct ? Color(.right) : Color(.wrong))
+                    .frame(width: nodeSize, height: nodeSize)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: GPSpace.s12) {
+                    Text(verbatim: TrainingText.verdict(q, chosen: screen.selection, english: english)).gpText(\.answer)
+                        .fontWeight(.semibold).accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("explanation.verdict")
+                    details
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.background(alignment: .leading) {
+                // Нить продолжает узел до конца разбора; фон получает его готовую высоту и не растягивает текст.
+                VStack(spacing: GPSpace.s4) {
+                    Color.clear.frame(height: nodeSize)
+                    Rectangle().fill(Color(.line)).frame(width: GPSize.hairline)
+                }.frame(width: nodeSize).accessibilityHidden(true)
+            }.foregroundStyle(Color(.text)).accessibilityElement(children: .contain)
+                .accessibilityIdentifier("explanation")
+        } else {
+            VStack(alignment: .leading, spacing: GPSpace.s16) {
+                Text(verbatim: english ? "Explanation" : "Разбор").gpText(\.h3).accessibilityAddTraits(.isHeader)
+                details
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, GPSpace.s24)
+            .overlay(alignment: .top) {
+                Rectangle().fill(Color(.line)).frame(height: GPSize.hairline).accessibilityHidden(true)
+            }
+            .foregroundStyle(Color(.text)).accessibilityElement(children: .contain)
+            .accessibilityIdentifier("explanation")
+        }
+    }
+
+    /// Решение, «Почему не …?» и строка темы — общие для тренировки и мини-проверки.
+    @ViewBuilder private var details: some View {
+        let q = screen.question
+        let wrong = q.explanation.options.filter {
+            screen.selection.contains($0.optionId) && !q.answer.contains($0.optionId)
+        }
+        MathAwareText(
+            text: english ? q.explanation.solution.en : q.explanation.solution.ru, role: \.explainBody,
+            english: english, marks: true
+        ).fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("explanation.solution")
+        if !wrong.isEmpty || showsLanguage {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: GPSpace.s8) { controls(wrongAvailable: !wrong.isEmpty) }
+                VStack(alignment: .leading, spacing: GPSpace.s8) { controls(wrongAvailable: !wrong.isEmpty) }
+            }
+        }
+        if model.whyNotOpen {
+            ForEach(wrong, id: \.optionId) { explanation in
                 MathAwareText(
-                    text: english ? q.explanation.solution.en : q.explanation.solution.ru, role: \.explainBody,
+                    text: english ? explanation.text.en : explanation.text.ru, role: \.explainBody,
                     english: english, marks: true
                 ).fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("explanation.solution")
-                if !wrong.isEmpty || showsLanguage {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: GPSpace.s8) { controls(wrongAvailable: !wrong.isEmpty) }
-                        VStack(alignment: .leading, spacing: GPSpace.s8) { controls(wrongAvailable: !wrong.isEmpty) }
-                    }
-                }
-                if model.whyNotOpen {
-                    ForEach(wrong, id: \.optionId) { explanation in
-                        MathAwareText(
-                            text: english ? explanation.text.en : explanation.text.ru, role: \.explainBody,
-                            english: english, marks: true
-                        ).fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(GPSpace.s16)
-                            .background(Color(.surface), in: RoundedRectangle(cornerRadius: GPRadius.l))
-                            .accessibilityIdentifier("explanation.whyNot")
-                    }
-                }
-                // Тема для повторения — последней в разборе (DESIGN.md, «Сессия и разбор»), только если есть статья.
-                if q.hasTheory == true {
-                    TheoryTopicLink(topicID: q.topicId, title: q.topicTitle, minutes: q.theoryMinutes)
-                }
-            }.frame(maxWidth: .infinity, alignment: .leading)
-        }.background(alignment: .leading) {
-            // Нить продолжает узел до конца разбора; фон получает его готовую высоту и не растягивает текст.
-            VStack(spacing: GPSpace.s4) {
-                Color.clear.frame(height: nodeSize)
-                Rectangle().fill(Color(.line)).frame(width: GPSize.hairline)
-            }.frame(width: nodeSize).accessibilityHidden(true)
-        }.foregroundStyle(Color(.text)).accessibilityElement(children: .contain).accessibilityIdentifier("explanation")
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(GPSpace.s16)
+                    .background(Color(.surface), in: RoundedRectangle(cornerRadius: GPRadius.l))
+                    .accessibilityIdentifier("explanation.whyNot")
+            }
+        }
+        // Тема для повторения — последней в разборе (DESIGN.md, «Сессия и разбор»), только если есть статья.
+        if q.hasTheory == true {
+            TheoryTopicLink(topicID: q.topicId, title: q.topicTitle, minutes: q.theoryMinutes, english: english)
+        }
     }
 
     @ViewBuilder private func controls(wrongAvailable: Bool) -> some View {
@@ -466,14 +493,5 @@ struct SessionExplanation<Model: ExplanationControls>: View {
                 Text(verbatim: "EN").tag(true)
             }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("explanation.language")
         }
-    }
-}
-
-/// `accessibilityFocused` только при переданной привязке: в тренировке разбор фокус VoiceOver не забирает.
-private struct VerdictFocus: ViewModifier {
-    let focus: AccessibilityFocusState<Bool>.Binding?
-
-    func body(content: Content) -> some View {
-        if let focus { content.accessibilityFocused(focus) } else { content }
     }
 }

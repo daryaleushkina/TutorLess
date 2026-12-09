@@ -250,21 +250,97 @@ struct TheoryModelTests {
         #expect(!reports.messages.contains { $0.hasPrefix("training theory:") })
     }
 
-    @Test("возврат на страницу (из «Потренировать») статью не перезапрашивает: грузит только первое появление")
-    func appearLoadsOnce() async {
-        server.on("GET /api/theory/contrast-signals", .json(200, TheoryFixture.json(contrast)))
+    @Test("возврат на страницу (из «Потренировать») перезапрашивает статью: сбой сети её оставляет копией")
+    func appearRechecksOnReturn() async {
+        server.on(
+            "GET /api/theory/contrast-signals", .json(200, TheoryFixture.json(contrast)),
+            .failure(.notConnectedToInternet), .json(500, Fixture.error("internal")))
         server.on("GET /api/theory/geometry", .failure(.notConnectedToInternet))
         let trainings = trainings()
         let page = TheoryModel(topicID: "contrast-signals", trainings: trainings)
         await page.appear()
-        #expect(page.article == contrast)
+        #expect(page.article == contrast && !page.offlineCopy)
+        // Сеть пропала, пока человек был в конструкторе: статья остаётся, но уже как копия без сверки.
         await page.appear()
-        #expect(server.requests("GET /api/theory/contrast-signals").count == 1)
-        // Ошибку появление тоже не повторяет: её снимают «Повторить», вернувшаяся сеть и активация приложения.
+        #expect(server.requests("GET /api/theory/contrast-signals").count == 2)
+        #expect(page.article == contrast && page.offlineCopy)
+        // Сервер ответил, но сбоем: статья остаётся, строки «нет сети» нет — сеть есть.
+        await page.appear()
+        #expect(server.requests("GET /api/theory/contrast-signals").count == 3)
+        #expect(page.article == contrast && !page.offlineCopy)
+        // Ошибку появление тоже повторяет: страница под конструктором могла остаться с «Нет сети».
         let offline = TheoryModel(topicID: "geometry", trainings: trainings)
         await offline.appear()
         await offline.appear()
-        #expect(server.requests("GET /api/theory/geometry").count == 1)
+        #expect(server.requests("GET /api/theory/geometry").count == 2)
+        // Пока идёт повторный запрос возврата, «Нет сети» не сменяется загрузкой (как на вебе).
+        let gate = StubServer.Gate()
+        server.on("GET /api/theory/geometry", .gated(gate, 404, Fixture.error("not_found")))
+        let pending = Task { await offline.appear() }
+        await eventually { server.requests("GET /api/theory/geometry").count == 3 }
+        guard case .unavailable(.offline) = offline.content else {
+            Issue.record("на время запроса возврата — прежнее «Нет сети»: \(offline.content)")
+            return
+        }
+        gate.open()
+        await pending.value
+        guard case .unavailable(.missing) = offline.content else {
+            Issue.record("ответ возврата меняет страницу: \(offline.content)")
+            return
+        }
+    }
+
+    @Test("страница ниже в стеке пережила 403 на другой теме — при возврате она закрывается")
+    func returnAfterForbiddenElsewhere() async {
+        let geometry = TheoryFixture.article("geometry")
+        server.on(
+            "GET /api/theory/geometry", .json(200, TheoryFixture.json(geometry)),
+            .json(403, Fixture.error("forbidden")))
+        server.on("GET /api/theory/contrast-signals", .json(403, Fixture.error("forbidden")))
+        let trainings = trainings()
+        let page = TheoryModel(topicID: "geometry", trainings: trainings)
+        await page.appear()
+        #expect(page.article == geometry)
+        // Пока страница под другим экраном, роль аккаунта сняли: отказ пришёл на другую тему.
+        _ = await trainings.fetchTheory("contrast-signals")
+        #expect(trainings.theoryArticles.isEmpty)
+        await page.appear()
+        guard case .unavailable(.failed) = page.content else {
+            Issue.record("после 403 статья не держится на странице: \(page.content)")
+            return
+        }
+    }
+
+    @Test("копия без сети помечена; сеть вернулась — статья сверяется с сервером, снятая закрывается")
+    func copyIsRecheckedWhenOnline() async throws {
+        let store = temporaryTrainingStore()
+        server.on("GET /api/theory/contrast-signals", .json(200, TheoryFixture.json(contrast)))
+        _ = try await trainings(store: store).openTheory("contrast-signals")
+        await eventually { (try? store.theory(topicID: "contrast-signals", ownerID: "person")) != nil }
+
+        server.on(
+            "GET /api/theory/contrast-signals", .failure(.notConnectedToInternet),
+            .json(200, TheoryFixture.json(contrast)), .failure(.notConnectedToInternet),
+            .json(404, Fixture.error("not_found")))
+        let page = TheoryModel(topicID: "contrast-signals", trainings: trainings(store: store))
+        await page.appear()
+        #expect(page.article == contrast && page.offlineCopy)
+        // Сеть вернулась: копию сверяют с сервером, строка «нет сети» уходит.
+        await page.online()
+        #expect(server.requests("GET /api/theory/contrast-signals").count == 3)
+        #expect(page.article == contrast && !page.offlineCopy)
+        // Свежую статью возврат сети не перезапрашивает.
+        await page.online()
+        #expect(server.requests("GET /api/theory/contrast-signals").count == 3)
+        // Снова копия, а пока сети не было, статью сняли: страница закрывается.
+        await page.load()
+        #expect(page.offlineCopy)
+        await page.online()
+        guard case .unavailable(.missing) = page.content else {
+            Issue.record("снятая статья не держится копией: \(page.content)")
+            return
+        }
+        #expect(!page.offlineCopy)
     }
 
     @Test("статья перезагрузилась с исправленным ключом — проверка новая; то же задание — та же проверка")
@@ -375,17 +451,23 @@ struct TheoryModelTests {
         #expect(check.english == false)
     }
 
-    @Test("мини-проверка с двумя ответами подсказывает, сколько осталось")
-    func checkMissingNote() throws {
+    @Test("мини-проверка подсказывает, что выбрать, — как веб и на языке статьи")
+    func checkInstruction() throws {
         let page = TheoryModel(topicID: "contrast-signals", trainings: trainings())
-        let question = TrainingFixture.sample(.sentenceEquivalence)
-        let check = page.check(question)
-        #expect(check.missingNote == nil)
-        check.select(question.answer[0])
-        #expect(check.missingNote == "Выберите ещё один ответ")
-        check.select(question.answer[1])
+        let pair = TrainingFixture.sample(.sentenceEquivalence)
+        let blanks = TrainingFixture.sample(.textCompletion, blanks: 2)
+        let one = TrainingFixture.sample(.quantitativeComparison)
+        #expect(TheoryCheckModel.instruction(pair, english: false) == "Выберите два слова.")
+        #expect(TheoryCheckModel.instruction(pair, english: true) == "Choose two words.")
+        #expect(
+            TheoryCheckModel.instruction(blanks, english: false) == "Выберите по одному слову для каждого пропуска.")
+        #expect(TheoryCheckModel.instruction(one, english: true) == "Choose one answer.")
+        let check = page.check(pair)
+        check.select(pair.answer[0])
+        #expect(!check.canCheck)
+        check.select(pair.answer[1])
         check.check()
-        #expect(TrainingRules.isCorrect(question, check.selection))
+        #expect(TrainingRules.isCorrect(pair, check.selection))
     }
 
     @Test("схема разбирается один раз на страницу; битая — nil")

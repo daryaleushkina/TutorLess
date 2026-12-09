@@ -108,6 +108,29 @@ extension ScreenSnapshotTests {
         await assertScreens(theoryPage(model, app: app), named: "theory-offline", devices: [.phone])
     }
 
+    @Test("теория: копия без сети — тихая строка «Нет сети» под заголовком")
+    func theoryOfflineCopy() async throws {
+        let app = try signedInApp()
+        let article = TheoryFixture.article("geometry")
+        let trainings = await theoryTrainings([article])
+        server.on("GET /api/theory/geometry", .failure(.notConnectedToInternet))
+        let model = TheoryModel(topicID: article.topicId, trainings: trainings)
+        await model.load()
+        #expect(model.offlineCopy)
+        await assertScreens(theoryPage(model, app: app), named: "theory-offline-copy", devices: [.phone])
+    }
+
+    @Test("схема во весь экран: лист с кнопкой «Закрыть», схема на весь лист, подпись по центру")
+    func theoryDiagramViewer() async throws {
+        let article = TheoryFixture.article("geometry")
+        let block = try #require(article.sections.flatMap(\.blocks).first { $0.kind == "diagram" })
+        let diagram = try #require(block.svg.flatMap(TheoryDiagram.parse))
+        let item = TheoryDiagramItem(
+            id: "geometry", diagram: diagram, alt: block.alt?.ru ?? "", caption: block.caption?.ru, english: false,
+            section: StudySection(article.section))
+        await assertScreens(TheoryDiagramSheet(item: item), named: "theory-viewer")
+    }
+
     private func theorySession(_ question: Question, store: TrainingStore = temporaryTrainingStore()) async throws
         -> SessionModel
     {

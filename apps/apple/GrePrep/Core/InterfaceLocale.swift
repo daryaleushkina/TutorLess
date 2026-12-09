@@ -18,8 +18,13 @@ enum InterfaceLocale {
 
 extension String {
     init(interface resource: LocalizedStringResource) {
+        self.init(resource, locale: InterfaceLocale.current)
+    }
+
+    /// Строка каталога на заданном языке: подписи мини-проверки теории — на языке статьи, а не интерфейса.
+    init(_ resource: LocalizedStringResource, locale: Locale) {
         var resource = resource
-        resource.locale = InterfaceLocale.current
+        resource.locale = locale
         self = String(localized: resource)
     }
 }

@@ -14,7 +14,7 @@ private let wholeUpTo = 16
 private let joiner = "\u{2060}"
 
 // Формула, уходящая под базовую линию (дробь, корень, растянутые скобки), в Text — это верх картинки на линии и низ,
-// который дорисовывает MathTailRenderer. Картинку целиком опустить через baselineOffset нельзя: SwiftUI оставляет над
+// который дорисовывает MarkedTextRenderer. Картинку целиком опустить через baselineOffset нельзя: SwiftUI оставляет над
 // строкой всю её высоту и добавляет сдвиг снизу — над дробью и над перенесённой группой в скобках вырастала пустая
 // полоса на глубину формулы. Своей базовой линии у картинки в Text нет (UIImage.withBaselineOffset и
 // NSImage.alignmentRect он не читает, NSTextAttachment не рисует), проверено 07.12.2026 на iOS 27 и macOS 27.
@@ -30,9 +30,29 @@ private struct MathTail: TextAttribute {
     let scale: CGFloat
 }
 
-/// Рисует текст как есть и под верхом каждой глубокой формулы — её низ, цветом текста.
-private struct MathTailRenderer: TextRenderer {
+/// Выделение `*…*` в разборах и теории — маркером, как `<mark>` на вебе (DESIGN.md, «Маркер», решение Даши
+/// 07.12.2026): подложка `highlight`, цвет текста прежний. Курсива нет: у Onest нет курсивного начертания, и выделение
+/// было не видно вовсе. Атрибут — у кусков текста и у формул внутри выделения: рамку рисует `MarkedTextRenderer`.
+struct TextHighlight: TextAttribute {}
+
+/// Рисует текст как есть: под выделенными кусками — подложку маркера, под верхом каждой глубокой формулы — её низ.
+struct MarkedTextRenderer: TextRenderer {
     func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
+        // Сначала маркер всех строк, затем текст: подложка следующей строки не ложится на хвосты букв предыдущей.
+        for line in layout {
+            var mark: CGRect?
+            for run in line {
+                guard run[TextHighlight.self] != nil else {
+                    if let rect = mark { fill(rect, in: &ctx) }
+                    mark = nil
+                    continue
+                }
+                // Соседние выделенные куски строки (текст и формула) — одна подложка, без стыков скруглений.
+                let rect = Self.bounds(of: run)
+                mark = mark.map { $0.union(rect) } ?? rect
+            }
+            if let rect = mark { fill(rect, in: &ctx) }
+        }
         for line in layout {
             for run in line {
                 ctx.draw(run)
@@ -48,6 +68,25 @@ private struct MathTailRenderer: TextRenderer {
                         height: CGFloat(tail.image.height) / tail.scale))
             }
         }
+    }
+
+    /// Рамка куска: высота шрифта строки; у глубокой формулы — вместе с её низом под линией.
+    private static func bounds(of run: Text.Layout.Run) -> CGRect {
+        let bounds = run.typographicBounds
+        var rect = bounds.rect
+        if let tail = run[MathTail.self] {
+            rect = rect.union(
+                CGRect(
+                    x: rect.minX, y: bounds.origin.y, width: rect.width, height: CGFloat(tail.image.height) / tail.scale
+                ))
+        }
+        return rect
+    }
+
+    /// Как `mark` на вебе: поле в полпикселя шкалы по бокам и скругление в треть малого радиуса.
+    private func fill(_ rect: CGRect, in ctx: inout GraphicsContext) {
+        let padded = rect.insetBy(dx: -GPSpace.s2 / 2, dy: 0)
+        ctx.fill(Path(roundedRect: padded, cornerRadius: GPRadius.s / 3), with: .color(Color(.highlight)))
     }
 }
 
@@ -280,7 +319,7 @@ private enum MathPictureCache {
 }
 
 /// Text поля задания или разбора: формулы \( … \) нарисованы (#23); без них — обычный Text роли. marks — разметка
-/// разборов: *слово* курсивом. serif — простой текст шрифтом формул (величины QC). Битая разметка — как есть.
+/// разборов и теории: *слово* маркером. serif — простой текст шрифтом формул (величины QC). Битая разметка — как есть.
 struct MathAwareText: View {
     let text: String
     let role: KeyPath<GPType, GPTextStyle>
@@ -321,7 +360,7 @@ private struct MathTextBody: View {
             // Ширина меряется и у запасного текста: иначе формула, не собранная в переходе, так и осталась бы TeX.
             Group {
                 if let built = build() {
-                    built.text.accessibilityLabel(Text(verbatim: built.spoken)).textRenderer(MathTailRenderer())
+                    built.text.accessibilityLabel(Text(verbatim: built.spoken)).textRenderer(MarkedTextRenderer())
                         .modifier(GPTextModifier(style))
                 } else {
                     plain
@@ -338,8 +377,23 @@ private struct MathTextBody: View {
         }
     }
 
-    private var plain: some View {
-        (marks ? Text(TrainingText.explanation(text)) : Text(verbatim: text)).modifier(GPTextModifier(style))
+    @ViewBuilder private var plain: some View {
+        if marks {
+            Self.marked(text).textRenderer(MarkedTextRenderer()).modifier(GPTextModifier(style))
+        } else {
+            Text(verbatim: text).modifier(GPTextModifier(style))
+        }
+    }
+
+    /// Текст без формул с выделениями: куски `*…*` несут атрибут маркера, остальная разметка — буквально.
+    static func marked(_ text: String) -> Text {
+        let pieces = TrainingText.emphasisPieces(text)
+        var interpolation = LocalizedStringKey.StringInterpolation(literalCapacity: 0, interpolationCount: pieces.count)
+        for (piece, marked) in pieces {
+            let part = Text(verbatim: piece)
+            interpolation.appendInterpolation(marked ? part.customAttribute(TextHighlight()) : part)
+        }
+        return Text(LocalizedStringKey(stringInterpolation: interpolation))
     }
 
     private var frameAlignment: Alignment {
@@ -360,8 +414,8 @@ private struct MathTextBody: View {
     }
 
     private enum Item {
-        case text(String, italic: Bool)
-        case math([MathPicture])
+        case text(String, marked: Bool)
+        case math([MathPicture], marked: Bool)
     }
 
     private func build() -> (text: Text, spoken: String)? {
@@ -370,11 +424,11 @@ private struct MathTextBody: View {
         var spoken = ""
         do {
             // Выделение *…* разбирается раньше формул: оно может обнимать формулу, как на вебе и Android.
-            for (piece, italic) in marks ? TrainingText.emphasisPieces(text) : [(text, false)] {
+            for (piece, marked) in marks ? TrainingText.emphasisPieces(text) : [(text, false)] {
                 for segment in try Math.segments(piece) {
                     switch segment {
                     case let .text(value):
-                        items.append(.text(value, italic: italic))
+                        items.append(.text(value, marked: marked))
                         spoken += value
                     case let .math(source):
                         let tree = try Math.parse(source)
@@ -383,7 +437,7 @@ private struct MathTextBody: View {
                             let pictures = MathPictureCache.pictures(
                                 source, tree: tree, em: em, scale: displayScale, align: lineAlign, width: width)
                         else { return nil }
-                        items.append(.math(pictures))
+                        items.append(.math(pictures, marked: marked))
                     }
                 }
             }
@@ -395,35 +449,34 @@ private struct MathTextBody: View {
             literalCapacity: 0, interpolationCount: items.count * 3)
         for (index, item) in items.enumerated() {
             switch item {
-            case let .text(value, italic):
-                if italic {
-                    var emphasized = AttributedString(value)
-                    emphasized.inlinePresentationIntent = .emphasized
-                    interpolation.appendInterpolation(emphasized)
-                } else {
-                    interpolation.appendInterpolation(Text(verbatim: value))
+            case let .text(value, marked):
+                let part = Text(verbatim: value)
+                interpolation.appendInterpolation(marked ? part.customAttribute(TextHighlight()) : part)
+            case let .math(pictures, marked):
+                // Формула внутри выделения — под той же подложкой, со склейками и местом под линией.
+                func append(_ part: Text) {
+                    interpolation.appendInterpolation(marked ? part.customAttribute(TextHighlight()) : part)
                 }
-            case let .math(pictures):
                 if index > 0, glued(items[index - 1], before: true) {
-                    interpolation.appendInterpolation(Text(verbatim: joiner))
+                    append(Text(verbatim: joiner))
                 }
                 for picture in pictures {
                     if let halves = picture.halves {
-                        interpolation.appendInterpolation(
+                        append(
                             Text(Image(decorative: halves.top, scale: picture.scale).renderingMode(.template))
                                 .customAttribute(MathTail(image: halves.below, scale: picture.scale)))
-                        interpolation.appendInterpolation(
+                        append(
                             Text(verbatim: reserveBelow).font(.system(size: 1))
                                 .baselineOffset(-CGFloat(halves.below.height) / picture.scale))
                     } else {
                         // Над линией целиком (или почти): сдвиг вверх места сверху лишнего не оставляет.
-                        interpolation.appendInterpolation(
+                        append(
                             Text(Image(decorative: picture.image, scale: picture.scale).renderingMode(.template))
                                 .baselineOffset(-picture.descent))
                     }
                 }
                 if index + 1 < items.count, glued(items[index + 1], before: false) {
-                    interpolation.appendInterpolation(Text(verbatim: joiner))
+                    append(Text(verbatim: joiner))
                 }
             }
         }

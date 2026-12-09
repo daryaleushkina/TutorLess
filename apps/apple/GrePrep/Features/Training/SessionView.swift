@@ -465,24 +465,28 @@ struct SessionSummary: View {
             Circle().fill(section.color).frame(width: GPSpace.s8, height: GPSpace.s8).padding(
                 .top, GPSpace.s8
             ).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: GPSpace.s4) {
-                Text(verbatim: topic.title.localized).gpText(\.h3)
-                let places = TrainingCopy.positions(topic.positions)
-                let location =
-                    topic.positions.count == 1
-                    ? String(interface: "вопрос \(places)") : String(interface: "вопросы \(places)")
-                Text("\(TrainingCopy.mistakes(topic.mistakes)) · \(location)")
-                    .gpText(\.meta).foregroundStyle(Color(.text2))
+            // Шеврон — по середине текста темы, точка — у первой строки, как у веба.
+            HStack(spacing: GPSpace.s12) {
+                VStack(alignment: .leading, spacing: GPSpace.s4) {
+                    Text(verbatim: topic.title.localized).gpText(\.h3)
+                    let places = TrainingCopy.positions(topic.positions)
+                    let location =
+                        topic.positions.count == 1
+                        ? String(interface: "вопрос \(places)") : String(interface: "вопросы \(places)")
+                    Text("\(TrainingCopy.mistakes(topic.mistakes)) · \(location)")
+                        .gpText(\.meta).foregroundStyle(Color(.text2))
+                    if theory {
+                        // Третья строка «значок книги Теория · 2 мин» (R15, решение Даши 09.12.2026): значок — text-3,
+                        // как у веба; название темы над ней не сжимается.
+                        HStack(spacing: GPSpace.s6) {
+                            Image(systemName: "book").foregroundStyle(Color(.text3)).accessibilityHidden(true)
+                            if let minutes { Text("Теория · \(minutes) мин") } else { Text("Теория") }
+                        }.gpText(\.meta).foregroundStyle(Color(.text2))
+                    }
+                }.frame(maxWidth: theory ? .infinity : nil, alignment: .leading)
                 if theory {
-                    HStack(spacing: GPSpace.s6) {
-                        Image(systemName: "book").accessibilityHidden(true)
-                        if let minutes { Text("Теория · \(minutes) мин") } else { Text("Теория") }
-                    }.gpText(\.meta).foregroundStyle(Color(.text2))
+                    Image(systemName: "chevron.forward").foregroundStyle(Color(.text3)).accessibilityHidden(true)
                 }
-            }.frame(maxWidth: theory ? .infinity : nil, alignment: .leading)
-            if theory {
-                Image(systemName: "chevron.forward").foregroundStyle(Color(.text3)).padding(.top, GPSpace.s4)
-                    .accessibilityHidden(true)
             }
         }
         // Строка без статьи остаётся прежней; со статьёй — вся нажимается.

@@ -42,29 +42,57 @@ final class TheoryModel {
         return nil
     }
 
-    /// Появление страницы (`.task`): только первая загрузка — она же записывает статью как последнюю открытую.
-    /// Возврат на страницу (например, из «Потренировать») статью не перезапрашивает, как веб и Android; ошибку
-    /// снимают «Повторить», вернувшаяся сеть и активация приложения.
+    /// Статья на экране — копия, которую сервер не подтвердил: не было сети. Как у экранов-разделов (PRODUCT.md,
+    /// «без сети»), страница показывает тихую строку «Нет сети — это сохранённая копия» и сверяет статью, когда сеть
+    /// вернётся.
+    private(set) var offlineCopy = false
+
+    /// Появление страницы (`.task`): первая загрузка и каждый возврат на неё (например, из «Потренировать»). Пока
+    /// страница была под другим экраном, статью могли снять или закрыть (403 на другой теме стирает всю теорию) —
+    /// возврат сверяет её с сервером, а держит уже показанную только при сбое сети.
+    /// Возврат перезапрашивает тихо: «Нет сети» или ошибка не сменяются загрузкой на время запроса, как на вебе.
     func appear() async {
-        guard case .loading = content else { return }
-        await load()
+        if case .loading = content {
+            await load()
+        } else {
+            await load(quietly: true)
+        }
     }
 
-    func load() async {
+    /// Сеть вернулась или приложение снова активно: «Нет сети» и копия без сверки загружаются заново.
+    func online() async {
+        switch content {
+        case .unavailable: await load()
+        case .ready where offlineCopy: await load()
+        case .ready, .loading: break
+        }
+    }
+
+    func load(quietly: Bool = false) async {
         guard !loading else { return }
         loading = true
         defer { loading = false }
-        if article == nil { content = .loading }
+        if article == nil, !quietly { content = .loading }
         do {
-            content = .ready(try await trainings.openTheory(topicID))
+            let opened = try await trainings.openTheory(topicID)
+            content = .ready(opened.article)
+            offlineCopy = opened.saved
         } catch {
             switch error {
             // Снятую или закрытую статью экран больше не показывает, даже если она уже открыта.
-            case let .server(status, _, _) where status == 404: content = .unavailable(.missing)
-            case let .server(status, _, _) where status == 403: content = .unavailable(.failed)
+            case let .server(status, _, _) where status == 404:
+                content = .unavailable(.missing)
+                offlineCopy = false
+            case let .server(status, _, _) where status == 403:
+                content = .unavailable(.failed)
+                offlineCopy = false
             default:
-                // Уже показанную статью временный сбой не убирает: её только не удалось освежить.
-                guard article == nil else { return }
+                // Уже показанную статью временный сбой не убирает: её только не удалось освежить. Сервер ответил
+                // ошибкой — сеть есть, и строка «нет сети» не нужна.
+                guard article == nil else {
+                    if error != .offline { offlineCopy = false }
+                    return
+                }
                 content = .unavailable(error == .offline ? .offline : .failed)
             }
         }
@@ -126,7 +154,16 @@ final class TheoryCheckModel: ExplanationControls {
     }
 
     var canCheck: Bool { TrainingRules.isComplete(question, selection) }
-    var missingNote: String? { TrainingText.missing(screen) }
+
+    /// Подсказка над условием, как у веба (`answerFormats.ts`, `instruction`): что и сколько выбрать — на языке
+    /// статьи. «Проверить» доступна только с полным ответом, поэтому отдельной строки «осталось выбрать» нет.
+    static func instruction(_ question: Question, english: Bool) -> String {
+        if question.selectCount == 2 { return english ? "Choose two words." : "Выберите два слова." }
+        if question.groups.count > 1 {
+            return english ? "Choose one word for each blank." : "Выберите по одному слову для каждого пропуска."
+        }
+        return english ? "Choose one answer." : "Выберите один ответ."
+    }
 
     var screen: SessionModel.Screen {
         var t = training

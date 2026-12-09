@@ -2,7 +2,8 @@ import GPAPI
 import SwiftUI
 
 /// Теория по теме (R18): разделы статьи по порядку, RU/EN как в разборе, внизу — «Потренировать».
-/// Открывается из строки темы в разборе и из «Что повторить» в итоге тренировки.
+/// Открывается из строки темы в разборе и из «Что повторить» в итоге тренировки. Образец — веб
+/// (`apps/web/src/theory`): те же тексты, порядок, маркер, схемы и мини-проверка (решение Даши 09.12.2026).
 struct TheoryView: View {
     @State private var lifetime: TrainingViewModelState<TheoryModel>
 
@@ -17,6 +18,12 @@ struct TheoryView: View {
     var body: some View { TheoryContent(model: lifetime.value) }
 }
 
+/// Тексты статьи на её языке (`apps/web/src/i18n/theory.ts`): переключатель RU/EN меняет их вместе со статьёй.
+struct TheoryCopy {
+    let english: Bool
+    func callAsFunction(_ ru: String, _ en: String) -> String { english ? en : ru }
+}
+
 private struct TheoryContent: View {
     @Bindable var model: TheoryModel
     @Environment(AppModel.self) private var app
@@ -25,8 +32,11 @@ private struct TheoryContent: View {
     @Environment(\.trainingStarted) private var trainingStarted
     @State private var builder: BuilderModel?
     @State private var topics = false
+    @State private var viewer: TheoryDiagramItem?
 
     private var english: Bool { model.english ?? (locale.language.languageCode?.identifier == "en") }
+    /// Тихая строка «Нет сети» над статьёй: копия без сверки или сеть пропала посреди чтения (как веб).
+    private var offline: Bool { model.offlineCopy || !app.network.isOnline }
 
     var body: some View {
         GeometryReader { geometry in
@@ -36,7 +46,7 @@ private struct TheoryContent: View {
                 case .loading:
                     VStack(spacing: GPSpace.s12) {
                         ProgressView()
-                        Text("Загружаем теорию").gpText(\.meta).foregroundStyle(Color(.text2))
+                        Text("Загружаем теорию…").gpText(\.meta).foregroundStyle(Color(.text2))
                     }.frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityIdentifier("theory.loading")
                 case let .unavailable(problem):
                     unavailable(problem)
@@ -54,12 +64,20 @@ private struct TheoryContent: View {
         #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
         #endif
+        // Первое появление и каждый возврат (из «Потренировать»): статью сверяют с сервером (TheoryModel.appear).
         .task { await model.appear() }
         .onChange(of: app.network.isOnline) { _, online in
-            if online, case .unavailable = model.content { Task { await model.load() } }
+            if online { Task { await model.online() } }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active, case .unavailable = model.content { Task { await model.load() } }
+            if phase == .active { Task { await model.online() } }
+        }
+        .onChange(of: offline) { _, offline in
+            // Как живая область веба: пропажу сети посреди чтения диктор объявляет; первое появление строки — нет,
+            // её читают по порядку под заголовком.
+            if offline, model.article != nil {
+                AccessibilityNotification.Announcement(String(interface: Self.offlineCopy)).post()
+            }
         }
         .navigationDestination(isPresented: Binding(get: { builder != nil }, set: { if !$0 { builder = nil } })) {
             if let builder {
@@ -69,23 +87,36 @@ private struct TheoryContent: View {
                 .navigationDestination(isPresented: $topics) { TrainingTopicsView(model: builder) { topics = false } }
             }
         }
+        .sheet(item: $viewer) { item in
+            TheoryDiagramSheet(item: item)
+                #if os(iOS)
+                    // iPad — лист страницы, а не маленькая карточка формы: схеме нужно место.
+                    .presentationSizing(.page)
+                #else
+                    // Лист окна Mac размером с колонку чтения; меньше — подписи схемы мельче, чем в статье.
+                    .frame(minWidth: GPLayout.contentMax, minHeight: GPLayout.contentMax * 3 / 4)
+                #endif
+        }
         .accessibilityElement(children: .contain).accessibilityIdentifier("theory")
     }
+
+    private static let offlineCopy: LocalizedStringResource =
+        "Нет сети\u{00A0}— это сохранённая копия. Обновим, когда сеть вернётся."
 
     private func page(_ article: TheoryArticle, wide: Bool) -> some View {
         let section = StudySection(article.section)
         return VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: GPSpace.s32) {
+                VStack(alignment: .leading, spacing: GPSpace.s40) {
                     header(article, section: section, wide: wide)
                     ForEach(article.sections, id: \.id) { part in
-                        VStack(alignment: .leading, spacing: GPSpace.s16) {
+                        VStack(alignment: .leading, spacing: GPSpace.s20) {
                             MathAwareText(text: text(part.title), role: \.h2, english: english, marks: true)
                                 .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                             ForEach(Array(part.blocks.enumerated()), id: \.offset) { index, block in
                                 TheoryBlockView(
                                     block: block, model: model, section: section, english: english,
-                                    id: "\(part.id).\(index)")
+                                    id: "\(part.id).\(index)", openDiagram: { viewer = $0 })
                             }
                         }.accessibilityElement(children: .contain).accessibilityIdentifier("theory.section.\(part.id)")
                     }
@@ -109,16 +140,17 @@ private struct TheoryContent: View {
     private func header(_ article: TheoryArticle, section: StudySection, wide: Bool) -> some View {
         VStack(alignment: .leading, spacing: GPSpace.s12) {
             HStack(spacing: GPSpace.s8) {
-                Circle().fill(section.color).frame(width: GPSize.sectionMark, height: GPSize.sectionMark)
-                    .accessibilityHidden(true)
-                // Пометка — на языке статьи, как подписи блоков (решение Даши 07.12.2026): RU/EN меняет её вместе с текстом.
+                Circle().fill(section.color).frame(width: GPSpace.s8, height: GPSpace.s8).accessibilityHidden(true)
+                // Пометка — на языке статьи, как подписи блоков (решение Даши 07.12.2026): RU/EN меняет её вместе с
+                // текстом. Цвет — text-3, полужирная, как на вебе и макете (решение Даши 07.12.2026).
                 let label = TrainingText.sectionLabel(article.section)
                 Text(
                     verbatim: english
-                        ? "Theory · \(label) · \(article.minutes) min read"
-                        : "Теория · \(label) · \(article.minutes) мин чтения"
+                        ? "Theory · \(label) · \(article.minutes)\u{00A0}min read"
+                        : "Теория · \(label) · \(article.minutes)\u{00A0}мин чтения"
                 )
-                .gpText(\.meta).foregroundStyle(section.ink).accessibilityIdentifier("theory.kicker")
+                .gpText(\.meta).fontWeight(.semibold).foregroundStyle(Color(.text3))
+                .accessibilityIdentifier("theory.kicker")
             }
             ViewThatFits(in: .horizontal) {
                 // Сюда попадает только заголовок в одну строку: переключатель — по его середине.
@@ -131,6 +163,15 @@ private struct TheoryContent: View {
                     title(article, wide: wide)
                     language
                 }
+            }
+            if offline {
+                // Состояние приложения, а не текст статьи — на языке интерфейса (как веб и Android).
+                HStack(alignment: .firstTextBaseline, spacing: GPSpace.s8) {
+                    Image(systemName: "wifi.slash").frame(width: GPSize.iconSm).accessibilityHidden(true)
+                    Text(Self.offlineCopy).fixedSize(horizontal: false, vertical: true)
+                }
+                .gpText(\.meta).foregroundStyle(Color(.text2))
+                .accessibilityElement(children: .combine).accessibilityIdentifier("theory.offline")
             }
         }
     }
@@ -150,28 +191,31 @@ private struct TheoryContent: View {
 
     private func text(_ value: Components.Schemas.LocalizedText) -> String { english ? value.en : value.ru }
 
+    /// Состояния — тексты веба (`theory.ts`, `home.offlineTitle`, `home.failedText`, `home.retry`), на языке
+    /// интерфейса; «Попробовать снова» — вторичная кнопка, как у экрана состояния веба.
     private func unavailable(_ problem: TheoryModel.Problem) -> some View {
         ContentUnavailableView {
-            Label {
+            Group {
                 switch problem {
-                case .offline: Text("Нет сети")
+                case .offline: Label("Нет сети", systemImage: "wifi.slash")
                 case .missing: Text("Теории по этой теме пока нет")
-                case .failed: Text("Не получилось загрузить теорию")
+                case .failed: Label("Не получилось загрузить теорию", systemImage: "exclamationmark.circle")
                 }
-            } icon: {
-                Image(systemName: problem == .offline ? "wifi.slash" : "exclamationmark.triangle")
             }
             .gpText(\.h2)
         } description: {
-            switch problem {
-            case .offline: Text("Эта статья ещё не сохранена на устройстве. Откроем её, когда появится сеть.")
-            case .missing: Text("Статья по этой теме сейчас недоступна.")
-            case .failed: Text("Мы уже знаем об ошибке. Попробуйте ещё раз чуть позже.")
+            Group {
+                switch problem {
+                case .offline: Text("Теория загрузится, когда сеть вернётся.")
+                case .missing: Text("У каждого задания этой темы есть подробный разбор.")
+                case .failed: Text("Мы уже знаем об ошибке. Попробуйте ещё раз чуть позже.")
+                }
             }
+            .gpText(\.lead).foregroundStyle(Color(.text2))
         } actions: {
             if problem != .missing {
-                Button("Повторить") { Task { await model.load() } }.buttonStyle(PrimaryCapsuleStyle()).fixedSize()
-                    .accessibilityIdentifier("theory.retry")
+                Button("Попробовать снова") { Task { await model.load() } }.buttonStyle(SecondaryCapsuleStyle())
+                    .fixedSize().accessibilityIdentifier("theory.retry")
             }
         }
         .accessibilityIdentifier("theory.unavailable")
@@ -185,6 +229,9 @@ private struct TheoryBlockView: View {
     let section: StudySection
     let english: Bool
     let id: String
+    let openDiagram: (TheoryDiagramItem) -> Void
+
+    private var copy: TheoryCopy { TheoryCopy(english: english) }
 
     var body: some View {
         // Вид — открытая строка договора: незнакомый (новый вид из будущей версии сервера) пропускается, статья
@@ -211,6 +258,8 @@ private struct TheoryBlockView: View {
         case "check":
             if let question = block.question {
                 TheoryCheckView(model: model.check(question), english: english, id: id)
+                    // Подписи вокруг задания («верный», «Выбран») — на языке статьи, как обвязка проверки на вебе.
+                    .environment(\.locale, Locale(identifier: english ? "en" : "ru"))
             }
         default:
             EmptyView()
@@ -228,13 +277,13 @@ private struct TheoryBlockView: View {
 
     /// Подпись вида блока — на языке статьи, как «Почему не …?» в разборе.
     private func eyebrow(_ ru: String, _ en: String) -> some View {
-        Text(verbatim: english ? en : ru).gpText(\.caption).fontWeight(.semibold).foregroundStyle(Color(.text3))
+        Text(verbatim: copy(ru, en)).gpText(\.caption).fontWeight(.semibold).foregroundStyle(Color(.text3))
             .accessibilityAddTraits(.isHeader)
     }
 
+    /// Шаги — номером в круге, без подписи «По шагам» над ними: заголовок раздела уже говорит, что это (как веб).
     private func steps(_ items: [Components.Schemas.LocalizedText]) -> some View {
         VStack(alignment: .leading, spacing: GPSpace.s12) {
-            eyebrow("По шагам", "Step by step")
             ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                 HStack(alignment: .firstTextBaseline, spacing: GPSpace.s12) {
                     Text(index + 1, format: .number).gpText(\.meta).fontWeight(.semibold).monospacedDigit()
@@ -246,18 +295,17 @@ private struct TheoryBlockView: View {
         }.accessibilityElement(children: .contain).accessibilityIdentifier("theory.steps")
     }
 
+    /// Ловушки — как на вебе: заголовок без значка, у каждой — нейтральный «!» в круге цвета text-2.
     private func traps(_ items: [Components.Schemas.LocalizedText]) -> some View {
         VStack(alignment: .leading, spacing: GPSpace.s12) {
-            Label {
-                Text(verbatim: english ? "Traps" : "Ловушки")
-            } icon: {
-                Image(systemName: "exclamationmark.triangle").foregroundStyle(Color(.wrong))
-            }
-            .gpText(\.answer).accessibilityAddTraits(.isHeader)
-            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                HStack(alignment: .firstTextBaseline, spacing: GPSpace.s10) {
-                    Text(verbatim: "•").gpText(\.explainBody).foregroundStyle(Color(.text3)).accessibilityHidden(true)
-                    paragraph(item, role: \.explainBody)
+            Text(verbatim: copy("Ловушки", "Traps")).gpText(\.h3).accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: GPSpace.s10) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    HStack(alignment: .firstTextBaseline, spacing: GPSpace.s10) {
+                        Image(systemName: "exclamationmark.circle").frame(width: GPSize.iconSm)
+                            .gpText(\.explainBody).foregroundStyle(Color(.text2)).accessibilityHidden(true)
+                        paragraph(item, role: \.explainBody)
+                    }
                 }
             }
         }
@@ -285,28 +333,66 @@ private struct TheoryBlockView: View {
         .accessibilityElement(children: .contain).accessibilityIdentifier("theory.example")
     }
 
+    /// Схема (DESIGN.md, «Схема теории (R18)»): карточка `surface` с кромкой, подпись в ней по центру. Нажатие на всю
+    /// карточку открывает схему во весь экран; в углу — тихий значок «развернуть». Для диктора — картинка с описанием
+    /// (`alt`), подпись и отдельная кнопка «Схема во весь экран», как на вебе.
     @ViewBuilder private var diagram: some View {
         let alt = block.alt.map(text) ?? ""
-        VStack(alignment: .leading, spacing: GPSpace.s12) {
-            if let svg = block.svg, let drawing = model.diagram(svg) {
+        let drawing = block.svg.flatMap(model.diagram)
+        let caption = block.caption.map(text)
+        VStack(spacing: GPSpace.s10) {
+            if let drawing {
                 TheoryDiagramView(diagram: drawing, section: section)
                     .frame(maxWidth: .infinity)
                     .accessibilityElement().accessibilityLabel(Text(verbatim: alt)).accessibilityAddTraits(.isImage)
                     .accessibilityIdentifier("theory.diagram")
             } else if !alt.isEmpty {
-                // Схему не удалось разобрать: словесное описание вместо пустого места.
-                Text(verbatim: alt).gpText(\.meta).foregroundStyle(Color(.text2))
-                    .fixedSize(horizontal: false, vertical: true)
+                // Схему не удалось разобрать: что на ней — словами, с объяснением, почему вместо рисунка текст.
+                VStack(alignment: .leading, spacing: GPSpace.s8) {
+                    Text(
+                        verbatim: copy(
+                            "Схему не удалось нарисовать. Что на ней:", "Couldn’t draw the diagram. What it shows:"))
+                    Text(verbatim: alt)
+                }
+                .gpText(\.body).foregroundStyle(Color(.text2)).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine).accessibilityIdentifier("theory.diagram.failed")
             }
-            if let caption = block.caption {
-                MathAwareText(text: text(caption), role: \.meta, english: english, marks: true)
-                    .foregroundStyle(Color(.text2)).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            if let caption {
+                MathAwareText(text: caption, role: \.meta, english: english, marks: true)
+                    .foregroundStyle(Color(.text2)).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("theory.diagram.caption")
             }
         }
-        .padding(GPSpace.s16).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.surface), in: RoundedRectangle(cornerRadius: GPRadius.m))
-        .overlay(RoundedRectangle(cornerRadius: GPRadius.m).stroke(Color(.line), lineWidth: GPSize.hairline))
+        .padding(GPSpace.s16).frame(maxWidth: .infinity)
+        .background(Color(.surface), in: RoundedRectangle(cornerRadius: GPRadius.l))
+        .overlay(RoundedRectangle(cornerRadius: GPRadius.l).stroke(Color(.line), lineWidth: GPSize.hairline))
+        .overlay {
+            if let drawing {
+                Button {
+                    openDiagram(
+                        TheoryDiagramItem(
+                            id: id, diagram: drawing, alt: alt, caption: caption, english: english, section: section))
+                } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: GPSize.iconSm)
+                        .gpText(\.meta).padding(GPSpace.s10)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .contentShape(RoundedRectangle(cornerRadius: GPRadius.l))
+                }
+                .buttonStyle(DiagramOpenStyle())
+                .accessibilityLabel(Text(verbatim: copy("Схема во весь экран", "Open the diagram full screen")))
+                .accessibilityIdentifier("theory.diagram.open")
+            }
+        }
+    }
+}
+
+/// Кнопка поверх карточки схемы: сама карточка не меняется, значок «развернуть» при нажатии темнеет до text-2 —
+/// как при наведении на вебе.
+private struct DiagramOpenStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.foregroundStyle(configuration.isPressed ? Color(.text2) : Color(.text3))
     }
 }
 
@@ -414,43 +500,88 @@ private struct TableColumns: Layout {
     }
 }
 
-/// Мини-проверка: задание теми же компонентами, что в тренировке; после «Проверить» — «верно / неверно» и разбор с
-/// «Почему не …?». Ответ не уходит ни на сервер, ни в статистику.
+/// Мини-проверка — как на вебе (`TheoryCheck`): рядом с «Проверьте себя» — «Ответ не идёт в статистику»; над условием —
+/// подсказка, что выбрать, а после «Проверить» на её месте — вердикт, и фокус VoiceOver переходит на него; под заданием
+/// — «Разбор» с «Почему не …?». Вся обвязка — на языке статьи. Ответ не уходит ни на сервер, ни в статистику.
 private struct TheoryCheckView: View {
     let model: TheoryCheckModel
     let english: Bool
     let id: String
     /// «Проверить» с фокусом VoiceOver исчезает, и без переноса фокус уходит куда придётся — вердикт не слышен.
-    /// Фокус ставится в onChange: разбор вставлен тем же обновлением (так в WWDC21 «SwiftUI Accessibility: Beyond
+    /// Фокус ставится в onChange: вердикт вставлен тем же обновлением (так в WWDC21 «SwiftUI Accessibility: Beyond
     /// the basics»). Веб так же фокусирует вердикт. Без VoiceOver ничего не меняется.
     @AccessibilityFocusState private var verdictFocused: Bool
 
+    private var copy: TheoryCopy { TheoryCopy(english: english) }
+
     var body: some View {
         let screen = model.screen
-        VStack(alignment: .leading, spacing: GPSpace.s16) {
-            Rectangle().fill(Color(.line)).frame(height: GPSize.hairline).accessibilityHidden(true)
-            Text(verbatim: english ? "Check yourself" : "Проверьте себя").gpText(\.h3)
-                .accessibilityAddTraits(.isHeader)
-            SessionQuestion(screen: screen, onSelect: model.select)
-            if model.checked {
-                // Язык разбора — язык страницы: второй переключатель RU/EN здесь не нужен.
-                SessionExplanation(model: model, screen: screen, showsLanguage: false, verdictFocus: $verdictFocused)
-            } else {
-                VStack(alignment: .leading, spacing: GPSpace.s8) {
-                    if let note = model.missingNote {
-                        Text(verbatim: note).gpText(\.meta).foregroundStyle(Color(.text2))
-                    }
-                    Button(action: model.check) {
-                        Text("Проверить").fixedSize(horizontal: false, vertical: true)
-                    }
-                    .buttonStyle(SecondaryCapsuleStyle()).disabled(!model.canCheck)
-                    .accessibilityIdentifier("theory.check.submit")
+        VStack(alignment: .leading, spacing: GPSpace.s20) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: GPSpace.s12) {
+                    heading
+                    Spacer(minLength: 0)
+                    note
+                }
+                VStack(alignment: .leading, spacing: GPSpace.s4) {
+                    heading
+                    note
                 }
             }
+            VStack(alignment: .leading, spacing: GPSpace.s20) {
+                if model.checked {
+                    verdict(screen)
+                } else {
+                    Text(verbatim: TheoryCheckModel.instruction(screen.question, english: english)).gpText(\.meta)
+                        .foregroundStyle(Color(.text3)).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("theory.check.instruction")
+                }
+                SessionQuestion(
+                    screen: screen, onSelect: model.select, showsHeading: false,
+                    language: Locale(identifier: english ? "en" : "ru"))
+            }
+            if model.checked {
+                // Язык разбора — язык страницы: второй переключатель RU/EN здесь не нужен.
+                SessionExplanation(model: model, screen: screen, showsLanguage: false, showsVerdict: false)
+            } else {
+                Button(action: model.check) {
+                    Text(verbatim: copy("Проверить", "Check answer")).fixedSize(horizontal: false, vertical: true)
+                }
+                .buttonStyle(SecondaryCapsuleStyle()).disabled(!model.canCheck)
+                .accessibilityIdentifier("theory.check.submit")
+            }
+        }
+        .padding(.top, GPSpace.s24)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Color(.line)).frame(height: GPSize.hairline).accessibilityHidden(true)
         }
         .accessibilityElement(children: .contain).accessibilityIdentifier("theory.check.\(id)")
         .onChange(of: model.checked) { _, checked in
             if checked { verdictFocused = true }
         }
+    }
+
+    private var heading: some View {
+        Text(verbatim: copy("Проверьте себя", "Check yourself")).gpText(\.h3).accessibilityAddTraits(.isHeader)
+    }
+
+    private var note: some View {
+        Text(verbatim: copy("Ответ не\u{00A0}идёт в\u{00A0}статистику", "Doesn’t count toward your stats"))
+            .gpText(\.meta).foregroundStyle(Color(.text3)).fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("theory.check.note")
+    }
+
+    /// Вердикт на месте подсказки: значок и фраза, как в разборе тренировки, на языке статьи.
+    private func verdict(_ screen: SessionModel.Screen) -> some View {
+        let correct = TrainingRules.isCorrect(screen.question, screen.selection)
+        return HStack(alignment: .firstTextBaseline, spacing: GPSpace.s12) {
+            Image(systemName: correct ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .foregroundStyle(correct ? Color(.right) : Color(.wrong)).accessibilityHidden(true)
+            Text(verbatim: TrainingText.verdict(screen.question, chosen: screen.selection, english: english))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader).accessibilityFocused($verdictFocused)
+                .accessibilityIdentifier("explanation.verdict")
+        }
+        .gpText(\.answer).fontWeight(.semibold)
     }
 }

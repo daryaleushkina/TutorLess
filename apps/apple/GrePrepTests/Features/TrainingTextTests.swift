@@ -42,21 +42,42 @@ struct TrainingTextTests {
                 .count == 3)
     }
 
-    @Test("Текст сервера не локализуется и не превращает математику в Markdown")
-    func explanationPreservesLiteralContentAndOnlyOurItalics() {
+    @Test("выделение — куски *…* вокруг слов; остальная разметка и математика — буквально")
+    func emphasisKeepsLiteralContent() {
         let plain = "20% of 60\nx_1 … x_2; _literal_; 2 * 3 * 4; 2*3*4; **literal**; [x](y)"
-        let text = TrainingText.explanation(plain)
-        #expect(String(text.characters) == plain)
-        #expect(text.runs.allSatisfy { $0.inlinePresentationIntent == nil })
-        let marked = TrainingText.explanation("Use *ornate* for 20% of 60.")
-        #expect(String(marked.characters) == "Use ornate for 20% of 60.")
-        #expect(
-            marked.runs.contains {
-                marked[$0.range].characters.elementsEqual("ornate") && $0.inlinePresentationIntent == .emphasized
-            })
-        #expect(
-            String(TrainingText.explanation("Все вопросы").characters)
-                == "Все вопросы")
+        #expect(TrainingText.emphasisPieces(plain).map(\.1) == [false])
+        #expect(TrainingText.emphasisPieces(plain).map(\.0).joined() == plain)
+        let marked = TrainingText.emphasisPieces("Use *ornate* for 20% of 60.")
+        #expect(marked.map(\.0) == ["Use ", "ornate", " for 20% of 60."])
+        #expect(marked.map(\.1) == [false, true, false])
+    }
+
+    /// У Onest нет курсива: выделение курсивом было не видно вовсе. Теперь — подложка маркера (DESIGN.md, «Маркер»):
+    /// под выделенным словом есть пиксели цвета `highlight`, а без выделения их нет нигде; цвет текста прежний.
+    @Test("выделение рисуется маркером — и в тексте, и рядом с формулой", arguments: [false, true])
+    func emphasisIsHighlighted(math: Bool) throws {
+        Fonts.register()
+        func greenPixels(_ text: String) throws -> Int {
+            let view = MathAwareText(text: text, role: \.explainBody, english: true, marks: true)
+                .foregroundStyle(Color.black).gpDesignTokens().environment(\.colorScheme, .light)
+                .fixedSize().padding(4).background(Color.white)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 2
+            let image = try #require(renderer.cgImage)
+            var rgba = [UInt8](repeating: 0, count: image.width * image.height * 4)
+            rgba.withUnsafeMutableBytes { bytes in
+                CGContext(
+                    data: bytes.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
+                    bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
+                    .draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            }
+            // Маркер — зелёный (rgb 67 214 163 поверх белого): зелёный канал заметно выше красного.
+            return stride(from: 0, to: rgba.count, by: 4).count { Int(rgba[$0 + 1]) - Int(rgba[$0]) > 30 }
+        }
+        let formula = math ? " \\(x^2\\)" : ""
+        #expect(try greenPixels("Use ornate here\(formula).") == 0)
+        #expect(try greenPixels("Use *ornate* here\(formula).") > 100)
     }
 
     @Test func summaryMatchesAndroidInBothLanguages() {
@@ -147,10 +168,10 @@ struct TrainingTextTests {
         q.answer = ["A", "C"]
         #expect(
             TrainingText.verdict(q, chosen: ["B"], english: false)
-                == "Неверно. Верные ответы — A, «Loans increased in September» и C, obdurate.")
+                == "Неверно. Верные ответы — «Loans increased in September» и obdurate.")
         #expect(
             TrainingText.verdict(q, chosen: ["B"], english: true)
-                == "Incorrect. The answers are A, “Loans increased in September” and C, obdurate.")
+                == "Incorrect. The answers are “Loans increased in September” and obdurate.")
     }
 
     @Test func missingNamesOnlyUnfilledBlanksOrSecondAnswer() {

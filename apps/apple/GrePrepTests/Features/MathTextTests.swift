@@ -269,7 +269,7 @@ struct MathTextTests {
         // Дробь и перенесённая группа в скобках уходят под базовую линию. Опущенная через baselineOffset картинка
         // оставляла над строкой всю свою высоту: в ячейке QC над группой стояла пустая полоса на её глубину (#62). Над
         // краской формулы — не больше пары точек, и ничего не рисуется над рамкой текста: строка держит верх формулы.
-        // Снизу так же: место под линией держит знак резерва, а низ формулы дорисовывает MathTailRenderer — потеряйся
+        // Снизу так же: место под линией держит знак резерва, а низ формулы дорисовывает MarkedTextRenderer — потеряйся
         // он, под краской осталась бы пустота на глубину формулы. Оба шрифта — Onest текста и Source Serif величин QC:
         // знак резерва под линией по-разному склеивается с ними.
         Fonts.register()
@@ -335,7 +335,7 @@ struct MathTextTests {
 
     @Test func verdictAndWhyNotShowFormulasAsThePlainLine() {
         let q = TrainingFixture.formulaChoice
-        #expect(TrainingText.verdict(q, chosen: ["A"], english: true) == "Incorrect. The answer is B, 2√2.")
+        #expect(TrainingText.verdict(q, chosen: ["A"], english: true) == "Incorrect. The answer is 2√2.")
     }
 }
 

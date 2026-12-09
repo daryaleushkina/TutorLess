@@ -34,13 +34,23 @@ extension View {
     }
 }
 
-/// Строка «Тема: … · теория N мин» в разборе (R4). Минуты приходят с заданием (`theoryMinutes`): статью ради них
-/// не загружаем. Сессия, сохранённая до поля, показывает просто «Теория».
+/// Строка «Тема: … · теория N мин» в разборе (R4) — одна строка-карточка, как `TheoryTopicRow` веба: значок книги, тема
+/// и минуты на языке разбора, шеврон. Минуты приходят с заданием (`theoryMinutes`): статью ради них не загружаем.
+/// Сессия, сохранённая до поля, показывает строку без минут.
 struct TheoryTopicLink: View {
     let topicID: String
     let title: Components.Schemas.LocalizedText
     let minutes: Int?
+    /// Язык разбора: строка — его часть, как на вебе и Android.
+    let english: Bool
     @Environment(\.openTheory) private var action
+
+    /// «Тема: Слова-сигналы контраста · теория 2 мин» / «Topic: Contrast signal words · theory, 2 min».
+    static func text(title: Components.Schemas.LocalizedText, minutes: Int?, english: Bool) -> String {
+        let topic = english ? "Topic: \(title.en)" : "Тема: \(title.ru)"
+        guard let minutes else { return topic }
+        return topic + (english ? " · theory, \(minutes)\u{00A0}min" : " · теория \(minutes)\u{00A0}мин")
+    }
 
     var body: some View {
         if let action {
@@ -48,17 +58,16 @@ struct TheoryTopicLink: View {
                 action.open(topicID)
             } label: {
                 HStack(spacing: GPSpace.s12) {
-                    Image(systemName: "book").foregroundStyle(Color(.text3)).accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: GPSpace.s2) {
-                        Text("Тема: \(title.localized)").gpText(\.action).foregroundStyle(Color(.text))
-                            .fixedSize(horizontal: false, vertical: true)
-                        Group {
-                            if let minutes { Text("Теория · \(minutes) мин") } else { Text("Теория") }
-                        }.gpText(\.meta).foregroundStyle(Color(.text2))
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.forward").foregroundStyle(Color(.text3)).accessibilityHidden(true)
+                    Image(systemName: "book").frame(width: GPSize.iconSm).foregroundStyle(Color(.text3))
+                        .accessibilityHidden(true)
+                    Text(verbatim: Self.text(title: title, minutes: minutes, english: english))
+                        .foregroundStyle(Color(.text)).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.forward").frame(width: GPSize.iconSm).foregroundStyle(Color(.text3))
+                        .accessibilityHidden(true)
                 }
-                .padding(.horizontal, GPSpace.s16).padding(.vertical, GPSpace.s12)
+                .gpText(\.action)
+                .padding(.horizontal, GPSpace.s16).padding(.vertical, GPSpace.s8)
                 .frame(minHeight: GPSize.opt).contentShape(Rectangle())
                 .background(Color(.surface), in: RoundedRectangle(cornerRadius: GPRadius.m))
                 .overlay(RoundedRectangle(cornerRadius: GPRadius.m).stroke(Color(.line), lineWidth: GPSize.hairline))
