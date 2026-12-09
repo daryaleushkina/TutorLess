@@ -579,6 +579,9 @@ sh ../scripts/hooks/gate                          # всё, что провер�
     балл по длине и цитирует первый и последний абзацы — для e2e и гейтов, на стенде и в бою запрещена. SDK v2
     шлёт ключ заголовком `Authorization: Bearer`. Резервная модель при отказе (`fallbacks`) не включена намеренно:
     чужую модель калибровка не переводит.
+  - Сверка на эталонах (при каждой правке промпта или модели, каждое эссе трижды — AGENTS.md): `greprep
+    essay-reference-check --file essays.jsonl --out answers.jsonl --runs 3 --tiers 1` с `ESSAY_SCORER=anthropic` и
+    ключом. Эталоны и разбор (`trial/analyze.py answers.jsonl`) — TutorLess-content, `research/essay-scores/`.
 - **Тесты:** интеграционные поднимают тот же сервер, что в бою (`app.Handler`), против настоящего
   Postgres; у каждого теста своя база. Нет `TEST_DATABASE_URL` — тест падает, а не пропускается.
   Набор для разработки — `e.seed(t)` (`internal/app/trainings_test.go`), слова с карточками — `e.seedWords(t)`
