@@ -53,9 +53,10 @@ func seedWords(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 	// Озвучка (часть 2, e2e/learn.ts, learnVoiceFlow): у zorbling и glimlet — слово, у glimlet ещё определение и пример.
 	// Второе и четвёртое новые слова занятия: со звуком у них диктант. zorble не озвучен — снимки его карточки не
-	// меняются. Байты одни, а ключ файла у каждого свой: к тишине добавлена метка текста (ID3 впереди не нужен).
+	// меняются. Звук один, а ключ файла у каждого свой: текст — в теге ID3 перед тишиной. Не хвостом после кадров MPEG:
+	// такой файл Chromium играет, а WebKit отвергает (MEDIA_ERR_SRC_NOT_SUPPORTED), и диктант на нём уходил по значению.
 	clip := func(lemma string, field wordaudio.Field, text string) wordaudio.Clip {
-		return wordaudio.Clip{Lemma: lemma, Field: field, Text: text, Voice: "e2e-silence", Data: append(append([]byte{}, silence...), text...)}
+		return wordaudio.Clip{Lemma: lemma, Field: field, Text: text, Voice: "e2e-silence", Data: append(id3Title(text), silence...)}
 	}
 	glimlet := []wordaudio.Clip{
 		clip("glimlet", wordaudio.FieldWord, "glimlet"),
@@ -66,4 +67,16 @@ func seedWords(ctx context.Context, pool *pgxpool.Pool) error {
 		return fmt.Errorf("prepare e2e word audio: %w", err)
 	}
 	return nil
+}
+
+// id3Title — тег ID3v2.3 с одним кадром TIT2 (название, ISO-8859-1): стандартное начало MP3, которое читают все движки.
+func id3Title(text string) []byte {
+	frame := make([]byte, 0, 11+len(text))
+	size := 1 + len(text)
+	frame = append(frame, 'T', 'I', 'T', '2', byte(size>>24), byte(size>>16), byte(size>>8), byte(size), 0, 0, 0)
+	frame = append(frame, text...)
+	n := len(frame)
+	// Размер тега — «синхробезопасный»: по 7 бит в байте.
+	tag := []byte{'I', 'D', '3', 3, 0, 0, byte(n >> 21 & 0x7F), byte(n >> 14 & 0x7F), byte(n >> 7 & 0x7F), byte(n & 0x7F)}
+	return append(tag, frame...)
 }
