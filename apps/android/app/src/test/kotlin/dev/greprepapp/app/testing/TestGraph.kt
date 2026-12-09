@@ -4,6 +4,8 @@ import dev.greprepapp.app.core.AppConfig
 import dev.greprepapp.app.core.report.ClientErrorReporter
 import dev.greprepapp.app.core.session.SessionManager
 import dev.greprepapp.app.core.session.TokenHolder
+import dev.greprepapp.app.feature.essay.EssayDraftStore
+import dev.greprepapp.app.feature.essay.EssayRepository
 import dev.greprepapp.app.feature.shell.ShellCache
 import dev.greprepapp.app.feature.theory.TheoryRepository
 import dev.greprepapp.app.feature.theory.TheoryStore
@@ -39,6 +41,7 @@ class TestGraph(
     val cache = ShellCache(directory, reporter)
     val trainingStore = TrainingStore(directory)
     val theoryStore = TheoryStore(directory, reporter)
+    val essayStore = EssayDraftStore(directory, reporter)
     val serverSignOuts = mutableListOf<String>()
     var ownerCalls = 0
     var ownerReply: dev.greprepapp.api.ApiResult<String> =
@@ -49,7 +52,7 @@ class TestGraph(
         SessionManager(
             tokens = tokens,
             holder = holder,
-            personal = setOf(cache, trainingStore, theoryStore),
+            personal = setOf(cache, trainingStore, theoryStore, essayStore),
             serverSignOut = { serverSignOuts += it },
             reporter = reporter,
             account = {
@@ -91,6 +94,21 @@ class TestGraph(
             session = session,
             reporter = reporter,
             clock = clock,
+            io = dispatcher,
+        )
+    }
+
+    val essaysApi = FakeEssaysApi()
+
+    /** Эссе поверх подменного сервера; одна и та же часть договора и для оценки с долгим сроком. */
+    val essays: EssayRepository by lazy {
+        EssayRepository(
+            api = essaysApi,
+            scoring = essaysApi,
+            drafts = essayStore,
+            session = session,
+            reporter = reporter,
+            scope = appScope,
             io = dispatcher,
         )
     }

@@ -1,0 +1,445 @@
+package dev.greprepapp.app.feature.essay
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.greprepapp.api.models.Essay
+import dev.greprepapp.api.models.EssayEvaluation
+import dev.greprepapp.api.models.EssayKind
+import dev.greprepapp.api.models.EssayQuota
+import dev.greprepapp.api.models.EssayRewrite
+import dev.greprepapp.app.core.NetworkStatus
+import dev.greprepapp.app.core.Ticker
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.format.DateTimeParseException
+
+/**
+ * Одно эссе (X9–X10): письмо с таймером и автосохранением, ожидание оценки «Читаем эссе…», оценка (вариант Б «Пометки
+ * на тексте»), правка абзаца и «было — стало». Что показать, решает сервер: есть оценка — оценка, эссе пробника — только
+ * чтение, иначе — письмо. Текст письма и правка абзаца — состояние Compose (не StateFlow): поле ввода читает его в том же
+ * кадре, иначе курсор и набор клавиатуры сбивались бы. Этап и правка абзаца лежат и в SavedStateHandle; текст письма
+ * переживает смерть процесса в черновике на устройстве.
+ */
+@HiltViewModel(assistedFactory = EssayViewModel.Factory::class)
+class EssayViewModel
+    @AssistedInject
+    constructor(
+        @Assisted private val essayId: String,
+        private val repository: EssayRepository,
+        private val clock: Clock,
+        private val ticker: Ticker,
+        network: NetworkStatus,
+        private val savedState: SavedStateHandle,
+    ) : ViewModel() {
+        @AssistedFactory
+        interface Factory {
+            fun create(essayId: String): EssayViewModel
+        }
+
+        sealed interface Content {
+            data object Loading : Content
+
+            /** Эссе не загрузилось: нет сети, сбой или его нет (404). */
+            data class Unavailable(
+                val problem: EssayProblem,
+            ) : Content
+
+            /** X9: тренировочное эссе без оценки. */
+            data class Writing(
+                val essay: Essay,
+            ) : Content
+
+            /** X10: эссе с оценкой; у пробника — только чтение, без «Переписать абзац». */
+            data class Scored(
+                val essay: Essay,
+                val evaluation: EssayEvaluation,
+            ) : Content {
+                val readOnly: Boolean get() = essay.kind == EssayKind.MOCK
+            }
+
+            /** Эссе пробника без оценки: текст только для чтения. */
+            data class ReadOnly(
+                val essay: Essay,
+            ) : Content
+        }
+
+        /** Этап оценённого эссе: оценка, правка абзаца или «было — стало». */
+        sealed interface Stage {
+            data object Score : Stage
+
+            data class Edit(
+                val paragraph: Int,
+            ) : Stage
+
+            data class Result(
+                val rewriteId: String,
+            ) : Stage
+        }
+
+        data class UiState(
+            val content: Content = Content.Loading,
+            val stage: Stage = Stage.Score,
+            /** «Читаем эссе…»: оценка в пути. */
+            val evaluating: Boolean = false,
+            /** Проверка абзаца в пути. */
+            val checking: Boolean = false,
+            /** Последнее действие не удалось: текст — по коду. */
+            val problem: EssayProblem? = null,
+            val quota: EssayQuota? = null,
+        )
+
+        /** Таймер 30 минут: сколько осталось; ноль — «время вышло», а писать можно дальше. */
+        data class Timer(
+            val left: Duration,
+        ) {
+            val expired: Boolean get() = left.isZero
+        }
+
+        private val mutableState = MutableStateFlow(UiState(stage = restoredStage()))
+        val state: StateFlow<UiState> = mutableState.asStateFlow()
+        private val mutableTimer = MutableStateFlow<Timer?>(null)
+        val timer: StateFlow<Timer?> = mutableTimer.asStateFlow()
+
+        /** Текст эссе в поле письма. */
+        var body by mutableStateOf("")
+            private set
+
+        var words by mutableIntStateOf(0)
+            private set
+
+        /** Текст абзаца в правке. */
+        var editText by mutableStateOf(savedState[EDIT_TEXT] ?: "")
+            private set
+
+        private var loading: Job? = null
+        private var ticking: Job? = null
+        private var startedAt: Instant? = null
+        private var lastSavedAt = 0L
+        private var lastSentAt = 0L
+        private var dirty = false
+
+        /** Оценка оборвалась без ответа: сервер мог её довести — перед новой сначала спросить эссе, чтобы не тратить вторую. */
+        private var checkBeforeEvaluate = false
+
+        init {
+            load()
+            viewModelScope.launch { repository.quota.collect { quota -> mutableState.update { it.copy(quota = quota ?: it.quota) } } }
+            viewModelScope.launch {
+                network.isOnline.filter { it }.collect {
+                    val content = mutableState.value.content
+                    if (content is Content.Unavailable && content.problem == EssayProblem.Offline) load()
+                    if (content is Content.Writing) repository.flush(essayId)
+                }
+            }
+        }
+
+        fun load() {
+            if (loading?.isActive == true) return
+            if (mutableState.value.content is Content.Unavailable) mutableState.update { it.copy(content = Content.Loading) }
+            loading =
+                viewModelScope.launch {
+                    when (val result = repository.essay(essayId)) {
+                        is EssayResult.Ok -> adopt(result.value)
+                        is EssayResult.Failed -> mutableState.update { it.copy(content = Content.Unavailable(result.problem)) }
+                    }
+                }
+        }
+
+        private suspend fun adopt(essay: Essay) {
+            val evaluation = essay.evaluation
+            val content =
+                when {
+                    evaluation != null -> {
+                        Content.Scored(essay, evaluation)
+                    }
+
+                    essay.kind == EssayKind.MOCK -> {
+                        Content.ReadOnly(essay)
+                    }
+
+                    else -> {
+                        // Черновик на устройстве новее текста сервера (набран без сети, приложение закрыли до отправки) —
+                        // на экран он, и он же уходит на сервер. Часы — устройства в обоих случаях: по ним сервер и хранит.
+                        val draft = repository.draft(essay.id)
+                        val serverSaved = parseTime(essay.savedAt)?.toEpochMilli() ?: 0
+                        val local = draft != null && draft.savedAtMillis > serverSaved
+                        showBody(if (local) draft.body else essay.body)
+                        lastSavedAt = maxOf(serverSaved, draft?.savedAtMillis ?: 0)
+                        dirty = local && draft.unsent
+                        startedAt = parseTime(essay.startedAt)?.takeIf { essay.timed }
+                        Content.Writing(essay)
+                    }
+                }
+            mutableState.update {
+                it.copy(content = content, stage = if (content is Content.Scored) validStage(it.stage, content) else Stage.Score)
+            }
+            if (content is Content.Writing) startTicking() else stopTicking()
+        }
+
+        // ---------- Письмо (X9) ----------
+
+        fun edit(text: String) {
+            if (mutableState.value.content !is Content.Writing) return
+            val value = text.take(ESSAY_MAX_LENGTH)
+            if (value == body) return
+            showBody(value)
+            lastSavedAt = maxOf(clock.millis(), lastSavedAt + 1)
+            dirty = true
+            repository.keepDraft(essayId, value, lastSavedAt)
+            if (mutableState.value.problem != null) mutableState.update { it.copy(problem = null) }
+        }
+
+        /** Свернули приложение или ушли с экрана: набранное уходит на сервер, не дожидаясь двух секунд. */
+        fun flush() {
+            if (mutableState.value.content is Content.Writing) {
+                dirty = false
+                repository.flush(essayId)
+            }
+        }
+
+        fun submit() {
+            val writing = mutableState.value.content as? Content.Writing ?: return
+            if (mutableState.value.evaluating) return
+            mutableState.update { it.copy(evaluating = true, problem = null) }
+            viewModelScope.launch {
+                if (checkBeforeEvaluate) {
+                    val fresh = repository.essay(essayId)
+                    if (fresh is EssayResult.Ok && fresh.value.evaluation != null) {
+                        checkBeforeEvaluate = false
+                        mutableState.update { it.copy(evaluating = false) }
+                        adopt(fresh.value)
+                        return@launch
+                    }
+                }
+                dirty = false
+                val saved = repository.sendDraft(essayId)
+                if (saved is EssayResult.Failed) {
+                    fail(saved.problem)
+                    return@launch
+                }
+                val minutes = startedAt?.let { writingMinutes(it, clock.instant()) }
+                when (val result = repository.evaluate(essayId, minutes)) {
+                    is EssayResult.Ok -> {
+                        checkBeforeEvaluate = false
+                        val evaluation = result.value.evaluation
+                        val essay =
+                            writing.essay.copy(
+                                body = evaluation.body,
+                                words = evaluation.words,
+                                evaluation = evaluation,
+                                rewrites = emptyList(),
+                            )
+                        stopTicking()
+                        mutableState.update {
+                            it.copy(
+                                content = Content.Scored(essay, evaluation),
+                                stage = Stage.Score,
+                                evaluating = false,
+                            )
+                        }
+                        saveStage(Stage.Score)
+                    }
+
+                    is EssayResult.Failed -> {
+                        checkBeforeEvaluate = result.problem == EssayProblem.Offline
+                        fail(result.problem)
+                    }
+                }
+            }
+        }
+
+        private fun fail(problem: EssayProblem) {
+            mutableState.update { it.copy(evaluating = false, checking = false, problem = problem) }
+        }
+
+        private fun showBody(value: String) {
+            body = value
+            words = countWords(value)
+        }
+
+        private fun startTicking() {
+            if (ticking?.isActive == true) return
+            ticking = viewModelScope.launch { ticker.ticks().collect { tick() } }
+        }
+
+        private fun stopTicking() {
+            ticking?.cancel()
+            mutableTimer.value = null
+        }
+
+        /** Раз в секунду: таймер и автосохранение примерно раз в две секунды, пока текст меняется (как веб, EssayPart). */
+        private fun tick() {
+            val now = clock.instant()
+            startedAt?.let { mutableTimer.value = Timer(timeLeft(it, now)) }
+            if (dirty && !mutableState.value.evaluating && now.toEpochMilli() - lastSentAt >= SAVE_EVERY_MS) {
+                lastSentAt = now.toEpochMilli()
+                dirty = false
+                repository.flush(essayId)
+            }
+        }
+
+        // ---------- Оценка и правка абзаца (X10, вариант Б) ----------
+
+        /** «Переписать абзац»: по умолчанию — абзац первого совета (решение Даши 09.12.2026). */
+        fun startRewrite() {
+            val scored = mutableState.value.content as? Content.Scored ?: return
+            if (scored.readOnly) return
+            selectParagraph(defaultParagraph(scored))
+        }
+
+        fun selectParagraph(paragraph: Int) {
+            val scored = mutableState.value.content as? Content.Scored ?: return
+            val text = essayParagraphs(scored.essay.body).getOrNull(paragraph) ?: return
+            showEditText(text)
+            setStage(Stage.Edit(paragraph))
+        }
+
+        /** Правка — один абзац: перенос строки стал бы новым абзацем, а сервер принимает ровно один. */
+        fun editParagraph(text: String) {
+            if (mutableState.value.stage !is Stage.Edit) return
+            showEditText(text.replace('\n', ' ').replace('\r', ' ').take(PARAGRAPH_MAX_LENGTH))
+            if (mutableState.value.problem != null) mutableState.update { it.copy(problem = null) }
+        }
+
+        /** Проверить можно изменённый непустой абзац. */
+        fun canCheck(): Boolean {
+            val scored = mutableState.value.content as? Content.Scored ?: return false
+            val edit = mutableState.value.stage as? Stage.Edit ?: return false
+            val text = editText.trim()
+            return text.isNotEmpty() && text != essayParagraphs(scored.essay.body).getOrNull(edit.paragraph)
+        }
+
+        fun check() {
+            val scored = mutableState.value.content as? Content.Scored ?: return
+            val edit = mutableState.value.stage as? Stage.Edit ?: return
+            if (mutableState.value.checking || !canCheck()) return
+            mutableState.update { it.copy(checking = true, problem = null) }
+            viewModelScope.launch {
+                when (val result = repository.rewrite(essayId, edit.paragraph, editText.trim())) {
+                    is EssayResult.Ok -> {
+                        val rewritten = result.value
+                        val essay = scored.essay.copy(body = rewritten.body, rewrites = scored.essay.rewrites + rewritten.rewrite)
+                        mutableState.update { it.copy(content = scored.copy(essay = essay), checking = false) }
+                        setStage(Stage.Result(rewritten.rewrite.id))
+                    }
+
+                    is EssayResult.Failed -> {
+                        fail(result.problem)
+                    }
+                }
+            }
+        }
+
+        /** Открыть проверку абзаца из списка проверенных. */
+        fun showRewrite(rewriteId: String) {
+            val scored = mutableState.value.content as? Content.Scored ?: return
+            if (scored.essay.rewrites.any { it.id == rewriteId }) setStage(Stage.Result(rewriteId))
+        }
+
+        /** «Назад» внутри оценки: из правки и «было — стало» — к оценке. false — этап уже оценка, экран закрывается. */
+        fun back(): Boolean {
+            if (mutableState.value.stage == Stage.Score) return false
+            setStage(Stage.Score)
+            return true
+        }
+
+        fun rewrite(id: String): EssayRewrite? =
+            (mutableState.value.content as? Content.Scored)?.essay?.rewrites?.firstOrNull { it.id == id }
+
+        private fun setStage(stage: Stage) {
+            mutableState.update { it.copy(stage = stage, problem = null) }
+            saveStage(stage)
+        }
+
+        private fun showEditText(text: String) {
+            editText = text
+            savedState[EDIT_TEXT] = text
+        }
+
+        private fun saveStage(stage: Stage) {
+            savedState[STAGE] =
+                when (stage) {
+                    Stage.Score -> SCORE
+                    is Stage.Edit -> "$EDIT${stage.paragraph}"
+                    is Stage.Result -> "$RESULT${stage.rewriteId}"
+                }
+        }
+
+        private fun restoredStage(): Stage {
+            val saved = savedState.get<String>(STAGE) ?: return Stage.Score
+            return when {
+                saved.startsWith(EDIT) -> saved.removePrefix(EDIT).toIntOrNull()?.let { Stage.Edit(it) } ?: Stage.Score
+                saved.startsWith(RESULT) -> Stage.Result(saved.removePrefix(RESULT))
+                else -> Stage.Score
+            }
+        }
+
+        /** Этап после смерти процесса: абзаца или проверки в пришедшем эссе может уже не быть. */
+        private fun validStage(
+            stage: Stage,
+            scored: Content.Scored,
+        ): Stage =
+            when (stage) {
+                Stage.Score -> {
+                    stage
+                }
+
+                is Stage.Edit -> {
+                    stage.takeIf { !scored.readOnly && it.paragraph in essayParagraphs(scored.essay.body).indices }
+                        ?: Stage.Score
+                }
+
+                is Stage.Result -> {
+                    stage.takeIf { r -> scored.essay.rewrites.any { it.id == r.rewriteId } } ?: Stage.Score
+                }
+            }
+
+        override fun onCleared() {
+            // Ушли с письма: последнее набранное уходит в фоне приложения.
+            if (mutableState.value.content is Content.Writing) repository.flush(essayId)
+        }
+
+        private companion object {
+            const val SAVE_EVERY_MS = 2_000L
+            const val STAGE = "essay.stage"
+            const val EDIT_TEXT = "essay.editText"
+            const val SCORE = "score"
+            const val EDIT = "edit:"
+            const val RESULT = "result:"
+        }
+    }
+
+/** Абзац первого совета, если он есть в тексте; иначе первый. */
+fun defaultParagraph(scored: EssayViewModel.Content.Scored): Int {
+    val count = essayParagraphs(scored.essay.body).size
+    return scored.evaluation.tips
+        .firstOrNull()
+        ?.paragraph
+        ?.takeIf { it in 0 until count } ?: 0
+}
+
+/** Время договора (date-time RFC 3339, с «Z» или смещением); не разобралось — null. */
+fun parseTime(value: String): Instant? =
+    try {
+        OffsetDateTime.parse(value).toInstant()
+    } catch (_: DateTimeParseException) {
+        null
+    }

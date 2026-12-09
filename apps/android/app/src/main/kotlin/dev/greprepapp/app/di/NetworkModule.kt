@@ -10,6 +10,7 @@ import dev.greprepapp.api.apiCall
 import dev.greprepapp.api.apiCallNoContent
 import dev.greprepapp.api.apis.AccountApi
 import dev.greprepapp.api.apis.AuthApi
+import dev.greprepapp.api.apis.EssaysApi
 import dev.greprepapp.api.apis.PublicApi
 import dev.greprepapp.api.apis.TheoryApi
 import dev.greprepapp.api.apis.TrainingsApi
@@ -17,6 +18,7 @@ import dev.greprepapp.app.core.AppConfig
 import dev.greprepapp.app.core.session.AccountResolver
 import dev.greprepapp.app.core.session.ServerSignOut
 import dev.greprepapp.app.core.session.TokenHolder
+import dev.greprepapp.app.feature.essay.EssayScoring
 import dev.greprepapp.app.feature.signin.LocalizedAuthApi
 import dev.greprepapp.app.feature.signin.SignInLocale
 import okhttp3.OkHttpClient
@@ -26,6 +28,9 @@ import javax.inject.Singleton
 /** Сроки запросов: телефон в метро ждёт ответа не дольше, чем человек готов смотреть на крутилку. */
 private val CONNECT_TIMEOUT: Duration = Duration.ofSeconds(10)
 private val CALL_TIMEOUT: Duration = Duration.ofSeconds(30)
+
+/** Оценка эссе: сервер отвечает до 60 с (договор, evaluateEssay), с запасом на дорогу. */
+private val SCORING_TIMEOUT: Duration = Duration.ofSeconds(90)
 
 private const val AUTHORIZATION = "Authorization"
 
@@ -52,29 +57,52 @@ object NetworkModule {
         base: OkHttpClient,
         holder: TokenHolder,
         config: AppConfig,
-    ): GrePrepApi {
-        val client =
-            base
+    ): GrePrepApi = GrePrepApi(config.apiBaseUrl, authorized(base, holder))
+
+    /**
+     * Оценка эссе и проверка абзаца ждут модель: сервер отвечает до 60 с и доводит оценку, даже если телефон бросил
+     * ожидание. Свой клиент с долгим сроком — только для них; остальные запросы эссе живут по общим срокам.
+     */
+    @Provides
+    @Singleton
+    @EssayScoring
+    fun scoringEssaysApi(
+        base: OkHttpClient,
+        holder: TokenHolder,
+        config: AppConfig,
+    ): EssaysApi =
+        GrePrepApi(
+            config.apiBaseUrl,
+            authorized(base, holder)
                 .newBuilder()
-                .addInterceptor { chain ->
-                    // Заголовок — у всех запросов: и теория не отдаёт мини-проверки видов, которых приложение не умеет.
-                    val request =
-                        chain
-                            .request()
-                            .newBuilder()
-                            .header(
-                                "X-Training-Capabilities",
-                                dev.greprepapp.app.feature.training.TrainingRepository.CAPABILITIES,
-                            ).build()
-                    val token = holder.token
-                    if (token.isNullOrEmpty() || request.header(AUTHORIZATION) != null) {
-                        chain.proceed(request)
-                    } else {
-                        chain.proceed(request.newBuilder().header(AUTHORIZATION, "Bearer $token").build())
-                    }
-                }.build()
-        return GrePrepApi(config.apiBaseUrl, client)
-    }
+                .callTimeout(SCORING_TIMEOUT)
+                .readTimeout(SCORING_TIMEOUT)
+                .build(),
+        ).essays
+
+    private fun authorized(
+        base: OkHttpClient,
+        holder: TokenHolder,
+    ): OkHttpClient =
+        base
+            .newBuilder()
+            .addInterceptor { chain ->
+                // Заголовок — у всех запросов: и теория не отдаёт мини-проверки видов, которых приложение не умеет.
+                val request =
+                    chain
+                        .request()
+                        .newBuilder()
+                        .header(
+                            "X-Training-Capabilities",
+                            dev.greprepapp.app.feature.training.TrainingRepository.CAPABILITIES,
+                        ).build()
+                val token = holder.token
+                if (token.isNullOrEmpty() || request.header(AUTHORIZATION) != null) {
+                    chain.proceed(request)
+                } else {
+                    chain.proceed(request.newBuilder().header(AUTHORIZATION, "Bearer $token").build())
+                }
+            }.build()
 
     @Provides
     fun accountResolver(api: GrePrepApi): AccountResolver =
@@ -103,6 +131,9 @@ object NetworkModule {
 
     @Provides
     fun theoryApi(api: GrePrepApi): TheoryApi = api.theory
+
+    @Provides
+    fun essaysApi(api: GrePrepApi): EssaysApi = api.essays
 
     @Provides
     @Singleton
