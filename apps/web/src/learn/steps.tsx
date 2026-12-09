@@ -37,6 +37,8 @@ export interface StepProps {
   exam: Exam;
   /** Звук включён на старте (W9): кнопки «послушать» и звук сам на знакомстве и в диктанте. */
   sound: boolean;
+  /** Микрофон включён (W9): без него шаги «сказать вслух» пропускаются сами. */
+  microphone: boolean;
   /** «Не могу говорить сейчас» или распознавания нет: шаги «сказать вслух» занятия пропускаются. */
   onSkipSpeak: () => void;
 }
@@ -530,9 +532,10 @@ export function SpeakStep(props: StepProps) {
   const skipped = useRef(false);
   // Ушли с шага посреди записи — микрофон выключается, а плеер снова может играть.
   useEffect(() => () => { attempt.current?.abort(); wordPlayer.hold(false); }, []);
-  // Занятие начато на устройстве с распознаванием, а открыто там, где его нет (мини-апп): шаги «сказать» пропускаются.
+  // Занятие начато на устройстве с распознаванием, а открыто там, где его нет (мини-апп) или где микрофон выключен:
+  // шаги «сказать» пропускаются.
   useEffect(() => {
-    if (speechSupported(shell) || skipped.current) return;
+    if (speechSupported(shell) && props.microphone || skipped.current) return;
     skipped.current = true;
     props.onSkipSpeak();
   });

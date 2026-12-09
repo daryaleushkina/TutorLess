@@ -745,6 +745,32 @@ describe('звук и голос', () => {
     await m.repo.fetchAudio(WORD_SESSION_ID);
     expect(m.api.audio.mock.calls.length).toBeLessThanOrEqual(4);
   });
+  test('звук: сбой сервера (5xx) — один раз общему обработчику, докачка встаёт; кнопка — «не загрузился», а не «без сети»', async () => {
+    const m = make(); await seed(m, { sound: true }, voicedSession());
+    const failed = vi.spyOn(m.training, 'apiFailed');
+    m.api.audio.mockRejectedValue(fail(503));
+    await m.repo.fetchAudio(WORD_SESSION_ID);
+    expect(m.api.audio.mock.calls.length).toBeLessThanOrEqual(4);
+    // По отказу на поток, а не на каждый файл занятия: отчётов — не больше потоков докачки.
+    expect(failed.mock.calls.length).toBe(m.api.audio.mock.calls.length);
+    expect(m.report.mock.calls.length).toBeLessThanOrEqual(4);
+    expect(await m.repo.audio('gre', AUDIO.laconic)).toBe('failed');
+  });
+  test('звук: вышли посреди докачки — остальное не качается', async () => {
+    const m = make(); await seed(m, { sound: true }, voicedSession());
+    let calls = 0;
+    m.api.audio.mockImplementation(async (key: string) => { calls++; if (calls === 1) m.training.pause(); return new TextEncoder().encode(key).buffer as ArrayBuffer; });
+    await m.repo.fetchAudio(WORD_SESSION_ID);
+    expect(calls).toBeLessThanOrEqual(4);
+  });
+  test('занятие с сервера: флаги — по переключателям этого устройства', async () => {
+    const m = make(); await signedIn(m);
+    m.api.get.mockImplementation(async () => voicedSession());
+    localStorage.setItem('greprep.learn.noSound', '1');
+    try {
+      expect(await m.repo.load(WORD_SESSION_ID)).toMatchObject({ sound: false, microphone: true });
+    } finally { localStorage.removeItem('greprep.learn.noSound'); }
+  });
   test('«сказать вслух»: «Дальше» проходит шаг, «Не могу говорить» — все оставшиеся; ответа на него нет; итог не меняется', async () => {
     const m = make(); await seed(m, { microphone: true }, voicedSession());
     const speak = voicedSession().steps.filter((s) => s.kind === 'speak').map((s) => s.position);

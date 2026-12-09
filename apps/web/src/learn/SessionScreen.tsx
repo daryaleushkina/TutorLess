@@ -151,7 +151,7 @@ function ActiveWordSession({ incoming }: { incoming: StoredWordSession }) {
       onNext={() => run(() => wordRepository.next(id))}
       onSeen={() => run(() => wordRepository.see(id, entry.position))}
       onKnown={() => run(() => wordRepository.markKnown(id, word.id))}
-      exam={session.session.exam} sound={session.sound}
+      exam={session.session.exam} sound={session.sound} microphone={session.microphone}
       onSkipSpeak={() => run(() => wordRepository.skipSpeak(id))} />
     {undo}
   </>;

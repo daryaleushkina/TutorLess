@@ -21,12 +21,12 @@ export function useAutoplay(exam: Exam, audioKey: string | undefined, load: bool
   // Файл получен любым запросом (в том числе нажатием «послушать», пока этот грузился) — звук есть, диктант на слух.
   useEffect(() => {
     if (!load || !audioKey) return;
-    return wordRepository.onAudioLoaded(audioKey, () => setStatus((was) => was === 'loading' || was === 'failed' ? 'ready' : was));
+    return wordRepository.onAudioLoaded(audioKey, () => setStatus((was) => was === 'loading' || was === 'failed' || was === 'blocked' ? 'ready' : was));
   }, [load, audioKey]);
   useEffect(() => {
     if (!load || !audioKey) return;
     let alive = true;
-    setStatus('loading');
+    // Статус не сбрасывается: после ответа меняется только play, и вид шага (на слух или по значению) не должен мигать.
     const revision = play ? wordPlayer.begin() : 0;
     void (async () => {
       const data = await wordRepository.audio(exam, audioKey);

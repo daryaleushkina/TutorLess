@@ -9,6 +9,7 @@ import { AUDIO, EPHEMERAL, LACONIC, voicedSession, WORD_SESSION_ID, wordsToday }
 import { trainingRepository } from '../training/repository';
 import { storedWordSession } from './model';
 import { SILENCE, wordPlayer } from './audio';
+import { writePref } from './prefs';
 import { wordRepository } from './repository';
 
 const noContent = () => new Response(null, { status: 204 });
@@ -27,7 +28,13 @@ beforeEach(() => {
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async function (this: HTMLMediaElement) { if (!this.src.startsWith('data:')) played.push({ src: this.src, rate: this.playbackRate }); });
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
 });
-afterEach(() => { document.documentElement.style.removeProperty('--motion-duration-reveal'); vi.unstubAllGlobals(); });
+afterEach(() => {
+  document.documentElement.style.removeProperty('--motion-duration-reveal');
+  vi.unstubAllGlobals();
+  // Выбор переключателей держится в памяти вкладки (prefs.ts): следующий тест начинает со звуком и микрофоном.
+  writePref('noSound', false);
+  writePref('noMicrophone', false);
+});
 
 function server(session: WordSession, over: Record<string, Handler> = {}) {
   return fakeServer({

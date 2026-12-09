@@ -4,6 +4,7 @@ import { trainingRepository, type TrainingRepository } from '../training/reposit
 import type { TrainingOwner } from '../training/store';
 import { checkWordAnswer } from './answer';
 import { audioKeys, WordAudioStore } from './audio';
+import { readPref } from './prefs';
 import { storedWordSession, type StoredWordSession } from './model';
 import { attemptKey, buildPlan, complete, ungraded, type PlanEntry } from './plan';
 import { WordSessionStore } from './store';
@@ -53,7 +54,9 @@ export interface WordApi {
 const AUDIO_PARALLEL = 4;
 const WORD_API: WordApi = {
   start: startWordSession, get: getWordSession,
-  audio: async (key, exam) => (await getWordAudio(key, { exam }, { binary: true })).arrayBuffer(),
+  // Срок — 10 с: при «полусети» (сеть есть, ответа нет) запрос иначе висел бы, и диктант ждал бы звук без конца;
+  // истёкший срок — как нет сети.
+  audio: async (key, exam) => (await getWordAudio(key, { exam }, { binary: true, signal: AbortSignal.timeout(10_000) })).arrayBuffer(),
   // keepalive — ответ, ушедший перед закрытием WebView, всё равно дойдёт; повтор того же ответа сервер заменяет.
   answers: (id, batch, options) => submitWordAnswers(id, batch, { ...options, keepalive: true }),
   finish: (id, body, options) => finishWordSession(id, body, { ...options, keepalive: true }),
@@ -185,7 +188,7 @@ export class WordRepository {
     const fetched = await this.fetchSession(id);
     if (!fetched) return undefined;
     let stored: StoredWordSession | undefined;
-    try { stored = await this.store.add(fetched.owner, storedWordSession(fetched.session, Date.parse(fetched.session.startedAt), this.now())); }
+    try { stored = await this.store.add(fetched.owner, storedWordSession(fetched.session, Date.parse(fetched.session.startedAt), this.now(), deviceFlags(fetched.session))); }
     catch (error) { this.training.wordStorageFailed(error); return undefined; }
     // Законченное на сервере ждёт итога (повторный конец): отправка запускается сразу, а не до следующего события сети.
     if (stored?.finish && !stored.finishSent) this.requestSync();
@@ -204,7 +207,7 @@ export class WordRepository {
     let fetched: Awaited<ReturnType<typeof this.fetchSession>>;
     try { fetched = await this.fetchSession(id); } catch { return; }
     if (!fetched) return;
-    const server = storedWordSession(fetched.session, Date.parse(fetched.session.startedAt), this.now());
+    const server = storedWordSession(fetched.session, Date.parse(fetched.session.startedAt), this.now(), deviceFlags(fetched.session));
     // Сверка что-то записала (копию сервера с концом и поздними отметками, попытки, конец по пройденному) — отправка
     // запускается сразу: итог и отметки не ждут следующего события сети.
     let changed = false;
@@ -306,6 +309,7 @@ export class WordRepository {
 
   private async downloadAudio(id: string): Promise<void> {
     const owner = this.training.activeOwner();
+    const generation = this.training.ownerGeneration();
     const record = await this.get(id);
     if (!owner || !record?.sound) return;
     let missing: string[];
@@ -315,31 +319,31 @@ export class WordRepository {
     catch (error) { this.report(error); return; }
     let stop = false;
     const worker = async () => {
-      for (let key = missing.shift(); key !== undefined && !stop; key = missing.shift()) {
-        const result = await this.downloadOne(owner, record.session.exam, key);
-        if (result === 'stop' || result === 'unauthorized') stop = true;
+      // Вышли или сменили аккаунт посреди докачки — остальное не качаем: следующий запрос получил бы 401, и выход по
+      // своей воле выглядел бы как «вход закончился».
+      for (let key = missing.shift(); key !== undefined && !stop && this.isCurrent(owner, generation); key = missing.shift()) {
+        const result = await this.downloadOne(owner, record.session.exam, key, generation);
+        if (result === 'offline' || result === 'halt') stop = true;
       }
     };
     await Promise.all(Array.from({ length: AUDIO_PARALLEL }, worker));
   }
 
   /**
-   * Файл с сервера и, если есть хранилище, — на устройство. 'stop' — нет сети, 'unauthorized' — вход истёк: в обоих
-   * случаях остальные качать бессмысленно.
+   * Файл с сервера и, если есть хранилище, — на устройство. 'offline' — нет сети (или ответ не пришёл в срок), 'halt' —
+   * сервер отказал так, что остальное качать бессмысленно: вход истёк (401), нет прав (403), просит подождать (429) или
+   * сбоит (5xx); отказ уходит общему обработчику API слов (вход, отчёт) один раз, а не по разу на каждый файл.
    */
-  private async downloadOne(owner: TrainingOwner | null | undefined, exam: Exam, key: string): Promise<ArrayBuffer | 'stop' | 'unauthorized' | undefined> {
+  private async downloadOne(owner: TrainingOwner | null | undefined, exam: Exam, key: string, generation = this.training.ownerGeneration()): Promise<ArrayBuffer | 'offline' | 'halt' | undefined> {
     let data: ArrayBuffer;
-    const generation = this.training.ownerGeneration();
     try { data = await this.api.audio(key, exam); }
     catch (error) {
-      // Нет сети — дальше качать бессмысленно; вход истёк (401) — общему обработчику входа (мини-апп перевходит, сайт
-      // зовёт войти), и фоновая докачка встаёт до нового входа; файла нет (переозвучили, слово сняли) — без него;
-      // прочее — в отчёт.
-      if (error instanceof ApiError && error.kind === 'network') return 'stop';
-      if (error instanceof ApiError && error.status === 401) {
+      if (error instanceof ApiError && error.kind === 'network') return 'offline';
+      if (error instanceof ApiError && (error.status === 401 || error.status === 403 || error.status === 429 || error.status >= 500)) {
         if (generation === this.training.ownerGeneration()) this.training.apiFailed(error, 'words API');
-        return 'unauthorized';
+        return 'halt';
       }
+      // Файла нет (переозвучили, слово сняли) — без него; прочее — в отчёт.
       if (!(error instanceof ApiError && PERMANENT.has(error.status))) this.report(error);
       return undefined;
     }
@@ -363,7 +367,7 @@ export class WordRepository {
       } catch (error) { this.report(error); }
     }
     const fetched = await this.downloadOne(owner, exam, key);
-    return fetched instanceof ArrayBuffer ? this.audioLoaded(key, fetched) : fetched === 'stop' ? 'offline' : 'failed';
+    return fetched instanceof ArrayBuffer ? this.audioLoaded(key, fetched) : fetched === 'offline' ? 'offline' : 'failed';
   }
 
   /**
@@ -575,3 +579,15 @@ function finishIfComplete(s: StoredWordSession, now: number): StoredWordSession 
 }
 
 export const wordRepository = new WordRepository();
+
+/**
+ * Переключатели старта для занятия, пришедшего с сервера (другое устройство, другая оболочка): звук — только если на
+ * этом устройстве он не выключен и занятию есть что играть; «сказать вслух» — если его шаги есть и микрофон здесь не
+ * выключен. Иначе выключенный здесь звук всё равно звучал бы сам и тянул файлы по мобильной сети.
+ */
+function deviceFlags(session: WordSession): { sound: boolean; microphone: boolean } {
+  return {
+    sound: !readPref('noSound') && (session.steps.some((s) => s.kind === 'dictation') || session.words.some((w) => w.audioKey !== undefined)),
+    microphone: !readPref('noMicrophone') && session.steps.some((s) => s.kind === 'speak'),
+  };
+}

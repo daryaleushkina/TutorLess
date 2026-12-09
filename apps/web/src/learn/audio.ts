@@ -66,6 +66,8 @@ class WordPlayer {
   private revision = 0;
   /** Идёт запись микрофона: звук из динамика распознавание приняло бы за голос человека. */
   private held = false;
+  /** Идёт audio.play(): разблокировка тихим кадром сменила бы src и оборвала этот звук. */
+  private starting = false;
 
   private audio(): HTMLAudioElement | undefined {
     if (typeof Audio === 'undefined') return undefined;
@@ -97,7 +99,7 @@ class WordPlayer {
     const audio = this.audio();
     if (!audio || this.unlocked) return;
     this.unlocked = true;
-    if (this.playing) return;
+    if (this.playing || this.starting || !audio.paused) return;
     audio.src = SILENCE;
     // Не вышло (браузер не дал) — звук по кнопке всё равно сработает: кнопка — сама жест.
     audio.play().then(() => { if (!this.playing) audio.pause(); }, () => { this.unlocked = false; });
@@ -132,6 +134,7 @@ class WordPlayer {
     // playbackRate сбрасывается при смене src в части браузеров: ставим и после загрузки.
     audio.defaultPlaybackRate = audio.playbackRate;
     const src = audio.src;
+    this.starting = true;
     try {
       await audio.play();
       // Пока браузер начинал играть, звук остановили (ушли с экрана) или выбрали другой — этот замолкает. Только если в
@@ -145,6 +148,8 @@ class WordPlayer {
       if (revision !== this.revision || error instanceof DOMException && error.name === 'AbortError') return 'cancelled';
       this.setPlaying(undefined);
       return error instanceof DOMException && error.name === 'NotAllowedError' ? 'blocked' : 'failed';
+    } finally {
+      this.starting = false;
     }
   }
 
