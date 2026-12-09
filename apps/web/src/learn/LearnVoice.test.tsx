@@ -1,6 +1,7 @@
 // «Учить слова», часть 2 (решения Даши 09.12.2026): переключатели старта W9, звук на знакомстве и в диктанте, кнопки
 // «послушать», «сказать вслух» на распознавании браузера.
 import { schemas, type WordSession, type WordStep } from '@greprep/api-client';
+import { onlineManager } from '@tanstack/react-query';
 import { userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { claimTrainingStorage, fakeServer, json, renderApp, user, type Handler } from '../test/app';
@@ -178,6 +179,20 @@ describe('звук: отказы и докачка (обзор)', () => {
     const { screen } = await openAt(session, dictation.position);
     await expect.element(screen.getByText('Звук не\u00a0загрузился\u00a0— напишите слово по\u00a0значению.')).toBeVisible();
     await expect.element(screen.getByText('lasting a very short time')).toBeVisible();
+  });
+  it('сеть вернулась — звук занятия докачивается', async () => {
+    const session = voicedSession();
+    let offline = true;
+    const audio = Object.fromEntries(Object.values(AUDIO).map((key) => [`GET /api/words/audio/${key}`, () => offline ? Promise.reject(new TypeError('Failed to fetch')) : mp3(key)()]));
+    const { requests } = server(session, audio);
+    const { screen } = await openAt(session, 2, { sound: true, microphone: false });
+    await expect.poll(() => requests.some((r) => new URL(r.url).pathname.startsWith('/api/words/audio/'))).toBe(true);
+    onlineManager.setOnline(false);
+    await expect.element(screen.getByText('Нет сети\u00a0— ответы сохранятся и\u00a0уйдут сами.')).toBeVisible();
+    const before = requests.length;
+    offline = false;
+    onlineManager.setOnline(true);
+    await expect.poll(() => new Set(requests.slice(before).map((r) => new URL(r.url).pathname).filter((p) => p.startsWith('/api/words/audio/'))).size).toBe(Object.keys(AUDIO).length);
   });
   it('файл есть, а браузер его не сыграл по нажатию — у кнопки сказано, что звук не загрузился', async () => {
     server(voicedSession());

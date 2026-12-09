@@ -50,3 +50,14 @@ it('остановили, пока браузер начинал играть, �
   expect(await playing).toBe('cancelled');
   expect(wordPlayer.current()).toBeUndefined();
 });
+
+it('прежнюю попытку вытеснило новое нажатие (AbortError) — отмена, а не плохой файл; новый звук играет', async () => {
+  let reject: (error: unknown) => void = () => {};
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementationOnce(() => new Promise<void>((_r, j) => { reject = j; }));
+  const first = wordPlayer.play('autoplay', data);
+  const second = wordPlayer.play('tapped', data);
+  reject(new DOMException('interrupted by a new load request', 'AbortError'));
+  expect(await first).toBe('cancelled');
+  expect(await second).toBe('played');
+  expect(wordPlayer.current()).toBe('tapped');
+});

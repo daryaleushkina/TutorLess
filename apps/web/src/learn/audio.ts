@@ -138,6 +138,9 @@ class WordPlayer {
       this.setPlaying(key);
       return 'played';
     } catch (error) {
+      // Попытку вытеснило новое нажатие (его pause() отклоняет прежний play с AbortError) — это отмена, а не плохой
+      // файл, и состояние нового звука она не трогает.
+      if (revision !== this.revision || error instanceof DOMException && error.name === 'AbortError') return 'cancelled';
       this.setPlaying(undefined);
       return error instanceof DOMException && error.name === 'NotAllowedError' ? 'blocked' : 'failed';
     }

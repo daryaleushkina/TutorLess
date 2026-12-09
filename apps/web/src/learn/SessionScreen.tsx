@@ -50,10 +50,12 @@ export function LearnSessionScreen() {
   }, [storage, sessionId]);
   // Звук занятия, начатого на другом устройстве или скачанного не до конца, — докачать, пока есть сеть. Когда запись
   // появилась: занятие с сервера ложится на устройство уже после открытия экрана.
+  // Сеть вернулась (открыли без сети, загрузка оборвалась) — докачка снова.
   const present = Boolean(stored.data);
+  const online = useOnline();
   useEffect(() => {
-    if (storage === 'ready' && present && onlineManager.isOnline()) void wordRepository.fetchAudio(sessionId);
-  }, [storage, sessionId, present]);
+    if (storage === 'ready' && present && online) void wordRepository.fetchAudio(sessionId);
+  }, [storage, sessionId, present, online]);
   if (ready && stored.data) return <ActiveWordSession key={sessionId} incoming={stored.data} />;
   return <FocusLayout session>
     <div className={styles.screen}>
