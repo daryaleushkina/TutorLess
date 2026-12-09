@@ -228,7 +228,9 @@ class TheoryFlowTest {
         compose.waitForIdle()
         assertEquals(2.5f, zoom().scale)
         assertTrue(zoom().x < zoomed.x)
-        assertTrue(zoom().y > zoomed.y)
+        // Пределы сдвига — по рисунку (как у веба): при ×2,5 треугольник 200 × 120 по высоте ещё ниже листа и стоит по
+        // его середине, поэтому палец вниз его не сдвигает.
+        assertEquals(zoomed.y, zoom().y, 0.5f)
         stage().performTouchInput { doubleClick(center) }
         compose.waitUntil(TIMEOUT) { zoom().scale == 1f }
         stage().performTouchInput {

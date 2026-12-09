@@ -18,6 +18,7 @@ import dev.greprepapp.app.testing.TheoryFixtures
 import dev.greprepapp.app.testing.createAppComposeRule
 import dev.greprepapp.design.GpTheme
 import dev.greprepapp.design.StudySection
+import greprep.design.GpSpace
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -78,7 +79,14 @@ class DiagramViewerTest {
         compose.waitForIdle()
         val size = stage().fetchSemanticsNode().size
         val zoom = zoom()
-        assertEquals(zoom.clamp(size.width.toFloat(), size.height.toFloat()), zoom)
+        val pad = with(compose.density) { GpSpace.s16.toPx() }
+        val stage =
+            DiagramStage(
+                size.width.toFloat(),
+                size.height.toFloat(),
+                fitBox(size.width.toFloat(), size.height.toFloat(), diagram.width, diagram.height, pad),
+            )
+        assertEquals(zoom.clamp(stage), zoom)
     }
 
     private companion object {

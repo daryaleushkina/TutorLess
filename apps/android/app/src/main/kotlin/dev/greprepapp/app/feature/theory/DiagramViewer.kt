@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -133,6 +134,15 @@ internal fun ZoomStage(
 ) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     var zoom by remember { mutableStateOf(DiagramZoom.FIT) }
+
+    // Пределы сдвига — по рисунку, вписанному в сцену с тем же полем, что у слоя ниже (padding), а не по самой сцене.
+    val pad = with(LocalDensity.current) { ART_PADDING.toPx() }
+
+    fun stageOf(size: IntSize): DiagramStage {
+        val width = size.width.toFloat()
+        val height = size.height.toFloat()
+        return DiagramStage(width, height, fitBox(width, height, view.diagram.width, view.diagram.height, pad))
+    }
     val scope = rememberCoroutineScope()
     var step by remember { mutableStateOf<Job?>(null) }
     Box(
@@ -143,13 +153,13 @@ internal fun ZoomStage(
                 size = it
                 // Сцена сменила размер (поворот, сплит, другое окно): сдвиг в пикселях прежней сцены мог увести
                 // увеличенную схему за край — ограничиваем его заново, как clampZoom по ResizeObserver у веба.
-                zoom = zoom.clamp(it.width.toFloat(), it.height.toFloat())
+                zoom = zoom.clamp(stageOf(it))
             }.semantics { diagramZoom = zoom }
             .testTag("theory.viewer.stage")
-            .pointerInput(Unit) {
+            .pointerInput(view.diagram, pad) {
                 detectTapGestures(onDoubleTap = { at ->
                     val from = zoom
-                    val to = from.toggle(at.x, at.y, size.width.toFloat(), size.height.toFloat())
+                    val to = from.toggle(at.x, at.y, stageOf(size))
                     step?.cancel()
                     step =
                         scope.launch {
@@ -158,7 +168,7 @@ internal fun ZoomStage(
                             }
                         }
                 })
-            }.pointerInput(Unit) {
+            }.pointerInput(view.diagram, pad) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     // Один палец двигает увеличенную схему только после порога касания, как detectTransformGestures: палец
@@ -169,8 +179,7 @@ internal fun ZoomStage(
                     do {
                         val event = awaitPointerEvent()
                         val fingers = event.changes.count { it.pressed }
-                        val width = size.width.toFloat()
-                        val height = size.height.toFloat()
+                        val stage = stageOf(size)
                         val pan = event.calculatePan()
                         if (fingers == 1 && zoom.zoomed && !dragging) {
                             travel += pan
@@ -182,9 +191,9 @@ internal fun ZoomStage(
                             zoom =
                                 if (fingers >= 2) {
                                     val center = event.calculateCentroid()
-                                    zoom.pinch(pan.x, pan.y, event.calculateZoom(), center.x, center.y, width, height)
+                                    zoom.pinch(pan.x, pan.y, event.calculateZoom(), center.x, center.y, stage)
                                 } else {
-                                    zoom.panBy(pan.x, pan.y, width, height)
+                                    zoom.panBy(pan.x, pan.y, stage)
                                 }
                             event.changes.forEach { if (it.positionChanged()) it.consume() }
                         }
@@ -201,12 +210,15 @@ internal fun ZoomStage(
                     translationY = zoom.y
                     scaleX = zoom.scale
                     scaleY = zoom.scale
-                }.padding(GpSpace.s16),
+                }.padding(ART_PADDING),
         ) {
             DiagramCanvas(view.diagram, view.alt, palette, maxScale = null)
         }
     }
 }
+
+/** Поле вокруг схемы в листе — им же считаются пределы сдвига (fitBox). */
+private val ART_PADDING = GpSpace.s16
 
 private fun lerp(
     from: Float,
