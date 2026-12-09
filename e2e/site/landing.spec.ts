@@ -1,7 +1,8 @@
 // Лендинг на / (apps/web/src/landing): всем, вошёл человек или нет; язык на одном адресе; переходы в кабинет.
 // Правило адреса то же, что в Caddy (deploy/server/Caddyfile): стенд e2e отдаёт страницы через vite preview с тем же
 // плагином (src/landing/pages.ts).
-import { expect, newPersonName, test } from '../fixtures';
+import { expect, expectScreenshot, newPersonName, test } from '../fixtures';
+import { LOOK } from '../look';
 
 const signIn = (page: import('@playwright/test').Page, name: string) => page.getByRole('banner').getByRole('link', { name, exact: true });
 
@@ -144,7 +145,7 @@ test.describe('вошедший', () => {
 // (карусель экзаменов и пятна фона выходят за край намеренно и обрезаны своими рамками).
 test.describe('снимки', () => {
   for (const locale of ['ru', 'en'] as const) {
-    test(`лендинг (${locale}) по частям`, async ({ page, watch, baseURL }) => {
+    test(`лендинг (${locale}) по частям`, { tag: LOOK }, async ({ page, watch, baseURL }) => {
       watch(page);
       await page.context().addCookies([{ name: 'greprep.locale', value: locale, url: baseURL ?? '' }]);
       await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -161,7 +162,7 @@ test.describe('снимки', () => {
           scrollTo({ top: id === 'hero' ? 0 : el.getBoundingClientRect().top + scrollY - header.getBoundingClientRect().height, behavior: 'instant' });
         }, part);
         await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-        await expect(page).toHaveScreenshot(`landing-${locale}-${part}.png`);
+        await expectScreenshot(page, `landing-${locale}-${part}`);
       }
     });
   }

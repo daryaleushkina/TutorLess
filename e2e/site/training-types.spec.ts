@@ -1,4 +1,5 @@
 import { test } from '../fixtures';
+import { LOOK } from '../look';
 import { NEW_TYPES, newTypesSession, numericConformanceUi, numericInvalidPaste, readingScroll, explicitNumericExamples, flaggedHover, readingKeyboard, readingShortcuts, longOpenQuestion, suspendedWriteExit, partialBatch } from '../training-types';
 
 for (const type of NEW_TYPES) test(`B новые: сессия ${type[0]} ${type[1]}, перезагрузка и очередь без сети`, async ({ site }) => { await newTypesSession(site, type); });
@@ -18,5 +19,5 @@ test('B новые: крестик выходит при зависшей зап
 import { allTypesSession, seedFigureSession } from '../figures';
 for (const mode of ['practice', 'check'] as const) {
   test(`все типы GRE в одной сессии: ${mode}`, async ({ site }) => { await allTypesSession(site, mode); });
-  test(`рисунок из сида: сервер, сессия, жалоба и разбор ${mode}`, async ({ site }) => { await seedFigureSession(site, mode); });
+  test(`рисунок из сида: сервер, сессия, жалоба и разбор ${mode}`, { tag: LOOK }, async ({ site }) => { await seedFigureSession(site, mode); });
 }

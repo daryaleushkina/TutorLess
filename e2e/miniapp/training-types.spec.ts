@@ -1,4 +1,5 @@
 import { test } from '../fixtures';
+import { LOOK } from '../look';
 import { NEW_TYPES, newTypesSession, numericConformanceUi, numericInvalidPaste, readingScroll, explicitNumericExamples, flaggedHover, longOpenQuestion, suspendedWriteExit, partialBatch } from '../training-types';
 
 for (const type of NEW_TYPES) test(`B новые: сессия ${type[0]} ${type[1]}, перезагрузка и очередь без сети`, async ({ miniApp }) => { await newTypesSession(miniApp, type); });
@@ -16,5 +17,5 @@ test('B новые: Telegram «Назад» выходит при зависше
 import { allTypesSession, seedFigureSession } from '../figures';
 for (const mode of ['practice', 'check'] as const) {
   test(`все типы GRE в одной сессии: ${mode}`, async ({ miniApp }) => { await allTypesSession(miniApp, mode); });
-  test(`рисунок из сида: сервер, сессия, жалоба и разбор ${mode}`, async ({ miniApp }) => { await seedFigureSession(miniApp, mode); });
+  test(`рисунок из сида: сервер, сессия, жалоба и разбор ${mode}`, { tag: LOOK }, async ({ miniApp }) => { await seedFigureSession(miniApp, mode); });
 }

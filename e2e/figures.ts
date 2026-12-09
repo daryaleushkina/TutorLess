@@ -1,7 +1,6 @@
 import type { Page } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
 import { gradeTrainingAnswer, schemas, type DataFigure, type GivenAnswer, type Question, type TrainingSession } from '../packages/api-client/src';
-import { checkScreen, expect } from './fixtures';
+import { checkScreen, expect, expectAccessible } from './fixtures';
 import { chooseAnswer, optionName } from './training-types';
 import { finishCheck, startSession, trainingBack } from './training';
 
@@ -32,7 +31,7 @@ export async function seedFigureSession(page: Page, mode: 'practice' | 'check') 
     const q = item.question;
     if (q.figure) {
       await expect(page.getByRole('figure', { name: q.figure.description, exact: true })).toBeVisible();
-      expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+      await expectAccessible(page);
       await page.getByRole('link', { name: 'Сообщить об ошибке' }).click();
       await expect(page.getByRole('heading', { name: 'Сообщить об ошибке', exact: true })).toBeVisible();
       await expect(page.locator('[data-data-figure]')).toHaveCount(1);
@@ -160,7 +159,7 @@ export async function figureScreens(page: Page) {
   const names = ['bar', 'line', 'table', 'table-wide'];
   for (const item of session.items) {
     await expect(page.getByRole('figure', { name: item.question.figure!.description, exact: true })).toBeVisible();
-    expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    await expectAccessible(page);
     if (page.viewportSize()!.width >= 900) {
       const figure = await page.locator('[data-data-figure]').boundingBox(); const question = await page.locator('[data-figure-question] > div').boundingBox();
       expect(figure!.x + figure!.width).toBeLessThanOrEqual(question!.x);

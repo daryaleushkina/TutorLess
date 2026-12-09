@@ -1,4 +1,5 @@
 import { checkScreen, expect, test } from '../fixtures';
+import { LOOK } from '../look';
 import { startSession } from '../training';
 
 test('кнопка над безопасной зоной; последнее поле не прячется под панелью', async ({ miniApp: page }) => {
@@ -84,7 +85,7 @@ test('клавиатура iOS: visualViewport уменьшается и сдв�
   await expect.poll(() => page.getByRole('dialog').evaluate((element) => element.getBoundingClientRect().bottom)).toBe(await page.evaluate(() => innerHeight));
 });
 
-test('клавиатура Android: уменьшение окна сохраняет нашу кнопку и прокрутку', async ({ miniApp: page }) => {
+test('клавиатура Android: уменьшение окна сохраняет нашу кнопку и прокрутку', { tag: LOOK }, async ({ miniApp: page }) => {
   await startSession(page);
   await page.getByRole('link', { name: 'Сообщить об ошибке' }).click();
   await page.getByRole('textbox', { name: 'Что не так' }).focus();

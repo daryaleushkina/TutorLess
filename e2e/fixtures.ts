@@ -1,12 +1,14 @@
 // Общее для сквозных тестов: свой человек на каждый тест, приложение, открытое под ним, и проверка экрана
-// (вёрстка + эталонный снимок).
+// (вёрстка + эталонный снимок) и доступности.
 import { createHmac, randomInt } from 'node:crypto';
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test as base, type BrowserContext, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { E2E_BOT_TOKEN, type TgOptions } from '../playwright.config';
 import { schemas, type User } from '../packages/api-client/src';
 import { telegramLocale } from '../apps/web/src/i18n/locale';
 import { screenHorizontalIssues } from './screenLayout';
 import { THEME_STORAGE_KEY } from '../apps/web/src/styles/theme';
+import { LOOK, LOOK_FILES } from './look';
 
 export interface TelegramUser {
   id: number;
@@ -81,7 +83,25 @@ type Fixtures = TgOptions & {
   site: Page;
   /** Ошибки страницы и ответы сервера 5xx роняют тест — собираются для каждой страницы. */
   watch: (page: Page) => void;
+  /** Тег @look без снимка и axe роняет тест (e2e/look.ts). */
+  lookTag: void;
 };
+
+/** Был ли в текущем тесте снимок или axe. Тесты одного воркера идут по очереди — хватает переменной модуля. */
+let looked = false;
+
+/**
+ * Снимок и axe — только в сценарии про вид: в файле про вид или с тегом @look. Иначе сценарий идёт на пяти проектах из
+ * десяти, и вид на остальных пяти молча перестал бы проверяться (e2e/look.ts).
+ */
+function lookAt(what: string) {
+  const info = test.info();
+  if (!info.tags.includes(LOOK) && !LOOK_FILES.test(info.file)) {
+    throw new Error(`${what} в сценарии без тега ${LOOK}: без него сценарий идёт только на пяти проектах из десяти, `
+      + `и вид на остальных не проверится. Добавить { tag: LOOK } из e2e/look.ts.`);
+  }
+  looked = true;
+}
 
 const siteUsers = new WeakMap<BrowserContext, User>();
 
@@ -89,6 +109,14 @@ export const test = base.extend<Fixtures>({
   tgTheme: ['light', { option: true }],
   tgPlatform: ['ios', { option: true }],
   tgInsets: ['0,0,0,0', { option: true }],
+
+  lookTag: [async ({}, use, info) => {
+    looked = false;
+    await use();
+    if (info.tags.includes(LOOK) && !looked && info.status === 'passed') {
+      throw new Error(`Тег ${LOOK} у сценария без снимка и axe: он тянет поведение на все десять проектов — убрать тег (e2e/look.ts).`);
+    }
+  }, { auto: true }],
 
   // Светлые проекты выбирают тему на устройстве; тёмные проверяют умолчание без сохранённого выбора.
   savedTheme: [async ({ tgTheme }, use, info) => {
@@ -216,6 +244,7 @@ export function navLink(page: Page, name: string): Locator {
  * видно над ней, длинное листается) и эталонный снимок.
  */
 export async function checkScreen(page: Page, name: string, opts: { mask?: Locator[]; keepScroll?: boolean } = {}) {
+  lookAt('Снимок экрана');
   const horizontal = await page.evaluate(screenHorizontalIssues);
   const issues = await page.evaluate((keepScroll) => {
     const out: string[] = [];
@@ -275,4 +304,16 @@ export async function checkScreen(page: Page, name: string, opts: { mask?: Locat
   expect([...horizontal, ...issues], `вёрстка «${name}»`).toEqual([]);
   await page.evaluate(() => document.fonts.ready);
   await expect(page).toHaveScreenshot(`${name}.png`, { ...(opts.mask && { mask: opts.mask }) });
+}
+
+/** Эталонный снимок страницы без правил вёрстки оболочки — для страниц без неё (лендинг). */
+export async function expectScreenshot(page: Page, name: string) {
+  lookAt('Снимок');
+  await expect(page).toHaveScreenshot(`${name}.png`);
+}
+
+/** Доступность текущего экрана: axe, WCAG 2.2 AA, без нарушений. */
+export async function expectAccessible(page: Page) {
+  lookAt('Проверка доступности');
+  expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
 }
