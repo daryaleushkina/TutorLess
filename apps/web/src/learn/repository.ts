@@ -72,6 +72,21 @@ export class WordRepository {
   private running: Promise<void> | undefined;
   /** Скачивание озвучки занятий: одно на занятие, повторный вызов ждёт идущее. */
   private fetchingAudio = new Map<string, Promise<void>>();
+  /** Кто ждёт, что файл получен (любым запросом): диктант решает по этому, писать на слух или по значению. */
+  private audioListeners = new Map<string, Set<() => void>>();
+
+  /** Подписка на «файл получен» по ключу; возвращает отписку. */
+  onAudioLoaded(key: string, listener: () => void): () => void {
+    const set = this.audioListeners.get(key) ?? new Set();
+    set.add(listener);
+    this.audioListeners.set(key, set);
+    return () => { set.delete(listener); if (!set.size) this.audioListeners.delete(key); };
+  }
+
+  private audioLoaded(key: string, data: ArrayBuffer): ArrayBuffer {
+    for (const listener of this.audioListeners.get(key) ?? []) listener();
+    return data;
+  }
   private again = false;
 
   constructor(private training: TrainingRepository = trainingRepository, private api: WordApi = WORD_API, private report = reportError,
@@ -344,11 +359,11 @@ export class WordRepository {
     if (owner && this.storageStatus() !== 'unavailable') {
       try {
         const stored = await this.audioStore.get(owner, key);
-        if (stored) return stored;
+        if (stored) return this.audioLoaded(key, stored);
       } catch (error) { this.report(error); }
     }
     const fetched = await this.downloadOne(owner, exam, key);
-    return fetched instanceof ArrayBuffer ? fetched : fetched === 'stop' ? 'offline' : 'failed';
+    return fetched instanceof ArrayBuffer ? this.audioLoaded(key, fetched) : fetched === 'stop' ? 'offline' : 'failed';
   }
 
   /**

@@ -18,6 +18,11 @@ export type AutoplayStatus = 'off' | 'loading' | 'ready' | 'blocked' | 'missing'
  */
 export function useAutoplay(exam: Exam, audioKey: string | undefined, load: boolean, play = load): AutoplayStatus {
   const [status, setStatus] = useState<'loading' | 'ready' | 'blocked' | 'failed'>('loading');
+  // Файл получен любым запросом (в том числе нажатием «послушать», пока этот грузился) — звук есть, диктант на слух.
+  useEffect(() => {
+    if (!load || !audioKey) return;
+    return wordRepository.onAudioLoaded(audioKey, () => setStatus((was) => was === 'loading' || was === 'failed' ? 'ready' : was));
+  }, [load, audioKey]);
   useEffect(() => {
     if (!load || !audioKey) return;
     let alive = true;
@@ -26,8 +31,8 @@ export function useAutoplay(exam: Exam, audioKey: string | undefined, load: bool
     void (async () => {
       const data = await wordRepository.audio(exam, audioKey);
       if (!alive) return;
-      // Отказ, который уже ничего не решает: человек нажал «послушать» и получил файл сам — диктант остаётся на слух.
-      if (typeof data === 'string') { if (!play || wordPlayer.isLatest(revision)) setStatus('failed'); return; }
+      // Этот запрос не достал файл — звука нет, если его не достал и другой (тогда статус уже ready).
+      if (typeof data === 'string') { setStatus((was) => was === 'ready' || was === 'blocked' ? was : 'failed'); return; }
       setStatus('ready');
       if (!play) return;
       // Браузер не дал играть без жеста — подсказка нажать; не смог сыграть файл вовсе — звука нет, как без файла;

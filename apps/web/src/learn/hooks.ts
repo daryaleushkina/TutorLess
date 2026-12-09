@@ -75,6 +75,8 @@ export function useWordSound(exam: Exam, audioKey: string | undefined) {
   const current = useRef(audioKey);
   /** Своё последнее намерение сыграть: уход с экрана отменяет и его, если оно ещё грузится или начинает играть. */
   const mine = useRef<number | undefined>(undefined);
+  /** Номер последнего нажатия этой кнопки: состояние меняет только его ответ, а не ответ более раннего нажатия. */
+  const request = useRef(0);
   current.current = audioKey;
   const playing = useSyncExternalStore(
     useCallback((notify: () => void) => wordPlayer.subscribe(() => notify()), []),
@@ -103,19 +105,19 @@ export function useWordSound(exam: Exam, audioKey: string | undefined) {
     wordPlayer.unlock();
     const revision = wordPlayer.begin();
     mine.current = revision;
+    const ours = ++request.current;
+    const latest = () => current.current === key && request.current === ours;
     setLoad('loading');
     const data = await wordRepository.audio(exam, key);
-    if (current.current !== key) return 'cancelled';
-    // Нажали другой звук, пока этот грузился, — его отказ уже не относится к делу.
     if (typeof data === 'string') {
-      if (!wordPlayer.isLatest(revision)) { setLoad('idle'); return 'cancelled'; }
-      setLoad(data);
+      if (latest()) setLoad(data);
       return 'failed';
     }
     const result = await wordPlayer.play(key, data, slow, revision);
     // Файл есть, а браузер не сыграл его (не тот формат, запрет) — это видно, а не тихо (AGENTS.md: не удалось действие
-    // человека — показать). Отменённое (выбрали другой звук) — не ошибка.
-    if (current.current === key) setLoad(result === 'played' || result === 'cancelled' ? 'idle' : 'failed');
+    // человека — показать). Отменённое (выбрали другой звук) — не ошибка. Ответ более раннего нажатия состояние не
+    // трогает: иначе он стёр бы показанный отказ последнего.
+    if (latest()) setLoad(result === 'played' || result === 'cancelled' ? 'idle' : 'failed');
     return result;
   };
   return { loading: load === 'loading', failure: load === 'offline' || load === 'failed' ? load : undefined, playing, play };

@@ -233,6 +233,67 @@ describe('звук: отказы и докачка (обзор)', () => {
   });
 });
 
+describe('звук: гонки нажатий (обзор)', () => {
+  /** Ответы на файл по очереди: тест сам решает, когда и чем ответить на каждый запрос. */
+  function queued() {
+    const pending: { resolve: (r: Response) => void; reject: (e: unknown) => void }[] = [];
+    const handler = () => new Promise<Response>((resolve, reject) => { pending.push({ resolve, reject }); });
+    return { pending, handler, ok: (i: number) => pending[i]!.resolve(mp3('')()), fail: (i: number) => pending[i]!.reject(new TypeError('Failed to fetch')) };
+  }
+  it('диктант: свой запрос не удался, а «послушать» достало файл — остаётся на слух; не достало и оно — по значению', async () => {
+    const session = voicedSession();
+    const dictation = session.steps.find((s) => s.kind === 'dictation')!;
+    const q = queued();
+    server(session, { [`GET /api/words/audio/${AUDIO.ephemeral}`]: q.handler });
+    const loads = vi.spyOn(wordRepository, 'audio');
+    const { screen } = await openAt(session, dictation.position, { sound: true, microphone: false });
+    // Свой запрос шага (и фоновая докачка занятия) ещё грузятся.
+    await expect.poll(() => q.pending.length).toBeGreaterThan(0);
+    const before = q.pending.length;
+    await screen.getByRole('button', { name: 'Послушать слово', exact: true }).click();
+    await expect.poll(() => q.pending.length).toBe(before + 1);
+    q.ok(before);
+    await expect.poll(() => played.length).toBe(1);
+    for (let i = 0; i < before; i++) q.fail(i);
+    // Отказ своего запроса дошёл до шага: все загрузки закончены, кадр отрисован.
+    await Promise.allSettled(loads.mock.results.map((r) => r.value as Promise<unknown>));
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    await expect.element(screen.getByText('Напишите, что услышали')).toBeVisible();
+    await expect.element(screen.getByText('lasting a very short time')).not.toBeInTheDocument();
+  });
+  it('диктант: и свой запрос, и «послушать» не достали файл — письмо по значению', async () => {
+    const session = voicedSession();
+    const dictation = session.steps.find((s) => s.kind === 'dictation')!;
+    const q = queued();
+    server(session, { [`GET /api/words/audio/${AUDIO.ephemeral}`]: q.handler });
+    const { screen } = await openAt(session, dictation.position, { sound: true, microphone: false });
+    await expect.poll(() => q.pending.length).toBeGreaterThan(0);
+    const before = q.pending.length;
+    await screen.getByRole('button', { name: 'Послушать слово', exact: true }).click();
+    await expect.poll(() => q.pending.length).toBe(before + 1);
+    for (let i = 0; i <= before; i++) q.fail(i);
+    await expect.element(screen.getByText('Звук не\u00a0загрузился\u00a0— напишите слово по\u00a0значению.')).toBeVisible();
+  });
+  it('два быстрых нажатия на карточке словаря: последнее не удалось, раннее пришло позже — отказ последнего остаётся', async () => {
+    const q = queued();
+    const { isNew: _isNew, ...card } = voicedSession().words[0]!;
+    server(voicedSession(), { [`GET /api/words/${LACONIC}`]: () => json({ ...card, inStudy: false, known: false }), [`GET /api/words/audio/${AUDIO.laconic}`]: q.handler });
+    await claimTrainingStorage();
+    const { screen } = await renderApp({ path: `/words/${LACONIC}` });
+    await screen.getByRole('button', { name: 'Послушать laconic' }).click();
+    await expect.poll(() => q.pending.length).toBe(1);
+    await screen.getByRole('button', { name: '0,5× — послушать медленно' }).click();
+    await expect.poll(() => q.pending.length).toBe(2);
+    q.fail(1);
+    await expect.element(screen.getByText('Без сети звука нет', { exact: true })).toBeVisible();
+    q.ok(0);
+    // Раннее нажатие вытеснено поздним: не играет и не стирает показанный отказ.
+    await expect.element(screen.getByText('Без сети звука нет', { exact: true })).toBeVisible();
+    expect(played).toEqual([]);
+  });
+});
+
 describe('W15–W16 — сказать вслух', () => {
   const speakOnly = () => schemas.WordSession.parse({ ...voicedSession(), steps: [LACONIC, EPHEMERAL].map((wordId, position) => ({
     position, wordId, kind: 'speak', prompt: wordId === LACONIC ? 'laconic' : 'ephemeral', accepted: [wordId === LACONIC ? 'laconic' : 'ephemeral'] })) });
