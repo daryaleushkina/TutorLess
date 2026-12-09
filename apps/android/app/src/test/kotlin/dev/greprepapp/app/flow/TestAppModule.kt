@@ -41,9 +41,10 @@ import javax.inject.Singleton
 @Module
 @TestInstallIn(components = [SingletonComponent::class], replaces = [AppModule::class])
 object TestAppModule {
+    // Время эссе (начало, оценка) — по тем же часам, что двигает тест: таймер 30 минут проверяется без ожидания.
     @Provides
     @Singleton
-    fun server(): FakeServer = FakeServer()
+    fun server(clock: MutableClock): FakeServer = FakeServer { clock.now }
 
     @Provides
     @Singleton

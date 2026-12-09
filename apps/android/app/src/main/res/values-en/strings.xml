@@ -312,4 +312,131 @@
     <string name="theory_diagram_open">Open the diagram full screen</string>
     <string name="theory_diagram_close">Close</string>
     <string name="theory_diagram_failed">Couldn’t draw the diagram. What it shows:</string>
+    <string name="essay_card_title">Essay · Analyze an Issue</string>
+    <string name="essay_card_subtitle">30 minutes, approximate score</string>
+    <string name="essay_card_left">%1$d of %2$d</string>
+    <string name="essay_card_left_note">scores left</string>
+    <string name="essay_mine_title">My essays</string>
+    <string name="essay_mine_empty">Your scored essays will show up here.</string>
+    <string name="essay_mine_mock">Practice test</string>
+    <string name="essay_mine_unscored">Not scored</string>
+    <string name="essay_mine_about">about</string>
+    <string name="essay_mine_offline">No connection — the list will update when you’re back online.</string>
+    <string name="essay_mine_failed">Couldn’t load your essays.</string>
+    <string name="essay_retry">Try again</string>
+    <string name="essay_close">Close</string>
+
+    <string name="essay_topics_title">Essay</string>
+    <string name="essay_topics_lead">Analyze an Issue · 30 minutes</string>
+    <string name="essay_timer_title">30-minute timer</string>
+    <string name="essay_timer_note">You can keep writing after it ends — the score will mention it.</string>
+    <string name="essay_random">Random topic</string>
+    <string name="essay_own_title">Use your own topic</string>
+    <string name="essay_own_note">A claim in English, as in the ETS topic pool.</string>
+    <string name="essay_pool_link">ETS topic pool</string>
+    <string name="essay_own_claim">Claim</string>
+    <string name="essay_own_instructions">Instructions (optional)</string>
+    <string name="essay_own_start">Start with my topic</string>
+    <string name="essay_topics_loading">Loading topics…</string>
+    <string name="essay_topics_offline_message">Topics will load when you’re back online.</string>
+    <string name="essay_topics_failed_title">Couldn’t load topics</string>
+
+    <string name="essay_write_title">Essay</string>
+    <plurals name="essay_words">
+        <item quantity="one">%d word</item>
+        <item quantity="other">%d words</item>
+    </plurals>
+    <string name="essay_field_label">Essay text</string>
+    <string name="essay_field_placeholder">Start writing here</string>
+    <string name="essay_time_up">Time’s up</string>
+    <string name="essay_time_left">%1$s left</string>
+    <string name="essay_submit">Submit for scoring</string>
+    <plurals name="essay_submit_left">
+        <item quantity="one">%1$d of %2$d score will be left</item>
+        <item quantity="other">%1$d of %2$d scores will be left</item>
+    </plurals>
+    <string name="essay_waiting">Reading your essay…</string>
+    <string name="essay_waiting_note">This usually takes 10–30 seconds. You can close this screen — the score will appear in My essays.</string>
+    <string name="essay_mock_note">Practice test essays are read-only.</string>
+
+    <string name="essay_error_too_short">Scoring needs at least 50 words</string>
+    <string name="essay_error_meta">Remove the scoring notes from your text — the model doesn’t read them</string>
+    <string name="essay_error_limit">You’ve used this month’s scores — new ones arrive on %1$s</string>
+    <string name="essay_error_limit_plain">You’ve used this month’s scores</string>
+    <string name="essay_error_unavailable">Scoring is unavailable right now — your text is saved, try again later</string>
+    <string name="essay_error_scoring_failed">Couldn’t score the essay — no score was used, try again</string>
+    <string name="essay_error_no_topics">Topics are coming soon</string>
+    <string name="essay_error_read_only">Practice test essays are read-only</string>
+    <string name="essay_error_not_scored">Submit the essay for scoring first</string>
+    <string name="essay_error_offline">No connection — try again when you’re back online</string>
+    <string name="essay_error_failed">Something went wrong — try again</string>
+    <string name="essay_error_missing">Essay not found</string>
+    <string name="essay_loading">Opening the essay…</string>
+    <string name="essay_offline_title">No connection</string>
+    <string name="essay_offline_message">The essay will load when you’re back online.</string>
+    <string name="essay_failed_title">Couldn’t open the essay</string>
+    <string name="essay_failed_message">We already know about the error. Please try again a bit later.</string>
+    <string name="essay_missing_message">It may have been deleted.</string>
+
+    <plurals name="essay_header_words">
+        <item quantity="one">Essay · %d word</item>
+        <item quantity="other">Essay · %d words</item>
+    </plurals>
+    <string name="essay_tips_three">Three tips</string>
+    <string name="essay_tips">Tips</string>
+    <string name="essay_tip_argument">Argument</string>
+    <string name="essay_tip_coherence">Coherence</string>
+    <string name="essay_tip_language">Language</string>
+    <string name="essay_tip_meta">%1$s · paragraph %2$d</string>
+    <plurals name="essay_tip_more">
+        <item quantity="one">%d more place — find it yourself</item>
+        <item quantity="other">%d more places — find them yourself</item>
+    </plurals>
+    <string name="essay_tip_number">Tip %d</string>
+    <string name="essay_score_label">Score</string>
+    <string name="essay_score_about">about</string>
+    <string name="essay_score_near">closer to %1$s</string>
+    <string name="essay_score_note">Practice score, not an ETS score</string>
+    <string name="essay_band_description">Score about %1$s to %2$s out of 6, closer to %3$s</string>
+    <plurals name="essay_over_time">
+        <item quantity="one">You wrote for %d minute — over 30</item>
+        <item quantity="other">You wrote for %d minutes — over 30</item>
+    </plurals>
+    <plurals name="essay_quota_left">
+        <item quantity="one">%1$d of %2$d score left until %3$s</item>
+        <item quantity="other">%1$d of %2$d scores left until %3$s</item>
+    </plurals>
+    <string name="essay_paper_title">Your text</string>
+    <string name="essay_paper_legend">circled number = tip number</string>
+    <string name="essay_paragraph">Paragraph %d</string>
+    <string name="essay_done">Done</string>
+    <string name="essay_rewrite">Rewrite a paragraph</string>
+    <string name="essay_rewrites_title">Checked paragraphs</string>
+
+    <string name="essay_edit_tip_meta">Tip %1$d · paragraph %2$d</string>
+    <string name="essay_edit_howto">Edit right in the text. To pick another paragraph, tap it and it opens.</string>
+    <string name="essay_edit_selected">selected: paragraph %d</string>
+    <string name="essay_edit_tag_tip">Paragraph %1$d · tip %2$d · editing now</string>
+    <string name="essay_edit_tag">Paragraph %1$d · editing now</string>
+    <plurals name="essay_edit_words">
+        <item quantity="one">%d word in the paragraph</item>
+        <item quantity="other">%d words in the paragraph</item>
+    </plurals>
+    <string name="essay_check">Check the paragraph</string>
+    <plurals name="essay_check_cost">
+        <item quantity="one">The check uses 1 of %2$d score — %1$d will be left</item>
+        <item quantity="other">The check uses 1 of %2$d scores — %1$d will be left</item>
+    </plurals>
+    <string name="essay_check_cost_plain">The check uses one score from your limit</string>
+
+    <string name="essay_result_title">Paragraph %d · before and after</string>
+    <string name="essay_applied_yes">Tip applied</string>
+    <string name="essay_applied_partly">Tip partly applied</string>
+    <string name="essay_applied_no">Tip not applied yet</string>
+    <string name="essay_no_new_score">The score isn’t recalculated: this checks the tip, it isn’t a new score.</string>
+    <string name="essay_diff_before">before</string>
+    <string name="essay_diff_after">after</string>
+    <string name="essay_diff_description">Before: %1$s After: %2$s</string>
+    <string name="essay_other_paragraph">Another paragraph</string>
+    <string name="essay_date_pattern">MMMM d</string>
 </resources>

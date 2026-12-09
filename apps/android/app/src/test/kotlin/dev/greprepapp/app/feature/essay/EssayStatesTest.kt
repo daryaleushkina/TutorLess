@@ -1,0 +1,171 @@
+package dev.greprepapp.app.feature.essay
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import dev.greprepapp.api.models.EssayKind
+import dev.greprepapp.api.models.EssayRewriteApplied
+import dev.greprepapp.app.feature.essay.EssayTopicsViewModel.Start
+import dev.greprepapp.app.feature.essay.EssayViewModel.Content
+import dev.greprepapp.app.feature.essay.EssayViewModel.Stage
+import dev.greprepapp.app.feature.essay.EssayViewModel.UiState
+import dev.greprepapp.app.testing.EssayFixtures
+import dev.greprepapp.app.testing.createAppComposeRule
+import dev.greprepapp.design.GpTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.net.URI
+
+/** Состояния экранов эссе, которых нет в сценариях и снимках: отказы загрузки, пустые списки, пробник, края остатка. */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "ru-w411dp-h914dp")
+class EssayStatesTest {
+    @get:Rule val compose = createAppComposeRule()
+
+    private val scored = Content.Scored(EssayFixtures.rewritten, EssayFixtures.evaluation)
+
+    @Test fun essayScreenStates() {
+        var state by mutableStateOf(UiState())
+        var texts by mutableStateOf(EssayTexts())
+        val calls = mutableListOf<String>()
+        val actions =
+            EssayActions(
+                onClose = { calls += "close" },
+                onRetry = { calls += "retry" },
+                onSelectParagraph = { calls += "select $it" },
+                onShowRewrite = { calls += "show $it" },
+            )
+        compose.setContent { GpTheme { EssayContent(state, texts, null, actions) } }
+        compose.onNodeWithTag("essay.loading").assertExists()
+
+        state = UiState(Content.Unavailable(EssayProblem.Offline))
+        compose.onNodeWithText("Эссе загрузится, когда сеть вернётся.").assertExists()
+        compose.onNodeWithText("Попробовать снова").performClick()
+        state = UiState(Content.Unavailable(EssayProblem.Failed))
+        compose.onNodeWithTag("essay.failed").assertExists()
+        state = UiState(Content.Unavailable(EssayProblem.Missing))
+        compose.onNodeWithText("Возможно, его удалили.").assertExists()
+
+        // Эссе пробника без оценки — только текст.
+        state = UiState(Content.ReadOnly(EssayFixtures.writing.copy(kind = EssayKind.MOCK)))
+        compose.onNodeWithTag("essay.paragraph.4").assertExists()
+        compose.onNodeWithTag("essay.done").performClick()
+
+        // Остатка ещё нет — строки под кнопкой нет; оценки кончились — вместо «Останется» отказ с датой.
+        state = UiState(Content.Writing(EssayFixtures.writing))
+        compose.onAllNodesWithTag("essay.note").assertCountEquals(0)
+        state = state.copy(quota = EssayFixtures.quota.copy(used = 20, remaining = 0))
+        compose.onNodeWithTag("essay.note").assertTextEquals("Оценки на\u00A0этот месяц закончились\u00A0— новые будут 14\u00A0января")
+
+        // Правка: без остатка — общая строка, без оценок — отказ.
+        texts = EssayTexts(editText = EssayFixtures.paragraphs[1])
+        state = UiState(scored, stage = Stage.Edit(1))
+        compose.onNodeWithTag("essay.note").assertTextEquals("Проверка займёт одну оценку из\u00A0лимита")
+        compose.onNodeWithText("Абзац 2 · правите сейчас").assertExists()
+        state = state.copy(quota = EssayFixtures.quota.copy(remaining = 0), problem = EssayProblem.NotScored)
+        compose.onNodeWithTag("essay.note").assertTextContains("закончились", substring = true)
+        compose.onNodeWithTag("essay.error").assertTextContains("Сначала отправьте эссе на\u00A0оценку")
+        compose.onNodeWithTag("essay.paragraph.0").performScrollTo().performClick()
+
+        // Признак проверки: частично и пока нет.
+        for ((applied, text) in listOf(
+            EssayRewriteApplied.PARTLY to "Совет учтён частично",
+            EssayRewriteApplied.NO to "Совет пока не\u00A0учтён",
+        )) {
+            val rewrite = EssayFixtures.rewrite.copy(applied = applied)
+            state = UiState(scored.copy(essay = EssayFixtures.rewritten.copy(rewrites = listOf(rewrite))), stage = Stage.Result(rewrite.id))
+            compose.onNodeWithTag("essay.verdict.applied").assertTextEquals(text)
+        }
+        // Проверки, которой нет, — оценка.
+        state = UiState(scored, stage = Stage.Result("gone"))
+        compose.onNodeWithTag("essay.result").assertExists()
+        compose.onNodeWithTag("essay.rewrite.${EssayFixtures.rewrite.id}").performScrollTo().performClick()
+
+        // Два совета — «Советы»; без советов — ни заголовка, ни подписи к номерам.
+        state = UiState(Content.Scored(EssayFixtures.rewritten, EssayFixtures.evaluation.copy(tips = EssayFixtures.tips.take(2))))
+        compose.onNodeWithText("Советы").assertExists()
+        state = UiState(Content.Scored(EssayFixtures.scored, EssayFixtures.evaluation.copy(tips = emptyList(), overTime = false)))
+        compose.onAllNodesWithTag("essay.tips").assertCountEquals(0)
+        compose.onAllNodesWithTag("essay.overtime").assertCountEquals(0)
+
+        // Пробник с оценкой — только чтение.
+        state = UiState(Content.Scored(EssayFixtures.scored.copy(kind = EssayKind.MOCK), EssayFixtures.evaluation))
+        compose.onNodeWithText("Эссе пробника\u00A0— только для чтения.").assertExists()
+        compose.onAllNodesWithTag("essay.rewrite").assertCountEquals(0)
+
+        assertEquals(listOf("retry", "close", "select 0", "show ${EssayFixtures.rewrite.id}"), calls)
+    }
+
+    @Test fun topicsStates() {
+        var state by mutableStateOf(EssayTopicsViewModel.UiState())
+        val calls = mutableListOf<String>()
+        val actions = EssayTopicsActions(onRetry = { calls += "retry" })
+        compose.setContent { GpTheme { EssayTopicsContent(state, actions) } }
+        compose.onNodeWithTag("essay.topics.loading").assertExists()
+        compose.onAllNodesWithTag("essay.topics.quota").assertCountEquals(0)
+
+        state = EssayTopicsViewModel.UiState(loading = false, problem = EssayProblem.Offline)
+        compose.onNodeWithText("Темы загрузятся, когда сеть вернётся.").assertExists()
+        compose.onNodeWithTag("essay.topics.retry").performClick()
+        state = state.copy(problem = EssayProblem.Failed)
+        compose.onNodeWithText("Не\u00A0получилось загрузить темы").assertExists()
+
+        // Тем нет — объяснение и без «Случайной темы»; своя тема по-прежнему есть. Адрес пула не https — ссылки нет.
+        state =
+            EssayTopicsViewModel.UiState(
+                topics = EssayFixtures.essayTopics.copy(topics = emptyList(), poolUrl = URI("http://example.invalid/pool")),
+                loading = false,
+                startProblem = Start.Random to EssayProblem.NoTopics,
+            )
+        compose.onNodeWithTag("essay.topics.none").assertTextEquals("Темы скоро появятся")
+        compose.onAllNodesWithTag("essay.random").assertCountEquals(0)
+        compose.onAllNodesWithTag("essay.pool").assertCountEquals(0)
+        compose.onNodeWithTag("essay.own").assertExists()
+
+        // Отказ своей темы — под её кнопкой; тема в пути — крутилка вместо шеврона.
+        state =
+            EssayTopicsViewModel.UiState(
+                topics = EssayFixtures.essayTopics,
+                loading = false,
+                claim = "Cities should ban cars.",
+                startProblem = Start.Own to EssayProblem.Offline,
+                starting = Start.Topic("car-free-centers"),
+            )
+        compose.onNode(hasTestTag("essay.error")).performScrollTo().assertTextContains("Нет сети\u00A0— попробуйте, когда она появится")
+        assertEquals(listOf("retry"), calls)
+    }
+
+    @Test fun myEssaysStates() {
+        var state by mutableStateOf(EssayHomeViewModel.UiState())
+        val calls = mutableListOf<String>()
+        compose.setContent {
+            GpTheme {
+                EssayHomeContent(state, onTopics = { calls += "topics" }, onOpen = { calls += it }, onRetry = { calls += "retry" })
+            }
+        }
+        compose.onNodeWithTag("essay.mine.loading").assertExists()
+        compose.onAllNodesWithTag("essay.card.quota").assertCountEquals(0)
+        compose.onNodeWithTag("essay.card").performClick()
+        state = EssayHomeViewModel.UiState(EssayFixtures.list.copy(items = emptyList()), loading = false)
+        compose.onNodeWithTag("essay.mine.empty").assertTextEquals("Здесь появятся ваши эссе с\u00A0оценками.")
+        // Список уже был, освежить не вышло — список остаётся, сверху строка о сбое.
+        state = EssayHomeViewModel.UiState(EssayFixtures.list, loading = false, problem = EssayProblem.Failed)
+        compose.onNodeWithText("Не\u00A0получилось загрузить эссе.").assertExists()
+        compose.onNodeWithTag("essay.mine.${EssayFixtures.ESSAY_ID}").performClick()
+        compose.onNodeWithTag("essay.mine.retry").performClick()
+        assertEquals(listOf("topics", EssayFixtures.ESSAY_ID, "retry"), calls)
+    }
+}

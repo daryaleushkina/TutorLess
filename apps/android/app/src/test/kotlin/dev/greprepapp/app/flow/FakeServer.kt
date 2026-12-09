@@ -3,6 +3,24 @@ package dev.greprepapp.app.flow
 import dev.greprepapp.api.ApiJson
 import dev.greprepapp.api.models.AnswerBatch
 import dev.greprepapp.api.models.DevSignIn
+import dev.greprepapp.api.models.Essay
+import dev.greprepapp.api.models.EssayBand
+import dev.greprepapp.api.models.EssayBody
+import dev.greprepapp.api.models.EssayEvaluate
+import dev.greprepapp.api.models.EssayEvaluated
+import dev.greprepapp.api.models.EssayEvaluation
+import dev.greprepapp.api.models.EssayKind
+import dev.greprepapp.api.models.EssayList
+import dev.greprepapp.api.models.EssayQuota
+import dev.greprepapp.api.models.EssayRewrite
+import dev.greprepapp.api.models.EssayRewriteApplied
+import dev.greprepapp.api.models.EssayRewriteRequest
+import dev.greprepapp.api.models.EssayRewritten
+import dev.greprepapp.api.models.EssayStart
+import dev.greprepapp.api.models.EssaySummary
+import dev.greprepapp.api.models.EssayTip
+import dev.greprepapp.api.models.EssayTipKind
+import dev.greprepapp.api.models.EssayTopics
 import dev.greprepapp.api.models.QuestionReport
 import dev.greprepapp.api.models.Session
 import dev.greprepapp.api.models.TheoryArticle
@@ -11,12 +29,15 @@ import dev.greprepapp.api.models.TrainingOptions
 import dev.greprepapp.api.models.TrainingRequest
 import dev.greprepapp.api.models.TrainingSession
 import dev.greprepapp.api.models.TrainingSummary
+import dev.greprepapp.app.testing.EssayFixtures
 import dev.greprepapp.app.testing.Fixtures
 import dev.greprepapp.app.testing.session
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import java.math.BigDecimal
+import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -26,7 +47,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * выдаёт токен, «Сегодня» без действующего токена отвечает 401, выход гасит токен. Можно «уронить» сеть
  * (прокси отвечает 503 — для приложения это «нет сети»).
  */
-class FakeServer {
+class FakeServer(
+    private val clock: () -> Instant = Instant::now,
+) {
     private val server = MockWebServer()
     private val issued = AtomicInteger()
     private val valid = CopyOnWriteArrayList<String>()
@@ -97,6 +120,23 @@ class FakeServer {
     /** Права на платное закрыты: теория отвечает 403, как сервер из проверки роли. */
     @Volatile var theoryClosed = false
 
+    // Эссе (X8–X10): темы, эссе по id, остаток оценок и что пришло.
+    @Volatile var essayTopics: EssayTopics = EssayFixtures.essayTopics
+
+    @Volatile var essayQuota: EssayQuota = EssayFixtures.quota
+    val essays = ConcurrentHashMap<String, Essay>()
+    val essayStarts = CopyOnWriteArrayList<EssayStart>()
+    val essaySaves = CopyOnWriteArrayList<EssayBody>()
+    val essayEvaluations = CopyOnWriteArrayList<EssayEvaluate>()
+    val essayRewrites = CopyOnWriteArrayList<EssayRewriteRequest>()
+
+    /** Следующая оценка или проверка абзаца отвечает этой ошибкой (статус и код договора), дальше — как обычно. */
+    @Volatile var essayFailure: Pair<Int, String>? = null
+
+    /** Держит ответ оценки, пока тест не отпустит: видно «Читаем эссе…». */
+    @Volatile var essayGate: java.util.concurrent.CountDownLatch? = null
+    private val essayCounter = AtomicInteger()
+
     val url get() = server.url("/")
 
     fun close() = server.close()
@@ -132,6 +172,9 @@ class FakeServer {
         val path = request.target.substringBefore('?')
         if (path.startsWith("/api/trainings") || path.startsWith("/api/questions/")) {
             return if (token != null && token in valid) trainings(path, request) else error(401, "unauthorized")
+        }
+        if (path.startsWith("/api/essays")) {
+            return if (token != null && token in valid) essays(path, request) else error(401, "unauthorized")
         }
         if (path.startsWith("/api/theory/")) {
             if (token == null || token !in valid) return error(401, "unauthorized")
@@ -326,6 +369,179 @@ class FakeServer {
         }
     }
 
+    /**
+     * Эссе по договору — как сервер с подменой модели (server/internal/essay/fake.go): советы цитируют первый и последний
+     * абзацы, полоса — по длине текста; меньше 50 слов — 422, лимит исчерпан — 403; оценка и проверка тратят по одной.
+     */
+    private fun essays(
+        path: String,
+        request: RecordedRequest,
+    ): MockResponse {
+        val body = request.body?.utf8().orEmpty()
+        val id = path.removePrefix("/api/essays/").substringBefore('/')
+        return when {
+            path == "/api/essays/topics" -> {
+                json(200, ApiJson.encodeToString(EssayTopics.serializer(), essayTopics.copy(quota = essayQuota)))
+            }
+
+            path == "/api/essays" && request.method == "GET" -> {
+                val items =
+                    essays.values.sortedByDescending { it.startedAt }.map {
+                        EssaySummary(it.id, it.kind, it.claim, it.startedAt, words(it.body), it.evaluation?.band, it.evaluation?.createdAt)
+                    }
+                json(200, ApiJson.encodeToString(EssayList.serializer(), EssayList(items, essayQuota)))
+            }
+
+            path == "/api/essays" -> {
+                val start = ApiJson.decodeFromString(EssayStart.serializer(), body)
+                essayStarts += start
+                val topic =
+                    when {
+                        start.topicId != null -> essayTopics.topics.firstOrNull { it.id == start.topicId } ?: return error(404, "not_found")
+                        start.random == true -> essayTopics.topics.firstOrNull() ?: return error(409, "no_essay_topics")
+                        else -> null
+                    }
+                val now = clock().toString()
+                val essay =
+                    Essay(
+                        id = "00000000-0000-0000-0000-%012d".format(essayCounter.incrementAndGet()),
+                        kind = EssayKind.TRAINING,
+                        claim = topic?.claim ?: start.claim!!.trim(),
+                        instructions =
+                            topic?.instructions ?: start.instructions?.trim()?.takeIf { it.isNotEmpty() } ?: EssayFixtures.INSTRUCTIONS,
+                        body = "",
+                        timed = start.timed,
+                        startedAt = now,
+                        savedAt = now,
+                        words = 0,
+                        rewrites = emptyList(),
+                        topicId = topic?.id,
+                    )
+                essays[essay.id] = essay
+                json(201, ApiJson.encodeToString(Essay.serializer(), essay))
+            }
+
+            path.endsWith("/body") -> {
+                val essay = essays[id] ?: return error(404, "not_found")
+                if (essay.kind == EssayKind.MOCK) return error(409, "essay_read_only")
+                val save = ApiJson.decodeFromString(EssayBody.serializer(), body)
+                essaySaves += save
+                // Остаётся самый поздний по savedAt, как у сервера.
+                if (save.savedAt >=
+                    essay.savedAt
+                ) {
+                    essays[id] = essay.copy(body = save.body, savedAt = save.savedAt, words = words(save.body))
+                }
+                MockResponse.Builder().code(204).build()
+            }
+
+            path.endsWith("/evaluate") -> {
+                val essay = essays[id] ?: return error(404, "not_found")
+                essayEvaluations += ApiJson.decodeFromString(EssayEvaluate.serializer(), body)
+                essayGate?.await()
+                essayFailure?.let { (status, code) ->
+                    essayFailure = null
+                    return error(status, code)
+                }
+                if (words(essay.body) < MIN_WORDS) return error(422, "essay_too_short")
+                if (essayQuota.remaining == 0) return error(403, "essay_limit_reached")
+                val evaluation = evaluate(essay, ApiJson.decodeFromString(EssayEvaluate.serializer(), body).minutes)
+                spend()
+                essays[id] = essay.copy(evaluation = evaluation, rewrites = emptyList())
+                json(200, ApiJson.encodeToString(EssayEvaluated.serializer(), EssayEvaluated(evaluation, essayQuota)))
+            }
+
+            path.endsWith("/rewrites") -> {
+                val essay = essays[id] ?: return error(404, "not_found")
+                val ask = ApiJson.decodeFromString(EssayRewriteRequest.serializer(), body)
+                essayRewrites += ask
+                essayFailure?.let { (status, code) ->
+                    essayFailure = null
+                    return error(status, code)
+                }
+                if (essay.evaluation == null) return error(409, "essay_not_scored")
+                val paragraphs = paragraphs(essay.body).toMutableList()
+                val after = ask.text.trim()
+                if (ask.paragraph >= paragraphs.size || after.isEmpty() || '\n' in after) return error(400, "bad_request")
+                if (essayQuota.remaining == 0) return error(403, "essay_limit_reached")
+                val before = paragraphs[ask.paragraph]
+                paragraphs[ask.paragraph] = after
+                val rewrite =
+                    EssayRewrite(
+                        id = "00000000-0000-0000-0000-%012d".format(essayCounter.incrementAndGet()),
+                        paragraph = ask.paragraph,
+                        before = before,
+                        after = after,
+                        comment = if (before == after) "Абзац не изменился." else "Теперь пример конкретный. Проверьте ещё раз артикли.",
+                        applied = if (before == after) EssayRewriteApplied.NO else EssayRewriteApplied.YES,
+                        createdAt = clock().toString(),
+                    )
+                spend()
+                val text = paragraphs.joinToString("\n\n")
+                essays[id] = essay.copy(body = text, rewrites = essay.rewrites + rewrite)
+                json(200, ApiJson.encodeToString(EssayRewritten.serializer(), EssayRewritten(rewrite, text, essayQuota)))
+            }
+
+            else -> {
+                essays[id]?.let { json(200, ApiJson.encodeToString(Essay.serializer(), it)) } ?: error(404, "not_found")
+            }
+        }
+    }
+
+    private fun spend() {
+        essayQuota = essayQuota.copy(used = essayQuota.used + 1, remaining = essayQuota.remaining - 1)
+    }
+
+    private fun evaluate(
+        essay: Essay,
+        minutes: Int?,
+    ): EssayEvaluation {
+        val parts = paragraphs(essay.body)
+        val first = parts.first().split(' ')
+        val last = parts.last().split(' ')
+        val count = words(essay.body)
+        val band =
+            if (count < LONG_ESSAY) {
+                EssayBand(BigDecimal("2.5"), BigDecimal("3.5"), BigDecimal("3"))
+            } else {
+                EssayBand(BigDecimal("3.5"), BigDecimal("4.5"), BigDecimal("4"))
+            }
+        return EssayEvaluation(
+            id = "00000000-0000-0000-0000-%012d".format(essayCounter.incrementAndGet()),
+            essayId = essay.id,
+            createdAt = clock().toString(),
+            body = essay.body,
+            words = count,
+            band = band,
+            tips =
+                listOf(
+                    EssayTip(
+                        EssayTipKind.ARGUMENT,
+                        "Пример общий, а не конкретный",
+                        last.take(6).joinToString(" "),
+                        "Назовите один город.",
+                        parts.lastIndex,
+                        0,
+                    ),
+                    EssayTip(
+                        EssayTipKind.COHERENCE,
+                        "Вывод повторяет вступление",
+                        first.take(5).joinToString(" "),
+                        "Закончите выводом.",
+                        0,
+                        0,
+                    ),
+                    EssayTip(EssayTipKind.LANGUAGE, "Пропущен артикль", first.drop(1).take(3).joinToString(" "), "Нужен артикль.", 0, 2),
+                ),
+            overTime = minutes != null && minutes > TIMED_MINUTES,
+            minutes = minutes,
+        )
+    }
+
+    private fun paragraphs(text: String) = text.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+
+    private fun words(text: String) = text.split(Regex("[^\\p{L}\\p{Nd}'’-]+")).count { it.trim('\'', '’', '-').isNotEmpty() }
+
     private fun json(
         code: Int,
         body: String,
@@ -341,4 +557,10 @@ class FakeServer {
         code: Int,
         machine: String,
     ) = json(code, """{"code":"$machine","message":"fake","requestId":"req-fake"}""")
+
+    private companion object {
+        const val MIN_WORDS = 50
+        const val LONG_ESSAY = 200
+        const val TIMED_MINUTES = 30
+    }
 }
