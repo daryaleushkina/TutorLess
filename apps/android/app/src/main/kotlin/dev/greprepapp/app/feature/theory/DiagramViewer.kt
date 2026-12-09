@@ -126,7 +126,7 @@ fun DiagramViewer(
  * математика, что у веба, DiagramZoom). Щипок и перетаскивание идут за рукой без задержки, двойное нажатие — плавным шагом.
  */
 @Composable
-private fun ZoomStage(
+internal fun ZoomStage(
     view: DiagramView,
     palette: DiagramPalette,
     modifier: Modifier = Modifier,
@@ -139,8 +139,12 @@ private fun ZoomStage(
         modifier
             .fillMaxWidth()
             .clipToBounds()
-            .onSizeChanged { size = it }
-            .semantics { diagramZoom = zoom }
+            .onSizeChanged {
+                size = it
+                // Сцена сменила размер (поворот, сплит, другое окно): сдвиг в пикселях прежней сцены мог увести
+                // увеличенную схему за край — ограничиваем его заново, как clampZoom по ResizeObserver у веба.
+                zoom = zoom.clamp(it.width.toFloat(), it.height.toFloat())
+            }.semantics { diagramZoom = zoom }
             .testTag("theory.viewer.stage")
             .pointerInput(Unit) {
                 detectTapGestures(onDoubleTap = { at ->

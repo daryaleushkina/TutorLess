@@ -41,12 +41,22 @@ class DiagramZoomTest {
         assertTrue(zoomed.zoomed)
     }
 
-    @Test fun pinchFollowsTheMiddleAndScalesByTheFingerSpread() {
-        // Было 100 между пальцами, стало 150 — ×1,5; середина уехала с 200 на 175 и держит свою точку картинки.
+    // Как исправленный щипок веба: точка картинки под прежней серединой пальцев переезжает под новую одним преобразованием,
+    // ограничивается только итог. Ограничивать сдвиг до масштаба нельзя: у целой схемы картинка уплывала из-под пальцев.
+    @Test fun picturePointsStayUnderTheFingers() {
+        // Палец 150 → 100, второй стоит на 250: было 100 между пальцами, стало 150 — ×1,5; середина 200 → 175.
         val zoom = FIT.pinch(-25f, 0f, 1.5f, 175f, 150f, w, h)
         assertEquals(1.5f, zoom.scale, 0.0001f)
-        assertEquals(175f, zoom.x + 1.5f * 175f, 0.001f)
-        // Пальцы сошлись в точку — масштаб не меняется, только сдвиг.
+        assertEquals(250f, zoom.x + 1.5f * 250f, 0.001f)
+        assertEquals(175f, zoom.x + 1.5f * 200f, 0.001f)
+        // Пальцы сошлись в точку — масштаб не меняется.
         assertEquals(1f, FIT.pinch(4f, 4f, 0f, 1f, 1f, w, h).scale)
+        // Упёрлись в край — ограничивается итог: картинка не уходит с экрана.
+        assertEquals(0f, DiagramZoom(2f, 0f, 0f).pinch(25f, 0f, 6f, 30f, 10f, w, h).x)
+    }
+
+    // Сцена сменила размер (поворот): сдвиг снова в пределах новой сцены.
+    @Test fun aResizedStageClampsThePanAgain() {
+        assertEquals(DiagramZoom(4f, -1200f, -300f), DiagramZoom(4f, -1200f, -900f).clamp(400f, 100f))
     }
 }

@@ -52,14 +52,21 @@ class DiagramCanvasTest {
 
     private fun labels(body: String) = (ops(body).single() as DrawOp.Label).pieces.map { it.first.layoutInput.style }
 
-    @Test fun groupClassesActTogetherWithTheElementsOwn() {
+    // Каскад как CSS веба (api/conformance/svg.json, styles; полный набор — SvgConformanceTest): свойство, которое свои
+    // классы не задают, приходит от группы, а заданное своим классом — своё. Раньше классы группы просто складывались со
+    // своими, и групповой класс перебивал свой.
+    @Test fun groupClassesFillInWhatTheElementsOwnDoNotSet() {
         val dashed = shape("<g class=\"muted\"><line x1=\"0\" y1=\"0\" x2=\"9\" y2=\"9\" class=\"dashed\"/></g>")
         assertEquals(palette.muted, dashed.stroke)
         assertTrue(dashed.dashed)
         val nested = shape("<g class=\"accent\"><g class=\"bold\"><path d=\"M0 0 L9 9\" class=\"line\"/></g></g>")
-        assertEquals(palette.accent, nested.stroke)
-        assertEquals(DiagramStyle.STROKE_BOLD, nested.strokeWidth)
-        assertEquals(palette.muted, labels("<g class=\"muted\"><text x=\"1\" y=\"9\" class=\"label\">a</text></g>").single().color)
+        assertEquals(palette.line, nested.stroke)
+        assertEquals(DiagramStyle.STROKE, nested.strokeWidth)
+        val inherited = shape("<g class=\"accent\"><g class=\"bold\"><path d=\"M0 0 L9 9\"/></g></g>")
+        assertEquals(palette.accent, inherited.stroke)
+        assertEquals(DiagramStyle.STROKE_BOLD, inherited.strokeWidth)
+        assertEquals(palette.label, labels("<g class=\"muted\"><text x=\"1\" y=\"9\" class=\"label\">a</text></g>").single().color)
+        assertEquals(palette.muted, labels("<g class=\"muted\"><text x=\"1\" y=\"9\">a</text></g>").single().color)
     }
 
     @Test fun strokesFollowTheSharedTable() {

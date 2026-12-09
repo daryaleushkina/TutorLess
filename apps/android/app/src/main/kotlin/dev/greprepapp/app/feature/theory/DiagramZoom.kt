@@ -58,8 +58,10 @@ data class DiagramZoom(
     ): DiagramZoom = if (zoomed) FIT else zoomAt(TAP_SCALE / scale, px, py, width, height)
 
     /**
-     * Шаг щипка: картинка едет за серединой между пальцами (pan), потом масштабируется вокруг новой середины во столько
-     * раз, во сколько изменилось расстояние между пальцами (factor) — как pinch у веба.
+     * Шаг щипка (как pinch у веба): середина между пальцами переехала на (dx, dy) — в (cx, cy), расстояние между ними
+     * изменилось в factor раз. Масштаб меняется в factor раз, а точка картинки под прежней серединой переезжает под новую
+     * одним преобразованием; ограничивается только итог. Если ограничить сдвиг до масштаба, у целой схемы картинка
+     * уплывала бы из-под пальцев.
      */
     fun pinch(
         dx: Float,
@@ -70,8 +72,9 @@ data class DiagramZoom(
         width: Float,
         height: Float,
     ): DiagramZoom {
-        val moved = panBy(dx, dy, width, height)
-        return if (factor > 0f) moved.zoomAt(factor, cx, cy, width, height) else moved
+        val next = (scale * if (factor > 0f) factor else 1f).coerceIn(MIN_SCALE, MAX_SCALE)
+        val k = next / scale
+        return DiagramZoom(next, cx - (cx - dx - x) * k, cy - (cy - dy - y) * k).clamp(width, height)
     }
 
     companion object {

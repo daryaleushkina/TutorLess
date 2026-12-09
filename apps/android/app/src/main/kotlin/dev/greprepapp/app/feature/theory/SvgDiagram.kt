@@ -106,6 +106,8 @@ data class TextRun(
     val y: Float? = null,
     val dx: Float = 0f,
     val dy: Float = 0f,
+    /** Кусок — свой tspan, а не текст самого text: по нему тесты находят tspan по номеру. */
+    val span: Boolean = false,
 )
 
 enum class Anchor { Start, Middle, End }
@@ -290,6 +292,7 @@ object SvgDiagramParser {
                         val run =
                             TextRun(
                                 text = "",
+                                span = true,
                                 classes = classes(parser.getAttributeValue(null, "class")),
                                 x = num("x"),
                                 y = num("y"),

@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.greprepapp.app.feature.theory.TheoryViewModel.Content
 import dev.greprepapp.app.feature.theory.TheoryViewModel.UiState
+import dev.greprepapp.app.feature.training.TrainingProblem
 import dev.greprepapp.app.testing.TheoryFixtures
 import dev.greprepapp.app.testing.createAppComposeRule
 import dev.greprepapp.design.GpTheme
@@ -132,5 +133,45 @@ class TheoryLayoutTest {
         compose
             .onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag("theory.diagram.card")))
             .assertCountEquals(1)
+    }
+
+    // Статья ушла (403, 404, без сети и без копии) или вернулась без этой схемы — открытая схема закрывается и сама потом
+    // не открывается, когда статья снова на экране (как у веба).
+    @Test fun anOpenDiagramDoesNotReopenAfterTheArticleWentAway() {
+        val geometry = TheoryFixtures.geometry
+        val withoutDiagram =
+            geometry.copy(
+                sections =
+                    geometry.sections.map { part ->
+                        part.copy(blocks = part.blocks.filter { it.kind != TheoryKind.DIAGRAM })
+                    },
+            )
+        var state by mutableStateOf(UiState(Content.Ready(geometry)))
+        compose.setContent { GpTheme { TheoryContent(state, TheoryActions()) } }
+        val viewer = hasTestTag("theory.viewer.stage")
+
+        fun open() {
+            compose.onNodeWithTag("theory").performScrollToNode(hasTestTag("theory.diagram.open"))
+            compose.onNodeWithTag("theory.diagram.open").performClick()
+            compose.waitUntil(SHEET_TIMEOUT) { compose.onAllNodes(viewer).fetchSemanticsNodes().isNotEmpty() }
+        }
+
+        fun closed() = compose.waitUntil(SHEET_TIMEOUT) { compose.onAllNodes(viewer).fetchSemanticsNodes().isEmpty() }
+        open()
+        state = UiState(Content.Unavailable(TrainingProblem.Failed))
+        closed()
+        state = UiState(Content.Ready(geometry))
+        compose.waitForIdle()
+        compose.onAllNodes(viewer).assertCountEquals(0)
+        open()
+        state = UiState(Content.Ready(withoutDiagram))
+        closed()
+        state = UiState(Content.Ready(geometry))
+        compose.waitForIdle()
+        compose.onAllNodes(viewer).assertCountEquals(0)
+    }
+
+    private companion object {
+        const val SHEET_TIMEOUT = 5_000L
     }
 }

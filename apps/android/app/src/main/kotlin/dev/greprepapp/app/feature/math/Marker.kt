@@ -90,37 +90,52 @@ internal fun Modifier.marker(
     drawBehind {
         val laid = layout.value ?: return@drawBehind
         if (laid.layoutInput.text != text) return@drawBehind
-        val maths = text.getStringAnnotations(MATH, 0, text.length)
-        text.getStringAnnotations(MARK, 0, text.length).forEach { mark ->
-            var cursor = mark.start
-            val parts = mutableListOf<Pair<Int, Int>>()
-            maths.filter { it.start >= mark.start && it.end <= mark.end }.sortedBy { it.start }.forEach { math ->
-                if (math.start > cursor) parts += cursor to math.start
-                cursor = math.end
-            }
-            if (cursor < mark.end) parts += cursor to mark.end
-            parts.forEach { (from, to) -> markLines(laid, from, to, mark.start, mark.end, metrics, color) }
-        }
+        markRects(text, laid, metrics).forEach { drawMark(it.left, it.top, it.right, it.bottom, it.start, it.end, color) }
     }
 
-private fun DrawScope.markLines(
+/** Прямоугольник маркера под куском строки; start и end — здесь выделение начинается и кончается (поле и скругление). */
+internal data class MarkRect(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+    val start: Boolean,
+    val end: Boolean,
+)
+
+/** Прямоугольники маркера под текстом: по куску выделения на каждой строке, места формул (MATH) пропускаются. */
+internal fun markRects(
+    text: AnnotatedString,
     layout: TextLayoutResult,
-    from: Int,
-    to: Int,
-    markStart: Int,
-    markEnd: Int,
     metrics: MarkMetrics,
-    color: Color,
-) {
-    for (line in layout.getLineForOffset(from)..layout.getLineForOffset(to - 1)) {
-        val a = max(from, layout.getLineStart(line))
-        val b = min(to, layout.getLineEnd(line, visibleEnd = true))
-        if (a >= b) continue
-        val x0 = layout.getHorizontalPosition(a, usePrimaryDirection = true)
-        val x1 = layout.getHorizontalPosition(b, usePrimaryDirection = true)
-        val top = layout.getLineBaseline(line) - metrics.ascent
-        drawMark(min(x0, x1), top, max(x0, x1), top + metrics.height, a == markStart, b == markEnd, color)
+): List<MarkRect> {
+    val out = mutableListOf<MarkRect>()
+    val maths = text.getStringAnnotations(MATH, 0, text.length)
+    text.getStringAnnotations(MARK, 0, text.length).forEach { mark ->
+        var cursor = mark.start
+        val parts = mutableListOf<Pair<Int, Int>>()
+        maths.filter { it.start >= mark.start && it.end <= mark.end }.sortedBy { it.start }.forEach { math ->
+            if (math.start > cursor) parts += cursor to math.start
+            cursor = math.end
+        }
+        if (cursor < mark.end) parts += cursor to mark.end
+        parts.forEach { (from, to) ->
+            for (line in layout.getLineForOffset(from)..layout.getLineForOffset(to - 1)) {
+                val visibleEnd = layout.getLineEnd(line, visibleEnd = true)
+                val a = max(from, layout.getLineStart(line))
+                val b = min(to, visibleEnd)
+                if (a >= b) continue
+                val x0 = layout.getHorizontalPosition(a, usePrimaryDirection = true)
+                // Кусок доходит до конца строки: смещение конца строки без хвостового пробела (перенос после дефиса,
+                // посреди длинного слова, перед формулой на следующей строке) Compose относит уже к следующей строке, и
+                // край уехал бы в её начало. Правый край такого куска — край самой строки.
+                val x1 = if (b == visibleEnd) layout.getLineRight(line) else layout.getHorizontalPosition(b, usePrimaryDirection = true)
+                val top = layout.getLineBaseline(line) - metrics.ascent
+                out += MarkRect(min(x0, x1), top, max(x0, x1), top + metrics.height, a == mark.start, b == mark.end)
+            }
+        }
     }
+    return out
 }
 
 /** Скругление маркера — треть radius-s, как у веба. */

@@ -157,6 +157,10 @@ fun TheoryContent(
     modifier: Modifier = Modifier,
 ) {
     val ready = state.content as? Content.Ready
+    // Схема во весь экран — по месту в статье (раздел и блок): переживает поворот и смерть процесса, как язык и ответы.
+    // Статья ушла (403, 404, без сети и без копии) — открытая схема закрывается и сама потом не откроется (как у веба).
+    var viewer by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(ready == null) { if (ready == null) viewer = null }
     NestedScreen(
         // Решение Даши 07.12.2026: слово «Теория» — в пометке над заголовком (макет R18), панель — только «Назад».
         title = "",
@@ -219,7 +223,7 @@ fun TheoryContent(
             }
 
             is Content.Ready -> {
-                Article(content, state, actions, padding)
+                Article(content, state, actions, padding, viewer) { viewer = it }
             }
         }
     }
@@ -231,12 +235,12 @@ private fun Article(
     state: UiState,
     actions: TheoryActions,
     padding: PaddingValues,
+    viewer: String?,
+    onViewer: (String?) -> Unit,
 ) {
     val article = content.article
     val english = state.english ?: (LocalConfiguration.current.locales[0].language == "en")
     val section = article.section.study()
-    // Схема во весь экран — по месту в статье (раздел и блок): переживает поворот и смерть процесса, как язык и ответы.
-    var viewer by rememberSaveable { mutableStateOf<String?>(null) }
     val palette = diagramPalette(section)
     Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -263,13 +267,17 @@ private fun Article(
                     )
                     part.blocks.forEachIndexed { index, block ->
                         val key = "${part.id}/$index"
-                        Block(block, palette, english, state, actions) { viewer = key }
+                        Block(block, palette, english, state, actions) { onViewer(key) }
                     }
                 }
             }
         }
     }
-    viewer?.let { key -> diagramView(article, key, english) }?.let { DiagramViewer(it, palette, onClose = { viewer = null }) }
+    val view = viewer?.let { key -> diagramView(article, key, english) }
+    // Статью перезагрузили без этой схемы — место открытой схемы сбрасывается, иначе лист открылся бы сам, когда схема
+    // вернётся.
+    LaunchedEffect(viewer, view == null) { if (viewer != null && view == null) onViewer(null) }
+    view?.let { DiagramViewer(it, palette, onClose = { onViewer(null) }) }
 }
 
 /** Схема по месту в статье; статью могли перезагрузить без неё — тогда листа нет. */

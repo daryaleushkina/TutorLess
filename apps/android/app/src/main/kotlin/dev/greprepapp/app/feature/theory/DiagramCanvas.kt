@@ -174,7 +174,7 @@ internal fun diagramOps(
     measurer: TextMeasurer,
     density: Density,
     base: TextStyle,
-): List<DrawOp> = buildList { collect(diagram.nodes, emptyList(), emptySet(), palette, measurer, density, base, this) }
+): List<DrawOp> = buildList { collect(diagram.nodes, emptyList(), emptyList(), palette, measurer, density, base, this) }
 
 private fun DrawScope.draw(op: DrawOp) {
     withTransform({
@@ -208,7 +208,7 @@ private fun DrawScope.draw(op: DrawOp) {
 private fun collect(
     nodes: List<SvgNode>,
     transforms: List<SvgTransform>,
-    inherited: Set<String>,
+    groups: List<Set<String>>,
     palette: DiagramPalette,
     measurer: TextMeasurer,
     density: Density,
@@ -216,23 +216,24 @@ private fun collect(
     out: MutableList<DrawOp>,
 ) {
     nodes.forEach { node ->
-        // Классы группы действуют на всё внутри неё вместе с классами самого элемента (договор, TheoryBlock.svg; так же
-        // у Apple): «<g class="muted"><line class="dashed"/></g>» — пунктир цвета muted, а не просто пунктир.
-        val classes = inherited + node.classes
+        // Каскад — как CSS веба (api/conformance/svg.json, styles): каждое свойство берётся от ближайшего элемента, чей
+        // класс его задаёт, — свои классы, потом группы от ближней к дальней. «<g class="muted"><line class="dashed"/>»
+        // — пунктир цвета muted, а «<g class="accent"><line class="line"/>» — обычная линия: свой line главнее.
+        val cascade = listOf(node.classes) + groups
         val chain = transforms + node.transforms
         when (node) {
             is SvgNode.Group -> {
-                collect(node.children, chain, classes, palette, measurer, density, base, out)
+                collect(node.children, chain, cascade, palette, measurer, density, base, out)
             }
 
             is SvgNode.Text -> {
-                out += label(node, classes, chain, palette, measurer, density, base)
+                out += label(node, cascade, chain, palette, measurer, density, base)
             }
 
             else -> {
                 shapePath(node)?.let {
                     out +=
-                        shape(it, node is SvgNode.Line || (node is SvgNode.Poly && !node.closed), classes, chain, palette)
+                        shape(it, node is SvgNode.Line || (node is SvgNode.Poly && !node.closed), cascade, chain, palette)
                 }
             }
         }
@@ -282,55 +283,72 @@ private fun shapePath(node: SvgNode): Path? =
         }
     }
 
+/** Первое значение, которое задают классы, — от своих классов элемента к группам. */
+private fun <T> List<Set<String>>.nearest(of: (Set<String>) -> T?): T? = firstNotNullOfOrNull(of)
+
 /**
- * Заливка — только у area, area-accent и point; обводка — у линейных классов, а у фигуры без классов заливки — всегда:
- * пустая фигура без обводки была бы невидимой. Цвет линии — от accent или muted, толщина — от thin и bold поверх accent,
- * как порядок правил CSS веба: «accent thin» тоньше просто «accent».
+ * Что задают классы одного элемента — в порядке правил CSS веба (line, muted, accent, thin, bold, dashed, area,
+ * area-accent, point): из нескольких своих классов действует поздний. null — классы элемента это свойство не задают.
+ */
+private fun strokeOf(
+    classes: Set<String>,
+    palette: DiagramPalette,
+): Color? =
+    when {
+        "accent" in classes -> palette.accent
+        "muted" in classes -> palette.muted
+        "line" in classes -> palette.line
+        else -> null
+    }
+
+private fun widthOf(classes: Set<String>): Float? =
+    when {
+        "bold" in classes -> DiagramStyle.STROKE_BOLD
+        "thin" in classes -> DiagramStyle.STROKE_THIN
+        "accent" in classes -> DiagramStyle.STROKE_ACCENT
+        "muted" in classes || "line" in classes -> DiagramStyle.STROKE
+        else -> null
+    }
+
+/** Точка с accent — только когда оба класса у самого элемента, как .dPoint.dAccent. */
+private fun fillOf(
+    classes: Set<String>,
+    palette: DiagramPalette,
+): Color? =
+    when {
+        "point" in classes -> if ("accent" in classes) palette.accent else palette.strong
+        "area-accent" in classes -> palette.areaAccent
+        "area" in classes -> palette.area
+        else -> null
+    }
+
+/**
+ * Фигура: штрих, толщина, пунктир и заливка — каждое от ближайшего элемента, чей класс его задаёт. Фигура совсем без
+ * штриха и заливки была бы невидимой: сервер такую не пропускает, а если она всё же пришла — рисуется основной линией.
  */
 private fun shape(
     path: Path,
     open: Boolean,
-    classes: Set<String>,
+    cascade: List<Set<String>>,
     transforms: List<SvgTransform>,
     palette: DiagramPalette,
 ): DrawOp.Shape {
-    val ink =
-        when {
-            "accent" in classes -> palette.accent
-            "muted" in classes -> palette.muted
-            else -> palette.line
-        }
-    val fill =
-        when {
-            open -> null
-            "point" in classes -> if ("accent" in classes || "muted" in classes) ink else palette.strong
-            "area-accent" in classes -> palette.areaAccent
-            "area" in classes -> palette.area
-            else -> null
-        }
-    val stroked = classes.any { it in STROKE_CLASSES } || fill == null
-    val width =
-        when {
-            "bold" in classes -> DiagramStyle.STROKE_BOLD
-            "thin" in classes -> DiagramStyle.STROKE_THIN
-            "accent" in classes -> DiagramStyle.STROKE_ACCENT
-            else -> DiagramStyle.STROKE
-        }
-    return DrawOp.Shape(transforms, path, fill, if (stroked) ink else null, width, "dashed" in classes)
+    val fill = if (open) null else cascade.nearest { fillOf(it, palette) }
+    val stroke = cascade.nearest { strokeOf(it, palette) } ?: if (fill == null) palette.line else null
+    val width = cascade.nearest(::widthOf) ?: DiagramStyle.STROKE
+    return DrawOp.Shape(transforms, path, fill, stroke, width, cascade.any { "dashed" in it })
 }
-
-private val STROKE_CLASSES = setOf("line", "thin", "bold", "dashed", "accent", "muted")
 
 private fun label(
     node: SvgNode.Text,
-    classes: Set<String>,
+    cascade: List<Set<String>>,
     transforms: List<SvgTransform>,
     palette: DiagramPalette,
     measurer: TextMeasurer,
     density: Density,
     base: TextStyle,
 ): DrawOp.Label {
-    val look = labelLook(classes, null, palette)
+    val look = textLook(cascade, palette)
     // Куски строки: tspan с x начинает новый; text-anchor выравнивает каждый кусок целиком.
     val chunks = mutableListOf<MutableList<Pair<TextLayoutResult, Offset>>>()
     var penX = node.x
@@ -344,7 +362,7 @@ private fun label(
         val layout =
             measurer.measure(
                 text = run.text,
-                style = labelStyle(labelLook(run.classes, look, palette), density, base),
+                style = labelStyle(spanLook(run.classes, look, palette), density, base),
                 softWrap = false,
                 overflow = TextOverflow.Visible,
                 maxLines = 1,
@@ -386,34 +404,57 @@ private data class LabelLook(
     val weight: FontWeight,
 )
 
-/**
- * Подпись по своду (DESIGN.md): шрифт текста, medium; label — 16, text; label-small — 13, text-2; label-accent — *-ink,
- * bold; muted — text-3. Кусок tspan берёт своё из своих классов, остальное — от подписи (parent), как tspan наследует
- * свойства text в CSS веба: индекс «label-small» у акцентной подписи — мелкий и text-2, но такой же жирный. Порядок
- * проверок — порядок правил CSS: muted перекрывает label-accent, тот — label-small.
- */
-private fun labelLook(
+/** Цвет подписи по классам одного элемента: label, label-small, label-accent, muted — поздний главнее, как в CSS веба. */
+private fun labelColorOf(
     classes: Set<String>,
-    parent: LabelLook?,
     palette: DiagramPalette,
-): LabelLook {
-    val color =
-        when {
-            "muted" in classes -> palette.muted
-            "label-accent" in classes -> palette.accentText
-            "label-small" in classes -> palette.labelSmall
-            "label" in classes -> palette.label
-            else -> parent?.color ?: palette.label
-        }
-    val units =
-        when {
-            "label-small" in classes -> DiagramStyle.LABEL_SMALL
-            "label" in classes -> DiagramStyle.LABEL
-            else -> parent?.units ?: DiagramStyle.LABEL
-        }
-    val weight = if ("label-accent" in classes) FontWeight.Bold else parent?.weight ?: FontWeight.Medium
-    return LabelLook(color, units, weight)
-}
+): Color? =
+    when {
+        "muted" in classes -> palette.muted
+        "label-accent" in classes -> palette.accentText
+        "label-small" in classes -> palette.labelSmall
+        "label" in classes -> palette.label
+        else -> null
+    }
+
+private fun labelSizeOf(classes: Set<String>): Float? =
+    when {
+        "label-small" in classes -> DiagramStyle.LABEL_SMALL
+        "label" in classes -> DiagramStyle.LABEL
+        else -> null
+    }
+
+private fun labelBoldOf(classes: Set<String>): Boolean? = if ("label-accent" in classes) true else null
+
+/**
+ * Подпись по своду (DESIGN.md) и каскаду (api/conformance/svg.json, styles): шрифт текста, medium; label — 16, text;
+ * label-small — 13, text-2; label-accent — *-ink, bold; muted — text-3. Каждое свойство text — от ближайшего элемента,
+ * чей класс его задаёт: свои классы, потом группы. accent подпись не красит, штриха у подписей нет.
+ */
+private fun textLook(
+    cascade: List<Set<String>>,
+    palette: DiagramPalette,
+): LabelLook =
+    LabelLook(
+        color = cascade.nearest { labelColorOf(it, palette) } ?: palette.label,
+        units = cascade.nearest(::labelSizeOf) ?: DiagramStyle.LABEL,
+        weight = if (cascade.nearest(::labelBoldOf) == true) FontWeight.Bold else FontWeight.Medium,
+    )
+
+/**
+ * Кусок tspan — свои классы задают своё, остальное — от его text (уже разрешённое), а не от группы: индекс
+ * «label-small» у акцентной подписи — мелкий и text-2, но такой же жирный.
+ */
+private fun spanLook(
+    classes: Set<String>,
+    text: LabelLook,
+    palette: DiagramPalette,
+): LabelLook =
+    LabelLook(
+        color = labelColorOf(classes, palette) ?: text.color,
+        units = labelSizeOf(classes) ?: text.units,
+        weight = if (labelBoldOf(classes) == true) FontWeight.Bold else text.weight,
+    )
 
 /**
  * Размер подписи — в единицах схемы: текст меряется в пикселях, равных единицам, а масштаб схемы растягивает его вместе

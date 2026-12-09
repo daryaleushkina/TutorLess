@@ -1,10 +1,19 @@
 package dev.greprepapp.app.feature.theory
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import dev.greprepapp.app.testing.TheoryFixtures
 import dev.greprepapp.app.testing.createAppComposeRule
 import dev.greprepapp.design.GpTheme
@@ -45,6 +54,31 @@ class DiagramViewerTest {
         }
         compose.waitUntil(TIMEOUT) { zoom().scale == DiagramZoom.MIN_SCALE }
         assertEquals(DiagramZoom.FIT, zoom())
+    }
+
+    // Поворот или новый размер окна при увеличенной схеме: сдвиг в пикселях прежней сцены ограничивается заново, иначе
+    // схема уходила бы за край (как clampZoom по ResizeObserver у веба).
+    @Test fun aResizedStageKeepsAZoomedDiagramOnScreen() {
+        val diagram = SvgDiagramParser.parse(TheoryFixtures.TRIANGLE)!!
+        var height by mutableStateOf(600.dp)
+        compose.setContent {
+            GpTheme {
+                Box(Modifier.width(300.dp).height(height)) {
+                    ZoomStage(
+                        DiagramView(diagram, "Треугольник", null, english = false),
+                        diagramPalette(StudySection.Quant),
+                        Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+        stage().performTouchInput { doubleClick(bottomRight - Offset(4f, 4f)) }
+        compose.waitUntil(TIMEOUT) { zoom().scale == DiagramZoom.TAP_SCALE }
+        height = 200.dp
+        compose.waitForIdle()
+        val size = stage().fetchSemanticsNode().size
+        val zoom = zoom()
+        assertEquals(zoom.clamp(size.width.toFloat(), size.height.toFloat()), zoom)
     }
 
     private companion object {
