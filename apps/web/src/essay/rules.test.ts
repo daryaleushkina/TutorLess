@@ -1,0 +1,97 @@
+import type { EssayTip } from '@greprep/api-client';
+import { describe, expect, it } from 'vitest';
+import { bandText, countWords, marks, minutesSince, oneParagraph, paragraphs, secondsLeft, wordDiff } from './rules';
+
+describe('абзацы как у сервера (essay.Paragraphs)', () => {
+  it('непустые строки без пробелов по краям — тот же случай, что TestParagraphs в Go', () => {
+    expect(paragraphs('  First one.  \n\n\nSecond\r\n   \nThird ')).toEqual(['First one.', 'Second', 'Third']);
+    expect(paragraphs('   \n  ')).toEqual([]);
+    expect(paragraphs('')).toEqual([]);
+  });
+  it('пробелы — как unicode.IsSpace: NEL и неразрывный срезаются, BOM остаётся, делит только \\n', () => {
+    expect(paragraphs('\u00a0One\u2003\n\u0085\n\ufeffTwo\rstill two\n\u3000')).toEqual(['One', '\ufeffTwo\rstill two']);
+  });
+  it('поле правки абзаца: переводы строки — пробел', () => {
+    expect(oneParagraph('One line.\n\nNext  \n line.')).toBe('One line. Next line.');
+  });
+  it('слова — то же правило, что счётчик сервера', () => {
+    expect(countWords('It’s a well-known — fact: 3 cities.')).toBe(6);
+  });
+});
+
+describe('полоса балла', () => {
+  it('десятичная запятая в русском, точка в английском; одинаковые концы — одним числом', () => {
+    expect(bandText({ low: 3.5, high: 4.5, nearest: 4 }, 'ru')).toEqual({ range: '3,5–4,5', low: '3,5', high: '4,5', nearest: '4' });
+    expect(bandText({ low: 3.5, high: 4.5, nearest: 4 }, 'en').range).toBe('3.5–4.5');
+    expect(bandText({ low: 5.5, high: 6, nearest: 5.5 }, 'ru')).toMatchObject({ range: '5,5–6', nearest: '5,5' });
+    expect(bandText({ low: 4, high: 4, nearest: 4 }, 'ru').range).toBe('4');
+  });
+});
+
+const tip = (paragraph: number, quote: string): EssayTip => ({ kind: 'argument', title: 't', body: 'b', more: 0, paragraph, quote });
+
+describe('пометки советов в абзаце', () => {
+  const text = 'Closing a city center to cars is presented as simple gain.';
+  it('цитата подсвечена, номер — с единицы, по порядку в тексте', () => {
+    expect(marks(text, [tip(0, 'as simple gain'), tip(1, 'Closing'), tip(0, 'Closing a city')], 0)).toEqual([
+      { start: 0, end: 14, tips: [3] },
+      { start: 43, end: 57, tips: [1] },
+    ]);
+  });
+  it('цитата внутри другой или задевающая её — номер рядом с той же пометкой', () => {
+    expect(marks(text, [tip(0, 'Closing a city center'), tip(0, 'a city'), tip(0, 'center to cars')], 0)).toEqual([{ start: 0, end: 21, tips: [1, 2, 3] }]);
+  });
+  it('цитаты нет в абзаце или она пустая — номер в конце абзаца', () => {
+    expect(marks(text, [tip(0, 'not in the text'), tip(0, '')], 0)).toEqual([{ start: text.length, end: text.length, tips: [1, 2] }]);
+    expect(marks(text, [], 0)).toEqual([]);
+  });
+});
+
+describe('было — стало по словам', () => {
+  it('неизменённое, убранное и добавленное; сначала убранное', () => {
+    expect(wordDiff('The cities where it works best are few.', 'Pontevedra shows where it works best.')).toEqual([
+      { kind: 'del', text: 'The cities ' },
+      { kind: 'ins', text: 'Pontevedra shows ' },
+      { kind: 'same', text: 'where it works ' },
+      { kind: 'del', text: 'best are few.' },
+      { kind: 'ins', text: 'best.' },
+    ]);
+  });
+  it('одно-два общих слова между правками — часть правки, а не клочок', () => {
+    expect(wordDiff('one two three four five', 'uno two tres four five')).toEqual([
+      { kind: 'del', text: 'one two three ' },
+      { kind: 'ins', text: 'uno two tres ' },
+      { kind: 'same', text: 'four five' },
+    ]);
+    // Короткое общее в начале и в конце — не между правками: остаётся.
+    expect(wordDiff('In short, cars go.', 'In short, trees grow.')).toEqual([{ kind: 'same', text: 'In short, ' }, { kind: 'del', text: 'cars go.' }, { kind: 'ins', text: 'trees grow.' }]);
+  });
+  it('одинаковые абзацы — одна часть; пустые стороны', () => {
+    expect(wordDiff('Same  text.', 'Same text.')).toEqual([{ kind: 'same', text: 'Same text.' }]);
+    expect(wordDiff('', 'New.')).toEqual([{ kind: 'ins', text: 'New.' }]);
+    expect(wordDiff('Old.', '')).toEqual([{ kind: 'del', text: 'Old.' }]);
+    expect(wordDiff('', '')).toEqual([]);
+  });
+  it('огромные абзацы — целиком «было» и «стало», без таблицы на миллионы ячеек', () => {
+    const long = 'word '.repeat(2100).trim();
+    expect(wordDiff(long, `${long} more`)).toEqual([{ kind: 'del', text: long }, { kind: 'ins', text: `${long} more` }]);
+  });
+});
+
+describe('таймер 30 минут', () => {
+  const start = '2026-12-10T10:00:00.000Z';
+  const at = (seconds: number) => Date.parse(start) + seconds * 1000;
+  it('остаток — от начала эссе, не больше 30 минут и не меньше нуля', () => {
+    expect(secondsLeft(start, at(0))).toBe(1800);
+    expect(secondsLeft(start, at(-5))).toBe(1800);
+    expect(secondsLeft(start, at(60.5))).toBe(1740);
+    expect(secondsLeft(start, at(1800))).toBe(0);
+    expect(secondsLeft(start, at(4000))).toBe(0);
+  });
+  it('минуты письма — вверх, от нуля до суток', () => {
+    expect(minutesSince(start, at(0))).toBe(0);
+    expect(minutesSince(start, at(-30))).toBe(0);
+    expect(minutesSince(start, at(34 * 60 - 20))).toBe(34);
+    expect(minutesSince(start, at(3 * 86400))).toBe(1440);
+  });
+});

@@ -7,6 +7,7 @@ import { en, ru, type Plural } from './plural';
 import { learnEn, learnRu, type LearnDict } from './learn';
 import { theoryEn, theoryRu, type TheoryDict } from './theory';
 import { mockEn, mockRu, type MockDict } from './mock';
+import { essayEn, essayRu, type EssayDict } from './essay';
 
 const topicCountRu = ru({ one: '# тема', few: '# темы', many: '# тем', other: '# темы' });
 const availableCountRu = ru({ one: '# задание', few: '# задания', many: '# заданий', other: '# задания' });
@@ -276,6 +277,8 @@ export interface Dict {
   placeholder: { exam: string; toefl: string };
   /** Пробник: вкладка «Экзамен», итог и разбор ошибок (i18n/mock.ts). */
   mock: MockDict;
+  /** Эссе с оценкой: карточка и «Мои эссе», темы, письмо, оценка и правка абзаца (i18n/essay.ts). */
+  essay: EssayDict;
   progress: {
     emptyTitle: string; emptyText: string; loading: string; offlineText: string; failedTitle: string; staleOffline: string; staleFailed: string;
     accuracy: string; percent: (n: number) => string; delta: (n: number) => string; trendCaption: string; trendWeek: string; noAnswers: string;
@@ -339,8 +342,9 @@ const dictRu: Dict = {
   },
   words: { search: 'Найти слово', loading: 'Загружаем слова…', offline: 'Для словаря нужна сеть.', failed: 'Не получилось загрузить слова', moreFailed: 'Не получилось загрузить следующие слова.', cardFailed: 'Не получилось загрузить слово', missing: 'Слово не найдено', notFound: 'Ничего не найдено', searchHint: 'Попробуйте другое начало слова.', empty: 'В\u00a0словаре пока нет слов', more: 'Показать ещё', meaning: 'Значение', synonyms: 'Синонимы', antonyms: 'Антонимы' },
   mock: mockRu,
+  essay: essayRu,
   placeholder: {
-    exam: 'Здесь будут пробные экзамены GRE и эссе с оценкой.', toefl: 'Здесь будут пробные экзамены TOEFL с оценкой Writing и Speaking.',
+    exam: 'Здесь будут пробные экзамены GRE.', toefl: 'Здесь будут пробные экзамены TOEFL с оценкой Writing и Speaking.',
   },
   progress: {
     emptyTitle: 'Здесь появится ваш прогресс',
@@ -429,8 +433,9 @@ const dictEn: Dict = {
   },
   words: { search: 'Find a word', loading: 'Loading words…', offline: 'You need a connection to open the dictionary.', failed: 'Couldn’t load words', moreFailed: 'Couldn’t load the next words.', cardFailed: 'Couldn’t load this word', missing: 'Word not found', notFound: 'No words found', searchHint: 'Try a different beginning of the word.', empty: 'The dictionary has no words yet', more: 'Show more', meaning: 'Meaning', synonyms: 'Synonyms', antonyms: 'Antonyms' },
   mock: mockEn,
+  essay: essayEn,
   placeholder: {
-    exam: 'GRE practice tests and scored essays will be here.', toefl: 'TOEFL practice tests and Writing and Speaking feedback will be here.',
+    exam: 'GRE practice tests will be here.', toefl: 'TOEFL practice tests and Writing and Speaking feedback will be here.',
   },
   progress: {
     emptyTitle: 'Your progress will appear here',

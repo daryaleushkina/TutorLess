@@ -114,6 +114,14 @@ describe('все строки-функции отвечают текстом н�
     'learn.learnedUnit': t.learn.learnedUnit(5), 'learn.duration': t.learn.duration(7), 'learn.firstTry': t.learn.firstTry(2),
     'theory.readingTime': t.theory.readingTime(2), 'theory.topic': t.theory.topic('Contrast'), 'theory.topicMinutes': t.theory.topicMinutes(3),
     'theory.reviewLink': t.theory.reviewLink('Contrast'), 'theory.reviewTheory': t.theory.reviewTheory(2),
+    'essay.quotaOf': t.essay.quotaOf(18, 20), 'essay.words': t.essay.words(312), 'essay.timeLeft': t.essay.timeLeft(24),
+    'essay.willRemain': t.essay.willRemain(17, 20, '14 января'), 'essay.errors.limit': t.essay.errors.limit('14 января'),
+    'essay.scoreTitle': t.essay.scoreTitle(312, false), 'essay.tipsTitle': t.essay.tipsTitle(3), 'essay.paragraph': t.essay.paragraph(4),
+    'essay.more': t.essay.more(4), 'essay.bandLabel': t.essay.bandLabel('3,5', '4,5', '4'), 'essay.overTime': t.essay.overTime(34),
+    'essay.quota': t.essay.quota(17, 20, '14 января'), 'essay.tipMark': t.essay.tipMark(1), 'essay.tipOf': t.essay.tipOf(1, 4),
+    'essay.selected': t.essay.selected(4), 'essay.editing': t.essay.editing(4, 1), 'essay.editParagraph': t.essay.editParagraph(2),
+    'essay.paragraphWords': t.essay.paragraphWords(58), 'essay.cost': t.essay.cost(16, 20), 'essay.resultTitle': t.essay.resultTitle(4),
+    'essay.evaluate': t.essay.evaluate(18, 20), 'essay.bandLine': t.essay.bandLine('3,5–4,5', '4'),
   });
   for (const locale of ['ru', 'en'] as const) it(locale, () => {
     const out = samples(dictionaries[locale]);
