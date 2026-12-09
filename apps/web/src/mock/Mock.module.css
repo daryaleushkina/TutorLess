@@ -121,6 +121,12 @@
 .tally li::before { content: ''; flex: none; width: var(--size-section-mark); height: var(--size-section-mark); border-radius: var(--radius-full); background: var(--mock-fill); }
 .tallyName { flex: 1; font: var(--font-body); font-weight: var(--font-weight-semibold); }
 .tallyValue { font: var(--font-meta); color: var(--color-text-2); text-align: right; }
+/* Эссе пробника: кнопка оценки (вторичная — главная у экрана «Разобрать ошибки») и полоса после неё. */
+.essayScore { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-6); }
+.essayBand { font: var(--font-body); font-weight: var(--font-weight-semibold); }
+.evaluate { display: inline-flex; align-items: center; justify-content: center; min-height: var(--size-button); padding: 0 var(--space-20); border: 0; border-radius: var(--radius-full); background: var(--color-surface-2); color: var(--color-text); font: var(--font-button); letter-spacing: var(--tracking-button); text-align: center; }
+.evaluate:disabled { opacity: var(--opacity-disabled); }
+.evaluate[aria-busy='true'] { opacity: 1; }
 .quietLink { align-self: flex-start; display: inline-flex; align-items: center; min-height: var(--size-tap-target); font: var(--font-meta); color: var(--color-text); text-decoration: underline; text-underline-offset: var(--space-4); }
 
 @media (min-width: 900px) {
@@ -137,5 +143,5 @@
 /* Как в тренировке: наведение — только у мыши; нажатая Mark и открытая Review под курсором не светлеют, иначе светлый
    текст нажатой кнопки ложится на светлый фон. */
 @media (hover: hover) and (pointer: fine) {
-  .tool:not(:disabled):not([aria-pressed='true']):not([aria-expanded='true']):hover, .choice:hover, .cell:hover { background: var(--color-surface-3); }
+  .tool:not(:disabled):not([aria-pressed="true"]):not([aria-expanded="true"]):hover, .choice:hover, .cell:hover, .evaluate:not(:disabled):hover { background: var(--color-surface-3); }
 }

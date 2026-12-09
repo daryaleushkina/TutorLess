@@ -1,7 +1,8 @@
 import { onlineManager } from '@tanstack/react-query';
 import { describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { apiError, fakeServer, json, OPTIONS, renderApp, user, type Handler } from '../test/app';
+import { apiError, fakeServer, json, OPTIONS, QUOTA, renderApp, user, type Handler } from '../test/app';
+import { ESSAY_ID, evaluation, less } from '../test/essay';
 import { activePart, answer, ATTEMPT_ID, examQuestion, finishedPart, FORM_ID, items, mockAttempt, mockCatalog, mockResult, mockServer, pendingPart, review } from '../test/mock';
 import { storedMock, type StoredMock } from './model';
 import type { ExamQuestion, MockAttempt } from '@greprep/api-client';
@@ -510,10 +511,50 @@ describe('X7 — итог и разбор ошибок', () => {
     await expect.element(screen.getByText('Наша оценка, не официальная. Официальный балл даёт только ETS.')).toBeVisible();
     await expect.element(screen.getByText('GRE® is a registered trademark of ETS. This product is not endorsed or approved by ETS.')).toBeVisible();
     await expect.element(screen.getByText('19 из 27 верно')).toBeVisible();
-    await expect.element(screen.getByText('312 слов · оценка появится позже')).toBeVisible();
+    await expect.element(screen.getByText('312 слов', { exact: true })).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: 'Оценить эссе · осталось 20 из 20' })).toBeVisible();
     expect(server.requests.find((r) => r.url.endsWith('/result'))?.headers.get('X-Training-Capabilities')).toBeNull();
     await screen.getByRole('button', { name: 'Разобрать ошибки · 13' }).click();
     await expect.poll(() => router.state.location.pathname).toBe(`/exam/mock/${ATTEMPT_ID}/review/verbal1/1`);
+  });
+  test('эссе пробника: «Оценить эссе» → «Читаем эссе…» → полоса и ссылка на советы X10', async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const evaluated = { evaluation: evaluation({ essayId: ESSAY_ID }), quota: less(QUOTA) };
+    const { screen, router } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/result`, stored: local(finished()), handlers: { [`GET /api/mocks/attempts/${ATTEMPT_ID}/result`]: () => json(mockResult()),
+      [`POST /api/mocks/attempts/${ATTEMPT_ID}/essay/evaluate`]: async () => { await held; return json(evaluated); } } });
+    await screen.getByRole('button', { name: 'Оценить эссе · осталось 20 из 20' }).click();
+    await expect.element(screen.getByRole('button', { name: 'Читаем эссе…' })).toBeDisabled();
+    await expect.element(screen.getByText('Обычно это 10–30 секунд. Экран можно закрыть: оценка появится в «Моих эссе».')).toBeVisible();
+    release();
+    await expect.element(screen.getByText('примерно 3,5–4,5 · ближе к 4')).toBeVisible();
+    await expect.element(screen.getByText('Тренировочная оценка, не балл ETS')).toBeVisible();
+    await screen.getByRole('link', { name: 'Советы и текст эссе' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe(`/exam/essay/${ESSAY_ID}`);
+  });
+  test('эссе пробника уже оценено — полоса сразу, без кнопки', async () => {
+    const result = mockResult({ essay: { words: 312, essayId: ESSAY_ID, band: { low: 3, high: 4, nearest: 3.5 } } });
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/result`, stored: local(finished()), handlers: { [`GET /api/mocks/attempts/${ATTEMPT_ID}/result`]: () => json(result) } });
+    await expect.element(screen.getByText('примерно 3–4 · ближе к 3,5')).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: /^Оценить эссе/ })).not.toBeInTheDocument();
+  });
+  test('эссе пробника короче 50 слов — причина вместо кнопки', async () => {
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/result`, stored: local(finished()), handlers: { [`GET /api/mocks/attempts/${ATTEMPT_ID}/result`]: () => json(mockResult({ essay: { words: 19 } })) } });
+    await expect.element(screen.getByText('Для оценки нужно хотя бы 50 слов')).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: /^Оценить эссе/ })).not.toBeInTheDocument();
+  });
+  test('эссе пробника: лимит исчерпан — кнопка выключена, дата новых', async () => {
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/result`, stored: local(finished()), handlers: { [`GET /api/mocks/attempts/${ATTEMPT_ID}/result`]: () => json(mockResult()),
+      'GET /api/essays': () => json({ items: [], quota: { ...QUOTA, used: 20, remaining: 0 } }) } });
+    await expect.element(screen.getByRole('button', { name: 'Оценить эссе · осталось 0 из 20' })).toBeDisabled();
+    await expect.element(screen.getByText('Оценки на этот месяц закончились — новые будут 14 января')).toBeVisible();
+  });
+  test('эссе пробника: оценка не удалась — текст по коду, кнопка снова доступна', async () => {
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/result`, stored: local(finished()), handlers: { [`GET /api/mocks/attempts/${ATTEMPT_ID}/result`]: () => json(mockResult()),
+      [`POST /api/mocks/attempts/${ATTEMPT_ID}/essay/evaluate`]: () => apiError(502, 'essay_scoring_failed') } });
+    await screen.getByRole('button', { name: 'Оценить эссе · осталось 20 из 20' }).click();
+    await expect.element(screen.getByRole('alert')).toHaveTextContent('Не удалось оценить — оценка не потрачена, попробуйте ещё раз');
+    await expect.element(screen.getByRole('button', { name: 'Оценить эссе · осталось 20 из 20' })).toBeEnabled();
   });
   test('без балла — причина; небрежность — «Всё равно показать»; повтор формы — пометка', async () => {
     const result = mockResult({ essay: undefined, measures: [
