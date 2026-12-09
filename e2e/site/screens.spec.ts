@@ -3,6 +3,7 @@ import { schemas } from '../../packages/api-client/src';
 import { checkScreen, expect, navLink, test } from '../fixtures';
 import { historyMasks, historyTrainingMasks, openHistory, openHistoryTraining, openProgress, progressMasks, progressNumbers, seedProgress } from '../progress';
 import { mockScreens } from '../mock';
+import { essayScreens } from '../essay';
 
 // Имя аккаунта стенда уникально для изоляции; на эталонах отображаем одно синтетическое имя.
 test.beforeEach(async ({ page }) => {
@@ -37,7 +38,7 @@ test('главная T2, пустые вкладки и настройки', asy
   // Без проверенных форм вкладка «Экзамен» — прежняя строка о том, что здесь будет; у стенда форма есть.
   await page.route('**/api/mocks?**', (route) => route.fulfill({ json: { forms: [], attempts: [] } }));
   await navLink(page, 'Экзамен').click();
-  await expect(page.getByText('Здесь будут пробные экзамены GRE и эссе с оценкой.')).toBeVisible();
+  await expect(page.getByText('Здесь будут пробные экзамены GRE.')).toBeVisible();
   await checkScreen(page, 'exam');
   await navLink(page, 'Прогресс').click();
   await expect(page.getByText('После первой тренировки здесь появятся точность по\u00a0разделам, слабые темы и\u00a0календарь занятий.')).toBeVisible();
@@ -147,6 +148,7 @@ test('«Вся история» G7 и тренировка из истории G
 });
 
 test('пробник X1–X7: вкладка, старт, эссе, пауза, вопрос, Review и итог', async ({ site }) => { await mockScreens(site); });
+test('эссе X8–X10: «Мои эссе», темы, письмо, ожидание, оценка, правка и «было — стало»', async ({ site }) => { await essayScreens(site); });
 import { learnScreens, learnSummaryScreen } from '../learn';
 test('учить слова: W1, старт, карта и шаги занятия', async ({ site: page }) => learnScreens(page, (name) => checkScreen(page, name)));
 test('учить слова: итог W17', async ({ site: page }) => learnSummaryScreen(page, (name) => checkScreen(page, name)));
