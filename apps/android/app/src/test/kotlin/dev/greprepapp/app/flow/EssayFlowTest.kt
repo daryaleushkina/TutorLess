@@ -262,7 +262,7 @@ class EssayFlowTest {
             listOf(
                 (503 to "essay_scoring_unavailable") to "Оценка сейчас недоступна\u00A0— текст сохранён, попробуйте позже",
                 (502 to "essay_scoring_failed") to "Не\u00A0удалось оценить\u00A0— оценка не\u00A0потрачена, попробуйте ещё раз",
-                (422 to "essay_meta_text") to "Уберите из\u00A0текста пометки об\u00A0оценке\u00A0— модель их\u00A0не\u00A0читает",
+                (422 to "essay_meta_text") to "Уберите из\u00A0текста пометки об\u00A0оценке\u00A0— при проверке их\u00A0не\u00A0учитываем",
             )
         for ((failure, text) in refusals) {
             server.essayFailure = failure

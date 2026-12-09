@@ -360,7 +360,7 @@
     <string name="essay_mock_note">Practice test essays are read-only.</string>
 
     <string name="essay_error_too_short">Scoring needs at least 50 words</string>
-    <string name="essay_error_meta">Remove the scoring notes from your text — the model doesn’t read them</string>
+    <string name="essay_error_meta">Remove the scoring notes from the text — they are not taken into account.</string>
     <string name="essay_error_limit">You’ve used this month’s scores — new ones arrive on %1$s</string>
     <string name="essay_error_limit_plain">You’ve used this month’s scores</string>
     <string name="essay_error_unavailable">Scoring is unavailable right now — your text is saved, try again later</string>

@@ -444,7 +444,7 @@
     <string name="essay_mock_note">Эссе пробника\u00A0— только для чтения.</string>
 
     <string name="essay_error_too_short">Для оценки нужно хотя\u00A0бы 50\u00A0слов</string>
-    <string name="essay_error_meta">Уберите из\u00A0текста пометки об\u00A0оценке\u00A0— модель их\u00A0не\u00A0читает</string>
+    <string name="essay_error_meta">Уберите из\u00A0текста пометки об\u00A0оценке\u00A0— при проверке их\u00A0не\u00A0учитываем</string>
     <string name="essay_error_limit">Оценки на\u00A0этот месяц закончились\u00A0— новые будут %1$s</string>
     <string name="essay_error_limit_plain">Оценки на\u00A0этот месяц закончились</string>
     <string name="essay_error_unavailable">Оценка сейчас недоступна\u00A0— текст сохранён, попробуйте позже</string>
