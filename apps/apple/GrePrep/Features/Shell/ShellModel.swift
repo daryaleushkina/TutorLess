@@ -44,6 +44,8 @@ final class ShellModel {
         }
     }
     @ObservationIgnored private let api: API
+    /// Раздел «Эссе» вкладки «Экзамен» (X8–X10): живёт весь вход, как главная.
+    @ObservationIgnored let essays: EssayModel
     @ObservationIgnored private let cache: ShellCache
     @ObservationIgnored private let preferences: UserDefaults
     @ObservationIgnored private let network: NetworkMonitor
@@ -71,6 +73,8 @@ final class ShellModel {
         self.trainings = trainings
         self.unauthorized = unauthorized
         self.report = report
+        essays = EssayModel(
+            api: api, network: network, drafts: .live(beside: cache), unauthorized: unauthorized, report: report)
         snapshot = cache.load() ?? ShellSnapshot()
         if let user {
             if snapshot.user?.id != user.id { snapshot.homes = [:] }
@@ -328,6 +332,7 @@ final class ShellModel {
     }
     func retire() {
         stopRecovery()
+        essays.retire()
         retired = true
         generation += 1
     }

@@ -1,0 +1,555 @@
+import Foundation
+import GPAPI
+import Testing
+
+@testable import GrePrep
+
+@MainActor
+@Suite("Эссе: «Мои эссе», темы, письмо, оценка и переписывание абзаца")
+struct EssayModelTests {
+    let server = StubServer()
+
+    private func evaluated(_ evaluation: EssayEvaluation = EssayFixture.evaluation(), remaining: Int = 16) -> String {
+        ShellFixture.json(EssayEvaluated(evaluation: evaluation, quota: EssayFixture.quota(remaining: remaining)))
+    }
+
+    // MARK: - «Мои эссе»
+
+    @Test("список и остаток приходят; сбой сети оставляет прежний список; 401 — на вход; 500 — в отчёт")
+    func list() async {
+        let reports = Reports()
+        var signedOut = 0
+        let model = essayModel(server, unauthorized: { signedOut += 1 }, reports: reports)
+        server.on("GET /api/essays", .json(200, EssayFixture.listJSON()))
+        await model.load()
+        #expect(model.items == EssayFixture.summaries)
+        #expect(model.quota == EssayFixture.quota())
+        #expect(model.problem == nil)
+
+        server.on("GET /api/essays", .failure(.notConnectedToInternet))
+        await model.load()
+        #expect(model.items == EssayFixture.summaries)
+        #expect(model.problem == .offline)
+
+        server.on("GET /api/essays", .json(500, Fixture.error("internal", requestID: "req-500")))
+        await model.load()
+        #expect(model.problem == .failed)
+        #expect(reports.messages.contains { $0.hasPrefix("essays failed") })
+
+        server.on("GET /api/essays", .json(401, Fixture.error("unauthorized")))
+        await model.load()
+        #expect(signedOut == 1)
+        #expect(model.problem == .failed, "401 не меняет экран: приложение возвращается на вход")
+    }
+
+    @Test("запрос посреди запроса — ещё один круг после него; после выхода ответы не трогают экран")
+    func reloadAndRetire() async {
+        let model = essayModel(server)
+        let gate = StubServer.Gate()
+        server.on("GET /api/essays", .gated(gate, 200, EssayFixture.listJSON([])), .json(200, EssayFixture.listJSON()))
+        let first = Task { await model.load() }
+        await eventually { model.loading }
+        await model.load()
+        gate.open()
+        await first.value
+        await eventually { server.requests("GET /api/essays").count == 2 && !model.loading }
+        #expect(model.items == EssayFixture.summaries)
+
+        model.retire()
+        server.on("GET /api/essays", .json(200, EssayFixture.listJSON([])))
+        await model.load()
+        model.update(EssayFixture.quota(remaining: 1))
+        #expect(model.items == EssayFixture.summaries)
+        #expect(model.quota == EssayFixture.quota())
+        #expect(server.requests("GET /api/essays").count == 2)
+    }
+
+    @Test("ответ позже выхода ничего не пишет")
+    func lateAnswerAfterRetire() async {
+        let model = essayModel(server)
+        let gate = StubServer.Gate()
+        server.on("GET /api/essays", .gated(gate, 200, EssayFixture.listJSON()))
+        let load = Task { await model.load() }
+        await eventually { model.loading }
+        model.retire()
+        gate.open()
+        await load.value
+        #expect(model.items == nil)
+
+        let failing = essayModel(server)
+        let failGate = StubServer.Gate()
+        server.on("GET /api/essays", .gated(failGate, 500, Fixture.error("internal")))
+        let failed = Task { await failing.load() }
+        await eventually { failing.loading }
+        failing.retire()
+        failGate.open()
+        await failed.value
+        #expect(failing.problem == nil)
+    }
+
+    @Test(
+        "код отказа — свой текст, а не message сервера",
+        arguments: [
+            ("essay_too_short", 422, EssayProblem.tooShort), ("essay_meta_text", 422, .metaText),
+            ("essay_limit_reached", 403, .limit(EssayFixture.resets)),
+            ("essay_scoring_unavailable", 503, .unavailable), ("essay_scoring_failed", 502, .scoringFailed),
+            ("no_essay_topics", 409, .noTopics), ("essay_read_only", 409, .readOnly),
+            ("essay_not_scored", 409, .failed),
+        ])
+    func problems(code: String, status: Int, problem: EssayProblem) async {
+        let reports = Reports()
+        let model = essayModel(server, reports: reports)
+        model.update(EssayFixture.quota())
+        #expect(model.handle(.server(status: status, code: code, requestID: nil), route: "test") == problem)
+        #expect(reports.messages.isEmpty, "отказы договора — не ошибки приложения")
+        #expect(model.handle(.cancelled, route: "test") == nil)
+        #expect(model.handle(.unexpected("bad body"), route: "test") == .failed)
+        #expect(reports.messages == ["test failed: unexpected(\"bad body\")"])
+    }
+
+    // MARK: - X8
+
+    @Test("темы: три темы, ссылка на пул ETS, остаток; сбой — с повтором")
+    func topics() async {
+        let essays = essayModel(server)
+        let model = EssayTopicsModel(essays: essays)
+        #expect(model.timed, "таймер по умолчанию включён (решение Даши 09.12.2026)")
+        server.on("GET /api/essays/topics", .failure(.notConnectedToInternet))
+        await model.load()
+        #expect(!model.loaded)
+        #expect(model.problem == .offline)
+        server.on("GET /api/essays/topics", .json(200, EssayFixture.topicsJSON()))
+        await model.load()
+        #expect(model.loaded)
+        #expect(model.problem == nil)
+        #expect(model.topics == EssayFixture.topics)
+        #expect(model.poolURL?.host() == "www.ets.org")
+        #expect(essays.quota == EssayFixture.quota(remaining: 18))
+    }
+
+    @Test("начать: тема, случайная или своя — ровно одно из трёх и таймер")
+    func start() async throws {
+        let model = EssayTopicsModel(essays: essayModel(server))
+        server.on("POST /api/essays", .json(201, ShellFixture.json(EssayFixture.essay(body: ""))))
+        let essay = await model.start(.topic("car-free"))
+        #expect(essay?.id == EssayFixture.id)
+        model.timed = false
+        _ = await model.start(.random)
+        #expect(await model.start(.own) == nil, "пустая своя тема не отправляется")
+        model.claim = "  Technology makes people less creative. "
+        model.instructions = "   "
+        #expect(model.canStartOwn)
+        _ = await model.start(.own)
+        model.instructions = " Discuss the claim. "
+        _ = await model.start(.own)
+        let bodies = try server.requests("POST /api/essays").map { try $0.json() }
+        #expect(bodies.count == 4)
+        #expect(bodies[0]["topicId"] as? String == "car-free")
+        #expect(bodies[0]["timed"] as? Bool == true)
+        #expect(bodies[1]["random"] as? Bool == true)
+        #expect(bodies[1]["timed"] as? Bool == false)
+        #expect(bodies[1]["topicId"] == nil)
+        #expect(bodies[2]["claim"] as? String == "Technology makes people less creative.")
+        #expect(bodies[2]["instructions"] == nil, "пустая инструкция — общая инструкция ETS на сервере")
+        #expect(bodies[3]["instructions"] as? String == "Discuss the claim.")
+    }
+
+    @Test("начать: тем нет — «Темы скоро появятся»; второй старт, пока идёт первый, не уходит")
+    func startFailures() async {
+        let model = EssayTopicsModel(essays: essayModel(server))
+        server.on("POST /api/essays", .json(409, Fixture.error("no_essay_topics")))
+        #expect(await model.start(.random) == nil)
+        #expect(model.startProblem == .noTopics)
+        let gate = StubServer.Gate()
+        server.on("POST /api/essays", .gated(gate, 201, ShellFixture.json(EssayFixture.essay(body: ""))))
+        let first = Task { await model.start(.topic("car-free")) }
+        await eventually { model.starting == .topic("car-free") }
+        #expect(model.startProblem == nil)
+        #expect(await model.start(.random) == nil)
+        gate.open()
+        #expect(await first.value != nil)
+        #expect(model.starting == nil)
+        #expect(server.requests("POST /api/essays").count == 2)
+    }
+
+    // MARK: - X9
+
+    @Test("письмо: правка — на устройство и на сервер, по одному сохранению; savedAt — время правки")
+    func autosave() async throws {
+        let drafts = temporaryEssayDrafts()
+        let now = EssayFixture.started.addingTimeInterval(300)
+        let essays = essayModel(server, drafts: drafts, now: now)
+        server.on("PUT /api/essays/\(EssayFixture.id)/body", .status(204))
+        let session = EssaySession(essay: EssayFixture.essay(body: ""), essays: essays)
+        #expect(session.phase == .writing)
+        #expect(session.remainingSeconds == 1500)
+        session.body = "First words"
+        await eventually { server.requests("PUT /api/essays/\(EssayFixture.id)/body").count == 1 }
+        let saved = try #require(try server.requests("PUT /api/essays/\(EssayFixture.id)/body").first?.json())
+        #expect(saved["body"] as? String == "First words")
+        #expect((saved["savedAt"] as? String)?.hasPrefix("2026-12-10T12:05") == true)
+        await eventually { essayDraftExists(drafts) }
+        let draft = try await drafts.load(EssayFixture.id)
+        #expect(draft?.body == "First words")
+        #expect(draft?.savedAt == now)
+        #expect(session.words == 2)
+        // Тот же текст повторно не уходит; flush без правок — успех без запроса.
+        session.body = "First words"
+        #expect(await session.flush())
+        #expect(server.requests("PUT /api/essays/\(EssayFixture.id)/body").count == 1)
+        // Длинный текст обрезается по пределу договора.
+        session.body = String(repeating: "a", count: EssayText.maximumLength + 5)
+        #expect(session.body.count == EssayText.maximumLength)
+    }
+
+    @Test("письмо: без сети текст остаётся на устройстве; сеть вернулась — уходит")
+    func offlineSave() async throws {
+        let drafts = temporaryEssayDrafts()
+        let essays = essayModel(server, drafts: drafts)
+        server.on("PUT /api/essays/\(EssayFixture.id)/body", .failure(.notConnectedToInternet))
+        let session = EssaySession(essay: EssayFixture.essay(body: ""), essays: essays)
+        session.body = "Offline words"
+        await eventually { session.saveProblem == .offline && essayDraftExists(drafts) }
+        #expect(try await drafts.load(EssayFixture.id)?.body == "Offline words")
+        server.on("PUT /api/essays/\(EssayFixture.id)/body", .json(500, Fixture.error("internal")))
+        #expect(!(await session.flush()))
+        #expect(session.saveProblem == .failed)
+        server.on("PUT /api/essays/\(EssayFixture.id)/body", .status(204))
+        #expect(await session.flush())
+        #expect(session.saveProblem == nil)
+    }
+
+    @Test("письмо: пауза автосохранения отменена — сохраняет flush, а не отложенная задача")
+    func pendingSavesCancelled() async {
+        let gate = StubServer.Gate()
+        let essays = essayModel(server, sleep: { _ in try await Task.sleep(for: .seconds(60)) })
+        server.on("PUT /api/essays/\(EssayFixture.id)/body", .gated(gate, 204, ""), .status(204))
+        let session = EssaySession(essay: EssayFixture.essay(body: ""), essays: essays)
+        session.body = "Typed"
+        let flush = Task { await session.flush() }
+        await eventually { server.requests("PUT /api/essays/\(EssayFixture.id)/body").count == 1 }
+        // Второе сохранение ждёт первое, а не идёт рядом.
+        session.body = "Typed more"
+        let second = Task { await session.flush() }
+        gate.open()
+        #expect(await flush.value)
+        #expect(await second.value)
+        #expect(server.requests("PUT /api/essays/\(EssayFixture.id)/body").count == 2)
+    }
+
+    @Test("эссе из списка: текст на устройстве новее сервера — он и уходит на сервер")
+    func restoresNewerDraft() async throws {
+        let drafts = temporaryEssayDrafts()
+        let essay = EssayFixture.essay(body: "Server text")
+        try await drafts.save(EssayFixture.id, .init(body: "Device text", savedAt: essay.savedAt.addingTimeInterval(5)))
+        EssayFixture.stub(server, essay: essay)
+        server.on("PUT /api/essays/\(EssayFixture.id)/body", .status(204))
+        let session = EssaySession(id: EssayFixture.id, essays: essayModel(server, drafts: drafts))
+        #expect(session.phase == .loading)
+        await session.load()
+        #expect(session.body == "Device text")
+        await eventually { server.requests("PUT /api/essays/\(EssayFixture.id)/body").count == 1 }
+
+        // Копия старше сервера — остаётся текст сервера.
+        let olderDrafts = temporaryEssayDrafts()
+        let older = EssaySession(id: EssayFixture.id, essays: essayModel(server, drafts: olderDrafts))
+        try await olderDrafts.save(
+            EssayFixture.id, .init(body: "Old device text", savedAt: essay.savedAt.addingTimeInterval(-5)))
+        await older.load()
+        #expect(older.body == "Server text")
+        // Повторная загрузка открытого эссе ничего не запрашивает.
+        await older.load()
+        #expect(server.requests("GET /api/essays/\(EssayFixture.id)").count == 2)
+    }
+
+    @Test("эссе из списка: нечитаемая копия — текст сервера и отчёт без содержимого; сбой загрузки — повтор")
+    func loadFailures() async throws {
+        let drafts = temporaryEssayDrafts()
+        let reports = Reports()
+        try FileManager.default.createDirectory(at: drafts.directory, withIntermediateDirectories: true)
+        try Data("{broken".utf8).write(to: drafts.directory.appending(path: EssayFixture.id + ".json"))
+        server.on("GET /api/essays/\(EssayFixture.id)", .failure(.notConnectedToInternet))
+        let session = EssaySession(id: EssayFixture.id, essays: essayModel(server, drafts: drafts, reports: reports))
+        await session.load()
+        #expect(session.phase == .unavailable(.offline))
+        EssayFixture.stub(server, essay: EssayFixture.essay(body: "Server text"))
+        await session.load()
+        #expect(session.phase == .writing)
+        #expect(session.body == "Server text")
+        #expect(reports.messages.contains { $0.hasPrefix("essay draft unreadable") })
+        #expect(!reports.messages.contains { $0.contains("Server text") })
+
+        server.on("GET /api/essays/\(EssayFixture.id)", .json(401, Fixture.error("unauthorized")))
+        let expired = EssaySession(id: EssayFixture.id, essays: essayModel(server))
+        await expired.load()
+        #expect(expired.phase == .unavailable(.failed))
+    }
+
+    @Test("эссе пробника — только чтение: правка, сохранение и оценка не идут")
+    func mockIsReadOnly() async {
+        let evaluated = EssayFixture.essay(kind: .mock, evaluation: EssayFixture.evaluation())
+        let review = EssaySession(essay: evaluated, essays: essayModel(server))
+        #expect(review.phase == .review)
+        #expect(review.readOnly)
+        #expect(!review.canRewrite)
+        review.startRewrite()
+        #expect(review.phase == .review)
+
+        let draft = EssaySession(essay: EssayFixture.essay(kind: .mock), essays: essayModel(server))
+        draft.body = "changed"
+        #expect(draft.body == EssayFixture.body)
+        #expect(!(await draft.flush()))
+        await draft.submit()
+        #expect(server.requests.isEmpty)
+    }
+
+    // MARK: - Оценка
+
+    @Test("меньше 50 слов — ответ сразу, без запроса")
+    func tooShort() async {
+        let session = EssaySession(essay: EssayFixture.essay(body: "Too short."), essays: essayModel(server))
+        await session.submit()
+        #expect(session.problem == .tooShort)
+        #expect(session.phase == .writing)
+        #expect(server.requests.isEmpty)
+    }
+
+    @Test("оценка: текст — на сервер, потом оценка с минутами таймера; полоса, советы, остаток, список")
+    func evaluate() async throws {
+        let drafts = temporaryEssayDrafts()
+        let essays = essayModel(server, drafts: drafts)
+        EssayFixture.stub(server)
+        server.on("PUT /api/essays/\(EssayFixture.id)/body", .status(204))
+        server.on("POST /api/essays/\(EssayFixture.id)/evaluate", .json(200, evaluated()))
+        let session = EssaySession(essay: EssayFixture.essay(body: ""), essays: essays)
+        session.body = EssayFixture.body
+        await session.submit()
+        #expect(session.phase == .review)
+        #expect(session.evaluation == EssayFixture.evaluation())
+        #expect(session.scoredParagraphs == EssayFixture.paragraphs)
+        #expect(essays.quota?.remaining == 16)
+        let order = server.requests.map { "\($0.method) \($0.path)" }
+        let put = try #require(order.firstIndex(of: "PUT /api/essays/\(EssayFixture.id)/body"))
+        let post = try #require(order.firstIndex(of: "POST /api/essays/\(EssayFixture.id)/evaluate"))
+        #expect(put < post, "оценивается сохранённый текст")
+        let body = try #require(try server.requests("POST /api/essays/\(EssayFixture.id)/evaluate").first?.json())
+        #expect(body["minutes"] as? Int == 42, "41:18 по таймеру — начатая 42-я минута")
+        await eventually { server.requests("GET /api/essays").count == 1 }
+        await eventually { !essayDraftExists(drafts) }
+    }
+
+    @Test("оценка без таймера — без минут")
+    func evaluateUntimed() async throws {
+        server.on(
+            "POST /api/essays/\(EssayFixture.id)/evaluate", .json(200, evaluated(EssayFixture.evaluation(minutes: nil)))
+        )
+        server.on("GET /api/essays", .json(200, EssayFixture.listJSON()))
+        let session = EssaySession(essay: EssayFixture.essay(timed: false), essays: essayModel(server))
+        #expect(session.remainingSeconds == nil)
+        await session.submit()
+        let body = try #require(try server.requests("POST /api/essays/\(EssayFixture.id)/evaluate").first?.json())
+        #expect(body["minutes"] == nil)
+        #expect(session.phase == .review)
+    }
+
+    @Test(
+        "оценка: отказ — письмо с текстом по коду, лимит не тратится",
+        arguments: [
+            (422, "essay_too_short", EssayProblem.tooShort), (422, "essay_meta_text", .metaText),
+            (403, "essay_limit_reached", .limit(nil)), (503, "essay_scoring_unavailable", .unavailable),
+            (502, "essay_scoring_failed", .scoringFailed),
+        ])
+    func evaluateFailures(status: Int, code: String, problem: EssayProblem) async {
+        server.on("POST /api/essays/\(EssayFixture.id)/evaluate", .json(status, Fixture.error(code)))
+        let session = EssaySession(essay: EssayFixture.essay(), essays: essayModel(server))
+        await session.submit()
+        #expect(session.phase == .writing)
+        #expect(session.problem == problem)
+        #expect(session.body == EssayFixture.body)
+    }
+
+    @Test("оценка: текст не дошёл до сервера — оценка не запрашивается")
+    func evaluateNeedsSavedText() async {
+        server.on("PUT /api/essays/\(EssayFixture.id)/body", .failure(.notConnectedToInternet))
+        let session = EssaySession(
+            essay: EssayFixture.essay(body: ""),
+            essays: essayModel(
+                server,
+                sleep: { _ in
+                    try await Task.sleep(for: .seconds(60))
+                }))
+        session.body = EssayFixture.body
+        await session.submit()
+        #expect(session.phase == .writing)
+        #expect(session.problem == .offline)
+        #expect(server.requests("POST /api/essays/\(EssayFixture.id)/evaluate").isEmpty)
+    }
+
+    @Test("оценка оборвалась — повтор сначала спрашивает эссе и не тратит вторую оценку")
+    func evaluateRecheck() async {
+        server.on("POST /api/essays/\(EssayFixture.id)/evaluate", .failure(.timedOut))
+        let essays = essayModel(server)
+        let session = EssaySession(essay: EssayFixture.essay(), essays: essays)
+        await session.submit()
+        #expect(session.problem == .offline)
+        // Сеть всё ещё лежит: проверка не прошла — снова «нет сети», оценка не уходит.
+        server.on("GET /api/essays/\(EssayFixture.id)", .failure(.notConnectedToInternet))
+        await session.submit()
+        #expect(session.problem == .offline)
+        #expect(server.requests("POST /api/essays/\(EssayFixture.id)/evaluate").count == 1)
+        // Сервер успел оценить: оценка с сервера, без второго запроса оценки.
+        server.on("GET /api/essays", .json(200, EssayFixture.listJSON()))
+        EssayFixture.stub(server, essay: EssayFixture.essay(evaluation: EssayFixture.evaluation()))
+        await session.submit()
+        #expect(session.phase == .review)
+        #expect(session.evaluation == EssayFixture.evaluation())
+        #expect(server.requests("POST /api/essays/\(EssayFixture.id)/evaluate").count == 1)
+    }
+
+    @Test("оценка оборвалась, а сервер её не довёл — повтор оценивает снова")
+    func evaluateRecheckWithoutResult() async {
+        server.on(
+            "POST /api/essays/\(EssayFixture.id)/evaluate", .failure(.networkConnectionLost), .json(200, evaluated()))
+        server.on("GET /api/essays/\(EssayFixture.id)", .json(200, ShellFixture.json(EssayFixture.essay())))
+        server.on("GET /api/essays", .json(200, EssayFixture.listJSON()))
+        let session = EssaySession(essay: EssayFixture.essay(), essays: essayModel(server))
+        await session.submit()
+        await session.submit()
+        #expect(session.phase == .review)
+        #expect(server.requests("POST /api/essays/\(EssayFixture.id)/evaluate").count == 2)
+    }
+
+    @Test("выход посреди оценки: поздний ответ не открывает оценку")
+    func evaluateAfterRetire() async {
+        let gate = StubServer.Gate()
+        server.on("POST /api/essays/\(EssayFixture.id)/evaluate", .gated(gate, 200, evaluated()))
+        let essays = essayModel(server)
+        let session = EssaySession(essay: EssayFixture.essay(), essays: essays)
+        let submit = Task { await session.submit() }
+        await eventually { server.requests("POST /api/essays/\(EssayFixture.id)/evaluate").count == 1 }
+        essays.retire()
+        gate.open()
+        await submit.value
+        #expect(session.phase == .evaluating)
+        #expect(session.evaluation == nil)
+        session.body = "after sign-out"
+        #expect(!(await session.flush()))
+    }
+
+    @Test("выход посреди сохранения перед оценкой: экран не меняется")
+    func retireDuringSave() async {
+        let gate = StubServer.Gate()
+        server.on("PUT /api/essays/\(EssayFixture.id)/body", .gated(gate, 204, ""))
+        let essays = essayModel(server, sleep: { _ in try await Task.sleep(for: .seconds(60)) })
+        let session = EssaySession(essay: EssayFixture.essay(body: ""), essays: essays)
+        session.body = EssayFixture.body
+        let submit = Task { await session.submit() }
+        await eventually { server.requests("PUT /api/essays/\(EssayFixture.id)/body").count == 1 }
+        essays.retire()
+        gate.open()
+        await submit.value
+        #expect(session.phase == .evaluating)
+        #expect(session.problem == nil)
+        #expect(server.requests("POST /api/essays/\(EssayFixture.id)/evaluate").isEmpty)
+    }
+
+    // MARK: - Переписать абзац
+
+    @Test("переписать: по умолчанию абзац первого совета, можно любой; проверка — «было — стало» без нового балла")
+    func rewrite() async throws {
+        let essays = essayModel(server)
+        let session = EssaySession(essay: EssayFixture.essay(evaluation: EssayFixture.evaluation()), essays: essays)
+        #expect(session.phase == .review)
+        #expect(session.tip(for: 3)?.number == 1)
+        #expect(session.tip(for: 2) == nil)
+        session.startRewrite()
+        #expect(session.phase == .rewriting)
+        #expect(session.paragraph == 3)
+        #expect(session.draft == EssayFixture.paragraphs[3])
+        session.select(1)
+        session.draft = "Edited second paragraph."
+        session.select(99)
+        #expect(session.paragraph == 1)
+        session.select(3)
+        #expect(session.draft == EssayFixture.paragraphs[3], "правка другого абзаца не переносится")
+        session.select(1)
+        #expect(session.draft == "Edited second paragraph.")
+        session.draft = "  \n "
+        #expect(!session.canCheck)
+        await session.checkRewrite()
+        #expect(server.requests.isEmpty)
+        session.draft = "A new first line\nand its continuation."
+        #expect(session.draftWords == 7)
+
+        let after = EssayFixture.paragraphs.enumerated().map {
+            $0.offset == 1 ? "A new first line and its continuation." : $0.element
+        }
+        server.on(
+            "POST /api/essays/\(EssayFixture.id)/rewrites",
+            .json(
+                200,
+                ShellFixture.json(
+                    EssayRewritten(
+                        rewrite: .init(
+                            id: "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f", paragraph: 1,
+                            before: EssayFixture.paragraphs[1],
+                            after: after[1], comment: "Абзац стал конкретнее.", applied: .partly,
+                            createdAt: EssayFixture.started),
+                        body: after.joined(separator: "\n\n"), quota: EssayFixture.quota(remaining: 15)))))
+        server.on("GET /api/essays", .json(200, EssayFixture.listJSON()))
+        await session.checkRewrite()
+        let request = try #require(try server.requests("POST /api/essays/\(EssayFixture.id)/rewrites").first?.json())
+        #expect(request["paragraph"] as? Int == 1)
+        #expect(request["text"] as? String == "A new first line and its continuation.")
+        guard case let .rewritten(rewrite) = session.phase else {
+            Issue.record("после проверки — «было — стало»: \(session.phase)")
+            return
+        }
+        #expect(rewrite.applied == .partly)
+        #expect(session.paragraphs[1] == after[1])
+        #expect(session.scoredParagraphs == EssayFixture.paragraphs, "оценённый текст не меняется")
+        #expect(session.essay?.rewrites.count == 1)
+        #expect(essays.quota?.remaining == 15)
+        #expect(session.evaluation?.band == EssayFixture.evaluation().band, "нового балла нет")
+        session.anotherParagraph()
+        #expect(session.phase == .rewriting)
+        #expect(session.draft == after[1])
+        session.backToReview()
+        #expect(session.phase == .review)
+        session.show(rewrite)
+        #expect(session.phase == .rewritten(rewrite))
+    }
+
+    @Test("переписать: лимит исчерпан — текст с датой, правка остаётся")
+    func rewriteLimit() async {
+        let essays = essayModel(server)
+        essays.update(EssayFixture.quota(remaining: 0))
+        let session = EssaySession(essay: EssayFixture.essay(evaluation: EssayFixture.evaluation()), essays: essays)
+        session.startRewrite()
+        session.draft = "Changed."
+        server.on("POST /api/essays/\(EssayFixture.id)/rewrites", .json(403, Fixture.error("essay_limit_reached")))
+        await session.checkRewrite()
+        #expect(session.problem == .limit(EssayFixture.resets))
+        #expect(session.phase == .rewriting)
+        #expect(session.draft == "Changed.")
+        #expect(!session.checking)
+    }
+
+    @Test("переписать: без советов — первый абзац; совет на абзац за концом текста — тоже первый")
+    func rewriteDefaults() {
+        var evaluation = EssayFixture.evaluation()
+        evaluation.tips = []
+        let none = EssaySession(essay: EssayFixture.essay(evaluation: evaluation), essays: essayModel(server))
+        none.startRewrite()
+        #expect(none.paragraph == 0)
+        evaluation.tips = [EssayFixture.tips[0]]
+        evaluation.tips[0].paragraph = 40
+        let outside = EssaySession(essay: EssayFixture.essay(evaluation: evaluation), essays: essayModel(server))
+        outside.startRewrite()
+        #expect(outside.paragraph == 0)
+        let empty = EssaySession(
+            essay: EssayFixture.essay(body: "", evaluation: evaluation), essays: essayModel(server))
+        empty.startRewrite()
+        #expect(empty.draft == "")
+    }
+}

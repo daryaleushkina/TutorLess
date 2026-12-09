@@ -1,0 +1,331 @@
+import Foundation
+import GPAPI
+import Observation
+
+/// Одно эссе от письма (X9) до оценки (X10, вариант Б) и переписанных абзацев. Действия принадлежат модели, а не
+/// экрану: закрыл эссе посреди оценки — запрос доводится до конца, и оценка появляется в «Моих эссе».
+@MainActor
+@Observable
+final class EssaySession {
+    enum Phase: Equatable {
+        case loading
+        case unavailable(EssayProblem)
+        case writing
+        /// «Читаем эссе…»: оценка занимает 10–30 с (решение Даши 10.12.2026).
+        case evaluating
+        case review
+        case rewriting
+        case rewritten(EssayRewrite)
+    }
+
+    let id: String
+    let essays: EssayModel
+    private(set) var essay: Essay?
+    private(set) var phase: Phase
+    /// Отказ последнего действия: оценки, проверки абзаца или загрузки.
+    private(set) var problem: EssayProblem?
+    /// Сервер не получил последний текст (нет сети или сбой); на устройстве он есть.
+    private(set) var saveProblem: EssayProblem?
+    /// Выбранный для правки абзац — индекс в тексте эссе (`essay.body`, абзацы — непустые строки).
+    private(set) var paragraph = 0
+    private(set) var checking = false
+    private var text = ""
+    private var edits: [Int: String] = [:]
+    @ObservationIgnored private var serverBody = ""
+    @ObservationIgnored private var editedAt: Date
+    @ObservationIgnored private var localTask: Task<Void, Never>?
+    @ObservationIgnored private var serverTask: Task<Void, Never>?
+    @ObservationIgnored private var saving: Task<Bool, Never>?
+    /// Прошлая оценка оборвалась без ответа: сервер мог её довести. Повтор сначала спрашивает эссе, чтобы не
+    /// потратить вторую оценку на тот же текст.
+    @ObservationIgnored private var recheck = false
+
+    /// Только что начатое эссе (X8 → X9).
+    init(essay: Essay, essays: EssayModel) {
+        id = essay.id
+        self.essays = essays
+        editedAt = essay.savedAt
+        phase = .loading
+        open(essay)
+    }
+
+    /// Эссе из «Моих эссе»: сначала с сервера (`getEssay`).
+    init(id: String, essays: EssayModel) {
+        self.id = id
+        self.essays = essays
+        editedAt = .distantPast
+        phase = .loading
+    }
+
+    // MARK: - Письмо
+
+    /// Текст поля: каждая правка — на устройство почти сразу, на сервер — не чаще раза в 2 с (как веб).
+    var body: String {
+        get { text }
+        set {
+            let value = API.prefix(newValue, EssayText.maximumLength)
+            guard value != text, editable else { return }
+            text = value
+            editedAt = essays.now()
+            scheduleSaves()
+        }
+    }
+
+    var words: Int { EssayText.words(text) }
+    /// Эссе пробника — только чтение: его текст и оценку не правят.
+    var readOnly: Bool { essay?.kind == .mock }
+    private var editable: Bool { phase == .writing && !readOnly }
+
+    /// Секунды до конца 30 минут; nil — эссе без таймера.
+    var remainingSeconds: Int? {
+        guard let essay, essay.timed else { return nil }
+        return EssayText.remainingSeconds(from: essay.startedAt, to: essays.now())
+    }
+
+    /// Появление экрана и «Попробовать снова»: эссе из списка грузится с сервера, текст на устройстве — если он новее.
+    func load() async {
+        guard essay == nil else { return }
+        phase = .loading
+        do {
+            let essay = try await essays.api.essay(id)
+            guard !essays.retired else { return }
+            open(essay)
+            await restoreDraft(over: essay)
+        } catch {
+            phase = .unavailable(essays.handle(error, route: "essay") ?? .failed)
+        }
+    }
+
+    private func open(_ essay: Essay) {
+        self.essay = essay
+        text = essay.body
+        serverBody = essay.body
+        editedAt = essay.savedAt
+        phase = essay.evaluation == nil ? .writing : .review
+    }
+
+    /// Текст на устройстве новее сервера (сеть пропала посреди письма, приложение закрылось): он и есть последний.
+    private func restoreDraft(over essay: Essay) async {
+        guard editable else { return }
+        do {
+            guard let draft = try await essays.drafts.load(id), draft.savedAt > essay.savedAt, draft.body != text
+            else { return }
+            text = draft.body
+            editedAt = draft.savedAt
+            scheduleSaves()
+        } catch {
+            // Нечитаемая копия: текст сервера остаётся, в отчёте — только тип ошибки.
+            essays.report("essay draft unreadable: \(TrainingStore.reason(error))")
+        }
+    }
+
+    private func scheduleSaves() {
+        let sleep = essays.sleep
+        if localTask == nil {
+            localTask = Task { [weak self] in
+                do { try await sleep(.milliseconds(400)) } catch { return }
+                self?.localTask = nil
+                await self?.saveLocal()
+            }
+        }
+        if serverTask == nil {
+            serverTask = Task { [weak self] in
+                do { try await sleep(.seconds(2)) } catch { return }
+                self?.serverTask = nil
+                _ = await self?.saveServer()
+            }
+        }
+    }
+
+    /// Уход с экрана, фон, возврат сети и отправка на оценку: всё набранное — на устройство и на сервер сейчас.
+    /// true — сервер получил последний текст.
+    @discardableResult
+    func flush() async -> Bool {
+        localTask?.cancel()
+        localTask = nil
+        serverTask?.cancel()
+        serverTask = nil
+        await saveLocal()
+        return await saveServer()
+    }
+
+    private func saveLocal() async {
+        guard !essays.retired, !readOnly, text != serverBody else { return }
+        do {
+            try await essays.drafts.save(id, .init(body: text, savedAt: editedAt))
+        } catch {
+            essays.report("essay draft save failed: \(TrainingStore.reason(error))")
+        }
+    }
+
+    /// Сохранения на сервер идут по одному: следующее ждёт предыдущее и отправляет текст, который есть к его началу.
+    private func saveServer() async -> Bool {
+        let previous = saving
+        let task = Task { [weak self] () -> Bool in
+            _ = await previous?.value
+            return await self?.sendLatest() ?? false
+        }
+        saving = task
+        return await task.value
+    }
+
+    private func sendLatest() async -> Bool {
+        guard !essays.retired, !readOnly else { return false }
+        let body = text
+        guard body != serverBody else {
+            saveProblem = nil
+            return true
+        }
+        do {
+            try await essays.api.saveEssay(id, body: body, savedAt: editedAt)
+            guard !essays.retired else { return false }
+            serverBody = body
+            saveProblem = nil
+            return true
+        } catch {
+            guard !essays.retired else { return false }
+            saveProblem = essays.handle(error, route: "essay-save")
+            return false
+        }
+    }
+
+    // MARK: - Оценка
+
+    /// «Отправить на оценку»: меньше 50 слов — сразу ответ без запроса; иначе текст — на сервер, затем оценка.
+    func submit() async {
+        guard editable, let essay else { return }
+        problem = nil
+        guard words >= EssayText.minimumWords else {
+            problem = .tooShort
+            return
+        }
+        phase = .evaluating
+        if recheck {
+            do {
+                let fresh = try await essays.api.essay(id)
+                recheck = false
+                if let evaluation = fresh.evaluation, evaluation.body == text {
+                    scored(evaluation, quota: nil)
+                    return
+                }
+            } catch {
+                fail(error)
+                return
+            }
+        }
+        guard await flush() else {
+            // Выход посреди сохранения: экран прежнего входа уже не показывается.
+            if !essays.retired {
+                phase = .writing
+                problem = saveProblem ?? .failed
+            }
+            return
+        }
+        do {
+            let minutes = essay.timed ? EssayText.minutes(from: essay.startedAt, to: essays.now()) : nil
+            let result = try await essays.api.evaluateEssay(id, minutes: minutes)
+            scored(result.evaluation, quota: result.quota)
+        } catch {
+            fail(error)
+            recheck = problem == .offline
+        }
+    }
+
+    private func scored(_ evaluation: EssayEvaluation, quota: EssayQuota?) {
+        guard !essays.retired else { return }
+        essay?.evaluation = evaluation
+        essay?.rewrites = []
+        if let quota { essays.update(quota) }
+        phase = .review
+        let essays = essays
+        let id = id
+        Task {
+            do { try await essays.drafts.remove(id) } catch {
+                essays.report("essay draft remove failed: \(TrainingStore.reason(error))")
+            }
+            await essays.load()
+        }
+    }
+
+    private func fail(_ error: APIFailure) {
+        guard !essays.retired else { return }
+        phase = .writing
+        problem = essays.handle(error, route: "essay-evaluate")
+    }
+
+    // MARK: - Оценка и переписывание абзаца
+
+    var evaluation: EssayEvaluation? { essay?.evaluation }
+    /// Абзацы оценённого текста: номера советов — индексы здесь.
+    var scoredParagraphs: [String] { EssayText.paragraphs(evaluation?.body ?? "") }
+    /// Абзацы текущего текста эссе: после проверки абзаца сервер заменяет его в тексте, число абзацев то же.
+    var paragraphs: [String] { EssayText.paragraphs(essay?.body ?? "") }
+    var canRewrite: Bool { evaluation != nil && !readOnly }
+
+    /// Совет к абзацу, если он есть.
+    func tip(for paragraph: Int) -> (number: Int, tip: EssayTip)? {
+        evaluation?.tips.enumerated().first { $0.element.paragraph == paragraph }.map { ($0.offset + 1, $0.element) }
+    }
+
+    /// «Переписать абзац»: по умолчанию выбран абзац первого совета, можно любой (решение Даши 09.12.2026).
+    func startRewrite() {
+        guard canRewrite else { return }
+        problem = nil
+        let first = evaluation?.tips.first?.paragraph ?? 0
+        paragraph = paragraphs.indices.contains(first) ? first : 0
+        phase = .rewriting
+    }
+
+    func select(_ index: Int) {
+        guard paragraphs.indices.contains(index) else { return }
+        paragraph = index
+    }
+
+    /// Правка выбранного абзаца прямо в тексте; правки других абзацев не теряются при переключении.
+    var draft: String {
+        get { edits[paragraph] ?? (paragraphs.indices.contains(paragraph) ? paragraphs[paragraph] : "") }
+        set { edits[paragraph] = API.prefix(newValue, 5000) }
+    }
+
+    var draftWords: Int { EssayText.words(draft) }
+    var canCheck: Bool { !checking && !EssayText.oneParagraph(draft).isEmpty }
+
+    /// «Проверить абзац»: тратит одну оценку из 20; нового балла нет.
+    func checkRewrite() async {
+        guard phase == .rewriting, canCheck else { return }
+        let index = paragraph
+        let text = EssayText.oneParagraph(draft)
+        checking = true
+        problem = nil
+        defer { checking = false }
+        do {
+            let result = try await essays.api.rewriteEssay(id, paragraph: index, text: text)
+            guard !essays.retired else { return }
+            essay?.body = result.body
+            essay?.rewrites.append(result.rewrite)
+            essays.update(result.quota)
+            edits[index] = nil
+            phase = .rewritten(result.rewrite)
+            Task { await essays.load() }
+        } catch {
+            problem = essays.handle(error, route: "essay-rewrite")
+        }
+    }
+
+    /// «Назад к советам» и «Готово» после «было — стало».
+    func backToReview() {
+        problem = nil
+        phase = .review
+    }
+
+    /// «Другой абзац» после «было — стало».
+    func anotherParagraph() {
+        problem = nil
+        phase = .rewriting
+    }
+
+    /// Проверенный раньше абзац из списка под оценкой.
+    func show(_ rewrite: EssayRewrite) {
+        phase = .rewritten(rewrite)
+    }
+}

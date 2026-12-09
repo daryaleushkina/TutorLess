@@ -8,6 +8,19 @@ typealias ExamInfo = Components.Schemas.ExamInfo
 typealias HomeDTO = Components.Schemas.Home
 typealias TheoryArticle = Components.Schemas.TheoryArticle
 typealias TheoryBlock = Components.Schemas.TheoryBlock
+typealias Essay = Components.Schemas.Essay
+typealias EssayQuota = Components.Schemas.EssayQuota
+typealias EssayTopic = Components.Schemas.EssayTopic
+typealias EssayTopics = Components.Schemas.EssayTopics
+typealias EssayList = Components.Schemas.EssayList
+typealias EssaySummary = Components.Schemas.EssaySummary
+typealias EssayEvaluation = Components.Schemas.EssayEvaluation
+typealias EssayEvaluated = Components.Schemas.EssayEvaluated
+typealias EssayBand = Components.Schemas.EssayBand
+typealias EssayTip = Components.Schemas.EssayTip
+typealias EssayRewrite = Components.Schemas.EssayRewrite
+typealias EssayRewritten = Components.Schemas.EssayRewritten
+typealias EssayStart = Components.Schemas.EssayStart
 
 /// Успешный вход: токен уходит в Keychain, пользователь — на экран.
 struct SignedIn: Sendable, Equatable {
@@ -19,6 +32,10 @@ struct SignedIn: Sendable, Equatable {
 /// ни HTTP, ни генератора.
 struct API: Sendable {
     private let client: Client
+    /// Оценка эссе и проверка абзаца ждут модель 10–30 с, до 75 с с повторами (essayCallTimeout сервера): общий срок
+    /// запроса в 15 с оборвал бы почти каждую оценку. Свой клиент — с тем же транспортом и сроком 100 с, как у сервера
+    /// на запись ответа этих путей (essayWriteTimeout).
+    private let scoringClient: Client
     private let clientKind: Components.Schemas.ClientKind
     private let appVersion: String
     let connection: ServerConnection
@@ -36,12 +53,14 @@ struct API: Sendable {
         connection: ServerConnection = ServerConnection()
     ) {
         self.connection = connection
-        client = GPAPIClient.make(
-            baseURL: config.apiBaseURL, session: Self.withCapabilities(session),
-            token: {
-                // Ошибка Keychain уже сообщается корнем; отсутствие токена сервер подтвердит ответом 401.
-                try? tokens.token()
-            })
+        let token: @Sendable () -> String? = {
+            // Ошибка Keychain уже сообщается корнем; отсутствие токена сервер подтвердит ответом 401.
+            try? tokens.token()
+        }
+        let session = Self.withCapabilities(session)
+        client = GPAPIClient.make(baseURL: config.apiBaseURL, session: session, token: token)
+        scoringClient = GPAPIClient.make(
+            baseURL: config.apiBaseURL, session: Self.withScoringTimeouts(session), token: token)
         clientKind = config.clientKind == .macos ? .macos : .ios
         appVersion = config.appVersion
     }
@@ -216,6 +235,90 @@ struct API: Sendable {
         }
     }
 
+    // MARK: - Эссе (X8–X10)
+
+    /// Три темы на выбор, ссылка на пул ETS и остаток оценок.
+    func essayTopics() async throws(APIFailure) -> EssayTopics {
+        let output = try await call { try await client.listEssayTopics() }
+        switch output {
+        case let .ok(ok):
+            guard case let .json(value) = ok.body else { throw .unexpected("essay topics: unexpected body") }
+            return await confirmed(value)
+        case let .default(status, error): throw failure(status, error)
+        }
+    }
+
+    /// «Мои эссе» — от новых к старым — и остаток оценок.
+    func essays() async throws(APIFailure) -> EssayList {
+        let output = try await call { try await client.listEssays() }
+        switch output {
+        case let .ok(ok):
+            guard case let .json(value) = ok.body else { throw .unexpected("essays: unexpected body") }
+            return await confirmed(value)
+        case let .default(status, error): throw failure(status, error)
+        }
+    }
+
+    func startEssay(_ start: EssayStart) async throws(APIFailure) -> Essay {
+        let output = try await call { try await client.startEssay(body: .json(start)) }
+        switch output {
+        case let .created(created):
+            guard case let .json(value) = created.body else { throw .unexpected("essay start: unexpected body") }
+            return await confirmed(value)
+        case let .default(status, error): throw failure(status, error)
+        }
+    }
+
+    func essay(_ id: String) async throws(APIFailure) -> Essay {
+        let output = try await call { try await client.getEssay(path: .init(essayId: id)) }
+        switch output {
+        case let .ok(ok):
+            guard case let .json(value) = ok.body else { throw .unexpected("essay: unexpected body") }
+            return await confirmed(value)
+        case let .default(status, error): throw failure(status, error)
+        }
+    }
+
+    /// Автосохранение: сервер оставляет самый поздний текст по `savedAt` — часам устройства в момент правки.
+    func saveEssay(_ id: String, body: String, savedAt: Date) async throws(APIFailure) {
+        let output = try await call {
+            try await client.saveEssay(path: .init(essayId: id), body: .json(.init(body: body, savedAt: savedAt)))
+        }
+        switch output {
+        case .noContent:
+            await connection.succeeded()
+            return
+        case let .default(status, error): throw failure(status, error)
+        }
+    }
+
+    /// Оценка идёт в лимит; `minutes` — по таймеру клиента, только у эссе с таймером.
+    func evaluateEssay(_ id: String, minutes: Int?) async throws(APIFailure) -> EssayEvaluated {
+        let output = try await call {
+            try await scoringClient.evaluateEssay(path: .init(essayId: id), body: .json(.init(minutes: minutes)))
+        }
+        switch output {
+        case let .ok(ok):
+            guard case let .json(value) = ok.body else { throw .unexpected("essay evaluate: unexpected body") }
+            return await confirmed(value)
+        case let .default(status, error): throw failure(status, error)
+        }
+    }
+
+    /// Проверка переписанного абзаца — «было — стало» без нового балла; тоже идёт в лимит.
+    func rewriteEssay(_ id: String, paragraph: Int, text: String) async throws(APIFailure) -> EssayRewritten {
+        let output = try await call {
+            try await scoringClient.rewriteEssayParagraph(
+                path: .init(essayId: id), body: .json(.init(paragraph: paragraph, text: text)))
+        }
+        switch output {
+        case let .ok(ok):
+            guard case let .json(value) = ok.body else { throw .unexpected("essay rewrite: unexpected body") }
+            return await confirmed(value)
+        case let .default(status, error): throw failure(status, error)
+        }
+    }
+
     func exams() async throws(APIFailure) -> [ExamInfo] {
         let output = try await call { try await client.getExams() }
         switch output {
@@ -303,6 +406,15 @@ struct API: Sendable {
         var headers = configuration.httpAdditionalHeaders ?? [:]
         headers[capabilitiesHeader] = capabilities
         configuration.httpAdditionalHeaders = headers
+        return URLSession(
+            configuration: configuration, delegate: session.delegate, delegateQueue: session.delegateQueue)
+    }
+
+    /// Тот же транспорт (заголовки, подменный URLProtocol в тестах) со сроком оценки эссе.
+    static func withScoringTimeouts(_ session: URLSession) -> URLSession {
+        let configuration = session.configuration
+        configuration.timeoutIntervalForRequest = 100
+        configuration.timeoutIntervalForResource = 110
         return URLSession(
             configuration: configuration, delegate: session.delegate, delegateQueue: session.delegateQueue)
     }

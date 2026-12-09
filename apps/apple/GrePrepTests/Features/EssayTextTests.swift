@@ -1,0 +1,107 @@
+import Foundation
+import Testing
+
+@testable import GrePrep
+
+@Suite("Эссе: абзацы, слова, полоса и «было — стало»")
+struct EssayTextTests {
+    @Test("абзацы — непустые строки без пробелов по краям, как essay.Paragraphs сервера")
+    func paragraphs() {
+        #expect(EssayText.paragraphs("") == [])
+        #expect(EssayText.paragraphs("\n \n\t\n") == [])
+        #expect(EssayText.paragraphs("One.\n\nTwo.") == ["One.", "Two."])
+        // «\r\n» — один Character у Swift: делим по скалярам, «\r» уходит вместе с пробелами, как у сервера.
+        #expect(EssayText.paragraphs("  One. \r\nTwo.\r\n\r\n\u{00A0}Three.\u{00A0}") == ["One.", "Two.", "Three."])
+        #expect(EssayText.paragraphs("Single line") == ["Single line"])
+    }
+
+    @Test(
+        "слова — как countWords веба: дефис и апостроф только внутри слова",
+        arguments: [
+            ("", 0),
+            ("One two  three", 3),
+            ("well-known isn't it’s", 3),
+            ("-- ' ’ - --", 0),
+            ("'quoted' -dash- end-", 3),
+            ("In 1999, 42 cities", 4),
+            ("Эссе на русском — тоже слова", 5),
+            ("e.g. U.S.", 4),
+            ("tab\tnew\nline", 3),
+        ])
+    func words(text: String, count: Int) {
+        #expect(EssayText.words(text) == count)
+    }
+
+    @Test("балл — десятичная запятая в русском, точка в английском, целый — без дроби")
+    func scores() {
+        let ru = Locale(identifier: "ru")
+        let en = Locale(identifier: "en")
+        #expect(EssayText.score(3.5, locale: ru) == "3,5")
+        #expect(EssayText.score(3.5, locale: en) == "3.5")
+        #expect(EssayText.score(4, locale: ru) == "4")
+        #expect(EssayText.score(0, locale: en) == "0")
+        #expect(EssayText.range(.init(low: 3.5, high: 4.5, nearest: 4), locale: ru) == "3,5–4,5")
+        #expect(EssayText.range(.init(low: 5.5, high: 6, nearest: 6), locale: en) == "5.5–6")
+        #expect(EssayText.range(.init(low: 6, high: 6, nearest: 6), locale: ru) == "6")
+        let date = Date(timeIntervalSince1970: 1_768_348_800)
+        #expect(EssayText.day(date, locale: ru).contains("январ"))
+        #expect(EssayText.day(date, locale: en).contains("January"))
+    }
+
+    @Test("минуты и таймер: начатая минута считается, предел — сутки, после 30 минут — «время вышло»")
+    func timer() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        #expect(EssayText.minutes(from: start, to: start) == 0)
+        #expect(EssayText.minutes(from: start, to: start.addingTimeInterval(-60)) == 0)
+        #expect(EssayText.minutes(from: start, to: start.addingTimeInterval(30 * 60)) == 30)
+        #expect(EssayText.minutes(from: start, to: start.addingTimeInterval(30 * 60 + 1)) == 31)
+        #expect(EssayText.minutes(from: start, to: start.addingTimeInterval(3 * 86_400)) == 1440)
+        #expect(EssayText.remainingSeconds(from: start, to: start) == 1800)
+        #expect(EssayText.remainingSeconds(from: start, to: start.addingTimeInterval(679.6)) == 1121)
+        #expect(EssayText.remainingSeconds(from: start, to: start.addingTimeInterval(4000)) == 0)
+        #expect(EssayText.clock(1121) == "18:41")
+        #expect(EssayText.clock(5) == "0:05")
+    }
+
+    @Test("абзац для проверки — одна строка; цитата ищется в абзаце")
+    func paragraphHelpers() {
+        #expect(EssayText.oneParagraph("  First line \n\n second  line\r\n") == "First line second  line")
+        #expect(EssayText.oneParagraph(" \n ") == "")
+        let paragraph = "Closing a city center to cars is usually presented as simple gain."
+        let range = EssayText.quoteRange(" as simple gain ", in: paragraph)
+        #expect(range.map { String(paragraph[$0]) } == "as simple gain")
+        #expect(EssayText.quoteRange("not there", in: paragraph) == nil)
+        #expect(EssayText.quoteRange("  ", in: paragraph) == nil)
+    }
+
+    @Test("«было — стало» по словам: неизменённое, убранное и добавленное — кусками, склейка возвращает тексты")
+    func diff() {
+        let before = "With those in place, the benefits reach nearly everyone."
+        let after = "With those exceptions in place, the benefits reach everyone today."
+        let changes = EssayText.diff(before, after)
+        #expect(
+            changes == [
+                .same("With those "), .added("exceptions "), .same("in place, the benefits reach "),
+                .removed("nearly everyone."), .added("everyone today."),
+            ])
+        // Склейка кусков возвращает оба текста как есть.
+        let old = changes.map { change -> String in
+            switch change {
+            case let .same(text), let .removed(text): text
+            case .added: ""
+            }
+        }
+        let new = changes.map { change -> String in
+            switch change {
+            case let .same(text), let .added(text): text
+            case .removed: ""
+            }
+        }
+        #expect(old.joined() == before)
+        #expect(new.joined() == after)
+        #expect(EssayText.diff("Same text.", "Same text.") == [.same("Same text.")])
+        #expect(EssayText.diff("", "New text") == [.added("New text")])
+        #expect(EssayText.diff("Old text", "") == [.removed("Old text")])
+        #expect(EssayText.diff(" lead", "lead") == [.removed(" "), .same("lead")])
+    }
+}
