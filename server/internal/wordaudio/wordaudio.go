@@ -97,8 +97,11 @@ const (
 // Пределы импорта: файл — как CHECK таблицы word_audio; манифест — 4 тысячи строк хватает на 1000 слов с
 // несколькими значениями; голос — имя голоса Google (en-US-Chirp3-HD-…).
 const (
-	MaxFile      = 1 << 20
-	maxManifest  = 16 << 20
+	MaxFile     = 1 << 20
+	maxManifest = 16 << 20
+	// maxTotal — все файлы папки разом: импорт держит их в памяти до сверки, а настоящая озвучка 1000 слов — около
+	// 70 МБ. Больше — не та папка.
+	maxTotal     = 512 << 20
 	maxVoiceRune = 128
 	// ManifestName — файл описания в папке озвучки.
 	ManifestName = "manifest.jsonl"
@@ -138,9 +141,12 @@ func ReadDir(dir string) ([]Clip, error) {
 		return nil, fmt.Errorf("open audio manifest: %w", err)
 	}
 	defer func() { _ = mf.Close() }() // только чтение
-	scanner := bufio.NewScanner(io.LimitReader(mf, maxManifest))
+	// +1: манифест длиннее предела — ошибка, а не молча обрезанный хвост.
+	limited := &io.LimitedReader{R: mf, N: maxManifest + 1}
+	scanner := bufio.NewScanner(limited)
 	scanner.Buffer(make([]byte, 0, 64<<10), 1<<20)
 	var clips []Clip
+	var total int
 	seen := map[string]int{}
 	for line := 1; scanner.Scan(); line++ {
 		raw := bytes.TrimSpace(scanner.Bytes())
@@ -160,10 +166,16 @@ func ReadDir(dir string) ([]Clip, error) {
 		if err != nil {
 			return nil, fmt.Errorf("audio manifest line %d: %w", line, err)
 		}
+		if total += len(c.Data); total > maxTotal {
+			return nil, fmt.Errorf("audio files exceed %d bytes in total", maxTotal)
+		}
 		clips = append(clips, c)
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, fmt.Errorf("read audio manifest: %w", err)
+	}
+	if limited.N == 0 {
+		return nil, fmt.Errorf("audio manifest exceeds %d bytes", maxManifest)
 	}
 	if len(clips) == 0 {
 		return nil, errors.New("audio manifest lists no files")
@@ -242,7 +254,8 @@ func validText(s string, maxRunes int) bool {
 
 // Import записывает озвучку одной транзакцией. Текст каждого файла сверяется с карточкой в базе: слова нет в
 // словаре экзамена или текст карточки уже другой (карточку поправили после озвучки) — ошибка и ни одной записи.
-// Нулевой changed — точный повтор.
+// Новый файл того же текста добавляется рядом с прежним (тот остаётся начатым занятиям). Нулевой changed — точный
+// повтор.
 func Import(ctx context.Context, pool *pgxpool.Pool, exam string, clips []Clip) (int64, error) {
 	if len(clips) == 0 {
 		return 0, errors.New("no audio to import")
@@ -284,7 +297,7 @@ func Import(ctx context.Context, pool *pgxpool.Pool, exam string, clips []Clip) 
 				return fmt.Errorf("audio %d (%s %s %d): the card text changed since the audio was made", i+1, c.Lemma, c.Field, c.Sense)
 			}
 			sum := sha256.Sum256(c.Data)
-			n, err := q.UpsertWordAudio(ctx, db.UpsertWordAudioParams{
+			n, err := q.InsertWordAudio(ctx, db.InsertWordAudioParams{
 				WordID: w.ID, TextSha: TextKey(c.Text), AudioSha: sum[:], Voice: c.Voice, Data: c.Data,
 			})
 			if err != nil {

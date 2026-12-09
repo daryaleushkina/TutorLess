@@ -57,8 +57,11 @@ func seedWords(ctx context.Context, pool *pgxpool.Pool) error {
 	clip := func(lemma string, field wordaudio.Field, text string) wordaudio.Clip {
 		return wordaudio.Clip{Lemma: lemma, Field: field, Text: text, Voice: "e2e-silence", Data: append(append([]byte{}, silence...), text...)}
 	}
-	glimlet := []wordaudio.Clip{clip("glimlet", wordaudio.FieldWord, "glimlet"), clip("glimlet", wordaudio.FieldDefinition, "A tiny light used in a fixture."),
-		clip("glimlet", wordaudio.FieldExample, "A glimlet blinked on the desk.")}
+	glimlet := []wordaudio.Clip{
+		clip("glimlet", wordaudio.FieldWord, "glimlet"),
+		clip("glimlet", wordaudio.FieldDefinition, "A tiny light used in a fixture."),
+		clip("glimlet", wordaudio.FieldExample, "A glimlet blinked on the desk."),
+	}
 	if _, err := wordaudio.Import(sctx, pool, "gre", append([]wordaudio.Clip{clip("zorbling", wordaudio.FieldWord, "zorbling")}, glimlet...)); err != nil {
 		return fmt.Errorf("prepare e2e word audio: %w", err)
 	}

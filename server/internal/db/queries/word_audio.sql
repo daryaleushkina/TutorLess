@@ -1,18 +1,20 @@
 -- Звук «Учить слова» (миграция 00011): озвучка текстов карточек, ключ наружу — sha256 файла.
 
--- Импорт озвучки (greprep import-word-audio): тот же текст с тем же файлом — не изменение, повтор не двигает
--- updated_at.
--- name: UpsertWordAudio :execrows
-INSERT INTO word_audio (word_id, text_sha, audio_sha, voice, data)
+-- Импорт озвучки (greprep import-word-audio): новый файл — новая строка, прежняя остаётся для начатых занятий. Тот же
+-- файл, уже действующий, — не изменение (повтор — ноль строк); тот же файл, который сменили другим, снова становится
+-- действующим (вернулись к прежнему голосу).
+-- name: InsertWordAudio :execrows
+INSERT INTO word_audio AS a (word_id, text_sha, audio_sha, voice, data)
 VALUES (sqlc.arg(word_id), sqlc.arg(text_sha), sqlc.arg(audio_sha), sqlc.arg(voice), sqlc.arg(data))
-ON CONFLICT (word_id, text_sha) DO UPDATE
-SET audio_sha = EXCLUDED.audio_sha, voice = EXCLUDED.voice, data = EXCLUDED.data, updated_at = now()
-WHERE word_audio.audio_sha <> EXCLUDED.audio_sha OR word_audio.voice <> EXCLUDED.voice;
+ON CONFLICT (word_id, text_sha, audio_sha) DO UPDATE SET created_at = now()
+WHERE a.created_at < (SELECT max(b.created_at) FROM word_audio b WHERE b.word_id = a.word_id AND b.text_sha = a.text_sha);
 
--- Ключи озвучки слов карточек — без самих файлов: data лежит в TOAST и не читается.
+-- Действующие ключи озвучки слов карточек — самая новая строка каждого текста, без самих файлов: data лежит в
+-- TOAST и не читается.
 -- name: ListWordAudioKeys :many
-SELECT word_id, text_sha, audio_sha FROM word_audio
-WHERE word_id = ANY (sqlc.arg(word_ids)::uuid[]);
+SELECT DISTINCT ON (word_id, text_sha) word_id, text_sha, audio_sha FROM word_audio
+WHERE word_id = ANY (sqlc.arg(word_ids)::uuid[])
+ORDER BY word_id, text_sha, created_at DESC, audio_sha;
 
 -- Файл по ключу — только у одобренного слова экзамена: черновик словаря наружу не уходит.
 -- name: GetWordAudio :one

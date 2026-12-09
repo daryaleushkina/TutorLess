@@ -320,7 +320,6 @@ type WordAudio struct {
 	Voice     string
 	Data      []byte
 	CreatedAt time.Time
-	UpdatedAt time.Time
 }
 
 type WordSession struct {

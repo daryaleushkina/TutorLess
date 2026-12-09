@@ -30,9 +30,44 @@ func (q *Queries) GetWordAudio(ctx context.Context, arg GetWordAudioParams) ([]b
 	return data, err
 }
 
+const insertWordAudio = `-- name: InsertWordAudio :execrows
+
+INSERT INTO word_audio AS a (word_id, text_sha, audio_sha, voice, data)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (word_id, text_sha, audio_sha) DO UPDATE SET created_at = now()
+WHERE a.created_at < (SELECT max(b.created_at) FROM word_audio b WHERE b.word_id = a.word_id AND b.text_sha = a.text_sha)
+`
+
+type InsertWordAudioParams struct {
+	WordID   uuid.UUID
+	TextSha  []byte
+	AudioSha []byte
+	Voice    string
+	Data     []byte
+}
+
+// Звук «Учить слова» (миграция 00011): озвучка текстов карточек, ключ наружу — sha256 файла.
+// Импорт озвучки (greprep import-word-audio): новый файл — новая строка, прежняя остаётся для начатых занятий. Тот же
+// файл, уже действующий, — не изменение (повтор — ноль строк); тот же файл, который сменили другим, снова становится
+// действующим (вернулись к прежнему голосу).
+func (q *Queries) InsertWordAudio(ctx context.Context, arg InsertWordAudioParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertWordAudio,
+		arg.WordID,
+		arg.TextSha,
+		arg.AudioSha,
+		arg.Voice,
+		arg.Data,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const listWordAudioKeys = `-- name: ListWordAudioKeys :many
-SELECT word_id, text_sha, audio_sha FROM word_audio
+SELECT DISTINCT ON (word_id, text_sha) word_id, text_sha, audio_sha FROM word_audio
 WHERE word_id = ANY ($1::uuid[])
+ORDER BY word_id, text_sha, created_at DESC, audio_sha
 `
 
 type ListWordAudioKeysRow struct {
@@ -41,7 +76,8 @@ type ListWordAudioKeysRow struct {
 	AudioSha []byte
 }
 
-// Ключи озвучки слов карточек — без самих файлов: data лежит в TOAST и не читается.
+// Действующие ключи озвучки слов карточек — самая новая строка каждого текста, без самих файлов: data лежит в
+// TOAST и не читается.
 func (q *Queries) ListWordAudioKeys(ctx context.Context, wordIds []uuid.UUID) ([]ListWordAudioKeysRow, error) {
 	rows, err := q.db.Query(ctx, listWordAudioKeys, wordIds)
 	if err != nil {
@@ -97,38 +133,4 @@ func (q *Queries) ListWordsForAudio(ctx context.Context, arg ListWordsForAudioPa
 		return nil, err
 	}
 	return items, nil
-}
-
-const upsertWordAudio = `-- name: UpsertWordAudio :execrows
-
-INSERT INTO word_audio (word_id, text_sha, audio_sha, voice, data)
-VALUES ($1, $2, $3, $4, $5)
-ON CONFLICT (word_id, text_sha) DO UPDATE
-SET audio_sha = EXCLUDED.audio_sha, voice = EXCLUDED.voice, data = EXCLUDED.data, updated_at = now()
-WHERE word_audio.audio_sha <> EXCLUDED.audio_sha OR word_audio.voice <> EXCLUDED.voice
-`
-
-type UpsertWordAudioParams struct {
-	WordID   uuid.UUID
-	TextSha  []byte
-	AudioSha []byte
-	Voice    string
-	Data     []byte
-}
-
-// Звук «Учить слова» (миграция 00011): озвучка текстов карточек, ключ наружу — sha256 файла.
-// Импорт озвучки (greprep import-word-audio): тот же текст с тем же файлом — не изменение, повтор не двигает
-// updated_at.
-func (q *Queries) UpsertWordAudio(ctx context.Context, arg UpsertWordAudioParams) (int64, error) {
-	result, err := q.db.Exec(ctx, upsertWordAudio,
-		arg.WordID,
-		arg.TextSha,
-		arg.AudioSha,
-		arg.Voice,
-		arg.Data,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }

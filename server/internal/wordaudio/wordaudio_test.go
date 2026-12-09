@@ -95,6 +95,7 @@ func TestReadDir(t *testing.T) {
 		"not MP3":             {wordLine, notMP3},
 		"empty file":          {wordLine, empty},
 		"two objects a line":  {wordLine + " " + defLine, goodFiles()},
+		"manifest too long":   {wordLine + "\n" + strings.Repeat("\n", maxManifest), goodFiles()},
 	} {
 		if _, err := ReadDir(audioDir(t, c.manifest, c.files)); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -154,7 +155,7 @@ func TestImport(t *testing.T) {
 		t.Helper()
 		var v string
 		err := pool.QueryRow(ctx, `SELECT coalesce(jsonb_agg(jsonb_build_object('text', encode(text_sha, 'hex'), 'audio', encode(audio_sha, 'hex'),
-			'voice', voice, 'updated', updated_at) ORDER BY text_sha), '[]')::text FROM word_audio`).Scan(&v)
+			'voice', voice, 'created', created_at) ORDER BY text_sha, audio_sha), '[]')::text FROM word_audio`).Scan(&v)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -192,10 +193,14 @@ func TestImport(t *testing.T) {
 	if changed, err := Import(ctx, pool, "gre", clips); err != nil || changed != 0 || read() != after {
 		t.Fatalf("repeat: %d %v", changed, err)
 	}
-	// Переозвучка тем же текстом заменяет файл: ключ наружу новый, старый файл больше не отдаётся.
+	// Переозвучка тем же текстом: новый файл — действующий, прежний остаётся (его ключ в снимках начатых занятий).
 	clips[0].Data = mp3("w2")
 	if changed, err := Import(ctx, pool, "gre", clips); err != nil || changed != 1 {
 		t.Fatalf("re-voice: %d %v", changed, err)
+	}
+	first := sha256.Sum256(mp3("w"))
+	if _, err := db.New(pool).GetWordAudio(ctx, db.GetWordAudioParams{AudioSha: first[:], ExamID: "gre"}); err != nil {
+		t.Fatalf("old file after re-voice: %v", err)
 	}
 	var id uuid.UUID
 	if err := pool.QueryRow(ctx, `SELECT id FROM words WHERE lemma = 'zorble'`).Scan(&id); err != nil {
@@ -208,6 +213,17 @@ func TestImport(t *testing.T) {
 	sum := sha256.Sum256(mp3("w2"))
 	if keys.For(id, "zorble") != hex.EncodeToString(sum[:]) || keys.For(id, "An imaginary fixture.") == "" || keys.For(id, "A second sense.") != "" {
 		t.Fatalf("keys: %v", keys)
+	}
+	// Вернулись к прежнему голосу — прежний файл снова действующий; повтор — ноль изменений.
+	clips[0].Data = mp3("w")
+	if changed, err := Import(ctx, pool, "gre", clips); err != nil || changed != 1 {
+		t.Fatalf("back to the old voice: %d %v", changed, err)
+	}
+	if changed, err := Import(ctx, pool, "gre", clips); err != nil || changed != 0 {
+		t.Fatalf("repeat after going back: %d %v", changed, err)
+	}
+	if keys, err = Load(ctx, db.New(pool), []uuid.UUID{id}); err != nil || keys.For(id, "zorble") != hex.EncodeToString(first[:]) {
+		t.Fatalf("current after going back: %v %v", keys, err)
 	}
 	if empty, err := Load(ctx, db.New(pool), nil); err != nil || len(empty) != 0 {
 		t.Fatalf("no words: %v %v", empty, err)
