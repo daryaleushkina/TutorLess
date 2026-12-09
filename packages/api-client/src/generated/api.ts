@@ -25,6 +25,11 @@ import type {
 } from '@tanstack/react-query';
 
 import {
+  Essay,
+  EssayEvaluated,
+  EssayList,
+  EssayRewritten,
+  EssayTopics,
   ExamList,
   Health,
   Home,
@@ -54,6 +59,10 @@ import type {
   ClientError,
   DevSignIn,
   Error,
+  EssayBody,
+  EssayEvaluate,
+  EssayRewriteRequest,
+  EssayStart,
   ExamChoice,
   GetHomeParams,
   GetProgressCalendarParams,
@@ -3703,6 +3712,752 @@ export function useGetMockResult<TData = Awaited<ReturnType<typeof getMockResult
 
 
 
+
+export const getEvaluateMockEssayUrl = (attemptId: string,) => {
+
+
+
+
+  return `/api/mocks/attempts/${attemptId}/essay/evaluate`
+}
+
+/**
+ * Только у законченной попытки (иначе 409 mock_in_progress) с начатой частью эссе. Оценка снимает текст эссе пробника в «Мои эссе» и идёт в лимит, как оценка тренировки (решение Даши 09.12.2026). Повтор отдаёт уже поставленную оценку и лимит не трогает. Отказы — как у evaluateEssay.
+ * @summary Оценить эссе законченного пробника моделью (X10) — идёт в лимит оценок
+ */
+export const evaluateMockEssay = async (attemptId: string, options?: Parameters<typeof http>[1]): Promise<EssayEvaluated> => {
+
+  return http<EssayEvaluated>(getEvaluateMockEssayUrl(attemptId),
+  {
+    ...options,
+    method: 'POST'
+
+    ,
+    schema: EssayEvaluated
+  }
+);}
+
+
+
+
+
+export const getEvaluateMockEssayMutationKey = () => ['evaluateMockEssay'] as const;
+
+export const getEvaluateMockEssayMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof evaluateMockEssay>>, TError,EvaluateMockEssayMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+): UseMutationOptions<Awaited<ReturnType<typeof evaluateMockEssay>>, TError,EvaluateMockEssayMutationVariables, TContext> => {
+
+const mutationKey = getEvaluateMockEssayMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof evaluateMockEssay>>, EvaluateMockEssayMutationVariables> = (props) => {
+          const {attemptId} = props ?? {};
+
+          return  evaluateMockEssay(attemptId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EvaluateMockEssayMutationResult = NonNullable<Awaited<ReturnType<typeof evaluateMockEssay>>>
+
+    export type EvaluateMockEssayMutationError = ErrorType<Error>
+    export type EvaluateMockEssayMutationVariables = {attemptId: string}
+
+    /**
+ * @summary Оценить эссе законченного пробника моделью (X10) — идёт в лимит оценок
+ */
+export const useEvaluateMockEssay = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof evaluateMockEssay>>, TError,EvaluateMockEssayMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof evaluateMockEssay>>,
+        TError,
+        EvaluateMockEssayMutationVariables,
+        TContext
+      > => {
+      return useMutation(getEvaluateMockEssayMutationOptions(options), queryClient);
+    }
+
+export const getListEssayTopicsUrl = () => {
+
+
+
+
+  return `/api/essays/topics`
+}
+
+/**
+ * Свои темы в формате ETS: сначала те, на которые человек ещё не писал, в случайном порядке. Темы ETS в приложении не показываются — ETS их не лицензирует; poolUrl ведёт на её пул, тему оттуда человек вставляет сам (решение Даши 10.12.2026).
+ * @summary Три темы на выбор для тренировки эссе (макет X8) и остаток лимита
+ */
+export const listEssayTopics = async ( options?: Parameters<typeof http>[1]): Promise<EssayTopics> => {
+
+  return http<EssayTopics>(getListEssayTopicsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+    ,
+    schema: EssayTopics
+  }
+);}
+
+
+
+
+
+export const getListEssayTopicsQueryKey = () => {
+    return [
+    `/api/essays/topics`
+    ] as const;
+    }
+
+
+export const getListEssayTopicsQueryOptions = <TData = Awaited<ReturnType<typeof listEssayTopics>>, TError = ErrorType<Error>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEssayTopics>>, TError, TData>>, request?: SecondParameter<typeof http>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListEssayTopicsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listEssayTopics>>> = ({ signal }) => listEssayTopics({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listEssayTopics>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListEssayTopicsQueryResult = NonNullable<Awaited<ReturnType<typeof listEssayTopics>>>
+export type ListEssayTopicsQueryError = ErrorType<Error>
+
+
+export function useListEssayTopics<TData = Awaited<ReturnType<typeof listEssayTopics>>, TError = ErrorType<Error>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEssayTopics>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listEssayTopics>>,
+          TError,
+          Awaited<ReturnType<typeof listEssayTopics>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListEssayTopics<TData = Awaited<ReturnType<typeof listEssayTopics>>, TError = ErrorType<Error>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEssayTopics>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listEssayTopics>>,
+          TError,
+          Awaited<ReturnType<typeof listEssayTopics>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListEssayTopics<TData = Awaited<ReturnType<typeof listEssayTopics>>, TError = ErrorType<Error>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEssayTopics>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Три темы на выбор для тренировки эссе (макет X8) и остаток лимита
+ */
+
+export function useListEssayTopics<TData = Awaited<ReturnType<typeof listEssayTopics>>, TError = ErrorType<Error>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEssayTopics>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListEssayTopicsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListEssaysUrl = () => {
+
+
+
+
+  return `/api/essays`
+}
+
+/**
+ * @summary «Мои эссе» — от новых к старым, с полосой оценки, и остаток лимита
+ */
+export const listEssays = async ( options?: Parameters<typeof http>[1]): Promise<EssayList> => {
+
+  return http<EssayList>(getListEssaysUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+    ,
+    schema: EssayList
+  }
+);}
+
+
+
+
+
+export const getListEssaysQueryKey = () => {
+    return [
+    `/api/essays`
+    ] as const;
+    }
+
+
+export const getListEssaysQueryOptions = <TData = Awaited<ReturnType<typeof listEssays>>, TError = ErrorType<Error>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEssays>>, TError, TData>>, request?: SecondParameter<typeof http>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListEssaysQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listEssays>>> = ({ signal }) => listEssays({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listEssays>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListEssaysQueryResult = NonNullable<Awaited<ReturnType<typeof listEssays>>>
+export type ListEssaysQueryError = ErrorType<Error>
+
+
+export function useListEssays<TData = Awaited<ReturnType<typeof listEssays>>, TError = ErrorType<Error>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEssays>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listEssays>>,
+          TError,
+          Awaited<ReturnType<typeof listEssays>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListEssays<TData = Awaited<ReturnType<typeof listEssays>>, TError = ErrorType<Error>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEssays>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listEssays>>,
+          TError,
+          Awaited<ReturnType<typeof listEssays>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListEssays<TData = Awaited<ReturnType<typeof listEssays>>, TError = ErrorType<Error>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEssays>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary «Мои эссе» — от новых к старым, с полосой оценки, и остаток лимита
+ */
+
+export function useListEssays<TData = Awaited<ReturnType<typeof listEssays>>, TError = ErrorType<Error>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEssays>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListEssaysQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getStartEssayUrl = () => {
+
+
+
+
+  return `/api/essays`
+}
+
+/**
+ * Ровно одно из topicId, random: true или claim (своя тема; instructions по желанию, без неё — общая инструкция ETS «agree or disagree»). Иначе 400. Нет одобренных тем — 409 no_essay_topics.
+ * @summary Начать эссе тренировки (макет X9) — по теме из списка, случайной или своей
+ */
+export const startEssay = async (essayStart: EssayStart, options?: Parameters<typeof http>[1]): Promise<Essay> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return http<Essay>(getStartEssayUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(essayStart),
+    schema: Essay
+  }
+);}
+
+
+
+
+
+export const getStartEssayMutationKey = () => ['startEssay'] as const;
+
+export const getStartEssayMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startEssay>>, TError,StartEssayMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+): UseMutationOptions<Awaited<ReturnType<typeof startEssay>>, TError,StartEssayMutationVariables, TContext> => {
+
+const mutationKey = getStartEssayMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof startEssay>>, StartEssayMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  startEssay(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StartEssayMutationResult = NonNullable<Awaited<ReturnType<typeof startEssay>>>
+    export type StartEssayMutationBody = EssayStart
+    export type StartEssayMutationError = ErrorType<Error>
+    export type StartEssayMutationVariables = {data: EssayStart}
+
+    /**
+ * @summary Начать эссе тренировки (макет X9) — по теме из списка, случайной или своей
+ */
+export const useStartEssay = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startEssay>>, TError,StartEssayMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof startEssay>>,
+        TError,
+        StartEssayMutationVariables,
+        TContext
+      > => {
+      return useMutation(getStartEssayMutationOptions(options), queryClient);
+    }
+
+export const getGetEssayUrl = (essayId: string,) => {
+
+
+
+
+  return `/api/essays/${essayId}`
+}
+
+/**
+ * Чужое эссе — 404, как несуществующее.
+ * @summary Эссе с последней оценкой и проверенными после неё абзацами
+ */
+export const getEssay = async (essayId: string, options?: Parameters<typeof http>[1]): Promise<Essay> => {
+
+  return http<Essay>(getGetEssayUrl(essayId),
+  {
+    ...options,
+    method: 'GET'
+
+    ,
+    schema: Essay
+  }
+);}
+
+
+
+
+
+export const getGetEssayQueryKey = (essayId: string,) => {
+    return [
+    `/api/essays/${essayId}`
+    ] as const;
+    }
+
+
+export const getGetEssayQueryOptions = <TData = Awaited<ReturnType<typeof getEssay>>, TError = ErrorType<Error>>(essayId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEssay>>, TError, TData>>, request?: SecondParameter<typeof http>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetEssayQueryKey(essayId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getEssay>>> = ({ signal }) => getEssay(essayId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: essayId !== null && essayId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getEssay>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetEssayQueryResult = NonNullable<Awaited<ReturnType<typeof getEssay>>>
+export type GetEssayQueryError = ErrorType<Error>
+
+
+export function useGetEssay<TData = Awaited<ReturnType<typeof getEssay>>, TError = ErrorType<Error>>(
+ essayId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEssay>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getEssay>>,
+          TError,
+          Awaited<ReturnType<typeof getEssay>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetEssay<TData = Awaited<ReturnType<typeof getEssay>>, TError = ErrorType<Error>>(
+ essayId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEssay>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getEssay>>,
+          TError,
+          Awaited<ReturnType<typeof getEssay>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetEssay<TData = Awaited<ReturnType<typeof getEssay>>, TError = ErrorType<Error>>(
+ essayId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEssay>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Эссе с последней оценкой и проверенными после неё абзацами
+ */
+
+export function useGetEssay<TData = Awaited<ReturnType<typeof getEssay>>, TError = ErrorType<Error>>(
+ essayId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEssay>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetEssayQueryOptions(essayId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSaveEssayUrl = (essayId: string,) => {
+
+
+
+
+  return `/api/essays/${essayId}/body`
+}
+
+/**
+ * Остаётся самый поздний текст по savedAt. Эссе пробника здесь не правится — 409 essay_read_only.
+ * @summary Автосохранение текста эссе тренировки
+ */
+export const saveEssay = async (essayId: string,
+    essayBody: EssayBody, options?: Parameters<typeof http>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return http<void>(getSaveEssayUrl(essayId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(essayBody)
+  }
+);}
+
+
+
+
+
+export const getSaveEssayMutationKey = () => ['saveEssay'] as const;
+
+export const getSaveEssayMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveEssay>>, TError,SaveEssayMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+): UseMutationOptions<Awaited<ReturnType<typeof saveEssay>>, TError,SaveEssayMutationVariables, TContext> => {
+
+const mutationKey = getSaveEssayMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof saveEssay>>, SaveEssayMutationVariables> = (props) => {
+          const {essayId,data} = props ?? {};
+
+          return  saveEssay(essayId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SaveEssayMutationResult = NonNullable<Awaited<ReturnType<typeof saveEssay>>>
+    export type SaveEssayMutationBody = EssayBody
+    export type SaveEssayMutationError = ErrorType<Error>
+    export type SaveEssayMutationVariables = {essayId: string;data: EssayBody}
+
+    /**
+ * @summary Автосохранение текста эссе тренировки
+ */
+export const useSaveEssay = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveEssay>>, TError,SaveEssayMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof saveEssay>>,
+        TError,
+        SaveEssayMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSaveEssayMutationOptions(options), queryClient);
+    }
+
+export const getEvaluateEssayUrl = (essayId: string,) => {
+
+
+
+
+  return `/api/essays/${essayId}/evaluate`
+}
+
+/**
+ * Модель ставит балл по рубрике, калибровка переводит его в полосу, отдельный вызов даёт три совета. Ответ — за 10–30 с. До модели: меньше 50 слов — 422 essay_too_short, служебные пометки об оценке в тексте — 422 essay_meta_text; лимит исчерпан — 403 essay_limit_reached; оценка выключена — 503 essay_scoring_unavailable; модель не ответила — 502 essay_scoring_failed. Ни один отказ лимит не тратит. Оборвалось соединение — сервер доводит оценку, она видна в getEssay.
+ * @summary Отправить эссе на оценку (макет X10) — идёт в лимит оценок
+ */
+export const evaluateEssay = async (essayId: string,
+    essayEvaluate: EssayEvaluate, options?: Parameters<typeof http>[1]): Promise<EssayEvaluated> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return http<EssayEvaluated>(getEvaluateEssayUrl(essayId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(essayEvaluate),
+    schema: EssayEvaluated
+  }
+);}
+
+
+
+
+
+export const getEvaluateEssayMutationKey = () => ['evaluateEssay'] as const;
+
+export const getEvaluateEssayMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof evaluateEssay>>, TError,EvaluateEssayMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+): UseMutationOptions<Awaited<ReturnType<typeof evaluateEssay>>, TError,EvaluateEssayMutationVariables, TContext> => {
+
+const mutationKey = getEvaluateEssayMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof evaluateEssay>>, EvaluateEssayMutationVariables> = (props) => {
+          const {essayId,data} = props ?? {};
+
+          return  evaluateEssay(essayId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EvaluateEssayMutationResult = NonNullable<Awaited<ReturnType<typeof evaluateEssay>>>
+    export type EvaluateEssayMutationBody = EssayEvaluate
+    export type EvaluateEssayMutationError = ErrorType<Error>
+    export type EvaluateEssayMutationVariables = {essayId: string;data: EssayEvaluate}
+
+    /**
+ * @summary Отправить эссе на оценку (макет X10) — идёт в лимит оценок
+ */
+export const useEvaluateEssay = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof evaluateEssay>>, TError,EvaluateEssayMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof evaluateEssay>>,
+        TError,
+        EvaluateEssayMutationVariables,
+        TContext
+      > => {
+      return useMutation(getEvaluateEssayMutationOptions(options), queryClient);
+    }
+
+export const getRewriteEssayParagraphUrl = (essayId: string,) => {
+
+
+
+
+  return `/api/essays/${essayId}/rewrites`
+}
+
+/**
+ * Только после оценки (иначе 409 essay_not_scored). Абзац — номер в тексте последней оценки (абзацы — непустые строки). Новый абзац заменяет старый в тексте эссе. Отказы лимита и модели — как у evaluateEssay.
+ * @summary Проверить переписанный абзац — «было — стало» и комментарий, без нового балла; идёт в лимит
+ */
+export const rewriteEssayParagraph = async (essayId: string,
+    essayRewriteRequest: EssayRewriteRequest, options?: Parameters<typeof http>[1]): Promise<EssayRewritten> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return http<EssayRewritten>(getRewriteEssayParagraphUrl(essayId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(essayRewriteRequest),
+    schema: EssayRewritten
+  }
+);}
+
+
+
+
+
+export const getRewriteEssayParagraphMutationKey = () => ['rewriteEssayParagraph'] as const;
+
+export const getRewriteEssayParagraphMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof rewriteEssayParagraph>>, TError,RewriteEssayParagraphMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+): UseMutationOptions<Awaited<ReturnType<typeof rewriteEssayParagraph>>, TError,RewriteEssayParagraphMutationVariables, TContext> => {
+
+const mutationKey = getRewriteEssayParagraphMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof rewriteEssayParagraph>>, RewriteEssayParagraphMutationVariables> = (props) => {
+          const {essayId,data} = props ?? {};
+
+          return  rewriteEssayParagraph(essayId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RewriteEssayParagraphMutationResult = NonNullable<Awaited<ReturnType<typeof rewriteEssayParagraph>>>
+    export type RewriteEssayParagraphMutationBody = EssayRewriteRequest
+    export type RewriteEssayParagraphMutationError = ErrorType<Error>
+    export type RewriteEssayParagraphMutationVariables = {essayId: string;data: EssayRewriteRequest}
+
+    /**
+ * @summary Проверить переписанный абзац — «было — стало» и комментарий, без нового балла; идёт в лимит
+ */
+export const useRewriteEssayParagraph = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof rewriteEssayParagraph>>, TError,RewriteEssayParagraphMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof rewriteEssayParagraph>>,
+        TError,
+        RewriteEssayParagraphMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRewriteEssayParagraphMutationOptions(options), queryClient);
+    }
 
 export const getReportQuestionUrl = (questionId: string,) => {
 

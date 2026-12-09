@@ -14,7 +14,7 @@ extension Components {
     public enum Schemas {
         /// - Remark: Generated from `#/components/schemas/Error`.
         public struct _Error: Codable, Hashable, Sendable {
-            /// Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words, word_session_finished, unsupported_training, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, internal. Клиент показывает текст по коду, а не message.
+            /// Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words, word_session_finished, unsupported_training, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_too_short, essay_meta_text, essay_limit_reached, essay_not_scored, essay_scoring_unavailable, essay_scoring_failed, internal. Клиент показывает текст по коду, а не message.
             ///
             /// - Remark: Generated from `#/components/schemas/Error/code`.
             public var code: Swift.String
@@ -27,7 +27,7 @@ extension Components {
             /// Creates a new `_Error`.
             ///
             /// - Parameters:
-            ///   - code: Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words, word_session_finished, unsupported_training, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, internal. Клиент показывает текст по коду, а не message.
+            ///   - code: Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words, word_session_finished, unsupported_training, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_too_short, essay_meta_text, essay_limit_reached, essay_not_scored, essay_scoring_unavailable, essay_scoring_failed, internal. Клиент показывает текст по коду, а не message.
             ///   - message: Для журнала и разработчика, не для экрана
             ///   - requestId:
             public init(
@@ -4093,15 +4093,678 @@ extension Components {
         public struct MockEssayResult: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/MockEssayResult/words`.
             public var words: Swift.Int
+            /// Эссе в «Моих эссе» — есть, когда эссе пробника оценено (evaluateMockEssay)
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockEssayResult/essayId`.
+            public var essayId: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/MockEssayResult/band`.
+            public var band: Components.Schemas.EssayBand?
             /// Creates a new `MockEssayResult`.
             ///
             /// - Parameters:
             ///   - words:
-            public init(words: Swift.Int) {
+            ///   - essayId: Эссе в «Моих эссе» — есть, когда эссе пробника оценено (evaluateMockEssay)
+            ///   - band:
+            public init(
+                words: Swift.Int,
+                essayId: Swift.String? = nil,
+                band: Components.Schemas.EssayBand? = nil
+            ) {
                 self.words = words
+                self.essayId = essayId
+                self.band = band
             }
             public enum CodingKeys: String, CodingKey {
                 case words
+                case essayId
+                case band
+            }
+        }
+        /// Лимит оценок за период от даты подписки, до оплаты — от даты регистрации (решение Даши 09.12.2026). В лимит идут оценка эссе, проверка абзаца и оценка эссе пробника.
+        ///
+        /// - Remark: Generated from `#/components/schemas/EssayQuota`.
+        public struct EssayQuota: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/EssayQuota/limit`.
+            public var limit: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/EssayQuota/used`.
+            public var used: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/EssayQuota/remaining`.
+            public var remaining: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/EssayQuota/resetsAt`.
+            public var resetsAt: Foundation.Date
+            /// Creates a new `EssayQuota`.
+            ///
+            /// - Parameters:
+            ///   - limit:
+            ///   - used:
+            ///   - remaining:
+            ///   - resetsAt:
+            public init(
+                limit: Swift.Int,
+                used: Swift.Int,
+                remaining: Swift.Int,
+                resetsAt: Foundation.Date
+            ) {
+                self.limit = limit
+                self.used = used
+                self.remaining = remaining
+                self.resetsAt = resetsAt
+            }
+            public enum CodingKeys: String, CodingKey {
+                case limit
+                case used
+                case remaining
+                case resetsAt
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/EssayTopic`.
+        public struct EssayTopic: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/EssayTopic/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/EssayTopic/claim`.
+            public var claim: Swift.String
+            /// - Remark: Generated from `#/components/schemas/EssayTopic/instructions`.
+            public var instructions: Swift.String
+            /// Creates a new `EssayTopic`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - claim:
+            ///   - instructions:
+            public init(
+                id: Swift.String,
+                claim: Swift.String,
+                instructions: Swift.String
+            ) {
+                self.id = id
+                self.claim = claim
+                self.instructions = instructions
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case claim
+                case instructions
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/EssayTopics`.
+        public struct EssayTopics: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/EssayTopics/topics`.
+            public var topics: [Components.Schemas.EssayTopic]
+            /// Пул тем Issue на сайте ETS — для «Вставить свою тему»
+            ///
+            /// - Remark: Generated from `#/components/schemas/EssayTopics/poolUrl`.
+            public var poolUrl: Swift.String
+            /// - Remark: Generated from `#/components/schemas/EssayTopics/quota`.
+            public var quota: Components.Schemas.EssayQuota
+            /// Creates a new `EssayTopics`.
+            ///
+            /// - Parameters:
+            ///   - topics:
+            ///   - poolUrl: Пул тем Issue на сайте ETS — для «Вставить свою тему»
+            ///   - quota:
+            public init(
+                topics: [Components.Schemas.EssayTopic],
+                poolUrl: Swift.String,
+                quota: Components.Schemas.EssayQuota
+            ) {
+                self.topics = topics
+                self.poolUrl = poolUrl
+                self.quota = quota
+            }
+            public enum CodingKeys: String, CodingKey {
+                case topics
+                case poolUrl
+                case quota
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/EssayKind`.
+        @frozen public enum EssayKind: String, Codable, Hashable, Sendable, CaseIterable {
+            case training = "training"
+            case mock = "mock"
+        }
+        /// - Remark: Generated from `#/components/schemas/EssayStart`.
+        public struct EssayStart: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/EssayStart/topicId`.
+            public var topicId: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/EssayStart/random`.
+            public var random: Swift.Bool?
+            /// Своя тема — утверждение
+            ///
+            /// - Remark: Generated from `#/components/schemas/EssayStart/claim`.
+            public var claim: Swift.String?
+            /// Своя тема — инструкция ETS к утверждению
+            ///
+            /// - Remark: Generated from `#/components/schemas/EssayStart/instructions`.
+            public var instructions: Swift.String?
+            /// Таймер 30 минут (по желанию
+            ///
+            /// - Remark: Generated from `#/components/schemas/EssayStart/timed`.
+            public var timed: Swift.Bool
+            /// Creates a new `EssayStart`.
+            ///
+            /// - Parameters:
+            ///   - topicId:
+            ///   - random:
+            ///   - claim: Своя тема — утверждение
+            ///   - instructions: Своя тема — инструкция ETS к утверждению
+            ///   - timed: Таймер 30 минут (по желанию
+            public init(
+                topicId: Swift.String? = nil,
+                random: Swift.Bool? = nil,
+                claim: Swift.String? = nil,
+                instructions: Swift.String? = nil,
+                timed: Swift.Bool
+            ) {
+                self.topicId = topicId
+                self.random = random
+                self.claim = claim
+                self.instructions = instructions
+                self.timed = timed
+            }
+            public enum CodingKeys: String, CodingKey {
+                case topicId
+                case random
+                case claim
+                case instructions
+                case timed
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/EssayBody`.
+        public struct EssayBody: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/EssayBody/body`.
+            public var body: Swift.String
+            /// - Remark: Generated from `#/components/schemas/EssayBody/savedAt`.
+            public var savedAt: Foundation.Date
+            /// Creates a new `EssayBody`.
+            ///
+            /// - Parameters:
+            ///   - body:
+            ///   - savedAt:
+            public init(
+                body: Swift.String,
+                savedAt: Foundation.Date
+            ) {
+                self.body = body
+                self.savedAt = savedAt
+            }
+            public enum CodingKeys: String, CodingKey {
+                case body
+                case savedAt
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/EssayEvaluate`.
+        public struct EssayEvaluate: Codable, Hashable, Sendable {
+            /// Минуты письма по таймеру клиента; дольше 30 — пометка overTime
+            ///
+            /// - Remark: Generated from `#/components/schemas/EssayEvaluate/minutes`.
+            public var minutes: Swift.Int?
+            /// Creates a new `EssayEvaluate`.
+            ///
+            /// - Parameters:
+            ///   - minutes: Минуты письма по таймеру клиента; дольше 30 — пометка overTime
+            public init(minutes: Swift.Int? = nil) {
+                self.minutes = minutes
+            }
+            public enum CodingKeys: String, CodingKey {
+                case minutes
+            }
+        }
+        /// Примерная оценка 0–6 шагом 0,5: полоса low–high и ближайший балл (решение Даши 08.12.2026: «примерно 3,5–4,5 · ближе к 4»). Тренировочная оценка, не балл ETS.
+        ///
+        /// - Remark: Generated from `#/components/schemas/EssayBand`.
+        public struct EssayBand: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/EssayBand/low`.
+            public var low: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/EssayBand/high`.
+            public var high: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/EssayBand/nearest`.
+            public var nearest: Swift.Double
+            /// Creates a new `EssayBand`.
+            ///
+            /// - Parameters:
+            ///   - low:
+            ///   - high:
+            ///   - nearest:
+            public init(
+                low: Swift.Double,
+                high: Swift.Double,
+                nearest: Swift.Double
+            ) {
+                self.low = low
+                self.high = high
+                self.nearest = nearest
+            }
+            public enum CodingKeys: String, CodingKey {
+                case low
+                case high
+                case nearest
+            }
+        }
+        /// Совет о мысли и доводах, о связности или о повторяющейся ошибке языка — в этом порядке
+        ///
+        /// - Remark: Generated from `#/components/schemas/EssayTipKind`.
+        @frozen public enum EssayTipKind: String, Codable, Hashable, Sendable, CaseIterable {
+            case argument = "argument"
+            case coherence = "coherence"
+            case language = "language"
+        }
+        /// - Remark: Generated from `#/components/schemas/EssayTip`.
+        public struct EssayTip: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/EssayTip/kind`.
+            public var kind: Components.Schemas.EssayTipKind
+            /// - Remark: Generated from `#/components/schemas/EssayTip/title`.
+            public var title: Swift.String
+            /// Фрагмент текста эссе как есть
+            ///
+            /// - Remark: Generated from `#/components/schemas/EssayTip/quote`.
+            public var quote: Swift.String
+            /// - Remark: Generated from `#/components/schemas/EssayTip/body`.
+            public var body: Swift.String
+            /// Номер абзаца с цитатой в тексте оценки (EssayEvaluation.body; абзацы — непустые строки)
+            ///
+            /// - Remark: Generated from `#/components/schemas/EssayTip/paragraph`.
+            public var paragraph: Swift.Int
+            /// У совета о языке — сколько ещё мест с той же ошибкой («найдите сами»); у остальных 0
+            ///
+            /// - Remark: Generated from `#/components/schemas/EssayTip/more`.
+            public var more: Swift.Int
+            /// Creates a new `EssayTip`.
+            ///
+            /// - Parameters:
+            ///   - kind:
+            ///   - title:
+            ///   - quote: Фрагмент текста эссе как есть
+            ///   - body:
+            ///   - paragraph: Номер абзаца с цитатой в тексте оценки (EssayEvaluation.body; абзацы — непустые строки)
+            ///   - more: У совета о языке — сколько ещё мест с той же ошибкой («найдите сами»); у остальных 0
+            public init(
+                kind: Components.Schemas.EssayTipKind,
+                title: Swift.String,
+                quote: Swift.String,
+                body: Swift.String,
+                paragraph: Swift.Int,
+                more: Swift.Int
+            ) {
+                self.kind = kind
+                self.title = title
+                self.quote = quote
+                self.body = body
+                self.paragraph = paragraph
+                self.more = more
+            }
+            public enum CodingKeys: String, CodingKey {
+                case kind
+                case title
+                case quote
+                case body
+                case paragraph
+                case more
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/EssayEvaluation`.
+        public struct EssayEvaluation: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/EssayEvaluation/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/EssayEvaluation/essayId`.
+            public var essayId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/EssayEvaluation/createdAt`.
+            public var createdAt: Foundation.Date
+            /// Текст
+            ///
+            /// - Remark: Generated from `#/components/schemas/EssayEvaluation/body`.
+            public var body: Swift.String
+            /// - Remark: Generated from `#/components/schemas/EssayEvaluation/words`.
+            public var words: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/EssayEvaluation/band`.
+            public var band: Components.Schemas.EssayBand
+            /// - Remark: Generated from `#/components/schemas/EssayEvaluation/tips`.
+            public var tips: [Components.Schemas.EssayTip]
+            /// - Remark: Generated from `#/components/schemas/EssayEvaluation/minutes`.
+            public var minutes: Swift.Int?
+            /// Писали дольше 30 минут
+            ///
+            /// - Remark: Generated from `#/components/schemas/EssayEvaluation/overTime`.
+            public var overTime: Swift.Bool
+            /// Creates a new `EssayEvaluation`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - essayId:
+            ///   - createdAt:
+            ///   - body: Текст
+            ///   - words:
+            ///   - band:
+            ///   - tips:
+            ///   - minutes:
+            ///   - overTime: Писали дольше 30 минут
+            public init(
+                id: Swift.String,
+                essayId: Swift.String,
+                createdAt: Foundation.Date,
+                body: Swift.String,
+                words: Swift.Int,
+                band: Components.Schemas.EssayBand,
+                tips: [Components.Schemas.EssayTip],
+                minutes: Swift.Int? = nil,
+                overTime: Swift.Bool
+            ) {
+                self.id = id
+                self.essayId = essayId
+                self.createdAt = createdAt
+                self.body = body
+                self.words = words
+                self.band = band
+                self.tips = tips
+                self.minutes = minutes
+                self.overTime = overTime
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case essayId
+                case createdAt
+                case body
+                case words
+                case band
+                case tips
+                case minutes
+                case overTime
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/EssayRewriteApplied`.
+        @frozen public enum EssayRewriteApplied: String, Codable, Hashable, Sendable, CaseIterable {
+            case yes = "yes"
+            case partly = "partly"
+            case no = "no"
+        }
+        /// - Remark: Generated from `#/components/schemas/EssayRewrite`.
+        public struct EssayRewrite: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/EssayRewrite/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/EssayRewrite/paragraph`.
+            public var paragraph: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/EssayRewrite/before`.
+            public var before: Swift.String
+            /// - Remark: Generated from `#/components/schemas/EssayRewrite/after`.
+            public var after: Swift.String
+            /// - Remark: Generated from `#/components/schemas/EssayRewrite/comment`.
+            public var comment: Swift.String
+            /// - Remark: Generated from `#/components/schemas/EssayRewrite/applied`.
+            public var applied: Components.Schemas.EssayRewriteApplied
+            /// - Remark: Generated from `#/components/schemas/EssayRewrite/createdAt`.
+            public var createdAt: Foundation.Date
+            /// Creates a new `EssayRewrite`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - paragraph:
+            ///   - before:
+            ///   - after:
+            ///   - comment:
+            ///   - applied:
+            ///   - createdAt:
+            public init(
+                id: Swift.String,
+                paragraph: Swift.Int,
+                before: Swift.String,
+                after: Swift.String,
+                comment: Swift.String,
+                applied: Components.Schemas.EssayRewriteApplied,
+                createdAt: Foundation.Date
+            ) {
+                self.id = id
+                self.paragraph = paragraph
+                self.before = before
+                self.after = after
+                self.comment = comment
+                self.applied = applied
+                self.createdAt = createdAt
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case paragraph
+                case before
+                case after
+                case comment
+                case applied
+                case createdAt
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/EssayRewriteRequest`.
+        public struct EssayRewriteRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/EssayRewriteRequest/paragraph`.
+            public var paragraph: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/EssayRewriteRequest/text`.
+            public var text: Swift.String
+            /// Creates a new `EssayRewriteRequest`.
+            ///
+            /// - Parameters:
+            ///   - paragraph:
+            ///   - text:
+            public init(
+                paragraph: Swift.Int,
+                text: Swift.String
+            ) {
+                self.paragraph = paragraph
+                self.text = text
+            }
+            public enum CodingKeys: String, CodingKey {
+                case paragraph
+                case text
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/Essay`.
+        public struct Essay: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/Essay/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/Essay/kind`.
+            public var kind: Components.Schemas.EssayKind
+            /// - Remark: Generated from `#/components/schemas/Essay/topicId`.
+            public var topicId: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/Essay/claim`.
+            public var claim: Swift.String
+            /// - Remark: Generated from `#/components/schemas/Essay/instructions`.
+            public var instructions: Swift.String
+            /// - Remark: Generated from `#/components/schemas/Essay/body`.
+            public var body: Swift.String
+            /// - Remark: Generated from `#/components/schemas/Essay/timed`.
+            public var timed: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/Essay/startedAt`.
+            public var startedAt: Foundation.Date
+            /// - Remark: Generated from `#/components/schemas/Essay/savedAt`.
+            public var savedAt: Foundation.Date
+            /// - Remark: Generated from `#/components/schemas/Essay/words`.
+            public var words: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/Essay/evaluation`.
+            public var evaluation: Components.Schemas.EssayEvaluation?
+            /// Проверенные абзацы после последней оценки, от старых к новым
+            ///
+            /// - Remark: Generated from `#/components/schemas/Essay/rewrites`.
+            public var rewrites: [Components.Schemas.EssayRewrite]
+            /// Creates a new `Essay`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - kind:
+            ///   - topicId:
+            ///   - claim:
+            ///   - instructions:
+            ///   - body:
+            ///   - timed:
+            ///   - startedAt:
+            ///   - savedAt:
+            ///   - words:
+            ///   - evaluation:
+            ///   - rewrites: Проверенные абзацы после последней оценки, от старых к новым
+            public init(
+                id: Swift.String,
+                kind: Components.Schemas.EssayKind,
+                topicId: Swift.String? = nil,
+                claim: Swift.String,
+                instructions: Swift.String,
+                body: Swift.String,
+                timed: Swift.Bool,
+                startedAt: Foundation.Date,
+                savedAt: Foundation.Date,
+                words: Swift.Int,
+                evaluation: Components.Schemas.EssayEvaluation? = nil,
+                rewrites: [Components.Schemas.EssayRewrite]
+            ) {
+                self.id = id
+                self.kind = kind
+                self.topicId = topicId
+                self.claim = claim
+                self.instructions = instructions
+                self.body = body
+                self.timed = timed
+                self.startedAt = startedAt
+                self.savedAt = savedAt
+                self.words = words
+                self.evaluation = evaluation
+                self.rewrites = rewrites
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case kind
+                case topicId
+                case claim
+                case instructions
+                case body
+                case timed
+                case startedAt
+                case savedAt
+                case words
+                case evaluation
+                case rewrites
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/EssayEvaluated`.
+        public struct EssayEvaluated: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/EssayEvaluated/evaluation`.
+            public var evaluation: Components.Schemas.EssayEvaluation
+            /// - Remark: Generated from `#/components/schemas/EssayEvaluated/quota`.
+            public var quota: Components.Schemas.EssayQuota
+            /// Creates a new `EssayEvaluated`.
+            ///
+            /// - Parameters:
+            ///   - evaluation:
+            ///   - quota:
+            public init(
+                evaluation: Components.Schemas.EssayEvaluation,
+                quota: Components.Schemas.EssayQuota
+            ) {
+                self.evaluation = evaluation
+                self.quota = quota
+            }
+            public enum CodingKeys: String, CodingKey {
+                case evaluation
+                case quota
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/EssayRewritten`.
+        public struct EssayRewritten: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/EssayRewritten/rewrite`.
+            public var rewrite: Components.Schemas.EssayRewrite
+            /// Текст эссе с новым абзацем
+            ///
+            /// - Remark: Generated from `#/components/schemas/EssayRewritten/body`.
+            public var body: Swift.String
+            /// - Remark: Generated from `#/components/schemas/EssayRewritten/quota`.
+            public var quota: Components.Schemas.EssayQuota
+            /// Creates a new `EssayRewritten`.
+            ///
+            /// - Parameters:
+            ///   - rewrite:
+            ///   - body: Текст эссе с новым абзацем
+            ///   - quota:
+            public init(
+                rewrite: Components.Schemas.EssayRewrite,
+                body: Swift.String,
+                quota: Components.Schemas.EssayQuota
+            ) {
+                self.rewrite = rewrite
+                self.body = body
+                self.quota = quota
+            }
+            public enum CodingKeys: String, CodingKey {
+                case rewrite
+                case body
+                case quota
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/EssaySummary`.
+        public struct EssaySummary: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/EssaySummary/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/EssaySummary/kind`.
+            public var kind: Components.Schemas.EssayKind
+            /// - Remark: Generated from `#/components/schemas/EssaySummary/claim`.
+            public var claim: Swift.String
+            /// - Remark: Generated from `#/components/schemas/EssaySummary/createdAt`.
+            public var createdAt: Foundation.Date
+            /// - Remark: Generated from `#/components/schemas/EssaySummary/words`.
+            public var words: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/EssaySummary/band`.
+            public var band: Components.Schemas.EssayBand?
+            /// - Remark: Generated from `#/components/schemas/EssaySummary/evaluatedAt`.
+            public var evaluatedAt: Foundation.Date?
+            /// Creates a new `EssaySummary`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - kind:
+            ///   - claim:
+            ///   - createdAt:
+            ///   - words:
+            ///   - band:
+            ///   - evaluatedAt:
+            public init(
+                id: Swift.String,
+                kind: Components.Schemas.EssayKind,
+                claim: Swift.String,
+                createdAt: Foundation.Date,
+                words: Swift.Int,
+                band: Components.Schemas.EssayBand? = nil,
+                evaluatedAt: Foundation.Date? = nil
+            ) {
+                self.id = id
+                self.kind = kind
+                self.claim = claim
+                self.createdAt = createdAt
+                self.words = words
+                self.band = band
+                self.evaluatedAt = evaluatedAt
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case kind
+                case claim
+                case createdAt
+                case words
+                case band
+                case evaluatedAt
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/EssayList`.
+        public struct EssayList: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/EssayList/items`.
+            public var items: [Components.Schemas.EssaySummary]
+            /// - Remark: Generated from `#/components/schemas/EssayList/quota`.
+            public var quota: Components.Schemas.EssayQuota
+            /// Creates a new `EssayList`.
+            ///
+            /// - Parameters:
+            ///   - items:
+            ///   - quota:
+            public init(
+                items: [Components.Schemas.EssaySummary],
+                quota: Components.Schemas.EssayQuota
+            ) {
+                self.items = items
+                self.quota = quota
+            }
+            public enum CodingKeys: String, CodingKey {
+                case items
+                case quota
             }
         }
         /// - Remark: Generated from `#/components/schemas/MockPercentileEdition`.

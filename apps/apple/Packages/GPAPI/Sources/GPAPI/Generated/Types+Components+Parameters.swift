@@ -26,6 +26,8 @@ extension Components {
         public typealias TrainingId = Swift.String
         /// - Remark: Generated from `#/components/parameters/MockAttemptId`.
         public typealias MockAttemptId = Swift.String
+        /// - Remark: Generated from `#/components/parameters/EssayId`.
+        public typealias EssayId = Swift.String
         /// - Remark: Generated from `#/components/parameters/MockPartName`.
         public typealias MockPartName = Components.Schemas.MockPartName
     }

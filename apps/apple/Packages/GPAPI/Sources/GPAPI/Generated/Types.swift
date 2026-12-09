@@ -254,6 +254,60 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /api/mocks/attempts/{attemptId}/result`.
     /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/result/get(getMockResult)`.
     func getMockResult(_ input: Operations.GetMockResult.Input) async throws -> Operations.GetMockResult.Output
+    /// Оценить эссе законченного пробника моделью (X10) — идёт в лимит оценок
+    ///
+    /// Только у законченной попытки (иначе 409 mock_in_progress) с начатой частью эссе. Оценка снимает текст эссе пробника в «Мои эссе» и идёт в лимит, как оценка тренировки (решение Даши 09.12.2026). Повтор отдаёт уже поставленную оценку и лимит не трогает. Отказы — как у evaluateEssay.
+    ///
+    /// - Remark: HTTP `POST /api/mocks/attempts/{attemptId}/essay/evaluate`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/essay/evaluate/post(evaluateMockEssay)`.
+    func evaluateMockEssay(_ input: Operations.EvaluateMockEssay.Input) async throws -> Operations.EvaluateMockEssay.Output
+    /// Три темы на выбор для тренировки эссе (макет X8) и остаток лимита
+    ///
+    /// Свои темы в формате ETS: сначала те, на которые человек ещё не писал, в случайном порядке. Темы ETS в приложении не показываются — ETS их не лицензирует; poolUrl ведёт на её пул, тему оттуда человек вставляет сам (решение Даши 10.12.2026).
+    ///
+    /// - Remark: HTTP `GET /api/essays/topics`.
+    /// - Remark: Generated from `#/paths//api/essays/topics/get(listEssayTopics)`.
+    func listEssayTopics(_ input: Operations.ListEssayTopics.Input) async throws -> Operations.ListEssayTopics.Output
+    /// «Мои эссе» — от новых к старым, с полосой оценки, и остаток лимита
+    ///
+    /// - Remark: HTTP `GET /api/essays`.
+    /// - Remark: Generated from `#/paths//api/essays/get(listEssays)`.
+    func listEssays(_ input: Operations.ListEssays.Input) async throws -> Operations.ListEssays.Output
+    /// Начать эссе тренировки (макет X9) — по теме из списка, случайной или своей
+    ///
+    /// Ровно одно из topicId, random: true или claim (своя тема; instructions по желанию, без неё — общая инструкция ETS «agree or disagree»). Иначе 400. Нет одобренных тем — 409 no_essay_topics.
+    ///
+    /// - Remark: HTTP `POST /api/essays`.
+    /// - Remark: Generated from `#/paths//api/essays/post(startEssay)`.
+    func startEssay(_ input: Operations.StartEssay.Input) async throws -> Operations.StartEssay.Output
+    /// Эссе с последней оценкой и проверенными после неё абзацами
+    ///
+    /// Чужое эссе — 404, как несуществующее.
+    ///
+    /// - Remark: HTTP `GET /api/essays/{essayId}`.
+    /// - Remark: Generated from `#/paths//api/essays/{essayId}/get(getEssay)`.
+    func getEssay(_ input: Operations.GetEssay.Input) async throws -> Operations.GetEssay.Output
+    /// Автосохранение текста эссе тренировки
+    ///
+    /// Остаётся самый поздний текст по savedAt. Эссе пробника здесь не правится — 409 essay_read_only.
+    ///
+    /// - Remark: HTTP `PUT /api/essays/{essayId}/body`.
+    /// - Remark: Generated from `#/paths//api/essays/{essayId}/body/put(saveEssay)`.
+    func saveEssay(_ input: Operations.SaveEssay.Input) async throws -> Operations.SaveEssay.Output
+    /// Отправить эссе на оценку (макет X10) — идёт в лимит оценок
+    ///
+    /// Модель ставит балл по рубрике, калибровка переводит его в полосу, отдельный вызов даёт три совета. Ответ — за 10–30 с. До модели: меньше 50 слов — 422 essay_too_short, служебные пометки об оценке в тексте — 422 essay_meta_text; лимит исчерпан — 403 essay_limit_reached; оценка выключена — 503 essay_scoring_unavailable; модель не ответила — 502 essay_scoring_failed. Ни один отказ лимит не тратит. Оборвалось соединение — сервер доводит оценку, она видна в getEssay.
+    ///
+    /// - Remark: HTTP `POST /api/essays/{essayId}/evaluate`.
+    /// - Remark: Generated from `#/paths//api/essays/{essayId}/evaluate/post(evaluateEssay)`.
+    func evaluateEssay(_ input: Operations.EvaluateEssay.Input) async throws -> Operations.EvaluateEssay.Output
+    /// Проверить переписанный абзац — «было — стало» и комментарий, без нового балла; идёт в лимит
+    ///
+    /// Только после оценки (иначе 409 essay_not_scored). Абзац — номер в тексте последней оценки (абзацы — непустые строки). Новый абзац заменяет старый в тексте эссе. Отказы лимита и модели — как у evaluateEssay.
+    ///
+    /// - Remark: HTTP `POST /api/essays/{essayId}/rewrites`.
+    /// - Remark: Generated from `#/paths//api/essays/{essayId}/rewrites/post(rewriteEssayParagraph)`.
+    func rewriteEssayParagraph(_ input: Operations.RewriteEssayParagraph.Input) async throws -> Operations.RewriteEssayParagraph.Output
     /// «Сообщить об ошибке» в задании — в очередь админки
     ///
     /// reportId — UUID жалобы, созданный устройством. Повтор с тем же reportId у того же пользователя и теми же questionId, kind, text и trainingId возвращает 204 без новой записи. Изменение содержимого с тем же reportId — 409 report_id_conflict. Ключи разных пользователей независимы. Без reportId каждый запрос создаёт новую жалобу, как у прежних клиентов.
@@ -811,6 +865,118 @@ extension APIProtocol {
         try await getMockResult(Operations.GetMockResult.Input(
             path: path,
             headers: headers
+        ))
+    }
+    /// Оценить эссе законченного пробника моделью (X10) — идёт в лимит оценок
+    ///
+    /// Только у законченной попытки (иначе 409 mock_in_progress) с начатой частью эссе. Оценка снимает текст эссе пробника в «Мои эссе» и идёт в лимит, как оценка тренировки (решение Даши 09.12.2026). Повтор отдаёт уже поставленную оценку и лимит не трогает. Отказы — как у evaluateEssay.
+    ///
+    /// - Remark: HTTP `POST /api/mocks/attempts/{attemptId}/essay/evaluate`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/essay/evaluate/post(evaluateMockEssay)`.
+    public func evaluateMockEssay(
+        path: Operations.EvaluateMockEssay.Input.Path,
+        headers: Operations.EvaluateMockEssay.Input.Headers = .init()
+    ) async throws -> Operations.EvaluateMockEssay.Output {
+        try await evaluateMockEssay(Operations.EvaluateMockEssay.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Три темы на выбор для тренировки эссе (макет X8) и остаток лимита
+    ///
+    /// Свои темы в формате ETS: сначала те, на которые человек ещё не писал, в случайном порядке. Темы ETS в приложении не показываются — ETS их не лицензирует; poolUrl ведёт на её пул, тему оттуда человек вставляет сам (решение Даши 10.12.2026).
+    ///
+    /// - Remark: HTTP `GET /api/essays/topics`.
+    /// - Remark: Generated from `#/paths//api/essays/topics/get(listEssayTopics)`.
+    public func listEssayTopics(headers: Operations.ListEssayTopics.Input.Headers = .init()) async throws -> Operations.ListEssayTopics.Output {
+        try await listEssayTopics(Operations.ListEssayTopics.Input(headers: headers))
+    }
+    /// «Мои эссе» — от новых к старым, с полосой оценки, и остаток лимита
+    ///
+    /// - Remark: HTTP `GET /api/essays`.
+    /// - Remark: Generated from `#/paths//api/essays/get(listEssays)`.
+    public func listEssays(headers: Operations.ListEssays.Input.Headers = .init()) async throws -> Operations.ListEssays.Output {
+        try await listEssays(Operations.ListEssays.Input(headers: headers))
+    }
+    /// Начать эссе тренировки (макет X9) — по теме из списка, случайной или своей
+    ///
+    /// Ровно одно из topicId, random: true или claim (своя тема; instructions по желанию, без неё — общая инструкция ETS «agree or disagree»). Иначе 400. Нет одобренных тем — 409 no_essay_topics.
+    ///
+    /// - Remark: HTTP `POST /api/essays`.
+    /// - Remark: Generated from `#/paths//api/essays/post(startEssay)`.
+    public func startEssay(
+        headers: Operations.StartEssay.Input.Headers = .init(),
+        body: Operations.StartEssay.Input.Body
+    ) async throws -> Operations.StartEssay.Output {
+        try await startEssay(Operations.StartEssay.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Эссе с последней оценкой и проверенными после неё абзацами
+    ///
+    /// Чужое эссе — 404, как несуществующее.
+    ///
+    /// - Remark: HTTP `GET /api/essays/{essayId}`.
+    /// - Remark: Generated from `#/paths//api/essays/{essayId}/get(getEssay)`.
+    public func getEssay(
+        path: Operations.GetEssay.Input.Path,
+        headers: Operations.GetEssay.Input.Headers = .init()
+    ) async throws -> Operations.GetEssay.Output {
+        try await getEssay(Operations.GetEssay.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Автосохранение текста эссе тренировки
+    ///
+    /// Остаётся самый поздний текст по savedAt. Эссе пробника здесь не правится — 409 essay_read_only.
+    ///
+    /// - Remark: HTTP `PUT /api/essays/{essayId}/body`.
+    /// - Remark: Generated from `#/paths//api/essays/{essayId}/body/put(saveEssay)`.
+    public func saveEssay(
+        path: Operations.SaveEssay.Input.Path,
+        headers: Operations.SaveEssay.Input.Headers = .init(),
+        body: Operations.SaveEssay.Input.Body
+    ) async throws -> Operations.SaveEssay.Output {
+        try await saveEssay(Operations.SaveEssay.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Отправить эссе на оценку (макет X10) — идёт в лимит оценок
+    ///
+    /// Модель ставит балл по рубрике, калибровка переводит его в полосу, отдельный вызов даёт три совета. Ответ — за 10–30 с. До модели: меньше 50 слов — 422 essay_too_short, служебные пометки об оценке в тексте — 422 essay_meta_text; лимит исчерпан — 403 essay_limit_reached; оценка выключена — 503 essay_scoring_unavailable; модель не ответила — 502 essay_scoring_failed. Ни один отказ лимит не тратит. Оборвалось соединение — сервер доводит оценку, она видна в getEssay.
+    ///
+    /// - Remark: HTTP `POST /api/essays/{essayId}/evaluate`.
+    /// - Remark: Generated from `#/paths//api/essays/{essayId}/evaluate/post(evaluateEssay)`.
+    public func evaluateEssay(
+        path: Operations.EvaluateEssay.Input.Path,
+        headers: Operations.EvaluateEssay.Input.Headers = .init(),
+        body: Operations.EvaluateEssay.Input.Body
+    ) async throws -> Operations.EvaluateEssay.Output {
+        try await evaluateEssay(Operations.EvaluateEssay.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Проверить переписанный абзац — «было — стало» и комментарий, без нового балла; идёт в лимит
+    ///
+    /// Только после оценки (иначе 409 essay_not_scored). Абзац — номер в тексте последней оценки (абзацы — непустые строки). Новый абзац заменяет старый в тексте эссе. Отказы лимита и модели — как у evaluateEssay.
+    ///
+    /// - Remark: HTTP `POST /api/essays/{essayId}/rewrites`.
+    /// - Remark: Generated from `#/paths//api/essays/{essayId}/rewrites/post(rewriteEssayParagraph)`.
+    public func rewriteEssayParagraph(
+        path: Operations.RewriteEssayParagraph.Input.Path,
+        headers: Operations.RewriteEssayParagraph.Input.Headers = .init(),
+        body: Operations.RewriteEssayParagraph.Input.Body
+    ) async throws -> Operations.RewriteEssayParagraph.Output {
+        try await rewriteEssayParagraph(Operations.RewriteEssayParagraph.Input(
+            path: path,
+            headers: headers,
+            body: body
         ))
     }
     /// «Сообщить об ошибке» в задании — в очередь админки

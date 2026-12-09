@@ -23,6 +23,7 @@
 
 package dev.greprepapp.api.models
 
+import dev.greprepapp.api.models.EssayBand
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -32,13 +33,22 @@ import kotlinx.serialization.Contextual
  * 
  *
  * @param words 
+ * @param essayId Эссе в «Моих эссе» — есть, когда эссе пробника оценено (evaluateMockEssay)
+ * @param band 
  */
 @Serializable
 
 data class MockEssayResult (
 
     @SerialName(value = "words")
-    val words: kotlin.Int
+    val words: kotlin.Int,
+
+    /* Эссе в «Моих эссе» — есть, когда эссе пробника оценено (evaluateMockEssay) */
+    @SerialName(value = "essayId")
+    val essayId: kotlin.String? = null,
+
+    @SerialName(value = "band")
+    val band: EssayBand? = null
 
 ) {
 

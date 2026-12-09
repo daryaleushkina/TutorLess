@@ -8,6 +8,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 import dev.greprepapp.api.models.Error
+import dev.greprepapp.api.models.EssayEvaluated
 import dev.greprepapp.api.models.Exam
 import dev.greprepapp.api.models.MockAnswerBatch
 import dev.greprepapp.api.models.MockAttempt
@@ -32,6 +33,20 @@ interface MocksApi {
      */
     @POST("api/mocks/attempts/{attemptId}/abandon")
     suspend fun abandonMockAttempt(@Path("attemptId") attemptId: kotlin.String): Response<MockAttempt>
+
+    /**
+     * POST api/mocks/attempts/{attemptId}/essay/evaluate
+     * Оценить эссе законченного пробника моделью (X10) — идёт в лимит оценок
+     * Только у законченной попытки (иначе 409 mock_in_progress) с начатой частью эссе. Оценка снимает текст эссе пробника в «Мои эссе» и идёт в лимит, как оценка тренировки (решение Даши 09.12.2026). Повтор отдаёт уже поставленную оценку и лимит не трогает. Отказы — как у evaluateEssay.
+     * Responses:
+     *  - 200: Оценка и остаток лимита
+     *  - 0: Любая ошибка — машинный код, текст для журнала, id запроса
+     *
+     * @param attemptId 
+     * @return [EssayEvaluated]
+     */
+    @POST("api/mocks/attempts/{attemptId}/essay/evaluate")
+    suspend fun evaluateMockEssay(@Path("attemptId") attemptId: kotlin.String): Response<EssayEvaluated>
 
     /**
      * POST api/mocks/attempts/{attemptId}/parts/{part}/finish

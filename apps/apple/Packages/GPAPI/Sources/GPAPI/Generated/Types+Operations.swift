@@ -5544,6 +5544,1164 @@ public enum Operations {
             }
         }
     }
+    /// Оценить эссе законченного пробника моделью (X10) — идёт в лимит оценок
+    ///
+    /// Только у законченной попытки (иначе 409 mock_in_progress) с начатой частью эссе. Оценка снимает текст эссе пробника в «Мои эссе» и идёт в лимит, как оценка тренировки (решение Даши 09.12.2026). Повтор отдаёт уже поставленную оценку и лимит не трогает. Отказы — как у evaluateEssay.
+    ///
+    /// - Remark: HTTP `POST /api/mocks/attempts/{attemptId}/essay/evaluate`.
+    /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/essay/evaluate/post(evaluateMockEssay)`.
+    public enum EvaluateMockEssay {
+        public static let id: Swift.String = "evaluateMockEssay"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/essay/evaluate/POST/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/essay/evaluate/POST/path/attemptId`.
+                public var attemptId: Components.Parameters.MockAttemptId
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - attemptId:
+                public init(attemptId: Components.Parameters.MockAttemptId) {
+                    self.attemptId = attemptId
+                }
+            }
+            public var path: Operations.EvaluateMockEssay.Input.Path
+            /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/essay/evaluate/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.EvaluateMockEssay.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.EvaluateMockEssay.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.EvaluateMockEssay.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            public init(
+                path: Operations.EvaluateMockEssay.Input.Path,
+                headers: Operations.EvaluateMockEssay.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/essay/evaluate/POST/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/essay/evaluate/POST/responses/200/content/application\/json`.
+                    case json(Components.Schemas.EssayEvaluated)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.EssayEvaluated {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.EvaluateMockEssay.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.EvaluateMockEssay.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Оценка и остаток лимита
+            ///
+            /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/essay/evaluate/post(evaluateMockEssay)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.EvaluateMockEssay.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.EvaluateMockEssay.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Любая ошибка — машинный код, текст для журнала, id запроса
+            ///
+            /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/essay/evaluate/post(evaluateMockEssay)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Три темы на выбор для тренировки эссе (макет X8) и остаток лимита
+    ///
+    /// Свои темы в формате ETS: сначала те, на которые человек ещё не писал, в случайном порядке. Темы ETS в приложении не показываются — ETS их не лицензирует; poolUrl ведёт на её пул, тему оттуда человек вставляет сам (решение Даши 10.12.2026).
+    ///
+    /// - Remark: HTTP `GET /api/essays/topics`.
+    /// - Remark: Generated from `#/paths//api/essays/topics/get(listEssayTopics)`.
+    public enum ListEssayTopics {
+        public static let id: Swift.String = "listEssayTopics"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/essays/topics/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.ListEssayTopics.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.ListEssayTopics.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.ListEssayTopics.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            public init(headers: Operations.ListEssayTopics.Input.Headers = .init()) {
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/essays/topics/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/essays/topics/GET/responses/200/content/application\/json`.
+                    case json(Components.Schemas.EssayTopics)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.EssayTopics {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.ListEssayTopics.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.ListEssayTopics.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Темы
+            ///
+            /// - Remark: Generated from `#/paths//api/essays/topics/get(listEssayTopics)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.ListEssayTopics.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.ListEssayTopics.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Любая ошибка — машинный код, текст для журнала, id запроса
+            ///
+            /// - Remark: Generated from `#/paths//api/essays/topics/get(listEssayTopics)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// «Мои эссе» — от новых к старым, с полосой оценки, и остаток лимита
+    ///
+    /// - Remark: HTTP `GET /api/essays`.
+    /// - Remark: Generated from `#/paths//api/essays/get(listEssays)`.
+    public enum ListEssays {
+        public static let id: Swift.String = "listEssays"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/essays/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.ListEssays.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.ListEssays.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.ListEssays.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            public init(headers: Operations.ListEssays.Input.Headers = .init()) {
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/essays/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/essays/GET/responses/200/content/application\/json`.
+                    case json(Components.Schemas.EssayList)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.EssayList {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.ListEssays.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.ListEssays.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Список
+            ///
+            /// - Remark: Generated from `#/paths//api/essays/get(listEssays)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.ListEssays.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.ListEssays.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Любая ошибка — машинный код, текст для журнала, id запроса
+            ///
+            /// - Remark: Generated from `#/paths//api/essays/get(listEssays)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Начать эссе тренировки (макет X9) — по теме из списка, случайной или своей
+    ///
+    /// Ровно одно из topicId, random: true или claim (своя тема; instructions по желанию, без неё — общая инструкция ETS «agree or disagree»). Иначе 400. Нет одобренных тем — 409 no_essay_topics.
+    ///
+    /// - Remark: HTTP `POST /api/essays`.
+    /// - Remark: Generated from `#/paths//api/essays/post(startEssay)`.
+    public enum StartEssay {
+        public static let id: Swift.String = "startEssay"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/essays/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.StartEssay.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.StartEssay.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.StartEssay.Input.Headers
+            /// - Remark: Generated from `#/paths/api/essays/POST/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/essays/POST/requestBody/content/application\/json`.
+                case json(Components.Schemas.EssayStart)
+            }
+            public var body: Operations.StartEssay.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            ///   - body:
+            public init(
+                headers: Operations.StartEssay.Input.Headers = .init(),
+                body: Operations.StartEssay.Input.Body
+            ) {
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Created: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/essays/POST/responses/201/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/essays/POST/responses/201/content/application\/json`.
+                    case json(Components.Schemas.Essay)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.Essay {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.StartEssay.Output.Created.Body
+                /// Creates a new `Created`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.StartEssay.Output.Created.Body) {
+                    self.body = body
+                }
+            }
+            /// Новое эссе
+            ///
+            /// - Remark: Generated from `#/paths//api/essays/post(startEssay)/responses/201`.
+            ///
+            /// HTTP response code: `201 created`.
+            case created(Operations.StartEssay.Output.Created)
+            /// The associated value of the enum case if `self` is `.created`.
+            ///
+            /// - Throws: An error if `self` is not `.created`.
+            /// - SeeAlso: `.created`.
+            public var created: Operations.StartEssay.Output.Created {
+                get throws {
+                    switch self {
+                    case let .created(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "created",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Любая ошибка — машинный код, текст для журнала, id запроса
+            ///
+            /// - Remark: Generated from `#/paths//api/essays/post(startEssay)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Эссе с последней оценкой и проверенными после неё абзацами
+    ///
+    /// Чужое эссе — 404, как несуществующее.
+    ///
+    /// - Remark: HTTP `GET /api/essays/{essayId}`.
+    /// - Remark: Generated from `#/paths//api/essays/{essayId}/get(getEssay)`.
+    public enum GetEssay {
+        public static let id: Swift.String = "getEssay"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/essays/{essayId}/GET/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/essays/{essayId}/GET/path/essayId`.
+                public var essayId: Components.Parameters.EssayId
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - essayId:
+                public init(essayId: Components.Parameters.EssayId) {
+                    self.essayId = essayId
+                }
+            }
+            public var path: Operations.GetEssay.Input.Path
+            /// - Remark: Generated from `#/paths/api/essays/{essayId}/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.GetEssay.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.GetEssay.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.GetEssay.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            public init(
+                path: Operations.GetEssay.Input.Path,
+                headers: Operations.GetEssay.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/essays/{essayId}/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/essays/{essayId}/GET/responses/200/content/application\/json`.
+                    case json(Components.Schemas.Essay)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.Essay {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.GetEssay.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.GetEssay.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Эссе
+            ///
+            /// - Remark: Generated from `#/paths//api/essays/{essayId}/get(getEssay)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.GetEssay.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.GetEssay.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Любая ошибка — машинный код, текст для журнала, id запроса
+            ///
+            /// - Remark: Generated from `#/paths//api/essays/{essayId}/get(getEssay)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Автосохранение текста эссе тренировки
+    ///
+    /// Остаётся самый поздний текст по savedAt. Эссе пробника здесь не правится — 409 essay_read_only.
+    ///
+    /// - Remark: HTTP `PUT /api/essays/{essayId}/body`.
+    /// - Remark: Generated from `#/paths//api/essays/{essayId}/body/put(saveEssay)`.
+    public enum SaveEssay {
+        public static let id: Swift.String = "saveEssay"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/essays/{essayId}/body/PUT/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/essays/{essayId}/body/PUT/path/essayId`.
+                public var essayId: Components.Parameters.EssayId
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - essayId:
+                public init(essayId: Components.Parameters.EssayId) {
+                    self.essayId = essayId
+                }
+            }
+            public var path: Operations.SaveEssay.Input.Path
+            /// - Remark: Generated from `#/paths/api/essays/{essayId}/body/PUT/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.SaveEssay.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.SaveEssay.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.SaveEssay.Input.Headers
+            /// - Remark: Generated from `#/paths/api/essays/{essayId}/body/PUT/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/essays/{essayId}/body/PUT/requestBody/content/application\/json`.
+                case json(Components.Schemas.EssayBody)
+            }
+            public var body: Operations.SaveEssay.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            ///   - body:
+            public init(
+                path: Operations.SaveEssay.Input.Path,
+                headers: Operations.SaveEssay.Input.Headers = .init(),
+                body: Operations.SaveEssay.Input.Body
+            ) {
+                self.path = path
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct NoContent: Sendable, Hashable {
+                /// Creates a new `NoContent`.
+                public init() {}
+            }
+            /// Сохранено
+            ///
+            /// - Remark: Generated from `#/paths//api/essays/{essayId}/body/put(saveEssay)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            case noContent(Operations.SaveEssay.Output.NoContent)
+            /// Сохранено
+            ///
+            /// - Remark: Generated from `#/paths//api/essays/{essayId}/body/put(saveEssay)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            public static var noContent: Self {
+                .noContent(.init())
+            }
+            /// The associated value of the enum case if `self` is `.noContent`.
+            ///
+            /// - Throws: An error if `self` is not `.noContent`.
+            /// - SeeAlso: `.noContent`.
+            public var noContent: Operations.SaveEssay.Output.NoContent {
+                get throws {
+                    switch self {
+                    case let .noContent(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "noContent",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Любая ошибка — машинный код, текст для журнала, id запроса
+            ///
+            /// - Remark: Generated from `#/paths//api/essays/{essayId}/body/put(saveEssay)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Отправить эссе на оценку (макет X10) — идёт в лимит оценок
+    ///
+    /// Модель ставит балл по рубрике, калибровка переводит его в полосу, отдельный вызов даёт три совета. Ответ — за 10–30 с. До модели: меньше 50 слов — 422 essay_too_short, служебные пометки об оценке в тексте — 422 essay_meta_text; лимит исчерпан — 403 essay_limit_reached; оценка выключена — 503 essay_scoring_unavailable; модель не ответила — 502 essay_scoring_failed. Ни один отказ лимит не тратит. Оборвалось соединение — сервер доводит оценку, она видна в getEssay.
+    ///
+    /// - Remark: HTTP `POST /api/essays/{essayId}/evaluate`.
+    /// - Remark: Generated from `#/paths//api/essays/{essayId}/evaluate/post(evaluateEssay)`.
+    public enum EvaluateEssay {
+        public static let id: Swift.String = "evaluateEssay"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/essays/{essayId}/evaluate/POST/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/essays/{essayId}/evaluate/POST/path/essayId`.
+                public var essayId: Components.Parameters.EssayId
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - essayId:
+                public init(essayId: Components.Parameters.EssayId) {
+                    self.essayId = essayId
+                }
+            }
+            public var path: Operations.EvaluateEssay.Input.Path
+            /// - Remark: Generated from `#/paths/api/essays/{essayId}/evaluate/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.EvaluateEssay.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.EvaluateEssay.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.EvaluateEssay.Input.Headers
+            /// - Remark: Generated from `#/paths/api/essays/{essayId}/evaluate/POST/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/essays/{essayId}/evaluate/POST/requestBody/content/application\/json`.
+                case json(Components.Schemas.EssayEvaluate)
+            }
+            public var body: Operations.EvaluateEssay.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            ///   - body:
+            public init(
+                path: Operations.EvaluateEssay.Input.Path,
+                headers: Operations.EvaluateEssay.Input.Headers = .init(),
+                body: Operations.EvaluateEssay.Input.Body
+            ) {
+                self.path = path
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/essays/{essayId}/evaluate/POST/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/essays/{essayId}/evaluate/POST/responses/200/content/application\/json`.
+                    case json(Components.Schemas.EssayEvaluated)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.EssayEvaluated {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.EvaluateEssay.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.EvaluateEssay.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Оценка и остаток лимита
+            ///
+            /// - Remark: Generated from `#/paths//api/essays/{essayId}/evaluate/post(evaluateEssay)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.EvaluateEssay.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.EvaluateEssay.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Любая ошибка — машинный код, текст для журнала, id запроса
+            ///
+            /// - Remark: Generated from `#/paths//api/essays/{essayId}/evaluate/post(evaluateEssay)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Проверить переписанный абзац — «было — стало» и комментарий, без нового балла; идёт в лимит
+    ///
+    /// Только после оценки (иначе 409 essay_not_scored). Абзац — номер в тексте последней оценки (абзацы — непустые строки). Новый абзац заменяет старый в тексте эссе. Отказы лимита и модели — как у evaluateEssay.
+    ///
+    /// - Remark: HTTP `POST /api/essays/{essayId}/rewrites`.
+    /// - Remark: Generated from `#/paths//api/essays/{essayId}/rewrites/post(rewriteEssayParagraph)`.
+    public enum RewriteEssayParagraph {
+        public static let id: Swift.String = "rewriteEssayParagraph"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/essays/{essayId}/rewrites/POST/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/essays/{essayId}/rewrites/POST/path/essayId`.
+                public var essayId: Components.Parameters.EssayId
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - essayId:
+                public init(essayId: Components.Parameters.EssayId) {
+                    self.essayId = essayId
+                }
+            }
+            public var path: Operations.RewriteEssayParagraph.Input.Path
+            /// - Remark: Generated from `#/paths/api/essays/{essayId}/rewrites/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.RewriteEssayParagraph.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.RewriteEssayParagraph.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.RewriteEssayParagraph.Input.Headers
+            /// - Remark: Generated from `#/paths/api/essays/{essayId}/rewrites/POST/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/essays/{essayId}/rewrites/POST/requestBody/content/application\/json`.
+                case json(Components.Schemas.EssayRewriteRequest)
+            }
+            public var body: Operations.RewriteEssayParagraph.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            ///   - body:
+            public init(
+                path: Operations.RewriteEssayParagraph.Input.Path,
+                headers: Operations.RewriteEssayParagraph.Input.Headers = .init(),
+                body: Operations.RewriteEssayParagraph.Input.Body
+            ) {
+                self.path = path
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/essays/{essayId}/rewrites/POST/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/essays/{essayId}/rewrites/POST/responses/200/content/application\/json`.
+                    case json(Components.Schemas.EssayRewritten)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.EssayRewritten {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.RewriteEssayParagraph.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.RewriteEssayParagraph.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Проверка, новый текст эссе и остаток лимита
+            ///
+            /// - Remark: Generated from `#/paths//api/essays/{essayId}/rewrites/post(rewriteEssayParagraph)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.RewriteEssayParagraph.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.RewriteEssayParagraph.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Любая ошибка — машинный код, текст для журнала, id запроса
+            ///
+            /// - Remark: Generated from `#/paths//api/essays/{essayId}/rewrites/post(rewriteEssayParagraph)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
     /// «Сообщить об ошибке» в задании — в очередь админки
     ///
     /// reportId — UUID жалобы, созданный устройством. Повтор с тем же reportId у того же пользователя и теми же questionId, kind, text и trainingId возвращает 204 без новой записи. Изменение содержимого с тем же reportId — 409 report_id_conflict. Ключи разных пользователей независимы. Без reportId каждый запрос создаёт новую жалобу, как у прежних клиентов.

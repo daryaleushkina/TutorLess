@@ -1,0 +1,135 @@
+package dev.greprepapp.api.apis
+
+import dev.greprepapp.api.infrastructure.CollectionFormats.*
+import retrofit2.http.*
+import retrofit2.Response
+import okhttp3.RequestBody
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+import dev.greprepapp.api.models.Error
+import dev.greprepapp.api.models.Essay
+import dev.greprepapp.api.models.EssayBody
+import dev.greprepapp.api.models.EssayEvaluate
+import dev.greprepapp.api.models.EssayEvaluated
+import dev.greprepapp.api.models.EssayList
+import dev.greprepapp.api.models.EssayRewriteRequest
+import dev.greprepapp.api.models.EssayRewritten
+import dev.greprepapp.api.models.EssayStart
+import dev.greprepapp.api.models.EssayTopics
+
+interface EssaysApi {
+    /**
+     * POST api/essays/{essayId}/evaluate
+     * Отправить эссе на оценку (макет X10) — идёт в лимит оценок
+     * Модель ставит балл по рубрике, калибровка переводит его в полосу, отдельный вызов даёт три совета. Ответ — за 10–30 с. До модели: меньше 50 слов — 422 essay_too_short, служебные пометки об оценке в тексте — 422 essay_meta_text; лимит исчерпан — 403 essay_limit_reached; оценка выключена — 503 essay_scoring_unavailable; модель не ответила — 502 essay_scoring_failed. Ни один отказ лимит не тратит. Оборвалось соединение — сервер доводит оценку, она видна в getEssay.
+     * Responses:
+     *  - 200: Оценка и остаток лимита
+     *  - 0: Любая ошибка — машинный код, текст для журнала, id запроса
+     *
+     * @param essayId 
+     * @param essayEvaluate 
+     * @return [EssayEvaluated]
+     */
+    @POST("api/essays/{essayId}/evaluate")
+    suspend fun evaluateEssay(@Path("essayId") essayId: kotlin.String, @Body essayEvaluate: EssayEvaluate): Response<EssayEvaluated>
+
+    /**
+     * POST api/mocks/attempts/{attemptId}/essay/evaluate
+     * Оценить эссе законченного пробника моделью (X10) — идёт в лимит оценок
+     * Только у законченной попытки (иначе 409 mock_in_progress) с начатой частью эссе. Оценка снимает текст эссе пробника в «Мои эссе» и идёт в лимит, как оценка тренировки (решение Даши 09.12.2026). Повтор отдаёт уже поставленную оценку и лимит не трогает. Отказы — как у evaluateEssay.
+     * Responses:
+     *  - 200: Оценка и остаток лимита
+     *  - 0: Любая ошибка — машинный код, текст для журнала, id запроса
+     *
+     * @param attemptId 
+     * @return [EssayEvaluated]
+     */
+    @POST("api/mocks/attempts/{attemptId}/essay/evaluate")
+    suspend fun evaluateMockEssay(@Path("attemptId") attemptId: kotlin.String): Response<EssayEvaluated>
+
+    /**
+     * GET api/essays/{essayId}
+     * Эссе с последней оценкой и проверенными после неё абзацами
+     * Чужое эссе — 404, как несуществующее.
+     * Responses:
+     *  - 200: Эссе
+     *  - 0: Любая ошибка — машинный код, текст для журнала, id запроса
+     *
+     * @param essayId 
+     * @return [Essay]
+     */
+    @GET("api/essays/{essayId}")
+    suspend fun getEssay(@Path("essayId") essayId: kotlin.String): Response<Essay>
+
+    /**
+     * GET api/essays/topics
+     * Три темы на выбор для тренировки эссе (макет X8) и остаток лимита
+     * Свои темы в формате ETS: сначала те, на которые человек ещё не писал, в случайном порядке. Темы ETS в приложении не показываются — ETS их не лицензирует; poolUrl ведёт на её пул, тему оттуда человек вставляет сам (решение Даши 10.12.2026).
+     * Responses:
+     *  - 200: Темы
+     *  - 0: Любая ошибка — машинный код, текст для журнала, id запроса
+     *
+     * @return [EssayTopics]
+     */
+    @GET("api/essays/topics")
+    suspend fun listEssayTopics(): Response<EssayTopics>
+
+    /**
+     * GET api/essays
+     * «Мои эссе» — от новых к старым, с полосой оценки, и остаток лимита
+     * 
+     * Responses:
+     *  - 200: Список
+     *  - 0: Любая ошибка — машинный код, текст для журнала, id запроса
+     *
+     * @return [EssayList]
+     */
+    @GET("api/essays")
+    suspend fun listEssays(): Response<EssayList>
+
+    /**
+     * POST api/essays/{essayId}/rewrites
+     * Проверить переписанный абзац — «было — стало» и комментарий, без нового балла; идёт в лимит
+     * Только после оценки (иначе 409 essay_not_scored). Абзац — номер в тексте последней оценки (абзацы — непустые строки). Новый абзац заменяет старый в тексте эссе. Отказы лимита и модели — как у evaluateEssay.
+     * Responses:
+     *  - 200: Проверка, новый текст эссе и остаток лимита
+     *  - 0: Любая ошибка — машинный код, текст для журнала, id запроса
+     *
+     * @param essayId 
+     * @param essayRewriteRequest 
+     * @return [EssayRewritten]
+     */
+    @POST("api/essays/{essayId}/rewrites")
+    suspend fun rewriteEssayParagraph(@Path("essayId") essayId: kotlin.String, @Body essayRewriteRequest: EssayRewriteRequest): Response<EssayRewritten>
+
+    /**
+     * PUT api/essays/{essayId}/body
+     * Автосохранение текста эссе тренировки
+     * Остаётся самый поздний текст по savedAt. Эссе пробника здесь не правится — 409 essay_read_only.
+     * Responses:
+     *  - 204: Сохранено
+     *  - 0: Любая ошибка — машинный код, текст для журнала, id запроса
+     *
+     * @param essayId 
+     * @param essayBody 
+     * @return [Unit]
+     */
+    @PUT("api/essays/{essayId}/body")
+    suspend fun saveEssay(@Path("essayId") essayId: kotlin.String, @Body essayBody: EssayBody): Response<Unit>
+
+    /**
+     * POST api/essays
+     * Начать эссе тренировки (макет X9) — по теме из списка, случайной или своей
+     * Ровно одно из topicId, random: true или claim (своя тема; instructions по желанию, без неё — общая инструкция ETS «agree or disagree»). Иначе 400. Нет одобренных тем — 409 no_essay_topics.
+     * Responses:
+     *  - 201: Новое эссе
+     *  - 0: Любая ошибка — машинный код, текст для журнала, id запроса
+     *
+     * @param essayStart 
+     * @return [Essay]
+     */
+    @POST("api/essays")
+    suspend fun startEssay(@Body essayStart: EssayStart): Response<Essay>
+
+}

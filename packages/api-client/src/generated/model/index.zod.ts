@@ -8,7 +8,7 @@
 import * as zod from 'zod';
 
 export const Error = zod.object({
-  "code": zod.string().describe('Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words, word_session_finished, unsupported_training, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, internal. Клиент показывает текст по коду, а не message.'),
+  "code": zod.string().describe('Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words, word_session_finished, unsupported_training, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_too_short, essay_meta_text, essay_limit_reached, essay_not_scored, essay_scoring_unavailable, essay_scoring_failed, internal. Клиент показывает текст по коду, а не message.'),
   "message": zod.string().describe('Для журнала и разработчика, не для экрана'),
   "requestId": zod.string()
 })
@@ -4350,15 +4350,566 @@ export const MockMeasureResult = zod.object({
 export type MockMeasureResult = zod.input<typeof MockMeasureResult>;
 export type MockMeasureResultOutput = zod.output<typeof MockMeasureResult>;
 
+export const essayBandLowMin = 0;
+export const essayBandLowMax = 6;
+
+export const essayBandHighMin = 0;
+export const essayBandHighMax = 6;
+
+export const essayBandNearestMin = 0;
+export const essayBandNearestMax = 6;
+
+
+export const EssayBand = zod.object({
+  "low": zod.number().min(essayBandLowMin).max(essayBandLowMax),
+  "high": zod.number().min(essayBandHighMin).max(essayBandHighMax),
+  "nearest": zod.number().min(essayBandNearestMin).max(essayBandNearestMax)
+}).describe('Примерная оценка 0–6 шагом 0,5: полоса low–high и ближайший балл (решение Даши 08.12.2026: «примерно 3,5–4,5 · ближе к 4»). Тренировочная оценка, не балл ETS.')
+
+export type EssayBand = zod.input<typeof EssayBand>;
+export type EssayBandOutput = zod.output<typeof EssayBand>;
+
 export const mockEssayResultWordsMin = 0;
+
+export const mockEssayResultBandLowMin = 0;
+export const mockEssayResultBandLowMax = 6;
+
+export const mockEssayResultBandHighMin = 0;
+export const mockEssayResultBandHighMax = 6;
+
+export const mockEssayResultBandNearestMin = 0;
+export const mockEssayResultBandNearestMax = 6;
 
 
 export const MockEssayResult = zod.object({
-  "words": zod.int().min(mockEssayResultWordsMin)
+  "words": zod.int().min(mockEssayResultWordsMin),
+  "essayId": zod.uuid().optional().describe('Эссе в «Моих эссе» — есть, когда эссе пробника оценено (evaluateMockEssay)'),
+  "band": zod.object({
+  "low": zod.number().min(mockEssayResultBandLowMin).max(mockEssayResultBandLowMax),
+  "high": zod.number().min(mockEssayResultBandHighMin).max(mockEssayResultBandHighMax),
+  "nearest": zod.number().min(mockEssayResultBandNearestMin).max(mockEssayResultBandNearestMax)
+}).optional().describe('Примерная оценка 0–6 шагом 0,5: полоса low–high и ближайший балл (решение Даши 08.12.2026: «примерно 3,5–4,5 · ближе к 4»). Тренировочная оценка, не балл ETS.')
 })
 
 export type MockEssayResult = zod.input<typeof MockEssayResult>;
 export type MockEssayResultOutput = zod.output<typeof MockEssayResult>;
+
+export const essayQuotaLimitMin = 0;
+
+export const essayQuotaUsedMin = 0;
+
+export const essayQuotaRemainingMin = 0;
+
+
+export const EssayQuota = zod.object({
+  "limit": zod.int().min(essayQuotaLimitMin),
+  "used": zod.int().min(essayQuotaUsedMin),
+  "remaining": zod.int().min(essayQuotaRemainingMin),
+  "resetsAt": zod.iso.datetime({"offset":true})
+}).describe('Лимит оценок за период от даты подписки, до оплаты — от даты регистрации (решение Даши 09.12.2026). В лимит идут оценка эссе, проверка абзаца и оценка эссе пробника.')
+
+export type EssayQuota = zod.input<typeof EssayQuota>;
+export type EssayQuotaOutput = zod.output<typeof EssayQuota>;
+
+export const essayTopicIdMax = 64;
+
+export const essayTopicClaimMax = 1000;
+
+export const essayTopicInstructionsMax = 1000;
+
+
+export const EssayTopic = zod.object({
+  "id": zod.string().max(essayTopicIdMax),
+  "claim": zod.string().max(essayTopicClaimMax),
+  "instructions": zod.string().max(essayTopicInstructionsMax)
+})
+
+export type EssayTopic = zod.input<typeof EssayTopic>;
+export type EssayTopicOutput = zod.output<typeof EssayTopic>;
+
+export const essayTopicsTopicsItemIdMax = 64;
+
+export const essayTopicsTopicsItemClaimMax = 1000;
+
+export const essayTopicsTopicsItemInstructionsMax = 1000;
+
+export const essayTopicsTopicsMax = 3;
+
+export const essayTopicsQuotaLimitMin = 0;
+
+export const essayTopicsQuotaUsedMin = 0;
+
+export const essayTopicsQuotaRemainingMin = 0;
+
+
+export const EssayTopics = zod.object({
+  "topics": zod.array(zod.object({
+  "id": zod.string().max(essayTopicsTopicsItemIdMax),
+  "claim": zod.string().max(essayTopicsTopicsItemClaimMax),
+  "instructions": zod.string().max(essayTopicsTopicsItemInstructionsMax)
+})).max(essayTopicsTopicsMax),
+  "poolUrl": zod.url().describe('Пул тем Issue на сайте ETS — для «Вставить свою тему»'),
+  "quota": zod.object({
+  "limit": zod.int().min(essayTopicsQuotaLimitMin),
+  "used": zod.int().min(essayTopicsQuotaUsedMin),
+  "remaining": zod.int().min(essayTopicsQuotaRemainingMin),
+  "resetsAt": zod.iso.datetime({"offset":true})
+}).describe('Лимит оценок за период от даты подписки, до оплаты — от даты регистрации (решение Даши 09.12.2026). В лимит идут оценка эссе, проверка абзаца и оценка эссе пробника.')
+})
+
+export type EssayTopics = zod.input<typeof EssayTopics>;
+export type EssayTopicsOutput = zod.output<typeof EssayTopics>;
+
+export const EssayKind = zod.enum(['training', 'mock'])
+
+export type EssayKind = zod.input<typeof EssayKind>;
+export type EssayKindOutput = zod.output<typeof EssayKind>;
+
+export const essayStartTopicIdMax = 64;
+
+export const essayStartClaimMax = 1000;
+
+export const essayStartInstructionsMax = 1000;
+
+
+export const EssayStart = zod.object({
+  "topicId": zod.string().max(essayStartTopicIdMax).optional(),
+  "random": zod.boolean().optional(),
+  "claim": zod.string().min(1).max(essayStartClaimMax).optional().describe('Своя тема — утверждение'),
+  "instructions": zod.string().max(essayStartInstructionsMax).optional().describe('Своя тема — инструкция ETS к утверждению'),
+  "timed": zod.boolean().describe('Таймер 30 минут (по желанию')
+})
+
+export type EssayStart = zod.input<typeof EssayStart>;
+export type EssayStartOutput = zod.output<typeof EssayStart>;
+
+export const essayBodyBodyMax = 20000;
+
+
+export const EssayBody = zod.object({
+  "body": zod.string().max(essayBodyBodyMax),
+  "savedAt": zod.iso.datetime({"offset":true})
+})
+
+export type EssayBody = zod.input<typeof EssayBody>;
+export type EssayBodyOutput = zod.output<typeof EssayBody>;
+
+export const essayEvaluateMinutesMin = 0;
+export const essayEvaluateMinutesMax = 1440;
+
+
+export const EssayEvaluate = zod.object({
+  "minutes": zod.int().min(essayEvaluateMinutesMin).max(essayEvaluateMinutesMax).optional().describe('Минуты письма по таймеру клиента; дольше 30 — пометка overTime')
+})
+
+export type EssayEvaluate = zod.input<typeof EssayEvaluate>;
+export type EssayEvaluateOutput = zod.output<typeof EssayEvaluate>;
+
+export const EssayTipKind = zod.enum(['argument', 'coherence', 'language']).describe('Совет о мысли и доводах, о связности или о повторяющейся ошибке языка — в этом порядке')
+
+export type EssayTipKind = zod.input<typeof EssayTipKind>;
+export type EssayTipKindOutput = zod.output<typeof EssayTipKind>;
+
+export const essayTipTitleMax = 120;
+
+export const essayTipQuoteMax = 1000;
+
+export const essayTipBodyMax = 1000;
+
+export const essayTipParagraphMin = 0;
+
+export const essayTipMoreMin = 0;
+
+
+export const EssayTip = zod.object({
+  "kind": zod.enum(['argument', 'coherence', 'language']).describe('Совет о мысли и доводах, о связности или о повторяющейся ошибке языка — в этом порядке'),
+  "title": zod.string().max(essayTipTitleMax),
+  "quote": zod.string().max(essayTipQuoteMax).describe('Фрагмент текста эссе как есть'),
+  "body": zod.string().max(essayTipBodyMax),
+  "paragraph": zod.int().min(essayTipParagraphMin).describe('Номер абзаца с цитатой в тексте оценки (EssayEvaluation.body; абзацы — непустые строки)'),
+  "more": zod.int().min(essayTipMoreMin).describe('У совета о языке — сколько ещё мест с той же ошибкой («найдите сами»); у остальных 0')
+})
+
+export type EssayTip = zod.input<typeof EssayTip>;
+export type EssayTipOutput = zod.output<typeof EssayTip>;
+
+export const essayEvaluationBodyMax = 20000;
+
+export const essayEvaluationWordsMin = 0;
+
+export const essayEvaluationBandLowMin = 0;
+export const essayEvaluationBandLowMax = 6;
+
+export const essayEvaluationBandHighMin = 0;
+export const essayEvaluationBandHighMax = 6;
+
+export const essayEvaluationBandNearestMin = 0;
+export const essayEvaluationBandNearestMax = 6;
+
+export const essayEvaluationTipsItemTitleMax = 120;
+
+export const essayEvaluationTipsItemQuoteMax = 1000;
+
+export const essayEvaluationTipsItemBodyMax = 1000;
+
+export const essayEvaluationTipsItemParagraphMin = 0;
+
+export const essayEvaluationTipsItemMoreMin = 0;
+
+export const essayEvaluationTipsMax = 3;
+
+export const essayEvaluationMinutesMin = 0;
+export const essayEvaluationMinutesMax = 1440;
+
+
+export const EssayEvaluation = zod.object({
+  "id": zod.uuid(),
+  "essayId": zod.uuid(),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "body": zod.string().max(essayEvaluationBodyMax).describe('Текст'),
+  "words": zod.int().min(essayEvaluationWordsMin),
+  "band": zod.object({
+  "low": zod.number().min(essayEvaluationBandLowMin).max(essayEvaluationBandLowMax),
+  "high": zod.number().min(essayEvaluationBandHighMin).max(essayEvaluationBandHighMax),
+  "nearest": zod.number().min(essayEvaluationBandNearestMin).max(essayEvaluationBandNearestMax)
+}).describe('Примерная оценка 0–6 шагом 0,5: полоса low–high и ближайший балл (решение Даши 08.12.2026: «примерно 3,5–4,5 · ближе к 4»). Тренировочная оценка, не балл ETS.'),
+  "tips": zod.array(zod.object({
+  "kind": zod.enum(['argument', 'coherence', 'language']).describe('Совет о мысли и доводах, о связности или о повторяющейся ошибке языка — в этом порядке'),
+  "title": zod.string().max(essayEvaluationTipsItemTitleMax),
+  "quote": zod.string().max(essayEvaluationTipsItemQuoteMax).describe('Фрагмент текста эссе как есть'),
+  "body": zod.string().max(essayEvaluationTipsItemBodyMax),
+  "paragraph": zod.int().min(essayEvaluationTipsItemParagraphMin).describe('Номер абзаца с цитатой в тексте оценки (EssayEvaluation.body; абзацы — непустые строки)'),
+  "more": zod.int().min(essayEvaluationTipsItemMoreMin).describe('У совета о языке — сколько ещё мест с той же ошибкой («найдите сами»); у остальных 0')
+})).max(essayEvaluationTipsMax),
+  "minutes": zod.int().min(essayEvaluationMinutesMin).max(essayEvaluationMinutesMax).optional(),
+  "overTime": zod.boolean().describe('Писали дольше 30 минут')
+})
+
+export type EssayEvaluation = zod.input<typeof EssayEvaluation>;
+export type EssayEvaluationOutput = zod.output<typeof EssayEvaluation>;
+
+export const EssayRewriteApplied = zod.enum(['yes', 'partly', 'no'])
+
+export type EssayRewriteApplied = zod.input<typeof EssayRewriteApplied>;
+export type EssayRewriteAppliedOutput = zod.output<typeof EssayRewriteApplied>;
+
+export const essayRewriteParagraphMin = 0;
+
+export const essayRewriteBeforeMax = 20000;
+
+export const essayRewriteAfterMax = 20000;
+
+export const essayRewriteCommentMax = 4000;
+
+
+export const EssayRewrite = zod.object({
+  "id": zod.uuid(),
+  "paragraph": zod.int().min(essayRewriteParagraphMin),
+  "before": zod.string().max(essayRewriteBeforeMax),
+  "after": zod.string().max(essayRewriteAfterMax),
+  "comment": zod.string().max(essayRewriteCommentMax),
+  "applied": zod.enum(['yes', 'partly', 'no']),
+  "createdAt": zod.iso.datetime({"offset":true})
+})
+
+export type EssayRewrite = zod.input<typeof EssayRewrite>;
+export type EssayRewriteOutput = zod.output<typeof EssayRewrite>;
+
+export const essayRewriteRequestParagraphMin = 0;
+export const essayRewriteRequestParagraphMax = 199;
+
+export const essayRewriteRequestTextMax = 5000;
+
+
+export const EssayRewriteRequest = zod.object({
+  "paragraph": zod.int().min(essayRewriteRequestParagraphMin).max(essayRewriteRequestParagraphMax),
+  "text": zod.string().min(1).max(essayRewriteRequestTextMax)
+})
+
+export type EssayRewriteRequest = zod.input<typeof EssayRewriteRequest>;
+export type EssayRewriteRequestOutput = zod.output<typeof EssayRewriteRequest>;
+
+export const essayTopicIdMax = 64;
+
+export const essayClaimMax = 2000;
+
+export const essayInstructionsMax = 2000;
+
+export const essayBodyMax = 20000;
+
+export const essayWordsMin = 0;
+
+export const essayEvaluationBodyMax = 20000;
+
+export const essayEvaluationWordsMin = 0;
+
+export const essayEvaluationBandLowMin = 0;
+export const essayEvaluationBandLowMax = 6;
+
+export const essayEvaluationBandHighMin = 0;
+export const essayEvaluationBandHighMax = 6;
+
+export const essayEvaluationBandNearestMin = 0;
+export const essayEvaluationBandNearestMax = 6;
+
+export const essayEvaluationTipsItemTitleMax = 120;
+
+export const essayEvaluationTipsItemQuoteMax = 1000;
+
+export const essayEvaluationTipsItemBodyMax = 1000;
+
+export const essayEvaluationTipsItemParagraphMin = 0;
+
+export const essayEvaluationTipsItemMoreMin = 0;
+
+export const essayEvaluationTipsMax = 3;
+
+export const essayEvaluationMinutesMin = 0;
+export const essayEvaluationMinutesMax = 1440;
+
+export const essayRewritesItemParagraphMin = 0;
+
+export const essayRewritesItemBeforeMax = 20000;
+
+export const essayRewritesItemAfterMax = 20000;
+
+export const essayRewritesItemCommentMax = 4000;
+
+export const essayRewritesMax = 200;
+
+
+export const Essay = zod.object({
+  "id": zod.uuid(),
+  "kind": zod.enum(['training', 'mock']),
+  "topicId": zod.string().max(essayTopicIdMax).optional(),
+  "claim": zod.string().max(essayClaimMax),
+  "instructions": zod.string().max(essayInstructionsMax),
+  "body": zod.string().max(essayBodyMax),
+  "timed": zod.boolean(),
+  "startedAt": zod.iso.datetime({"offset":true}),
+  "savedAt": zod.iso.datetime({"offset":true}),
+  "words": zod.int().min(essayWordsMin),
+  "evaluation": zod.object({
+  "id": zod.uuid(),
+  "essayId": zod.uuid(),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "body": zod.string().max(essayEvaluationBodyMax).describe('Текст'),
+  "words": zod.int().min(essayEvaluationWordsMin),
+  "band": zod.object({
+  "low": zod.number().min(essayEvaluationBandLowMin).max(essayEvaluationBandLowMax),
+  "high": zod.number().min(essayEvaluationBandHighMin).max(essayEvaluationBandHighMax),
+  "nearest": zod.number().min(essayEvaluationBandNearestMin).max(essayEvaluationBandNearestMax)
+}).describe('Примерная оценка 0–6 шагом 0,5: полоса low–high и ближайший балл (решение Даши 08.12.2026: «примерно 3,5–4,5 · ближе к 4»). Тренировочная оценка, не балл ETS.'),
+  "tips": zod.array(zod.object({
+  "kind": zod.enum(['argument', 'coherence', 'language']).describe('Совет о мысли и доводах, о связности или о повторяющейся ошибке языка — в этом порядке'),
+  "title": zod.string().max(essayEvaluationTipsItemTitleMax),
+  "quote": zod.string().max(essayEvaluationTipsItemQuoteMax).describe('Фрагмент текста эссе как есть'),
+  "body": zod.string().max(essayEvaluationTipsItemBodyMax),
+  "paragraph": zod.int().min(essayEvaluationTipsItemParagraphMin).describe('Номер абзаца с цитатой в тексте оценки (EssayEvaluation.body; абзацы — непустые строки)'),
+  "more": zod.int().min(essayEvaluationTipsItemMoreMin).describe('У совета о языке — сколько ещё мест с той же ошибкой («найдите сами»); у остальных 0')
+})).max(essayEvaluationTipsMax),
+  "minutes": zod.int().min(essayEvaluationMinutesMin).max(essayEvaluationMinutesMax).optional(),
+  "overTime": zod.boolean().describe('Писали дольше 30 минут')
+}).optional(),
+  "rewrites": zod.array(zod.object({
+  "id": zod.uuid(),
+  "paragraph": zod.int().min(essayRewritesItemParagraphMin),
+  "before": zod.string().max(essayRewritesItemBeforeMax),
+  "after": zod.string().max(essayRewritesItemAfterMax),
+  "comment": zod.string().max(essayRewritesItemCommentMax),
+  "applied": zod.enum(['yes', 'partly', 'no']),
+  "createdAt": zod.iso.datetime({"offset":true})
+})).max(essayRewritesMax).describe('Проверенные абзацы после последней оценки, от старых к новым')
+})
+
+export type Essay = zod.input<typeof Essay>;
+export type EssayOutput = zod.output<typeof Essay>;
+
+export const essayEvaluatedEvaluationBodyMax = 20000;
+
+export const essayEvaluatedEvaluationWordsMin = 0;
+
+export const essayEvaluatedEvaluationBandLowMin = 0;
+export const essayEvaluatedEvaluationBandLowMax = 6;
+
+export const essayEvaluatedEvaluationBandHighMin = 0;
+export const essayEvaluatedEvaluationBandHighMax = 6;
+
+export const essayEvaluatedEvaluationBandNearestMin = 0;
+export const essayEvaluatedEvaluationBandNearestMax = 6;
+
+export const essayEvaluatedEvaluationTipsItemTitleMax = 120;
+
+export const essayEvaluatedEvaluationTipsItemQuoteMax = 1000;
+
+export const essayEvaluatedEvaluationTipsItemBodyMax = 1000;
+
+export const essayEvaluatedEvaluationTipsItemParagraphMin = 0;
+
+export const essayEvaluatedEvaluationTipsItemMoreMin = 0;
+
+export const essayEvaluatedEvaluationTipsMax = 3;
+
+export const essayEvaluatedEvaluationMinutesMin = 0;
+export const essayEvaluatedEvaluationMinutesMax = 1440;
+
+export const essayEvaluatedQuotaLimitMin = 0;
+
+export const essayEvaluatedQuotaUsedMin = 0;
+
+export const essayEvaluatedQuotaRemainingMin = 0;
+
+
+export const EssayEvaluated = zod.object({
+  "evaluation": zod.object({
+  "id": zod.uuid(),
+  "essayId": zod.uuid(),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "body": zod.string().max(essayEvaluatedEvaluationBodyMax).describe('Текст'),
+  "words": zod.int().min(essayEvaluatedEvaluationWordsMin),
+  "band": zod.object({
+  "low": zod.number().min(essayEvaluatedEvaluationBandLowMin).max(essayEvaluatedEvaluationBandLowMax),
+  "high": zod.number().min(essayEvaluatedEvaluationBandHighMin).max(essayEvaluatedEvaluationBandHighMax),
+  "nearest": zod.number().min(essayEvaluatedEvaluationBandNearestMin).max(essayEvaluatedEvaluationBandNearestMax)
+}).describe('Примерная оценка 0–6 шагом 0,5: полоса low–high и ближайший балл (решение Даши 08.12.2026: «примерно 3,5–4,5 · ближе к 4»). Тренировочная оценка, не балл ETS.'),
+  "tips": zod.array(zod.object({
+  "kind": zod.enum(['argument', 'coherence', 'language']).describe('Совет о мысли и доводах, о связности или о повторяющейся ошибке языка — в этом порядке'),
+  "title": zod.string().max(essayEvaluatedEvaluationTipsItemTitleMax),
+  "quote": zod.string().max(essayEvaluatedEvaluationTipsItemQuoteMax).describe('Фрагмент текста эссе как есть'),
+  "body": zod.string().max(essayEvaluatedEvaluationTipsItemBodyMax),
+  "paragraph": zod.int().min(essayEvaluatedEvaluationTipsItemParagraphMin).describe('Номер абзаца с цитатой в тексте оценки (EssayEvaluation.body; абзацы — непустые строки)'),
+  "more": zod.int().min(essayEvaluatedEvaluationTipsItemMoreMin).describe('У совета о языке — сколько ещё мест с той же ошибкой («найдите сами»); у остальных 0')
+})).max(essayEvaluatedEvaluationTipsMax),
+  "minutes": zod.int().min(essayEvaluatedEvaluationMinutesMin).max(essayEvaluatedEvaluationMinutesMax).optional(),
+  "overTime": zod.boolean().describe('Писали дольше 30 минут')
+}),
+  "quota": zod.object({
+  "limit": zod.int().min(essayEvaluatedQuotaLimitMin),
+  "used": zod.int().min(essayEvaluatedQuotaUsedMin),
+  "remaining": zod.int().min(essayEvaluatedQuotaRemainingMin),
+  "resetsAt": zod.iso.datetime({"offset":true})
+}).describe('Лимит оценок за период от даты подписки, до оплаты — от даты регистрации (решение Даши 09.12.2026). В лимит идут оценка эссе, проверка абзаца и оценка эссе пробника.')
+})
+
+export type EssayEvaluated = zod.input<typeof EssayEvaluated>;
+export type EssayEvaluatedOutput = zod.output<typeof EssayEvaluated>;
+
+export const essayRewrittenRewriteParagraphMin = 0;
+
+export const essayRewrittenRewriteBeforeMax = 20000;
+
+export const essayRewrittenRewriteAfterMax = 20000;
+
+export const essayRewrittenRewriteCommentMax = 4000;
+
+export const essayRewrittenBodyMax = 20000;
+
+export const essayRewrittenQuotaLimitMin = 0;
+
+export const essayRewrittenQuotaUsedMin = 0;
+
+export const essayRewrittenQuotaRemainingMin = 0;
+
+
+export const EssayRewritten = zod.object({
+  "rewrite": zod.object({
+  "id": zod.uuid(),
+  "paragraph": zod.int().min(essayRewrittenRewriteParagraphMin),
+  "before": zod.string().max(essayRewrittenRewriteBeforeMax),
+  "after": zod.string().max(essayRewrittenRewriteAfterMax),
+  "comment": zod.string().max(essayRewrittenRewriteCommentMax),
+  "applied": zod.enum(['yes', 'partly', 'no']),
+  "createdAt": zod.iso.datetime({"offset":true})
+}),
+  "body": zod.string().max(essayRewrittenBodyMax).describe('Текст эссе с новым абзацем'),
+  "quota": zod.object({
+  "limit": zod.int().min(essayRewrittenQuotaLimitMin),
+  "used": zod.int().min(essayRewrittenQuotaUsedMin),
+  "remaining": zod.int().min(essayRewrittenQuotaRemainingMin),
+  "resetsAt": zod.iso.datetime({"offset":true})
+}).describe('Лимит оценок за период от даты подписки, до оплаты — от даты регистрации (решение Даши 09.12.2026). В лимит идут оценка эссе, проверка абзаца и оценка эссе пробника.')
+})
+
+export type EssayRewritten = zod.input<typeof EssayRewritten>;
+export type EssayRewrittenOutput = zod.output<typeof EssayRewritten>;
+
+export const essaySummaryClaimMax = 2000;
+
+export const essaySummaryWordsMin = 0;
+
+export const essaySummaryBandLowMin = 0;
+export const essaySummaryBandLowMax = 6;
+
+export const essaySummaryBandHighMin = 0;
+export const essaySummaryBandHighMax = 6;
+
+export const essaySummaryBandNearestMin = 0;
+export const essaySummaryBandNearestMax = 6;
+
+
+export const EssaySummary = zod.object({
+  "id": zod.uuid(),
+  "kind": zod.enum(['training', 'mock']),
+  "claim": zod.string().max(essaySummaryClaimMax),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "words": zod.int().min(essaySummaryWordsMin),
+  "band": zod.object({
+  "low": zod.number().min(essaySummaryBandLowMin).max(essaySummaryBandLowMax),
+  "high": zod.number().min(essaySummaryBandHighMin).max(essaySummaryBandHighMax),
+  "nearest": zod.number().min(essaySummaryBandNearestMin).max(essaySummaryBandNearestMax)
+}).optional().describe('Примерная оценка 0–6 шагом 0,5: полоса low–high и ближайший балл (решение Даши 08.12.2026: «примерно 3,5–4,5 · ближе к 4»). Тренировочная оценка, не балл ETS.'),
+  "evaluatedAt": zod.iso.datetime({"offset":true}).optional()
+})
+
+export type EssaySummary = zod.input<typeof EssaySummary>;
+export type EssaySummaryOutput = zod.output<typeof EssaySummary>;
+
+export const essayListItemsItemClaimMax = 2000;
+
+export const essayListItemsItemWordsMin = 0;
+
+export const essayListItemsItemBandLowMin = 0;
+export const essayListItemsItemBandLowMax = 6;
+
+export const essayListItemsItemBandHighMin = 0;
+export const essayListItemsItemBandHighMax = 6;
+
+export const essayListItemsItemBandNearestMin = 0;
+export const essayListItemsItemBandNearestMax = 6;
+
+export const essayListItemsMax = 200;
+
+export const essayListQuotaLimitMin = 0;
+
+export const essayListQuotaUsedMin = 0;
+
+export const essayListQuotaRemainingMin = 0;
+
+
+export const EssayList = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "kind": zod.enum(['training', 'mock']),
+  "claim": zod.string().max(essayListItemsItemClaimMax),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "words": zod.int().min(essayListItemsItemWordsMin),
+  "band": zod.object({
+  "low": zod.number().min(essayListItemsItemBandLowMin).max(essayListItemsItemBandLowMax),
+  "high": zod.number().min(essayListItemsItemBandHighMin).max(essayListItemsItemBandHighMax),
+  "nearest": zod.number().min(essayListItemsItemBandNearestMin).max(essayListItemsItemBandNearestMax)
+}).optional().describe('Примерная оценка 0–6 шагом 0,5: полоса low–high и ближайший балл (решение Даши 08.12.2026: «примерно 3,5–4,5 · ближе к 4»). Тренировочная оценка, не балл ETS.'),
+  "evaluatedAt": zod.iso.datetime({"offset":true}).optional()
+})).max(essayListItemsMax),
+  "quota": zod.object({
+  "limit": zod.int().min(essayListQuotaLimitMin),
+  "used": zod.int().min(essayListQuotaUsedMin),
+  "remaining": zod.int().min(essayListQuotaRemainingMin),
+  "resetsAt": zod.iso.datetime({"offset":true})
+}).describe('Лимит оценок за период от даты подписки, до оплаты — от даты регистрации (решение Даши 09.12.2026). В лимит идут оценка эссе, проверка абзаца и оценка эссе пробника.')
+})
+
+export type EssayList = zod.input<typeof EssayList>;
+export type EssayListOutput = zod.output<typeof EssayList>;
 
 export const mockPercentileEditionIdMax = 64;
 
@@ -4403,6 +4954,15 @@ export const mockResultMeasuresMax = 2;
 
 export const mockResultEssayWordsMin = 0;
 
+export const mockResultEssayBandLowMin = 0;
+export const mockResultEssayBandLowMax = 6;
+
+export const mockResultEssayBandHighMin = 0;
+export const mockResultEssayBandHighMax = 6;
+
+export const mockResultEssayBandNearestMin = 0;
+export const mockResultEssayBandNearestMax = 6;
+
 
 export const MockResult = zod.object({
   "attemptId": zod.uuid(),
@@ -4434,7 +4994,13 @@ export const MockResult = zod.object({
   "repeat": zod.boolean().describe('Эта мера этой формы у человека уже была — вопросы знакомы, оценка завышена')
 })).max(mockResultMeasuresMax).describe('Меры охвата — Verbal, потом Quant'),
   "essay": zod.object({
-  "words": zod.int().min(mockResultEssayWordsMin)
+  "words": zod.int().min(mockResultEssayWordsMin),
+  "essayId": zod.uuid().optional().describe('Эссе в «Моих эссе» — есть, когда эссе пробника оценено (evaluateMockEssay)'),
+  "band": zod.object({
+  "low": zod.number().min(mockResultEssayBandLowMin).max(mockResultEssayBandLowMax),
+  "high": zod.number().min(mockResultEssayBandHighMin).max(mockResultEssayBandHighMax),
+  "nearest": zod.number().min(mockResultEssayBandNearestMin).max(mockResultEssayBandNearestMax)
+}).optional().describe('Примерная оценка 0–6 шагом 0,5: полоса low–high и ближайший балл (решение Даши 08.12.2026: «примерно 3,5–4,5 · ближе к 4»). Тренировочная оценка, не балл ETS.')
 }).optional().describe('Только если в охвате было эссе; оценка моделью — позже')
 })
 
@@ -4953,6 +5519,60 @@ export const AbandonMockAttemptHeaders = zod.object({
 
 export type AbandonMockAttemptHeaders = zod.input<typeof AbandonMockAttemptHeaders>;
 export type AbandonMockAttemptHeadersOutput = zod.output<typeof AbandonMockAttemptHeaders>;
+
+export const startEssayBodyTopicIdMax = 64;
+
+export const startEssayBodyClaimMax = 1000;
+
+export const startEssayBodyInstructionsMax = 1000;
+
+
+export const StartEssayBody = zod.object({
+  "topicId": zod.string().max(startEssayBodyTopicIdMax).optional(),
+  "random": zod.boolean().optional(),
+  "claim": zod.string().min(1).max(startEssayBodyClaimMax).optional().describe('Своя тема — утверждение'),
+  "instructions": zod.string().max(startEssayBodyInstructionsMax).optional().describe('Своя тема — инструкция ETS к утверждению'),
+  "timed": zod.boolean().describe('Таймер 30 минут (по желанию')
+})
+
+export type StartEssayBody = zod.input<typeof StartEssayBody>;
+export type StartEssayBodyOutput = zod.output<typeof StartEssayBody>;
+
+export const saveEssayBodyBodyMax = 20000;
+
+
+export const SaveEssayBody = zod.object({
+  "body": zod.string().max(saveEssayBodyBodyMax),
+  "savedAt": zod.iso.datetime({"offset":true})
+})
+
+export type SaveEssayBody = zod.input<typeof SaveEssayBody>;
+export type SaveEssayBodyOutput = zod.output<typeof SaveEssayBody>;
+
+export const evaluateEssayBodyMinutesMin = 0;
+export const evaluateEssayBodyMinutesMax = 1440;
+
+
+export const EvaluateEssayBody = zod.object({
+  "minutes": zod.int().min(evaluateEssayBodyMinutesMin).max(evaluateEssayBodyMinutesMax).optional().describe('Минуты письма по таймеру клиента; дольше 30 — пометка overTime')
+})
+
+export type EvaluateEssayBody = zod.input<typeof EvaluateEssayBody>;
+export type EvaluateEssayBodyOutput = zod.output<typeof EvaluateEssayBody>;
+
+export const rewriteEssayParagraphBodyParagraphMin = 0;
+export const rewriteEssayParagraphBodyParagraphMax = 199;
+
+export const rewriteEssayParagraphBodyTextMax = 5000;
+
+
+export const RewriteEssayParagraphBody = zod.object({
+  "paragraph": zod.int().min(rewriteEssayParagraphBodyParagraphMin).max(rewriteEssayParagraphBodyParagraphMax),
+  "text": zod.string().min(1).max(rewriteEssayParagraphBodyTextMax)
+})
+
+export type RewriteEssayParagraphBody = zod.input<typeof RewriteEssayParagraphBody>;
+export type RewriteEssayParagraphBodyOutput = zod.output<typeof RewriteEssayParagraphBody>;
 
 export const reportQuestionBodyTextMax = 2000;
 
