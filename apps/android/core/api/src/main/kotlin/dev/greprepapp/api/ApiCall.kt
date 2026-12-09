@@ -63,6 +63,12 @@ sealed interface ApiResult<out T> {
 /** Статусы прокси (Caddy) перед сервером, когда сервер недоступен: для человека это «нет сети». */
 private val proxyUnavailable = setOf(502, 503, 504)
 
+/**
+ * Коды договора, которые сам сервер отдаёт с 502 и 503: оценка эссе выключена или модель не ответила. Это не прокси
+ * без сервера — у экрана свой текст («текст сохранён», «оценка не потрачена»), а не «нет сети».
+ */
+private val serverCodesOnProxyStatus = setOf("essay_scoring_unavailable", "essay_scoring_failed")
+
 private const val REQUEST_ID_HEADER = "X-Request-Id"
 
 /**
@@ -107,11 +113,14 @@ private suspend fun <T : Any, R> apiCallInternal(
     return ApiResult.Failed(failureOf(response))
 }
 
-/** Ответ-ошибка: 401 — сессии нет; 502–504 — прокси без сервера; остальное — по коду договора. */
+/**
+ * Ответ-ошибка: 401 — сессии нет; 502–504 — прокси без сервера, кроме кодов оценки эссе от самого сервера;
+ * остальное — по коду договора.
+ */
 fun failureOf(response: Response<*>): ApiFailure {
     val status = response.code()
-    if (status in proxyUnavailable) return ApiFailure.Offline
     val error = decodeError(response)
+    if (status in proxyUnavailable && error?.code !in serverCodesOnProxyStatus) return ApiFailure.Offline
     val requestId = error?.requestId ?: response.headers()[REQUEST_ID_HEADER]
     if (status == 401 || error?.code == "unauthorized") return ApiFailure.Unauthorized
     return ApiFailure.Server(status = status, code = error?.code ?: "http_$status", requestId = requestId)
