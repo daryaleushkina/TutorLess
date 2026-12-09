@@ -94,6 +94,9 @@ class FakeServer {
     /** Статьи теории по id темы; нет статьи — 404, как у сервера. */
     val theory = ConcurrentHashMap<String, TheoryArticle>()
 
+    /** Права на платное закрыты: теория отвечает 403, как сервер из проверки роли. */
+    @Volatile var theoryClosed = false
+
     val url get() = server.url("/")
 
     fun close() = server.close()
@@ -132,6 +135,7 @@ class FakeServer {
         }
         if (path.startsWith("/api/theory/")) {
             if (token == null || token !in valid) return error(401, "unauthorized")
+            if (theoryClosed) return error(403, "forbidden")
             val article = theory[path.removePrefix("/api/theory/")] ?: return error(404, "not_found")
             return json(200, ApiJson.encodeToString(TheoryArticle.serializer(), article))
         }

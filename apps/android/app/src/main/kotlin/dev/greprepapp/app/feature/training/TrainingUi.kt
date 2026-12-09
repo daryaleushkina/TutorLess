@@ -35,6 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -452,7 +453,7 @@ fun ExplanationPanel(
 
             // Есть статья — строка ведёт на теорию (макет R4); без статьи — как раньше.
             theory != null && question.hasTheory == true -> {
-                TheoryTopicLink(question.topicId, topicTitle, question.theoryMinutes, theory, Modifier.testTag("question.theory"))
+                TheoryTopicLink(question.topicId, topicTitle, question.theoryMinutes, english, theory, Modifier.testTag("question.theory"))
             }
 
             onTopic == null -> {
@@ -633,19 +634,32 @@ private val LanguageSwitchWidth = GpSize.button * 2
 /** Стрелка «развернуть» вверх, когда второй уровень разбора открыт. */
 private const val HALF_TURN = 180f
 
+/**
+ * RU/EN разбора и теории — как сегменты веба: бегунок цвета текста с текстом цвета фона, невыбранное — text-3. Бегунок
+ * surface на дорожке surface-2 давал 1,17 : 1 — границу выбранного не было видно (WCAG 1.4.11 требует 3 : 1).
+ */
 @Composable
 internal fun LanguageSwitch(
     english: Boolean,
     onChange: (Boolean) -> Unit,
 ) {
     val label = stringResource(R.string.explanation_language)
-    SegmentedChoice(
+    ContentChoices(
         options = listOf(stringResource(R.string.language_ru), stringResource(R.string.language_en)),
         selected = if (english) 1 else 0,
         onSelect = { onChange(it == 1) },
         modifier = Modifier.width(LanguageSwitchWidth).semantics { contentDescription = label }.testTag("explanation.language"),
+        colors = ChoiceColors(thumb = Gp.colors.text, selected = Gp.colors.bg, other = Gp.colors.text3),
     )
 }
+
+/** Цвета сегментов: бегунок выбранного, текст на нём и текст остальных. */
+@Immutable
+internal class ChoiceColors(
+    val thumb: Color,
+    val selected: Color,
+    val other: Color,
+)
 
 /**
  * Сегменты на surface2: выбранный — surface с текстом text в обеих темах.
@@ -671,6 +685,7 @@ internal fun ContentChoices(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     tags: List<String> = emptyList(),
+    colors: ChoiceColors = ChoiceColors(thumb = Gp.colors.surface, selected = Gp.colors.text, other = Gp.colors.text),
 ) {
     FlowRow(
         modifier = modifier.background(Gp.colors.surface2, RoundedCornerShape(GpRadius.l)).selectableGroup(),
@@ -680,7 +695,7 @@ internal fun ContentChoices(
         options.forEachIndexed { index, text ->
             val interaction = remember { MutableInteractionSource() }
             Surface(
-                color = if (selected == index) Gp.colors.surface else Gp.colors.surface2,
+                color = if (selected == index) colors.thumb else Gp.colors.surface2,
                 shape = CircleShape,
                 modifier =
                     Modifier
@@ -698,7 +713,7 @@ internal fun ContentChoices(
                     Modifier.heightIn(min = GpSize.tapTarget).padding(horizontal = GpSpace.s12, vertical = GpSpace.s8),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(text, style = Gp.type.seg, color = Gp.colors.text, softWrap = false)
+                    Text(text, style = Gp.type.seg, color = if (selected == index) colors.selected else colors.other, softWrap = false)
                 }
             }
         }

@@ -2,9 +2,15 @@ package dev.greprepapp.app.feature.theory
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,14 +26,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -36,6 +54,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.greprepapp.api.models.LocalizedText
@@ -60,7 +81,6 @@ import dev.greprepapp.app.feature.training.TrainingProblem
 import dev.greprepapp.app.feature.training.isComplete
 import dev.greprepapp.app.feature.training.pick
 import dev.greprepapp.app.feature.training.study
-import dev.greprepapp.app.feature.training.typeLabel
 import dev.greprepapp.app.feature.training.withLanguage
 import dev.greprepapp.app.ui.EmptyState
 import dev.greprepapp.app.ui.LoadingState
@@ -102,6 +122,9 @@ fun TheoryScreen(
         hiltViewModel<TheoryViewModel, TheoryViewModel.Factory>(key = topicId) { it.create(topicId) },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // Экран снова в композиции — вернулись на страницу из глубины стопки (выше были конструктор, сессия, другая теория):
+    // статья перезапрашивается (TheoryViewModel.shown), права на неё за это время могли закрыть.
+    LaunchedEffect(viewModel) { viewModel.shown() }
     TheoryContent(
         state = state,
         actions =
@@ -178,6 +201,7 @@ fun TheoryContent(
                     EmptyState(
                         title = stringResource(R.string.theory_failed_title),
                         message = stringResource(R.string.theory_failed_message),
+                        icon = R.drawable.ic_error,
                         action = stringResource(R.string.theory_retry),
                         onAction = actions.onRetry,
                         modifier = Modifier.padding(padding).testTag("theory.failed"),
@@ -202,6 +226,9 @@ private fun Article(
     val article = content.article
     val english = state.english ?: (LocalConfiguration.current.locales[0].language == "en")
     val section = article.section.study()
+    // Схема во весь экран — по месту в статье (раздел и блок): переживает поворот и смерть процесса, как язык и ответы.
+    var viewer by rememberSaveable { mutableStateOf<String?>(null) }
+    val palette = diagramPalette(section)
     Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
         Column(
             modifier =
@@ -225,11 +252,34 @@ private fun Article(
                         color = Gp.colors.text,
                         modifier = Modifier.semantics { heading() },
                     )
-                    part.blocks.forEach { block -> Block(block, section, english, state, actions) }
+                    part.blocks.forEachIndexed { index, block ->
+                        val key = "${part.id}/$index"
+                        Block(block, palette, english, state, actions) { viewer = key }
+                    }
                 }
             }
         }
     }
+    viewer?.let { key -> diagramView(article, key, english) }?.let { DiagramViewer(it, palette, onClose = { viewer = null }) }
+}
+
+/** Схема по месту в статье; статью могли перезагрузить без неё — тогда листа нет. */
+@Composable
+private fun diagramView(
+    article: TheoryArticle,
+    key: String,
+    english: Boolean,
+): DiagramView? {
+    val block =
+        article.sections
+            .firstOrNull { key.startsWith("${it.id}/") }
+            ?.blocks
+            ?.getOrNull(key.substringAfterLast('/').toIntOrNull() ?: -1)
+            ?.takeIf { it.kind == TheoryKind.DIAGRAM }
+    val svg = block?.svg
+    val alt = block?.alt
+    val diagram = remember(svg) { svg?.let(SvgDiagramParser::parse) }
+    return if (diagram != null && alt != null) DiagramView(diagram, alt.pick(english), block.caption?.pick(english), english) else null
 }
 
 @Composable
@@ -252,8 +302,9 @@ private fun Header(
                         article.section.label(),
                         article.minutes,
                     ),
-                style = Gp.type.meta,
-                color = Gp.colors.text2,
+                // Как на вебе (.kicker): meta полужирным, text-3 — пометка тише заголовка и не спорит с ним.
+                style = Gp.type.meta.copy(fontWeight = FontWeight.SemiBold),
+                color = Gp.colors.text3,
                 modifier = Modifier.testTag("theory.meta"),
             )
         }
@@ -266,12 +317,17 @@ private fun Header(
             )
             LanguageSwitch(english = english, onChange = onLanguage)
         }
-        if (offline) {
-            StatusLine(
-                R.drawable.ic_wifi_off,
-                stringResource(R.string.theory_offline_copy),
-                Modifier.testTag("theory.offlineCopy"),
-            )
+        // Тихая строка «Нет сети — это сохранённая копия» — на языке интерфейса: это состояние приложения, а не текст
+        // статьи. Живая область стоит всегда: строка, появившаяся внутри неё, объявляется и посреди чтения (как role=status
+        // у веба), а живая область, появившаяся сама, TalkBack не объявляет.
+        Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+            if (offline) {
+                StatusLine(
+                    R.drawable.ic_wifi_off,
+                    stringResource(R.string.theory_offline_copy),
+                    Modifier.testTag("theory.offlineCopy"),
+                )
+            }
         }
     }
 }
@@ -279,10 +335,11 @@ private fun Header(
 @Composable
 private fun Block(
     block: TheoryBlock,
-    section: StudySection,
+    palette: DiagramPalette,
     english: Boolean,
     state: UiState,
     actions: TheoryActions,
+    onOpenDiagram: () -> Unit,
 ) {
     // Блок без полей своего вида и незнакомый вид пропускаются: пустая карточка хуже никакой.
     when (block.kind) {
@@ -313,7 +370,7 @@ private fun Block(
         TheoryKind.DIAGRAM -> {
             val svg = block.svg
             val alt = block.alt
-            if (svg != null && alt != null) Diagram(svg, alt.pick(english), block.caption?.pick(english), section, english)
+            if (svg != null && alt != null) Diagram(svg, alt.pick(english), block.caption?.pick(english), palette, english, onOpenDiagram)
         }
 
         TheoryKind.CHECK -> {
@@ -374,8 +431,9 @@ private fun Steps(
 }
 
 /**
- * Ловушки — на surface-2, как «где ловушка» в разборе (DESIGN.md, «Сессия и разбор»). Подписи блоков — на языке статьи,
- * кнопки и подсказки ввода — на языке интерфейса (решение Даши 07.12.2026).
+ * Ловушки — на surface-2, как «где ловушка» в разборе (DESIGN.md, «Сессия и разбор»): заголовок без значка, у каждой
+ * ловушки нейтральный «!» в круге цвета text-2 (как AlertIcon у веба) — на уровне первой строки. Подписи блоков — на
+ * языке статьи.
  */
 @Composable
 private fun Traps(
@@ -383,6 +441,7 @@ private fun Traps(
     english: Boolean,
 ) {
     val colors = Gp.colors
+    val line = with(LocalDensity.current) { bodyStyle(Gp.type.explainBody, english).lineHeight.toDp() }
     Column(
         modifier =
             Modifier
@@ -390,26 +449,26 @@ private fun Traps(
                 .background(colors.surface2, RoundedCornerShape(GpRadius.m))
                 .padding(GpSpace.s16)
                 .testTag("theory.traps"),
-        verticalArrangement = Arrangement.spacedBy(GpSpace.s10),
+        verticalArrangement = Arrangement.spacedBy(GpSpace.s12),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(GpSpace.s8), verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                painterResource(R.drawable.ic_error),
-                contentDescription = null,
-                tint = colors.text2,
-                modifier = Modifier.size(GpSize.iconSm),
-            )
-            Text(
-                stringResource(if (english) R.string.theory_traps_en else R.string.theory_traps_ru),
-                style = Gp.type.sectionName,
-                color = colors.text,
-                modifier = Modifier.semantics { heading() },
-            )
-        }
-        items.forEach { item ->
-            Row(horizontalArrangement = Arrangement.spacedBy(GpSpace.s10)) {
-                Box(Modifier.padding(top = GpSpace.s10).size(GpSpace.s6).background(colors.text3, CircleShape))
-                Paragraph(item.pick(english), english, Modifier.weight(1f))
+        Text(
+            stringResource(if (english) R.string.theory_traps_en else R.string.theory_traps_ru),
+            style = Gp.type.h3,
+            color = colors.text,
+            modifier = Modifier.semantics { heading() },
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(GpSpace.s10)) {
+            items.forEach { item ->
+                Row(horizontalArrangement = Arrangement.spacedBy(GpSpace.s10), modifier = Modifier.semantics(mergeDescendants = true) {}) {
+                    Icon(
+                        painterResource(R.drawable.ic_error),
+                        contentDescription = null,
+                        tint = colors.text2,
+                        // Значок — по середине первой строки, как margin-top: (1lh - icon) / 2 у веба.
+                        modifier = Modifier.padding(top = ((line - GpSize.iconSm) / 2).coerceAtLeast(0.dp)).size(GpSize.iconSm),
+                    )
+                    Paragraph(item.pick(english), english, Modifier.weight(1f))
+                }
             }
         }
     }
@@ -564,53 +623,100 @@ private fun Example(
     }
 }
 
+/**
+ * Схема в карточке (DESIGN.md, «Схема теории (R18)»): surface, кромка line, радиус l, поле 16; подпись — в карточке под
+ * схемой, по центру. Не нарисовалась — «Схему не удалось нарисовать. Что на ней:» и описание, как на вебе. Нажатие на всю
+ * карточку открывает схему во весь экран, в углу — тихий значок «развернуть». Для диктора карточка — картинка с полным
+ * описанием и подпись, а открывает схему кнопка в углу с подписью на языке статьи: слой нажатия поверх карточки без
+ * семантики, иначе он склеил бы картинку, подпись и кнопку в один узел.
+ */
 @Composable
 private fun Diagram(
     svg: String,
     alt: String,
     caption: String?,
-    section: StudySection,
+    palette: DiagramPalette,
     english: Boolean,
+    onOpen: () -> Unit,
 ) {
     val colors = Gp.colors
     val shape = RoundedCornerShape(GpRadius.l)
     val diagram = remember(svg) { SvgDiagramParser.parse(svg) }
-    Column(verticalArrangement = Arrangement.spacedBy(GpSpace.s8)) {
+    InLanguage(english) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .background(colors.surface, shape)
-                .border(GpSize.hairline, colors.line, shape)
-                .padding(GpSpace.s16),
+                .clip(shape)
+                .background(colors.surface)
+                .border(GpSize.hairline, colors.line, shape),
         ) {
-            if (diagram != null) {
-                DiagramCanvas(diagram, alt, diagramPalette(section), Modifier.testTag("theory.diagram"))
-            } else {
-                // Схема не разобралась — словесное описание вместо рисунка: содержание не теряется.
-                Text(
-                    alt,
-                    style = Gp.type.meta.withLanguage(english),
-                    color = colors.text2,
-                    modifier = Modifier.testTag("theory.diagram.alt"),
-                )
+            Column(Modifier.fillMaxWidth().padding(GpSpace.s16), verticalArrangement = Arrangement.spacedBy(GpSpace.s10)) {
+                if (diagram != null) {
+                    DiagramCanvas(diagram, alt, palette, Modifier.testTag("theory.diagram"))
+                } else {
+                    // Схема не разобралась — словесное описание вместо рисунка: содержание не теряется.
+                    Column(verticalArrangement = Arrangement.spacedBy(GpSpace.s8), modifier = Modifier.testTag("theory.diagram.alt")) {
+                        Text(
+                            stringResource(R.string.theory_diagram_failed),
+                            style = Gp.type.body.withLanguage(english),
+                            color = colors.text2,
+                        )
+                        Text(alt, style = Gp.type.body.withLanguage(english), color = colors.text2)
+                    }
+                }
+                caption?.let {
+                    MathAwareText(
+                        text = it,
+                        style = bodyStyle(Gp.type.meta, english),
+                        color = colors.text2,
+                        english = english,
+                        textAlign = TextAlign.Center,
+                        marks = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        tag = "theory.diagram.caption",
+                    )
+                }
             }
-        }
-        caption?.let {
-            MathAwareText(
-                text = it,
-                style = bodyStyle(Gp.type.meta, english),
-                color = colors.text2,
-                english = english,
-                marks = true,
-                tag = "theory.diagram.caption",
-            )
+            if (diagram != null) {
+                val interaction = remember { MutableInteractionSource() }
+                val open by rememberUpdatedState(onOpen)
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .indication(interaction, ripple())
+                        .pointerInput(interaction) {
+                            detectTapGestures(
+                                onPress = { at ->
+                                    val press = PressInteraction.Press(at)
+                                    interaction.emit(press)
+                                    interaction.emit(
+                                        if (tryAwaitRelease()) PressInteraction.Release(press) else PressInteraction.Cancel(press),
+                                    )
+                                },
+                                onTap = { open() },
+                            )
+                        },
+                )
+                IconButton(onClick = onOpen, modifier = Modifier.align(Alignment.TopEnd).testTag("theory.diagram.open")) {
+                    Icon(
+                        painterResource(R.drawable.ic_open_in_full),
+                        contentDescription = stringResource(R.string.theory_diagram_open),
+                        tint = colors.text3,
+                        modifier = Modifier.size(GpSize.iconSm),
+                    )
+                }
+            }
         }
     }
 }
 
 /**
- * Мини-проверка: задание тем же компонентом, что в тренировке, «Проверить» — и вердикт с разбором и «Почему не …?».
- * Язык разбора — язык статьи, поэтому своего RU/EN и строки темы у разбора здесь нет.
+ * Мини-проверка как на вебе: «Проверьте себя» и рядом заметка «Ответ не идёт в статистику»; задание тем же компонентом,
+ * что в тренировке, без строки типа задания; «Проверить» — и вердикт на месте подсказки над условием, с разбором и
+ * «Почему не …?». Вся обвязка (подсказка, подписи вариантов и поля, «Проверить», вердикт, разбор) — на языке статьи, а не
+ * интерфейса (решение Даши 09.12.2026), поэтому своего RU/EN и строки темы у разбора здесь нет. «Проверить» исчезает —
+ * фокус переходит на вердикт, и TalkBack читает его (как фокус на вердикте у веба); вердикт к тому же в живой области,
+ * которая стоит всегда, — появление текста внутри неё объявляется.
  */
 @Composable
 private fun MiniCheck(
@@ -620,51 +726,73 @@ private fun MiniCheck(
     actions: TheoryActions,
 ) {
     val answer = if (check.revealed) RecordedAnswer(0, check.response, false, false, "", 0) else null
-    Column(
-        modifier = Modifier.fillMaxWidth().testTag("theory.check.${question.id}"),
-        verticalArrangement = Arrangement.spacedBy(GpSpace.s16),
-    ) {
-        Text(
-            stringResource(if (english) R.string.theory_check_en else R.string.theory_check_ru),
-            style = Gp.type.h3,
-            color = Gp.colors.text,
-            modifier = Modifier.semantics { heading() },
-        )
-        Text(question.typeLabel(), style = Gp.type.meta, color = question.section.study().ink(Gp.colors))
-        // Кнопка «Проверить» исчезает вместе с фокусом — вердикт объявляется сам (как фокус на вердикте у веба).
-        if (answer != null) {
-            AnswerVerdict(
+    val verdict = remember { FocusRequester() }
+    // Фокус — только когда проверили сейчас, а не когда страницу вернули уже проверенной (поворот, смерть процесса):
+    // иначе страница прыгала бы к последнему вердикту.
+    var revealedBefore by remember { mutableStateOf(check.revealed) }
+    InLanguage(english) {
+        Column(
+            modifier = Modifier.fillMaxWidth().testTag("theory.check.${question.id}"),
+            verticalArrangement = Arrangement.spacedBy(GpSpace.s16),
+        ) {
+            // Заголовок и заметка — в строку по базовой линии; не помещаются (крупный шрифт) — заметка уходит вниз.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(GpSpace.s12),
+                verticalArrangement = Arrangement.spacedBy(GpSpace.s4),
+            ) {
+                Text(
+                    stringResource(if (english) R.string.theory_check_en else R.string.theory_check_ru),
+                    style = Gp.type.h3,
+                    color = Gp.colors.text,
+                    modifier = Modifier.alignByBaseline().semantics { heading() },
+                )
+                Text(
+                    stringResource(if (english) R.string.theory_check_note_en else R.string.theory_check_note_ru),
+                    style = Gp.type.meta,
+                    color = Gp.colors.text3,
+                    modifier = Modifier.alignByBaseline().testTag("theory.check.note"),
+                )
+            }
+            Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("theory.check.verdictRegion")) {
+                if (answer != null) {
+                    AnswerVerdict(
+                        question,
+                        answer,
+                        english,
+                        Modifier.focusRequester(verdict).focusable().testTag("theory.check.verdict"),
+                    )
+                    LaunchedEffect(Unit) {
+                        if (!revealedBefore) verdict.requestFocus()
+                        revealedBefore = true
+                    }
+                }
+            }
+            QuestionContent(
                 question,
-                answer,
-                english,
-                Modifier.testTag("theory.check.verdict").semantics { liveRegion = LiveRegionMode.Polite },
+                check.response,
+                revealed = check.revealed,
+                onEditResponse = { actions.onEdit(question.id, it) },
+                selectionLimitHit = check.limitHit,
             )
-        }
-        QuestionContent(
-            question,
-            check.response,
-            revealed = check.revealed,
-            onEditResponse = { actions.onEdit(question.id, it) },
-            selectionLimitHit = check.limitHit,
-        )
-        if (answer == null) {
-            GpSecondaryButton(
-                text = stringResource(R.string.question_check),
-                onClick = { actions.onCheck(question.id) },
-                enabled = check.response.isComplete(question),
-                modifier = Modifier.testTag("theory.check.submit"),
-            )
-        } else {
-            ExplanationPanel(
-                question = question,
-                answer = answer,
-                english = english,
-                whyNotOpen = check.whyNotOpen,
-                onLanguage = actions.onLanguage,
-                onToggleWhyNot = { actions.onToggleWhyNot(question.id) },
-                showLanguage = false,
-                showTopic = false,
-            )
+            if (answer == null) {
+                GpSecondaryButton(
+                    text = stringResource(R.string.question_check),
+                    onClick = { actions.onCheck(question.id) },
+                    enabled = check.response.isComplete(question),
+                    modifier = Modifier.testTag("theory.check.submit"),
+                )
+            } else {
+                ExplanationPanel(
+                    question = question,
+                    answer = answer,
+                    english = english,
+                    whyNotOpen = check.whyNotOpen,
+                    onLanguage = actions.onLanguage,
+                    onToggleWhyNot = { actions.onToggleWhyNot(question.id) },
+                    showLanguage = false,
+                    showTopic = false,
+                )
+            }
         }
     }
 }

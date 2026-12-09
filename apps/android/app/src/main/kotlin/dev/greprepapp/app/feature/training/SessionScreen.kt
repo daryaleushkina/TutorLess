@@ -64,9 +64,8 @@ import dev.greprepapp.api.models.Question
 import dev.greprepapp.api.models.QuestionType
 import dev.greprepapp.app.R
 import dev.greprepapp.app.feature.math.MathAwareText
-import dev.greprepapp.app.feature.theory.SEPARATOR
 import dev.greprepapp.app.feature.theory.TheoryLinks
-import dev.greprepapp.app.feature.theory.theorySuffix
+import dev.greprepapp.app.feature.theory.theoryReview
 import dev.greprepapp.app.feature.training.SessionViewModel.Screen
 import dev.greprepapp.app.feature.training.SessionViewModel.UiState
 import dev.greprepapp.app.ui.EmptyState
@@ -1274,8 +1273,6 @@ private fun ReviewTopic(
     val list = if (numbers.size == 1) numbers[0] else numbers.dropLast(1).joinToString(", ") + " $and " + numbers.last()
     val where =
         if (numbers.size == 1) stringResource(R.string.summary_question, list) else stringResource(R.string.summary_questions, list)
-    // Строка с теорией открывает экран — у неё шеврон и «теория N мин» (DESIGN.md, «Ссылки»).
-    val theoryNote = if (theory != null) SEPARATOR + theorySuffix(topic.theoryMinutes) else ""
     Row(
         modifier =
             Modifier
@@ -1284,23 +1281,47 @@ private fun ReviewTopic(
                 .clickable(enabled = !busy, role = Role.Button, onClick = onClick)
                 .testTag("summary.topic.${topic.topicId}"),
         horizontalArrangement = Arrangement.spacedBy(GpSpace.s12),
-        verticalAlignment = Alignment.Top,
+        // Как у веба: строка-ссылка — шеврон по середине строки, точка — у названия; тема без статьи — как раньше, сверху.
+        verticalAlignment = if (theory != null) Alignment.CenterVertically else Alignment.Top,
     ) {
-        Box(Modifier.padding(top = GpSpace.s8).size(GpSpace.s8).background(section.color(Gp.colors), CircleShape))
+        Box(
+            Modifier
+                .align(Alignment.Top)
+                .padding(top = GpSpace.s8)
+                .size(GpSpace.s8)
+                .background(section.color(Gp.colors), CircleShape),
+        )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(GpSpace.s2)) {
             Text(text = topic.title.pick(english), style = Gp.type.h3, color = Gp.colors.text)
             Text(
-                text = pluralStringResource(R.plurals.summary_mistakes, topic.mistakes, topic.mistakes) + " · " + where + theoryNote,
+                text = pluralStringResource(R.plurals.summary_mistakes, topic.mistakes, topic.mistakes) + " · " + where,
                 style = Gp.type.meta,
                 color = Gp.colors.text2,
             )
+            // R15 (решение Даши 09.12.2026, как у веба и Apple): ссылка на теорию — третьей строкой «книга Теория · 2 мин»,
+            // шеврон справа — строка открывает экран (DESIGN.md, «Ссылки»). Название темы не сжимается меткой сбоку.
+            if (theory != null) {
+                Row(
+                    modifier = Modifier.padding(top = GpSpace.s2),
+                    horizontalArrangement = Arrangement.spacedBy(GpSpace.s6),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_tab_words),
+                        contentDescription = null,
+                        tint = Gp.colors.text3,
+                        modifier = Modifier.size(GpSize.iconSm),
+                    )
+                    Text(theoryReview(topic.theoryMinutes), style = Gp.type.meta, color = Gp.colors.text2)
+                }
+            }
         }
         if (theory != null) {
             Icon(
                 painter = painterResource(R.drawable.ic_chevron_right),
                 contentDescription = null,
-                tint = Gp.colors.text2,
-                modifier = Modifier.padding(top = GpSpace.s2).size(GpSize.icon),
+                tint = Gp.colors.text3,
+                modifier = Modifier.size(GpSize.iconSm),
             )
         }
     }

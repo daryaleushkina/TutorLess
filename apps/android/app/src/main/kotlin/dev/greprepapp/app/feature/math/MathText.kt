@@ -19,12 +19,12 @@ import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.isSpecified
+import dev.greprepapp.design.Gp
 import dev.greprepapp.design.MathFamily
 import kotlin.math.floor
 import kotlin.math.max
@@ -145,15 +145,16 @@ internal fun alignedShift(
     }
 }
 
-/** Текст без формул или с битой записью — как набран; в разборе — с выделением *…*. */
+/** Текст без формул или с битой записью — как набран; в разборе — с выделением *…* маркером highlight. */
 private fun plainOrMarked(
     text: String,
     marks: Boolean,
-): AnnotatedString = if (marks) marked(text) else AnnotatedString(text)
+    highlight: Color,
+): AnnotatedString = if (marks) marked(text, highlight) else AnnotatedString(text)
 
 /**
  * Текст с формулами \( … \) для Text: каждая формула — место нужного размера на базовой линии строки, TalkBack читает её
- * озвучку (alternateText). marks — разметка разборов: *слово* курсивом. Битая разметка показывается как есть.
+ * озвучку (alternateText). marks — разметка разборов: *слово* маркером (marked). Битая разметка показывается как есть.
  * align — где строки длинной группы в растянутых скобках короче самой длинной (#62): 0 — слева, 0,5 — по центру
  * (величины QC), 1 — справа, как выравнивание текста.
  */
@@ -170,14 +171,15 @@ fun rememberMathString(
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val fonts = LocalFontFamilyResolver.current
-    return remember(text, style, color, english, marks, density, maxWidthPx, align, fonts) {
+    val highlight = Gp.colors.highlight
+    return remember(text, style, color, english, marks, density, maxWidthPx, align, fonts, highlight) {
         // Выделение *…* разбирается раньше формул: оно может обнимать формулу, как на вебе.
         val pieces = if (marks) markedPieces(text) else listOf(text to false)
         val segmented =
             try {
-                pieces.map { (piece, italic) -> mathSegments(piece) to italic }
+                pieces.map { (piece, marked) -> mathSegments(piece) to marked }
             } catch (_: MathError) {
-                return@remember MathString(plainOrMarked(text, marks), emptyMap())
+                return@remember MathString(plainOrMarked(text, marks, highlight), emptyMap())
             }
         val emPx = with(density) { style.fontSize.toPx() } * MATH_SIZE
         val content = mutableMapOf<String, InlineTextContent>()
@@ -189,17 +191,13 @@ fun rememberMathString(
         val center = probe.firstBaseline - probe.size.height / 2f
         val string =
             buildAnnotatedString {
-                segmented.forEach { (segments, italic) ->
+                segmented.forEach { (segments, marked) ->
+                    // Маркер — на весь выделенный кусок вместе с формулами в нём, как <mark> вокруг них на вебе.
+                    if (marked) pushStyle(SpanStyle(background = highlight))
                     segments.forEach { segment ->
                         when (segment) {
                             is Segment.Text -> {
-                                if (italic) {
-                                    withStyle(
-                                        SpanStyle(fontStyle = FontStyle.Italic),
-                                    ) { append(segment.text) }
-                                } else {
-                                    append(segment.text)
-                                }
+                                append(segment.text)
                             }
 
                             is Segment.Math -> {
@@ -249,6 +247,7 @@ fun rememberMathString(
                             }
                         }
                     }
+                    if (marked) pop()
                 }
             }
         MathString(string, content, tallest, places)
@@ -272,8 +271,14 @@ internal fun markedPieces(text: String): List<Pair<String, Boolean>> {
     }
 }
 
-/** Разметка разборов: *слово* — курсивом (договор Explanation). */
-fun marked(text: String): AnnotatedString =
+/**
+ * Разметка разборов: *слово* — маркером, как <mark> на вебе (договор Explanation; DESIGN.md, «Маркер»; решение Даши
+ * 07.12.2026): фон highlight, цвет текста прежний. Курсивом выделение было только у Android — у Onest курсива нет.
+ */
+fun marked(
+    text: String,
+    highlight: Color,
+): AnnotatedString =
     buildAnnotatedString {
         var rest = text
         while (true) {
@@ -284,7 +289,7 @@ fun marked(text: String): AnnotatedString =
                 break
             }
             append(rest.substring(0, start))
-            withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(rest.substring(start + 1, end)) }
+            withStyle(SpanStyle(background = highlight)) { append(rest.substring(start + 1, end)) }
             rest = rest.substring(end + 1)
         }
     }
@@ -308,7 +313,7 @@ fun MathAwareText(
     val tagged = if (tag != null) Modifier.testTag(tag) else Modifier
     if (!hasMath(text)) {
         androidx.compose.material3.Text(
-            plainOrMarked(text, marks),
+            plainOrMarked(text, marks, Gp.colors.highlight),
             style = style,
             color = color,
             modifier = modifier.then(tagged),

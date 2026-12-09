@@ -1,5 +1,6 @@
 package dev.greprepapp.app.feature.theory
 
+import androidx.lifecycle.SavedStateHandle
 import dev.greprepapp.api.models.NumericAnswer
 import dev.greprepapp.app.feature.theory.TheoryViewModel.Content
 import dev.greprepapp.app.feature.training.ResponseChange
@@ -45,7 +46,7 @@ class TheoryViewModelTest {
             val gate = CompletableDeferred<Unit>()
             graph.theoryApi.gate = gate
             graph.theoryApi.articles[TheoryFixtures.geometry.topicId] = Reply.Ok(TheoryFixtures.geometry)
-            val vm = TheoryViewModel(TheoryFixtures.geometry.topicId, graph.theory, graph.network)
+            val vm = TheoryViewModel(TheoryFixtures.geometry.topicId, graph.theory, graph.network, SavedStateHandle())
             advanceUntilIdle()
             assertEquals(Content.Loading, vm.state.value.content)
             gate.complete(Unit)
@@ -63,7 +64,7 @@ class TheoryViewModelTest {
             graph.theory.fetch(topic)
             graph.theoryApi.articles[topic] = Reply.NetworkDown
             graph.network.isOnline.value = false
-            val vm = TheoryViewModel(topic, graph.theory, graph.network)
+            val vm = TheoryViewModel(topic, graph.theory, graph.network, SavedStateHandle())
             advanceUntilIdle()
             assertEquals(Content.Ready(TheoryFixtures.geometry, offline = true), vm.state.value.content)
             val fresh = TheoryFixtures.geometry.copy(minutes = 4)
@@ -84,7 +85,7 @@ class TheoryViewModelTest {
             val gate = CompletableDeferred<Unit>()
             graph.theoryApi.gate = gate
             graph.theoryApi.articles.remove(topic)
-            val vm = TheoryViewModel(topic, graph.theory, graph.network)
+            val vm = TheoryViewModel(topic, graph.theory, graph.network, SavedStateHandle())
             val seen = mutableListOf<Content>()
             val watcher = backgroundScope.launch { vm.state.collect { seen += it.content } }
             advanceUntilIdle()
@@ -102,7 +103,7 @@ class TheoryViewModelTest {
             setup()
             val topic = TheoryFixtures.geometry.topicId
             graph.theoryApi.articles[topic] = Reply.Ok(TheoryFixtures.geometry)
-            val vm = TheoryViewModel(topic, graph.theory, graph.network)
+            val vm = TheoryViewModel(topic, graph.theory, graph.network, SavedStateHandle())
             advanceUntilIdle()
             assertEquals(Content.Ready(TheoryFixtures.geometry), vm.state.value.content)
             graph.theoryApi.articles[topic] = Reply.Error(403)
@@ -126,7 +127,7 @@ class TheoryViewModelTest {
             val topic = TheoryFixtures.contrast.topicId
             graph.theoryApi.articles[topic] = Reply.NetworkDown
             graph.network.isOnline.value = false
-            val vm = TheoryViewModel(topic, graph.theory, graph.network)
+            val vm = TheoryViewModel(topic, graph.theory, graph.network, SavedStateHandle())
             advanceUntilIdle()
             assertEquals(Content.Unavailable(TrainingProblem.Offline), vm.state.value.content)
             graph.theoryApi.articles[topic] = Reply.Ok(TheoryFixtures.contrast)
@@ -140,7 +141,7 @@ class TheoryViewModelTest {
             setup()
             val topic = TheoryFixtures.contrast.topicId
             graph.theoryApi.articles[topic] = Reply.Error(500)
-            val vm = TheoryViewModel(topic, graph.theory, graph.network)
+            val vm = TheoryViewModel(topic, graph.theory, graph.network, SavedStateHandle())
             advanceUntilIdle()
             assertEquals(Content.Unavailable(TrainingProblem.Failed), vm.state.value.content)
             // Сеть «вернулась» — но это был не обрыв: сам экран не перезапрашивает.
@@ -167,7 +168,7 @@ class TheoryViewModelTest {
             setup()
             val topic = TheoryFixtures.geometry.topicId
             graph.theoryApi.articles[topic] = Reply.Ok(TheoryFixtures.geometry)
-            val vm = TheoryViewModel(topic, graph.theory, graph.network)
+            val vm = TheoryViewModel(topic, graph.theory, graph.network, SavedStateHandle())
             // До загрузки статьи проверять нечего.
             vm.check(TheoryFixtures.comparisonCheck.id)
             advanceUntilIdle()
@@ -215,5 +216,68 @@ class TheoryViewModelTest {
             advanceUntilIdle()
             assertTrue(graph.trainingsApi.sentAnswers.isEmpty())
             assertEquals(listOf(topic), graph.theoryApi.calls)
+        }
+
+    // Страница теории ниже в стеке: пока открыты другие экраны, права на платное могли закрыть (403 на другой теме стёр
+    // все копии). Вернулись на неё — статья перезапрашивается; держится она только при сбое сети.
+    @Test fun aPageReturnedToFromBelowInTheStackAsksTheServerAgain() =
+        runTest(main.dispatcher) {
+            setup()
+            val topic = TheoryFixtures.geometry.topicId
+            graph.theoryApi.articles[topic] = Reply.Ok(TheoryFixtures.geometry)
+            val vm = TheoryViewModel(topic, graph.theory, graph.network, SavedStateHandle())
+            vm.shown()
+            advanceUntilIdle()
+            // Первый показ — та же загрузка, что при создании: второго запроса нет.
+            assertEquals(listOf(topic), graph.theoryApi.calls)
+            assertEquals(Content.Ready(TheoryFixtures.geometry), vm.state.value.content)
+            graph.theoryApi.articles[topic] = Reply.NetworkDown
+            vm.shown()
+            advanceUntilIdle()
+            assertEquals(Content.Ready(TheoryFixtures.geometry, offline = true), vm.state.value.content)
+            graph.theoryApi.articles[topic] = Reply.Error(403)
+            vm.shown()
+            advanceUntilIdle()
+            assertEquals(Content.Unavailable(TrainingProblem.Failed), vm.state.value.content)
+            assertEquals(3, graph.theoryApi.calls.size)
+        }
+
+    // Смерть процесса, пока статья открыта: язык страницы и ответы мини-проверок возвращаются вместе с ней.
+    @Test fun languageAndCheckAnswersSurviveProcessDeath() =
+        runTest(main.dispatcher) {
+            setup()
+            val topic = TheoryFixtures.geometry.topicId
+            graph.theoryApi.articles[topic] = Reply.Ok(TheoryFixtures.geometry)
+            val saved = SavedStateHandle()
+            val vm = TheoryViewModel(topic, graph.theory, graph.network, saved)
+            advanceUntilIdle()
+            val qc = TheoryFixtures.comparisonCheck
+            val fraction = TheoryFixtures.fractionCheck
+            vm.setEnglish(true)
+            vm.edit(qc.id) { it.toggle(qc, "B") }
+            vm.check(qc.id)
+            vm.toggleWhyNot(qc.id)
+            vm.edit(fraction.id) { ResponseChange(Answer.Numeric(NumericAnswer(numerator = "50"))) }
+            val before = vm.state.value
+            // Система кладёт в Bundle только то, что SavedStateHandle принял (set проверяет тип), — новая модель получает
+            // те же ключи и значения.
+            val restored = SavedStateHandle(saved.keys().associateWith { saved.get<Any?>(it) })
+            val again = TheoryViewModel(topic, graph.theory, graph.network, restored)
+            advanceUntilIdle()
+            assertEquals(true, again.state.value.english)
+            assertEquals(before.checks, again.state.value.checks)
+            assertTrue(
+                again.state.value
+                    .check(qc)
+                    .revealed,
+            )
+            // Запись другой версии приложения не читается — проверки с чистого листа, а не падение.
+            val foreign = SavedStateHandle(saved.keys().filter { saved.get<Any?>(it) is String }.associateWith { "{\"broken\": " })
+            val clean = TheoryViewModel(topic, graph.theory, graph.network, foreign)
+            advanceUntilIdle()
+            assertTrue(
+                clean.state.value.checks
+                    .isEmpty(),
+            )
         }
 }

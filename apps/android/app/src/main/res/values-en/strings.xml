@@ -297,14 +297,19 @@
     <!-- Topic theory (mockup R18). -->
     <string name="theory_practice">Practice this topic</string>
     <string name="theory_loading">Loading theory…</string>
-    <string name="theory_link">theory</string>
     <string name="theory_link_minutes">theory, %1$d\u00A0min</string>
-    <string name="theory_offline_copy">No connection — this is a saved copy. We will update it when the connection returns.</string>
+    <string name="theory_review">Theory · %1$d\u00A0min</string>
+    <string name="theory_review_plain">Theory</string>
+    <string name="theory_offline_copy">No connection\u00A0— this is a saved copy. It’ll update once you’re back online.</string>
     <string name="theory_offline_title">No connection</string>
-    <string name="theory_offline_message">Theory will open when the connection returns.</string>
-    <string name="theory_failed_title">Could not load theory</string>
-    <string name="theory_failed_message">We know about the error. Please try again later.</string>
+    <string name="theory_offline_message">The theory will load once you’re back online.</string>
+    <string name="theory_failed_title">Couldn’t load the theory</string>
+    <string name="theory_failed_message">We already know about the error. Please try again a bit later.</string>
     <string name="theory_retry">Try again</string>
-    <string name="theory_missing_title">No article right now</string>
-    <string name="theory_missing_message">Theory for this topic is being updated. Please check back later.</string>
+    <string name="theory_missing_title">No theory for this topic yet</string>
+    <string name="theory_missing_message">Every question on this topic comes with a full explanation.</string>
+    <string name="theory_diagram">Diagram</string>
+    <string name="theory_diagram_open">Open the diagram full screen</string>
+    <string name="theory_diagram_close">Close</string>
+    <string name="theory_diagram_failed">Couldn’t draw the diagram. What it shows:</string>
 </resources>

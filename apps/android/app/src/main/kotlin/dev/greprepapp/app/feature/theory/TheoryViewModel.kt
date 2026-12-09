@@ -1,11 +1,13 @@
 package dev.greprepapp.app.feature.theory
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.greprepapp.api.ApiJson
 import dev.greprepapp.api.models.Question
 import dev.greprepapp.api.models.TheoryArticle
 import dev.greprepapp.app.core.NetworkStatus
@@ -21,12 +23,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 
 /**
  * Страница теории (макет R18): статья с сервера, а без сети — копия с устройства (не раньше ответа сервера: статью
  * могли снять или закрыть); язык RU/EN; мини-проверки. Ответ
  * мини-проверки проверяется на устройстве теми же правилами, что в тренировке, и никуда не уходит: ни на сервер, ни
- * в статистику (договор, TheoryBlock.question).
+ * в статистику (договор, TheoryBlock.question). Язык страницы и ответы проверок лежат и в SavedStateHandle: система
+ * может убить процесс, пока человек в другом приложении, и вернуть его на ту же страницу — с тем же языком и ответами.
  */
 @HiltViewModel(assistedFactory = TheoryViewModel.Factory::class)
 class TheoryViewModel
@@ -35,6 +41,7 @@ class TheoryViewModel
         @Assisted private val topicId: String,
         private val repository: TheoryRepository,
         network: NetworkStatus,
+        private val savedState: SavedStateHandle,
     ) : ViewModel() {
         @AssistedFactory
         interface Factory {
@@ -58,6 +65,7 @@ class TheoryViewModel
         }
 
         /** Мини-проверка: ответ на экране, проверен ли он и открыт ли «Почему не …?». */
+        @Serializable
         data class Check(
             val response: Response,
             val revealed: Boolean = false,
@@ -74,9 +82,12 @@ class TheoryViewModel
             fun check(question: Question): Check = checks[question.id] ?: Check(emptyResponse(question))
         }
 
-        private val mutableState = MutableStateFlow(UiState())
+        private val mutableState = MutableStateFlow(UiState(english = savedState[ENGLISH], checks = restoredChecks()))
         val state: StateFlow<UiState> = mutableState.asStateFlow()
         private var loading: Job? = null
+
+        /** Экран уже показывали: следующий показ — возврат на страницу из глубины стопки. */
+        private var shownBefore = false
 
         init {
             load()
@@ -134,7 +145,21 @@ class TheoryViewModel
                 }
         }
 
-        fun setEnglish(english: Boolean) = mutableState.update { it.copy(english = english) }
+        /**
+         * Страница снова на экране — пришли обратно с экрана выше в стопке (конструктор, тренировка, другая теория). Пока
+         * её не было видно, права на платное могли закрыть (403 стирает все копии), а статью — снять: статья
+         * перезапрашивается, как у веба при каждом открытии. Показанная остаётся только при сбое сети (load). Первый показ
+         * — та же загрузка, что при создании модели, второго запроса нет.
+         */
+        fun shown() {
+            if (shownBefore) load()
+            shownBefore = true
+        }
+
+        fun setEnglish(english: Boolean) {
+            mutableState.update { it.copy(english = english) }
+            savedState[ENGLISH] = english
+        }
 
         /** Правка ответа — тем же компонентом, что в тренировке; после проверки ответ не меняется. */
         fun edit(
@@ -159,10 +184,26 @@ class TheoryViewModel
         private fun updateCheck(
             questionId: String,
             change: (Question, Check) -> Check,
-        ) = mutableState.update { s ->
-            val question = (s.content as? Content.Ready)?.article?.let { questionOf(it, questionId) } ?: return@update s
-            s.copy(checks = s.checks + (questionId to change(question, s.check(question))))
+        ) {
+            mutableState.update { s ->
+                val question = (s.content as? Content.Ready)?.article?.let { questionOf(it, questionId) } ?: return@update s
+                s.copy(checks = s.checks + (questionId to change(question, s.check(question))))
+            }
+            savedState[CHECKS] = ApiJson.encodeToString(CHECKS_SERIALIZER, mutableState.value.checks)
         }
+
+        /** Ответы проверок до смерти процесса; запись не читается (другая версия приложения) — проверки с чистого листа. */
+        private fun restoredChecks(): Map<String, Check> =
+            savedState.get<String>(CHECKS)?.let { saved ->
+                try {
+                    ApiJson.decodeFromString(CHECKS_SERIALIZER, saved)
+                } catch (_: IllegalArgumentException) {
+                    // SerializationException — его подкласс, но битую запись kotlinx бросает и просто как
+                    // IllegalArgumentException. Необязательный фон: ответ мини-проверки никуда не уходит, потерять его —
+                    // не ошибка для отчёта.
+                    null
+                }
+            } ?: emptyMap()
 
         private fun questionOf(
             article: TheoryArticle,
@@ -172,4 +213,10 @@ class TheoryViewModel
                 .flatMap { it.blocks }
                 .firstOrNull { it.kind == TheoryKind.CHECK && it.question?.id == questionId }
                 ?.question
+
+        private companion object {
+            const val ENGLISH = "theory.english"
+            const val CHECKS = "theory.checks"
+            val CHECKS_SERIALIZER = MapSerializer(String.serializer(), Check.serializer())
+        }
     }

@@ -370,15 +370,25 @@
     <string name="theory_example_en" translatable="false">Example</string>
     <string name="theory_check_ru" translatable="false">Проверьте себя</string>
     <string name="theory_check_en" translatable="false">Check yourself</string>
+    <string name="theory_check_note_ru" translatable="false">Ответ не\u00A0идёт в\u00A0статистику</string>
+    <string name="theory_check_note_en" translatable="false">Doesn’t count toward your stats</string>
     <string name="theory_loading">Загружаем теорию…</string>
-    <string name="theory_link">теория</string>
     <string name="theory_link_minutes">теория %1$d\u00A0мин</string>
-    <string name="theory_offline_copy">Нет сети — это сохранённая копия. Обновим, когда сеть вернётся.</string>
+    <!-- «Что повторить» (R15, решение Даши 09.12.2026): третья строка темы; без минут — у сессий до theoryMinutes. -->
+    <string name="theory_review">Теория · %1$d\u00A0мин</string>
+    <string name="theory_review_plain">Теория</string>
+    <!-- Тексты состояний — набор веба (apps/web/src/i18n/theory.ts и dict.ts, home.*): одни на три платформы. -->
+    <string name="theory_offline_copy">Нет сети\u00A0— это сохранённая копия. Обновим, когда сеть вернётся.</string>
     <string name="theory_offline_title">Нет сети</string>
-    <string name="theory_offline_message">Теория откроется, когда сеть вернётся.</string>
+    <string name="theory_offline_message">Теория загрузится, когда сеть вернётся.</string>
     <string name="theory_failed_title">Не получилось загрузить теорию</string>
     <string name="theory_failed_message">Мы уже знаем об ошибке. Попробуйте ещё раз чуть позже.</string>
     <string name="theory_retry">Попробовать снова</string>
-    <string name="theory_missing_title">Статьи сейчас нет</string>
-    <string name="theory_missing_message">Теорию по этой теме обновляют. Загляните чуть позже.</string>
+    <string name="theory_missing_title">Теории по\u00A0этой теме пока нет</string>
+    <string name="theory_missing_message">У\u00A0каждого задания этой темы есть подробный разбор.</string>
+    <!-- Схема статьи: на языке статьи (подставляется язык статьи, а не интерфейса). -->
+    <string name="theory_diagram">Схема</string>
+    <string name="theory_diagram_open">Схема во\u00A0весь экран</string>
+    <string name="theory_diagram_close">Закрыть</string>
+    <string name="theory_diagram_failed">Схему не\u00A0удалось нарисовать. Что на\u00A0ней:</string>
 </resources>

@@ -42,23 +42,25 @@ class TheoryLinks(
 /** Разделитель частей строки, как в итоге: «2 ошибки · вопросы 3 и 5». */
 internal const val SEPARATOR = " · "
 
-/** «теория 4 мин»; без минут — у сессий, сохранённых до theoryMinutes. */
+/** «Теория · 4 мин» — третья строка темы в «Что повторить» (R15); без минут — у сессий, сохранённых до theoryMinutes. */
 @Composable
-internal fun theorySuffix(minutes: Int?): String =
-    if (minutes != null) stringResource(R.string.theory_link_minutes, minutes) else stringResource(R.string.theory_link)
+internal fun theoryReview(minutes: Int?): String =
+    if (minutes != null) stringResource(R.string.theory_review, minutes) else stringResource(R.string.theory_review_plain)
 
 /**
- * «Тема: Слова-сигналы контраста · теория 4 мин» в разборе (макет R4, строка-ссылка): значок книги, шеврон — строка
- * открывает экран (DESIGN.md, «Ссылки»).
+ * «Тема: Слова-сигналы контраста · теория 4 мин» в разборе (макет R4, строка-ссылка, как TheoryTopicRow веба): значок
+ * книги, шеврон — строка открывает экран (DESIGN.md, «Ссылки»). Вся строка — на языке разбора (english), а не
+ * интерфейса: она продолжает разбор. Без минут (сессия, сохранённая до theoryMinutes) — только «Тема: …».
  */
 @Composable
 fun TheoryTopicLink(
     topicId: String,
     title: String,
     minutes: Int?,
+    english: Boolean,
     theory: TheoryLinks,
     modifier: Modifier = Modifier,
-) {
+) = InLanguage(english) {
     val colors = Gp.colors
     val shape = RoundedCornerShape(GpRadius.m)
     val interaction = remember { MutableInteractionSource() }
@@ -76,18 +78,20 @@ fun TheoryTopicLink(
                     indication = ripple(),
                     role = Role.Button,
                     onClick = { theory.onOpen(topicId) },
-                ).padding(horizontal = GpSpace.s16, vertical = GpSpace.s12),
+                ).padding(horizontal = GpSpace.s16, vertical = GpSpace.s8),
         horizontalArrangement = Arrangement.spacedBy(GpSpace.s12),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             painter = painterResource(R.drawable.ic_tab_words),
             contentDescription = null,
-            tint = colors.text2,
+            tint = colors.text3,
             modifier = Modifier.size(GpSize.iconSm),
         )
         Text(
-            text = stringResource(R.string.question_topic, title) + SEPARATOR + theorySuffix(minutes),
+            text =
+                stringResource(R.string.question_topic, title) +
+                    (minutes?.let { SEPARATOR + stringResource(R.string.theory_link_minutes, it) } ?: ""),
             style = Gp.type.action,
             color = colors.text,
             modifier = Modifier.weight(1f),
@@ -95,7 +99,7 @@ fun TheoryTopicLink(
         Icon(
             painter = painterResource(R.drawable.ic_chevron_right),
             contentDescription = null,
-            tint = colors.text2,
+            tint = colors.text3,
             modifier = Modifier.size(GpSize.iconSm),
         )
     }

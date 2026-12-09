@@ -3,6 +3,7 @@ package dev.greprepapp.app.snapshots
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import dev.greprepapp.api.models.GivenAnswer
@@ -101,6 +102,14 @@ object TheoryScreens {
     @Composable
     fun Theory(state: UiState) = TheoryContent(state, TheoryActions())
 
+    fun openDiagram(compose: androidx.compose.ui.test.junit4.ComposeContentTestRule) {
+        compose.onNodeWithTag("theory").performScrollToNode(hasTestTag("theory.diagram.open"))
+        compose.onNodeWithTag("theory.diagram.open").performClick()
+        compose.waitUntil(SHEET_TIMEOUT) { compose.onAllNodes(hasTestTag("theory.viewer.stage")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private const val SHEET_TIMEOUT = 5_000L
+
     private val links = TheoryLinks()
 
     private fun answer(
@@ -177,6 +186,12 @@ class TheorySnapshotTest(
 
     @Test fun diagrams() = snap("theory-r18-diagrams$suffix", large = large) { TheoryScreens.Theory(TheoryScreens.diagrams) }
 
+    /** Схема во весь экран (лист): нажатие на значок в углу карточки. */
+    @Test fun diagramViewer() =
+        snap("theory-r18-diagram-viewer$suffix", large = large, beforeCapture = { TheoryScreens.openDiagram(compose) }) {
+            TheoryScreens.Theory(TheoryScreens.quant)
+        }
+
     @Test fun offlineCopy() = snap("theory-r18-offline-copy$suffix", large = large) { TheoryScreens.Theory(TheoryScreens.offlineCopy) }
 
     @Test fun offline() = snap("theory-r18-offline$suffix", large = large) { TheoryScreens.Theory(TheoryScreens.offline) }
@@ -207,6 +222,11 @@ class TheoryTabletSnapshotTest(
     @Test fun quant() = snap("tablet-theory-r18-quant", large = false) { TheoryScreens.Theory(TheoryScreens.quant) }
 
     @Test fun quantLarge() = snap("tablet-theory-r18-quant-large", large = true) { TheoryScreens.Theory(TheoryScreens.quant) }
+
+    @Test fun diagramViewer() =
+        snap("tablet-theory-r18-diagram-viewer", large = false, beforeCapture = { TheoryScreens.openDiagram(compose) }) {
+            TheoryScreens.Theory(TheoryScreens.quant)
+        }
 
     companion object {
         @JvmStatic

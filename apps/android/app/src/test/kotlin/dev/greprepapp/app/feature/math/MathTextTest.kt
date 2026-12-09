@@ -73,6 +73,40 @@ class MathTextTest {
         compose.onNodeWithTag("text").assertTextEquals("Корень: кубический корень из 8 равно 2.")
     }
 
+    /** Выделенные куски подписи: текст и есть ли у куска курсив. */
+    private fun marks(tag: String): Pair<List<Pair<String, androidx.compose.ui.graphics.Color?>>, Boolean> {
+        val text =
+            compose
+                .onNodeWithTag(tag)
+                .fetchSemanticsNode()
+                .config[androidx.compose.ui.semantics.SemanticsProperties.Text]
+                .single()
+        val spans = text.spanStyles.filter { it.item.background != androidx.compose.ui.graphics.Color.Unspecified }
+        return spans.map { text.text.substring(it.start, it.end) to it.item.background } to
+            text.spanStyles.any { it.item.fontStyle == androidx.compose.ui.text.font.FontStyle.Italic }
+    }
+
+    // Решение Даши 07.12.2026: *выделение* — маркером, как <mark> на вебе (DESIGN.md, «Маркер»): фон highlight, цвет текста
+    // прежний. Курсива у Onest нет, а у Apple его не видно вовсе — платформы выглядели по-разному.
+    @Test fun emphasisIsAHighlighterInTextAndAroundFormulas() {
+        var highlight = androidx.compose.ui.graphics.Color.Unspecified
+        compose.setContent {
+            GpTheme {
+                highlight = Gp.colors.highlight
+                androidx.compose.foundation.layout.Column {
+                    MathAwareText("Слова *although* и *yet*.", Gp.type.explainBody, Gp.colors.text, false, marks = true, tag = "plain")
+                    MathAwareText("Корень *\\(x\\) больше* нуля.", Gp.type.explainBody, Gp.colors.text, false, marks = true, tag = "math")
+                }
+            }
+        }
+        assertEquals(listOf("although" to highlight, "yet" to highlight) to false, marks("plain"))
+        // Маркер обнимает и формулу внутри выделения: один кусок «x больше», как <mark> вокруг формулы на вебе.
+        val (math, italic) = marks("math")
+        assertEquals(highlight, math.single().second)
+        assertTrue(math.single().first, math.single().first.endsWith(" больше"))
+        assertTrue(!italic)
+    }
+
     @Test fun brokenMarkupStaysReadableAsTyped() {
         compose.setContent { Sample("If \\(x > 1, then") }
         compose.onNodeWithTag("text").assertTextEquals("If \\(x > 1, then")
