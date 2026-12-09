@@ -616,23 +616,31 @@ final class AppFlowTests: XCTestCase {
         open.tap()
         XCTAssertTrue(viewer.waitForExistence(timeout: 5))
         XCTAssertEqual(viewer.value as? String, "Вся схема")
-        viewer.pinch(withScale: 3, velocity: 2)
-        XCTAssertGreaterThan(zoom(viewer).scale, 100)
+        // До ×4: рисунок 200 × 120 становится выше листа — его можно двигать и по вертикали (пределы — по рисунку,
+        // а не по сцене: ниже ×4 он на iPhone ниже листа и стоит по середине).
+        viewer.pinch(withScale: 8, velocity: 3)
+        let pinched = zoom(viewer)
+        XCTAssertEqual(pinched.scale, 400)
         try capture("theory-viewer-zoomed")
+        // Увеличенную схему палец двигает вниз — лист остаётся, а схема едет.
+        viewer.swipeDown()
+        XCTAssertTrue(viewer.exists, "сдвиг увеличенной схемы закрыл лист")
+        let down = zoom(viewer)
+        XCTAssertEqual(down.scale, 400)
+        XCTAssertGreaterThan(down.y, pinched.y, "схема не сдвинулась вниз: \(viewer.value ?? "")")
+        XCTAssertEqual(down.x, pinched.x, accuracy: 30, "сдвиг вниз увёл схему вбок: \(viewer.value ?? "")")
         // Щипком обратно к «вся схема»: перетаскивание выключается посреди жеста и не должно оставить свой след —
         // после двойного нажатия сдвиг идёт за пальцем, без прыжка.
-        viewer.pinch(withScale: 0.2, velocity: -2)
+        viewer.pinch(withScale: 0.1, velocity: -3)
         expectValue(viewer, "Вся схема")
         viewer.doubleTap()
         let tapped = zoom(viewer)
         XCTAssertEqual(tapped.scale, 250)
-        // Увеличенную схему палец двигает вниз — лист остаётся, а схема едет.
-        viewer.swipeDown()
-        XCTAssertTrue(viewer.exists, "сдвиг увеличенной схемы закрыл лист")
-        let moved = zoom(viewer)
-        XCTAssertEqual(moved.scale, 250)
-        XCTAssertGreaterThan(moved.y, tapped.y, "схема не сдвинулась вниз: \(viewer.value ?? "")")
-        XCTAssertEqual(moved.x, tapped.x, accuracy: 30, "сдвиг вниз увёл схему вбок: \(viewer.value ?? "")")
+        viewer.swipeRight()
+        XCTAssertTrue(viewer.exists)
+        let right = zoom(viewer)
+        XCTAssertEqual(right.scale, 250)
+        XCTAssertGreaterThan(right.x, tapped.x, "схема не сдвинулась вправо: \(viewer.value ?? "")")
         // Двойное нажатие возвращает всю схему, и смахивание вниз снова закрывает лист.
         viewer.doubleTap()
         expectValue(viewer, "Вся схема")

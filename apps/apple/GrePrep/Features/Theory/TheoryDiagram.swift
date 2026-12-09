@@ -764,14 +764,12 @@ struct TheoryDiagramCanvas: View, Animatable {
     nonisolated static func placement(_ box: CGRect, in size: CGSize, inset: CGFloat, zoom: DiagramZoom)
         -> CGAffineTransform
     {
-        let width = max(0, size.width - inset * 2)
-        let height = max(0, size.height - inset * 2)
-        let scale = min(width / box.width, height / box.height)
+        // Тот же прямоугольник, по которому лист ограничивает сдвиг (`DiagramStage.fitBox`).
+        let content = DiagramStage.fitBox(size, view: box.size, pad: inset)
+        let scale = box.width > 0 ? content.width / box.width : 0
         let fit = CGAffineTransform(translationX: -box.minX, y: -box.minY)
             .concatenating(CGAffineTransform(scaleX: scale, y: scale))
-            .concatenating(
-                CGAffineTransform(
-                    translationX: (size.width - box.width * scale) / 2, y: (size.height - box.height * scale) / 2))
+            .concatenating(CGAffineTransform(translationX: content.minX, y: content.minY))
         return fit.concatenating(CGAffineTransform(a: zoom.scale, b: 0, c: 0, d: zoom.scale, tx: zoom.x, ty: zoom.y))
     }
 

@@ -25,7 +25,8 @@ struct TheoryDiagramSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var zoom = DiagramZoom.fit
-    @State private var stage = CGSize.zero
+    /// Сцена листа и рисунок в ней: пределы сдвига — по рисунку, вписанному с теми же полями, что у холста.
+    @State private var stage = DiagramStage(size: .zero, content: .zero)
     /// Перевод пальца, уже отданный схеме: жест сообщает перевод от начала, а сдвиг нужен шагом. `@GestureState`
     /// сбрасывается и при отмене жеста, а не только в конце: перетаскивание, выключенное посреди движения (щипком
     /// вернули «вся схема»), звонок или «Пункт управления» иначе оставили бы старый перевод, и следующий сдвиг прыгал.
@@ -85,8 +86,9 @@ struct TheoryDiagramSheet: View {
             .onGeometryChange(for: CGSize.self) {
                 $0.size
             } action: { size in
-                stage = size
-                zoom = zoom.clamped(to: size)
+                // Поворот или новое окно Mac: сдвиг в точках прежней сцены мог увести схему за край — ограничиваем заново.
+                stage = DiagramStage(size: size, view: item.diagram.viewBox.size, pad: GPSpace.s16)
+                zoom = zoom.clamped(to: stage)
             }
             .gesture(pinch)
             .gesture(pan, including: zoom.isZoomed ? .all : .subviews)
@@ -97,7 +99,7 @@ struct TheoryDiagramSheet: View {
             .accessibilityAddTraits(.isImage)
             .accessibilityZoomAction { action in
                 let factor = action.direction == .zoomIn ? DiagramZoom.stepFactor : 1 / DiagramZoom.stepFactor
-                let center = CGPoint(x: stage.width / 2, y: stage.height / 2)
+                let center = CGPoint(x: stage.size.width / 2, y: stage.size.height / 2)
                 step { $0.zoomed(by: factor, at: center, in: stage) }
             }
             .accessibilityIdentifier("theory.viewer.diagram")
@@ -107,8 +109,9 @@ struct TheoryDiagramSheet: View {
     private var zoomDescription: String {
         guard zoom.isZoomed else { return text("Вся схема", "Whole diagram") }
         let percent = Int((zoom.scale * 100).rounded())
-        let offset = [zoom.x, zoom.y].map { Int($0.rounded()).formatted(.number.sign(strategy: .automatic)) }
-            .map { $0.replacingOccurrences(of: "-", with: "−") }.joined(separator: ", ")
+        // Целые точки без разрядных пробелов: «−1014», а не «−1 014» — число читается одним словом.
+        let offset = [zoom.x, zoom.y].map { String(Int($0.rounded())).replacingOccurrences(of: "-", with: "−") }
+            .joined(separator: ", ")
         return item.english ? "Zoom \(percent)%, offset \(offset)" : "Масштаб \(percent)\u{00A0}%, сдвиг \(offset)"
     }
 
