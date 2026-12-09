@@ -163,6 +163,27 @@ describe('звук в занятии', () => {
   });
 });
 
+describe('звук: отказы и докачка (обзор)', () => {
+  it('файл скачался, но браузер не сыграл его — диктант пишется по значению', async () => {
+    const session = voicedSession();
+    const dictation = session.steps.find((s) => s.kind === 'dictation')!;
+    server(session);
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockRejectedValue(new DOMException('cannot decode', 'NotSupportedError'));
+    const { screen } = await openAt(session, dictation.position);
+    await expect.element(screen.getByText('Звук не\u00a0загрузился\u00a0— напишите слово по\u00a0значению.')).toBeVisible();
+    await expect.element(screen.getByText('lasting a very short time')).toBeVisible();
+  });
+  it('занятие с другого устройства: после того как оно легло на устройство, звук занятия качается заранее', async () => {
+    const session = voicedSession();
+    const { requests } = server(session);
+    await claimTrainingStorage();
+    const { screen } = await renderApp({ path: `/learn/session/${session.id}` });
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'laconic' })).toBeVisible();
+    const fetched = () => new Set(requests.map((r) => new URL(r.url).pathname).filter((p) => p.startsWith('/api/words/audio/'))).size;
+    await expect.poll(fetched).toBe(Object.keys(AUDIO).length);
+  });
+});
+
 describe('W15–W16 — сказать вслух', () => {
   const speakOnly = () => schemas.WordSession.parse({ ...voicedSession(), steps: [LACONIC, EPHEMERAL].map((wordId, position) => ({
     position, wordId, kind: 'speak', prompt: wordId === LACONIC ? 'laconic' : 'ephemeral', accepted: [wordId === LACONIC ? 'laconic' : 'ephemeral'] })) });

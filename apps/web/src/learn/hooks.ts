@@ -79,6 +79,8 @@ export function useWordSound(exam: Exam, audioKey: string | undefined) {
     () => audioKey !== undefined && wordPlayer.current() === audioKey,
   );
   useEffect(() => { setLoad('idle'); }, [audioKey]);
+  // Ушли с экрана посреди загрузки — поздний ответ не играет на чужом экране.
+  useEffect(() => () => { current.current = undefined; }, []);
   useEffect(() => {
     const online = () => setLoad((was) => was === 'offline' ? 'idle' : was);
     window.addEventListener('online', online);
@@ -87,6 +89,9 @@ export function useWordSound(exam: Exam, audioKey: string | undefined) {
   const play = async (slow = false): Promise<PlayResult> => {
     const key = audioKey;
     if (!key) return 'failed';
+    // В жесте, до первого await: Safari даёт играть без жеста только элементу, который уже играл в жесте, а файл
+    // ещё читается из хранилища или сети.
+    wordPlayer.unlock();
     setLoad('loading');
     const data = await wordRepository.audio(exam, key);
     if (current.current !== key) return 'failed';

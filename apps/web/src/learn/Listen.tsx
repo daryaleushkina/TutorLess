@@ -27,7 +27,10 @@ export function useAutoplay(exam: Exam, audioKey: string | undefined, load: bool
       if (!alive) return;
       if (typeof data === 'string') { setStatus('failed'); return; }
       setStatus('ready');
-      if (play && await wordPlayer.play(audioKey, data) === 'blocked' && alive) setStatus('blocked');
+      if (!play) return;
+      // Браузер не дал играть без жеста — подсказка нажать; не смог сыграть файл вовсе — звука нет, как без файла.
+      const result = await wordPlayer.play(audioKey, data);
+      if (alive && result !== 'played') setStatus(result === 'blocked' ? 'blocked' : 'failed');
     })();
     return () => { alive = false; if (play) wordPlayer.stop(); };
   }, [exam, audioKey, load, play]);

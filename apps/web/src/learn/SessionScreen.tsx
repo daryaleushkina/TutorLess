@@ -47,9 +47,13 @@ export function LearnSessionScreen() {
     if (storage !== 'ready' || reconciled.current === sessionId || !onlineManager.isOnline()) return;
     reconciled.current = sessionId;
     void wordRepository.reconcile(sessionId);
-    // Звук занятия, начатого на другом устройстве или скачанного не до конца: докачать, пока есть сеть.
-    void wordRepository.fetchAudio(sessionId);
   }, [storage, sessionId]);
+  // Звук занятия, начатого на другом устройстве или скачанного не до конца, — докачать, пока есть сеть. Когда запись
+  // появилась: занятие с сервера ложится на устройство уже после открытия экрана.
+  const present = Boolean(stored.data);
+  useEffect(() => {
+    if (storage === 'ready' && present && onlineManager.isOnline()) void wordRepository.fetchAudio(sessionId);
+  }, [storage, sessionId, present]);
   if (ready && stored.data) return <ActiveWordSession key={sessionId} incoming={stored.data} />;
   return <FocusLayout session>
     <div className={styles.screen}>
