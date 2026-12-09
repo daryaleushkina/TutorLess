@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -45,8 +46,10 @@ import dev.greprepapp.design.Gp
 import dev.greprepapp.design.StudySection
 
 /**
- * Цвета схемы по классам договора — из темы приложения, поэтому схема читается в обеих темах. accent — цвет раздела
- * статьи (DESIGN.md: базовый цвет — для линий и заливок, текст — только *-ink); томатный остаётся у главной кнопки.
+ * Цвета схемы по классам договора — из темы приложения, поэтому схема читается в обеих темах. Свод — DESIGN.md, «Схема
+ * теории (R18)», один на веб, Apple и Android (сводка утверждена Дашей 09.12.2026): accent — *-ink раздела и для линий,
+ * и для подписей (линия схемы — графика со смыслом, ей нужен тот же контраст, что тексту); томатный остаётся у главной
+ * кнопки.
  */
 @Immutable
 data class DiagramPalette(
@@ -68,10 +71,9 @@ fun diagramPalette(section: StudySection): DiagramPalette {
         line = colors.text2,
         strong = colors.text,
         muted = colors.text3,
-        accent = section.color(colors),
+        accent = section.ink(colors),
         accentText = section.ink(colors),
-        // Полупрозрачные: пересечение двух областей (круги Эйлера) видно, а линии под заливкой не пропадают.
-        area = colors.line,
+        area = colors.surface3,
         areaAccent = section.soft(colors),
         label = colors.text,
         labelSmall = colors.text2,
@@ -79,24 +81,28 @@ fun diagramPalette(section: StudySection): DiagramPalette {
 }
 
 /**
- * Размеры классов — в единицах viewBox, как у CSS схемы: схема масштабируется целиком, подписи растут вместе с ней и не
- * наезжают на линии. Это не отступы экрана, а словарь классов договора.
+ * Размеры классов — в единицах viewBox, как у CSS схемы веба: схема масштабируется целиком, подписи растут вместе с ней и
+ * не наезжают на линии. Это не отступы экрана, а словарь классов договора (DESIGN.md, «Схема теории (R18)»).
  */
 internal object DiagramStyle {
     const val STROKE = 2f
     const val STROKE_THIN = 1.25f
     const val STROKE_BOLD = 3f
+    const val STROKE_ACCENT = 2.5f
     const val DASH = 6f
-    const val GAP = 4f
-    const val LABEL = 15f
+    const val GAP = 5f
+    const val LABEL = 16f
     const val LABEL_SMALL = 13f
 
-    /** Больше полутора точек на единицу схема не растёт: маленький viewBox не раздувается на всю ширину планшета. */
-    const val MAX_SCALE = 1.5f
+    /**
+     * В статье схема не крупнее ×1,15 задуманного (ширины viewBox): крупнее она становится плакатом, крупно её смотрят
+     * во весь экран (DiagramViewer, там предела нет).
+     */
+    const val MAX_SCALE = 1.15f
 }
 
 /** Что рисовать: путь с заливкой и обводкой или подпись; с преобразованиями всех предков. */
-private sealed interface DrawOp {
+internal sealed interface DrawOp {
     val transforms: List<SvgTransform>
 
     class Shape(
@@ -115,8 +121,9 @@ private sealed interface DrawOp {
 }
 
 /**
- * Схема из разобранного дерева: Canvas по ширине колонки с пропорциями viewBox. Для экранного диктора — одно
- * изображение с полным словесным описанием (alt), подписи внутри схемы он не читает по одной.
+ * Схема из разобранного дерева: Canvas с пропорциями viewBox. В статье (maxScale) — по ширине колонки и не крупнее
+ * maxScale ширины viewBox; во весь экран (maxScale = null) — целиком в отведённом месте, по центру. Для экранного диктора —
+ * одно изображение с полным словесным описанием (alt), подписи внутри схемы он не читает по одной.
  */
 @Composable
 fun DiagramCanvas(
@@ -124,43 +131,50 @@ fun DiagramCanvas(
     description: String,
     palette: DiagramPalette,
     modifier: Modifier = Modifier,
+    maxScale: Float? = DiagramStyle.MAX_SCALE,
 ) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val fontFamily = Gp.type.caption.fontFamily
     val ops =
-        remember(diagram, palette, density, fontFamily) {
-            buildList {
-                collect(
-                    diagram.nodes,
-                    emptyList(),
-                    emptySet(),
-                    palette,
-                    measurer,
-                    density,
-                    TextStyle(fontFamily = fontFamily),
-                    this,
-                )
-            }
+        remember(
+            diagram,
+            palette,
+            density,
+            fontFamily,
+        ) { diagramOps(diagram, palette, measurer, density, TextStyle(fontFamily = fontFamily)) }
+    val art =
+        Modifier.semantics {
+            contentDescription = description
+            role = Role.Image
         }
-    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val width = minOf(maxWidth, (diagram.width * DiagramStyle.MAX_SCALE).dp)
-        Box(
-            Modifier
-                .width(width)
-                .aspectRatio(diagram.width / diagram.height)
-                .semantics {
-                    contentDescription = description
-                    role = Role.Image
-                },
-        ) {
-            Canvas(Modifier.matchParentSize()) {
-                val s = size.width / diagram.width
-                scale(s, s, pivot = Offset.Zero) { ops.forEach { draw(it) } }
-            }
+    val canvas: @Composable () -> Unit = {
+        Canvas(Modifier.fillMaxSize()) {
+            val s = size.width / diagram.width
+            scale(s, s, pivot = Offset.Zero) { ops.forEach { draw(it) } }
+        }
+    }
+    if (maxScale == null) {
+        // aspectRatio выбирает наибольший размер с пропорциями viewBox, который помещается и по ширине, и по высоте.
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(art.aspectRatio(diagram.width / diagram.height)) { canvas() }
+        }
+    } else {
+        BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val width = minOf(maxWidth, (diagram.width * maxScale).dp)
+            Box(art.width(width).aspectRatio(diagram.width / diagram.height)) { canvas() }
         }
     }
 }
+
+/** Схема — в список того, что рисовать: классы групп, цвета темы, подписи уже измерены. */
+internal fun diagramOps(
+    diagram: SvgDiagram,
+    palette: DiagramPalette,
+    measurer: TextMeasurer,
+    density: Density,
+    base: TextStyle,
+): List<DrawOp> = buildList { collect(diagram.nodes, emptyList(), emptySet(), palette, measurer, density, base, this) }
 
 private fun DrawScope.draw(op: DrawOp) {
     withTransform({
@@ -202,8 +216,9 @@ private fun collect(
     out: MutableList<DrawOp>,
 ) {
     nodes.forEach { node ->
-        // Свой класс заменяет класс группы целиком — как свойства CSS, заданные на самом элементе.
-        val classes = node.classes.ifEmpty { inherited }
+        // Классы группы действуют на всё внутри неё вместе с классами самого элемента (договор, TheoryBlock.svg; так же
+        // у Apple): «<g class="muted"><line class="dashed"/></g>» — пунктир цвета muted, а не просто пунктир.
+        val classes = inherited + node.classes
         val chain = transforms + node.transforms
         when (node) {
             is SvgNode.Group -> {
@@ -211,7 +226,7 @@ private fun collect(
             }
 
             is SvgNode.Text -> {
-                out += label(node, chain, palette, measurer, density, base)
+                out += label(node, classes, chain, palette, measurer, density, base)
             }
 
             else -> {
@@ -269,7 +284,8 @@ private fun shapePath(node: SvgNode): Path? =
 
 /**
  * Заливка — только у area, area-accent и point; обводка — у линейных классов, а у фигуры без классов заливки — всегда:
- * пустая фигура без обводки была бы невидимой.
+ * пустая фигура без обводки была бы невидимой. Цвет линии — от accent или muted, толщина — от thin и bold поверх accent,
+ * как порядок правил CSS веба: «accent thin» тоньше просто «accent».
  */
 private fun shape(
     path: Path,
@@ -282,7 +298,6 @@ private fun shape(
         when {
             "accent" in classes -> palette.accent
             "muted" in classes -> palette.muted
-            "bold" in classes -> palette.strong
             else -> palette.line
         }
     val fill =
@@ -298,6 +313,7 @@ private fun shape(
         when {
             "bold" in classes -> DiagramStyle.STROKE_BOLD
             "thin" in classes -> DiagramStyle.STROKE_THIN
+            "accent" in classes -> DiagramStyle.STROKE_ACCENT
             else -> DiagramStyle.STROKE
         }
     return DrawOp.Shape(transforms, path, fill, if (stroked) ink else null, width, "dashed" in classes)
@@ -307,12 +323,14 @@ private val STROKE_CLASSES = setOf("line", "thin", "bold", "dashed", "accent", "
 
 private fun label(
     node: SvgNode.Text,
+    classes: Set<String>,
     transforms: List<SvgTransform>,
     palette: DiagramPalette,
     measurer: TextMeasurer,
     density: Density,
     base: TextStyle,
 ): DrawOp.Label {
+    val look = labelLook(classes, null, palette)
     // Куски строки: tspan с x начинает новый; text-anchor выравнивает каждый кусок целиком.
     val chunks = mutableListOf<MutableList<Pair<TextLayoutResult, Offset>>>()
     var penX = node.x
@@ -326,7 +344,7 @@ private fun label(
         val layout =
             measurer.measure(
                 text = run.text,
-                style = labelStyle(run.classes, palette, density, base),
+                style = labelStyle(labelLook(run.classes, look, palette), density, base),
                 softWrap = false,
                 overflow = TextOverflow.Visible,
                 maxLines = 1,
@@ -361,30 +379,48 @@ private fun label(
     return DrawOp.Label(transforms, pieces)
 }
 
+/** Цвет, размер в единицах схемы и насыщенность подписи. */
+private data class LabelLook(
+    val color: Color,
+    val units: Float,
+    val weight: FontWeight,
+)
+
+/**
+ * Подпись по своду (DESIGN.md): шрифт текста, medium; label — 16, text; label-small — 13, text-2; label-accent — *-ink,
+ * bold; muted — text-3. Кусок tspan берёт своё из своих классов, остальное — от подписи (parent), как tspan наследует
+ * свойства text в CSS веба: индекс «label-small» у акцентной подписи — мелкий и text-2, но такой же жирный. Порядок
+ * проверок — порядок правил CSS: muted перекрывает label-accent, тот — label-small.
+ */
+private fun labelLook(
+    classes: Set<String>,
+    parent: LabelLook?,
+    palette: DiagramPalette,
+): LabelLook {
+    val color =
+        when {
+            "muted" in classes -> palette.muted
+            "label-accent" in classes -> palette.accentText
+            "label-small" in classes -> palette.labelSmall
+            "label" in classes -> palette.label
+            else -> parent?.color ?: palette.label
+        }
+    val units =
+        when {
+            "label-small" in classes -> DiagramStyle.LABEL_SMALL
+            "label" in classes -> DiagramStyle.LABEL
+            else -> parent?.units ?: DiagramStyle.LABEL
+        }
+    val weight = if ("label-accent" in classes) FontWeight.Bold else parent?.weight ?: FontWeight.Medium
+    return LabelLook(color, units, weight)
+}
+
 /**
  * Размер подписи — в единицах схемы: текст меряется в пикселях, равных единицам, а масштаб схемы растягивает его вместе
  * с линиями. Поэтому sp считаются обратно из плотности и масштаба шрифта.
  */
 private fun labelStyle(
-    classes: Set<String>,
-    palette: DiagramPalette,
+    look: LabelLook,
     density: Density,
     base: TextStyle,
-): TextStyle {
-    val small = "label-small" in classes
-    val units = if (small) DiagramStyle.LABEL_SMALL else DiagramStyle.LABEL
-    val color =
-        when {
-            "label-accent" in classes -> palette.accentText
-            "muted" in classes -> palette.muted
-            small -> palette.labelSmall
-            else -> palette.label
-        }
-    val weight =
-        when {
-            "label-accent" in classes -> FontWeight.SemiBold
-            small -> FontWeight.Normal
-            else -> FontWeight.Medium
-        }
-    return base.copy(color = color, fontSize = (units / (density.density * density.fontScale)).sp, fontWeight = weight)
-}
+): TextStyle = base.copy(color = look.color, fontSize = (look.units / (density.density * density.fontScale)).sp, fontWeight = look.weight)

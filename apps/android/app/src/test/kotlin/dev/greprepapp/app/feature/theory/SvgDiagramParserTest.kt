@@ -33,7 +33,9 @@ class SvgDiagramParserTest {
         assertEquals(listOf("x", "1"), label.runs.map { it.text })
         assertEquals(4f, label.runs[1].dy)
         assertEquals(setOf("label-small"), label.runs[1].classes)
-        assertEquals(setOf("label-accent"), label.runs[0].classes)
+        // Классы подписи — у самого text; его текст и tspan без класса берут их при рисовании, как в CSS веба.
+        assertEquals(setOf("label-accent"), label.classes)
+        assertEquals(emptySet<String>(), label.runs[0].classes)
     }
 
     @Test fun everyWhitelistedShapeIsRead() {
@@ -134,13 +136,28 @@ class SvgDiagramParserTest {
         assertEquals(40f, text.runs[1].x)
         assertEquals(30f, text.runs[1].y)
         assertEquals(1f, text.runs[1].dx)
-        assertEquals(setOf("label"), text.runs[1].classes)
+        assertEquals(setOf("label"), text.classes)
+        assertEquals(emptySet<String>(), text.runs[1].classes)
         val hanging = single("<text dominant-baseline=\"hanging\"><tspan dx=\"3\">a</tspan></text>") as SvgNode.Text
         assertEquals(Baseline.Hanging, hanging.baseline)
         assertEquals(Anchor.Start, hanging.anchor)
         assertEquals(3f, hanging.runs.single().dx)
         assertEquals(Anchor.Middle, (single("<text text-anchor=\"middle\">a</text>") as SvgNode.Text).anchor)
         assertEquals(Baseline.Alphabetic, (single("<text dominant-baseline=\"auto\">a</text>") as SvgNode.Text).baseline)
+    }
+
+    // dx и dy у text сдвигают первый знак подписи, даже если перед первым tspan в разметке перенос строки и отступ: этот
+    // кусок схлопывается в ничто, а сдвиг переходит к следующему.
+    @Test fun textShiftSurvivesTheWhitespaceBeforeTheFirstTspan() {
+        val text =
+            single(
+                "<text x=\"10\" y=\"20\" dx=\"3\" dy=\"-2\" class=\"label\">\n  <tspan>A</tspan><tspan dx=\"1\">B</tspan>\n</text>",
+            ) as SvgNode.Text
+        assertEquals(listOf("A", "B"), text.runs.map { it.text })
+        assertEquals(3f, text.runs[0].dx)
+        assertEquals(-2f, text.runs[0].dy)
+        assertEquals(1f, text.runs[1].dx)
+        assertEquals(0f, text.runs[1].dy)
     }
 
     @Test fun brokenOrForeignRootGivesNoDiagram() {

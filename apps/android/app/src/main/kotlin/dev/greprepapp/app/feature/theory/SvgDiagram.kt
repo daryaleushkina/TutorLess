@@ -94,7 +94,11 @@ sealed interface SvgNode {
     ) : SvgNode
 }
 
-/** Кусок подписи: текст самого text или tspan (dx, dy — нижние и верхние индексы; x, y — новый кусок строки). */
+/**
+ * Кусок подписи: текст самого text или tspan (dx, dy — нижние и верхние индексы; x, y — новый кусок строки). classes —
+ * свои классы tspan; у текста самого text их нет: кусок берёт оформление подписи, как tspan без класса наследует
+ * свойства text в CSS веба (DiagramCanvas, labelStyle).
+ */
 data class TextRun(
     val text: String,
     val classes: Set<String>,
@@ -128,14 +132,7 @@ object SvgDiagramParser {
 
     private const val SVG_NS = "http://www.w3.org/2000/svg"
     private const val MAX_LENGTH = 20_000
-    private const val MAX_SIDE = 640f
     private const val MAX_DEPTH = 16
-    private val NUMBER = Regex("-?(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)")
-    private val VIEW_BOX = Regex("^0 0 (${NUMBER.pattern}) (${NUMBER.pattern})$")
-
-    // Как на сервере (svgvalues.go): пробелы перед скобкой допустимы, между звеньями — пробелы и не больше одной запятой.
-    private val TRANSFORM = Regex("^\\s*(translate|rotate)\\s*\\(([^()]*)\\)")
-    private val ARGS = Regex("[\\s,]+")
     private val SPACES = Regex("\\s+")
 
     /** null — разметка не разбирается или корень не тот: экран покажет словесное описание вместо рисунка. */
@@ -152,10 +149,8 @@ object SvgDiagramParser {
                 if (parser.eventType == XmlPullParser.END_DOCUMENT) return null
             }
             if (!isSvg(parser) || parser.name != "svg") return null
-            val box = VIEW_BOX.find(parser.getAttributeValue(null, "viewBox").orEmpty()) ?: return null
-            val width = box.groupValues[1].toFloat()
-            val height = box.groupValues[2].toFloat()
-            if (width <= 0f || height <= 0f || width > MAX_SIDE || height > MAX_SIDE) return null
+            // viewBox — по грамматике сервера: «0 0 W H» через одиночные пробелы, 0 < W, H ≤ 640.
+            val (width, height) = SvgValues.viewBox(parser.getAttributeValue(null, "viewBox").orEmpty()) ?: return null
             SvgDiagram(width, height, children(parser, depth = 1))
         } catch (_: XmlPullParserException) {
             null
@@ -190,9 +185,13 @@ object SvgDiagramParser {
             return null
         }
         val classes = classes(parser.getAttributeValue(null, "class"))
-        val transforms = transforms(parser.getAttributeValue(null, "transform"))
+        // Значение не по грамматике сервера (SvgValues) — атрибута как будто нет, как у веба: координата — ноль,
+        // фигура без размера не рисуется, незнакомое звено преобразования — без преобразования вовсе.
+        val transforms = parser.getAttributeValue(null, "transform")?.let(SvgValues::transform).orEmpty()
 
-        fun num(name: String): Float? = parser.getAttributeValue(null, name)?.let(::number)
+        fun num(name: String): Float? = parser.getAttributeValue(null, name)?.let(SvgValues::number)
+
+        fun size(name: String): Float? = parser.getAttributeValue(null, name)?.let(SvgValues::size)
         val node: SvgNode? =
             when (parser.name) {
                 "g" -> {
@@ -208,22 +207,23 @@ object SvgDiagramParser {
                 }
 
                 "polyline", "polygon" -> {
-                    points(
-                        parser.getAttributeValue(null, "points"),
-                    )?.let { SvgNode.Poly(classes, transforms, it, parser.name == "polygon") }
+                    parser
+                        .getAttributeValue(null, "points")
+                        ?.let(SvgValues::points)
+                        ?.let { SvgNode.Poly(classes, transforms, it, parser.name == "polygon") }
                 }
 
                 "path" -> {
-                    parser.getAttributeValue(null, "d")?.takeIf { it.isNotBlank() }?.let { SvgNode.Path(classes, transforms, it) }
+                    parser.getAttributeValue(null, "d")?.takeIf(SvgValues::path)?.let { SvgNode.Path(classes, transforms, it) }
                 }
 
                 "circle" -> {
-                    num("r")?.takeIf { it > 0f }?.let { r -> SvgNode.Ellipse(classes, transforms, num("cx") ?: 0f, num("cy") ?: 0f, r, r) }
+                    size("r")?.takeIf { it > 0f }?.let { r -> SvgNode.Ellipse(classes, transforms, num("cx") ?: 0f, num("cy") ?: 0f, r, r) }
                 }
 
                 "ellipse" -> {
-                    val rx = num("rx")
-                    val ry = num("ry")
+                    val rx = size("rx")
+                    val ry = size("ry")
                     if (rx != null && ry != null && rx > 0f && ry > 0f) {
                         SvgNode.Ellipse(classes, transforms, num("cx") ?: 0f, num("cy") ?: 0f, rx, ry)
                     } else {
@@ -232,12 +232,12 @@ object SvgDiagramParser {
                 }
 
                 "rect" -> {
-                    val w = num("width")
-                    val h = num("height")
+                    val w = size("width")
+                    val h = size("height")
                     if (w != null && h != null && w > 0f && h > 0f) {
                         // Как в SVG: задан один радиус — второй такой же; больше половины стороны не бывает.
-                        val rx = (num("rx") ?: num("ry") ?: 0f).coerceIn(0f, w / 2)
-                        val ry = (num("ry") ?: num("rx") ?: 0f).coerceIn(0f, h / 2)
+                        val rx = (size("rx") ?: size("ry") ?: 0f).coerceIn(0f, w / 2)
+                        val ry = (size("ry") ?: size("rx") ?: 0f).coerceIn(0f, h / 2)
                         SvgNode.Rect(classes, transforms, num("x") ?: 0f, num("y") ?: 0f, w, h, rx, ry)
                     } else {
                         null
@@ -279,20 +279,18 @@ object SvgDiagramParser {
         while (true) {
             when (parser.next()) {
                 XmlPullParser.TEXT -> {
-                    runs += TextRun(parser.text, classes, dx = if (first) dx else 0f, dy = if (first) dy else 0f)
+                    runs += TextRun(parser.text, emptySet(), dx = if (first) dx else 0f, dy = if (first) dy else 0f)
                     first = false
                 }
 
                 XmlPullParser.START_TAG -> {
                     if (parser.name == "tspan" && isSvg(parser)) {
-                        val own = classes(parser.getAttributeValue(null, "class"))
-
-                        fun num(name: String): Float? = parser.getAttributeValue(null, name)?.let(::number)
+                        fun num(name: String): Float? = parser.getAttributeValue(null, name)?.let(SvgValues::number)
                         // Атрибуты — до текста: nextText() уводит парсер на конец tspan.
                         val run =
                             TextRun(
                                 text = "",
-                                classes = own.ifEmpty { classes },
+                                classes = classes(parser.getAttributeValue(null, "class")),
                                 x = num("x"),
                                 y = num("y"),
                                 dx = (num("dx") ?: 0f) + if (first) dx else 0f,
@@ -313,14 +311,31 @@ object SvgDiagramParser {
         return SvgNode.Text(classes, transforms, x, y, anchor, baseline, collapse(runs))
     }
 
-    /** Пробелы и переводы строк — один пробел; в начале и в конце подписи их нет. */
+    /**
+     * Пробелы и переводы строк — один пробел; в начале и в конце подписи их нет. Кусок, схлопнувшийся в ничто (перенос
+     * строки и отступ перед первым tspan), отдаёт свой сдвиг следующему: dx и dy у text относятся к первому знаку
+     * подписи, а не к пробелу, которого нет.
+     */
     private fun collapse(runs: List<TextRun>): List<TextRun> {
         val collapsed = runs.map { it.copy(text = it.text.replace(SPACES, " ")) }.toMutableList()
         if (collapsed.isNotEmpty()) {
             collapsed[0] = collapsed[0].copy(text = collapsed[0].text.trimStart())
             collapsed[collapsed.lastIndex] = collapsed.last().copy(text = collapsed.last().text.trimEnd())
         }
-        return collapsed.filter { it.text.isNotEmpty() }
+        val out = mutableListOf<TextRun>()
+        var dx = 0f
+        var dy = 0f
+        for (run in collapsed) {
+            if (run.text.isEmpty()) {
+                dx += run.dx
+                dy += run.dy
+            } else {
+                out += run.copy(dx = run.dx + dx, dy = run.dy + dy)
+                dx = 0f
+                dy = 0f
+            }
+        }
+        return out
     }
 
     /** Пропустить элемент вместе с содержимым; парсер стоит на его START_TAG. */
@@ -341,44 +356,4 @@ object SvgDiagramParser {
             .split(SPACES)
             .filter { it in CLASSES }
             .toSet()
-
-    private fun number(value: String): Float? = value.trim().takeIf { NUMBER.matches(it) }?.toFloatOrNull()
-
-    private fun points(value: String?): List<Float>? {
-        val numbers = NUMBER.findAll(value.orEmpty()).map { it.value.toFloat() }.toList()
-        return numbers.takeIf { it.size >= MIN_POINT_NUMBERS && it.size % 2 == 0 }
-    }
-
-    /**
-     * Цепочка translate(x[, y]) и rotate(a[, cx, cy]) — та же запись, что пропускает сервер; незнакомое или битое звено —
-     * без преобразования вовсе.
-     */
-    private fun transforms(value: String?): List<SvgTransform> {
-        var rest = value?.trim().orEmpty()
-        val result = mutableListOf<SvgTransform>()
-        while (rest.isNotEmpty()) {
-            val match = TRANSFORM.find(rest) ?: return emptyList()
-            val args =
-                match.groupValues[2]
-                    .trim()
-                    .split(ARGS)
-                    .map { number(it) ?: return emptyList() }
-            result +=
-                when {
-                    match.groupValues[1] == "translate" && args.size in 1..2 -> SvgTransform.Translate(args[0], args.getOrElse(1) { 0f })
-                    match.groupValues[1] == "rotate" && args.size == 1 -> SvgTransform.Rotate(args[0], 0f, 0f)
-                    match.groupValues[1] == "rotate" && args.size == ROTATE_WITH_CENTER -> SvgTransform.Rotate(args[0], args[1], args[2])
-                    else -> return emptyList()
-                }
-            rest = rest.substring(match.value.length).trim()
-            if (rest.startsWith(",")) {
-                rest = rest.substring(1).trim()
-                if (rest.isEmpty()) return emptyList()
-            }
-        }
-        return result
-    }
-
-    private const val MIN_POINT_NUMBERS = 4
-    private const val ROTATE_WITH_CENTER = 3
 }
