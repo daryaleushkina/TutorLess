@@ -51,6 +51,6 @@ test('снимок и axe в e2e — только через помощники 
   });
   const direct = files(join(root, 'e2e'))
     .map((path) => relative(root, path).split('\\').join('/'))
-    .filter((path) => path !== 'e2e/fixtures.ts' && /toHaveScreenshot\s*\(|AxeBuilder|@axe-core\/playwright/.test(readFileSync(join(root, path), 'utf8')));
+    .filter((path) => path !== 'e2e/fixtures.ts' && /toHaveScreenshot\s*\(|toMatchSnapshot\s*\(|AxeBuilder|axe-core|injectAxe/.test(readFileSync(join(root, path), 'utf8')));
   expect(direct).toEqual([]);
 });

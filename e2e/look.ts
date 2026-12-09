@@ -25,5 +25,9 @@ export const LOOK_TAG = /(?:^|\s)@look(?=\s|$)/;
  */
 export const LOOK_FILES = /(?:^|[\s/\\])(?:screens|a11y|theme|layout|session-layout)\.spec\.ts(?=\s|$)/;
 
-/** Проекты, на которых идёт всё: мини-апп iPhone и Android, сайт на компьютере в Chromium и Safari, телефон. */
-export const FULL_PROJECTS: readonly string[] = ['tg-ios-light', 'tg-android-light', 'site-desktop-light', 'site-desktop-safari-dark', 'site-phone'];
+/**
+ * Проекты, на которых идёт всё: мини-апп iPhone и Android, сайт на компьютере в Chromium и Safari, телефон. Светлые
+ * проекты сохраняют выбор темы, тёмные — первый запуск без него (fixtures.ts, savedTheme): у мини-аппа и у сайта
+ * поведение проверяется в обоих состояниях.
+ */
+export const FULL_PROJECTS: readonly string[] = ['tg-ios-light', 'tg-android-dark', 'site-desktop-light', 'site-desktop-safari-dark', 'site-phone'];

@@ -1153,8 +1153,8 @@ pnpm e2e:browsers down    # погасить и удалить только бр
   допуском. Проекты: `tg-ios-*`, `tg-android-*`
   (мини-апп, обе темы), `site-desktop-light`, `site-desktop-safari-dark`, `site-medium`/`site-medium-dark` (760 px), `site-phone`/`site-phone-dark`.
   Всего десять проектов. Вид — снимки, axe, тема и вёрстка — проверяется на всех десяти, поведение — на пяти
-  основных (`tg-ios-light`, `tg-android-light`, `site-desktop-light`, `site-desktop-safari-dark`, `site-phone`;
-  решение Даши 08.12.2026): прогон короче на треть. Остальные пять берут только файлы про вид (`screens`, `a11y`,
+  основных (`tg-ios-light`, `tg-android-dark`, `site-desktop-light`, `site-desktop-safari-dark`, `site-phone`;
+  решение Даши 08.12.2026; тёмный Android — 09.12: светлые проекты сохраняют выбор темы, тёмные — без него): прогон короче на треть. Остальные пять берут только файлы про вид (`screens`, `a11y`,
   `theme`, `layout`, `session-layout`) и сценарии с тегом `@look` (`test('…', { tag: LOOK }, …)`, `e2e/look.ts`).
   Снимок (`checkScreen`, `expectScreenshot`) и axe (`expectAccessible`) в сценарии без тега вне этих файлов
   роняют его, тег без снимка и axe — тоже; прямой `toHaveScreenshot` и axe мимо `fixtures.ts` запрещает

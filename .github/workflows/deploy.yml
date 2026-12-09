@@ -15,9 +15,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# Выкладки main идут по очереди; проверка ветки — в своей очереди и не вытесняет ждущую выкладку.
+# Выкладки main идут по очереди (группа deploy — та же, что до шардов: прогон старого вида и первый новый не
+# выкладывают разом); проверка ветки — в своей очереди и не вытесняет ждущую выкладку.
 concurrency:
-  group: deploy-${{ github.ref }}
+  group: ${{ github.ref == 'refs/heads/main' && 'deploy' || format('deploy-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:
@@ -76,8 +77,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Сквозные тесты, шард ${{ matrix.shard }} из ${{ strategy.job-total }} (scripts/hooks/gate-e2e)
         run: sh scripts/hooks/gate-e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      # И при тайм-ауте шарда (задание отменено): зависший шард больше всех нуждается в трассе.
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: failure() || cancelled()
         with:
           name: e2e-report-${{ matrix.shard }}
           path: |
