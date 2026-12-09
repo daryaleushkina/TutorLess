@@ -2,6 +2,7 @@
 # Кладёт секрет прямо в настройки сервера: он не попадает ни в чат, ни в вывод, ни в историю команд. Значение —
 # из буфера обмена Мака (сначала скопировать, потом запустить) или со стандартного входа, если он не терминал:
 #   sh deploy/put-secret.sh root@62.83.173.55 prod BOT_TOKEN     — токен боевого бота (@BotFather)
+#   sh deploy/put-secret.sh root@62.83.173.55 prod ANTHROPIC_API_KEY — ключ Claude API для оценки эссе
 #   security find-generic-password -s tutorless-stage-dev-auth -w |
 #     sh deploy/put-secret.sh root@62.83.173.55 stage STAGE_DEV_AUTH   — пароль входа подменой на стенде
 # Значение проверяется по виду, старое заменяется. Токены уходят в /etc/tutorless/<env>.env, и сервер среды
@@ -28,6 +29,8 @@ case "$env:$name" in
   prod:BOT_TOKEN | stage:BOT_TOKEN) pattern='^[0-9]{6,}:[A-Za-z0-9_-]{30,}$' ;;
   prod:TELEGRAM_OIDC_CLIENT_SECRET | stage:TELEGRAM_OIDC_CLIENT_SECRET) pattern='^[A-Za-z0-9_.~-]{16,}$' ;;
   stage:STAGE_DEV_AUTH) pattern='^[A-Za-z0-9_.~-]{16,}$' ;;
+  # Ключ Claude API для оценки эссе (console.anthropic.com → API keys; лимит трат ставится там же).
+  prod:ANTHROPIC_API_KEY | stage:ANTHROPIC_API_KEY) pattern='^sk-ant-[A-Za-z0-9_-]{40,}$' ;;
   # Вход подменой есть только на стенде: в бою сервер с DEV_AUTH не стартует.
   *:STAGE_DEV_AUTH) echo "put-secret: STAGE_DEV_AUTH — только для stage" >&2; exit 2 ;;
   # Имя корзины B2 (6–63 знака), адрес её S3 (страница корзины в Backblaze, Endpoint) и ключ приложения,

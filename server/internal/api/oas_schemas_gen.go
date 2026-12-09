@@ -785,8 +785,9 @@ type Error struct {
 	// invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words,
 	// word_session_finished, unsupported_training, mock_part_order, mock_part_finished, mock_finished,
 	// mock_in_progress, no_essay_topics, essay_read_only, essay_too_short, essay_meta_text,
-	// essay_limit_reached, essay_not_scored, essay_scoring_unavailable, essay_scoring_failed, internal.
-	// Клиент показывает текст по коду, а не message.
+	// essay_limit_reached, essay_not_scored, essay_evaluation_pending, essay_scoring_unavailable,
+	// essay_scoring_failed, internal. Клиент показывает текст по коду, а не
+	// message.
 	Code string `json:"code"`
 	// Для журнала и разработчика, не для экрана.
 	Message   string `json:"message"`
@@ -851,17 +852,21 @@ func (s *ErrorStatusCode) SetResponse(val Error) {
 
 // Ref: #/components/schemas/Essay
 type Essay struct {
-	ID           uuid.UUID          `json:"id"`
-	Kind         EssayKind          `json:"kind"`
-	TopicId      OptString          `json:"topicId"`
-	Claim        string             `json:"claim"`
-	Instructions string             `json:"instructions"`
-	Body         string             `json:"body"`
-	Timed        bool               `json:"timed"`
-	StartedAt    time.Time          `json:"startedAt"`
-	SavedAt      time.Time          `json:"savedAt"`
-	Words        int                `json:"words"`
-	Evaluation   OptEssayEvaluation `json:"evaluation"`
+	ID           uuid.UUID `json:"id"`
+	Kind         EssayKind `json:"kind"`
+	TopicId      OptString `json:"topicId"`
+	Claim        string    `json:"claim"`
+	Instructions string    `json:"instructions"`
+	Body         string    `json:"body"`
+	Timed        bool      `json:"timed"`
+	StartedAt    time.Time `json:"startedAt"`
+	SavedAt      time.Time `json:"savedAt"`
+	Words        int       `json:"words"`
+	// Идёт оценка или проверка абзаца (до 3 минут): клиент
+	// показывает ожидание и перезапрашивает эссе, а не
+	// отправляет оценку заново.
+	Evaluating bool               `json:"evaluating"`
+	Evaluation OptEssayEvaluation `json:"evaluation"`
 	// Проверенные абзацы после последней оценки, от старых к
 	// новым.
 	Rewrites []EssayRewrite `json:"rewrites"`
@@ -915,6 +920,11 @@ func (s *Essay) GetSavedAt() time.Time {
 // GetWords returns the value of Words.
 func (s *Essay) GetWords() int {
 	return s.Words
+}
+
+// GetEvaluating returns the value of Evaluating.
+func (s *Essay) GetEvaluating() bool {
+	return s.Evaluating
 }
 
 // GetEvaluation returns the value of Evaluation.
@@ -975,6 +985,11 @@ func (s *Essay) SetSavedAt(val time.Time) {
 // SetWords sets the value of Words.
 func (s *Essay) SetWords(val int) {
 	s.Words = val
+}
+
+// SetEvaluating sets the value of Evaluating.
+func (s *Essay) SetEvaluating(val bool) {
+	s.Evaluating = val
 }
 
 // SetEvaluation sets the value of Evaluation.
@@ -1578,11 +1593,13 @@ func (s *EssayStart) SetTimed(val bool) {
 
 // Ref: #/components/schemas/EssaySummary
 type EssaySummary struct {
-	ID          uuid.UUID    `json:"id"`
-	Kind        EssayKind    `json:"kind"`
-	Claim       string       `json:"claim"`
-	CreatedAt   time.Time    `json:"createdAt"`
-	Words       int          `json:"words"`
+	ID        uuid.UUID `json:"id"`
+	Kind      EssayKind `json:"kind"`
+	Claim     string    `json:"claim"`
+	CreatedAt time.Time `json:"createdAt"`
+	Words     int       `json:"words"`
+	// Идёт оценка — в списке «оценивается».
+	Evaluating  bool         `json:"evaluating"`
 	Band        OptEssayBand `json:"band"`
 	EvaluatedAt OptDateTime  `json:"evaluatedAt"`
 }
@@ -1610,6 +1627,11 @@ func (s *EssaySummary) GetCreatedAt() time.Time {
 // GetWords returns the value of Words.
 func (s *EssaySummary) GetWords() int {
 	return s.Words
+}
+
+// GetEvaluating returns the value of Evaluating.
+func (s *EssaySummary) GetEvaluating() bool {
+	return s.Evaluating
 }
 
 // GetBand returns the value of Band.
@@ -1645,6 +1667,11 @@ func (s *EssaySummary) SetCreatedAt(val time.Time) {
 // SetWords sets the value of Words.
 func (s *EssaySummary) SetWords(val int) {
 	s.Words = val
+}
+
+// SetEvaluating sets the value of Evaluating.
+func (s *EssaySummary) SetEvaluating(val bool) {
+	s.Evaluating = val
 }
 
 // SetBand sets the value of Band.

@@ -14,7 +14,7 @@ extension Components {
     public enum Schemas {
         /// - Remark: Generated from `#/components/schemas/Error`.
         public struct _Error: Codable, Hashable, Sendable {
-            /// Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words, word_session_finished, unsupported_training, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_too_short, essay_meta_text, essay_limit_reached, essay_not_scored, essay_scoring_unavailable, essay_scoring_failed, internal. Клиент показывает текст по коду, а не message.
+            /// Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words, word_session_finished, unsupported_training, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_too_short, essay_meta_text, essay_limit_reached, essay_not_scored, essay_evaluation_pending, essay_scoring_unavailable, essay_scoring_failed, internal. Клиент показывает текст по коду, а не message.
             ///
             /// - Remark: Generated from `#/components/schemas/Error/code`.
             public var code: Swift.String
@@ -27,7 +27,7 @@ extension Components {
             /// Creates a new `_Error`.
             ///
             /// - Parameters:
-            ///   - code: Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words, word_session_finished, unsupported_training, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_too_short, essay_meta_text, essay_limit_reached, essay_not_scored, essay_scoring_unavailable, essay_scoring_failed, internal. Клиент показывает текст по коду, а не message.
+            ///   - code: Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words, word_session_finished, unsupported_training, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_too_short, essay_meta_text, essay_limit_reached, essay_not_scored, essay_evaluation_pending, essay_scoring_unavailable, essay_scoring_failed, internal. Клиент показывает текст по коду, а не message.
             ///   - message: Для журнала и разработчика, не для экрана
             ///   - requestId:
             public init(
@@ -4574,6 +4574,10 @@ extension Components {
             public var savedAt: Foundation.Date
             /// - Remark: Generated from `#/components/schemas/Essay/words`.
             public var words: Swift.Int
+            /// Идёт оценка или проверка абзаца (до 3 минут): клиент показывает ожидание и перезапрашивает эссе, а не отправляет оценку заново
+            ///
+            /// - Remark: Generated from `#/components/schemas/Essay/evaluating`.
+            public var evaluating: Swift.Bool
             /// - Remark: Generated from `#/components/schemas/Essay/evaluation`.
             public var evaluation: Components.Schemas.EssayEvaluation?
             /// Проверенные абзацы после последней оценки, от старых к новым
@@ -4593,6 +4597,7 @@ extension Components {
             ///   - startedAt:
             ///   - savedAt:
             ///   - words:
+            ///   - evaluating: Идёт оценка или проверка абзаца (до 3 минут): клиент показывает ожидание и перезапрашивает эссе, а не отправляет оценку заново
             ///   - evaluation:
             ///   - rewrites: Проверенные абзацы после последней оценки, от старых к новым
             public init(
@@ -4606,6 +4611,7 @@ extension Components {
                 startedAt: Foundation.Date,
                 savedAt: Foundation.Date,
                 words: Swift.Int,
+                evaluating: Swift.Bool,
                 evaluation: Components.Schemas.EssayEvaluation? = nil,
                 rewrites: [Components.Schemas.EssayRewrite]
             ) {
@@ -4619,6 +4625,7 @@ extension Components {
                 self.startedAt = startedAt
                 self.savedAt = savedAt
                 self.words = words
+                self.evaluating = evaluating
                 self.evaluation = evaluation
                 self.rewrites = rewrites
             }
@@ -4633,6 +4640,7 @@ extension Components {
                 case startedAt
                 case savedAt
                 case words
+                case evaluating
                 case evaluation
                 case rewrites
             }
@@ -4703,6 +4711,10 @@ extension Components {
             public var createdAt: Foundation.Date
             /// - Remark: Generated from `#/components/schemas/EssaySummary/words`.
             public var words: Swift.Int
+            /// Идёт оценка — в списке «оценивается»
+            ///
+            /// - Remark: Generated from `#/components/schemas/EssaySummary/evaluating`.
+            public var evaluating: Swift.Bool
             /// - Remark: Generated from `#/components/schemas/EssaySummary/band`.
             public var band: Components.Schemas.EssayBand?
             /// - Remark: Generated from `#/components/schemas/EssaySummary/evaluatedAt`.
@@ -4715,6 +4727,7 @@ extension Components {
             ///   - claim:
             ///   - createdAt:
             ///   - words:
+            ///   - evaluating: Идёт оценка — в списке «оценивается»
             ///   - band:
             ///   - evaluatedAt:
             public init(
@@ -4723,6 +4736,7 @@ extension Components {
                 claim: Swift.String,
                 createdAt: Foundation.Date,
                 words: Swift.Int,
+                evaluating: Swift.Bool,
                 band: Components.Schemas.EssayBand? = nil,
                 evaluatedAt: Foundation.Date? = nil
             ) {
@@ -4731,6 +4745,7 @@ extension Components {
                 self.claim = claim
                 self.createdAt = createdAt
                 self.words = words
+                self.evaluating = evaluating
                 self.band = band
                 self.evaluatedAt = evaluatedAt
             }
@@ -4740,6 +4755,7 @@ extension Components {
                 case claim
                 case createdAt
                 case words
+                case evaluating
                 case band
                 case evaluatedAt
             }

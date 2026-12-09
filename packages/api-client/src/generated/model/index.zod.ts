@@ -8,7 +8,7 @@
 import * as zod from 'zod';
 
 export const Error = zod.object({
-  "code": zod.string().describe('Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words, word_session_finished, unsupported_training, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_too_short, essay_meta_text, essay_limit_reached, essay_not_scored, essay_scoring_unavailable, essay_scoring_failed, internal. Клиент показывает текст по коду, а не message.'),
+  "code": zod.string().describe('Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words, word_session_finished, unsupported_training, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_too_short, essay_meta_text, essay_limit_reached, essay_not_scored, essay_evaluation_pending, essay_scoring_unavailable, essay_scoring_failed, internal. Клиент показывает текст по коду, а не message.'),
   "message": zod.string().describe('Для журнала и разработчика, не для экрана'),
   "requestId": zod.string()
 })
@@ -4689,6 +4689,7 @@ export const Essay = zod.object({
   "startedAt": zod.iso.datetime({"offset":true}),
   "savedAt": zod.iso.datetime({"offset":true}),
   "words": zod.int().min(essayWordsMin),
+  "evaluating": zod.boolean().describe('Идёт оценка или проверка абзаца (до 3 минут): клиент показывает ожидание и перезапрашивает эссе, а не отправляет оценку заново'),
   "evaluation": zod.object({
   "id": zod.uuid(),
   "essayId": zod.uuid(),
@@ -4853,6 +4854,7 @@ export const EssaySummary = zod.object({
   "claim": zod.string().max(essaySummaryClaimMax),
   "createdAt": zod.iso.datetime({"offset":true}),
   "words": zod.int().min(essaySummaryWordsMin),
+  "evaluating": zod.boolean().describe('Идёт оценка — в списке «оценивается»'),
   "band": zod.object({
   "low": zod.number().min(essaySummaryBandLowMin).max(essaySummaryBandLowMax),
   "high": zod.number().min(essaySummaryBandHighMin).max(essaySummaryBandHighMax),
@@ -4893,6 +4895,7 @@ export const EssayList = zod.object({
   "claim": zod.string().max(essayListItemsItemClaimMax),
   "createdAt": zod.iso.datetime({"offset":true}),
   "words": zod.int().min(essayListItemsItemWordsMin),
+  "evaluating": zod.boolean().describe('Идёт оценка — в списке «оценивается»'),
   "band": zod.object({
   "low": zod.number().min(essayListItemsItemBandLowMin).max(essayListItemsItemBandLowMax),
   "high": zod.number().min(essayListItemsItemBandHighMin).max(essayListItemsItemBandHighMax),

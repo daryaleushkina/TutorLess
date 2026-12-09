@@ -161,7 +161,7 @@ func (s *Service) StartEssay(ctx context.Context, req *api.EssayStart) (*api.Ess
 	if err != nil {
 		return nil, fmt.Errorf("create essay: %w", err)
 	}
-	return apiEssay(e, nil, nil)
+	return apiEssay(e, false, nil, nil)
 }
 
 // SaveEssay — автосохранение текста; остаётся самый поздний по savedAt.
@@ -199,7 +199,7 @@ func (s *Service) ListEssays(ctx context.Context) (*api.EssayList, error) {
 	}
 	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
-	rows, err := s.q.ListEssays(qctx, p.user.ID)
+	rows, err := s.q.ListEssays(qctx, db.ListEssaysParams{UserID: p.user.ID, PendingAfter: s.now().Add(-essayPendingTTL)})
 	if err != nil {
 		return nil, fmt.Errorf("list essays: %w", err)
 	}
@@ -211,6 +211,7 @@ func (s *Service) ListEssays(ctx context.Context) (*api.EssayList, error) {
 	for _, r := range rows {
 		item := api.EssaySummary{
 			ID: r.ID, Kind: api.EssayKind(r.Kind), Claim: r.Claim, CreatedAt: r.CreatedAt, Words: essay.CountWords(r.Body),
+			Evaluating: r.Evaluating,
 		}
 		if b, ok := storedBand(r.BandLow, r.BandHigh, r.Point); ok {
 			item.Band = api.NewOptEssayBand(b)
@@ -238,9 +239,19 @@ func (s *Service) GetEssay(ctx context.Context, params api.GetEssayParams) (*api
 	if err != nil {
 		return nil, fmt.Errorf("get essay: %w", err)
 	}
+	evaluating := false
+	for _, kind := range []string{"score", "rewrite"} {
+		pending, err := s.q.EssayEvaluationPending(qctx, db.EssayEvaluationPendingParams{
+			EssayID: e.ID, Kind: kind, PendingAfter: s.now().Add(-essayPendingTTL),
+		})
+		if err != nil {
+			return nil, fmt.Errorf("essay evaluation pending: %w", err)
+		}
+		evaluating = evaluating || pending
+	}
 	last, err := s.q.LatestEssayScore(qctx, e.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return apiEssay(e, nil, nil)
+		return apiEssay(e, evaluating, nil, nil)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("latest essay score: %w", err)
@@ -249,7 +260,7 @@ func (s *Service) GetEssay(ctx context.Context, params api.GetEssayParams) (*api
 	if err != nil {
 		return nil, fmt.Errorf("essay rewrites: %w", err)
 	}
-	return apiEssay(e, &last, rewrites)
+	return apiEssay(e, evaluating, &last, rewrites)
 }
 
 // EvaluateEssay — оценка эссе тренировки (X10).
@@ -364,6 +375,17 @@ func (s *Service) reserveEssay(ctx context.Context, u db.User, params db.CreateE
 		quota, err := s.essayQuota(tctx, q, u)
 		if err != nil {
 			return err
+		}
+		// Под той же блокировкой: две вкладки или повтор после потерянного ответа не запустят вторую оценку,
+		// пока идёт первая, — клиент ждёт её через getEssay (Essay.evaluating).
+		pending, err := q.EssayEvaluationPending(tctx, db.EssayEvaluationPendingParams{
+			EssayID: params.EssayID, Kind: params.Kind, PendingAfter: s.now().Add(-essayPendingTTL),
+		})
+		if err != nil {
+			return fmt.Errorf("essay evaluation pending: %w", err)
+		}
+		if pending {
+			return apperr.New(http.StatusConflict, "essay_evaluation_pending", "this essay is being evaluated", nil)
 		}
 		if quota.Remaining <= 0 {
 			return apperr.New(http.StatusForbidden, "essay_limit_reached", "the essay evaluation limit is used up", nil)
@@ -683,10 +705,10 @@ func apiRewrite(r db.EssayEvaluation) (api.EssayRewrite, error) {
 	}, nil
 }
 
-func apiEssay(e db.Essay, last *db.EssayEvaluation, rewrites []db.EssayEvaluation) (*api.Essay, error) {
+func apiEssay(e db.Essay, evaluating bool, last *db.EssayEvaluation, rewrites []db.EssayEvaluation) (*api.Essay, error) {
 	out := &api.Essay{
 		ID: e.ID, Kind: api.EssayKind(e.Kind), Claim: e.Claim, Instructions: e.Instructions, Body: e.Body,
-		Timed: e.Timed, StartedAt: e.StartedAt, SavedAt: e.SavedAt, Words: essay.CountWords(e.Body),
+		Timed: e.Timed, StartedAt: e.StartedAt, SavedAt: e.SavedAt, Words: essay.CountWords(e.Body), Evaluating: evaluating,
 		Rewrites: make([]api.EssayRewrite, 0, len(rewrites)),
 	}
 	if e.TopicID != nil {
