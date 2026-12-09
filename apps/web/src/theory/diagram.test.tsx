@@ -110,6 +110,16 @@ describe('схема на экране', () => {
     expect(screen.getByRole('button').elements()).toHaveLength(0);
   });
 
+  test('классы группы действуют на подписи внутри, свой класс подписи главнее; подписи без обводки', async () => {
+    const screen = await render(<DiagramFigure svg={svg('<g class="muted"><text x="1" y="10">a</text></g><g class="label-small line"><text x="1" y="30">b</text><text x="1" y="50" class="label">c</text></g>')}
+      alt="Подписи" caption={undefined} language="ru" />);
+    const texts = [...screen.getByRole('img', { name: 'Подписи' }).element().querySelectorAll('text')].map((node) => getComputedStyle(node));
+    expect(texts.map((style) => style.stroke)).toEqual(['none', 'none', 'none']);
+    expect(texts[1]!.fontSize).toBe('13px');
+    expect(texts[2]!.fontSize).toBe('16px');
+    expect(texts[0]!.fill).not.toBe(texts[2]!.fill);
+  });
+
   test('схема шире колонки ужимается до неё без прокрутки, узкая — не больше 115 % задуманной', async () => {
     const screen = await render(<div style={{ width: '300px' }}><DiagramFigure svg={svg('<line x1="0" y1="0" x2="600" y2="100" class="line"/>', 'viewBox="0 0 600 120"')} alt="Длинная" caption={undefined} language="ru" /></div>);
     const figure = screen.getByRole('figure').element();

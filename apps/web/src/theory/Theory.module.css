@@ -83,7 +83,7 @@
   display: block; width: 100%; height: auto; margin-inline: auto; max-width: calc(var(--diagram-width) * var(--diagram-max-scale));
   fill: none; stroke: none; stroke-linecap: round; stroke-linejoin: round;
 }
-.diagramSvg text { fill: var(--color-text); font-family: var(--font-family-text); font-size: var(--diagram-label); font-weight: var(--font-weight-medium); }
+.diagramSvg text { fill: var(--color-text); stroke: none; font-family: var(--font-family-text); font-size: var(--diagram-label); font-weight: var(--font-weight-medium); }
 /* Порядок важен: сначала линия и её цвет, затем толщина и штрих — «accent thin» тоньше, чем просто «accent». */
 .dLine { stroke: var(--color-text-2); stroke-width: var(--diagram-stroke); }
 /* Вспомогательная линия — всё же графика со смыслом: text-3 держит 3 : 1 (WCAG 1.4.11), как muted у Android и Apple. */
@@ -96,6 +96,13 @@
 .dAreaAccent { fill: var(--theory-tint); }
 .dPoint { fill: var(--color-text); }
 .dPoint.dAccent { fill: var(--theory-color); }
+/* Классы подписи и muted на группе действуют на подписи внутри (как у Android и Apple и как сервер считает классы групп);
+   свой класс подписи — главнее группового, поэтому групповые правила стоят раньше при той же специфичности. Штриха у
+   подписей нет никогда: stroke линии группы (line, accent, muted) иначе обвёл бы текст. */
+.diagramSvg .dLabel :is(text, tspan) { fill: var(--color-text); font-size: var(--diagram-label); }
+.diagramSvg .dLabelSmall :is(text, tspan) { fill: var(--color-text-2); font-size: var(--diagram-label-small); }
+.diagramSvg .dLabelAccent :is(text, tspan) { fill: var(--theory-color); font-weight: var(--font-weight-bold); }
+.diagramSvg .dMuted :is(text, tspan) { fill: var(--color-text-3); }
 .diagramSvg :is(text, tspan).dLabel { fill: var(--color-text); font-size: var(--diagram-label); }
 .diagramSvg :is(text, tspan).dLabelSmall { fill: var(--color-text-2); font-size: var(--diagram-label-small); }
 .diagramSvg :is(text, tspan).dLabelAccent { fill: var(--theory-color); font-weight: var(--font-weight-bold); }
