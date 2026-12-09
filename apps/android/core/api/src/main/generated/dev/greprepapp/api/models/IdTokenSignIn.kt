@@ -37,7 +37,7 @@ import kotlinx.serialization.Contextual
  *
  * @param provider 
  * @param idToken 
- * @param nonce Тот же nonce, что ушёл провайдеру; сервер сверяет его с токеном
+ * @param nonce Сырой nonce. Провайдеру клиент отдаёт его SHA-256 в hex, и сервер сверяет хэш с токеном: перехвативший id_token сырого nonce не знает. Каждый id_token принимается один раз.
  * @param transport 
  * @param displayName Имя, которое Apple отдаёт приложению только при первом входе (в id_token его нет). Берётся только для нового аккаунта.
  * @param clientKind 
@@ -53,7 +53,7 @@ data class IdTokenSignIn (
     @SerialName(value = "idToken")
     val idToken: kotlin.String,
 
-    /* Тот же nonce, что ушёл провайдеру; сервер сверяет его с токеном */
+    /* Сырой nonce. Провайдеру клиент отдаёт его SHA-256 в hex, и сервер сверяет хэш с токеном: перехвативший id_token сырого nonce не знает. Каждый id_token принимается один раз. */
     @SerialName(value = "nonce")
     val nonce: kotlin.String,
 

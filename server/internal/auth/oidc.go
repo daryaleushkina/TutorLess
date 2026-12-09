@@ -2,6 +2,8 @@ package auth
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,6 +14,8 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	jose "github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 	"golang.org/x/oauth2"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/config"
@@ -31,6 +35,19 @@ type Identity struct {
 	Provider string
 	Subject  string
 	Name     string
+	// TokenHash и Expiry — SHA-256 проверенного id_token и его срок: сервис принимает каждый токен один раз.
+	TokenHash []byte
+	Expiry    time.Time
+}
+
+// minNonceLen — сырой nonce не короче 32 знаков (клиенты шлют 43: 32 случайных байта в base64url).
+const minNonceLen = 32
+
+// NonceHash — что клиент кладёт провайдеру вместо сырого nonce: SHA-256 в hex (схема Apple и Firebase).
+// Сырой nonce уходит только на наш сервер, поэтому перехвативший id_token предъявить его не сможет.
+func NonceHash(raw string) string {
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
 }
 
 // outboundTimeout — срок любого запроса наружу (ключи провайдера, обмен кода). AGENTS.md: каждый запрос
@@ -64,6 +81,46 @@ type oidcProvider struct {
 	// failed и failedAt — последняя неудача разведки (для паузы discoveryRetry).
 	failed   error
 	failedAt time.Time
+	// secret и secretRenewAt — подписанный client_secret Apple и когда его перевыпустить.
+	secret        string
+	secretRenewAt time.Time
+}
+
+// Подписанный client_secret живёт час и перевыпускается за 10 минут до конца: Apple принимает до полугода, но
+// короткий срок не даёт утёкшему секрету жить долго.
+const (
+	clientSecretTTL   = time.Hour
+	clientSecretRenew = 10 * time.Minute
+)
+
+// clientSecret — секрет клиента для обмена кода. С ключом (Apple) — JWT ES256: iss — Team ID, sub — client ID,
+// aud — издатель, kid — Key ID (документация Apple «Creating a client secret»). Без ключа — строка из окружения.
+func (p *oidcProvider) clientSecret(now time.Time) (string, error) {
+	k := p.cfg.SigningKey
+	if k == nil {
+		return p.cfg.ClientSecret, nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.secret != "" && now.Before(p.secretRenewAt) {
+		return p.secret, nil
+	}
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: k.Key}, (&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", k.KeyID))
+	if err != nil {
+		return "", fmt.Errorf("client secret signer: %w", err)
+	}
+	raw, err := jwt.Signed(signer).Claims(jwt.Claims{
+		Issuer:   k.TeamID,
+		Subject:  p.cfg.ClientID,
+		Audience: jwt.Audience{p.cfg.Issuer},
+		IssuedAt: jwt.NewNumericDate(now),
+		Expiry:   jwt.NewNumericDate(now.Add(clientSecretTTL)),
+	}).Serialize()
+	if err != nil {
+		return "", fmt.Errorf("sign client secret: %w", err)
+	}
+	p.secret, p.secretRenewAt = raw, now.Add(clientSecretTTL-clientSecretRenew)
+	return raw, nil
 }
 
 // NewOIDC — проверка для настроенных провайдеров. Сеть при создании не трогается: адреса ключей
@@ -141,12 +198,13 @@ func (o *OIDC) discover(ctx context.Context, name string) (*oidcProvider, *oidc.
 }
 
 // VerifyIDToken проверяет id_token, полученный клиентом на устройстве (родная кнопка Apple,
-// Credential Manager Google). nonce обязателен: без него перехваченный токен можно предъявить повторно.
-func (o *OIDC) VerifyIDToken(ctx context.Context, provider, rawIDToken, nonce string) (Identity, error) {
-	if nonce == "" {
-		return Identity{}, fmt.Errorf("%w: nonce is required", ErrInvalidIDToken)
+// Credential Manager Google). rawNonce — сырой nonce; в токене должен быть его NonceHash. Так id_token
+// без сырого nonce бесполезен, а одноразовость токена сервис проверяет по Identity.TokenHash.
+func (o *OIDC) VerifyIDToken(ctx context.Context, provider, rawIDToken, rawNonce string) (Identity, error) {
+	if len(rawNonce) < minNonceLen {
+		return Identity{}, fmt.Errorf("%w: nonce must be at least %d characters", ErrInvalidIDToken, minNonceLen)
 	}
-	return o.verify(ctx, provider, rawIDToken, nonce)
+	return o.verify(ctx, provider, rawIDToken, NonceHash(rawNonce))
 }
 
 // ExchangeCode меняет код авторизации на id_token (PKCE) и проверяет его. Секрет клиента живёт только
@@ -159,9 +217,13 @@ func (o *OIDC) ExchangeCode(ctx context.Context, provider, code, codeVerifier, r
 	if !slices.Contains(p.cfg.RedirectURIs, redirectURI) {
 		return Identity{}, fmt.Errorf("%w: %q", ErrRedirectNotAllowed, redirectURI)
 	}
+	secret, err := p.clientSecret(time.Now())
+	if err != nil {
+		return Identity{}, err
+	}
 	conf := oauth2.Config{
 		ClientID:     p.cfg.ClientID,
-		ClientSecret: p.cfg.ClientSecret,
+		ClientSecret: secret,
 		Endpoint:     prov.Endpoint(),
 		RedirectURL:  redirectURI,
 		Scopes:       []string{oidc.ScopeOpenID},
@@ -231,5 +293,6 @@ func (o *OIDC) verify(ctx context.Context, provider, rawIDToken, nonce string) (
 	if name == "" && claims.PreferredUsername != "" {
 		name = "@" + claims.PreferredUsername
 	}
-	return Identity{Provider: provider, Subject: subject, Name: truncate(name, 128)}, nil
+	tokenHash := sha256.Sum256([]byte(rawIDToken))
+	return Identity{Provider: provider, Subject: subject, Name: truncate(name, 128), TokenHash: tokenHash[:], Expiry: tok.Expiry}, nil
 }

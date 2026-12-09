@@ -34,7 +34,8 @@ export async function profileSettings(page: Page, shell: 'site' | 'telegram') {
   const ended = page.waitForResponse((response) => response.request().method() === 'POST' && response.url().endsWith('/api/auth/logout-others'));
   await page.getByRole('button', { name: 'Выйти на других устройствах', exact: true }).click();
   expect((await ended).status()).toBe(204);
-  await expect(page.getByRole('status').filter({ hasText: 'Вы вышли на всех других устройствах.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Вы вышли на всех других устройствах.' })).toHaveCount(1);
+  await expect(page.locator('p', { hasText: 'Вы вышли на всех других устройствах.' })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Выйти на других устройствах', exact: true })).toBeEnabled();
   if (shell === 'site') {

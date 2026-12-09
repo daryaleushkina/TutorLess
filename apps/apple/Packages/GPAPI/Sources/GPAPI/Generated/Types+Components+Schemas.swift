@@ -110,7 +110,7 @@ extension Components {
             public var provider: Components.Schemas.IdentityProvider
             /// - Remark: Generated from `#/components/schemas/IdTokenSignIn/idToken`.
             public var idToken: Swift.String
-            /// Тот же nonce, что ушёл провайдеру; сервер сверяет его с токеном
+            /// Сырой nonce. Провайдеру клиент отдаёт его SHA-256 в hex, и сервер сверяет хэш с токеном: перехвативший id_token сырого nonce не знает. Каждый id_token принимается один раз.
             ///
             /// - Remark: Generated from `#/components/schemas/IdTokenSignIn/nonce`.
             public var nonce: Swift.String
@@ -131,7 +131,7 @@ extension Components {
             /// - Parameters:
             ///   - provider:
             ///   - idToken:
-            ///   - nonce: Тот же nonce, что ушёл провайдеру; сервер сверяет его с токеном
+            ///   - nonce: Сырой nonce. Провайдеру клиент отдаёт его SHA-256 в hex, и сервер сверяет хэш с токеном: перехвативший id_token сырого nonce не знает. Каждый id_token принимается один раз.
             ///   - displayName: Имя, которое Apple отдаёт приложению только при первом входе (в id_token его нет). Берётся только для нового аккаунта.
             ///   - transport:
             ///   - clientKind:

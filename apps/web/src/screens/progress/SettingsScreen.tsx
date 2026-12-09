@@ -1,7 +1,7 @@
 import { isApiError, setLocale, signOutOtherSessions } from '@greprep/api-client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { APP_VERSION } from '../../config';
 import { AlertIcon, CardIcon, CheckIcon, KeyIcon, MailIcon } from '../../components/icons';
 import { GRE_DISCLAIMER } from '../../i18n/dict';
@@ -14,6 +14,7 @@ import { HOME_PATH } from '../../homePath';
 import { useShell } from '../../shellContext';
 import { applyTheme, readTheme, saveTheme, type Theme } from '../../styles/theme';
 import { useBackButton } from '../../telegram/hooks';
+import { telegramRuntime } from '../../telegram/runtime';
 import styles from '../screens.module.css';
 
 export function SettingsScreen(): ReactNode {
@@ -37,19 +38,31 @@ export function SettingsScreen(): ReactNode {
   const [failed, setFailed] = useState<string | null>(null);
   const [othersBusy, setOthersBusy] = useState(false);
   const [othersDone, setOthersDone] = useState(false);
+  // Ответ на нажатие под списками: на низком телефоне он ниже края экрана — прокрутить к нему.
+  const outcome = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (othersDone || failed) outcome.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [othersDone, failed]);
   useBackButton(shell === 'telegram' ? () => void router.navigate({ href: history.profileBack }) : null);
   const onSignOut = async () => {
     setBusy(true); setFailed(null);
     try { await signOut(); }
     catch (error) { setFailed(isApiError(error) && error.kind === 'network' ? t.settings.signOutOffline : t.settings.signOutFailed); setBusy(false); }
   };
-  // Украденная или забытая на чужом компьютере сессия гаснет сразу; эта остаётся.
+  // Украденная или забытая на чужом компьютере сессия гаснет сразу; эта остаётся. Без окна подтверждения
+  // (решение Даши 10.12.2026): на других устройствах достаточно войти заново.
   const onSignOutOthers = async () => {
     setOthersBusy(true); setFailed(null); setOthersDone(false);
-    try { await signOutOtherSessions(); setOthersDone(true); }
+    const haptic = (kind: 'success' | 'error') => telegramRuntime()?.hapticFeedback?.notificationOccurred.ifAvailable(kind);
+    try { await signOutOtherSessions(); setOthersDone(true); haptic('success'); }
     catch (error) {
+      haptic('error');
+      // 401: сайт уводит на вход с «Вход закончился»; мини-апп входит заново молча — значит, о неудаче говорим мы,
+      // а повторное нажатие уйдёт уже с новым токеном.
       if (isApiError(error) && error.status === 401) onUnauthorized(client, error, shell === 'telegram');
-      else setFailed(isApiError(error) && error.kind === 'network' ? t.settings.signOutOffline : t.settings.signOutFailed);
+      if (!(isApiError(error) && error.status === 401) || shell === 'telegram') {
+        setFailed(isApiError(error) && error.kind === 'network' ? t.settings.signOutOffline : t.settings.signOutFailed);
+      }
     }
     finally { setOthersBusy(false); }
   };
@@ -93,8 +106,12 @@ export function SettingsScreen(): ReactNode {
       <li><button className={styles.setting} type="button" onClick={() => void onSignOutOthers()} disabled={othersBusy}>{t.settings.signOutOthers}</button></li>
       {shell === 'site' && <li><button className={styles.setting} type="button" onClick={() => void onSignOut()} disabled={busy}>{t.settings.signOut}</button></li>}
     </ul>
-    {othersDone && <p className={styles.done} role="status"><CheckIcon />{t.settings.signOutOthersDone}</p>}
-    {failed && <p className={styles.error} role="alert"><AlertIcon />{failed}</p>}
+    <div ref={outcome}>
+      {/* Объявление — постоянной областью: вставленную вместе с текстом читалки объявляют через раз. */}
+      <span className="visually-hidden" role="status" aria-atomic="true">{othersDone ? t.settings.signOutOthersDone : ''}</span>
+      {othersDone && <p className={styles.done} aria-hidden="true"><CheckIcon />{t.settings.signOutOthersDone}</p>}
+      {failed && <p className={styles.error} role="alert"><AlertIcon />{failed}</p>}
+    </div>
     <footer className={styles.legal}><p lang="en">{GRE_DISCLAIMER}</p><p>{t.settings.version(APP_VERSION || 'dev')}</p></footer>
   </section>;
 }

@@ -22,6 +22,20 @@ struct SignInModelTests {
         return (SignInModel(app: app, discoverySession: server.session, locale: locale), app, tokens)
     }
 
+    @Test("кнопка Apple: провайдеру уходит SHA-256 nonce в hex, а не сам nonce")
+    func appleRequestGetsHashedNonce() {
+        let (model, _, _) = setUp(appleSignInEnabled: true)
+        let request = ASAuthorizationAppleIDProvider().createRequest()
+        model.prepareAppleRequest(request)
+        let sent = request.nonce ?? ""
+        #expect(sent.count == 64 && sent.allSatisfy { "0123456789abcdef".contains($0) })
+    }
+
+    @Test("хэш nonce — SHA-256 в hex, как сверяет сервер (auth.NonceHash)")
+    func nonceHash() {
+        #expect(WebSignIn.nonceHash("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    }
+
     @Test("вход подменой: токен в Keychain, человек в оболочке")
     func development() async throws {
         server.on("POST /api/auth/dev", .json(200, Fixture.session(token: "t-1")))

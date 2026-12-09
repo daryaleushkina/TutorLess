@@ -60,6 +60,24 @@ describe('настройки', () => {
     await expect.element(screen.getByRole('button', { name: 'Выйти' })).toBeEnabled();
   });
 
+  it('«Выйти на других устройствах»: успех объявляется постоянной областью и виден', async () => {
+    const { requests } = fakeServer({ ...signedIn, 'POST /api/auth/logout-others': () => new Response(null, { status: 204 }) });
+    const { screen } = await renderApp({ path: '/settings' });
+    await expect.element(screen.getByRole('status')).toBeInTheDocument();
+    await screen.getByRole('button', { name: 'Выйти на других устройствах' }).click();
+    await expect.element(screen.getByRole('status')).toHaveTextContent('Вы вышли на всех других устройствах.');
+    expect(requests.some((r) => r.method === 'POST' && r.url.endsWith('/api/auth/logout-others'))).toBe(true);
+  });
+
+  it('мини-апп: «Выйти на других устройствах» при погасшей сессии — ошибка, а не тишина', async () => {
+    fakeServer({ 'POST /api/auth/telegram-mini-app': () => json({ token: 't', expiresAt: '2026-11-05T10:00:00Z', user: user() }),
+      'GET /api/trainings/options': () => json(OPTIONS),
+      'POST /api/auth/logout-others': () => apiError(401, 'unauthorized') });
+    const { screen } = await renderApp({ path: '/tg/settings', shell: 'telegram', launch });
+    await screen.getByRole('button', { name: 'Выйти на других устройствах' }).click();
+    await expect.element(screen.getByRole('alert')).toHaveTextContent('Не получилось выйти. Попробуйте ещё раз.');
+  });
+
   it('мини-апп: выхода нет — вход здесь сам Telegram', async () => {
     fakeServer({ 'POST /api/auth/telegram-mini-app': () => json({ token: 't', expiresAt: '2026-11-05T10:00:00Z', user: user() }) });
     const { screen } = await renderApp({ path: '/tg/settings', shell: 'telegram', launch });

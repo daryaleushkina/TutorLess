@@ -585,6 +585,11 @@ func cleanup(ctx context.Context, log *slog.Logger, q *db.Queries) {
 		} else if n > 0 {
 			log.Info("cleanup client errors", slog.Int64("deleted", n))
 		}
+		if n, err := q.DeleteExpiredIDTokens(cctx); err != nil {
+			log.Error("cleanup used id tokens", slog.String("error", err.Error()))
+		} else if n > 0 {
+			log.Info("cleanup used id tokens", slog.Int64("deleted", n))
+		}
 		cancel()
 		select {
 		case <-ctx.Done():

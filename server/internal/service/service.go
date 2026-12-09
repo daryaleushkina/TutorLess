@@ -197,6 +197,9 @@ func (s *Service) SignInWithIdToken(ctx context.Context, req *api.IdTokenSignIn)
 	if err != nil {
 		return nil, oidcError(err)
 	}
+	if err := s.useIDToken(ctx, id); err != nil {
+		return nil, err
+	}
 	if id.Name == "" {
 		id.Name = req.DisplayName.Or("")
 	}
@@ -206,6 +209,20 @@ func (s *Service) SignInWithIdToken(ctx context.Context, req *api.IdTokenSignIn)
 		transport:  req.Transport,
 		clientKind: req.ClientKind.Or(defaultClientKind(req.Transport)),
 	})
+}
+
+// useIDToken — каждый id_token принимается один раз: повтор (перехват, двойная отправка) — отказ.
+func (s *Service) useIDToken(ctx context.Context, id auth.Identity) error {
+	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	n, err := s.q.UseIDToken(qctx, db.UseIDTokenParams{TokenHash: id.TokenHash, ExpiresAt: id.Expiry})
+	if err != nil {
+		return fmt.Errorf("use id token: %w", err)
+	}
+	if n == 0 {
+		return apperr.New(http.StatusUnauthorized, apperr.InvalidIDToken, "id token rejected", errors.New("id token already used"))
+	}
+	return nil
 }
 
 // SignInWithAuthorizationCode — вход по коду авторизации: обмен на сервере, секрет на устройство не уходит.

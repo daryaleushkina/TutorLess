@@ -54,12 +54,13 @@ final class SignInModel {
 
     // MARK: - Apple
 
-    /// Кнопка Apple просит запрос: nonce уходит в Apple и потом на сервер — сервер сверит его с id_token.
+    /// Кнопка Apple просит запрос: в Apple уходит хэш nonce, сам nonce — потом на сервер; сервер сверит хэш с
+    /// id_token.
     func prepareAppleRequest(_ request: ASAuthorizationAppleIDRequest) {
         let nonce = WebSignIn.randomToken()
         appleNonce = nonce
         request.requestedScopes = [.fullName]
-        request.nonce = nonce
+        request.nonce = WebSignIn.nonceHash(nonce)
         message = nil
     }
 

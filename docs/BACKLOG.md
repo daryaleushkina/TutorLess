@@ -55,3 +55,4 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#72](https://github.com/daryaleushkina/TutorLess/issues/72) Кнопка проверки по-английски: «Check answer» на вебе, «Check» на Android
 - [#73](https://github.com/daryaleushkina/TutorLess/issues/73) Android: проверить на устройстве, что TalkBack читает вердикт мини-проверки теории
 - [#74](https://github.com/daryaleushkina/TutorLess/issues/74) Вердикт и подписи «Quantity A/B»: платформы пишут по-разному
+- [#75](https://github.com/daryaleushkina/TutorLess/issues/75) Apple и Android: «Выйти на других устройствах» в профиле, как на вебе

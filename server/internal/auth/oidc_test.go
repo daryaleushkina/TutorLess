@@ -2,19 +2,27 @@ package auth
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"errors"
 	"runtime"
 	"sync"
 	"testing"
 	"time"
 
+	jose "github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/config"
 	"github.com/daryaleushkina/greprepapp/server/internal/oidctest"
 )
 
-const nonce = "nonce-0123456789abcdef"
+// nonce — сырой, его присылает клиент; в id_token — его SHA-256 (hex), как в схеме Apple: перехвативший токен
+// сырого nonce не знает.
+const nonce = "nonce-0123456789abcdef-0123456789abcdef"
+
+var hashedNonce = NonceHash(nonce)
 
 func TestVerifyIDToken(t *testing.T) {
 	t.Parallel()
@@ -25,7 +33,7 @@ func TestVerifyIDToken(t *testing.T) {
 
 	t.Run("valid apple token, second audience", func(t *testing.T) {
 		t.Parallel()
-		id, err := o.VerifyIDToken(ctx, "apple", apple.Token(t, "web.services", "apple-sub", nonce, map[string]any{"name": "Маша"}), nonce)
+		id, err := o.VerifyIDToken(ctx, "apple", apple.Token(t, "web.services", "apple-sub", hashedNonce, map[string]any{"name": "Маша"}), nonce)
 		if err != nil {
 			t.Fatalf("VerifyIDToken: %v", err)
 		}
@@ -35,14 +43,14 @@ func TestVerifyIDToken(t *testing.T) {
 	})
 	t.Run("name from given and family", func(t *testing.T) {
 		t.Parallel()
-		id, err := o.VerifyIDToken(ctx, "apple", apple.Token(t, "app.bundle", "s", nonce, map[string]any{"given_name": "Маша", "family_name": "Иванова"}), nonce)
+		id, err := o.VerifyIDToken(ctx, "apple", apple.Token(t, "app.bundle", "s", hashedNonce, map[string]any{"given_name": "Маша", "family_name": "Иванова"}), nonce)
 		if err != nil || id.Name != "Маша Иванова" {
 			t.Fatalf("identity = %+v, err = %v", id, err)
 		}
 	})
 	t.Run("telegram subject is the telegram id", func(t *testing.T) {
 		t.Parallel()
-		id, err := o.VerifyIDToken(ctx, "telegram", telegram.Token(t, "app.bundle", "opaque-sub", nonce, map[string]any{"id": 42, "preferred_username": "masha"}), nonce)
+		id, err := o.VerifyIDToken(ctx, "telegram", telegram.Token(t, "app.bundle", "opaque-sub", hashedNonce, map[string]any{"id": 42, "preferred_username": "masha"}), nonce)
 		if err != nil {
 			t.Fatalf("VerifyIDToken: %v", err)
 		}
@@ -54,13 +62,15 @@ func TestVerifyIDToken(t *testing.T) {
 	invalid := []struct {
 		name, provider, token, nonce string
 	}{
-		{"wrong audience", "apple", apple.Token(t, "someone.else", "s", nonce, nil), nonce},
+		{"wrong audience", "apple", apple.Token(t, "someone.else", "s", hashedNonce, nil), nonce},
 		{"wrong nonce", "apple", apple.Token(t, "app.bundle", "s", "other-nonce-0123456789", nil), nonce},
-		{"no nonce in request", "apple", apple.Token(t, "app.bundle", "s", nonce, nil), ""},
-		{"signed by another provider", "apple", telegram.Token(t, "app.bundle", "s", nonce, nil), nonce},
+		{"no nonce in request", "apple", apple.Token(t, "app.bundle", "s", hashedNonce, nil), ""},
+		{"signed by another provider", "apple", telegram.Token(t, "app.bundle", "s", hashedNonce, nil), nonce},
 		{"garbage", "apple", "not.a.jwt", nonce},
-		{"telegram without id", "telegram", telegram.Token(t, "app.bundle", "s", nonce, nil), nonce},
-		{"empty subject", "apple", apple.Token(t, "app.bundle", "", nonce, nil), nonce},
+		{"telegram without id", "telegram", telegram.Token(t, "app.bundle", "s", hashedNonce, nil), nonce},
+		{"raw nonce in the token (replayable)", "apple", apple.Token(t, "app.bundle", "s", nonce, nil), nonce},
+		{"short nonce", "apple", apple.Token(t, "app.bundle", "s", NonceHash("short-nonce-0123"), nil), "short-nonce-0123"},
+		{"empty subject", "apple", apple.Token(t, "app.bundle", "", hashedNonce, nil), nonce},
 	}
 	for _, tc := range invalid {
 		t.Run(tc.name, func(t *testing.T) {
@@ -104,11 +114,11 @@ func TestDiscoveryFailureIsRetried(t *testing.T) {
 	o := NewOIDC(p.Srv.Client(), config.Provider{}, p.Config(), config.Provider{})
 	o.discoveryRetry = 0 // пауза после неудачи — в TestDiscoveryFailureIsShared
 	p.Broken.Store(true)
-	if _, err := o.VerifyIDToken(context.Background(), "apple", p.Token(t, "app.bundle", "s", nonce, nil), nonce); !errors.Is(err, ErrProviderUnavailable) {
+	if _, err := o.VerifyIDToken(context.Background(), "apple", p.Token(t, "app.bundle", "s", hashedNonce, nil), nonce); !errors.Is(err, ErrProviderUnavailable) {
 		t.Fatalf("err = %v, want ErrProviderUnavailable while provider is down", err)
 	}
 	p.Broken.Store(false)
-	if _, err := o.VerifyIDToken(context.Background(), "apple", p.Token(t, "app.bundle", "s", nonce, nil), nonce); err != nil {
+	if _, err := o.VerifyIDToken(context.Background(), "apple", p.Token(t, "app.bundle", "s", hashedNonce, nil), nonce); err != nil {
 		t.Fatalf("after recovery: %v", err)
 	}
 }
@@ -207,5 +217,50 @@ func TestExchangeCodeProviderDown(t *testing.T) {
 	_, err := o.ExchangeCode(context.Background(), "telegram", oidctest.GoodCode, "pkce-verifier-0123456789-0123456789-0123456789", "https://app.example/auth/callback", "")
 	if !errors.Is(err, ErrProviderUnavailable) {
 		t.Fatalf("err = %v, want ErrProviderUnavailable", err)
+	}
+}
+
+// Apple на сайте: client_secret — свой JWT ES256, подписанный ключом .p8, а не строка из окружения; живёт час и
+// не перевыпускается на каждый вход.
+func TestExchangeCodeSignsAppleClientSecret(t *testing.T) {
+	t.Parallel()
+	p := oidctest.New(t)
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := p.Config()
+	cfg.ClientSecret = ""
+	cfg.SigningKey = &config.SigningKey{TeamID: "TEAM123456", KeyID: "KEY1234567", Key: key}
+	o := NewOIDC(p.Srv.Client(), config.Provider{}, cfg, config.Provider{})
+	const verifier = "pkce-verifier-0123456789-0123456789-0123456789"
+	exchange := func() string {
+		p.CodeToken.Store(p.Token(t, "web.services", "apple-web", "", nil))
+		if _, err := o.ExchangeCode(context.Background(), "apple", oidctest.GoodCode, verifier, "https://app.example/auth/callback", ""); err != nil {
+			t.Fatalf("ExchangeCode: %v", err)
+		}
+		secret, _ := p.LastClientSecret.Load().(string)
+		return secret
+	}
+	secret := exchange()
+	tok, err := jwt.ParseSigned(secret, []jose.SignatureAlgorithm{jose.ES256})
+	if err != nil {
+		t.Fatalf("client secret is not a JWT: %v (%q)", err, secret)
+	}
+	if kid := tok.Headers[0].KeyID; kid != "KEY1234567" {
+		t.Fatalf("kid = %q", kid)
+	}
+	var claims jwt.Claims
+	if err := tok.Claims(&key.PublicKey, &claims); err != nil {
+		t.Fatalf("signature: %v", err)
+	}
+	if err := claims.ValidateWithLeeway(jwt.Expected{Issuer: "TEAM123456", Subject: "web.services", AnyAudience: jwt.Audience{p.Srv.URL}, Time: time.Now()}, 0); err != nil {
+		t.Fatalf("claims: %v", err)
+	}
+	if life := claims.Expiry.Time().Sub(claims.IssuedAt.Time()); life > time.Hour {
+		t.Fatalf("secret lives %v, want at most an hour", life)
+	}
+	if again := exchange(); again != secret {
+		t.Fatal("secret re-signed on every sign-in, want it reused until renewal")
 	}
 }

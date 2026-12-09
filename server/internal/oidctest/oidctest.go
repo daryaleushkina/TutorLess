@@ -35,6 +35,8 @@ type Provider struct {
 	DiscoveryDelay atomic.Int64
 	// TokenBroken — обмен кода отдаёт 500 (сбой провайдера, а не отказ в коде).
 	TokenBroken atomic.Bool
+	// LastClientSecret — client_secret из последнего обмена кода (заголовок Basic или форма).
+	LastClientSecret atomic.Value
 	// lastVerifier — code_verifier из последнего обмена кода (проверка PKCE).
 	LastVerifier atomic.Value
 	// codeToken — какой id_token отдать на обмен кода.
@@ -86,6 +88,11 @@ func New(t testing.TB) *Provider {
 			return
 		}
 		p.LastVerifier.Store(r.PostForm.Get("code_verifier"))
+		if _, secret, ok := r.BasicAuth(); ok {
+			p.LastClientSecret.Store(secret)
+		} else {
+			p.LastClientSecret.Store(r.PostForm.Get("client_secret"))
+		}
 		tok, _ := p.CodeToken.Load().(string)
 		writeJSON(w, map[string]any{"access_token": "at", "token_type": "Bearer", "expires_in": 3600, "id_token": tok})
 	})

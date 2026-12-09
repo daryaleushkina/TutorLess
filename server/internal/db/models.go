@@ -272,6 +272,11 @@ type TrainingItem struct {
 	SentenceID    *string
 }
 
+type UsedIDToken struct {
+	TokenHash []byte
+	ExpiresAt time.Time
+}
+
 type User struct {
 	ID         uuid.UUID
 	Name       string

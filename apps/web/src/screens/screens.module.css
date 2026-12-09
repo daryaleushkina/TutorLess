@@ -14,6 +14,8 @@
 .profileList { border-radius: var(--radius-l); background: var(--color-surface); border: var(--size-hairline) solid var(--color-line); overflow: hidden; }
 .setting { position: relative; display: flex; align-items: center; gap: var(--space-12); min-height: calc(var(--space-56) + var(--space-2)); padding: var(--space-8) var(--space-16); width: 100%; border: 0; background: none; font: var(--font-body); font-weight: var(--font-weight-semibold); text-align: left; }
 .setting > span:not(.rowIcon) { flex: 1; }
+/* Карточка .profileList обрезает строки по радиусу (overflow), поэтому кольцо фокуса — внутри строки. */
+.setting:focus-visible { outline-offset: calc(var(--space-2) * -2); }
 li + li .setting::before, li.setting + li.setting::before { position: absolute; content: ''; top: 0; left: var(--space-16); right: 0; height: var(--size-hairline); background: var(--color-line); }
 .setting:disabled { opacity: var(--opacity-disabled); cursor: default; }
 .segment { display: flex; padding: var(--space-4); border-radius: var(--radius-full); background: var(--color-surface-2); }

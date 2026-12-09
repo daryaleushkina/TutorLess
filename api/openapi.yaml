@@ -1127,9 +1127,11 @@ components:
           maxLength: 8192
         nonce:
           type: string
-          minLength: 16
+          minLength: 32
           maxLength: 128
-          description: Тот же nonce, что ушёл провайдеру; сервер сверяет его с токеном
+          description: >-
+            Сырой nonce. Провайдеру клиент отдаёт его SHA-256 в hex, и сервер сверяет хэш с токеном: перехвативший
+            id_token сырого nonce не знает. Каждый id_token принимается один раз.
         displayName:
           type: string
           maxLength: 128

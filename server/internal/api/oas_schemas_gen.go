@@ -1365,8 +1365,9 @@ func (s *Home) SetWeek(val WeekStats) {
 type IdTokenSignIn struct {
 	Provider IdentityProvider `json:"provider"`
 	IdToken  string           `json:"idToken"`
-	// Тот же nonce, что ушёл провайдеру; сервер сверяет его с
-	// токеном.
+	// Сырой nonce. Провайдеру клиент отдаёт его SHA-256 в hex, и
+	// сервер сверяет хэш с токеном: перехвативший id_token
+	// сырого nonce не знает. Каждый id_token принимается один раз.
 	Nonce string `json:"nonce"`
 	// Имя, которое Apple отдаёт приложению только при первом
 	// входе (в id_token его нет). Берётся только для нового

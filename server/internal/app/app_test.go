@@ -497,7 +497,7 @@ func TestProviderUnavailable(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
 	r := e.do(t, call{method: "POST", path: "/api/auth/oidc", body: map[string]any{
-		"provider": "apple", "idToken": "x", "nonce": "nonce-0123456789abcdef", "transport": "bearer",
+		"provider": "apple", "idToken": "x", "nonce": "nonce-0123456789abcdef-0123456789abcdef", "transport": "bearer",
 	}})
 	wantError(t, r, http.StatusServiceUnavailable, "provider_unavailable")
 }
@@ -512,10 +512,10 @@ func TestOIDCSignIn(t *testing.T) {
 		c.Apple = apple.Config()
 		c.Telegram = telegram.Config()
 	})
-	const nonce = "nonce-0123456789abcdef"
+	const nonce = "nonce-0123456789abcdef-0123456789abcdef"
 
 	r := e.do(t, call{method: "POST", path: "/api/auth/oidc", body: map[string]any{
-		"provider": "apple", "idToken": apple.Token(t, "app.bundle", "apple-1", nonce, nil),
+		"provider": "apple", "idToken": apple.Token(t, "app.bundle", "apple-1", auth.NonceHash(nonce), nil),
 		"nonce": nonce, "transport": "bearer", "displayName": "Маша",
 	}})
 	if r.status != http.StatusOK {
@@ -524,6 +524,14 @@ func TestOIDCSignIn(t *testing.T) {
 	appleUser := r.body["user"].(map[string]any)
 	if appleUser["name"] != "Маша" {
 		t.Fatalf("name from displayName: %v", appleUser["name"])
+	}
+	// Тот же id_token второй раз (перехвачен или повторён) не впускает: каждый принимается один раз.
+	used := apple.Token(t, "app.bundle", "apple-2", auth.NonceHash(nonce), nil)
+	for i, want := range []int{http.StatusOK, http.StatusUnauthorized} {
+		r := e.do(t, call{method: "POST", path: "/api/auth/oidc", body: map[string]any{"provider": "apple", "idToken": used, "nonce": nonce, "transport": "bearer"}})
+		if r.status != want {
+			t.Fatalf("presentation %d of one id_token: %d %s, want %d", i+1, r.status, r.raw, want)
+		}
 	}
 
 	// Тот же человек в мини-аппе — отдельный аккаунт, пока он сам не привяжет Apple в настройках.
@@ -592,9 +600,9 @@ func TestSignInLocale(t *testing.T) {
 	}
 	wantError(t, dev("locale-bad", map[string]any{"locale": "de"}), http.StatusBadRequest, "bad_request")
 
-	const nonce = "nonce-0123456789abcdef"
+	const nonce = "nonce-0123456789abcdef-0123456789abcdef"
 	idToken := e.do(t, call{method: "POST", path: "/api/auth/oidc", body: map[string]any{
-		"provider": "google", "idToken": google.Token(t, "web.services", "google-locale", nonce, nil),
+		"provider": "google", "idToken": google.Token(t, "web.services", "google-locale", auth.NonceHash(nonce), nil),
 		"nonce": nonce, "transport": "bearer", "locale": "en",
 	}})
 	if got := locale(idToken); got != "en" {

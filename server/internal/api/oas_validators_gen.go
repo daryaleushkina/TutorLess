@@ -1854,7 +1854,7 @@ func (s *IdTokenSignIn) Validate() error {
 	}
 	if err := func() error {
 		if err := (validate.String{
-			MinLength:     16,
+			MinLength:     32,
 			MinLengthSet:  true,
 			MaxLength:     128,
 			MaxLengthSet:  true,

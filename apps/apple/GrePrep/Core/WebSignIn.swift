@@ -32,6 +32,12 @@ enum WebSignIn {
         return base64URL(data)
     }
 
+    /// Что уходит Apple вместо сырого nonce: SHA-256 в hex (схема Apple). Сырой nonce получает только наш сервер и
+    /// сверяет его хэш с id_token, поэтому перехваченный токен без сырого nonce бесполезен.
+    static func nonceHash(_ raw: String) -> String {
+        SHA256.hash(data: Data(raw.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
     /// PKCE S256: challenge = base64url(SHA-256(verifier)).
     static func codeChallenge(for verifier: String) -> String {
         base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))
