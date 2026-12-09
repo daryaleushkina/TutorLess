@@ -83,8 +83,7 @@
   display: block; width: 100%; height: auto; margin-inline: auto; max-width: calc(var(--diagram-width) * var(--diagram-max-scale));
   fill: none; stroke: none; stroke-linecap: round; stroke-linejoin: round;
 }
-.diagramSvg tspan { stroke: none; }
-.diagramSvg text { fill: var(--color-text); stroke: none; font-family: var(--font-family-text); font-size: var(--diagram-label); font-weight: var(--font-weight-medium); }
+.diagramSvg text { font-family: var(--font-family-text); }
 /* Порядок важен: сначала линия и её цвет, затем толщина и штрих — «accent thin» тоньше, чем просто «accent». */
 .dLine { stroke: var(--color-text-2); stroke-width: var(--diagram-stroke); }
 /* Вспомогательная линия — всё же графика со смыслом: text-3 держит 3 : 1 (WCAG 1.4.11), как muted у Android и Apple. */
@@ -97,18 +96,19 @@
 .dAreaAccent { fill: var(--theory-tint); }
 .dPoint { fill: var(--color-text); }
 .dPoint.dAccent { fill: var(--theory-color); }
-/* Классы подписи и muted на группе действуют на подписи внутри (каскад — api/conformance/svg.json, styles): групповое
-   правило ставит оформление text, а tspan без своего класса наследует уже разрешённое у своего text; свой класс подписи
-   главнее группового, поэтому групповые правила стоят раньше при той же специфичности. Штриха у подписей нет никогда:
-   stroke линии группы (line, accent, muted) иначе обвёл бы текст. */
-.diagramSvg .dLabel text { fill: var(--color-text); font-size: var(--diagram-label); }
-.diagramSvg .dLabelSmall text { fill: var(--color-text-2); font-size: var(--diagram-label-small); }
-.diagramSvg .dLabelAccent text { fill: var(--theory-color); font-weight: var(--font-weight-bold); }
-.diagramSvg .dMuted text { fill: var(--color-text-3); }
-.diagramSvg :is(text, tspan).dLabel { fill: var(--color-text); font-size: var(--diagram-label); }
-.diagramSvg :is(text, tspan).dLabelSmall { fill: var(--color-text-2); font-size: var(--diagram-label-small); }
-.diagramSvg :is(text, tspan).dLabelAccent { fill: var(--theory-color); font-weight: var(--font-weight-bold); }
-.diagramSvg :is(text, tspan).dMuted { fill: var(--color-text-3); stroke: none; }
+/*
+ * Подписи — каскадом через наследуемые свойства --label-*: класс ставит их на любом элементе (группе, text, tspan), а
+ * подпись берёт значения ближайшего такого элемента — свои, своего text, ближайшей группы (api/conformance/svg.json,
+ * styles). Внутри одного элемента решает порядок правил: label, label-small, label-accent, muted — приглушённая подпись
+ * остаётся приглушённой. accent подписи не красит. Штриха у подписей нет никогда: stroke линии группы (line, accent,
+ * muted) иначе обвёл бы текст.
+ */
+.diagramSvg { --label-fill: var(--color-text); --label-size: var(--diagram-label); --label-weight: var(--font-weight-medium); }
+.diagramSvg :is(text, tspan) { fill: var(--label-fill); font-size: var(--label-size); font-weight: var(--label-weight); stroke: none; }
+.dLabel { --label-fill: var(--color-text); --label-size: var(--diagram-label); }
+.dLabelSmall { --label-fill: var(--color-text-2); --label-size: var(--diagram-label-small); }
+.dLabelAccent { --label-fill: var(--theory-color); --label-weight: var(--font-weight-bold); }
+.dMuted { --label-fill: var(--color-text-3); }
 .diagramFailed { display: grid; gap: var(--space-8); font: var(--font-body); color: var(--color-text-2); }
 .caption { font: var(--font-meta); letter-spacing: var(--tracking-meta); color: var(--color-text-2); text-align: center; text-wrap: balance; }
 

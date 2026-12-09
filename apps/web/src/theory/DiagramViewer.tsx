@@ -6,7 +6,7 @@ import { Cross, RichText } from '../training/QuestionContent';
 import training from '../training/Training.module.css';
 import { DiagramArt } from './Diagram';
 import type { DiagramView } from './diagramContext';
-import { clampZoom, FIT, KEY_FACTOR, MIN_SCALE, panBy, pinch, toggleZoom, wheelFactor, zoomAt, type Point, type Zoom } from './diagramZoom';
+import { clampZoom, FIT, fitBox, KEY_FACTOR, MIN_SCALE, panBy, pinch, toggleZoom, wheelFactor, zoomAt, type Point, type Stage, type Zoom } from './diagramZoom';
 import styles from './Theory.module.css';
 
 /** Сдвиг стрелками увеличенной схемы, пиксели сцены. */
@@ -51,11 +51,24 @@ export function DiagramViewer({ view, onClose }: { view: DiagramView; onClose: (
     return () => { element.close(); root.style.overflow = overflow; };
   }, []);
 
-  /** Пересчитать масштаб от размера сцены; step — шаг с плавным переходом. */
-  const apply = (next: (zoom: Zoom, width: number, height: number) => Zoom, step = false) => {
-    const box = stage.current!.getBoundingClientRect();
+  /** Сцена сейчас: размер и прямоугольник рисунка в ней (поля svg — из его стиля). */
+  const measure = (): Stage => {
+    const element = stage.current!;
+    const art = element.querySelector('svg');
+    const pad = art ? parseFloat(getComputedStyle(art).paddingLeft) || 0 : 0;
+    const { clientWidth: width, clientHeight: height } = element;
+    return { width, height, content: fitBox(width, height, view.diagram.width, view.diagram.height, pad) };
+  };
+
+  // Слушатели колеса и размера ставятся один раз — сцену они меряют свежей функцией.
+  const measureRef = useRef(measure);
+  useLayoutEffect(() => { measureRef.current = measure; });
+
+  /** Пересчитать масштаб от сцены; step — шаг с плавным переходом. */
+  const apply = (next: (zoom: Zoom, scene: Stage) => Zoom, step = false) => {
+    const scene = measure();
     setSmooth(step);
-    setZoom((zoom) => next(zoom, box.width, box.height));
+    setZoom((zoom) => next(zoom, scene));
   };
 
   // Колесо — слушатель не пассивный: иначе браузер не даст отменить прокрутку и масштаб страницы щипком трекпада.
@@ -65,8 +78,9 @@ export function DiagramViewer({ view, onClose }: { view: DiagramView; onClose: (
       event.preventDefault();
       const box = element.getBoundingClientRect();
       const factor = wheelFactor(event.deltaY, event.deltaMode, event.ctrlKey);
+      const scene = measureRef.current();
       setSmooth(false);
-      setZoom((zoom) => zoomAt(zoom, factor, event.clientX - box.left, event.clientY - box.top, box.width, box.height));
+      setZoom((zoom) => zoomAt(zoom, factor, event.clientX - box.left, event.clientY - box.top, scene));
     };
     element.addEventListener('wheel', onWheel, { passive: false });
     return () => element.removeEventListener('wheel', onWheel);
@@ -77,8 +91,9 @@ export function DiagramViewer({ view, onClose }: { view: DiagramView; onClose: (
   useEffect(() => {
     const element = stage.current!;
     const resized = new ResizeObserver(() => {
+      const scene = measureRef.current();
       setSmooth(false);
-      setZoom((zoom) => clampZoom(zoom, element.clientWidth, element.clientHeight));
+      setZoom((zoom) => clampZoom(zoom, scene));
     });
     resized.observe(element);
     return () => resized.disconnect();
@@ -105,8 +120,8 @@ export function DiagramViewer({ view, onClose }: { view: DiagramView; onClose: (
     map.set(event.pointerId, next);
     if (Math.hypot(next.x - gesture.current.start.x, next.y - gesture.current.start.y) > TAP_SLOP) gesture.current.moved = true;
     const other = [...map.entries()].find(([id]) => id !== event.pointerId)?.[1];
-    if (other && map.size === 2) apply((zoom, width, height) => pinch(zoom, prev, next, other, width, height));
-    else if (map.size === 1) apply((zoom, width, height) => panBy(zoom, next.x - prev.x, next.y - prev.y, width, height));
+    if (other && map.size === 2) apply((zoom, scene) => pinch(zoom, prev, next, other, scene));
+    else if (map.size === 1) apply((zoom, scene) => panBy(zoom, next.x - prev.x, next.y - prev.y, scene));
   };
 
   const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
@@ -118,19 +133,19 @@ export function DiagramViewer({ view, onClose }: { view: DiagramView; onClose: (
     if (previous && event.timeStamp - previous.time < DOUBLE_TAP_MS
       && Math.hypot(point.x - previous.point.x, point.y - previous.point.y) < DOUBLE_TAP_DISTANCE) {
       lastTap.current = null;
-      apply((zoom, width, height) => toggleZoom(zoom, point.x, point.y, width, height), true);
+      apply((zoom, scene) => toggleZoom(zoom, point.x, point.y, scene), true);
     } else lastTap.current = { time: event.timeStamp, point };
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDialogElement>) => {
-    const center = (zoom: Zoom, width: number, height: number, factor: number) => zoomAt(zoom, factor, width / 2, height / 2, width, height);
+    const center = (zoom: Zoom, scene: Stage, factor: number) => zoomAt(zoom, factor, scene.width / 2, scene.height / 2, scene);
     const arrows: Record<string, [number, number]> = { ArrowLeft: [ARROW_STEP, 0], ArrowRight: [-ARROW_STEP, 0], ArrowUp: [0, ARROW_STEP], ArrowDown: [0, -ARROW_STEP] };
-    if (event.key === '+' || event.key === '=') apply((zoom, w, h) => center(zoom, w, h, KEY_FACTOR), true);
-    else if (event.key === '-' || event.key === '−' || event.key === '_') apply((zoom, w, h) => center(zoom, w, h, 1 / KEY_FACTOR), true);
+    if (event.key === '+' || event.key === '=') apply((zoom, scene) => center(zoom, scene, KEY_FACTOR), true);
+    else if (event.key === '-' || event.key === '−' || event.key === '_') apply((zoom, scene) => center(zoom, scene, 1 / KEY_FACTOR), true);
     else if (event.key === '0') apply(() => FIT, true);
     else if (event.key in arrows && zoom.scale > MIN_SCALE) {
       const [dx, dy] = arrows[event.key]!;
-      apply((current, w, h) => panBy(current, dx, dy, w, h), true);
+      apply((current, scene) => panBy(current, dx, dy, scene), true);
     } else return;
     event.preventDefault();
   };

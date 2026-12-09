@@ -464,6 +464,37 @@
             "bold": true
           }
         ]
+      },
+      {
+        "name": "nearest_group_wins",
+        "svg": "<svg viewBox=\"0 0 100 100\"><g class=\"label-small\"><g class=\"label\"><text x=\"1\" y=\"9\">n</text></g><g class=\"muted\"><text x=\"1\" y=\"20\">m</text></g></g></svg>",
+        "expect": [
+          {
+            "path": "0/0/0",
+            "size": 16,
+            "color": "text",
+            "bold": false
+          },
+          {
+            "path": "0/1/0",
+            "size": 13,
+            "color": "text-3",
+            "bold": false
+          }
+        ]
+      },
+      {
+        "name": "nearest_group_wins_for_lines",
+        "svg": "<svg viewBox=\"0 0 100 100\"><g class=\"accent\"><g class=\"muted\"><line x1=\"0\" y1=\"0\" x2=\"9\" y2=\"9\" class=\"thin\"/></g></g></svg>",
+        "expect": [
+          {
+            "path": "0/0/0",
+            "stroke": "text-3",
+            "width": 1.25,
+            "dashed": false,
+            "fill": "none"
+          }
+        ]
       }
     ]
   }
