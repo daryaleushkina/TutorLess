@@ -2436,6 +2436,196 @@ public enum Operations {
             }
         }
     }
+    /// Озвучка текста карточки — слова, определения или примера (MP3)
+    ///
+    /// Ключ приходит в карточке (Word.audioKey, WordSense.definitionAudioKey и exampleAudioKey) и в карточках занятия. Ключ — sha256 файла: один ключ — всегда один и тот же файл, поэтому ответ кэшируется бессрочно, но только в браузере человека (private): звук — платное содержимое, его отдаёт сервер вошедшему, доступ — права тренировок (решение Даши 09.12.2026). Ключ не у одобренного слова этого экзамена или неизвестный — 404.
+    ///
+    /// - Remark: HTTP `GET /api/words/audio/{audioKey}`.
+    /// - Remark: Generated from `#/paths//api/words/audio/{audioKey}/get(getWordAudio)`.
+    public enum GetWordAudio {
+        public static let id: Swift.String = "getWordAudio"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/words/audio/{audioKey}/GET/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/words/audio/{audioKey}/GET/path/audioKey`.
+                public var audioKey: Components.Schemas.AudioKey
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - audioKey:
+                public init(audioKey: Components.Schemas.AudioKey) {
+                    self.audioKey = audioKey
+                }
+            }
+            public var path: Operations.GetWordAudio.Input.Path
+            /// - Remark: Generated from `#/paths/api/words/audio/{audioKey}/GET/query`.
+            public struct Query: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/words/audio/{audioKey}/GET/query/exam`.
+                public var exam: Components.Parameters.WordExam
+                /// Creates a new `Query`.
+                ///
+                /// - Parameters:
+                ///   - exam:
+                public init(exam: Components.Parameters.WordExam) {
+                    self.exam = exam
+                }
+            }
+            public var query: Operations.GetWordAudio.Input.Query
+            /// - Remark: Generated from `#/paths/api/words/audio/{audioKey}/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.GetWordAudio.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.GetWordAudio.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.GetWordAudio.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - query:
+            ///   - headers:
+            public init(
+                path: Operations.GetWordAudio.Input.Path,
+                query: Operations.GetWordAudio.Input.Query,
+                headers: Operations.GetWordAudio.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.query = query
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/words/audio/{audioKey}/GET/responses/200/headers`.
+                public struct Headers: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/words/audio/{audioKey}/GET/responses/200/headers/Cache-Control`.
+                    public var cacheControl: Swift.String
+                    /// Creates a new `Headers`.
+                    ///
+                    /// - Parameters:
+                    ///   - cacheControl:
+                    public init(cacheControl: Swift.String) {
+                        self.cacheControl = cacheControl
+                    }
+                }
+                /// Received HTTP response headers
+                public var headers: Operations.GetWordAudio.Output.Ok.Headers
+                /// - Remark: Generated from `#/paths/api/words/audio/{audioKey}/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/words/audio/{audioKey}/GET/responses/200/content/audio\/mpeg`.
+                    case audioMpeg(OpenAPIRuntime.HTTPBody)
+                    /// The associated value of the enum case if `self` is `.audioMpeg`.
+                    ///
+                    /// - Throws: An error if `self` is not `.audioMpeg`.
+                    /// - SeeAlso: `.audioMpeg`.
+                    public var audioMpeg: OpenAPIRuntime.HTTPBody {
+                        get throws {
+                            switch self {
+                            case let .audioMpeg(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.GetWordAudio.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - headers: Received HTTP response headers
+                ///   - body: Received HTTP response body
+                public init(
+                    headers: Operations.GetWordAudio.Output.Ok.Headers,
+                    body: Operations.GetWordAudio.Output.Ok.Body
+                ) {
+                    self.headers = headers
+                    self.body = body
+                }
+            }
+            /// Файл MP3
+            ///
+            /// - Remark: Generated from `#/paths//api/words/audio/{audioKey}/get(getWordAudio)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.GetWordAudio.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.GetWordAudio.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Любая ошибка — машинный код, текст для журнала, id запроса
+            ///
+            /// - Remark: Generated from `#/paths//api/words/audio/{audioKey}/get(getWordAudio)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case audioMpeg
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "audio/mpeg":
+                    self = .audioMpeg
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .audioMpeg:
+                    return "audio/mpeg"
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .audioMpeg,
+                    .json
+                ]
+            }
+        }
+    }
     /// Сколько слов ждёт занятия (макет W1)
     ///
     /// due — «N слов на сегодня»: знакомые слова, срок повторения которых наступил. newAvailable — новые слова, которые можно учить (одобренные, с карточкой, ещё не оценённые). queued — сколько из них добавлено кнопкой «Учить». Режим скрыт, если due и newAvailable — нули. Сроков и дат клиент не получает: расписание человеку не показывается (PRODUCT.md, «Словарь»). Доступ — права тренировок.
@@ -2587,7 +2777,7 @@ public enum Operations {
     }
     /// Начать занятие «Учить слова» — карточки и все шаги с ключами сразу (макеты W9, W21)
     ///
-    /// Всё нужное приходит одним ответом, чтобы начатое занятие дожило без сети, как тренировка. Состав — до 5 знакомых слов, срок которых наступил (раньше срок — раньше), и до 5 новых: сначала добавленные кнопкой «Учить», потом по рейтингу. Только одобренные слова с карточкой. Слова чередуются: новое, знакомое, новое… Шаги одного слова идут через шаги других слов. Новое слово: intro → один шаг «узнать» → assemble_letters → write_meaning → один шаг «перевести»; знакомое: «узнать» → write_meaning → «перевести». Шаг, невозможный по карточке (нет примера со словом, синонимов, лишних вариантов), не выдаётся. Нет ни одного слова — 409 no_words. Доступ — права тренировок. Новые виды шагов (диктант, «сказать вслух») появятся только по явному флагу запроса: установленные клиенты их не получат.
+    /// Всё нужное приходит одним ответом, чтобы начатое занятие дожило без сети, как тренировка. Состав — до 5 знакомых слов, срок которых наступил (раньше срок — раньше), и до 5 новых: сначала добавленные кнопкой «Учить», потом по рейтингу. Только одобренные слова с карточкой. Слова чередуются: новое, знакомое, новое… Шаги одного слова идут через шаги других слов. Новое слово: intro → один шаг «узнать» → assemble_letters → write_meaning → один шаг «перевести»; знакомое: «узнать» → write_meaning → «перевести». Шаг, невозможный по карточке (нет примера со словом, синонимов, лишних вариантов), не выдаётся. Нет ни одного слова — 409 no_words. Доступ — права тренировок. Диктант и «сказать вслух» приходят только по флагам запроса (переключатели «Без звука» и «Без микрофона», макет W9), поэтому установленные клиенты их не получат. sound — письменный шаг чередуется по словам: write_meaning или dictation (решение Даши 09.12.2026), диктант — только у слова с озвучкой (WordCard.audioKey). microphone — последним шагом каждого слова speak.
     ///
     /// - Remark: HTTP `POST /api/words/sessions`.
     /// - Remark: Generated from `#/paths//api/words/sessions/post(startWordSession)`.

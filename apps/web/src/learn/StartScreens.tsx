@@ -10,7 +10,9 @@ import { useActiveExam } from '../training/exam';
 import { SessionFooter } from '../training/SessionFooter';
 import { useActiveWordSession, useWordsToday } from './hooks';
 import { howSeen, markHowSeen } from './howSeen';
-import { BuildIcon, MeetIcon, RecognizeIcon, TranslateIcon, WriteIcon } from './icons';
+import { BuildIcon, MeetIcon, MicIcon, RecognizeIcon, TranslateIcon, WriteIcon } from './icons';
+import { usePref, type LearnPref } from './prefs';
+import { speechSupported } from './speech';
 import { SESSION_FAMILIAR, SESSION_NEW } from './plan';
 import { useStartWordSession } from './useStart';
 import styles from './Learn.module.css';
@@ -45,13 +47,25 @@ function StartFrame({ back, backLabel, footer, children }: { back: '/words' | '/
   </FocusLayout>;
 }
 
+/** Переключатель старта W9: подпись, пояснение и капсула-переключатель (role="switch"). */
+function PrefSwitch({ pref, label, note }: { pref: LearnPref; label: string; note: string }) {
+  const [on, set] = usePref(pref);
+  const id = `learn-${pref}`;
+  return <div className={styles.switchRow}>
+    <span className={styles.switchText}><span id={id}>{label}</span><small id={`${id}-note`}>{note}</small></span>
+    <button type="button" role="switch" aria-checked={on} aria-labelledby={id} aria-describedby={`${id}-note`} className={styles.switch} onClick={() => set(!on)} />
+  </div>;
+}
+
 /**
- * W9 — старт «Учить слова». В части 1 без переключателей звука и микрофона и без «сказать вслух» в описании (решение
- * Даши 07.12.2026); количества кнопками нет — состав собирает сервер. Перед первым занятием «Начать» ведёт на карту
- * занятия W21, дальше — сразу в занятие.
+ * W9 — старт «Учить слова»: состав занятия и переключатели «Без звука» и «Без микрофона» (часть 2, решение Даши
+ * 09.12.2026: запоминаются на устройстве). «Без микрофона» — только там, где браузер распознаёт речь: в мини-аппе
+ * говорить вслух не просим вовсе. Количества кнопками нет — состав собирает сервер. Перед первым занятием «Начать» ведёт
+ * на карту занятия W21, дальше — сразу в занятие.
  */
 export function LearnStartScreen() {
   const { t } = useI18n();
+  const { shell } = useShell();
   const navigate = useNavigate();
   const exam = useActiveExam();
   const { today, due, fresh, familiar, total, active } = useComposition();
@@ -75,11 +89,15 @@ export function LearnStartScreen() {
         {total > 0 && <p className={styles.note}>{t.learn.composition(fresh, familiar, due)}</p>}
       </> : <p className={styles.note}>{today.isError ? t.learn.todayFailed : t.learn.todayLoading}</p>}
     </section>
+    <div className={styles.switches}>
+      <PrefSwitch pref="noSound" label={t.learn.noSound} note={t.learn.noSoundNote} />
+      {speechSupported(shell) && <PrefSwitch pref="noMicrophone" label={t.learn.noMicrophone} note={t.learn.noMicrophoneNote} />}
+    </div>
     <Link to="/learn/how" className={styles.row}><span>{t.learn.how}</span><ChevronRightIcon /></Link>
   </StartFrame>;
 }
 
-/** W21 — «Как проходит занятие»: сам перед первым занятием, дальше по ссылке со старта. Шагов «Сказать» и диктанта в части 1 нет. */
+/** W21 — «Как проходит занятие»: сам перед первым занятием, дальше по ссылке со старта. Шесть шагов, как в макете. */
 export function LearnHowScreen() {
   const { t } = useI18n();
   const exam = useActiveExam();
@@ -87,7 +105,7 @@ export function LearnHowScreen() {
   const start = useStartWordSession(exam);
   const resume = useContinue(active);
   useEffect(markHowSeen, []);
-  const icons = [MeetIcon, RecognizeIcon, BuildIcon, WriteIcon, TranslateIcon];
+  const icons = [MeetIcon, RecognizeIcon, BuildIcon, WriteIcon, TranslateIcon, MicIcon];
   const empty = !resume && today.isSuccess && total === 0;
   return <StartFrame back="/learn" backLabel={t.back} footer={<>
     {!resume && (empty || start.note) && <p role="status" className={styles.footerNote}>{empty ? t.learn.noWords : start.note}</p>}

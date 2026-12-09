@@ -1048,10 +1048,14 @@ extension Components {
             public var lemma: Swift.String
             /// - Remark: Generated from `#/components/schemas/Word/partOfSpeech`.
             public var partOfSpeech: Swift.String?
+            /// Американская транскрипция в косых скобках, например /ɪˈkwɪvəkəl/
+            ///
             /// - Remark: Generated from `#/components/schemas/Word/ipa`.
             public var ipa: Swift.String?
+            /// Озвучка слова (GET /api/words/audio/{audioKey}); нет — слово ещё не озвучено
+            ///
             /// - Remark: Generated from `#/components/schemas/Word/audioKey`.
-            public var audioKey: Swift.String?
+            public var audioKey: Components.Schemas.AudioKey?
             /// - Remark: Generated from `#/components/schemas/Word/senses`.
             public var senses: [Components.Schemas.WordSense]
             /// - Remark: Generated from `#/components/schemas/Word/synonyms`.
@@ -1072,8 +1076,8 @@ extension Components {
             ///   - id:
             ///   - lemma:
             ///   - partOfSpeech:
-            ///   - ipa:
-            ///   - audioKey:
+            ///   - ipa: Американская транскрипция в косых скобках, например /ɪˈkwɪvəkəl/
+            ///   - audioKey: Озвучка слова (GET /api/words/audio/{audioKey}); нет — слово ещё не озвучено
             ///   - senses:
             ///   - synonyms:
             ///   - antonyms:
@@ -1084,7 +1088,7 @@ extension Components {
                 lemma: Swift.String,
                 partOfSpeech: Swift.String? = nil,
                 ipa: Swift.String? = nil,
-                audioKey: Swift.String? = nil,
+                audioKey: Components.Schemas.AudioKey? = nil,
                 senses: [Components.Schemas.WordSense],
                 synonyms: [Swift.String],
                 antonyms: [Swift.String],
@@ -1154,15 +1158,33 @@ extension Components {
         public struct WordSessionRequest: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/WordSessionRequest/exam`.
             public var exam: Components.Schemas.Exam
+            /// Звук включён (на старте не выбрано «Без звука», W9) — в занятии будет диктант
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordSessionRequest/sound`.
+            public var sound: Swift.Bool?
+            /// Микрофон включён и устройство умеет распознавать речь (на старте не выбрано «Без микрофона», W9) — у каждого слова будет шаг speak
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordSessionRequest/microphone`.
+            public var microphone: Swift.Bool?
             /// Creates a new `WordSessionRequest`.
             ///
             /// - Parameters:
             ///   - exam:
-            public init(exam: Components.Schemas.Exam) {
+            ///   - sound: Звук включён (на старте не выбрано «Без звука», W9) — в занятии будет диктант
+            ///   - microphone: Микрофон включён и устройство умеет распознавать речь (на старте не выбрано «Без микрофона», W9) — у каждого слова будет шаг speak
+            public init(
+                exam: Components.Schemas.Exam,
+                sound: Swift.Bool? = nil,
+                microphone: Swift.Bool? = nil
+            ) {
                 self.exam = exam
+                self.sound = sound
+                self.microphone = microphone
             }
             public enum CodingKeys: String, CodingKey {
                 case exam
+                case sound
+                case microphone
             }
         }
         /// Занятие целиком: карточки слов на момент старта (правка словаря начатое занятие не меняет) и шаги с ключами — клиент без сети показывает вердикт сам по тем же правилам, что сервер.
@@ -1246,10 +1268,14 @@ extension Components {
             public var lemma: Swift.String
             /// - Remark: Generated from `#/components/schemas/WordCard/partOfSpeech`.
             public var partOfSpeech: Swift.String?
+            /// Американская транскрипция в косых скобках, например /ɪˈkwɪvəkəl/
+            ///
             /// - Remark: Generated from `#/components/schemas/WordCard/ipa`.
             public var ipa: Swift.String?
+            /// Озвучка слова (GET /api/words/audio/{audioKey}); нет — слово ещё не озвучено
+            ///
             /// - Remark: Generated from `#/components/schemas/WordCard/audioKey`.
-            public var audioKey: Swift.String?
+            public var audioKey: Components.Schemas.AudioKey?
             /// - Remark: Generated from `#/components/schemas/WordCard/senses`.
             public var senses: [Components.Schemas.WordSense]
             /// - Remark: Generated from `#/components/schemas/WordCard/synonyms`.
@@ -1266,8 +1292,8 @@ extension Components {
             ///   - id:
             ///   - lemma:
             ///   - partOfSpeech:
-            ///   - ipa:
-            ///   - audioKey:
+            ///   - ipa: Американская транскрипция в косых скобках, например /ɪˈkwɪvəkəl/
+            ///   - audioKey: Озвучка слова (GET /api/words/audio/{audioKey}); нет — слово ещё не озвучено
             ///   - senses:
             ///   - synonyms:
             ///   - antonyms:
@@ -1277,7 +1303,7 @@ extension Components {
                 lemma: Swift.String,
                 partOfSpeech: Swift.String? = nil,
                 ipa: Swift.String? = nil,
-                audioKey: Swift.String? = nil,
+                audioKey: Components.Schemas.AudioKey? = nil,
                 senses: [Components.Schemas.WordSense],
                 synonyms: [Swift.String],
                 antonyms: [Swift.String],
@@ -1305,7 +1331,7 @@ extension Components {
                 case isNew
             }
         }
-        /// intro — знакомство (W10), ответа не принимает. «Узнать» (W3–W6): choose_translation — выбрать перевод слова prompt; choose_definition — выбрать определение; fill_sentence — выбрать слово в пропуск gapSentence; choose_synonym — выбрать синоним слова prompt. assemble_letters — собрать слово из letters по переводу prompt (W11, только новые). write_meaning — написать слово по-английски по переводу prompt и определению значения sense (W12). «Перевести»: translate_to_ru — написать перевод слова prompt, верен любой из accepted (W18); translate_to_en — написать слово по переводу prompt (W19); assemble_phrase — собрать перевод примера prompt из плашек tiles (W20).
+        /// intro — знакомство (W10), ответа не принимает. «Узнать» (W3–W6): choose_translation — выбрать перевод слова prompt; choose_definition — выбрать определение; fill_sentence — выбрать слово в пропуск gapSentence; choose_synonym — выбрать синоним слова prompt. assemble_letters — собрать слово из letters по переводу prompt (W11, только новые). write_meaning — написать слово по-английски по переводу prompt и определению значения sense (W12). dictation — написать слово, которое прозвучало (WordCard.audioKey; W14). speak — сказать слово вслух (W15, W16), ответа не принимает: распознаёт устройство, а шаг не оценивается. «Перевести»: translate_to_ru — написать перевод слова prompt, верен любой из accepted (W18); translate_to_en — написать слово по переводу prompt (W19); assemble_phrase — собрать перевод примера prompt из плашек tiles (W20).
         ///
         /// - Remark: Generated from `#/components/schemas/WordStepKind`.
         @frozen public enum WordStepKind: String, Codable, Hashable, Sendable, CaseIterable {
@@ -1316,11 +1342,13 @@ extension Components {
             case chooseSynonym = "choose_synonym"
             case assembleLetters = "assemble_letters"
             case writeMeaning = "write_meaning"
+            case dictation = "dictation"
             case translateToRu = "translate_to_ru"
             case translateToEn = "translate_to_en"
             case assemblePhrase = "assemble_phrase"
+            case speak = "speak"
         }
-        /// Поля по видам. Выбор (choose_*, fill_sentence): options — ровно 4 разных варианта, answerIndex — верный; ответ — текст варианта как есть. assemble_letters: letters — перемешанные буквы слова, accepted — слово; ответ — все буквы подряд. write_meaning, translate_to_en, translate_to_ru: accepted — верные ответы; ответ — текст с клавиатуры. assemble_phrase: tiles — плашки фразы и две лишние вперемешку, tileOrder — индексы плашек верной фразы по порядку; ответ — выбранные плашки через один пробел. Пустой ответ — «Не знаю». Проверка (общая с клиентами, api/conformance/word-answers.json): ответы сравниваются в нормальной форме (Unicode NFC, нижний регистр, «ё» как «е», ’ и ‘ как ', неразрывные дефисы как -, пробелы схлопнуты, по краям нет пробелов и знаков .,;:!?…"«»“”„); у write_meaning, translate_to_en и translate_to_ru ответ на одну правку Дамерау–Левенштейна (вставка, удаление, замена, перестановка соседних букв) от принятого слова длиной от 5 букв — «почти верно», не засчитывается.
+        /// Поля по видам. Выбор (choose_*, fill_sentence): options — ровно 4 разных варианта, answerIndex — верный; ответ — текст варианта как есть. assemble_letters: letters — перемешанные буквы слова, accepted — слово; ответ — все буквы подряд. write_meaning, translate_to_en, translate_to_ru: accepted — верные ответы; ответ — текст с клавиатуры. dictation: accepted — слово; ответ — текст с клавиатуры. assemble_phrase: tiles — плашки фразы и две лишние вперемешку, tileOrder — индексы плашек верной фразы по порядку; ответ — выбранные плашки через один пробел. Пустой ответ — «Не знаю». Проверка (общая с клиентами, api/conformance/word-answers.json): ответы сравниваются в нормальной форме (Unicode NFC, нижний регистр, «ё» как «е», ’ и ‘ как ', неразрывные дефисы как -, пробелы схлопнуты, по краям нет пробелов и знаков .,;:!?…"«»“”„); у write_meaning, dictation, translate_to_en и translate_to_ru ответ на одну правку Дамерау–Левенштейна (вставка, удаление, замена, перестановка соседних букв) от принятого слова длиной от 5 букв — «почти верно», не засчитывается.
         ///
         /// - Remark: Generated from `#/components/schemas/WordStep`.
         public struct WordStep: Codable, Hashable, Sendable {
@@ -1330,11 +1358,11 @@ extension Components {
             public var wordId: Swift.String
             /// - Remark: Generated from `#/components/schemas/WordStep/kind`.
             public var kind: Components.Schemas.WordStepKind
-            /// Индекс значения слова в WordCard.senses, на котором построен шаг; нет — у intro и translate_to_ru
+            /// Индекс значения слова в WordCard.senses, на котором построен шаг; нет — у intro, speak и translate_to_ru
             ///
             /// - Remark: Generated from `#/components/schemas/WordStep/sense`.
             public var sense: Swift.Int?
-            /// Что показать крупно — слово, перевод значения или пример (по виду шага)
+            /// Что показать крупно — слово, перевод значения или пример (по виду шага); у dictation нет — слово звучит
             ///
             /// - Remark: Generated from `#/components/schemas/WordStep/prompt`.
             public var prompt: Swift.String?
@@ -1362,8 +1390,8 @@ extension Components {
             ///   - position:
             ///   - wordId:
             ///   - kind:
-            ///   - sense: Индекс значения слова в WordCard.senses, на котором построен шаг; нет — у intro и translate_to_ru
-            ///   - prompt: Что показать крупно — слово, перевод значения или пример (по виду шага)
+            ///   - sense: Индекс значения слова в WordCard.senses, на котором построен шаг; нет — у intro, speak и translate_to_ru
+            ///   - prompt: Что показать крупно — слово, перевод значения или пример (по виду шага); у dictation нет — слово звучит
             ///   - gapSentence: Только fill_sentence — пример, где слово заменено ровно одним «___»
             ///   - options:
             ///   - answerIndex:
@@ -1673,6 +1701,10 @@ extension Components {
                 case result
             }
         }
+        /// Ключ озвучки — sha256 файла MP3 строчными шестнадцатеричными цифрами
+        ///
+        /// - Remark: Generated from `#/components/schemas/AudioKey`.
+        public typealias AudioKey = Swift.String
         /// - Remark: Generated from `#/components/schemas/WordSense`.
         public struct WordSense: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/WordSense/definition`.
@@ -1683,6 +1715,14 @@ extension Components {
             public var example: Swift.String?
             /// - Remark: Generated from `#/components/schemas/WordSense/exampleTranslation`.
             public var exampleTranslation: Swift.String?
+            /// Озвучка определения; нет — не озвучено. В файле карточек контента ключей нет — их ставит сервер
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordSense/definitionAudioKey`.
+            public var definitionAudioKey: Components.Schemas.AudioKey?
+            /// Озвучка примера; нет — не озвучено
+            ///
+            /// - Remark: Generated from `#/components/schemas/WordSense/exampleAudioKey`.
+            public var exampleAudioKey: Components.Schemas.AudioKey?
             /// Часть речи этого значения, когда она не та, что у слова (precipitate — глагол, второе значение — прилагательное «опрометчивый»). Нет поля — как у слова. Строка, а не enum: новая часть речи не должна ломать установленные приложения (#4); импорт карточек пишет noun, verb, adjective или adverb.
             ///
             /// - Remark: Generated from `#/components/schemas/WordSense/partOfSpeech`.
@@ -1694,18 +1734,24 @@ extension Components {
             ///   - translation:
             ///   - example:
             ///   - exampleTranslation:
+            ///   - definitionAudioKey: Озвучка определения; нет — не озвучено. В файле карточек контента ключей нет — их ставит сервер
+            ///   - exampleAudioKey: Озвучка примера; нет — не озвучено
             ///   - partOfSpeech: Часть речи этого значения, когда она не та, что у слова (precipitate — глагол, второе значение — прилагательное «опрометчивый»). Нет поля — как у слова. Строка, а не enum: новая часть речи не должна ломать установленные приложения (#4); импорт карточек пишет noun, verb, adjective или adverb.
             public init(
                 definition: Swift.String,
                 translation: Swift.String,
                 example: Swift.String? = nil,
                 exampleTranslation: Swift.String? = nil,
+                definitionAudioKey: Components.Schemas.AudioKey? = nil,
+                exampleAudioKey: Components.Schemas.AudioKey? = nil,
                 partOfSpeech: Swift.String? = nil
             ) {
                 self.definition = definition
                 self.translation = translation
                 self.example = example
                 self.exampleTranslation = exampleTranslation
+                self.definitionAudioKey = definitionAudioKey
+                self.exampleAudioKey = exampleAudioKey
                 self.partOfSpeech = partOfSpeech
             }
             public enum CodingKeys: String, CodingKey {
@@ -1713,6 +1759,8 @@ extension Components {
                 case translation
                 case example
                 case exampleTranslation
+                case definitionAudioKey
+                case exampleAudioKey
                 case partOfSpeech
             }
         }

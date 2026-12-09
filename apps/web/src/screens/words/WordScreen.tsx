@@ -2,13 +2,14 @@ import { isApiError, learnWord, type Exam, type Word } from '@greprep/api-client
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { AlertIcon, BackIcon, OfflineIcon } from '../../components/icons';
+import { AlertIcon, BackIcon, OfflineIcon, SpeakerIcon } from '../../components/icons';
 import { StatusScreen } from '../../components/StatusScreen';
 import { useI18n } from '../../i18n/i18n';
 import { useShell } from '../../shellContext';
 import { useBackButton } from '../../telegram/hooks';
 import { onUnauthorized, useAccount } from '../../session/session';
 import { useActiveExam } from '../../training/exam';
+import { useWordSound } from '../../learn/hooks';
 import { useOnline } from '../../useOnline';
 import { useWord } from '../../words/hooks';
 import { wordSearchParams } from '../../words/search';
@@ -36,7 +37,8 @@ export function WordScreen() {
         : !word ? <p role="status" className={styles.wordsNotice}>{t.words.loading}</p>
           : <>
             <header><h1 className={styles.wordsHeadword} lang="en">{word.lemma}</h1>
-              {(word.partOfSpeech || word.ipa) && <p className={styles.wordsMeta} lang="en">{word.partOfSpeech && <span>{word.partOfSpeech}</span>}{word.ipa && <span className={styles.wordsIpa}>{word.ipa}</span>}</p>}
+              {/* Карточка словаря звучит всегда, когда слово озвучено: переключатель «Без звука» — только для занятия. */}
+              {(word.partOfSpeech || word.ipa || word.audioKey) && <p className={styles.wordsMeta}>{word.partOfSpeech && <span lang="en">{word.partOfSpeech}</span>}{word.ipa && <span className={styles.wordsIpa} lang="en">{word.ipa}</span>}<WordListen exam={exam} audioKey={word.audioKey} label={t.learn.listenWord(word.lemma)} /></p>}
             </header>
             <LearnAction key={word.id} word={word} exam={exam} />
             {word.senses.map((sense, index) => <section className={styles.wordsSense} key={index} aria-label={`${t.words.meaning} ${index + 1}`}>
@@ -44,9 +46,9 @@ export function WordScreen() {
                   второе значение — прилагательное). */}
               {sense.partOfSpeech && sense.partOfSpeech !== word.partOfSpeech && <p className={styles.wordsSensePart} lang="en">{sense.partOfSpeech}</p>}
               <p className={styles.wordsTranslation} lang="ru">{sense.translation}</p>
-              <p className={styles.wordsDefinition} lang="en">{sense.definition}</p>
+              <p className={styles.wordsDefinition} lang="en">{sense.definition}<WordListen exam={exam} audioKey={sense.definitionAudioKey} label={t.learn.listenDefinition} /></p>
               {(sense.example || sense.exampleTranslation) && <blockquote className={styles.wordsExample}>
-                {sense.example && <p lang="en">{sense.example}</p>}{sense.exampleTranslation && <p lang="ru">{sense.exampleTranslation}</p>}
+                {sense.example && <p lang="en">{sense.example}<WordListen exam={exam} audioKey={sense.exampleAudioKey} label={t.learn.listenExample} /></p>}{sense.exampleTranslation && <p lang="ru">{sense.exampleTranslation}</p>}
               </blockquote>}
             </section>)}
             {(['synonyms', 'antonyms'] as const).map((kind) => word[kind].length > 0 && <section className={styles.wordsRelations} key={kind}>
@@ -89,4 +91,14 @@ function LearnAction({ word, exam }: { word: Word; exam: Exam }) {
     <button type="button" disabled={state === 'busy'} aria-busy={state === 'busy'} onClick={() => void learn()}>{t.learn.learn}</button>
     {note && <p role="status">{note}</p>}
   </div>;
+}
+
+/** «Послушать» на карточке словаря: озвучено — кнопка; не достать без сети — говорит об этом. Как Listen в занятии. */
+function WordListen({ exam, audioKey, label }: { exam: Exam; audioKey?: string; label: string }) {
+  const { t } = useI18n();
+  const sound = useWordSound(exam, audioKey);
+  if (!audioKey) return null;
+  const off = !sound.available;
+  return <button type="button" className={styles.wordsListen} aria-label={off ? t.learn.soundUnavailable : label} aria-busy={sound.loading || undefined}
+    aria-disabled={off || undefined} data-playing={sound.playing || undefined} onClick={() => { if (!off) void sound.play(); }}><SpeakerIcon /></button>;
 }

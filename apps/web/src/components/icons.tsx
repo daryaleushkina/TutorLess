@@ -107,4 +107,6 @@ export const CardIcon = (p: IconProps) => <Icon {...p}><rect x="3" y="5" width="
 export const KeyIcon = (p: IconProps) => <Icon {...p}><circle cx="8" cy="16" r="4" /><path d="M11 13l9-9M16 8l3 3M18 6l3 3" /></Icon>;
 export const MailIcon = (p: IconProps) => <Icon {...p}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 6l9 7 9-7" /></Icon>;
 
+/** Динамик — «послушать» слово (i-play холста «Учить слова»): им пользуются занятие и карточка словаря. */
+export const SpeakerIcon = (p: IconProps) => <Icon {...p}><path d="M11 5L6 9H3v6h3l5 4V5z" /><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" /></Icon>;
 export const SearchIcon = (p: IconProps) => <Icon {...p}><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4.5 4.5" /></Icon>;

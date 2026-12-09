@@ -35,7 +35,7 @@ it('ошибка списка и повтор', async () => {
 
 it('карточка с несколькими значениями, примерами, синонимами и антонимами', async () => {
   // Часть речи значения видна, только когда она не та, что у слова (решение Даши 07.12.2026: часть речи — у значения).
-  fakeServer({ ...session, [`GET /api/words/${id}`]: () => json({ ...word, partOfSpeech: 'noun', ipa: '/z/', audioKey: 'fixture/z',
+  fakeServer({ ...session, [`GET /api/words/${id}`]: () => json({ ...word, partOfSpeech: 'noun', ipa: '/z/', audioKey: 'a'.repeat(64),
     senses: [{ definition: 'A fixture.', translation: 'Выдуманный объект.', example: 'A zorble.', exampleTranslation: 'Зорбл.', partOfSpeech: 'noun' },
       { definition: 'To name.', translation: 'Называть.', partOfSpeech: 'verb' }], synonyms: ['flimble'], antonyms: ['plindle'] }) });
   const { screen } = await renderApp({ path: `/words/${id}` });

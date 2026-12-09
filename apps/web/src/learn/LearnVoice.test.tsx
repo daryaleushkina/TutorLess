@@ -1,0 +1,200 @@
+// «Учить слова», часть 2 (решения Даши 09.12.2026): переключатели старта W9, звук на знакомстве и в диктанте, кнопки
+// «послушать», «сказать вслух» на распознавании браузера.
+import { schemas, type WordSession, type WordStep } from '@greprep/api-client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { claimTrainingStorage, fakeServer, json, renderApp, user, type Handler } from '../test/app';
+import { AUDIO, EPHEMERAL, LACONIC, voicedSession, WORD_SESSION_ID, wordsToday } from '../test/learn';
+import { trainingRepository } from '../training/repository';
+import { storedWordSession } from './model';
+import { wordRepository } from './repository';
+
+const noContent = () => new Response(null, { status: 204 });
+const mp3 = (key: string) => () => new Response(new TextEncoder().encode(`ID3${key}`), { status: 200, headers: { 'Content-Type': 'audio/mpeg' } });
+const audioRoutes = Object.fromEntries(Object.values(AUDIO).map((key) => [`GET /api/words/audio/${key}`, mp3(key)]));
+const summary = { newCount: 0, reviewedCount: 0, durationSeconds: 60, words: [] };
+
+let played: { src: string; rate: number }[] = [];
+beforeEach(() => {
+  document.documentElement.style.setProperty('--motion-duration-reveal', '0ms');
+  played = [];
+  // Плеер браузера без звука: что и с какой скоростью попросили сыграть.
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async function (this: HTMLMediaElement) { played.push({ src: this.src, rate: this.playbackRate }); });
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+});
+afterEach(() => { document.documentElement.style.removeProperty('--motion-duration-reveal'); vi.unstubAllGlobals(); });
+
+function server(session: WordSession, over: Record<string, Handler> = {}) {
+  return fakeServer({
+    'GET /api/me': () => json(user()),
+    'GET /api/words/today': () => json(wordsToday()),
+    'GET /api/words': () => json({ words: [] }),
+    'POST /api/words/sessions': () => json(session, 201),
+    [`GET /api/words/sessions/${session.id}`]: () => json(session),
+    [`POST /api/words/sessions/${session.id}/answers`]: noContent,
+    [`POST /api/words/sessions/${session.id}/finish`]: () => json(summary),
+    ...audioRoutes, ...over,
+  });
+}
+
+/** Занятие на устройстве с первого шага position: всё раньше пройдено (знакомства — «Дальше», остальное — верно). */
+async function openAt(session: WordSession, position: number, flags = { sound: true, microphone: true }) {
+  await claimTrainingStorage();
+  const owner = trainingRepository.reportOwner() ?? await trainingRepository.store.signIn(user().id);
+  const before = session.steps.slice(0, position);
+  const stored = storedWordSession(session, Date.now(), Date.now(), flags);
+  const attempts = Object.fromEntries(before.filter((s) => s.kind !== 'intro' && s.kind !== 'speak').map((s) => [`${s.position}/1`,
+    { position: s.position, attempt: 1, value: right(s), hinted: false, answeredAt: new Date().toISOString(), verdict: 'correct' as const }]));
+  await wordRepository.store.put(owner, { ...stored, attempts, seen: before.filter((s) => s.kind === 'intro' || s.kind === 'speak').map((s) => s.position) });
+  return renderApp({ path: `/learn/session/${session.id}` });
+}
+const right = (s: WordStep) => s.options ? s.options[s.answerIndex!]! : s.tileOrder ? s.tileOrder.map((i) => s.tiles![i]).join(' ') : s.accepted![0]!;
+
+/** Распознавание-подмена: каждый start отдаёт следующий заготовленный итог. */
+function stubRecognition(outcomes: ({ heard: string[] } | { error: string })[]) {
+  const starts: unknown[] = [];
+  class Recognition {
+    lang = ''; interimResults = true; maxAlternatives = 1; continuous = true;
+    onstart: (() => void) | null = null; onresult: ((e: unknown) => void) | null = null; onerror: ((e: { error: string }) => void) | null = null; onend: (() => void) | null = null;
+    start() {
+      starts.push(this);
+      const outcome = outcomes.shift() ?? { error: 'no-speech' };
+      setTimeout(() => {
+        this.onstart?.();
+        if ('heard' in outcome) this.onresult?.({ results: { length: 1, 0: Object.assign(outcome.heard.map((transcript) => ({ transcript })), { length: outcome.heard.length }) } });
+        else this.onerror?.({ error: outcome.error });
+        this.onend?.();
+      }, 0);
+    }
+    abort() { this.onend?.(); }
+  }
+  vi.stubGlobal('webkitSpeechRecognition', Recognition);
+  vi.stubGlobal('SpeechRecognition', undefined);
+  return starts;
+}
+
+describe('W9 — «Без звука» и «Без микрофона»', () => {
+  it('переключатели запоминаются на устройстве и уходят флагами старта', async () => {
+    stubRecognition([]);
+    const { requests } = server(voicedSession());
+    await claimTrainingStorage();
+    localStorage.setItem('greprep.learn.howSeen', '1');
+    localStorage.removeItem('greprep.learn.noSound');
+    localStorage.removeItem('greprep.learn.noMicrophone');
+    const { screen, router } = await renderApp({ path: '/learn' });
+    const noSound = screen.getByRole('switch', { name: 'Без звука' });
+    await expect.element(noSound).toHaveAttribute('aria-checked', 'false');
+    await noSound.click();
+    await expect.element(noSound).toHaveAttribute('aria-checked', 'true');
+    expect(localStorage.getItem('greprep.learn.noSound')).toBe('1');
+    await screen.getByRole('button', { name: 'Начать', exact: true }).click();
+    await expect.poll(() => router.state.location.pathname).toBe(`/learn/session/${WORD_SESSION_ID}`);
+    const start = requests.find((r) => r.method === 'POST' && new URL(r.url).pathname === '/api/words/sessions')!;
+    expect(await start.json()).toEqual({ exam: 'gre', sound: false, microphone: true });
+    localStorage.removeItem('greprep.learn.noSound');
+  });
+  it('браузер не распознаёт речь или это мини-апп — переключателя микрофона нет, микрофон не просим', async () => {
+    vi.stubGlobal('webkitSpeechRecognition', undefined);
+    vi.stubGlobal('SpeechRecognition', undefined);
+    const { requests } = server(voicedSession());
+    await claimTrainingStorage();
+    localStorage.setItem('greprep.learn.howSeen', '1');
+    const { screen, router } = await renderApp({ path: '/learn' });
+    await expect.element(screen.getByRole('switch', { name: 'Без звука' })).toBeVisible();
+    await expect.element(screen.getByRole('switch', { name: 'Без микрофона' })).not.toBeInTheDocument();
+    await screen.getByRole('button', { name: 'Начать', exact: true }).click();
+    await expect.poll(() => router.state.location.pathname).toBe(`/learn/session/${WORD_SESSION_ID}`);
+    const start = requests.find((r) => r.method === 'POST' && new URL(r.url).pathname === '/api/words/sessions')!;
+    expect(await start.json()).toMatchObject({ microphone: false });
+  });
+});
+
+describe('звук в занятии', () => {
+  it('знакомство: слово звучит само; «послушать» у слова, определения и примера, «0,5×» — вполовину медленнее', async () => {
+    server(voicedSession());
+    const { screen } = await openAt(voicedSession(), 0);
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'laconic' })).toBeVisible();
+    await expect.poll(() => played.length).toBe(1);
+    expect(played[0]!.rate).toBe(1);
+    await screen.getByRole('button', { name: 'Послушать медленно' }).click();
+    await expect.poll(() => played.at(-1)?.rate).toBe(0.5);
+    await screen.getByRole('button', { name: 'Послушать определение' }).click();
+    await screen.getByRole('button', { name: 'Послушать пример' }).click();
+    await expect.poll(() => played.length).toBe(4);
+  });
+  it('без звука на старте — кнопок нет и само не звучит', async () => {
+    server(voicedSession());
+    const { screen } = await openAt(voicedSession(), 0, { sound: false, microphone: false });
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'laconic' })).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: /Послушать/ })).not.toBeInTheDocument();
+    expect(played).toEqual([]);
+  });
+  it('диктант: слово звучит, его пишут; верно — «Верно.»; ответ уходит серверу', async () => {
+    const session = voicedSession();
+    const dictation = session.steps.find((s) => s.kind === 'dictation')!;
+    const { requests } = server(session);
+    const { screen } = await openAt(session, dictation.position);
+    await expect.element(screen.getByText('Напишите, что услышали')).toBeVisible();
+    await expect.element(screen.getByText('мимолётный')).not.toBeInTheDocument();
+    await expect.poll(() => played.length).toBe(1);
+    await screen.getByRole('button', { name: 'Послушать слово ещё раз' }).click();
+    await expect.poll(() => played.length).toBe(2);
+    await screen.getByRole('textbox', { name: 'Слово' }).fill('ephemeral');
+    await screen.getByRole('button', { name: 'Проверить' }).click();
+    await expect.element(screen.getByText('Верно.')).toBeVisible();
+    await expect.poll(async () => (await Promise.all(requests.filter((r) => new URL(r.url).pathname.endsWith('/answers')).map((r) => r.clone().json())))
+      .flatMap((b: { answers: { position: number }[] }) => b.answers.map((a) => a.position))).toContain(dictation.position);
+  });
+  it('диктант без звука (нет файла и сети) — пишется по значению', async () => {
+    const session = voicedSession();
+    const dictation = session.steps.find((s) => s.kind === 'dictation')!;
+    server(session, { [`GET /api/words/audio/${AUDIO.ephemeral}`]: () => Promise.reject(new TypeError('Failed to fetch')) });
+    const { screen } = await openAt(session, dictation.position);
+    await expect.element(screen.getByText('Звук не загрузился — напишите слово по значению.')).toBeVisible();
+    await expect.element(screen.getByText('мимолётный')).toBeVisible();
+    await expect.element(screen.getByText('lasting a very short time')).toBeVisible();
+  });
+});
+
+describe('W15–W16 — сказать вслух', () => {
+  const speakOnly = () => schemas.WordSession.parse({ ...voicedSession(), steps: [LACONIC, EPHEMERAL].map((wordId, position) => ({
+    position, wordId, kind: 'speak', prompt: wordId === LACONIC ? 'laconic' : 'ephemeral', accepted: [wordId === LACONIC ? 'laconic' : 'ephemeral'] })) });
+  it('узнали — «Узнали» и «Дальше»; услышали другое — что услышали, «это не ошибка», «Ещё раз», «Образец»; «Пропустить»', async () => {
+    const starts = stubRecognition([{ heard: ['Laconic.'] }, { heard: ['ephemerally', 'a femoral'] }, { heard: [] }]);
+    const session = speakOnly();
+    server(session);
+    const { screen } = await openAt(session, 0);
+    await expect.element(screen.getByText('Скажите вслух')).toBeVisible();
+    await screen.getByRole('button', { name: 'Нажмите и скажите' }).click();
+    await expect.element(screen.getByText('Узнали:')).toBeVisible();
+    await screen.getByRole('button', { name: 'Дальше' }).click();
+    await expect.element(screen.getByText('ephemeral', { exact: true })).toBeVisible();
+    await screen.getByRole('button', { name: 'Нажмите и скажите' }).click();
+    await expect.element(screen.getByText('“ephemerally”')).toBeVisible();
+    await expect.element(screen.getByText('Микрофон иногда слышит не то, что сказано, — это не ошибка.')).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: 'Образец' })).toBeVisible();
+    await screen.getByRole('button', { name: 'Ещё раз' }).click();
+    await expect.element(screen.getByText('Ничего не расслышали')).toBeVisible();
+    expect(starts).toHaveLength(3);
+    await screen.getByRole('button', { name: 'Пропустить' }).click();
+    // Шаги «сказать» не оцениваются: итог без слов «в копилке» и без ошибок.
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'Занятие пройдено' })).toBeVisible();
+  });
+  it('распознавания нет (микрофон не дали) — шаги «сказать» пропускаются, сказано почему', async () => {
+    stubRecognition([{ error: 'not-allowed' }]);
+    const session = schemas.WordSession.parse({ ...speakOnly(), steps: [...speakOnly().steps, { position: 2, wordId: LACONIC, kind: 'write_meaning', sense: 0, prompt: 'лаконичный', accepted: ['laconic'] }] });
+    server(session);
+    const { screen } = await openAt(session, 0);
+    await screen.getByRole('button', { name: 'Нажмите и скажите' }).click();
+    await expect.element(screen.getByText('Напишите слово по-английски')).toBeVisible();
+    await expect.element(screen.getByText('Микрофон недоступен — шаги «Сказать» пропустим.')).toBeVisible();
+  });
+  it('«Не могу говорить сейчас» — все шаги «сказать» этого занятия пройдены', async () => {
+    stubRecognition([]);
+    const session = speakOnly();
+    server(session);
+    const { screen } = await openAt(session, 0);
+    await screen.getByRole('button', { name: 'Не могу говорить сейчас' }).click();
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'Занятие пройдено' })).toBeVisible();
+    expect((await wordRepository.get(WORD_SESSION_ID))?.microphone).toBe(false);
+  });
+});

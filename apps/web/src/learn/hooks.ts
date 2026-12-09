@@ -1,8 +1,9 @@
 import { getWordsToday, type Exam } from '@greprep/api-client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useSession } from '../session/session';
 import { useTrainingStorage } from '../training/hooks';
+import { wordPlayer, type PlayResult } from './audio';
 import { WordSessionOfflineError, wordRepository } from './repository';
 
 const LEARN_KEY = 'learn';
@@ -58,4 +59,30 @@ export function useStoredWordSession(id: string, enabled = true) {
     enabled: enabled && session.status === 'signedIn' && storage === 'ready', networkMode: 'always', retry: false, refetchOnReconnect: true });
   const offline = query.error instanceof WordSessionOfflineError;
   return { ...query, data: storage === 'ready' ? query.data : null, offline, failed: query.isError && !offline };
+}
+
+type Load = 'idle' | 'loading' | 'unavailable';
+
+/**
+ * Звук одного файла: загрузка с устройства или сервера, игра через общий плеер, «играет ли сейчас». Живёт здесь, а не
+ * в Listen.tsx: им пользуются и занятие, и карточка словаря, а модуль грузится с первым экраном — общая зависимость двух
+ * ленивых пакетов иначе стала бы отдельным файлом и без сети отравила бы повтор import() (sections.build.test.ts).
+ */
+export function useWordSound(exam: Exam, audioKey: string | undefined) {
+  const [load, setLoad] = useState<Load>('idle');
+  const playing = useSyncExternalStore(
+    useCallback((notify: () => void) => wordPlayer.subscribe(() => notify()), []),
+    () => audioKey !== undefined && wordPlayer.current() === audioKey,
+  );
+  // Другой файл — другая попытка: прежний отказ к нему не относится.
+  useEffect(() => { setLoad('idle'); }, [audioKey]);
+  const play = async (slow = false): Promise<PlayResult> => {
+    if (!audioKey) return 'failed';
+    setLoad('loading');
+    const data = await wordRepository.audio(exam, audioKey);
+    if (!data) { setLoad('unavailable'); return 'failed'; }
+    setLoad('idle');
+    return wordPlayer.play(audioKey, data, slow);
+  };
+  return { available: audioKey !== undefined && load !== 'unavailable', loading: load === 'loading', playing, play };
 }

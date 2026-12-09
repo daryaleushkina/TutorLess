@@ -1,7 +1,7 @@
 import { ApiError, type WordAnswerBatch, type WordSession, type WordSessionSummary } from '@greprep/api-client';
 import { deleteDB, openDB } from 'idb';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { attemptResult, EPHEMERAL, LACONIC, OBDURATE, WORD_SESSION_ID, wordSession } from '../test/learn';
+import { attemptResult, AUDIO, EPHEMERAL, LACONIC, OBDURATE, voicedSession, WORD_SESSION_ID, wordSession } from '../test/learn';
 import { TrainingRepository } from '../training/repository';
 import { TrainingStore } from '../training/store';
 import { storedWordSession, type StoredWordSession } from './model';
@@ -17,7 +17,8 @@ const make = (name = `words-test-${crypto.randomUUID()}`, locks: LockManager | n
   const training = new TrainingRepository(base, trainingApi, report, () => NOW, locks);
   vi.spyOn(training, 'requestSync').mockImplementation(() => {});
   const api = { start: vi.fn(async () => wordSession()), get: vi.fn(async (_id: string) => wordSession()),
-    answers: vi.fn(async (_id: string, _batch: WordAnswerBatch) => {}), finish: vi.fn(async () => summary) } satisfies WordApi;
+    answers: vi.fn(async (_id: string, _batch: WordAnswerBatch) => {}), finish: vi.fn(async () => summary),
+    audio: vi.fn(async (key: string, _exam: string) => new TextEncoder().encode(`ID3${key}`).buffer as ArrayBuffer) } satisfies WordApi;
   let now = NOW;
   const repo = new WordRepository(training, api, report, () => now, locks);
   const auto = vi.spyOn(repo, 'requestSync').mockImplementation(() => {});
@@ -44,7 +45,7 @@ describe('начало и чтение', () => {
   test('старт сохраняет занятие целиком и возвращает id; занятие экзамена — активное', async () => {
     const m = make(); await signedIn(m);
     expect(await m.repo.start('gre')).toBe(WORD_SESSION_ID);
-    expect(m.api.start).toHaveBeenCalledExactlyOnceWith({ exam: 'gre' });
+    expect(m.api.start).toHaveBeenCalledExactlyOnceWith({ exam: 'gre', sound: false, microphone: false });
     const saved = await m.repo.get(WORD_SESSION_ID);
     expect(saved).toMatchObject({ startedAtMillis: NOW, touchedAtMillis: NOW, unsent: [], finishSent: false });
     expect((await m.repo.active('gre'))?.session.id).toBe(WORD_SESSION_ID);
@@ -177,7 +178,7 @@ describe('начало и чтение', () => {
 describe('ответы, «Уже знаю» и конец', () => {
   test('ответ: вердикт на устройстве, попытка в очереди, вердикт на экране до «Дальше»', async () => {
     const m = make(); await seed(m);
-    await m.repo.seeIntro(WORD_SESSION_ID, 0);
+    await m.repo.see(WORD_SESSION_ID, 0);
     await m.repo.answer(WORD_SESSION_ID, entry(1), 'easy to see');
     const s = (await m.repo.get(WORD_SESSION_ID))!;
     expect(s.attempts[attemptKey(1, 1)]).toEqual({ position: 1, attempt: 1, value: 'easy to see', hinted: false, answeredAt: new Date(NOW).toISOString(), verdict: 'wrong' });
@@ -186,8 +187,8 @@ describe('ответы, «Уже знаю» и конец', () => {
     // Повтор того же шага, шаг не из плана и знакомство без ответа ничего не меняют.
     await m.repo.answer(WORD_SESSION_ID, entry(1), 'lasting a very short time');
     await m.repo.answer(WORD_SESSION_ID, entry(1, 5), 'lasting a very short time');
-    await m.repo.seeIntro(WORD_SESSION_ID, 1);
-    await m.repo.seeIntro(WORD_SESSION_ID, 0);
+    await m.repo.see(WORD_SESSION_ID, 1);
+    await m.repo.see(WORD_SESSION_ID, 0);
     expect(await m.repo.get(WORD_SESSION_ID)).toEqual(s);
     await m.repo.next(WORD_SESSION_ID);
     expect((await m.repo.get(WORD_SESSION_ID))?.showing).toBeUndefined();
@@ -269,7 +270,7 @@ describe('ответы, «Уже знаю» и конец', () => {
     await m.repo.markKnown(WORD_SESSION_ID, LACONIC);
     expect((await m.repo.get(WORD_SESSION_ID))?.finish).toBeDefined();
     const n = make(); await seed(n, {}, only);
-    await n.repo.seeIntro(WORD_SESSION_ID, 0);
+    await n.repo.see(WORD_SESSION_ID, 0);
     expect((await n.repo.get(WORD_SESSION_ID))?.finish).toBeUndefined();
   });
   test('запись без записи на устройстве — отказ и хранилище недоступно; без входа — отказ без сбоя хранилища', async () => {
@@ -670,5 +671,81 @@ describe('хранилище', () => {
     const heard = vi.fn(); next.base.subscribe(heard);
     await m.repo.store.put(owner, storedWordSession(wordSession(), NOW));
     await expect.poll(() => heard.mock.calls.some(([change]) => change.kind === 'words' && change.remote)).toBe(true);
+  });
+});
+
+// Часть 2 (решения Даши 09.12.2026): флаги старта, озвучка на устройстве, шаги «сказать вслух».
+describe('звук и голос', () => {
+  const bytes = (buffer: ArrayBuffer | undefined) => buffer && new TextDecoder().decode(buffer);
+  test('старт со звуком и микрофоном: флаги — серверу и в запись, звук занятия скачивается сам', async () => {
+    const m = make(); await signedIn(m);
+    m.api.start.mockImplementationOnce(async () => voicedSession());
+    await m.repo.start('gre', { sound: true, microphone: true });
+    expect(m.api.start).toHaveBeenCalledExactlyOnceWith({ exam: 'gre', sound: true, microphone: true });
+    expect(await m.repo.get(WORD_SESSION_ID)).toMatchObject({ sound: true, microphone: true });
+    await m.repo.fetchAudio(WORD_SESSION_ID);
+    expect(m.api.audio.mock.calls.map(([key]) => key).sort()).toEqual(Object.values(AUDIO).sort());
+    // Повтор — только недостающее: всё уже на устройстве.
+    m.api.audio.mockClear();
+    await m.repo.fetchAudio(WORD_SESSION_ID);
+    expect(m.api.audio).not.toHaveBeenCalled();
+    expect(bytes(await m.repo.audio('gre', AUDIO.laconic))).toBe(`ID3${AUDIO.laconic}`);
+  });
+  test('без звука звук не качается; без сети — тихо и с остановкой; отказ файла — без него, в отчёт', async () => {
+    const m = make();
+    await seed(m, { sound: false }, voicedSession());
+    await m.repo.fetchAudio(WORD_SESSION_ID);
+    expect(m.api.audio).not.toHaveBeenCalled();
+    const n = make();
+    await seed(n, { sound: true }, voicedSession());
+    n.api.audio.mockRejectedValue(fail(0, 'network'));
+    await n.repo.fetchAudio(WORD_SESSION_ID);
+    // Четыре потока — до четырёх попыток, дальше бессмысленно.
+    expect(n.api.audio.mock.calls.length).toBeLessThanOrEqual(4);
+    expect(n.report).not.toHaveBeenCalled();
+    n.api.audio.mockReset();
+    n.api.audio.mockImplementation(async (key: string) => { if (key === AUDIO.laconic) throw fail(404); if (key === AUDIO.ephemeral) throw fail(500); return new TextEncoder().encode(key).buffer as ArrayBuffer; });
+    await n.repo.fetchAudio(WORD_SESSION_ID);
+    expect(n.report).toHaveBeenCalledTimes(1);
+    expect(await n.repo.audio('gre', AUDIO.laconicDefinition)).toBeDefined();
+  });
+  test('файл для плеера: с устройства, иначе с сервера; не достать — undefined', async () => {
+    const m = make(); await seed(m, { sound: true }, voicedSession());
+    expect(bytes(await m.repo.audio('gre', AUDIO.ephemeral))).toBe(`ID3${AUDIO.ephemeral}`);
+    expect(m.api.audio).toHaveBeenCalledTimes(1);
+    expect(bytes(await m.repo.audio('gre', AUDIO.ephemeral))).toBe(`ID3${AUDIO.ephemeral}`);
+    expect(m.api.audio).toHaveBeenCalledTimes(1);
+    m.api.audio.mockRejectedValueOnce(fail(0, 'network'));
+    expect(await m.repo.audio('gre', AUDIO.laconic)).toBeUndefined();
+  });
+  test('«сказать вслух»: «Дальше» проходит шаг, «Не могу говорить» — все оставшиеся; ответа на него нет; итог не меняется', async () => {
+    const m = make(); await seed(m, { microphone: true }, voicedSession());
+    const speak = voicedSession().steps.filter((s) => s.kind === 'speak').map((s) => s.position);
+    await m.repo.see(WORD_SESSION_ID, speak[0]!);
+    expect((await m.repo.get(WORD_SESSION_ID))!.seen).toContain(speak[0]);
+    await expect(m.repo.answer(WORD_SESSION_ID, entry(speak[1]!), 'ephemeral')).rejects.toThrow('word answer does not fit the step');
+    await m.repo.skipSpeak(WORD_SESSION_ID);
+    const after = (await m.repo.get(WORD_SESSION_ID))!;
+    expect(speak.every((position) => after.seen.includes(position))).toBe(true);
+    expect(after.microphone).toBe(false);
+    // Шаг, который не «сказать» и не знакомство, так не проходится.
+    await m.repo.see(WORD_SESSION_ID, 1);
+    expect((await m.repo.get(WORD_SESSION_ID))!.seen).not.toContain(1);
+  });
+  test('занятие с другого устройства: флаги — по шагам; сверка оставляет свои флаги', async () => {
+    const stored = storedWordSession(voicedSession(), NOW);
+    expect(stored).toMatchObject({ sound: true, microphone: true });
+    expect(storedWordSession(wordSession(), NOW)).toMatchObject({ sound: false, microphone: false });
+    const m = make(); await seed(m, { sound: false, microphone: false }, voicedSession());
+    m.api.get.mockImplementationOnce(async () => voicedSession({ finishedAt: '2026-12-07T09:30:00Z' }));
+    await m.repo.reconcile(WORD_SESSION_ID);
+    expect(await m.repo.get(WORD_SESSION_ID)).toMatchObject({ sound: false, microphone: false });
+  });
+  test('уборка убирает озвучку, не нужную оставшимся занятиям; нужную оставляет', async () => {
+    const m = make(); const { owner } = await seed(m, { sound: true }, voicedSession());
+    await m.repo.fetchAudio(WORD_SESSION_ID);
+    await m.repo.audioStore.put(owner, '9'.repeat(64), new ArrayBuffer(1));
+    await m.repo.store.prune(owner);
+    expect(await m.repo.audioStore.missing(owner, [...Object.values(AUDIO), '9'.repeat(64)])).toEqual(['9'.repeat(64)]);
   });
 });

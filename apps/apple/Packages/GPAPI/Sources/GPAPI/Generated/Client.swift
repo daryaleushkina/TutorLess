@@ -1461,6 +1461,102 @@ public struct Client: APIProtocol {
             }
         )
     }
+    /// Озвучка текста карточки — слова, определения или примера (MP3)
+    ///
+    /// Ключ приходит в карточке (Word.audioKey, WordSense.definitionAudioKey и exampleAudioKey) и в карточках занятия. Ключ — sha256 файла: один ключ — всегда один и тот же файл, поэтому ответ кэшируется бессрочно, но только в браузере человека (private): звук — платное содержимое, его отдаёт сервер вошедшему, доступ — права тренировок (решение Даши 09.12.2026). Ключ не у одобренного слова этого экзамена или неизвестный — 404.
+    ///
+    /// - Remark: HTTP `GET /api/words/audio/{audioKey}`.
+    /// - Remark: Generated from `#/paths//api/words/audio/{audioKey}/get(getWordAudio)`.
+    public func getWordAudio(_ input: Operations.GetWordAudio.Input) async throws -> Operations.GetWordAudio.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.GetWordAudio.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/api/words/audio/{}",
+                    parameters: [
+                        input.path.audioKey
+                    ]
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .get
+                )
+                suppressMutabilityWarning(&request)
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: true,
+                    name: "exam",
+                    value: input.query.exam
+                )
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                return (request, nil)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 200:
+                    let headers: Operations.GetWordAudio.Output.Ok.Headers = .init(cacheControl: try converter.getRequiredHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Cache-Control",
+                        as: Swift.String.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Operations.GetWordAudio.Output.Ok.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "audio/mpeg"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "audio/mpeg":
+                        body = try converter.getResponseBodyAsBinary(
+                            OpenAPIRuntime.HTTPBody.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .audioMpeg(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .ok(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                default:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses._Error.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas._Error.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .`default`(
+                        statusCode: response.status.code,
+                        .init(body: body)
+                    )
+                }
+            }
+        )
+    }
     /// Сколько слов ждёт занятия (макет W1)
     ///
     /// due — «N слов на сегодня»: знакомые слова, срок повторения которых наступил. newAvailable — новые слова, которые можно учить (одобренные, с карточкой, ещё не оценённые). queued — сколько из них добавлено кнопкой «Учить». Режим скрыт, если due и newAvailable — нули. Сроков и дат клиент не получает: расписание человеку не показывается (PRODUCT.md, «Словарь»). Доступ — права тренировок.
@@ -1549,7 +1645,7 @@ public struct Client: APIProtocol {
     }
     /// Начать занятие «Учить слова» — карточки и все шаги с ключами сразу (макеты W9, W21)
     ///
-    /// Всё нужное приходит одним ответом, чтобы начатое занятие дожило без сети, как тренировка. Состав — до 5 знакомых слов, срок которых наступил (раньше срок — раньше), и до 5 новых: сначала добавленные кнопкой «Учить», потом по рейтингу. Только одобренные слова с карточкой. Слова чередуются: новое, знакомое, новое… Шаги одного слова идут через шаги других слов. Новое слово: intro → один шаг «узнать» → assemble_letters → write_meaning → один шаг «перевести»; знакомое: «узнать» → write_meaning → «перевести». Шаг, невозможный по карточке (нет примера со словом, синонимов, лишних вариантов), не выдаётся. Нет ни одного слова — 409 no_words. Доступ — права тренировок. Новые виды шагов (диктант, «сказать вслух») появятся только по явному флагу запроса: установленные клиенты их не получат.
+    /// Всё нужное приходит одним ответом, чтобы начатое занятие дожило без сети, как тренировка. Состав — до 5 знакомых слов, срок которых наступил (раньше срок — раньше), и до 5 новых: сначала добавленные кнопкой «Учить», потом по рейтингу. Только одобренные слова с карточкой. Слова чередуются: новое, знакомое, новое… Шаги одного слова идут через шаги других слов. Новое слово: intro → один шаг «узнать» → assemble_letters → write_meaning → один шаг «перевести»; знакомое: «узнать» → write_meaning → «перевести». Шаг, невозможный по карточке (нет примера со словом, синонимов, лишних вариантов), не выдаётся. Нет ни одного слова — 409 no_words. Доступ — права тренировок. Диктант и «сказать вслух» приходят только по флагам запроса (переключатели «Без звука» и «Без микрофона», макет W9), поэтому установленные клиенты их не получат. sound — письменный шаг чередуется по словам: write_meaning или dictation (решение Даши 09.12.2026), диктант — только у слова с озвучкой (WordCard.audioKey). microphone — последним шагом каждого слова speak.
     ///
     /// - Remark: HTTP `POST /api/words/sessions`.
     /// - Remark: Generated from `#/paths//api/words/sessions/post(startWordSession)`.

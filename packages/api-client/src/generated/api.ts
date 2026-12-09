@@ -50,6 +50,7 @@ import {
 } from './model/index.zod';
 import type {
   AnswerBatch,
+  AudioKey,
   AuthorizationCodeSignIn,
   ClientError,
   DevSignIn,
@@ -60,6 +61,7 @@ import type {
   GetProgressParams,
   GetTrainingHistoryParams,
   GetTrainingOptionsParams,
+  GetWordAudioParams,
   GetWordParams,
   GetWordsParams,
   GetWordsTodayParams,
@@ -1702,6 +1704,123 @@ export const useLearnWord = <TError = ErrorType<Error>,
       return useMutation(getLearnWordMutationOptions(options), queryClient);
     }
 
+export const getGetWordAudioUrl = (audioKey: AudioKey,
+    params: GetWordAudioParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/words/audio/${audioKey}?${stringifiedParams}` : `/api/words/audio/${audioKey}`
+}
+
+/**
+ * Ключ приходит в карточке (Word.audioKey, WordSense.definitionAudioKey и exampleAudioKey) и в карточках занятия. Ключ — sha256 файла: один ключ — всегда один и тот же файл, поэтому ответ кэшируется бессрочно, но только в браузере человека (private): звук — платное содержимое, его отдаёт сервер вошедшему, доступ — права тренировок (решение Даши 09.12.2026). Ключ не у одобренного слова этого экзамена или неизвестный — 404.
+ * @summary Озвучка текста карточки — слова, определения или примера (MP3)
+ */
+export const getWordAudio = async (audioKey: AudioKey,
+    params: GetWordAudioParams, options?: Parameters<typeof http>[1]): Promise<Blob> => {
+
+  return http<Blob>(getGetWordAudioUrl(audioKey,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetWordAudioQueryKey = (audioKey: AudioKey,
+    params?: GetWordAudioParams,) => {
+    return [
+    `/api/words/audio/${audioKey}`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetWordAudioQueryOptions = <TData = Awaited<ReturnType<typeof getWordAudio>>, TError = ErrorType<Error>>(audioKey: AudioKey,
+    params: GetWordAudioParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordAudio>>, TError, TData>>, request?: SecondParameter<typeof http>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetWordAudioQueryKey(audioKey,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getWordAudio>>> = ({ signal }) => getWordAudio(audioKey,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: audioKey !== null && audioKey !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWordAudio>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetWordAudioQueryResult = NonNullable<Awaited<ReturnType<typeof getWordAudio>>>
+export type GetWordAudioQueryError = ErrorType<Error>
+
+
+export function useGetWordAudio<TData = Awaited<ReturnType<typeof getWordAudio>>, TError = ErrorType<Error>>(
+ audioKey: AudioKey,
+    params: GetWordAudioParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordAudio>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWordAudio>>,
+          TError,
+          Awaited<ReturnType<typeof getWordAudio>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetWordAudio<TData = Awaited<ReturnType<typeof getWordAudio>>, TError = ErrorType<Error>>(
+ audioKey: AudioKey,
+    params: GetWordAudioParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordAudio>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWordAudio>>,
+          TError,
+          Awaited<ReturnType<typeof getWordAudio>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetWordAudio<TData = Awaited<ReturnType<typeof getWordAudio>>, TError = ErrorType<Error>>(
+ audioKey: AudioKey,
+    params: GetWordAudioParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordAudio>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Озвучка текста карточки — слова, определения или примера (MP3)
+ */
+
+export function useGetWordAudio<TData = Awaited<ReturnType<typeof getWordAudio>>, TError = ErrorType<Error>>(
+ audioKey: AudioKey,
+    params: GetWordAudioParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordAudio>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetWordAudioQueryOptions(audioKey,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export const getGetWordsTodayUrl = (params: GetWordsTodayParams,) => {
   const normalizedParams = new URLSearchParams();
 
@@ -1821,7 +1940,7 @@ export const getStartWordSessionUrl = () => {
 }
 
 /**
- * Всё нужное приходит одним ответом, чтобы начатое занятие дожило без сети, как тренировка. Состав — до 5 знакомых слов, срок которых наступил (раньше срок — раньше), и до 5 новых: сначала добавленные кнопкой «Учить», потом по рейтингу. Только одобренные слова с карточкой. Слова чередуются: новое, знакомое, новое… Шаги одного слова идут через шаги других слов. Новое слово: intro → один шаг «узнать» → assemble_letters → write_meaning → один шаг «перевести»; знакомое: «узнать» → write_meaning → «перевести». Шаг, невозможный по карточке (нет примера со словом, синонимов, лишних вариантов), не выдаётся. Нет ни одного слова — 409 no_words. Доступ — права тренировок. Новые виды шагов (диктант, «сказать вслух») появятся только по явному флагу запроса: установленные клиенты их не получат.
+ * Всё нужное приходит одним ответом, чтобы начатое занятие дожило без сети, как тренировка. Состав — до 5 знакомых слов, срок которых наступил (раньше срок — раньше), и до 5 новых: сначала добавленные кнопкой «Учить», потом по рейтингу. Только одобренные слова с карточкой. Слова чередуются: новое, знакомое, новое… Шаги одного слова идут через шаги других слов. Новое слово: intro → один шаг «узнать» → assemble_letters → write_meaning → один шаг «перевести»; знакомое: «узнать» → write_meaning → «перевести». Шаг, невозможный по карточке (нет примера со словом, синонимов, лишних вариантов), не выдаётся. Нет ни одного слова — 409 no_words. Доступ — права тренировок. Диктант и «сказать вслух» приходят только по флагам запроса (переключатели «Без звука» и «Без микрофона», макет W9), поэтому установленные клиенты их не получат. sound — письменный шаг чередуется по словам: write_meaning или dictation (решение Даши 09.12.2026), диктант — только у слова с озвучкой (WordCard.audioKey). microphone — последним шагом каждого слова speak.
  * @summary Начать занятие «Учить слова» — карточки и все шаги с ключами сразу (макеты W9, W21)
  */
 export const startWordSession = async (wordSessionRequest: WordSessionRequest, options?: Parameters<typeof http>[1]): Promise<WordSession> => {

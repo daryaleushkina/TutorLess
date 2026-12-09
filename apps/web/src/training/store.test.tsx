@@ -106,7 +106,7 @@ test('уборка без удалений не открывает транза�
 
 test('ошибка открытия базы не запоминается навсегда; после восстановления устройство доступно', async () => {
   const { store, name } = makeStore();
-  const newer = await openDB(name, 4); newer.close();
+  const newer = await openDB(name, 5); newer.close();
   await expect(store.signIn('a')).rejects.toHaveProperty('name', 'VersionError');
   await deleteDB(name);
   const owner = await store.signIn('a'); expect(await store.owns(owner)).toBe(true);
@@ -122,7 +122,7 @@ test('get переносит нечитаемую запись отдельно�
   expect(report).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('private') }));
 });
 
-test('обновление IndexedDB 1 → 3 сохраняет владельца и тренировку', async () => {
+test('обновление IndexedDB 1 → 4 сохраняет владельца и тренировку', async () => {
   const name = `training-migration-${crypto.randomUUID()}`;
   const db = await openDB(name, 1, { upgrade(db) { db.createObjectStore('trainings'); db.createObjectStore('quarantine'); db.createObjectStore('meta'); } });
   const t = savedTraining();
@@ -130,7 +130,7 @@ test('обновление IndexedDB 1 → 3 сохраняет владельц
   const { store } = makeStore(name); const owner = await store.signIn('a');
   expect(await store.get(owner, t.session.id)).toEqual(t); expect(await store.reports(owner)).toEqual([]);
   const inspected = await openDB(name);
-  try { expect(inspected.version).toBe(3); expect([...inspected.objectStoreNames]).toEqual(['meta', 'quarantine', 'reports', 'trainings', 'wordSessions']); }
+  try { expect(inspected.version).toBe(4); expect([...inspected.objectStoreNames]).toEqual(['meta', 'quarantine', 'reports', 'trainings', 'wordAudio', 'wordSessions']); }
   finally { inspected.close(); }
 });
 
@@ -143,6 +143,25 @@ test('обновление IndexedDB 2 → 3 добавляет занятия �
   expect(owner.revision).toBe(1);
   expect(await store.get(owner, t.session.id)).toEqual(t); expect(await store.reports(owner)).toEqual([pending]);
   expect(await store.readWords(owner, (tx) => tx.objectStore('wordSessions').count())).toBe(0);
+});
+
+// Версия 4 (озвучка слов, learn/audio.ts): занятия словами сохраняются, а озвучка — у того же владельца и стирается вместе
+// с занятиями при смене аккаунта и выходе.
+test('обновление IndexedDB 3 → 4 добавляет озвучку слов, сохраняя занятия; смена владельца и выход стирают озвучку', async () => {
+  const name = `training-migration-${crypto.randomUUID()}`;
+  const db = await openDB(name, 3, { upgrade(db) { for (const key of ['trainings', 'quarantine', 'meta', 'reports', 'wordSessions']) db.createObjectStore(key); } });
+  await db.put('meta', { userId: 'a', revision: 1 }, 'owner'); await db.put('wordSessions', { fixture: true }, 'a/session'); db.close();
+  const { store } = makeStore(name); const owner = await store.signIn('a');
+  expect(await store.readWords(owner, (tx) => tx.objectStore('wordSessions').get('a/session'))).toEqual({ fixture: true });
+  await store.write(owner, async (tx) => { await tx.objectStore('wordAudio').put(new ArrayBuffer(3), 'a/key'); });
+  expect(await store.readAudio(owner, (tx) => tx.objectStore('wordAudio').count())).toBe(1);
+  const next = await store.signIn('b');
+  expect(await store.readAudio(owner, (tx) => tx.objectStore('wordAudio').count())).toBeUndefined();
+  expect(await store.readAudio(next, (tx) => tx.objectStore('wordAudio').count())).toBe(0);
+  await store.write(next, async (tx) => { await tx.objectStore('wordAudio').put(new ArrayBuffer(3), 'b/key'); });
+  await store.signOut(next);
+  const inspected = await openDB(name);
+  try { expect(await inspected.count('wordAudio')).toBe(0); } finally { inspected.close(); }
 });
 
 test('жалобы: нечитаемое из очереди в карантин без содержания, чужой владелец не читает и не пишет', async () => {
@@ -173,7 +192,7 @@ test('заблокированное обновление не висит: по�
 test('versionchange закрывает соединение старой сборки и позволяет следующую миграцию', async () => {
   const { store, name } = makeStore(); await store.signIn('a');
   let upgraded = false;
-  const updating = openDB(name, 4, { upgrade() { upgraded = true; } });
+  const updating = openDB(name, 5, { upgrade() { upgraded = true; } });
   try { await expect.poll(() => upgraded).toBe(true); }
   finally { await store.close(); (await updating).close(); }
 });

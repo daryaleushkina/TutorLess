@@ -107,6 +107,25 @@ describe('http', () => {
     await expect(http('/api/today', { schema: Thing })).rejects.toBe(abort);
   });
 
+  it('файл (binary) — Blob с тем же входом; ошибка — телом договора, обрыв — network', async () => {
+    configureHttp({ getToken: () => 'tok' });
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => new Response(new Uint8Array([0x49, 0x44, 0x33]), { status: 200, headers: { 'Content-Type': 'audio/mpeg' } }));
+    vi.stubGlobal('fetch', fetch);
+    const blob = await http<Blob>('/api/words/audio/k', { binary: true });
+    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(new Uint8Array([0x49, 0x44, 0x33]));
+    const headers = new Headers(fetch.mock.calls[0]?.[1]?.headers);
+    expect(headers.get('Authorization')).toBe('Bearer tok');
+    expect(headers.get('Accept')).toBe('*/*');
+    vi.stubGlobal('fetch', respond(404, '{"code":"not_found","message":"word audio not found","requestId":"r"}'));
+    expect(await failure(http('/api/words/audio/k', { binary: true }))).toMatchObject({ kind: 'server', status: 404, code: 'not_found' });
+    const broken = new ReadableStream({ start: (c) => c.error(new TypeError('reset')) });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(broken, { status: 200 })));
+    expect(await failure(http('/api/words/audio/k', { binary: true }))).toMatchObject({ kind: 'network', status: 200 });
+    const abort = new DOMException('aborted', 'AbortError');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream({ start: (c) => c.error(abort) }), { status: 200 })));
+    await expect(http('/api/words/audio/k', { binary: true })).rejects.toBe(abort);
+  });
+
   it('отменённый запрос пробрасывается как есть', async () => {
     const abort = new DOMException('aborted', 'AbortError');
     vi.stubGlobal(

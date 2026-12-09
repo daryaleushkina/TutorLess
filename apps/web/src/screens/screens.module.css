@@ -321,3 +321,13 @@ li + li .wordsRow { border-top: var(--size-hairline) solid var(--color-line); }
 .wordsLearn button:not(:disabled):active { transform: scale(var(--motion-press-scale)); }
 @media (prefers-reduced-motion: reduce) { .wordsLearn button:active { transform: none; } }
 .wordsLearn p { font: var(--font-meta); color: var(--color-text-2); }
+
+/* «Послушать» на карточке словаря — как в занятии (learn/Learn.module.css, .play): значок-кнопка цветом раздела. */
+.wordsListen { display: inline-grid; place-items: center; flex: none; width: var(--size-icon-button); height: var(--size-icon-button); padding: 0; border: 0; vertical-align: middle;
+  margin-inline-start: var(--space-8); border-radius: var(--radius-full); background: var(--color-words-soft); color: var(--color-words-ink); cursor: pointer;
+  transition: transform var(--motion-duration-press) var(--motion-easing-out); }
+.wordsListen svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
+.wordsListen[aria-disabled='true'] { opacity: var(--opacity-disabled); cursor: default; }
+.wordsListen[data-playing] { box-shadow: 0 0 0 calc(var(--size-hairline) * 2) var(--color-words-ink); }
+.wordsListen:not([aria-disabled='true']):active { transform: scale(var(--motion-press-scale)); }
+@media (prefers-reduced-motion: reduce) { .wordsListen { transition: none; } .wordsListen:active { transform: none; } }

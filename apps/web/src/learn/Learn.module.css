@@ -149,3 +149,67 @@
   @starting-style { .undo { opacity: 0; translate: 0 var(--space-8); } }
 }
 @media (min-width: 900px) { .title { font: var(--font-h1-wide); letter-spacing: var(--tracking-h1-wide); } }
+
+/* W9: переключатели «Без звука» и «Без микрофона» — строки на поверхности, капсула-переключатель справа. */
+.switches { display: flex; flex-direction: column; border-radius: var(--radius-l); background: var(--color-surface); border: var(--size-hairline) solid var(--color-line); }
+.switchRow { display: flex; align-items: center; gap: var(--space-14); min-height: var(--size-section-row); padding: var(--space-10) var(--space-16); }
+.switchRow + .switchRow { border-top: var(--size-hairline) solid var(--color-line); }
+.switchText { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); font: var(--font-section-name); letter-spacing: var(--tracking-section-name); }
+.switchText small { font: var(--font-meta); letter-spacing: var(--tracking-meta); color: var(--color-text-3); }
+/* Капсула 52 × 32 из отступов сетки: ширина — 48 + 4, высота — 28 + 4; кружок — высота минус два отступа по 2. */
+.switch { position: relative; flex: none; width: calc(var(--space-48) + var(--space-4)); height: calc(var(--space-28) + var(--space-4)); padding: 0; border: 0;
+  border-radius: var(--radius-full); background: var(--color-line-strong); cursor: pointer; }
+.switch::after { content: ''; position: absolute; top: var(--space-2); left: var(--space-2); width: var(--space-28); height: var(--space-28); border-radius: var(--radius-full); background: var(--color-surface); }
+.switch[aria-checked='true'] { background: var(--color-accent); }
+.switch[aria-checked='true']::after { translate: calc(var(--space-20)) 0; background: var(--color-on-accent); }
+.switch:focus-visible { outline: calc(var(--size-hairline) * 2) solid var(--color-focus); outline-offset: var(--space-2); }
+
+/* «Послушать»: значок-кнопка цветом раздела и «0,5×» (W10, W14). В строке текста — маленькая, у диктанта — крупная. */
+.audio { display: inline-flex; align-items: center; gap: var(--space-6); vertical-align: middle; margin-inline-start: var(--space-8); }
+.play, .bigPlay { display: inline-grid; place-items: center; flex: none; padding: 0; border: 0; border-radius: var(--radius-full); background: var(--color-words-soft); color: var(--color-words-ink); cursor: pointer; }
+.play { width: var(--size-icon-button); height: var(--size-icon-button); }
+.play svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
+.play[aria-disabled='true'], .bigPlay[aria-disabled='true'] { opacity: var(--opacity-disabled); cursor: default; }
+.slow { min-width: var(--space-48); min-height: var(--size-icon-button); padding: 0 var(--space-10); border: 0; border-radius: var(--radius-full); background: var(--color-surface-2); color: var(--color-text-2);
+  font: var(--font-caption); font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; cursor: pointer; }
+.bigAudio { display: flex; align-items: center; justify-content: center; gap: var(--space-14); padding-block: var(--space-12); }
+.bigPlay { width: calc(var(--space-72) + var(--space-24)); height: calc(var(--space-72) + var(--space-24)); }
+.bigPlay svg { width: var(--space-40); height: var(--space-40); }
+/* Играет — кольцо цветом раздела: видно, что звук идёт, без движения. */
+.play[data-playing], .bigPlay[data-playing] { box-shadow: 0 0 0 calc(var(--size-hairline) * 2) var(--color-words-ink); }
+
+/* W15–W16: сказать вслух — слово по центру, крупный микрофон, «что услышали». */
+.sayPrompt { align-items: center; text-align: center; }
+.heard { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-14) var(--space-16); border-radius: var(--radius-m); background: var(--color-surface-2); text-align: center; }
+.heard:focus { outline: none; }
+.heard p { font: var(--font-h3); letter-spacing: var(--tracking-h3); overflow-wrap: anywhere; }
+.heard small { font: var(--font-meta); color: var(--color-text-3); }
+.micWrap { display: flex; flex-direction: column; align-items: center; gap: var(--space-10); }
+.mic { position: relative; display: grid; place-items: center; width: calc(var(--space-72) + var(--space-32)); height: calc(var(--space-72) + var(--space-32)); padding: 0; border: 0;
+  border-radius: var(--radius-full); background: var(--color-accent); color: var(--color-on-accent); cursor: pointer; }
+.mic svg { width: var(--space-40); height: var(--space-40); }
+.mic[data-state='recognized'] { background: var(--color-right-soft); color: var(--color-right); }
+.mic:focus-visible { outline: calc(var(--size-hairline) * 2) solid var(--color-focus); outline-offset: var(--space-4); }
+.micLabel { min-height: var(--space-20); font: var(--font-action); color: var(--color-text); }
+.quiet { align-self: center; display: inline-flex; align-items: center; gap: var(--space-8); min-height: var(--size-tap-target); padding: 0 var(--space-12); border: 0; background: transparent;
+  color: var(--color-text-2); font: var(--font-meta); cursor: pointer; }
+.quiet svg { width: var(--size-icon-sm); height: var(--size-icon-sm); flex: none; }
+.sampleIcon { display: inline-flex; align-items: center; gap: var(--space-8); }
+.sampleIcon svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
+
+.play, .bigPlay, .slow, .mic, .quiet { transition: transform var(--motion-duration-press) var(--motion-easing-out), background-color var(--motion-duration-press) var(--motion-easing-out); }
+.play:not([aria-disabled='true']):active, .bigPlay:not([aria-disabled='true']):active, .slow:active, .mic:active { transform: scale(var(--motion-press-scale)); }
+@media (prefers-reduced-motion: no-preference) {
+  .switch::after { transition: translate var(--motion-duration-press) var(--motion-easing-out), background-color var(--motion-duration-press) var(--motion-easing-out); }
+  /* Слушает — кольцо расходится от кнопки, пока идёт запись: видно, что микрофон включён. */
+  .mic[data-state='listening']::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 0 var(--color-accent);
+    animation: micListening var(--motion-duration-pulse) var(--motion-easing-out) infinite; }
+}
+@keyframes micListening { to { box-shadow: 0 0 0 var(--space-20) transparent; } }
+@media (prefers-reduced-motion: reduce) {
+  .play:active, .bigPlay:active, .slow:active, .mic:active { transform: none; }
+  .play, .bigPlay, .slow, .mic, .quiet { transition: none; }
+  /* Без движения запись видна обводкой. */
+  .mic[data-state='listening'] { box-shadow: 0 0 0 calc(var(--size-hairline) * 3) var(--color-text); }
+}
+@media (hover: hover) and (pointer: fine) { .slow:hover, .quiet:hover { background: var(--color-surface-2); } }

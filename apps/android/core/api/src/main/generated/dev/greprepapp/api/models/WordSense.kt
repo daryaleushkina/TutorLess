@@ -35,6 +35,8 @@ import kotlinx.serialization.Contextual
  * @param translation 
  * @param example 
  * @param exampleTranslation 
+ * @param definitionAudioKey Озвучка определения; нет — не озвучено. В файле карточек контента ключей нет — их ставит сервер
+ * @param exampleAudioKey Озвучка примера; нет — не озвучено
  * @param partOfSpeech Часть речи этого значения, когда она не та, что у слова (precipitate — глагол, второе значение — прилагательное «опрометчивый»). Нет поля — как у слова. Строка, а не enum: новая часть речи не должна ломать установленные приложения (#4); импорт карточек пишет noun, verb, adjective или adverb.
  */
 @Serializable
@@ -52,6 +54,14 @@ data class WordSense (
 
     @SerialName(value = "exampleTranslation")
     val exampleTranslation: kotlin.String? = null,
+
+    /* Озвучка определения; нет — не озвучено. В файле карточек контента ключей нет — их ставит сервер */
+    @SerialName(value = "definitionAudioKey")
+    val definitionAudioKey: kotlin.String? = null,
+
+    /* Озвучка примера; нет — не озвучено */
+    @SerialName(value = "exampleAudioKey")
+    val exampleAudioKey: kotlin.String? = null,
 
     /* Часть речи этого значения, когда она не та, что у слова (precipitate — глагол, второе значение — прилагательное «опрометчивый»). Нет поля — как у слова. Строка, а не enum: новая часть речи не должна ломать установленные приложения (#4); импорт карточек пишет noun, verb, adjective или adverb. */
     @SerialName(value = "partOfSpeech")
