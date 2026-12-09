@@ -113,7 +113,7 @@ describe('все строки-функции отвечают текстом н�
     'learn.diff': t.learn.diff('ubiquitous', 't', 'o'), 'learn.removeTile': t.learn.removeTile('Его'),
     'learn.learnedUnit': t.learn.learnedUnit(5), 'learn.duration': t.learn.duration(7), 'learn.firstTry': t.learn.firstTry(2),
     'theory.readingTime': t.theory.readingTime(2), 'theory.topic': t.theory.topic('Contrast'), 'theory.topicMinutes': t.theory.topicMinutes(3),
-    'theory.reviewLink': t.theory.reviewLink('Contrast'),
+    'theory.reviewLink': t.theory.reviewLink('Contrast'), 'theory.reviewTheory': t.theory.reviewTheory(2),
   });
   for (const locale of ['ru', 'en'] as const) it(locale, () => {
     const out = samples(dictionaries[locale]);
@@ -154,4 +154,8 @@ it('теория: минуты не отрываются от числа, стр
   expect(dictionaries.ru.theory.readingTime(2)).toBe('2\u00a0мин чтения');
   expect(dictionaries.ru.theory.topic('Контраст') + dictionaries.ru.theory.topicMinutes(3)).toBe('Тема: Контраст · теория 3\u00a0мин');
   expect(dictionaries.en.theory.topic('Contrast') + dictionaries.en.theory.topicMinutes(3)).toBe('Topic: Contrast · theory, 3\u00a0min');
+  // R15 третьей строкой: с минутами и без них (сессия до theoryMinutes).
+  expect(dictionaries.ru.theory.reviewTheory(2)).toBe('Теория · 2\u00a0мин');
+  expect(dictionaries.ru.theory.reviewTheory(undefined)).toBe('Теория');
+  expect(dictionaries.en.theory.reviewTheory(4)).toBe('Theory · 4\u00a0min');
 });

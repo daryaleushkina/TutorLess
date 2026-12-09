@@ -52,8 +52,7 @@ export function DiagramViewer({ view, onClose }: { view: DiagramView; onClose: (
   }, []);
 
   /** Сцена сейчас: размер и прямоугольник рисунка в ней (поля svg — из его стиля). */
-  const measure = (): Stage => {
-    const element = stage.current!;
+  const measure = (element: HTMLElement): Stage => {
     const art = element.querySelector('svg');
     const pad = art ? parseFloat(getComputedStyle(art).paddingLeft) || 0 : 0;
     const { clientWidth: width, clientHeight: height } = element;
@@ -66,7 +65,7 @@ export function DiagramViewer({ view, onClose }: { view: DiagramView; onClose: (
 
   /** Пересчитать масштаб от сцены; step — шаг с плавным переходом. */
   const apply = (next: (zoom: Zoom, scene: Stage) => Zoom, step = false) => {
-    const scene = measure();
+    const scene = measure(stage.current!);
     setSmooth(step);
     setZoom((zoom) => next(zoom, scene));
   };
@@ -78,7 +77,7 @@ export function DiagramViewer({ view, onClose }: { view: DiagramView; onClose: (
       event.preventDefault();
       const box = element.getBoundingClientRect();
       const factor = wheelFactor(event.deltaY, event.deltaMode, event.ctrlKey);
-      const scene = measureRef.current();
+      const scene = measureRef.current(element);
       setSmooth(false);
       setZoom((zoom) => zoomAt(zoom, factor, event.clientX - box.left, event.clientY - box.top, scene));
     };
@@ -90,8 +89,10 @@ export function DiagramViewer({ view, onClose }: { view: DiagramView; onClose: (
   // схему за край — ограничиваем его заново.
   useEffect(() => {
     const element = stage.current!;
+    // Сцена — та, что была при подписке: наблюдатель может сработать уже после закрытия окна, когда ссылка обнулена.
     const resized = new ResizeObserver(() => {
-      const scene = measureRef.current();
+      if (!element.isConnected) return;
+      const scene = measureRef.current(element);
       setSmooth(false);
       setZoom((zoom) => clampZoom(zoom, scene));
     });
