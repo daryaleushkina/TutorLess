@@ -70,7 +70,8 @@ export function lastSeenRequestId(): string | undefined {
 
 /**
  * binary — ответ не JSON, а файл (озвучка слов, GET /api/words/audio): тело приходит Blob, ошибки — как у остальных
- * запросов, телом договора. У сгенерированной функции нет схемы для файла, поэтому её просят об этом явно.
+ * запросов, телом договора. Ответ-файл узнаётся и сам, по Content-Type (audio/*, image/*, octet-stream): сгенерированная
+ * функция договора флага не передаёт; binary нужен, только чтобы заранее попросить файл (Accept).
  */
 type HttpInit = RequestInit & { schema?: ResponseSchema; binary?: boolean };
 
@@ -93,7 +94,8 @@ export async function http<T>(url: string, init: HttpInit = {}): Promise<T> {
   const requestId = res.headers.get('X-Request-Id') ?? undefined;
   if (requestId) lastRequestId = requestId;
 
-  if (binary && res.ok) {
+  const type = res.headers.get('Content-Type') ?? '';
+  if (res.ok && (binary || /^(audio|image)\/|^application\/octet-stream/.test(type))) {
     try {
       return await res.blob() as T;
     } catch (cause) {

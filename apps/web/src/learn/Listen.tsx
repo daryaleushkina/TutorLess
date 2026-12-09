@@ -22,15 +22,17 @@ export function useAutoplay(exam: Exam, audioKey: string | undefined, load: bool
     if (!load || !audioKey) return;
     let alive = true;
     setStatus('loading');
+    const revision = play ? wordPlayer.begin() : 0;
     void (async () => {
       const data = await wordRepository.audio(exam, audioKey);
       if (!alive) return;
       if (typeof data === 'string') { setStatus('failed'); return; }
       setStatus('ready');
       if (!play) return;
-      // Браузер не дал играть без жеста — подсказка нажать; не смог сыграть файл вовсе — звука нет, как без файла.
-      const result = await wordPlayer.play(audioKey, data);
-      if (alive && result !== 'played') setStatus(result === 'blocked' ? 'blocked' : 'failed');
+      // Браузер не дал играть без жеста — подсказка нажать; не смог сыграть файл вовсе — звука нет, как без файла;
+      // человек успел нажать другой звук — тот главнее.
+      const result = await wordPlayer.play(audioKey, data, false, revision);
+      if (alive && (result === 'blocked' || result === 'failed')) setStatus(result);
     })();
     return () => { alive = false; if (play) wordPlayer.stop(); };
   }, [exam, audioKey, load, play]);

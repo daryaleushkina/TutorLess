@@ -92,12 +92,16 @@ export function useWordSound(exam: Exam, audioKey: string | undefined) {
     // В жесте, до первого await: Safari даёт играть без жеста только элементу, который уже играл в жесте, а файл
     // ещё читается из хранилища или сети.
     wordPlayer.unlock();
+    const revision = wordPlayer.begin();
     setLoad('loading');
     const data = await wordRepository.audio(exam, key);
-    if (current.current !== key) return 'failed';
+    if (current.current !== key) return 'cancelled';
     if (typeof data === 'string') { setLoad(data); return 'failed'; }
-    setLoad('idle');
-    return wordPlayer.play(key, data, slow);
+    const result = await wordPlayer.play(key, data, slow, revision);
+    // Файл есть, а браузер не сыграл его (не тот формат, запрет) — это видно, а не тихо (AGENTS.md: не удалось действие
+    // человека — показать). Отменённое (выбрали другой звук) — не ошибка.
+    if (current.current === key) setLoad(result === 'played' || result === 'cancelled' ? 'idle' : 'failed');
+    return result;
   };
   return { loading: load === 'loading', failure: load === 'offline' || load === 'failed' ? load : undefined, playing, play };
 }

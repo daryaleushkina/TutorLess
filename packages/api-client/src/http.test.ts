@@ -116,6 +116,9 @@ describe('http', () => {
     const headers = new Headers(fetch.mock.calls[0]?.[1]?.headers);
     expect(headers.get('Authorization')).toBe('Bearer tok');
     expect(headers.get('Accept')).toBe('*/*');
+    // Сгенерированная функция договора флага не передаёт: файл узнаётся по Content-Type.
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new Uint8Array([0xff, 0xfb]), { status: 200, headers: { 'Content-Type': 'audio/mpeg' } })));
+    expect(await http<Blob>('/api/words/audio/k')).toBeInstanceOf(Blob);
     vi.stubGlobal('fetch', respond(404, '{"code":"not_found","message":"word audio not found","requestId":"r"}'));
     expect(await failure(http('/api/words/audio/k', { binary: true }))).toMatchObject({ kind: 'server', status: 404, code: 'not_found' });
     const broken = new ReadableStream({ start: (c) => c.error(new TypeError('reset')) });

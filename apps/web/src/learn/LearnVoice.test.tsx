@@ -174,6 +174,14 @@ describe('звук: отказы и докачка (обзор)', () => {
     await expect.element(screen.getByText('Звук не\u00a0загрузился\u00a0— напишите слово по\u00a0значению.')).toBeVisible();
     await expect.element(screen.getByText('lasting a very short time')).toBeVisible();
   });
+  it('файл есть, а браузер его не сыграл по нажатию — у кнопки сказано, что звук не загрузился', async () => {
+    server(voicedSession());
+    const { screen } = await openAt(voicedSession(), 0, { sound: true, microphone: false });
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'laconic' })).toBeVisible();
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockRejectedValue(new DOMException('cannot decode', 'NotSupportedError'));
+    await screen.getByRole('button', { name: 'Послушать определение' }).click();
+    await expect.element(screen.getByText('Звук не\u00a0загрузился', { exact: true })).toBeVisible();
+  });
   it('занятие с другого устройства: после того как оно легло на устройство, звук занятия качается заранее', async () => {
     const session = voicedSession();
     const { requests } = server(session);

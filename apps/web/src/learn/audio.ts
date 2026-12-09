@@ -49,7 +49,8 @@ export class WordAudioStore {
 /** Тихие кадры MP3 (ffmpeg anullsrc, 8 кГц, 0,2 с; 216 байт): ими «разблокируется» плеер в жесте человека — дальше Safari играет и без жеста. */
 const SILENCE = 'data:audio/mpeg;base64,/+MYxAAAAANIAAAAAExBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV/+MYxDsAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV/+MYxHYAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV';
 
-export type PlayResult = 'played' | 'blocked' | 'failed';
+/** cancelled — после этого нажатия человек выбрал другой звук или звук остановили (запись микрофона). */
+export type PlayResult = 'played' | 'blocked' | 'failed' | 'cancelled';
 
 /**
  * Один плеер на всё приложение: новое слово останавливает прежнее, а не звучит поверх. iOS разрешает play() без жеста
@@ -61,6 +62,8 @@ class WordPlayer {
   private unlocked = false;
   private listeners = new Set<(playing: string | undefined) => void>();
   private playing: string | undefined;
+  /** Номер последнего намерения сыграть: файл грузится не мгновенно, и опоздавший не перебивает выбранный позже. */
+  private revision = 0;
 
   private audio(): HTMLAudioElement | undefined {
     if (typeof Audio === 'undefined') return undefined;
@@ -98,11 +101,18 @@ class WordPlayer {
     audio.play().then(() => { if (!this.playing) audio.pause(); }, () => { this.unlocked = false; });
   }
 
-  /** Играет файл; slow — вполовину медленнее с той же высотой голоса (кнопка «0,5×», W14). */
-  async play(key: string, data: ArrayBuffer, slow = false): Promise<PlayResult> {
+  /** Новое намерение сыграть — до загрузки файла. Номер передаётся в play: устаревший уже не играет. */
+  begin(): number { return ++this.revision; }
+
+  /**
+   * Играет файл; slow — вполовину медленнее с той же высотой голоса (кнопка «0,5×», W14). revision — номер намерения из
+   * begin(): после него выбрали другой звук или остановили — 'cancelled'.
+   */
+  async play(key: string, data: ArrayBuffer, slow = false, revision = this.begin()): Promise<PlayResult> {
     const audio = this.audio();
     if (!audio) return 'failed';
-    this.stop();
+    if (revision !== this.revision) return 'cancelled';
+    this.pause();
     if (this.url) URL.revokeObjectURL(this.url);
     this.url = URL.createObjectURL(new Blob([data], { type: 'audio/mpeg' }));
     audio.src = this.url;
@@ -120,7 +130,13 @@ class WordPlayer {
     }
   }
 
+  /** Тишина: играющее замолкает, а загружающиеся намерения отменяются (перед записью микрофона, уход с шага). */
   stop() {
+    this.revision++;
+    this.pause();
+  }
+
+  private pause() {
     const audio = this.element;
     if (audio && !audio.paused) audio.pause();
     this.setPlaying(undefined);
