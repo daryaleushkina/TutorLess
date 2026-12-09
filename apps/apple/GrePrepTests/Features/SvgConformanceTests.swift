@@ -18,10 +18,25 @@ struct SvgConformanceTests {
         let name, svg: String
         let server, drawn: Bool
     }
+    private struct Expected: Decodable {
+        let path: String
+        let stroke, fill, color: String?
+        let width, size: Double?
+        let dashed, bold: Bool?
+    }
+    private struct StyleCase: Decodable {
+        let name, svg: String
+        let expect: [Expected]
+    }
+    private struct Styles: Decodable {
+        let description: String
+        let cases: [StyleCase]
+    }
     private struct Fixture: Decodable {
         let description: String
         let values: Values
         let documents: [Document]
+        let styles: Styles
     }
 
     private static func fixture() throws -> Fixture {
@@ -58,6 +73,54 @@ struct SvgConformanceTests {
         #expect(!documents.isEmpty)
         for document in documents {
             #expect((TheoryDiagram.parse(document.svg) != nil) == document.drawn, "\(document.name)")
+        }
+    }
+
+    private static func token(_ ink: TheoryDiagram.LabelStyle.Ink?) -> String {
+        switch ink {
+        case .text: "text"
+        case .text2: "text-2"
+        case .text3: "text-3"
+        case .accent: "accent"
+        case nil: "none"
+        }
+    }
+
+    private static func token(_ fill: TheoryDiagram.ShapeStyle.Fill?) -> String {
+        switch fill {
+        case .surface3: "surface-3"
+        case .accentSoft: "accent-soft"
+        case .text: "text"
+        case .accent: "accent"
+        case nil: "none"
+        }
+    }
+
+    /// Каскад как CSS веба: свои классы задают свои свойства, остальное — от родителя (text для tspan, группа для text и
+    /// фигур). Оформление каждого элемента, сведённое к токенам темы, — как в случае.
+    @Test("оформление по классам — каскад как CSS веба")
+    func styles() throws {
+        let cases = try Self.fixture().styles.cases
+        #expect(!cases.isEmpty)
+        for c in cases {
+            let resolved = try #require(TheoryDiagram.styles(c.svg), "\(c.name): не разобралась")
+            for e in c.expect {
+                let at = "\(c.name) \(e.path)"
+                switch resolved[e.path] {
+                case let .shape(style)?:
+                    #expect(Self.token(style.stroke) == e.stroke, "\(at): штрих")
+                    if style.stroke != nil { #expect(Double(style.width ?? 0) == e.width, "\(at): толщина") }
+                    #expect(style.dashed == e.dashed, "\(at): пунктир")
+                    #expect(Self.token(style.fill) == e.fill, "\(at): заливка")
+                case let .label(style)?:
+                    #expect(
+                        Double(style.small ? DiagramStyle.labelSmall : DiagramStyle.label) == e.size, "\(at): кегль")
+                    #expect(Self.token(style.ink) == e.color, "\(at): цвет")
+                    #expect(style.bold == e.bold, "\(at): жирность")
+                case nil:
+                    Issue.record("\(at): нет элемента")
+                }
+            }
         }
     }
 

@@ -18,7 +18,7 @@ struct TheoryDiagram: Equatable, Sendable {
     /// Фигура уже в координатах viewBox: translate и rotate групп и самой фигуры применены при разборе.
     struct Shape: Equatable, Sendable {
         let path: Path
-        let classes: Classes
+        let style: ShapeStyle
         /// Линия и ломаная не заливаются даже с `area`: у них нет площади.
         let fillable: Bool
     }
@@ -42,8 +42,9 @@ struct TheoryDiagram: Equatable, Sendable {
         let style: LabelStyle
     }
 
-    /// Вид куска подписи — как его считает CSS веба (`Theory.module.css`): tspan наследует вид своей подписи, а свои
-    /// классы применяет поверх в порядке правил: `label`, `label-small`, `label-accent`, `muted`.
+    /// Вид куска подписи — каскадом, как CSS веба (`Theory.module.css`, общие случаи `styles` в
+    /// `api/conformance/svg.json`): text наследует вид от групп, tspan — от своего text, а свои классы задают только
+    /// свои свойства в порядке правил: `label`, `label-small`, `label-accent`, `muted`. Подписи не обводятся никогда.
     struct LabelStyle: Equatable, Sendable {
         enum Ink: Equatable, Sendable { case text, text2, text3, accent }
         var ink = Ink.text
@@ -60,8 +61,7 @@ struct TheoryDiagram: Equatable, Sendable {
                 style.ink = .text2
                 style.small = true
             }
-            // `accent` у подписи — тот же цвет раздела, без жирности: штрих, как у линии, тексту не нужен.
-            if classes.contains(.accent) { style.ink = .accent }
+            // `accent` подпись не красит: цвет раздела у подписи — только от `label-accent` (общие случаи, `styles`).
             if classes.contains(.labelAccent) {
                 style.ink = .accent
                 style.bold = true
@@ -69,6 +69,46 @@ struct TheoryDiagram: Equatable, Sendable {
             if classes.contains(.muted) { style.ink = .text3 }
             return style
         }
+    }
+
+    /// Оформление фигуры, разрешённое по классам. nil у свойства — его не задал ни один класс: штриха или заливки нет.
+    struct ShapeStyle: Equatable, Sendable {
+        enum Fill: Equatable, Sendable { case surface3, accentSoft, text, accent }
+        var stroke: LabelStyle.Ink?
+        var width: CGFloat?
+        var dashed = false
+        var fill: Fill?
+
+        /// Классы элемента поверх унаследованного — в порядке правил веба (`Theory.module.css`): line, muted, accent,
+        /// thin, bold, dashed, area, area-accent, point (point с accent у того же элемента — accent).
+        func applying(_ c: Classes) -> ShapeStyle {
+            var style = self
+            if c.contains(.line) {
+                style.stroke = .text2
+                style.width = DiagramStyle.stroke
+            }
+            if c.contains(.muted) {
+                style.stroke = .text3
+                style.width = DiagramStyle.stroke
+            }
+            if c.contains(.accent) {
+                style.stroke = .accent
+                style.width = DiagramStyle.strokeAccent
+            }
+            if c.contains(.thin) { style.width = DiagramStyle.strokeThin }
+            if c.contains(.bold) { style.width = DiagramStyle.strokeBold }
+            if c.contains(.dashed) { style.dashed = true }
+            if c.contains(.area) { style.fill = .surface3 }
+            if c.contains(.areaAccent) { style.fill = .accentSoft }
+            if c.contains(.point) { style.fill = c.contains(.accent) ? .accent : .text }
+            return style
+        }
+    }
+
+    /// Разрешённое оформление элемента схемы — для сверки с общими случаями (`api/conformance/svg.json`, `styles`).
+    enum ElementStyle: Equatable, Sendable {
+        case shape(ShapeStyle)
+        case label(LabelStyle)
     }
 
     enum Anchor: Equatable, Sendable { case start, middle, end }
@@ -109,18 +149,29 @@ struct TheoryDiagram: Equatable, Sendable {
     /// nil — не схема: нет корня svg с viewBox «0 0 W H» (W, H ≤ 640), чужое пространство имён корня, битый XML,
     /// DOCTYPE. Экран тогда показывает словесное описание.
     static func parse(_ svg: String) -> TheoryDiagram? {
+        read(svg)?.diagram
+    }
+
+    /// Оформление каждого элемента по пути «индекс/индекс…» от корня svg (текст не считается) — для тестов каскада.
+    static func styles(_ svg: String) -> [String: ElementStyle]? {
+        read(svg, recordsStyles: true)?.styles
+    }
+
+    private static func read(_ svg: String, recordsStyles: Bool = false) -> (
+        diagram: TheoryDiagram, styles: [String: ElementStyle]
+    )? {
         // Внутренние сущности DOCTYPE XMLParser раскрывает сам, в атрибутах — даже без запроса. Сервер такие схемы
         // не пропускает, веб и Android их не рисуют — здесь тоже, до разбора.
         guard svg.range(of: "<!DOCTYPE", options: .caseInsensitive) == nil, let data = svg.data(using: .utf8) else {
             return nil
         }
-        let reader = Reader()
+        let reader = Reader(recordsStyles: recordsStyles)
         let parser = XMLParser(data: data)
         parser.shouldResolveExternalEntities = false
         parser.shouldProcessNamespaces = false
         parser.delegate = reader
         guard parser.parse(), let viewBox = reader.viewBox else { return nil }
-        return TheoryDiagram(viewBox: viewBox, marks: reader.marks)
+        return (TheoryDiagram(viewBox: viewBox, marks: reader.marks), reader.styles)
     }
 }
 
@@ -128,9 +179,12 @@ struct TheoryDiagram: Equatable, Sendable {
 
 extension TheoryDiagram {
     private final class Reader: NSObject, XMLParserDelegate {
+        /// Открытая группа: её сдвиг и оформление, уже разрешённое каскадом от корня, — его наследуют фигуры и подписи
+        /// внутри, а их свои классы задают свои свойства поверх (как CSS веба, `api/conformance/svg.json`, `styles`).
         private struct Frame {
             let transform: CGAffineTransform
-            let classes: Classes
+            let shape: ShapeStyle
+            let label: LabelStyle
         }
         private struct TextBuilder {
             let origin: CGPoint
@@ -149,6 +203,19 @@ extension TheoryDiagram {
 
         private(set) var viewBox: CGRect?
         private(set) var marks: [Mark] = []
+        private let recordsStyles: Bool
+        private(set) var styles: [String: ElementStyle] = [:]
+        /// Путь открытого элемента от корня (индексы среди элементов-соседей) и счётчики детей открытых элементов.
+        private var path: [Int] = []
+        private var children: [Int] = []
+
+        init(recordsStyles: Bool) {
+            self.recordsStyles = recordsStyles
+        }
+
+        private func record(_ style: ElementStyle) {
+            if recordsStyles { styles[path.map(String.init).joined(separator: "/")] = style }
+        }
         private var frames: [Frame] = []
         private var text: TextBuilder?
         /// Глубина внутри незнакомого элемента: его поддерево целиком пропускается.
@@ -167,6 +234,11 @@ extension TheoryDiagram {
             _ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?,
             attributes: [String: String]
         ) {
+            if sawRoot, !children.isEmpty {
+                path.append(children[children.count - 1])
+                children[children.count - 1] += 1
+            }
+            children.append(0)
             if skipping > 0 {
                 skipping += 1
                 return
@@ -180,14 +252,14 @@ extension TheoryDiagram {
                     return
                 }
                 viewBox = CGRect(origin: .zero, size: size)
-                frames.append(Frame(transform: .identity, classes: []))
+                frames.append(Frame(transform: .identity, shape: ShapeStyle(), label: LabelStyle()))
                 return
             }
             guard Self.svgSpace(attributes) else {
                 skipping = 1
                 return
             }
-            let parent = frames.last ?? Frame(transform: .identity, classes: [])
+            let parent = frames.last ?? Frame(transform: .identity, shape: ShapeStyle(), label: LabelStyle())
             // transform не по грамматике не читается целиком, как на вебе: элемент рисуется без него.
             let own = attributes["transform"].flatMap(SvgValues.transform) ?? .identity
             let transform = own.concatenating(parent.transform)
@@ -203,26 +275,34 @@ extension TheoryDiagram {
                     dy: builder.pendingShift.dy + Self.number(attributes["dy"]))
                 builder.pendingX = Self.optionalNumber(attributes["x"]) ?? builder.pendingX
                 builder.pendingY = Self.optionalNumber(attributes["y"]) ?? builder.pendingY
-                builder.spanStyles.append((builder.spanStyles.last ?? builder.style).applying(classes))
+                let spanStyle = (builder.spanStyles.last ?? builder.style).applying(classes)
+                builder.spanStyles.append(spanStyle)
+                record(.label(spanStyle))
                 text = builder
                 return
             }
             switch name {
             case "g":
-                frames.append(Frame(transform: transform, classes: parent.classes.union(classes)))
+                frames.append(
+                    Frame(
+                        transform: transform, shape: parent.shape.applying(classes),
+                        label: parent.label.applying(classes)))
             case "text":
                 let x = Self.number(attributes["x"]) + Self.number(attributes["dx"])
                 let y = Self.number(attributes["y"]) + Self.number(attributes["dy"])
+                let style = parent.label.applying(classes)
+                record(.label(style))
                 text = TextBuilder(
                     origin: CGPoint(x: x, y: y), anchor: Self.anchor(attributes["text-anchor"]),
-                    baseline: Self.baseline(attributes["dominant-baseline"]), transform: transform,
-                    style: LabelStyle().applying(parent.classes.union(classes)))
+                    baseline: Self.baseline(attributes["dominant-baseline"]), transform: transform, style: style)
             case _ where Self.shapes.contains(name):
+                let style = parent.shape.applying(classes)
+                record(.shape(style))
                 if let path = Self.path(name, attributes) {
                     marks.append(
                         .shape(
                             Shape(
-                                path: path.applying(transform), classes: parent.classes.union(classes),
+                                path: path.applying(transform), style: style,
                                 fillable: name != "line" && name != "polyline")))
                 }
                 // Фигуры пустые по договору; что бы ни лежало внутри — не рисуется.
@@ -247,6 +327,10 @@ extension TheoryDiagram {
         func parser(
             _ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?
         ) {
+            defer {
+                children.removeLast()
+                if !path.isEmpty { path.removeLast() }
+            }
             if skipping > 0 {
                 skipping -= 1
                 return
@@ -709,24 +793,14 @@ struct TheoryDiagramCanvas: View, Animatable {
         }
     }
 
-    /// Штрих фигуры по классам (свод DESIGN.md): цвет — `accent`, затем `muted`, затем `line`; толщина — `bold`,
-    /// затем `thin`, затем `accent`, иначе 2 (и у `muted` без `line`). nil — штриха нет: у фигуры только заливка.
-    nonisolated static func stroke(_ c: TheoryDiagram.Classes, filled: Bool) -> (
+    /// Штрих фигуры по разрешённому оформлению; nil — штриха нет: у фигуры только заливка. Фигура без штриха и
+    /// заливки (договор её не пропускает) рисуется основной линией: иначе её не видно вовсе.
+    nonisolated static func stroke(_ style: TheoryDiagram.ShapeStyle, fillable: Bool) -> (
         ink: TheoryDiagram.LabelStyle.Ink, width: CGFloat
     )? {
-        let ink: TheoryDiagram.LabelStyle.Ink? =
-            c.contains(.accent) ? .accent : c.contains(.muted) ? .text3 : c.contains(.line) ? .text2 : nil
-        // Фигура без штриха и заливки (договор её не пропускает) рисуется основной линией: иначе её не видно вовсе.
-        guard let ink = ink ?? (filled ? nil : .text2) else { return nil }
-        let width =
-            c.contains(.bold)
-            ? DiagramStyle.strokeBold
-            : c.contains(.thin)
-                ? DiagramStyle.strokeThin
-                : c.contains(.accent)
-                    ? DiagramStyle.strokeAccent
-                    : DiagramStyle.stroke
-        return (ink, width)
+        if let ink = style.stroke { return (ink, style.width ?? DiagramStyle.stroke) }
+        if fillable, style.fill != nil { return nil }
+        return (.text2, DiagramStyle.stroke)
     }
 
     /// Цвета и толщины по классам — как CSS веба (`Theory.module.css`): у линии `text-2`, у вспомогательной `text-3`,
@@ -737,25 +811,22 @@ struct TheoryDiagramCanvas: View, Animatable {
         func draw(_ shape: TheoryDiagram.Shape, in context: GraphicsContext, transform: CGAffineTransform) {
             var context = context
             context.concatenate(transform)
-            let c = shape.classes
-            var filled = false
-            if shape.fillable {
-                if c.contains(.point) {
-                    context.fill(shape.path, with: .color(c.contains(.accent) ? section.ink : Color(.text)))
-                    filled = true
-                } else if c.contains(.areaAccent) {
-                    context.fill(shape.path, with: .color(section.tint))
-                    filled = true
-                } else if c.contains(.area) {
-                    context.fill(shape.path, with: .color(Color(.surface3)))
-                    filled = true
-                }
+            let style = shape.style
+            if shape.fillable, let fill = style.fill {
+                let paint =
+                    switch fill {
+                    case .surface3: Color(.surface3)
+                    case .accentSoft: section.tint
+                    case .text: Color(.text)
+                    case .accent: section.ink
+                    }
+                context.fill(shape.path, with: .color(paint))
             }
-            guard let stroke = TheoryDiagramCanvas.stroke(c, filled: filled) else { return }
-            let style = StrokeStyle(
+            guard let stroke = TheoryDiagramCanvas.stroke(style, fillable: shape.fillable) else { return }
+            let strokeStyle = StrokeStyle(
                 lineWidth: stroke.width, lineCap: .round, lineJoin: .round,
-                dash: c.contains(.dashed) ? DiagramStyle.dash : [])
-            context.stroke(shape.path, with: .color(color(stroke.ink)), style: style)
+                dash: style.dashed ? DiagramStyle.dash : [])
+            context.stroke(shape.path, with: .color(color(stroke.ink)), style: strokeStyle)
         }
 
         private func color(_ ink: TheoryDiagram.LabelStyle.Ink) -> Color {

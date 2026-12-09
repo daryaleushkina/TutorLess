@@ -32,10 +32,10 @@ struct TheoryDiagramTests {
         #expect(diagram.viewBox == CGRect(x: 0, y: 0, width: 200, height: 120))
         let figures = shapes(diagram)
         #expect(figures.count == 2)
-        #expect(figures[0].classes == [.line, .area])
+        #expect(figures[0].style == .init(stroke: .text2, width: 2, fill: .surface3))
         #expect(figures[0].fillable)
         #expect(close(figures[0].path.cgPath.boundingBoxOfPath, CGRect(x: 20, y: 20, width: 160, height: 80)))
-        #expect(figures[1].classes == .point)
+        #expect(figures[1].style == .init(fill: .text))
         #expect(close(figures[1].path.cgPath.boundingBoxOfPath, CGRect(x: 67, y: 17, width: 6, height: 6)))
         let texts = labels(diagram)
         #expect(texts.map { $0.runs.map(\.text).joined() } == ["50°", "60°", "x1"])
@@ -49,11 +49,12 @@ struct TheoryDiagramTests {
         #expect(texts[0].runs[0].style == .init(ink: .text2, small: true, bold: false))
     }
 
-    /// Свод DESIGN.md, «Схема теории (R18)»: `muted` без `line` — толщина 2, как у `line` (было 1, как SVG по умолчанию).
+    /// Свод DESIGN.md, «Схема теории (R18)»: штрих по разрешённому оформлению; `muted` без `line` — толщина 2.
     @Test("штрих фигуры: цвет и толщина по классам — как свод")
     func strokeTable() {
-        func stroke(_ classes: TheoryDiagram.Classes, filled: Bool = false) -> String? {
-            TheoryDiagramCanvas.stroke(classes, filled: filled).map { "\($0.ink) \($0.width)" }
+        func stroke(_ classes: TheoryDiagram.Classes, fillable: Bool = true) -> String? {
+            TheoryDiagramCanvas.stroke(TheoryDiagram.ShapeStyle().applying(classes), fillable: fillable)
+                .map { "\($0.ink) \($0.width)" }
         }
         #expect(stroke(.line) == "text2 2.0")
         #expect(stroke(.muted) == "text3 2.0")
@@ -63,8 +64,10 @@ struct TheoryDiagramTests {
         #expect(stroke([.line, .accent, .bold]) == "accent 3.0")
         #expect(stroke([.line, .thin, .accent]) == "accent 1.25")
         #expect(stroke([.line, .muted]) == "text3 2.0")
-        #expect(stroke(.area, filled: true) == nil)
-        #expect(stroke([.point, .accent], filled: true) == "accent 2.5")
+        #expect(stroke(.area) == nil)
+        #expect(stroke([.point, .accent]) == "accent 2.5")
+        // Заливку линия не несёт: у неё нет площади — без штриха она рисуется основной линией, чтобы не пропасть.
+        #expect(stroke(.area, fillable: false) == "text2 2.0")
         // Без штриха и заливки (договор не пропускает) — основной линией, чтобы фигура не пропала.
         #expect(stroke([]) == "text2 2.0")
     }
@@ -82,7 +85,7 @@ struct TheoryDiagramTests {
                     <text x="5" y="5" class="label">A<image/><b>жирный</b><tspan dx="2">B</tspan></text>
                     """#)))
         #expect(shapes(diagram).count == 1)
-        #expect(shapes(diagram)[0].classes == .line)
+        #expect(shapes(diagram)[0].style == .init(stroke: .text2, width: 2))
         #expect(labels(diagram).map { $0.runs.map(\.text).joined() } == ["AB"])
     }
 
@@ -152,7 +155,7 @@ struct TheoryDiagramTests {
         #expect(close(figures[3].path.cgPath.boundingBoxOfPath, CGRect(x: 0, y: 0, width: 20, height: 10)))
         #expect(!figures[3].fillable)
         #expect(figures[4].fillable)
-        #expect(figures[4].classes == .areaAccent)
+        #expect(figures[4].style == .init(fill: .accentSoft))
         #expect(close(figures[5].path.cgPath.boundingBoxOfPath, CGRect(x: 0, y: 0, width: 5, height: 5)))
     }
 

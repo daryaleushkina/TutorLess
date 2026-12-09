@@ -51,10 +51,14 @@ struct DiagramZoom: Equatable, Sendable {
     }
 
     /// Щипок, как `pinch` веба: середина между пальцами переехала из `start` в `anchor`, расстояние между ними
-    /// изменилось в `magnification` раз. Схема сначала едет за серединой, потом масштабируется вокруг её нового места.
-    /// iPhone и iPad присылают шаг от прошлого кадра, Mac — от начала щипка трекпада (там середина — курсор, она стоит).
+    /// изменилось в `magnification` раз. Точка картинки под прежней серединой переезжает под новую одним
+    /// преобразованием, и ограничивается только итог: ограничь сдвиг до масштаба — у целой схемы картинка уплывала бы
+    /// из-под пальцев. iPhone и iPad присылают шаг от прошлого кадра (UIKit), Mac — щипок трекпада, где середина —
+    /// неподвижный курсор: там это просто `zoomed(by:at:)` от масштаба в начале щипка.
     func pinched(from start: CGPoint, to anchor: CGPoint, magnification: CGFloat, in size: CGSize) -> DiagramZoom {
-        let moved = panned(by: CGSize(width: anchor.x - start.x, height: anchor.y - start.y), in: size)
-        return magnification > 0 ? moved.zoomed(by: magnification, at: anchor, in: size) : moved
+        let next = Self.within(scale * (magnification > 0 ? magnification : 1), Self.minScale, Self.maxScale)
+        let k = next / scale
+        return DiagramZoom(scale: next, x: anchor.x - (start.x - x) * k, y: anchor.y - (start.y - y) * k)
+            .clamped(to: size)
     }
 }

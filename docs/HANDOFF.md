@@ -1402,8 +1402,10 @@ sh ../../scripts/hooks/gate-apple     # всё, что проверит pre-push
   Рисует `TheoryDiagramCanvas` (SwiftUI `Canvas`) по своду `DESIGN.md`, «Схема теории (R18)» (`DiagramStyle`): числа —
   в единицах схемы, линии и подписи растут вместе с ней; `line` — `text-2`, 2; `thin` 1,25; `bold` 3; `accent` —
   `section.ink`, 2,5; `dashed` 6/5; `muted` — `text-3`, 2, как `line` (`TheoryDiagramCanvas.stroke`); `area` — `surface-3`; `area-accent` — `section.tint`; подписи
-  16 и 13, `medium`, `label-accent` — `bold`; вид куска подписи считается, как CSS веба (`LabelStyle`: tspan наследует
-  вид подписи и применяет свои классы в порядке `label`, `label-small`, `label-accent`, `muted`). В статье — карточка
+  16 и 13, `medium`, `label-accent` — `bold`; оформление считается каскадом, как CSS веба
+  (`ShapeStyle`, `LabelStyle`; общие случаи — `styles` в `api/conformance/svg.json`): свои классы элемента задают свои
+  свойства, остальное — от родителя (группы для фигур и text, text для tspan); `accent` красит только линии и точки,
+  подпись — только `label-accent`; подписи не обводятся. В статье — карточка
   `surface` с кромкой и радиусом `l`, подпись в ней по центру, схема по ширине колонки и не крупнее ×1,15
   (`TheoryDiagramView`). Для VoiceOver — одно изображение с подписью `alt`, подпись и отдельная кнопка «Схема во весь
   экран» (на языке статьи, `theory.diagram.open`) поверх всей карточки, со значком «развернуть» в углу.
@@ -1411,7 +1413,9 @@ sh ../../scripts/hooks/gate-apple     # всё, что проверит pre-push
   от 720 × 540), «Закрыть» вверху справа (и Escape), схема на весь лист с полями 16 тем же `TheoryDiagramCanvas` без
   предела ×1,15, подпись под ней по центру. Масштаб — `DiagramZoom.swift` (перенос `diagramZoom.ts` с теми же
   случаями в `DiagramZoomTests`): от «вся схема» до ×4, двойное нажатие «вся схема» ↔ ×2,5, действия масштаба
-  VoiceOver; щипок на iPhone и iPad — `UIPinchGestureRecognizer` через `UIGestureRecognizerRepresentable` (жест SwiftUI
+  VoiceOver; щипок переносит точку картинки под прежней серединой пальцев под новую одним преобразованием и
+  ограничивает только итог; сменился размер листа (поворот, окно Mac) — сдвиг ограничивается заново
+  (`onGeometryChange`); щипок на iPhone и iPad — `UIPinchGestureRecognizer` через `UIGestureRecognizerRepresentable` (жест SwiftUI
   не отдаёт, куда едет середина между пальцами), на Mac — `MagnifyGesture` трекпада; сдвиг увеличенной —
   `DragGesture`. Учёт жестов (уже отданный перевод, масштаб в начале щипка трекпада) — `@GestureState`: он
   сбрасывается и при отмене жеста (маска выключила перетаскивание посреди движения, звонок), а не только в конце.
@@ -1437,7 +1441,7 @@ sh ../../scripts/hooks/gate-apple     # всё, что проверит pre-push
   «Теории по этой теме пока нет», 403 — «Не получилось загрузить теорию» с «Попробовать снова»). Выход и вход другого
   человека стирают файл вместе с тренировками, 401 его оставляет; память входа чистится при `connect` и `disconnect`.
   Копии нет — «Нет сети» с «Попробовать снова»; такая страница загружается снова сама при возвращении сети и активации
-  приложения. Тесты: `SvgConformanceTests` (каждое значение и документ `api/conformance/svg.json`, ресурс тестов в
+  приложения. Тесты: `SvgConformanceTests` (каждое значение, документ и случай каскада `styles` из `api/conformance/svg.json`, ресурс тестов в
   `project.yml`), `TheoryDiagramTests` (белый список, корни, transform, фигуры, пути, вырожденные дуги без NaN, пробелы
   и вид подписей; DOCTYPE и взрыв сущностей, вложенность глубже 16 — без падения и зависания), `DiagramZoomTests`,
   `TheoryModelTests` (загрузка, один запрос, 404/403 и сбой, офлайн и строка копии, сверка копии при возврате сети и
