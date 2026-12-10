@@ -115,7 +115,7 @@ export async function http<T>(url: string, init: HttpInit = {}): Promise<T> {
 
   const deadline = withDeadline(request.signal);
   try {
-    return await send<T>(url, request, headers, token, authTag, schema, deadline.signal);
+    return await send<T>(url, request, headers, token, authTag, schema, binary, deadline.signal);
   } finally {
     deadline.done();
   }
@@ -128,6 +128,7 @@ async function send<T>(
   token: string | null,
   authTag: number,
   schema: ResponseSchema | undefined,
+  binary: boolean,
   signal: AbortSignal,
 ): Promise<T> {
   let res: Response;
