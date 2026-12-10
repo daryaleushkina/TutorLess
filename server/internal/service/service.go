@@ -226,25 +226,22 @@ func (s *Service) SignInWithIdToken(ctx context.Context, req *api.IdTokenSignIn)
 	if err != nil {
 		return nil, oidcError(err)
 	}
-	if err := s.useIDToken(ctx, id); err != nil {
-		return nil, err
-	}
 	if id.Name == "" {
 		id.Name = req.DisplayName.Or("")
 	}
 	return s.signIn(ctx, signInRequest{
-		identity:   id,
-		locale:     clientLocale(req.Locale),
-		transport:  req.Transport,
-		clientKind: req.ClientKind.Or(defaultClientKind(req.Transport)),
+		identity:       id,
+		locale:         clientLocale(req.Locale),
+		transport:      req.Transport,
+		clientKind:     req.ClientKind.Or(defaultClientKind(req.Transport)),
+		oneTimeIDToken: true,
 	})
 }
 
-// useIDToken — каждый id_token принимается один раз: повтор (перехват, двойная отправка) — отказ.
-func (s *Service) useIDToken(ctx context.Context, id auth.Identity) error {
-	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
-	defer cancel()
-	n, err := s.q.UseIDToken(qctx, db.UseIDTokenParams{TokenHash: id.TokenHash, ExpiresAt: id.Expiry})
+// useIDToken — каждый id_token принимается один раз: повтор (перехват, двойная отправка) — отказ. Идёт в одной
+// транзакции с созданием сессии: сбой входа после отметки откатывает и её, и повтор тем же токеном впускает.
+func useIDToken(ctx context.Context, q *db.Queries, id auth.Identity) error {
+	n, err := q.UseIDToken(ctx, db.UseIDTokenParams{TokenHash: id.TokenHash, ExpiresAt: id.Expiry})
 	if err != nil {
 		return fmt.Errorf("use id token: %w", err)
 	}
@@ -313,6 +310,8 @@ type signInRequest struct {
 	role       string // только для входа подменой; пусто — не трогать
 	transport  api.SessionTransport
 	clientKind api.ClientKind
+	// oneTimeIDToken — id_token, предъявленный устройством: принимается один раз (useIDToken в транзакции сессии).
+	oneTimeIDToken bool
 }
 
 // signIn находит или заводит аккаунт по способу входа и открывает сессию. Новый способ входа сам к
@@ -330,15 +329,26 @@ func (s *Service) signIn(ctx context.Context, r signInRequest) (*api.SessionHead
 	token, hash := auth.NewSessionToken()
 	idle := now.Add(s.sessionIdle(string(r.clientKind)))
 	absolute := now.Add(s.cfg.SessionAbsolute)
-	err = s.q.CreateSession(tctx, db.CreateSessionParams{
-		TokenHash:         hash,
-		UserID:            user.ID,
-		ClientKind:        string(r.clientKind),
-		IdleExpiresAt:     idle,
-		AbsoluteExpiresAt: absolute,
+	err = pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		if r.oneTimeIDToken {
+			if err := useIDToken(tctx, q, r.identity); err != nil {
+				return err
+			}
+		}
+		if err := q.CreateSession(tctx, db.CreateSessionParams{
+			TokenHash:         hash,
+			UserID:            user.ID,
+			ClientKind:        string(r.clientKind),
+			IdleExpiresAt:     idle,
+			AbsoluteExpiresAt: absolute,
+		}); err != nil {
+			return fmt.Errorf("create session: %w", err)
+		}
+		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("create session: %w", err)
+		return nil, fmt.Errorf("open session: %w", err)
 	}
 	httpx.FromContext(ctx).SetUser(user.ID.String())
 

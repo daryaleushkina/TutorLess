@@ -658,3 +658,29 @@ func jsonJWS(t *testing.T, compact string, withDot bool) string {
 	}
 	return string(b)
 }
+
+// Вход упал после проверки id_token (сессия не записалась) — токен не сгорает: повтор тем же токеном впускает. Отметка
+// «токен использован» и сессия — одна транзакция (находка порции 6, 10.12.2026).
+func TestIDTokenSurvivesFailedSignIn(t *testing.T) {
+	t.Parallel()
+	apple := oidctest.New(t)
+	e := newEnv(t, func(c *config.Config) { c.Apple = apple.Config() })
+	const nonce = "nonce-0123456789abcdef-0123456789abcdef"
+	e.exec(t, `CREATE TABLE fail_sessions (on_insert boolean)`)
+	e.exec(t, `CREATE FUNCTION fail_session() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN IF EXISTS (SELECT 1 FROM fail_sessions) THEN RAISE EXCEPTION 'session store down'; END IF; RETURN NEW; END $$`)
+	e.exec(t, `CREATE TRIGGER fail_session BEFORE INSERT ON sessions FOR EACH ROW EXECUTE FUNCTION fail_session()`)
+	e.exec(t, `INSERT INTO fail_sessions VALUES (true)`)
+	token := apple.Token(t, "app.bundle", "apple-retry", auth.NonceHash(nonce), nil)
+	signIn := func() resp {
+		return e.do(t, call{method: "POST", path: "/api/auth/oidc", body: map[string]any{
+			"provider": "apple", "idToken": token, "nonce": nonce, "transport": "bearer",
+		}})
+	}
+	wantError(t, signIn(), http.StatusInternalServerError, "internal")
+	e.exec(t, `DELETE FROM fail_sessions`)
+	if r := signIn(); r.status != http.StatusOK {
+		t.Fatalf("retry after a failed sign-in: %d %s", r.status, r.raw)
+	}
+	wantError(t, signIn(), http.StatusUnauthorized, "invalid_id_token")
+}
