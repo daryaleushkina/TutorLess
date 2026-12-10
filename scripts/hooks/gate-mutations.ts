@@ -759,7 +759,14 @@ function pushChanges(env: NodeJS.ProcessEnv): { root: string; base: string; why:
 
 /** Нужна ли гейту часть мутаций (scripts/hooks/mutations-touched): код 0 — да, 1 — нет; почему нет — одной строкой. */
 export function touched(env: NodeJS.ProcessEnv): number {
-  const found = pushChanges(env);
+  let found: ReturnType<typeof pushChanges>;
+  try {
+    found = pushChanges(env);
+  } catch (error) {
+    // Сбой проверки — не повод молча пропустить мутации: часть пойдёт и покажет ошибку сама.
+    process.stderr.write(`mutations-touched: ${error instanceof Error ? error.message : String(error)}\n`);
+    return 0;
+  }
   if (!('skip' in found)) return 0;
   process.stdout.write(`${found.skip}\n`);
   return 1;

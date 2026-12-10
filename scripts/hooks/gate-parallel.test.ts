@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
 const HOOKS = path.dirname(fileURLToPath(import.meta.url));
 const PROCESS_TIMEOUT_MS = 30000;
@@ -15,7 +15,21 @@ afterEach(() => {
   for (const dir of temporaryDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-type Parts = Partial<Record<'apple' | 'android' | 'web', string>>;
+type Parts = Partial<Record<'apple' | 'android' | 'web' | 'mutations', string>>;
+
+// Заглушка mutations-touched — одна на файл (в каждом временном репозитории — жёсткая ссылка на неё): нужны ли мутации,
+// решает GP_TEST_MUTATIONS (run — да; иначе нет, с причиной).
+let shared: string | undefined;
+afterAll(() => {
+  if (shared) fs.rmSync(shared, { recursive: true, force: true });
+});
+function sharedStubs() {
+  if (shared) return shared;
+  shared = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gp-gate-parallel-stubs-')));
+  fs.writeFileSync(path.join(shared, 'mutations-touched'),
+    '[ "${GP_TEST_MUTATIONS:-}" = run ] && exit 0\necho "в пуше нет кода Go и TypeScript (заглушка)"\nexit 1\n', { mode: 0o755 });
+  return shared;
+}
 
 // Части ждут друг друга: каждая отмечается и ждёт отметок остальных. Идут по очереди — первая не дождётся и
 // упадёт, так что зелёный прогон доказывает, что они шли одновременно.
@@ -38,7 +52,12 @@ function fixture(parts: Parts, { node = '24' } = {}) {
   for (const script of ['gate', 'apple-touched', 'android-touched']) {
     write(`hooks/${script}`, fs.readFileSync(path.join(HOOKS, script), 'utf8'), 0o755);
   }
-  for (const [name, body] of Object.entries(parts)) write(`hooks/gate-${name}`, `#!/bin/sh\nset -eu\n${body}\n`, 0o755);
+  // Подготовка веба (gate-web prepare) — до частей, когда рядом идут мутации: заглушка веба её только отмечает.
+  const prepare = 'if [ "${1:-}" = prepare ]; then touch "$GP_TEST_DIR/web-prepare"; exit 0; fi\n';
+  for (const [name, body] of Object.entries(parts)) {
+    write(`hooks/gate-${name}`, `#!/bin/sh\nset -eu\n${name === 'web' ? prepare : ''}${body}\n`, 0o755);
+  }
+  fs.linkSync(path.join(sharedStubs(), 'mutations-touched'), path.join(dir, 'hooks/mutations-touched'));
   // Изменения против базы — после всех частей: какие части прошли и какие отчёты они оставили.
   write('hooks/gate-diff-cover', 'echo "$*" >"$GP_TEST_DIR/diff-cover-parts"\nls "$GATE_REPORTS" >"$GP_TEST_DIR/diff-cover-reports"\n');
   write('bin/node', `#!/bin/sh\necho ${node}\n`, 0o755);
@@ -58,6 +77,7 @@ function fixture(parts: Parts, { node = '24' } = {}) {
     GATE_CI_RUN: _ciRun,
     GATE_APPLE_MODE: _appleMode,
     GATE_REPORTS: _reports,
+    GATE_WEB_PREPARED: _prepared,
     ...outer
   } = process.env;
   const env = {
@@ -157,7 +177,7 @@ describe('gate — части после бэкенда параллельно',
     };
     const actions = spawnWith({ GATE_E2E: 'actions' });
     expect(actions.status, actions.stderr).toBe(0);
-    expect(actions.stderr).toMatch(/gate: зелёный — .*\(пропущено:.* e2e\)/);
+    expect(actions.stderr).toMatch(/gate: зелёный — .*\(пропущено:.* e2e[ )]/);
     const local = spawnWith({ GATE_E2E: 'local' });
     expect(local.status, local.stderr).toBe(0);
     expect(local.stderr).not.toContain('e2e');
@@ -195,6 +215,56 @@ describe('gate — части после бэкенда параллельно',
     expect(r.stderr).toContain('подробности веба');
     expect(r.stderr).not.toContain('параллельно');
     expect(fs.existsSync(path.join(dir, 'tutorless-gate'))).toBe(false);
+  });
+
+  it('мутации — своей частью рядом с остальными: свой журнал, на экран — строки «gate:»; веб готовит гейт до частей', () => {
+    const three = ['apple', 'web', 'mutations'];
+    const { dir, env, gate, repo } = fixture({
+      apple: barrier('apple', three),
+      web: `${barrier('web', three)}\necho "gate: веб — подготовлено заранее: \${GATE_WEB_PREPARED:-нет}" >&2`,
+      mutations: `${barrier('mutations', three)}\necho "gate: мутации — выжили 1" >&2\necho "подробности gremlins" >&2\necho "$GATE_REPORTS" >"$GP_TEST_DIR/mutations-reports"`,
+    });
+    const r = spawnSync('/bin/sh', [gate], { cwd: repo, encoding: 'utf8', env: { ...env, GP_TEST_MUTATIONS: 'run' }, timeout: PROCESS_TIMEOUT_MS });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain('gate: параллельно — Apple веб мутации, журналы:');
+    expect(r.stderr).toContain('gate: мутации — выжили 1');
+    expect(r.stderr).not.toContain('подробности gremlins');
+    expect(r.stderr).toMatch(/gate: мутации — готово за \d+ мин \d+ с/);
+    // Подготовка веба — до частей и один раз; сама часть веба её пропускает.
+    expect(fs.existsSync(path.join(dir, 'web-prepare'))).toBe(true);
+    expect(r.stderr).toContain('gate: веб — подготовлено заранее: 1');
+    expect(r.stderr).toContain('gate: зелёный — Apple веб мутации');
+    // Мутациям — общая папка отчётов (там профиль покрытия Go); в diff-cover они не идут: отчёта покрытия у них нет.
+    expect(fs.readFileSync(path.join(dir, 'mutations-reports'), 'utf8').trim()).not.toBe('');
+    expect(fs.readFileSync(path.join(dir, 'diff-cover-parts'), 'utf8').trim()).toBe('apple web');
+  });
+
+  it('в пуше нет кода для мутаций — часть пропущена с причиной, веб готовится сам', () => {
+    const { run, dir } = fixture({
+      android: barrier('android', ['android', 'web']),
+      web: `${barrier('web', ['android', 'web'])}\necho "gate: веб — подготовлено заранее: \${GATE_WEB_PREPARED:-нет}" >&2`,
+      mutations: 'touch "$GP_TEST_DIR/mutations-ran"',
+    });
+    const r = run();
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain('gate: мутации — пропущены: в пуше нет кода Go и TypeScript (заглушка)');
+    expect(r.stderr).toContain('gate: параллельно — Android веб, журналы:');
+    expect(r.stderr).toContain('gate: веб — подготовлено заранее: нет');
+    expect(fs.existsSync(path.join(dir, 'mutations-ran'))).toBe(false);
+    expect(fs.existsSync(path.join(dir, 'web-prepare'))).toBe(false);
+    expect(r.stderr).toMatch(/gate: зелёный — Android веб \(пропущено:.* мутации\)/);
+  });
+
+  it('красные мутации (режим блока) — остальные части доходят до конца, на экране конец журнала мутаций', () => {
+    const { gate, repo, env, dir } = fixture({
+      web: `${barrier('web', ['web', 'mutations'])}\nsleep 1\ntouch "$GP_TEST_DIR/web-done"`,
+      mutations: `${barrier('mutations', ['web', 'mutations'])}\necho "gate: мутации — красный: выживших мутантов — 2" >&2\nexit 1`,
+    });
+    const r = spawnSync('/bin/sh', [gate], { cwd: repo, encoding: 'utf8', env: { ...env, GP_TEST_MUTATIONS: 'run' }, timeout: PROCESS_TIMEOUT_MS });
+    expect(r.status, r.stderr).toBe(1);
+    expect(r.stderr).toMatch(/gate: мутации — красный \(код 1\) через \d+ мин \d+ с, конец журнала .*\/mutations\.log:/);
+    expect(fs.existsSync(path.join(dir, 'web-done'))).toBe(true);
+    expect(r.stderr).toMatch(/gate: красный — мутации \(журналы: /);
   });
 
   it('TERM гейту — части останавливаются со всеми потомками, их уборка идёт сразу', async () => {

@@ -43,6 +43,7 @@ function stubs() {
 case "$*" in
   'rev-parse --show-toplevel') echo "$GP_TEST_ROOT" ;;
   'status --porcelain -- core/api/src/main/generated'|'status --porcelain -- Packages/GPAPI') ;;
+  'status --porcelain -- packages/api-client') printf '%s' "\${GP_TEST_CLIENT_STATUS:-}" ;;
   *) echo "Неожиданный git: $*" >&2; exit 2 ;;
 esac`);
   executable('bin/mktemp', 'echo "$GP_TEST_ROOT/work"');
@@ -104,6 +105,8 @@ if [ "$step" = "$GP_TEST_FAIL_STEP" ]; then ${failure}; fi`);
   // Перевод покрытия Apple для gate-diff-cover — скрипт на Node; ссылка на тот же node, что гоняет тесты.
   fs.symlinkSync(process.execPath, path.join(bin, 'node'));
   executable('bin/adb', 'echo "List of devices attached"');
+  // Веб: каждый вызов pnpm — строкой в журнал вызовов, все зелёные.
+  executable('bin/pnpm', 'echo "pnpm:$*" >>"$GP_TEST_ROOT/calls"');
   executable('bin/xcrun', `
 echo "xcrun:$*" >>"$GP_TEST_ROOT/calls"
 case "$*" in
@@ -196,7 +199,16 @@ function fixture() {
     expect(fs.existsSync(work)).toBe(false);
     return { ...r, calls };
   };
-  return { run, appCopies, intermediate, build: path.join(dir, 'apps/apple/build') };
+  // Часть веба — без проверок Apple и Android (уборки work у неё нет): свой запуск с аргументами.
+  const web = (args: string[], extra: Record<string, string> = {}) => {
+    const { GATE_REPORTS: _reports, GATE_WEB_PREPARED: _prepared, ...outer } = process.env;
+    const r = spawnSync('/bin/sh', [path.join(HOOKS, 'gate-web'), ...args], {
+      cwd: dir, encoding: 'utf8', timeout: PROCESS_TIMEOUT_MS,
+      env: { ...outer, PATH: bin, GP_TEST_ROOT: dir, GATE_E2E: 'actions', ...extra },
+    });
+    return { ...r, calls: fs.readFileSync(path.join(dir, 'calls'), 'utf8').trim().split('\n').filter((call) => call.startsWith('pnpm:')) };
+  };
+  return { run, web, appCopies, intermediate, build: path.join(dir, 'apps/apple/build') };
 }
 
 describe('Apple: уборка копий приложений в cleanup', { timeout: TEST_TIMEOUT_MS }, () => {
@@ -383,5 +395,30 @@ describe('Apple: полный и лёгкий режим', { timeout: TEST_TIMEO
     });
     expect(r.stderr).toContain('неизвестный режим GATE_APPLE_MODE=fast');
     expect(r.status).toBe(2);
+  });
+});
+
+// Подготовка веба отдельно от части: рядом с мутациями её делает гейт до частей (scripts/hooks/gate), а часть веба
+// пропускает — иначе pnpm install и orval (clean) переписывали бы node_modules и клиент API под ногами Stryker.
+describe('веб: подготовка дерева до частей', { timeout: TEST_TIMEOUT_MS }, () => {
+  it('gate-web prepare — только зависимости и клиент API, дальше часть не идёт', () => {
+    const r = fixture().web(['prepare']);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.calls).toEqual(['pnpm:install --frozen-lockfile --silent', 'pnpm:--silent generate']);
+  });
+
+  it('после подготовки гейтом (GATE_WEB_PREPARED=1) часть веба не ставит зависимости и не пересобирает клиент', () => {
+    const r = fixture().web([], { GATE_WEB_PREPARED: '1' });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.calls).not.toContain('pnpm:install --frozen-lockfile --silent');
+    expect(r.calls).not.toContain('pnpm:--silent generate');
+    expect(r.calls).toContain('pnpm:--silent coverage');
+    expect(r.calls).toContain('pnpm:--silent build');
+  });
+
+  it('клиент разошёлся с договором — подготовка красная с кодом 1 и подсказкой', () => {
+    const r = fixture().web(['prepare'], { GP_TEST_CLIENT_STATUS: ' M packages/api-client/src/generated/api.ts' });
+    expect(r.status, r.stderr).toBe(1);
+    expect(r.stderr).toContain('gate: клиент веба разошёлся с api/openapi.yaml — pnpm generate и закоммитить результат');
   });
 });

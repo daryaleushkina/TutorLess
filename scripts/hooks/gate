@@ -10,6 +10,8 @@
 #   приложение Android (apps/android): gate-android — когда пуш задевает приложение, договор, токены или гейт
 #   (android-touched), без эмулятора (решение Даши 06.10.2026);
 #   веб (package.json): gate-web — при каждом пуше (согласие Даши 07.10.2026);
+#   мутации: gate-mutations — когда в пуше есть код Go или TypeScript, который мутируется (mutations-touched), рядом с
+#   остальными частями: рядом с Apple стена гейта не растёт (решения Даши 10.12.2026);
 #   после всех частей — gate-diff-cover: покрытие изменённых строк и новые копии в тестах против базы.
 #
 # Бэкенд и веб на Маке не идут, когда pre-push нашёл прогон Actions на этом же коммите (GATE_CI_RUN — его адрес):
@@ -17,7 +19,7 @@
 # только Apple и Android — их в Actions нет.
 #
 # Порядок: Node 24 (до всего долгого: иначе веб падал на нём после получаса Apple и Android) → бэкенд → Apple,
-# Android и веб параллельно (решение Даши 10.12.2026). Бэкенд идёт первым и один: он быстрый, падает чаще
+# Android, веб и мутации параллельно (решение Даши 10.12.2026). Бэкенд идёт первым и один: он быстрый, падает чаще
 # других и делит Postgres с тестами Go, а части после него друг от друга не зависят. По очереди тяжёлый пуш шёл
 # ~50 минут (Apple ~22, e2e ~11, Android ~8), параллельно — примерно время Apple и бэкенда. Журнал каждой части —
 # в своём файле (путь печатается), на экран идут её строки «gate:», упавшая часть — с концом журнала. Части
@@ -133,11 +135,8 @@ if [ -f server/go.mod ] && [ -z "$ci_run" ]; then
     exit 1
   fi
   echo "gate: покрытие бэкенда ${total}%" >&2
+  # Профиль нужен и мутациям (gate-mutations): gremlins берёт его, а не гоняет все тесты Go второй раз.
   cp "$cover.own" "$GATE_REPORTS/go.coverprofile"
-
-  # Мутации по изменённым строкам Go и TypeScript (gate-mutations, решения Даши 10.12.2026) — здесь: Postgres поднят,
-  # профиль покрытия Go только что снят, и gremlins не гоняет все тесты второй раз.
-  GATE_GO_COVER="$cover" sh "$hooks/gate-mutations"
 fi
 
 # Части после бэкенда: какие нужны в этом пуше.
@@ -172,6 +171,26 @@ if [ -f package.json ] && [ -z "$ci_run" ]; then
     skipped="$skipped e2e"
   fi
 fi
+# Мутации идут после бэкенда (им нужны Postgres и его профиль покрытия) и рядом с остальными частями.
+if [ -f server/go.mod ] || [ -f package.json ]; then
+  if why="$(sh "$hooks/mutations-touched")"; then
+    ran="$ran мутации"
+    parts="$parts mutations"
+  else
+    skipped="$skipped мутации"
+    echo "gate: мутации — пропущены: ${why:-в пуше нет кода Go и TypeScript, который мутируется}" >&2
+  fi
+fi
+# Мутации TS читают node_modules и клиент API, а веб первым делом их переписывает (pnpm install, orval с clean):
+# рядом с мутациями подготовку веба гейт делает до частей, а сама часть её пропускает.
+case " $parts " in *" mutations "*)
+  case " $parts " in *" web "*)
+    sh "$hooks/gate-web" prepare
+    export GATE_WEB_PREPARED=1
+    ;;
+  esac
+  ;;
+esac
 
 count=0
 for part in $parts; do count=$((count + 1)); done
@@ -199,7 +218,7 @@ elif [ "$count" -gt 1 ]; then
   pids=""
   cleanup="$cleanup for _p in \$pids; do kill_tree \"\${_p#*:}\"; done;"
 
-  title() { case "$1" in apple) echo Apple ;; android) echo Android ;; *) echo веб ;; esac; }
+  title() { case "$1" in apple) echo Apple ;; android) echo Android ;; mutations) echo мутации ;; *) echo веб ;; esac; }
   echo "gate: параллельно —$(for part in $parts; do printf ' %s' "$(title "$part")"; done), журналы: $logs" >&2
   # Рядом с Apple сквозные тесты идут в три потока вместо шести: Apple — самая долгая часть (~22 мин), e2e в три
   # потока в неё укладываются, а в шесть под симулятором (и чужими прогонами на том же Маке) не успевали в свои
@@ -259,7 +278,10 @@ elif [ "$count" -gt 1 ]; then
     exit 1
   fi
 fi
-sh "$hooks/gate-diff-cover" $parts
+# Части, которые оставили отчёт покрытия: мутации его не оставляют.
+set --
+for part in $parts; do [ "$part" = mutations ] || set -- "$@" "$part"; done
+sh "$hooks/gate-diff-cover" "$@"
 
 in_ci="${ci_run:+ (в Actions: бэкенд, веб, e2e)}"
 if [ -n "$ran" ]; then
