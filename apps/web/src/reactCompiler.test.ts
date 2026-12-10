@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { transformSync } from '@babel/core';
-import type { LoggerEvent } from 'babel-plugin-react-compiler';
+import reactCompiler, { type LoggerEvent } from 'babel-plugin-react-compiler';
 import { expect, it } from 'vitest';
 
 // Код веба пишется в расчёте на React Compiler (vite.config.ts): ручной мемоизации почти нет. Отказ компилятора тихий —
@@ -30,7 +30,8 @@ it('React Compiler компилирует каждую функцию прило
     transformSync(readFileSync(file, 'utf8'), {
       filename: file, babelrc: false, configFile: false, sourceType: 'module',
       parserOpts: { plugins: ['typescript', 'jsx'] },
-      plugins: [['babel-plugin-react-compiler', { logger: { logEvent(_filename: string | null, event: LoggerEvent) {
+      // Сам плагин, а не имя: имя Babel разрешал бы от текущей папки, а пакет стоит в apps/web (внешнее ревью).
+      plugins: [[reactCompiler, { logger: { logEvent(_filename: string | null, event: LoggerEvent) {
         // Без номера строки: список не ломается от правок выше по файлу.
         if (event.kind === 'CompileError') failures.push(`${relative(SRC, file)} ${event.detail.reason}`);
         else if (event.kind === 'PipelineError') failures.push(`${relative(SRC, file)} ${event.data}`);
