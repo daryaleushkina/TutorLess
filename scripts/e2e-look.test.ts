@@ -17,7 +17,8 @@ const selected = (project: string, title: string) => {
 };
 
 test('пять основных проектов берут всё, остальные пять — только вид', () => {
-  const names = config.projects?.map((p) => p.name) ?? [];
+  // Имя у Project необязательное; безымянный проект выпадет из списка, и длина 10 не сойдётся.
+  const names = config.projects?.flatMap((p) => p.name ?? []) ?? [];
   expect(names).toHaveLength(10);
   expect(names).toEqual(expect.arrayContaining([...FULL_PROJECTS]));
   for (const name of names) {

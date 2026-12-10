@@ -3,7 +3,12 @@
   "compilerOptions": {
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.root.tsbuildinfo",
     "lib": ["ES2023", "DOM"],
-    "types": ["node"]
+    "types": ["node"],
+    // Хуки Claude Code — .mjs без сборки: их тесты берут типы из самого кода (без checkJs: проверяются только тесты).
+    "allowJs": true,
+    // tools/dev запускает Node без сборщика: путь к модулю — с расширением.
+    "allowImportingTsExtensions": true
   },
-  "include": ["e2e", "playwright.config.ts", "vitest.config.ts"]
+  // Сквозные тесты, конфиги и тесты гейта, хуков и инструментов разработки: всё, что гоняет vitest или Node, проверяется tsc.
+  "include": ["e2e", "playwright.config.ts", "vitest.config.ts", "scripts", ".claude/hooks", "tools/dev"]
 }
