@@ -207,13 +207,14 @@ func (q *Queries) FailEssayEvaluation(ctx context.Context, arg FailEssayEvaluati
 
 const finishEssayRewrite = `-- name: FinishEssayRewrite :one
 UPDATE essay_evaluations
-SET status = 'done', comment = $1, applied = $2, input_tokens = $3,
-    output_tokens = $4, finished_at = $5
-WHERE id = $6 AND status = 'pending'
+SET status = 'done', paragraph = $1, comment = $2, applied = $3, input_tokens = $4,
+    output_tokens = $5, finished_at = $6
+WHERE id = $7 AND status = 'pending'
 RETURNING id, essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, minutes, calibration_id, expected, raw_score, point, band_low, band_high, details, tips, paragraph, before_text, after_text, comment, applied, input_tokens, output_tokens, error, created_at, finished_at
 `
 
 type FinishEssayRewriteParams struct {
+	Paragraph    *int
 	Comment      *string
 	Applied      *string
 	InputTokens  *int
@@ -224,6 +225,7 @@ type FinishEssayRewriteParams struct {
 
 func (q *Queries) FinishEssayRewrite(ctx context.Context, arg FinishEssayRewriteParams) (EssayEvaluation, error) {
 	row := q.db.QueryRow(ctx, finishEssayRewrite,
+		arg.Paragraph,
 		arg.Comment,
 		arg.Applied,
 		arg.InputTokens,
@@ -664,7 +666,7 @@ LEFT JOIN LATERAL (
   ORDER BY v.created_at DESC
   LIMIT 1
 ) s ON true
-WHERE e.user_id = $2 AND (e.body <> '' OR s.finished_at IS NOT NULL)
+WHERE e.user_id = $2
 ORDER BY e.created_at DESC
 LIMIT 200
 `
@@ -687,7 +689,8 @@ type ListEssaysRow struct {
 	Evaluating  bool
 }
 
-// «Мои эссе»: с последней оценкой; пустые черновики не показываем.
+// «Мои эссе»: с последней оценкой, все эссе человека — и с пустым текстом на сервере: его текст может лежать
+// только на устройстве (писал без сети), и без строки в списке эссе не открыть (обзор 10.12.2026).
 func (q *Queries) ListEssays(ctx context.Context, arg ListEssaysParams) ([]ListEssaysRow, error) {
 	rows, err := q.db.Query(ctx, listEssays, arg.PendingAfter, arg.UserID)
 	if err != nil {

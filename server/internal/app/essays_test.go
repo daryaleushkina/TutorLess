@@ -181,11 +181,12 @@ func TestEssayTrainingFlow(t *testing.T) {
 			}
 		}
 	}
-	// Пустой черновик в «Моих эссе» не виден, оценённое — с полосой.
-	e.startEssay(t, token, map[string]any{"random": true, "timed": false})
+	// «Мои эссе»: и черновик с пустым текстом на сервере (текст мог остаться на устройстве), и оценённое — с полосой.
+	draft := e.startEssay(t, token, map[string]any{"random": true, "timed": false})["id"]
 	mine := e.essayCall(t, token, "GET", "/api/essays", nil)
 	items := list(mine.body["items"])
-	if len(items) != 1 || items[0]["id"] != id || obj(items[0]["band"])["nearest"] == nil || items[0]["evaluatedAt"] == nil || quotaUsed(t, mine) != 3 {
+	if len(items) != 2 || items[0]["id"] != draft || items[0]["band"] != nil || num(items[0]["words"]) != 0 ||
+		items[1]["id"] != id || obj(items[1]["band"])["nearest"] == nil || items[1]["evaluatedAt"] == nil || quotaUsed(t, mine) != 3 {
 		t.Fatalf("my essays: %s", mine.raw)
 	}
 }
@@ -707,12 +708,47 @@ func TestEssayRewriteFollowsTheParagraph(t *testing.T) {
 	waitUntil(t, func() bool { return api.calls.Load() == before+1 })
 	e.writeEssay(t, token, id, "A new opening written on another device.\n\n"+text, clock.Now().Add(time.Minute))
 	close(api.release)
-	if r := <-done; r.status != http.StatusOK {
+	r := <-done
+	if r.status != http.StatusOK || obj(r.body["rewrite"])["paragraph"] != 2.0 {
 		t.Fatalf("rewrite: %d %s", r.status, r.raw)
+	}
+	if rws := list(e.essayCall(t, token, "GET", "/api/essays/"+id, nil).body["rewrites"]); len(rws) != 1 || rws[0]["paragraph"] != 2.0 {
+		t.Fatalf("stored rewrite paragraph: %v", rws)
 	}
 	got := essay.Paragraphs(e.essayCall(t, token, "GET", "/api/essays/"+id, nil).body["body"].(string))
 	if len(got) != 4 || got[0] != "A new opening written on another device." || got[1] != ps[0] ||
 		got[2] != "In Oslo, the car-free center doubled foot traffic." || got[3] != ps[2] {
 		t.Fatalf("paragraphs after the rewrite: %q", got)
+	}
+}
+
+// Пока модель проверяла абзац, другое устройство удлинило эссе: замена превысила бы 20000 знаков — проверка
+// записана, а текст не тронут.
+func TestEssayRewriteRechecksLengthUnderTheLock(t *testing.T) {
+	t.Parallel()
+	api := newFakeClaude(t)
+	e, clock := newEssayEnv(t, api.config("claude-sonnet-5-5"))
+	token, _ := e.devSignIn(t, "essay-grown", "")
+	id := e.startEssay(t, token, map[string]any{"topicId": "cars", "timed": true})["id"].(string)
+	text := essayText(300)
+	e.writeEssay(t, token, id, text, clock.Now())
+	if r := e.essayCall(t, token, "POST", "/api/essays/"+id+"/evaluate", map[string]any{}); r.status != http.StatusOK {
+		t.Fatalf("evaluate: %d %s", r.status, r.raw)
+	}
+	api.hold.Store(true)
+	before := api.calls.Load()
+	done := make(chan resp, 1)
+	go func() {
+		done <- e.essayCall(t, token, "POST", "/api/essays/"+id+"/rewrites", map[string]any{"paragraph": 0, "text": strings.Repeat("Longer opening words. ", 150)})
+	}()
+	waitUntil(t, func() bool { return api.calls.Load() == before+1 })
+	grown := text + "\n\n" + strings.TrimSpace(strings.Repeat("Added later on another device. ", 560))
+	e.writeEssay(t, token, id, grown, clock.Now().Add(time.Minute))
+	close(api.release)
+	if r := <-done; r.status != http.StatusOK || obj(r.body["rewrite"])["applied"] != "yes" || r.body["body"] != grown {
+		t.Fatalf("rewrite over the limit: %d %.300s", r.status, r.raw)
+	}
+	if got := e.essayCall(t, token, "GET", "/api/essays/"+id, nil); got.body["body"] != grown {
+		t.Fatal("the body was changed past 20000 characters")
 	}
 }

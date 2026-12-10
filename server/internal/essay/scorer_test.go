@@ -311,3 +311,22 @@ func TestFake(t *testing.T) {
 		t.Fatal("fake model name")
 	}
 }
+
+// Настоящая, но слишком длинная цитата отклоняется по длине: договор не пропустил бы её к клиенту.
+func TestCheckTipsLongQuote(t *testing.T) {
+	t.Parallel()
+	long := strings.TrimSpace(strings.Repeat("Shops on car-free streets often report more customers. ", 7))
+	body := "Intro sentence here.\n\n" + long + "\n\nThe end of it all."
+	raw := []RawTip{
+		{Kind: TipArgument, Title: "T", Quote: long, Body: "B"},
+		{Kind: TipCoherence, Title: "T", Quote: "The end of it all", Body: "B"},
+		{Kind: TipLanguage, Title: "T", Quote: "Intro sentence here", Body: "B"},
+	}
+	if _, err := CheckTips(body, raw); !errors.Is(err, ErrBadTips) || !strings.Contains(err.Error(), "quote length") {
+		t.Fatalf("long quote: %v", err)
+	}
+	raw[0].Quote = long[:200]
+	if _, err := CheckTips(body, raw); err != nil {
+		t.Fatalf("a quote within the limit: %v", err)
+	}
+}

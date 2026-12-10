@@ -34,7 +34,8 @@ WHERE id = @id AND user_id = @user_id AND kind = 'training' AND saved_at <= @sav
 UPDATE essays SET body = @body, saved_at = @saved_at WHERE id = @id;
 
 -- name: ListEssays :many
--- «Мои эссе»: с последней оценкой; пустые черновики не показываем.
+-- «Мои эссе»: с последней оценкой, все эссе человека — и с пустым текстом на сервере: его текст может лежать
+-- только на устройстве (писал без сети), и без строки в списке эссе не открыть (обзор 10.12.2026).
 SELECT e.id, e.kind, e.claim, e.body, e.created_at,
        s.band_low, s.band_high, s.point, s.finished_at AS evaluated_at,
        EXISTS (SELECT 1 FROM essay_evaluations p
@@ -47,7 +48,7 @@ LEFT JOIN LATERAL (
   ORDER BY v.created_at DESC
   LIMIT 1
 ) s ON true
-WHERE e.user_id = @user_id AND (e.body <> '' OR s.finished_at IS NOT NULL)
+WHERE e.user_id = @user_id
 ORDER BY e.created_at DESC
 LIMIT 200;
 
@@ -97,7 +98,7 @@ RETURNING *;
 
 -- name: FinishEssayRewrite :one
 UPDATE essay_evaluations
-SET status = 'done', comment = @comment, applied = @applied, input_tokens = @input_tokens,
+SET status = 'done', paragraph = @paragraph, comment = @comment, applied = @applied, input_tokens = @input_tokens,
     output_tokens = @output_tokens, finished_at = @finished_at
 WHERE id = @id AND status = 'pending'
 RETURNING *;

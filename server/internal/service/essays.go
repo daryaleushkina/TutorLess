@@ -726,18 +726,24 @@ func (s *Service) finishRewrite(ctx context.Context, id uuid.UUID, e db.Essay, p
 		// Текст мог измениться, пока шёл вызов (автосохранение с другого устройства): заменяем тот же абзац, а не
 		// абзац с тем же номером — вставленное вступление сдвинуло бы номер и правка затёрла бы чужой абзац. Нет его
 		// больше или он не один — текст не трогаем, «было — стало» всё равно записано.
-		body, ok := cur.Body, false
-		if target := essay.FindParagraph(cur.Body, paragraph, before); target >= 0 {
-			body, ok = essay.ReplaceParagraph(cur.Body, target, after)
-			if !ok {
-				body = cur.Body
+		body, ok, target := cur.Body, false, essay.FindParagraph(cur.Body, paragraph, before)
+		if target >= 0 {
+			// Под блокировкой — снова предел длины: другое устройство могло удлинить текст за время вызова.
+			if next, replaced := essay.ReplaceParagraph(cur.Body, target, after); replaced && utf8.RuneCountInString(next) <= essay.MaxBody {
+				body, ok = next, true
 			}
+		}
+		// В проверке — номер абзаца там, где он теперь: «было — стало» показывается у него.
+		stored := paragraph
+		if ok {
+			stored = target
 		}
 		now := s.now()
 		comment, applied := strings.TrimSpace(answer.Comment), answer.Applied
 		in, outTokens := usage.InputTokens, usage.OutputTokens
 		row, err := q.FinishEssayRewrite(tctx, db.FinishEssayRewriteParams{
-			Comment: &comment, Applied: &applied, InputTokens: &in, OutputTokens: &outTokens, FinishedAt: &now, ID: id,
+			Paragraph: &stored, Comment: &comment, Applied: &applied, InputTokens: &in, OutputTokens: &outTokens,
+			FinishedAt: &now, ID: id,
 		})
 		if err != nil {
 			return fmt.Errorf("finish essay rewrite: %w", err)

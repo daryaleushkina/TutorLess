@@ -144,6 +144,9 @@ type TipsAnswer struct {
 	Tips []RawTip `json:"tips"`
 }
 
+// maxQuote — самая длинная цитата совета.
+const maxQuote = 300
+
 // ErrBadTips — советы не прошли проверку (вид, длина, цитата не из текста). Вызов можно повторить.
 var ErrBadTips = errors.New("essay tips failed validation")
 
@@ -184,8 +187,10 @@ func CheckTips(body string, raw []RawTip) ([]Tip, error) {
 			return nil, fmt.Errorf("%w: more %d", ErrBadTips, more)
 		}
 		q := normalizeQuote(t.Quote)
-		if utf8.RuneCountInString(q) < 3 {
-			return nil, fmt.Errorf("%w: %s tip quote too short", ErrBadTips, kind)
+		// Цитата — фрагмент в 3–20 слов (промпт); предел — с запасом, но ниже договора (EssayTip.quote ≤ 1000), иначе
+		// клиент отверг бы уже записанную оценку.
+		if n := utf8.RuneCountInString(q); n < 3 || n > maxQuote {
+			return nil, fmt.Errorf("%w: %s tip quote length %d", ErrBadTips, kind, n)
 		}
 		para := -1
 		for i, p := range norm {
