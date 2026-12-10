@@ -1599,7 +1599,7 @@ export const getGetWordUrl = (wordId: string,
 
   const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/api/words/${wordId}?${stringifiedParams}` : `/api/words/${wordId}`
+  return stringifiedParams.length > 0 ? `/api/words/${encodeURIComponent(String(wordId))}?${stringifiedParams}` : `/api/words/${encodeURIComponent(String(wordId))}`
 }
 
 /**
@@ -1717,7 +1717,7 @@ export const getLearnWordUrl = (wordId: string,
 
   const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/api/words/${wordId}/learn?${stringifiedParams}` : `/api/words/${wordId}/learn`
+  return stringifiedParams.length > 0 ? `/api/words/${encodeURIComponent(String(wordId))}/learn?${stringifiedParams}` : `/api/words/${encodeURIComponent(String(wordId))}/learn`
 }
 
 /**
@@ -1801,7 +1801,7 @@ export const getGetWordAudioUrl = (audioKey: AudioKey,
 
   const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/api/words/audio/${audioKey}?${stringifiedParams}` : `/api/words/audio/${audioKey}`
+  return stringifiedParams.length > 0 ? `/api/words/audio/${encodeURIComponent(String(audioKey))}?${stringifiedParams}` : `/api/words/audio/${encodeURIComponent(String(audioKey))}`
 }
 
 /**
@@ -2111,7 +2111,7 @@ export const getGetWordSessionUrl = (sessionId: string,) => {
 
 
 
-  return `/api/words/sessions/${sessionId}`
+  return `/api/words/sessions/${encodeURIComponent(String(sessionId))}`
 }
 
 /**
@@ -2214,7 +2214,7 @@ export const getSubmitWordAnswersUrl = (sessionId: string,) => {
 
 
 
-  return `/api/words/sessions/${sessionId}/answers`
+  return `/api/words/sessions/${encodeURIComponent(String(sessionId))}/answers`
 }
 
 /**
@@ -2304,7 +2304,7 @@ export const getFinishWordSessionUrl = (sessionId: string,) => {
 
 
 
-  return `/api/words/sessions/${sessionId}/finish`
+  return `/api/words/sessions/${encodeURIComponent(String(sessionId))}/finish`
 }
 
 /**
@@ -2795,7 +2795,7 @@ export const getGetTrainingUrl = (trainingId: string,) => {
 
 
 
-  return `/api/trainings/${trainingId}`
+  return `/api/trainings/${encodeURIComponent(String(trainingId))}`
 }
 
 /**
@@ -2898,7 +2898,7 @@ export const getSubmitTrainingAnswersUrl = (trainingId: string,) => {
 
 
 
-  return `/api/trainings/${trainingId}/answers`
+  return `/api/trainings/${encodeURIComponent(String(trainingId))}/answers`
 }
 
 /**
@@ -2988,7 +2988,7 @@ export const getFinishTrainingUrl = (trainingId: string,) => {
 
 
 
-  return `/api/trainings/${trainingId}/finish`
+  return `/api/trainings/${encodeURIComponent(String(trainingId))}/finish`
 }
 
 /**
@@ -3279,7 +3279,7 @@ export const getGetMockAttemptUrl = (attemptId: string,) => {
 
 
 
-  return `/api/mocks/attempts/${attemptId}`
+  return `/api/mocks/attempts/${encodeURIComponent(String(attemptId))}`
 }
 
 /**
@@ -3383,7 +3383,7 @@ export const getStartMockPartUrl = (attemptId: string,
 
 
 
-  return `/api/mocks/attempts/${attemptId}/parts/${part}/start`
+  return `/api/mocks/attempts/${encodeURIComponent(String(attemptId))}/parts/${encodeURIComponent(String(part))}/start`
 }
 
 /**
@@ -3461,7 +3461,7 @@ export const getSubmitMockAnswersUrl = (attemptId: string,
 
 
 
-  return `/api/mocks/attempts/${attemptId}/parts/${part}/answers`
+  return `/api/mocks/attempts/${encodeURIComponent(String(attemptId))}/parts/${encodeURIComponent(String(part))}/answers`
 }
 
 /**
@@ -3552,7 +3552,7 @@ export const getSaveMockEssayUrl = (attemptId: string,) => {
 
 
 
-  return `/api/mocks/attempts/${attemptId}/essay`
+  return `/api/mocks/attempts/${encodeURIComponent(String(attemptId))}/essay`
 }
 
 /**
@@ -3643,7 +3643,7 @@ export const getFinishMockPartUrl = (attemptId: string,
 
 
 
-  return `/api/mocks/attempts/${attemptId}/parts/${part}/finish`
+  return `/api/mocks/attempts/${encodeURIComponent(String(attemptId))}/parts/${encodeURIComponent(String(part))}/finish`
 }
 
 /**
@@ -3735,7 +3735,7 @@ export const getAbandonMockAttemptUrl = (attemptId: string,) => {
 
 
 
-  return `/api/mocks/attempts/${attemptId}/abandon`
+  return `/api/mocks/attempts/${encodeURIComponent(String(attemptId))}/abandon`
 }
 
 /**
@@ -3811,7 +3811,7 @@ export const getGetMockResultUrl = (attemptId: string,) => {
 
 
 
-  return `/api/mocks/attempts/${attemptId}/result`
+  return `/api/mocks/attempts/${encodeURIComponent(String(attemptId))}/result`
 }
 
 /**
@@ -3914,7 +3914,7 @@ export const getEvaluateMockEssayUrl = (attemptId: string,) => {
 
 
 
-  return `/api/mocks/attempts/${attemptId}/essay/evaluate`
+  return `/api/mocks/attempts/${encodeURIComponent(String(attemptId))}/essay/evaluate`
 }
 
 /**
@@ -4286,7 +4286,7 @@ export const getGetEssayUrl = (essayId: string,) => {
 
 
 
-  return `/api/essays/${essayId}`
+  return `/api/essays/${encodeURIComponent(String(essayId))}`
 }
 
 /**
@@ -4389,7 +4389,7 @@ export const getSaveEssayUrl = (essayId: string,) => {
 
 
 
-  return `/api/essays/${essayId}/body`
+  return `/api/essays/${encodeURIComponent(String(essayId))}/body`
 }
 
 /**
@@ -4479,7 +4479,7 @@ export const getEvaluateEssayUrl = (essayId: string,) => {
 
 
 
-  return `/api/essays/${essayId}/evaluate`
+  return `/api/essays/${encodeURIComponent(String(essayId))}/evaluate`
 }
 
 /**
@@ -4570,7 +4570,7 @@ export const getRewriteEssayParagraphUrl = (essayId: string,) => {
 
 
 
-  return `/api/essays/${essayId}/rewrites`
+  return `/api/essays/${encodeURIComponent(String(essayId))}/rewrites`
 }
 
 /**
@@ -4661,7 +4661,7 @@ export const getReportQuestionUrl = (questionId: string,) => {
 
 
 
-  return `/api/questions/${questionId}/reports`
+  return `/api/questions/${encodeURIComponent(String(questionId))}/reports`
 }
 
 /**
@@ -4751,7 +4751,7 @@ export const getGetTheoryUrl = (topicId: TopicId,) => {
 
 
 
-  return `/api/theory/${topicId}`
+  return `/api/theory/${encodeURIComponent(String(topicId))}`
 }
 
 /**

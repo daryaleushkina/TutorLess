@@ -16,6 +16,9 @@ export default defineConfig({
       client: 'react-query',
       httpClient: 'fetch',
       clean: true,
+      // Параметры пути кодируются (encodeURIComponent): id из адреса страницы со «/» или «?» не меняет адрес запроса API
+      // (client-side path traversal, обзор 10.12.2026); сегменты «.» и «..» отсекает src/http.ts.
+      urlEncodeParameters: true,
       override: {
         mutator: { path: 'src/http.ts', name: 'http' },
         includeZodSchemaInArguments: true,

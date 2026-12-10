@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { getGetEssayUrl, getGetWordSessionUrl } from './generated/api';
 import { ExamList } from './generated/model/index.zod';
 import { ApiError, configureHttp, http, isApiError, lastSeenRequestId, REQUEST_TIMEOUT_MS } from './http';
 
@@ -222,6 +223,11 @@ describe('http: срок, тело и путь', () => {
     await http('/api/words?q=a..b', { schema: Thing });
     await http('/api/words/v1.2', { schema: Thing });
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('параметр пути кодируется: «/» и «?» из адреса страницы не меняют адрес запроса API', () => {
+    expect(getGetEssayUrl('x/evaluate')).toBe('/api/essays/x%2Fevaluate');
+    expect(getGetWordSessionUrl('a?b=1#c')).toBe('/api/words/sessions/a%3Fb%3D1%23c');
   });
 
   it('срок посреди чтения тела — тоже «нет сети»; таймер и слушатель снимаются после ответа', async () => {

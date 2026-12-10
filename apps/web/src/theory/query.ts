@@ -16,8 +16,9 @@ const THEORY_KEEP_MS = 24 * 60 * 60_000;
 export function theoryQuery(owner: string, topicId: string) {
   return queryOptions({
     queryKey: ['theory', owner, topicId],
-    // Тема из адреса — внешний ввод: сгенерированный клиент вставляет её в путь как есть, «../» увёл бы запрос.
-    // Точки encodeURIComponent не кодирует, а «.» и «..» браузер схлопнул бы в соседний путь — таких тем не бывает.
+    // Тема из адреса — внешний ввод: сгенерированный клиент кодирует её (urlEncodeParameters), а «.» и «..»
+    // encodeURIComponent не кодирует — браузер схлопнул бы их в соседний путь, и http.ts их отвергает. Таких тем не
+    // бывает: это «статьи нет», а не сбой.
     // Без signal: уход со страницы до ответа не обрывает запрос — статья всё равно ляжет в кэш и потом откроется без
     // сети, а оборванный запрос React Query откатил бы в «не загружено».
     // Статьи нет (404, 400) или прав нет (403) — это ответ, а не сбой: он замещает статью в кэше. Ошибка легла бы рядом
@@ -25,7 +26,7 @@ export function theoryQuery(owner: string, topicId: string) {
     queryFn: async (): Promise<TheoryArticle | TheoryGone> => {
       if (topicId === '.' || topicId === '..') return { gone: 'missing' };
       try {
-        return await getTheory(encodeURIComponent(topicId), { headers: TRAINING_HEADERS });
+        return await getTheory(topicId, { headers: TRAINING_HEADERS });
       } catch (error) {
         if (theoryMissing(error)) return { gone: 'missing' };
         if (theoryForbidden(error)) return { gone: 'forbidden' };
