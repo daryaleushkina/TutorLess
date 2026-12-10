@@ -17,7 +17,7 @@ import { useI18n } from '../i18n/i18n';
 import { useSession } from '../session/session';
 import { useShell } from '../shellContext';
 import { telegramRuntime } from '../telegram/runtime';
-import { loadSections } from '../sections';
+import { loadSections, SCREEN_CHUNK_ROUTES } from '../sections';
 import { useTrainingSwipes } from '../telegram/hooks';
 import { useStoredTraining } from '../training/hooks';
 import { useStoredWordSession } from '../learn/hooks';
@@ -35,19 +35,25 @@ export function AppGate(): ReactNode {
   const returnTo = useRef(href);
   // Navigate меняет адрес раньше, чем уходит AppGate: не заменяем исходный экран адресом самого входа.
   if (session.status !== 'signedOut') returnTo.current = href;
+  const router = useRouter();
   useEffect(() => {
     if (session.status !== 'signedIn') return;
     const preload = () => {
       if (navigator.onLine) {
         // Необязательный фон: при отказе переход покажет «Нет сети» с повтором; online попробует догрузить.
         void loadSections().catch(() => {});
+        // Куски экранов тренировки, слов, пробника и эссе — тоже заранее: «Продолжить» без сети в метро должно открыть
+        // экран, а не «Нет сети» (обзор 10.12.2026). При экономии трафика — только по переходу.
+        if (!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) {
+          for (const id of SCREEN_CHUNK_ROUTES) void Promise.resolve(router.loadRouteChunk(router.routesById[id])).catch(() => {});
+        }
       }
     };
     // Даём первому экрану кадр, прежде чем догружать вкладки.
     const frame = requestAnimationFrame(preload);
     window.addEventListener('online', preload);
     return () => { cancelAnimationFrame(frame); window.removeEventListener('online', preload); };
-  }, [session.status]);
+  }, [session.status, router]);
   // Сверяем id маршрута: сопоставление одного пути приняло бы /training/new за id тренировки.
   const questionId = useMatch({ from: '/app/training/$trainingId', shouldThrow: false, select: (match) => match.params.trainingId });
   const report = useMatch({ from: '/app/training/$trainingId/report/$position', shouldThrow: false, select: () => true });

@@ -34,3 +34,35 @@ test('незагруженный раздел — «Нет сети»; повт�
   await expect(page.getByText('После первой тренировки здесь появятся точность по\u00a0разделам, слабые темы и\u00a0календарь занятий.')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.dataset.testDocument)).toBe(documentId);
 });
+
+// Обзор 10.12.2026: куски экранов тренировки, слов, пробника и эссе догружаются после первого экрана, как разделы, —
+// «Продолжить» в метро без сети открывает экран, а не «Что-то пошло не так».
+test('после первого экрана куски экранов загружены: конструктор открывается без сети', async ({ miniApp: page, context }) => {
+  const documentId = await page.evaluate(() => document.documentElement.dataset.testDocument = crypto.randomUUID());
+  await expect.poll(() => page.evaluate(() => performance.getEntriesByType('resource')
+    .filter((entry) => /routes\.lazy-[^/]*\.js/.test(entry.name)).length)).toBeGreaterThanOrEqual(4);
+  await context.setOffline(true);
+  await page.getByRole('link', { name: 'Настроить тренировку' }).click();
+  // Экран открылся сам по себе; начать без сети он честно не даёт — задания скачиваются целиком.
+  await expect(page.getByRole('heading', { level: 1, name: 'Новая тренировка', exact: true })).toBeVisible();
+  await expect(page.getByText('Чтобы начать тренировку, нужна сеть: задания скачаются целиком, и дальше можно без неё.')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.dataset.testDocument)).toBe(documentId);
+});
+
+test('незагруженный кусок экрана — «Нет сети», а не падение; повтор открывает его без перезагрузки', async ({ page, watch, tgUser, tgTheme, tgPlatform, tgInsets, me }) => {
+  watch(page);
+  await me.api('PUT', '/me/exam', { exam: 'gre' });
+  let fail = true;
+  // Куски экранов — training.routes.lazy-…, learn.routes.lazy-… и т. д. (vite.config.ts, retryable-sections).
+  await page.route(/\.routes\.lazy-[^/]+\.js(?:\?.*)?$/, (route) => fail ? route.abort('internetdisconnected') : route.continue());
+  await page.goto(miniAppUrl(tgUser, { tgTheme, tgPlatform, tgInsets }));
+  await expect(page.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.')).toBeVisible();
+  const documentId = await page.evaluate(() => document.documentElement.dataset.testDocument = crypto.randomUUID());
+  await page.getByRole('link', { name: 'Настроить тренировку' }).click();
+  await expect(page.getByRole('heading', { name: 'Нет сети', exact: true })).toBeVisible();
+  await expect(page.getByText('Что-то пошло не так')).toHaveCount(0);
+  fail = false;
+  await page.getByRole('button', { name: 'Попробовать снова', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Новая тренировка', exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.dataset.testDocument)).toBe(documentId);
+});

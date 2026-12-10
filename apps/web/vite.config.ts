@@ -20,17 +20,21 @@ function gitSha(): string {
   }
 }
 
-/** Даём загрузчику URL собранного пакета: браузер кэширует отказ import(), повтору нужен свежий адрес. */
+/**
+ * Даём загрузчику URL собранных пакетов — разделов и кусков экранов (тренировка, слова, пробник, эссе): браузер кэширует
+ * отказ import() (WebKit — даже после перезагрузки страницы), повтору нужен свежий адрес (src/sections.ts).
+ */
+const SCREENS = { training: './src/training/routes.lazy.tsx', learn: './src/learn/routes.lazy.tsx', mock: './src/mock/routes.lazy.tsx', essay: './src/essay/routes.lazy.tsx' };
 const retryableSections: Plugin = {
   name: 'retryable-sections',
   apply: 'build',
   transform(_code, id) {
     if (!id.endsWith('/src/sectionModuleUrl.ts')) return;
-    const reference = this.emitFile({
-      type: 'chunk', id: new URL('./src/sections.lazy.tsx', import.meta.url).pathname,
-      name: 'sections.lazy', preserveSignature: 'strict',
-    });
-    return { code: `export const sectionsModuleUrl = import.meta.ROLLUP_FILE_URL_${reference};`, map: { mappings: '' } };
+    const chunk = (path: string, name: string) => this.emitFile({ type: 'chunk', id: new URL(path, import.meta.url).pathname, name, preserveSignature: 'strict' });
+    const sections = chunk('./src/sections.lazy.tsx', 'sections.lazy');
+    // Имя у каждого куска своё: под общим именем сборщик отдаёт всем ссылкам адрес одного файла.
+    const screens = Object.entries(SCREENS).map(([key, path]) => `${key}: import.meta.ROLLUP_FILE_URL_${chunk(path, `${key}.routes.lazy`)}`);
+    return { code: `export const sectionsModuleUrl = import.meta.ROLLUP_FILE_URL_${sections};\nexport const screenModuleUrls = { ${screens.join(', ')} };`, map: { mappings: '' } };
   },
 };
 

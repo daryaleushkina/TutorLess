@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fakeServer, json, renderApp, OPTIONS, user } from '../test/app';
+import { retryableModule, SectionLoadError } from '../sections';
+import { SectionUnavailable } from './SectionUnavailable';
 
 const state = vi.hoisted(() => ({ unavailable: true }));
 vi.mock('../sections', async (importOriginal) => {
@@ -30,5 +32,29 @@ describe('недоступный пакет разделов', () => {
     await expect.element(screen.getByText('После первой тренировки здесь появятся точность по разделам, слабые темы и календарь занятий.')).toBeVisible();
     await screen.getByRole('link', { name: 'Тренировка', exact: true }).click();
     await expect.element(screen.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.')).toBeVisible();
+  });
+});
+
+describe('недоступный кусок экрана', () => {
+  // Обзор 10.12.2026: отказ загрузки куска экрана — «Нет сети» с повтором, а не экран падения с перезагрузкой.
+  it('отказ загрузки — SectionLoadError, повтор идёт новым адресом, успех общий', async () => {
+    const missing = retryableModule<unknown>(new URL('./__missing-module__.js', import.meta.url).href);
+    const first = missing();
+    await expect(first).rejects.toBeInstanceOf(SectionLoadError);
+    const second = missing();
+    expect(second).not.toBe(first);
+    await expect(second).rejects.toBeInstanceOf(SectionLoadError);
+    const present = retryableModule<typeof import('../homePath')>(new URL('../homePath.ts', import.meta.url).href);
+    const loaded = present();
+    expect(present()).toBe(loaded);
+    expect((await loaded).HOME_PATH).toBe('/training');
+  });
+
+  it('у каждого маршрута с куском экрана — «Нет сети», а не экран падения', async () => {
+    fakeServer({ 'GET /api/me': () => json(user()), 'GET /api/trainings/options': () => json(OPTIONS) });
+    const { router } = await renderApp({ path: '/training' });
+    const lazy = Object.values(router.routesById).filter((route) => route.lazyFn);
+    expect(lazy.length).toBeGreaterThanOrEqual(15);
+    for (const route of lazy) expect(route.options.errorComponent, route.id).toBe(SectionUnavailable);
   });
 });
