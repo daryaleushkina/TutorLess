@@ -3,7 +3,7 @@ import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
 
 // Тесты, которые не нуждаются в сервере (сквозные — e2e/, Playwright):
-//   unit — чистые функции веба и клиента API, хуки Claude Code и git (node);
+//   unit — чистые функции веба и клиента API, хуки Claude Code и git, инструменты разработки (node);
 //   dom  — компоненты в настоящем Chromium со стилями приложения: состояния экранов, которые в e2e не воспроизвести
 //          честно (провайдер не подключён, разбор ответа и т. п.).
 // pnpm test — всё; pnpm coverage — то же с порогом покрытия (его запускает гейт, scripts/hooks/gate).
@@ -14,7 +14,7 @@ export default defineConfig({
         test: {
           name: 'unit',
           environment: 'node',
-          include: ['apps/web/src/**/*.test.ts', 'packages/api-client/src/**/*.test.ts', '.claude/hooks/**/*.test.ts', 'scripts/**/*.test.ts'],
+          include: ['apps/web/src/**/*.test.ts', 'packages/api-client/src/**/*.test.ts', '.claude/hooks/**/*.test.ts', 'scripts/**/*.test.ts', 'tools/dev/**/*.test.ts'],
         },
       },
       {

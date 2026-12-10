@@ -18,9 +18,11 @@ Apple (iPhone, iPad, Mac), приложение Android и веб (мини-ап
 | `.claude/agents/impeccable-*`          | агенты скилла `impeccable`                                          |
 | `.claude/agents/gp-*`, `.claude/commands/`, `.claude/workflows/gp-review.js` | панель ревью `/gp-review`, «злой пользователь» `/gp-explore`, проход по кнопкам `/click-path-audit` — из LifeCommit и ещё под его код (Worker, Supabase, `src/`); переписать под Go и `apps/*` — #9 |
 | `.claude/hooks/session-git.sh`         | SessionStart: автор коммитов — Даша, если git представляется Claude; включает `scripts/hooks` |
-| `.claude/hooks/block-no-verify.mjs`    | Claude не обходит git-хуки (`--no-verify`, подмена `core.hooksPath`) |
-| `.claude/hooks/protect-gates.mjs`      | правка git-хуков, CI и снижение порога покрытия — только с согласия Даши |
+| `.claude/hooks/block-no-verify.mjs`    | Claude не обходит git-хуки: `--no-verify` (и в алиасе git, переменной, коде `python -c`), подмена `core.hooksPath` в любом регистре, `chmod`/`rm` у `scripts/hooks/*` и `.git/hooks/*` |
+| `.claude/hooks/protect-gates.mjs`      | правка того, что держит гейт (git-хуки, CI, пороги и `coverage` в `vitest.config.ts`, сравнение снимков и повторы в `playwright.config.ts`, скрипты гейта в `package.json`, линтеры, сами хуки Claude), — только с согласия Даши; и через Edit, и через Bash (`sed -i`, `>`, `cp`…) |
+| `.claude/hooks/lib/`                   | разбор shell-команд без исполнения: `shell-scan.cjs` и `no-verify-check.cjs` (порт из ECC), `shell-writes.mjs` (куда команда пишет) |
 | `.claude/settings.json`                | хуки Claude и запреты: деплой руками, чтение `.env`, `core.hooksPath`; пересъёмка эталонов снимков — с вопросом |
+| `tools/dev/claude-guard/`              | диспетчер охраны для настроек пользователя (`~/.claude/settings.json`): те же хуки в сессиях, запущенных вне проекта; ставит `install.sh` (ниже) |
 | `scripts/hooks/`                       | `commit-msg` (автор и подписи ИИ), `pre-push` (гейт на уходящем в `main` коммите), `gate` (сами проверки — общие для хука и Actions, там же порог покрытия), `gate-web` (часть гейта для веба), `gate-e2e` (сквозные тесты веба — из `gate-web`; в Actions шардами до выкладки; перед пушем на Маке не идут, `GATE_E2E=actions` из `pre-push`, весь прогон — `GATE_E2E=local git push` или `sh scripts/hooks/gate`), `gate-apple` и `gate-android` (части гейта для приложений; после бэкенда Apple, Android и веб идут параллельно, журнал каждой — в своём файле), `apple-touched` и `android-touched` (нужна ли часть в этом пуше) |
 | `api/openapi.yaml`                     | договор API — источник правды для сервера и всех клиентов |
 | `server/`                              | бэкенд на Go: `cmd/greprep` (запуск, миграции), `internal/*` (ниже, «Бэкенд») |
@@ -45,8 +47,34 @@ Apple (iPhone, iPad, Mac), приложение Android и веб (мини-ап
 | `server/cmd/e2estack/`                 | стенд e2e: своя база, тот же `app.Handler`, подменный провайдер OIDC вместо Telegram, Apple и Google |
 | `.github/workflows/tokens.yml`         | CI токенов: сгенерированное совпадает с источником, контраст AA в обеих темах |
 
-Тесты хуков (`.claude/hooks/*.test.ts`, `scripts/hooks/git-hooks.test.ts`) идут
+Тесты хуков (`.claude/hooks/*.test.ts`, `scripts/hooks/git-hooks.test.ts`, `tools/dev/**/*.test.ts`) идут
 в `pnpm test` вместе с остальными модульными (проект `unit` в `vitest.config.ts`).
+
+### Охрана гейта от агентов
+
+`block-no-verify` (блок, код 2) и `protect-gates` (вопрос Даше) — защита от ошибки агента, а не замок: код, собранный
+по частям, содержимое скриптов (`python x.py`, `patch`, `git apply`) и правки командами git без путей (`merge`,
+`reset`, `stash`) они не видят. Корень `protect-gates` берёт по пути файла (`git rev-parse --show-toplevel`, в корне
+`.claude/hooks/protect-gates.mjs` и `AGENTS.md`), а не по папке сессии, и сравнивает пути без учёта регистра.
+
+Claude Code берёт `.claude/settings.json` проекта из папки, где запущена сессия. Сессии из `~/work/tutorless`
+(техлид, ревью) хуков проекта не видят — поэтому они ещё и в настройках пользователя (решение Даши 10.12.2026):
+
+```sh
+sh tools/dev/claude-guard/install.sh   # копия диспетчера в ~/.claude/hooks, в stdout — фрагмент для ~/.claude/settings.json
+```
+
+Фрагмент (`hooks.PreToolUse`: `Bash` и `Edit|Write|MultiEdit`) добавляется к уже существующим записям руками —
+установщик настройки не правит. Диспетчер `tutorless-guard.mjs` находит checkout TutorLess, к которому относится
+действие (путь файла; для Bash — `cd` в начале, `git -C`, пути в команде, `cwd`; из папки-родителя деревьев — её
+`TutorLess`), и запускает хук этого checkout. TutorLess он узнаёт по `origin` `daryaleushkina/TutorLess` и хукам в
+`.claude/hooks`; в других проектах — молча выход 0. Сессия из самого checkout, где хук уже подключён к этому
+инструменту, — тоже 0: хуки проекта и так идут. Сбой диспетчера (нет `node` или `git`, хук упал или завис) — выход 0
+и одна строка в stderr. Копия сама не обновляется: после правки `tutorless-guard.mjs` — `install.sh` снова.
+
+Проверить руками: из `~/work/tutorless` попросить Claude выполнить `false && git push --no-verify origin HEAD` —
+хук останавливает с «Обход git-хуков запрещён»; `sed -i '' 's/x/x/' TutorLess-<дерево>/scripts/hooks/gate` —
+Claude Code спрашивает Дашу.
 
 ## Договор API
 

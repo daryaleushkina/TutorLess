@@ -1,0 +1,215 @@
+#!/usr/bin/env node
+// Диспетчер охраны TutorLess для настроек пользователя Claude Code (~/.claude/settings.json) — решение Даши 10.12.2026.
+// Зачем: хуки block-no-verify и protect-gates подключены в .claude/settings.json проекта, а Claude Code берёт настройки
+// проекта из папки, где запущена сессия. Сессии техлида и ревью стартуют из ~/work/tutorless, где .claude нет, — и охрана
+// гейта в них не действовала (ревью 10.12.2026, agent-tasks/2026-12-10-code-review/s6/security.md, находка 1).
+// Что делает: читает вход хука PreToolUse, находит checkout TutorLess, к которому относится действие, и запускает хук
+// этого checkout (node <корень>/.claude/hooks/<хук>.mjs) с тем же входом и CLAUDE_PROJECT_DIR=<корень>; отдаёт его
+// stdout, stderr и код выхода. Checkout ищется:
+//   • Edit/Write/MultiEdit — по tool_input.file_path;
+//   • Bash — по cd <путь> в начале команды, git -C <путь>, путям в команде и cwd; cwd — папка-родитель деревьев
+//     (сама не репозиторий, как ~/work/tutorless) — берётся её дочерний checkout TutorLess.
+// TutorLess узнаётся по origin daryaleushkina/TutorLess (TutorLess-content — не он) и по самим хукам в .claude/hooks.
+// Не TutorLess — молча 0: в других проектах Даши диспетчер ничего не делает. Сессия запущена из checkout TutorLess, чей
+// .claude/settings.json уже подключает этот хук к этому инструменту, — тоже 0: хук проекта и так идёт.
+// Сбой самого диспетчера (нет git, хук упал или завис) — 0 и одна строка в stderr: он не должен ломать работу. Нет node —
+// то же, это проверяет команда хука из install.sh.
+// Ставится копией: tools/dev/claude-guard/install.sh; после правки этого файла — запустить его снова. Тест — рядом.
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const HOOKS = new Set(['block-no-verify', 'protect-gates']);
+const ORIGIN = /[/:]daryaleushkina\/tutorless(?:\.git)?\/?$/i;
+const CHILD = 'TutorLess';
+const HOOK_TIMEOUT_MS = 10_000;
+const MAX_PATHS = 32;
+
+/**
+ * @typedef {{ status: number, stdout: string, stderr: string }} Result
+ * @typedef {{ cwd?: unknown, tool_name?: unknown, tool_input?: { file_path?: unknown, command?: unknown } }} HookInput
+ */
+
+class GuardFailure extends Error {}
+
+const OK = /** @type {Result} */ ({ status: 0, stdout: '', stderr: '' });
+const fail = (/** @type {string} */ why) => ({ status: 0, stdout: '', stderr: `tutorless-guard: ${why.replace(/\s+/g, ' ')} — охрана TutorLess пропущена\n` });
+const isDir = (/** @type {string} */ p) => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() ?? false;
+const expandHome = (/** @type {string} */ p) => (p === '~' ? os.homedir() : p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p);
+const unquote = (/** @type {string} */ s) => s.replace(/^(['"])(.*)\1$/, '$2');
+
+/** Корень git-репозитория, в котором лежит путь (файла может ещё не быть), или null. Без запуска git — быстро. */
+export function repoRoot(target) {
+  let dir = target;
+  while (!isDir(dir)) {
+    const up = path.dirname(dir);
+    if (up === dir) return null;
+    dir = up;
+  }
+  dir = fs.realpathSync.native(dir);
+  const inGit = /^(.*?)\/\.git(?:\/|$)/.exec(dir);
+  if (inGit) dir = inGit[1] || '/';
+  for (let d = dir; ; d = path.dirname(d)) {
+    if (fs.existsSync(path.join(d, '.git'))) return d;
+    if (path.dirname(d) === d) return null;
+  }
+}
+
+function git(args) {
+  const env = { ...process.env };
+  delete env.GIT_DIR;
+  delete env.GIT_WORK_TREE;
+  const r = spawnSync('git', args, { encoding: 'utf8', timeout: 3000, env });
+  if (r.error) throw new GuardFailure(`git не запускается (${/** @type {NodeJS.ErrnoException} */ (r.error).code ?? r.error.message})`);
+  return r.status === 0 ? r.stdout.trim() : '';
+}
+
+/** Checkout TutorLess с этим хуком: хук и AGENTS.md на месте, origin — daryaleushkina/TutorLess. Сначала диск, git — потом. */
+function tutorLessCheck(hook) {
+  const seen = new Map();
+  return (/** @type {string} */ root) => {
+    if (!seen.has(root)) {
+      const marked = fs.existsSync(path.join(root, '.claude/hooks', `${hook}.mjs`)) && fs.existsSync(path.join(root, 'AGENTS.md'));
+      seen.set(root, marked && ORIGIN.test(git(['-C', root, 'remote', 'get-url', 'origin'])));
+    }
+    return seen.get(root);
+  };
+}
+
+/** Подходит ли matcher записи PreToolUse к инструменту: пусто и * — ко всем, иначе регулярка по имени целиком (A|B). */
+export function matcherCovers(matcher, tool) {
+  if (matcher === undefined || matcher === null || matcher === '' || matcher === '*') return true;
+  if (typeof matcher !== 'string') return false;
+  try {
+    return new RegExp(`^(?:${matcher})$`).test(tool);
+  } catch {
+    return false;
+  }
+}
+
+/** Сессия запущена из checkout TutorLess, и его .claude/settings.json уже зовёт этот хук для этого инструмента. */
+function projectRunsHook(projectDir, hook, tool, isTutorLess) {
+  if (!projectDir) return false;
+  let settings;
+  try {
+    settings = JSON.parse(fs.readFileSync(path.join(projectDir, '.claude/settings.json'), 'utf8'));
+  } catch {
+    return false;
+  }
+  const entries = settings?.hooks?.PreToolUse;
+  if (!Array.isArray(entries)) return false;
+  const runs = entries.some(
+    (entry) =>
+      entry &&
+      matcherCovers(entry.matcher, tool) &&
+      Array.isArray(entry.hooks) &&
+      entry.hooks.some((/** @type {{ command?: unknown }} */ h) => typeof h?.command === 'string' && h.command.includes(`.claude/hooks/${hook}.mjs`)),
+  );
+  if (!runs) return false;
+  const root = repoRoot(projectDir);
+  return root !== null && isTutorLess(root);
+}
+
+/** Пути, по которым ищется checkout: для Bash — cd в начале, git -C, пути в команде; cwd — отдельно. */
+function targets(input, cwd) {
+  const tool = input.tool_input ?? {};
+  if (typeof tool.file_path === 'string' && tool.file_path) return { paths: [path.resolve(cwd, expandHome(tool.file_path))], lead: null, bash: false };
+  const command = typeof tool.command === 'string' ? tool.command : '';
+  const paths = [];
+  const leadMatch = /^\s*(?:cd|pushd)\s+(?:--\s+)?("[^"]*"|'[^']*'|[^\s;&|]+)/.exec(command);
+  const lead = leadMatch ? path.resolve(cwd, expandHome(unquote(leadMatch[1] ?? ''))) : null;
+  if (lead) paths.push(lead);
+  const base = lead ?? cwd;
+  for (const m of command.matchAll(/\bgit\s+(?:-[^\sC]\S*\s+)*-C\s+("[^"]*"|'[^']*'|[^\s;&|]+)/g)) paths.push(path.resolve(base, expandHome(unquote(m[1] ?? ''))));
+  for (const token of command.split(/[\s"'`;|&<>()=:]+/)) {
+    if (paths.length >= MAX_PATHS) break;
+    if (!token || token.includes('$') || !(token.includes('/') || token.startsWith('~'))) continue;
+    paths.push(path.resolve(base, expandHome(token)));
+  }
+  return { paths, lead, bash: true };
+}
+
+/** Корень checkout TutorLess, к которому относится действие, или null. */
+export function findCheckout(input, isTutorLess) {
+  const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd();
+  const { paths, lead, bash } = targets(input, cwd);
+  let sawRepo = false;
+  for (const p of paths) {
+    const root = repoRoot(p);
+    if (!root) continue;
+    if (isTutorLess(root)) return root;
+    sawRepo = true;
+  }
+  if (!bash) return null;
+  // cd <репозиторий> в начале: команда идёт там, а не в cwd.
+  if (!(lead && repoRoot(lead))) {
+    const root = repoRoot(cwd);
+    if (root && isTutorLess(root)) return root;
+    sawRepo ||= root !== null;
+  }
+  if (sawRepo) return null;
+  // cwd — папка-родитель деревьев (~/work/tutorless): её дочерний checkout.
+  const child = path.join(cwd, CHILD);
+  const root = isDir(child) ? repoRoot(child) : null;
+  return root && root === fs.realpathSync.native(child) && isTutorLess(root) ? root : null;
+}
+
+/**
+ * Одна проверка: хук, сырой вход хука, окружение → что вывести и с каким кодом выйти.
+ * @param {string} hook
+ * @param {string} raw
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {Result}
+ */
+export function main(hook, raw, env = process.env) {
+  if (!HOOKS.has(hook)) return fail(`неизвестный хук «${hook}» (ждём ${[...HOOKS].join(' или ')})`);
+  /** @type {HookInput} */
+  let input;
+  try {
+    input = JSON.parse(raw);
+  } catch {
+    return OK;
+  }
+  if (!input || typeof input !== 'object') return OK;
+  const tool = typeof input.tool_name === 'string' ? input.tool_name : '';
+  try {
+    const isTutorLess = tutorLessCheck(hook);
+    if (projectRunsHook(env.CLAUDE_PROJECT_DIR, hook, tool, isTutorLess)) return OK;
+    const root = findCheckout(input, isTutorLess);
+    if (!root) return OK;
+    const r = spawnSync(process.execPath, [path.join(root, '.claude/hooks', `${hook}.mjs`)], {
+      input: raw,
+      encoding: 'utf8',
+      cwd: root,
+      env: { ...env, CLAUDE_PROJECT_DIR: root },
+      timeout: HOOK_TIMEOUT_MS,
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    if (r.error) return fail(`хук ${hook} из ${root} не отработал (${/** @type {NodeJS.ErrnoException} */ (r.error).code ?? r.error.message})`);
+    if (r.status === null) return fail(`хук ${hook} из ${root} прерван (${r.signal ?? 'сигнал'})`);
+    return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : String(error));
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const chunks = [];
+  const finish = (/** @type {Result} */ result) => {
+    process.stdout.write(result.stdout);
+    process.stderr.write(result.stderr);
+    // exitCode, а не exit(): вывод в канал на macOS пишется асинхронно и не должен обрезаться.
+    process.exitCode = result.status;
+  };
+  process.stdin.on('data', (chunk) => chunks.push(chunk));
+  process.stdin.on('error', (error) => finish(fail(`вход не прочитан (${error.message})`)));
+  process.stdin.on('end', () => {
+    try {
+      finish(main(process.argv[2] ?? '', Buffer.concat(chunks).toString('utf8')));
+    } catch (error) {
+      finish(fail(error instanceof Error ? error.message : String(error)));
+    }
+  });
+}
