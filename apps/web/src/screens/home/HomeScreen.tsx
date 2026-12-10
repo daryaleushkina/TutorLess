@@ -13,12 +13,14 @@ import { useTrainingStorage } from '../../training/hooks';
 import { SUPPORTED_TYPES, trainingRepository } from '../../training/repository';
 import { accuracyPercent, homeActive, homeStart, SECTION_DESCRIPTIONS } from './home';
 import styles from './Home.module.css';
+import { useStillHere } from '../../useStillHere';
 
 export function HomeScreen() {
   const { t, locale } = useI18n();
   const account = useAccount();
   const exam = useActiveExam();
   const navigate = useNavigate();
+  const stillHere = useStillHere();
   const online = useOnline();
   const storage = useTrainingStorage();
   const owner = account.id;
@@ -42,6 +44,7 @@ export function HomeScreen() {
     if (starting.current || storage !== 'ready') return;
     if (offline) { setProblem('offline'); return; }
     starting.current = true; setBusy(true); setProblem(null);
+    const here = stillHere();
     try {
       const candidates = request.source === 'mistakes' ? [...new Set(availableTypes.map((type) => type.section))].map((section) => ({
         ...request, section, questionTypes: availableTypes.filter((type) => type.section === section).map((type) => type.questionType),
@@ -56,7 +59,7 @@ export function HomeScreen() {
         }
       };
       const trainingId = await tryStart(0);
-      await navigate({ to: '/training/$trainingId', params: { trainingId } });
+      if (here()) await navigate({ to: '/training/$trainingId', params: { trainingId } });
     } catch (error) {
       setProblem(isApiError(error) && error.kind === 'network' ? 'offline' : isApiError(error) && error.code === 'no_questions' ? 'noQuestions' : 'failed');
     } finally { starting.current = false; setBusy(false); }

@@ -22,6 +22,7 @@ import { TYPE_LABELS, available, defaultForm, initialBuilder, minutes, requestOf
 import { useTrainingStorage } from './hooks';
 import { trainingRepository } from './repository';
 import styles from './Training.module.css';
+import { useStillHere } from '../useStillHere';
 
 export function BuilderScreen() {
   const { session } = useSession();
@@ -56,6 +57,7 @@ function ReadyBuilder({ options }: { options: TrainingOptions }) {
   const text = t.training;
   const { shell } = useShell();
   const navigate = useNavigate();
+  const stillHere = useStillHere();
   const search = useSearch({ from: '/app/training/new' });
   const [savedState, setState, discardForm] = useTabDraft('builder-form', () => initialBuilder(options, search.section, search.type, search.topic));
   const state = restoreBuilder(savedState, options, search.section, search.type, search.topic);
@@ -88,10 +90,11 @@ function ReadyBuilder({ options }: { options: TrainingOptions }) {
     if (!online) { setProblem('offline'); return; }
     starting.current = true;
     setBusy(true); setProblem(null);
+    const here = stillHere();
     try {
       const trainingId = await trainingRepository.start(request);
       discardForm(); discardTopics();
-      await navigate({ to: '/training/$trainingId', params: { trainingId } });
+      if (here()) await navigate({ to: '/training/$trainingId', params: { trainingId } });
     } catch (error) {
       setProblem(isApiError(error) && error.kind === 'network' ? 'offline' : isApiError(error) && error.code === 'no_questions' ? 'noQuestions' : 'failed');
     } finally { starting.current = false; setBusy(false); }

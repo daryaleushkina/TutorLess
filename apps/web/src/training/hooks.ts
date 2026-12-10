@@ -8,6 +8,7 @@ import { useOnline } from '../useOnline';
 import type { StoredTraining } from './model';
 import { TrainingOfflineError, trainingRepository } from './repository';
 import { TrainingRules } from './rules';
+import { useStillHere } from '../useStillHere';
 
 const STATS_KEYS = new Set(['home', 'progress', 'progress-calendar', 'history']);
 
@@ -90,6 +91,7 @@ export function useTrainingStorage() { return useSyncExternalStore(trainingRepos
 export function useRepeatMistakes(training: StoredTraining) {
   const { t } = useI18n();
   const navigate = useNavigate();
+  const stillHere = useStillHere();
   const online = useOnline();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -98,9 +100,10 @@ export function useRepeatMistakes(training: StoredTraining) {
   const start = async () => {
     if (!request || starting.current || !online) return;
     starting.current = true; setBusy(true); setProblem(undefined);
+    const here = stillHere();
     try {
       const trainingId = await trainingRepository.start(request);
-      await navigate({ to: '/training/$trainingId', params: { trainingId } });
+      if (here()) await navigate({ to: '/training/$trainingId', params: { trainingId } });
     } catch (error) {
       setProblem(isApiError(error) && error.kind === 'network' ? t.training.builder_start_offline
         : isApiError(error) && error.code === 'no_questions' ? t.training.builder_no_questions : t.training.builder_start_failed);

@@ -8,6 +8,7 @@ import { wordPlayer } from './audio';
 import { readPref } from './prefs';
 import { wordRepository } from './repository';
 import { speechSupported } from './speech';
+import { useStillHere } from '../useStillHere';
 
 /**
  * Начать занятие: старт W9, карта W21 и «Ещё занятие» итога W17 (решение Даши 07.12.2026: сразу новое занятие). note —
@@ -18,6 +19,7 @@ import { speechSupported } from './speech';
 export function useStartWordSession(exam: Exam, failed?: string) {
   const { t } = useI18n();
   const navigate = useNavigate();
+  const stillHere = useStillHere();
   const online = useOnline();
   const { shell } = useShell();
   const [busy, setBusy] = useState(false);
@@ -29,9 +31,10 @@ export function useStartWordSession(exam: Exam, failed?: string) {
     const sound = !readPref('noSound');
     // Нажатие «Начать» — жест: плеер разблокируется сейчас, и слово первого знакомства прозвучит само (iOS).
     if (sound) wordPlayer.unlock();
+    const here = stillHere();
     try {
       const sessionId = await wordRepository.start(exam, { sound, microphone: !readPref('noMicrophone') && speechSupported(shell) });
-      await navigate({ to: '/learn/session/$sessionId', params: { sessionId }, replace: true });
+      if (here()) await navigate({ to: '/learn/session/$sessionId', params: { sessionId }, replace: true });
     } catch (error) {
       setProblem(isApiError(error) && error.kind === 'network' ? t.learn.startOffline
         : isApiError(error) && error.code === 'no_words' ? t.learn.noWords : failed ?? t.learn.startFailed);

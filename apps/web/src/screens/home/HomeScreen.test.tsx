@@ -38,6 +38,29 @@ test('«Начать» отправляет доступный набор, се�
     .toEqual({ exam: 'gre', section: 'verbal', questionTypes: ['text_completion'], count: 10, mode: 'practice' });
 });
 
+// Обзор 10.12.2026: человек ушёл, пока сервер начинал тренировку, — ответ не уводит его обратно в сессию.
+test('«Начать» на медленном сервере: ушёл на другую вкладку — остаётся там', async () => {
+  let respond: () => void = () => {};
+  const answered = new Promise<void>((resolve) => { respond = resolve; });
+  const server = fakeServer({ ...signedIn, 'GET /api/trainings/options': () => json(trainingOptions()),
+    'GET /api/progress': () => json({ sections: [], types: [], weakTopic: null }),
+    'POST /api/trainings': async () => { await answered; return json(trainingSession()); } });
+  const { screen, router } = await renderApp({ path: '/training' });
+  const started = vi.spyOn(trainingRepository, 'start');
+  await screen.getByRole('button', { name: 'Начать', exact: true }).click();
+  await expect.poll(() => server.requests.some((r) => r.method === 'POST' && new URL(r.url).pathname === '/api/trainings')).toBe(true);
+  await screen.getByRole('link', { name: 'Прогресс', exact: true }).click();
+  await expect.poll(() => router.state.location.pathname).toBe('/progress');
+  const navigate = vi.spyOn(router, 'navigate');
+  respond();
+  await started.mock.results[0]!.value;
+  // Продолжение «Начать» — микрозадачи после старта: к следующей макрозадаче оно уже отработало.
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(navigate.mock.calls.filter(([options]) => options.to === '/training/$trainingId')).toHaveLength(0);
+  expect(router.state.location.pathname).toBe('/progress');
+  expect(await trainingRepository.list()).toHaveLength(1);
+});
+
 test('ошибка загрузки, повтор и устаревшие данные', async () => {
   let fail = true;
   fakeServer({ ...signedIn, 'GET /api/trainings/options': () => fail ? apiError(500, 'internal') : json(trainingOptions()) });

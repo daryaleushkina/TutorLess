@@ -16,6 +16,7 @@ import { useBackButton } from '../telegram/hooks';
 import { useOnline } from '../useOnline';
 import { day, ESSAY_KEY, ESSAYS_KEY, networkFailure, useEssayError } from './hooks';
 import styles from './Essay.module.css';
+import { useStillHere } from '../useStillHere';
 
 export const TOPICS_KEY = 'essay-topics';
 const CLAIM_MAX = 1000;
@@ -24,6 +25,7 @@ export function TopicsScreen() {
   const { t, locale } = useI18n();
   const { shell } = useShell();
   const navigate = useNavigate();
+  const stillHere = useStillHere();
   const client = useQueryClient();
   const owner = useAccount().id;
   const online = useOnline();
@@ -45,9 +47,11 @@ export function TopicsScreen() {
   const start = (request: Omit<EssayStart, 'timed'>, own = false) => {
     setBusy(true);
     setError(undefined);
+    const here = stillHere();
     void startEssay({ ...request, timed }).then((essay) => {
       client.setQueryData([ESSAY_KEY, owner, essay.id], essay);
       void client.invalidateQueries({ queryKey: [ESSAYS_KEY, owner] });
+      if (!here()) { setBusy(false); return; }
       // Кнопки ждут, пока откроется письмо: второе нажатие начало бы второе эссе.
       return navigate({ to: '/exam/essay/$essayId', params: { essayId: essay.id } }).then(() => setBusy(false));
     }, (failure: unknown) => {

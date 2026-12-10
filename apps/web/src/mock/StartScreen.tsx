@@ -21,6 +21,7 @@ import { ExamHead, ExamState, PartMap } from './parts';
 import { mockRepository } from './repository';
 import { SCOPE_PARTS } from './rules';
 import styles from './Mock.module.css';
+import { useStillHere } from '../useStillHere';
 
 type Measure = 'essay' | 'verbal' | 'quant';
 const MEASURES: Measure[] = ['essay', 'verbal', 'quant'];
@@ -29,6 +30,7 @@ export function StartScreen() {
   const { formId } = useParams({ from: '/app/exam/start/$formId' });
   const { scope: initial } = useSearch({ from: '/app/exam/start/$formId' });
   const navigate = useNavigate();
+  const stillHere = useStillHere();
   const { shell } = useShell();
   const owner = useAccount().id;
   const exam = useActiveExam();
@@ -50,9 +52,10 @@ export function StartScreen() {
   const start = async () => {
     if (!scope || starting.current) return;
     starting.current = true; setBusy(true); setProblem(undefined);
+    const here = stillHere();
     try {
       const attemptId = await mockRepository.start(formId, scope);
-      await navigate({ to: '/exam/mock/$attemptId', params: { attemptId }, replace: true });
+      if (here()) await navigate({ to: '/exam/mock/$attemptId', params: { attemptId }, replace: true });
     } catch (error) {
       setProblem(isApiError(error) && error.kind === 'network' ? text.startOffline : isApiError(error) && error.code === 'unsupported_training' ? text.unsupported
         : isApiError(error) && error.status === 404 ? text.missing : text.startFailed);
