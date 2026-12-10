@@ -434,6 +434,7 @@ struct EssayModelTests {
         #expect(session.phase == .writing)
         #expect(session.problem == problem)
         #expect(session.body == EssayFixture.body)
+        #expect(server.requests(essayPath).isEmpty, "отказ окончательный — эссе не перечитывается")
     }
 
     @Test("оценка: текст не дошёл до сервера — оценка не запрашивается")
@@ -796,6 +797,56 @@ struct EssayModelTests {
         // Без правок после отправки черновик — уже новый текст абзаца.
         session.draft = EssayFixture.rewrite.after
         #expect(session.draft == session.paragraphs[3])
+    }
+
+    @Test(
+        "5xx после отправки абзаца — не окончательный отказ: проверка могла пройти, её «было — стало» берётся из эссе")
+    func rewriteServerErrorWaits() async {
+        let scored = EssayFixture.essay(evaluation: EssayFixture.evaluation())
+        var done = scored
+        done.rewrites = [EssayFixture.rewrite]
+        server.on("POST /api/essays/\(EssayFixture.id)/rewrites", .json(500, Fixture.error("internal")))
+        server.on("GET /api/essays/\(EssayFixture.id)", .json(200, ShellFixture.json(done)))
+        server.on("GET /api/essays", .json(200, EssayFixture.listJSON()))
+        let reports = Reports()
+        let session = EssaySession(essay: scored, essays: essayModel(server, reports: reports))
+        session.startRewrite()
+        session.draft = EssayFixture.rewrite.after
+        await session.checkRewrite()
+        #expect(session.phase == .rewritten(EssayFixture.rewrite))
+        #expect(server.requests("POST /api/essays/\(EssayFixture.id)/rewrites").count == 1)
+        #expect(reports.messages.contains { $0.hasPrefix("essay-rewrite failed") }, "сбой сервера — в отчёт")
+    }
+
+    @Test(
+        "проверка абзаца: 502 и 503 с кодом договора — окончательный отказ, текст правки остаётся",
+        arguments: [
+            (503, "essay_scoring_unavailable", EssayProblem.unavailable), (502, "essay_scoring_failed", .scoringFailed),
+        ])
+    func rewriteFailures(status: Int, code: String, problem: EssayProblem) async {
+        server.on("POST /api/essays/\(EssayFixture.id)/rewrites", .json(status, Fixture.error(code)))
+        let session = EssaySession(
+            essay: EssayFixture.essay(evaluation: EssayFixture.evaluation()), essays: essayModel(server))
+        session.startRewrite()
+        session.draft = "Kept edit."
+        await session.checkRewrite()
+        #expect(session.phase == .rewriting)
+        #expect(session.problem == problem)
+        #expect(session.draft == "Kept edit.")
+        #expect(server.requests(essayPath).isEmpty, "отказ окончательный — эссе не перечитывается")
+    }
+
+    @Test("5xx без кода договора после отправки эссе — оценка могла записаться: ожидание по getEssay")
+    func evaluateServerErrorWaits() async {
+        server.on("POST /api/essays/\(EssayFixture.id)/evaluate", .json(500, Fixture.error("internal")))
+        server.on(
+            "GET /api/essays/\(EssayFixture.id)",
+            .json(200, ShellFixture.json(EssayFixture.essay(evaluation: EssayFixture.evaluation()))))
+        server.on("GET /api/essays", .json(200, EssayFixture.listJSON()))
+        let session = EssaySession(essay: EssayFixture.essay(), essays: essayModel(server))
+        await session.submit()
+        #expect(session.phase == .review)
+        #expect(server.requests("POST /api/essays/\(EssayFixture.id)/evaluate").count == 1)
     }
 
     // MARK: - Переписать абзац
