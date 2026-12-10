@@ -384,7 +384,8 @@ final class EssaySession {
             essay?.body = result.body
             essay?.rewrites.append(result.rewrite)
             essays.update(result.quota)
-            edits[index] = nil
+            // Правка уходит вместе с отправленным текстом; дописанное после отправки остаётся черновиком абзаца.
+            if let edit = edits[index], EssayText.oneParagraph(edit) == text { edits[index] = nil }
             // Экран мог уйти с правки (закрыли поверх): ответ ложится в список переписанных, а не уводит на «было — стало».
             if phase == .rewriting { phase = .rewritten(result.rewrite) }
             Task { await essays.load() }
