@@ -56,3 +56,9 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#73](https://github.com/daryaleushkina/TutorLess/issues/73) Android: проверить на устройстве, что TalkBack читает вердикт мини-проверки теории
 - [#74](https://github.com/daryaleushkina/TutorLess/issues/74) Вердикт и подписи «Quantity A/B»: платформы пишут по-разному
 - [#75](https://github.com/daryaleushkina/TutorLess/issues/75) Apple и Android: «Выйти на других устройствах» в профиле, как на вебе
+- [#76](https://github.com/daryaleushkina/TutorLess/issues/76) Веб, эссе: EssayDrafts.sent() сверяет только отметку, не текст
+- [#77](https://github.com/daryaleushkina/TutorLess/issues/77) Веб, вкладка «Экзамен»: карточка эссе съезжает, когда приходит каталог пробников
+- [#78](https://github.com/daryaleushkina/TutorLess/issues/78) Эссе: удаление эссе из «Моих эссе»
+- [#79](https://github.com/daryaleushkina/TutorLess/issues/79) Эссе: таймер тренировки идёт по часам устройства, а не сервера
+- [#80](https://github.com/daryaleushkina/TutorLess/issues/80) Эссе: свой текст ошибки, когда уже идут две оценки других эссе
+- [#81](https://github.com/daryaleushkina/TutorLess/issues/81) Политика конфиденциальности: тексты эссе уходят на оценку в Anthropic
