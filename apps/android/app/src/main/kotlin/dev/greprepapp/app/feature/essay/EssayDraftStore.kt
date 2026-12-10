@@ -75,19 +75,24 @@ class EssayDraftStore(
 
     /**
      * Новый текст — в память, без диска: зовётся на каждую букву. Более ранний по часам (запись, обогнанная следующей) не
-     * затирает поздний. На диск его кладёт persist.
+     * затирает поздний. На диск его кладёт persist. Возвращает отметку, с которой текст лёг.
      */
     @Synchronized
     fun remember(
         essayId: String,
         body: String,
         savedAtMillis: Long,
-    ) {
+    ): Long {
         load()
         val old = drafts[essayId]
-        if (old != null && old.savedAtMillis > savedAtMillis) return
-        drafts[essayId] = EssayDraft(essayId, body, savedAtMillis, sentAtMillis = old?.sentAtMillis ?: 0)
+        // Текст после отправки — хотя бы на секунду позже отправленного: сервер хранит целые секунды и равную принимает,
+        // так что запоздавший запрос с той же отметкой затёр бы новый текст.
+        val sentFloor = old?.sentAtMillis?.takeIf { it > 0 }?.let { it - Math.floorMod(it, SECOND_MS) + SECOND_MS } ?: 0
+        val mark = maxOf(savedAtMillis, sentFloor)
+        if (old != null && old.savedAtMillis > mark) return old.savedAtMillis
+        drafts[essayId] = EssayDraft(essayId, body, mark, sentAtMillis = old?.sentAtMillis ?: 0)
         unwritten += essayId
+        return mark
     }
 
     /** Записать на диск то, что в памяти. Сбой записи бросается вызывающему: текст остаётся в памяти и уйдёт на сервер. */
@@ -209,6 +214,7 @@ class EssayDraftStore(
 
     companion object {
         private const val FOLDER = "essays"
+        private const val SECOND_MS = 1_000L
         private const val SUFFIX = ".json"
 
         /** Не .json: файлы черновиков читаются по этому окончанию. */

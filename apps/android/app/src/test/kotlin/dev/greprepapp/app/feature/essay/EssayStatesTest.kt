@@ -79,6 +79,10 @@ class EssayStatesTest {
         compose.onNodeWithTag("essay.words").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
         state = state.copy(quota = EssayFixtures.quota.copy(used = 20, remaining = 0))
         compose.onNodeWithTag("essay.note").assertTextEquals("Оценки на\u00A0этот месяц закончились\u00A0— новые будут 14\u00A0января")
+        // Текста нет ни на устройстве, ни на сервере — это видно над кнопкой.
+        state = state.copy(unsafe = true)
+        compose.onNodeWithTag("essay.error").assertTextContains("не\u00A0сохранился на\u00A0устройстве", substring = true)
+        state = state.copy(unsafe = false)
 
         // Пока абзац проверяется, поле только для чтения.
         texts = EssayTexts(editText = EssayFixtures.paragraphs[1])
@@ -125,6 +129,13 @@ class EssayStatesTest {
         state = UiState(Content.Scored(EssayFixtures.scored.copy(timed = false), EssayFixtures.evaluation))
         compose.onNodeWithTag("essay.result").assertExists()
         compose.onAllNodesWithTag("essay.overtime").assertCountEquals(0)
+
+        // Цитата одного совета внутри цитаты другого (так делает тренировочный оценщик): номера обоих у одной пометки.
+        val inside =
+            EssayFixtures.tips[2].copy(paragraph = 4, quote = "better for most")
+        state = UiState(Content.Scored(EssayFixtures.scored, EssayFixtures.evaluation.copy(tips = EssayFixtures.tips.take(2) + inside)))
+        compose.onNodeWithTag("essay.marked.4").assertTextContains("(Совет 2)", substring = true)
+        compose.onNodeWithTag("essay.marked.4").assertTextContains("(Совет 3)", substring = true)
 
         // Открыли эссе, пока сервер доводит проверку абзаца, — ожидание, а не старая оценка.
         state = UiState(scored, evaluating = true)

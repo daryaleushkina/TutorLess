@@ -55,6 +55,20 @@ class EssayTextTest {
         assertEquals(1, countWords("٣٤"))
     }
 
+    // Тренировочный оценщик кладёт цитату языка внутрь цитаты связности: пометка одна на объединённый кусок, номера —
+    // всех советов, по порядку; отдельная цитата — своя пометка.
+    @Test
+    fun overlappingTipQuotesShareOneMarkWithEveryNumber() {
+        assertEquals(
+            listOf(TipMark(0..20, listOf(1, 2)), TipMark(30..35, listOf(3))),
+            mergeTipMarks(listOf((30..35) to 3, (0..20) to 1, (5..9) to 2)),
+        )
+        // Задевающие друг друга — тоже одна пометка на весь общий кусок.
+        assertEquals(listOf(TipMark(0..25, listOf(1, 2))), mergeTipMarks(listOf((10..25) to 2, (0..20) to 1)))
+        // Соседние, но не пересекающиеся — две.
+        assertEquals(listOf(TipMark(0..4, listOf(2)), TipMark(5..9, listOf(1))), mergeTipMarks(listOf((5..9) to 1, (0..4) to 2)))
+    }
+
     @Test
     fun quoteIsFoundTheWayTheServerMatchesIt() {
         val paragraph = "Closing a city  center to cars is usually presented as simple gain: cleaner air — and “quiet” streets."

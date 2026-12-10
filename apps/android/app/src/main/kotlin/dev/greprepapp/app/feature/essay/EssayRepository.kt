@@ -24,7 +24,10 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -119,6 +122,16 @@ class EssayRepository
         private val known = MutableStateFlow<KnownQuota?>(null)
         private val sending = Mutex()
         private val persisting = ConcurrentHashMap.newKeySet<String>()
+        private val diskFailed = ConcurrentHashMap.newKeySet<String>()
+        private val unreachable = ConcurrentHashMap.newKeySet<String>()
+        private val unsafe = MutableStateFlow<Set<String>>(emptySet())
+
+        /**
+         * Эссе, чей последний текст есть только в памяти: на диск не записался, а сервер недоступен (последняя отправка
+         * не прошла). Надёжной копии нет — это показывается на экране, а не только в отчёте; запись на диск или принятая
+         * сервером отправка снимают пометку.
+         */
+        val unsafeDrafts: StateFlow<Set<String>> = unsafe.asStateFlow()
 
         /** Последний известный остаток оценок текущего входа; null — ещё не приходил. */
         val quota: Flow<EssayQuota?> =
@@ -158,19 +171,34 @@ class EssayRepository
             essayId: String,
             body: String,
             savedAtMillis: Long,
-        ) {
-            val sessionId = current() ?: return
-            drafts.remember(essayId, body, savedAtMillis)
-            if (!persisting.add(essayId)) return
+        ): Long? {
+            val sessionId = current() ?: return null
+            val mark = drafts.remember(essayId, body, savedAtMillis)
+            if (!persisting.add(essayId)) return mark
             scope.launch(io) {
                 persisting.remove(essayId)
                 try {
                     session.writeIfCurrent(sessionId) { drafts.persist(essayId) }
+                    diskFailed -= essayId
                 } catch (failure: IOException) {
                     // Текст остаётся в памяти и уходит на сервер раз в две секунды; без диска потерять можно только хвост.
+                    diskFailed += essayId
                     reporter.report("essay draft write failed: ${failure.javaClass.simpleName}", route = EssayDraftStore.ROUTE)
                 }
+                updateUnsafe(essayId)
             }
+            return mark
+        }
+
+        private fun updateUnsafe(essayId: String) {
+            val atRisk = essayId in diskFailed && essayId in unreachable
+            unsafe.update { if (atRisk) it + essayId else it - essayId }
+        }
+
+        private fun forgetRisk(essayId: String) {
+            diskFailed -= essayId
+            unreachable -= essayId
+            updateUnsafe(essayId)
         }
 
         /** Отправить черновик в фоне приложения: уход с экрана и сворачивание не отменяют отправку. */
@@ -203,13 +231,22 @@ class EssayRepository
                 when (val result = apiCallNoContent { api.saveEssay(essayId, body) }) {
                     is ApiResult.Ok -> {
                         write(sessionId) { drafts.markSent(essayId, draft.savedAtMillis) }
+                        // Копия теперь на сервере.
+                        unreachable -= essayId
+                        updateUnsafe(essayId)
                         EssayResult.Ok(Unit)
                     }
 
                     is ApiResult.Failed -> {
                         val problem = problem(sessionId, result.failure, "save")
                         // Эссе не правится или его нет: черновик больше никуда не уйдёт.
-                        if (problem == EssayProblem.ReadOnly || problem == EssayProblem.Missing) write(sessionId) { drafts.remove(essayId) }
+                        if (problem == EssayProblem.ReadOnly || problem == EssayProblem.Missing) {
+                            write(sessionId) { drafts.remove(essayId) }
+                            forgetRisk(essayId)
+                        } else {
+                            unreachable += essayId
+                            updateUnsafe(essayId)
+                        }
                         EssayResult.Failed(problem)
                     }
                 }
@@ -219,6 +256,7 @@ class EssayRepository
         suspend fun forgetDraft(essayId: String) {
             val sessionId = current() ?: return
             write(sessionId) { drafts.remove(essayId) }
+            forgetRisk(essayId)
         }
 
         /** Оценка (X10). Удалась — черновик не нужен: оценённое эссе больше не пишется. */
@@ -232,6 +270,7 @@ class EssayRepository
                     write(sessionId) { drafts.remove(essayId) }
                     evaluated
                 }
+            if (result is EssayResult.Ok) forgetRisk(essayId)
             if (result == EssayResult.Failed(EssayProblem.LimitReached)) refreshQuota()
             return result
         }

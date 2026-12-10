@@ -455,6 +455,7 @@
     <string name="essay_error_no_topics">Темы скоро появятся</string>
     <string name="essay_error_read_only">Эссе пробника можно только читать</string>
     <string name="essay_error_not_scored">Сначала отправьте эссе на\u00A0оценку</string>
+    <string name="essay_draft_unsafe">Текст не\u00A0сохранился на\u00A0устройстве, а\u00A0сервер недоступен\u00A0— не\u00A0закрывайте эссе, пока не\u00A0вернётся сеть</string>
     <string name="essay_error_offline">Нет сети\u00A0— попробуйте, когда она появится</string>
     <string name="essay_error_failed">Не\u00A0получилось\u00A0— попробуйте ещё раз</string>
     <string name="essay_error_missing">Эссе не\u00A0найдено</string>

@@ -149,6 +149,39 @@ class EssayRepositoryTest {
             assertEquals(EssayResult.Ok(Unit), g.essays.sendDraft("other"))
         }
 
+    // Черновик не записался на диск, а сервер недоступен — текста нет нигде, кроме памяти: это видно, пока он не
+    // сохранится хоть где-то.
+    @Test fun draftThatIsNeitherOnTheDeviceNorOnTheServerIsFlagged() =
+        runTest(main.dispatcher) {
+            val g = graph()
+            // Эссе открыто: владелец черновиков подтверждён, как при загрузке экрана.
+            assertNull(g.essays.draft(id))
+            // Папка черновиков только для чтения: запись черновика на диск падает.
+            val drafts = java.io.File(folder.root, "essays").apply { mkdirs() }
+            drafts.setWritable(false)
+            g.essaysApi.save = Reply.NetworkDown
+            g.essays.keepDraft(id, "Typed offline.", 1_000)
+            advanceUntilIdle()
+            // Сервер ещё не спрашивали: отправка через пару секунд может и пройти.
+            assertEquals(emptySet<String>(), g.essays.unsafeDrafts.value)
+            assertEquals(EssayResult.Failed(EssayProblem.Offline), g.essays.sendDraft(id))
+            assertEquals(setOf(id), g.essays.unsafeDrafts.value)
+            // Диск снова пишет — копия есть.
+            drafts.setWritable(true)
+            g.essays.keepDraft(id, "Typed offline, and more.", 2_000)
+            advanceUntilIdle()
+            assertEquals(emptySet<String>(), g.essays.unsafeDrafts.value)
+            // Диск опять не пишет при недоступном сервере — снова видно; сервер принял — копия на сервере.
+            drafts.setWritable(false)
+            g.essays.keepDraft(id, "Typed offline, and even more.", 3_000)
+            advanceUntilIdle()
+            assertEquals(setOf(id), g.essays.unsafeDrafts.value)
+            g.essaysApi.save = Reply.Ok(Unit)
+            assertEquals(EssayResult.Ok(Unit), g.essays.sendDraft(id))
+            assertEquals(emptySet<String>(), g.essays.unsafeDrafts.value)
+            drafts.setWritable(true)
+        }
+
     @Test fun draftThatCannotBeSavedAnyMoreIsDropped() =
         runTest(main.dispatcher) {
             val g = graph()

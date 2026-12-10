@@ -128,10 +128,11 @@ class EssayViewModelTest {
             )
         }
 
-    // Сервер (ogen) отдаёт savedAt без долей секунды: сохранённое в 12:05:00.900 приходит как 12:05:00. Отметка новой
-    // правки — не раньше savedAt сервера + 1 с, иначе при отстающих часах сервер молча (204) отбросил бы её и оценил
-    // старый текст. Как у веба и Apple: max(сейчас, сервер + 1 с, прошлая отметка + 1 мс).
-    @Test fun saveMarkIsAtLeastASecondAfterTheServerMark() =
+    // Сервер хранит отметку целыми секундами — ровно то, что отдаёт savedAt. Отметка правки — целая секунда: не раньше
+    // часов (без долей), отметки сервера + 1 с и прошлого сохранения + 1 с. Равную секунду сервер принимает (saved_at <=),
+    // и запоздавший запрос с той же отметкой затёр бы свежий текст. Буквы между отправками отметку не двигают: она не
+    // убегает вперёд часов.
+    @Test fun saveMarksAreWholeSecondsAfterTheServerMarkAndThePreviousSave() =
         runTest(main.dispatcher) {
             setup(Reply.Ok(blank.copy(body = "Server text.", savedAt = "2026-12-10T12:05:00Z")))
             graph.clock.now = Instant.parse("2026-12-10T12:04:59.500Z")
@@ -140,34 +141,42 @@ class EssayViewModelTest {
             vm.edit("Server text. More.")
             vm.edit("Server text. More and more.")
             later(0)
-            val first =
-                Instant.parse(
-                    graph.essaysApi.saves
-                        .single()
-                        .second.savedAt,
-                )
-            assertEquals(Instant.parse("2026-12-10T12:05:01.001Z"), first)
-            graph.clock.now = Instant.parse("2026-12-10T12:10:00Z")
-            vm.edit("Server text. Later.")
+            assertEquals(listOf("2026-12-10T12:05:01Z"), graph.essaysApi.saves.map { it.second.savedAt })
+            vm.edit("Server text. Again.")
             later(2)
-            // Часы ушли вперёд — отметка по ним.
             assertEquals(
-                Instant.parse("2026-12-10T12:10:00Z"),
-                Instant.parse(
-                    graph.essaysApi.saves
-                        .last()
-                        .second.savedAt,
-                ),
+                "2026-12-10T12:05:02Z",
+                graph.essaysApi.saves
+                    .last()
+                    .second.savedAt,
+            )
+            graph.clock.now = Instant.parse("2026-12-10T12:10:00.700Z")
+            vm.edit("Server text. Later.")
+            vm.edit("Server text. Later on.")
+            vm.edit("Server text. Later on, again.")
+            later(2)
+            // Часы ушли вперёд — отметка по ним, без долей секунды.
+            assertEquals(
+                "Server text. Later on, again.",
+                graph.essaysApi.saves
+                    .last()
+                    .second.body,
+            )
+            assertEquals(
+                "2026-12-10T12:10:00Z",
+                graph.essaysApi.saves
+                    .last()
+                    .second.savedAt,
             )
         }
 
-    // Неотправленный черновик в ту же секунду, что текст сервера, — на экране он, и уходит с отметкой, которую сервер
-    // примет (после его savedAt + 1 с), а не со старой.
-    @Test fun anUnsentDraftIsResentWithAMarkTheServerAccepts() =
+    // Неотправленный черновик новее текста сервера — на экране он и уходит со своей отметкой: черновик не делается новее,
+    // чем был.
+    @Test fun aNewerUnsentDraftIsSentWithItsOwnMark() =
         runTest(main.dispatcher) {
             setup(Reply.Ok(blank.copy(body = "Server text.", savedAt = "2026-12-10T12:05:00Z")))
-            graph.clock.now = Instant.parse("2026-12-10T12:04:59Z")
-            graph.essayStore.remember(id, "Typed offline.", Instant.parse("2026-12-10T12:05:00.500Z").toEpochMilli())
+            graph.clock.now = Instant.parse("2026-12-10T12:20:00Z")
+            graph.essayStore.remember(id, "Typed offline.", Instant.parse("2026-12-10T12:05:01Z").toEpochMilli())
             val vm = model()
             advanceUntilIdle()
             assertEquals("Typed offline.", vm.body)
@@ -177,7 +186,22 @@ class EssayViewModelTest {
                     .single()
                     .second
             assertEquals("Typed offline.", sent.body)
-            assertTrue(Instant.parse(sent.savedAt) >= Instant.parse("2026-12-10T12:05:01Z"))
+            assertEquals("2026-12-10T12:05:01Z", sent.savedAt)
+        }
+
+    // Черновик той же секунды, что текст сервера, не новее его: на экране текст сервера, черновик не уходит и потом —
+    // равную секунду сервер принял бы и затёр свой текст.
+    @Test fun aDraftOfTheSameSecondAsTheServerLosesAndIsNeverSent() =
+        runTest(main.dispatcher) {
+            setup(Reply.Ok(blank.copy(body = "Server text.", savedAt = "2026-12-10T12:05:00Z")))
+            graph.essayStore.remember(id, "Typed offline.", Instant.parse("2026-12-10T12:05:00Z").toEpochMilli())
+            val vm = model()
+            advanceUntilIdle()
+            assertEquals("Server text.", vm.body)
+            later(2)
+            vm.flush()
+            advanceUntilIdle()
+            assertTrue(graph.essaysApi.saves.isEmpty())
         }
 
     @Test fun anOlderDraftLosesToTheServerText() =
@@ -189,7 +213,30 @@ class EssayViewModelTest {
             assertEquals("From the other phone.", vm.body)
             assertEquals(4, vm.words)
             later(2)
+            // Уход с экрана не отправляет старый черновик: он не новее текста сервера.
+            vm.flush()
+            advanceUntilIdle()
             assertTrue(graph.essaysApi.saves.isEmpty())
+        }
+
+    // Текст не записался на устройство, а сервер недоступен: надёжной копии нет — это на экране, а не только в отчёте.
+    @Test fun aTextThatIsNeitherOnTheDeviceNorOnTheServerIsShownAsAtRisk() =
+        runTest(main.dispatcher) {
+            setup()
+            val vm = model()
+            advanceUntilIdle()
+            // Папка черновиков только для чтения: запись черновика на диск падает.
+            val drafts = java.io.File(folder.root, "essays").apply { mkdirs() }
+            drafts.setWritable(false)
+            graph.essaysApi.save = Reply.NetworkDown
+            vm.edit("Typed with a full disk.")
+            later(2)
+            assertTrue(vm.state.value.unsafe)
+            graph.essaysApi.save = Reply.Ok(Unit)
+            vm.edit("Typed with a full disk, and more.")
+            later(2)
+            assertFalse(vm.state.value.unsafe)
+            drafts.setWritable(true)
         }
 
     @Test fun submitSendsTheTextThenScoresAndShowsReadingMeanwhile() =

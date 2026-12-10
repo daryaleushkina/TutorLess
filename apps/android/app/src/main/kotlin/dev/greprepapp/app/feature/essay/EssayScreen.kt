@@ -232,7 +232,8 @@ private fun Writing(
         },
         bottomBar = {
             EssayBottomBar(
-                error = state.problem?.message(quota),
+                // Набранное нигде не сохранилось — это важнее прошлого отказа.
+                error = if (state.unsafe) stringResource(R.string.essay_draft_unsafe) else state.problem?.message(quota),
                 // Отказ «оценки закончились» уже над кнопкой — та же строка под ней не повторяется.
                 note =
                     quota?.takeIf { state.problem != EssayProblem.LimitReached }?.let {
