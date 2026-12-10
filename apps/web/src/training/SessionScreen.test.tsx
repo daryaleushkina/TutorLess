@@ -440,12 +440,21 @@ test('стрелки в группе вариантов меняют выбор,
   await userEvent.keyboard('{ArrowDown}');
   await expect.element(screen.getByRole('radio', { name: 'B', exact: true })).toHaveAttribute('aria-checked', 'true');
   expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'B', exact: true }).element());
-  await userEvent.keyboard('{ArrowRight}');
+  await userEvent.keyboard('{ArrowDown}');
   await expect.element(screen.getByRole('radio', { name: 'A', exact: true })).toHaveAttribute('aria-checked', 'true');
   await userEvent.keyboard('{ArrowUp}');
   await expect.element(screen.getByRole('radio', { name: 'B', exact: true })).toHaveAttribute('aria-checked', 'true');
   expect(radios().map((radio) => radio.tabIndex)).toEqual([-1, 0]);
   await expect.element(screen.getByLabelText('Вопрос 1 из 3')).toBeVisible();
+  // ← → с варианта листают вопросы, а не выбор (решение Даши 10.12.2026).
+  await screen.getByRole('button', { name: 'Проверить', exact: true }).click();
+  screen.getByRole('heading', { level: 1 }).element().focus();
+  await userEvent.keyboard('{ArrowRight}');
+  await expect.element(screen.getByLabelText('Вопрос 2 из 3')).toBeVisible();
+  await screen.getByRole('radio', { name: 'A', exact: true }).click();
+  await userEvent.keyboard('{ArrowRight}');
+  await expect.element(screen.getByRole('radio', { name: 'A', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await expect.element(screen.getByRole('radio', { name: 'B', exact: true })).toHaveAttribute('aria-checked', 'false');
 });
 
 // Обзор 10.12.2026 (доступность): имя группы вариантов, возврат фокуса шторки, язык шторки, объявления таймера.

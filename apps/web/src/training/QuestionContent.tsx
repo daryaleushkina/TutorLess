@@ -64,10 +64,11 @@ function ChoiceAnswer({ question: q, selection, revealed, onSelect, compact = fa
     {compact && <button className={styles.textButton} onClick={() => setAll(true)}>{t.training.all_options}</button>}
   </div>;
   const single = q.selectCount === 1;
-  // Стрелки внутри группы — как у переключателей (WAI-ARIA APG, Radio Group): фокус переходит к соседнему варианту, у
-  // единственного выбора вместе с выбором. Вопрос стрелки здесь не меняют: обработчик сессии видит preventDefault.
+  // ↑ ↓ Home End внутри группы — как у переключателей (WAI-ARIA APG, Radio Group): фокус переходит к соседнему варианту,
+  // у единственного выбора вместе с выбором. ← и → по-прежнему листают вопросы (решение Даши 10.12.2026): иначе в
+  // «Проверке» стрелка после щелчка по варианту молча меняла бы записанный ответ. Обработчик сессии видит preventDefault.
   const arrows = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const keys: Record<string, number> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
+    const keys: Record<string, number> = { ArrowDown: 1, ArrowUp: -1 };
     if (revealed || !(event.key in keys || event.key === 'Home' || event.key === 'End')) return;
     const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-answer-option]')];
     const from = buttons.indexOf(event.target as HTMLButtonElement);
