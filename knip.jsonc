@@ -8,8 +8,9 @@
   "ignore": [".claude/skills/**", ".claude/workflows/**", "design/directions/**", "design/night-studio/**"],
   "workspaces": {
     ".": {
-      // Настройку бота запускают руками: node scripts/setup-bot.mjs.
-      "entry": ["scripts/*.mjs"],
+      // Настройку бота запускают руками: node scripts/setup-bot.mjs. vitest.stryker.config.ts называет stryker.config.mjs
+      // (vitest.configFile) — по имени файла knip его не узнаёт.
+      "entry": ["scripts/*.mjs", "vitest.stryker.config.ts"],
       // jscpd зовёт scripts/hooks/gate-diff-cover: вызовы из shell knip не видит.
       "ignoreDependencies": ["jscpd"]
     },

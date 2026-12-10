@@ -4,7 +4,7 @@
 // agent-tasks/2026-12-10-code-review/s6/TASK-mutations.md и tools-research.md, раздел 9.
 // Руками: pnpm exec stryker run (весь код веба и клиента API, минут десять).
 
-/** @type {import('@stryker-mutator/api/core').PartialStrykerOptions} */
+// Без JSDoc-типа из @stryker-mutator/api: это была бы зависимость ради одной подсказки редактора (knip).
 export default {
   testRunner: 'vitest',
   plugins: ['@stryker-mutator/vitest-runner'],
