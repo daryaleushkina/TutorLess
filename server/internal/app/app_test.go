@@ -537,7 +537,9 @@ func TestOIDCSignIn(t *testing.T) {
 		token string
 		want  int
 	}{
-		{used, http.StatusOK}, {used, http.StatusUnauthorized}, {reencoded, http.StatusUnauthorized},
+		{used, http.StatusOK},
+		{used, http.StatusUnauthorized},
+		{reencoded, http.StatusUnauthorized},
 		// Другие записи того же JWS (go-jose их принимает): только компактная запись, иначе — неверный ввод.
 		{strings.Replace(used, ".", ". ", 1), http.StatusBadRequest},
 		{strings.Replace(used, ".", ".\n", 1), http.StatusBadRequest},

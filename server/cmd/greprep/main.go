@@ -514,7 +514,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 		return err
 	}
 	srv := newHTTPServer(cfg.HTTPAddr, handler)
-	ln, err := net.Listen("tcp", cfg.HTTPAddr)
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.HTTPAddr)
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
