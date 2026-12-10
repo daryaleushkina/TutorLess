@@ -2,6 +2,7 @@ package app
 
 import (
 	"net/http"
+	"net/url"
 	"testing"
 	"time"
 )
@@ -89,16 +90,45 @@ func TestHomeWeekDoesNotReuseSessionLimit(t *testing.T) {
 	}
 }
 
+// «Как в прошлый раз» на главной и в конструкторе — только если клиент покажет и задания, и сам запрос. Две
+// ветки lastTraining: задание неподдержанного типа (SQL, compatible) и тип запроса, которого в заданиях не оказалось
+// (supportsAll). Раньше состав трёх заданий из TC и SE был случайным, и вторая ветка попадалась примерно в каждом
+// четвёртом прогоне — покрытие бэкенда плавало у порога. Теперь SE на время старта в черновиках: запрос — TC и SE,
+// задания — только TC.
 func TestHomeLastTrainingRespectsClientTypes(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
 	e.seed(t)
 	token, _ := e.devSignIn(t, "home-client-types", "")
-	history(t, e, token, practice("verbal", 3, "text_completion", "sentence_equivalence"), time.Now().Add(-time.Hour), 0)
-	for _, types := range [][]string{{"text_completion"}, {"sentence_equivalence"}, {"multiple_choice"}} {
-		r := homeWithTypes(t, e, token, "gre", "UTC", types...)
+	e.exec(t, "UPDATE questions SET status='draft' WHERE question_type='sentence_equivalence' AND status='approved'")
+	id := history(t, e, token, practice("verbal", 3, "text_completion", "sentence_equivalence"), time.Now().Add(-time.Hour), 0)
+	e.exec(t, "UPDATE questions SET status='approved' WHERE question_type='sentence_equivalence' AND status='draft'")
+	for _, it := range items(t, e.do(t, call{method: "GET", path: "/api/trainings/" + id, bearer: token}).body) {
+		if q := question(t, it); q["questionType"] != "text_completion" {
+			t.Fatalf("fixture: want only text completion items, got %v", q["questionType"])
+		}
+	}
+	for _, c := range []struct {
+		why   string
+		types []string
+	}{
+		{"request type without items", []string{"text_completion"}},
+		{"items of an unsupported type", []string{"sentence_equivalence"}},
+		{"unrelated type", []string{"multiple_choice"}},
+	} {
+		r := homeWithTypes(t, e, token, "gre", "UTC", c.types...)
 		if r.status != http.StatusOK || r.body["lastTraining"] != nil || num(r.body["mistakes"]) != 3 || num(r.body["sections"].([]any)[0].(map[string]any)["total"]) != 3 {
-			t.Fatalf("unsupported request or filtered history for client %v: %s", types, r.raw)
+			t.Fatalf("%s, client %v: unsupported request or filtered history: %s", c.why, c.types, r.raw)
+		}
+		query := url.Values{"exam": {"gre"}, "types": c.types}
+		r = e.do(t, call{method: "GET", path: "/api/trainings/options?" + query.Encode(), bearer: token})
+		if r.status != http.StatusOK {
+			t.Fatalf("options %v: %d %s", c.types, r.status, r.raw)
+		}
+		for _, p := range r.body["presets"].([]any) {
+			if p.(map[string]any)["kind"] == "last" {
+				t.Fatalf("%s, client %v: last training offered in the builder: %s", c.why, c.types, r.raw)
+			}
 		}
 	}
 	if r := homeWithTypes(t, e, token, "gre", "UTC", "text_completion", "sentence_equivalence"); r.status != http.StatusOK || r.body["lastTraining"] == nil {
