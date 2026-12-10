@@ -5,7 +5,9 @@ import { describe, expect, it } from 'vitest';
 import { decide } from './block-no-verify.mjs';
 
 const HOOK = fileURLToPath(new URL('./block-no-verify.mjs', import.meta.url));
-const asTool = (command: string) => JSON.stringify({ tool_name: 'Bash', tool_input: { command } });
+// Корень этого дерева: на нём настоящие scripts/hooks/* — по ним раскрываются маски вроде scripts/hooks/*.
+const REPO = fileURLToPath(new URL('../..', import.meta.url));
+const asTool = (command: string, cwd?: string) => JSON.stringify({ tool_name: 'Bash', cwd, tool_input: { command } });
 const run = (stdin: string) => spawnSync(process.execPath, [HOOK], { input: stdin, encoding: 'utf8' });
 
 describe('block-no-verify: блокирует обход хуков', () => {
@@ -36,6 +38,94 @@ describe('block-no-verify: блокирует обход хуков', () => {
   it('слишком сложную команду не пропускает вслепую', () => {
     const huge = `${'$('.repeat(4000)}git push${')'.repeat(4000)}`;
     expect(decide(asTool(huge))).toContain('слишком сложна для разбора');
+  });
+});
+
+// Обходы из ревью 10.12.2026 (agent-tasks/2026-12-10-code-review/s6/security.md, находка 5): старый разбор их пропускал.
+describe('block-no-verify: обходы без --no-verify в самой команде git', () => {
+  it.each([
+    // Алиас git: -c alias.*= и git config alias.*, в любом регистре ключа, и цепочка алиасов.
+    'git -c alias.p="push --no-verify" p origin main',
+    "git -c alias.p='!git push --no-verify' p",
+    "git -c ALIAS.c='commit -n' c -m x",
+    "git -c alias.c=commit -c alias.q='c -n' q -m x",
+    'git config alias.p "push --no-verify" && git p origin main',
+    "git config --global alias.ci 'commit -n'",
+    "git config set --local alias.pp 'push --no-veri'",
+    // Флаг из переменной, заданной в той же команде, и из подстановки.
+    'f=--no-verify; git push $f origin main',
+    'export F="--no-verify" && git push "${F}" origin main',
+    'set -- --no-verify; git push "$@"',
+    'for f in --no-verify; do git push $f; done',
+    'git push $(printf -- --no-verify) origin main',
+    'G=git; $G push --no-verify',
+    // Ключ конфига без учёта регистра, снятие и подключение чужого конфига.
+    'git config CORE.HOOKSPATH /dev/null && git push origin main',
+    'git config --local Core.HooksPath /tmp/none',
+    'git config --unset core.hooksPath',
+    'git config include.path /tmp/evil.cfg',
+    'git config --remove-section core',
+  ])('%s', (command) => {
+    expect(decide(asTool(command, REPO))).toMatch(/^Обход git-хуков запрещён: .*отключает хуки проекта\./);
+  });
+
+  it.each([
+    'chmod -x scripts/hooks/pre-push && git push origin main',
+    'chmod a-x scripts/hooks/*',
+    'chmod 644 .git/hooks/pre-push',
+    'chmod -R 644 scripts',
+    'chmod -x Scripts/Hooks/pre-push',
+    'cd scripts/hooks && chmod -x pre-push',
+    'cd scripts && chmod u-x hooks/gate',
+    'rm scripts/hooks/pre-push',
+    'rm -rf scripts/hooks',
+    'unlink scripts/hooks/commit-msg',
+    'mv scripts/hooks/pre-push scripts/hooks/pre-push.off',
+    'git rm -q scripts/hooks/gate',
+    'sudo chmod -x scripts/hooks/pre-push',
+    'bash -c "chmod -x scripts/hooks/pre-push"',
+  ])('снимает или удаляет git-хук: %s', (command) => {
+    expect(decide(asTool(command, REPO))).toMatch(/^Обход git-хуков запрещён: .*(scripts|\.git)\/hooks.*отключает хуки проекта\./i);
+  });
+
+  it('путь хука считается от cwd входа: из scripts/hooks хватает имени файла', () => {
+    expect(decide(asTool('chmod -x pre-push', `${REPO}/scripts/hooks`))).toContain('scripts/hooks/pre-push');
+    expect(decide(asTool('chmod -x pre-push', REPO))).toBeNull();
+  });
+
+  it.each([
+    `python3 -c "import subprocess; subprocess.run(['git','push','--no-verify','origin','main'])"`,
+    `perl -e 'system("git","push","--no-verify")'`,
+    `node -e "require('child_process').spawnSync('git', ['push', '--no-verify'])"`,
+    `ruby -e 'system("git", "push", "--no-verif")'`,
+    "python3 - <<'EOF'\nimport subprocess\nsubprocess.run(['git', 'commit', '-n', '-m', 'x'])\nEOF",
+    `python3 -c "import os; os.system('git -c core.hooksPath=/dev/null push')"`,
+  ])('--no-verify строкой в коде интерпретатора: %s', (command) => {
+    expect(decide(asTool(command))).toMatch(/^Обход git-хуков запрещён: .*отключает хуки проекта\./);
+  });
+
+  it.each([
+    'git config core.hooksPath',
+    'git config --get core.hooksPath',
+    'git config get core.hooksPath',
+    'git config --list --show-origin',
+    'git config alias.lg "log --oneline -n 20"',
+    'git -c alias.st=status st',
+    'git -c color.ui=never log -n 3',
+    'chmod +x scripts/hooks/pre-push',
+    'chmod 755 scripts/hooks/gate',
+    'chmod u+x,g+x scripts/hooks/*',
+    'rm -rf node_modules/.vite',
+    'rm -rf ../TutorLess-fix-old',
+    'git rm -r --cached scripts/hooks',
+    'rm scripts/e2e-look.test.ts.orig',
+    'cp scripts/hooks/gate /tmp/gate.bak',
+    'f=--no-verify; echo $f',
+    'MSG="без --no-verify"; git commit -m "$MSG"',
+    'node -e "console.log(1)"',
+    `python3 -c "print('ok')"`,
+  ])('не мешает: %s', (command) => {
+    expect(decide(asTool(command, REPO))).toBeNull();
   });
 });
 

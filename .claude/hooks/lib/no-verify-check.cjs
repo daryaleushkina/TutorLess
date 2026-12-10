@@ -1,5 +1,8 @@
 // Поиск обхода git-хуков (--no-verify, -n, core.hooksPath) в shell-команде — для block-no-verify.mjs.
 // Источник: ECC (github.com/affaan-m/ecc, коммит ef648e0), scripts/hooks/block-no-verify.js: убраны запуск через stdin и run(), причины блокировки переведены.
+// Своё (ревью 10.12.2026, s6/security.md, находка 5): алиасы git (-c alias.*=, git config alias.*), git config с ключом
+// core.hooksPath в любом регистре и include.path, флаг из переменной той же команды и из подстановки, команда git из
+// переменной, --no-verify строкой в коде интерпретатора (python -c, perl -e, node -e, heredoc).
 // MIT License, Copyright (c) 2026 Affaan Mustafa. Полный текст: LICENSE-ECC рядом
 'use strict';
 
@@ -11,6 +14,15 @@ const { createBudget, scanShell } = require('./shell-scan.cjs');
 // See https://git-scm.com/docs/git-config — "The variable names are
 // case-insensitive."
 const GIT_CONFIG_KEY_PREFIX = 'core.hookspath=';
+const HOOKS_PATH_KEY = 'core.hookspath';
+// include.path и includeIf.*.path подключают чужой файл конфига — в нём может быть core.hooksPath.
+const INCLUDE_PATH_KEY = /^include(?:if\..*)?\.path$/i;
+// Подкоманды git, у которых -n — не --no-verify (log -n 5, push -n = --dry-run): алиас с ними и с -n не обход.
+// Неизвестное имя в начале алиаса — скорее всего другой алиас (цепочка), его не угадываем.
+const GIT_SUBCOMMANDS = new Set(['add', 'am', 'apply', 'archive', 'bisect', 'blame', 'branch', 'cat-file', 'checkout', 'cherry', 'cherry-pick', 'clean', 'clone', 'config', 'count-objects', 'describe', 'diff', 'fetch', 'for-each-ref', 'format-patch', 'fsck', 'gc', 'grep', 'help', 'init', 'log', 'ls-files', 'ls-remote', 'ls-tree', 'merge', 'merge-base', 'mv', 'name-rev', 'notes', 'prune', 'pull', 'push', 'range-diff', 'rebase', 'reflog', 'remote', 'reset', 'restore', 'rev-list', 'rev-parse', 'revert', 'rm', 'shortlog', 'show', 'show-branch', 'stash', 'status', 'submodule', 'switch', 'tag', 'version', 'whatchanged', 'worktree']);
+// Интерпретаторы: --no-verify в их коде строкой — ['git', 'push', '--no-verify'] разбор оболочки как слово не видит.
+const INTERPRETERS = /^(?:python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|node|nodejs|ruby[0-9.]*|deno|bun|php[0-9.]*|osascript|lua[0-9.]*|tclsh|pwsh|powershell|rscript|julia)$/i;
+const NO_SUSPECTS = { long: new Set(), short: new Set() };
 
 const COMMIT_OPTIONS_WITH_VALUE = new Set([
   '-m',
@@ -193,31 +205,163 @@ function gitEnvironmentOverride(environment, budget) {
   return false;
 }
 
-function checkGitWords(words, budget, start = 0, environmentOverride = false) {
+/**
+ * Алиас git, значение которого обходит хуки: --no-verify в любом месте, подмена core.hooksPath, -n у commit
+ * (или у неизвестной команды — это может быть другой алиас), а у алиаса-команды оболочки (!…) — всё, что ловит checkCommand.
+ *
+ * @param {string} value
+ * @returns {string|null}
+ */
+function aliasBypass(value) {
+  const text = String(value || '').trim();
+  if (!text) return null;
+  if (text.startsWith('!')) {
+    const nested = checkCommand(text.slice(1));
+    if (nested.blocked) return `алиас git с командой оболочки: ${nested.reason}`;
+  }
+  const tokens = text.replace(/^!/, '').split(/[\s'"]+/).filter(Boolean);
+  if (tokens.some(isNoVerifyLongFlag)) return 'алиас git с --no-verify отключает хуки проекта';
+  if (tokens.some(token => token.toLowerCase().startsWith(HOOKS_PATH_KEY))) return 'алиас git с подменой core.hooksPath отключает хуки проекта';
+  const base = tokens[0] === 'git' ? tokens[1] : tokens[0];
+  if (tokens.some(isCommitNoVerifyShortFlag) && (base === 'commit' || !GIT_SUBCOMMANDS.has(base))) {
+    return 'алиас git с -n (--no-verify у commit) отключает хуки проекта';
+  }
+  return null;
+}
+
+/**
+ * git config, который отключает хуки: запись core.hooksPath (в любом регистре — git его не различает), include.path,
+ * удаление секции core, алиас с обходом. Чтение (git config core.hooksPath, --get, get, --list) — можно.
+ */
+function checkGitConfig(words, start, budget) {
+  const VALUE_OPTIONS = new Set(['-f', '--file', '--blob', '--type', '--default', '--comment', '--value', '--url']);
+  const WRITE_OPTIONS = new Set(['--unset', '--unset-all', '--add', '--replace-all', '--rename-section', '--remove-section', '--edit', '-e']);
+  const positional = [];
+  let write = false;
+  let read = false;
+  for (let i = start; i < words.length; i++) {
+    const value = words[i].value;
+    budget.spend(value.length + 1);
+    if (value === '--') { positional.push(...words.slice(i + 1).map(word => word.value)); break; }
+    if (VALUE_OPTIONS.has(value)) { i++; continue; }
+    if (WRITE_OPTIONS.has(value)) { write = true; continue; }
+    if (/^--get/.test(value) || value === '-l' || value === '--list') { read = true; continue; }
+    if (value.startsWith('-')) continue;
+    positional.push(value);
+  }
+  const subcommand = ['get', 'set', 'unset', 'list', 'edit', 'rename-section', 'remove-section'].includes(positional[0]) ? positional.shift() : null;
+  if (subcommand) write = subcommand !== 'get' && subcommand !== 'list';
+  if (subcommand === 'get' || subcommand === 'list' || (read && !write)) return null;
+  const key = positional[0];
+  if (key === undefined) return null;
+  // Старый синтаксис без значения — чтение: git config core.hooksPath.
+  if (!subcommand && !write && positional.length < 2) return null;
+  const lower = key.toLowerCase();
+  const section = subcommand === 'remove-section' || subcommand === 'rename-section' ||
+    words.some(word => word.value === '--remove-section' || word.value === '--rename-section');
+  if (section && lower === 'core') return 'удаление секции core в git config (а с ней core.hooksPath) отключает хуки проекта';
+  if (lower === HOOKS_PATH_KEY) return 'смена core.hooksPath в git config отключает хуки проекта';
+  if (INCLUDE_PATH_KEY.test(key)) return 'подключение чужого конфига (include.path) в git config отключает хуки проекта';
+  if (lower.startsWith('alias.') && positional[1] !== undefined) return aliasBypass(positional[1]);
+  return null;
+}
+
+/**
+ * Переменные, которым в этой же команде присвоено --no-verify (long) или кластер с -n (short): f=--no-verify,
+ * export F="--no-verify", for f in --no-verify, set -- --no-verify ($@, $1…), F=$(printf -- --no-verify).
+ * Текст — вся команда, с вложенными bash -c и eval: грубо, но переменная из другой строки команды тоже видна.
+ */
+function suspiciousVariables(text) {
+  const long = new Set();
+  const short = new Set();
+  const classify = (name, value) => {
+    if (/--no-v/.test(value)) long.add(name);
+    else if (value.split(/[\s'"()]+/).some(isCommitNoVerifyShortFlag)) short.add(name);
+  };
+  const ASSIGN = /(?:^|[\s;&|({`])([A-Za-z_][A-Za-z0-9_]*)\+?=((?:"(?:[^"\\]|\\.)*"|'[^']*'|\$\([^)]*\)|`[^`]*`|\([^)]*\)|[^\s;&|()`'"])*)/g;
+  for (const m of text.matchAll(ASSIGN)) classify(m[1], m[2]);
+  for (const m of text.matchAll(/\bfor\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s+([^;\n]*)/g)) classify(m[1], m[2]);
+  for (const m of text.matchAll(/\bset\s+([^;\n&|]*)/g)) {
+    for (const name of ['@', '*', '1', '2', '3', '4', '5', '6', '7', '8', '9']) classify(name, m[1]);
+  }
+  return { long, short };
+}
+
+/** Слово-аргумент git с подстановкой: --no-verify в $(…) или переменная из suspiciousVariables. */
+function dynamicBypass(word, suspects, command) {
+  const raw = word.raw === undefined ? word.value : word.raw;
+  if (!word.dynamic && !/[$`]/.test(raw)) return null;
+  if (/--no-v/.test(raw)) return `флаг --no-verify из подстановки в git ${command} отключает хуки проекта`;
+  for (const m of raw.matchAll(/\$\{?#?([A-Za-z_][A-Za-z0-9_]*|[@*0-9])/g)) {
+    if (suspects.long.has(m[1])) return `флаг --no-verify из переменной $${m[1]} в git ${command} отключает хуки проекта`;
+    if (command === 'commit' && suspects.short.has(m[1])) return `флаг -n из переменной $${m[1]} в git commit отключает хуки проекта`;
+  }
+  return null;
+}
+
+/** --no-verify, core.hooksPath или -n у git commit строкой в коде интерпретатора (аргументы, heredoc, конвейер). */
+function interpreterBypass(name, words, command, budget) {
+  const texts = words.slice(1).map(word => word.value);
+  for (const redirect of command.redirects) {
+    if (redirect.operator === '<<<') texts.push(redirect.word.value);
+    else if (redirect.operator === '<<' || redirect.operator === '<<-') texts.push(redirect.body);
+  }
+  if (command.pipeFrom) for (const source of pipelineSources(command.pipeFrom, budget)) texts.push(source.text);
+  for (const text of texts) {
+    budget.spend(2 * text.length + 1);
+    const tokens = text.split(/[^A-Za-z0-9_.=-]+/).filter(Boolean);
+    if (tokens.some(isNoVerifyLongFlag)) return `флаг --no-verify в коде ${name} отключает хуки проекта`;
+    if (tokens.some(token => token.toLowerCase().startsWith(HOOKS_PATH_KEY))) return `подмена core.hooksPath в коде ${name} отключает хуки проекта`;
+    if (/\bgit\b/.test(text) && tokens.includes('commit') && tokens.some(isCommitNoVerifyShortFlag)) return `флаг -n у git commit в коде ${name} отключает хуки проекта`;
+  }
+  return null;
+}
+
+function checkGitWords(words, budget, start = 0, environmentOverride = false, suspects = NO_SUSPECTS) {
   let index = start + 1;
   let override = environmentOverride;
+  let include = false;
+  let alias = null;
+  // -c key=value, --config-env=key=ENV и слитные -ckey=value: имена ключей git сравнивает без учёта регистра.
+  const setting = (text, fromEnvironment) => {
+    const lower = text.toLowerCase();
+    const key = lower.split('=')[0];
+    override ||= lower.startsWith(GIT_CONFIG_KEY_PREFIX);
+    include ||= INCLUDE_PATH_KEY.test(key);
+    if (key.startsWith('alias.') && text.includes('=')) {
+      alias ||= fromEnvironment
+        ? 'алиас git из переменной окружения (--config-env=alias.…) не проверить — он может отключать хуки проекта'
+        : aliasBypass(text.slice(text.indexOf('=') + 1));
+    }
+  };
   for (; index < words.length; index++) {
     const value = words[index].value;
     budget.spend(value.length + 1);
     if (!value.startsWith('-')) break;
     if (value === '--') { index++; break; }
     if (value === '-c' || value === '--config-env') {
-      const setting = words[index + 1]?.value || '';
-      budget.spend(setting.length + 1);
-      override ||= setting.toLowerCase().startsWith(GIT_CONFIG_KEY_PREFIX);
-    } else if (value.toLowerCase().startsWith(`-c${GIT_CONFIG_KEY_PREFIX}`) || value.toLowerCase().startsWith(`--config-env=${GIT_CONFIG_KEY_PREFIX}`)) override = true;
+      const next = words[index + 1]?.value || '';
+      budget.spend(next.length + 1);
+      setting(next, value === '--config-env');
+    } else if (value.startsWith('--config-env=')) setting(value.slice('--config-env='.length), true);
+    else if (value.startsWith('-c') && value.length > 2) setting(value.slice(2), false);
     if (GIT_GLOBAL_VALUES.has(value)) index++;
   }
   const command = words[index]?.value;
   budget.spend((command?.length || 0) + 1);
+  if (command === 'config') return checkGitConfig(words, index + 1, budget);
+  if (alias) return alias;
   if (!PROTECTED_GIT_COMMANDS.has(command)) return null;
   if (override) return `подмена core.hooksPath в git ${command} отключает хуки проекта`;
+  if (include) return `подключение чужого конфига (include.path) в git ${command} отключает хуки проекта`;
   let skipNext = false;
   for (index++; index < words.length; index++) {
     const value = words[index].value;
     budget.spend(value.length + 1);
     if (skipNext) { skipNext = false; continue; }
     if (value === '--') break;
+    const viaVariable = dynamicBypass(words[index], suspects, command);
+    if (viaVariable) return viaVariable;
     if (command === 'commit') {
       if (commitOptionConsumesNextValue(value)) { skipNext = true; continue; }
       if (commitOptionContainsInlineValue(value)) continue;
@@ -413,6 +557,7 @@ function commandRole(words, budget) {
     return { kind: 'shell', code: words.slice(words[1]?.value === '--' ? 2 : 1).map(word => word.value).join(' '), stdin: false };
   }
   if (DATA_COMMANDS.has(name)) return { kind: 'data' };
+  if (INTERPRETERS.test(name)) return { kind: 'opaque', stdin: true, interpreter: name };
   return { kind: 'opaque', stdin: true };
 }
 
@@ -564,6 +709,7 @@ function updateShellState(state, normalized, budget) {
 
 function checkCommand(input) {
   const budget = createBudget(input.length);
+  const suspects = suspiciousVariables(input);
   const pending = [{ text: input, opaque: false, context: { states: [shellState(new Map(), budget)] } }];
   function enqueue(text, opaque = false, context = { states: [shellState(new Map(), budget)] }) {
     if (!text) return;
@@ -575,7 +721,7 @@ function checkCommand(input) {
       const word = words[index];
       budget.spend(word.value.length + 1);
       if (isGitExecutable(word.value)) {
-        const reason = checkGitWords(words, budget, index, gitEnvironmentOverride(environment, budget));
+        const reason = checkGitWords(words, budget, index, gitEnvironmentOverride(environment, budget), suspects);
         if (reason) return reason;
       }
       if (word.value !== text && /git/i.test(word.value) && /[\s'"()]/.test(word.value)) enqueue(word.value, true, { states: [shellState(environment, budget)] });
@@ -650,9 +796,14 @@ function checkCommand(input) {
         const role = commandRole(words, budget);
         budget.spend(environments.length + 1);
         for (const environment of environments) {
-          const reason = task.opaque || role.kind === 'opaque'
+          let reason = task.opaque || role.kind === 'opaque'
             ? inspectOpaque(command.words, task.text, environment)
-            : role.kind === 'git' ? checkGitWords(words, budget, 0, gitEnvironmentOverride(environment, budget)) : null;
+            : role.kind === 'git' ? checkGitWords(words, budget, 0, gitEnvironmentOverride(environment, budget), suspects) : null;
+          // Команда из переменной (G=git; $G push --no-verify): проверяем её как git.
+          if (!reason && words[0] && (words[0].dynamic || /^[$`]/.test(words[0].raw || ''))) {
+            reason = checkGitWords(words, budget, 0, gitEnvironmentOverride(environment, budget), suspects);
+          }
+          if (!reason && role.interpreter) reason = interpreterBypass(role.interpreter, words, command, budget);
           if (reason) return { blocked: true, reason };
           if (role.code) {
             if (normalized.local && words[0]?.value === 'eval') {
