@@ -52,6 +52,12 @@ describe('черновики эссе на устройстве', () => {
     expect(first.get('u1', 'e1')?.body).toBe('Typed in the first tab.');
     expect(first.get('u1', 'e2')?.body).toBe('Typed in the second tab.');
   });
+  it('старая вкладка без сети закрылась позже — её старый текст не затирает новый черновик того же эссе (обзор)', () => {
+    const shared = memory();
+    new EssayDrafts(() => shared).save('u1', 'e1', draft('Newer text from the second tab.', 5));
+    new EssayDrafts(() => shared).save('u1', 'e1', draft('Older text from the first tab.', 3));
+    expect(new EssayDrafts(() => shared).get('u1', 'e1')?.body).toBe('Newer text from the second tab.');
+  });
   it('«дошло» — только для того же времени правки: новее набранное остаётся неотправленным', () => {
     const drafts = new EssayDrafts(memory);
     const storage = memory();
