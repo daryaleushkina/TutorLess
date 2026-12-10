@@ -37,7 +37,9 @@ if [ -n "$dirty" ]; then
 fi
 
 echo "pre-push: гейт для $sha…" >&2
-if ! GATE_BASE="$base" sh "$(dirname "$0")/gate"; then
+# Сквозные тесты — шардами в Actions до выкладки, а не на Маке (решение Даши 10.12.2026); весь прогон здесь —
+# GATE_E2E=local git push.
+if ! GATE_BASE="$base" GATE_E2E="${GATE_E2E:-actions}" sh "$(dirname "$0")/gate"; then
   echo "pre-push: гейт красный — пуш отменён. Чинить код, а не обходить (--no-verify)." >&2
   exit 1
 fi

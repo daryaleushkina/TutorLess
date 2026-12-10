@@ -21,7 +21,7 @@ Apple (iPhone, iPad, Mac), приложение Android и веб (мини-ап
 | `.claude/hooks/block-no-verify.mjs`    | Claude не обходит git-хуки (`--no-verify`, подмена `core.hooksPath`) |
 | `.claude/hooks/protect-gates.mjs`      | правка git-хуков, CI и снижение порога покрытия — только с согласия Даши |
 | `.claude/settings.json`                | хуки Claude и запреты: деплой руками, чтение `.env`, `core.hooksPath`; пересъёмка эталонов снимков — с вопросом |
-| `scripts/hooks/`                       | `commit-msg` (автор и подписи ИИ), `pre-push` (гейт на уходящем в `main` коммите), `gate` (сами проверки — общие для хука и Actions, там же порог покрытия), `gate-e2e` (сквозные тесты веба — из `gate` целиком, в Actions шардами), `gate-apple` и `gate-android` (части гейта для приложений), `apple-touched` и `android-touched` (нужна ли часть в этом пуше) |
+| `scripts/hooks/`                       | `commit-msg` (автор и подписи ИИ), `pre-push` (гейт на уходящем в `main` коммите), `gate` (сами проверки — общие для хука и Actions, там же порог покрытия), `gate-e2e` (сквозные тесты веба — в Actions шардами до выкладки; перед пушем на Маке не идут, `GATE_E2E=actions` из `pre-push`, весь прогон — `GATE_E2E=local git push` или `sh scripts/hooks/gate`), `gate-apple` и `gate-android` (части гейта для приложений), `apple-touched` и `android-touched` (нужна ли часть в этом пуше) |
 | `api/openapi.yaml`                     | договор API — источник правды для сервера и всех клиентов |
 | `server/`                              | бэкенд на Go: `cmd/greprep` (запуск, миграции), `internal/*` (ниже, «Бэкенд») |
 | `compose.yaml`                         | локальный Postgres 18 на порту 55432; браузеры e2e (профиль `e2e`, порт 3556) |
@@ -218,7 +218,7 @@ go run ./cmd/greprep serve                        # API на 127.0.0.1:8090
 go generate ./...                                 # после правки api/openapi.yaml или SQL
 export TEST_DATABASE_URL='postgres://greprep:greprep@127.0.0.1:55432/greprep?sslmode=disable'
 go test -race ./...
-sh ../scripts/hooks/gate                          # всё, что проверит pre-push
+sh ../scripts/hooks/gate                          # всё, что проверит pre-push, и ещё сквозные тесты
 ```
 
 | Пакет | Что |
