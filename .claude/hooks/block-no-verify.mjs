@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { expandTarget, joinText, shellWrites } from './lib/shell-writes.mjs';
+import { expandTarget, findMatches, joinText, listDir, shellWrites } from './lib/shell-writes.mjs';
 
 const require = createRequire(import.meta.url);
 const { checkCommand, extractCommand } = require('./lib/no-verify-check.cjs');
@@ -31,17 +31,45 @@ function onlyAdds(mode) {
   return /^[ugoa]*\+[rwxXst]+(?:,[ugoa]*\+[rwxXst]+)*$/.test(mode);
 }
 
+/** Что может найти find под начальной папкой: сама папка, папки хуков под ней и их содержимое. */
+function hookCandidates(start) {
+  const dirs = [path.join(start, 'scripts/hooks'), path.join(start, '.git/hooks')];
+  const base = path.basename(start).toLowerCase();
+  if (base === 'scripts' || base === '.git') dirs.push(path.join(start, 'hooks'));
+  if (HOOK_PATH.test(start.toLowerCase())) dirs.push(start);
+  const found = [start];
+  for (const dir of dirs) {
+    if (fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) found.push(dir, ...listDir(dir));
+  }
+  return found;
+}
+
+const shown = (/** @type {string} */ lower, /** @type {RegExpExecArray} */ hit) => lower.slice(hit.index + (hit[0].startsWith('/') ? 1 : 0));
+
 /** chmod, rm, unlink, mv у git-хуков: хук без права на запуск или без файла git просто пропускает. */
 export function hookTamper(command, cwd) {
   for (const target of shellWrites(command, cwd).targets) {
     const op = target.op;
-    const removes = ['rm', 'rmdir', 'unlink', 'shred', 'srm', 'trash', 'git rm'].includes(op) || ((op === 'mv' || op === 'gmv' || op === 'git mv') && target.role === 'source');
+    const removes = ['rm', 'rmdir', 'unlink', 'shred', 'srm', 'trash', 'git rm', 'find -delete'].includes(op) || ((op === 'mv' || op === 'gmv' || op === 'git mv') && target.role === 'source');
     if (!removes && !(op === 'chmod' && !onlyAdds(target.mode))) continue;
     const verb = VERBS[op] ?? `удаление (${op})`;
-    for (const p of expandTarget(target) ?? [joinText(target.dirText, target.value)]) {
+    const starts = expandTarget(target) ?? [joinText(target.dirText, target.value)];
+    // find: не вся папка, а найденное в ней по -name/-path/-regex.
+    if (target.filter) {
+      for (const start of starts) {
+        for (const candidate of hookCandidates(start)) {
+          if (!findMatches(target.filter, starts.length === 1 ? target.value : start, start, candidate)) continue;
+          const lower = candidate.toLowerCase();
+          const hit = HOOK_PATH.exec(lower);
+          if (hit) return `${verb} ${shown(lower, hit)} через find отключает хуки проекта`;
+        }
+      }
+      continue;
+    }
+    for (const p of starts) {
       const lower = p.toLowerCase().replace(/\/+$/, '');
       const hit = HOOK_PATH.exec(lower);
-      if (hit) return `${verb} ${lower.slice(hit.index + (hit[0].startsWith('/') ? 1 : 0))} отключает хуки проекта`;
+      if (hit) return `${verb} ${shown(lower, hit)} отключает хуки проекта`;
       if (!target.recursive) continue;
       // rm -rf scripts — хуки пропали; rm -rf всего дерева задач — нет: удалить checkout целиком не значит обойти гейт.
       // chmod -R по корню снимает запуск и с хуков — его ловим и по содержимому папки.

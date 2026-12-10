@@ -21,7 +21,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { expandBraces, expandGlob, expandTarget, expandTilde, joinText, pathTokens, shellWrites } from './lib/shell-writes.mjs';
+import { expandBraces, expandGlob, expandTarget, expandTilde, findMatches, joinText, listDir, pathTokens, shellWrites } from './lib/shell-writes.mjs';
 
 /**
  * @typedef {{ root: string, rel: string }} Location
@@ -42,6 +42,9 @@ const ALWAYS = [
 ];
 // Папки, внутри которых лежит охраняемое: rm -rf .claude, chmod -R scripts, git checkout -- . задевают его целиком.
 const ANCESTORS = new Set(['', 'scripts', '.github', '.claude', 'tools', 'tools/dev', 'server', '.git']);
+// Что может найти find под своей папкой: охраняемое и папки над ним; у папок с хуками и CI — ещё и содержимое.
+const FIND_CANDIDATES = ['scripts', 'scripts/hooks', '.github', '.github/workflows', '.claude', '.claude/hooks', '.claude/hooks/lib', '.claude/settings.json', '.claude/settings.local.json', 'tools', 'tools/dev', 'tools/dev/claude-guard', 'server', 'server/.golangci.yml', '.git', '.git/hooks', '.git/config', 'vitest.config.ts', 'playwright.config.ts', 'package.json', '.oxlintrc.json'];
+const FIND_LISTED = new Set(['scripts/hooks', '.github/workflows', '.claude/hooks', '.claude/hooks/lib', 'tools/dev/claude-guard', '.git/hooks']);
 // По тексту — когда путь не известен заранее (подстановка, cd "$X") или сам хук упал.
 const MARKERS = ['scripts/hooks', '.github/workflows', '.claude/hooks', '.claude/settings', 'tools/dev/claude-guard', 'vitest.config', 'playwright.config', 'package.json', '.golangci', '.oxlintrc', '.git/hooks', '.git/config', 'git-common-dir', 'git-dir'];
 const NUMBER = /^\d+(?:\.\d+)?$/;
@@ -407,13 +410,28 @@ function decideBash(command, deps) {
     const where = deps.locate(abs);
     if (!where) return null;
     // rm -rf всего checkout (уборка дерева задачи) — не правка гейта.
-    if (!where.rel && /^(?:rm|rmdir|trash|find -delete)$/.test(op)) return null;
+    if (!where.rel && /^(?:rm|rmdir|trash)$/.test(op)) return null;
     const why = bashReason(where.rel);
     return why ? ask(op, `${where.rel || '.'}${treeNote(where.root, deps.projectDir)}`, why) : null;
   };
   const byText = (/** @type {string} */ text, /** @type {string} */ op) => {
     const found = marker(text);
     return found ? ask(op, text, `путь не известен заранее, а в нём ${found}.`) : null;
+  };
+  // Охраняемое под начальной папкой find (сама папка — тоже кандидат): его и сверяем с -name/-path/-regex.
+  const underFind = (/** @type {string} */ start) => {
+    const where = deps.locate(start);
+    if (!where) return [];
+    const base = lower(where.rel);
+    const found = fs.existsSync(start) ? [start] : [];
+    for (const rel of FIND_CANDIDATES) {
+      if (base && rel !== base && !rel.startsWith(`${base}/`)) continue;
+      const abs = path.join(start, rel.slice(base.length).replace(/^\//, ''));
+      if (!fs.existsSync(abs)) continue;
+      if (abs !== start) found.push(abs);
+      if (FIND_LISTED.has(rel)) found.push(...listDir(abs));
+    }
+    return found;
   };
   const scan = shellWrites(command, deps.cwd ?? null);
   if (scan.tooComplex) return byText(command, 'слишком сложная команда');
@@ -426,6 +444,16 @@ function decideBash(command, deps) {
       if (reason) return reason;
       // Путь из переменной: f=scripts/hooks/gate; sed -i … "$f" — смотрим все пути команды.
       opaque.push({ text: command, dir: target.dir ?? deps.cwd ?? null });
+      continue;
+    }
+    if (target.filter) {
+      for (const start of paths) {
+        for (const candidate of underFind(start)) {
+          if (!findMatches(target.filter, paths.length === 1 ? target.value : start, start, candidate)) continue;
+          const reason = check(candidate, target.op);
+          if (reason) return reason;
+        }
+      }
       continue;
     }
     for (const abs of paths) {

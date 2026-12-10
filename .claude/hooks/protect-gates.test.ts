@@ -178,6 +178,7 @@ describe('protect-gates как процесс: дыры ревью', SLOW, () =>
     fs.writeFileSync(path.join(root, '.oxlintrc.json'), OXLINT);
     fs.writeFileSync(path.join(root, 'scripts/hooks/gate'), 'GO_COVERAGE_MIN=94.0\n');
     fs.writeFileSync(path.join(root, 'scripts/hooks/pre-push'), '#!/bin/sh\nexec sh scripts/hooks/gate\n');
+    fs.writeFileSync(path.join(root, '.github/workflows/deploy.yml'), 'name: deploy\n');
   };
 
   beforeAll(() => {
@@ -310,6 +311,46 @@ describe('protect-gates как процесс: дыры ревью', SLOW, () =>
     "sed -i '' s/a/b/ apps/web/package.json",
     'git restore --staged .',
   ])('Bash не пишет в охраняемое — без вопросов: %s', (command) => {
+    const r = hook(bash(command));
+    expect([r.status, r.out]).toEqual([0, null]);
+  });
+
+  // Внешнее ревью ветки (10.12.2026): служебные слова оболочки, выборочный find, cd --, каталог из подоболочки и
+  // env -C, BSD sed -I — эти формы проходили без вопроса.
+  it.each([
+    'if true; then chmod -x scripts/hooks/pre-push; fi',
+    'for f in a; do echo x > scripts/hooks/gate; done',
+    "if false; then :; else sed -i '' s/a/b/ vitest.config.ts; fi",
+    '{ echo x > scripts/hooks/gate; }',
+    '! rm .oxlintrc.json',
+    'find . -path ./scripts/hooks/pre-push -delete',
+    'find . -path ./scripts/hooks/gate -exec rm {} +',
+    "find . -name vitest.config.ts -exec sed -i '' s/a/b/ {} +",
+    "find .github -name '*.yml' -delete",
+    'cd -- scripts/hooks && chmod -x pre-push',
+    '(cd /tmp; true); echo x > scripts/hooks/gate',
+    'env -C /tmp true; echo x > scripts/hooks/gate',
+    'cd /tmp | cat; echo x > scripts/hooks/gate',
+    'if false; then cd /tmp; fi; echo x > scripts/hooks/gate',
+    "sed -I '' 's/94/50/' scripts/hooks/gate",
+    "sed -I .bak 's/94/50/' scripts/hooks/gate",
+    `find . -iname GATE -exec sh -c 'chmod -x "$1"' _ {} \\;`,
+    'find . -name vitest.config.ts | xargs sed -i ""',
+  ])('Bash: %s', (command) => {
+    const r = hook(bash(command));
+    expect(r.status).toBe(0);
+    expect(r.out).toMatchObject({ hookSpecificOutput: { permissionDecision: 'ask' } });
+  });
+
+  it.each([
+    "find . -name '*.orig' -delete",
+    'find . -path ./scripts/hooks/gate -print',
+    '(cd /tmp && echo x > protect-gates-out.txt)',
+    "env -C /tmp sh -c 'echo x > gate'",
+    "sed -E -n 's/a/b/p' scripts/hooks/gate",
+    "find . -name '*.orig' | xargs rm",
+    `find . -name '*.json' -exec sh -c 'cat "$1"' _ {} \\;`,
+  ])('Bash без записи в охраняемое — без вопросов: %s', (command) => {
     const r = hook(bash(command));
     expect([r.status, r.out]).toEqual([0, null]);
   });

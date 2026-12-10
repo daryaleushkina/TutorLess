@@ -88,6 +88,40 @@ describe('block-no-verify: обходы без --no-verify в самой ком�
     expect(decide(asTool(command, REPO))).toMatch(/^Обход git-хуков запрещён: .*(scripts|\.git)\/hooks.*отключает хуки проекта\./i);
   });
 
+  // Внешнее ревью ветки (10.12.2026): эти формы проходили мимо разбора записи (lib/shell-writes.mjs).
+  it.each([
+    'if true; then chmod -x scripts/hooks/pre-push; fi',
+    'while false; do rm scripts/hooks/pre-push; done',
+    'if false; then :; else chmod -x scripts/hooks/gate; fi',
+    'if false; then :; elif true; then rm scripts/hooks/gate; fi',
+    '{ chmod -x scripts/hooks/pre-push; }',
+    '! chmod -x scripts/hooks/pre-push',
+    'find . -path ./scripts/hooks/pre-push -delete',
+    'find . -path ./scripts/hooks/gate -exec rm {} +',
+    'find . -name pre-push -exec chmod -x {} +',
+    "find scripts -iname 'PRE-*' -delete",
+    'cd -- scripts/hooks && chmod -x pre-push',
+    'if true; then cd scripts/hooks; fi; chmod -x pre-push',
+    `find . -iname GATE -exec sh -c 'chmod -x "$1"' _ {} \\;`,
+    'find . -name pre-push | xargs chmod -x',
+    'find . -name pre-push -print0 | xargs -0 rm',
+    'ls scripts/hooks/* | xargs chmod -x',
+  ])('служебные слова, выборочный find, cd --: %s', (command) => {
+    expect(decide(asTool(command, REPO))).toMatch(/^Обход git-хуков запрещён: .*(scripts|\.git)\/hooks.*отключает хуки проекта\./i);
+  });
+
+  it.each([
+    "find . -name '*.orig' -delete",
+    'find node_modules -name pre-push -delete',
+    'find . -path ./scripts/hooks/gate -print',
+    "find . ! -path './scripts/*' -name '*.orig' -delete",
+    "find . -name '*.orig' | xargs rm",
+    `find . -name '*.sh' -exec sh -c 'chmod +x "$1"' _ {} \\;`,
+    'if true; then echo ok; fi',
+  ])('find и if без хуков — не мешают: %s', (command) => {
+    expect(decide(asTool(command, REPO))).toBeNull();
+  });
+
   it('путь хука считается от cwd входа: из scripts/hooks хватает имени файла', () => {
     expect(decide(asTool('chmod -x pre-push', `${REPO}/scripts/hooks`))).toContain('scripts/hooks/pre-push');
     expect(decide(asTool('chmod -x pre-push', REPO))).toBeNull();
