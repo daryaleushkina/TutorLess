@@ -8,7 +8,6 @@ import { useOnline } from '../../useOnline';
 import { useWords, WORD_SEARCH_DELAY_MS } from '../../words/hooks';
 import { wordSearchParams } from '../../words/search';
 import { TodayBlock } from './TodayBlock';
-import common from '../screens.module.css';
 import styles from '../screens.module.css';
 import { isOffline } from '../../offline';
 
@@ -40,8 +39,8 @@ export function WordsScreen() {
   // hasNextPage относится к новому ключу; курсор видимых страниц сохраняет кнопку у placeholderData.
   const hasMore = Boolean(query.data?.pages.at(-1)?.nextCursor);
   const updating = input !== q || query.isFetching || query.isPlaceholderData;
-  return <div className={common.screen}>
-    <h1 className={common.title}>{t.tabs.words}</h1>
+  return <div className={styles.screen}>
+    <h1 className={styles.title}>{t.tabs.words}</h1>
     {/* Поиск — свой экран (макет W2): блок «на сегодня» уходит, пока человек ищет. */}
     {!input && !q && <TodayBlock exam={exam} />}
     <label className={styles.wordsSearch}>

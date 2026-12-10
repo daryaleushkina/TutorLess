@@ -1,7 +1,7 @@
 import type { Section } from '@greprep/api-client';
 import { sectionLang } from './sectionLang';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { BackIcon, CheckIcon, ChevronRightIcon } from '../components/icons';
 import { StatusScreen } from '../components/StatusScreen';
 import { useI18n } from '../i18n/i18n';
@@ -14,7 +14,6 @@ import styles from './Training.module.css';
 import { FocusFooter } from '../layout/AppLayout';
 import { SessionFooter } from './SessionFooter';
 import { TrainingActions } from './Action';
-import { useRef } from 'react';
 import { SessionHeader } from './SessionHeader';
 import { PassageQuestion } from './Passage';
 import { DataFigure, FigureQuestion } from './DataFigure';

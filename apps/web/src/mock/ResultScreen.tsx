@@ -10,7 +10,7 @@ import { StatusScreen } from '../components/StatusScreen';
 import { useI18n } from '../i18n/i18n';
 import { MOCK_DISCLAIMER, POWERPREP_URL } from '../i18n/mock';
 import { day, ESSAYS_KEY, uncertainFailure, useEssayError, useEssays, WAIT_LIMIT_MS, WAIT_POLL_MS } from '../essay/hooks';
-import { bandText, MIN_WORDS } from '../essay/rules';
+import { bandText, MIN_WORDS, SCORING_DEADLINE_MS } from '../essay/rules';
 import { FocusFooter, FocusLayout } from '../layout/AppLayout';
 import { useAccount } from '../session/session';
 import { useShell } from '../shellContext';
@@ -29,7 +29,6 @@ import type { StoredMock } from './model';
 import { ExamHead } from './parts';
 import { examQuestion, givenAnswer, hasPending, measureOf, mistakes, PART_NAMES } from './rules';
 import styles from './Mock.module.css';
-import { SCORING_DEADLINE_MS } from '../essay/rules';
 
 const RESULT_KEY = 'mock-result';
 
