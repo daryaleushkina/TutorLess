@@ -253,10 +253,11 @@ describe('гейты — код упавшего шага и cleanup под set 
     expect.soft(r.status, r.stderr).toBe(1);
   });
 
+  // iPad идёт раньше iPhone (короткие шаги — до долгого), поэтому первым гаснет iPad.
   it('Apple: неудачное выключение своего симулятора оставляет гейт красным', () => {
-    const r = fixture().run('gate-apple', 'iphone-tests', 7, { shutdownStatus: 9 });
-    expect(r.calls).toContain('xcrun:simctl shutdown iphone');
-    expect(r.stderr).toContain('Погасить своё вручную: xcrun simctl shutdown iphone');
+    const r = fixture().run('gate-apple', 'ipad-tests', 7, { shutdownStatus: 9 });
+    expect(r.calls).toContain('xcrun:simctl shutdown ipad');
+    expect(r.stderr).toContain('Погасить своё вручную: xcrun simctl shutdown ipad');
     expect(r.stderr).not.toContain('unbound variable');
     expect(r.status, r.stderr).toBe(1);
   });
