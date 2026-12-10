@@ -1,15 +1,7 @@
 package migrations_test
 
 import (
-	"errors"
 	"testing"
-
-	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
-
-	"github.com/daryaleushkina/greprepapp/server/internal/migrations"
-	"github.com/daryaleushkina/greprepapp/server/internal/testdb"
 )
 
 // Миграция эссе — только новые таблицы: старый сервер их не видит, откат убирает только своё. Ограничения держат
@@ -18,34 +10,8 @@ import (
 func TestEssaysMigration(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	pool := testdb.New(t)
-	sqlDB := stdlib.OpenDBFromPool(pool)
-	t.Cleanup(func() {
-		if err := sqlDB.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.DownTo(ctx, 12); err != nil {
-		t.Fatal(err)
-	}
-	exec := func(query string) {
-		t.Helper()
-		if _, err := pool.Exec(ctx, query); err != nil {
-			t.Fatalf("%s: %v", query, err)
-		}
-	}
-	fails := func(code, query string) {
-		t.Helper()
-		_, err := pool.Exec(ctx, query)
-		var pg *pgconn.PgError
-		if !errors.As(err, &pg) || pg.Code != code {
-			t.Fatalf("%s: want %s, got %v", query, code, err)
-		}
-	}
+	pool, provider := migrateTo(t, 12)
+	exec, fails := sqlChecks(t, pool)
 	exec(`INSERT INTO users (id, name) VALUES ('00000000-0000-4000-8000-000000000001', 'writer')`)
 	applied, err := provider.UpTo(ctx, 13)
 	if err != nil || len(applied) != 1 {

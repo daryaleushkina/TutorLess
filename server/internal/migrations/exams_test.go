@@ -6,36 +6,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
-
-	"github.com/daryaleushkina/greprepapp/server/internal/migrations"
 	"github.com/daryaleushkina/greprepapp/server/internal/testdb"
 )
 
 func TestExamsRoundTrip(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	pool := testdb.New(t)
-	sqlDB := stdlib.OpenDBFromPool(pool)
-	t.Cleanup(func() {
-		if err := sqlDB.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	p, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.DownTo(ctx, 2); err != nil {
-		t.Fatalf("initial Down to version 2: %v", err)
-	}
-	exec := func(query string) {
-		t.Helper()
-		if _, err := pool.Exec(ctx, query); err != nil {
-			t.Fatal(err)
-		}
-	}
+	pool, p := migrateTo(t, 2)
+	exec, _ := sqlChecks(t, pool)
 	// Данные старого сервера: запрос без exam и уже сохранённый ответ.
 	exec(`INSERT INTO users (id, name) VALUES ('00000000-0000-4000-8000-000000000001', 'Fixture')`)
 	exec(`INSERT INTO topics (id, section, title_ru, title_en) VALUES ('legacy', 'verbal', 'Тест', 'Fixture')`)
@@ -58,7 +36,7 @@ func TestExamsRoundTrip(t *testing.T) {
 		t.Fatalf("redundant index retained: %v, %v", oldAbsent, err)
 	}
 	var migrated bool
-	err = pool.QueryRow(ctx, `SELECT t.exam_id = 'gre' AND tr.exam_id = 'gre' AND tr.request->>'exam' = 'gre'
+	err := pool.QueryRow(ctx, `SELECT t.exam_id = 'gre' AND tr.exam_id = 'gre' AND tr.request->>'exam' = 'gre'
 		AND u.active_exam IS NULL AND i.correct AND i.elapsed_ms = 1000 AND i.answered_at IS NOT NULL
 		FROM topics t, trainings tr, users u, training_items i`).Scan(&migrated)
 	if err != nil || !migrated {

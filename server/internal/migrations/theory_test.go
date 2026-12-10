@@ -1,49 +1,15 @@
 package migrations_test
 
 import (
-	"errors"
 	"testing"
-
-	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
-
-	"github.com/daryaleushkina/greprepapp/server/internal/migrations"
-	"github.com/daryaleushkina/greprepapp/server/internal/testdb"
 )
 
 // Миграция теории — только новая таблица: темы и задания старого сервера она не трогает, откат убирает только своё.
 func TestTheoryMigration(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	pool := testdb.New(t)
-	sqlDB := stdlib.OpenDBFromPool(pool)
-	t.Cleanup(func() {
-		if err := sqlDB.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.DownTo(ctx, 9); err != nil {
-		t.Fatal(err)
-	}
-	exec := func(query string) {
-		t.Helper()
-		if _, err := pool.Exec(ctx, query); err != nil {
-			t.Fatalf("%s: %v", query, err)
-		}
-	}
-	fails := func(code, query string) {
-		t.Helper()
-		_, err := pool.Exec(ctx, query)
-		var pg *pgconn.PgError
-		if !errors.As(err, &pg) || pg.Code != code {
-			t.Fatalf("%s: want %s, got %v", query, code, err)
-		}
-	}
+	pool, provider := migrateTo(t, 9)
+	exec, fails := sqlChecks(t, pool)
 	exec(`INSERT INTO topics (id, exam_id, section, title_ru, title_en) VALUES ('geometry', 'gre', 'quant', 'Геометрия', 'Geometry')`)
 	applied, err := provider.UpTo(ctx, 10)
 	if err != nil || len(applied) != 1 {

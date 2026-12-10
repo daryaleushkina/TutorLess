@@ -123,7 +123,7 @@ func TestSessionExpiryMigration(t *testing.T) {
 // текст, закрытые и с ключом — не трогаются.
 func TestOpenReportUniqueMigration(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := t.Context()
 	pool := testdb.New(t)
 	p := provider(t, pool)
 	if _, err := p.DownTo(ctx, 16); err != nil {

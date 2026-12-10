@@ -3,36 +3,14 @@ package migrations_test
 import (
 	"testing"
 
-	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
-
-	"github.com/daryaleushkina/greprepapp/server/internal/migrations"
 	"github.com/daryaleushkina/greprepapp/server/internal/testdb"
 )
 
 func TestQuestionTypesMigrationPreservesOldWrites(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	pool := testdb.New(t)
-	sqlDB := stdlib.OpenDBFromPool(pool)
-	t.Cleanup(func() {
-		if err := sqlDB.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.DownTo(ctx, 3); err != nil {
-		t.Fatal(err)
-	}
-	exec := func(query string) {
-		t.Helper()
-		if _, err := pool.Exec(ctx, query); err != nil {
-			t.Fatal(err)
-		}
-	}
+	pool, provider := migrateTo(t, 3)
+	exec, _ := sqlChecks(t, pool)
 	exec(`INSERT INTO topics(id,section,title_ru,title_en) VALUES('old','quant','Тема','Topic')`)
 	exec(`INSERT INTO questions(id,question_type,topic_id,difficulty,body,answer,explanation)
  VALUES('00000000-0000-4000-8000-000000000001','multiple_choice','old','easy','{}',ARRAY['A'],'{}')`)
@@ -59,28 +37,14 @@ func TestQuestionTypesRollbackRefusesToDropUsedMaterials(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	pool := testdb.New(t)
-	sqlDB := stdlib.OpenDBFromPool(pool)
-	t.Cleanup(func() {
-		if err := sqlDB.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS())
-	if err != nil {
-		t.Fatal(err)
-	}
-	exec := func(query string) {
-		t.Helper()
-		if _, err := pool.Exec(ctx, query); err != nil {
-			t.Fatal(err)
-		}
-	}
+	p := provider(t, pool)
+	exec, _ := sqlChecks(t, pool)
 	// Старый тип задания может ссылаться на общий текст: ограничения прежних типов откат не остановят.
 	exec(`INSERT INTO topics(id,section,title_ru,title_en) VALUES('rc','verbal','Текст','Passage')`)
 	exec(`INSERT INTO question_passages(id,body) VALUES('p1','{"paragraphs":[]}')`)
 	exec(`INSERT INTO questions(id,question_type,topic_id,difficulty,body,answer,explanation,passage_id)
  VALUES('00000000-0000-4000-8000-000000000003','multiple_choice','rc','easy','{}',ARRAY['A'],'{}','p1')`)
-	if _, err := provider.DownTo(ctx, 3); err == nil {
+	if _, err := p.DownTo(ctx, 3); err == nil {
 		t.Fatal("rollback must refuse while questions use shared passages")
 	}
 	var n int

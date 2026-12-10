@@ -1,40 +1,14 @@
 package migrations_test
 
 import (
-	"errors"
 	"testing"
-
-	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
-
-	"github.com/daryaleushkina/greprepapp/server/internal/migrations"
-	"github.com/daryaleushkina/greprepapp/server/internal/testdb"
 )
 
 func TestQuestionReportsMigrationPreservesLegacyWrites(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	pool := testdb.New(t)
-	sqlDB := stdlib.OpenDBFromPool(pool)
-	t.Cleanup(func() {
-		if err := sqlDB.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.DownTo(ctx, 4); err != nil {
-		t.Fatal(err)
-	}
-	exec := func(query string) {
-		t.Helper()
-		if _, err := pool.Exec(ctx, query); err != nil {
-			t.Fatal(err)
-		}
-	}
+	pool, provider := migrateTo(t, 4)
+	exec, fails := sqlChecks(t, pool)
 	exec(`INSERT INTO users(id,name) VALUES('00000000-0000-4000-8000-000000000001','Reporter')`)
 	exec(`INSERT INTO topics(id,section,title_ru,title_en) VALUES('old','quant','Тема','Topic')`)
 	exec(`INSERT INTO questions(id,question_type,topic_id,difficulty,body,answer,explanation)
@@ -57,11 +31,7 @@ func TestQuestionReportsMigrationPreservesLegacyWrites(t *testing.T) {
 	const identified = `INSERT INTO question_reports(user_id,question_id,kind,report_id)
  VALUES('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','other','00000000-0000-4000-8000-000000000003')`
 	exec(identified)
-	_, err = pool.Exec(ctx, identified)
-	var pgerr *pgconn.PgError
-	if !errors.As(err, &pgerr) || pgerr.Code != "23505" {
-		t.Fatalf("duplicate must violate the unique index: %v", err)
-	}
+	fails("23505", identified) // повтор нарушает уникальный индекс
 	if _, err := provider.DownTo(ctx, 4); err != nil {
 		t.Fatal(err)
 	}
