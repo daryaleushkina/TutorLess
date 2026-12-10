@@ -1,20 +1,12 @@
-// Доступность (axe, WCAG 2.2 AA): контраст на стекле, подписи кнопок и ссылок, роли, язык страницы.
-import { expect, expectAccessible, navLink, test } from '../fixtures';
+// Доступность (axe, WCAG 2.2 AA): контраст на стекле, подписи кнопок и ссылок, роли, язык страницы — в состояниях,
+// которых нет на пути снимков. Главная, пустой «Прогресс», словарь, «Прогресс» с данными и «Учить слова» проверяет
+// axe в screens.spec (checkScreenAccessible), а не вторым прогоном того же пути здесь.
+import { expect, expectAccessible, test } from '../fixtures';
 import { startSession, finishForReview } from '../training';
-import { openHistory, openHistoryTraining, openProgress, seedProgress } from '../progress';
 import { startCalculator, calculatorKeys } from '../calculator';
 import { mockAccessibility } from '../mock';
 import { essayAccessibility } from '../essay';
-import { learnScreens, learnSummaryScreen, learnVoiceScreens } from '../learn';
 import { geometryArticle } from '../theory';
-
-test('«Тренировка» и настройки без нарушений', async ({ miniApp: page }) => {
-  await expect(page.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.')).toBeVisible();
-  await expectAccessible(page);
-  await navLink(page, 'Прогресс').click();
-  await expect(page.getByText('После первой тренировки здесь появятся точность по\u00a0разделам, слабые темы и\u00a0календарь занятий.')).toBeVisible();
-  await expectAccessible(page);
-});
 
 test('R13: калькулятор и ошибка без нарушений', async ({ miniApp }) => {
   await startCalculator(miniApp); await expectAccessible(miniApp);
@@ -45,25 +37,6 @@ test('список ответов, разбор и жалоба без нару�
   await expectAccessible(page);
 });
 
-test('словарь и карточка без нарушений', async ({ miniApp: page }) => {
- await navLink(page, 'Слова').click();
- await expect(page.getByRole('link', { name: /^zorble\b/ })).toBeVisible();
- await expectAccessible(page);
- await page.getByRole('link', { name: /^zorble\b/ }).click();
- await expect(page.getByRole('heading', { name: /^zorble\b/ })).toBeVisible();
- await expectAccessible(page);
-});
-
-test('«Прогресс» с данными, вся история и тренировка из истории без нарушений', async ({ miniApp: page, me }) => {
-  await seedProgress(me);
-  await openProgress(page);
-  await expectAccessible(page);
-  await openHistory(page);
-  await expectAccessible(page);
-  await openHistoryTraining(page);
-  await expectAccessible(page);
-});
-
 test('пробник X1–X7 и разбор ошибок без нарушений', async ({ miniApp: page }) => {
   await mockAccessibility(page, async () => { await expectAccessible(page); });
 });
@@ -71,14 +44,8 @@ test('пробник X1–X7 и разбор ошибок без нарушен�
 test('эссе X8–X10: «Мои эссе», темы, письмо, оценка, правка и «было — стало» без нарушений', async ({ miniApp: page }) => {
   await essayAccessibility(page, async () => { await expectAccessible(page); });
 });
-test('учить слова: W1, старт, карта и шаги без нарушений', async ({ miniApp: page }) => {
-  // Тринадцать проверок axe подряд под нагрузкой всех проектов дольше обычной минуты теста.
-  test.slow();
-  await learnScreens(page, async () => { await expectAccessible(page); });
-});
-test('учить слова: итог без нарушений', async ({ miniApp: page }) => learnSummaryScreen(page, async () => { await expectAccessible(page); }));
-test('учить слова: звук и голос без нарушений', async ({ miniApp: page }) => learnVoiceScreens(page, async () => { await expectAccessible(page); }));
 
+// Сам путь статьи со схемой (geometryArticle) проверяется только здесь: отдельный прогон в theory.spec повторял бы его.
 test('R18: теория со схемой, таблицей и решёнными проверками без нарушений', async ({ miniApp: page }) => {
   await geometryArticle(page);
   await expectAccessible(page);

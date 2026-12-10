@@ -1,6 +1,6 @@
 // Каждый экран сайта на ширине своего проекта: вёрстка и эталонный снимок (AGENTS.md, «Тесты»).
 import { schemas } from '../../packages/api-client/src';
-import { checkScreen, expect, navLink, test } from '../fixtures';
+import { checkScreen, checkScreenAccessible, expect, expectAccessible, navLink, test } from '../fixtures';
 import { historyMasks, historyTrainingMasks, openHistory, openHistoryTraining, openProgress, progressMasks, progressNumbers, seedProgress } from '../progress';
 import { mockScreens } from '../mock';
 import { essayScreens } from '../essay';
@@ -27,6 +27,8 @@ test('вход', async ({ page, watch }) => {
   watch(page);
   await page.goto('/signin');
   await expect(page.getByRole('button', { name: 'Вход с Apple' })).toBeVisible();
+  // axe — до того, как форма входа подменой спрятана: на стенде она часть экрана.
+  await expectAccessible(page);
   // Вход подменой — только на стенде; на снимке его нет, чтобы эталон был тем экраном, что видят люди.
   await page.locator('form').evaluate((form) => { form.style.display = 'none'; });
   await checkScreen(page, 'signin');
@@ -42,7 +44,7 @@ test('вход', async ({ page, watch }) => {
 
 test('главная T2, пустые вкладки и настройки', async ({ site: page }) => {
   await expect(page.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.', { exact: true })).toBeVisible();
-  await checkScreen(page, 'home');
+  await checkScreenAccessible(page, 'home');
   // Без проверенных форм вкладка «Экзамен» — прежняя строка о том, что здесь будет; у стенда форма есть.
   await page.route('**/api/mocks?**', (route) => route.fulfill({ json: { forms: [], attempts: [] } }));
   await navLink(page, 'Экзамен').click();
@@ -141,16 +143,21 @@ test('«Прогресс» G1 с данными', async ({ site: page, me }) => 
 test('«Вся история» G7 и тренировка из истории G8', async ({ site: page, me }) => {
   await seedProgress(me);
   await openProgress(page);
+  await expectAccessible(page);
   await openHistory(page);
-  await checkScreen(page, 'progress-history', { mask: historyMasks(page) });
+  await checkScreenAccessible(page, 'progress-history', { mask: historyMasks(page) });
   await openHistoryTraining(page);
-  await checkScreen(page, 'progress-history-item', { mask: historyTrainingMasks(page) });
+  await checkScreenAccessible(page, 'progress-history-item', { mask: historyTrainingMasks(page) });
 });
 
 test('пробник X1–X7: вкладка, старт, эссе, пауза, вопрос, Review и итог', async ({ site }) => { await mockScreens(site); });
 test('эссе X8–X10: «Мои эссе», темы, письмо, ожидание, оценка, правка и «было — стало»', async ({ site }) => { await essayScreens(site); });
-test('учить слова: W1, старт, карта и шаги занятия', async ({ site: page }) => learnScreens(page, (name) => checkScreen(page, name)));
-test('учить слова: итог W17', async ({ site: page }) => learnSummaryScreen(page, (name) => checkScreen(page, name)));
-test('учить слова: звук и голос — знакомство со звуком, диктант, «сказать вслух»', async ({ site: page }) => learnVoiceScreens(page, (name) => checkScreen(page, name)));
+test('учить слова: W1, старт, карта и шаги занятия', async ({ site: page }) => {
+  // Тринадцать снимков и тринадцать проверок axe подряд под нагрузкой всех проектов дольше обычной минуты теста.
+  test.slow();
+  await learnScreens(page, (name) => checkScreenAccessible(page, name));
+});
+test('учить слова: итог W17', async ({ site: page }) => learnSummaryScreen(page, (name) => checkScreenAccessible(page, name)));
+test('учить слова: звук и голос — знакомство со звуком, диктант, «сказать вслух»', async ({ site: page }) => learnVoiceScreens(page, (name) => checkScreenAccessible(page, name)));
 
 test('R18: теория — строка темы в разборе, статья с таблицей, схема и решённая проверка', async ({ site: page }) => theoryScreens(page));

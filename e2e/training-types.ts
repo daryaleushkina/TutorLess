@@ -191,7 +191,8 @@ export async function formulaScreens(page: Page) {
   await startSession(page, 'practice', 50, 'Quant', 'numeric_entry');
   await expect(page.getByRole('math', { name: 'x squared', exact: true })).toBeVisible();
   await expect(page.getByRole('math', { name: 'square root of x', exact: true })).toBeVisible();
-  await checkScreen(page, 'training-formulas-qc');
+  // Первый кадр этого вопроса совпадает с training-b-qc до пикселя: вопрос QC сида (d3f…17) с 07.12 — тот же. Снимок —
+  // там (training.ts), и он сам проверяет, что формулы на месте.
   await page.getByRole('radio', { name: 'Quantity A is greater.' }).click();
   await page.getByRole('button', { name: 'Проверить', exact: true }).click();
   await expect(page.getByRole('math', { name: 'x в квадрате меньше x меньше корень из x' })).toBeVisible();

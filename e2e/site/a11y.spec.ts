@@ -1,36 +1,12 @@
-// Доступность (axe, WCAG 2.2 AA) на ширине проекта.
-import { expect, expectAccessible, navLink, test } from '../fixtures';
-import { openHistory, openHistoryTraining, openProgress, seedProgress } from '../progress';
+// Доступность (axe, WCAG 2.2 AA) на ширине проекта: состояния, которых нет на пути снимков. Экраны, которые
+// screens.spec и landing.spec и так проходят ради снимков (лендинг, вход, главная, словарь, «Прогресс», «Учить
+// слова»), проверяет axe там же — checkScreenAccessible, — а не вторым прогоном того же пути здесь.
+import { expect, expectAccessible, test } from '../fixtures';
 import { startSession, finishForReview } from '../training';
 import { startCalculator, calculatorKeys } from '../calculator';
 import { mockAccessibility } from '../mock';
 import { essayAccessibility } from '../essay';
-import { learnScreens, learnSummaryScreen, learnVoiceScreens } from '../learn';
 import { geometryArticle } from '../theory';
-
-for (const [locale, signIn] of [['ru', 'Войти'], ['en', 'Sign in']] as const) {
-  test(`лендинг (${locale}) без нарушений`, async ({ page, watch, baseURL }) => {
-    watch(page);
-    // Язык лендинга на одном адресе выбирает кука переключателя (apps/web/src/landing/pages.ts).
-    await page.context().addCookies([{ name: 'greprep.locale', value: locale, url: baseURL ?? '' }]);
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.goto('/');
-    await expect(page.getByRole('banner').getByRole('link', { name: signIn, exact: true })).toBeVisible();
-    await expectAccessible(page);
-  });
-}
-
-test('вход без нарушений', async ({ page, watch }) => {
-  watch(page);
-  await page.goto('/signin');
-  await expect(page.getByRole('button', { name: 'Вход с Apple' })).toBeVisible();
-  await expectAccessible(page);
-});
-
-test('«Тренировка» без нарушений', async ({ site: page }) => {
-  await expect(page.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.')).toBeVisible();
-  await expectAccessible(page);
-});
 
 test('R13: калькулятор и ошибка без нарушений', async ({ site }) => {
   await startCalculator(site); await expectAccessible(site);
@@ -61,25 +37,6 @@ test('список ответов, разбор и жалоба без нару�
   await expectAccessible(page);
 });
 
-test('словарь и карточка без нарушений', async ({ site: page }) => {
- await navLink(page, 'Слова').click();
- await expect(page.getByRole('link', { name: /^zorble\b/ })).toBeVisible();
- await expectAccessible(page);
- await page.getByRole('link', { name: /^zorble\b/ }).click();
- await expect(page.getByRole('heading', { name: /^zorble\b/ })).toBeVisible();
- await expectAccessible(page);
-});
-
-test('«Прогресс» с данными, вся история и тренировка из истории без нарушений', async ({ site: page, me }) => {
-  await seedProgress(me);
-  await openProgress(page);
-  await expectAccessible(page);
-  await openHistory(page);
-  await expectAccessible(page);
-  await openHistoryTraining(page);
-  await expectAccessible(page);
-});
-
 test('пробник X1–X7 и разбор ошибок без нарушений', async ({ site: page }) => {
   await mockAccessibility(page, async () => { await expectAccessible(page); });
 });
@@ -87,14 +44,8 @@ test('пробник X1–X7 и разбор ошибок без нарушен�
 test('эссе X8–X10: «Мои эссе», темы, письмо, оценка, правка и «было — стало» без нарушений', async ({ site: page }) => {
   await essayAccessibility(page, async () => { await expectAccessible(page); });
 });
-test('учить слова: W1, старт, карта и шаги без нарушений', async ({ site: page }) => {
-  // Тринадцать проверок axe подряд под нагрузкой всех проектов дольше обычной минуты теста.
-  test.slow();
-  await learnScreens(page, async () => { await expectAccessible(page); });
-});
-test('учить слова: итог без нарушений', async ({ site: page }) => learnSummaryScreen(page, async () => { await expectAccessible(page); }));
-test('учить слова: звук и голос без нарушений', async ({ site: page }) => learnVoiceScreens(page, async () => { await expectAccessible(page); }));
 
+// Сам путь статьи со схемой (geometryArticle) проверяется только здесь: отдельный прогон в theory.spec повторял бы его.
 test('R18: теория со схемой, таблицей и решёнными проверками без нарушений', async ({ site: page }) => {
   await geometryArticle(page);
   await expectAccessible(page);

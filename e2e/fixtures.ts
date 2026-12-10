@@ -63,6 +63,17 @@ export function miniAppUrl(user: TelegramUser, o: TgOptions, path = '/'): string
   return `/tg${path}?${q.toString()}`;
 }
 
+/** События, которые мини-апп отправил в подменённый Telegram (window.__tgMock.events), по порядку. */
+export async function telegramEvents(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const mock: unknown = Reflect.get(window, '__tgMock');
+    if (typeof mock !== 'object' || mock === null) throw new Error('Telegram mock missing');
+    const events: unknown = Reflect.get(mock, 'events');
+    if (!Array.isArray(events)) throw new Error('Telegram mock events missing');
+    return events.filter((name): name is string => typeof name === 'string');
+  });
+}
+
 /** Человек теста со своей сессией: запросы к API от его имени (проверка endpoint — AGENTS.md, «Тесты»). */
 export interface Me {
   user: User;
@@ -317,4 +328,14 @@ export async function expectScreenshot(page: Page, name: string) {
 export async function expectAccessible(page: Page) {
   lookAt('Проверка доступности');
   expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+}
+
+/**
+ * Снимок и axe одного состояния. Экраны проходятся один раз (screens.spec): второй прогон того же пути ради axe
+ * повторял бы вход, данные и все шаги сценария. Сначала снимок: axe 4.13 страницу не прокручивает и не меняет, так
+ * что следующий шаг сценария видит тот же экран, что и без него.
+ */
+export async function checkScreenAccessible(page: Page, name: string, opts: { mask?: Locator[]; keepScroll?: boolean } = {}) {
+  await checkScreen(page, name, opts);
+  await expectAccessible(page);
 }

@@ -1,6 +1,6 @@
 // Каждый экран мини-аппа: вёрстка (ничего не наезжает на капсулу, не шире экрана, последнее видно, листается) и
 // эталонный снимок. Новый экран или состояние — новая строка здесь (AGENTS.md, «Тесты»).
-import { checkScreen, expect, miniAppUrl, navLink, signInitData, test } from '../fixtures';
+import { checkScreen, checkScreenAccessible, expect, expectAccessible, miniAppUrl, navLink, signInitData, test } from '../fixtures';
 import { historyMasks, historyTrainingMasks, openHistory, openHistoryTraining, openProgress, progressMasks, progressNumbers, seedProgress } from '../progress';
 import { mockScreens } from '../mock';
 import { essayScreens } from '../essay';
@@ -15,7 +15,7 @@ import { theoryScreens } from '../theory';
 
 test('«Тренировка»', async ({ miniApp: page }) => {
   await expect(page.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.', { exact: true })).toBeVisible();
-  await checkScreen(page, 'home');
+  await checkScreenAccessible(page, 'home');
 });
 
 test('пустые вкладки и настройки', async ({ miniApp: page }) => {
@@ -26,7 +26,7 @@ test('пустые вкладки и настройки', async ({ miniApp: page
   await checkScreen(page, 'exam');
   await navLink(page, 'Прогресс').click();
   await expect(page.getByText('После первой тренировки здесь появятся точность по\u00a0разделам, слабые темы и\u00a0календарь занятий.')).toBeVisible();
-  await checkScreen(page, 'progress');
+  await checkScreenAccessible(page, 'progress');
   await page.getByRole('link', { name: 'Профиль', exact: true }).click();
   await expect(page.getByText('Версия e2e')).toBeVisible();
   await checkScreen(page, 'settings');
@@ -88,7 +88,8 @@ test('Telegram сообщил высоту больше видимой — ка�
   // Так бывает на iPhone (docs/HANDOFF.md, «Telegram»): stableHeight на 120 px больше видимой части.
   await page.goto(`${miniAppUrl(tgUser, { tgTheme, tgPlatform, tgInsets })}&tgViewportExtra=120`);
   await expect(page.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.', { exact: true })).toBeVisible();
-  await checkScreen(page, 'home-tall-viewport');
+  // Тот же кадр, что обычная главная: лишняя высота от Telegram ничего на экране не меняет.
+  await checkScreen(page, 'home');
 });
 
 test('вход не прошёл (initData подделана) — «Не получилось войти» во весь экран', async ({ page, watch, tgUser, tgTheme, tgPlatform, tgInsets, me }) => {
@@ -165,16 +166,21 @@ test('«Прогресс» G1 с данными', async ({ miniApp: page, me }) 
 test('«Вся история» G7 и тренировка из истории G8', async ({ miniApp: page, me }) => {
   await seedProgress(me);
   await openProgress(page);
+  await expectAccessible(page);
   await openHistory(page);
-  await checkScreen(page, 'progress-history', { mask: historyMasks(page) });
+  await checkScreenAccessible(page, 'progress-history', { mask: historyMasks(page) });
   await openHistoryTraining(page);
-  await checkScreen(page, 'progress-history-item', { mask: historyTrainingMasks(page) });
+  await checkScreenAccessible(page, 'progress-history-item', { mask: historyTrainingMasks(page) });
 });
 
 test('пробник X1–X7: вкладка, старт, эссе, пауза, вопрос, Review и итог', async ({ miniApp }) => { await mockScreens(miniApp); });
 test('эссе X8–X10: «Мои эссе», темы, письмо, ожидание, оценка, правка и «было — стало»', async ({ miniApp }) => { await essayScreens(miniApp); });
-test('учить слова: W1, старт, карта и шаги занятия', async ({ miniApp: page }) => learnScreens(page, (name) => checkScreen(page, name)));
-test('учить слова: итог W17', async ({ miniApp: page }) => learnSummaryScreen(page, (name) => checkScreen(page, name)));
-test('учить слова: звук и голос — знакомство со звуком, диктант, «сказать вслух»', async ({ miniApp: page }) => learnVoiceScreens(page, (name) => checkScreen(page, name)));
+test('учить слова: W1, старт, карта и шаги занятия', async ({ miniApp: page }) => {
+  // Тринадцать снимков и тринадцать проверок axe подряд под нагрузкой всех проектов дольше обычной минуты теста.
+  test.slow();
+  await learnScreens(page, (name) => checkScreenAccessible(page, name));
+});
+test('учить слова: итог W17', async ({ miniApp: page }) => learnSummaryScreen(page, (name) => checkScreenAccessible(page, name)));
+test('учить слова: звук и голос — знакомство со звуком, диктант, «сказать вслух»', async ({ miniApp: page }) => learnVoiceScreens(page, (name) => checkScreenAccessible(page, name)));
 
 test('R18: теория — строка темы в разборе, статья с таблицей, схема и решённая проверка', async ({ miniApp: page }) => theoryScreens(page));

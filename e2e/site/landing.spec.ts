@@ -1,7 +1,7 @@
 // Лендинг на / (apps/web/src/landing): всем, вошёл человек или нет; язык на одном адресе; переходы в кабинет.
 // Правило адреса то же, что в Caddy (deploy/server/Caddyfile): стенд e2e отдаёт страницы через vite preview с тем же
 // плагином (src/landing/pages.ts).
-import { expect, expectScreenshot, newPersonName, test } from '../fixtures';
+import { expect, expectAccessible, expectScreenshot, newPersonName, test } from '../fixtures';
 import { LOOK } from '../look';
 
 const signIn = (page: import('@playwright/test').Page, name: string) => page.getByRole('banner').getByRole('link', { name, exact: true });
@@ -140,7 +140,7 @@ test.describe('вошедший', () => {
   });
 });
 
-// Эталоны лендинга: неподвижный итоговый кадр («уменьшить движение»), каждая часть страницы отдельно — сцена
+// Эталоны и axe лендинга: неподвижный итоговый кадр («уменьшить движение»), каждая часть страницы отдельно — сцена
 // функций на компьютере прилипает, и снимок всей страницы её бы не показал. Вёрстка — страница не шире экрана
 // (карусель экзаменов и пятна фона выходят за край намеренно и обрезаны своими рамками).
 test.describe('снимки', () => {
@@ -150,6 +150,9 @@ test.describe('снимки', () => {
       await page.context().addCookies([{ name: 'greprep.locale', value: locale, url: baseURL ?? '' }]);
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.goto('/');
+      await expect(signIn(page, locale === 'ru' ? 'Войти' : 'Sign in')).toBeVisible();
+      // axe на только что открытой странице, до прокрутки по частям.
+      await expectAccessible(page);
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
       const parts = locale === 'ru' ? ['hero', 'inside', 'exams', 'get'] : ['hero'];

@@ -1,11 +1,12 @@
 import type { Page } from '@playwright/test';
-import { checkScreen, expect, navLink } from './fixtures';
+import { checkScreen, checkScreenAccessible, expect, navLink } from './fixtures';
 import { schemas } from '../packages/api-client/src';
 
+/** Словарь в screens.spec: снимки и axe списка и карточки. */
 export async function wordsScreens(page: Page) {
   await navLink(page, 'Слова').click();
   await expect(page.getByRole('link', { name: /^zorble\b/ })).toBeVisible();
-  await checkScreen(page, 'words');
+  await checkScreenAccessible(page, 'words');
   await page.getByRole('searchbox', { name: 'Найти слово' }).fill('no-such-fixture');
   await expect(page.getByRole('heading', { name: 'Ничего не найдено' })).toBeVisible();
   await checkScreen(page, 'words-search-empty');
@@ -14,7 +15,7 @@ export async function wordsScreens(page: Page) {
   await page.getByRole('link', { name: /^zorble\b/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'zorble' })).toBeVisible();
   await expect(page.getByText('Название выдуманного объекта.', { exact: true })).toBeVisible();
-  await checkScreen(page, 'words-card');
+  await checkScreenAccessible(page, 'words-card');
 }
 
 export async function dictionaryFlow(page: Page) {

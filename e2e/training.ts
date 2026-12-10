@@ -389,6 +389,12 @@ export async function stableTrainingScreens(page: Page, capture = true) {
     blanks = count;
     await nextClock();
     const session = await startSession(page, 'practice', 50, section, type);
+    // Кадр QC сида служит и снимком формул в величинах (#23, formulaScreens): если вопрос сида сменится, формулы
+    // должны остаться — иначе вернуть снимок в formulaScreens.
+    if (type === 'quantitative_comparison') {
+      await expect(page.getByRole('math', { name: 'x squared', exact: true })).toBeVisible();
+      await expect(page.getByRole('math', { name: 'square root of x', exact: true })).toBeVisible();
+    }
     await checkScreen(page, name);
     if (type === 'sentence_equivalence' || type === 'quantitative_comparison' || count === 3) {
       await pick(page, session.items[0]!.question);

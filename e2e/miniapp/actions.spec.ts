@@ -1,4 +1,4 @@
-import { checkScreen, expect, test } from '../fixtures';
+import { checkScreen, expect, telegramEvents, test } from '../fixtures';
 import { LOOK } from '../look';
 import { startSession } from '../training';
 
@@ -22,13 +22,7 @@ test('кнопка над безопасной зоной; последнее п
   await expect(page.locator('#tg-mock-bar')).toHaveCount(0);
   await footer.getByRole('button', { name: /^(Начать ·|Начинаем…)/ }).click();
   await expect(page.getByRole('heading', { name: 'Text Completion' })).toBeVisible();
-  const events = await page.evaluate(() => {
-    const mock: unknown = Reflect.get(window, '__tgMock');
-    if (typeof mock !== 'object' || mock === null) throw new Error('Telegram mock missing');
-    const events: unknown = Reflect.get(mock, 'events');
-    if (!Array.isArray(events)) throw new Error('Telegram mock events missing');
-    return events.filter((name): name is string => typeof name === 'string');
-  });
+  const events = await telegramEvents(page);
   expect(events.filter((name) => name === 'web_app_trigger_haptic_feedback')).toHaveLength(1);
   expect(events).not.toContain('web_app_setup_main_button');
   expect(events).not.toContain('web_app_setup_secondary_button');
