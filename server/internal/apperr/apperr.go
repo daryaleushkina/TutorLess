@@ -52,6 +52,9 @@ const (
 	EssayEvalPending    Code = "essay_evaluation_pending"
 	EssayScoringOff     Code = "essay_scoring_unavailable"
 	EssayScoringFailed  Code = "essay_scoring_failed"
+	// IdempotencyKeyReused — ключ Idempotency-Key уже занят запросом с другим телом: это не повтор, а ошибка клиента
+	// (IETF draft-ietf-httpapi-idempotency-key-header — 422).
+	IdempotencyKeyReused Code = "idempotency_key_reused"
 	// Unavailable — сервер временно не может ответить (база недоступна): повторить позже, это не поломка запроса.
 	Unavailable Code = "unavailable"
 	Internal    Code = "internal"
@@ -90,6 +93,7 @@ var statuses = map[Code]int{
 	EssayEvalPending:     http.StatusConflict,
 	EssayScoringOff:      http.StatusServiceUnavailable,
 	EssayScoringFailed:   http.StatusBadGateway,
+	IdempotencyKeyReused: http.StatusUnprocessableEntity,
 	Unavailable:          http.StatusServiceUnavailable,
 	Internal:             http.StatusInternalServerError,
 }

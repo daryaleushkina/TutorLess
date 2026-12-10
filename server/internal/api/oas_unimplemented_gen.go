@@ -546,10 +546,15 @@ func (UnimplementedHandler) SignOutOtherSessions(ctx context.Context) error {
 //
 // Ровно одно из topicId, random: true или claim (своя тема; instructions по
 // желанию, без неё — общая инструкция ETS «agree or disagree»).
-// Иначе 400. Нет одобренных тем — 409 no_essay_topics.
+// Иначе 400. Нет одобренных тем — 409 no_essay_topics. Повтор после
+// обрыва связи — с тем же Idempotency-Key: второе эссе не
+// создаётся, приходит уже начатое (201, тело — как у getEssay
+// сейчас, с сохранённым текстом и оценкой, если она была),
+// даже если тему с тех пор сняли. Тот же ключ с другим
+// запросом — 422 idempotency_key_reused.
 //
 // POST /api/essays
-func (UnimplementedHandler) StartEssay(ctx context.Context, req *EssayStart) (r *Essay, _ error) {
+func (UnimplementedHandler) StartEssay(ctx context.Context, req *EssayStart, params StartEssayParams) (r *Essay, _ error) {
 	return r, ht.ErrNotImplemented
 }
 
@@ -590,7 +595,13 @@ func (UnimplementedHandler) StartMockPart(ctx context.Context, params StartMockP
 // задания с последним неверным ответом самого человека,
 // сохраняя фильтры exam, section, questionTypes, topicIds и difficulty. Нет ни
 // одного подходящего — 409 no_questions. Нет доступа к
-// тренировкам — 403 forbidden.
+// тренировкам — 403 forbidden. Повтор после обрыва связи — с
+// тем же Idempotency-Key: задания не подбираются заново и не
+// помечаются виденными ещё раз, приходит уже начатая
+// сессия (201, тело — как у getTraining сейчас, с ответами,
+// которые уже дошли, и той же проверкой X-Training-Capabilities).
+// Темы сравниваются после удаления повторов. Тот же ключ
+// с другим запросом — 422 idempotency_key_reused.
 //
 // POST /api/trainings
 func (UnimplementedHandler) StartTraining(ctx context.Context, req *TrainingRequest, params StartTrainingParams) (r *TrainingSession, _ error) {
@@ -617,10 +628,14 @@ func (UnimplementedHandler) StartTraining(ctx context.Context, req *TrainingRequ
 // не получат. sound — письменный шаг чередуется по словам:
 // write_meaning или dictation (решение Даши 09.12.2026), диктант — только
 // у слова с озвучкой (WordCard.audioKey). microphone — последним шагом
-// каждого слова speak.
+// каждого слова speak. Повтор после обрыва связи — с тем же
+// Idempotency-Key: слова не подбираются заново и не отмечаются
+// начатыми ещё раз, приходит уже начатое занятие (201, тело
+// — как у getWordSession сейчас, с попытками, которые уже дошли).
+// Тот же ключ с другим запросом — 422 idempotency_key_reused.
 //
 // POST /api/words/sessions
-func (UnimplementedHandler) StartWordSession(ctx context.Context, req *WordSessionRequest) (r *WordSession, _ error) {
+func (UnimplementedHandler) StartWordSession(ctx context.Context, req *WordSessionRequest, params StartWordSessionParams) (r *WordSession, _ error) {
 	return r, ht.ErrNotImplemented
 }
 

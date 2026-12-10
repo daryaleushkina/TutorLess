@@ -360,7 +360,10 @@ class FakeTrainingsApi : TrainingsApi {
         return options.toResponse()
     }
 
-    override suspend fun startTraining(trainingRequest: TrainingRequest): Response<TrainingSession> {
+    override suspend fun startTraining(
+        trainingRequest: TrainingRequest,
+        idempotencyKey: String?,
+    ): Response<TrainingSession> {
         starts += trainingRequest
         return start.toResponse()
     }

@@ -3780,6 +3780,81 @@ func decodeSaveMockEssayParams(args [1]string, argsEscaped bool, r *http.Request
 	return params, nil
 }
 
+// StartEssayParams is parameters of startEssay operation.
+type StartEssayParams struct {
+	// Ключ намерения создать ресурс (IETF
+	// draft-ietf-httpapi-idempotency-key-header). Клиент делает новый UUID на
+	// каждое нажатие «Начать» и шлёт тот же ключ во всех
+	// повторах этого запроса — после обрыва связи, когда
+	// ответ не дошёл. Сервер помнит ключ сутки, отдельно у
+	// каждого человека и операции. Повтор с тем же ключом и
+	// тем же телом ничего не создаёт: приходит уже созданный
+	// ресурс — 201 и тело, как у его чтения (GET) в эту минуту.
+	// Одновременные запросы с одним ключом ждут первый и
+	// получают его ресурс. Тот же ключ с другим телом — 422
+	// idempotency_key_reused. Запрос, закончившийся ошибкой, ключ не
+	// занимает: повтор выполняется заново. Без заголовка
+	// каждый запрос создаёт новый ресурс. Не UUID — 400 bad_request.
+	IdempotencyKey OptUUID `json:",omitempty,omitzero"`
+}
+
+func unpackStartEssayParams(packed middleware.Parameters) (params StartEssayParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "Idempotency-Key",
+			In:   "header",
+		}
+		if v, ok := packed[key]; ok {
+			params.IdempotencyKey = v.(OptUUID)
+		}
+	}
+	return params
+}
+
+func decodeStartEssayParams(args [0]string, argsEscaped bool, r *http.Request) (params StartEssayParams, _ error) {
+	h := uri.NewHeaderDecoder(r.Header)
+	// Decode header: Idempotency-Key.
+	if err := func() error {
+		cfg := uri.HeaderParameterDecodingConfig{
+			Name:    "Idempotency-Key",
+			Explode: false,
+		}
+		if err := h.HasParam(cfg); err == nil {
+			if err := h.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotIdempotencyKeyVal uuid.UUID
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToUUID(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotIdempotencyKeyVal = c
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.IdempotencyKey.SetTo(paramsDotIdempotencyKeyVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "Idempotency-Key",
+			In:   "header",
+			Err:  err,
+		}
+	}
+	return params, nil
+}
+
 // StartMockAttemptParams is parameters of startMockAttempt operation.
 type StartMockAttemptParams struct {
 	// Через запятую: поддерживаемые QuestionType и формы passage, figure.
@@ -4099,6 +4174,20 @@ type StartTrainingParams struct {
 	// позиции и итог не обрезаются. Тот же заголовок
 	// отправляется при старте, чтении, ответах и завершении.
 	XTrainingCapabilities OptString `json:",omitempty,omitzero"`
+	// Ключ намерения создать ресурс (IETF
+	// draft-ietf-httpapi-idempotency-key-header). Клиент делает новый UUID на
+	// каждое нажатие «Начать» и шлёт тот же ключ во всех
+	// повторах этого запроса — после обрыва связи, когда
+	// ответ не дошёл. Сервер помнит ключ сутки, отдельно у
+	// каждого человека и операции. Повтор с тем же ключом и
+	// тем же телом ничего не создаёт: приходит уже созданный
+	// ресурс — 201 и тело, как у его чтения (GET) в эту минуту.
+	// Одновременные запросы с одним ключом ждут первый и
+	// получают его ресурс. Тот же ключ с другим телом — 422
+	// idempotency_key_reused. Запрос, закончившийся ошибкой, ключ не
+	// занимает: повтор выполняется заново. Без заголовка
+	// каждый запрос создаёт новый ресурс. Не UUID — 400 bad_request.
+	IdempotencyKey OptUUID `json:",omitempty,omitzero"`
 }
 
 func unpackStartTrainingParams(packed middleware.Parameters) (params StartTrainingParams) {
@@ -4109,6 +4198,15 @@ func unpackStartTrainingParams(packed middleware.Parameters) (params StartTraini
 		}
 		if v, ok := packed[key]; ok {
 			params.XTrainingCapabilities = v.(OptString)
+		}
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "Idempotency-Key",
+			In:   "header",
+		}
+		if v, ok := packed[key]; ok {
+			params.IdempotencyKey = v.(OptUUID)
 		}
 	}
 	return params
@@ -4178,6 +4276,120 @@ func decodeStartTrainingParams(args [0]string, argsEscaped bool, r *http.Request
 	}(); err != nil {
 		return params, &ogenerrors.DecodeParamError{
 			Name: "X-Training-Capabilities",
+			In:   "header",
+			Err:  err,
+		}
+	}
+	// Decode header: Idempotency-Key.
+	if err := func() error {
+		cfg := uri.HeaderParameterDecodingConfig{
+			Name:    "Idempotency-Key",
+			Explode: false,
+		}
+		if err := h.HasParam(cfg); err == nil {
+			if err := h.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotIdempotencyKeyVal uuid.UUID
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToUUID(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotIdempotencyKeyVal = c
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.IdempotencyKey.SetTo(paramsDotIdempotencyKeyVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "Idempotency-Key",
+			In:   "header",
+			Err:  err,
+		}
+	}
+	return params, nil
+}
+
+// StartWordSessionParams is parameters of startWordSession operation.
+type StartWordSessionParams struct {
+	// Ключ намерения создать ресурс (IETF
+	// draft-ietf-httpapi-idempotency-key-header). Клиент делает новый UUID на
+	// каждое нажатие «Начать» и шлёт тот же ключ во всех
+	// повторах этого запроса — после обрыва связи, когда
+	// ответ не дошёл. Сервер помнит ключ сутки, отдельно у
+	// каждого человека и операции. Повтор с тем же ключом и
+	// тем же телом ничего не создаёт: приходит уже созданный
+	// ресурс — 201 и тело, как у его чтения (GET) в эту минуту.
+	// Одновременные запросы с одним ключом ждут первый и
+	// получают его ресурс. Тот же ключ с другим телом — 422
+	// idempotency_key_reused. Запрос, закончившийся ошибкой, ключ не
+	// занимает: повтор выполняется заново. Без заголовка
+	// каждый запрос создаёт новый ресурс. Не UUID — 400 bad_request.
+	IdempotencyKey OptUUID `json:",omitempty,omitzero"`
+}
+
+func unpackStartWordSessionParams(packed middleware.Parameters) (params StartWordSessionParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "Idempotency-Key",
+			In:   "header",
+		}
+		if v, ok := packed[key]; ok {
+			params.IdempotencyKey = v.(OptUUID)
+		}
+	}
+	return params
+}
+
+func decodeStartWordSessionParams(args [0]string, argsEscaped bool, r *http.Request) (params StartWordSessionParams, _ error) {
+	h := uri.NewHeaderDecoder(r.Header)
+	// Decode header: Idempotency-Key.
+	if err := func() error {
+		cfg := uri.HeaderParameterDecodingConfig{
+			Name:    "Idempotency-Key",
+			Explode: false,
+		}
+		if err := h.HasParam(cfg); err == nil {
+			if err := h.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotIdempotencyKeyVal uuid.UUID
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToUUID(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotIdempotencyKeyVal = c
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.IdempotencyKey.SetTo(paramsDotIdempotencyKeyVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "Idempotency-Key",
 			In:   "header",
 			Err:  err,
 		}

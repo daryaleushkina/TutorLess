@@ -1302,7 +1302,7 @@ export const ReviewQueue = zod.object({
 export type ReviewQueue = zod.input<typeof ReviewQueue>;
 export type ReviewQueueOutput = zod.output<typeof ReviewQueue>;
 
-export const ErrorCode = zod.enum(['bad_request', 'unauthorized', 'forbidden', 'not_found', 'method_not_allowed', 'payload_too_large', 'unsupported_media_type', 'too_many_requests', 'invalid_init_data', 'init_data_expired', 'invalid_id_token', 'provider_unavailable', 'no_questions', 'training_finished', 'unsupported_training', 'report_id_conflict', 'no_words', 'word_session_finished', 'mock_part_order', 'mock_part_finished', 'mock_finished', 'mock_in_progress', 'no_essay_topics', 'essay_read_only', 'essay_too_short', 'essay_meta_text', 'essay_limit_reached', 'essay_not_scored', 'essay_evaluation_pending', 'essay_scoring_unavailable', 'essay_scoring_failed', 'unavailable', 'internal']).describe('Все машинные коды ошибок (Error.code) и их статусы: 400 bad_request; 401 unauthorized, invalid_init_data, init_data_expired, invalid_id_token; 403 forbidden, essay_limit_reached; 404 not_found; 405 method_not_allowed; 409 no_questions, training_finished, unsupported_training, report_id_conflict, no_words, word_session_finished, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_not_scored, essay_evaluation_pending; 413 payload_too_large; 415 unsupported_media_type; 422 essay_too_short, essay_meta_text; 429 too_many_requests (Retry-After); 500 internal; 502 essay_scoring_failed; 503 unavailable (Retry-After), provider_unavailable, essay_scoring_unavailable. Сервер сверяет список тестом (internal/apperr).')
+export const ErrorCode = zod.enum(['bad_request', 'unauthorized', 'forbidden', 'not_found', 'method_not_allowed', 'payload_too_large', 'unsupported_media_type', 'too_many_requests', 'invalid_init_data', 'init_data_expired', 'invalid_id_token', 'provider_unavailable', 'no_questions', 'training_finished', 'unsupported_training', 'report_id_conflict', 'no_words', 'word_session_finished', 'mock_part_order', 'mock_part_finished', 'mock_finished', 'mock_in_progress', 'no_essay_topics', 'essay_read_only', 'essay_too_short', 'essay_meta_text', 'essay_limit_reached', 'essay_not_scored', 'essay_evaluation_pending', 'essay_scoring_unavailable', 'essay_scoring_failed', 'idempotency_key_reused', 'unavailable', 'internal']).describe('Все машинные коды ошибок (Error.code) и их статусы: 400 bad_request; 401 unauthorized, invalid_init_data, init_data_expired, invalid_id_token; 403 forbidden, essay_limit_reached; 404 not_found; 405 method_not_allowed; 409 no_questions, training_finished, unsupported_training, report_id_conflict, no_words, word_session_finished, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_not_scored, essay_evaluation_pending; 413 payload_too_large; 415 unsupported_media_type; 422 essay_too_short, essay_meta_text, idempotency_key_reused; 429 too_many_requests (Retry-After); 500 internal; 502 essay_scoring_failed; 503 unavailable (Retry-After), provider_unavailable, essay_scoring_unavailable. Сервер сверяет список тестом (internal/apperr).')
 
 export type ErrorCode = zod.input<typeof ErrorCode>;
 export type ErrorCodeOutput = zod.output<typeof ErrorCode>;
@@ -5238,6 +5238,13 @@ export const StartWordSessionBody = zod.object({
 export type StartWordSessionBody = zod.input<typeof StartWordSessionBody>;
 export type StartWordSessionBodyOutput = zod.output<typeof StartWordSessionBody>;
 
+export const StartWordSessionHeaders = zod.object({
+  "Idempotency-Key": zod.uuid().optional()
+})
+
+export type StartWordSessionHeaders = zod.input<typeof StartWordSessionHeaders>;
+export type StartWordSessionHeadersOutput = zod.output<typeof StartWordSessionHeaders>;
+
 export const submitWordAnswersBodyAnswersItemPositionMin = 0;
 export const submitWordAnswersBodyAnswersItemPositionMax = 49;
 
@@ -5329,7 +5336,8 @@ export const startTrainingHeadersXTrainingCapabilitiesMax = 512;
 
 
 export const StartTrainingHeaders = zod.object({
-  "X-Training-Capabilities": zod.string().min(1).max(startTrainingHeadersXTrainingCapabilitiesMax).optional()
+  "X-Training-Capabilities": zod.string().min(1).max(startTrainingHeadersXTrainingCapabilitiesMax).optional(),
+  "Idempotency-Key": zod.uuid().optional()
 })
 
 export type StartTrainingHeaders = zod.input<typeof StartTrainingHeaders>;
@@ -5568,6 +5576,13 @@ export const StartEssayBody = zod.object({
 
 export type StartEssayBody = zod.input<typeof StartEssayBody>;
 export type StartEssayBodyOutput = zod.output<typeof StartEssayBody>;
+
+export const StartEssayHeaders = zod.object({
+  "Idempotency-Key": zod.uuid().optional()
+})
+
+export type StartEssayHeaders = zod.input<typeof StartEssayHeaders>;
+export type StartEssayHeadersOutput = zod.output<typeof StartEssayHeaders>;
 
 export const saveEssayBodyBodyMax = 20000;
 

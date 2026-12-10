@@ -51,7 +51,10 @@ class FakeEssaysApi : EssaysApi {
         return (essays[essayId] ?: Reply.Error(404, "not_found")).toResponse()
     }
 
-    override suspend fun startEssay(essayStart: EssayStart): Response<Essay> {
+    override suspend fun startEssay(
+        essayStart: EssayStart,
+        idempotencyKey: String?,
+    ): Response<Essay> {
         starts += essayStart
         return start.toResponse()
     }

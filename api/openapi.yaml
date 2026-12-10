@@ -479,7 +479,13 @@ paths:
         установленные клиенты их не получат. sound — письменный шаг чередуется по словам: write_meaning или
         dictation (решение Даши 09.12.2026), диктант — только у слова с озвучкой (WordCard.audioKey).
         microphone — последним шагом каждого слова speak.
+
+        Повтор после обрыва связи — с тем же Idempotency-Key: слова не подбираются заново и не отмечаются начатыми ещё
+        раз, приходит уже начатое занятие (201, тело — как у getWordSession сейчас, с попытками, которые уже дошли).
+        Тот же ключ с другим запросом — 422 idempotency_key_reused.
       tags: [words]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -638,9 +644,15 @@ paths:
         «Operating Context»). Задания — только проверенные, сначала те, что человек ещё не решал. source=mistakes оставляет только задания с последним неверным ответом самого человека,
         сохраняя фильтры exam, section, questionTypes, topicIds и difficulty. Нет ни
         одного подходящего — 409 no_questions. Нет доступа к тренировкам — 403 forbidden.
+
+        Повтор после обрыва связи — с тем же Idempotency-Key: задания не подбираются заново и не помечаются виденными
+        ещё раз, приходит уже начатая сессия (201, тело — как у getTraining сейчас, с ответами, которые уже дошли, и
+        той же проверкой X-Training-Capabilities). Темы сравниваются после удаления повторов. Тот же ключ с другим
+        запросом — 422 idempotency_key_reused.
       tags: [trainings]
       parameters:
         - $ref: '#/components/parameters/TrainingCapabilities'
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -957,7 +969,13 @@ paths:
       description: >-
         Ровно одно из topicId, random: true или claim (своя тема; instructions по желанию, без неё — общая
         инструкция ETS «agree or disagree»). Иначе 400. Нет одобренных тем — 409 no_essay_topics.
+
+        Повтор после обрыва связи — с тем же Idempotency-Key: второе эссе не создаётся, приходит уже начатое (201, тело
+        — как у getEssay сейчас, с сохранённым текстом и оценкой, если она была), даже если тему с тех пор сняли. Тот
+        же ключ с другим запросом — 422 idempotency_key_reused.
       tags: [essays]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -1191,6 +1209,19 @@ components:
         Неподдерживаемая сессия целиком — 409 unsupported_training: позиции и итог не обрезаются.
         Тот же заголовок отправляется при старте, чтении, ответах и завершении.
       schema: { type: string, minLength: 1, maxLength: 512 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: >-
+        Ключ намерения создать ресурс (IETF draft-ietf-httpapi-idempotency-key-header). Клиент делает новый UUID на
+        каждое нажатие «Начать» и шлёт тот же ключ во всех повторах этого запроса — после обрыва связи, когда ответ
+        не дошёл. Сервер помнит ключ сутки, отдельно у каждого человека и операции. Повтор с тем же ключом и тем же
+        телом ничего не создаёт: приходит уже созданный ресурс — 201 и тело, как у его чтения (GET) в эту минуту.
+        Одновременные запросы с одним ключом ждут первый и получают его ресурс. Тот же ключ с другим телом — 422
+        idempotency_key_reused. Запрос, закончившийся ошибкой, ключ не занимает: повтор выполняется заново. Без
+        заголовка каждый запрос создаёт новый ресурс. Не UUID — 400 bad_request.
+      schema: { type: string, format: uuid }
     TrainingId:
       name: trainingId
       in: path
@@ -2238,9 +2269,10 @@ components:
         409 no_questions, training_finished, unsupported_training, report_id_conflict, no_words, word_session_finished,
         mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only,
         essay_not_scored, essay_evaluation_pending; 413 payload_too_large; 415 unsupported_media_type; 422 essay_too_short,
-        essay_meta_text; 429 too_many_requests (Retry-After); 500 internal; 502 essay_scoring_failed; 503 unavailable
-        (Retry-After), provider_unavailable, essay_scoring_unavailable. Сервер сверяет список тестом (internal/apperr).
-      enum: [bad_request, unauthorized, forbidden, not_found, method_not_allowed, payload_too_large, unsupported_media_type, too_many_requests, invalid_init_data, init_data_expired, invalid_id_token, provider_unavailable, no_questions, training_finished, unsupported_training, report_id_conflict, no_words, word_session_finished, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_too_short, essay_meta_text, essay_limit_reached, essay_not_scored, essay_evaluation_pending, essay_scoring_unavailable, essay_scoring_failed, unavailable, internal]
+        essay_meta_text, idempotency_key_reused; 429 too_many_requests (Retry-After); 500 internal; 502
+        essay_scoring_failed; 503 unavailable (Retry-After), provider_unavailable, essay_scoring_unavailable. Сервер
+        сверяет список тестом (internal/apperr).
+      enum: [bad_request, unauthorized, forbidden, not_found, method_not_allowed, payload_too_large, unsupported_media_type, too_many_requests, invalid_init_data, init_data_expired, invalid_id_token, provider_unavailable, no_questions, training_finished, unsupported_training, report_id_conflict, no_words, word_session_finished, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_too_short, essay_meta_text, essay_limit_reached, essay_not_scored, essay_evaluation_pending, essay_scoring_unavailable, essay_scoring_failed, idempotency_key_reused, unavailable, internal]
 
     TopicId:
       type: string

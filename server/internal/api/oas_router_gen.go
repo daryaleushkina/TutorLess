@@ -37,7 +37,7 @@ var (
 	}
 	rn44AllowedHeaders = map[string]string{
 		"GET":  "Authorization",
-		"POST": "Authorization,Content-Type",
+		"POST": "Authorization,Content-Type,Idempotency-Key",
 	}
 	rn43AllowedHeaders = map[string]string{
 		"GET": "Authorization",
@@ -115,7 +115,7 @@ var (
 		"GET": "Authorization",
 	}
 	rn68AllowedHeaders = map[string]string{
-		"POST": "Authorization,Content-Type,X-Training-Capabilities",
+		"POST": "Authorization,Content-Type,Idempotency-Key,X-Training-Capabilities",
 	}
 	rn35AllowedHeaders = map[string]string{
 		"GET": "Authorization,X-Training-Capabilities",
@@ -136,7 +136,7 @@ var (
 		"GET": "Authorization",
 	}
 	rn69AllowedHeaders = map[string]string{
-		"POST": "Authorization,Content-Type",
+		"POST": "Authorization,Content-Type,Idempotency-Key",
 	}
 	rn17AllowedHeaders = map[string]string{
 		"GET": "Authorization",

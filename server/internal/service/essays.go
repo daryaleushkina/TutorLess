@@ -117,7 +117,7 @@ func (s *Service) ListEssayTopics(ctx context.Context) (*api.EssayTopics, error)
 }
 
 // StartEssay — новое эссе тренировки: тема из списка, случайная или своя.
-func (s *Service) StartEssay(ctx context.Context, req *api.EssayStart) (*api.Essay, error) {
+func (s *Service) StartEssay(ctx context.Context, req *api.EssayStart, params api.StartEssayParams) (*api.Essay, error) {
 	p, err := s.trainee(ctx)
 	if err != nil {
 		return nil, err
@@ -135,50 +135,75 @@ func (s *Service) StartEssay(ctx context.Context, req *api.EssayStart) (*api.Ess
 	if chosen != 1 || hasInstructions && !hasClaim {
 		return nil, apperr.Invalid("exactly one of topicId, random or claim", nil)
 	}
-	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
-	defer cancel()
 	// Первое сохранение — по часам устройства (saveEssay): отстающие на минуты часы не должны проиграть началу эссе
 	// по часам сервера, иначе сервер молча отбросил бы первые сохранения. Поэтому начальная отметка — на нижней
 	// границе сохранений.
 	now := s.now()
-	params := db.CreateEssayParams{UserID: p.user.ID, Kind: "training", Timed: req.Timed, StartedAt: now, SavedAt: now.Add(-essaySaveSkew).Truncate(time.Second)}
-	switch {
-	case hasTopic:
-		t, err := s.q.GetApprovedEssayTopic(qctx, topicID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperr.New(apperr.NotFound, "essay topic not found", nil)
-		}
-		if err != nil {
-			return nil, fmt.Errorf("get essay topic: %w", err)
-		}
-		params.TopicID, params.Claim, params.Instructions = &t.ID, t.Claim, t.Instructions
-	case random:
-		rows, err := s.q.SuggestEssayTopics(qctx, db.SuggestEssayTopicsParams{ExamID: essayExam, UserID: p.user.ID, Lim: 1})
-		if err != nil {
-			return nil, fmt.Errorf("random essay topic: %w", err)
-		}
-		if len(rows) == 0 {
-			return nil, apperr.New(apperr.NoEssayTopics, "no essay topics yet", nil)
-		}
-		params.TopicID, params.Claim, params.Instructions = &rows[0].ID, rows[0].Claim, rows[0].Instructions
-	default:
-		params.Claim = strings.TrimSpace(claim)
-		params.Instructions = strings.TrimSpace(instructions)
-		if params.Claim == "" {
+	create := db.CreateEssayParams{UserID: p.user.ID, Kind: "training", Timed: req.Timed, StartedAt: now, SavedAt: now.Add(-essaySaveSkew).Truncate(time.Second)}
+	if hasClaim {
+		create.Claim = strings.TrimSpace(claim)
+		create.Instructions = strings.TrimSpace(instructions)
+		if create.Claim == "" {
 			return nil, apperr.Invalid("empty claim", nil)
 		}
-		if essay.HasMetaText(params.Claim) || essay.HasMetaText(params.Instructions) {
+		if essay.HasMetaText(create.Claim) || essay.HasMetaText(create.Instructions) {
 			return nil, essayMetaText()
 		}
-		if params.Instructions == "" {
-			params.Instructions = essay.DefaultInstructions
+		if create.Instructions == "" {
+			create.Instructions = essay.DefaultInstructions
 		}
 	}
-	e, err := s.q.CreateEssay(qctx, params)
+	idem, err := newIdempotency(opStartEssay, params.IdempotencyKey, req)
 	if err != nil {
-		return nil, fmt.Errorf("create essay: %w", err)
+		return nil, err
 	}
-	return apiEssay(e, false, nil, nil)
+	tctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	var out *api.Essay
+	err = pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		// Повтор с тем же ключом — уже начатое эссе, как его отдаёт чтение, даже если тему с тех пор сняли: второе
+		// эссе осталось бы в «Моих эссе» пустым.
+		if id, replay, err := idem.claim(tctx, q, p.user.ID); err != nil {
+			return err
+		} else if replay {
+			out, err = s.essayView(tctx, q, p.user.ID, id)
+			return err
+		}
+		switch {
+		case hasTopic:
+			t, err := q.GetApprovedEssayTopic(tctx, topicID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return apperr.New(apperr.NotFound, "essay topic not found", nil)
+			}
+			if err != nil {
+				return fmt.Errorf("get essay topic: %w", err)
+			}
+			create.TopicID, create.Claim, create.Instructions = &t.ID, t.Claim, t.Instructions
+		case random:
+			rows, err := q.SuggestEssayTopics(tctx, db.SuggestEssayTopicsParams{ExamID: essayExam, UserID: p.user.ID, Lim: 1})
+			if err != nil {
+				return fmt.Errorf("random essay topic: %w", err)
+			}
+			if len(rows) == 0 {
+				return apperr.New(apperr.NoEssayTopics, "no essay topics yet", nil)
+			}
+			create.TopicID, create.Claim, create.Instructions = &rows[0].ID, rows[0].Claim, rows[0].Instructions
+		}
+		e, err := q.CreateEssay(tctx, create)
+		if err != nil {
+			return fmt.Errorf("create essay: %w", err)
+		}
+		if err := idem.complete(tctx, q, p.user.ID, e.ID); err != nil {
+			return err
+		}
+		out, err = apiEssay(e, false, nil, nil)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("start essay: %w", err)
+	}
+	return out, nil
 }
 
 // SaveEssay — автосохранение текста; остаётся самый поздний по savedAt.
@@ -251,7 +276,13 @@ func (s *Service) GetEssay(ctx context.Context, params api.GetEssayParams) (*api
 	}
 	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
-	e, err := s.q.GetEssay(qctx, db.GetEssayParams{ID: params.EssayId, UserID: p.user.ID})
+	return s.essayView(qctx, s.q, p.user.ID, params.EssayId)
+}
+
+// essayView — эссе человека с последней оценкой и проверенными после неё абзацами: одно правило для чтения и повтора
+// старта. Чужое — 404, как несуществующее.
+func (s *Service) essayView(ctx context.Context, q *db.Queries, userID, id uuid.UUID) (*api.Essay, error) {
+	e, err := q.GetEssay(ctx, db.GetEssayParams{ID: id, UserID: userID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, essayNotFound()
 	}
@@ -260,7 +291,7 @@ func (s *Service) GetEssay(ctx context.Context, params api.GetEssayParams) (*api
 	}
 	evaluating := false
 	for _, kind := range []string{"score", "rewrite"} {
-		pending, err := s.q.EssayEvaluationPending(qctx, db.EssayEvaluationPendingParams{
+		pending, err := q.EssayEvaluationPending(ctx, db.EssayEvaluationPendingParams{
 			EssayID: e.ID, Kind: kind, PendingAfter: s.now().Add(-essayPendingTTL),
 		})
 		if err != nil {
@@ -268,14 +299,14 @@ func (s *Service) GetEssay(ctx context.Context, params api.GetEssayParams) (*api
 		}
 		evaluating = evaluating || pending
 	}
-	last, err := s.q.LatestEssayScore(qctx, e.ID)
+	last, err := q.LatestEssayScore(ctx, e.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return apiEssay(e, evaluating, nil, nil)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("latest essay score: %w", err)
 	}
-	rewrites, err := s.q.ListEssayRewritesSince(qctx, db.ListEssayRewritesSinceParams{EssayID: e.ID, Since: last.CreatedAt})
+	rewrites, err := q.ListEssayRewritesSince(ctx, db.ListEssayRewritesSinceParams{EssayID: e.ID, Since: last.CreatedAt})
 	if err != nil {
 		return nil, fmt.Errorf("essay rewrites: %w", err)
 	}

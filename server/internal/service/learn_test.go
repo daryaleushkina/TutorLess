@@ -27,7 +27,7 @@ func TestLearnWordsAccessBeforeStorage(t *testing.T) {
 			"today": func() error { _, err := s.GetWordsToday(ctx, api.GetWordsTodayParams{Exam: api.ExamGre}); return err },
 			"learn": func() error { return s.LearnWord(ctx, api.LearnWordParams{Exam: api.ExamGre}) },
 			"start": func() error {
-				_, err := s.StartWordSession(ctx, &api.WordSessionRequest{Exam: api.ExamGre})
+				_, err := s.StartWordSession(ctx, &api.WordSessionRequest{Exam: api.ExamGre}, api.StartWordSessionParams{})
 				return err
 			},
 			"get": func() error { _, err := s.GetWordSession(ctx, api.GetWordSessionParams{}); return err },

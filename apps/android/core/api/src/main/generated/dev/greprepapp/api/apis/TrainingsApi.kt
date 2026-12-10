@@ -151,16 +151,17 @@ interface TrainingsApi {
     /**
      * POST api/trainings
      * Начать тренировку — сессия со всеми заданиями и разборами сразу
-     * Всё нужное для сессии приходит одним ответом, чтобы начатая тренировка дожила без сети (PRODUCT.md, «Operating Context»). Задания — только проверенные, сначала те, что человек ещё не решал. source&#x3D;mistakes оставляет только задания с последним неверным ответом самого человека, сохраняя фильтры exam, section, questionTypes, topicIds и difficulty. Нет ни одного подходящего — 409 no_questions. Нет доступа к тренировкам — 403 forbidden.
+     * Всё нужное для сессии приходит одним ответом, чтобы начатая тренировка дожила без сети (PRODUCT.md, «Operating Context»). Задания — только проверенные, сначала те, что человек ещё не решал. source&#x3D;mistakes оставляет только задания с последним неверным ответом самого человека, сохраняя фильтры exam, section, questionTypes, topicIds и difficulty. Нет ни одного подходящего — 409 no_questions. Нет доступа к тренировкам — 403 forbidden. Повтор после обрыва связи — с тем же Idempotency-Key: задания не подбираются заново и не помечаются виденными ещё раз, приходит уже начатая сессия (201, тело — как у getTraining сейчас, с ответами, которые уже дошли, и той же проверкой X-Training-Capabilities). Темы сравниваются после удаления повторов. Тот же ключ с другим запросом — 422 idempotency_key_reused.
      * Responses:
      *  - 201: Сессия создана
      *  - 0: Любая ошибка — машинный код, текст для журнала, id запроса
      *
      * @param trainingRequest 
+     * @param idempotencyKey Ключ намерения создать ресурс (IETF draft-ietf-httpapi-idempotency-key-header). Клиент делает новый UUID на каждое нажатие «Начать» и шлёт тот же ключ во всех повторах этого запроса — после обрыва связи, когда ответ не дошёл. Сервер помнит ключ сутки, отдельно у каждого человека и операции. Повтор с тем же ключом и тем же телом ничего не создаёт: приходит уже созданный ресурс — 201 и тело, как у его чтения (GET) в эту минуту. Одновременные запросы с одним ключом ждут первый и получают его ресурс. Тот же ключ с другим телом — 422 idempotency_key_reused. Запрос, закончившийся ошибкой, ключ не занимает: повтор выполняется заново. Без заголовка каждый запрос создаёт новый ресурс. Не UUID — 400 bad_request. (optional)
      * @return [TrainingSession]
      */
     @POST("api/trainings")
-    suspend fun startTraining(@Body trainingRequest: TrainingRequest): Response<TrainingSession>
+    suspend fun startTraining(@Body trainingRequest: TrainingRequest, @Header("Idempotency-Key") idempotencyKey: kotlin.String? = null): Response<TrainingSession>
 
     /**
      * POST api/trainings/{trainingId}/answers

@@ -6746,7 +6746,12 @@ func (s *Server) handleSignOutOtherSessionsRequest(args [0]string, argsEscaped b
 //
 // Ровно одно из topicId, random: true или claim (своя тема; instructions по
 // желанию, без неё — общая инструкция ETS «agree or disagree»).
-// Иначе 400. Нет одобренных тем — 409 no_essay_topics.
+// Иначе 400. Нет одобренных тем — 409 no_essay_topics. Повтор после
+// обрыва связи — с тем же Idempotency-Key: второе эссе не
+// создаётся, приходит уже начатое (201, тело — как у getEssay
+// сейчас, с сохранённым текстом и оценкой, если она была),
+// даже если тему с тех пор сняли. Тот же ключ с другим
+// запросом — 422 idempotency_key_reused.
 //
 // POST /api/essays
 func (s *Server) handleStartEssayRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
@@ -6826,6 +6831,16 @@ func (s *Server) handleStartEssayRequest(args [0]string, argsEscaped bool, w htt
 			return
 		}
 	}
+	params, err := decodeStartEssayParams(args, argsEscaped, r)
+	if err != nil {
+		err = &ogenerrors.DecodeParamsError{
+			OperationContext: opErrContext,
+			Err:              err,
+		}
+		defer recordError("DecodeParams", err)
+		s.cfg.ErrorHandler(ctx, w, r, err)
+		return
+	}
 
 	var rawBody []byte
 	request, rawBody, close, err := s.decodeStartEssayRequest(r)
@@ -6853,13 +6868,18 @@ func (s *Server) handleStartEssayRequest(args [0]string, argsEscaped bool, w htt
 			OperationID:      "startEssay",
 			Body:             request,
 			RawBody:          rawBody,
-			Params:           middleware.Parameters{},
-			Raw:              r,
+			Params: middleware.Parameters{
+				{
+					Name: "Idempotency-Key",
+					In:   "header",
+				}: params.IdempotencyKey,
+			},
+			Raw: r,
 		}
 
 		type (
 			Request  = *EssayStart
-			Params   = struct{}
+			Params   = StartEssayParams
 			Response = *Essay
 		)
 		response, err = middleware.HookMiddleware[
@@ -6869,14 +6889,14 @@ func (s *Server) handleStartEssayRequest(args [0]string, argsEscaped bool, w htt
 		](
 			m,
 			mreq,
-			nil,
+			unpackStartEssayParams,
 			func(ctx context.Context, request Request, params Params) (response Response, err error) {
-				response, err = s.h.StartEssay(ctx, request)
+				response, err = s.h.StartEssay(ctx, request, params)
 				return response, err
 			},
 		)
 	} else {
-		response, err = s.h.StartEssay(ctx, request)
+		response, err = s.h.StartEssay(ctx, request, params)
 	}
 	if err != nil {
 		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
@@ -7266,7 +7286,13 @@ func (s *Server) handleStartMockPartRequest(args [2]string, argsEscaped bool, w 
 // задания с последним неверным ответом самого человека,
 // сохраняя фильтры exam, section, questionTypes, topicIds и difficulty. Нет ни
 // одного подходящего — 409 no_questions. Нет доступа к
-// тренировкам — 403 forbidden.
+// тренировкам — 403 forbidden. Повтор после обрыва связи — с
+// тем же Idempotency-Key: задания не подбираются заново и не
+// помечаются виденными ещё раз, приходит уже начатая
+// сессия (201, тело — как у getTraining сейчас, с ответами,
+// которые уже дошли, и той же проверкой X-Training-Capabilities).
+// Темы сравниваются после удаления повторов. Тот же ключ
+// с другим запросом — 422 idempotency_key_reused.
 //
 // POST /api/trainings
 func (s *Server) handleStartTrainingRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
@@ -7388,6 +7414,10 @@ func (s *Server) handleStartTrainingRequest(args [0]string, argsEscaped bool, w 
 					Name: "X-Training-Capabilities",
 					In:   "header",
 				}: params.XTrainingCapabilities,
+				{
+					Name: "Idempotency-Key",
+					In:   "header",
+				}: params.IdempotencyKey,
 			},
 			Raw: r,
 		}
@@ -7459,7 +7489,11 @@ func (s *Server) handleStartTrainingRequest(args [0]string, argsEscaped bool, w 
 // не получат. sound — письменный шаг чередуется по словам:
 // write_meaning или dictation (решение Даши 09.12.2026), диктант — только
 // у слова с озвучкой (WordCard.audioKey). microphone — последним шагом
-// каждого слова speak.
+// каждого слова speak. Повтор после обрыва связи — с тем же
+// Idempotency-Key: слова не подбираются заново и не отмечаются
+// начатыми ещё раз, приходит уже начатое занятие (201, тело
+// — как у getWordSession сейчас, с попытками, которые уже дошли).
+// Тот же ключ с другим запросом — 422 idempotency_key_reused.
 //
 // POST /api/words/sessions
 func (s *Server) handleStartWordSessionRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
@@ -7539,6 +7573,16 @@ func (s *Server) handleStartWordSessionRequest(args [0]string, argsEscaped bool,
 			return
 		}
 	}
+	params, err := decodeStartWordSessionParams(args, argsEscaped, r)
+	if err != nil {
+		err = &ogenerrors.DecodeParamsError{
+			OperationContext: opErrContext,
+			Err:              err,
+		}
+		defer recordError("DecodeParams", err)
+		s.cfg.ErrorHandler(ctx, w, r, err)
+		return
+	}
 
 	var rawBody []byte
 	request, rawBody, close, err := s.decodeStartWordSessionRequest(r)
@@ -7566,13 +7610,18 @@ func (s *Server) handleStartWordSessionRequest(args [0]string, argsEscaped bool,
 			OperationID:      "startWordSession",
 			Body:             request,
 			RawBody:          rawBody,
-			Params:           middleware.Parameters{},
-			Raw:              r,
+			Params: middleware.Parameters{
+				{
+					Name: "Idempotency-Key",
+					In:   "header",
+				}: params.IdempotencyKey,
+			},
+			Raw: r,
 		}
 
 		type (
 			Request  = *WordSessionRequest
-			Params   = struct{}
+			Params   = StartWordSessionParams
 			Response = *WordSession
 		)
 		response, err = middleware.HookMiddleware[
@@ -7582,14 +7631,14 @@ func (s *Server) handleStartWordSessionRequest(args [0]string, argsEscaped bool,
 		](
 			m,
 			mreq,
-			nil,
+			unpackStartWordSessionParams,
 			func(ctx context.Context, request Request, params Params) (response Response, err error) {
-				response, err = s.h.StartWordSession(ctx, request)
+				response, err = s.h.StartWordSession(ctx, request, params)
 				return response, err
 			},
 		)
 	} else {
-		response, err = s.h.StartWordSession(ctx, request)
+		response, err = s.h.StartWordSession(ctx, request, params)
 	}
 	if err != nil {
 		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {

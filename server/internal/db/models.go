@@ -124,6 +124,15 @@ type ExamSection struct {
 	Position int
 }
 
+type IdempotencyKey struct {
+	UserID      uuid.UUID
+	Operation   string
+	Key         uuid.UUID
+	RequestHash []byte
+	ResourceID  *uuid.UUID
+	CreatedAt   time.Time
+}
+
 type Identity struct {
 	Provider  string
 	Subject   string

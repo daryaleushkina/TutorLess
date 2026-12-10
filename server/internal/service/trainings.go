@@ -230,6 +230,11 @@ func (s *Service) StartTraining(ctx context.Context, req *api.TrainingRequest, p
 	if err != nil {
 		return nil, fmt.Errorf("encode training request: %w", err)
 	}
+	// Отпечаток — нормализованного запроса: те же темы с повторами и без них — один и тот же старт.
+	idem, err := newIdempotency(opStartTraining, params.IdempotencyKey, req)
+	if err != nil {
+		return nil, err
+	}
 	var difficulty *string
 	if d, ok := req.Difficulty.Get(); ok {
 		v := string(d)
@@ -248,6 +253,14 @@ func (s *Service) StartTraining(ctx context.Context, req *api.TrainingRequest, p
 		// Подбор, строки тренировки и условия заданий — под разделяемой блокировкой содержимого: импорт пакета
 		// не поменяет ключ задания между подбором и выдачей, а начатый импорт тренировка дождётся.
 		if err := questionset.ShareContentLock(tctx, q); err != nil {
+			return err
+		}
+		// Повтор старта с тем же ключом — уже начатая тренировка, как её отдаёт чтение: новый подбор оставил бы
+		// сироту, чьи задания ушли бы в «виденные».
+		if id, replay, err := idem.claim(tctx, q, p.user.ID); err != nil {
+			return err
+		} else if replay {
+			session, err = trainingView(tctx, q, p.user.ID, id, caps)
 			return err
 		}
 		valid, err := q.TrainingSelectionValid(tctx, db.TrainingSelectionValidParams{
@@ -284,6 +297,9 @@ func (s *Service) StartTraining(ctx context.Context, req *api.TrainingRequest, p
 		if err != nil {
 			return fmt.Errorf("create training: %w", err)
 		}
+		if err := idem.complete(tctx, q, p.user.ID, tr.ID); err != nil {
+			return err
+		}
 		if err := q.CreateTrainingItems(tctx, db.CreateTrainingItemsParams{TrainingID: tr.ID, QuestionIds: ids}); err != nil {
 			return fmt.Errorf("create training items: %w", err)
 		}
@@ -312,11 +328,17 @@ func (s *Service) GetTraining(ctx context.Context, params api.GetTrainingParams)
 	}
 	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
-	tr, err := s.q.GetTraining(qctx, db.GetTrainingParams{ID: params.TrainingId, UserID: p.user.ID})
+	return trainingView(qctx, s.q, p.user.ID, params.TrainingId, caps)
+}
+
+// trainingView — тренировка человека с ответами, которые уже дошли: одно правило для чтения и повтора старта.
+// Форма, которую клиент не покажет, — 409 unsupported_training, а не обрезанная сессия.
+func trainingView(ctx context.Context, q *db.Queries, userID, id uuid.UUID, caps trainingCapabilities) (*api.TrainingSession, error) {
+	tr, err := q.GetTraining(ctx, db.GetTrainingParams{ID: id, UserID: userID})
 	if err != nil {
 		return nil, trainingLookupError(err)
 	}
-	rows, err := s.q.ListTrainingItems(qctx, tr.ID)
+	rows, err := q.ListTrainingItems(ctx, tr.ID)
 	if err != nil {
 		return nil, fmt.Errorf("list training items: %w", err)
 	}

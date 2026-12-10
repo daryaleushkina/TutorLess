@@ -22,6 +22,10 @@ extension Components {
         ///
         /// - Remark: Generated from `#/components/parameters/TrainingCapabilities`.
         public typealias TrainingCapabilities = Swift.String
+        /// Ключ намерения создать ресурс (IETF draft-ietf-httpapi-idempotency-key-header). Клиент делает новый UUID на каждое нажатие «Начать» и шлёт тот же ключ во всех повторах этого запроса — после обрыва связи, когда ответ не дошёл. Сервер помнит ключ сутки, отдельно у каждого человека и операции. Повтор с тем же ключом и тем же телом ничего не создаёт: приходит уже созданный ресурс — 201 и тело, как у его чтения (GET) в эту минуту. Одновременные запросы с одним ключом ждут первый и получают его ресурс. Тот же ключ с другим телом — 422 idempotency_key_reused. Запрос, закончившийся ошибкой, ключ не занимает: повтор выполняется заново. Без заголовка каждый запрос создаёт новый ресурс. Не UUID — 400 bad_request.
+        ///
+        /// - Remark: Generated from `#/components/parameters/IdempotencyKey`.
+        public typealias IdempotencyKey = Swift.String
         /// - Remark: Generated from `#/components/parameters/TrainingId`.
         public typealias TrainingId = Swift.String
         /// - Remark: Generated from `#/components/parameters/MockAttemptId`.

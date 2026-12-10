@@ -1847,6 +1847,7 @@ public struct Client: APIProtocol {
     /// Начать занятие «Учить слова» — карточки и все шаги с ключами сразу (макеты W9, W21)
     ///
     /// Всё нужное приходит одним ответом, чтобы начатое занятие дожило без сети, как тренировка. Состав — до 5 знакомых слов, срок которых наступил (раньше срок — раньше), и до 5 новых: сначала добавленные кнопкой «Учить», потом по рейтингу. Только одобренные слова с карточкой. Слова чередуются: новое, знакомое, новое… Шаги одного слова идут через шаги других слов. Новое слово: intro → один шаг «узнать» → assemble_letters → write_meaning → один шаг «перевести»; знакомое: «узнать» → write_meaning → «перевести». Шаг, невозможный по карточке (нет примера со словом, синонимов, лишних вариантов), не выдаётся. Нет ни одного слова — 409 no_words. Доступ — права тренировок. Диктант и «сказать вслух» приходят только по флагам запроса (переключатели «Без звука» и «Без микрофона», макет W9), поэтому установленные клиенты их не получат. sound — письменный шаг чередуется по словам: write_meaning или dictation (решение Даши 09.12.2026), диктант — только у слова с озвучкой (WordCard.audioKey). microphone — последним шагом каждого слова speak.
+    /// Повтор после обрыва связи — с тем же Idempotency-Key: слова не подбираются заново и не отмечаются начатыми ещё раз, приходит уже начатое занятие (201, тело — как у getWordSession сейчас, с попытками, которые уже дошли). Тот же ключ с другим запросом — 422 idempotency_key_reused.
     ///
     /// - Remark: HTTP `POST /api/words/sessions`.
     /// - Remark: Generated from `#/paths//api/words/sessions/post(startWordSession)`.
@@ -1864,6 +1865,11 @@ public struct Client: APIProtocol {
                     method: .post
                 )
                 suppressMutabilityWarning(&request)
+                try converter.setHeaderFieldAsURI(
+                    in: &request.headerFields,
+                    name: "Idempotency-Key",
+                    value: input.headers.idempotencyKey
+                )
                 converter.setAcceptHeader(
                     in: &request.headerFields,
                     contentTypes: input.headers.accept
@@ -2488,6 +2494,7 @@ public struct Client: APIProtocol {
     /// Начать тренировку — сессия со всеми заданиями и разборами сразу
     ///
     /// Всё нужное для сессии приходит одним ответом, чтобы начатая тренировка дожила без сети (PRODUCT.md, «Operating Context»). Задания — только проверенные, сначала те, что человек ещё не решал. source=mistakes оставляет только задания с последним неверным ответом самого человека, сохраняя фильтры exam, section, questionTypes, topicIds и difficulty. Нет ни одного подходящего — 409 no_questions. Нет доступа к тренировкам — 403 forbidden.
+    /// Повтор после обрыва связи — с тем же Idempotency-Key: задания не подбираются заново и не помечаются виденными ещё раз, приходит уже начатая сессия (201, тело — как у getTraining сейчас, с ответами, которые уже дошли, и той же проверкой X-Training-Capabilities). Темы сравниваются после удаления повторов. Тот же ключ с другим запросом — 422 idempotency_key_reused.
     ///
     /// - Remark: HTTP `POST /api/trainings`.
     /// - Remark: Generated from `#/paths//api/trainings/post(startTraining)`.
@@ -2505,6 +2512,11 @@ public struct Client: APIProtocol {
                     method: .post
                 )
                 suppressMutabilityWarning(&request)
+                try converter.setHeaderFieldAsURI(
+                    in: &request.headerFields,
+                    name: "Idempotency-Key",
+                    value: input.headers.idempotencyKey
+                )
                 converter.setAcceptHeader(
                     in: &request.headerFields,
                     contentTypes: input.headers.accept
@@ -3913,6 +3925,7 @@ public struct Client: APIProtocol {
     /// Начать эссе тренировки (макет X9) — по теме из списка, случайной или своей
     ///
     /// Ровно одно из topicId, random: true или claim (своя тема; instructions по желанию, без неё — общая инструкция ETS «agree or disagree»). Иначе 400. Нет одобренных тем — 409 no_essay_topics.
+    /// Повтор после обрыва связи — с тем же Idempotency-Key: второе эссе не создаётся, приходит уже начатое (201, тело — как у getEssay сейчас, с сохранённым текстом и оценкой, если она была), даже если тему с тех пор сняли. Тот же ключ с другим запросом — 422 idempotency_key_reused.
     ///
     /// - Remark: HTTP `POST /api/essays`.
     /// - Remark: Generated from `#/paths//api/essays/post(startEssay)`.
@@ -3930,6 +3943,11 @@ public struct Client: APIProtocol {
                     method: .post
                 )
                 suppressMutabilityWarning(&request)
+                try converter.setHeaderFieldAsURI(
+                    in: &request.headerFields,
+                    name: "Idempotency-Key",
+                    value: input.headers.idempotencyKey
+                )
                 converter.setAcceptHeader(
                     in: &request.headerFields,
                     contentTypes: input.headers.accept

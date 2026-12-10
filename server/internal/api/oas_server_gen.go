@@ -412,10 +412,15 @@ type Handler interface {
 	//
 	// Ровно одно из topicId, random: true или claim (своя тема; instructions по
 	// желанию, без неё — общая инструкция ETS «agree or disagree»).
-	// Иначе 400. Нет одобренных тем — 409 no_essay_topics.
+	// Иначе 400. Нет одобренных тем — 409 no_essay_topics. Повтор после
+	// обрыва связи — с тем же Idempotency-Key: второе эссе не
+	// создаётся, приходит уже начатое (201, тело — как у getEssay
+	// сейчас, с сохранённым текстом и оценкой, если она была),
+	// даже если тему с тех пор сняли. Тот же ключ с другим
+	// запросом — 422 idempotency_key_reused.
 	//
 	// POST /api/essays
-	StartEssay(ctx context.Context, req *EssayStart) (*Essay, error)
+	StartEssay(ctx context.Context, req *EssayStart, params StartEssayParams) (*Essay, error)
 	// StartMockAttempt implements startMockAttempt operation.
 	//
 	// Незаконченная попытка человека с той же формой и
@@ -447,7 +452,13 @@ type Handler interface {
 	// задания с последним неверным ответом самого человека,
 	// сохраняя фильтры exam, section, questionTypes, topicIds и difficulty. Нет ни
 	// одного подходящего — 409 no_questions. Нет доступа к
-	// тренировкам — 403 forbidden.
+	// тренировкам — 403 forbidden. Повтор после обрыва связи — с
+	// тем же Idempotency-Key: задания не подбираются заново и не
+	// помечаются виденными ещё раз, приходит уже начатая
+	// сессия (201, тело — как у getTraining сейчас, с ответами,
+	// которые уже дошли, и той же проверкой X-Training-Capabilities).
+	// Темы сравниваются после удаления повторов. Тот же ключ
+	// с другим запросом — 422 idempotency_key_reused.
 	//
 	// POST /api/trainings
 	StartTraining(ctx context.Context, req *TrainingRequest, params StartTrainingParams) (*TrainingSession, error)
@@ -471,10 +482,14 @@ type Handler interface {
 	// не получат. sound — письменный шаг чередуется по словам:
 	// write_meaning или dictation (решение Даши 09.12.2026), диктант — только
 	// у слова с озвучкой (WordCard.audioKey). microphone — последним шагом
-	// каждого слова speak.
+	// каждого слова speak. Повтор после обрыва связи — с тем же
+	// Idempotency-Key: слова не подбираются заново и не отмечаются
+	// начатыми ещё раз, приходит уже начатое занятие (201, тело
+	// — как у getWordSession сейчас, с попытками, которые уже дошли).
+	// Тот же ключ с другим запросом — 422 idempotency_key_reused.
 	//
 	// POST /api/words/sessions
-	StartWordSession(ctx context.Context, req *WordSessionRequest) (*WordSession, error)
+	StartWordSession(ctx context.Context, req *WordSessionRequest, params StartWordSessionParams) (*WordSession, error)
 	// SubmitMockAnswers implements submitMockAnswers operation.
 	//
 	// Повтор безопасен: остаётся самый поздний ответ по

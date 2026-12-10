@@ -109,8 +109,12 @@ func (r cryptoRandom) Perm(n int) []int {
 }
 
 // StartWordSession собирает занятие и отдаёт его целиком, чтобы оно дожило без сети.
-func (s *Service) StartWordSession(ctx context.Context, req *api.WordSessionRequest) (*api.WordSession, error) {
+func (s *Service) StartWordSession(ctx context.Context, req *api.WordSessionRequest, params api.StartWordSessionParams) (*api.WordSession, error) {
 	p, err := s.trainee(ctx)
+	if err != nil {
+		return nil, err
+	}
+	idem, err := newIdempotency(opStartWordSession, params.IdempotencyKey, req)
 	if err != nil {
 		return nil, err
 	}
@@ -124,6 +128,14 @@ func (s *Service) StartWordSession(ctx context.Context, req *api.WordSessionRequ
 			return fmt.Errorf("find word exam: %w", err)
 		} else if !exists {
 			return apperr.Invalid("unknown exam", nil)
+		}
+		// Повтор с тем же ключом — уже начатое занятие, как его отдаёт чтение: новое заново отметило бы новые слова
+		// начатыми и оставило бы сироту.
+		if id, replay, err := idem.claim(tctx, q, p.user.ID); err != nil {
+			return err
+		} else if replay {
+			session, err = wordSessionView(tctx, q, p.user.ID, id)
+			return err
 		}
 		now := s.now()
 		dueRows, err := q.ListDueWords(tctx, db.ListDueWordsParams{UserID: p.user.ID, ExamID: exam, Now: now, MaxCount: wordlearn.MaxFamiliar})
@@ -181,6 +193,9 @@ func (s *Service) StartWordSession(ctx context.Context, req *api.WordSessionRequ
 		if err != nil {
 			return fmt.Errorf("create word session: %w", err)
 		}
+		if err := idem.complete(tctx, q, p.user.ID, ws.ID); err != nil {
+			return err
+		}
 		newIDs := make([]uuid.UUID, 0, len(news))
 		for _, c := range news {
 			newIDs = append(newIDs, c.ID)
@@ -205,7 +220,12 @@ func (s *Service) GetWordSession(ctx context.Context, params api.GetWordSessionP
 	}
 	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
-	ws, err := s.q.GetWordSession(qctx, db.GetWordSessionParams{ID: params.SessionId, UserID: p.user.ID})
+	return wordSessionView(qctx, s.q, p.user.ID, params.SessionId)
+}
+
+// wordSessionView — занятие человека с попытками, которые уже дошли: одно правило для чтения и повтора старта.
+func wordSessionView(ctx context.Context, q *db.Queries, userID, id uuid.UUID) (*api.WordSession, error) {
+	ws, err := q.GetWordSession(ctx, db.GetWordSessionParams{ID: id, UserID: userID})
 	if err != nil {
 		return nil, wordSessionLookupError(err)
 	}
@@ -213,11 +233,11 @@ func (s *Service) GetWordSession(ctx context.Context, params api.GetWordSessionP
 	if err != nil {
 		return nil, err
 	}
-	answers, err := s.q.ListWordSessionAnswers(qctx, ws.ID)
+	answers, err := q.ListWordSessionAnswers(ctx, ws.ID)
 	if err != nil {
 		return nil, fmt.Errorf("list word answers: %w", err)
 	}
-	known, err := s.q.ListWordSessionKnown(qctx, ws.ID)
+	known, err := q.ListWordSessionKnown(ctx, ws.ID)
 	if err != nil {
 		return nil, fmt.Errorf("list known words: %w", err)
 	}

@@ -574,32 +574,37 @@ func serveUntilStopped(ctx context.Context, srv *http.Server, ln net.Listener) e
 	return nil
 }
 
-// cleanup раз в час удаляет истёкшие сессии и старые ошибки клиентов. Живёт, пока жив сервер.
+// cleanup раз в час удаляет истёкшие сессии, старые ошибки клиентов и ключи повторов. Живёт, пока жив сервер.
 func cleanup(ctx context.Context, log *slog.Logger, q *db.Queries) {
 	tick := time.NewTicker(time.Hour)
 	defer tick.Stop()
 	for {
-		cctx, cancel := context.WithTimeout(ctx, time.Minute)
-		if n, err := q.DeleteExpiredSessions(cctx); err != nil {
-			log.Error("cleanup sessions", slog.String("error", err.Error()))
-		} else if n > 0 {
-			log.Info("cleanup sessions", slog.Int64("deleted", n))
-		}
-		if n, err := q.DeleteOldClientErrors(cctx); err != nil {
-			log.Error("cleanup client errors", slog.String("error", err.Error()))
-		} else if n > 0 {
-			log.Info("cleanup client errors", slog.Int64("deleted", n))
-		}
-		if n, err := q.DeleteExpiredIDTokens(cctx); err != nil {
-			log.Error("cleanup used id tokens", slog.String("error", err.Error()))
-		} else if n > 0 {
-			log.Info("cleanup used id tokens", slog.Int64("deleted", n))
-		}
-		cancel()
+		cleanupOnce(ctx, log, q)
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		}
+	}
+}
+
+// cleanupOnce — один проход уборки. Ошибка одной таблицы не останавливает остальные: уборка — фон, а не запрос.
+func cleanupOnce(ctx context.Context, log *slog.Logger, q *db.Queries) {
+	cctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	for _, job := range []struct {
+		name string
+		run  func(context.Context) (int64, error)
+	}{
+		{"sessions", q.DeleteExpiredSessions},
+		{"client errors", q.DeleteOldClientErrors},
+		{"used id tokens", q.DeleteExpiredIDTokens},
+		{"idempotency keys", q.DeleteOldIdempotencyKeys},
+	} {
+		if n, err := job.run(cctx); err != nil {
+			log.Error("cleanup "+job.name, slog.String("error", err.Error()))
+		} else if n > 0 {
+			log.Info("cleanup "+job.name, slog.Int64("deleted", n))
 		}
 	}
 }
