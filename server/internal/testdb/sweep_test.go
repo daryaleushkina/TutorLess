@@ -1,0 +1,168 @@
+package testdb
+
+import (
+	"context"
+	"fmt"
+	"math/rand/v2"
+	"os"
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Уборка на своём пространстве имён и своих блокировках: базы и шаблоны других прогонов в общем Postgres этот
+// тест не видит, даже со сдвинутыми часами.
+func TestSweepRemovesOnlyAbandoned(t *testing.T) {
+	t.Parallel()
+	admin := os.Getenv("TEST_DATABASE_URL")
+	if admin == "" {
+		t.Fatal("TEST_DATABASE_URL is not set")
+	}
+	ctx := t.Context()
+	tag := randomSuffix()[:6]
+	n := names{
+		test: "greprep_sw" + tag + "_test_", template: "greprep_sw" + tag + "_tmpl_",
+		build: rand.Int64(), sweep: rand.Int64(),
+		// Каждый DROP — контрольная точка Postgres; под нагрузкой гейта 10 с боевого бюджета не хватало на все
+		// удаления одного прохода, и тест падал не по своей причине.
+		budget: 5 * time.Minute,
+	}
+	now := time.Now()
+	conn, err := pgx.Connect(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var created []string
+	t.Cleanup(func() {
+		// Контекст теста к t.Cleanup уже отменён.
+		cctx := context.WithoutCancel(ctx)
+		for _, name := range created {
+			if _, err := conn.Exec(cctx, "DROP DATABASE IF EXISTS "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)"); err != nil {
+				t.Error(err)
+			}
+		}
+		if err := conn.Close(cctx); err != nil {
+			t.Error(err)
+		}
+	})
+	create := func(name, comment string) string {
+		t.Helper()
+		created = append(created, name)
+		if _, err := conn.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
+			t.Fatal(err)
+		}
+		if comment != "" {
+			if _, err := conn.Exec(ctx, fmt.Sprintf("COMMENT ON DATABASE %s IS '%s'", pgx.Identifier{name}.Sanitize(), comment)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return name
+	}
+	testAt := func(at time.Time) string { return n.test + strconv.FormatInt(at.Unix(), 10) + "_" + randomSuffix() }
+	template := func() string { return n.template + randomSuffix() + randomSuffix()[:4] }
+	used := func(ago time.Duration) string { return markUsed + strconv.FormatInt(now.Add(-ago).Unix(), 10) }
+	connectTo := func(name string) {
+		t.Helper()
+		cc, err := pgx.ParseConfig(admin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cc.Database = name
+		c, err := pgx.ConnectConfig(ctx, cc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.Close(context.WithoutCancel(ctx)) }) // до DROP: t.Cleanup идут в обратном порядке
+	}
+
+	abandoned := create(testAt(now.Add(-7*time.Hour)), "")
+	fresh := create(testAt(now.Add(-time.Hour)), "")
+	busy := create(testAt(now.Add(-7*time.Hour)), "")
+	connectTo(busy)
+	// Недоудалённую базу даёт только прерванный DROP; здесь её состояние ставится прямо в каталоге (нужен
+	// суперпользователь, как у Postgres в compose и CI).
+	invalid := create(testAt(now), "")
+	if _, err := conn.Exec(ctx, "UPDATE pg_database SET datconnlimit = -2 WHERE datname = $1", invalid); err != nil {
+		t.Fatal(err)
+	}
+	legacy := create(n.test+randomSuffix(), "")
+	oldTemplate := create(template(), used(8*24*time.Hour))
+	recentTemplate := create(template(), used(24*time.Hour))
+	unmarkedTemplate := create(template(), "")
+	busyTemplate := create(template(), used(8*24*time.Hour))
+	connectTo(busyTemplate)
+	building := create(template()+"_build", "")
+	foreign := create("greprep_sw"+tag+"_other", "")
+
+	exists := func(name string) bool {
+		t.Helper()
+		var ok bool
+		if err := conn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)", name).Scan(&ok); err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	comment := func(name string) string {
+		t.Helper()
+		var c string
+		if err := conn.QueryRow(ctx, "SELECT coalesce(shobj_description(oid, 'pg_database'), '') FROM pg_database WHERE datname = $1", name).Scan(&c); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+
+	dropped, err := sweep(ctx, admin, n, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(dropped)
+	want := []string{abandoned, invalid, oldTemplate, building}
+	slices.Sort(want)
+	if !slices.Equal(dropped, want) {
+		t.Fatalf("dropped %v, want %v", dropped, want)
+	}
+	for _, name := range []string{fresh, busy, legacy, recentTemplate, unmarkedTemplate, busyTemplate, foreign} {
+		if !exists(name) {
+			t.Errorf("%s was dropped", name)
+		}
+	}
+	// Без времени в имени и без отметки — отсчёт начинается с первой уборки.
+	if comment(legacy) != markSeen+strconv.FormatInt(now.Unix(), 10) || comment(unmarkedTemplate) != used(0) {
+		t.Fatalf("marks: legacy %q, template %q", comment(legacy), comment(unmarkedTemplate))
+	}
+
+	// Пока идёт прогон прежней версии testdb (её база с подключением), шаблоны не трогаются: она не отмечает, что
+	// пользуется шаблоном.
+	later := now.Add(8 * 24 * time.Hour)
+	oldRun := create(n.test+randomSuffix(), markSeen+strconv.FormatInt(later.Unix(), 10))
+	connectTo(oldRun)
+	dropped, err = sweep(ctx, admin, n, later)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(dropped)
+	want = []string{fresh, legacy}
+	slices.Sort(want)
+	if !slices.Equal(dropped, want) || !exists(recentTemplate) || !exists(unmarkedTemplate) {
+		t.Fatalf("with an old testdb run: dropped %v, want %v and templates kept", dropped, want)
+	}
+
+	// Шаблон, которым пользуется живой прогон, отмечен в ensureTemplate и не уходит.
+	if err := mark(ctx, conn, recentTemplate, markUsed, later); err != nil {
+		t.Fatal(err)
+	}
+	// Прогон прежней версии кончился: с таймаутом pg_terminate_backend ждёт, пока процесс подключения завершится.
+	if _, err := conn.Exec(ctx, "SELECT pg_terminate_backend(pid, 10000) FROM pg_stat_activity WHERE datname = $1", oldRun); err != nil {
+		t.Fatal(err)
+	}
+	dropped, err = sweep(ctx, admin, n, later)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(dropped, []string{unmarkedTemplate}) || !exists(recentTemplate) || !exists(busyTemplate) || !exists(foreign) || !exists(oldRun) {
+		t.Fatalf("templates: dropped %v, want only %s", dropped, unmarkedTemplate)
+	}
+}
