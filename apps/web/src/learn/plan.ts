@@ -1,7 +1,7 @@
 // Ход занятия «Учить слова» без React и без хранилища: какие шаги впереди, где человек, итог слов. Всё выводится из
 // шагов сервера, попыток и отметок «Уже знаю» — поэтому занятие одинаково продолжается после перезагрузки, во второй
 // вкладке и на другом устройстве (там попытки и отметки приходят с сервера).
-import type { WordAnswerResult, WordResult, WordSession, WordSessionSummary } from '@greprep/api-client';
+import type { WordAnswerResult, WordResult, WordSession, WordSessionSummary, WordStep } from '@greprep/api-client';
 
 /** Шаг занятия и номер попытки: ошибка возвращает тот же шаг в конец следующей попыткой (решение Даши 07.12.2026). */
 export interface PlanEntry { position: number; attempt: number }
@@ -19,13 +19,19 @@ export interface PlanState {
   attempts: Record<string, WordAnswerResult>;
   /** «Уже знаю»: id слова → время отметки. */
   known: Record<string, string>;
-  /** Знакомства (W10), которые человек прошёл кнопкой «Дальше». */
+  /** Пройденные шаги без ответа: знакомства (W10) и «сказать вслух» (W15–W16). */
   seen: number[];
   /** Шаг, чей вердикт ещё на экране: «Дальше» его снимает. */
   showing?: PlanEntry;
 }
 
 export const attemptKey = (position: number, attempt: number) => `${position}/${attempt}`;
+
+/**
+ * Шаг без ответа и оценки: знакомство только показывает карточку, а «сказать вслух» распознаёт устройство, и
+ * неузнанное слово — не ошибка (макет W16). Как у сервера (wordlearn.Step.Graded).
+ */
+export const ungraded = (kind: WordStep['kind']) => kind === 'intro' || kind === 'speak';
 
 /** Попытка не засчитана: ошибка, «Не знаю», «почти верно» (W13) или ответ с подсказкой буквы (W12). */
 export const needsRepeat = (attempt: Pick<WordAnswerResult, 'verdict' | 'hinted'>) => attempt.verdict !== 'correct' || attempt.hinted;
@@ -51,7 +57,7 @@ export function buildPlan(state: PlanState): PlanEntry[] {
 
 export function isDone(state: PlanState, entry: PlanEntry): boolean {
   const step = state.session.steps[entry.position]!;
-  if (step.kind === 'intro') return state.seen.includes(entry.position) || state.known[step.wordId] !== undefined;
+  if (ungraded(step.kind)) return state.seen.includes(entry.position) || state.known[step.wordId] !== undefined;
   return state.attempts[attemptKey(entry.position, entry.attempt)] !== undefined;
 }
 
@@ -100,7 +106,7 @@ export function wordResults(state: PlanState): Map<string, WordResult['result']>
   const results = new Map<string, WordResult['result']>();
   for (const word of state.session.words) {
     if (state.known[word.id] !== undefined) { results.set(word.id, 'known'); continue; }
-    const graded = state.session.steps.filter((step) => step.wordId === word.id && step.kind !== 'intro');
+    const graded = state.session.steps.filter((step) => step.wordId === word.id && !ungraded(step.kind));
     const answers = graded.map((step) => first.get(step.position));
     if (answers.some((answer) => answer && needsRepeat(answer))) results.set(word.id, 'again');
     else results.set(word.id, graded.length > 0 && answers.every(Boolean) ? 'learned' : 'unfinished');

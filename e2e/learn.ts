@@ -2,6 +2,7 @@
 // слов с карточками (server/cmd/e2estack/words.go), в занятии — пять новых. Ключ шага тест берёт из ответа сервера на
 // старт (как человек — с экрана), шаг на экране — по data-step. Снимки экранов — на своём занятии с постоянными
 // вариантами и порядком (page.route): сервер перемешивает варианты, буквы и плашки при каждом старте.
+import { readFileSync } from 'node:fs';
 import type { Page, Route } from '@playwright/test';
 import { schemas, type WordSession, type WordSessionSummary, type WordStep } from '../packages/api-client/src';
 import { expect, navLink, type Me } from './fixtures';
@@ -93,6 +94,34 @@ async function moveOn(page: Page, act: () => Promise<void>) {
   await expect.poll(() => marker(page)).not.toBe(before);
 }
 const next = (page: Page) => moveOn(page, () => page.getByRole('button', { name: /^(Дальше|К итогу)$/ }).click());
+const skipSpeak = (page: Page) => moveOn(page, () => page.getByRole('button', { name: 'Пропустить', exact: true }).click());
+
+/**
+ * Распознавание речи браузера — подмена: настоящее в Chromium ходит на серверы Google, а в WebKit без микрофона
+ * отказывает. Каждый start «слышит» window.__heard (пусто — тишина). Ставится до старта занятия: по нему сайт решает,
+ * просить ли говорить (speech.ts).
+ */
+async function fakeRecognition(page: Page) {
+  await page.evaluate(() => {
+    type Handlers = { onstart: (() => void) | null; onresult: ((e: unknown) => void) | null; onerror: ((e: { error: string }) => void) | null; onend: (() => void) | null };
+    class Recognition implements Handlers {
+      lang = ''; interimResults = false; maxAlternatives = 1; continuous = false;
+      onstart: Handlers['onstart'] = null; onresult: Handlers['onresult'] = null; onerror: Handlers['onerror'] = null; onend: Handlers['onend'] = null;
+      start() {
+        const heard = (window as unknown as { __heard?: string }).__heard ?? '';
+        setTimeout(() => {
+          this.onstart?.();
+          if (heard) this.onresult?.({ results: { length: 1, 0: Object.assign([{ transcript: heard }], { length: 1 }) } });
+          else this.onerror?.({ error: 'no-speech' });
+          this.onend?.();
+        }, 50);
+      }
+      abort() { this.onend?.(); }
+    }
+    Object.assign(window, { webkitSpeechRecognition: Recognition, SpeechRecognition: Recognition });
+  });
+}
+const hear = (page: Page, text: string) => page.evaluate((heard) => { (window as unknown as { __heard?: string }).__heard = heard; }, text);
 
 /**
  * Полное занятие: знакомство, «Уже знаю» у трёх слов (их шаги исчезают, «N из M» меньше), одна ошибка с повтором в конце,
@@ -108,8 +137,10 @@ export async function learnFlow(page: Page, me: Me) {
   const missed = session.words[0]!.id;
   await expect(page.getByText(`Слово 1 из\u00a0${session.words.length}`, { exact: true })).toBeVisible();
   let mistake = false, knownSeen = 0;
-  for (let guard = 0; guard < 40 && !await summaryHeading(page).isVisible(); guard++) {
+  for (let guard = 0; guard < 60 && !await summaryHeading(page).isVisible(); guard++) {
     const step = await currentStep(page, session);
+    // «Сказать вслух» (сайт, где браузер распознаёт речь) здесь не проверяется — его сценарий learnVoiceFlow.
+    if (step.kind === 'speak') { await skipSpeak(page); continue; }
     if (step.kind === 'intro') {
       if (known.has(step.wordId)) {
         knownSeen++;
@@ -184,6 +215,7 @@ export async function learnOffline(page: Page, me: Me) {
   for (let guard = 0; guard < 10 && answered < 2; guard++) {
     const step = await currentStep(page, session);
     if (step.kind === 'intro') { await next(page); continue; }
+    if (step.kind === 'speak') { await skipSpeak(page); continue; }
     await answerStep(page, session, 'right');
     await expect(page.getByRole('status').filter({ hasText: 'Верно' })).toBeVisible();
     await next(page);
@@ -331,4 +363,118 @@ export async function learnSummaryScreen(page: Page, inspect: (name: string) => 
   await expect(page.getByText('За\u00a07\u00a0минут, с\u00a0первого верного ответа')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: 'Вернуть', exact: true })).toBeHidden({ timeout: 15_000 });
   await inspect('learn-summary');
+}
+
+/**
+ * Звук и голос (часть 2, решения Даши 09.12.2026) на настоящем сервере стенда: переключатели W9, звук скачан до первого
+ * шага, у озвученных zorbling и glimlet письменный шаг — диктант (второе и четвёртое новые слова), «сказать вслух» —
+ * последний шаг каждого слова на сайте (распознавание подменено), в мини-аппе его нет. Ответы на диктант проверяет сервер.
+ */
+export async function learnVoiceFlow(page: Page, me: Me) {
+  await instantVerdicts(page);
+  const site = !miniApp(page);
+  if (site) await fakeRecognition(page);
+  await page.evaluate(() => localStorage.setItem('greprep.learn.howSeen', '1'));
+  await openStart(page);
+  await expect(page.getByRole('switch', { name: 'Звук' })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('switch', { name: 'Микрофон' })).toHaveCount(site ? 1 : 0);
+  const audio: string[] = [];
+  page.on('response', (r) => { if (new URL(r.url()).pathname.startsWith('/api/words/audio/') && r.ok()) audio.push(new URL(r.url()).pathname); });
+  const session = await startLearn(page, false);
+  expect(session.steps.some((s) => s.kind === 'speak')).toBe(site);
+  const dictations = session.steps.filter((s) => s.kind === 'dictation');
+  expect(dictations.map((s) => session.words.find((w) => w.id === s.wordId)!.lemma).sort()).toEqual(['glimlet', 'zorbling']);
+  // Звук занятия скачан заранее: слово, определение и пример glimlet и слово zorbling.
+  await expect.poll(() => new Set(audio).size).toBe(4);
+  for (let guard = 0; guard < 60 && !await summaryHeading(page).isVisible(); guard++) {
+    const step = await currentStep(page, session);
+    const lemma = session.words.find((w) => w.id === step.wordId)!.lemma;
+    if (step.kind === 'intro') {
+      // Озвученное слово — с кнопками «послушать» и «0,5×»; без озвучки — без них.
+      await expect(page.getByRole('button', { name: `Послушать ${lemma}` })).toHaveCount(lemma === 'zorbling' || lemma === 'glimlet' ? 1 : 0);
+      await next(page);
+    } else if (step.kind === 'speak') {
+      await hear(page, lemma === 'flimble' ? `${lemma}s` : lemma);
+      await page.getByRole('button', { name: 'Сказать слово' }).click();
+      if (lemma === 'flimble') {
+        // Услышано другое — «это не ошибка»; «Пропустить» идёт дальше без оценки.
+        await expect(page.getByText(`«${lemma}s»`)).toBeVisible();
+        await skipSpeak(page);
+      } else {
+        await expect(page.getByText('Узнали:')).toBeVisible();
+        await next(page);
+      }
+    } else {
+      if (step.kind === 'dictation') {
+        await expect(page.getByText('Напишите, что услышали')).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Послушать слово', exact: true })).toBeVisible();
+      }
+      await answerStep(page, session, 'right');
+      await expect(page.getByRole('status').filter({ hasText: 'Верно' })).toBeVisible();
+      await next(page);
+    }
+  }
+  await expect(page.getByRole('heading', { level: 1, name: /в\sкопилке/ })).toBeVisible();
+  const saved = schemas.WordSession.parse(await me.api('GET', `/words/sessions/${session.id}`));
+  for (const step of dictations) expect(saved.answers.find((a) => a.position === step.position)?.verdict).toBe('correct');
+  expect(saved.answers.some((a) => session.steps[a.position]!.kind === 'speak')).toBe(false);
+}
+
+// Снимки звука и голоса — на своём занятии: шаги добавлены не в общее, чтобы не сдвинуть полосу прогресса на прежних
+// эталонах. flimble озвучен; файл — та же тишина, что у стенда.
+const VOICE_ID = '0b5e0000-0000-4000-8000-00000000e200';
+const SILENCE = readFileSync(new URL('../server/cmd/e2estack/silence.mp3', import.meta.url));
+const voicedFlimble = { ...flimble, ipa: '/ˈflɪmbəl/', audioKey: 'f'.repeat(64), senses: [{ ...flimble.senses[0], definitionAudioKey: 'e'.repeat(64), exampleAudioKey: 'd'.repeat(64) }] };
+const voiceShot = (site: boolean) => schemas.WordSession.parse({ id: VOICE_ID, exam: 'gre', startedAt: '2026-12-07T09:00:00Z', words: [voicedFlimble], answers: [], known: [],
+  steps: [{ wordId: FLIMBLE, kind: 'intro' }, { wordId: FLIMBLE, kind: 'dictation', sense: 0, accepted: ['flimble'] },
+    ...site ? [{ wordId: FLIMBLE, kind: 'speak', prompt: 'flimble', accepted: ['flimble'] }] : []].map((s, position) => ({ ...s, position })) });
+
+/**
+ * Экраны звука и голоса — для снимков и axe: знакомство со звуком (W10), диктант (W14), на сайте — «сказать вслух»
+ * до записи, «услышано другое» (W16) и «узнали» (W15). Плеер подменён: файл «доигрывает» сразу, и кольцо «играет»
+ * на снимок не попадает.
+ */
+export async function learnVoiceScreens(page: Page, inspect: (name: string) => Promise<void>) {
+  await instantVerdicts(page);
+  const site = !miniApp(page);
+  if (site) await fakeRecognition(page);
+  await page.evaluate(() => {
+    HTMLMediaElement.prototype.play = function () { setTimeout(() => this.dispatchEvent(new Event('ended')), 0); return Promise.resolve(); };
+    localStorage.setItem('greprep.learn.howSeen', '1');
+  });
+  await routeSession(page, voiceShot(site));
+  await page.route('**/api/words/audio/**', (route) => route.fulfill({ status: 200, contentType: 'audio/mpeg', body: SILENCE }));
+  await openStart(page);
+  if (site) {
+    // Старт W9, где браузер распознаёт речь: оба переключателя; один выключен — видно оба состояния.
+    await page.getByRole('switch', { name: 'Микрофон' }).click();
+    await expect(page.getByRole('switch', { name: 'Микрофон' })).toHaveAttribute('aria-checked', 'false');
+    // Курсор после нажатия остался бы над строкой — подсветка наведения попала бы в снимок.
+    await page.mouse.move(0, 0);
+    await inspect('learn-start-voice');
+    await page.getByRole('switch', { name: 'Микрофон' }).click();
+  }
+  await page.getByRole('button', { name: 'Начать', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'flimble' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '0,5× — послушать медленно' })).toBeVisible();
+  await expect(page.locator('[data-playing]')).toHaveCount(0);
+  await inspect('learn-intro-sound');
+  await page.getByRole('button', { name: 'Дальше', exact: true }).click();
+  await expect(page.getByText('Напишите, что услышали')).toBeVisible();
+  await expect(page.locator('[data-playing]')).toHaveCount(0);
+  await inspect('learn-dictation');
+  if (!site) return;
+  await page.getByRole('textbox').fill('flimble');
+  await page.getByRole('button', { name: 'Проверить', exact: true }).click();
+  await page.getByRole('button', { name: 'Дальше', exact: true }).click();
+  await expect(page.getByText('Скажите вслух')).toBeVisible();
+  await inspect('learn-speak');
+  await hear(page, 'flimbles');
+  await page.getByRole('button', { name: 'Сказать слово' }).click();
+  await expect(page.getByText('«flimbles»')).toBeVisible();
+  await inspect('learn-speak-heard');
+  await hear(page, 'flimble');
+  await page.getByRole('button', { name: 'Сказать ещё раз' }).click();
+  await expect(page.getByText('Узнали:')).toBeVisible();
+  await inspect('learn-speak-recognized');
 }

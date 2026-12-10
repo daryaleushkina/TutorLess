@@ -382,6 +382,15 @@ type Word struct {
 	UpdatedAt    time.Time
 }
 
+type WordAudio struct {
+	WordID    uuid.UUID
+	TextSha   []byte
+	AudioSha  []byte
+	Voice     string
+	Data      []byte
+	CreatedAt time.Time
+}
+
 type WordSession struct {
 	ID         uuid.UUID
 	UserID     uuid.UUID

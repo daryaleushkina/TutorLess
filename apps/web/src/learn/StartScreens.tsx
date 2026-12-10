@@ -10,7 +10,9 @@ import { useActiveExam } from '../training/exam';
 import { SessionFooter } from '../training/SessionFooter';
 import { useActiveWordSession, useWordsToday } from './hooks';
 import { howSeen, markHowSeen } from './howSeen';
-import { BuildIcon, MeetIcon, RecognizeIcon, TranslateIcon, WriteIcon } from './icons';
+import { BuildIcon, MeetIcon, MicIcon, RecognizeIcon, TranslateIcon, WriteIcon } from './icons';
+import { usePref, type LearnPref } from './prefs';
+import { speechSupported } from './speech';
 import { SESSION_FAMILIAR, SESSION_NEW } from './plan';
 import { useStartWordSession } from './useStart';
 import styles from './Learn.module.css';
@@ -46,12 +48,28 @@ function StartFrame({ back, backLabel, footer, children }: { back: '/words' | '/
 }
 
 /**
- * W9 — старт «Учить слова». В части 1 без переключателей звука и микрофона и без «сказать вслух» в описании (решение
- * Даши 07.12.2026); количества кнопками нет — состав собирает сервер. Перед первым занятием «Начать» ведёт на карту
- * занятия W21, дальше — сразу в занятие.
+ * Переключатель старта W9 — вся строка (как в настройках iOS): нажимается и подпись, зона нажатия во всю строку.
+ * Подписи — «Звук» и «Микрофон», включены по умолчанию (решение Даши 09.12.2026: без двойного отрицания макета «Без
+ * звука»); в браузере хранится то же «выключено» (prefs.ts).
+ */
+function PrefSwitch({ pref, label, note }: { pref: LearnPref; label: string; note: string }) {
+  const [off, set] = usePref(pref);
+  const id = `learn-${pref}`;
+  return <button type="button" role="switch" aria-checked={!off} aria-labelledby={id} aria-describedby={`${id}-note`} className={styles.switchRow} onClick={() => set(!off)}>
+    <span className={styles.switchText}><span id={id}>{label}</span><small id={`${id}-note`}>{note}</small></span>
+    <span className={styles.switch} aria-hidden="true" />
+  </button>;
+}
+
+/**
+ * W9 — старт «Учить слова»: состав занятия и переключатели «Без звука» и «Без микрофона» (часть 2, решение Даши
+ * 09.12.2026: запоминаются на устройстве). «Без микрофона» — только там, где браузер распознаёт речь: в мини-аппе
+ * говорить вслух не просим вовсе. Количества кнопками нет — состав собирает сервер. Перед первым занятием «Начать» ведёт
+ * на карту занятия W21, дальше — сразу в занятие.
  */
 export function LearnStartScreen() {
   const { t } = useI18n();
+  const { shell } = useShell();
   const navigate = useNavigate();
   const exam = useActiveExam();
   const { today, due, fresh, familiar, total, active } = useComposition();
@@ -67,7 +85,7 @@ export function LearnStartScreen() {
   </>}>
     <div className={styles.prompt}>
       <h1 className={styles.title}>{t.learn.title}</h1>
-      <p className={styles.lead}>{t.learn.lead}</p>
+      <p className={styles.lead}>{t.learn.lead(speechSupported(shell))}</p>
     </div>
     <section className={styles.count} aria-live="polite" aria-busy={today.isPending}>
       {today.isSuccess ? <>
@@ -75,19 +93,28 @@ export function LearnStartScreen() {
         {total > 0 && <p className={styles.note}>{t.learn.composition(fresh, familiar, due)}</p>}
       </> : <p className={styles.note}>{today.isError ? t.learn.todayFailed : t.learn.todayLoading}</p>}
     </section>
+    <div className={styles.switches}>
+      <PrefSwitch pref="noSound" label={t.learn.soundSwitch} note={t.learn.soundSwitchNote} />
+      {speechSupported(shell) && <PrefSwitch pref="noMicrophone" label={t.learn.micSwitch} note={t.learn.micSwitchNote} />}
+    </div>
     <Link to="/learn/how" className={styles.row}><span>{t.learn.how}</span><ChevronRightIcon /></Link>
   </StartFrame>;
 }
 
-/** W21 — «Как проходит занятие»: сам перед первым занятием, дальше по ссылке со старта. Шагов «Сказать» и диктанта в части 1 нет. */
+/**
+ * W21 — «Как проходит занятие»: сам перед первым занятием, дальше по ссылке со старта. Шесть шагов, как в макете; где
+ * распознавания речи нет (мини-апп), — пять, без «Сказать»: обещать шаг, которого не будет, нельзя.
+ */
 export function LearnHowScreen() {
   const { t } = useI18n();
+  const { shell } = useShell();
+  const speak = speechSupported(shell);
   const exam = useActiveExam();
   const { today, total, active } = useComposition();
   const start = useStartWordSession(exam);
   const resume = useContinue(active);
   useEffect(markHowSeen, []);
-  const icons = [MeetIcon, RecognizeIcon, BuildIcon, WriteIcon, TranslateIcon];
+  const icons = [MeetIcon, RecognizeIcon, BuildIcon, WriteIcon, TranslateIcon, MicIcon];
   const empty = !resume && today.isSuccess && total === 0;
   return <StartFrame back="/learn" backLabel={t.back} footer={<>
     {!resume && (empty || start.note) && <p role="status" className={styles.footerNote}>{empty ? t.learn.noWords : start.note}</p>}
@@ -96,14 +123,14 @@ export function LearnHowScreen() {
   </>}>
     <div className={styles.prompt}>
       <h1 className={styles.title}>{t.learn.howTitle}</h1>
-      <p className={styles.lead}>{t.learn.howLead}</p>
+      <p className={styles.lead}>{t.learn.howLead(speak)}</p>
     </div>
     <ol className={styles.steps}>
-      {t.learn.steps.map((step, index) => {
+      {t.learn.steps.slice(0, speak ? undefined : -1).map((step, index) => {
         const Icon = icons[index]!;
         return <li key={step.title} className={styles.step}><span className={styles.stepIcon}><Icon /></span><div><b>{step.title}</b><span>{step.text}</span></div></li>;
       })}
     </ol>
-    <p className={styles.note}>{t.learn.howNote}</p>
+    <p className={styles.note}>{t.learn.howNote(speak)}</p>
   </StartFrame>;
 }

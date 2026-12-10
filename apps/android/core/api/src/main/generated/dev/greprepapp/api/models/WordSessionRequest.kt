@@ -33,13 +33,23 @@ import kotlinx.serialization.Contextual
  * 
  *
  * @param exam 
+ * @param sound Звук включён (на старте не выбрано «Без звука», W9) — в занятии будет диктант
+ * @param microphone Микрофон включён и устройство умеет распознавать речь (на старте не выбрано «Без микрофона», W9) — у каждого слова будет шаг speak
  */
 @Serializable
 
 data class WordSessionRequest (
 
     @Contextual @SerialName(value = "exam")
-    val exam: Exam
+    val exam: Exam,
+
+    /* Звук включён (на старте не выбрано «Без звука», W9) — в занятии будет диктант */
+    @SerialName(value = "sound")
+    val sound: kotlin.Boolean? = false,
+
+    /* Микрофон включён и устройство умеет распознавать речь (на старте не выбрано «Без микрофона», W9) — у каждого слова будет шаг speak */
+    @SerialName(value = "microphone")
+    val microphone: kotlin.Boolean? = false
 
 ) {
 

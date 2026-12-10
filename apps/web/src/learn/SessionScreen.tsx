@@ -19,13 +19,15 @@ import { useStoredWordSession } from './hooks';
 import type { StoredWordSession } from './model';
 import { attemptKey, buildPlan, currentEntry, isDone, localSummary, wordProgress } from './plan';
 import { KNOWN_UNDO_MS, wordRepository } from './repository';
-import { ChoiceStep, IntroStep, LettersStep, PhraseStep, TypedStep, type StepProps } from './steps';
+import { wordPlayer } from './audio';
+import { ChoiceStep, IntroStep, LettersStep, PhraseStep, SpeakStep, TypedStep, type StepProps } from './steps';
 import { useStartWordSession } from './useStart';
 import styles from './Learn.module.css';
 
 const STEP_VIEWS = {
   intro: IntroStep, choose_translation: ChoiceStep, choose_definition: ChoiceStep, fill_sentence: ChoiceStep, choose_synonym: ChoiceStep,
-  assemble_letters: LettersStep, write_meaning: TypedStep, translate_to_en: TypedStep, translate_to_ru: TypedStep, assemble_phrase: PhraseStep,
+  assemble_letters: LettersStep, write_meaning: TypedStep, dictation: TypedStep, translate_to_en: TypedStep, translate_to_ru: TypedStep,
+  assemble_phrase: PhraseStep, speak: SpeakStep,
 } satisfies Record<StepProps['step']['kind'], (props: StepProps) => ReactNode>;
 
 /** Занятие «Учить слова»: с устройства, а нет здесь — с сервера; начатое работает без сети (как тренировка). */
@@ -46,6 +48,14 @@ export function LearnSessionScreen() {
     reconciled.current = sessionId;
     void wordRepository.reconcile(sessionId);
   }, [storage, sessionId]);
+  // Звук занятия, начатого на другом устройстве или скачанного не до конца, — докачать, пока есть сеть. Когда запись
+  // появилась: занятие с сервера ложится на устройство уже после открытия экрана.
+  // Сеть вернулась (открыли без сети, загрузка оборвалась) — докачка снова.
+  const present = Boolean(stored.data);
+  const online = useOnline();
+  useEffect(() => {
+    if (storage === 'ready' && present && online) void wordRepository.fetchAudio(sessionId);
+  }, [storage, sessionId, present, online]);
   if (ready && stored.data) return <ActiveWordSession key={sessionId} incoming={stored.data} />;
   return <FocusLayout session>
     <div className={styles.screen}>
@@ -73,6 +83,21 @@ function ActiveWordSession({ incoming }: { incoming: StoredWordSession }) {
   const [failed, setFailed] = useState(false);
   const pending = useRef(false);
   const id = incoming.session.id;
+  // Первое касание в занятии со звуком «разблокирует» плеер (iOS): дальше слово на знакомстве и в диктанте звучит само.
+  // Без звука плеер не трогаем вовсе: тихий кадр на iOS занял бы аудиосессию и прервал музыку человека. Ушли из занятия —
+  // звук замолкает.
+  const sound = session.sound;
+  useEffect(() => {
+    if (!sound) return;
+    const unlock = () => wordPlayer.unlock();
+    window.addEventListener('pointerdown', unlock, { capture: true });
+    window.addEventListener('keydown', unlock, { capture: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock, { capture: true });
+      window.removeEventListener('keydown', unlock, { capture: true });
+      wordPlayer.stop();
+    };
+  }, [sound]);
   // Запись соседней вкладки или сверка с сервером приходят новой копией — кроме момента, когда пишем сами.
   useEffect(() => { if (!pending.current) setSession(incoming); }, [incoming]);
   // Ушли из занятия — окно отмены «Уже знаю» закрыто: отметки встают в очередь сразу (решение Даши 07.12.2026).
@@ -124,8 +149,10 @@ function ActiveWordSession({ incoming }: { incoming: StoredWordSession }) {
       last={attempt ? undone === 0 : undone === 1} header={header} notices={notices}
       onAnswer={(value, hinted) => run(() => wordRepository.answer(id, entry, value, hinted))}
       onNext={() => run(() => wordRepository.next(id))}
-      onSeen={() => run(() => wordRepository.seeIntro(id, entry.position))}
-      onKnown={() => run(() => wordRepository.markKnown(id, word.id))} />
+      onSeen={() => run(() => wordRepository.see(id, entry.position))}
+      onKnown={() => run(() => wordRepository.markKnown(id, word.id))}
+      exam={session.session.exam} sound={session.sound} microphone={session.microphone}
+      onSkipSpeak={() => run(() => wordRepository.skipSpeak(id))} />
     {undo}
   </>;
 }

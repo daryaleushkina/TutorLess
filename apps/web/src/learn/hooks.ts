@@ -1,8 +1,9 @@
 import { getWordsToday, type Exam } from '@greprep/api-client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useSession } from '../session/session';
 import { useTrainingStorage } from '../training/hooks';
+import { wordPlayer, type PlayResult } from './audio';
 import { WordSessionOfflineError, wordRepository } from './repository';
 
 const LEARN_KEY = 'learn';
@@ -58,4 +59,66 @@ export function useStoredWordSession(id: string, enabled = true) {
     enabled: enabled && session.status === 'signedIn' && storage === 'ready', networkMode: 'always', retry: false, refetchOnReconnect: true });
   const offline = query.error instanceof WordSessionOfflineError;
   return { ...query, data: storage === 'ready' ? query.data : null, offline, failed: query.isError && !offline };
+}
+
+type Load = 'idle' | 'loading' | 'offline' | 'failed';
+
+/**
+ * Звук одного файла: загрузка с устройства или сервера, игра через общий плеер, «играет ли сейчас». Живёт здесь, а не
+ * в Listen.tsx: им пользуются и занятие, и карточка словаря, а модуль грузится с первым экраном — общая зависимость двух
+ * ленивых пакетов иначе стала бы отдельным файлом и без сети отравила бы повтор import() (sections.build.test.ts).
+ * Отказ не залипает: новое нажатие пробует снова, а вернувшаяся сеть снимает «без сети». Ответ по прежнему файлу
+ * (ушли к другому слову) ничего не меняет.
+ */
+export function useWordSound(exam: Exam, audioKey: string | undefined) {
+  const [load, setLoad] = useState<Load>('idle');
+  const current = useRef(audioKey);
+  /** Своё последнее намерение сыграть: уход с экрана отменяет и его, если оно ещё грузится или начинает играть. */
+  const mine = useRef<number | undefined>(undefined);
+  /** Номер последнего нажатия этой кнопки: состояние меняет только его ответ, а не ответ более раннего нажатия. */
+  const request = useRef(0);
+  current.current = audioKey;
+  const playing = useSyncExternalStore(
+    useCallback((notify: () => void) => wordPlayer.subscribe(() => notify()), []),
+    () => audioKey !== undefined && wordPlayer.current() === audioKey,
+  );
+  // Другой файл (другое слово на той же карточке) или ушли с экрана: прежний звук замолкает, если ещё играет, а поздний
+  // ответ загрузки не играет на чужом экране.
+  useEffect(() => {
+    setLoad('idle');
+    return () => {
+      const pending = mine.current !== undefined && wordPlayer.isLatest(mine.current);
+      if (pending || audioKey !== undefined && wordPlayer.current() === audioKey) wordPlayer.stop();
+    };
+  }, [audioKey]);
+  useEffect(() => () => { current.current = undefined; }, []);
+  useEffect(() => {
+    const online = () => setLoad((was) => was === 'offline' ? 'idle' : was);
+    window.addEventListener('online', online);
+    return () => window.removeEventListener('online', online);
+  }, []);
+  const play = async (slow = false): Promise<PlayResult> => {
+    const key = audioKey;
+    if (!key) return 'failed';
+    // В жесте, до первого await: Safari даёт играть без жеста только элементу, который уже играл в жесте, а файл
+    // ещё читается из хранилища или сети.
+    wordPlayer.unlock();
+    const revision = wordPlayer.begin();
+    mine.current = revision;
+    const ours = ++request.current;
+    const latest = () => current.current === key && request.current === ours;
+    setLoad('loading');
+    const data = await wordRepository.audio(exam, key);
+    if (typeof data === 'string') {
+      if (latest()) setLoad(data);
+      return 'failed';
+    }
+    const result = await wordPlayer.play(key, data, slow, revision);
+    // Файл есть, а браузер не сыграл его (не тот формат, запрет) — это видно, а не тихо (AGENTS.md: не удалось действие
+    // человека — показать). Отменённое (выбрали другой звук) — не ошибка. Ответ более раннего нажатия состояние не
+    // трогает: иначе он стёр бы показанный отказ последнего.
+    if (latest()) setLoad(result === 'played' || result === 'cancelled' ? 'idle' : 'failed');
+    return result;
+  };
+  return { loading: load === 'loading', failure: load === 'offline' || load === 'failed' ? load : undefined, playing, play };
 }

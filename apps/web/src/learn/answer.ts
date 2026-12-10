@@ -111,9 +111,10 @@ export function checkWordAnswer(step: WordStep, value: string): WordVerdict | un
     case 'choose_translation': case 'choose_definition': case 'fill_sentence': case 'choose_synonym': return choice(step, value);
     case 'assemble_letters': return letters(step, value);
     case 'assemble_phrase': return phrase(step, value);
-    case 'write_meaning': case 'translate_to_ru': case 'translate_to_en': return typed(step.accepted ?? [], value);
-    // Знакомство не проверяется: «выучено» — только по ответам на задания (PRODUCT.md, «Словарь»).
-    case 'intro': return undefined;
+    case 'write_meaning': case 'dictation': case 'translate_to_ru': case 'translate_to_en': return typed(step.accepted ?? [], value);
+    // Знакомство и «сказать вслух» не проверяются: «выучено» — только по ответам на задания (PRODUCT.md, «Словарь»), а
+    // речь распознаёт устройство, и неузнанное слово — не ошибка (макет W16).
+    case 'intro': case 'speak': return undefined;
   }
 }
 

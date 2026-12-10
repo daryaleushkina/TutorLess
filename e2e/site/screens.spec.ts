@@ -149,9 +149,10 @@ test('«Вся история» G7 и тренировка из истории G
 
 test('пробник X1–X7: вкладка, старт, эссе, пауза, вопрос, Review и итог', async ({ site }) => { await mockScreens(site); });
 test('эссе X8–X10: «Мои эссе», темы, письмо, ожидание, оценка, правка и «было — стало»', async ({ site }) => { await essayScreens(site); });
-import { learnScreens, learnSummaryScreen } from '../learn';
+import { learnScreens, learnSummaryScreen, learnVoiceScreens } from '../learn';
 test('учить слова: W1, старт, карта и шаги занятия', async ({ site: page }) => learnScreens(page, (name) => checkScreen(page, name)));
 test('учить слова: итог W17', async ({ site: page }) => learnSummaryScreen(page, (name) => checkScreen(page, name)));
+test('учить слова: звук и голос — знакомство со звуком, диктант, «сказать вслух»', async ({ site: page }) => learnVoiceScreens(page, (name) => checkScreen(page, name)));
 
 import { theoryScreens } from '../theory';
 test('R18: теория — строка темы в разборе, статья с таблицей, схема и решённая проверка', async ({ site: page }) => theoryScreens(page));

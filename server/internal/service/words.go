@@ -1,11 +1,13 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"unicode"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/api"
 	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/wordaudio"
 	"github.com/daryaleushkina/greprepapp/server/internal/words"
 )
 
@@ -132,11 +135,46 @@ func (s *Service) GetWord(ctx context.Context, p api.GetWordParams) (*api.Word, 
 	if err != nil {
 		return nil, fmt.Errorf("word study: %w", err)
 	}
-	res := &api.Word{ID: row.ID, Lemma: row.Lemma, PartOfSpeech: wordOptional(row.PartOfSpeech), Ipa: wordOptional(row.Ipa), AudioKey: wordOptional(row.AudioKey), Senses: senses, Synonyms: row.Synonyms, Antonyms: row.Antonyms, InStudy: study.InStudy, Known: study.Known}
+	keys, err := wordaudio.Load(qctx, s.q, []uuid.UUID{row.ID})
+	if err != nil {
+		return nil, err
+	}
+	for i := range senses {
+		senses[i].DefinitionAudioKey = optAudioKey(keys.For(row.ID, senses[i].Definition))
+		senses[i].ExampleAudioKey = optAudioKey(keys.For(row.ID, senses[i].Example.Or("")))
+	}
+	res := &api.Word{ID: row.ID, Lemma: row.Lemma, PartOfSpeech: wordOptional(row.PartOfSpeech), Ipa: wordOptional(row.Ipa), AudioKey: optAudioKey(keys.For(row.ID, row.Lemma)), Senses: senses, Synonyms: row.Synonyms, Antonyms: row.Antonyms, InStudy: study.InStudy, Known: study.Known}
 	if err := res.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid word in storage: %w", err)
 	}
 	return res, nil
+}
+
+// GetWordAudio — файл озвучки по ключу: звук — платное содержимое, его отдаёт сервер вошедшему с правами
+// тренировок (решение Даши 09.12.2026), и только у одобренного слова этого экзамена.
+func (s *Service) GetWordAudio(ctx context.Context, p api.GetWordAudioParams) (api.GetWordAudioOK, error) {
+	if _, err := s.trainee(ctx); err != nil {
+		return api.GetWordAudioOK{}, err
+	}
+	sha, ok := wordaudio.ParseAudioKey(string(p.AudioKey))
+	if !ok {
+		return api.GetWordAudioOK{}, apperr.Invalid("audio key must be 64 lowercase hex digits", nil)
+	}
+	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	if err := s.wordExam(qctx, p.Exam); err != nil {
+		return api.GetWordAudioOK{}, err
+	}
+	data, err := s.q.GetWordAudio(qctx, db.GetWordAudioParams{AudioSha: sha, ExamID: string(p.Exam)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return api.GetWordAudioOK{}, apperr.New(http.StatusNotFound, apperr.NotFound, "word audio not found", err)
+	}
+	if err != nil {
+		return api.GetWordAudioOK{}, fmt.Errorf("get word audio: %w", err)
+	}
+	// Без своего Cache-Control: остаётся no-store всего API (httpx.SecureHeaders). Кэш браузера не различает аккаунты и
+	// отдал бы платный звук после выхода; запас на устройстве — в хранилище клиента за владельцем.
+	return api.GetWordAudioOK{Data: bytes.NewReader(data)}, nil
 }
 
 func wordOptional(value *string) api.OptString {

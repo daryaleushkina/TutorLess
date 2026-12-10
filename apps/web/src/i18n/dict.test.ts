@@ -109,7 +109,7 @@ describe('все строки-функции отвечают текстом н�
     'mock.continueNext': t.mock.continueNext('Verbal 2'), 'mock.likely': t.mock.likely(154), 'mock.percentile': t.mock.percentile(27, 90, '2022-07-01', '2025-06-30'),
     'mock.correctOf': t.mock.correctOf(19, 27), 'mock.essay': t.mock.essay(312), 'mock.reviewMistakes': t.mock.reviewMistakes(14), 'mock.reviewLabel': t.mock.reviewLabel('Verbal 1', 3),
     'learn.todayDue': t.learn.todayDue(12), 'learn.wordsUnit': t.learn.wordsUnit(10), 'learn.composition': t.learn.composition(5, 5, 12), 'learn.wordOf': t.learn.wordOf(3, 10),
-    'learn.startWith': t.learn.startWith('10'), 'learn.collected': t.learn.collected('lac', 4),
+    'learn.startWith': t.learn.startWith('10'), 'learn.collected': t.learn.collected('lac', 4), 'learn.listenWord': t.learn.listenWord('laconic'), 'learn.lead': t.learn.lead(true), 'learn.howLead': t.learn.howLead(false), 'learn.howNote': t.learn.howNote(true), 'learn.quote': t.learn.quote('laconic'),
     'learn.diff': t.learn.diff('ubiquitous', 't', 'o'), 'learn.removeTile': t.learn.removeTile('Его'),
     'learn.learnedUnit': t.learn.learnedUnit(5), 'learn.duration': t.learn.duration(7), 'learn.firstTry': t.learn.firstTry(2),
     'theory.readingTime': t.theory.readingTime(2), 'theory.topic': t.theory.topic('Contrast'), 'theory.topicMinutes': t.theory.topicMinutes(3),

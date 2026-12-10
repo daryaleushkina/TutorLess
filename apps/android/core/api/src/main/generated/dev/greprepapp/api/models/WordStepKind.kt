@@ -29,9 +29,9 @@ import kotlinx.serialization.Serializable
 
 
 /**
- * intro — знакомство (W10), ответа не принимает. «Узнать» (W3–W6): choose_translation — выбрать перевод слова prompt; choose_definition — выбрать определение; fill_sentence — выбрать слово в пропуск gapSentence; choose_synonym — выбрать синоним слова prompt. assemble_letters — собрать слово из letters по переводу prompt (W11, только новые). write_meaning — написать слово по-английски по переводу prompt и определению значения sense (W12). «Перевести»: translate_to_ru — написать перевод слова prompt, верен любой из accepted (W18); translate_to_en — написать слово по переводу prompt (W19); assemble_phrase — собрать перевод примера prompt из плашек tiles (W20).
+ * intro — знакомство (W10), ответа не принимает. «Узнать» (W3–W6): choose_translation — выбрать перевод слова prompt; choose_definition — выбрать определение; fill_sentence — выбрать слово в пропуск gapSentence; choose_synonym — выбрать синоним слова prompt. assemble_letters — собрать слово из letters по переводу prompt (W11, только новые). write_meaning — написать слово по-английски по переводу prompt и определению значения sense (W12). dictation — написать слово, которое прозвучало (WordCard.audioKey; W14). speak — сказать слово вслух (W15, W16), ответа не принимает: распознаёт устройство, а шаг не оценивается. «Перевести»: translate_to_ru — написать перевод слова prompt, верен любой из accepted (W18); translate_to_en — написать слово по переводу prompt (W19); assemble_phrase — собрать перевод примера prompt из плашек tiles (W20).
  *
- * Values: INTRO,CHOOSE_TRANSLATION,CHOOSE_DEFINITION,FILL_SENTENCE,CHOOSE_SYNONYM,ASSEMBLE_LETTERS,WRITE_MEANING,TRANSLATE_TO_RU,TRANSLATE_TO_EN,ASSEMBLE_PHRASE
+ * Values: INTRO,CHOOSE_TRANSLATION,CHOOSE_DEFINITION,FILL_SENTENCE,CHOOSE_SYNONYM,ASSEMBLE_LETTERS,WRITE_MEANING,DICTATION,TRANSLATE_TO_RU,TRANSLATE_TO_EN,ASSEMBLE_PHRASE,SPEAK
  */
 @Serializable
 enum class WordStepKind(val value: kotlin.String) {
@@ -57,6 +57,9 @@ enum class WordStepKind(val value: kotlin.String) {
     @SerialName(value = "write_meaning")
     WRITE_MEANING("write_meaning"),
 
+    @SerialName(value = "dictation")
+    DICTATION("dictation"),
+
     @SerialName(value = "translate_to_ru")
     TRANSLATE_TO_RU("translate_to_ru"),
 
@@ -64,7 +67,10 @@ enum class WordStepKind(val value: kotlin.String) {
     TRANSLATE_TO_EN("translate_to_en"),
 
     @SerialName(value = "assemble_phrase")
-    ASSEMBLE_PHRASE("assemble_phrase");
+    ASSEMBLE_PHRASE("assemble_phrase"),
+
+    @SerialName(value = "speak")
+    SPEAK("speak");
 
     /**
      * Override [toString()] to avoid using the enum variable name as the value, and instead use

@@ -685,6 +685,13 @@ export const WordList = zod.object({
 export type WordList = zod.input<typeof WordList>;
 export type WordListOutput = zod.output<typeof WordList>;
 
+export const AudioKeyRegExp = new RegExp('^[0-9a-f]{64}$');
+
+export const AudioKey = zod.string().regex(AudioKeyRegExp).describe('Ключ озвучки — sha256 файла MP3 строчными шестнадцатеричными цифрами')
+
+export type AudioKey = zod.input<typeof AudioKey>;
+export type AudioKeyOutput = zod.output<typeof AudioKey>;
+
 export const wordSenseDefinitionMax = 4096;
 
 export const wordSenseTranslationMax = 4096;
@@ -693,6 +700,8 @@ export const wordSenseExampleMax = 4096;
 
 export const wordSenseExampleTranslationMax = 4096;
 
+export const wordSenseDefinitionAudioKeyRegExp = new RegExp('^[0-9a-f]{64}$');
+export const wordSenseExampleAudioKeyRegExp = new RegExp('^[0-9a-f]{64}$');
 export const wordSensePartOfSpeechMax = 128;
 
 
@@ -701,6 +710,8 @@ export const WordSense = zod.object({
   "translation": zod.string().min(1).max(wordSenseTranslationMax),
   "example": zod.string().min(1).max(wordSenseExampleMax).optional(),
   "exampleTranslation": zod.string().min(1).max(wordSenseExampleTranslationMax).optional(),
+  "definitionAudioKey": zod.string().regex(wordSenseDefinitionAudioKeyRegExp).optional().describe('Озвучка определения; нет — не озвучено. В файле карточек контента ключей нет — их ставит сервер'),
+  "exampleAudioKey": zod.string().regex(wordSenseExampleAudioKeyRegExp).optional().describe('Озвучка примера; нет — не озвучено'),
   "partOfSpeech": zod.string().min(1).max(wordSensePartOfSpeechMax).optional().describe('Часть речи этого значения, когда она не та, что у слова (precipitate — глагол, второе значение — прилагательное «опрометчивый»). Нет поля — как у слова. Строка, а не enum: новая часть речи не должна ломать установленные приложения (#4); импорт карточек пишет noun, verb, adjective или adverb.')
 })
 
@@ -713,8 +724,7 @@ export const wordPartOfSpeechMax = 128;
 
 export const wordIpaMax = 256;
 
-export const wordAudioKeyMax = 512;
-
+export const wordAudioKeyRegExp = new RegExp('^[0-9a-f]{64}$');
 export const wordSensesItemDefinitionMax = 4096;
 
 export const wordSensesItemTranslationMax = 4096;
@@ -723,6 +733,8 @@ export const wordSensesItemExampleMax = 4096;
 
 export const wordSensesItemExampleTranslationMax = 4096;
 
+export const wordSensesItemDefinitionAudioKeyRegExp = new RegExp('^[0-9a-f]{64}$');
+export const wordSensesItemExampleAudioKeyRegExp = new RegExp('^[0-9a-f]{64}$');
 export const wordSensesItemPartOfSpeechMax = 128;
 
 export const wordSensesMax = 100;
@@ -740,13 +752,15 @@ export const Word = zod.object({
   "id": zod.uuid(),
   "lemma": zod.string().min(1).max(wordLemmaMax),
   "partOfSpeech": zod.string().min(1).max(wordPartOfSpeechMax).optional(),
-  "ipa": zod.string().min(1).max(wordIpaMax).optional(),
-  "audioKey": zod.string().min(1).max(wordAudioKeyMax).optional(),
+  "ipa": zod.string().min(1).max(wordIpaMax).optional().describe('Американская транскрипция в косых скобках, например /ɪˈkwɪvəkəl/'),
+  "audioKey": zod.string().regex(wordAudioKeyRegExp).optional().describe('Озвучка слова (GET /api/words/audio/{audioKey}); нет — слово ещё не озвучено'),
   "senses": zod.array(zod.object({
   "definition": zod.string().min(1).max(wordSensesItemDefinitionMax),
   "translation": zod.string().min(1).max(wordSensesItemTranslationMax),
   "example": zod.string().min(1).max(wordSensesItemExampleMax).optional(),
   "exampleTranslation": zod.string().min(1).max(wordSensesItemExampleTranslationMax).optional(),
+  "definitionAudioKey": zod.string().regex(wordSensesItemDefinitionAudioKeyRegExp).optional().describe('Озвучка определения; нет — не озвучено. В файле карточек контента ключей нет — их ставит сервер'),
+  "exampleAudioKey": zod.string().regex(wordSensesItemExampleAudioKeyRegExp).optional().describe('Озвучка примера; нет — не озвучено'),
   "partOfSpeech": zod.string().min(1).max(wordSensesItemPartOfSpeechMax).optional().describe('Часть речи этого значения, когда она не та, что у слова (precipitate — глагол, второе значение — прилагательное «опрометчивый»). Нет поля — как у слова. Строка, а не enum: новая часть речи не должна ломать установленные приложения (#4); импорт карточек пишет noun, verb, adjective или adverb.')
 })).max(wordSensesMax),
   "synonyms": zod.array(zod.string().min(1).max(wordSynonymsItemMax)).max(wordSynonymsMax),
@@ -774,8 +788,12 @@ export const WordsToday = zod.object({
 export type WordsToday = zod.input<typeof WordsToday>;
 export type WordsTodayOutput = zod.output<typeof WordsToday>;
 
+export const wordSessionRequestSoundDefault = false;
+export const wordSessionRequestMicrophoneDefault = false;
 export const WordSessionRequest = zod.object({
-  "exam": zod.enum(['gre', 'toefl'])
+  "exam": zod.enum(['gre', 'toefl']),
+  "sound": zod.boolean().default(wordSessionRequestSoundDefault).describe('Звук включён (на старте не выбрано «Без звука», W9) — в занятии будет диктант'),
+  "microphone": zod.boolean().default(wordSessionRequestMicrophoneDefault).describe('Микрофон включён и устройство умеет распознавать речь (на старте не выбрано «Без микрофона», W9) — у каждого слова будет шаг speak')
 })
 
 export type WordSessionRequest = zod.input<typeof WordSessionRequest>;
@@ -787,8 +805,7 @@ export const wordCardPartOfSpeechMax = 128;
 
 export const wordCardIpaMax = 256;
 
-export const wordCardAudioKeyMax = 512;
-
+export const wordCardAudioKeyRegExp = new RegExp('^[0-9a-f]{64}$');
 export const wordCardSensesItemDefinitionMax = 4096;
 
 export const wordCardSensesItemTranslationMax = 4096;
@@ -797,6 +814,8 @@ export const wordCardSensesItemExampleMax = 4096;
 
 export const wordCardSensesItemExampleTranslationMax = 4096;
 
+export const wordCardSensesItemDefinitionAudioKeyRegExp = new RegExp('^[0-9a-f]{64}$');
+export const wordCardSensesItemExampleAudioKeyRegExp = new RegExp('^[0-9a-f]{64}$');
 export const wordCardSensesItemPartOfSpeechMax = 128;
 
 export const wordCardSensesMax = 100;
@@ -814,13 +833,15 @@ export const WordCard = zod.object({
   "id": zod.uuid(),
   "lemma": zod.string().min(1).max(wordCardLemmaMax),
   "partOfSpeech": zod.string().min(1).max(wordCardPartOfSpeechMax).optional(),
-  "ipa": zod.string().min(1).max(wordCardIpaMax).optional(),
-  "audioKey": zod.string().min(1).max(wordCardAudioKeyMax).optional(),
+  "ipa": zod.string().min(1).max(wordCardIpaMax).optional().describe('Американская транскрипция в косых скобках, например /ɪˈkwɪvəkəl/'),
+  "audioKey": zod.string().regex(wordCardAudioKeyRegExp).optional().describe('Озвучка слова (GET /api/words/audio/{audioKey}); нет — слово ещё не озвучено'),
   "senses": zod.array(zod.object({
   "definition": zod.string().min(1).max(wordCardSensesItemDefinitionMax),
   "translation": zod.string().min(1).max(wordCardSensesItemTranslationMax),
   "example": zod.string().min(1).max(wordCardSensesItemExampleMax).optional(),
   "exampleTranslation": zod.string().min(1).max(wordCardSensesItemExampleTranslationMax).optional(),
+  "definitionAudioKey": zod.string().regex(wordCardSensesItemDefinitionAudioKeyRegExp).optional().describe('Озвучка определения; нет — не озвучено. В файле карточек контента ключей нет — их ставит сервер'),
+  "exampleAudioKey": zod.string().regex(wordCardSensesItemExampleAudioKeyRegExp).optional().describe('Озвучка примера; нет — не озвучено'),
   "partOfSpeech": zod.string().min(1).max(wordCardSensesItemPartOfSpeechMax).optional().describe('Часть речи этого значения, когда она не та, что у слова (precipitate — глагол, второе значение — прилагательное «опрометчивый»). Нет поля — как у слова. Строка, а не enum: новая часть речи не должна ломать установленные приложения (#4); импорт карточек пишет noun, verb, adjective или adverb.')
 })).min(1).max(wordCardSensesMax),
   "synonyms": zod.array(zod.string().min(1).max(wordCardSynonymsItemMax)).max(wordCardSynonymsMax),
@@ -831,7 +852,7 @@ export const WordCard = zod.object({
 export type WordCard = zod.input<typeof WordCard>;
 export type WordCardOutput = zod.output<typeof WordCard>;
 
-export const WordStepKind = zod.enum(['intro', 'choose_translation', 'choose_definition', 'fill_sentence', 'choose_synonym', 'assemble_letters', 'write_meaning', 'translate_to_ru', 'translate_to_en', 'assemble_phrase']).describe('intro — знакомство (W10), ответа не принимает. «Узнать» (W3–W6): choose_translation — выбрать перевод слова prompt; choose_definition — выбрать определение; fill_sentence — выбрать слово в пропуск gapSentence; choose_synonym — выбрать синоним слова prompt. assemble_letters — собрать слово из letters по переводу prompt (W11, только новые). write_meaning — написать слово по-английски по переводу prompt и определению значения sense (W12). «Перевести»: translate_to_ru — написать перевод слова prompt, верен любой из accepted (W18); translate_to_en — написать слово по переводу prompt (W19); assemble_phrase — собрать перевод примера prompt из плашек tiles (W20).')
+export const WordStepKind = zod.enum(['intro', 'choose_translation', 'choose_definition', 'fill_sentence', 'choose_synonym', 'assemble_letters', 'write_meaning', 'dictation', 'translate_to_ru', 'translate_to_en', 'assemble_phrase', 'speak']).describe('intro — знакомство (W10), ответа не принимает. «Узнать» (W3–W6): choose_translation — выбрать перевод слова prompt; choose_definition — выбрать определение; fill_sentence — выбрать слово в пропуск gapSentence; choose_synonym — выбрать синоним слова prompt. assemble_letters — собрать слово из letters по переводу prompt (W11, только новые). write_meaning — написать слово по-английски по переводу prompt и определению значения sense (W12). dictation — написать слово, которое прозвучало (WordCard.audioKey; W14). speak — сказать слово вслух (W15, W16), ответа не принимает: распознаёт устройство, а шаг не оценивается. «Перевести»: translate_to_ru — написать перевод слова prompt, верен любой из accepted (W18); translate_to_en — написать слово по переводу prompt (W19); assemble_phrase — собрать перевод примера prompt из плашек tiles (W20).')
 
 export type WordStepKind = zod.input<typeof WordStepKind>;
 export type WordStepKindOutput = zod.output<typeof WordStepKind>;
@@ -878,9 +899,9 @@ export const wordStepTileOrderMax = 12;
 export const WordStep = zod.object({
   "position": zod.int().min(wordStepPositionMin).max(wordStepPositionMax),
   "wordId": zod.uuid(),
-  "kind": zod.enum(['intro', 'choose_translation', 'choose_definition', 'fill_sentence', 'choose_synonym', 'assemble_letters', 'write_meaning', 'translate_to_ru', 'translate_to_en', 'assemble_phrase']).describe('intro — знакомство (W10), ответа не принимает. «Узнать» (W3–W6): choose_translation — выбрать перевод слова prompt; choose_definition — выбрать определение; fill_sentence — выбрать слово в пропуск gapSentence; choose_synonym — выбрать синоним слова prompt. assemble_letters — собрать слово из letters по переводу prompt (W11, только новые). write_meaning — написать слово по-английски по переводу prompt и определению значения sense (W12). «Перевести»: translate_to_ru — написать перевод слова prompt, верен любой из accepted (W18); translate_to_en — написать слово по переводу prompt (W19); assemble_phrase — собрать перевод примера prompt из плашек tiles (W20).'),
-  "sense": zod.int().min(wordStepSenseMin).max(wordStepSenseMax).optional().describe('Индекс значения слова в WordCard.senses, на котором построен шаг; нет — у intro и translate_to_ru'),
-  "prompt": zod.string().min(1).max(wordStepPromptMax).optional().describe('Что показать крупно — слово, перевод значения или пример (по виду шага)'),
+  "kind": zod.enum(['intro', 'choose_translation', 'choose_definition', 'fill_sentence', 'choose_synonym', 'assemble_letters', 'write_meaning', 'dictation', 'translate_to_ru', 'translate_to_en', 'assemble_phrase', 'speak']).describe('intro — знакомство (W10), ответа не принимает. «Узнать» (W3–W6): choose_translation — выбрать перевод слова prompt; choose_definition — выбрать определение; fill_sentence — выбрать слово в пропуск gapSentence; choose_synonym — выбрать синоним слова prompt. assemble_letters — собрать слово из letters по переводу prompt (W11, только новые). write_meaning — написать слово по-английски по переводу prompt и определению значения sense (W12). dictation — написать слово, которое прозвучало (WordCard.audioKey; W14). speak — сказать слово вслух (W15, W16), ответа не принимает: распознаёт устройство, а шаг не оценивается. «Перевести»: translate_to_ru — написать перевод слова prompt, верен любой из accepted (W18); translate_to_en — написать слово по переводу prompt (W19); assemble_phrase — собрать перевод примера prompt из плашек tiles (W20).'),
+  "sense": zod.int().min(wordStepSenseMin).max(wordStepSenseMax).optional().describe('Индекс значения слова в WordCard.senses, на котором построен шаг; нет — у intro, speak и translate_to_ru'),
+  "prompt": zod.string().min(1).max(wordStepPromptMax).optional().describe('Что показать крупно — слово, перевод значения или пример (по виду шага); у dictation нет — слово звучит'),
   "gapSentence": zod.string().min(1).max(wordStepGapSentenceMax).optional().describe('Только fill_sentence — пример, где слово заменено ровно одним «___»'),
   "options": zod.array(zod.string().min(1).max(wordStepOptionsItemMax)).min(wordStepOptionsMin).max(wordStepOptionsMax).optional(),
   "answerIndex": zod.int().min(wordStepAnswerIndexMin).max(wordStepAnswerIndexMax).optional(),
@@ -888,7 +909,7 @@ export const WordStep = zod.object({
   "accepted": zod.array(zod.string().min(1).max(wordStepAcceptedItemMax)).min(1).max(wordStepAcceptedMax).optional(),
   "tiles": zod.array(zod.string().min(1).max(wordStepTilesItemMax)).min(wordStepTilesMin).max(wordStepTilesMax).optional(),
   "tileOrder": zod.array(zod.int().min(wordStepTileOrderItemMin).max(wordStepTileOrderItemMax)).min(wordStepTileOrderMin).max(wordStepTileOrderMax).optional()
-}).describe('Поля по видам. Выбор (choose_*, fill_sentence): options — ровно 4 разных варианта, answerIndex — верный; ответ — текст варианта как есть. assemble_letters: letters — перемешанные буквы слова, accepted — слово; ответ — все буквы подряд. write_meaning, translate_to_en, translate_to_ru: accepted — верные ответы; ответ — текст с клавиатуры. assemble_phrase: tiles — плашки фразы и две лишние вперемешку, tileOrder — индексы плашек верной фразы по порядку; ответ — выбранные плашки через один пробел. Пустой ответ — «Не знаю». Проверка (общая с клиентами, api/conformance/word-answers.json): ответы сравниваются в нормальной форме (Unicode NFC, нижний регистр, «ё» как «е», ’ и ‘ как \', неразрывные дефисы как -, пробелы схлопнуты, по краям нет пробелов и знаков .,;:!?…"«»“”„); у write_meaning, translate_to_en и translate_to_ru ответ на одну правку Дамерау–Левенштейна (вставка, удаление, замена, перестановка соседних букв) от принятого слова длиной от 5 букв — «почти верно», не засчитывается.')
+}).describe('Поля по видам. Выбор (choose_*, fill_sentence): options — ровно 4 разных варианта, answerIndex — верный; ответ — текст варианта как есть. assemble_letters: letters — перемешанные буквы слова, accepted — слово; ответ — все буквы подряд. write_meaning, translate_to_en, translate_to_ru: accepted — верные ответы; ответ — текст с клавиатуры. dictation: accepted — слово; ответ — текст с клавиатуры. assemble_phrase: tiles — плашки фразы и две лишние вперемешку, tileOrder — индексы плашек верной фразы по порядку; ответ — выбранные плашки через один пробел. Пустой ответ — «Не знаю». Проверка (общая с клиентами, api/conformance/word-answers.json): ответы сравниваются в нормальной форме (Unicode NFC, нижний регистр, «ё» как «е», ’ и ‘ как \', неразрывные дефисы как -, пробелы схлопнуты, по краям нет пробелов и знаков .,;:!?…"«»“”„); у write_meaning, dictation, translate_to_en и translate_to_ru ответ на одну правку Дамерау–Левенштейна (вставка, удаление, замена, перестановка соседних букв) от принятого слова длиной от 5 букв — «почти верно», не засчитывается.')
 
 export type WordStep = zod.input<typeof WordStep>;
 export type WordStepOutput = zod.output<typeof WordStep>;
@@ -932,8 +953,7 @@ export const wordSessionWordsItemPartOfSpeechMax = 128;
 
 export const wordSessionWordsItemIpaMax = 256;
 
-export const wordSessionWordsItemAudioKeyMax = 512;
-
+export const wordSessionWordsItemAudioKeyRegExp = new RegExp('^[0-9a-f]{64}$');
 export const wordSessionWordsItemSensesItemDefinitionMax = 4096;
 
 export const wordSessionWordsItemSensesItemTranslationMax = 4096;
@@ -942,6 +962,8 @@ export const wordSessionWordsItemSensesItemExampleMax = 4096;
 
 export const wordSessionWordsItemSensesItemExampleTranslationMax = 4096;
 
+export const wordSessionWordsItemSensesItemDefinitionAudioKeyRegExp = new RegExp('^[0-9a-f]{64}$');
+export const wordSessionWordsItemSensesItemExampleAudioKeyRegExp = new RegExp('^[0-9a-f]{64}$');
 export const wordSessionWordsItemSensesItemPartOfSpeechMax = 128;
 
 export const wordSessionWordsItemSensesMax = 100;
@@ -1017,13 +1039,15 @@ export const WordSession = zod.object({
   "id": zod.uuid(),
   "lemma": zod.string().min(1).max(wordSessionWordsItemLemmaMax),
   "partOfSpeech": zod.string().min(1).max(wordSessionWordsItemPartOfSpeechMax).optional(),
-  "ipa": zod.string().min(1).max(wordSessionWordsItemIpaMax).optional(),
-  "audioKey": zod.string().min(1).max(wordSessionWordsItemAudioKeyMax).optional(),
+  "ipa": zod.string().min(1).max(wordSessionWordsItemIpaMax).optional().describe('Американская транскрипция в косых скобках, например /ɪˈkwɪvəkəl/'),
+  "audioKey": zod.string().regex(wordSessionWordsItemAudioKeyRegExp).optional().describe('Озвучка слова (GET /api/words/audio/{audioKey}); нет — слово ещё не озвучено'),
   "senses": zod.array(zod.object({
   "definition": zod.string().min(1).max(wordSessionWordsItemSensesItemDefinitionMax),
   "translation": zod.string().min(1).max(wordSessionWordsItemSensesItemTranslationMax),
   "example": zod.string().min(1).max(wordSessionWordsItemSensesItemExampleMax).optional(),
   "exampleTranslation": zod.string().min(1).max(wordSessionWordsItemSensesItemExampleTranslationMax).optional(),
+  "definitionAudioKey": zod.string().regex(wordSessionWordsItemSensesItemDefinitionAudioKeyRegExp).optional().describe('Озвучка определения; нет — не озвучено. В файле карточек контента ключей нет — их ставит сервер'),
+  "exampleAudioKey": zod.string().regex(wordSessionWordsItemSensesItemExampleAudioKeyRegExp).optional().describe('Озвучка примера; нет — не озвучено'),
   "partOfSpeech": zod.string().min(1).max(wordSessionWordsItemSensesItemPartOfSpeechMax).optional().describe('Часть речи этого значения, когда она не та, что у слова (precipitate — глагол, второе значение — прилагательное «опрометчивый»). Нет поля — как у слова. Строка, а не enum: новая часть речи не должна ломать установленные приложения (#4); импорт карточек пишет noun, verb, adjective или adverb.')
 })).min(1).max(wordSessionWordsItemSensesMax),
   "synonyms": zod.array(zod.string().min(1).max(wordSessionWordsItemSynonymsItemMax)).max(wordSessionWordsItemSynonymsMax),
@@ -1033,9 +1057,9 @@ export const WordSession = zod.object({
   "steps": zod.array(zod.object({
   "position": zod.int().min(wordSessionStepsItemPositionMin).max(wordSessionStepsItemPositionMax),
   "wordId": zod.uuid(),
-  "kind": zod.enum(['intro', 'choose_translation', 'choose_definition', 'fill_sentence', 'choose_synonym', 'assemble_letters', 'write_meaning', 'translate_to_ru', 'translate_to_en', 'assemble_phrase']).describe('intro — знакомство (W10), ответа не принимает. «Узнать» (W3–W6): choose_translation — выбрать перевод слова prompt; choose_definition — выбрать определение; fill_sentence — выбрать слово в пропуск gapSentence; choose_synonym — выбрать синоним слова prompt. assemble_letters — собрать слово из letters по переводу prompt (W11, только новые). write_meaning — написать слово по-английски по переводу prompt и определению значения sense (W12). «Перевести»: translate_to_ru — написать перевод слова prompt, верен любой из accepted (W18); translate_to_en — написать слово по переводу prompt (W19); assemble_phrase — собрать перевод примера prompt из плашек tiles (W20).'),
-  "sense": zod.int().min(wordSessionStepsItemSenseMin).max(wordSessionStepsItemSenseMax).optional().describe('Индекс значения слова в WordCard.senses, на котором построен шаг; нет — у intro и translate_to_ru'),
-  "prompt": zod.string().min(1).max(wordSessionStepsItemPromptMax).optional().describe('Что показать крупно — слово, перевод значения или пример (по виду шага)'),
+  "kind": zod.enum(['intro', 'choose_translation', 'choose_definition', 'fill_sentence', 'choose_synonym', 'assemble_letters', 'write_meaning', 'dictation', 'translate_to_ru', 'translate_to_en', 'assemble_phrase', 'speak']).describe('intro — знакомство (W10), ответа не принимает. «Узнать» (W3–W6): choose_translation — выбрать перевод слова prompt; choose_definition — выбрать определение; fill_sentence — выбрать слово в пропуск gapSentence; choose_synonym — выбрать синоним слова prompt. assemble_letters — собрать слово из letters по переводу prompt (W11, только новые). write_meaning — написать слово по-английски по переводу prompt и определению значения sense (W12). dictation — написать слово, которое прозвучало (WordCard.audioKey; W14). speak — сказать слово вслух (W15, W16), ответа не принимает: распознаёт устройство, а шаг не оценивается. «Перевести»: translate_to_ru — написать перевод слова prompt, верен любой из accepted (W18); translate_to_en — написать слово по переводу prompt (W19); assemble_phrase — собрать перевод примера prompt из плашек tiles (W20).'),
+  "sense": zod.int().min(wordSessionStepsItemSenseMin).max(wordSessionStepsItemSenseMax).optional().describe('Индекс значения слова в WordCard.senses, на котором построен шаг; нет — у intro, speak и translate_to_ru'),
+  "prompt": zod.string().min(1).max(wordSessionStepsItemPromptMax).optional().describe('Что показать крупно — слово, перевод значения или пример (по виду шага); у dictation нет — слово звучит'),
   "gapSentence": zod.string().min(1).max(wordSessionStepsItemGapSentenceMax).optional().describe('Только fill_sentence — пример, где слово заменено ровно одним «___»'),
   "options": zod.array(zod.string().min(1).max(wordSessionStepsItemOptionsItemMax)).min(wordSessionStepsItemOptionsMin).max(wordSessionStepsItemOptionsMax).optional(),
   "answerIndex": zod.int().min(wordSessionStepsItemAnswerIndexMin).max(wordSessionStepsItemAnswerIndexMax).optional(),
@@ -1043,7 +1067,7 @@ export const WordSession = zod.object({
   "accepted": zod.array(zod.string().min(1).max(wordSessionStepsItemAcceptedItemMax)).min(1).max(wordSessionStepsItemAcceptedMax).optional(),
   "tiles": zod.array(zod.string().min(1).max(wordSessionStepsItemTilesItemMax)).min(wordSessionStepsItemTilesMin).max(wordSessionStepsItemTilesMax).optional(),
   "tileOrder": zod.array(zod.int().min(wordSessionStepsItemTileOrderItemMin).max(wordSessionStepsItemTileOrderItemMax)).min(wordSessionStepsItemTileOrderMin).max(wordSessionStepsItemTileOrderMax).optional()
-}).describe('Поля по видам. Выбор (choose_*, fill_sentence): options — ровно 4 разных варианта, answerIndex — верный; ответ — текст варианта как есть. assemble_letters: letters — перемешанные буквы слова, accepted — слово; ответ — все буквы подряд. write_meaning, translate_to_en, translate_to_ru: accepted — верные ответы; ответ — текст с клавиатуры. assemble_phrase: tiles — плашки фразы и две лишние вперемешку, tileOrder — индексы плашек верной фразы по порядку; ответ — выбранные плашки через один пробел. Пустой ответ — «Не знаю». Проверка (общая с клиентами, api/conformance/word-answers.json): ответы сравниваются в нормальной форме (Unicode NFC, нижний регистр, «ё» как «е», ’ и ‘ как \', неразрывные дефисы как -, пробелы схлопнуты, по краям нет пробелов и знаков .,;:!?…"«»“”„); у write_meaning, translate_to_en и translate_to_ru ответ на одну правку Дамерау–Левенштейна (вставка, удаление, замена, перестановка соседних букв) от принятого слова длиной от 5 букв — «почти верно», не засчитывается.')).min(1).max(wordSessionStepsMax).describe('Шаги по порядку; position — индекс в этом массиве'),
+}).describe('Поля по видам. Выбор (choose_*, fill_sentence): options — ровно 4 разных варианта, answerIndex — верный; ответ — текст варианта как есть. assemble_letters: letters — перемешанные буквы слова, accepted — слово; ответ — все буквы подряд. write_meaning, translate_to_en, translate_to_ru: accepted — верные ответы; ответ — текст с клавиатуры. dictation: accepted — слово; ответ — текст с клавиатуры. assemble_phrase: tiles — плашки фразы и две лишние вперемешку, tileOrder — индексы плашек верной фразы по порядку; ответ — выбранные плашки через один пробел. Пустой ответ — «Не знаю». Проверка (общая с клиентами, api/conformance/word-answers.json): ответы сравниваются в нормальной форме (Unicode NFC, нижний регистр, «ё» как «е», ’ и ‘ как \', неразрывные дефисы как -, пробелы схлопнуты, по краям нет пробелов и знаков .,;:!?…"«»“”„); у write_meaning, dictation, translate_to_en и translate_to_ru ответ на одну правку Дамерау–Левенштейна (вставка, удаление, замена, перестановка соседних букв) от принятого слова длиной от 5 букв — «почти верно», не засчитывается.')).min(1).max(wordSessionStepsMax).describe('Шаги по порядку; position — индекс в этом массиве'),
   "answers": zod.array(zod.object({
   "position": zod.int().min(wordSessionAnswersItemPositionMin).max(wordSessionAnswersItemPositionMax),
   "attempt": zod.int().min(1).max(wordSessionAnswersItemAttemptMax),
@@ -5193,6 +5217,13 @@ export const LearnWordParams = zod.object({
 export type LearnWordParams = zod.input<typeof LearnWordParams>;
 export type LearnWordParamsOutput = zod.output<typeof LearnWordParams>;
 
+export const GetWordAudioParams = zod.object({
+  "exam": zod.enum(['gre', 'toefl'])
+})
+
+export type GetWordAudioParams = zod.input<typeof GetWordAudioParams>;
+export type GetWordAudioParamsOutput = zod.output<typeof GetWordAudioParams>;
+
 export const GetWordsTodayParams = zod.object({
   "exam": zod.enum(['gre', 'toefl'])
 })
@@ -5200,8 +5231,12 @@ export const GetWordsTodayParams = zod.object({
 export type GetWordsTodayParams = zod.input<typeof GetWordsTodayParams>;
 export type GetWordsTodayParamsOutput = zod.output<typeof GetWordsTodayParams>;
 
+export const startWordSessionBodySoundDefault = false;
+export const startWordSessionBodyMicrophoneDefault = false;
 export const StartWordSessionBody = zod.object({
-  "exam": zod.enum(['gre', 'toefl'])
+  "exam": zod.enum(['gre', 'toefl']),
+  "sound": zod.boolean().default(startWordSessionBodySoundDefault).describe('Звук включён (на старте не выбрано «Без звука», W9) — в занятии будет диктант'),
+  "microphone": zod.boolean().default(startWordSessionBodyMicrophoneDefault).describe('Микрофон включён и устройство умеет распознавать речь (на старте не выбрано «Без микрофона», W9) — у каждого слова будет шаг speak')
 })
 
 export type StartWordSessionBody = zod.input<typeof StartWordSessionBody>;

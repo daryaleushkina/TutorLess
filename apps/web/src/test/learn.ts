@@ -47,3 +47,20 @@ export const attemptResult = (over: Partial<WordAnswerResult> = {}): WordAnswerR
 });
 
 export const wordsToday = (over: Partial<WordsToday> = {}): WordsToday => ({ due: 12, newAvailable: 30, queued: 0, ...over });
+
+/** Ключи озвучки фикстур (sha256 — 64 шестнадцатеричных знака). */
+export const AUDIO = { laconic: '1'.repeat(64), laconicDefinition: '2'.repeat(64), laconicExample: '3'.repeat(64), ephemeral: '4'.repeat(64) };
+
+/**
+ * Занятие со звуком и микрофоном (часть 2): озвучены laconic (слово, определение, пример) и ephemeral (слово); у
+ * ephemeral письменный шаг — диктант, в конце каждого слова — «сказать вслух».
+ */
+export const voicedSession = (over: Partial<WordSession> = {}): WordSession => {
+  const words = [
+    { ...WORDS[0]!, audioKey: AUDIO.laconic, senses: [{ ...WORDS[0]!.senses[0]!, definitionAudioKey: AUDIO.laconicDefinition, exampleAudioKey: AUDIO.laconicExample }] },
+    { ...WORDS[1]!, audioKey: AUDIO.ephemeral }, WORDS[2]!,
+  ];
+  const voiced = steps.map((step) => step.kind === 'write_meaning' && step.wordId === EPHEMERAL ? { wordId: EPHEMERAL, kind: 'dictation' as const, sense: 0, accepted: ['ephemeral'] } : step);
+  const all = [...voiced, ...[LACONIC, EPHEMERAL, OBDURATE].map((wordId) => ({ wordId, kind: 'speak' as const, prompt: WORDS.find((w) => w.id === wordId)!.lemma, accepted: [WORDS.find((w) => w.id === wordId)!.lemma] }))];
+  return schemas.WordSession.parse({ id: WORD_SESSION_ID, exam: 'gre', startedAt: '2026-12-07T09:00:00Z', words, steps: all.map((step, position) => ({ ...step, position })), answers: [], known: [], ...over });
+};

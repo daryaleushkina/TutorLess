@@ -39,8 +39,8 @@ import kotlinx.serialization.Contextual
  * @param antonyms 
  * @param isNew Новое слово — со знакомством (макет W10) и сборкой из букв; иначе знакомое на повторении
  * @param partOfSpeech 
- * @param ipa 
- * @param audioKey 
+ * @param ipa Американская транскрипция в косых скобках, например /ɪˈkwɪvəkəl/
+ * @param audioKey Озвучка слова (GET /api/words/audio/{audioKey}); нет — слово ещё не озвучено
  */
 @Serializable
 
@@ -68,9 +68,11 @@ data class WordCard (
     @SerialName(value = "partOfSpeech")
     val partOfSpeech: kotlin.String? = null,
 
+    /* Американская транскрипция в косых скобках, например /ɪˈkwɪvəkəl/ */
     @SerialName(value = "ipa")
     val ipa: kotlin.String? = null,
 
+    /* Озвучка слова (GET /api/words/audio/{audioKey}); нет — слово ещё не озвучено */
     @SerialName(value = "audioKey")
     val audioKey: kotlin.String? = null
 

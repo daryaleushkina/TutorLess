@@ -158,15 +158,16 @@ func (q *Queries) ListWords(ctx context.Context, arg ListWordsParams) ([]ListWor
 
 const updateWordCard = `-- name: UpdateWordCard :execrows
 UPDATE words
-SET part_of_speech = $1::text, senses = $2::jsonb,
-    synonyms = $3::text[], antonyms = $4::text[], updated_at = now()
-WHERE exam_id = $5 AND lower(lemma) = lower($6::text)
-  AND (part_of_speech IS DISTINCT FROM $1::text OR senses <> $2::jsonb
-    OR synonyms <> $3::text[] OR antonyms <> $4::text[])
+SET part_of_speech = $1::text, ipa = $2::text, senses = $3::jsonb,
+    synonyms = $4::text[], antonyms = $5::text[], updated_at = now()
+WHERE exam_id = $6 AND lower(lemma) = lower($7::text)
+  AND (part_of_speech IS DISTINCT FROM $1::text OR ipa IS DISTINCT FROM $2::text
+    OR senses <> $3::jsonb OR synonyms <> $4::text[] OR antonyms <> $5::text[])
 `
 
 type UpdateWordCardParams struct {
 	PartOfSpeech *string
+	Ipa          *string
 	Senses       []byte
 	Synonyms     []string
 	Antonyms     []string
@@ -180,6 +181,7 @@ type UpdateWordCardParams struct {
 func (q *Queries) UpdateWordCard(ctx context.Context, arg UpdateWordCardParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateWordCard,
 		arg.PartOfSpeech,
+		arg.Ipa,
 		arg.Senses,
 		arg.Synonyms,
 		arg.Antonyms,

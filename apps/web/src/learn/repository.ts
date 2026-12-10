@@ -1,10 +1,12 @@
-import { ApiError, finishWordSession, getWordSession, startWordSession, submitWordAnswers, type Exam, type WordAnswer, type WordKnownMark, type WordSession, type WordSessionSummary } from '@greprep/api-client';
+import { ApiError, finishWordSession, getWordAudio, getWordSession, startWordSession, submitWordAnswers, type Exam, type WordAnswer, type WordKnownMark, type WordSession, type WordSessionSummary } from '@greprep/api-client';
 import { reportError } from '../errors/report';
 import { trainingRepository, type TrainingRepository } from '../training/repository';
 import type { TrainingOwner } from '../training/store';
 import { checkWordAnswer } from './answer';
+import { audioKeys, WordAudioStore } from './audio';
+import { readPref } from './prefs';
 import { storedWordSession, type StoredWordSession } from './model';
-import { attemptKey, buildPlan, complete, type PlanEntry } from './plan';
+import { attemptKey, buildPlan, complete, ungraded, type PlanEntry } from './plan';
 import { WordSessionStore } from './store';
 
 // Как у тренировок (training/repository.ts): постоянный отказ записи — в отчёт и из очереди, временный — позже.
@@ -45,9 +47,16 @@ export interface WordApi {
   get: typeof getWordSession;
   answers: typeof submitWordAnswers;
   finish: typeof finishWordSession;
+  /** Файл озвучки по ключу (MP3). */
+  audio: (key: string, exam: Exam) => Promise<ArrayBuffer>;
 }
+/** Сколько файлов озвучки качается разом: занятие — 30–60 маленьких файлов, шести соединений браузера хватает и другим запросам. */
+const AUDIO_PARALLEL = 4;
 const WORD_API: WordApi = {
   start: startWordSession, get: getWordSession,
+  // Срок — 10 с: при «полусети» (сеть есть, ответа нет) запрос иначе висел бы, и диктант ждал бы звук без конца;
+  // истёкший срок — как нет сети.
+  audio: async (key, exam) => (await getWordAudio(key, { exam }, { binary: true, signal: AbortSignal.timeout(10_000) })).arrayBuffer(),
   // keepalive — ответ, ушедший перед закрытием WebView, всё равно дойдёт; повтор того же ответа сервер заменяет.
   answers: (id, batch, options) => submitWordAnswers(id, batch, { ...options, keepalive: true }),
   finish: (id, body, options) => finishWordSession(id, body, { ...options, keepalive: true }),
@@ -62,12 +71,31 @@ type Outcome = 'done' | 'later' | 'stop' | 'split' | 'gone';
  */
 export class WordRepository {
   readonly store: WordSessionStore;
+  readonly audioStore: WordAudioStore;
   private running: Promise<void> | undefined;
+  /** Скачивание озвучки занятий: одно на занятие, повторный вызов ждёт идущее. */
+  private fetchingAudio = new Map<string, Promise<void>>();
+  /** Кто ждёт, что файл получен (любым запросом): диктант решает по этому, писать на слух или по значению. */
+  private audioListeners = new Map<string, Set<() => void>>();
+
+  /** Подписка на «файл получен» по ключу; возвращает отписку. */
+  onAudioLoaded(key: string, listener: () => void): () => void {
+    const set = this.audioListeners.get(key) ?? new Set();
+    set.add(listener);
+    this.audioListeners.set(key, set);
+    return () => { set.delete(listener); if (!set.size) this.audioListeners.delete(key); };
+  }
+
+  private audioLoaded(key: string, data: ArrayBuffer): ArrayBuffer {
+    for (const listener of this.audioListeners.get(key) ?? []) listener();
+    return data;
+  }
   private again = false;
 
   constructor(private training: TrainingRepository = trainingRepository, private api: WordApi = WORD_API, private report = reportError,
     private now: () => number = () => Date.now(), private locks: LockManager | null | undefined = globalThis.navigator?.locks) {
     this.store = new WordSessionStore(training.store, report);
+    this.audioStore = new WordAudioStore(training.store);
     // Вход подтверждён (в том числе тем же человеком после 401) — очередь слов уходит, как очередь тренировок.
     training.subscribe(() => { if (training.storageStatus() === 'ready') this.requestSync(); });
   }
@@ -84,7 +112,7 @@ export class WordRepository {
    * может вернуться и с остатком (5xx, сеть) — тогда старт не идёт: конец прошлых занятий этого экзамена и их отметки
    * должны быть подтверждены сервером.
    */
-  async start(exam: Exam): Promise<string> {
+  async start(exam: Exam, flags: { sound: boolean; microphone: boolean } = { sound: false, microphone: false }): Promise<string> {
     await this.training.whenReady();
     const owner = this.training.activeOwner();
     const generation = this.training.ownerGeneration();
@@ -99,13 +127,15 @@ export class WordRepository {
     if (waiting) throw new WordQueuePendingError();
     let saving = false;
     try {
-      const session = await this.api.start({ exam });
+      const session = await this.api.start({ exam, ...flags });
       if (!this.isCurrent(owner, generation)) throw new WordSessionOwnerChangedError();
       saving = true;
       const now = this.now();
-      if (!await this.store.put(owner, storedWordSession(session, now, now))) throw new WordSessionOwnerChangedError();
+      if (!await this.store.put(owner, storedWordSession(session, now, now, flags))) throw new WordSessionOwnerChangedError();
       await this.store.prune(owner);
       this.confirmed(session.id);
+      // Звук занятия — сразу, пока есть сеть: дальше занятие звучит и без неё. Старт его не ждёт.
+      void this.fetchAudio(session.id);
       return session.id;
     } catch (error) {
       if (!(error instanceof WordSessionOwnerChangedError) && generation === this.training.ownerGeneration()) {
@@ -158,7 +188,7 @@ export class WordRepository {
     const fetched = await this.fetchSession(id);
     if (!fetched) return undefined;
     let stored: StoredWordSession | undefined;
-    try { stored = await this.store.add(fetched.owner, storedWordSession(fetched.session, Date.parse(fetched.session.startedAt), this.now())); }
+    try { stored = await this.store.add(fetched.owner, storedWordSession(fetched.session, Date.parse(fetched.session.startedAt), this.now(), deviceFlags(fetched.session))); }
     catch (error) { this.training.wordStorageFailed(error); return undefined; }
     // Законченное на сервере ждёт итога (повторный конец): отправка запускается сразу, а не до следующего события сети.
     if (stored?.finish && !stored.finishSent) this.requestSync();
@@ -177,7 +207,7 @@ export class WordRepository {
     let fetched: Awaited<ReturnType<typeof this.fetchSession>>;
     try { fetched = await this.fetchSession(id); } catch { return; }
     if (!fetched) return;
-    const server = storedWordSession(fetched.session, Date.parse(fetched.session.startedAt), this.now());
+    const server = storedWordSession(fetched.session, Date.parse(fetched.session.startedAt), this.now(), deviceFlags(fetched.session));
     // Сверка что-то записала (копию сервера с концом и поздними отметками, попытки, конец по пройденному) — отправка
     // запускается сразу: итог и отметки не ждут следующего события сети.
     let changed = false;
@@ -199,7 +229,8 @@ export class WordRepository {
       // человека о слове). Итог они не меняют (по договору), поэтому уходят отдельной очередью, а не в known копии;
       // итог — серверный: копия повторит конец и сохранит то, что он отдаст.
       const marks = [...local.unsentKnown, ...local.heldKnown].filter((wordId) => server.known[wordId] === undefined);
-      return { ...server, startedAtMillis: local.startedAtMillis, lateKnown: Object.fromEntries(marks.map((wordId) => [wordId, local.known[wordId]!])) };
+      return { ...server, startedAtMillis: local.startedAtMillis, sound: local.sound, microphone: local.microphone,
+        lateKnown: Object.fromEntries(marks.map((wordId) => [wordId, local.known[wordId]!])) };
     }
     // Попытку, которую сервер уже подтвердил, решает сервер: на ту же (позиция, попытка) могли позже ответить на другом
     // устройстве. Но рассудил он только то, что ушло к нему до запроса и с тех пор не менялось (как `judged` в
@@ -239,12 +270,104 @@ export class WordRepository {
     this.requestSync();
   }
 
-  /** «Дальше» на знакомстве (W10). */
-  async seeIntro(id: string, position: number): Promise<void> {
+  /** Шаг без ответа пройден: «Дальше» на знакомстве (W10), «Дальше» или «Пропустить» на «сказать вслух» (W15–W16). */
+  async see(id: string, position: number): Promise<void> {
     const now = this.now();
-    await this.edit(id, (s) => s.finish || s.session.steps[position]?.kind !== 'intro' || s.seen.includes(position) ? s
-      : finishIfComplete({ ...s, seen: [...s.seen, position], showing: undefined, touchedAtMillis: now }, now));
+    await this.edit(id, (s) => {
+      const kind = s.session.steps[position]?.kind;
+      return s.finish || !kind || !ungraded(kind) || s.seen.includes(position) ? s
+        : finishIfComplete({ ...s, seen: [...s.seen, position], showing: undefined, touchedAtMillis: now }, now);
+    });
     this.requestSync();
+  }
+
+  /**
+   * «Не могу говорить сейчас» (W16) или устройство не распознаёт речь: все оставшиеся шаги «сказать вслух» этого
+   * занятия пройдены, микрофон для занятия выключен. Шаг не оценивается, поэтому на итог это не влияет.
+   */
+  async skipSpeak(id: string): Promise<void> {
+    const now = this.now();
+    await this.edit(id, (s) => {
+      const speak = s.session.steps.filter((step) => step.kind === 'speak' && !s.seen.includes(step.position)).map((step) => step.position);
+      return s.finish || (!speak.length && !s.microphone) ? s
+        : finishIfComplete({ ...s, seen: [...s.seen, ...speak].sort((a, b) => a - b), microphone: false, showing: undefined, touchedAtMillis: now }, now);
+    });
+    this.requestSync();
+  }
+
+  /**
+   * Озвучка занятия на устройство: файлы, которых здесь нет, качаются с сервера (без звука в занятии — ничего).
+   * Без сети или с отказом — тихо: кнопка «послушать» попробует ещё раз сама, а диктант без звука пишется по значению.
+   */
+  fetchAudio(id: string): Promise<void> {
+    const running = this.fetchingAudio.get(id);
+    if (running) return running;
+    const task = this.downloadAudio(id).finally(() => this.fetchingAudio.delete(id));
+    this.fetchingAudio.set(id, task);
+    return task;
+  }
+
+  private async downloadAudio(id: string): Promise<void> {
+    const owner = this.training.activeOwner();
+    const generation = this.training.ownerGeneration();
+    const record = await this.get(id);
+    if (!owner || !record?.sound) return;
+    let missing: string[];
+    // Озвучка на устройстве — запас, а не данные занятия: её сбой (место, закрытое хранилище) — в отчёт, а не «хранилище
+    // недоступно» для тренировок и слов.
+    try { missing = await this.audioStore.missing(owner, audioKeys(record.session.words)); }
+    catch (error) { this.report(error); return; }
+    let stop = false;
+    const worker = async () => {
+      // Вышли или сменили аккаунт посреди докачки — остальное не качаем: следующий запрос получил бы 401, и выход по
+      // своей воле выглядел бы как «вход закончился».
+      for (let key = missing.shift(); key !== undefined && !stop && this.isCurrent(owner, generation); key = missing.shift()) {
+        const result = await this.downloadOne(owner, record.session.exam, key, generation);
+        if (result === 'offline' || result === 'halt') stop = true;
+      }
+    };
+    await Promise.all(Array.from({ length: AUDIO_PARALLEL }, worker));
+  }
+
+  /**
+   * Файл с сервера и, если есть хранилище, — на устройство. 'offline' — нет сети (или ответ не пришёл в срок), 'halt' —
+   * сервер отказал так, что остальное качать бессмысленно: вход истёк (401), нет прав (403), просит подождать (429) или
+   * сбоит (5xx); отказ уходит общему обработчику API слов (вход, отчёт) один раз, а не по разу на каждый файл.
+   */
+  private async downloadOne(owner: TrainingOwner | null | undefined, exam: Exam, key: string, generation = this.training.ownerGeneration()): Promise<ArrayBuffer | 'offline' | 'halt' | undefined> {
+    let data: ArrayBuffer;
+    try { data = await this.api.audio(key, exam); }
+    catch (error) {
+      if (error instanceof ApiError && error.kind === 'network') return 'offline';
+      if (error instanceof ApiError && (error.status === 401 || error.status === 403 || error.status === 429 || error.status >= 500)) {
+        if (generation === this.training.ownerGeneration()) this.training.apiFailed(error, 'words API');
+        return 'halt';
+      }
+      // Файла нет (переозвучили, слово сняли) — без него; прочее — в отчёт.
+      if (!(error instanceof ApiError && PERMANENT.has(error.status))) this.report(error);
+      return undefined;
+    }
+    // Не легло на устройство — файл всё равно отдаётся: сейчас он сыграет, а без сети просто не будет запаса.
+    if (owner && this.storageStatus() !== 'unavailable') {
+      try { await this.audioStore.put(owner, key, data); } catch (error) { this.report(error); }
+    }
+    return data;
+  }
+
+  /**
+   * Файл озвучки для плеера: с устройства, а нет здесь — с сервера (и на устройство). Без хранилища (закрыто, нет
+   * владельца) — прямо с сервера: карточке словаря запас на устройстве не нужен. Отказ — почему: без сети или иначе.
+   */
+  async audio(exam: Exam, key: string): Promise<ArrayBuffer | 'offline' | 'failed'> {
+    const owner = this.training.reportOwner();
+    if (owner && this.storageStatus() !== 'unavailable') {
+      try {
+        const stored = await this.audioStore.get(owner, key);
+        if (stored) return this.audioLoaded(key, stored);
+      } catch (error) { this.report(error); }
+    }
+    const fetched = await this.downloadOne(owner, exam, key);
+    return fetched instanceof ArrayBuffer ? this.audioLoaded(key, fetched) : fetched === 'offline' ? 'offline' : 'failed';
   }
 
   /**
@@ -456,3 +579,15 @@ function finishIfComplete(s: StoredWordSession, now: number): StoredWordSession 
 }
 
 export const wordRepository = new WordRepository();
+
+/**
+ * Переключатели старта для занятия, пришедшего с сервера (другое устройство, другая оболочка): звук — только если на
+ * этом устройстве он не выключен и занятию есть что играть; «сказать вслух» — если его шаги есть и микрофон здесь не
+ * выключен. Иначе выключенный здесь звук всё равно звучал бы сам и тянул файлы по мобильной сети.
+ */
+function deviceFlags(session: WordSession): { sound: boolean; microphone: boolean } {
+  return {
+    sound: !readPref('noSound') && (session.steps.some((s) => s.kind === 'dictation') || session.words.some((w) => w.audioKey !== undefined)),
+    microphone: !readPref('noMicrophone') && session.steps.some((s) => s.kind === 'speak'),
+  };
+}

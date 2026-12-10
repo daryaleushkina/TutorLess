@@ -30,13 +30,13 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Contextual
 
 /**
- * Поля по видам. Выбор (choose_*, fill_sentence): options — ровно 4 разных варианта, answerIndex — верный; ответ — текст варианта как есть. assemble_letters: letters — перемешанные буквы слова, accepted — слово; ответ — все буквы подряд. write_meaning, translate_to_en, translate_to_ru: accepted — верные ответы; ответ — текст с клавиатуры. assemble_phrase: tiles — плашки фразы и две лишние вперемешку, tileOrder — индексы плашек верной фразы по порядку; ответ — выбранные плашки через один пробел. Пустой ответ — «Не знаю». Проверка (общая с клиентами, api/conformance/word-answers.json): ответы сравниваются в нормальной форме (Unicode NFC, нижний регистр, «ё» как «е», ’ и ‘ как ', неразрывные дефисы как -, пробелы схлопнуты, по краям нет пробелов и знаков .,;:!?…\"«»“”„); у write_meaning, translate_to_en и translate_to_ru ответ на одну правку Дамерау–Левенштейна (вставка, удаление, замена, перестановка соседних букв) от принятого слова длиной от 5 букв — «почти верно», не засчитывается.
+ * Поля по видам. Выбор (choose_*, fill_sentence): options — ровно 4 разных варианта, answerIndex — верный; ответ — текст варианта как есть. assemble_letters: letters — перемешанные буквы слова, accepted — слово; ответ — все буквы подряд. write_meaning, translate_to_en, translate_to_ru: accepted — верные ответы; ответ — текст с клавиатуры. dictation: accepted — слово; ответ — текст с клавиатуры. assemble_phrase: tiles — плашки фразы и две лишние вперемешку, tileOrder — индексы плашек верной фразы по порядку; ответ — выбранные плашки через один пробел. Пустой ответ — «Не знаю». Проверка (общая с клиентами, api/conformance/word-answers.json): ответы сравниваются в нормальной форме (Unicode NFC, нижний регистр, «ё» как «е», ’ и ‘ как ', неразрывные дефисы как -, пробелы схлопнуты, по краям нет пробелов и знаков .,;:!?…\"«»“”„); у write_meaning, dictation, translate_to_en и translate_to_ru ответ на одну правку Дамерау–Левенштейна (вставка, удаление, замена, перестановка соседних букв) от принятого слова длиной от 5 букв — «почти верно», не засчитывается.
  *
  * @param position 
  * @param wordId 
  * @param kind 
- * @param sense Индекс значения слова в WordCard.senses, на котором построен шаг; нет — у intro и translate_to_ru
- * @param prompt Что показать крупно — слово, перевод значения или пример (по виду шага)
+ * @param sense Индекс значения слова в WordCard.senses, на котором построен шаг; нет — у intro, speak и translate_to_ru
+ * @param prompt Что показать крупно — слово, перевод значения или пример (по виду шага); у dictation нет — слово звучит
  * @param gapSentence Только fill_sentence — пример, где слово заменено ровно одним «___»
  * @param options 
  * @param answerIndex 
@@ -58,11 +58,11 @@ data class WordStep (
     @Contextual @SerialName(value = "kind")
     val kind: WordStepKind,
 
-    /* Индекс значения слова в WordCard.senses, на котором построен шаг; нет — у intro и translate_to_ru */
+    /* Индекс значения слова в WordCard.senses, на котором построен шаг; нет — у intro, speak и translate_to_ru */
     @SerialName(value = "sense")
     val sense: kotlin.Int? = null,
 
-    /* Что показать крупно — слово, перевод значения или пример (по виду шага) */
+    /* Что показать крупно — слово, перевод значения или пример (по виду шага); у dictation нет — слово звучит */
     @SerialName(value = "prompt")
     val prompt: kotlin.String? = null,
 

@@ -1,12 +1,13 @@
 import { reportError } from '../errors/report';
 import type { TrainingOwner, TrainingStore } from '../training/store';
+import { audioKeys } from './audio';
 import { storedWordSessionSchema, type StoredWordSession } from './model';
 
 /** Законченных и отправленных занятий хватает трёх: итог открывают сразу после конца. */
 const KEEP_FINISHED = 3;
 
 /**
- * Занятия «Учить слова» в IndexedDB тренировок (хранилище wordSessions, версия 3): владелец с ревизией общий, поэтому
+ * Занятия «Учить слова» в IndexedDB тренировок (хранилище wordSessions, с версии 3): владелец с ревизией общий, поэтому
  * выход и смена аккаунта стирают и слова, а поздняя запись старого владельца никуда не ложится. Запись не той формы
  * уходит в карантин, как у тренировок.
  */
@@ -98,7 +99,8 @@ export class WordSessionStore {
   /**
    * Уборка: три законченных и отправленных занятия и по одному незаконченному на экзамен — с которым работали последним
    * (у каждого экзамена своё «Продолжить»). Неотправленное, в том числе «Уже знаю» в окне отмены, не удаляется никогда;
-   * решение перепроверяется в транзакции записи.
+   * решение перепроверяется в транзакции записи. Заодно уходит озвучка, которая не нужна ни одному оставшемуся занятию
+   * (в том числе послушанная на карточке словаря).
    */
   async prune(owner: TrainingOwner): Promise<void> {
     const all = await this.list(owner);
@@ -108,7 +110,10 @@ export class WordSessionStore {
     const unfinished = all.filter((s) => !s.finish).sort(latest);
     const abandoned = unfinished.filter((s) => unfinished.find((other) => other.session.exam === s.session.exam) !== s);
     const candidates = [...finished, ...abandoned].filter(sent);
-    if (!candidates.length) return;
+    // Лишняя озвучка — по чтению без блокировки; убирать нечего — записи нет вовсе (старт занятия её не ждёт).
+    const kept = new Set(all.filter((s) => !candidates.includes(s)).flatMap((s) => audioKeys(s.session.words).map((k) => this.key(owner, k))));
+    const stored = await this.base.readAudio(owner, (tx) => tx.objectStore('wordAudio').getAllKeys()) ?? [];
+    if (!candidates.length && stored.every((key) => kept.has(key))) return;
     const removed = await this.base.write(owner, async (tx) => {
       const ids: string[] = [];
       for (const candidate of candidates) {
@@ -117,6 +122,15 @@ export class WordSessionStore {
         if (!parsed.success || !sent(parsed.data)) continue;
         await tx.objectStore('wordSessions').delete(key);
         ids.push(candidate.session.id);
+      }
+      // Ключи озвучки — по занятиям, оставшимся в этой же транзакции: соседняя вкладка не потеряет звук только что начатого.
+      const keep = new Set<string>();
+      for (const raw of await tx.objectStore('wordSessions').getAll()) {
+        const parsed = storedWordSessionSchema.safeParse(raw);
+        if (parsed.success) for (const audioKey of audioKeys(parsed.data.session.words)) keep.add(this.key(owner, audioKey));
+      }
+      for (const key of await tx.objectStore('wordAudio').getAllKeys()) {
+        if (!keep.has(key)) await tx.objectStore('wordAudio').delete(key);
       }
       return ids;
     });

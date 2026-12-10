@@ -1,6 +1,6 @@
-import { describe, expect, test } from 'vitest';
-import { attemptResult, EPHEMERAL, LACONIC, OBDURATE, wordSession } from '../test/learn';
-import { activeSeconds, attemptKey, buildPlan, complete, currentEntry, isDone, localSummary, MAX_ATTEMPT, needsRepeat, wordProgress, wordResults, type PlanState } from './plan';
+import { describe, expect, it, test } from 'vitest';
+import { attemptResult, EPHEMERAL, LACONIC, OBDURATE, voicedSession, wordSession } from '../test/learn';
+import { activeSeconds, attemptKey, buildPlan, complete, currentEntry, isDone, localSummary, MAX_ATTEMPT, needsRepeat, ungraded, wordProgress, wordResults, type PlanState } from './plan';
 
 const session = wordSession();
 const state = (over: Partial<PlanState> = {}): PlanState => ({ session, attempts: {}, known: {}, seen: [], ...over });
@@ -103,5 +103,24 @@ describe('итог слов', () => {
     expect(activeSeconds(start, [{ answeredAt: '2026-12-07T08:59:00Z', position: 0, attempt: 1 }, { answeredAt: '2026-12-07T09:00:10.900Z', position: 2, attempt: 1 },
       { answeredAt: '2026-12-07T09:00:10.900Z', position: 1, attempt: 1 }, { answeredAt: '2026-12-07T10:00:00Z', position: 3, attempt: 1 },
       { answeredAt: '2026-12-07T10:00:00Z', position: 3, attempt: 2 }])).toBe(10 + 300);
+  });
+});
+
+describe('«сказать вслух» (часть 2)', () => {
+  const session = voicedSession();
+  const speak = session.steps.filter((s) => s.kind === 'speak').map((s) => s.position);
+  const graded = session.steps.filter((s) => !ungraded(s.kind));
+  const all = (verdict: 'correct' | 'wrong') => Object.fromEntries(graded.map((s) => [attemptKey(s.position, 1), { position: s.position, attempt: 1, value: 'x', hinted: false, answeredAt: '2026-12-07T09:01:00Z', verdict }]));
+  const intro = session.steps.filter((s) => s.kind === 'intro').map((s) => s.position);
+  it('шаг без оценки: пройден по seen, итог слов без него', () => {
+    expect(ungraded('speak')).toBe(true); expect(ungraded('dictation')).toBe(false);
+    const state = { session, attempts: all('correct'), known: {}, seen: intro };
+    expect(currentEntry(state)?.entry.position).toBe(speak[0]);
+    expect(wordResults(state).get(LACONIC)).toBe('learned');
+    expect(currentEntry({ ...state, seen: [...intro, ...speak] })).toBeUndefined();
+  });
+  it('«Уже знаю» убирает и «сказать» этого слова', () => {
+    const plan = buildPlan({ session, attempts: {}, known: { [LACONIC]: '2026-12-07T09:01:00Z' }, seen: [] });
+    expect(plan.some((e) => session.steps[e.position]!.kind === 'speak' && session.steps[e.position]!.wordId === LACONIC)).toBe(false);
   });
 });

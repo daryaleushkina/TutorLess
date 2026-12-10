@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"os"
@@ -9,8 +10,15 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/wordaudio"
 	"github.com/daryaleushkina/greprepapp/server/internal/words"
 )
+
+// silence — 0,2 с тишины в MP3 (ffmpeg anullsrc, 216 байт): озвучка выдуманных слов стенда. Звук в e2e не слушают —
+// проверяют, что он скачан, сыгран и что диктант его ждёт.
+//
+//go:embed silence.mp3
+var silence []byte
 
 // Только выдуманный словарь стенда. Реальный список не встраивается ни в тесты, ни в сервер.
 func seedWords(ctx context.Context, pool *pgxpool.Pool) error {
@@ -43,5 +51,33 @@ func seedWords(ctx context.Context, pool *pgxpool.Pool) error {
 	if err != nil {
 		return fmt.Errorf("prepare e2e word cards: %w", err)
 	}
+	// Озвучка (часть 2, e2e/learn.ts, learnVoiceFlow): у zorbling и glimlet — слово, у glimlet ещё определение и пример.
+	// Второе и четвёртое новые слова занятия: со звуком у них диктант. zorble не озвучен — снимки его карточки не
+	// меняются. Звук один, а ключ файла у каждого свой: текст — в теге ID3 перед тишиной. Не хвостом после кадров MPEG:
+	// такой файл Chromium играет, а WebKit отвергает (MEDIA_ERR_SRC_NOT_SUPPORTED), и диктант на нём уходил по значению.
+	clip := func(lemma string, field wordaudio.Field, text string) wordaudio.Clip {
+		return wordaudio.Clip{Lemma: lemma, Field: field, Text: text, Voice: "e2e-silence", Data: append(id3Title(text), silence...)}
+	}
+	glimlet := []wordaudio.Clip{
+		clip("glimlet", wordaudio.FieldWord, "glimlet"),
+		clip("glimlet", wordaudio.FieldDefinition, "A tiny light used in a fixture."),
+		clip("glimlet", wordaudio.FieldExample, "A glimlet blinked on the desk."),
+	}
+	if _, err := wordaudio.Import(sctx, pool, "gre", append([]wordaudio.Clip{clip("zorbling", wordaudio.FieldWord, "zorbling")}, glimlet...)); err != nil {
+		return fmt.Errorf("prepare e2e word audio: %w", err)
+	}
 	return nil
+}
+
+// id3Title — тег ID3v2.3 с одним кадром TIT2 (название, ISO-8859-1): стандартное начало MP3, которое читают все движки.
+// Тексты стенда короткие: весь тег меньше 128 байт, и старшие байты размеров — нули (размер тега «синхробезопасный»,
+// по 7 бит в байте, — при таком размере совпадает с обычным).
+func id3Title(text string) []byte {
+	size := 1 + len(text) // байт кодировки и текст
+	tag := 10 + size      // заголовок кадра и кадр
+	if size < 0 || size > 0x7F || tag < 0 || tag > 0x7F {
+		panic("e2e audio text too long for the short ID3 tag: " + text)
+	}
+	out := []byte{'I', 'D', '3', 3, 0, 0, 0, 0, 0, byte(tag), 'T', 'I', 'T', '2', 0, 0, 0, byte(size), 0, 0, 0}
+	return append(out, text...)
 }

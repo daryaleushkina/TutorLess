@@ -46,7 +46,7 @@ func TestBuildOrderAndShape(t *testing.T) {
 	t.Parallel()
 	news, familiar := cards(1, 5, "adjective"), cards(10, 5, "adjective")
 	pool := cards(20, 10, "adjective")
-	words, steps := Build(news, familiar, pool, rand.New(rand.NewPCG(1, 2)))
+	words, steps := Build(news, familiar, pool, rand.New(rand.NewPCG(1, 2)), Options{})
 	if len(words) != 10 {
 		t.Fatalf("words = %d", len(words))
 	}
@@ -94,7 +94,7 @@ func checkStepShape(t *testing.T, s Step, words []Card) {
 	w := words[i]
 	var answer string
 	switch s.Kind {
-	case Intro:
+	case Intro, Speak:
 		return
 	case ChooseTranslation, ChooseDefinition, FillSentence, ChooseSynonym:
 		if len(s.Options) != 4 || s.AnswerIndex == nil {
@@ -133,7 +133,7 @@ func checkStepShape(t *testing.T, s Step, words []Card) {
 			t.Fatalf("letters %+v", s)
 		}
 		answer = w.Lemma
-	case WriteMeaning, TranslateToEn:
+	case WriteMeaning, Dictation, TranslateToEn:
 		answer = w.Lemma
 	case TranslateToRu:
 		answer = s.Accepted[len(s.Accepted)-1]
@@ -159,7 +159,7 @@ func TestBuildWithoutAdjacentStepsWhenPossible(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ news, familiar int }{{5, 5}, {5, 0}, {0, 5}, {3, 2}, {2, 3}, {4, 5}, {1, 2}} {
 		for seed := range uint64(20) {
-			_, steps := Build(cards(1, c.news, "noun"), cards(10, c.familiar, "noun"), cards(20, 10, "noun"), rand.New(rand.NewPCG(seed, 7)))
+			_, steps := Build(cards(1, c.news, "noun"), cards(10, c.familiar, "noun"), cards(20, 10, "noun"), rand.New(rand.NewPCG(seed, 7)), Options{})
 			for i := 1; i < len(steps); i++ {
 				if steps[i-1].WordID == steps[i].WordID {
 					t.Fatalf("%d+%d seed %d: adjacent steps at %d", c.news, c.familiar, seed, i)
@@ -174,7 +174,7 @@ func TestBuildSkipsImpossibleSteps(t *testing.T) {
 	// Слово без синонимов, примера и с пробелом в лемме: ни вставить, ни подобрать синоним, ни собрать буквы,
 	// ни фразу. Лишних вариантов нет — без «узнать» вообще.
 	w := Card{ID: uuid.New(), Lemma: "bona fide", PartOfSpeech: "adjective", Senses: []Sense{{Definition: "genuine", Translation: "подлинный"}}}
-	words, steps := Build([]Card{w}, nil, nil, rand.New(rand.NewPCG(3, 4)))
+	words, steps := Build([]Card{w}, nil, nil, rand.New(rand.NewPCG(3, 4)), Options{})
 	if got := kinds(steps, words[0].ID); !slices.Equal(got, []Kind{Intro, WriteMeaning, TranslateToRu}) {
 		t.Fatalf("lonely word kinds %v", got)
 	}
@@ -182,12 +182,12 @@ func TestBuildSkipsImpossibleSteps(t *testing.T) {
 	odd := w
 	odd.ID = uuid.New()
 	odd.Senses = []Sense{{Definition: "genuine", Translation: ","}}
-	if _, steps := Build([]Card{odd}, nil, nil, rand.New(rand.NewPCG(3, 4))); !slices.Equal(kinds(steps, odd.ID), []Kind{Intro, WriteMeaning, TranslateToEn}) {
+	if _, steps := Build([]Card{odd}, nil, nil, rand.New(rand.NewPCG(3, 4)), Options{}); !slices.Equal(kinds(steps, odd.ID), []Kind{Intro, WriteMeaning, TranslateToEn}) {
 		t.Fatalf("translation without variants: %v", kinds(steps, odd.ID))
 	}
 	// С тремя другими словами «узнать» появляется, а вставка и синоним по-прежнему невозможны — круг идёт дальше.
 	pool := cards(40, 3, "verb")
-	_, steps = Build(nil, []Card{w}, pool, rand.New(rand.NewPCG(3, 4)))
+	_, steps = Build(nil, []Card{w}, pool, rand.New(rand.NewPCG(3, 4)), Options{})
 	if got := kinds(steps, w.ID); !slices.Equal(got, []Kind{ChooseTranslation, WriteMeaning, TranslateToRu}) {
 		t.Fatalf("familiar kinds %v", got)
 	}
@@ -195,7 +195,7 @@ func TestBuildSkipsImpossibleSteps(t *testing.T) {
 	m := card(50, "verb")
 	m.Lemma = "mitigate"
 	m.Senses[0].Example = "Trees mitigated the flood."
-	words, steps = Build(nil, []Card{card(51, "verb"), card(52, "verb"), m}, cards(60, 5, "verb"), rand.New(rand.NewPCG(5, 6)))
+	words, steps = Build(nil, []Card{card(51, "verb"), card(52, "verb"), m}, cards(60, 5, "verb"), rand.New(rand.NewPCG(5, 6)), Options{})
 	if got := kinds(steps, m.ID)[0]; got != ChooseSynonym {
 		t.Fatalf("third familiar word starts with %v", got)
 	}
@@ -230,7 +230,7 @@ func TestBuildDistractors(t *testing.T) {
 	for i, kind := range recognize {
 		familiar := append(cards(30, i, "verb"), target)
 		for seed := range uint64(30) {
-			words, steps := Build(nil, familiar, others, rand.New(rand.NewPCG(seed, 1)))
+			words, steps := Build(nil, familiar, others, rand.New(rand.NewPCG(seed, 1)), Options{})
 			k := slices.IndexFunc(steps, func(s Step) bool { return s.WordID == target.ID })
 			s := steps[k]
 			if s.Kind != kind {
@@ -254,7 +254,7 @@ func TestPhraseExtraTilesComeFromOtherExamples(t *testing.T) {
 	w := card(1, "noun")
 	w.Senses[0].ExampleTranslation = "Его лаконичный ответ закончил разговор."
 	pool := cards(10, 6, "noun")
-	_, steps := Build(nil, []Card{card(2, "noun"), card(3, "noun"), w}, pool, rand.New(rand.NewPCG(9, 9)))
+	_, steps := Build(nil, []Card{card(2, "noun"), card(3, "noun"), w}, pool, rand.New(rand.NewPCG(9, 9)), Options{})
 	i := slices.IndexFunc(steps, func(s Step) bool { return s.WordID == w.ID && s.Kind == AssemblePhrase })
 	if i < 0 {
 		t.Fatalf("no phrase step: %v", kinds(steps, w.ID))
@@ -318,7 +318,7 @@ func TestBuildDistractorsFollowSensePartOfSpeech(t *testing.T) {
 	// Цель третьей в занятии: круг «узнать» начинается со вставки.
 	familiar := append(cards(50, 2, "adjective"), target)
 	for seed := range uint64(30) {
-		words, steps := Build(nil, familiar, append(slices.Clone(verbs), adjectives...), rand.New(rand.NewPCG(seed, 5)))
+		words, steps := Build(nil, familiar, append(slices.Clone(verbs), adjectives...), rand.New(rand.NewPCG(seed, 5)), Options{})
 		s := steps[slices.IndexFunc(steps, func(s Step) bool { return s.WordID == target.ID })]
 		if s.Kind != FillSentence || s.Sense == nil || *s.Sense != 1 {
 			t.Fatalf("seed %d: want a gap in the second meaning, got %+v", seed, s)
@@ -351,7 +351,7 @@ func TestBuildDistractorsUseCandidateSenses(t *testing.T) {
 	nouns := cards(40, 10, "noun")
 	for seed := range uint64(30) {
 		// Перевод глагола: варианты — переводы глаголов, а не первые (прилагательные) значения dual.
-		words, steps := Build(nil, []Card{target}, append(append(slices.Clone(dual), verbs...), nouns...), rand.New(rand.NewPCG(seed, 6)))
+		words, steps := Build(nil, []Card{target}, append(append(slices.Clone(dual), verbs...), nouns...), rand.New(rand.NewPCG(seed, 6)), Options{})
 		s := steps[slices.IndexFunc(steps, func(s Step) bool { return s.WordID == target.ID })]
 		if s.Kind != ChooseTranslation {
 			t.Fatalf("seed %d: first step %+v", seed, s)
@@ -364,7 +364,7 @@ func TestBuildDistractorsUseCandidateSenses(t *testing.T) {
 		checkStepShape(t, s, words)
 		// Вставка глагола без других глаголов: слова dual годятся — у каждого есть значение-глагол.
 		familiar := append(cards(50, 2, "noun"), target)
-		words, steps = Build(nil, familiar, append(slices.Clone(dual), nouns...), rand.New(rand.NewPCG(seed, 8)))
+		words, steps = Build(nil, familiar, append(slices.Clone(dual), nouns...), rand.New(rand.NewPCG(seed, 8)), Options{})
 		s = steps[slices.IndexFunc(steps, func(s Step) bool { return s.WordID == target.ID })]
 		if s.Kind != FillSentence {
 			t.Fatalf("seed %d: want a gap, got %+v", seed, s)
@@ -388,7 +388,7 @@ func TestBuildSkipsOptionsLongerThanAnAnswer(t *testing.T) {
 	others := cards(10, 6, "verb")
 	others[0].Senses[0].Definition = strings.Repeat("x", MaxAnswerRunes+1)
 	for seed := range uint64(20) {
-		_, steps := Build(nil, []Card{target}, others, rand.New(rand.NewPCG(seed, 9)))
+		_, steps := Build(nil, []Card{target}, others, rand.New(rand.NewPCG(seed, 9)), Options{})
 		for _, s := range steps {
 			if s.Kind == ChooseTranslation && s.WordID == target.ID {
 				t.Fatalf("seed %d: translation choice with an over-long answer: %+v", seed, s)
@@ -400,7 +400,7 @@ func TestBuildSkipsOptionsLongerThanAnAnswer(t *testing.T) {
 			}
 		}
 		// Определение цели обычное: шаг определения есть, длинное определение другого слова в нём не появилось.
-		_, steps = Build(nil, append(cards(30, 1, "verb"), card(2, "verb")), others, rand.New(rand.NewPCG(seed, 10)))
+		_, steps = Build(nil, append(cards(30, 1, "verb"), card(2, "verb")), others, rand.New(rand.NewPCG(seed, 10)), Options{})
 		for _, s := range steps {
 			for _, o := range s.Options {
 				if utf8.RuneCountInString(o) > MaxAnswerRunes {
@@ -419,7 +419,7 @@ func TestPhraseLongerThanAnAnswerIsSkipped(t *testing.T) {
 	// Слово третье в занятии: круг «перевести» начинается с фразы.
 	familiar := append(cards(30, 2, "noun"), w)
 	for seed := range uint64(10) {
-		_, steps := Build(nil, familiar, cards(10, 6, "noun"), rand.New(rand.NewPCG(seed, 11)))
+		_, steps := Build(nil, familiar, cards(10, 6, "noun"), rand.New(rand.NewPCG(seed, 11)), Options{})
 		for _, s := range steps {
 			if s.Kind == AssemblePhrase && s.WordID == w.ID {
 				t.Fatalf("seed %d: phrase step with an over-long answer: %d tiles", seed, len(s.Tiles))
@@ -428,7 +428,7 @@ func TestPhraseLongerThanAnAnswerIsSkipped(t *testing.T) {
 		// Короткий пример у того же места даёт фразу: тест смотрит туда, куда нужно.
 		short := familiar[2]
 		short.Senses = []Sense{{Definition: "d", Translation: "т", Example: "A zorb.", ExampleTranslation: "Это зорб тут"}}
-		_, steps = Build(nil, append(slices.Clone(familiar[:2]), short), cards(10, 6, "noun"), rand.New(rand.NewPCG(seed, 11)))
+		_, steps = Build(nil, append(slices.Clone(familiar[:2]), short), cards(10, 6, "noun"), rand.New(rand.NewPCG(seed, 11)), Options{})
 		if !slices.ContainsFunc(steps, func(s Step) bool { return s.Kind == AssemblePhrase && s.WordID == w.ID }) {
 			t.Fatalf("seed %d: the control word got no phrase step", seed)
 		}
@@ -467,7 +467,7 @@ func TestDefinitionChoiceSkipsSynonyms(t *testing.T) {
 	// Цель второй в занятии: круг «узнать» начинается с определения.
 	familiar := []Card{card(30, "verb"), target}
 	for seed := range uint64(30) {
-		_, steps := Build(nil, familiar, others, rand.New(rand.NewPCG(seed, 12)))
+		_, steps := Build(nil, familiar, others, rand.New(rand.NewPCG(seed, 12)), Options{})
 		s := steps[slices.IndexFunc(steps, func(s Step) bool { return s.WordID == target.ID })]
 		if s.Kind != ChooseDefinition {
 			t.Fatalf("seed %d: first step %v", seed, s.Kind)
@@ -476,6 +476,110 @@ func TestDefinitionChoiceSkipsSynonyms(t *testing.T) {
 			if o == alleviate.Senses[0].Definition || o == reverse.Senses[0].Definition {
 				t.Fatalf("seed %d: a synonym's definition among wrong options: %q", seed, o)
 			}
+		}
+	}
+}
+
+// Звук и микрофон (макет W9, решения Даши 09.12.2026): со звуком письменный шаг чередуется по словам — по значению
+// или на слух, диктант — только у озвученного слова; с микрофоном последний шаг каждого слова — сказать вслух.
+func TestBuildSoundAndMicrophone(t *testing.T) {
+	t.Parallel()
+	voiced := func(cs []Card) []Card {
+		for i := range cs {
+			cs[i].AudioKey = fmt.Sprintf("%064x", i+1)
+		}
+		return cs
+	}
+	news, familiar := voiced(cards(1, 4, "noun")), voiced(cards(10, 3, "noun"))
+	pool := cards(20, 10, "noun")
+	writeKind := func(steps []Step, id uuid.UUID) Kind {
+		for _, s := range steps {
+			if s.WordID == id && (s.Kind == WriteMeaning || s.Kind == Dictation) {
+				return s.Kind
+			}
+		}
+		return ""
+	}
+
+	words, steps := Build(news, familiar, pool, rand.New(rand.NewPCG(1, 2)), Options{Sound: true})
+	for _, s := range steps {
+		checkStepShape(t, s, words)
+	}
+	newIndex, familiarIndex := 0, 0
+	for _, w := range words {
+		got := writeKind(steps, w.ID)
+		var want Kind
+		if w.New {
+			// Новые начинают с письма по значению, знакомые — с диктанта.
+			want = map[bool]Kind{false: WriteMeaning, true: Dictation}[newIndex%2 == 1]
+			newIndex++
+		} else {
+			want = map[bool]Kind{false: WriteMeaning, true: Dictation}[familiarIndex%2 == 0]
+			familiarIndex++
+		}
+		if got != want {
+			t.Errorf("%s (new %v): write step %s, want %s", w.Lemma, w.New, got, want)
+		}
+		if slices.Contains(kinds(steps, w.ID), Speak) {
+			t.Errorf("%s: speak without microphone", w.Lemma)
+		}
+	}
+	for _, s := range steps {
+		if s.Kind != Dictation {
+			continue
+		}
+		w := words[slices.IndexFunc(words, func(c Card) bool { return c.ID == s.WordID })]
+		if s.Prompt != "" || s.Sense == nil || *s.Sense != 0 || !slices.Equal(s.Accepted, []string{w.Lemma}) {
+			t.Errorf("dictation step %+v: the word must sound, not show", s)
+		}
+		if !s.Graded() {
+			t.Errorf("dictation must be graded")
+		}
+	}
+
+	// Без звука — только по значению; озвучки нет — тоже по значению, даже со звуком.
+	for name, c := range map[string]struct {
+		opts             Options
+		news, familiar   []Card
+		wantNoDictations bool
+	}{
+		"sound off":   {Options{}, news, familiar, true},
+		"not voiced":  {Options{Sound: true}, cards(1, 4, "noun"), cards(10, 3, "noun"), true},
+		"microphone":  {Options{Microphone: true}, news, familiar, true},
+		"sound + mic": {Options{Sound: true, Microphone: true}, news, familiar, false},
+	} {
+		_, steps := Build(c.news, c.familiar, pool, rand.New(rand.NewPCG(3, 4)), c.opts)
+		if has := slices.ContainsFunc(steps, func(s Step) bool { return s.Kind == Dictation }); has == c.wantNoDictations {
+			t.Errorf("%s: dictation present = %v", name, has)
+		}
+	}
+
+	words, steps = Build(news, familiar, pool, rand.New(rand.NewPCG(5, 6)), Options{Microphone: true})
+	for _, w := range words {
+		ks := kinds(steps, w.ID)
+		if ks[len(ks)-1] != Speak || slices.Index(ks, Speak) != len(ks)-1 {
+			t.Errorf("%s kinds %v: speak must be the last step, once", w.Lemma, ks)
+		}
+	}
+	for _, s := range steps {
+		if s.Kind != Speak {
+			continue
+		}
+		w := words[slices.IndexFunc(words, func(c Card) bool { return c.ID == s.WordID })]
+		if s.Graded() || s.Sense != nil || s.Prompt != w.Lemma || !slices.Equal(s.Accepted, []string{w.Lemma}) {
+			t.Errorf("speak step %+v", s)
+		}
+	}
+	// «Сказать» не оценивается: слово с верными ответами на все остальные шаги — выучено, хотя speak без ответа.
+	var answers []Answer
+	for _, s := range steps {
+		if s.Graded() {
+			answers = append(answers, Answer{Position: s.Position, Attempt: 1, Verdict: Correct})
+		}
+	}
+	for id, r := range Results(words, steps, answers, nil) {
+		if r != Learned {
+			t.Errorf("word %s: %s, want learned", id, r)
 		}
 	}
 }

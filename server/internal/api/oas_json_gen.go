@@ -272,6 +272,46 @@ func (s *AnswerCounts) UnmarshalJSON(data []byte) error {
 	return s.Decode(d)
 }
 
+// Encode encodes AudioKey as json.
+func (s AudioKey) Encode(e *jx.Encoder) {
+	unwrapped := string(s)
+
+	e.Str(unwrapped)
+}
+
+// Decode decodes AudioKey from json.
+func (s *AudioKey) Decode(d *jx.Decoder) error {
+	if s == nil {
+		return errors.New("invalid: unable to decode AudioKey to nil")
+	}
+	var unwrapped string
+	if err := func() error {
+		v, err := d.Str()
+		unwrapped = string(v)
+		if err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
+		return errors.Wrap(err, "alias")
+	}
+	*s = AudioKey(unwrapped)
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s AudioKey) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *AudioKey) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
 // Encode implements json.Marshaler.
 func (s *AuthorizationCodeSignIn) Encode(e *jx.Encoder) {
 	e.ObjStart()
@@ -10361,6 +10401,39 @@ func (s *NumericEntryFormat) UnmarshalJSON(data []byte) error {
 	return s.Decode(d)
 }
 
+// Encode encodes AudioKey as json.
+func (o OptAudioKey) Encode(e *jx.Encoder) {
+	if !o.Set {
+		return
+	}
+	o.Value.Encode(e)
+}
+
+// Decode decodes AudioKey from json.
+func (o *OptAudioKey) Decode(d *jx.Decoder) error {
+	if o == nil {
+		return errors.New("invalid: unable to decode OptAudioKey to nil")
+	}
+	o.Set = true
+	if err := o.Value.Decode(d); err != nil {
+		return err
+	}
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s OptAudioKey) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *OptAudioKey) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
 // Encode encodes bool as json.
 func (o OptBool) Encode(e *jx.Encoder) {
 	if !o.Set {
@@ -19617,6 +19690,18 @@ func (s *WordSense) encodeFields(e *jx.Encoder) {
 		}
 	}
 	{
+		if s.DefinitionAudioKey.Set {
+			e.FieldStart("definitionAudioKey")
+			s.DefinitionAudioKey.Encode(e)
+		}
+	}
+	{
+		if s.ExampleAudioKey.Set {
+			e.FieldStart("exampleAudioKey")
+			s.ExampleAudioKey.Encode(e)
+		}
+	}
+	{
 		if s.PartOfSpeech.Set {
 			e.FieldStart("partOfSpeech")
 			s.PartOfSpeech.Encode(e)
@@ -19624,12 +19709,14 @@ func (s *WordSense) encodeFields(e *jx.Encoder) {
 	}
 }
 
-var jsonFieldsNameOfWordSense = [5]string{
+var jsonFieldsNameOfWordSense = [7]string{
 	0: "definition",
 	1: "translation",
 	2: "example",
 	3: "exampleTranslation",
-	4: "partOfSpeech",
+	4: "definitionAudioKey",
+	5: "exampleAudioKey",
+	6: "partOfSpeech",
 }
 
 // Decode decodes WordSense from json.
@@ -19684,6 +19771,26 @@ func (s *WordSense) Decode(d *jx.Decoder) error {
 				return nil
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"exampleTranslation\"")
+			}
+		case "definitionAudioKey":
+			if err := func() error {
+				s.DefinitionAudioKey.Reset()
+				if err := s.DefinitionAudioKey.Decode(d); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"definitionAudioKey\"")
+			}
+		case "exampleAudioKey":
+			if err := func() error {
+				s.ExampleAudioKey.Reset()
+				if err := s.ExampleAudioKey.Decode(d); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"exampleAudioKey\"")
 			}
 		case "partOfSpeech":
 			if err := func() error {
@@ -20113,10 +20220,24 @@ func (s *WordSessionRequest) encodeFields(e *jx.Encoder) {
 		e.FieldStart("exam")
 		s.Exam.Encode(e)
 	}
+	{
+		if s.Sound.Set {
+			e.FieldStart("sound")
+			s.Sound.Encode(e)
+		}
+	}
+	{
+		if s.Microphone.Set {
+			e.FieldStart("microphone")
+			s.Microphone.Encode(e)
+		}
+	}
 }
 
-var jsonFieldsNameOfWordSessionRequest = [1]string{
+var jsonFieldsNameOfWordSessionRequest = [3]string{
 	0: "exam",
+	1: "sound",
+	2: "microphone",
 }
 
 // Decode decodes WordSessionRequest from json.
@@ -20125,6 +20246,7 @@ func (s *WordSessionRequest) Decode(d *jx.Decoder) error {
 		return errors.New("invalid: unable to decode WordSessionRequest to nil")
 	}
 	var requiredBitSet [1]uint8
+	s.setDefaults()
 
 	if err := d.ObjBytes(func(d *jx.Decoder, k []byte) error {
 		switch string(k) {
@@ -20137,6 +20259,26 @@ func (s *WordSessionRequest) Decode(d *jx.Decoder) error {
 				return nil
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"exam\"")
+			}
+		case "sound":
+			if err := func() error {
+				s.Sound.Reset()
+				if err := s.Sound.Decode(d); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"sound\"")
+			}
+		case "microphone":
+			if err := func() error {
+				s.Microphone.Reset()
+				if err := s.Microphone.Decode(d); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"microphone\"")
 			}
 		default:
 			return errors.Errorf("unexpected field %q", k)
@@ -20728,12 +20870,16 @@ func (s *WordStepKind) Decode(d *jx.Decoder) error {
 		*s = WordStepKindAssembleLetters
 	case WordStepKindWriteMeaning:
 		*s = WordStepKindWriteMeaning
+	case WordStepKindDictation:
+		*s = WordStepKindDictation
 	case WordStepKindTranslateToRu:
 		*s = WordStepKindTranslateToRu
 	case WordStepKindTranslateToEn:
 		*s = WordStepKindTranslateToEn
 	case WordStepKindAssemblePhrase:
 		*s = WordStepKindAssemblePhrase
+	case WordStepKindSpeak:
+		*s = WordStepKindSpeak
 	default:
 		*s = WordStepKind(v)
 	}

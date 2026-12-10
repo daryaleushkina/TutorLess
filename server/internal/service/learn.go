@@ -18,6 +18,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/api"
 	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/wordaudio"
 	"github.com/daryaleushkina/greprepapp/server/internal/wordlearn"
 	"github.com/daryaleushkina/greprepapp/server/internal/words"
 )
@@ -153,7 +154,22 @@ func (s *Service) StartWordSession(ctx context.Context, req *api.WordSessionRequ
 		if err != nil {
 			return err
 		}
-		cards, steps := wordlearn.Build(news, familiar, pool, cryptoRandom{})
+		// Озвучка — до сборки шагов: диктант получает только озвученное слово.
+		ids := make([]uuid.UUID, 0, len(news)+len(familiar))
+		for _, c := range slices.Concat(news, familiar) {
+			ids = append(ids, c.ID)
+		}
+		keys, err := wordaudio.Load(tctx, q, ids)
+		if err != nil {
+			return err
+		}
+		for _, group := range [][]wordlearn.Card{news, familiar} {
+			for i := range group {
+				voiceCard(&group[i], keys)
+			}
+		}
+		opts := wordlearn.Options{Sound: req.Sound.Or(false), Microphone: req.Microphone.Or(false)}
+		cards, steps := wordlearn.Build(news, familiar, pool, cryptoRandom{}, opts)
 		wordsJSON, err := json.Marshal(cards)
 		if err != nil {
 			return fmt.Errorf("encode session words: %w", err)
@@ -166,11 +182,11 @@ func (s *Service) StartWordSession(ctx context.Context, req *api.WordSessionRequ
 		if err != nil {
 			return fmt.Errorf("create word session: %w", err)
 		}
-		ids := make([]uuid.UUID, 0, len(news))
+		newIDs := make([]uuid.UUID, 0, len(news))
 		for _, c := range news {
-			ids = append(ids, c.ID)
+			newIDs = append(newIDs, c.ID)
 		}
-		if err := q.IntroduceWords(tctx, db.IntroduceWordsParams{UserID: p.user.ID, At: now, WordIds: ids}); err != nil {
+		if err := q.IntroduceWords(tctx, db.IntroduceWordsParams{UserID: p.user.ID, At: now, WordIds: newIDs}); err != nil {
 			return fmt.Errorf("introduce words: %w", err)
 		}
 		session, err = wordSessionOf(ws, cards, steps, nil, nil)
@@ -462,9 +478,8 @@ func cardOf(r wordRow) (wordlearn.Card, error) {
 	if r.Ipa != nil {
 		c.IPA = *r.Ipa
 	}
-	if r.AudioKey != nil {
-		c.AudioKey = *r.AudioKey
-	}
+	// Ключи озвучки ставит voiceCard по таблице word_audio, а не столбец words.audio_key: озвучка привязана к
+	// тексту, и правка карточки не должна оставить слово со старым звуком.
 	for _, s := range senses {
 		c.Senses = append(c.Senses, wordlearn.Sense{
 			Definition: s.Definition, Translation: s.Translation, Example: s.Example.Or(""), ExampleTranslation: s.ExampleTranslation.Or(""),
@@ -549,6 +564,15 @@ func wordSessionOf(ws db.WordSession, cards []wordlearn.Card, steps []wordlearn.
 	return out, nil
 }
 
+// voiceCard ставит снимку карточки ключи озвучки слова, определений и примеров.
+func voiceCard(c *wordlearn.Card, keys wordaudio.Keys) {
+	c.AudioKey = keys.For(c.ID, c.Lemma)
+	for i := range c.Senses {
+		c.Senses[i].DefinitionAudioKey = keys.For(c.ID, c.Senses[i].Definition)
+		c.Senses[i].ExampleAudioKey = keys.For(c.ID, c.Senses[i].Example)
+	}
+}
+
 func apiWordCard(c wordlearn.Card) api.WordCard {
 	senses := make([]api.WordSense, 0, len(c.Senses))
 	for _, s := range c.Senses {
@@ -560,10 +584,12 @@ func apiWordCard(c wordlearn.Card) api.WordCard {
 			sense.ExampleTranslation = api.NewOptString(s.ExampleTranslation)
 		}
 		sense.PartOfSpeech = optString(s.PartOfSpeech)
+		sense.DefinitionAudioKey = optAudioKey(s.DefinitionAudioKey)
+		sense.ExampleAudioKey = optAudioKey(s.ExampleAudioKey)
 		senses = append(senses, sense)
 	}
 	out := api.WordCard{
-		ID: c.ID, Lemma: c.Lemma, PartOfSpeech: optString(c.PartOfSpeech), Ipa: optString(c.IPA), AudioKey: optString(c.AudioKey),
+		ID: c.ID, Lemma: c.Lemma, PartOfSpeech: optString(c.PartOfSpeech), Ipa: optString(c.IPA), AudioKey: optAudioKey(c.AudioKey),
 		Senses: senses, Synonyms: nonNil(c.Synonyms), Antonyms: nonNil(c.Antonyms), IsNew: c.New,
 	}
 	return out
@@ -601,6 +627,13 @@ func wordSummaryOf(ws db.WordSession, cards []wordlearn.Card, results map[uuid.U
 		}
 	}
 	return out
+}
+
+func optAudioKey(v string) api.OptAudioKey {
+	if v == "" {
+		return api.OptAudioKey{}
+	}
+	return api.NewOptAudioKey(api.AudioKey(v))
 }
 
 func optString(v string) api.OptString {

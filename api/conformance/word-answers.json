@@ -15,6 +15,24 @@
   ],
   "checks": [
     {
+      "name": "dictation_exact",
+      "step": { "position": 4, "wordId": "d3f00000-0000-4000-8000-000000000001", "kind": "dictation", "sense": 0, "accepted": ["ubiquitous"] },
+      "value": " Ubiquitous.",
+      "verdict": "correct"
+    },
+    {
+      "name": "dictation_one_swap_is_almost",
+      "step": { "position": 4, "wordId": "d3f00000-0000-4000-8000-000000000001", "kind": "dictation", "sense": 0, "accepted": ["ubiquitous"] },
+      "value": "ubiqiutous",
+      "verdict": "almost"
+    },
+    {
+      "name": "dictation_two_edits_wrong",
+      "step": { "position": 4, "wordId": "d3f00000-0000-4000-8000-000000000001", "kind": "dictation", "sense": 0, "accepted": ["ubiquitous"] },
+      "value": "ubikwitous",
+      "verdict": "wrong"
+    },
+    {
       "name": "write_exact",
       "step": { "position": 3, "wordId": "d3f00000-0000-4000-8000-000000000001", "kind": "write_meaning", "sense": 0, "prompt": "вездесущий", "accepted": ["ubiquitous"] },
       "value": "Ubiquitous ",

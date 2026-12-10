@@ -19,11 +19,13 @@ export interface TrainingDB extends DBSchema {
   quarantine: { key: string; value: unknown };
   meta: { key: string; value: unknown };
   wordSessions: { key: string; value: unknown };
+  // Озвучка слов занятий (learn/audio.ts): файлы MP3 по ключу, у того же владельца — выход стирает и их.
+  wordAudio: { key: string; value: unknown };
 }
-type Stores = ['trainings', 'reports', 'quarantine', 'meta', 'wordSessions'];
+type Stores = ['trainings', 'reports', 'quarantine', 'meta', 'wordSessions', 'wordAudio'];
 export type StoreEdit = IDBPTransaction<TrainingDB, Stores, 'readwrite'>;
 type Edit = StoreEdit;
-const stores: Stores = ['trainings', 'reports', 'quarantine', 'meta', 'wordSessions'];
+const stores: Stores = ['trainings', 'reports', 'quarantine', 'meta', 'wordSessions', 'wordAudio'];
 const KEEP_FINISHED = 3;
 
 export class TrainingStorageBlockedError extends Error {
@@ -59,12 +61,13 @@ export class TrainingStore {
     let blocked = false;
     let rejectBlocked: (error: Error) => void = () => {};
     const blockedRequest = new Promise<never>((_resolve, reject) => { rejectBlocked = reject; });
-    const opening = openDB<TrainingDB>(this.name, 3, {
+    const opening = openDB<TrainingDB>(this.name, 4, {
       upgrade(db, oldVersion) {
         if (oldVersion < 1) { db.createObjectStore('trainings'); db.createObjectStore('quarantine'); db.createObjectStore('meta'); }
         if (oldVersion < 2) db.createObjectStore('reports');
         // Занятия «Учить слова» (learn/store.ts): владелец и ревизия — общие с тренировками.
         if (oldVersion < 3) db.createObjectStore('wordSessions');
+        if (oldVersion < 4) db.createObjectStore('wordAudio');
       },
       blocked() { blocked = true; rejectBlocked(new TrainingStorageBlockedError()); },
       blocking: () => {
@@ -108,6 +111,7 @@ export class TrainingStore {
     await tx.objectStore('trainings').clear();
     await tx.objectStore('quarantine').clear();
     await tx.objectStore('wordSessions').clear();
+    await tx.objectStore('wordAudio').clear();
     // Нечитаемая ревизия не должна случайно совпасть с прежней ревизией открытой вкладки.
     const owner = { userId, revision: parsed.success ? (old?.revision ?? 0) + 1 : Date.now() };
     await tx.objectStore('meta').put(owner, 'owner');
@@ -160,6 +164,14 @@ export class TrainingStore {
     await tx.done;
     return result;
   }
+  /** Чтение озвучки слов (learn/audio.ts) без блокировки соседних вкладок; другой владелец — undefined. */
+  async readAudio<T>(owner: TrainingOwner, action: (tx: IDBPTransaction<TrainingDB, ['wordAudio', 'meta'], 'readonly'>) => Promise<T>): Promise<T | undefined> {
+    const tx = (await this.open()).transaction(['wordAudio', 'meta'], 'readonly');
+    if (!this.matches(await tx.objectStore('meta').get('owner'), owner)) { await tx.done; return undefined; }
+    const result = await action(tx);
+    await tx.done;
+    return result;
+  }
   /** Изменение занятий словами — своей вкладке и соседним. */
   announce(change: TrainingChange): void { this.changed(change); }
 
@@ -170,6 +182,7 @@ export class TrainingStore {
       await tx.objectStore('reports').clear();
       await tx.objectStore('quarantine').clear();
       await tx.objectStore('wordSessions').clear();
+      await tx.objectStore('wordAudio').clear();
       await tx.objectStore('meta').put({ userId: null, revision: owner.revision + 1 }, 'owner');
       return true;
     });

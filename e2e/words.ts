@@ -43,6 +43,10 @@ export async function dictionaryFlow(page: Page) {
   await expect(page.getByRole('searchbox')).toHaveValue('ZOR');
   await page.getByRole('link', { name: 'zorbling', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'zorbling', exact: true })).toBeVisible();
+  // zorbling озвучен на стенде (часть 2): карточка словаря звучит по кнопке — файл приходит с сервера по входу.
+  const sound = page.waitForResponse((r) => new URL(r.url()).pathname.startsWith('/api/words/audio/') && r.ok());
+  await page.getByRole('button', { name: 'Послушать zorbling', exact: true }).click();
+  expect((await sound).headers()['content-type']).toBe('audio/mpeg');
   await expect(page.getByRole('heading', { name: 'Синонимы', exact: true })).toHaveCount(0);
   await expect(page.locator('main blockquote')).toHaveCount(0);
 }

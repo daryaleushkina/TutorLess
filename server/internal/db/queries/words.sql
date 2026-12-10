@@ -25,11 +25,11 @@ SELECT EXISTS (SELECT 1 FROM exams WHERE id = $1);
 -- updated_at.
 -- name: UpdateWordCard :execrows
 UPDATE words
-SET part_of_speech = sqlc.narg(part_of_speech)::text, senses = sqlc.arg(senses)::jsonb,
+SET part_of_speech = sqlc.narg(part_of_speech)::text, ipa = sqlc.narg(ipa)::text, senses = sqlc.arg(senses)::jsonb,
     synonyms = sqlc.arg(synonyms)::text[], antonyms = sqlc.arg(antonyms)::text[], updated_at = now()
 WHERE exam_id = sqlc.arg(exam_id) AND lower(lemma) = lower(sqlc.arg(lemma)::text)
-  AND (part_of_speech IS DISTINCT FROM sqlc.narg(part_of_speech)::text OR senses <> sqlc.arg(senses)::jsonb
-    OR synonyms <> sqlc.arg(synonyms)::text[] OR antonyms <> sqlc.arg(antonyms)::text[]);
+  AND (part_of_speech IS DISTINCT FROM sqlc.narg(part_of_speech)::text OR ipa IS DISTINCT FROM sqlc.narg(ipa)::text
+    OR senses <> sqlc.arg(senses)::jsonb OR synonyms <> sqlc.arg(synonyms)::text[] OR antonyms <> sqlc.arg(antonyms)::text[]);
 
 -- Какие из lemma (в нижнем регистре) есть в словаре экзамена.
 -- name: ExistingWordLemmas :many

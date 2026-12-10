@@ -407,6 +407,32 @@ paths:
           description: Слово в очереди на изучение
         default: { $ref: '#/components/responses/Error' }
 
+  /api/words/audio/{audioKey}:
+    get:
+      operationId: getWordAudio
+      summary: Озвучка текста карточки — слова, определения или примера (MP3)
+      tags: [words]
+      description: >-
+        Ключ приходит в карточке (Word.audioKey, WordSense.definitionAudioKey и exampleAudioKey) и в карточках
+        занятия; ключ — sha256 файла. Звук — платное содержимое, его отдаёт сервер вошедшему, доступ — права
+        тренировок (решение Даши 09.12.2026). Ответ, как всё API, не кэшируется браузером (no-store): кэш HTTP не
+        различает аккаунты одного браузера и отдал бы файл после выхода. Запас на устройстве держит клиент — в своём
+        хранилище, за владельцем, и стирает при выходе. Ключ не у одобренного слова этого экзамена или неизвестный —
+        404.
+      parameters:
+        - { $ref: '#/components/parameters/WordExam' }
+        - name: audioKey
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/AudioKey' }
+      responses:
+        '200':
+          description: Файл MP3
+          content:
+            audio/mpeg:
+              schema: { type: string, format: binary }
+        default: { $ref: '#/components/responses/Error' }
+
   /api/words/today:
     get:
       operationId: getWordsToday
@@ -438,8 +464,11 @@ paths:
         знакомое, новое… Шаги одного слова идут через шаги других слов. Новое слово: intro → один шаг «узнать»
         → assemble_letters → write_meaning → один шаг «перевести»; знакомое: «узнать» → write_meaning →
         «перевести». Шаг, невозможный по карточке (нет примера со словом, синонимов, лишних вариантов), не
-        выдаётся. Нет ни одного слова — 409 no_words. Доступ — права тренировок. Новые виды шагов (диктант,
-        «сказать вслух») появятся только по явному флагу запроса: установленные клиенты их не получат.
+        выдаётся. Нет ни одного слова — 409 no_words. Доступ — права тренировок. Диктант и «сказать вслух»
+        приходят только по флагам запроса (переключатели «Без звука» и «Без микрофона», макет W9), поэтому
+        установленные клиенты их не получат. sound — письменный шаг чередуется по словам: write_meaning или
+        dictation (решение Даши 09.12.2026), диктант — только у слова с озвучкой (WordCard.audioKey).
+        microphone — последним шагом каждого слова speak.
       tags: [words]
       requestBody:
         required: true
@@ -1698,8 +1727,14 @@ components:
         id: { type: string, format: uuid }
         lemma: { type: string, minLength: 1, maxLength: 128 }
         partOfSpeech: { type: string, minLength: 1, maxLength: 128 }
-        ipa: { type: string, minLength: 1, maxLength: 256 }
-        audioKey: { type: string, minLength: 1, maxLength: 512 }
+        ipa:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: Американская транскрипция в косых скобках, например /ɪˈkwɪvəkəl/
+        audioKey:
+          $ref: '#/components/schemas/AudioKey'
+          description: Озвучка слова (GET /api/words/audio/{audioKey}); нет — слово ещё не озвучено
         senses:
           type: array
           maxItems: 100
@@ -1743,6 +1778,16 @@ components:
       required: [exam]
       properties:
         exam: { $ref: '#/components/schemas/Exam' }
+        sound:
+          type: boolean
+          default: false
+          description: Звук включён (на старте не выбрано «Без звука», W9) — в занятии будет диктант
+        microphone:
+          type: boolean
+          default: false
+          description: >-
+            Микрофон включён и устройство умеет распознавать речь (на старте не выбрано «Без микрофона», W9) —
+            у каждого слова будет шаг speak
 
     WordSession:
       type: object
@@ -1791,8 +1836,14 @@ components:
         id: { type: string, format: uuid }
         lemma: { type: string, minLength: 1, maxLength: 128 }
         partOfSpeech: { type: string, minLength: 1, maxLength: 128 }
-        ipa: { type: string, minLength: 1, maxLength: 256 }
-        audioKey: { type: string, minLength: 1, maxLength: 512 }
+        ipa:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: Американская транскрипция в косых скобках, например /ɪˈkwɪvəkəl/
+        audioKey:
+          $ref: '#/components/schemas/AudioKey'
+          description: Озвучка слова (GET /api/words/audio/{audioKey}); нет — слово ещё не озвучено
         senses:
           type: array
           minItems: 1
@@ -1813,13 +1864,15 @@ components:
     WordStepKind:
       type: string
       enum: [intro, choose_translation, choose_definition, fill_sentence, choose_synonym, assemble_letters,
-        write_meaning, translate_to_ru, translate_to_en, assemble_phrase]
+        write_meaning, dictation, translate_to_ru, translate_to_en, assemble_phrase, speak]
       description: >-
         intro — знакомство (W10), ответа не принимает. «Узнать» (W3–W6): choose_translation — выбрать перевод
         слова prompt; choose_definition — выбрать определение; fill_sentence — выбрать слово в пропуск
         gapSentence; choose_synonym — выбрать синоним слова prompt. assemble_letters — собрать слово из letters по
         переводу prompt (W11, только новые). write_meaning — написать слово по-английски по переводу prompt и
-        определению значения sense (W12). «Перевести»: translate_to_ru — написать перевод слова prompt, верен любой
+        определению значения sense (W12). dictation — написать слово, которое прозвучало (WordCard.audioKey; W14).
+        speak — сказать слово вслух (W15, W16), ответа не принимает: распознаёт устройство, а шаг не оценивается.
+        «Перевести»: translate_to_ru — написать перевод слова prompt, верен любой
         из accepted (W18); translate_to_en — написать слово по переводу prompt (W19); assemble_phrase — собрать
         перевод примера prompt из плашек tiles (W20).
 
@@ -1831,11 +1884,11 @@ components:
         Поля по видам. Выбор (choose_*, fill_sentence): options — ровно 4 разных варианта, answerIndex — верный;
         ответ — текст варианта как есть. assemble_letters: letters — перемешанные буквы слова, accepted — слово;
         ответ — все буквы подряд. write_meaning, translate_to_en, translate_to_ru: accepted — верные ответы; ответ —
-        текст с клавиатуры. assemble_phrase: tiles — плашки фразы и две лишние вперемешку, tileOrder — индексы
+        текст с клавиатуры. dictation: accepted — слово; ответ — текст с клавиатуры. assemble_phrase: tiles — плашки фразы и две лишние вперемешку, tileOrder — индексы
         плашек верной фразы по порядку; ответ — выбранные плашки через один пробел. Пустой ответ — «Не знаю».
         Проверка (общая с клиентами, api/conformance/word-answers.json): ответы сравниваются в нормальной форме
         (Unicode NFC, нижний регистр, «ё» как «е», ’ и ‘ как ', неразрывные дефисы как -, пробелы схлопнуты,
-        по краям нет пробелов и знаков .,;:!?…"«»“”„); у write_meaning, translate_to_en и translate_to_ru ответ
+        по краям нет пробелов и знаков .,;:!?…"«»“”„); у write_meaning, dictation, translate_to_en и translate_to_ru ответ
         на одну правку Дамерау–Левенштейна (вставка, удаление, замена, перестановка соседних букв) от принятого
         слова длиной от 5 букв — «почти верно», не засчитывается.
       properties:
@@ -1846,12 +1899,12 @@ components:
           type: integer
           minimum: 0
           maximum: 99
-          description: Индекс значения слова в WordCard.senses, на котором построен шаг; нет — у intro и translate_to_ru
+          description: Индекс значения слова в WordCard.senses, на котором построен шаг; нет — у intro, speak и translate_to_ru
         prompt:
           type: string
           minLength: 1
           maxLength: 4096
-          description: Что показать крупно — слово, перевод значения или пример (по виду шага)
+          description: Что показать крупно — слово, перевод значения или пример (по виду шага); у dictation нет — слово звучит
         gapSentence:
           type: string
           minLength: 1
@@ -2000,6 +2053,11 @@ components:
             unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было;
             known — «Уже знаю» на знакомстве: без оценки, из изучения убрано
 
+    AudioKey:
+      type: string
+      pattern: '^[0-9a-f]{64}$'
+      description: Ключ озвучки — sha256 файла MP3 строчными шестнадцатеричными цифрами
+
     WordSense:
       type: object
       additionalProperties: false
@@ -2009,6 +2067,12 @@ components:
         translation: { type: string, minLength: 1, maxLength: 4096 }
         example: { type: string, minLength: 1, maxLength: 4096 }
         exampleTranslation: { type: string, minLength: 1, maxLength: 4096 }
+        definitionAudioKey:
+          $ref: '#/components/schemas/AudioKey'
+          description: Озвучка определения; нет — не озвучено. В файле карточек контента ключей нет — их ставит сервер
+        exampleAudioKey:
+          $ref: '#/components/schemas/AudioKey'
+          description: Озвучка примера; нет — не озвучено
         partOfSpeech:
           type: string
           minLength: 1

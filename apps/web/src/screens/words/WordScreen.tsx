@@ -2,13 +2,14 @@ import { isApiError, learnWord, type Exam, type Word } from '@greprep/api-client
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { AlertIcon, BackIcon, OfflineIcon } from '../../components/icons';
+import { AlertIcon, BackIcon, OfflineIcon, SpeakerIcon } from '../../components/icons';
 import { StatusScreen } from '../../components/StatusScreen';
 import { useI18n } from '../../i18n/i18n';
 import { useShell } from '../../shellContext';
 import { useBackButton } from '../../telegram/hooks';
 import { onUnauthorized, useAccount } from '../../session/session';
 import { useActiveExam } from '../../training/exam';
+import { useWordSound } from '../../learn/hooks';
 import { useOnline } from '../../useOnline';
 import { useWord } from '../../words/hooks';
 import { wordSearchParams } from '../../words/search';
@@ -36,7 +37,8 @@ export function WordScreen() {
         : !word ? <p role="status" className={styles.wordsNotice}>{t.words.loading}</p>
           : <>
             <header><h1 className={styles.wordsHeadword} lang="en">{word.lemma}</h1>
-              {(word.partOfSpeech || word.ipa) && <p className={styles.wordsMeta} lang="en">{word.partOfSpeech && <span>{word.partOfSpeech}</span>}{word.ipa && <span className={styles.wordsIpa}>{word.ipa}</span>}</p>}
+              {/* Карточка словаря звучит всегда, когда слово озвучено: переключатель «Без звука» — только для занятия. */}
+              {(word.partOfSpeech || word.ipa || word.audioKey) && <p className={word.audioKey ? `${styles.wordsMeta} ${styles.wordsMetaAudio}` : styles.wordsMeta}>{word.partOfSpeech && <span lang="en">{word.partOfSpeech}</span>}{word.ipa && <span className={styles.wordsIpa} lang="en">{word.ipa}</span>}<WordListen exam={exam} audioKey={word.audioKey} label={t.learn.listenWord(word.lemma)} slow /></p>}
             </header>
             <LearnAction key={word.id} word={word} exam={exam} />
             {word.senses.map((sense, index) => <section className={styles.wordsSense} key={index} aria-label={`${t.words.meaning} ${index + 1}`}>
@@ -44,9 +46,9 @@ export function WordScreen() {
                   второе значение — прилагательное). */}
               {sense.partOfSpeech && sense.partOfSpeech !== word.partOfSpeech && <p className={styles.wordsSensePart} lang="en">{sense.partOfSpeech}</p>}
               <p className={styles.wordsTranslation} lang="ru">{sense.translation}</p>
-              <p className={styles.wordsDefinition} lang="en">{sense.definition}</p>
+              <p className={sense.definitionAudioKey ? `${styles.wordsDefinition} ${styles.wordsWithListen}` : styles.wordsDefinition} lang="en"><span>{sense.definition}</span><WordListen exam={exam} audioKey={sense.definitionAudioKey} label={t.learn.listenDefinition} quiet /></p>
               {(sense.example || sense.exampleTranslation) && <blockquote className={styles.wordsExample}>
-                {sense.example && <p lang="en">{sense.example}</p>}{sense.exampleTranslation && <p lang="ru">{sense.exampleTranslation}</p>}
+                {sense.example && <p lang="en" className={sense.exampleAudioKey ? styles.wordsWithListen : undefined}><span>{sense.example}</span><WordListen exam={exam} audioKey={sense.exampleAudioKey} label={t.learn.listenExample} quiet /></p>}{sense.exampleTranslation && <p lang="ru">{sense.exampleTranslation}</p>}
               </blockquote>}
             </section>)}
             {(['synonyms', 'antonyms'] as const).map((kind) => word[kind].length > 0 && <section className={styles.wordsRelations} key={kind}>
@@ -89,4 +91,21 @@ function LearnAction({ word, exam }: { word: Word; exam: Exam }) {
     <button type="button" disabled={state === 'busy'} aria-busy={state === 'busy'} onClick={() => void learn()}>{t.learn.learn}</button>
     {note && <p role="status">{note}</p>}
   </div>;
+}
+
+/**
+ * «Послушать» на карточке словаря — как Listen в занятии: у слова ещё «0,5×», у определения и примера — тихая кнопка;
+ * не достать — строка рядом говорит почему, новое нажатие пробует снова. Свой компонент, а не Listen: тот живёт в
+ * ленивом пакете занятия (sections.build.test.ts).
+ */
+function WordListen({ exam, audioKey, label, slow = false, quiet = false }: { exam: Exam; audioKey?: string; label: string; slow?: boolean; quiet?: boolean }) {
+  const { t } = useI18n();
+  const sound = useWordSound(exam, audioKey);
+  if (!audioKey) return null;
+  return <span className={styles.wordsAudio}>
+    <button type="button" className={quiet ? styles.wordsListenQuiet : styles.wordsListen} aria-label={label} aria-busy={sound.loading || undefined}
+      data-loading={sound.loading || undefined} data-playing={sound.playing || undefined} onClick={() => void sound.play()}><SpeakerIcon /></button>
+    {slow && <button type="button" className={styles.wordsSlow} aria-label={`${t.learn.slow} — ${t.learn.listenSlow}`} onClick={() => void sound.play(true)}>{t.learn.slow}</button>}
+    {sound.failure && <span role="status" className={styles.wordsSoundNote}>{sound.failure === 'offline' ? t.learn.soundOffline : t.learn.soundFailed}</span>}
+  </span>;
 }

@@ -24,6 +24,7 @@ type cardLine struct {
 	Rank         int             `json:"rank"`
 	Lemma        string          `json:"lemma"`
 	PartOfSpeech *string         `json:"partOfSpeech"`
+	IPA          *string         `json:"ipa"`
 	Senses       json.RawMessage `json:"senses"`
 	Synonyms     *[]string       `json:"synonyms"`
 	Antonyms     *[]string       `json:"antonyms"`
@@ -36,9 +37,11 @@ type Card struct {
 	Rank         int
 	Lemma        string
 	PartOfSpeech *string
-	Senses       []byte
-	Synonyms     []string
-	Antonyms     []string
+	// IPA — американская транскрипция в косых скобках; нет в файле — у слова её не будет (импорт снимает старую).
+	IPA      *string
+	Senses   []byte
+	Synonyms []string
+	Antonyms []string
 }
 
 // maxCardLine — предел строки файла: сто значений по четыре поля до 4096 знаков — около 6 МБ в UTF-8.
@@ -91,6 +94,9 @@ func parseCard(raw []byte) (Card, error) {
 	if l.PartOfSpeech != nil && !ValidPartOfSpeech(*l.PartOfSpeech) {
 		return Card{}, fmt.Errorf("partOfSpeech %q: want one of %v", *l.PartOfSpeech, partsOfSpeech)
 	}
+	if l.IPA != nil && !validIPA(*l.IPA) {
+		return Card{}, fmt.Errorf("ipa %q: want a transcription of 3 to 256 characters in slashes, like /ɪˈkwɪvəkəl/", *l.IPA)
+	}
 	if len(l.Senses) == 0 {
 		return Card{}, errors.New("senses are required")
 	}
@@ -119,7 +125,17 @@ func parseCard(raw []byte) (Card, error) {
 	if err != nil {
 		return Card{}, err
 	}
-	return Card{Rank: l.Rank, Lemma: l.Lemma, PartOfSpeech: l.PartOfSpeech, Senses: canonical, Synonyms: synonyms, Antonyms: antonyms}, nil
+	return Card{Rank: l.Rank, Lemma: l.Lemma, PartOfSpeech: l.PartOfSpeech, IPA: l.IPA, Senses: canonical, Synonyms: synonyms, Antonyms: antonyms}, nil
+}
+
+// validIPA — транскрипция в косых скобках без пробелов по краям и слешей внутри: экран показывает её как есть.
+func validIPA(s string) bool {
+	inner, ok := strings.CutPrefix(s, "/")
+	if !ok {
+		return false
+	}
+	inner, ok = strings.CutSuffix(inner, "/")
+	return ok && validText(s, 256) && inner != "" && strings.TrimSpace(inner) == inner && !strings.Contains(inner, "/")
 }
 
 // partsOfSpeech — части речи карточек. Договор держит строку, а не enum (#4), поэтому единый набор держит импорт:
@@ -187,7 +203,7 @@ func ImportCards(ctx context.Context, pool *pgxpool.Pool, exam string, cards []C
 		}
 		for i, c := range cards {
 			n, err := q.UpdateWordCard(ctx, db.UpdateWordCardParams{
-				ExamID: exam, Lemma: c.Lemma, PartOfSpeech: c.PartOfSpeech, Senses: c.Senses, Synonyms: c.Synonyms, Antonyms: c.Antonyms,
+				ExamID: exam, Lemma: c.Lemma, PartOfSpeech: c.PartOfSpeech, Ipa: c.IPA, Senses: c.Senses, Synonyms: c.Synonyms, Antonyms: c.Antonyms,
 			})
 			if err != nil {
 				return fmt.Errorf("import card %d: %w", i+1, err)

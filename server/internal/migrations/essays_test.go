@@ -30,7 +30,7 @@ func TestEssaysMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.DownTo(ctx, 10); err != nil {
+	if _, err := provider.DownTo(ctx, 11); err != nil {
 		t.Fatal(err)
 	}
 	exec := func(query string) {
@@ -86,7 +86,7 @@ func TestEssaysMigration(t *testing.T) {
 		t.Fatalf("cascade left %d rows, %v", left, err)
 	}
 
-	if _, err := provider.DownTo(ctx, 10); err != nil {
+	if _, err := provider.DownTo(ctx, 11); err != nil {
 		t.Fatal(err)
 	}
 	var gone bool

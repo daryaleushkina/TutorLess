@@ -40,8 +40,8 @@ import kotlinx.serialization.Contextual
  * @param inStudy Слово уже учится у этого человека — кнопки «Учить» нет
  * @param known Убрано из изучения кнопкой «Уже знаю» — карточка говорит об этом, «Учить» его возвращает
  * @param partOfSpeech 
- * @param ipa 
- * @param audioKey 
+ * @param ipa Американская транскрипция в косых скобках, например /ɪˈkwɪvəkəl/
+ * @param audioKey Озвучка слова (GET /api/words/audio/{audioKey}); нет — слово ещё не озвучено
  */
 @Serializable
 
@@ -73,9 +73,11 @@ data class Word (
     @SerialName(value = "partOfSpeech")
     val partOfSpeech: kotlin.String? = null,
 
+    /* Американская транскрипция в косых скобках, например /ɪˈkwɪvəkəl/ */
     @SerialName(value = "ipa")
     val ipa: kotlin.String? = null,
 
+    /* Озвучка слова (GET /api/words/audio/{audioKey}); нет — слово ещё не озвучено */
     @SerialName(value = "audioKey")
     val audioKey: kotlin.String? = null
 

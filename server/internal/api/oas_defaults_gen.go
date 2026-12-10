@@ -9,3 +9,15 @@ func (s *WordAnswer) setDefaults() {
 		s.Hinted.SetTo(val)
 	}
 }
+
+// setDefaults set default value of fields.
+func (s *WordSessionRequest) setDefaults() {
+	{
+		val := bool(false)
+		s.Sound.SetTo(val)
+	}
+	{
+		val := bool(false)
+		s.Microphone.SetTo(val)
+	}
+}

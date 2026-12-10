@@ -68,12 +68,17 @@ export function lastSeenRequestId(): string | undefined {
   return lastRequestId;
 }
 
-type HttpInit = RequestInit & { schema?: ResponseSchema };
+/**
+ * binary — ответ не JSON, а файл (озвучка слов, GET /api/words/audio): тело приходит Blob, ошибки — как у остальных
+ * запросов, телом договора. Ответ-файл узнаётся и сам, по Content-Type (audio/*, image/*, octet-stream): сгенерированная
+ * функция договора флага не передаёт; binary нужен, только чтобы заранее попросить файл (Accept).
+ */
+type HttpInit = RequestInit & { schema?: ResponseSchema; binary?: boolean };
 
 export async function http<T>(url: string, init: HttpInit = {}): Promise<T> {
-  const { schema, ...request } = init;
+  const { schema, binary = false, ...request } = init;
   const headers = new Headers(request.headers);
-  headers.set('Accept', 'application/json');
+  headers.set('Accept', binary ? '*/*' : 'application/json');
   const token = config.getToken();
   const authTag = config.getAuthTag();
   if (token && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`);
@@ -88,6 +93,16 @@ export async function http<T>(url: string, init: HttpInit = {}): Promise<T> {
   }
   const requestId = res.headers.get('X-Request-Id') ?? undefined;
   if (requestId) lastRequestId = requestId;
+
+  const type = res.headers.get('Content-Type') ?? '';
+  if (res.ok && (binary || /^(audio|image)\/|^application\/octet-stream/.test(type))) {
+    try {
+      return await res.blob() as T;
+    } catch (cause) {
+      if (cause instanceof DOMException && cause.name === 'AbortError') throw cause;
+      throw new ApiError('network', { status: res.status, requestId, message: `${url}: body interrupted`, cause });
+    }
+  }
 
   let text: string;
   try {

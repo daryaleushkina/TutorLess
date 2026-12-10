@@ -9,7 +9,7 @@ import (
 )
 
 // Выдуманные слова: настоящие карточки живут в приватном репозитории и в тесты не попадают.
-const zorbleCard = `{"rank":1,"lemma":"Zorble","partOfSpeech":"noun","senses":[{"definition":"An imaginary fixture.","translation":"выдуманный предмет, макет","example":"A zorble glows.","exampleTranslation":"Зорбл светится."}],"synonyms":["flimble"],"antonyms":[],"check":{"dictionaries":["one","two"],"ok":true}}`
+const zorbleCard = `{"rank":1,"lemma":"Zorble","partOfSpeech":"noun","ipa":"/ˈzɔrbəl/","senses":[{"definition":"An imaginary fixture.","translation":"выдуманный предмет, макет","example":"A zorble glows.","exampleTranslation":"Зорбл светится."}],"synonyms":["flimble"],"antonyms":[],"check":{"dictionaries":["one","two"],"ok":true}}`
 
 const flimbleCard = `{"rank":2,"lemma":"flimble","senses":[{"definition":"A second fixture.","translation":"второй предмет"}],"synonyms":[],"antonyms":["zorble"]}`
 
@@ -19,7 +19,8 @@ func TestReadCards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cards) != 2 || cards[0].Lemma != "Zorble" || *cards[0].PartOfSpeech != "noun" || cards[1].PartOfSpeech != nil || len(cards[1].Antonyms) != 1 {
+	if len(cards) != 2 || cards[0].Lemma != "Zorble" || *cards[0].PartOfSpeech != "noun" || cards[1].PartOfSpeech != nil || len(cards[1].Antonyms) != 1 ||
+		*cards[0].IPA != "/ˈzɔrbəl/" || cards[1].IPA != nil {
 		t.Fatalf("cards: %+v", cards)
 	}
 	// Сверка по словарям в карточку не попадает.
@@ -35,26 +36,31 @@ func TestReadCards(t *testing.T) {
 		t.Fatalf("sense part of speech lost: %s", dual[0].Senses)
 	}
 	bad := map[string]string{
-		"empty file":         "\n\n",
-		"duplicate lemma":    zorbleCard + "\n" + strings.Replace(zorbleCard, `"Zorble"`, `"zorble"`, 1),
-		"unknown field":      strings.Replace(flimbleCard, `"rank":2`, `"rank":2,"ipa":"/f/"`, 1),
-		"no senses":          strings.Replace(flimbleCard, `"senses":[{"definition":"A second fixture.","translation":"второй предмет"}]`, `"senses":[]`, 1),
-		"missing senses":     `{"rank":2,"lemma":"flimble","synonyms":[],"antonyms":[]}`,
-		"sense extra field":  strings.Replace(flimbleCard, `"второй предмет"`, `"второй предмет","note":"x"`, 1),
-		"empty definition":   strings.Replace(flimbleCard, `"A second fixture."`, `""`, 1),
-		"null synonyms":      strings.Replace(flimbleCard, `"synonyms":[]`, `"synonyms":null`, 1),
-		"missing antonyms":   strings.Replace(flimbleCard, `,"antonyms":["zorble"]`, ``, 1),
-		"empty synonym":      strings.Replace(flimbleCard, `"synonyms":[]`, `"synonyms":[""]`, 1),
-		"padded synonym":     strings.Replace(flimbleCard, `"synonyms":[]`, `"synonyms":[" flimble"]`, 1),
-		"zero rank":          strings.Replace(flimbleCard, `"rank":2`, `"rank":0`, 1),
-		"padded lemma":       strings.Replace(flimbleCard, `"flimble"`, `" flimble"`, 1),
-		"empty part":         strings.Replace(zorbleCard, `"noun"`, `""`, 1),
-		"short part":         strings.Replace(zorbleCard, `"noun"`, `"n."`, 1),
-		"unknown part":       strings.Replace(zorbleCard, `"noun"`, `"Noun"`, 1),
-		"empty sense part":   strings.Replace(flimbleCard, `"второй предмет"`, `"второй предмет","partOfSpeech":""`, 1),
-		"short sense part":   strings.Replace(flimbleCard, `"второй предмет"`, `"второй предмет","partOfSpeech":"adj."`, 1),
-		"two objects a line": flimbleCard + " " + flimbleCard,
-		"not json":           "rank,lemma",
+		"empty file":          "\n\n",
+		"duplicate lemma":     zorbleCard + "\n" + strings.Replace(zorbleCard, `"Zorble"`, `"zorble"`, 1),
+		"unknown field":       strings.Replace(flimbleCard, `"rank":2`, `"rank":2,"audioKey":"f"`, 1),
+		"ipa without slashes": strings.Replace(flimbleCard, `"rank":2`, `"rank":2,"ipa":"flɪmbəl"`, 1),
+		"empty ipa":           strings.Replace(flimbleCard, `"rank":2`, `"rank":2,"ipa":"//"`, 1),
+		"ipa inner slash":     strings.Replace(flimbleCard, `"rank":2`, `"rank":2,"ipa":"/flɪm/bəl/"`, 1),
+		"padded ipa":          strings.Replace(flimbleCard, `"rank":2`, `"rank":2,"ipa":"/ flɪmbəl/"`, 1),
+		"sense audio key":     strings.Replace(flimbleCard, `"второй предмет"`, `"второй предмет","definitionAudioKey":"0000000000000000000000000000000000000000000000000000000000000000"`, 1),
+		"no senses":           strings.Replace(flimbleCard, `"senses":[{"definition":"A second fixture.","translation":"второй предмет"}]`, `"senses":[]`, 1),
+		"missing senses":      `{"rank":2,"lemma":"flimble","synonyms":[],"antonyms":[]}`,
+		"sense extra field":   strings.Replace(flimbleCard, `"второй предмет"`, `"второй предмет","note":"x"`, 1),
+		"empty definition":    strings.Replace(flimbleCard, `"A second fixture."`, `""`, 1),
+		"null synonyms":       strings.Replace(flimbleCard, `"synonyms":[]`, `"synonyms":null`, 1),
+		"missing antonyms":    strings.Replace(flimbleCard, `,"antonyms":["zorble"]`, ``, 1),
+		"empty synonym":       strings.Replace(flimbleCard, `"synonyms":[]`, `"synonyms":[""]`, 1),
+		"padded synonym":      strings.Replace(flimbleCard, `"synonyms":[]`, `"synonyms":[" flimble"]`, 1),
+		"zero rank":           strings.Replace(flimbleCard, `"rank":2`, `"rank":0`, 1),
+		"padded lemma":        strings.Replace(flimbleCard, `"flimble"`, `" flimble"`, 1),
+		"empty part":          strings.Replace(zorbleCard, `"noun"`, `""`, 1),
+		"short part":          strings.Replace(zorbleCard, `"noun"`, `"n."`, 1),
+		"unknown part":        strings.Replace(zorbleCard, `"noun"`, `"Noun"`, 1),
+		"empty sense part":    strings.Replace(flimbleCard, `"второй предмет"`, `"второй предмет","partOfSpeech":""`, 1),
+		"short sense part":    strings.Replace(flimbleCard, `"второй предмет"`, `"второй предмет","partOfSpeech":"adj."`, 1),
+		"two objects a line":  flimbleCard + " " + flimbleCard,
+		"not json":            "rank,lemma",
 	}
 	for name, input := range bad {
 		if _, err := ReadCards(strings.NewReader(input)); err == nil {
@@ -107,11 +113,14 @@ func TestImportCards(t *testing.T) {
 	if err != nil || changed != 2 {
 		t.Fatalf("import: %d %v", changed, err)
 	}
-	var status, senses, pos string
+	var status, senses, pos, ipa string
 	var synonyms []string
-	err = pool.QueryRow(ctx, `SELECT status, senses::text, part_of_speech, synonyms FROM words WHERE lemma = 'zorble'`).Scan(&status, &senses, &pos, &synonyms)
+	err = pool.QueryRow(ctx, `SELECT status, senses::text, part_of_speech, synonyms, ipa FROM words WHERE lemma = 'zorble'`).Scan(&status, &senses, &pos, &synonyms, &ipa)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if ipa != "/ˈzɔrbəl/" {
+		t.Fatalf("zorble ipa %q", ipa)
 	}
 	// Одобренное слово не становится черновиком; lemma в файле с другим регистром находит то же слово.
 	if status != "approved" || pos != "noun" || len(synonyms) != 1 || !strings.Contains(senses, "выдуманный предмет, макет") || strings.Contains(senses, "check") {
@@ -128,5 +137,24 @@ func TestImportCards(t *testing.T) {
 	}
 	if _, err := ImportCards(ctx, pool, "gre", nil); err == nil {
 		t.Fatal("empty import accepted")
+	}
+	// Транскрипция — содержимое карточки: новая заменяет старую, карточка без неё снимает её у слова.
+	retold, err := ReadCards(strings.NewReader(strings.Replace(zorbleCard, `"/ˈzɔrbəl/"`, `"/ˈzɔːbəl/"`, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := ImportCards(ctx, pool, "gre", retold); err != nil || changed != 1 {
+		t.Fatalf("new ipa: %d %v", changed, err)
+	}
+	bare, err := ReadCards(strings.NewReader(strings.Replace(zorbleCard, `"ipa":"/ˈzɔrbəl/",`, ``, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := ImportCards(ctx, pool, "gre", bare); err != nil || changed != 1 {
+		t.Fatalf("no ipa: %d %v", changed, err)
+	}
+	var cleared *string
+	if err := pool.QueryRow(ctx, `SELECT ipa FROM words WHERE lemma = 'zorble'`).Scan(&cleared); err != nil || cleared != nil {
+		t.Fatalf("ipa after a card without it: %v %v", cleared, err)
 	}
 }

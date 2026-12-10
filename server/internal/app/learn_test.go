@@ -564,6 +564,7 @@ func TestLearnWordsRejections(t *testing.T) {
 		{method: "POST", path: "/api/words/sessions", body: map[string]any{"exam": "gre"}},
 		{method: "GET", path: "/api/words/sessions/" + id},
 		{method: "POST", path: "/api/words/d3f00000-0000-4000-8000-000000000001/learn?exam=gre"},
+		{method: "GET", path: "/api/words/audio/" + strings.Repeat("0", 64) + "?exam=gre"},
 	} {
 		wantError(t, e.do(t, c), http.StatusUnauthorized, "unauthorized")
 	}
@@ -631,6 +632,7 @@ func TestLearnWordsForbiddenRole(t *testing.T) {
 	e.exec(t, "UPDATE users SET role='editor' WHERE id=$1", id)
 	e.exec(t, "ALTER TABLE word_sessions RENAME TO unavailable_word_sessions")
 	e.exec(t, "ALTER TABLE user_words RENAME TO unavailable_user_words")
+	e.exec(t, "ALTER TABLE word_audio RENAME TO unavailable_word_audio")
 	const sid = "/api/words/sessions/d3f00000-0000-4000-8000-000000000001"
 	for _, c := range []call{
 		{method: "GET", path: "/api/words/today?exam=gre"},
@@ -639,6 +641,7 @@ func TestLearnWordsForbiddenRole(t *testing.T) {
 		{method: "POST", path: sid + "/answers", body: map[string]any{"answers": []any{wordAnswer(0, 1, "", time.Now())}}},
 		{method: "POST", path: sid + "/finish", body: map[string]any{"finishedAt": time.Now().Format(time.RFC3339)}},
 		{method: "POST", path: "/api/words/d3f00000-0000-4000-8000-000000000001/learn?exam=gre"},
+		{method: "GET", path: "/api/words/audio/" + strings.Repeat("0", 64) + "?exam=gre"},
 	} {
 		c.bearer = token
 		wantError(t, e.do(t, c), http.StatusForbidden, "forbidden")

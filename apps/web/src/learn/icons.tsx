@@ -1,5 +1,5 @@
-// Значки «Учить слова» — контуры холста (design/night-studio/screens/wl.js) в той же сетке 24 × 24 и толщине, что
-// components/icons.tsx. Значков звука и микрофона нет: это часть 2.
+// Значки «Учить слова» — контуры холста (design/night-studio/screens/wl.js, icons.js) в той же сетке 24 × 24 и толщине,
+// что components/icons.tsx.
 import type { ReactNode } from 'react';
 
 function Glyph({ children }: { children: ReactNode }) {
@@ -13,3 +13,5 @@ export const BuildIcon = () => <Glyph><rect x="3" y="7" width="7" height="10" rx
 export const WriteIcon = () => <Glyph><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z" /><path d="M13.5 6.5l4 4" /></Glyph>;
 export const TranslateIcon = () => <Glyph><path d="M4 5h9M8.5 3v2M6 5c.5 3 2.5 5.5 5 7M11 5c-.8 3.5-3.3 6.5-7 8" /><path d="M12.5 21l4-9 4 9M14 18h5" /></Glyph>;
 export const EraseIcon = () => <Glyph><path d="M21 5H8l-6 7 6 7h13a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z" /><path d="M17 9l-6 6M11 9l6 6" /></Glyph>;
+export const MicIcon = () => <Glyph><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" /></Glyph>;
+export const MicOffIcon = () => <Glyph><path d="M15 10V6a3 3 0 0 0-5.6-1.5M9 9v2a3 3 0 0 0 4.8 2.4M5.5 11a6.5 6.5 0 0 0 10.6 5M18.5 11a6.5 6.5 0 0 1-.5 2.5M12 17.5V21M8.5 21h7M3 3l18 18" /></Glyph>;

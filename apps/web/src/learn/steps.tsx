@@ -1,16 +1,20 @@
-// Шаги занятия «Учить слова» (макеты W3–W7, W10–W13, W18–W20). Каждый шаг владеет своим вводом (выбор, буквы, текст,
+// Шаги занятия «Учить слова» (макеты W3–W7, W10–W16, W18–W20). Каждый шаг владеет своим вводом (выбор, буквы, текст,
 // плашки) и своей нижней панелью; запись ответа, «Дальше» и «Уже знаю» делает экран занятия (SessionScreen.tsx).
-import type { WordAnswerResult, WordCard, WordStep } from '@greprep/api-client';
+import type { Exam, WordAnswerResult, WordCard, WordStep } from '@greprep/api-client';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { useI18n } from '../i18n/i18n';
 import { FocusLayout } from '../layout/AppLayout';
 import { useShell } from '../shellContext';
 import { telegramRuntime } from '../telegram/runtime';
-import { TrainingActions } from '../training/Action';
+import { TrainingActions, TrainingSecondaryAction } from '../training/Action';
 import { SessionFooter } from '../training/SessionFooter';
 import training from '../training/Training.module.css';
 import { almostTarget, letterDiff, normalizeAnswer } from './answer';
-import { EraseIcon, HintIcon } from './icons';
+import { wordPlayer } from './audio';
+import { EraseIcon, HintIcon, MicIcon, MicOffIcon } from './icons';
+import { useWordSound } from './hooks';
+import { Listen, useAutoplay } from './Listen';
+import { listen, speechSupported, spokenMatches } from './speech';
 import { MAX_ATTEMPT, needsRepeat } from './plan';
 import { Verdict, WordCardView, WordMeta, type VerdictKind } from './WordCardView';
 import styles from './Learn.module.css';
@@ -29,6 +33,14 @@ export interface StepProps {
   onNext: () => void;
   onSeen: () => void;
   onKnown: () => void;
+  /** Экзамен занятия — для звука (GET /api/words/audio). */
+  exam: Exam;
+  /** Звук включён на старте (W9): кнопки «послушать» и звук сам на знакомстве и в диктанте. */
+  sound: boolean;
+  /** Микрофон включён (W9): без него шаги «сказать вслух» пропускаются сами. */
+  microphone: boolean;
+  /** «Не могу говорить сейчас» или распознавания нет: шаги «сказать вслух» занятия пропускаются. */
+  onSkipSpeak: () => void;
 }
 
 /**
@@ -132,14 +144,18 @@ function repeatNote(props: StepProps, text: string): string | undefined {
   return props.attempt && needsRepeat(props.attempt) && props.attemptNumber < MAX_ATTEMPT ? text : undefined;
 }
 
-/** W10 — знакомство с новым словом: «Уже знаю» убирает слово из изучения (с плашкой «Вернуть»), «Дальше» — к следующему шагу. */
+/**
+ * W10 — знакомство с новым словом: «Уже знаю» убирает слово из изучения (с плашкой «Вернуть»), «Дальше» — к следующему
+ * шагу. Со звуком слово звучит само (решение Даши 09.12.2026), определение и пример — по кнопке.
+ */
 export function IntroStep(props: StepProps) {
   const { t } = useI18n();
   const heading = useRef<HTMLHeadingElement>(null);
+  useAutoplay(props.exam, props.word.audioKey, props.sound);
   return <StepFrame step={props.step} header={props.header} notices={props.notices} focus={heading} primary={props.onSeen} footer={
     <TrainingActions secondary={{ text: t.learn.known, disabled: false, onClick: props.onKnown }}
       primary={{ text: props.last ? t.learn.finish : t.learn.next, disabled: false, onClick: props.onSeen }} />}>
-    <WordCardView word={props.word} level={1} headingRef={heading} badge={t.learn.newWord} />
+    <WordCardView word={props.word} level={1} headingRef={heading} badge={t.learn.newWord} sound={props.sound ? props.exam : undefined} />
   </StepFrame>;
 }
 
@@ -224,7 +240,7 @@ export function ChoiceStep(props: StepProps) {
         </button>;
       })}
     </div>
-    {attempt && <WordCardView word={word} level={2} />}
+    {attempt && <WordCardView word={word} level={2} sound={props.sound ? props.exam : undefined} />}
   </StepFrame>;
 }
 
@@ -314,9 +330,11 @@ function hinted(target: string, value: string): string {
 }
 
 /**
- * W12, W18, W19 — написать слово по значению, по переводу или перевести на русский. «Почти верно» (одна правка, только
- * ввод с клавиатуры) открывает сравнение по буквам W13 и просьбу переписать слово; в зачёт это не идёт. После ответа
- * написанное показано целиком, с переносом: длинный перевод в поле обрезался бы.
+ * W12, W14, W18, W19 — написать слово по значению, на слух (диктант), по переводу или перевести на русский. «Почти верно»
+ * (одна правка, только ввод с клавиатуры) открывает сравнение по буквам W13 и просьбу переписать слово; в зачёт это не
+ * идёт. После ответа написанное показано целиком, с переносом: длинный перевод в поле обрезался бы. Диктант звучит сам;
+ * звук не достать (нет сети и файла на устройстве, «Без звука» на другом устройстве) — слово пишется по значению: ответ
+ * тот же, сервер проверяет его так же.
  */
 export function TypedStep(props: StepProps) {
   const { t } = useI18n();
@@ -329,6 +347,13 @@ export function TypedStep(props: StepProps) {
   const next = useNextAction(props, nextAfterVerdict);
   const russian = step.kind === 'translate_to_ru';
   const accepted = step.accepted!;
+  // Файл диктанта достаётся и после ответа (перезагрузка на вердикте): вид шага решает он, а не то, был ли ответ.
+  // Звучит сам — только до ответа.
+  const audio = useAutoplay(props.exam, word.audioKey, step.kind === 'dictation' && props.sound, !attempt);
+  const byEar = step.kind === 'dictation' && props.sound && audio !== 'missing';
+  const byMeaning = step.kind === 'write_meaning' || step.kind === 'dictation' && !byEar;
+  // Без звука диктант — то же письмо по значению, и задание говорит так же (W12), а не «что услышали».
+  const taskKind = step.kind === 'dictation' && !byEar ? 'write_meaning' : step.kind;
   if (attempt?.verdict === 'almost') return <AlmostView {...props} attempt={attempt} />;
   const kind = attempt && verdictKind(attempt);
   const submit = () => { if (attempt) next.onClick(); else if (normalizeAnswer(value)) props.onAnswer(value, hints); };
@@ -337,9 +362,15 @@ export function TypedStep(props: StepProps) {
       primary={{ text: t.learn.check, disabled: !normalizeAnswer(value), onClick: submit }} />}>
     <form className={styles.answerBlock} onSubmit={(event) => { event.preventDefault(); submit(); }}>
       <div className={styles.prompt}>
-        <Task step={step} id={ids.task} />
-        {russian ? <p id={ids.prompt} className={styles.promptWord} lang="en">{step.prompt}</p> : <p id={ids.prompt} className={styles.promptTitle} lang="ru">{step.prompt}</p>}
-        {step.kind === 'write_meaning' && <p className={styles.definition} lang="en">{senseOf(step, word).definition}</p>}
+        <Task step={{ ...step, kind: taskKind }} id={ids.task} />
+        {byEar ? <>
+          <Listen exam={props.exam} audioKey={word.audioKey} label={t.learn.listenAgain} slow big />
+          {audio === 'blocked' && !attempt && <p className={styles.note} role="status">{t.learn.autoplayBlocked}</p>}
+        </> : russian ? <p id={ids.prompt} className={styles.promptWord} lang="en">{step.prompt}{props.sound && <Listen exam={props.exam} audioKey={word.audioKey} label={t.learn.listenWord(word.lemma)} />}</p>
+          : <p id={ids.prompt} className={styles.promptTitle} lang="ru">{step.kind === 'dictation' ? senseOf(step, word).translation : step.prompt}</p>}
+        {byMeaning && <p className={styles.definition} lang="en">{senseOf(step, word).definition}</p>}
+        {/* Звук включён, а файл не достать — сказать почему; звук выключен на старте — просто письмо по значению. */}
+        {step.kind === 'dictation' && props.sound && audio === 'missing' && !attempt && <p className={styles.note} role="status">{t.learn.dictationNoSound}</p>}
       </div>
       {/* После ответа поле — текст во всю длину (не обрезается); для диктора это поле только для чтения, неверное — с пометкой. */}
       {attempt ? <p className={styles.field} data-result={kind === 'correct' ? 'correct' : 'wrong'} data-lang={russian ? 'ru' : 'en'}
@@ -349,7 +380,8 @@ export function TypedStep(props: StepProps) {
       </p> : <label className={styles.field} data-lang={russian ? 'ru' : 'en'}>
         <span className="visually-hidden">{russian ? t.learn.translation : t.learn.word}</span>
         <input ref={input} value={value} onChange={(event) => setValue(event.target.value)} lang={russian ? 'ru' : 'en'}
-          aria-describedby={[ids.task, ids.prompt, step.kind === 'write_meaning' ? ids.hint : ''].filter(Boolean).join(' ')}
+          aria-describedby={[ids.task, byEar ? '' : ids.prompt, step.kind === 'write_meaning' ? ids.hint : ''].filter(Boolean).join(' ')}
+          placeholder={byEar ? t.learn.dictationPlaceholder : undefined}
           maxLength={512} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="done" />
         <span className={styles.lang} aria-hidden="true">{russian ? 'RU' : 'EN'}</span>
       </label>}
@@ -361,6 +393,8 @@ export function TypedStep(props: StepProps) {
     </form>
     {kind && (russian ? <AnswerVerdict kind={kind} note={repeatNote(props, t.learn.repeat)} label={t.learn.accepted} answer={<span lang="ru">{acceptedList(accepted)}</span>} focusRef={verdict} />
       : <AnswerVerdict kind={kind} note={repeatNote(props, t.learn.repeat)} answer={<span lang="en">{accepted[0]}</span>} focusRef={verdict} />)}
+    {/* W19: после ответа слово можно послушать (макет). */}
+    {kind && step.kind === 'translate_to_en' && props.sound && <Listen exam={props.exam} audioKey={word.audioKey} label={t.learn.listenWord(word.lemma)} />}
   </StepFrame>;
 }
 
@@ -456,7 +490,8 @@ export function PhraseStep(props: StepProps) {
       primary={{ text: t.learn.check, disabled: !placed.length, onClick: check }} />}>
     <div className={styles.prompt}>
       <Task step={step} focus={heading} />
-      <p className={styles.phrasePrompt} lang="en"><Highlighted text={step.prompt!} lemma={word.lemma} /></p>
+      <p className={`${styles.phrasePrompt} ${styles.withListen}`} lang="en"><span><Highlighted text={step.prompt!} lemma={word.lemma} /></span>
+        {props.sound && <Listen exam={props.exam} audioKey={senseOf(step, word).exampleAudioKey} label={t.learn.listenExample} quiet />}</p>
     </div>
     <div className={styles.answerLine} role="group" aria-label={t.learn.phrase} data-result={kind === 'correct' ? 'correct' : kind ? 'wrong' : undefined}>
       {shown.length ? shown.map((tile, index) => attempt ? <span key={index} className={styles.chip} lang="ru">{tile}</span>
@@ -472,5 +507,96 @@ export function PhraseStep(props: StepProps) {
             tabIndex={used ? -1 : undefined} onClick={() => place(index)}><span lang="ru">{tile}</span></button>;
         })}
       </div>}
+  </StepFrame>;
+}
+
+type SpeakState = { kind: 'idle' } | { kind: 'listening' } | { kind: 'recognized' } | { kind: 'heard'; text: string }
+  | { kind: 'silence' } | { kind: 'notStarted' } | { kind: 'offline' } | { kind: 'unavailable' };
+
+/**
+ * W15–W16 — сказать слово вслух: распознаёт браузер, шаг не оценивается (решения Даши 10.10.2026 и 09.12.2026). Узнали —
+ * «Узнали» и «Дальше»; услышали другое — что услышали, «это не ошибка», «Ещё раз», «Образец» и «Пропустить». Результат —
+ * под микрофоном, как в макете W15: кнопка не уезжает из-под пальца. Не начали запись в срок (думали над доступом) или
+ * нет сети — сказано почему, можно нажать снова. Распознавания нет (доступ запрещён, нет сервиса) — сказано на шаге, и
+ * «Дальше» пропускает все «сказать» занятия; «Не могу говорить сейчас» — то же сразу. Исключение из «одной главной
+ * кнопки в одном месте» (DESIGN.md) — по макетам W15–W16: до записи главное — микрофон, после — «Дальше» в панели.
+ */
+export function SpeakStep(props: StepProps) {
+  const { t } = useI18n();
+  const { shell } = useShell();
+  const { step, word } = props;
+  const [state, setState] = useState<SpeakState>({ kind: 'idle' });
+  const heading = useRef<HTMLHeadingElement>(null);
+  const verdict = useRef<HTMLDivElement>(null);
+  const attempt = useRef<AbortController | undefined>(undefined);
+  const skipped = useRef(false);
+  // Ушли с шага посреди записи — микрофон выключается, а плеер снова может играть.
+  useEffect(() => () => { attempt.current?.abort(); wordPlayer.hold(false); }, []);
+  // Занятие начато на устройстве с распознаванием, а открыто там, где его нет (мини-апп) или где микрофон выключен:
+  // шаги «сказать» пропускаются.
+  useEffect(() => {
+    if (speechSupported(shell) && props.microphone || skipped.current) return;
+    skipped.current = true;
+    props.onSkipSpeak();
+  });
+  const done = state.kind === 'recognized' || state.kind === 'unavailable';
+  // «Образец» (W16) — свой звук шага: его отказ показан над панелью, у самого действия.
+  const sample = useWordSound(props.exam, props.sound ? word.audioKey : undefined);
+  useEffect(() => { if (state.kind !== 'idle' && state.kind !== 'listening') verdict.current?.focus({ preventScroll: true }); }, [state.kind]);
+  const speak = async () => {
+    if (state.kind === 'listening' || done) return;
+    // Своё слово из динамика микрофон услышал бы вместо человека: на время записи плеер держит тишину, и кнопки
+    // «послушать» выключены.
+    wordPlayer.hold(true);
+    const controller = new AbortController();
+    attempt.current = controller;
+    setState({ kind: 'listening' });
+    const outcome = await listen(controller.signal);
+    wordPlayer.hold(false);
+    if (controller.signal.aborted) return;
+    switch (outcome.kind) {
+      case 'heard': setState(spokenMatches(outcome.alternatives, word.lemma) ? { kind: 'recognized' } : { kind: 'heard', text: outcome.alternatives[0]! }); break;
+      case 'aborted': setState({ kind: 'idle' }); break;
+      default: setState({ kind: outcome.kind });
+    }
+  };
+  const stop = () => { attempt.current?.abort(); wordPlayer.hold(false); setState({ kind: 'idle' }); };
+  const next = state.kind === 'unavailable' ? () => props.onSkipSpeak() : props.onSeen;
+  const tried = state.kind !== 'idle' && state.kind !== 'listening';
+  const footer = done ? <TrainingActions primary={{ text: props.last ? t.learn.finish : t.learn.next, disabled: false, onClick: next }} />
+    : <>
+      {sample.failure && <p role="status" className={styles.footerNote}>{sample.failure === 'offline' ? t.learn.soundOffline : t.learn.soundFailed}</p>}
+      <div className={training.actions}>
+        {/* Текстом, как «Пропустить» рядом: кнопка-значок панели — квадрат под один значок, подпись в неё не помещается. */}
+        {props.sound && word.audioKey !== undefined && tried
+          && <TrainingSecondaryAction text={t.learn.speakSample} disabled={false} busy={sample.loading} onClick={() => void sample.play()} />}
+        <TrainingSecondaryAction text={t.learn.speakSkip} disabled={false} onClick={() => { stop(); props.onSeen(); }} />
+      </div>
+    </>;
+  const result = state.kind === 'recognized'
+    ? <Verdict kind="correct" title={t.learn.speakRecognized} focusRef={verdict}>{' '}<span lang="en">{t.learn.quote(word.lemma)}</span></Verdict>
+    : tried && <div ref={verdict} tabIndex={-1} className={styles.heard} role="status">
+      {state.kind === 'heard' ? <><p>{t.learn.speakHeard} <span lang="en">{t.learn.quote(state.text)}</span></p><small>{t.learn.speakNote}</small></>
+        : <p className={styles.heardNote}>{state.kind === 'silence' ? t.learn.speakSilence : state.kind === 'notStarted' ? t.learn.speakNotStarted
+          : state.kind === 'offline' ? t.learn.speakOffline : t.learn.speakOff}</p>}
+    </div>;
+  const micName = state.kind === 'listening' ? t.learn.micStop : tried ? t.learn.micAgain : t.learn.micSay;
+  const micLabel = state.kind === 'listening' ? t.learn.speakListening : tried ? t.learn.speakAgain : t.learn.speakPress;
+  // Enter — только «Дальше» после итога: запись включает лишь кнопка микрофона (второй быстрый Enter прошлого шага её
+  // не запустит).
+  return <StepFrame step={step} header={props.header} notices={props.notices} focus={heading} primary={done ? next : () => undefined} footer={footer}>
+    <div className={`${styles.prompt} ${styles.sayPrompt}`}>
+      <Task step={step} focus={heading} />
+      <p className={styles.promptWord} lang="en">{word.lemma}</p>
+      <WordMeta word={word} sound={props.sound ? props.exam : undefined} disabled={state.kind === 'listening'} />
+    </div>
+    {/* Микрофон стоит на месте и после итога (как в макете W15), но уже не нажимается: запись снова убрала бы «Дальше». */}
+    <div className={styles.micWrap}>
+      <button type="button" className={styles.mic} data-state={state.kind} aria-label={micName} disabled={done}
+        onClick={() => { if (state.kind === 'listening') stop(); else void speak(); }}><MicIcon /></button>
+      <span className={styles.micLabel} aria-live="polite">{done ? '' : micLabel}</span>
+    </div>
+    {result}
+    {!done && <button type="button" className={styles.quiet} onClick={() => { stop(); props.onSkipSpeak(); }}><MicOffIcon />{t.learn.speakCant}</button>}
   </StepFrame>;
 }

@@ -4,6 +4,7 @@ package api
 
 import (
 	"fmt"
+	"io"
 	"net/url"
 	"time"
 
@@ -99,6 +100,8 @@ func (s *AnswerCounts) SetTotal(val int) {
 func (s *AnswerCounts) SetCorrect(val int) {
 	s.Correct = val
 }
+
+type AudioKey string
 
 // Ref: #/components/schemas/AuthorizationCodeSignIn
 type AuthorizationCodeSignIn struct {
@@ -2156,6 +2159,20 @@ func (s *Explanation) SetSolution(val LocalizedText) {
 // SetOptions sets the value of Options.
 func (s *Explanation) SetOptions(val []OptionExplanation) {
 	s.Options = val
+}
+
+type GetWordAudioOK struct {
+	Data io.Reader
+}
+
+// Read reads data from the Data reader.
+//
+// Kept to satisfy the io.Reader interface.
+func (s GetWordAudioOK) Read(p []byte) (n int, err error) {
+	if s.Data == nil {
+		return 0, io.EOF
+	}
+	return s.Data.Read(p)
 }
 
 // Ref: #/components/schemas/GivenAnswer
@@ -4481,6 +4498,52 @@ func (s *NumericEntryFormat) UnmarshalText(data []byte) error {
 	default:
 		return errors.Errorf("invalid value: %q", data)
 	}
+}
+
+// NewOptAudioKey returns new OptAudioKey with value set to v.
+func NewOptAudioKey(v AudioKey) OptAudioKey {
+	return OptAudioKey{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptAudioKey is optional AudioKey.
+type OptAudioKey struct {
+	Value AudioKey
+	Set   bool
+}
+
+// IsSet returns true if OptAudioKey was set.
+func (o OptAudioKey) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptAudioKey) Reset() {
+	var v AudioKey
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptAudioKey) SetTo(v AudioKey) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptAudioKey) Get() (v AudioKey, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptAudioKey) Or(d AudioKey) AudioKey {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
 }
 
 // NewOptBool returns new OptBool with value set to v.
@@ -8652,14 +8715,18 @@ func (s *WeekStats) SetMinutes(val int) {
 
 // Ref: #/components/schemas/Word
 type Word struct {
-	ID           uuid.UUID   `json:"id"`
-	Lemma        string      `json:"lemma"`
-	PartOfSpeech OptString   `json:"partOfSpeech"`
-	Ipa          OptString   `json:"ipa"`
-	AudioKey     OptString   `json:"audioKey"`
-	Senses       []WordSense `json:"senses"`
-	Synonyms     []string    `json:"synonyms"`
-	Antonyms     []string    `json:"antonyms"`
+	ID           uuid.UUID `json:"id"`
+	Lemma        string    `json:"lemma"`
+	PartOfSpeech OptString `json:"partOfSpeech"`
+	// Американская транскрипция в косых скобках, например
+	// /ɪˈkwɪvəkəl/.
+	Ipa OptString `json:"ipa"`
+	// Озвучка слова (GET /api/words/audio/{audioKey}); нет — слово ещё не
+	// озвучено.
+	AudioKey OptAudioKey `json:"audioKey"`
+	Senses   []WordSense `json:"senses"`
+	Synonyms []string    `json:"synonyms"`
+	Antonyms []string    `json:"antonyms"`
 	// Слово уже учится у этого человека — кнопки «Учить» нет.
 	InStudy bool `json:"inStudy"`
 	// Убрано из изучения кнопкой «Уже знаю» — карточка
@@ -8688,7 +8755,7 @@ func (s *Word) GetIpa() OptString {
 }
 
 // GetAudioKey returns the value of AudioKey.
-func (s *Word) GetAudioKey() OptString {
+func (s *Word) GetAudioKey() OptAudioKey {
 	return s.AudioKey
 }
 
@@ -8738,7 +8805,7 @@ func (s *Word) SetIpa(val OptString) {
 }
 
 // SetAudioKey sets the value of AudioKey.
-func (s *Word) SetAudioKey(val OptString) {
+func (s *Word) SetAudioKey(val OptAudioKey) {
 	s.AudioKey = val
 }
 
@@ -8934,14 +9001,18 @@ func (s *WordAnswerResult) SetVerdict(val WordVerdict) {
 // есть хотя бы одно значение.
 // Ref: #/components/schemas/WordCard
 type WordCard struct {
-	ID           uuid.UUID   `json:"id"`
-	Lemma        string      `json:"lemma"`
-	PartOfSpeech OptString   `json:"partOfSpeech"`
-	Ipa          OptString   `json:"ipa"`
-	AudioKey     OptString   `json:"audioKey"`
-	Senses       []WordSense `json:"senses"`
-	Synonyms     []string    `json:"synonyms"`
-	Antonyms     []string    `json:"antonyms"`
+	ID           uuid.UUID `json:"id"`
+	Lemma        string    `json:"lemma"`
+	PartOfSpeech OptString `json:"partOfSpeech"`
+	// Американская транскрипция в косых скобках, например
+	// /ɪˈkwɪvəkəl/.
+	Ipa OptString `json:"ipa"`
+	// Озвучка слова (GET /api/words/audio/{audioKey}); нет — слово ещё не
+	// озвучено.
+	AudioKey OptAudioKey `json:"audioKey"`
+	Senses   []WordSense `json:"senses"`
+	Synonyms []string    `json:"synonyms"`
+	Antonyms []string    `json:"antonyms"`
 	// Новое слово — со знакомством (макет W10) и сборкой из
 	// букв; иначе знакомое на повторении.
 	IsNew bool `json:"isNew"`
@@ -8968,7 +9039,7 @@ func (s *WordCard) GetIpa() OptString {
 }
 
 // GetAudioKey returns the value of AudioKey.
-func (s *WordCard) GetAudioKey() OptString {
+func (s *WordCard) GetAudioKey() OptAudioKey {
 	return s.AudioKey
 }
 
@@ -9013,7 +9084,7 @@ func (s *WordCard) SetIpa(val OptString) {
 }
 
 // SetAudioKey sets the value of AudioKey.
-func (s *WordCard) SetAudioKey(val OptString) {
+func (s *WordCard) SetAudioKey(val OptAudioKey) {
 	s.AudioKey = val
 }
 
@@ -9249,6 +9320,11 @@ type WordSense struct {
 	Translation        string    `json:"translation"`
 	Example            OptString `json:"example"`
 	ExampleTranslation OptString `json:"exampleTranslation"`
+	// Озвучка определения; нет — не озвучено. В файле
+	// карточек контента ключей нет — их ставит сервер.
+	DefinitionAudioKey OptAudioKey `json:"definitionAudioKey"`
+	// Озвучка примера; нет — не озвучено.
+	ExampleAudioKey OptAudioKey `json:"exampleAudioKey"`
 	// Часть речи этого значения, когда она не та, что у слова
 	// (precipitate — глагол, второе значение — прилагательное
 	// «опрометчивый»). Нет поля — как у слова. Строка, а не enum:
@@ -9278,6 +9354,16 @@ func (s *WordSense) GetExampleTranslation() OptString {
 	return s.ExampleTranslation
 }
 
+// GetDefinitionAudioKey returns the value of DefinitionAudioKey.
+func (s *WordSense) GetDefinitionAudioKey() OptAudioKey {
+	return s.DefinitionAudioKey
+}
+
+// GetExampleAudioKey returns the value of ExampleAudioKey.
+func (s *WordSense) GetExampleAudioKey() OptAudioKey {
+	return s.ExampleAudioKey
+}
+
 // GetPartOfSpeech returns the value of PartOfSpeech.
 func (s *WordSense) GetPartOfSpeech() OptString {
 	return s.PartOfSpeech
@@ -9301,6 +9387,16 @@ func (s *WordSense) SetExample(val OptString) {
 // SetExampleTranslation sets the value of ExampleTranslation.
 func (s *WordSense) SetExampleTranslation(val OptString) {
 	s.ExampleTranslation = val
+}
+
+// SetDefinitionAudioKey sets the value of DefinitionAudioKey.
+func (s *WordSense) SetDefinitionAudioKey(val OptAudioKey) {
+	s.DefinitionAudioKey = val
+}
+
+// SetExampleAudioKey sets the value of ExampleAudioKey.
+func (s *WordSense) SetExampleAudioKey(val OptAudioKey) {
+	s.ExampleAudioKey = val
 }
 
 // SetPartOfSpeech sets the value of PartOfSpeech.
@@ -9429,6 +9525,13 @@ func (s *WordSessionFinish) SetFinishedAt(val time.Time) {
 // Ref: #/components/schemas/WordSessionRequest
 type WordSessionRequest struct {
 	Exam Exam `json:"exam"`
+	// Звук включён (на старте не выбрано «Без звука», W9) — в
+	// занятии будет диктант.
+	Sound OptBool `json:"sound"`
+	// Микрофон включён и устройство умеет распознавать речь
+	// (на старте не выбрано «Без микрофона», W9) — у каждого
+	// слова будет шаг speak.
+	Microphone OptBool `json:"microphone"`
 }
 
 // GetExam returns the value of Exam.
@@ -9436,9 +9539,29 @@ func (s *WordSessionRequest) GetExam() Exam {
 	return s.Exam
 }
 
+// GetSound returns the value of Sound.
+func (s *WordSessionRequest) GetSound() OptBool {
+	return s.Sound
+}
+
+// GetMicrophone returns the value of Microphone.
+func (s *WordSessionRequest) GetMicrophone() OptBool {
+	return s.Microphone
+}
+
 // SetExam sets the value of Exam.
 func (s *WordSessionRequest) SetExam(val Exam) {
 	s.Exam = val
+}
+
+// SetSound sets the value of Sound.
+func (s *WordSessionRequest) SetSound(val OptBool) {
+	s.Sound = val
+}
+
+// SetMicrophone sets the value of Microphone.
+func (s *WordSessionRequest) SetMicrophone(val OptBool) {
+	s.Microphone = val
 }
 
 // Ref: #/components/schemas/WordSessionSummary
@@ -9500,28 +9623,29 @@ func (s *WordSessionSummary) SetDurationSeconds(val int) {
 // варианта как есть. assemble_letters: letters — перемешанные буквы
 // слова, accepted — слово; ответ — все буквы подряд. write_meaning,
 // translate_to_en, translate_to_ru: accepted — верные ответы; ответ — текст
-// с клавиатуры. assemble_phrase: tiles — плашки фразы и две лишние
+// с клавиатуры. dictation: accepted — слово; ответ — текст с
+// клавиатуры. assemble_phrase: tiles — плашки фразы и две лишние
 // вперемешку, tileOrder — индексы плашек верной фразы по
 // порядку; ответ — выбранные плашки через один пробел.
 // Пустой ответ — «Не знаю». Проверка (общая с клиентами,
 // api/conformance/word-answers.json): ответы сравниваются в нормальной
 // форме (Unicode NFC, нижний регистр, «ё» как «е», ’ и ‘ как ',
 // неразрывные дефисы как -, пробелы схлопнуты, по краям
-// нет пробелов и знаков .,;:!?…"«»“”„); у write_meaning, translate_to_en
-// и translate_to_ru ответ на одну правку Дамерау–Левенштейна
-// (вставка, удаление, замена, перестановка соседних букв)
-// от принятого слова длиной от 5 букв — «почти верно», не
-// засчитывается.
+// нет пробелов и знаков .,;:!?…"«»“”„); у write_meaning, dictation,
+// translate_to_en и translate_to_ru ответ на одну правку
+// Дамерау–Левенштейна (вставка, удаление, замена,
+// перестановка соседних букв) от принятого слова длиной
+// от 5 букв — «почти верно», не засчитывается.
 // Ref: #/components/schemas/WordStep
 type WordStep struct {
 	Position int          `json:"position"`
 	WordId   uuid.UUID    `json:"wordId"`
 	Kind     WordStepKind `json:"kind"`
 	// Индекс значения слова в WordCard.senses, на котором построен
-	// шаг; нет — у intro и translate_to_ru.
+	// шаг; нет — у intro, speak и translate_to_ru.
 	Sense OptInt `json:"sense"`
 	// Что показать крупно — слово, перевод значения или
-	// пример (по виду шага).
+	// пример (по виду шага); у dictation нет — слово звучит.
 	Prompt OptString `json:"prompt"`
 	// Только fill_sentence — пример, где слово заменено ровно
 	// одним «___».
@@ -9661,7 +9785,10 @@ func (s *WordStep) SetTileOrder(val []int) {
 // пропуск gapSentence; choose_synonym — выбрать синоним слова prompt.
 // assemble_letters — собрать слово из letters по переводу prompt (W11,
 // только новые). write_meaning — написать слово по-английски по
-// переводу prompt и определению значения sense (W12).
+// переводу prompt и определению значения sense (W12). dictation —
+// написать слово, которое прозвучало (WordCard.audioKey; W14). speak —
+// сказать слово вслух (W15, W16), ответа не принимает:
+// распознаёт устройство, а шаг не оценивается.
 // «Перевести»: translate_to_ru — написать перевод слова prompt,
 // верен любой из accepted (W18); translate_to_en — написать слово по
 // переводу prompt (W19); assemble_phrase — собрать перевод примера
@@ -9677,9 +9804,11 @@ const (
 	WordStepKindChooseSynonym     WordStepKind = "choose_synonym"
 	WordStepKindAssembleLetters   WordStepKind = "assemble_letters"
 	WordStepKindWriteMeaning      WordStepKind = "write_meaning"
+	WordStepKindDictation         WordStepKind = "dictation"
 	WordStepKindTranslateToRu     WordStepKind = "translate_to_ru"
 	WordStepKindTranslateToEn     WordStepKind = "translate_to_en"
 	WordStepKindAssemblePhrase    WordStepKind = "assemble_phrase"
+	WordStepKindSpeak             WordStepKind = "speak"
 )
 
 // AllValues returns all WordStepKind values.
@@ -9692,9 +9821,11 @@ func (WordStepKind) AllValues() []WordStepKind {
 		WordStepKindChooseSynonym,
 		WordStepKindAssembleLetters,
 		WordStepKindWriteMeaning,
+		WordStepKindDictation,
 		WordStepKindTranslateToRu,
 		WordStepKindTranslateToEn,
 		WordStepKindAssemblePhrase,
+		WordStepKindSpeak,
 	}
 }
 
@@ -9715,11 +9846,15 @@ func (s WordStepKind) MarshalText() ([]byte, error) {
 		return []byte(s), nil
 	case WordStepKindWriteMeaning:
 		return []byte(s), nil
+	case WordStepKindDictation:
+		return []byte(s), nil
 	case WordStepKindTranslateToRu:
 		return []byte(s), nil
 	case WordStepKindTranslateToEn:
 		return []byte(s), nil
 	case WordStepKindAssemblePhrase:
+		return []byte(s), nil
+	case WordStepKindSpeak:
 		return []byte(s), nil
 	default:
 		return nil, errors.Errorf("invalid value: %q", s)
@@ -9750,6 +9885,9 @@ func (s *WordStepKind) UnmarshalText(data []byte) error {
 	case WordStepKindWriteMeaning:
 		*s = WordStepKindWriteMeaning
 		return nil
+	case WordStepKindDictation:
+		*s = WordStepKindDictation
+		return nil
 	case WordStepKindTranslateToRu:
 		*s = WordStepKindTranslateToRu
 		return nil
@@ -9758,6 +9896,9 @@ func (s *WordStepKind) UnmarshalText(data []byte) error {
 		return nil
 	case WordStepKindAssemblePhrase:
 		*s = WordStepKindAssemblePhrase
+		return nil
+	case WordStepKindSpeak:
+		*s = WordStepKindSpeak
 		return nil
 	default:
 		return errors.Errorf("invalid value: %q", data)

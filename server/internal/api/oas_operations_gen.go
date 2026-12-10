@@ -28,6 +28,7 @@ const (
 	GetTrainingHistoryOperation          OperationName = "GetTrainingHistory"
 	GetTrainingOptionsOperation          OperationName = "GetTrainingOptions"
 	GetWordOperation                     OperationName = "GetWord"
+	GetWordAudioOperation                OperationName = "GetWordAudio"
 	GetWordSessionOperation              OperationName = "GetWordSession"
 	GetWordsOperation                    OperationName = "GetWords"
 	GetWordsTodayOperation               OperationName = "GetWordsToday"
