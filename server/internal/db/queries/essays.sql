@@ -12,8 +12,8 @@ LIMIT @lim;
 SELECT id, claim, instructions FROM essay_topics WHERE id = $1 AND status = 'approved';
 
 -- name: CreateEssay :one
-INSERT INTO essays (user_id, kind, topic_id, mock_attempt_id, claim, instructions, body, timed, started_at, saved_at)
-VALUES (@user_id, @kind, @topic_id, @mock_attempt_id, @claim, @instructions, @body, @timed, @started_at, @saved_at)
+INSERT INTO essays (user_id, kind, topic_id, mock_attempt_id, claim, instructions, body, words, timed, started_at, saved_at)
+VALUES (@user_id, @kind, @topic_id, @mock_attempt_id, @claim, @instructions, @body, @words, @timed, @started_at, @saved_at)
 RETURNING *;
 
 -- name: GetEssay :one
@@ -27,16 +27,26 @@ SELECT * FROM essays WHERE mock_attempt_id = $1 AND user_id = $2;
 
 -- name: SaveEssayBody :execrows
 -- Остаётся самый поздний текст по saved_at: запоздавшее сохранение не затирает свежее.
-UPDATE essays SET body = @body, saved_at = @saved_at
+UPDATE essays SET body = @body, words = @words, saved_at = @saved_at
 WHERE id = @id AND user_id = @user_id AND kind = 'training' AND saved_at <= @saved_at;
 
 -- name: SetEssayBody :exec
-UPDATE essays SET body = @body, saved_at = @saved_at WHERE id = @id;
+UPDATE essays SET body = @body, words = @words, saved_at = @saved_at WHERE id = @id;
+
+-- name: ListEssaysWithoutWords :many
+-- Уборщик: строки без числа слов (до 00018 или после правки старым кодом); считает их сервер тем же правилом, что
+-- клиенты (essay.CountWords).
+SELECT id, body FROM essays WHERE words IS NULL LIMIT 500;
+
+-- name: SetEssayWords :exec
+-- Только если текст тот же, что прочитан: правка между чтением и записью получила своё число сама.
+UPDATE essays SET words = @words WHERE id = @id AND body = @body AND words IS NULL;
 
 -- name: ListEssays :many
 -- «Мои эссе»: с последней оценкой, все эссе человека — и с пустым текстом на сервере: его текст может лежать
 -- только на устройстве (писал без сети), и без строки в списке эссе не открыть (обзор 10.12.2026).
-SELECT e.id, e.kind, e.claim, e.body, e.created_at,
+-- Текст читается только у строки без числа слов (до 00018): число слов — столбец (ревью s2b п. 9).
+SELECT e.id, e.kind, e.claim, e.words, (CASE WHEN e.words IS NULL THEN e.body ELSE '' END)::text AS legacy_body, e.created_at,
        s.band_low, s.band_high, s.point, s.finished_at AS evaluated_at,
        EXISTS (SELECT 1 FROM essay_evaluations p
                WHERE p.essay_id = e.id AND p.status = 'pending' AND p.created_at > @pending_after)::boolean AS evaluating
@@ -52,11 +62,6 @@ WHERE e.user_id = @user_id
 ORDER BY e.created_at DESC
 LIMIT 200;
 
--- name: LockUserForEssays :exec
--- Лимит считается и списывается под блокировкой строки человека: две вкладки не потратят одну оценку дважды
--- (docs/HANDOFF.md, «Лимит в Postgres»).
-SELECT 1 FROM users WHERE id = $1 FOR UPDATE;
-
 -- name: CountEssayEvaluations :one
 -- Оценки периода: удачные и идущие сейчас; зависшая дольше срока вызова идущая не держит лимит.
 SELECT count(*)::int FROM essay_evaluations
@@ -70,13 +75,31 @@ SELECT EXISTS (
   WHERE essay_id = @essay_id AND kind = @kind AND status = 'pending' AND created_at > @pending_after
 )::boolean;
 
+-- name: EssayEvaluating :one
+-- Идёт ли у эссе любая оценка (балл или абзац) — одним запросом для getEssay.
+SELECT EXISTS (
+  SELECT 1 FROM essay_evaluations
+  WHERE essay_id = @essay_id AND status = 'pending' AND created_at > @pending_after
+)::boolean;
+
 -- name: CountUserEssayLoad :one
--- Защита от расходов (проверка безопасности 10.12.2026): идущие оценки человека разом и его неудачные оценки за
--- сутки — неудача лимит не тратит, но модель за неё оплачена.
+-- Защита от расходов (проверка безопасности 10.12.2026): идущие оценки человека разом и его оплаченные неудачи за
+-- сутки — неудача лимит не тратит, но модель за неё оплачена. Сбой провайдера (цена 0) человека не запирает: от
+-- него — общий предохранитель (ревью s2b п. 5).
 SELECT count(*) FILTER (WHERE status = 'pending' AND created_at > @pending_after)::int AS pending,
-       count(*) FILTER (WHERE status = 'failed' AND created_at > @failed_after)::int AS failed
+       count(*) FILTER (WHERE status = 'failed' AND cost_micros > 0 AND created_at > @failed_after)::int AS failed
 FROM essay_evaluations
 WHERE user_id = @user_id AND created_at > LEAST(@pending_after, @failed_after);
+
+-- name: EssaySpend :one
+-- Общий потолок трат (решение Даши 10.12.2026): цена оценок с начала суток и месяца (UTC) и идущие оценки — за ними
+-- держится их худшая цена (essay.Price.ReserveMicros), пока настоящая не известна.
+SELECT coalesce(sum(cost_micros) FILTER (WHERE created_at >= @day_start), 0)::bigint AS day_micros,
+       coalesce(sum(cost_micros), 0)::bigint AS month_micros,
+       count(*) FILTER (WHERE status = 'pending' AND kind = 'score' AND created_at > @pending_after)::int AS pending_scores,
+       count(*) FILTER (WHERE status = 'pending' AND kind = 'rewrite' AND created_at > @pending_after)::int AS pending_rewrites
+FROM essay_evaluations
+WHERE created_at >= LEAST(@month_start, @pending_after);
 
 -- name: GetActiveEssayCalibration :one
 SELECT * FROM essay_calibrations WHERE active;
@@ -92,23 +115,37 @@ RETURNING id, created_at;
 UPDATE essay_evaluations
 SET status = 'done', calibration_id = @calibration_id, expected = @expected, raw_score = @raw_score, point = @point,
     band_low = @band_low, band_high = @band_high, details = @details, tips = @tips,
-    input_tokens = @input_tokens, output_tokens = @output_tokens, finished_at = @finished_at
+    input_tokens = @input_tokens, cache_read_tokens = @cache_read_tokens, cache_write_tokens = @cache_write_tokens,
+    output_tokens = @output_tokens, cost_micros = @cost_micros, finished_at = @finished_at
 WHERE id = @id AND status = 'pending'
 RETURNING *;
 
 -- name: FinishEssayRewrite :one
 UPDATE essay_evaluations
 SET status = 'done', paragraph = @paragraph, comment = @comment, applied = @applied, input_tokens = @input_tokens,
-    output_tokens = @output_tokens, finished_at = @finished_at
+    cache_read_tokens = @cache_read_tokens, cache_write_tokens = @cache_write_tokens, output_tokens = @output_tokens,
+    cost_micros = @cost_micros, finished_at = @finished_at
 WHERE id = @id AND status = 'pending'
 RETURNING *;
 
 -- name: FailEssayEvaluation :exec
--- Текст у неудачной попытки не храним: оценки нет, а копия эссе — лишние личные данные и рост базы.
+-- Текст у неудачной попытки не храним — ни копию эссе, ни абзацы «было — стало»: оценки нет, а это лишние личные
+-- данные и рост базы (ревью s2b п. 14).
 UPDATE essay_evaluations
-SET status = 'failed', essay_body = '', error = @error, input_tokens = @input_tokens, output_tokens = @output_tokens,
-    finished_at = @finished_at
+SET status = 'failed', essay_body = '', before_text = CASE WHEN before_text IS NULL THEN NULL ELSE '' END,
+    after_text = CASE WHEN after_text IS NULL THEN NULL ELSE '' END, error = @error, input_tokens = @input_tokens,
+    cache_read_tokens = @cache_read_tokens, cache_write_tokens = @cache_write_tokens, output_tokens = @output_tokens,
+    cost_micros = @cost_micros, finished_at = @finished_at
 WHERE id = @id AND status = 'pending';
+
+-- name: FailAbandonedEssayEvaluations :execrows
+-- Уборщик: оценка, брошенная остановкой процесса (выкладка, падение), закрывается неудачей, тексты стираются. Её цена
+-- неизвестна (0): это не вина человека, в его потолок неудач она не идёт (ревью s2b п. 1).
+UPDATE essay_evaluations
+SET status = 'failed', essay_body = '', before_text = CASE WHEN before_text IS NULL THEN NULL ELSE '' END,
+    after_text = CASE WHEN after_text IS NULL THEN NULL ELSE '' END,
+    error = 'interrupted: the server stopped during the evaluation', finished_at = now()
+WHERE status = 'pending' AND created_at < @before;
 
 -- name: LatestEssayScore :one
 SELECT * FROM essay_evaluations

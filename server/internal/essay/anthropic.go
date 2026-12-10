@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"net/http"
+	"slices"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
@@ -54,11 +57,10 @@ var (
 	})
 )
 
+// object — схема объекта; required — по алфавиту: порядок обхода map случаен, а тело запроса и закэшированная
+// провайдером схема должны быть одинаковыми от запуска к запуску (ревью s2b п. 19).
 func object(props map[string]any) map[string]any {
-	required := make([]string, 0, len(props))
-	for k := range props {
-		required = append(required, k)
-	}
+	required := slices.Sorted(maps.Keys(props))
 	return map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}
 }
 
@@ -68,7 +70,8 @@ func integer() map[string]any { return map[string]any{"type": "integer"} }
 // Score — балл по рубрике.
 func (a *Anthropic) Score(ctx context.Context, t Task, body string) (ScoreResult, Usage, error) {
 	var out ScoreResult
-	u, err := a.call(ctx, ScorePrompt, ScoreMessage(t, body), scoreSchema, &out)
+	// Effort балла — по умолчанию модели: калибровка v1 подогнана с ним.
+	u, err := a.call(ctx, callParams{system: ScorePrompt, user: ScoreMessage(t, body), schema: scoreSchema, maxTokens: ScoreMaxTokens, caller: t.User}, &out)
 	if err != nil {
 		return ScoreResult{}, u, err
 	}
@@ -81,7 +84,10 @@ func (a *Anthropic) Tips(ctx context.Context, t Task, body, locale string) ([]Ti
 	var last error
 	for range 2 {
 		var out TipsAnswer
-		u, err := a.call(ctx, TipsPrompt, TipsMessage(t, body, locale), tipsSchema, &out)
+		u, err := a.call(ctx, callParams{
+			system: TipsPrompt, user: TipsMessage(t, body, locale), schema: tipsSchema, maxTokens: TipsMaxTokens,
+			effort: anthropic.OutputConfigEffortMedium, caller: t.User,
+		}, &out)
 		total = total.Add(u)
 		if err != nil {
 			return nil, total, err
@@ -98,57 +104,81 @@ func (a *Anthropic) Tips(ctx context.Context, t Task, body, locale string) ([]Ti
 // Rewrite — комментарий к переписанному абзацу.
 func (a *Anthropic) Rewrite(ctx context.Context, t Task, tip *Tip, before, after, locale string) (RewriteAnswer, Usage, error) {
 	var out RewriteAnswer
-	u, err := a.call(ctx, RewritePrompt, RewriteMessage(t, tip, before, after, locale), rewriteSchema, &out)
+	u, err := a.call(ctx, callParams{
+		system: RewritePrompt, user: RewriteMessage(t, tip, before, after, locale), schema: rewriteSchema,
+		maxTokens: RewriteMaxTokens, effort: anthropic.OutputConfigEffortMedium, caller: t.User,
+	}, &out)
 	if err != nil {
 		return RewriteAnswer{}, u, err
 	}
 	return out, u, out.Validate()
 }
 
-// maxTokens — с запасом на размышление модели (оно входит в предел), но не больше: ответы короткие, а предел —
-// потолок цены одного вызова (проверка безопасности 10.12.2026). Обрезанный ответ — неудача, лимит не тратит.
-const maxTokens = 8000
+// callParams — один вызов модели. effort пусто — по умолчанию модели. Пределы ответа — essay.*MaxTokens: потолок
+// цены вызова; обрезанный ответ — неудача.
+type callParams struct {
+	system, user string
+	schema       map[string]any
+	maxTokens    int64
+	effort       anthropic.OutputConfigEffort
+	caller       string
+}
 
-// call — один запрос со структурированным ответом. Системный промпт помечен для кэша: у советов и проверки
-// абзаца он одинаков для всех людей.
-func (a *Anthropic) call(ctx context.Context, system, user string, schema map[string]any, out any) (Usage, error) {
-	msg, err := a.client.Messages.New(ctx, anthropic.MessageNewParams{
+// call — один запрос со структурированным ответом. Системный промпт помечен для кэша: он одинаков для всех людей
+// (у советов и абзаца он пока короче минимума кэша — пометка ничего не стоит и заработает, когда промпт вырастет).
+func (a *Anthropic) call(ctx context.Context, c callParams, out any) (Usage, error) {
+	params := anthropic.MessageNewParams{
 		Model:     anthropic.Model(a.model),
-		MaxTokens: maxTokens,
-		System:    []anthropic.TextBlockParam{{Text: system, CacheControl: anthropic.NewCacheControlEphemeralParam()}},
-		Messages:  []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(user))},
+		MaxTokens: c.maxTokens,
+		System:    []anthropic.TextBlockParam{{Text: c.system, CacheControl: anthropic.NewCacheControlEphemeralParam()}},
+		Messages:  []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(c.user))},
 		OutputConfig: anthropic.OutputConfigParam{
-			Format: anthropic.JSONOutputFormatParam{Schema: schema},
+			Effort: c.effort,
+			Format: anthropic.JSONOutputFormatParam{Schema: c.schema},
 		},
-	})
+	}
+	if c.caller != "" {
+		params.Metadata = anthropic.MetadataParam{UserID: anthropic.String(c.caller)}
+	}
+	msg, err := a.client.Messages.New(ctx, params)
 	if err != nil {
+		// Ответа модели нет: сеть, срок, 429 и 5xx (их SDK уже повторил) или запрос не принят (4xx — ошибка запроса или
+		// ключа, повтор не поможет). Для человека это одно: провайдер недоступен, неудача не его.
 		if apiErr, ok := errors.AsType[*anthropic.Error](err); ok {
-			// 4xx кроме 429 — ошибка запроса или ключа: повтор не поможет, а сообщение нужно в журнале.
 			return Usage{}, fmt.Errorf("%w: anthropic %d: %w", ErrUnavailable, apiErr.StatusCode, err)
 		}
 		return Usage{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	u := Usage{
-		InputTokens:  int(msg.Usage.InputTokens + msg.Usage.CacheReadInputTokens + msg.Usage.CacheCreationInputTokens),
-		OutputTokens: int(msg.Usage.OutputTokens),
+		InputTokens: int(msg.Usage.InputTokens), CacheReadTokens: int(msg.Usage.CacheReadInputTokens),
+		CacheWriteTokens: int(msg.Usage.CacheCreationInputTokens), OutputTokens: int(msg.Usage.OutputTokens),
 	}
 	switch msg.StopReason {
 	case anthropic.StopReasonEndTurn:
 	case anthropic.StopReasonRefusal:
-		return u, fmt.Errorf("%w: model refused", ErrUnavailable)
+		return u, fmt.Errorf("%w: model refused", ErrBadAnswer)
 	default:
-		return u, fmt.Errorf("%w: stop reason %s", ErrUnavailable, msg.StopReason)
+		return u, fmt.Errorf("%w: stop reason %s", ErrBadAnswer, msg.StopReason)
 	}
 	var text []byte
+	blocks := 0
 	for _, block := range msg.Content {
 		if b, ok := block.AsAny().(anthropic.TextBlock); ok {
 			text = append(text, b.Text...)
+			blocks++
 		}
+	}
+	if blocks != 1 {
+		return u, fmt.Errorf("%w: %d text blocks, want one", ErrBadAnswer, blocks)
 	}
 	dec := json.NewDecoder(bytes.NewReader(text))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(out); err != nil {
-		return u, fmt.Errorf("%w: answer is not the expected JSON: %w", ErrUnavailable, err)
+		return u, fmt.Errorf("%w: answer is not the expected JSON: %w", ErrBadAnswer, err)
+	}
+	// Второй объект или текст после JSON — испорченный ответ, а не «первый объект» (ревью s2b п. 13).
+	if err := dec.Decode(new(any)); !errors.Is(err, io.EOF) {
+		return u, fmt.Errorf("%w: data after the JSON answer", ErrBadAnswer)
 	}
 	return u, nil
 }

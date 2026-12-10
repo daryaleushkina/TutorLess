@@ -109,7 +109,10 @@ func run(ctx context.Context, log *slog.Logger) error {
 		SessionIdle:     30 * 24 * time.Hour,
 		SessionAbsolute: 180 * 24 * time.Hour,
 		// Оценка эссе — подменой по длине текста: снимки и сценарии не зависят от сети и не тратят деньги.
-		Essay: config.EssayScoring{Scorer: config.ScorerFake, Model: "claude-sonnet-5-5"},
+		Essay: config.EssayScoring{
+			Scorer: config.ScorerFake, Model: "claude-sonnet-5-5",
+			DailyBudgetMicros: config.DefaultEssayDailyBudgetMicros, MonthlyBudgetMicros: config.DefaultEssayMonthlyBudgetMicros,
+		},
 	}
 
 	// Предел запроса и брошенной транзакции — как у боя. Размер пула — по умолчанию pgx (по числу ядер): стенд

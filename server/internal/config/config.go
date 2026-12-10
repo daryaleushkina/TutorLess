@@ -10,11 +10,14 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/daryaleushkina/greprepapp/server/internal/essay"
 )
 
 // Env — где работает сервер. От него зависит, что разрешено: вход подменой — только не в бою.
@@ -104,7 +107,18 @@ type EssayScoring struct {
 	BaseURL string
 	// Model — модель оценки; калибровка подогнана под конкретную, и с другой оценка не ставится (service).
 	Model string
+	// Общий потолок трат на оценку эссе всех людей в миллионных долях доллара, за сутки и месяц UTC
+	// (ESSAY_BUDGET_DAILY_USD, ESSAY_BUDGET_MONTHLY_USD; решение Даши 10.12.2026: $5 и $50). Исчерпан — оценка
+	// недоступна всем до конца суток или месяца. Лимит в консоли Anthropic — отдельная страховка.
+	DailyBudgetMicros   int64
+	MonthlyBudgetMicros int64
 }
+
+// Потолок трат по умолчанию (решение Даши 10.12.2026): $5 в сутки, $50 в месяц.
+const (
+	DefaultEssayDailyBudgetMicros   int64 = 5_000_000
+	DefaultEssayMonthlyBudgetMicros int64 = 50_000_000
+)
 
 // Load читает окружение. Ошибка — с перечнем всего неверного сразу, чтобы чинить за один заход.
 func Load() (Config, error) {
@@ -134,6 +148,20 @@ func parse(get func(string) string) (Config, error) {
 			return def
 		}
 		return b
+	}
+	// dollars — сумма в долларах, хранится в миллионных долях. Потолок — миллион долларов: больше — опечатка, а не
+	// предел, и в int64 микродолларов не переполнится.
+	dollars := func(key string, defMicros int64) int64 {
+		v := strings.TrimSpace(get(key))
+		if v == "" {
+			return defMicros
+		}
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil || f < 0 || f > 1e6 || math.IsNaN(f) {
+			errs = append(errs, fmt.Errorf("%s: want dollars from 0 to 1000000, like 5 or 12.50: %q", key, v))
+			return 0
+		}
+		return int64(math.Round(f * 1e6))
 	}
 	duration := func(key string, def time.Duration) time.Duration {
 		v := strings.TrimSpace(get(key))
@@ -197,6 +225,9 @@ func parse(get func(string) string) (Config, error) {
 			APIKey:  str("ANTHROPIC_API_KEY", ""),
 			BaseURL: str("ANTHROPIC_BASE_URL", AnthropicURL),
 			Model:   str("ESSAY_MODEL", "claude-sonnet-5-5"),
+
+			DailyBudgetMicros:   dollars("ESSAY_BUDGET_DAILY_USD", DefaultEssayDailyBudgetMicros),
+			MonthlyBudgetMicros: dollars("ESSAY_BUDGET_MONTHLY_USD", DefaultEssayMonthlyBudgetMicros),
 		},
 	}
 	errs = append(errs, essayErrors(&c.Essay, env)...)
@@ -276,6 +307,13 @@ func essayErrors(e *EssayScoring, env Env) []error {
 	}
 	if strings.TrimSpace(e.Model) == "" {
 		errs = append(errs, errors.New("ESSAY_MODEL: empty"))
+	}
+	// Без цены модели потолок трат молча не работал бы: настоящая модель — только из таблицы цен.
+	if _, ok := essay.PriceOf(e.Model); e.Scorer == ScorerAnthropic && !ok {
+		errs = append(errs, fmt.Errorf("ESSAY_MODEL: no price for %q (internal/essay/price.go)", e.Model))
+	}
+	if e.DailyBudgetMicros > e.MonthlyBudgetMicros {
+		errs = append(errs, errors.New("ESSAY_BUDGET_DAILY_USD: more than ESSAY_BUDGET_MONTHLY_USD"))
 	}
 	return errs
 }

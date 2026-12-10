@@ -217,7 +217,7 @@ func (s *Service) StartMockAttempt(ctx context.Context, req *api.MockStart, para
 		if (needs.Passage && !caps.Passage) || (needs.Figure && !caps.Figure) {
 			return unsupportedTraining()
 		}
-		if err := q.LockUserMockAttempts(tctx, p.user.ID); err != nil {
+		if err := q.LockUserScope(tctx, db.LockUserScopeParams{Scope: "mock-attempts", UserID: p.user.ID}); err != nil {
 			return fmt.Errorf("lock mock attempts: %w", err)
 		}
 		now := s.now()

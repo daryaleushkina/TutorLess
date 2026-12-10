@@ -26,6 +26,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/auth"
 	"github.com/daryaleushkina/greprepapp/server/internal/config"
 	"github.com/daryaleushkina/greprepapp/server/internal/oidctest"
+	"github.com/daryaleushkina/greprepapp/server/internal/service"
 	"github.com/daryaleushkina/greprepapp/server/internal/testdb"
 )
 
@@ -34,6 +35,7 @@ const botToken = "123456:TEST-bot-token"
 type env struct {
 	srv  *httptest.Server
 	pool *pgxpool.Pool
+	app  *App
 }
 
 func newEnv(t *testing.T, mutate func(*config.Config)) *env {
@@ -41,7 +43,7 @@ func newEnv(t *testing.T, mutate func(*config.Config)) *env {
 	return newEnvWithClock(t, mutate, time.Now)
 }
 
-func newEnvWithClock(t *testing.T, mutate func(*config.Config), now func() time.Time) *env {
+func newEnvWithClock(t *testing.T, mutate func(*config.Config), now func() time.Time, opts ...service.Option) *env {
 	t.Helper()
 	pool := testdb.New(t)
 	cfg := config.Config{
@@ -63,14 +65,14 @@ func newEnvWithClock(t *testing.T, mutate func(*config.Config), now func() time.
 	}
 	log := slog.New(slog.DiscardHandler)
 	oidc := auth.NewOIDC(nil, cfg.Telegram, cfg.Apple, cfg.Google)
-	h, err := Handler(cfg, pool, oidc, log, now)
+	a, err := New(cfg, pool, oidc, log, now, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// TLS: кука __Host-session — Secure, по http её не вернёт ни браузер, ни cookiejar.
-	srv := httptest.NewTLSServer(h)
+	srv := httptest.NewTLSServer(a)
 	t.Cleanup(srv.Close)
-	return &env{srv: srv, pool: pool}
+	return &env{srv: srv, pool: pool, app: a}
 }
 
 type resp struct {

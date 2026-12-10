@@ -34,7 +34,7 @@ func (q *Queries) CountEssayEvaluations(ctx context.Context, arg CountEssayEvalu
 
 const countUserEssayLoad = `-- name: CountUserEssayLoad :one
 SELECT count(*) FILTER (WHERE status = 'pending' AND created_at > $1)::int AS pending,
-       count(*) FILTER (WHERE status = 'failed' AND created_at > $2)::int AS failed
+       count(*) FILTER (WHERE status = 'failed' AND cost_micros > 0 AND created_at > $2)::int AS failed
 FROM essay_evaluations
 WHERE user_id = $3 AND created_at > LEAST($1, $2)
 `
@@ -50,8 +50,9 @@ type CountUserEssayLoadRow struct {
 	Failed  int
 }
 
-// Защита от расходов (проверка безопасности 10.12.2026): идущие оценки человека разом и его неудачные оценки за
-// сутки — неудача лимит не тратит, но модель за неё оплачена.
+// Защита от расходов (проверка безопасности 10.12.2026): идущие оценки человека разом и его оплаченные неудачи за
+// сутки — неудача лимит не тратит, но модель за неё оплачена. Сбой провайдера (цена 0) человека не запирает: от
+// него — общий предохранитель (ревью s2b п. 5).
 func (q *Queries) CountUserEssayLoad(ctx context.Context, arg CountUserEssayLoadParams) (CountUserEssayLoadRow, error) {
 	row := q.db.QueryRow(ctx, countUserEssayLoad, arg.PendingAfter, arg.FailedAfter, arg.UserID)
 	var i CountUserEssayLoadRow
@@ -60,9 +61,9 @@ func (q *Queries) CountUserEssayLoad(ctx context.Context, arg CountUserEssayLoad
 }
 
 const createEssay = `-- name: CreateEssay :one
-INSERT INTO essays (user_id, kind, topic_id, mock_attempt_id, claim, instructions, body, timed, started_at, saved_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING id, user_id, kind, topic_id, mock_attempt_id, claim, instructions, body, timed, started_at, saved_at, created_at
+INSERT INTO essays (user_id, kind, topic_id, mock_attempt_id, claim, instructions, body, words, timed, started_at, saved_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+RETURNING id, user_id, kind, topic_id, mock_attempt_id, claim, instructions, body, timed, started_at, saved_at, created_at, words
 `
 
 type CreateEssayParams struct {
@@ -73,6 +74,7 @@ type CreateEssayParams struct {
 	Claim         string
 	Instructions  string
 	Body          string
+	Words         *int
 	Timed         bool
 	StartedAt     time.Time
 	SavedAt       time.Time
@@ -87,6 +89,7 @@ func (q *Queries) CreateEssay(ctx context.Context, arg CreateEssayParams) (Essay
 		arg.Claim,
 		arg.Instructions,
 		arg.Body,
+		arg.Words,
 		arg.Timed,
 		arg.StartedAt,
 		arg.SavedAt,
@@ -105,6 +108,7 @@ func (q *Queries) CreateEssay(ctx context.Context, arg CreateEssayParams) (Essay
 		&i.StartedAt,
 		&i.SavedAt,
 		&i.CreatedAt,
+		&i.Words,
 	)
 	return i, err
 }
@@ -157,6 +161,26 @@ func (q *Queries) CreateEssayEvaluation(ctx context.Context, arg CreateEssayEval
 	return i, err
 }
 
+const essayEvaluating = `-- name: EssayEvaluating :one
+SELECT EXISTS (
+  SELECT 1 FROM essay_evaluations
+  WHERE essay_id = $1 AND status = 'pending' AND created_at > $2
+)::boolean
+`
+
+type EssayEvaluatingParams struct {
+	EssayID      uuid.UUID
+	PendingAfter time.Time
+}
+
+// Идёт ли у эссе любая оценка (балл или абзац) — одним запросом для getEssay.
+func (q *Queries) EssayEvaluating(ctx context.Context, arg EssayEvaluatingParams) (bool, error) {
+	row := q.db.QueryRow(ctx, essayEvaluating, arg.EssayID, arg.PendingAfter)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const essayEvaluationPending = `-- name: EssayEvaluationPending :one
 SELECT EXISTS (
   SELECT 1 FROM essay_evaluations
@@ -178,27 +202,90 @@ func (q *Queries) EssayEvaluationPending(ctx context.Context, arg EssayEvaluatio
 	return column_1, err
 }
 
+const essaySpend = `-- name: EssaySpend :one
+SELECT coalesce(sum(cost_micros) FILTER (WHERE created_at >= $1), 0)::bigint AS day_micros,
+       coalesce(sum(cost_micros), 0)::bigint AS month_micros,
+       count(*) FILTER (WHERE status = 'pending' AND kind = 'score' AND created_at > $2)::int AS pending_scores,
+       count(*) FILTER (WHERE status = 'pending' AND kind = 'rewrite' AND created_at > $2)::int AS pending_rewrites
+FROM essay_evaluations
+WHERE created_at >= LEAST($3, $2)
+`
+
+type EssaySpendParams struct {
+	DayStart     time.Time
+	PendingAfter time.Time
+	MonthStart   time.Time
+}
+
+type EssaySpendRow struct {
+	DayMicros       int64
+	MonthMicros     int64
+	PendingScores   int
+	PendingRewrites int
+}
+
+// Общий потолок трат (решение Даши 10.12.2026): цена оценок с начала суток и месяца (UTC) и идущие оценки — за ними
+// держится их худшая цена (essay.Price.ReserveMicros), пока настоящая не известна.
+func (q *Queries) EssaySpend(ctx context.Context, arg EssaySpendParams) (EssaySpendRow, error) {
+	row := q.db.QueryRow(ctx, essaySpend, arg.DayStart, arg.PendingAfter, arg.MonthStart)
+	var i EssaySpendRow
+	err := row.Scan(
+		&i.DayMicros,
+		&i.MonthMicros,
+		&i.PendingScores,
+		&i.PendingRewrites,
+	)
+	return i, err
+}
+
+const failAbandonedEssayEvaluations = `-- name: FailAbandonedEssayEvaluations :execrows
+UPDATE essay_evaluations
+SET status = 'failed', essay_body = '', before_text = CASE WHEN before_text IS NULL THEN NULL ELSE '' END,
+    after_text = CASE WHEN after_text IS NULL THEN NULL ELSE '' END,
+    error = 'interrupted: the server stopped during the evaluation', finished_at = now()
+WHERE status = 'pending' AND created_at < $1
+`
+
+// Уборщик: оценка, брошенная остановкой процесса (выкладка, падение), закрывается неудачей, тексты стираются. Её цена
+// неизвестна (0): это не вина человека, в его потолок неудач она не идёт (ревью s2b п. 1).
+func (q *Queries) FailAbandonedEssayEvaluations(ctx context.Context, before time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, failAbandonedEssayEvaluations, before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const failEssayEvaluation = `-- name: FailEssayEvaluation :exec
 UPDATE essay_evaluations
-SET status = 'failed', essay_body = '', error = $1, input_tokens = $2, output_tokens = $3,
-    finished_at = $4
-WHERE id = $5 AND status = 'pending'
+SET status = 'failed', essay_body = '', before_text = CASE WHEN before_text IS NULL THEN NULL ELSE '' END,
+    after_text = CASE WHEN after_text IS NULL THEN NULL ELSE '' END, error = $1, input_tokens = $2,
+    cache_read_tokens = $3, cache_write_tokens = $4, output_tokens = $5,
+    cost_micros = $6, finished_at = $7
+WHERE id = $8 AND status = 'pending'
 `
 
 type FailEssayEvaluationParams struct {
-	Error        *string
-	InputTokens  *int
-	OutputTokens *int
-	FinishedAt   *time.Time
-	ID           uuid.UUID
+	Error            *string
+	InputTokens      *int
+	CacheReadTokens  *int
+	CacheWriteTokens *int
+	OutputTokens     *int
+	CostMicros       int64
+	FinishedAt       *time.Time
+	ID               uuid.UUID
 }
 
-// Текст у неудачной попытки не храним: оценки нет, а копия эссе — лишние личные данные и рост базы.
+// Текст у неудачной попытки не храним — ни копию эссе, ни абзацы «было — стало»: оценки нет, а это лишние личные
+// данные и рост базы (ревью s2b п. 14).
 func (q *Queries) FailEssayEvaluation(ctx context.Context, arg FailEssayEvaluationParams) error {
 	_, err := q.db.Exec(ctx, failEssayEvaluation,
 		arg.Error,
 		arg.InputTokens,
+		arg.CacheReadTokens,
+		arg.CacheWriteTokens,
 		arg.OutputTokens,
+		arg.CostMicros,
 		arg.FinishedAt,
 		arg.ID,
 	)
@@ -208,19 +295,23 @@ func (q *Queries) FailEssayEvaluation(ctx context.Context, arg FailEssayEvaluati
 const finishEssayRewrite = `-- name: FinishEssayRewrite :one
 UPDATE essay_evaluations
 SET status = 'done', paragraph = $1, comment = $2, applied = $3, input_tokens = $4,
-    output_tokens = $5, finished_at = $6
-WHERE id = $7 AND status = 'pending'
-RETURNING id, essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, minutes, calibration_id, expected, raw_score, point, band_low, band_high, details, tips, paragraph, before_text, after_text, comment, applied, input_tokens, output_tokens, error, created_at, finished_at
+    cache_read_tokens = $5, cache_write_tokens = $6, output_tokens = $7,
+    cost_micros = $8, finished_at = $9
+WHERE id = $10 AND status = 'pending'
+RETURNING id, essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, minutes, calibration_id, expected, raw_score, point, band_low, band_high, details, tips, paragraph, before_text, after_text, comment, applied, input_tokens, output_tokens, error, created_at, finished_at, cache_read_tokens, cache_write_tokens, cost_micros
 `
 
 type FinishEssayRewriteParams struct {
-	Paragraph    *int
-	Comment      *string
-	Applied      *string
-	InputTokens  *int
-	OutputTokens *int
-	FinishedAt   *time.Time
-	ID           uuid.UUID
+	Paragraph        *int
+	Comment          *string
+	Applied          *string
+	InputTokens      *int
+	CacheReadTokens  *int
+	CacheWriteTokens *int
+	OutputTokens     *int
+	CostMicros       int64
+	FinishedAt       *time.Time
+	ID               uuid.UUID
 }
 
 func (q *Queries) FinishEssayRewrite(ctx context.Context, arg FinishEssayRewriteParams) (EssayEvaluation, error) {
@@ -229,7 +320,10 @@ func (q *Queries) FinishEssayRewrite(ctx context.Context, arg FinishEssayRewrite
 		arg.Comment,
 		arg.Applied,
 		arg.InputTokens,
+		arg.CacheReadTokens,
+		arg.CacheWriteTokens,
 		arg.OutputTokens,
+		arg.CostMicros,
 		arg.FinishedAt,
 		arg.ID,
 	)
@@ -263,6 +357,9 @@ func (q *Queries) FinishEssayRewrite(ctx context.Context, arg FinishEssayRewrite
 		&i.Error,
 		&i.CreatedAt,
 		&i.FinishedAt,
+		&i.CacheReadTokens,
+		&i.CacheWriteTokens,
+		&i.CostMicros,
 	)
 	return i, err
 }
@@ -271,24 +368,28 @@ const finishEssayScore = `-- name: FinishEssayScore :one
 UPDATE essay_evaluations
 SET status = 'done', calibration_id = $1, expected = $2, raw_score = $3, point = $4,
     band_low = $5, band_high = $6, details = $7, tips = $8,
-    input_tokens = $9, output_tokens = $10, finished_at = $11
-WHERE id = $12 AND status = 'pending'
-RETURNING id, essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, minutes, calibration_id, expected, raw_score, point, band_low, band_high, details, tips, paragraph, before_text, after_text, comment, applied, input_tokens, output_tokens, error, created_at, finished_at
+    input_tokens = $9, cache_read_tokens = $10, cache_write_tokens = $11,
+    output_tokens = $12, cost_micros = $13, finished_at = $14
+WHERE id = $15 AND status = 'pending'
+RETURNING id, essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, minutes, calibration_id, expected, raw_score, point, band_low, band_high, details, tips, paragraph, before_text, after_text, comment, applied, input_tokens, output_tokens, error, created_at, finished_at, cache_read_tokens, cache_write_tokens, cost_micros
 `
 
 type FinishEssayScoreParams struct {
-	CalibrationID *string
-	Expected      *float64
-	RawScore      *int
-	Point         *float64
-	BandLow       *float64
-	BandHigh      *float64
-	Details       []byte
-	Tips          []byte
-	InputTokens   *int
-	OutputTokens  *int
-	FinishedAt    *time.Time
-	ID            uuid.UUID
+	CalibrationID    *string
+	Expected         *float64
+	RawScore         *int
+	Point            *float64
+	BandLow          *float64
+	BandHigh         *float64
+	Details          []byte
+	Tips             []byte
+	InputTokens      *int
+	CacheReadTokens  *int
+	CacheWriteTokens *int
+	OutputTokens     *int
+	CostMicros       int64
+	FinishedAt       *time.Time
+	ID               uuid.UUID
 }
 
 func (q *Queries) FinishEssayScore(ctx context.Context, arg FinishEssayScoreParams) (EssayEvaluation, error) {
@@ -302,7 +403,10 @@ func (q *Queries) FinishEssayScore(ctx context.Context, arg FinishEssayScorePara
 		arg.Details,
 		arg.Tips,
 		arg.InputTokens,
+		arg.CacheReadTokens,
+		arg.CacheWriteTokens,
 		arg.OutputTokens,
+		arg.CostMicros,
 		arg.FinishedAt,
 		arg.ID,
 	)
@@ -336,6 +440,9 @@ func (q *Queries) FinishEssayScore(ctx context.Context, arg FinishEssayScorePara
 		&i.Error,
 		&i.CreatedAt,
 		&i.FinishedAt,
+		&i.CacheReadTokens,
+		&i.CacheWriteTokens,
+		&i.CostMicros,
 	)
 	return i, err
 }
@@ -379,7 +486,7 @@ func (q *Queries) GetApprovedEssayTopic(ctx context.Context, id string) (GetAppr
 }
 
 const getEssay = `-- name: GetEssay :one
-SELECT id, user_id, kind, topic_id, mock_attempt_id, claim, instructions, body, timed, started_at, saved_at, created_at FROM essays WHERE id = $1 AND user_id = $2
+SELECT id, user_id, kind, topic_id, mock_attempt_id, claim, instructions, body, timed, started_at, saved_at, created_at, words FROM essays WHERE id = $1 AND user_id = $2
 `
 
 type GetEssayParams struct {
@@ -403,12 +510,13 @@ func (q *Queries) GetEssay(ctx context.Context, arg GetEssayParams) (Essay, erro
 		&i.StartedAt,
 		&i.SavedAt,
 		&i.CreatedAt,
+		&i.Words,
 	)
 	return i, err
 }
 
 const getEssayByMockAttempt = `-- name: GetEssayByMockAttempt :one
-SELECT id, user_id, kind, topic_id, mock_attempt_id, claim, instructions, body, timed, started_at, saved_at, created_at FROM essays WHERE mock_attempt_id = $1 AND user_id = $2
+SELECT id, user_id, kind, topic_id, mock_attempt_id, claim, instructions, body, timed, started_at, saved_at, created_at, words FROM essays WHERE mock_attempt_id = $1 AND user_id = $2
 `
 
 type GetEssayByMockAttemptParams struct {
@@ -432,6 +540,7 @@ func (q *Queries) GetEssayByMockAttempt(ctx context.Context, arg GetEssayByMockA
 		&i.StartedAt,
 		&i.SavedAt,
 		&i.CreatedAt,
+		&i.Words,
 	)
 	return i, err
 }
@@ -509,7 +618,7 @@ func (q *Queries) GetMockEssayForScoring(ctx context.Context, arg GetMockEssayFo
 }
 
 const latestEssayScore = `-- name: LatestEssayScore :one
-SELECT id, essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, minutes, calibration_id, expected, raw_score, point, band_low, band_high, details, tips, paragraph, before_text, after_text, comment, applied, input_tokens, output_tokens, error, created_at, finished_at FROM essay_evaluations
+SELECT id, essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, minutes, calibration_id, expected, raw_score, point, band_low, band_high, details, tips, paragraph, before_text, after_text, comment, applied, input_tokens, output_tokens, error, created_at, finished_at, cache_read_tokens, cache_write_tokens, cost_micros FROM essay_evaluations
 WHERE essay_id = $1 AND kind = 'score' AND status = 'done'
 ORDER BY created_at DESC
 LIMIT 1
@@ -547,12 +656,15 @@ func (q *Queries) LatestEssayScore(ctx context.Context, essayID uuid.UUID) (Essa
 		&i.Error,
 		&i.CreatedAt,
 		&i.FinishedAt,
+		&i.CacheReadTokens,
+		&i.CacheWriteTokens,
+		&i.CostMicros,
 	)
 	return i, err
 }
 
 const listEssayRewritesSince = `-- name: ListEssayRewritesSince :many
-SELECT id, essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, minutes, calibration_id, expected, raw_score, point, band_low, band_high, details, tips, paragraph, before_text, after_text, comment, applied, input_tokens, output_tokens, error, created_at, finished_at FROM essay_evaluations
+SELECT id, essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, minutes, calibration_id, expected, raw_score, point, band_low, band_high, details, tips, paragraph, before_text, after_text, comment, applied, input_tokens, output_tokens, error, created_at, finished_at, cache_read_tokens, cache_write_tokens, cost_micros FROM essay_evaluations
 WHERE essay_id = $1 AND kind = 'rewrite' AND status = 'done' AND created_at >= $2
 ORDER BY created_at
 LIMIT 200
@@ -602,6 +714,9 @@ func (q *Queries) ListEssayRewritesSince(ctx context.Context, arg ListEssayRewri
 			&i.Error,
 			&i.CreatedAt,
 			&i.FinishedAt,
+			&i.CacheReadTokens,
+			&i.CacheWriteTokens,
+			&i.CostMicros,
 		); err != nil {
 			return nil, err
 		}
@@ -654,7 +769,7 @@ func (q *Queries) ListEssayTopicsForImport(ctx context.Context, ids []string) ([
 }
 
 const listEssays = `-- name: ListEssays :many
-SELECT e.id, e.kind, e.claim, e.body, e.created_at,
+SELECT e.id, e.kind, e.claim, e.words, (CASE WHEN e.words IS NULL THEN e.body ELSE '' END)::text AS legacy_body, e.created_at,
        s.band_low, s.band_high, s.point, s.finished_at AS evaluated_at,
        EXISTS (SELECT 1 FROM essay_evaluations p
                WHERE p.essay_id = e.id AND p.status = 'pending' AND p.created_at > $1)::boolean AS evaluating
@@ -680,7 +795,8 @@ type ListEssaysRow struct {
 	ID          uuid.UUID
 	Kind        string
 	Claim       string
-	Body        string
+	Words       *int
+	LegacyBody  string
 	CreatedAt   time.Time
 	BandLow     *float64
 	BandHigh    *float64
@@ -691,6 +807,7 @@ type ListEssaysRow struct {
 
 // «Мои эссе»: с последней оценкой, все эссе человека — и с пустым текстом на сервере: его текст может лежать
 // только на устройстве (писал без сети), и без строки в списке эссе не открыть (обзор 10.12.2026).
+// Текст читается только у строки без числа слов (до 00018): число слов — столбец (ревью s2b п. 9).
 func (q *Queries) ListEssays(ctx context.Context, arg ListEssaysParams) ([]ListEssaysRow, error) {
 	rows, err := q.db.Query(ctx, listEssays, arg.PendingAfter, arg.UserID)
 	if err != nil {
@@ -704,7 +821,8 @@ func (q *Queries) ListEssays(ctx context.Context, arg ListEssaysParams) ([]ListE
 			&i.ID,
 			&i.Kind,
 			&i.Claim,
-			&i.Body,
+			&i.Words,
+			&i.LegacyBody,
 			&i.CreatedAt,
 			&i.BandLow,
 			&i.BandHigh,
@@ -722,8 +840,39 @@ func (q *Queries) ListEssays(ctx context.Context, arg ListEssaysParams) ([]ListE
 	return items, nil
 }
 
+const listEssaysWithoutWords = `-- name: ListEssaysWithoutWords :many
+SELECT id, body FROM essays WHERE words IS NULL LIMIT 500
+`
+
+type ListEssaysWithoutWordsRow struct {
+	ID   uuid.UUID
+	Body string
+}
+
+// Уборщик: строки без числа слов (до 00018 или после правки старым кодом); считает их сервер тем же правилом, что
+// клиенты (essay.CountWords).
+func (q *Queries) ListEssaysWithoutWords(ctx context.Context) ([]ListEssaysWithoutWordsRow, error) {
+	rows, err := q.db.Query(ctx, listEssaysWithoutWords)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListEssaysWithoutWordsRow{}
+	for rows.Next() {
+		var i ListEssaysWithoutWordsRow
+		if err := rows.Scan(&i.ID, &i.Body); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockEssay = `-- name: LockEssay :one
-SELECT id, user_id, kind, topic_id, mock_attempt_id, claim, instructions, body, timed, started_at, saved_at, created_at FROM essays WHERE id = $1 AND user_id = $2 FOR UPDATE
+SELECT id, user_id, kind, topic_id, mock_attempt_id, claim, instructions, body, timed, started_at, saved_at, created_at, words FROM essays WHERE id = $1 AND user_id = $2 FOR UPDATE
 `
 
 type LockEssayParams struct {
@@ -747,6 +896,7 @@ func (q *Queries) LockEssay(ctx context.Context, arg LockEssayParams) (Essay, er
 		&i.StartedAt,
 		&i.SavedAt,
 		&i.CreatedAt,
+		&i.Words,
 	)
 	return i, err
 }
@@ -760,24 +910,14 @@ func (q *Queries) LockEssayTopicsImport(ctx context.Context) error {
 	return err
 }
 
-const lockUserForEssays = `-- name: LockUserForEssays :exec
-SELECT 1 FROM users WHERE id = $1 FOR UPDATE
-`
-
-// Лимит считается и списывается под блокировкой строки человека: две вкладки не потратят одну оценку дважды
-// (docs/HANDOFF.md, «Лимит в Postgres»).
-func (q *Queries) LockUserForEssays(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, lockUserForEssays, id)
-	return err
-}
-
 const saveEssayBody = `-- name: SaveEssayBody :execrows
-UPDATE essays SET body = $1, saved_at = $2
-WHERE id = $3 AND user_id = $4 AND kind = 'training' AND saved_at <= $2
+UPDATE essays SET body = $1, words = $2, saved_at = $3
+WHERE id = $4 AND user_id = $5 AND kind = 'training' AND saved_at <= $3
 `
 
 type SaveEssayBodyParams struct {
 	Body    string
+	Words   *int
 	SavedAt time.Time
 	ID      uuid.UUID
 	UserID  uuid.UUID
@@ -787,6 +927,7 @@ type SaveEssayBodyParams struct {
 func (q *Queries) SaveEssayBody(ctx context.Context, arg SaveEssayBodyParams) (int64, error) {
 	result, err := q.db.Exec(ctx, saveEssayBody,
 		arg.Body,
+		arg.Words,
 		arg.SavedAt,
 		arg.ID,
 		arg.UserID,
@@ -798,17 +939,39 @@ func (q *Queries) SaveEssayBody(ctx context.Context, arg SaveEssayBodyParams) (i
 }
 
 const setEssayBody = `-- name: SetEssayBody :exec
-UPDATE essays SET body = $1, saved_at = $2 WHERE id = $3
+UPDATE essays SET body = $1, words = $2, saved_at = $3 WHERE id = $4
 `
 
 type SetEssayBodyParams struct {
 	Body    string
+	Words   *int
 	SavedAt time.Time
 	ID      uuid.UUID
 }
 
 func (q *Queries) SetEssayBody(ctx context.Context, arg SetEssayBodyParams) error {
-	_, err := q.db.Exec(ctx, setEssayBody, arg.Body, arg.SavedAt, arg.ID)
+	_, err := q.db.Exec(ctx, setEssayBody,
+		arg.Body,
+		arg.Words,
+		arg.SavedAt,
+		arg.ID,
+	)
+	return err
+}
+
+const setEssayWords = `-- name: SetEssayWords :exec
+UPDATE essays SET words = $1 WHERE id = $2 AND body = $3 AND words IS NULL
+`
+
+type SetEssayWordsParams struct {
+	Words *int
+	ID    uuid.UUID
+	Body  string
+}
+
+// Только если текст тот же, что прочитан: правка между чтением и записью получила своё число сама.
+func (q *Queries) SetEssayWords(ctx context.Context, arg SetEssayWordsParams) error {
+	_, err := q.db.Exec(ctx, setEssayWords, arg.Words, arg.ID, arg.Body)
 	return err
 }
 

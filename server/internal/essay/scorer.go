@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -29,10 +30,12 @@ var TipsPrompt string
 //go:embed prompts/rewrite.md
 var RewritePrompt string
 
-// Task — тема эссе.
+// Task — тема эссе. User — непрозрачный id человека для провайдера (metadata.user_id): по нему Anthropic различает
+// злоупотребление одного человека, а не всего ключа; ни почты, ни имени в нём нет.
 type Task struct {
 	Claim        string
 	Instructions string
+	User         string
 }
 
 // ScoreMessage — сообщение модели для балла. Формат — тот же, что у пробной оценки (score.py, user_message):
@@ -91,23 +94,23 @@ type ScoreResult struct {
 	Expected     float64 `json:"expected"`
 }
 
-// Validate — значения в пределах шкалы: ответ модели — ввод снаружи.
+// Validate — значения в пределах шкалы: ответ модели — ввод снаружи (OWASP LLM05). Ошибка — ErrBadAnswer.
 func (r ScoreResult) Validate() error {
 	for name, v := range map[string]int{
 		"position": r.Position, "development": r.Development, "organization": r.Organization,
 		"language": r.Language, "score": r.Score,
 	} {
 		if v < 0 || v > 6 {
-			return fmt.Errorf("score answer: %s %d outside 0–6", name, v)
+			return fmt.Errorf("%w: score %s %d outside 0–6", ErrBadAnswer, name, v)
 		}
 	}
 	if r.Expected < 0 || r.Expected > 6 {
-		return fmt.Errorf("score answer: expected %v outside 0–6", r.Expected)
+		return fmt.Errorf("%w: score expected %v outside 0–6", ErrBadAnswer, r.Expected)
 	}
 	if strings.TrimSpace(r.Rationale) == "" {
-		return errors.New("score answer: empty rationale")
+		return fmt.Errorf("%w: empty rationale", ErrBadAnswer)
 	}
-	return nil
+	return modelText("rationale", r.Rationale)
 }
 
 // Виды советов в порядке показа (решение Даши 08.12.2026): мысль, связность, язык.
@@ -147,8 +150,9 @@ type TipsAnswer struct {
 // maxQuote — самая длинная цитата совета.
 const maxQuote = 300
 
-// ErrBadTips — советы не прошли проверку (вид, длина, цитата не из текста). Вызов можно повторить.
-var ErrBadTips = errors.New("essay tips failed validation")
+// ErrBadTips — советы не прошли проверку (вид, длина, цитата не из текста). Вызов можно повторить; ответ оплачен —
+// это ErrBadAnswer.
+var ErrBadTips = fmt.Errorf("%w: tips failed validation", ErrBadAnswer)
 
 // CheckTips — три совета по одному каждого вида в порядке показа; цитата найдена в тексте дословно (с
 // точностью до пробелов, кавычек и регистра), и её абзац — номер совета. Совет с выдуманной цитатой не уйдёт
@@ -178,6 +182,11 @@ func CheckTips(body string, raw []RawTip) ([]Tip, error) {
 		title, text := strings.TrimSpace(t.Title), strings.TrimSpace(t.Body)
 		if title == "" || utf8.RuneCountInString(title) > 80 || text == "" || utf8.RuneCountInString(text) > 600 {
 			return nil, fmt.Errorf("%w: %s tip title or body length", ErrBadTips, kind)
+		}
+		for name, v := range map[string]string{"title": title, "body": text, "quote": t.Quote} {
+			if err := modelText(kind+" tip "+name, v); err != nil {
+				return nil, fmt.Errorf("%w: %w", ErrBadTips, err)
+			}
 		}
 		more := t.More
 		if kind != TipLanguage {
@@ -212,6 +221,12 @@ func CheckTips(body string, raw []RawTip) ([]Tip, error) {
 
 var quoteReplacer = strings.NewReplacer("’", "'", "‘", "'", "“", `"`, "”", `"`, "«", `"`, "»", `"`, "—", "-", "–", "-")
 
+// QuoteIn — есть ли цитата совета в абзаце (с той же точностью, что проверка CheckTips).
+func QuoteIn(quote, paragraph string) bool {
+	q := normalizeQuote(quote)
+	return q != "" && strings.Contains(normalizeQuote(paragraph), q)
+}
+
 // normalizeQuote — для поиска цитаты: регистр, кавычки, тире, пробелы и многоточия по краям не важны.
 func normalizeQuote(s string) string {
 	s = strings.ToLower(quoteReplacer.Replace(trimQuote(s)))
@@ -229,32 +244,62 @@ type RewriteAnswer struct {
 	Comment string `json:"comment"`
 }
 
-// Validate — признак из трёх значений и непустой короткий комментарий.
+// Validate — признак из трёх значений и непустой короткий комментарий без служебных символов. Ошибка — ErrBadAnswer.
 func (r RewriteAnswer) Validate() error {
 	switch r.Applied {
 	case "yes", "partly", "no":
 	default:
-		return fmt.Errorf("rewrite answer: applied %q", r.Applied)
+		return fmt.Errorf("%w: rewrite applied %q", ErrBadAnswer, r.Applied)
 	}
 	if c := strings.TrimSpace(r.Comment); c == "" || utf8.RuneCountInString(c) > 1000 {
-		return errors.New("rewrite answer: comment empty or too long")
+		return fmt.Errorf("%w: rewrite comment empty or too long", ErrBadAnswer)
+	}
+	return modelText("comment", r.Comment)
+}
+
+// modelText — текст ответа модели, который сервер запишет и покажет человеку: верный UTF-8 без управляющих (кроме
+// перевода строки и табуляции) и невидимых символов форматирования. NUL Postgres не запишет вовсе, а оплаченная
+// оценка не должна падать на записи (ревью s2b п. 1, OWASP LLM05 «Improper Output Handling»).
+func modelText(field, s string) error {
+	if !utf8.ValidString(s) {
+		return fmt.Errorf("%w: %s is not valid UTF-8", ErrBadAnswer, field)
+	}
+	for _, r := range s {
+		if r == '\n' || r == '\t' {
+			continue
+		}
+		if unicode.Is(unicode.Cc, r) || unicode.Is(unicode.Cf, r) {
+			return fmt.Errorf("%w: %s has a control character %U", ErrBadAnswer, field, r)
+		}
 	}
 	return nil
 }
 
-// Usage — токены вызова (для отчёта о цене; пишутся в оценку).
+// Usage — токены вызова. Входные — раздельно: обычные, прочитанные из кэша и записанные в кэш стоят по-разному
+// (ревью s2b п. 16), и по ним считается цена оценки (Price).
 type Usage struct {
-	InputTokens  int
-	OutputTokens int
+	InputTokens      int
+	CacheReadTokens  int
+	CacheWriteTokens int
+	OutputTokens     int
 }
 
 // Add — сумма двух вызовов.
 func (u Usage) Add(v Usage) Usage {
-	return Usage{InputTokens: u.InputTokens + v.InputTokens, OutputTokens: u.OutputTokens + v.OutputTokens}
+	return Usage{
+		InputTokens: u.InputTokens + v.InputTokens, CacheReadTokens: u.CacheReadTokens + v.CacheReadTokens,
+		CacheWriteTokens: u.CacheWriteTokens + v.CacheWriteTokens, OutputTokens: u.OutputTokens + v.OutputTokens,
+	}
 }
 
-// ErrUnavailable — модель отказала или недоступна; оценка не списывается, человек пробует позже.
+// ErrUnavailable — провайдер недоступен: сеть, срок, 429, 5xx или запрос не принят. Ответа модели нет, это не вина
+// человека: в его дневной потолок неудач не идёт, а подряд идущие такие сбои закрывают оценку всем на время
+// (предохранитель в service).
 var ErrUnavailable = errors.New("essay scoring unavailable")
+
+// ErrBadAnswer — модель ответила, но ответ не годится: отказ, обрезан, не по схеме, вне шкалы, цитата не из текста,
+// служебные символы. Вызов оплачен, поэтому неудача идёт в дневной потолок человека.
+var ErrBadAnswer = errors.New("essay model answer rejected")
 
 // Scorer — вызовы модели. Реализации: Anthropic (бой и стенд) и Fake (разработка и e2e).
 type Scorer interface {

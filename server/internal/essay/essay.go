@@ -21,6 +21,9 @@ const (
 	TimedMinutes = 30
 	// MaxBody — длина текста эссе (как у эссе пробника, mock_essays).
 	MaxBody = 20000
+	// MaxParagraph — последний номер абзаца, который можно переписать и который хранит проверка абзаца (договор
+	// EssayRewriteRequest.paragraph, CHECK essay_evaluations.paragraph).
+	MaxParagraph = 199
 )
 
 // CountWords — слова как у клиентов (apps/web/src/mock/rules.ts countWords): буквы и цифры; дефис и апостроф —

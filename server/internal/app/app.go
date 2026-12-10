@@ -3,10 +3,10 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -24,11 +24,32 @@ import (
 // любое тело, верное по договору, и держат память сервера под пределом; больше — 413 payload_too_large.
 const maxBody = 128 << 10
 
-// Handler — весь HTTP-сервер API.
-func Handler(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.Logger, now func() time.Time) (http.Handler, error) {
+// App — весь HTTP-сервер API и остановка его фоновой работы (идущих оценок эссе).
+type App struct {
+	handler http.Handler
+	svc     *service.Service
+}
+
+func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) { a.handler.ServeHTTP(w, r) }
+
+// Drain — остановка: новые оценки эссе получают 503, идущие дорабатывают до срока ctx (service.Drain).
+func (a *App) Drain(ctx context.Context) error {
+	if err := a.svc.Drain(ctx); err != nil {
+		return fmt.Errorf("drain: %w", err)
+	}
+	return nil
+}
+
+// Handler — весь HTTP-сервер API (тесты и места, которым остановка не нужна).
+func Handler(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.Logger, now func() time.Time, opts ...service.Option) (http.Handler, error) {
+	return New(cfg, pool, oidc, log, now, opts...)
+}
+
+// New — сервер API. opts — подмены зависимостей сервиса в тестах (service.Option).
+func New(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.Logger, now func() time.Time, opts ...service.Option) (*App, error) {
 	// Один журнал на обработчики и обвязку: id запроса в каждую его запись дописывает сам журнал.
 	log = httpx.Logger(log)
-	svc := service.New(cfg, pool, oidc, log, now)
+	svc := service.New(cfg, pool, oidc, log, now, opts...)
 	srv, err := api.NewServer(svc, svc,
 		api.WithErrorHandler(svc.ErrorHandler),
 		// Квоты на аккаунт — после проверки входа, по operationId (service/ratelimit.go).
@@ -57,31 +78,28 @@ func Handler(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.L
 	h = httpx.Recover(log, h)
 	h = httpx.Log(log, h)
 	// Снаружи всех обёрток: продление срока доходит до самого соединения.
-	h = essayWrites(h)
-	return h, nil
+	h = essayWrites(srv, h)
+	return &App{handler: h, svc: svc}, nil
 }
 
-// essayWriteTimeout — оценка эссе ждёт модель (service.essayCallTimeout, 75 с) дольше общего срока записи
-// сервера (WriteTimeout 30 с в cmd/greprep): без продления соединение закрылось бы посреди оценки.
-const essayWriteTimeout = 100 * time.Second
+// EssayWriteTimeout — срок записи ответа оценки эссе: самый долгий её запрос (service.EssayRequestBudget) с запасом на
+// отправку. Он дольше общего срока записи сервера (WriteTimeout 30 с в cmd/greprep), иначе соединение закрылось бы
+// посреди оценки; выводится из бюджета сервиса, а не задаётся отдельно (ревью s2b п. 1).
+var EssayWriteTimeout = service.EssayRequestBudget() + 5*time.Second
 
-// essayWrites продлевает срок записи ответа для путей оценки эссе.
-func essayWrites(next http.Handler) http.Handler {
+// essayOperations — операции, которые ждут модель. По имени операции договора, а не по строке пути: новый путь
+// оценки достаточно добавить сюда, и опечатка в пути его не потеряет.
+var essayOperations = map[string]bool{
+	api.EvaluateEssayOperation: true, api.RewriteEssayParagraphOperation: true, api.EvaluateMockEssayOperation: true,
+}
+
+// essayWrites продлевает срок записи ответа для операций оценки эссе.
+func essayWrites(srv *api.Server, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && isEssayEvaluation(r.URL.Path) {
+		if route, ok := srv.FindRoute(r.Method, r.URL.Path); ok && essayOperations[route.Name()] {
 			// Не у всех ResponseWriter есть срок (тестовый рекордер): тогда продлевать нечего.
-			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(essayWriteTimeout))
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(EssayWriteTimeout))
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-func isEssayEvaluation(path string) bool {
-	switch {
-	case strings.HasPrefix(path, "/api/essays/"):
-		return strings.HasSuffix(path, "/evaluate") || strings.HasSuffix(path, "/rewrites")
-	case strings.HasPrefix(path, "/api/mocks/attempts/"):
-		return strings.HasSuffix(path, "/essay/evaluate")
-	}
-	return false
 }

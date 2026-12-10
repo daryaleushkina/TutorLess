@@ -10,14 +10,22 @@ import (
 // Fake — оценщик без модели для разработки и e2e (ESSAY_SCORER=fake; в бою и на стенде запрещён, config).
 // Ответы детерминированы текстом: e2e и снимки экранов не зависят от сети и не тратят деньги. Цитаты советов —
 // настоящие фрагменты текста, поэтому проходят ту же проверку CheckTips, что и ответы модели.
-type Fake struct{}
+type Fake struct {
+	// ModelName — модель, которой подмена называется (ESSAY_MODEL): калибровка и цена сверяются у неё так же, как у
+	// настоящей, без исключений для подмены в боевом коде (ревью s2b п. 20). Пусто — FakeModel.
+	ModelName string
+}
 
-// FakeModel — имя модели подмены. Калибровка в разработке и e2e — та же активная; Service сверяет модель только
-// у настоящего оценщика.
+// FakeModel — имя модели подмены по умолчанию.
 const FakeModel = "fake"
 
 // Model — имя модели подмены.
-func (Fake) Model() string { return FakeModel }
+func (f Fake) Model() string {
+	if f.ModelName == "" {
+		return FakeModel
+	}
+	return f.ModelName
+}
 
 // Score — «ожидаемый балл» растёт с длиной: 100 слов — 2,0, 300 — 4,0, 500 и больше — 5,5.
 func (Fake) Score(ctx context.Context, _ Task, body string) (ScoreResult, Usage, error) {

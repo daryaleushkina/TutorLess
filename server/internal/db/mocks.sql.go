@@ -788,16 +788,6 @@ func (q *Queries) LockOpenMockAttempt(ctx context.Context, userID uuid.UUID) (Mo
 	return i, err
 }
 
-const lockUserMockAttempts = `-- name: LockUserMockAttempts :exec
-SELECT pg_advisory_xact_lock(hashtextextended('mock-attempts:' || $1::uuid::text, 0))
-`
-
-// Старт попытки одного человека идёт по очереди: двойное нажатие «Start» не создаёт две попытки.
-func (q *Queries) LockUserMockAttempts(ctx context.Context, userID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, lockUserMockAttempts, userID)
-	return err
-}
-
 const mockFormNeeds = `-- name: MockFormNeeds :one
 SELECT coalesce(array_agg(DISTINCT q.question_type), '{}')::text[] AS question_types,
        coalesce(bool_or(q.passage_id IS NOT NULL), false)::boolean AS passage,

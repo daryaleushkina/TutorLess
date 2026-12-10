@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -172,17 +173,25 @@ func TestAnthropicScore(t *testing.T) {
 		status(http.StatusServiceUnavailable),
 		message("end_turn", `{"rationale":"Clear.","position":4,"development":4,"organization":4,"language":4,"score":4,"expected":4.3}`))
 	a := NewAnthropic("test-key", api.srv.URL, "claude-sonnet-5-5", api.srv.Client())
-	res, u, err := a.Score(t.Context(), Task{Claim: "C", Instructions: "I"}, sampleBody)
+	res, u, err := a.Score(t.Context(), Task{Claim: "C", Instructions: "I", User: "opaque-user"}, sampleBody)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Score != 4 || res.Expected != 4.3 || u.InputTokens != 1000 || u.OutputTokens != 120 {
+	// Входные токены — раздельно: обычные и из кэша стоят по-разному.
+	if res.Score != 4 || res.Expected != 4.3 || u.InputTokens != 900 || u.CacheReadTokens != 100 || u.OutputTokens != 120 {
 		t.Fatalf("res %+v usage %+v", res, u)
 	}
 	<-api.requests // ответ 503 повторён SDK
 	req := <-api.requests
-	if req["model"] != "claude-sonnet-5-5" {
-		t.Errorf("model %v", req["model"])
+	if req["model"] != "claude-sonnet-5-5" || req["max_tokens"] != float64(ScoreMaxTokens) {
+		t.Errorf("model %v, max_tokens %v", req["model"], req["max_tokens"])
+	}
+	// Непрозрачный id человека — провайдеру для поиска злоупотреблений; effort балла — по умолчанию модели (калибровка).
+	if md, _ := req["metadata"].(map[string]any); md["user_id"] != "opaque-user" {
+		t.Errorf("metadata %v", req["metadata"])
+	}
+	if _, set := req["output_config"].(map[string]any)["effort"]; set {
+		t.Errorf("score effort set: %v", req["output_config"])
 	}
 	format := req["output_config"].(map[string]any)["format"].(map[string]any)
 	if format["type"] != "json_schema" {
@@ -200,21 +209,37 @@ func TestAnthropicScore(t *testing.T) {
 
 func TestAnthropicFailures(t *testing.T) {
 	t.Parallel()
-	cases := map[string]func(w http.ResponseWriter){
-		"refusal":      message("refusal", ""),
-		"cut":          message("max_tokens", `{"rationale":`),
-		"not json":     message("end_turn", "I think it is a 4."),
-		"extra field":  message("end_turn", `{"rationale":"r","position":4,"development":4,"organization":4,"language":4,"score":4,"expected":4,"bonus":1}`),
-		"bad request":  status(http.StatusBadRequest),
-		"out of range": message("end_turn", `{"rationale":"r","position":4,"development":4,"organization":4,"language":4,"score":9,"expected":4}`),
+	const good = `{"rationale":"r","position":4,"development":4,"organization":4,"language":4,"score":4,"expected":4}`
+	// Модель ответила негодным ответом — оплачено, ErrBadAnswer; ответа нет — ErrUnavailable (ревью s2b пп. 1, 5, 13).
+	cases := map[string]struct {
+		reply func(w http.ResponseWriter)
+		want  error
+	}{
+		"refusal":       {message("refusal", ""), ErrBadAnswer},
+		"cut":           {message("max_tokens", `{"rationale":`), ErrBadAnswer},
+		"not json":      {message("end_turn", "I think it is a 4."), ErrBadAnswer},
+		"extra field":   {message("end_turn", `{"rationale":"r","position":4,"development":4,"organization":4,"language":4,"score":4,"expected":4,"bonus":1}`), ErrBadAnswer},
+		"out of range":  {message("end_turn", `{"rationale":"r","position":4,"development":4,"organization":4,"language":4,"score":9,"expected":4}`), ErrBadAnswer},
+		"two objects":   {message("end_turn", good+good), ErrBadAnswer},
+		"prose after":   {message("end_turn", good+" Hope this helps."), ErrBadAnswer},
+		"NUL rationale": {message("end_turn", `{"rationale":"\u0000ok","position":4,"development":4,"organization":4,"language":4,"score":4,"expected":4}`), ErrBadAnswer},
+		"hidden char":   {message("end_turn", `{"rationale":"ok\u200b","position":4,"development":4,"organization":4,"language":4,"score":4,"expected":4}`), ErrBadAnswer},
+		"bad request":   {status(http.StatusBadRequest), ErrUnavailable},
+		"provider down": {status(http.StatusInternalServerError), ErrUnavailable},
 	}
-	for name, reply := range cases {
+	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			api := newFakeAPI(t, reply)
+			replies := []func(http.ResponseWriter){c.reply}
+			if name == "provider down" {
+				// SDK повторяет 5xx дважды.
+				replies = append(replies, c.reply, c.reply)
+			}
+			api := newFakeAPI(t, replies...)
 			a := NewAnthropic("test-key", api.srv.URL, "claude-sonnet-5-5", api.srv.Client())
-			if _, _, err := a.Score(t.Context(), Task{}, sampleBody); err == nil {
-				t.Fatal("want error")
+			_, _, err := a.Score(t.Context(), Task{}, sampleBody)
+			if !errors.Is(err, c.want) {
+				t.Fatalf("want %v, got %v", c.want, err)
 			}
 		})
 	}
@@ -328,5 +353,33 @@ func TestCheckTipsLongQuote(t *testing.T) {
 	raw[0].Quote = long[:200]
 	if _, err := CheckTips(body, raw); err != nil {
 		t.Fatalf("a quote within the limit: %v", err)
+	}
+}
+
+// Советы и абзац: свой предел ответа и effort medium — калибровки у них нет, а предел — потолок цены вызова
+// (ревью s2b п. 2). Схема ответа — с полями required по алфавиту, одинаковая от запуска к запуску (п. 19).
+func TestAnthropicCallLimits(t *testing.T) {
+	t.Parallel()
+	good, err := json.Marshal(TipsAnswer{Tips: goodTips()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := newFakeAPI(t, message("end_turn", string(good)), message("end_turn", `{"applied":"yes","comment":"Хорошо."}`))
+	a := NewAnthropic("test-key", api.srv.URL, "claude-sonnet-5-5", api.srv.Client())
+	if _, _, err := a.Tips(context.Background(), Task{}, sampleBody, "ru"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := a.Rewrite(context.Background(), Task{}, nil, "Old paragraph.", "New paragraph.", "ru"); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []int{TipsMaxTokens, RewriteMaxTokens} {
+		req := <-api.requests
+		if req["max_tokens"] != float64(want) || req["output_config"].(map[string]any)["effort"] != "medium" {
+			t.Errorf("max_tokens %v, output_config %v", req["max_tokens"], req["output_config"])
+		}
+	}
+	required := scoreSchema["required"].([]string)
+	if !slices.IsSorted(required) {
+		t.Errorf("required not sorted: %v", required)
 	}
 }

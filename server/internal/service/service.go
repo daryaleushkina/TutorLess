@@ -69,10 +69,8 @@ type Service struct {
 	log   *slog.Logger
 	now   func() time.Time
 	zones locationCache
-	// scorer — оценщик эссе; nil — оценка выключена (config.EssayScoring).
-	scorer essay.Scorer
-	// essaySlots — места для одновременных вызовов модели со всего сервера (essayModelSlots).
-	essaySlots chan struct{}
+	// essays — оценка эссе: оценщик, пределы, потолок трат, предохранитель, идущие оценки (essay_eval.go).
+	essays *essayRuntime
 
 	clientErrors, anonymousClientErrors *rate.Limiter
 	// Доли одного человека и одного адреса без входа: один клиент не выбирает общий потолок за всех.
@@ -87,16 +85,42 @@ var (
 	_ api.SecurityHandler = (*Service)(nil)
 )
 
+// Option — подмена зависимости сервиса в тестах: оценщика и пределов оценки эссе. Бой собирает сервис без них.
+type Option func(*options)
+
+type options struct {
+	scorer      essay.Scorer
+	scorerSet   bool
+	essayLimits EssayLimits
+}
+
+// WithEssayScorer — свой оценщик эссе вместо выбранного настройками (nil — оценка выключена).
+func WithEssayScorer(sc essay.Scorer) Option {
+	return func(o *options) { o.scorer, o.scorerSet = sc, true }
+}
+
+// WithEssayLimits — свои сроки и пределы оценки эссе (короткие — в тестах).
+func WithEssayLimits(l EssayLimits) Option {
+	return func(o *options) { o.essayLimits = l }
+}
+
 // New — обработчики поверх пула соединений. now — часы (в тестах подменяются).
-func New(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.Logger, now func() time.Time) *Service {
+func New(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.Logger, now func() time.Time, opts ...Option) *Service {
 	if now == nil {
 		now = time.Now
+	}
+	o := options{essayLimits: DefaultEssayLimits()}
+	for _, opt := range opts {
+		opt(&o)
+	}
+	if !o.scorerSet {
+		o.scorer = newEssayScorer(cfg.Essay)
 	}
 	return &Service{
 		cfg: cfg, pool: pool, q: db.New(pool), oidc: oidc, now: now,
 		// Обёртка идемпотентна: request_id из контекста в каждой записи сервиса, кто бы ни собрал журнал.
-		log:    httpx.Logger(log),
-		scorer: newEssayScorer(cfg.Essay), essaySlots: make(chan struct{}, essayModelSlots),
+		log:                   httpx.Logger(log),
+		essays:                newEssayRuntime(cfg.Essay, o.scorer, o.essayLimits),
 		clientErrors:          rate.NewLimiter(rate.Every(time.Hour/clientErrorsPerHour), clientErrorsBurst),
 		anonymousClientErrors: rate.NewLimiter(rate.Every(time.Hour/anonymousClientErrorsPerHour), anonymousClientErrorsBurst),
 		droppedClientErrors:   rate.Sometimes{Interval: time.Minute},

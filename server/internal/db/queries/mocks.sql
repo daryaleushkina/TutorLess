@@ -104,10 +104,6 @@ SET verbal_point = sqlc.narg(verbal_point), verbal_low = sqlc.narg(verbal_low), 
     quant_point = sqlc.narg(quant_point), quant_low = sqlc.narg(quant_low), quant_high = sqlc.narg(quant_high)
 WHERE id = sqlc.arg(id) AND finished_at IS NOT NULL;
 
--- Старт попытки одного человека идёт по очереди: двойное нажатие «Start» не создаёт две попытки.
--- name: LockUserMockAttempts :exec
-SELECT pg_advisory_xact_lock(hashtextextended('mock-attempts:' || sqlc.arg(user_id)::uuid::text, 0));
-
 -- Вопросы попытки с условием, ключом и разбором — по порядку частей и позиций.
 -- name: ListMockAnswers :many
 SELECT a.part, a.position, a.question_id, a.option_ids, a.numeric_answer, a.sentence_id, a.flagged, a.answered_at,

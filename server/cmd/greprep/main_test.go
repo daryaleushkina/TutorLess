@@ -401,7 +401,9 @@ func TestShutdownLetsRequestsFinish(t *testing.T) {
 	}
 	ctx, stop := context.WithCancel(t.Context())
 	served := make(chan error, 1)
-	go func() { served <- serveUntilStopped(ctx, newHTTPServer("", h), ln) }()
+	go func() {
+		served <- serveUntilStopped(ctx, newHTTPServer("", h), ln, func(context.Context) error { return nil })
+	}()
 
 	status := make(chan int, 1)
 	go func() {

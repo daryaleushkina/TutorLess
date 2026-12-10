@@ -16,6 +16,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/config"
 	"github.com/daryaleushkina/greprepapp/server/internal/devseed"
 	"github.com/daryaleushkina/greprepapp/server/internal/essay"
+	"github.com/daryaleushkina/greprepapp/server/internal/service"
 )
 
 // essayText — эссе в три абзаца, около 300 слов: подменный оценщик даёт ему «ожидаемый» 4,0.
@@ -30,11 +31,11 @@ func essayText(words int) string {
 }
 
 // newEssayEnv — сервер с оценщиком по mutate, набором разработки, формой пробника и четырьмя одобренными темами.
-func newEssayEnv(t *testing.T, mutate func(*config.Config)) (*env, *mockClock) {
+func newEssayEnv(t *testing.T, mutate func(*config.Config), opts ...service.Option) (*env, *mockClock) {
 	t.Helper()
 	// Минутой вперёд: регистрация в тесте ставит created_at часами базы, и период лимита начинается с неё.
 	clock := &mockClock{now: time.Now().UTC().Add(time.Minute).Truncate(time.Second)}
-	e := newEnvWithClock(t, mutate, clock.Now)
+	e := newEnvWithClock(t, mutate, clock.Now, opts...)
 	e.seed(t)
 	form, err := devseed.LoadMockForm()
 	if err != nil {
@@ -53,7 +54,10 @@ func newEssayEnv(t *testing.T, mutate func(*config.Config)) (*env, *mockClock) {
 }
 
 func fakeScorer(c *config.Config) {
-	c.Essay = config.EssayScoring{Scorer: config.ScorerFake, Model: "claude-sonnet-5-5"}
+	c.Essay = config.EssayScoring{
+		Scorer: config.ScorerFake, Model: "claude-sonnet-5-5",
+		DailyBudgetMicros: config.DefaultEssayDailyBudgetMicros, MonthlyBudgetMicros: config.DefaultEssayMonthlyBudgetMicros,
+	}
 }
 
 func (e *env) essayCall(t *testing.T, token, method, path string, body any) resp {
@@ -319,11 +323,17 @@ func TestEssayNoTopics(t *testing.T) {
 	}
 }
 
-// fakeClaude — подменный Claude API: балл и советы по системному промпту; block держит ответ до сигнала.
+// fakeClaude — подменный Claude API: вызов (балл, советы, абзац) узнаёт по схеме ответа, а не по словам промпта —
+// правка промпта не должна ломать подмену (ревью s2b п. 7); block держит ответ до сигнала.
 type fakeClaude struct {
 	srv   *httptest.Server
 	calls atomic.Int32
-	fail  atomic.Bool
+	// fail — провайдер недоступен (500 без ответа модели): неудача не оплачена.
+	fail atomic.Bool
+	// bad — модель ответила не по схеме: вызов оплачен, неудача идёт в потолок человека.
+	bad atomic.Bool
+	// nul — в обосновании балла NUL: Postgres его не запишет, ответ отвергается до записи.
+	nul   atomic.Bool
 	block chan struct{}
 	// hold — держать ответы до release, начиная с любого момента теста.
 	hold    atomic.Bool
@@ -337,13 +347,17 @@ func newFakeClaude(t *testing.T) *fakeClaude {
 		f.calls.Add(1)
 		raw, err := io.ReadAll(r.Body)
 		if err != nil {
-			t.Error(err)
+			// Сервер оборвал вызов сам (отказ балла отменяет советы): отвечать некому.
+			return
 		}
 		if f.block != nil {
 			<-f.block
 		}
 		if f.hold.Load() {
 			<-f.release
+		}
+		if r.Context().Err() != nil {
+			return // сервер уже бросил вызов (срок, отмена): отвечать некому
 		}
 		if f.fail.Load() {
 			w.Header().Set("Retry-After-Ms", "1")
@@ -352,25 +366,34 @@ func newFakeClaude(t *testing.T) *fakeClaude {
 			return
 		}
 		var req struct {
-			System []struct {
-				Text string `json:"text"`
-			} `json:"system"`
-			Messages []struct {
-				Content []struct {
-					Text string `json:"text"`
-				} `json:"content"`
-			} `json:"messages"`
+			OutputConfig struct {
+				Format struct {
+					Schema struct {
+						Properties map[string]json.RawMessage `json:"properties"`
+					} `json:"schema"`
+				} `json:"format"`
+			} `json:"output_config"`
 		}
 		if err := json.Unmarshal(raw, &req); err != nil {
 			t.Error(err)
 		}
+		props := req.OutputConfig.Format.Schema.Properties
 		answer := `{"rationale":"Adequate.","position":4,"development":4,"organization":4,"language":4,"score":4,"expected":3.5}`
-		if strings.Contains(req.System[0].Text, "rewrote one paragraph") {
+		switch {
+		case f.bad.Load():
+			answer = `{"rationale":"Adequate."} and more`
+		case f.nul.Load() && props["rationale"] != nil:
+			answer = `{"rationale":"Ade\u0000quate.","position":4,"development":4,"organization":4,"language":4,"score":4,"expected":3.5}`
+		case props["applied"] != nil:
 			answer = `{"applied":"yes","comment":"Теперь пример конкретный."}`
-		} else if strings.Contains(req.System[0].Text, "writing tutor") {
+		case props["tips"] != nil:
 			tips, _, err := essay.Fake{}.Tips(r.Context(), essay.Task{}, essayText(300), "ru")
 			if err != nil {
-				t.Error(err)
+				// Оценка уже провалилась и отменила советы (errgroup) — запрос брошен, отвечать некому.
+				if r.Context().Err() == nil {
+					t.Error(err)
+				}
+				return
 			}
 			rawTips := make([]essay.RawTip, 0, len(tips))
 			for _, tp := range tips {
@@ -399,7 +422,10 @@ func newFakeClaude(t *testing.T) *fakeClaude {
 
 func (f *fakeClaude) config(model string) func(*config.Config) {
 	return func(c *config.Config) {
-		c.Essay = config.EssayScoring{Scorer: config.ScorerAnthropic, APIKey: "test-key", BaseURL: f.srv.URL, Model: model}
+		c.Essay = config.EssayScoring{
+			Scorer: config.ScorerAnthropic, APIKey: "test-key", BaseURL: f.srv.URL, Model: model,
+			DailyBudgetMicros: config.DefaultEssayDailyBudgetMicros, MonthlyBudgetMicros: config.DefaultEssayMonthlyBudgetMicros,
+		}
 	}
 }
 
@@ -411,14 +437,19 @@ func TestEssayAnthropic(t *testing.T) {
 	id := e.startEssay(t, token, map[string]any{"topicId": "cars", "timed": true})["id"].(string)
 	e.writeEssay(t, token, id, essayText(300), clock.Now())
 
-	// Модель недоступна — 502, лимит цел, оценка помечена неудачной.
+	// Провайдер недоступен — 503, лимит цел, оценка помечена неудачной без цены: вызов не оплачен.
 	api.fail.Store(true)
-	wantError(t, e.essayCall(t, token, "POST", "/api/essays/"+id+"/evaluate", map[string]any{}), http.StatusBadGateway, "essay_scoring_failed")
-	var failed int
-	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM essay_evaluations WHERE user_id = $1 AND status = 'failed' AND error <> ''", userID).Scan(&failed); err != nil || failed != 1 {
-		t.Fatalf("failed rows: %d %v", failed, err)
-	}
+	wantError(t, e.essayCall(t, token, "POST", "/api/essays/"+id+"/evaluate", map[string]any{}), http.StatusServiceUnavailable, "essay_scoring_unavailable")
 	api.fail.Store(false)
+	// Ответ модели не по схеме — 502: вызов оплачен, цена записана.
+	api.bad.Store(true)
+	wantError(t, e.essayCall(t, token, "POST", "/api/essays/"+id+"/evaluate", map[string]any{}), http.StatusBadGateway, "essay_scoring_failed")
+	api.bad.Store(false)
+	var unpaid, paid int
+	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FILTER (WHERE cost_micros = 0), count(*) FILTER (WHERE cost_micros > 0)
+		FROM essay_evaluations WHERE user_id = $1 AND status = 'failed' AND error <> ''`, userID).Scan(&unpaid, &paid); err != nil || unpaid != 1 || paid != 1 {
+		t.Fatalf("failed rows: unpaid %d, paid %d, %v", unpaid, paid, err)
+	}
 	r := e.essayCall(t, token, "POST", "/api/essays/"+id+"/evaluate", map[string]any{})
 	if r.status != http.StatusOK || quotaUsed(t, r) != 1 {
 		t.Fatalf("evaluate: %d %s", r.status, r.raw)
@@ -600,12 +631,12 @@ func TestEssayDeviceClockUntimedAndUnchangedRewrite(t *testing.T) {
 	}
 }
 
-// Неудачные оценки лимит не тратят, но модель за них оплачена: после пяти за сутки оценка недоступна до завтра.
-// Текст у неудачной попытки не хранится.
+// Неудачные оценки лимит не тратят, но модель за них оплачена: после пяти оплаченных неудач за сутки оценка
+// недоступна до завтра. Текст у неудачной попытки не хранится.
 func TestEssayFailuresAreCapped(t *testing.T) {
 	t.Parallel()
 	api := newFakeClaude(t)
-	api.fail.Store(true)
+	api.bad.Store(true)
 	e, clock := newEssayEnv(t, api.config("claude-sonnet-5-5"))
 	token, userID := e.devSignIn(t, "essay-failures", "")
 	id := e.startEssay(t, token, map[string]any{"topicId": "cars", "timed": true})["id"].(string)
@@ -627,7 +658,7 @@ func TestEssayFailuresAreCapped(t *testing.T) {
 	}
 	// Через сутки — снова можно.
 	clock.advance(25 * time.Hour)
-	api.fail.Store(false)
+	api.bad.Store(false)
 	if r := e.essayCall(t, token, "POST", "/api/essays/"+id+"/evaluate", map[string]any{}); r.status != http.StatusOK {
 		t.Fatalf("next day: %d %s", r.status, r.raw)
 	}

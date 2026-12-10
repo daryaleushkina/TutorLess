@@ -621,7 +621,7 @@ const trimOldWordSessions = `-- name: TrimOldWordSessions :execrows
 UPDATE word_sessions SET words = NULL, steps = NULL
 WHERE id IN (
   SELECT id FROM word_sessions
-  WHERE finished_at < $1::timestamptz AND summary IS NOT NULL AND words IS NOT NULL
+  WHERE finished_at < $1::timestamptz AND words IS NOT NULL AND finished_at IS NOT NULL AND summary IS NOT NULL
   LIMIT 1000
 )
 `

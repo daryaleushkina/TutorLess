@@ -37,6 +37,7 @@ type Essay struct {
 	StartedAt     time.Time
 	SavedAt       time.Time
 	CreatedAt     time.Time
+	Words         *int
 }
 
 type EssayCalibration struct {
@@ -52,34 +53,37 @@ type EssayCalibration struct {
 }
 
 type EssayEvaluation struct {
-	ID            uuid.UUID
-	EssayID       uuid.UUID
-	UserID        uuid.UUID
-	Kind          string
-	Status        string
-	Model         string
-	PromptVersion string
-	Locale        string
-	EssayBody     string
-	Minutes       *int
-	CalibrationID *string
-	Expected      *float64
-	RawScore      *int
-	Point         *float64
-	BandLow       *float64
-	BandHigh      *float64
-	Details       []byte
-	Tips          []byte
-	Paragraph     *int
-	BeforeText    *string
-	AfterText     *string
-	Comment       *string
-	Applied       *string
-	InputTokens   *int
-	OutputTokens  *int
-	Error         *string
-	CreatedAt     time.Time
-	FinishedAt    *time.Time
+	ID               uuid.UUID
+	EssayID          uuid.UUID
+	UserID           uuid.UUID
+	Kind             string
+	Status           string
+	Model            string
+	PromptVersion    string
+	Locale           string
+	EssayBody        string
+	Minutes          *int
+	CalibrationID    *string
+	Expected         *float64
+	RawScore         *int
+	Point            *float64
+	BandLow          *float64
+	BandHigh         *float64
+	Details          []byte
+	Tips             []byte
+	Paragraph        *int
+	BeforeText       *string
+	AfterText        *string
+	Comment          *string
+	Applied          *string
+	InputTokens      *int
+	OutputTokens     *int
+	Error            *string
+	CreatedAt        time.Time
+	FinishedAt       *time.Time
+	CacheReadTokens  *int
+	CacheWriteTokens *int
+	CostMicros       int64
 }
 
 type EssayTopic struct {

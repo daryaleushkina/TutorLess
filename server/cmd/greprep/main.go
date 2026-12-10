@@ -52,6 +52,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/pgpool"
 	"github.com/daryaleushkina/greprepapp/server/internal/questionset"
 	"github.com/daryaleushkina/greprepapp/server/internal/recalls"
+	"github.com/daryaleushkina/greprepapp/server/internal/service"
 	"github.com/daryaleushkina/greprepapp/server/internal/theory"
 	"github.com/daryaleushkina/greprepapp/server/internal/words"
 )
@@ -515,11 +516,11 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	defer pool.Close()
 
 	oidc := auth.NewOIDC(nil, cfg.Telegram, cfg.Apple, cfg.Google)
-	handler, err := app.Handler(cfg, pool, oidc, log, time.Now)
+	apiServer, err := app.New(cfg, pool, oidc, log, time.Now)
 	if err != nil {
 		return err
 	}
-	srv := newHTTPServer(cfg.HTTPAddr, handler)
+	srv := newHTTPServer(cfg.HTTPAddr, apiServer)
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.HTTPAddr)
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
@@ -532,15 +533,17 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	}()
 
 	log.Info("listening", slog.String("addr", cfg.HTTPAddr), slog.String("env", string(cfg.Env)), slog.String("version", cfg.Version))
-	if err := serveUntilStopped(ctx, srv, ln); err != nil {
+	if err := serveUntilStopped(ctx, srv, ln, apiServer.Drain); err != nil {
 		return err
 	}
 	<-cleanupDone
 	return nil
 }
 
-// shutdownTimeout — сколько идущие запросы дорабатывают после сигнала остановки.
-const shutdownTimeout = 20 * time.Second
+// shutdownTimeout — сколько идущие запросы и фоновые оценки эссе дорабатывают после сигнала остановки: самый долгий
+// запрос оценки (service.EssayRequestBudget) с запасом. Оплаченная оценка не обрывается выкладкой (ревью s2b п. 1);
+// systemd ждёт дольше (TimeoutStopSec в deploy/server/tutorless@.service).
+var shutdownTimeout = service.EssayRequestBudget() + 10*time.Second
 
 // newHTTPServer — сроки соединений за Caddy. IdleTimeout дольше keepalive Caddy (2 мин): иначе Go закрывал бы
 // соединение ровно тогда, когда Caddy берёт его под новый запрос, и POST получал бы 502.
@@ -559,7 +562,10 @@ func newHTTPServer(addr string, h http.Handler) *http.Server {
 // дорабатывают. Caddy тем временем повторяет соединение (lb_try_duration), и выкладка видна людям как
 // короткая пауза, а не ошибка. Контекст запросов не связан с сигналом: иначе SIGTERM отменял бы их сразу,
 // и Shutdown ждал бы уже оборванные.
-func serveUntilStopped(ctx context.Context, srv *http.Server, ln net.Listener) error {
+//
+// drain — фоновая работа обработчиков (оценки эссе, отвязанные от запроса): после Shutdown её ждём в тот же срок,
+// иначе процесс вышел бы посреди оплаченного вызова модели, а пул базы закрылся бы под записью итога.
+func serveUntilStopped(ctx context.Context, srv *http.Server, ln net.Listener, drain func(context.Context) error) error {
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 	select {
@@ -569,7 +575,11 @@ func serveUntilStopped(ctx context.Context, srv *http.Server, ln net.Listener) e
 	}
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
-	if err := srv.Shutdown(sctx); err != nil {
+	err := srv.Shutdown(sctx)
+	if derr := drain(sctx); derr != nil {
+		err = errors.Join(err, derr)
+	}
+	if err != nil {
 		return fmt.Errorf("shutdown: %w", err)
 	}
 	return nil

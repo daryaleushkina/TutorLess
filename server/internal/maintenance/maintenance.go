@@ -1,6 +1,6 @@
 // Package maintenance — фоновая уборка базы сервера: истёкшие сессии и id_token, старые ошибки клиентов, ключи
-// повторов старта, снимки давно законченных занятий словами. Живёт вместе с serve; отдельно от main, чтобы её
-// проверяли тесты и порог покрытия.
+// повторов старта, снимки давно законченных занятий словами, брошенные оценки эссе, число слов старых эссе. Живёт
+// вместе с serve; отдельно от main, чтобы её проверяли тесты и порог покрытия.
 package maintenance
 
 import (
@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/essay"
 	"github.com/daryaleushkina/greprepapp/server/internal/service"
 )
 
@@ -49,6 +50,8 @@ func Once(ctx context.Context, log *slog.Logger, q *db.Queries) {
 		}
 	}
 	trimWordSessions(cctx, log, q)
+	closeAbandonedEssays(cctx, log, q)
+	countEssayWords(cctx, log, q)
 }
 
 // trimWordSessions стирает снимки давно законченных занятий словами пачками, пока есть что стирать и не вышел срок
@@ -68,5 +71,33 @@ func trimWordSessions(ctx context.Context, log *slog.Logger, q *db.Queries) {
 	}
 	if total > 0 {
 		log.Info("cleanup word session snapshots", slog.Int64("trimmed", total))
+	}
+}
+
+// closeAbandonedEssays закрывает неудачей оценки эссе, брошенные остановкой процесса (падение, выкладка дольше срока
+// остановки): иначе они висели бы «идущими» вечно вместе с копией текста (ревью s2b п. 1). Идущие в этом процессе
+// моложе срока: вызовы модели длятся меньше, чем PendingTTL.
+func closeAbandonedEssays(ctx context.Context, log *slog.Logger, q *db.Queries) {
+	n, err := q.FailAbandonedEssayEvaluations(ctx, time.Now().Add(-service.DefaultEssayLimits().PendingTTL))
+	if err != nil {
+		log.Error("cleanup abandoned essay evaluations", slog.String("error", err.Error()))
+	} else if n > 0 {
+		log.Warn("cleanup abandoned essay evaluations", slog.Int64("closed", n))
+	}
+}
+
+// countEssayWords ставит число слов эссе, у которых его нет (до 00018 или после правки старым кодом), тем же
+// правилом, что клиенты (essay.CountWords): в SQL его не повторить.
+func countEssayWords(ctx context.Context, log *slog.Logger, q *db.Queries) {
+	rows, err := q.ListEssaysWithoutWords(ctx)
+	if err != nil {
+		log.Error("cleanup essay words", slog.String("error", err.Error()))
+		return
+	}
+	for _, r := range rows {
+		if err := q.SetEssayWords(ctx, db.SetEssayWordsParams{Words: new(essay.CountWords(r.Body)), ID: r.ID, Body: r.Body}); err != nil {
+			log.Error("cleanup essay words", slog.String("essay", r.ID.String()), slog.String("error", err.Error()))
+			return
+		}
 	}
 }

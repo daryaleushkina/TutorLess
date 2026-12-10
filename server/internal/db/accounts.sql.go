@@ -126,6 +126,34 @@ func (q *Queries) ListIdentities(ctx context.Context, userID uuid.UUID) ([]ListI
 	return items, nil
 }
 
+const lockScope = `-- name: LockScope :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
+`
+
+// Общая для всех очередь в области (общий потолок трат эссе — «essay-budget»).
+func (q *Queries) LockScope(ctx context.Context, scope string) error {
+	_, err := q.db.Exec(ctx, lockScope, scope)
+	return err
+}
+
+const lockUserScope = `-- name: LockUserScope :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::text || ':' || $2::uuid::text, 0))
+`
+
+type LockUserScopeParams struct {
+	Scope  string
+	UserID uuid.UUID
+}
+
+// Дела одного человека в одной области идут по очереди (рекомендательная блокировка до конца транзакции): старт
+// пробника («mock-attempts»: двойное «Start» не создаёт две попытки), резерв оценки эссе («essays»: две вкладки не
+// потратят одну оценку дважды). Строку users не блокирует: FOR UPDATE на ней ждал бы любую вставку со ссылкой на
+// человека — вход, занятие словами (ревью s2b п. 35).
+func (q *Queries) LockUserScope(ctx context.Context, arg LockUserScopeParams) error {
+	_, err := q.db.Exec(ctx, lockUserScope, arg.Scope, arg.UserID)
+	return err
+}
+
 const setUserLocale = `-- name: SetUserLocale :exec
 UPDATE users SET locale = $1::text WHERE id = $2
 `
