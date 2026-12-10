@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DRAFTS_KEY, EssayDrafts, type Draft } from './drafts';
+import { draftKey, EssayDrafts, type Draft } from './drafts';
 
 /** Хранилище в памяти: localStorage в node нет, а поведение то же. */
 function memory(fail = false): Storage {
@@ -11,6 +11,22 @@ function memory(fail = false): Storage {
     key: (index) => [...data.keys()][index] ?? null,
     removeItem: (key) => { data.delete(key); },
     setItem: (key, value) => { if (fail) throw new DOMException('quota', 'QuotaExceededError'); data.set(key, value); },
+  };
+}
+/**
+ * Вторая вкладка: хранилище, каким она его прочла раньше (снимок), а пишет — в общее. Так выглядит гонка двух вкладок,
+ * которые одновременно сохраняют разные эссе.
+ */
+function staleView(shared: Storage): Storage {
+  const frozen = new Map<string, string>();
+  for (let index = 0; index < shared.length; index++) { const key = shared.key(index)!; frozen.set(key, shared.getItem(key)!); }
+  return {
+    get length() { return frozen.size; },
+    clear: () => shared.clear(),
+    getItem: (key) => frozen.get(key) ?? null,
+    key: (index) => [...frozen.keys()][index] ?? null,
+    removeItem: (key) => shared.removeItem(key),
+    setItem: (key, value) => shared.setItem(key, value),
   };
 }
 const draft = (body: string, minute = 0, sent = false): Draft => ({ body, savedAt: new Date(Date.UTC(2026, 11, 10, 10, minute)).toISOString(), sent });
@@ -25,6 +41,16 @@ describe('черновики эссе на устройстве', () => {
     drafts.save('u2', 'e2', draft('Other.'));
     expect(drafts.get('u1', 'e1')).toBeUndefined();
     expect(drafts.get('u2', 'e2')?.body).toBe('Other.');
+  });
+  it('две вкладки разом сохраняют разные эссе — неотправленный черновик первой не пропадает (обзор)', () => {
+    const shared = memory();
+    const first = new EssayDrafts(() => shared);
+    first.save('u1', 'e0', draft('Earlier essay.', 0, true));
+    const before = staleView(shared);
+    first.save('u1', 'e1', draft('Typed in the first tab.', 1));
+    new EssayDrafts(() => before).save('u1', 'e2', draft('Typed in the second tab.', 2));
+    expect(first.get('u1', 'e1')?.body).toBe('Typed in the first tab.');
+    expect(first.get('u1', 'e2')?.body).toBe('Typed in the second tab.');
   });
   it('«дошло» — только для того же времени правки: новее набранное остаётся неотправленным', () => {
     const drafts = new EssayDrafts(memory);
@@ -81,19 +107,36 @@ describe('черновики эссе на устройстве', () => {
     drafts.save('u2', 'e2', draft('Theirs.'));
     await drafts.signOut();
     expect(drafts.get('u2', 'e2')).toBeUndefined();
-    expect(JSON.parse(storage.getItem(DRAFTS_KEY)!)).toEqual({ owner: null, drafts: {} });
+    storage.setItem('greprep.theme', 'dark');
+    drafts.save('u2', 'e3', draft('Again.'));
+    await drafts.signOut();
+    // Выход стирает только черновики: остальное приложения на устройстве остаётся.
+    expect([...Array(storage.length).keys()].map((index) => storage.key(index))).toEqual(['greprep.theme']);
   });
-  it('нечитаемые данные и отказ хранилища — отчёт и пустой список, запись честно говорит «не записалось»', () => {
+  it('нечитаемые данные и отказ хранилища — отчёт и пустой черновик, запись честно говорит «не записалось»', async () => {
     const report = vi.fn();
     const storage = memory();
-    storage.setItem(DRAFTS_KEY, JSON.stringify({ owner: 'u1', drafts: { e1: { body: 1 } } }));
+    storage.setItem(draftKey('e1'), JSON.stringify({ owner: 'u1', body: 1 }));
     expect(new EssayDrafts(() => storage, report).get('u1', 'e1')).toBeUndefined();
     expect(report).toHaveBeenCalledTimes(1);
-    storage.setItem(DRAFTS_KEY, '{');
+    storage.setItem(draftKey('e1'), '{');
     expect(new EssayDrafts(() => storage, report).get('u1', 'e1')).toBeUndefined();
     expect(report).toHaveBeenCalledTimes(2);
+    // Нечитаемый черновик стирается входом.
+    await new EssayDrafts(() => storage, report).signedIn('u1');
+    expect(storage.getItem(draftKey('e1'))).toBeNull();
     const failing = new EssayDrafts(() => memory(true), report);
     expect(failing.save('u1', 'e1', draft('Lost.'))).toBe(false);
-    expect(report).toHaveBeenCalledTimes(3);
+    expect(report).toHaveBeenCalledTimes(4);
+  });
+  it('хранилище недоступно (данные сайта запрещены) — отчёт, пусто, без исключений', async () => {
+    const report = vi.fn();
+    const drafts = new EssayDrafts(() => { throw new DOMException('denied', 'SecurityError'); }, report);
+    expect(drafts.get('u1', 'e1')).toBeUndefined();
+    expect(drafts.save('u1', 'e1', draft('Nowhere.'))).toBe(false);
+    drafts.remove('u1', 'e1');
+    await drafts.signedIn('u1');
+    await drafts.signOut();
+    expect(report).toHaveBeenCalled();
   });
 });

@@ -1,39 +1,54 @@
 // Черновик эссе на устройстве (X9): текст пишется сюда сразу после набора, на сервер — с паузой (как эссе пробника).
 // Сервер оставляет самый поздний текст по savedAt, поэтому черновик хранит своё время правки и признак «дошло».
-// Хранилище — localStorage: один небольшой объект, без очереди. Владелец — как у тренировок: выход и другой аккаунт
-// стирают черновики (bindTrainingSession), а чтение и запись сверяют владельца.
+// Хранилище — localStorage, у каждого эссе свой ключ: общий объект две вкладки читали бы старым, и последняя запись
+// стирала бы неотправленный черновик соседней (обзор 10.12.2026). Владелец — в каждой записи, как у тренировок: 401
+// черновики оставляет, выход и другой аккаунт стирают (bindTrainingSession), чтение сверяет владельца.
 import { z } from 'zod';
 import { reportError } from '../errors/report';
 import { MAX_BODY } from './rules';
 
-export const DRAFTS_KEY = 'greprep.essays';
-/** Незаконченных эссе больше не бывает; старые черновики уходят первыми. */
+const PREFIX = 'greprep.essay-draft.';
+export const draftKey = (id: string) => `${PREFIX}${id}`;
+/** Незаконченных эссе больше не бывает; при переполнении уходят отправленные, потом самые старые. */
 const KEEP = 10;
 
 const draftSchema = z.object({ body: z.string().max(MAX_BODY), savedAt: z.iso.datetime(), sent: z.boolean() });
-const stateSchema = z.object({ owner: z.string().nullable(), drafts: z.record(z.string(), draftSchema) });
+const recordSchema = draftSchema.extend({ owner: z.string() });
 export type Draft = z.infer<typeof draftSchema>;
-type State = z.infer<typeof stateSchema>;
+type Stored = z.infer<typeof recordSchema>;
 
 export class EssayDrafts {
   constructor(private storage: () => Storage = () => localStorage, private report: (error: unknown) => void = reportError) {}
 
-  private read(): State {
+  /** Ключи черновиков; хранилище недоступно — пусто (отчёт уже ушёл). */
+  private keys(): string[] {
     try {
-      const raw = this.storage().getItem(DRAFTS_KEY);
-      const parsed = stateSchema.safeParse(raw === null ? undefined : JSON.parse(raw));
-      if (parsed.success || raw === null) return parsed.data ?? { owner: null, drafts: {} };
-      this.report(new Error('essay drafts unreadable'));
+      const storage = this.storage();
+      return Array.from({ length: storage.length }, (_, index) => storage.key(index)).filter((key): key is string => key?.startsWith(PREFIX) ?? false);
+    } catch (error) {
+      this.report(error);
+      return [];
+    }
+  }
+
+  /** Запись черновика; нечитаемая — отчёт и undefined (её сотрёт следующий вход или чистка). */
+  private read(key: string): Stored | undefined {
+    try {
+      const raw = this.storage().getItem(key);
+      if (raw === null) return undefined;
+      const parsed = recordSchema.safeParse(JSON.parse(raw));
+      if (parsed.success) return parsed.data;
+      this.report(new Error('essay draft unreadable'));
     } catch (error) {
       this.report(error);
     }
-    return { owner: null, drafts: {} };
+    return undefined;
   }
 
   /** false — устройство не записало (место кончилось, данные сайта запрещены): текст тогда только на сервере. */
-  private write(state: State): boolean {
+  private write(id: string, record: Stored): boolean {
     try {
-      this.storage().setItem(DRAFTS_KEY, JSON.stringify(state));
+      this.storage().setItem(draftKey(id), JSON.stringify(record));
       return true;
     } catch (error) {
       this.report(error);
@@ -41,41 +56,54 @@ export class EssayDrafts {
     }
   }
 
+  private drop(key: string): void {
+    try {
+      this.storage().removeItem(key);
+    } catch (error) {
+      this.report(error);
+    }
+  }
+
   get(owner: string, id: string): Draft | undefined {
-    const state = this.read();
-    return state.owner === owner ? state.drafts[id] : undefined;
+    const record = this.read(draftKey(id));
+    if (record?.owner !== owner) return undefined;
+    const { owner: _owner, ...draft } = record;
+    return draft;
   }
 
   save(owner: string, id: string, draft: Draft): boolean {
-    const state = this.read();
-    const drafts = state.owner === owner ? { ...state.drafts, [id]: draft } : { [id]: draft };
-    // Переполнение — сначала уходят отправленные (они есть на сервере), из оставшихся — самые старые.
-    const kept = Object.entries(drafts).sort(([, a], [, b]) => Number(a.sent) - Number(b.sent) || b.savedAt.localeCompare(a.savedAt)).slice(0, KEEP);
-    return this.write({ owner, drafts: Object.fromEntries(kept) });
+    if (!this.write(id, { owner, ...draft })) return false;
+    // Чужие черновики — от прошлого аккаунта на устройстве; свои сверх десяти — сначала отправленные, потом старые.
+    const own: [string, Stored][] = [];
+    for (const key of this.keys()) {
+      const record = this.read(key);
+      if (record?.owner === owner) own.push([key, record]);
+      else this.drop(key);
+    }
+    own.sort(([, a], [, b]) => Number(a.sent) - Number(b.sent) || b.savedAt.localeCompare(a.savedAt));
+    for (const [key] of own.slice(KEEP)) this.drop(key);
+    return true;
   }
 
   /** Сервер принял текст с этим временем; новее набранный за это время черновик так и остаётся неотправленным. */
   sent(owner: string, id: string, savedAt: string): void {
     const draft = this.get(owner, id);
-    if (draft?.savedAt === savedAt) this.save(owner, id, { ...draft, sent: true });
+    if (draft?.savedAt === savedAt) this.write(id, { owner, ...draft, sent: true });
   }
 
   remove(owner: string, id: string): void {
-    const state = this.read();
-    if (state.owner !== owner || !state.drafts[id]) return;
-    const { [id]: _removed, ...drafts } = state.drafts;
-    this.write({ owner, drafts });
+    if (this.get(owner, id)) this.drop(draftKey(id));
   }
 
   // Связь со входом — тот же договор, что у хранилищ тренировок и пробников (training/session.ts).
   setUnauthorizedHandler(): void {}
   pause(): void {}
   signedIn(userId: string): Promise<void> {
-    if (this.read().owner !== userId) this.write({ owner: userId, drafts: {} });
+    for (const key of this.keys()) if (this.read(key)?.owner !== userId) this.drop(key);
     return Promise.resolve();
   }
   signOut(): Promise<void> {
-    this.write({ owner: null, drafts: {} });
+    for (const key of this.keys()) this.drop(key);
     return Promise.resolve();
   }
 }
