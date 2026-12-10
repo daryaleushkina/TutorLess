@@ -29,6 +29,7 @@
 | `apps/apple/`                          | приложение на SwiftUI для iPhone, iPad и Mac (ниже, «Приложение Apple») |
 | `apps/android/`                        | приложение на Kotlin и Compose для телефонов и планшетов Android (ниже, «Приложение Android») |
 | `.github/workflows/deploy.yml`         | автовыкладка: вливание в `main` → гейт → стенд → бой (ниже, «Сервер и выкладка»); включена с 07.12.2026 |
+| `scripts/hooks/gate-mutations{,.ts}`, `stryker.config.mjs`, `.github/workflows/mutation-weekly.yml` | мутации: гейт после тестов бэкенда — по изменённым строкам (gremlins для Go, Stryker на проекте `unit` для TS; не больше одного мутанта на строку и 20 на пуш; по 2026-12-24 — предупреждение, потом красный, `GATE_MUTATIONS=warn\|block` главнее даты) и предупреждение о тесте-дубле; раз в неделю — полный прогон, итог в Job Summary. Файл инкрементального режима Stryker — `.stryker/` (не в git) |
 | `scripts/setup-bot.mjs`, `set-bot-avatar.mjs` | настройка бота Telegram; имя и тексты не заданы (`TEXTS`)    |
 | `.oxlintrc.json`                       | линтер гейта: правила хуков React, висящие промисы                  |
 | `knip.jsonc`, `.knip-suppressions.json` | мёртвый код JS и TS в гейте веба (ниже, «Изменения против базы и мёртвый код»); во втором — находки, которые были до гейта |
