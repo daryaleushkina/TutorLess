@@ -299,7 +299,7 @@ export interface Dict {
     notConnected: Record<'apple' | 'google', string>;
     offline: string;
     tooMany: string;
-    /** Мини-апп открыт так давно, что initData протухла: войти заново по ней нельзя — только открыть снова. */
+    /** Мини-апп открыт так давно, что initData протухла (init_data_expired): войти по ней нельзя — только открыть снова. */
     reopenTitle: string;
     reopenText: string;
     close: string;

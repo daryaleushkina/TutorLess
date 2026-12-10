@@ -784,10 +784,10 @@ func (s *DifficultyCounts) SetHard(val int) {
 // Ref: #/components/schemas/Error
 type Error struct {
 	// Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests,
-	// invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words,
-	// word_session_finished, unsupported_training, mock_part_order, mock_part_finished, mock_finished,
-	// mock_in_progress, internal. Клиент показывает текст по коду, а не
-	// message.
+	// invalid_init_data, init_data_expired, invalid_id_token, no_questions, training_finished,
+	// report_id_conflict, no_words, word_session_finished, unsupported_training, mock_part_order,
+	// mock_part_finished, mock_finished, mock_in_progress, internal. Клиент показывает
+	// текст по коду, а не message.
 	Code string `json:"code"`
 	// Для журнала и разработчика, не для экрана.
 	Message   string `json:"message"`

@@ -84,10 +84,11 @@ export function SessionProvider({ launch, children }: { launch: TelegramLaunch |
     staleTime: Infinity,
   });
 
-  // Ответ сервера не по договору при входе — ошибка у нас, а не у человека: в отчёт.
+  // Ответ сервера не по договору при входе — ошибка у нас, а не у человека: в отчёт. Отказ подписи initData
+  // (не просрочка) — тоже у нас: чужой токен бота на сервере, часы сервера.
   const error = query.error;
   useEffect(() => {
-    if (isApiError(error) && error.kind === 'contract') reportError(error);
+    if (isApiError(error) && (error.kind === 'contract' || error.code === 'invalid_init_data')) reportError(error);
   }, [error]);
 
   let session: Session;

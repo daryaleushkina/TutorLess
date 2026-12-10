@@ -160,7 +160,7 @@ func (s *Service) authenticate(ctx context.Context, token string) (context.Conte
 // никто не предъявит, а новый запуск входит заново по initData. 30 дней сайта оставляли бы «живую» строку на
 // каждое открытие на месяц. Но и срок initData (сутки) мал: свёрнутый на ночь мини-апп после него не вошёл бы
 // заново — initData к тому времени тоже протухла. Неделя покрывает свёрнутый мини-апп; дольше — экран
-// «откройте заново» (веб, invalid_init_data).
+// «откройте заново» (веб, init_data_expired).
 const telegramSessionIdle = 7 * 24 * time.Hour
 
 // sessionIdle — срок простоя сессии по виду клиента.
@@ -189,6 +189,9 @@ func (s *Service) GetHealth(ctx context.Context) (*api.Health, error) {
 // SignInWithTelegramMiniApp — вход из мини-аппа по initData; токен — в теле, мини-апп держит его в памяти.
 func (s *Service) SignInWithTelegramMiniApp(ctx context.Context, req *api.TelegramMiniAppSignIn) (*api.Session, error) {
 	data, err := auth.VerifyInitData(req.InitData, s.cfg.BotToken, s.cfg.InitDataMaxAge, s.now())
+	if errors.Is(err, auth.ErrInitDataExpired) {
+		return nil, apperr.New(http.StatusUnauthorized, apperr.InitDataExpired, "init data expired", err)
+	}
 	if err != nil {
 		return nil, apperr.New(http.StatusUnauthorized, apperr.InvalidInitData, "init data rejected", err)
 	}

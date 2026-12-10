@@ -68,8 +68,8 @@ export function AppGate(): ReactNode {
     const offline = isApiError(session.error) && session.error.kind === 'network';
     const tooMany = isApiError(session.error) && session.error.code === 'too_many_requests';
     // initData протухла (мини-апп свёрнут дольше недели): «Повторить» шлёт её же по кругу — помогает только
-    // открыть мини-апп заново, тогда Telegram даст свежую.
-    if (shell === 'telegram' && isApiError(session.error) && session.error.code === 'invalid_init_data') {
+    // открыть мини-апп заново, тогда Telegram даст свежую. Другие отказы initData — прежний экран и отчёт.
+    if (shell === 'telegram' && isApiError(session.error) && session.error.code === 'init_data_expired') {
       return <FullScreenStatus live title={t.signIn.reopenTitle} text={t.signIn.reopenText} action={{ label: t.signIn.close, onClick: () => telegramRuntime()?.miniApp.close.ifAvailable() }} />;
     }
     return (

@@ -35,7 +35,8 @@ type Identity struct {
 	Provider string
 	Subject  string
 	Name     string
-	// TokenHash и Expiry — SHA-256 проверенного id_token и его срок: сервис принимает каждый токен один раз.
+	// TokenHash и Expiry — SHA-256 подписанной части проверенного id_token и его срок: сервис принимает каждый
+	// токен один раз.
 	TokenHash []byte
 	Expiry    time.Time
 }
@@ -294,6 +295,8 @@ func (o *OIDC) verify(ctx context.Context, provider, rawIDToken, nonce string) (
 	if name == "" && claims.PreferredUsername != "" {
 		name = "@" + claims.PreferredUsername
 	}
-	tokenHash := sha256.Sum256([]byte(rawIDToken))
+	// Ключ одноразовости — подписанная часть «header.payload»: у одной подписи несколько записей base64url
+	// (незначащие биты последнего знака), а подписанное изменить нельзя, не сломав подпись.
+	tokenHash := sha256.Sum256([]byte(rawIDToken[:strings.LastIndexByte(rawIDToken, '.')]))
 	return Identity{Provider: provider, Subject: subject, Name: truncate(name, 128), TokenHash: tokenHash[:], Expiry: tok.Expiry}, nil
 }

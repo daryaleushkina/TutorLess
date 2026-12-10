@@ -88,7 +88,7 @@ describe('настройки', () => {
 
 describe('мини-апп: вход по initData', () => {
   it('initData протухла — «Откройте мини-апп заново» и «Закрыть», а не «Попробовать снова» по кругу', async () => {
-    fakeServer({ 'POST /api/auth/telegram-mini-app': () => apiError(401, 'invalid_init_data') });
+    fakeServer({ 'POST /api/auth/telegram-mini-app': () => apiError(401, 'init_data_expired') });
     const { screen } = await renderApp({ path: '/tg/settings', shell: 'telegram', launch });
     await expect.element(screen.getByText('Откройте мини-апп заново')).toBeVisible();
     await expect.element(screen.getByRole('button', { name: 'Закрыть' })).toBeVisible();
@@ -107,7 +107,14 @@ describe('мини-апп: вход по initData', () => {
     expect(requests.find((r) => new URL(r.url).pathname === '/api/trainings/options')?.headers.get('Authorization')).toBe('Bearer tok-1');
   });
 
-  // Отказ самой initData — экран «Откройте заново» (тест выше): повтор с той же initData не поможет. Повтор — для сбоя.
+  it('initData не прошла подпись (чужой токен бота) — прежний экран «Не получилось войти», а не «откройте заново»', async () => {
+    fakeServer({ 'POST /api/auth/telegram-mini-app': () => apiError(401, 'invalid_init_data') });
+    const { screen } = await renderApp({ path: '/tg/settings', shell: 'telegram', launch });
+    await expect.element(screen.getByRole('heading', { name: 'Не получилось войти' })).toBeVisible();
+    expect(screen.getByText('Откройте мини-апп заново').elements()).toHaveLength(0);
+  });
+
+  // Просроченная initData — экран «Откройте заново» (тест выше): повтор с той же initData не поможет. Повтор — для сбоя.
   it('сбой сервера при входе — «Не получилось войти» и «Попробовать снова»', async () => {
     let reject = true;
     fakeServer({
@@ -141,7 +148,7 @@ describe('мини-апп: вход по initData', () => {
     let optionsCalls = 0;
     fakeServer({
       'POST /api/auth/telegram-mini-app': () =>
-        ++signIns === 1 ? json({ token: 'tok-1', expiresAt: '2026-11-05T10:00:00Z', user: user() }) : apiError(401, 'invalid_init_data'),
+        ++signIns === 1 ? json({ token: 'tok-1', expiresAt: '2026-11-05T10:00:00Z', user: user() }) : apiError(401, 'init_data_expired'),
       'GET /api/trainings/options': () => {
         optionsCalls++;
         return apiError(401, 'unauthorized');

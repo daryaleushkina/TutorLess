@@ -487,8 +487,9 @@ func TestTelegramMiniAppSignIn(t *testing.T) {
 		t.Fatal("each sign-in must get its own session token")
 	}
 
+	// Протухшая initData — свой код: клиенту помогает только открыть мини-апп заново. Подделка — общий отказ.
 	stale := signedInitData(t, `{"id":42}`, time.Now().Add(-2*time.Hour))
-	wantError(t, e.do(t, call{method: "POST", path: "/api/auth/telegram-mini-app", body: map[string]any{"initData": stale}}), http.StatusUnauthorized, "invalid_init_data")
+	wantError(t, e.do(t, call{method: "POST", path: "/api/auth/telegram-mini-app", body: map[string]any{"initData": stale}}), http.StatusUnauthorized, "init_data_expired")
 	forged := strings.Replace(data, "42", "43", 1)
 	wantError(t, e.do(t, call{method: "POST", path: "/api/auth/telegram-mini-app", body: map[string]any{"initData": forged}}), http.StatusUnauthorized, "invalid_init_data")
 }
@@ -527,8 +528,16 @@ func TestOIDCSignIn(t *testing.T) {
 	}
 	// Тот же id_token второй раз (перехвачен или повторён) не впускает: каждый принимается один раз.
 	used := apple.Token(t, "app.bundle", "apple-2", auth.NonceHash(nonce), nil)
-	for i, want := range []int{http.StatusOK, http.StatusUnauthorized} {
-		r := e.do(t, call{method: "POST", path: "/api/auth/oidc", body: map[string]any{"provider": "apple", "idToken": used, "nonce": nonce, "transport": "bearer"}})
+	// Та же подпись другой записью: у base64url последнего знака подписи есть незначащие биты, проверка их не
+	// смотрит. Одноразовость не должна зависеть от записи — только от подписанного.
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+	reencoded := used[:len(used)-1] + string(alphabet[strings.IndexByte(alphabet, used[len(used)-1])^1])
+	for i, tc := range []struct {
+		token string
+		want  int
+	}{{used, http.StatusOK}, {used, http.StatusUnauthorized}, {reencoded, http.StatusUnauthorized}} {
+		r := e.do(t, call{method: "POST", path: "/api/auth/oidc", body: map[string]any{"provider": "apple", "idToken": tc.token, "nonce": nonce, "transport": "bearer"}})
+		want := tc.want
 		if r.status != want {
 			t.Fatalf("presentation %d of one id_token: %d %s, want %d", i+1, r.status, r.raw, want)
 		}

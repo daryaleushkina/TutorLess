@@ -82,7 +82,7 @@ test('Telegram сообщил высоту больше видимой — ка�
   await checkScreen(page, 'home-tall-viewport');
 });
 
-test('вход не прошёл (initData подделана) — «Откройте мини-апп заново» и «Закрыть» во весь экран', async ({ page, watch, tgUser, tgTheme, tgPlatform, tgInsets, me }) => {
+test('вход не прошёл (initData подделана) — «Не получилось войти» во весь экран', async ({ page, watch, tgUser, tgTheme, tgPlatform, tgInsets, me }) => {
   watch(page);
   await me.api('PUT', '/me/exam', { exam: 'gre' });
   const forged = new URLSearchParams(signInitData(tgUser));
@@ -90,10 +90,20 @@ test('вход не прошёл (initData подделана) — «Откро�
   const url = new URL(miniAppUrl(tgUser, { tgTheme, tgPlatform, tgInsets }), 'https://x');
   url.searchParams.set('tgInitData', forged.toString());
   await page.goto(url.pathname + url.search);
-  // Повтор с той же initData не поможет (подделана или протухла) — только открыть мини-апп заново.
+  await expect(page.getByRole('heading', { name: 'Не получилось войти' })).toBeVisible();
+  await checkScreen(page, 'signin-failed');
+});
+
+// Мини-апп свёрнут дольше срока: initData протухла, повтор с ней не поможет — только открыть мини-апп заново.
+test('initData протухла — «Откройте мини-апп заново» и «Закрыть» во весь экран', async ({ page, watch, tgUser, tgTheme, tgPlatform, tgInsets, me }) => {
+  watch(page);
+  await me.api('PUT', '/me/exam', { exam: 'gre' });
+  const url = new URL(miniAppUrl(tgUser, { tgTheme, tgPlatform, tgInsets }), 'https://x');
+  url.searchParams.set('tgInitData', signInitData(tgUser, Math.floor(Date.now() / 1000) - 2 * 60 * 60)); // стенд: срок — час
+  await page.goto(url.pathname + url.search);
   await expect(page.getByRole('heading', { name: 'Откройте мини-апп заново' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Закрыть' })).toBeVisible();
-  await checkScreen(page, 'signin-failed');
+  await checkScreen(page, 'signin-expired');
 });
 
 test('конструктор и темы тренировки', async ({ miniApp: page }) => {
