@@ -105,18 +105,16 @@ enum EssayText {
         case added(String)
     }
 
+    /// Больше клеток таблица общей подпоследовательности не строит: абзац до 20 000 знаков дал бы 20 000 × 5 000
+    /// клеток — сотни мегабайт и секунды на главном потоке. 250 000 клеток — около мегабайта и миллисекунды.
+    static let diffCellLimit = 250_000
+
     /// «Было — стало» внутри абзаца по словам (наибольшая общая подпоследовательность): неизменённое — как есть,
-    /// убранное и добавленное — кусками, как правка в макете X10 Б. Пробелы остаются у своих слов.
+    /// убранное и добавленное — кусками, как правка в макете X10 Б. Пробелы остаются у своих слов. Общие начало и конец
+    /// абзаца в таблицу не входят; середина больше `diffCellLimit` — целиком «было — стало», как на вебе и в Android.
     static func diff(_ before: String, _ after: String) -> [Change] {
         let old = tokens(before)
         let new = tokens(after)
-        var lengths = Array(repeating: Array(repeating: 0, count: new.count + 1), count: old.count + 1)
-        for i in stride(from: old.count - 1, through: 0, by: -1) {
-            for j in stride(from: new.count - 1, through: 0, by: -1) {
-                lengths[i][j] =
-                    old[i].word == new[j].word ? lengths[i + 1][j + 1] + 1 : max(lengths[i + 1][j], lengths[i][j + 1])
-            }
-        }
         var changes: [Change] = []
         func append(_ change: Change) {
             switch (changes.last, change) {
@@ -126,14 +124,57 @@ enum EssayText {
             default: changes.append(change)
             }
         }
+        var head = 0
+        while head < old.count, head < new.count, old[head].word == new[head].word { head += 1 }
+        var tail = 0
+        while tail < old.count - head, tail < new.count - head,
+            old[old.count - 1 - tail].word == new[new.count - 1 - tail].word
+        {
+            tail += 1
+        }
+        for token in new[..<head] { append(.same(token.text)) }
+        let oldMiddle = old[head..<(old.count - tail)]
+        let newMiddle = new[head..<(new.count - tail)]
+        if (oldMiddle.count + 1) * (newMiddle.count + 1) > diffCellLimit {
+            for token in oldMiddle { append(.removed(token.text)) }
+            for token in newMiddle { append(.added(token.text)) }
+        } else {
+            middle(Array(oldMiddle), Array(newMiddle), into: append)
+        }
+        for token in new[(new.count - tail)...] { append(.same(token.text)) }
+        return readable(changes)
+    }
+
+    /// Середина абзаца по таблице общей подпоследовательности: слова — номерами, таблица — одним массивом.
+    private static func middle(
+        _ old: [(word: Substring, text: String)], _ new: [(word: Substring, text: String)],
+        into append: (Change) -> Void
+    ) {
+        var ids: [Substring: Int] = [:]
+        let oldIDs = old.map { token in
+            if let id = ids[token.word] { return id }
+            ids[token.word] = ids.count
+            return ids.count - 1
+        }
+        let newIDs = new.map { ids[$0.word] ?? -1 }
+        let width = new.count + 1
+        var lengths = [Int32](repeating: 0, count: (old.count + 1) * width)
+        for i in stride(from: old.count - 1, through: 0, by: -1) {
+            for j in stride(from: new.count - 1, through: 0, by: -1) {
+                lengths[i * width + j] =
+                    oldIDs[i] == newIDs[j]
+                    ? lengths[(i + 1) * width + j + 1] + 1
+                    : max(lengths[(i + 1) * width + j], lengths[i * width + j + 1])
+            }
+        }
         var i = 0
         var j = 0
         while i < old.count || j < new.count {
-            if i < old.count, j < new.count, old[i].word == new[j].word {
+            if i < old.count, j < new.count, oldIDs[i] == newIDs[j] {
                 append(.same(new[j].text))
                 i += 1
                 j += 1
-            } else if i < old.count, j == new.count || lengths[i + 1][j] >= lengths[i][j + 1] {
+            } else if i < old.count, j == new.count || lengths[(i + 1) * width + j] >= lengths[i * width + j + 1] {
                 // При равенстве сначала убранное, потом добавленное — как читается правка «было → стало».
                 append(.removed(old[i].text))
                 i += 1
@@ -142,7 +183,6 @@ enum EssayText {
                 j += 1
             }
         }
-        return readable(changes)
     }
 
     /// Переписанный абзац совпадает с прежним только служебными словами («the», «in»): такие островки в середине

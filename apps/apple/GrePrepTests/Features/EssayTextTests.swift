@@ -74,6 +74,31 @@ struct EssayTextTests {
         #expect(EssayText.quoteRange("  ", in: paragraph) == nil)
     }
 
+    @Test("большой абзац: без квадратичной таблицы — середина целиком «было — стало», общие края как есть")
+    func largeDiffFallsBack() {
+        // 1200 × 1200 слов — полтора миллиона клеток: по словам такой абзац не сравнивается.
+        let old = (0..<300).map { "old\($0) shared three words" }.joined(separator: " ")
+        let new = (0..<300).map { "new\($0) shared three words" }.joined(separator: " ")
+        let changes = EssayText.diff("Start here. " + old + " Same end.", "Start here. " + new + " Same end.")
+        #expect(
+            changes == [
+                .same("Start here. "),
+                .removed((0..<299).map { "old\($0) shared three words " }.joined() + "old299 "),
+                .added((0..<299).map { "new\($0) shared three words " }.joined() + "new299 "),
+                .same("shared three words Same end."),
+            ])
+    }
+
+    @Test("большой абзац с одной правкой — по словам: общие края не входят в таблицу")
+    func largeLocalEdit() {
+        let head = (0..<1000).map { "head\($0)" }.joined(separator: " ")
+        let tail = (0..<1000).map { "tail\($0)" }.joined(separator: " ")
+        #expect(
+            EssayText.diff(head + " old " + tail, head + " new " + tail) == [
+                .same(head + " "), .removed("old "), .added("new "), .same(tail),
+            ])
+    }
+
     @Test("абзац для диктора: номер совета словами, без знаков «❶»; на экране — знак")
     @MainActor func spokenMarks() {
         let paragraph = "Closing a city center is usually presented as simple gain: cleaner air."
@@ -121,6 +146,11 @@ struct EssayTextTests {
                 .added("Pontevedra closed the center in 1999"),
             ])
         #expect(EssayText.diff("Same text.", "Same text.") == [.same("Same text.")])
+        // Общее начало и конец — как есть, середина — правкой.
+        #expect(
+            EssayText.diff("Keep this. Old middle words here. Keep end.", "Keep this. New middle. Keep end.") == [
+                .same("Keep this. "), .removed("Old middle words here. "), .added("New middle. "), .same("Keep end."),
+            ])
         #expect(EssayText.diff("", "New text") == [.added("New text")])
         #expect(EssayText.diff("Old text", "") == [.removed("Old text")])
         #expect(EssayText.diff(" lead", "lead") == [.removed(" "), .same("lead")])
