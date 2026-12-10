@@ -775,3 +775,25 @@ func TestEssayRewriteKeepsSaveOrder(t *testing.T) {
 		t.Fatalf("a stale save overwrote the checked paragraph: %.200s", got.raw)
 	}
 }
+
+// Отметки сохранения — целыми секундами, как их видит клиент: ответ getEssay равен тому, что хранится.
+func TestEssaySaveMarksAreWholeSeconds(t *testing.T) {
+	t.Parallel()
+	e, clock := newEssayEnv(t, fakeScorer)
+	token, _ := e.devSignIn(t, "essay-seconds", "")
+	es := e.startEssay(t, token, map[string]any{"topicId": "cars", "timed": true})
+	id := es["id"].(string)
+	at := clock.Now().Add(1900 * time.Millisecond)
+	e.writeEssay(t, token, id, "First text.", at)
+	var stored time.Time
+	if err := e.pool.QueryRow(context.Background(), "SELECT saved_at FROM essays WHERE id = $1", id).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if !stored.Equal(at.Truncate(time.Second)) || stored.Nanosecond() != 0 {
+		t.Fatalf("stored mark %v, want %v", stored, at.Truncate(time.Second))
+	}
+	got := e.essayCall(t, token, "GET", "/api/essays/"+id, nil)
+	if sent, err := time.Parse(time.RFC3339, got.body["savedAt"].(string)); err != nil || !sent.Equal(stored) {
+		t.Fatalf("savedAt %v (%v), stored %v", got.body["savedAt"], err, stored)
+	}
+}

@@ -142,7 +142,7 @@ func (s *Service) StartEssay(ctx context.Context, req *api.EssayStart) (*api.Ess
 	// по часам сервера, иначе сервер молча отбросил бы первые сохранения. Поэтому начальная отметка — на нижней
 	// границе сохранений.
 	now := s.now()
-	params := db.CreateEssayParams{UserID: p.user.ID, Kind: "training", Timed: req.Timed, StartedAt: now, SavedAt: now.Add(-essaySaveSkew)}
+	params := db.CreateEssayParams{UserID: p.user.ID, Kind: "training", Timed: req.Timed, StartedAt: now, SavedAt: now.Add(-essaySaveSkew).Truncate(time.Second)}
 	switch {
 	case hasTopic:
 		t, err := s.q.GetApprovedEssayTopic(qctx, topicID)
@@ -202,7 +202,9 @@ func (s *Service) SaveEssay(ctx context.Context, req *api.EssayBody, params api.
 	}
 	// Порядок сохранений — по часам устройства как есть: прижатое к началу эссе запоздавшее сохранение сравнялось
 	// бы со свежим и затёрло его. Границы — только от нелепых часов (сутки в обе стороны).
-	savedAt := clampTime(req.SavedAt, e.StartedAt.Add(-essaySaveSkew), s.now().Add(essaySaveSkew))
+	// Отметка — целыми секундами: договор отдаёт date-time без долей секунды, и клиент сравнивает свой черновик ровно
+	// с тем, что хранится, — иначе черновик из той же секунды выглядел бы новее записанного текста.
+	savedAt := clampTime(req.SavedAt, e.StartedAt.Add(-essaySaveSkew), s.now().Add(essaySaveSkew)).Truncate(time.Second)
 	if _, err := s.q.SaveEssayBody(qctx, db.SaveEssayBodyParams{Body: req.Body, SavedAt: savedAt, ID: e.ID, UserID: p.user.ID}); err != nil {
 		return fmt.Errorf("save essay: %w", err)
 	}
@@ -751,9 +753,9 @@ func (s *Service) finishRewrite(ctx context.Context, id uuid.UUID, e db.Essay, p
 		if ok {
 			// Отметка только растёт: сохранения идут по часам устройства, и спешащие часы ставят их позже «сейчас»
 			// сервера — с меньшей отметкой запоздавшее автосохранение старого текста затёрло бы проверенный абзац.
-			saved := now
+			saved := now.Truncate(time.Second)
 			if !cur.SavedAt.Before(saved) {
-				saved = cur.SavedAt.Add(time.Second)
+				saved = cur.SavedAt.Truncate(time.Second).Add(time.Second)
 			}
 			if err := q.SetEssayBody(tctx, db.SetEssayBodyParams{Body: body, SavedAt: saved, ID: e.ID}); err != nil {
 				return fmt.Errorf("set essay body: %w", err)
