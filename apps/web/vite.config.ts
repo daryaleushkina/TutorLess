@@ -55,6 +55,9 @@ export default defineConfig({
     landingPages(),
   ],
   define: { 'import.meta.env.VITE_APP_VERSION': JSON.stringify(process.env.GP_APP_VERSION ?? gitSha()) },
+  // Переменные сборки — только из окружения процесса (playwright.config.ts, deploy/release.sh): файлы .env веб не
+  // читает, и забытый .env.local с ключом или флагом отладки не уедет в боевой бандл (обзор 10.12.2026).
+  envDir: false,
   // Свой порт и strictPort: на этом Маке рядом живут другие стеки, и чужой dev-сервер на 5173 нельзя принять
   // за свой (docs/HANDOFF.md, «Грабли»).
   server: { port: 5190, strictPort: true, proxy: api },

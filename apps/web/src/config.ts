@@ -20,12 +20,13 @@ function provider(endpoint: string | undefined, clientId: string | undefined): P
 
 /** Провайдер входа на сайте. null — аккаунта у провайдера ещё нет, кнопка говорит «ещё не подключён». */
 export function providerConfig(p: Provider): ProviderConfig | null {
-  const env = import.meta.env;
+  // Каждая переменная — прямым чтением: голый import.meta.env Vite подставляет целиком, со всеми VITE_* окружения сборки
+  // (обзор 10.12.2026, src/env.build.test.ts).
   switch (p) {
     case 'apple':
-      return provider(env.VITE_OIDC_APPLE_AUTHORIZATION_ENDPOINT, env.VITE_OIDC_APPLE_CLIENT_ID);
+      return provider(import.meta.env.VITE_OIDC_APPLE_AUTHORIZATION_ENDPOINT, import.meta.env.VITE_OIDC_APPLE_CLIENT_ID);
     case 'google':
-      return provider(env.VITE_OIDC_GOOGLE_AUTHORIZATION_ENDPOINT, env.VITE_OIDC_GOOGLE_CLIENT_ID);
+      return provider(import.meta.env.VITE_OIDC_GOOGLE_AUTHORIZATION_ENDPOINT, import.meta.env.VITE_OIDC_GOOGLE_CLIENT_ID);
   }
 }
 
