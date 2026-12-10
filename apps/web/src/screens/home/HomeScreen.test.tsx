@@ -107,6 +107,20 @@ test('возврат на главную через секунду не пере
   expect({ home: count('/api/home'), options: count('/api/trainings/options') }).toEqual(before);
 });
 
+// Внешнее ревью 10.12.2026: старт меняет «последний набор» главной на сервере — главная перезапрашивается и без
+// отправленных ответов (иначе 30 с свежести показывали бы прежний набор, а «Начать» повторял бы его).
+test('старт тренировки — главная перезапрашивает последний набор', async () => {
+  const server = fakeServer({ ...signedIn, 'GET /api/trainings/options': () => json(trainingOptions()),
+    'POST /api/trainings': () => json(trainingSession()) });
+  const homeRequests = () => server.requests.filter((r) => r.method === 'GET' && new URL(r.url).pathname === '/api/home').length;
+  const { screen } = await renderApp({ path: '/training' });
+  await expect.element(screen.getByRole('link', { name: /^Verbal/ })).toBeVisible();
+  const before = homeRequests();
+  vi.spyOn(trainingRepository, 'requestSync').mockImplementation(() => {});
+  await trainingRepository.start({ exam: 'gre', section: 'verbal', questionTypes: ['text_completion'], count: 5, mode: 'practice' });
+  await expect.poll(homeRequests).toBeGreaterThan(before);
+});
+
 test('ошибка загрузки, повтор и устаревшие данные', async () => {
   let fail = true;
   fakeServer({ ...signedIn, 'GET /api/trainings/options': () => fail ? apiError(500, 'internal') : json(trainingOptions()) });

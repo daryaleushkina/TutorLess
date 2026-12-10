@@ -301,6 +301,8 @@ export class TrainingRepository {
       if (!this.isCurrent(owner, generation)) throw new Error('training session changed during start');
       saving = true;
       if (!await this.store.put(owner, storedTraining(session, this.now()))) throw new Error('training owner changed during start');
+      // Сервер принял старт — «последний набор» главной уже другой (внешнее ревью 10.12.2026): то же событие, что у очереди.
+      this.store.announce({ kind: 'synced' });
       await this.store.prune(owner, await this.openIds());
       return session.id;
     } catch (error) { if (generation === this.generation) { if (saving) this.storageFailed(error); else this.handle(error); } throw error; }
