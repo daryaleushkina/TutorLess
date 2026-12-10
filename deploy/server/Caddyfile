@@ -1,7 +1,9 @@
 # Caddy на сервере Tutorless: сертификаты HTTPS получает и продлевает сам, отдаёт собранный веб и пускает /api
 # к серверу на Go. Ставит deploy/server/setup.sh; правка — здесь, в git, и повторный bootstrap.
 
-# Общее для боя и стенда: {args[0]} — среда (prod|stage), {args[1]} — порт сервера.
+# Общее для боя и стенда: {args[0]} — среда (prod|stage), {args[1]} — порт живой копии сервера. Строку «import app
+# <среда> <порт>» держит /etc/caddy/tutorless-<среда>.caddy: его переписывает tutorless-activate при переключении
+# копий и перезагружает Caddy (без обрыва идущих запросов; grace_period не задаём — по умолчанию он не ограничен).
 (app) {
 	encode zstd gzip
 	header {
@@ -14,7 +16,8 @@
 	}
 	handle /api/* {
 		reverse_proxy 127.0.0.1:{args[1]} {
-			# Выкладка перезапускает сервер: Caddy повторяет соединение, и человек видит паузу, а не ошибку.
+			# Страховка: выкладка переключает копии без паузы (tutorless-activate), но если копия перезапускается
+			# сама (сбой, systemd), Caddy повторяет соединение, и человек видит паузу, а не ошибку.
 			lb_try_duration 15s
 			lb_try_interval 250ms
 		}
@@ -79,7 +82,7 @@
 }
 
 tutorless.app {
-	import app prod 8090
+	import /etc/caddy/tutorless-prod.caddy
 }
 
 www.tutorless.app {
@@ -94,5 +97,5 @@ stage.tutorless.app {
 	basic_auth @devauth {
 		import /etc/caddy/stage-dev-auth
 	}
-	import app stage 8091
+	import /etc/caddy/tutorless-stage.caddy
 }

@@ -88,7 +88,8 @@ else
     chown root:tutorless \"\$tmp\"
     chmod 640 \"\$tmp\"
     mv \"\$tmp\" \"\$f\"
-    if [ -e /opt/tutorless/$env/current ]; then systemctl restart tutorless@$env; fi
+    # Новый секрет берёт свежая копия сервера: та же сборка выкладывается заново (tutorless-activate) — без паузы.
+    if [ -e /opt/tutorless/$env/current ]; then /usr/local/sbin/tutorless-activate $env \$(basename \$(readlink /opt/tutorless/$env/current)); fi
   '"
 fi
 echo "put-secret: $name для $env записан на сервер" >&2

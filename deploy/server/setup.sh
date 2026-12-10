@@ -8,7 +8,9 @@
 #
 # Раскладка на сервере:
 #   /opt/tutorless/<prod|stage>/releases/<коммит>/   сборка: greprep, web/, release.env (APP_VERSION)
-#   /opt/tutorless/<prod|stage>/current               ссылка на действующую сборку (меняет tutorless-activate)
+#   /opt/tutorless/<prod|stage>/current               ссылка на действующую сборку — её веб (меняет tutorless-activate)
+#   /opt/tutorless/slots/<prod|stage>-<blue|green>    сборка каждой из двух копий сервера (tutorless-api@…)
+#   /etc/caddy/tutorless-<prod|stage>.caddy           адрес живой копии для Caddy (переписывает tutorless-activate)
 #   /etc/tutorless/<prod|stage>.env                   настройки и секреты (root:tutorless 640, вне git)
 #   /var/backups/tutorless/                           ночные копии баз (pg_dump), 14 дней
 #   /etc/pgbackrest/pgbackrest.conf, conf.d/repo.conf копия у другого провайдера (pgBackRest → Backblaze B2);
@@ -199,8 +201,24 @@ EOF
   fi
 done
 
-log "systemd: сервер и ночные копии"
-install -m 644 "$here/tutorless@.service" /etc/systemd/system/tutorless@.service
+log "systemd: две копии сервера на среду и ночные копии базы"
+# Копии сервера (решение Даши 11.12.2026): у каждой свой порт — файл копии читается после файла среды и задаёт
+# HTTP_ADDR. Первую выкладку после этой настройки tutorless-activate делает в green, переводит Caddy на неё и гасит
+# прежний сервер tutorless@<среда> — без паузы для людей.
+install -m 644 "$here/tutorless-api@.service" /etc/systemd/system/tutorless-api@.service
+install -d -m 755 -o root -g root /opt/tutorless/slots
+for env in prod stage; do
+  if [ "$env" = prod ]; then ports="blue:8090 green:8092"; else ports="blue:8091 green:8093"; fi
+  for slot in $ports; do
+    name="$env-${slot%%:*}"
+    printf 'HTTP_ADDR=127.0.0.1:%s\n' "${slot##*:}" > "/etc/tutorless/slot-$name.env"
+    chown root:tutorless "/etc/tutorless/slot-$name.env"
+    chmod 640 "/etc/tutorless/slot-$name.env"
+    install -d -m 755 "/etc/systemd/system/tutorless-api@$name.service.d"
+    printf '[Service]\nEnvironmentFile=/etc/tutorless/%s.env\nEnvironmentFile=/etc/tutorless/slot-%s.env\n' "$env" "$name" \
+      > "/etc/systemd/system/tutorless-api@$name.service.d/slot.conf"
+  done
+done
 install -m 644 "$here/tutorless-backup.service" /etc/systemd/system/tutorless-backup.service
 install -m 644 "$here/tutorless-backup.timer" /etc/systemd/system/tutorless-backup.timer
 install -m 644 "$here/tutorless-offsite@.service" /etc/systemd/system/tutorless-offsite@.service
@@ -209,7 +227,6 @@ for timer in full diff wal; do
 done
 install -d -m 750 -o postgres -g postgres /var/backups/tutorless
 systemctl daemon-reload
-systemctl enable tutorless@prod tutorless@stage >/dev/null
 systemctl enable --now tutorless-backup.timer >/dev/null
 if [ "$offsite" = yes ]; then
   # Хранилище создаётся один раз, когда его ещё нет: stanza-create берёт все блокировки pgBackRest без ожидания и
@@ -293,6 +310,12 @@ for env in prod stage; do
   done
 done
 install -m 644 "$here/Caddyfile" /etc/caddy/Caddyfile
+# Адрес живой копии сервера ведёт tutorless-activate; до первой выкладки на две копии — прежний порт среды.
+for env in prod stage; do
+  if [ "$env" = prod ]; then port=8090; else port=8091; fi
+  [ -f "/etc/caddy/tutorless-$env.caddy" ] || printf 'import app %s %s\n' "$env" "$port" > "/etc/caddy/tutorless-$env.caddy"
+  chmod 644 "/etc/caddy/tutorless-$env.caddy"
+done
 # Пароль входа подменой на стенде — вне git; файла нет — Caddy не стартует, поэтому заглушка, которая не
 # пускает никого (хэш случайной строки), пока deploy/put-secret.sh не положит настоящий.
 if [ ! -f /etc/caddy/stage-dev-auth ]; then
@@ -336,5 +359,9 @@ systemctl restart nftables
 log "готово"
 echo "копия у другого провайдера: $offsite"
 for env in prod stage; do
-  printf '%s: ' "$env"; systemctl is-active "tutorless@$env" || true
+  printf '%s: %s; ' "$env" "$(cat "/etc/caddy/tutorless-$env.caddy" 2>/dev/null)"
+  for unit in "tutorless@$env" "tutorless-api@$env-blue" "tutorless-api@$env-green"; do
+    printf '%s %s ' "$unit" "$(systemctl is-active "$unit" 2>/dev/null || true)"
+  done
+  echo
 done

@@ -542,7 +542,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 
 // shutdownTimeout — сколько идущие запросы и фоновые оценки эссе дорабатывают после сигнала остановки: самый долгий
 // запрос оценки (service.EssayRequestBudget) с запасом. Оплаченная оценка не обрывается выкладкой (ревью s2b п. 1);
-// systemd ждёт дольше (TimeoutStopSec в deploy/server/tutorless@.service).
+// systemd ждёт дольше (TimeoutStopSec в deploy/server/tutorless-api@.service).
 var shutdownTimeout = service.EssayRequestBudget() + 10*time.Second
 
 // newHTTPServer — сроки соединений за Caddy. IdleTimeout дольше keepalive Caddy (2 мин): иначе Go закрывал бы
@@ -559,9 +559,9 @@ func newHTTPServer(addr string, h http.Handler) *http.Server {
 }
 
 // serveUntilStopped — до сигнала остановки, потом плавная остановка: новые соединения не принимаем, идущие запросы
-// дорабатывают. Caddy тем временем повторяет соединение (lb_try_duration), и выкладка видна людям как
-// короткая пауза, а не ошибка. Контекст запросов не связан с сигналом: иначе SIGTERM отменял бы их сразу,
-// и Shutdown ждал бы уже оборванные.
+// дорабатывают. Выкладка гасит копию сервера, когда Caddy уже переключён на другую (tutorless-activate), поэтому
+// ожидание людям не видно. Контекст запросов не связан с сигналом: иначе SIGTERM отменял бы их сразу, и Shutdown
+// ждал бы уже оборванные.
 //
 // drain — фоновая работа обработчиков (оценки эссе, отвязанные от запроса): после Shutdown её ждём в тот же срок,
 // иначе процесс вышел бы посреди оплаченного вызова модели, а пул базы закрылся бы под записью итога.

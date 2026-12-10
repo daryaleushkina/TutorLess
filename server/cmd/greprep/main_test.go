@@ -428,10 +428,10 @@ func TestShutdownLetsRequestsFinish(t *testing.T) {
 }
 
 // systemd ждёт остановки дольше, чем сервер дорабатывает запросы и оценки: иначе он убил бы процесс посреди
-// оплаченного вызова модели (deploy/server/tutorless@.service, внешнее ревью).
+// оплаченного вызова модели (deploy/server/tutorless-api@.service, внешнее ревью).
 func TestSystemdWaitsForShutdown(t *testing.T) {
 	t.Parallel()
-	unit, err := os.ReadFile("../../../deploy/server/tutorless@.service")
+	unit, err := os.ReadFile("../../../deploy/server/tutorless-api@.service")
 	if err != nil {
 		t.Fatal(err)
 	}

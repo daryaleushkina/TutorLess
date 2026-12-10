@@ -1,7 +1,11 @@
 #!/bin/bash
-# Переключение среды на новую сборку: миграции → файлы веба в общую папку → ссылка current → перезапуск →
-# сверка версии в /api/health. Сервер не поднялся с новой версией за 30 с (или не перезапустился) — откат на
-# прошлую сборку и ошибка (выкладка красная). Миграции не откатываются: по AGENTS.md они совместимы со старым кодом.
+# Переключение среды на новую сборку без паузы (решение Даши 11.12.2026, как у Kamal и Kubernetes): миграции →
+# файлы веба в общую папку → сборка в свободной копии сервера (tutorless-api@<среда>-blue|green) → её запуск и сверка
+# версии в /api/health по её порту → Caddy переводит запросы на неё (/etc/caddy/tutorless-<среда>.caddy и reload) →
+# ссылка current (веб) → прежняя копия гаснет в фоне, доделав начатые запросы и оплаченные оценки эссе (до 130 с,
+# TimeoutStopSec). Новая копия не поднялась с новой версией за 30 с — она гасится, прежняя так и обслуживает людей,
+# выкладка красная. Миграции не откатываются: по AGENTS.md они совместимы со старым кодом. Откат — та же команда с
+# прошлым коммитом.
 #
 # Вызывает пользователь deploy через sudo (sudoers разрешает только эту команду):
 #   sudo /usr/local/sbin/tutorless-activate <prod|stage> <коммит> [.upload-<коммит>-<метка>]
@@ -12,9 +16,10 @@ shopt -s nullglob
 env="${1:-}"
 sha="${2:-}"
 upload="${3:-}"
+# Порты копий: blue — прежний порт среды (до двух копий на нём жил единственный сервер), green — рядом.
 case "$env" in
-  prod) port=8090 ;;
-  stage) port=8091 ;;
+  prod) blue=8090 green=8092 ;;
+  stage) blue=8091 green=8093 ;;
   *) echo "usage: tutorless-activate <prod|stage> <sha> [upload]" >&2; exit 2 ;;
 esac
 if ! [[ "$sha" =~ ^[0-9a-f]{7,40}$ ]]; then
@@ -97,11 +102,20 @@ publish_assets() {
   done
 }
 
-switch_to() {
-  ln -sfn "$1" "$base/current.tmp" &&
-    mv -T "$base/current.tmp" "$base/current" &&
-    systemctl restart "tutorless@$env"
-}
+upstream="/etc/caddy/tutorless-$env.caddy"
+slots=/opt/tutorless/slots
+
+# Живая копия — та, на которую смотрит Caddy. Файла нет или в нём прежний порт без копии — сервер ещё старый
+# (tutorless@<среда> на порту blue): тогда новая сборка идёт в green.
+live_port="$(sed -n 's/^import app [a-z]* \([0-9]*\)$/\1/p' "$upstream" 2>/dev/null || true)"
+if [ "$live_port" = "$green" ]; then
+  live=green target=blue port=$blue
+elif [ "$live_port" = "$blue" ] && systemctl is-active --quiet "tutorless-api@$env-blue"; then
+  live=blue target=green port=$green
+else
+  live=legacy target=green port=$green
+fi
+unit="tutorless-api@$env-$target"
 
 healthy() {
   local body
@@ -115,20 +129,58 @@ healthy() {
   return 1
 }
 
+# Свободная копия могла ещё доделывать оценки после прошлой выкладки — дождаться, пока она погаснет (не дольше
+# TimeoutStopSec с запасом). Работающую, но не живую копию (ручной запуск, сбой выкладки) — погасить.
+free_slot() {
+  local state
+  for _ in $(seq 1 150); do
+    state="$(systemctl is-active "$unit" 2>/dev/null || true)"
+    case "$state" in
+      inactive|failed|unknown) return 0 ;;
+      active|activating) systemctl stop --no-block "$unit" ;;
+    esac
+    sleep 1
+  done
+  echo "tutorless-activate: $unit did not stop" >&2
+  return 1
+}
+
+# Не вышло до переключения — гасим новую копию: прежняя так и обслуживает людей.
+abort() {
+  echo "tutorless-activate: $env stays on the previous release ($1)" >&2
+  journalctl -u "$unit" -n 40 --no-pager >&2 || true
+  systemctl stop --no-block "$unit" || true
+  exit 1
+}
+
 if ! publish_assets "$rel"; then
   echo "tutorless-activate: $env stays on the previous release" >&2
   exit 1
 fi
-prev="$(readlink "$base/current" 2>/dev/null || true)"
-echo "tutorless-activate: $env → $sha: switch (previous: ${prev:-none})"
-# Перезапуск, упавший с ошибкой, ведёт в тот же откат, что и сервер, не ответивший новой версией.
-if ! switch_to "$rel" || ! healthy "$sha"; then
-  echo "tutorless-activate: $env did not come up with $sha — rolling back" >&2
-  journalctl -u "tutorless@$env" -n 40 --no-pager >&2 || true
-  if [ -n "$prev" ] && [ -d "$prev" ]; then
-    switch_to "$prev" || echo "tutorless-activate: $env: rollback to $prev failed too" >&2
-  fi
-  exit 1
+echo "tutorless-activate: $env → $sha: $unit on $port (live: $live)"
+free_slot || exit 1
+install -d -m 755 -o root -g root "$slots"
+ln -sfn "$rel" "$slots/.$env-$target.tmp" && mv -T "$slots/.$env-$target.tmp" "$slots/$env-$target"
+systemctl start "$unit" || abort "start failed"
+healthy "$sha" || abort "no health with $sha on $port"
+
+# Переключение: Caddy перечитывает настройку без обрыва идущих запросов; не перечитал — прежний адрес обратно.
+prev_upstream="$(cat "$upstream" 2>/dev/null || true)"
+printf 'import app %s %s\n' "$env" "$port" > "$upstream.tmp" && mv -f "$upstream.tmp" "$upstream"
+if ! systemctl reload caddy; then
+  if [ -n "$prev_upstream" ]; then printf '%s\n' "$prev_upstream" > "$upstream"; else rm -f "$upstream"; fi
+  systemctl reload caddy || true
+  abort "caddy reload failed"
+fi
+ln -sfn "$rel" "$base/current.tmp" && mv -T "$base/current.tmp" "$base/current"
+systemctl enable "$unit" >/dev/null 2>&1 || true
+
+# Прежняя копия гаснет в фоне: доделывает начатое, новых запросов к ней уже нет. После перезагрузки сервера
+# поднимается только живая.
+if [ "$live" = legacy ]; then
+  systemctl disable --now --no-block "tutorless@$env" >/dev/null 2>&1 || true
+else
+  systemctl disable --now --no-block "tutorless-api@$env-$live" >/dev/null 2>&1 || true
 fi
 
 # Храним пять последних сборок (действующая не удаляется) — для отката одной командой.
@@ -141,7 +193,11 @@ find "$base/releases" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %f\n' | grep 
   while read -r name; do
     [[ "$name" =~ ^[0-9a-f]{7,40}$ ]] || continue
     dir="$base/releases/$name"
-    [ "$(readlink -f "$dir")" = "$current" ] || rm -rf -- "$dir"
+    # Сборку живой копии и той, что ещё доделывает начатое, не трогаем.
+    [ "$(readlink -f "$dir")" = "$current" ] && continue
+    [ "$(readlink -f "$dir")" = "$(readlink -f "$slots/$env-blue" 2>/dev/null)" ] && continue
+    [ "$(readlink -f "$dir")" = "$(readlink -f "$slots/$env-green" 2>/dev/null)" ] && continue
+    rm -rf -- "$dir"
   done || true
 # Оборванные загрузки старше суток — мусор (живая загрузка столько не идёт).
 for up in "$base"/releases/.upload-*; do
