@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
 const startup = vi.hoisted(() => ({
   render: vi.fn(),
@@ -16,6 +16,17 @@ vi.mock('./router', () => ({ makeRouter: vi.fn() }));
 vi.mock('./queryClient', () => ({ makeQueryClient: vi.fn() }));
 vi.mock('./styles/theme', () => ({ restoreTheme: startup.restore }));
 vi.mock('./telegram/sdk', () => ({ startTelegram: startup.start, syncTelegramTheme: startup.sync, telegramThemeStorage: () => startup.device }));
+
+// Первый импорт main тянет и преобразует весь граф модулей (zod, i18n, …): под нагрузкой Мака это дольше 5 с, и тесты
+// падали по тайм-ауту, ничего не дождавшись (гейт 11.12.2026). Прогрев — один раз и со своим сроком; после
+// vi.resetModules тесты заново только исполняют уже преобразованные модули.
+beforeAll(async () => {
+  vi.stubGlobal('document', { getElementById: () => ({}) });
+  vi.stubGlobal('location', { pathname: '/tg/' });
+  await import('./main');
+  await import('zod');
+  vi.unstubAllGlobals();
+}, 60_000);
 
 beforeEach(() => {
   vi.resetModules();
