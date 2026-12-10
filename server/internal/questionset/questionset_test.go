@@ -123,12 +123,8 @@ func TestParseRejects(t *testing.T) {
 		"topic in unknown section": {mutate(func(set map[string]any, _ func(int) map[string]any) {
 			first(set, "topics")["section"] = "essay"
 		}), `section "essay"`},
+		// Задание идёт через training.Validate: одного отказа хватает, правила (включая формулы) проверяет training.
 		"invalid question body": {mutate(func(_ map[string]any, q func(int) map[string]any) { q(0)["answer"] = []any{"Z"} }), "invalid question"},
-		"broken formula": {mutate(func(_ map[string]any, q func(int) map[string]any) {
-			explanation, _ := q(3)["explanation"].(map[string]any)
-			solution, _ := explanation["solution"].(map[string]any)
-			solution["en"] = `Each piece is \(\frac{14}{\) meters long.`
-		}), "invalid formula"},
 	}
 	for name, c := range cases {
 		if _, err := Parse(c.data); err == nil || !strings.Contains(err.Error(), c.want) {
