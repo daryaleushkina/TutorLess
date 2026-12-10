@@ -213,7 +213,14 @@ private struct EssayWritingView: View {
             if session.readOnly {
                 notice("doc.text", "Эссе пробника можно только читать")
             } else {
-                if !app.network.isOnline || session.saveProblem == .offline {
+                if session.draftFailed, !app.network.isOnline || session.saveProblem != nil {
+                    // Копия на устройство не записалась, а сервер текст не получил: «сохранён на устройстве» — неправда.
+                    notice(
+                        "exclamationmark.triangle",
+                        "Текст не сохранился ни на устройстве, ни на сервере\u{00A0}— не закрывайте эссе, попробуем ещё раз."
+                    )
+                    .accessibilityIdentifier("essay.unsaved")
+                } else if !app.network.isOnline || session.saveProblem == .offline {
                     notice("wifi.slash", "Нет сети\u{00A0}— текст сохранён на устройстве и уйдёт сам.")
                         .accessibilityIdentifier("essay.offline")
                 } else if session.saveProblem != nil {

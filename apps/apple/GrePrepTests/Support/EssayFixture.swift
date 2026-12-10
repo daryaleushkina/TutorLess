@@ -119,17 +119,37 @@ enum EssayFixture {
     }
 }
 
-/// Модель «Эссе» поверх подменного сервера: время и пауза автосохранения — из теста.
+/// Часы теста: идут только паузами модели (автосохранение, ожидание оценки) и сдвигами из теста.
+final class EssayClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Date
+
+    init(_ start: Date) { value = start }
+
+    var now: Date { lock.withLock { value } }
+
+    func advance(by seconds: TimeInterval) { lock.withLock { value = value.addingTimeInterval(seconds) } }
+
+    func advance(by duration: Duration) {
+        advance(by: Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18)
+    }
+}
+
+/// Модель «Эссе» поверх подменного сервера: время и пауза автосохранения — из теста; прошедшая пауза двигает часы.
 @MainActor
 func essayModel(
     _ server: StubServer, network: NetworkMonitor = NetworkMonitor(), drafts: EssayDrafts = temporaryEssayDrafts(),
-    now: Date = EssayFixture.started.addingTimeInterval(41 * 60 + 18), sleep: @escaping EssayModel.Sleep = { _ in },
-    unauthorized: @escaping () -> Void = {}, reports: Reports = Reports()
+    now: Date = EssayFixture.started.addingTimeInterval(41 * 60 + 18), clock: EssayClock? = nil,
+    sleep: @escaping EssayModel.Sleep = { _ in }, unauthorized: @escaping () -> Void = {}, reports: Reports = Reports()
 ) -> EssayModel {
-    EssayModel(
+    let clock = clock ?? EssayClock(now)
+    return EssayModel(
         api: API(config: server.config(), session: server.session, tokens: MemoryTokenStore("t")), network: network,
-        drafts: drafts, sleep: sleep, now: { now }, unauthorized: unauthorized,
-        report: { message, _ in reports.add(message) })
+        drafts: drafts,
+        sleep: { duration in
+            try await sleep(duration)
+            clock.advance(by: duration)
+        }, now: { clock.now }, unauthorized: unauthorized, report: { message, _ in reports.add(message) })
 }
 
 /// Лежит ли на устройстве текст эссе: запись идёт в фоне, проверка ждёт файл, а не паузу.

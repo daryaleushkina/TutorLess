@@ -2445,6 +2445,16 @@
         }
       }
     },
+    "Текст не сохранился ни на устройстве, ни на сервере — не закрывайте эссе, попробуем ещё раз.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your text isn't saved on this device or on the server — keep the essay open, we'll try again."
+          }
+        }
+      }
+    },
     "Тема": {
       "localizations": {
         "ru": {

@@ -27,6 +27,10 @@ final class EssaySession {
     private(set) var problem: EssayProblem?
     /// Сервер не получил последний текст (нет сети или сбой); на устройстве он есть.
     private(set) var saveProblem: EssayProblem?
+    /// Копия на устройство не записалась (нет места, сбой диска): пока сервер не получил текст, его нет нигде.
+    private(set) var draftFailed = false
+    /// Текст не сохранён ни на устройстве, ни на сервере — экран говорит об этом, а не только отчёт.
+    var unprotected: Bool { draftFailed && saveProblem != nil }
     /// Выбранный для правки абзац — индекс в тексте эссе (`essay.body`, абзацы — непустые строки).
     private(set) var paragraph = 0
     private(set) var checking = false
@@ -37,14 +41,18 @@ final class EssaySession {
     /// даже вернувшей текст сервера, — иначе устаревшая копия («AB» после удаления «B») вернула бы стёртое.
     @ObservationIgnored private var localBody = ""
     @ObservationIgnored private var editedAt: Date
+    /// Отметка последнего текста, ушедшего на сервер: он мог его записать, и дописанное после — на секунду позже.
+    @ObservationIgnored private var sentAt = Date.distantPast
+    /// Ожидание проверки кончилось без ответа: сервер ещё мог её записать. Следующая проверка сначала читает эссе.
+    @ObservationIgnored private var unsettled: Essay?
     @ObservationIgnored private var localTask: Task<Void, Never>?
     @ObservationIgnored private var serverTask: Task<Void, Never>?
     @ObservationIgnored private var saving: Task<Bool, Never>?
 
-    /// Ожидание идущей на сервере оценки: эссе перезапрашивается раз в 3 с, но не дольше 3 минут — столько сервер
-    /// держит оценку «идущей» (essayPendingTTL), потом её можно отправить снова.
+    /// Ожидание идущей на сервере оценки: эссе перезапрашивается раз в 3 с, но не дольше 3 минут вместе со временем
+    /// запросов — столько сервер держит оценку «идущей» (essayPendingTTL), потом её можно отправить снова.
     static let pollInterval: Duration = .seconds(3)
-    static let pollAttempts = 60
+    static let waitLimit: TimeInterval = 180
 
     /// Только что начатое эссе (X8 → X9).
     init(essay: Essay, essays: EssayModel) {
@@ -77,13 +85,14 @@ final class EssaySession {
         }
     }
 
-    /// Отметка правки для `savedAt`: часы устройства, но не раньше отметки сервера и прошлой правки. Отстающие часы
-    /// иначе проиграли бы сохранению, уже лежащему на сервере (сервер оставляет самый поздний текст), и копии на
-    /// устройстве при открытии эссе. Сервер получает дату с точностью до секунды, поэтому от его отметки — шаг в
-    /// секунду; от своей прошлой правки хватает миллисекунды: равные секунды сервер принимает (`saved_at <=`).
+    /// Отметка правки для `savedAt` — целые секунды, как их хранит и отдаёт сервер: часы устройства, но позже отметки
+    /// сервера и последнего отправленного текста и не раньше прошлой правки. Иначе отстающие часы или правка в ту же
+    /// секунду проиграли бы тексту на сервере (он оставляет самый поздний), а копия на устройстве при открытии эссе
+    /// побеждает только строго более позднюю отметку. Правки в одну секунду до отправки делят отметку: серия нажатий
+    /// не уводит её вперёд часов.
     private func nextStamp() -> Date {
-        let server = (essay?.savedAt ?? .distantPast).addingTimeInterval(1)
-        return max(essays.now(), server, editedAt.addingTimeInterval(0.001))
+        let server = EssayText.wholeSecond(essay?.savedAt ?? .distantPast).addingTimeInterval(1)
+        return max(EssayText.wholeSecond(essays.now()), server, editedAt, sentAt.addingTimeInterval(1))
     }
 
     var words: Int { EssayText.words(text) }
@@ -177,7 +186,9 @@ final class EssaySession {
         do {
             try await essays.drafts.save(id, .init(body: body, savedAt: editedAt))
             localBody = body
+            draftFailed = false
         } catch {
+            draftFailed = true
             essays.report("essay draft save failed: \(TrainingStore.reason(error))")
         }
     }
@@ -200,8 +211,10 @@ final class EssaySession {
             saveProblem = nil
             return true
         }
+        let mark = editedAt
+        sentAt = max(sentAt, mark)
         do {
-            try await essays.api.saveEssay(id, body: body, savedAt: editedAt)
+            try await essays.api.saveEssay(id, body: body, savedAt: mark)
             guard !essays.retired else { return false }
             serverBody = body
             saveProblem = nil
@@ -292,12 +305,16 @@ final class EssaySession {
     private func waitForServer(after before: Essay, origin: Phase, failure: EssayProblem?) async {
         phase = .evaluating
         problem = nil
+        unsettled = nil
         var last = failure
-        for _ in 0..<Self.pollAttempts {
+        let deadline = essays.now().addingTimeInterval(Self.waitLimit)
+        while true {
             do { try await essays.sleep(Self.pollInterval) } catch { return }
             guard !essays.retired else { return }
+            let remaining = deadline.timeIntervalSince(essays.now())
+            guard remaining > 0 else { break }
             do {
-                let fresh = try await essays.api.essay(id)
+                let fresh = try await Self.essay(essays.api, id, within: remaining)
                 guard !essays.retired else { return }
                 if fresh.evaluating { continue }
                 settle(fresh, after: before, origin: origin, failure: failure)
@@ -308,8 +325,31 @@ final class EssaySession {
                 last = shown
             }
         }
+        // Срок вышел без результата, а сервер ещё может его записать: следующая проверка абзаца сначала читает эссе.
+        unsettled = before
         phase = origin
         problem = last
+    }
+
+    /// `getEssay` не дольше оставшегося срока ожидания: висящий запрос (таймаут сессии — 15–30 с) не продлевает его.
+    /// Не дождались — как без сети.
+    private nonisolated static func essay(_ api: API, _ id: String, within seconds: TimeInterval)
+        async throws(APIFailure) -> Essay
+    {
+        let first = await withTaskGroup(of: Result<Essay, APIFailure>?.self) { group in
+            group.addTask {
+                do throws(APIFailure) { return .success(try await api.essay(id)) } catch { return .failure(error) }
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(seconds))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+        guard let first else { throw .offline }
+        return try first.get()
     }
 
     private func settle(_ fresh: Essay, after before: Essay, origin: Phase, failure: EssayProblem?) {
@@ -381,7 +421,11 @@ final class EssaySession {
 
     /// «Проверить абзац»: тратит одну оценку из 20; нового балла нет.
     func checkRewrite() async {
-        guard phase == .rewriting, canCheck, let before = essay else { return }
+        guard phase == .rewriting, canCheck else { return }
+        if let pending = unsettled {
+            guard await recheck(pending) else { return }
+        }
+        guard phase == .rewriting, let before = essay else { return }
         let index = paragraph
         let text = EssayText.oneParagraph(draft)
         checking = true
@@ -393,6 +437,7 @@ final class EssaySession {
             essay?.body = result.body
             essay?.rewrites.append(result.rewrite)
             essays.update(result.quota)
+            unsettled = nil
             // Правка уходит вместе с отправленным текстом; дописанное после отправки остаётся черновиком абзаца.
             if let edit = edits[index], EssayText.oneParagraph(edit) == text { edits[index] = nil }
             // Экран мог уйти с правки (закрыли поверх): ответ ложится в список переписанных, а не уводит на «было — стало».
@@ -406,6 +451,33 @@ final class EssaySession {
             } else {
                 problem = essays.handle(error, route: "essay-rewrite")
             }
+        }
+    }
+
+    /// Прошлое ожидание кончилось без ответа: проверка могла дойти до конца на сервере, и повтор того же абзаца он
+    /// отклонил бы 400 — «было — стало» осталось бы невидимым. Сначала эссе: новая проверка есть — показывается она.
+    /// true — проверки на сервере нет, абзац можно отправлять.
+    private func recheck(_ pending: Essay) async -> Bool {
+        checking = true
+        problem = nil
+        defer { checking = false }
+        do {
+            let fresh = try await essays.api.essay(id)
+            guard !essays.retired else { return false }
+            if fresh.evaluating {
+                checking = false
+                await waitForServer(after: pending, origin: .rewriting, failure: .scoringFailed)
+                return false
+            }
+            unsettled = nil
+            let known = Set(pending.rewrites.map(\.id))
+            guard fresh.rewrites.contains(where: { !known.contains($0.id) }) else { return true }
+            settle(fresh, after: pending, origin: .rewriting, failure: nil)
+            return false
+        } catch {
+            guard !essays.retired else { return false }
+            problem = essays.handle(error, route: "essay")
+            return false
         }
     }
 

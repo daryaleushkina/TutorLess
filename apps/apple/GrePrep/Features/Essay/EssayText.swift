@@ -99,6 +99,11 @@ enum EssayText {
         return paragraph.range(of: trimmed)
     }
 
+    /// Дата без долей секунды: так отметки сохранений хранит и отдаёт сервер.
+    static func wholeSecond(_ date: Date) -> Date {
+        Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down))
+    }
+
     enum Change: Equatable {
         case same(String)
         case removed(String)
