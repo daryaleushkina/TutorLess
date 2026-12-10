@@ -140,7 +140,7 @@ describe('X8 — выбор темы', () => {
     await expect.element(screen.getByRole('alert')).toHaveTextContent('Не получилось начать эссе. Попробуйте ещё раз.');
     expect(screen.getByRole('alert').element().closest('form')).not.toBeNull();
   });
-  test('ответ старта не дошёл — повтор нажатия идёт с тем же Idempotency-Key, и сервер не тратит второе эссе (HANDOFF «Повтор старта»)', async () => {
+  test('ответ старта не дошёл — повтор нажатия идёт с тем же Idempotency-Key (по нему сервер отдаёт уже созданное эссе; HANDOFF «Повтор старта»)', async () => {
     let lost = true;
     const { screen, router, server } = await boot('/exam/essay', { ...essayServer().handlers,
       'POST /api/essays': () => lost ? Promise.reject(new TypeError('connection reset')) : json(essay(), 201) });

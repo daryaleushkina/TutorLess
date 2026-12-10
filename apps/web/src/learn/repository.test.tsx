@@ -79,6 +79,21 @@ describe('начало и чтение', () => {
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).not.toBe(keys[0]);
   });
+  test('повтор старта вернул занятие, которое уже на устройстве, — попытки и очередь на месте; не записалось — тот же ключ', async () => {
+    const m = make();
+    await seed(m, { attempts: { '1/1': attemptResult() }, unsent: ['1/1'] });
+    // Очередь перед стартом не дошла: попытка ждёт на устройстве, а сервер отдаёт по ключу то же занятие.
+    m.api.answers.mockRejectedValueOnce(fail(503));
+    expect(await m.repo.start('gre')).toBe(WORD_SESSION_ID);
+    expect(await m.repo.get(WORD_SESSION_ID)).toMatchObject({ unsent: ['1/1'], attempts: { '1/1': attemptResult() } });
+    vi.spyOn(m.repo.store, 'add').mockRejectedValueOnce(new DOMException('connection lost', 'UnknownError'));
+    await expect(m.repo.start('toefl')).rejects.toThrow('connection lost');
+    await signedIn(m);
+    await m.repo.start('toefl');
+    const keys = m.api.start.mock.calls.slice(1).map(([, options]) => new Headers(options?.headers).get('Idempotency-Key'));
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  });
   test('активное — незаконченное, с которым работали последним', async () => {
     const m = make(); const owner = await signedIn(m);
     await m.repo.store.put(owner, storedWordSession(wordSession(), NOW, NOW));
@@ -88,7 +103,7 @@ describe('начало и чтение', () => {
   });
   test('запись не легла (владелец сменился в ту же минуту) — старт отказывает без отчёта', async () => {
     const m = make(); await signedIn(m);
-    vi.spyOn(m.repo.store, 'put').mockResolvedValueOnce(false);
+    vi.spyOn(m.repo.store, 'add').mockResolvedValueOnce(undefined);
     await expect(m.repo.start('gre')).rejects.toBeInstanceOf(WordSessionOwnerChangedError);
     expect(m.report).not.toHaveBeenCalled(); expect(m.repo.storageStatus()).toBe('ready');
   });
@@ -166,7 +181,7 @@ describe('начало и чтение', () => {
   });
   test('сбой IndexedDB при старте отключает хранилище с отчётом без содержимого', async () => {
     const m = make(); await signedIn(m);
-    vi.spyOn(m.repo.store, 'put').mockRejectedValueOnce(new DOMException('private', 'UnknownError'));
+    vi.spyOn(m.repo.store, 'add').mockRejectedValueOnce(new DOMException('private', 'UnknownError'));
     await expect(m.repo.start('gre')).rejects.toThrow();
     expect(m.repo.storageStatus()).toBe('unavailable');
     expect(m.report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'words storage failed: UnknownError' }));

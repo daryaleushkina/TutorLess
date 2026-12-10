@@ -299,16 +299,21 @@ export class TrainingRepository {
     if (!owner) throw new Error('training start without session');
     let saving = false;
     try {
-      // Повтор нажатия после обрыва — с тем же Idempotency-Key: сервер отдаст уже начатую сессию (startIntents.ts).
-      const session = await this.intents.start(owner.userId, 'training', request, TRAINING_HEADERS['X-Training-Capabilities'],
-        (key) => this.api.start(request, { headers: { 'Idempotency-Key': key } }));
-      if (!this.isCurrent(owner, generation)) throw new Error('training session changed during start');
-      saving = true;
-      if (!await this.store.put(owner, storedTraining(session, this.now()))) throw new Error('training owner changed during start');
+      // Повтор нажатия после обрыва — с тем же Idempotency-Key: сервер отдаст уже начатую сессию (startIntents.ts). Ключ
+      // освобождается, когда сессия на устройстве. Повтор может вернуть ту, что уже лежит здесь (её открыли из истории
+      // и отвечали), — add её не затирает: ответы, очередь и таймер остаются, открывается она.
+      const training = await this.intents.start(owner.userId, 'training', request, TRAINING_HEADERS['X-Training-Capabilities'], async (key) => {
+        const session = await this.api.start(request, { headers: { 'Idempotency-Key': key } });
+        if (!this.isCurrent(owner, generation)) throw new Error('training session changed during start');
+        saving = true;
+        const stored = await this.store.add(owner, storedTraining(session, this.now()));
+        if (!stored) throw new Error('training owner changed during start');
+        return stored;
+      });
       // Сервер принял старт — «последний набор» главной уже другой (внешнее ревью 10.12.2026): то же событие, что у очереди.
       this.store.announce({ kind: 'synced' });
       await this.store.prune(owner, await this.openIds());
-      return session.id;
+      return training.session.id;
     } catch (error) { if (generation === this.generation) { if (saving) this.storageFailed(error); else this.handle(error); } throw error; }
   }
 

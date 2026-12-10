@@ -14,6 +14,8 @@ class MemoryStorage implements Storage {
 }
 
 const OWNER = 'user-1';
+/** Записи намерений в хранилище (метка выхода — не запись). */
+const intentKeys = (storage: Storage) => Array.from({ length: storage.length }, (_, index) => storage.key(index)!).filter((key) => key.startsWith('greprep.start-intent.'));
 const REQUEST = { exam: 'gre', section: 'verbal', questionTypes: ['text_completion'], count: 10, mode: 'practice' };
 const CAPS = 'text_completion,passage';
 const offline = () => new ApiError('network', { message: 'POST /api/trainings: network error' });
@@ -142,10 +144,11 @@ describe('StartIntents', () => {
     await intents.signedIn(OWNER);
     await intents.start(OWNER, 'training', REQUEST, CAPS, fail).catch(() => {});
     await intents.signOut();
-    expect(storage.length).toBe(0);
+    expect(intentKeys(storage)).toEqual([]);
+    await intents.signedIn(OWNER);
     await intents.start(OWNER, 'training', REQUEST, CAPS, fail).catch(() => {});
     await intents.signedIn('user-2');
-    expect(storage.length).toBe(0);
+    expect(intentKeys(storage)).toEqual([]);
     await intents.signedIn(OWNER);
     await intents.start(OWNER, 'training', REQUEST, CAPS, fail).catch(() => {});
     expect(keys[1]).toBe(keys[0]);
@@ -158,16 +161,56 @@ describe('StartIntents', () => {
     expect(keys[4]).toBe(keys[3]);
   });
 
-  it('испорченная запись не мешает старту и заменяется', async () => {
+  it('испорченная запись после перезагрузки не мешает старту и заменяется (своя вкладка помнит ключ сама)', async () => {
     const storage = new MemoryStorage();
-    storage.setItem('greprep.start-intents', '{"owner":');
+    const keys: string[] = [];
+    await setup(storage).intents.start(OWNER, 'training', REQUEST, CAPS, sendWith(keys, offline())).catch(() => {});
+    const [name] = intentKeys(storage);
+    storage.setItem(name!, '{"owner":');
+    await setup(storage).intents.start(OWNER, 'training', REQUEST, CAPS, sendWith(keys, offline())).catch(() => {});
+    storage.setItem(name!, JSON.stringify({ owner: OWNER, key: 'not-a-uuid', at: 1 }));
+    await setup(storage).intents.start(OWNER, 'training', REQUEST, CAPS, sendWith(keys));
+    expect(new Set(keys).size).toBe(3);
+    expect(keys.every((key) => /^[0-9a-f-]{36}$/.test(key))).toBe(true);
+  });
+
+  it('хранилище перестало принимать записи (переполнено): повтор идёт с ключом из памяти вкладки, а не с новым', async () => {
+    const storage = new MemoryStorage();
     const { intents } = setup(storage);
     const keys: string[] = [];
+    await intents.start(OWNER, 'training', { ...REQUEST, count: 1 }, CAPS, sendWith(keys, offline())).catch(() => {});
+    vi.spyOn(storage, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
     await intents.start(OWNER, 'training', REQUEST, CAPS, sendWith(keys, offline())).catch(() => {});
-    storage.setItem('greprep.start-intents', JSON.stringify({ owner: OWNER, entries: [{ fingerprint: 'x', key: 'not-a-uuid', at: 1 }] }));
     await intents.start(OWNER, 'training', REQUEST, CAPS, sendWith(keys));
-    expect(keys[1]).not.toBe(keys[0]);
-    expect(keys[1]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(keys[2]).toBe(keys[1]);
+    // Ответ сервера освободил ключ и в памяти: следующее нажатие — новое намерение.
+    await intents.start(OWNER, 'training', REQUEST, CAPS, sendWith(keys));
+    expect(keys[3]).not.toBe(keys[1]);
+  });
+
+  it('выход посреди старта (пока считается отпечаток) — запись не остаётся на устройстве', async () => {
+    const storage = new MemoryStorage();
+    const { intents } = setup(storage);
+    await intents.signedIn(OWNER);
+    const pending = intents.start(OWNER, 'training', REQUEST, CAPS, sendWith([], offline())).catch(() => {});
+    await intents.signOut();
+    await pending;
+    expect(intentKeys(storage)).toEqual([]);
+  });
+
+  it('вкладка, вошедшая до выхода в соседней вкладке, записей уже не кладёт и чужих не трогает', async () => {
+    const storage = new MemoryStorage();
+    const stale = setup(storage).intents;
+    const fresh = setup(storage).intents;
+    await stale.signedIn(OWNER);
+    await fresh.signedIn(OWNER);
+    await fresh.signOut();
+    await fresh.signedIn('user-2');
+    await fresh.start('user-2', 'essay', { random: true }, '', sendWith([], offline())).catch(() => {});
+    const before = intentKeys(storage);
+    expect(before).toHaveLength(1);
+    await stale.start(OWNER, 'training', REQUEST, CAPS, sendWith([], offline())).catch(() => {});
+    expect(intentKeys(storage)).toEqual(before);
   });
 
   it('недоступное хранилище страницы (Safari без данных сайта): ключ живёт в памяти вкладки', async () => {

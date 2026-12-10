@@ -362,7 +362,7 @@ test('выход во время отправки не возвращает от
   await m.repo.sync(); await m.repo.signedIn('a'); expect(await m.repo.list()).toEqual([]);
 });
 test('ошибка записи при старте показывается вызывающему и сообщается без личных данных', async () => {
-  const m = make(); await m.repo.signedIn('a'); vi.spyOn(m.store, 'put').mockRejectedValueOnce(new DOMException('private', 'QuotaExceededError'));
+  const m = make(); await m.repo.signedIn('a'); vi.spyOn(m.store, 'add').mockRejectedValueOnce(new DOMException('private', 'QuotaExceededError'));
   await expect(m.repo.start({ ...request, questionTypes: [...request.questionTypes] })).rejects.toThrow('private');
   expect(m.report).toHaveBeenCalledWith(expect.objectContaining({ message: 'training storage failed: QuotaExceededError' }));
 });
@@ -397,12 +397,30 @@ test('повтор старта после обрыва идёт с тем же 
 });
 
 
+test('повтор старта вернул тренировку, которая уже на устройстве (открыли из истории и отвечали), — ответы, очередь и таймер на месте', async () => {
+  const m = make();
+  const { t } = await seed(m);
+  const body = { ...request, questionTypes: [...request.questionTypes] };
+  expect(await m.repo.start(body)).toBe(t.session.id);
+  expect(await m.repo.get(t.session.id)).toMatchObject({ unsent: [0], answers: { 0: givenAnswer() }, startedAtMillis: NOW });
+});
+test('ответ старта пришёл, но не записался на устройство, — следующее нажатие с тем же ключом получит созданное, а не второе', async () => {
+  const m = make(); await m.repo.signedIn('a');
+  const body = { ...request, questionTypes: [...request.questionTypes] };
+  vi.spyOn(m.store, 'add').mockRejectedValueOnce(new DOMException('connection lost', 'UnknownError'));
+  await expect(m.repo.start(body)).rejects.toThrow('connection lost');
+  await m.repo.start(body);
+  const keys = m.api.start.mock.calls.map(([, options]) => new Headers(options?.headers).get('Idempotency-Key'));
+  expect(keys).toHaveLength(2);
+  expect(keys[1]).toBe(keys[0]);
+});
+
 test('без Web Locks очередь остаётся на устройстве и сообщает причину', async () => {
   const m = make(undefined, null); await seed(m); await m.repo.sync();
   expect(m.api.answers).not.toHaveBeenCalled(); expect(m.report).toHaveBeenCalledWith(expect.objectContaining({ message: 'training sync unavailable: Web Locks missing' }));
 });
 test('отказ записи из-за смены владельца не открывает тренировку', async () => {
-  const m = make(); await m.repo.signedIn('a'); vi.spyOn(m.store, 'put').mockResolvedValueOnce(false);
+  const m = make(); await m.repo.signedIn('a'); vi.spyOn(m.store, 'add').mockResolvedValueOnce(undefined);
   await expect(m.repo.start({ ...request, questionTypes: [...request.questionTypes] })).rejects.toThrow('owner changed');
 });
 test('неудача фоновой отправки сообщается, включая не-Error из внешнего вызова', async () => {

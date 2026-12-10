@@ -129,20 +129,25 @@ export class WordRepository {
     if (waiting) throw new WordQueuePendingError();
     let saving = false;
     try {
-      // Повтор нажатия после обрыва — с тем же Idempotency-Key: сервер отдаст уже начатое занятие (startIntents.ts).
+      // Повтор нажатия после обрыва — с тем же Idempotency-Key: сервер отдаст уже начатое занятие (startIntents.ts). Ключ
+      // освобождается, когда занятие на устройстве; уже лежащее здесь (открыли и занимались) add не затирает.
       // Зона — для местного дня: какие знакомые слова «на сегодня», сервер решает по суткам человека (с 04:00).
       const request = { exam, ...flags };
       const params = { tz: Intl.DateTimeFormat().resolvedOptions().timeZone };
-      const session = await this.intents.start(owner.userId, 'words', request, '', (key) => this.api.start(request, params, { headers: { 'Idempotency-Key': key } }));
-      if (!this.isCurrent(owner, generation)) throw new WordSessionOwnerChangedError();
-      saving = true;
-      const now = this.now();
-      if (!await this.store.put(owner, storedWordSession(session, now, now, flags))) throw new WordSessionOwnerChangedError();
+      const stored = await this.intents.start(owner.userId, 'words', request, '', async (key) => {
+        const session = await this.api.start(request, params, { headers: { 'Idempotency-Key': key } });
+        if (!this.isCurrent(owner, generation)) throw new WordSessionOwnerChangedError();
+        saving = true;
+        const now = this.now();
+        const added = await this.store.add(owner, storedWordSession(session, now, now, flags));
+        if (!added) throw new WordSessionOwnerChangedError();
+        return added;
+      });
       await this.store.prune(owner);
-      this.confirmed(session.id);
+      this.confirmed(stored.session.id);
       // Звук занятия — сразу, пока есть сеть: дальше занятие звучит и без неё. Старт его не ждёт.
-      void this.fetchAudio(session.id);
-      return session.id;
+      void this.fetchAudio(stored.session.id);
+      return stored.session.id;
     } catch (error) {
       if (!(error instanceof WordSessionOwnerChangedError) && generation === this.training.ownerGeneration()) {
         if (saving) this.training.wordStorageFailed(error); else this.training.apiFailed(error, 'words API');
