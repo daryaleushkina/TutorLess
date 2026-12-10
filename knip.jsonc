@@ -1,0 +1,21 @@
+{
+  "$schema": "https://unpkg.com/knip@6.55.0/schema.json",
+  // Мёртвый код JS и TS: файлы, export и зависимости, которыми никто не пользуется. Гонит гейт веба
+  // (scripts/hooks/gate-web, решение Даши 10.12.2026). Находки, которые были до гейта, — в .knip-suppressions.json:
+  // убрать после tutorless-ac (export в apps/web/src и e2e она чистит в своей ветке).
+  //
+  // Не код продукта: скиллы и workflow Claude, черновики дизайна. Их никто не импортирует, так и задумано.
+  "ignore": [".claude/skills/**", ".claude/workflows/**", "design/directions/**", "design/night-studio/**"],
+  "workspaces": {
+    ".": {
+      // Настройку бота запускают руками: node scripts/setup-bot.mjs.
+      "entry": ["scripts/*.mjs"],
+      // jscpd зовёт scripts/hooks/gate-diff-cover: вызовы из shell knip не видит.
+      "ignoreDependencies": ["jscpd"]
+    },
+    "apps/web": {
+      // Шрифты подключены через url() в src/styles/fonts.css и index.html — эти файлы knip не разбирает.
+      "ignoreDependencies": ["@fontsource-variable/onest", "@fontsource-variable/source-serif-4", "@fontsource/ibm-plex-mono"]
+    }
+  }
+}

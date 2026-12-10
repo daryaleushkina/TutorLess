@@ -1,8 +1,8 @@
 #!/bin/sh
 # Часть гейта для веба: зависимости по lockfile → клиент API и токены свежие, контраст токенов → typecheck → oxlint →
-# vitest и порог покрытия (vitest.config.ts) → e2e (gate-e2e, браузеры в Docker; в GitHub Actions — отдельными
-# шардами, GATE_E2E=shards; перед пушем на Маке — не гоняются, GATE_E2E=actions из pre-push, их проверяют шарды
-# до выкладки, решение Даши 10.12.2026) → сборка. Зовёт scripts/hooks/gate при каждом пуше (согласие Даши 07.10.2026); Node 24
+# мёртвый код (knip) → vitest и порог покрытия (vitest.config.ts) → e2e (gate-e2e, браузеры в Docker; в GitHub
+# Actions — отдельными шардами, GATE_E2E=shards; перед пушем на Маке — не гоняются, GATE_E2E=actions из pre-push, их
+# проверяют шарды до выкладки, решение Даши 10.12.2026) → сборка. Зовёт scripts/hooks/gate при каждом пуше (согласие Даши 07.10.2026); Node 24
 # гейт проверяет раньше, до долгих частей. Запуск руками: sh scripts/hooks/gate-web
 #
 # Правка этой папки — только с согласия Даши (.claude/hooks/protect-gates.mjs).
@@ -28,6 +28,13 @@ pnpm --silent --filter @greprep/tokens test >&2
 echo "gate: веб — typecheck и oxlint" >&2
 pnpm --silent typecheck >&2
 pnpm --silent lint >&2
+
+# Мёртвые файлы, export и зависимости (knip.jsonc; решение Даши 10.12.2026). Находки, которые были до гейта, —
+# в .knip-suppressions.json: убрать после tutorless-ac, она чистит их в своей ветке (кроме scanExpansions в хуках
+# Claude). Устаревшая запись там — тоже красный (--check-suppressions): убранная находка уходит и из списка,
+# pnpm exec knip --prune-suppressions.
+echo "gate: веб — мёртвый код (knip)" >&2
+pnpm --silent exec knip --check-suppressions >&2
 
 echo "gate: веб — модульные тесты и компоненты, порог покрытия (vitest.config.ts)" >&2
 # Тесты компонентов идут в настоящем Chromium; есть — ничего не скачивается.

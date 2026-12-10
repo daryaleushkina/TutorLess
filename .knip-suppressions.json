@@ -1,0 +1,195 @@
+{
+  "version": 1,
+  "suppressions": {
+    ".claude/hooks/lib/shell-scan.cjs": {
+      "exports": {
+        "scanExpansions": {}
+      }
+    },
+    "apps/web/src/auth/oidc.ts": {
+      "types": {
+        "Attempt": {}
+      }
+    },
+    "apps/web/src/essay/TopicsScreen.tsx": {
+      "exports": {
+        "TOPICS_KEY": {}
+      }
+    },
+    "apps/web/src/essay/rules.ts": {
+      "exports": {
+        "TIMED_MINUTES": {}
+      }
+    },
+    "apps/web/src/landing/locale.ts": {
+      "exports": {
+        "LOCALE_COOKIE": {}
+      }
+    },
+    "apps/web/src/landing/pages.ts": {
+      "exports": {
+        "LANDING_PAGES": {},
+        "SITE_ORIGIN": {}
+      }
+    },
+    "apps/web/src/learn/Listen.tsx": {
+      "exports": {
+        "useDelayed": {}
+      }
+    },
+    "apps/web/src/learn/answer.ts": {
+      "exports": {
+        "ALMOST_MIN_LETTERS": {}
+      }
+    },
+    "apps/web/src/learn/plan.ts": {
+      "exports": {
+        "MAX_ANSWER_GAP_SECONDS": {}
+      }
+    },
+    "apps/web/src/learn/repository.ts": {
+      "exports": {
+        "WORDS_SYNC_LOCK": {}
+      }
+    },
+    "apps/web/src/learn/steps.tsx": {
+      "exports": {
+        "acceptedList": {}
+      }
+    },
+    "apps/web/src/math/Formula.tsx": {
+      "exports": {
+        "Formula": {}
+      }
+    },
+    "apps/web/src/math/math.ts": {
+      "exports": {
+        "hasMath": {}
+      },
+      "types": {
+        "MathBox": {},
+        "MathLeaf": {}
+      }
+    },
+    "apps/web/src/mock/hooks.ts": {
+      "exports": {
+        "MOCK_KEY": {}
+      }
+    },
+    "apps/web/src/screens/progress/HistoryScreen.tsx": {
+      "exports": {
+        "HISTORY_PAGE": {}
+      }
+    },
+    "apps/web/src/screens/progress/progress.ts": {
+      "types": {
+        "TrendPoint": {},
+        "TrendSeries": {}
+      }
+    },
+    "apps/web/src/session/session.tsx": {
+      "types": {
+        "Session": {}
+      }
+    },
+    "apps/web/src/test/essay.ts": {
+      "exports": {
+        "TIPS": {}
+      }
+    },
+    "apps/web/src/test/learn.ts": {
+      "exports": {
+        "WORDS": {}
+      }
+    },
+    "apps/web/src/test/mock.ts": {
+      "exports": {
+        "formParts": {}
+      }
+    },
+    "apps/web/src/theory/TheoryScreen.tsx": {
+      "exports": {
+        "theoryParent": {}
+      }
+    },
+    "apps/web/src/theory/diagramTree.ts": {
+      "exports": {
+        "DIAGRAM_CLASSES": {}
+      },
+      "types": {
+        "DiagramAttributes": {},
+        "DiagramShape": {}
+      }
+    },
+    "apps/web/src/theory/diagramZoom.ts": {
+      "exports": {
+        "TAP_SCALE": {}
+      }
+    },
+    "apps/web/src/theory/query.ts": {
+      "exports": {
+        "theoryQuery": {}
+      }
+    },
+    "apps/web/src/training/answerFormats.ts": {
+      "types": {
+        "AnswerFormat": {}
+      }
+    },
+    "apps/web/src/training/calculator/engine.ts": {
+      "types": {
+        "CalculatorError": {}
+      }
+    },
+    "apps/web/src/training/hooks.ts": {
+      "exports": {
+        "useActiveTraining": {}
+      }
+    },
+    "apps/web/src/training/model.ts": {
+      "exports": {
+        "questionReportSchema": {}
+      }
+    },
+    "apps/web/src/training/repository.ts": {
+      "exports": {
+        "SYNC_LOCK": {}
+      }
+    },
+    "apps/web/src/words/hooks.ts": {
+      "exports": {
+        "WORD_PAGE_SIZE": {}
+      }
+    },
+    "e2e/essay.ts": {
+      "exports": {
+        "ESSAY": {},
+        "REWRITTEN": {},
+        "openTopics": {}
+      }
+    },
+    "e2e/fixtures.ts": {
+      "exports": {
+        "newTelegramUser": {}
+      }
+    },
+    "e2e/learn.ts": {
+      "exports": {
+        "answerStep": {},
+        "openStart": {},
+        "startLearn": {}
+      }
+    },
+    "e2e/theory.ts": {
+      "exports": {
+        "startTopic": {},
+        "theoryBack": {}
+      }
+    },
+    "e2e/training.ts": {
+      "exports": {
+        "chooseTrainingType": {}
+      }
+    }
+  }
+}
