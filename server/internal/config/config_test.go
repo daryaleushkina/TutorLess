@@ -33,23 +33,6 @@ func TestDefaults(t *testing.T) {
 	}
 }
 
-// Вход подменой в бою — вход в любой аккаунт. Сервер с такой настройкой не стартует.
-func TestProductionRefusesDevAuth(t *testing.T) {
-	t.Parallel()
-	_, err := parse(env(map[string]string{"APP_ENV": "production", "DATABASE_URL": "postgres://x", "BOT_TOKEN": "t", "DEV_AUTH": "1"}))
-	if err == nil || !strings.Contains(err.Error(), "DEV_AUTH") {
-		t.Fatalf("err = %v, want DEV_AUTH refused in production", err)
-	}
-}
-
-func TestStagingAllowsDevAuth(t *testing.T) {
-	t.Parallel()
-	c, err := parse(env(map[string]string{"APP_ENV": "staging", "DATABASE_URL": "postgres://x", "DEV_AUTH": "true"}))
-	if err != nil || !c.DevAuth {
-		t.Fatalf("staging with DEV_AUTH: %+v, %v", c, err)
-	}
-}
-
 func TestProviders(t *testing.T) {
 	t.Parallel()
 	c, err := parse(env(map[string]string{
@@ -71,31 +54,46 @@ func TestProviders(t *testing.T) {
 	}
 }
 
-func TestErrorsAreCollected(t *testing.T) {
+// Правила окружения: ошибки называют переменную и приходят все сразу; вход подменой (DEV_AUTH) в бою — вход в
+// любой аккаунт, сервер с ним не стартует, а на стенде он разрешён.
+func TestParseRules(t *testing.T) {
 	t.Parallel()
-	_, err := parse(env(map[string]string{
-		"APP_ENV":              "production",
-		"DEV_AUTH":             "maybe",
-		"SESSION_IDLE":         "-1h",
-		"INIT_DATA_MAX_AGE":    "soon",
-		"TELEGRAM_OIDC_ISSUER": "http://127.0.0.1:1",
-		"APPLE_OIDC_ISSUER":    "https://appleid.apple.com",
-	}))
-	if err == nil {
-		t.Fatal("want error")
-	}
-	for _, want := range []string{"DATABASE_URL", "BOT_TOKEN", "DEV_AUTH: not a boolean", "SESSION_IDLE", "INIT_DATA_MAX_AGE", "TELEGRAM_OIDC_ISSUER: must be an https URL", "APPLE_OIDC_AUDIENCES: required"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error does not mention %q:\n%v", want, err)
-		}
-	}
-}
-
-func TestUnknownEnvAndIdleLongerThanAbsolute(t *testing.T) {
-	t.Parallel()
-	_, err := parse(env(map[string]string{"APP_ENV": "prod", "DATABASE_URL": "x", "SESSION_IDLE": "48h", "SESSION_ABSOLUTE": "24h"}))
-	if err == nil || !strings.Contains(err.Error(), "APP_ENV: unknown") || !strings.Contains(err.Error(), "longer than SESSION_ABSOLUTE") {
-		t.Fatalf("err = %v", err)
+	for _, c := range []struct {
+		name string
+		vars map[string]string
+		errs []string          // подстроки ошибки; пусто — разбор проходит, и ok верно
+		ok   func(Config) bool // только без ошибок
+	}{
+		{"production refuses dev auth", map[string]string{"APP_ENV": "production", "DATABASE_URL": "postgres://x", "BOT_TOKEN": "t", "DEV_AUTH": "1"}, []string{"DEV_AUTH: forbidden"}, nil},
+		{"staging allows dev auth", map[string]string{"APP_ENV": "staging", "DATABASE_URL": "postgres://x", "DEV_AUTH": "true"}, nil, func(c Config) bool { return c.DevAuth }},
+		{"unknown env and idle longer than absolute", map[string]string{"APP_ENV": "prod", "DATABASE_URL": "x", "SESSION_IDLE": "48h", "SESSION_ABSOLUTE": "24h"}, []string{"APP_ENV: unknown", "longer than SESSION_ABSOLUTE"}, nil},
+		{"errors are collected", map[string]string{
+			"APP_ENV":              "production",
+			"DEV_AUTH":             "maybe",
+			"SESSION_IDLE":         "-1h",
+			"INIT_DATA_MAX_AGE":    "soon",
+			"TELEGRAM_OIDC_ISSUER": "http://127.0.0.1:1",
+			"APPLE_OIDC_ISSUER":    "https://appleid.apple.com",
+		}, []string{"DATABASE_URL", "BOT_TOKEN", "DEV_AUTH: not a boolean", "SESSION_IDLE", "INIT_DATA_MAX_AGE", "TELEGRAM_OIDC_ISSUER: must be an https URL", "APPLE_OIDC_AUDIENCES: required"}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := parse(env(c.vars))
+			if len(c.errs) == 0 {
+				if err != nil || !c.ok(got) {
+					t.Fatalf("%+v, %v", got, err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("want error")
+			}
+			for _, want := range c.errs {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error does not mention %q:\n%v", want, err)
+				}
+			}
+		})
 	}
 }
 
