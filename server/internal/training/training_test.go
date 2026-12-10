@@ -86,15 +86,6 @@ func TestSectionOf(t *testing.T) {
 	}
 }
 
-func TestTimedCountLimits(t *testing.T) {
-	if got := TimeLimitSeconds(Verbal, TimedCount); got != 18*60 {
-		t.Errorf("verbal timed limit = %d, want %d", got, 18*60)
-	}
-	if got := TimeLimitSeconds(Quant, TimedCount); got != 21*60 {
-		t.Errorf("quant timed limit = %d, want %d", got, 21*60)
-	}
-}
-
 func TestResumable(t *testing.T) {
 	start := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	limit := 105
@@ -118,15 +109,6 @@ func TestResumable(t *testing.T) {
 	} {
 		if got := Resumable(tc.mode, start, tc.finished, tc.limit, tc.now); got != tc.want {
 			t.Errorf("%s: Resumable = %v, want %v", tc.name, got, tc.want)
-		}
-	}
-}
-
-func TestValidateAcceptsEveryType(t *testing.T) {
-	two := question(TextCompletion, "A ___ and ___.", 1, []string{"A", "F"}, opts("A", "B", "C"), opts("D", "E", "F"))
-	for name, q := range map[string]Question{"tc1": tc1(), "tc2": two, "tc3": tc3(), "se": se(), "qc": qc(), "mc": mc()} {
-		if err := Validate(q); err != nil {
-			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

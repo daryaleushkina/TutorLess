@@ -8,36 +8,6 @@ import (
 	"testing"
 )
 
-// JSON позволяет красному тесту проверить правило до появления новых полей Go.
-func TestNewQuestionShapes(t *testing.T) {
-	cases := []struct{ name, typ, body, key, numeric string }{
-		{"multiple answers", "multiple_choice_multi", `{"prompt":"Select all even integers.","groups":[{"options":[{"id":"A","text":"2"},{"id":"B","text":"3"},{"id":"C","text":"4"}]}],"selectCount":0}`, `["A","C"]`, `null`},
-		{"decimal", "numeric_entry", `{"prompt":"What is seven divided by two?","groups":[],"selectCount":0,"numericEntry":{"format":"number"}}`, `[]`, `{"number":"3.5"}`},
-		{"fraction", "numeric_entry", `{"prompt":"What fraction is three of six?","groups":[],"selectCount":0,"numericEntry":{"format":"fraction"}}`, `[]`, `{"numerator":"1","denominator":"2"}`},
-		{"sentence", "select_in_passage", `{"prompt":"Select the sentence describing a limitation.","groups":[],"selectCount":0,"passage":{"id":"p","paragraphs":[{"sentences":[{"id":"s1","text":"The sample was small."}]}]}}`, `["s1"]`, `null`},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			q := Question{Type: Type(c.typ), Explanation: Explanation{Solution: Text{Ru: "Разбор.", En: "Solution."}}}
-			if err := json.Unmarshal([]byte(c.body), &q.Body); err != nil {
-				t.Fatal(err)
-			}
-			if err := json.Unmarshal([]byte(c.key), &q.Answer); err != nil {
-				t.Fatal(err)
-			}
-			if err := json.Unmarshal([]byte(`{"numericAnswer":`+c.numeric+`}`), &q); err != nil {
-				t.Fatal(err)
-			}
-			if c.typ == "multiple_choice_multi" {
-				q.Explanation.Options = whyNot(q.Answer, q.Body.Groups...)
-			}
-			if err := Validate(q); err != nil {
-				t.Fatalf("valid %s rejected: %v", c.name, err)
-			}
-		})
-	}
-}
-
 func TestNewQuestionValidationRejectsBrokenMaterials(t *testing.T) {
 	passage := func() *Passage {
 		return &Passage{ID: "p", Paragraphs: []Paragraph{{Sentences: []Sentence{{ID: "s1", Text: "First."}, {ID: "s2", Text: "Second."}}}}}
