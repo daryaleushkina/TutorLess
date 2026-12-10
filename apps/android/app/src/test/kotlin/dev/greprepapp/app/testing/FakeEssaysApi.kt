@@ -8,6 +8,7 @@ import dev.greprepapp.api.models.EssayEvaluated
 import dev.greprepapp.api.models.EssayList
 import dev.greprepapp.api.models.EssayRewriteRequest
 import dev.greprepapp.api.models.EssayRewritten
+import dev.greprepapp.api.models.EssaySaved
 import dev.greprepapp.api.models.EssayStart
 import dev.greprepapp.api.models.EssayTopics
 import kotlinx.coroutines.CompletableDeferred
@@ -19,7 +20,7 @@ class FakeEssaysApi : EssaysApi {
     var list: Reply<EssayList> = Reply.Ok(EssayFixtures.list)
     val essays = mutableMapOf<String, Reply<Essay>>()
     var start: Reply<Essay> = Reply.Ok(EssayFixtures.writing.copy(body = "", words = 0))
-    var save: Reply<Unit> = Reply.Ok(Unit)
+    var save: Reply<EssaySaved> = Reply.Ok(EssaySaved(revision = 2))
     var evaluate: Reply<EssayEvaluated> =
         Reply.Ok(
             EssayEvaluated(EssayFixtures.evaluation, EssayFixtures.quota.copy(used = 4, remaining = 16)),
@@ -62,7 +63,8 @@ class FakeEssaysApi : EssaysApi {
     override suspend fun saveEssay(
         essayId: String,
         essayBody: EssayBody,
-    ): Response<Unit> {
+        ifMatch: String?,
+    ): Response<EssaySaved> {
         saves += essayId to essayBody
         saveGate?.await()
         return save.toResponse()

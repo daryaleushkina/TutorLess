@@ -15,6 +15,7 @@ import dev.greprepapp.api.models.EssayEvaluated
 import dev.greprepapp.api.models.EssayList
 import dev.greprepapp.api.models.EssayRewriteRequest
 import dev.greprepapp.api.models.EssayRewritten
+import dev.greprepapp.api.models.EssaySaved
 import dev.greprepapp.api.models.EssayStart
 import dev.greprepapp.api.models.EssayTopics
 
@@ -106,17 +107,18 @@ interface EssaysApi {
     /**
      * PUT api/essays/{essayId}/body
      * Автосохранение текста эссе тренировки
-     * Остаётся самый поздний текст по savedAt. Эссе пробника здесь не правится — 409 essay_read_only.
+     * С If-Match — правка той версии, что видел клиент (Essay.revision): другое устройство успело записать свою — 412 essay_revision_conflict, текст не записан; клиент берёт эссе заново и предлагает выбрать версию (решение Даши 10.12.2026). Сохранения одного устройства идут по одному: следующее — с версией из ответа предыдущего. Без If-Match остаётся самый поздний текст по savedAt. Эссе пробника здесь не правится — 409 essay_read_only.
      * Responses:
-     *  - 204: Сохранено
+     *  - 200: Сохранено — версия текста на сервере
      *  - 0: Любая ошибка — машинный код, текст для журнала, id запроса
      *
      * @param essayId 
      * @param essayBody 
-     * @return [Unit]
+     * @param ifMatch Условная запись (RFC 9110 §13.1.1): версия текста, на которой основана правка, — revision в кавычках, как entity-tag (\&quot;7\&quot;). Сравнение строгое; W/ не совпадает ни с чем, * — любая записанная версия. Не совпала — 412 essay_revision_conflict. (optional)
+     * @return [EssaySaved]
      */
     @PUT("api/essays/{essayId}/body")
-    suspend fun saveEssay(@Path("essayId") essayId: kotlin.String, @Body essayBody: EssayBody): Response<Unit>
+    suspend fun saveEssay(@Path("essayId") essayId: kotlin.String, @Body essayBody: EssayBody, @Header("If-Match") ifMatch: kotlin.String? = null): Response<EssaySaved>
 
     /**
      * POST api/essays

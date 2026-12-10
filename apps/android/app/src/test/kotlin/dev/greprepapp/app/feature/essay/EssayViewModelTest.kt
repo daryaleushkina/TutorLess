@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.CreationExtras
 import dev.greprepapp.api.models.EssayKind
+import dev.greprepapp.api.models.EssaySaved
 import dev.greprepapp.app.feature.essay.EssayViewModel.Content
 import dev.greprepapp.app.feature.essay.EssayViewModel.Stage
 import dev.greprepapp.app.testing.EssayFixtures
@@ -267,7 +268,7 @@ class EssayViewModelTest {
             vm.edit("Typed with a full disk.")
             later(2)
             assertTrue(vm.state.value.unsafe)
-            graph.essaysApi.save = Reply.Ok(Unit)
+            graph.essaysApi.save = Reply.Ok(EssaySaved(revision = 2))
             vm.edit("Typed with a full disk, and more.")
             later(2)
             assertFalse(vm.state.value.unsafe)

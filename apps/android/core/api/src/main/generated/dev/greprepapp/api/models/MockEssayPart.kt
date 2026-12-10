@@ -35,6 +35,7 @@ import kotlinx.serialization.Contextual
  * @param instructions 
  * @param body Сохранённый текст; пусто — ещё не писал
  * @param savedAt 
+ * @param revision Версия сохранённого текста для If-Match у saveMockEssay; 0 — текста на сервере ещё нет. Присылается всегда; необязателен в схеме на один выпуск: новый клиент против откаченного сервера без него пишет по-старому, без If-Match
  */
 @Serializable
 
@@ -52,7 +53,11 @@ data class MockEssayPart (
     val body: kotlin.String,
 
     @SerialName(value = "savedAt")
-    val savedAt: kotlin.String? = null
+    val savedAt: kotlin.String? = null,
+
+    /* Версия сохранённого текста для If-Match у saveMockEssay; 0 — текста на сервере ещё нет. Присылается всегда; необязателен в схеме на один выпуск: новый клиент против откаченного сервера без него пишет по-старому, без If-Match */
+    @SerialName(value = "revision")
+    val revision: kotlin.Long? = null
 
 ) {
 

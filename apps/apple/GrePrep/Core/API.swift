@@ -279,13 +279,15 @@ struct API: Sendable {
         }
     }
 
-    /// Автосохранение: сервер оставляет самый поздний текст по `savedAt` — часам устройства в момент правки.
+    /// Автосохранение: сервер оставляет самый поздний текст по `savedAt` — часам устройства в момент правки. Условную
+    /// запись (If-Match с версией из ответа) приложение пока не шлёт — без неё сервер пишет по-старому; версию из ответа
+    /// не храним.
     func saveEssay(_ id: String, body: String, savedAt: Date) async throws(APIFailure) {
         let output = try await call {
             try await client.saveEssay(path: .init(essayId: id), body: .json(.init(body: body, savedAt: savedAt)))
         }
         switch output {
-        case .noContent:
+        case .ok:
             await connection.succeeded()
             return
         case let .default(status, error): throw failure(status, error)

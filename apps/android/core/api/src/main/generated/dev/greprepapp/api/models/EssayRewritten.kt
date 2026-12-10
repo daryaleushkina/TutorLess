@@ -36,6 +36,7 @@ import kotlinx.serialization.Contextual
  * @param rewrite 
  * @param body Текст эссе с новым абзацем
  * @param quota 
+ * @param revision Версия текста после проверки абзаца — следующее сохранение идёт с ней. Присылается всегда; необязателен в схеме на один выпуск: новый клиент против откаченного сервера без него пишет по-старому, без If-Match
  */
 @Serializable
 
@@ -49,7 +50,11 @@ data class EssayRewritten (
     val body: kotlin.String,
 
     @SerialName(value = "quota")
-    val quota: EssayQuota
+    val quota: EssayQuota,
+
+    /* Версия текста после проверки абзаца — следующее сохранение идёт с ней. Присылается всегда; необязателен в схеме на один выпуск: новый клиент против откаченного сервера без него пишет по-старому, без If-Match */
+    @SerialName(value = "revision")
+    val revision: kotlin.Long? = null
 
 ) {
 

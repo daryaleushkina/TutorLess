@@ -12,6 +12,10 @@ public import struct Foundation.Date
 extension Components {
     /// Types generated from the `#/components/parameters` section of the OpenAPI document.
     public enum Parameters {
+        /// IANA-зона клиента из базы зон сервера, включая UTC; неизвестная зона или Local — 400 bad_request
+        ///
+        /// - Remark: Generated from `#/components/parameters/Tz`.
+        public typealias Tz = Swift.String
         /// - Remark: Generated from `#/components/parameters/WordExam`.
         public typealias WordExam = Components.Schemas.Exam
         /// - Remark: Generated from `#/components/parameters/WordId`.
@@ -32,6 +36,10 @@ extension Components {
         public typealias MockAttemptId = Swift.String
         /// - Remark: Generated from `#/components/parameters/EssayId`.
         public typealias EssayId = Swift.String
+        /// Условная запись (RFC 9110 §13.1.1): версия текста, на которой основана правка, — revision в кавычках, как entity-tag ("7"). Сравнение строгое; W/ не совпадает ни с чем, * — любая записанная версия. Не совпала — 412 essay_revision_conflict.
+        ///
+        /// - Remark: Generated from `#/components/parameters/IfMatchRevision`.
+        public typealias IfMatchRevision = Swift.String
         /// - Remark: Generated from `#/components/parameters/MockPartName`.
         public typealias MockPartName = Components.Schemas.MockPartName
     }

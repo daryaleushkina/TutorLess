@@ -24,25 +24,33 @@ extension Components {
             public var message: Swift.String
             /// - Remark: Generated from `#/components/schemas/Error/requestId`.
             public var requestId: Swift.String
+            /// Только у essay_meta_text — найденная служебная пометка, как её написал человек: экран показывает, что убрать (ревью s2b п. 3)
+            ///
+            /// - Remark: Generated from `#/components/schemas/Error/fragment`.
+            public var fragment: Swift.String?
             /// Creates a new `_Error`.
             ///
             /// - Parameters:
             ///   - code: Машинный код — одно из ErrorCode. Строкой, а не перечислением: новый код сервера не ломает разбор ответа у выпущенных приложений, они показывают общий текст по статусу. Клиент показывает текст по коду, а не message.
             ///   - message: Для журнала и разработчика, не для экрана
             ///   - requestId:
+            ///   - fragment: Только у essay_meta_text — найденная служебная пометка, как её написал человек: экран показывает, что убрать (ревью s2b п. 3)
             public init(
                 code: Swift.String,
                 message: Swift.String,
-                requestId: Swift.String
+                requestId: Swift.String,
+                fragment: Swift.String? = nil
             ) {
                 self.code = code
                 self.message = message
                 self.requestId = requestId
+                self.fragment = fragment
             }
             public enum CodingKeys: String, CodingKey {
                 case code
                 case message
                 case requestId
+                case fragment
             }
         }
         /// - Remark: Generated from `#/components/schemas/Health`.
@@ -2031,7 +2039,7 @@ extension Components {
             case medium = "medium"
             case hard = "hard"
         }
-        /// Все машинные коды ошибок (Error.code) и их статусы: 400 bad_request; 401 unauthorized, invalid_init_data, init_data_expired, invalid_id_token; 403 forbidden, essay_limit_reached; 404 not_found; 405 method_not_allowed; 409 no_questions, training_finished, unsupported_training, report_id_conflict, no_words, word_session_finished, no_active_exam, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_not_scored, essay_evaluation_pending; 413 payload_too_large; 415 unsupported_media_type; 422 essay_too_short, essay_meta_text, idempotency_key_reused; 429 too_many_requests (Retry-After); 500 internal; 502 essay_scoring_failed; 503 unavailable (Retry-After), provider_unavailable, essay_scoring_unavailable. Сервер сверяет список тестом (internal/apperr).
+        /// Все машинные коды ошибок (Error.code) и их статусы: 400 bad_request; 401 unauthorized, invalid_init_data, init_data_expired, invalid_id_token; 403 forbidden, essay_limit_reached; 404 not_found; 405 method_not_allowed; 409 no_questions, training_finished, unsupported_training, report_id_conflict, no_words, word_session_finished, no_active_exam, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_not_scored, essay_evaluation_pending; 412 essay_revision_conflict; 413 payload_too_large; 415 unsupported_media_type; 422 essay_too_short, essay_meta_text, idempotency_key_reused; 429 too_many_requests (Retry-After); 500 internal; 502 essay_scoring_failed; 503 unavailable (Retry-After), provider_unavailable, essay_scoring_unavailable. Сервер сверяет список тестом (internal/apperr).
         ///
         /// - Remark: Generated from `#/components/schemas/ErrorCode`.
         @frozen public enum ErrorCode: String, Codable, Hashable, Sendable, CaseIterable {
@@ -2068,6 +2076,7 @@ extension Components {
             case essayScoringUnavailable = "essay_scoring_unavailable"
             case essayScoringFailed = "essay_scoring_failed"
             case idempotencyKeyReused = "idempotency_key_reused"
+            case essayRevisionConflict = "essay_revision_conflict"
             case unavailable = "unavailable"
             case _internal = "internal"
         }
@@ -3899,6 +3908,10 @@ extension Components {
             public var body: Swift.String
             /// - Remark: Generated from `#/components/schemas/MockEssayPart/savedAt`.
             public var savedAt: Foundation.Date?
+            /// Версия сохранённого текста для If-Match у saveMockEssay; 0 — текста на сервере ещё нет. Присылается всегда; необязателен в схеме на один выпуск: новый клиент против откаченного сервера без него пишет по-старому, без If-Match
+            ///
+            /// - Remark: Generated from `#/components/schemas/MockEssayPart/revision`.
+            public var revision: Swift.Int64?
             /// Creates a new `MockEssayPart`.
             ///
             /// - Parameters:
@@ -3906,22 +3919,26 @@ extension Components {
             ///   - instructions:
             ///   - body: Сохранённый текст; пусто — ещё не писал
             ///   - savedAt:
+            ///   - revision: Версия сохранённого текста для If-Match у saveMockEssay; 0 — текста на сервере ещё нет. Присылается всегда; необязателен в схеме на один выпуск: новый клиент против откаченного сервера без него пишет по-старому, без If-Match
             public init(
                 claim: Swift.String,
                 instructions: Swift.String,
                 body: Swift.String,
-                savedAt: Foundation.Date? = nil
+                savedAt: Foundation.Date? = nil,
+                revision: Swift.Int64? = nil
             ) {
                 self.claim = claim
                 self.instructions = instructions
                 self.body = body
                 self.savedAt = savedAt
+                self.revision = revision
             }
             public enum CodingKeys: String, CodingKey {
                 case claim
                 case instructions
                 case body
                 case savedAt
+                case revision
             }
         }
         /// - Remark: Generated from `#/components/schemas/MockPart`.
@@ -4541,6 +4558,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/EssayScore/overTime`.
             public var overTime: Swift.Bool
+            /// Только у эссе пробника — служебные пометки, вырезанные перед оценкой: «фраза „…“ не учтена» (решение Даши 10.12.2026). Эссе тренировки с пометкой не оценивается (422 essay_meta_text)
+            ///
+            /// - Remark: Generated from `#/components/schemas/EssayScore/ignoredFragments`.
+            public var ignoredFragments: [Swift.String]?
             /// Creates a new `EssayScore`.
             ///
             /// - Parameters:
@@ -4553,6 +4574,7 @@ extension Components {
             ///   - tips:
             ///   - minutes:
             ///   - overTime: Писали дольше 30 минут
+            ///   - ignoredFragments: Только у эссе пробника — служебные пометки, вырезанные перед оценкой: «фраза „…“ не учтена» (решение Даши 10.12.2026). Эссе тренировки с пометкой не оценивается (422 essay_meta_text)
             public init(
                 id: Swift.String,
                 essayId: Swift.String,
@@ -4562,7 +4584,8 @@ extension Components {
                 band: Components.Schemas.EssayBand,
                 tips: [Components.Schemas.EssayTip],
                 minutes: Swift.Int? = nil,
-                overTime: Swift.Bool
+                overTime: Swift.Bool,
+                ignoredFragments: [Swift.String]? = nil
             ) {
                 self.id = id
                 self.essayId = essayId
@@ -4573,6 +4596,7 @@ extension Components {
                 self.tips = tips
                 self.minutes = minutes
                 self.overTime = overTime
+                self.ignoredFragments = ignoredFragments
             }
             public enum CodingKeys: String, CodingKey {
                 case id
@@ -4584,6 +4608,7 @@ extension Components {
                 case tips
                 case minutes
                 case overTime
+                case ignoredFragments
             }
         }
         /// - Remark: Generated from `#/components/schemas/EssayRewriteApplied`.
@@ -4674,6 +4699,10 @@ extension Components {
             public var id: Swift.String
             /// - Remark: Generated from `#/components/schemas/Essay/kind`.
             public var kind: Components.Schemas.EssayKind
+            /// Версия текста — растёт с каждой записью нового текста; для If-Match у saveEssay. Присылается всегда; необязателен в схеме на один выпуск: новый клиент против откаченного сервера без него пишет по-старому, без If-Match
+            ///
+            /// - Remark: Generated from `#/components/schemas/Essay/revision`.
+            public var revision: Swift.Int64?
             /// - Remark: Generated from `#/components/schemas/Essay/topicId`.
             public var topicId: Swift.String?
             /// - Remark: Generated from `#/components/schemas/Essay/claim`.
@@ -4705,6 +4734,7 @@ extension Components {
             /// - Parameters:
             ///   - id:
             ///   - kind:
+            ///   - revision: Версия текста — растёт с каждой записью нового текста; для If-Match у saveEssay. Присылается всегда; необязателен в схеме на один выпуск: новый клиент против откаченного сервера без него пишет по-старому, без If-Match
             ///   - topicId:
             ///   - claim:
             ///   - instructions:
@@ -4719,6 +4749,7 @@ extension Components {
             public init(
                 id: Swift.String,
                 kind: Components.Schemas.EssayKind,
+                revision: Swift.Int64? = nil,
                 topicId: Swift.String? = nil,
                 claim: Swift.String,
                 instructions: Swift.String,
@@ -4733,6 +4764,7 @@ extension Components {
             ) {
                 self.id = id
                 self.kind = kind
+                self.revision = revision
                 self.topicId = topicId
                 self.claim = claim
                 self.instructions = instructions
@@ -4748,6 +4780,7 @@ extension Components {
             public enum CodingKeys: String, CodingKey {
                 case id
                 case kind
+                case revision
                 case topicId
                 case claim
                 case instructions
@@ -4792,6 +4825,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/EssayRewritten/body`.
             public var body: Swift.String
+            /// Версия текста после проверки абзаца — следующее сохранение идёт с ней. Присылается всегда; необязателен в схеме на один выпуск: новый клиент против откаченного сервера без него пишет по-старому, без If-Match
+            ///
+            /// - Remark: Generated from `#/components/schemas/EssayRewritten/revision`.
+            public var revision: Swift.Int64?
             /// - Remark: Generated from `#/components/schemas/EssayRewritten/quota`.
             public var quota: Components.Schemas.EssayQuota
             /// Creates a new `EssayRewritten`.
@@ -4799,20 +4836,51 @@ extension Components {
             /// - Parameters:
             ///   - rewrite:
             ///   - body: Текст эссе с новым абзацем
+            ///   - revision: Версия текста после проверки абзаца — следующее сохранение идёт с ней. Присылается всегда; необязателен в схеме на один выпуск: новый клиент против откаченного сервера без него пишет по-старому, без If-Match
             ///   - quota:
             public init(
                 rewrite: Components.Schemas.EssayRewrite,
                 body: Swift.String,
+                revision: Swift.Int64? = nil,
                 quota: Components.Schemas.EssayQuota
             ) {
                 self.rewrite = rewrite
                 self.body = body
+                self.revision = revision
                 self.quota = quota
             }
             public enum CodingKeys: String, CodingKey {
                 case rewrite
                 case body
+                case revision
                 case quota
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/EssaySaved`.
+        public struct EssaySaved: Codable, Hashable, Sendable {
+            /// Версия текста на сервере после сохранения — для If-Match следующего; 0 — текста на сервере нет. Присылается всегда; необязателен в схеме на один выпуск: новый клиент против откаченного сервера без него пишет по-старому, без If-Match
+            ///
+            /// - Remark: Generated from `#/components/schemas/EssaySaved/revision`.
+            public var revision: Swift.Int64?
+            /// Отметка текста на сервере; нет — текста на сервере нет
+            ///
+            /// - Remark: Generated from `#/components/schemas/EssaySaved/savedAt`.
+            public var savedAt: Foundation.Date?
+            /// Creates a new `EssaySaved`.
+            ///
+            /// - Parameters:
+            ///   - revision: Версия текста на сервере после сохранения — для If-Match следующего; 0 — текста на сервере нет. Присылается всегда; необязателен в схеме на один выпуск: новый клиент против откаченного сервера без него пишет по-старому, без If-Match
+            ///   - savedAt: Отметка текста на сервере; нет — текста на сервере нет
+            public init(
+                revision: Swift.Int64? = nil,
+                savedAt: Foundation.Date? = nil
+            ) {
+                self.revision = revision
+                self.savedAt = savedAt
+            }
+            public enum CodingKeys: String, CodingKey {
+                case revision
+                case savedAt
             }
         }
         /// - Remark: Generated from `#/components/schemas/EssaySummary`.

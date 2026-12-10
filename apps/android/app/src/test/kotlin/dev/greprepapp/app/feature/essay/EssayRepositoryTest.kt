@@ -1,6 +1,7 @@
 package dev.greprepapp.app.feature.essay
 
 import dev.greprepapp.api.models.EssayEvaluated
+import dev.greprepapp.api.models.EssaySaved
 import dev.greprepapp.api.models.EssayStart
 import dev.greprepapp.app.core.session.SessionState
 import dev.greprepapp.app.testing.EssayFixtures
@@ -176,7 +177,7 @@ class EssayRepositoryTest {
             g.essays.keepDraft(id, "Typed offline, and even more.", 3_000)
             advanceUntilIdle()
             assertEquals(setOf(id), g.essays.unsafeDrafts.value)
-            g.essaysApi.save = Reply.Ok(Unit)
+            g.essaysApi.save = Reply.Ok(EssaySaved(revision = 2))
             assertEquals(EssayResult.Ok(Unit), g.essays.sendDraft(id))
             assertEquals(emptySet<String>(), g.essays.unsafeDrafts.value)
             drafts.setWritable(true)
@@ -268,7 +269,7 @@ class EssayRepositoryTest {
                     .user.id,
             )
             advanceUntilIdle()
-            g.essaysApi.save = Reply.Ok(Unit)
+            g.essaysApi.save = Reply.Ok(EssaySaved(revision = 2))
             assertEquals("Typed offline.", g.essays.draft(id)?.body)
             assertEquals(EssayResult.Ok(Unit), g.essays.sendDraft(id))
             assertEquals(

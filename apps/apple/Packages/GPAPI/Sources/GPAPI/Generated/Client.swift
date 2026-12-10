@@ -1752,7 +1752,7 @@ public struct Client: APIProtocol {
     }
     /// Сколько слов ждёт занятия (макет W1)
     ///
-    /// due — «N слов на сегодня»: знакомые слова, срок повторения которых наступил. newAvailable — новые слова, которые можно учить (одобренные, с карточкой, ещё не оценённые). queued — сколько из них добавлено кнопкой «Учить». Режим скрыт, если due и newAvailable — нули. Сроков и дат клиент не получает: расписание человеку не показывается (PRODUCT.md, «Словарь»). Доступ — права тренировок.
+    /// due — «N слов на сегодня»: знакомые слова, срок повторения которых наступил по местному дню человека (сутки начинаются в 04:00 по часам в зоне tz, как в Anki; без tz — UTC). newAvailable — новые слова, которые можно учить (одобренные, с карточкой, ещё не оценённые). queued — сколько из них добавлено кнопкой «Учить». Режим скрыт, если due и newAvailable — нули. Сроков и дат клиент не получает: расписание человеку не показывается (PRODUCT.md, «Словарь»). Доступ — права тренировок.
     ///
     /// - Remark: HTTP `GET /api/words/today`.
     /// - Remark: Generated from `#/paths//api/words/today/get(getWordsToday)`.
@@ -1776,6 +1776,13 @@ public struct Client: APIProtocol {
                     explode: true,
                     name: "exam",
                     value: input.query.exam
+                )
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: true,
+                    name: "tz",
+                    value: input.query.tz
                 )
                 converter.setAcceptHeader(
                     in: &request.headerFields,
@@ -1846,7 +1853,7 @@ public struct Client: APIProtocol {
     }
     /// Начать занятие «Учить слова» — карточки и все шаги с ключами сразу (макеты W9, W21)
     ///
-    /// Всё нужное приходит одним ответом, чтобы начатое занятие дожило без сети, как тренировка. Состав — до 5 знакомых слов, срок которых наступил (раньше срок — раньше), и до 5 новых: сначала добавленные кнопкой «Учить», потом по рейтингу. Только одобренные слова с карточкой. Слова чередуются: новое, знакомое, новое… Шаги одного слова идут через шаги других слов. Новое слово: intro → один шаг «узнать» → assemble_letters → write_meaning → один шаг «перевести»; знакомое: «узнать» → write_meaning → «перевести». Шаг, невозможный по карточке (нет примера со словом, синонимов, лишних вариантов), не выдаётся. Нет ни одного слова — 409 no_words. Доступ — права тренировок. Диктант и «сказать вслух» приходят только по флагам запроса (переключатели «Без звука» и «Без микрофона», макет W9), поэтому установленные клиенты их не получат. sound — письменный шаг чередуется по словам: write_meaning или dictation (решение Даши 09.12.2026), диктант — только у слова с озвучкой (WordCard.audioKey). microphone — последним шагом каждого слова speak.
+    /// Всё нужное приходит одним ответом, чтобы начатое занятие дожило без сети, как тренировка. Состав — до 5 знакомых слов, срок которых наступил (раньше срок — раньше), и до 5 новых: сначала добавленные кнопкой «Учить», потом по рейтингу. Только одобренные слова с карточкой. Слова чередуются: новое, знакомое, новое… Шаги одного слова идут через шаги других слов. Новое слово: intro → один шаг «узнать» → assemble_letters → write_meaning → один шаг «перевести»; знакомое: «узнать» → write_meaning → «перевести». Шаг, невозможный по карточке (нет примера со словом, синонимов, лишних вариантов), не выдаётся. Нет ни одного слова — 409 no_words. Доступ — права тренировок. Диктант и «сказать вслух» приходят только по флагам запроса (переключатели «Без звука» и «Без микрофона», макет W9), поэтому установленные клиенты их не получат. sound — письменный шаг чередуется по словам: write_meaning или dictation (решение Даши 09.12.2026), диктант — только у слова с озвучкой (WordCard.audioKey). microphone — последним шагом каждого слова speak. Зона tz запоминается в занятии: знакомые слова берутся по местному дню (сутки с 04:00, как в Anki), и оценки конца занятия считают дни и срок в ней же; без tz — UTC (клиенты, выпущенные до зоны).
     /// Повтор после обрыва связи — с тем же Idempotency-Key: слова не подбираются заново и не отмечаются начатыми ещё раз, приходит уже начатое занятие (201, тело — как у getWordSession сейчас, с попытками, которые уже дошли). Тот же ключ с другим запросом — 422 idempotency_key_reused.
     ///
     /// - Remark: HTTP `POST /api/words/sessions`.
@@ -1869,6 +1876,13 @@ public struct Client: APIProtocol {
                     in: &request.headerFields,
                     name: "Idempotency-Key",
                     value: input.headers.idempotencyKey
+                )
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: true,
+                    name: "tz",
+                    value: input.query.tz
                 )
                 converter.setAcceptHeader(
                     in: &request.headerFields,
@@ -1948,7 +1962,7 @@ public struct Client: APIProtocol {
     }
     /// Своё занятие словами с ответами, которые дошли до сервера
     ///
-    /// Для устройства, на котором занятия нет (второе устройство, очищенное хранилище), и для сверки очереди. Чужое или несуществующее — 404 not_found.
+    /// Для устройства, на котором занятия нет (второе устройство, очищенное хранилище), и для сверки очереди. Чужое или несуществующее — 404 not_found. Занятие, законченное больше 90 дней назад, — тоже 404: его снимок (карточки и шаги) сервер стирает, итог по-прежнему отдаёт повтор finishWordSession.
     ///
     /// - Remark: HTTP `GET /api/words/sessions/{sessionId}`.
     /// - Remark: Generated from `#/paths//api/words/sessions/{sessionId}/get(getWordSession)`.
@@ -2115,7 +2129,7 @@ public struct Client: APIProtocol {
     }
     /// Закончить занятие словами — итог (макет W17); оценки уходят в расписание
     ///
-    /// Первый вызов закрывает занятие и ставит оценку FSRS каждому слову с ответами: все задания слова верны с первой попытки и без подсказки — Good, хотя бы одно нет — Again; слово, до заданий которого не дошли или прошли не все без ошибок, не оценивается. Повторный вызов возвращает тот же итог и не оценивает снова. Конец — по часам устройства в пределах от начала до «сейчас» сервера. Чужое или несуществующее — 404.
+    /// Первый вызов закрывает занятие и ставит оценку FSRS каждому слову с ответами: все задания слова верны с первой попытки и без подсказки — Good, хотя бы одно нет — Again; слово, до заданий которого не дошли или прошли не все без ошибок, не оценивается. Повторный вызов возвращает тот же итог и не оценивает снова — и после того, как снимок занятия стёрт (через 90 дней после конца). Конец — по часам устройства в пределах от начала до «сейчас» сервера. Чужое или несуществующее — 404.
     ///
     /// - Remark: HTTP `POST /api/words/sessions/{sessionId}/finish`.
     /// - Remark: Generated from `#/paths//api/words/sessions/{sessionId}/finish/post(finishWordSession)`.
@@ -3308,7 +3322,7 @@ public struct Client: APIProtocol {
     }
     /// Автосохранение текста эссе (макет X3)
     ///
-    /// Остаётся самый поздний текст по savedAt. Только пока часть эссе идёт; закрыта — 409 mock_part_finished. Оценка эссе моделью — позже, отдельной задачей (решение Даши 07.12.2026).
+    /// С If-Match — правка той версии, что видел клиент (MockEssayPart.revision; "0" — текста на сервере ещё нет): другое устройство успело записать свою — 412 essay_revision_conflict, текст не записан. Без If-Match остаётся самый поздний текст по savedAt. Только пока часть эссе идёт; закрыта — 409 mock_part_finished. Текст, набранный после конца времени, не засчитывается: ответ — с прежней версией.
     ///
     /// - Remark: HTTP `PUT /api/mocks/attempts/{attemptId}/essay`.
     /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/essay/put(saveMockEssay)`.
@@ -3328,6 +3342,11 @@ public struct Client: APIProtocol {
                     method: .put
                 )
                 suppressMutabilityWarning(&request)
+                try converter.setHeaderFieldAsURI(
+                    in: &request.headerFields,
+                    name: "If-Match",
+                    value: input.headers.ifMatch
+                )
                 converter.setAcceptHeader(
                     in: &request.headerFields,
                     contentTypes: input.headers.accept
@@ -3345,8 +3364,28 @@ public struct Client: APIProtocol {
             },
             deserializer: { response, responseBody in
                 switch response.status.code {
-                case 204:
-                    return .noContent(.init())
+                case 200:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Operations.SaveMockEssay.Output.Ok.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.EssaySaved.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .ok(.init(body: body))
                 default:
                     let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
                         in: response.headerFields,
@@ -4115,7 +4154,7 @@ public struct Client: APIProtocol {
     }
     /// Автосохранение текста эссе тренировки
     ///
-    /// Остаётся самый поздний текст по savedAt. Эссе пробника здесь не правится — 409 essay_read_only.
+    /// С If-Match — правка той версии, что видел клиент (Essay.revision): другое устройство успело записать свою — 412 essay_revision_conflict, текст не записан; клиент берёт эссе заново и предлагает выбрать версию (решение Даши 10.12.2026). Сохранения одного устройства идут по одному: следующее — с версией из ответа предыдущего. Без If-Match остаётся самый поздний текст по savedAt. Эссе пробника здесь не правится — 409 essay_read_only.
     ///
     /// - Remark: HTTP `PUT /api/essays/{essayId}/body`.
     /// - Remark: Generated from `#/paths//api/essays/{essayId}/body/put(saveEssay)`.
@@ -4135,6 +4174,11 @@ public struct Client: APIProtocol {
                     method: .put
                 )
                 suppressMutabilityWarning(&request)
+                try converter.setHeaderFieldAsURI(
+                    in: &request.headerFields,
+                    name: "If-Match",
+                    value: input.headers.ifMatch
+                )
                 converter.setAcceptHeader(
                     in: &request.headerFields,
                     contentTypes: input.headers.accept
@@ -4152,8 +4196,28 @@ public struct Client: APIProtocol {
             },
             deserializer: { response, responseBody in
                 switch response.status.code {
-                case 204:
-                    return .noContent(.init())
+                case 200:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Operations.SaveEssay.Output.Ok.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.EssaySaved.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .ok(.init(body: body))
                 default:
                     let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
                         in: response.headerFields,

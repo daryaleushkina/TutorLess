@@ -228,7 +228,9 @@ class EssayRepository
                 val draft = withContext(io) { drafts.startSending(essayId) }
                 if (draft == null || !draft.unsent) return@withLock EssayResult.Ok(Unit)
                 val body = EssayBody(draft.body, Instant.ofEpochMilli(draft.savedAtMillis).toString())
-                when (val result = apiCallNoContent { api.saveEssay(essayId, body) }) {
+                // Условную запись (If-Match с версией из ответа) приложение пока не шлёт: без неё сервер пишет
+                // по-старому — самый поздний текст по savedAt. Версию из ответа не храним.
+                when (val result = apiCall { api.saveEssay(essayId, body) }) {
                     is ApiResult.Ok -> {
                         write(sessionId) { drafts.markSent(essayId, draft.savedAtMillis, draft.body) }
                         // Копия теперь на сервере.

@@ -9,6 +9,7 @@ import kotlinx.serialization.Serializable
 
 import dev.greprepapp.api.models.Error
 import dev.greprepapp.api.models.EssayEvaluated
+import dev.greprepapp.api.models.EssaySaved
 import dev.greprepapp.api.models.Exam
 import dev.greprepapp.api.models.MockAnswerBatch
 import dev.greprepapp.api.models.MockAttempt
@@ -109,17 +110,18 @@ interface MocksApi {
     /**
      * PUT api/mocks/attempts/{attemptId}/essay
      * Автосохранение текста эссе (макет X3)
-     * Остаётся самый поздний текст по savedAt. Только пока часть эссе идёт; закрыта — 409 mock_part_finished. Оценка эссе моделью — позже, отдельной задачей (решение Даши 07.12.2026).
+     * С If-Match — правка той версии, что видел клиент (MockEssayPart.revision; \&quot;0\&quot; — текста на сервере ещё нет): другое устройство успело записать свою — 412 essay_revision_conflict, текст не записан. Без If-Match остаётся самый поздний текст по savedAt. Только пока часть эссе идёт; закрыта — 409 mock_part_finished. Текст, набранный после конца времени, не засчитывается: ответ — с прежней версией.
      * Responses:
-     *  - 204: Сохранено
+     *  - 200: Сохранено — версия текста на сервере
      *  - 0: Любая ошибка — машинный код, текст для журнала, id запроса
      *
      * @param attemptId 
      * @param mockEssay 
-     * @return [Unit]
+     * @param ifMatch Условная запись (RFC 9110 §13.1.1): версия текста, на которой основана правка, — revision в кавычках, как entity-tag (\&quot;7\&quot;). Сравнение строгое; W/ не совпадает ни с чем, * — любая записанная версия. Не совпала — 412 essay_revision_conflict. (optional)
+     * @return [EssaySaved]
      */
     @PUT("api/mocks/attempts/{attemptId}/essay")
-    suspend fun saveMockEssay(@Path("attemptId") attemptId: kotlin.String, @Body mockEssay: MockEssay): Response<Unit>
+    suspend fun saveMockEssay(@Path("attemptId") attemptId: kotlin.String, @Body mockEssay: MockEssay, @Header("If-Match") ifMatch: kotlin.String? = null): Response<EssaySaved>
 
     /**
      * POST api/mocks/attempts

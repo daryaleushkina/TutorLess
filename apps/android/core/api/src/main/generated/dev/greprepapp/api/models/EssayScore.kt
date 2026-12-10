@@ -42,6 +42,7 @@ import kotlinx.serialization.Contextual
  * @param tips 
  * @param overTime Писали дольше 30 минут
  * @param minutes 
+ * @param ignoredFragments Только у эссе пробника — служебные пометки, вырезанные перед оценкой: «фраза „…“ не учтена» (решение Даши 10.12.2026). Эссе тренировки с пометкой не оценивается (422 essay_meta_text)
  */
 @Serializable
 
@@ -74,7 +75,11 @@ data class EssayScore (
     val overTime: kotlin.Boolean,
 
     @SerialName(value = "minutes")
-    val minutes: kotlin.Int? = null
+    val minutes: kotlin.Int? = null,
+
+    /* Только у эссе пробника — служебные пометки, вырезанные перед оценкой: «фраза „…“ не учтена» (решение Даши 10.12.2026). Эссе тренировки с пометкой не оценивается (422 essay_meta_text) */
+    @SerialName(value = "ignoredFragments")
+    val ignoredFragments: kotlin.collections.List<kotlin.String>? = null
 
 ) {
 

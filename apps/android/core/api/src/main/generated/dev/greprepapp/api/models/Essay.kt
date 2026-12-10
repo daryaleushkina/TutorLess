@@ -45,6 +45,7 @@ import kotlinx.serialization.Contextual
  * @param words 
  * @param evaluating Идёт оценка или проверка абзаца (до 3 минут): клиент показывает ожидание и перезапрашивает эссе, а не отправляет оценку заново
  * @param rewrites Проверенные абзацы после последней оценки, от старых к новым
+ * @param revision Версия текста — растёт с каждой записью нового текста; для If-Match у saveEssay. Присылается всегда; необязателен в схеме на один выпуск: новый клиент против откаченного сервера без него пишет по-старому, без If-Match
  * @param topicId 
  * @param evaluation 
  */
@@ -86,6 +87,10 @@ data class Essay (
     /* Проверенные абзацы после последней оценки, от старых к новым */
     @SerialName(value = "rewrites")
     val rewrites: kotlin.collections.List<EssayRewrite>,
+
+    /* Версия текста — растёт с каждой записью нового текста; для If-Match у saveEssay. Присылается всегда; необязателен в схеме на один выпуск: новый клиент против откаченного сервера без него пишет по-старому, без If-Match */
+    @SerialName(value = "revision")
+    val revision: kotlin.Long? = null,
 
     @SerialName(value = "topicId")
     val topicId: kotlin.String? = null,

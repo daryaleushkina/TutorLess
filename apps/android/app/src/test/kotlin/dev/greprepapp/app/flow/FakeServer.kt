@@ -15,6 +15,7 @@ import dev.greprepapp.api.models.EssayRewrite
 import dev.greprepapp.api.models.EssayRewriteApplied
 import dev.greprepapp.api.models.EssayRewriteRequest
 import dev.greprepapp.api.models.EssayRewritten
+import dev.greprepapp.api.models.EssaySaved
 import dev.greprepapp.api.models.EssayScore
 import dev.greprepapp.api.models.EssayStart
 import dev.greprepapp.api.models.EssaySummary
@@ -457,9 +458,15 @@ class FakeServer(
                 if (save.savedAt >=
                     essay.savedAt
                 ) {
-                    essays[id] = essay.copy(body = save.body, savedAt = save.savedAt, words = words(save.body))
+                    // Версия растёт, только если текст другой (как у сервера, ревью s2b п. 4).
+                    val revision = (essay.revision ?: 1) + if (save.body != essay.body) 1 else 0
+                    essays[id] = essay.copy(body = save.body, savedAt = save.savedAt, words = words(save.body), revision = revision)
                 }
-                MockResponse.Builder().code(204).build()
+                val saved = essays.getValue(id)
+                json(
+                    200,
+                    ApiJson.encodeToString(EssaySaved.serializer(), EssaySaved(revision = saved.revision ?: 1, savedAt = saved.savedAt)),
+                )
             }
 
             path.endsWith("/evaluate") -> {

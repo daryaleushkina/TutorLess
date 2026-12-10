@@ -29,9 +29,9 @@ import kotlinx.serialization.Serializable
 
 
 /**
- * Все машинные коды ошибок (Error.code) и их статусы: 400 bad_request; 401 unauthorized, invalid_init_data, init_data_expired, invalid_id_token; 403 forbidden, essay_limit_reached; 404 not_found; 405 method_not_allowed; 409 no_questions, training_finished, unsupported_training, report_id_conflict, no_words, word_session_finished, no_active_exam, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_not_scored, essay_evaluation_pending; 413 payload_too_large; 415 unsupported_media_type; 422 essay_too_short, essay_meta_text, idempotency_key_reused; 429 too_many_requests (Retry-After); 500 internal; 502 essay_scoring_failed; 503 unavailable (Retry-After), provider_unavailable, essay_scoring_unavailable. Сервер сверяет список тестом (internal/apperr).
+ * Все машинные коды ошибок (Error.code) и их статусы: 400 bad_request; 401 unauthorized, invalid_init_data, init_data_expired, invalid_id_token; 403 forbidden, essay_limit_reached; 404 not_found; 405 method_not_allowed; 409 no_questions, training_finished, unsupported_training, report_id_conflict, no_words, word_session_finished, no_active_exam, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_not_scored, essay_evaluation_pending; 412 essay_revision_conflict; 413 payload_too_large; 415 unsupported_media_type; 422 essay_too_short, essay_meta_text, idempotency_key_reused; 429 too_many_requests (Retry-After); 500 internal; 502 essay_scoring_failed; 503 unavailable (Retry-After), provider_unavailable, essay_scoring_unavailable. Сервер сверяет список тестом (internal/apperr).
  *
- * Values: BAD_REQUEST,UNAUTHORIZED,FORBIDDEN,NOT_FOUND,METHOD_NOT_ALLOWED,PAYLOAD_TOO_LARGE,UNSUPPORTED_MEDIA_TYPE,TOO_MANY_REQUESTS,INVALID_INIT_DATA,INIT_DATA_EXPIRED,INVALID_ID_TOKEN,PROVIDER_UNAVAILABLE,NO_QUESTIONS,TRAINING_FINISHED,UNSUPPORTED_TRAINING,REPORT_ID_CONFLICT,NO_WORDS,WORD_SESSION_FINISHED,NO_ACTIVE_EXAM,MOCK_PART_ORDER,MOCK_PART_FINISHED,MOCK_FINISHED,MOCK_IN_PROGRESS,NO_ESSAY_TOPICS,ESSAY_READ_ONLY,ESSAY_TOO_SHORT,ESSAY_META_TEXT,ESSAY_LIMIT_REACHED,ESSAY_NOT_SCORED,ESSAY_EVALUATION_PENDING,ESSAY_SCORING_UNAVAILABLE,ESSAY_SCORING_FAILED,IDEMPOTENCY_KEY_REUSED,UNAVAILABLE,INTERNAL
+ * Values: BAD_REQUEST,UNAUTHORIZED,FORBIDDEN,NOT_FOUND,METHOD_NOT_ALLOWED,PAYLOAD_TOO_LARGE,UNSUPPORTED_MEDIA_TYPE,TOO_MANY_REQUESTS,INVALID_INIT_DATA,INIT_DATA_EXPIRED,INVALID_ID_TOKEN,PROVIDER_UNAVAILABLE,NO_QUESTIONS,TRAINING_FINISHED,UNSUPPORTED_TRAINING,REPORT_ID_CONFLICT,NO_WORDS,WORD_SESSION_FINISHED,NO_ACTIVE_EXAM,MOCK_PART_ORDER,MOCK_PART_FINISHED,MOCK_FINISHED,MOCK_IN_PROGRESS,NO_ESSAY_TOPICS,ESSAY_READ_ONLY,ESSAY_TOO_SHORT,ESSAY_META_TEXT,ESSAY_LIMIT_REACHED,ESSAY_NOT_SCORED,ESSAY_EVALUATION_PENDING,ESSAY_SCORING_UNAVAILABLE,ESSAY_SCORING_FAILED,IDEMPOTENCY_KEY_REUSED,ESSAY_REVISION_CONFLICT,UNAVAILABLE,INTERNAL
  */
 @Serializable
 enum class ErrorCode(val value: kotlin.String) {
@@ -134,6 +134,9 @@ enum class ErrorCode(val value: kotlin.String) {
 
     @SerialName(value = "idempotency_key_reused")
     IDEMPOTENCY_KEY_REUSED("idempotency_key_reused"),
+
+    @SerialName(value = "essay_revision_conflict")
+    ESSAY_REVISION_CONFLICT("essay_revision_conflict"),
 
     @SerialName(value = "unavailable")
     UNAVAILABLE("unavailable"),

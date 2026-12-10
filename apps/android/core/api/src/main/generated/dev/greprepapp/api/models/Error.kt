@@ -34,6 +34,7 @@ import kotlinx.serialization.Contextual
  * @param code Машинный код — одно из ErrorCode. Строкой, а не перечислением: новый код сервера не ломает разбор ответа у выпущенных приложений, они показывают общий текст по статусу. Клиент показывает текст по коду, а не message.
  * @param message Для журнала и разработчика, не для экрана
  * @param requestId 
+ * @param fragment Только у essay_meta_text — найденная служебная пометка, как её написал человек: экран показывает, что убрать (ревью s2b п. 3)
  */
 @Serializable
 
@@ -48,7 +49,11 @@ data class Error (
     val message: kotlin.String,
 
     @SerialName(value = "requestId")
-    val requestId: kotlin.String
+    val requestId: kotlin.String,
+
+    /* Только у essay_meta_text — найденная служебная пометка, как её написал человек: экран показывает, что убрать (ревью s2b п. 3) */
+    @SerialName(value = "fragment")
+    val fragment: kotlin.String? = null
 
 ) {
 

@@ -2724,7 +2724,7 @@ public enum Operations {
     }
     /// Сколько слов ждёт занятия (макет W1)
     ///
-    /// due — «N слов на сегодня»: знакомые слова, срок повторения которых наступил. newAvailable — новые слова, которые можно учить (одобренные, с карточкой, ещё не оценённые). queued — сколько из них добавлено кнопкой «Учить». Режим скрыт, если due и newAvailable — нули. Сроков и дат клиент не получает: расписание человеку не показывается (PRODUCT.md, «Словарь»). Доступ — права тренировок.
+    /// due — «N слов на сегодня»: знакомые слова, срок повторения которых наступил по местному дню человека (сутки начинаются в 04:00 по часам в зоне tz, как в Anki; без tz — UTC). newAvailable — новые слова, которые можно учить (одобренные, с карточкой, ещё не оценённые). queued — сколько из них добавлено кнопкой «Учить». Режим скрыт, если due и newAvailable — нули. Сроков и дат клиент не получает: расписание человеку не показывается (PRODUCT.md, «Словарь»). Доступ — права тренировок.
     ///
     /// - Remark: HTTP `GET /api/words/today`.
     /// - Remark: Generated from `#/paths//api/words/today/get(getWordsToday)`.
@@ -2735,12 +2735,21 @@ public enum Operations {
             public struct Query: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/api/words/today/GET/query/exam`.
                 public var exam: Components.Parameters.WordExam
+                /// IANA-зона клиента из базы зон сервера, включая UTC; неизвестная зона или Local — 400 bad_request
+                ///
+                /// - Remark: Generated from `#/paths/api/words/today/GET/query/tz`.
+                public var tz: Components.Parameters.Tz?
                 /// Creates a new `Query`.
                 ///
                 /// - Parameters:
                 ///   - exam:
-                public init(exam: Components.Parameters.WordExam) {
+                ///   - tz: IANA-зона клиента из базы зон сервера, включая UTC; неизвестная зона или Local — 400 bad_request
+                public init(
+                    exam: Components.Parameters.WordExam,
+                    tz: Components.Parameters.Tz? = nil
+                ) {
                     self.exam = exam
+                    self.tz = tz
                 }
             }
             public var query: Operations.GetWordsToday.Input.Query
@@ -2873,7 +2882,7 @@ public enum Operations {
     }
     /// Начать занятие «Учить слова» — карточки и все шаги с ключами сразу (макеты W9, W21)
     ///
-    /// Всё нужное приходит одним ответом, чтобы начатое занятие дожило без сети, как тренировка. Состав — до 5 знакомых слов, срок которых наступил (раньше срок — раньше), и до 5 новых: сначала добавленные кнопкой «Учить», потом по рейтингу. Только одобренные слова с карточкой. Слова чередуются: новое, знакомое, новое… Шаги одного слова идут через шаги других слов. Новое слово: intro → один шаг «узнать» → assemble_letters → write_meaning → один шаг «перевести»; знакомое: «узнать» → write_meaning → «перевести». Шаг, невозможный по карточке (нет примера со словом, синонимов, лишних вариантов), не выдаётся. Нет ни одного слова — 409 no_words. Доступ — права тренировок. Диктант и «сказать вслух» приходят только по флагам запроса (переключатели «Без звука» и «Без микрофона», макет W9), поэтому установленные клиенты их не получат. sound — письменный шаг чередуется по словам: write_meaning или dictation (решение Даши 09.12.2026), диктант — только у слова с озвучкой (WordCard.audioKey). microphone — последним шагом каждого слова speak.
+    /// Всё нужное приходит одним ответом, чтобы начатое занятие дожило без сети, как тренировка. Состав — до 5 знакомых слов, срок которых наступил (раньше срок — раньше), и до 5 новых: сначала добавленные кнопкой «Учить», потом по рейтингу. Только одобренные слова с карточкой. Слова чередуются: новое, знакомое, новое… Шаги одного слова идут через шаги других слов. Новое слово: intro → один шаг «узнать» → assemble_letters → write_meaning → один шаг «перевести»; знакомое: «узнать» → write_meaning → «перевести». Шаг, невозможный по карточке (нет примера со словом, синонимов, лишних вариантов), не выдаётся. Нет ни одного слова — 409 no_words. Доступ — права тренировок. Диктант и «сказать вслух» приходят только по флагам запроса (переключатели «Без звука» и «Без микрофона», макет W9), поэтому установленные клиенты их не получат. sound — письменный шаг чередуется по словам: write_meaning или dictation (решение Даши 09.12.2026), диктант — только у слова с озвучкой (WordCard.audioKey). microphone — последним шагом каждого слова speak. Зона tz запоминается в занятии: знакомые слова берутся по местному дню (сутки с 04:00, как в Anki), и оценки конца занятия считают дни и срок в ней же; без tz — UTC (клиенты, выпущенные до зоны).
     /// Повтор после обрыва связи — с тем же Idempotency-Key: слова не подбираются заново и не отмечаются начатыми ещё раз, приходит уже начатое занятие (201, тело — как у getWordSession сейчас, с попытками, которые уже дошли). Тот же ключ с другим запросом — 422 idempotency_key_reused.
     ///
     /// - Remark: HTTP `POST /api/words/sessions`.
@@ -2881,6 +2890,21 @@ public enum Operations {
     public enum StartWordSession {
         public static let id: Swift.String = "startWordSession"
         public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/words/sessions/POST/query`.
+            public struct Query: Sendable, Hashable {
+                /// IANA-зона клиента из базы зон сервера, включая UTC; неизвестная зона или Local — 400 bad_request
+                ///
+                /// - Remark: Generated from `#/paths/api/words/sessions/POST/query/tz`.
+                public var tz: Components.Parameters.Tz?
+                /// Creates a new `Query`.
+                ///
+                /// - Parameters:
+                ///   - tz: IANA-зона клиента из базы зон сервера, включая UTC; неизвестная зона или Local — 400 bad_request
+                public init(tz: Components.Parameters.Tz? = nil) {
+                    self.tz = tz
+                }
+            }
+            public var query: Operations.StartWordSession.Input.Query
             /// - Remark: Generated from `#/paths/api/words/sessions/POST/header`.
             public struct Headers: Sendable, Hashable {
                 /// Ключ намерения создать ресурс (IETF draft-ietf-httpapi-idempotency-key-header). Клиент делает новый UUID на каждое нажатие «Начать» и шлёт тот же ключ во всех повторах этого запроса — после обрыва связи, когда ответ не дошёл. Сервер помнит ключ сутки, отдельно у каждого человека и операции. Повтор с тем же ключом и тем же телом ничего не создаёт: приходит уже созданный ресурс — 201 и тело, как у его чтения (GET) в эту минуту. Одновременные запросы с одним ключом ждут первый и получают его ресурс. «То же тело» — те же байты: повтор шлёт сохранённый запрос как есть, а не собирает его заново (у старта тренировки в отпечатке ещё X-Training-Capabilities). Тот же ключ с другим телом или возможностями — 422 idempotency_key_reused. Запрос, закончившийся ошибкой, ключ не занимает: повтор выполняется заново. Без заголовка каждый запрос создаёт новый ресурс. Не UUID или нулевой UUID — 400 bad_request.
@@ -2911,12 +2935,15 @@ public enum Operations {
             /// Creates a new `Input`.
             ///
             /// - Parameters:
+            ///   - query:
             ///   - headers:
             ///   - body:
             public init(
+                query: Operations.StartWordSession.Input.Query = .init(),
                 headers: Operations.StartWordSession.Input.Headers = .init(),
                 body: Operations.StartWordSession.Input.Body
             ) {
+                self.query = query
                 self.headers = headers
                 self.body = body
             }
@@ -3025,7 +3052,7 @@ public enum Operations {
     }
     /// Своё занятие словами с ответами, которые дошли до сервера
     ///
-    /// Для устройства, на котором занятия нет (второе устройство, очищенное хранилище), и для сверки очереди. Чужое или несуществующее — 404 not_found.
+    /// Для устройства, на котором занятия нет (второе устройство, очищенное хранилище), и для сверки очереди. Чужое или несуществующее — 404 not_found. Занятие, законченное больше 90 дней назад, — тоже 404: его снимок (карточки и шаги) сервер стирает, итог по-прежнему отдаёт повтор finishWordSession.
     ///
     /// - Remark: HTTP `GET /api/words/sessions/{sessionId}`.
     /// - Remark: Generated from `#/paths//api/words/sessions/{sessionId}/get(getWordSession)`.
@@ -3316,7 +3343,7 @@ public enum Operations {
     }
     /// Закончить занятие словами — итог (макет W17); оценки уходят в расписание
     ///
-    /// Первый вызов закрывает занятие и ставит оценку FSRS каждому слову с ответами: все задания слова верны с первой попытки и без подсказки — Good, хотя бы одно нет — Again; слово, до заданий которого не дошли или прошли не все без ошибок, не оценивается. Повторный вызов возвращает тот же итог и не оценивает снова. Конец — по часам устройства в пределах от начала до «сейчас» сервера. Чужое или несуществующее — 404.
+    /// Первый вызов закрывает занятие и ставит оценку FSRS каждому слову с ответами: все задания слова верны с первой попытки и без подсказки — Good, хотя бы одно нет — Again; слово, до заданий которого не дошли или прошли не все без ошибок, не оценивается. Повторный вызов возвращает тот же итог и не оценивает снова — и после того, как снимок занятия стёрт (через 90 дней после конца). Конец — по часам устройства в пределах от начала до «сейчас» сервера. Чужое или несуществующее — 404.
     ///
     /// - Remark: HTTP `POST /api/words/sessions/{sessionId}/finish`.
     /// - Remark: Generated from `#/paths//api/words/sessions/{sessionId}/finish/post(finishWordSession)`.
@@ -5249,7 +5276,7 @@ public enum Operations {
     }
     /// Автосохранение текста эссе (макет X3)
     ///
-    /// Остаётся самый поздний текст по savedAt. Только пока часть эссе идёт; закрыта — 409 mock_part_finished. Оценка эссе моделью — позже, отдельной задачей (решение Даши 07.12.2026).
+    /// С If-Match — правка той версии, что видел клиент (MockEssayPart.revision; "0" — текста на сервере ещё нет): другое устройство успело записать свою — 412 essay_revision_conflict, текст не записан. Без If-Match остаётся самый поздний текст по savedAt. Только пока часть эссе идёт; закрыта — 409 mock_part_finished. Текст, набранный после конца времени, не засчитывается: ответ — с прежней версией.
     ///
     /// - Remark: HTTP `PUT /api/mocks/attempts/{attemptId}/essay`.
     /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/essay/put(saveMockEssay)`.
@@ -5271,12 +5298,21 @@ public enum Operations {
             public var path: Operations.SaveMockEssay.Input.Path
             /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/essay/PUT/header`.
             public struct Headers: Sendable, Hashable {
+                /// Условная запись (RFC 9110 §13.1.1): версия текста, на которой основана правка, — revision в кавычках, как entity-tag ("7"). Сравнение строгое; W/ не совпадает ни с чем, * — любая записанная версия. Не совпала — 412 essay_revision_conflict.
+                ///
+                /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/essay/PUT/header/If-Match`.
+                public var ifMatch: Components.Parameters.IfMatchRevision?
                 public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.SaveMockEssay.AcceptableContentType>]
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
+                ///   - ifMatch: Условная запись (RFC 9110 §13.1.1): версия текста, на которой основана правка, — revision в кавычках, как entity-tag ("7"). Сравнение строгое; W/ не совпадает ни с чем, * — любая записанная версия. Не совпала — 412 essay_revision_conflict.
                 ///   - accept:
-                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.SaveMockEssay.AcceptableContentType>] = .defaultValues()) {
+                public init(
+                    ifMatch: Components.Parameters.IfMatchRevision? = nil,
+                    accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.SaveMockEssay.AcceptableContentType>] = .defaultValues()
+                ) {
+                    self.ifMatch = ifMatch
                     self.accept = accept
                 }
             }
@@ -5304,36 +5340,52 @@ public enum Operations {
             }
         }
         @frozen public enum Output: Sendable, Hashable {
-            public struct NoContent: Sendable, Hashable {
-                /// Creates a new `NoContent`.
-                public init() {}
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/essay/PUT/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/mocks/attempts/{attemptId}/essay/PUT/responses/200/content/application\/json`.
+                    case json(Components.Schemas.EssaySaved)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.EssaySaved {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.SaveMockEssay.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.SaveMockEssay.Output.Ok.Body) {
+                    self.body = body
+                }
             }
-            /// Сохранено
+            /// Сохранено — версия текста на сервере
             ///
-            /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/essay/put(saveMockEssay)/responses/204`.
+            /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/essay/put(saveMockEssay)/responses/200`.
             ///
-            /// HTTP response code: `204 noContent`.
-            case noContent(Operations.SaveMockEssay.Output.NoContent)
-            /// Сохранено
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.SaveMockEssay.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
             ///
-            /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/essay/put(saveMockEssay)/responses/204`.
-            ///
-            /// HTTP response code: `204 noContent`.
-            public static var noContent: Self {
-                .noContent(.init())
-            }
-            /// The associated value of the enum case if `self` is `.noContent`.
-            ///
-            /// - Throws: An error if `self` is not `.noContent`.
-            /// - SeeAlso: `.noContent`.
-            public var noContent: Operations.SaveMockEssay.Output.NoContent {
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.SaveMockEssay.Output.Ok {
                 get throws {
                     switch self {
-                    case let .noContent(response):
+                    case let .ok(response):
                         return response
                     default:
                         try throwUnexpectedResponseStatus(
-                            expectedStatus: "noContent",
+                            expectedStatus: "ok",
                             response: self
                         )
                     }
@@ -6564,7 +6616,7 @@ public enum Operations {
     }
     /// Автосохранение текста эссе тренировки
     ///
-    /// Остаётся самый поздний текст по savedAt. Эссе пробника здесь не правится — 409 essay_read_only.
+    /// С If-Match — правка той версии, что видел клиент (Essay.revision): другое устройство успело записать свою — 412 essay_revision_conflict, текст не записан; клиент берёт эссе заново и предлагает выбрать версию (решение Даши 10.12.2026). Сохранения одного устройства идут по одному: следующее — с версией из ответа предыдущего. Без If-Match остаётся самый поздний текст по savedAt. Эссе пробника здесь не правится — 409 essay_read_only.
     ///
     /// - Remark: HTTP `PUT /api/essays/{essayId}/body`.
     /// - Remark: Generated from `#/paths//api/essays/{essayId}/body/put(saveEssay)`.
@@ -6586,12 +6638,21 @@ public enum Operations {
             public var path: Operations.SaveEssay.Input.Path
             /// - Remark: Generated from `#/paths/api/essays/{essayId}/body/PUT/header`.
             public struct Headers: Sendable, Hashable {
+                /// Условная запись (RFC 9110 §13.1.1): версия текста, на которой основана правка, — revision в кавычках, как entity-tag ("7"). Сравнение строгое; W/ не совпадает ни с чем, * — любая записанная версия. Не совпала — 412 essay_revision_conflict.
+                ///
+                /// - Remark: Generated from `#/paths/api/essays/{essayId}/body/PUT/header/If-Match`.
+                public var ifMatch: Components.Parameters.IfMatchRevision?
                 public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.SaveEssay.AcceptableContentType>]
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
+                ///   - ifMatch: Условная запись (RFC 9110 §13.1.1): версия текста, на которой основана правка, — revision в кавычках, как entity-tag ("7"). Сравнение строгое; W/ не совпадает ни с чем, * — любая записанная версия. Не совпала — 412 essay_revision_conflict.
                 ///   - accept:
-                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.SaveEssay.AcceptableContentType>] = .defaultValues()) {
+                public init(
+                    ifMatch: Components.Parameters.IfMatchRevision? = nil,
+                    accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.SaveEssay.AcceptableContentType>] = .defaultValues()
+                ) {
+                    self.ifMatch = ifMatch
                     self.accept = accept
                 }
             }
@@ -6619,36 +6680,52 @@ public enum Operations {
             }
         }
         @frozen public enum Output: Sendable, Hashable {
-            public struct NoContent: Sendable, Hashable {
-                /// Creates a new `NoContent`.
-                public init() {}
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/essays/{essayId}/body/PUT/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/essays/{essayId}/body/PUT/responses/200/content/application\/json`.
+                    case json(Components.Schemas.EssaySaved)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.EssaySaved {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.SaveEssay.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.SaveEssay.Output.Ok.Body) {
+                    self.body = body
+                }
             }
-            /// Сохранено
+            /// Сохранено — версия текста на сервере
             ///
-            /// - Remark: Generated from `#/paths//api/essays/{essayId}/body/put(saveEssay)/responses/204`.
+            /// - Remark: Generated from `#/paths//api/essays/{essayId}/body/put(saveEssay)/responses/200`.
             ///
-            /// HTTP response code: `204 noContent`.
-            case noContent(Operations.SaveEssay.Output.NoContent)
-            /// Сохранено
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.SaveEssay.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
             ///
-            /// - Remark: Generated from `#/paths//api/essays/{essayId}/body/put(saveEssay)/responses/204`.
-            ///
-            /// HTTP response code: `204 noContent`.
-            public static var noContent: Self {
-                .noContent(.init())
-            }
-            /// The associated value of the enum case if `self` is `.noContent`.
-            ///
-            /// - Throws: An error if `self` is not `.noContent`.
-            /// - SeeAlso: `.noContent`.
-            public var noContent: Operations.SaveEssay.Output.NoContent {
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.SaveEssay.Output.Ok {
                 get throws {
                     switch self {
-                    case let .noContent(response):
+                    case let .ok(response):
                         return response
                     default:
                         try throwUnexpectedResponseStatus(
-                            expectedStatus: "noContent",
+                            expectedStatus: "ok",
                             response: self
                         )
                     }
