@@ -1,4 +1,3 @@
-import { isApiError } from '@greprep/api-client';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { AlertIcon, ChevronRightIcon, OfflineIcon, SearchIcon } from '../../components/icons';
@@ -11,6 +10,7 @@ import { wordSearchParams } from '../../words/search';
 import { TodayBlock } from './TodayBlock';
 import common from '../screens.module.css';
 import styles from '../screens.module.css';
+import { isOffline } from '../../offline';
 
 export function WordsScreen() {
   const { t } = useI18n();
@@ -35,8 +35,7 @@ export function WordsScreen() {
   }, [input, q, navigate]);
   const query = useWords(exam, q);
   const online = useOnline();
-  const error = query.error ?? query.failureReason;
-  const offline = !online || query.fetchStatus === 'paused' || isApiError(error) && error.kind === 'network';
+  const offline = isOffline(online, query);
   const words = query.data?.pages.flatMap((page) => page.words);
   // hasNextPage относится к новому ключу; курсор видимых страниц сохраняет кнопку у placeholderData.
   const hasMore = Boolean(query.data?.pages.at(-1)?.nextCursor);

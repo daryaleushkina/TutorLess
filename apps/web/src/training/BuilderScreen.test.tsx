@@ -18,6 +18,17 @@ test('с «Тренировка» можно открыть конструкто
   await expect.element(screen.getByRole('button', { name: '10', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
+// Обзор 10.12.2026: «Нет сети» — после первой неудачной попытки, пока TanStack ещё повторяет, как на главной и в
+// «Прогрессе»; конструктор смотрел только на ошибку после всех повторов (замёрзшая сеть — до минуты загрузки).
+test('первая попытка не дошла, повтор ещё идёт — «Нет сети», а не загрузка', async () => {
+  let calls = 0;
+  fakeServer({ 'GET /api/me': () => json(user()),
+    'GET /api/trainings/options': () => { calls++; return calls === 1 ? Promise.reject(new TypeError('Failed to fetch')) : new Promise<Response>(() => {}); } });
+  const { screen } = await renderApp({ path: '/training/new' });
+  await expect.poll(() => calls).toBeGreaterThanOrEqual(2);
+  await expect.element(screen.getByText('Нет сети', { exact: true })).toBeVisible();
+});
+
 test('проверка скрывает количество и отправляет все типы из шторки', async () => {
   const { screen, server } = await boot();
   await screen.getByRole('button', { name: 'Проверка', exact: true }).click();

@@ -1,4 +1,4 @@
-import { isApiError, type TheoryArticle } from '@greprep/api-client';
+import { type TheoryArticle } from '@greprep/api-client';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -25,6 +25,7 @@ import { TheoryBlockView } from './TheoryBlocks';
 import type { TheoryOrigin } from './TheoryLink';
 import styles from './Theory.module.css';
 import training from '../training/Training.module.css';
+import { isOffline } from '../offline';
 
 type TheorySearch = Partial<TheoryOrigin> & { language?: Locale };
 
@@ -64,8 +65,7 @@ export function TheoryScreen() {
   const owner = useAccount().id;
   const client = useQueryClient();
   const [openedAt] = useState(Date.now);
-  const error = query.error ?? query.failureReason;
-  const networkDown = !online || query.fetchStatus === 'paused' || isApiError(error) && error.kind === 'network';
+  const networkDown = isOffline(online, query);
   // Статья — ответ сервера этого открытия; из памяти — только без сети. Снятая (404) или закрытая (403) замещает статью
   // в кэше (theoryQuery) и уходит и с уже открытой страницы, а временный сбой показанную статью не убирает.
   const gone = theoryGone(query.data);

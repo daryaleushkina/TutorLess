@@ -1,7 +1,7 @@
 // «Вся история» (G7): все тренировки активного экзамена по дням, новые сверху, с фильтром по разделу. Старые
 // догружаются кнопкой «Показать ещё» по 20 (решение Даши 05.12.2026): лента без конца прятала бы конец списка, а
 // кнопка оставляет его видимым и управляемым. Строка ведёт туда же, куда на «Прогрессе» (G1).
-import { getTrainingHistory, isApiError, type Section } from '@greprep/api-client';
+import { getTrainingHistory, type Section } from '@greprep/api-client';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useId, useState } from 'react';
@@ -18,10 +18,10 @@ import styles from '../screens.module.css';
 import { HistoryRow } from './HistoryRow';
 import { historyDays, historyFilters, historyRowMeta, sectionNameLang } from './progress';
 import { useToday } from './useToday';
+import { isOffline } from '../../offline';
 
 /** Страница «Показать ещё» (решение Даши 05.12.2026). */
 export const HISTORY_PAGE = 20;
-const networkFailure = (error: unknown) => isApiError(error) && error.kind === 'network';
 
 export function HistoryScreen() {
   const { t, locale } = useI18n();
@@ -48,7 +48,7 @@ export function HistoryScreen() {
     placeholderData: (previous) => online ? keepPreviousData(previous) : undefined,
     staleTime: 0,
   });
-  const offline = !online || history.fetchStatus === 'paused' || networkFailure(history.error ?? history.failureReason);
+  const offline = isOffline(online, history);
   // Фильтр не появляется после списка: ждём каталог, пока он грузится с первой попытки. Отказал, повторяет из-за
   // сети или стоит на паузе — список его не ждёт (повторы занимают секунды).
   const ready = Boolean(history.data) && (!options.isPending || offline || options.failureCount > 0 || options.fetchStatus === 'paused');

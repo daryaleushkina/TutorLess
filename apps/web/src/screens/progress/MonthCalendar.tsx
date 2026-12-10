@@ -1,4 +1,4 @@
-import { getProgressCalendar, isApiError, type Exam, type ProgressCalendar } from '@greprep/api-client';
+import { getProgressCalendar, type Exam, type ProgressCalendar } from '@greprep/api-client';
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { ChevronLeftIcon, ChevronRightIcon } from '../../components/icons';
@@ -6,6 +6,7 @@ import { useI18n } from '../../i18n/i18n';
 import { useOnline } from '../../useOnline';
 import styles from '../screens.module.css';
 import { monthBounds, monthGrid, monthTitle, practiceDates, shiftMonth, weekdays } from './progress';
+import { isOffline } from '../../offline';
 
 export const calendarKey = (owner: string, exam: Exam, month: string) => ['progress-calendar', owner, exam, month] as const;
 
@@ -23,7 +24,7 @@ export function MonthCalendar({ owner, exam, tz, today, current }: { owner: stri
   const data = month === current.month ? current : other.data;
   // Месяц первого ответа не меняется от запроса к запросу; свежий ответ главнее, если человек только что начал.
   const bounds = monthBounds(month, current.month, other.data?.firstMonth ?? current.firstMonth);
-  const offline = !data && (!online || other.fetchStatus === 'paused' || isApiError(other.error) && other.error.kind === 'network');
+  const offline = !data && isOffline(online, other);
   const failed = !data && !offline && other.isError;
   const title = monthTitle(month, current.month, locale);
   const summary = data && data.days.length > 0 ? [t.home.days(data.days.length), ...(data.minutes > 0 ? [t.home.duration(data.minutes)] : [])].join(' · ') : '';

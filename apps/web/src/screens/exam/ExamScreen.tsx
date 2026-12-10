@@ -2,7 +2,7 @@
 // оценкой — карточка с остатком лимита и «Мои эссе» (X8–X10). Без проверенных форм пробника — строка о том, что они
 // здесь будут (решение Даши 07.12.2026), а карточка эссе есть всегда: эссе от пробника не зависит. У TOEFL — прежняя
 // строка: эссе Issue — задание GRE.
-import { isApiError, listMocks, type EssayQuota, type EssaySummary, type MockAttemptBrief, type MockForm, type MockScoreRange } from '@greprep/api-client';
+import { listMocks, type EssayQuota, type EssaySummary, type MockAttemptBrief, type MockForm, type MockScoreRange } from '@greprep/api-client';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
@@ -23,8 +23,8 @@ import { useActiveExam } from '../../training/exam';
 import { useOnline } from '../../useOnline';
 import home from '../home/Home.module.css';
 import styles from '../screens.module.css';
+import { isOffline } from '../../offline';
 
-const networkFailure = (error: unknown) => isApiError(error) && error.kind === 'network';
 type Scope = 'full' | 'one';
 
 export function ExamScreen() {
@@ -40,7 +40,7 @@ export function ExamScreen() {
   const local = useActiveMock();
   const [replacing, setReplacing] = useState<{ formId: string; scope: Scope }>();
   const data = catalog.data;
-  const offline = !online || catalog.fetchStatus === 'paused' || networkFailure(catalog.error ?? catalog.failureReason);
+  const offline = isOffline(online, catalog);
   // Незаконченная попытка — с сервера; без сети — с устройства, чтобы продолжить секцию и без него.
   const next = local?.attempt.parts.find((part) => !partClosed(local, part));
   const open = data ? data.openAttempt : local && next && { id: local.attempt.id, formId: local.attempt.formId, title: local.attempt.title, nextPart: next.part };

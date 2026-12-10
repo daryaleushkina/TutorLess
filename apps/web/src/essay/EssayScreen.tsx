@@ -20,9 +20,10 @@ import { SessionFooter } from '../training/SessionFooter';
 import training from '../training/Training.module.css';
 import { useOnline } from '../useOnline';
 import { essayDrafts } from './drafts';
-import { applyEssay, day, ESSAY_KEY, fetchEssay, networkFailure, uncertainFailure, useEssay, useEssayError, useEssays, useEssayWait } from './hooks';
+import { applyEssay, day, ESSAY_KEY, fetchEssay, uncertainFailure, useEssay, useEssayError, useEssays, useEssayWait } from './hooks';
 import { bandText, countWords, marks, MAX_BODY, MIN_WORDS, minutesSince, nextSavedAt, oneParagraph, paragraphs, sameText, secondsLeft, wordDiff, type Mark, SCORING_DEADLINE_MS } from './rules';
 import styles from './Essay.module.css';
+import { isNetworkError, isOffline } from '../offline';
 
 /** Как у эссе пробника: на устройство — почти сразу, на сервер — после паузы в наборе и при уходе. */
 const LOCAL_DELAY_MS = 400;
@@ -49,7 +50,7 @@ function EssayState({ query, close }: { query: UseQueryResult<Essay>; close: () 
   const { shell } = useShell();
   const online = useOnline();
   useBackButton(shell === 'telegram' ? close : null);
-  const offline = !online || query.fetchStatus === 'paused' || networkFailure(query.error ?? query.failureReason);
+  const offline = isOffline(online, query);
   return <FocusLayout training wide session><div className={mock.screen}>
     <Head title="" onClose={close} closeLabel={t.essay.close} />
     {isApiError(query.error) && query.error.code === 'not_found' ? <StatusScreen title={t.essay.missing} />
@@ -163,7 +164,7 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
     } catch (failure) {
       onUnauthorized(client, failure, shell === 'telegram');
       // Без сети текст ждёт на устройстве, а строка «Нет сети» уже на экране; отказ сервера — своя строка.
-      setFailed(!networkFailure(failure));
+      setFailed(!isNetworkError(failure));
       return failure;
     }
   };

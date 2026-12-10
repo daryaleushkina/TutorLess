@@ -23,6 +23,7 @@ import { useTrainingStorage } from './hooks';
 import { trainingRepository } from './repository';
 import styles from './Training.module.css';
 import { useStillHere } from '../useStillHere';
+import { isOffline } from '../offline';
 
 export function BuilderScreen() {
   const { session } = useSession();
@@ -32,7 +33,7 @@ export function BuilderScreen() {
     queryFn: ({ signal }) => trainingRepository.options(exam, signal), enabled: session.status === 'signedIn',
     // Последняя сборка меняется после старта: новый вход получает свежий каталог, редактирование его не перезагружает.
     staleTime: 0, gcTime: 0, refetchOnMount: 'always', refetchOnWindowFocus: false, refetchOnReconnect: false });
-  const offline = !online || options.fetchStatus === 'paused' || (isApiError(options.error) && options.error.kind === 'network');
+  const offline = isOffline(online, options);
   if (options.data && options.isFetchedAfterMount) return <ReadyBuilder key={session.status === 'signedIn' ? session.user.id : 'signedOut'} options={options.data} />;
   return <BuilderStatus offline={offline} unavailable={options.isError} retry={() => void options.refetch()} />;
 }

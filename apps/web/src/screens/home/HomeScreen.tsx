@@ -14,6 +14,7 @@ import { SUPPORTED_TYPES, trainingRepository } from '../../training/repository';
 import { accuracyPercent, homeActive, homeStart, SECTION_DESCRIPTIONS } from './home';
 import styles from './Home.module.css';
 import { useStillHere } from '../../useStillHere';
+import { isOffline } from '../../offline';
 
 export function HomeScreen() {
   const { t, locale } = useI18n();
@@ -29,7 +30,7 @@ export function HomeScreen() {
   const exams = useGetExams();
   const stored = useQuery({ queryKey: ['training', owner, 'active', exam], queryFn: async () => homeActive(await trainingRepository.list(), Date.now(), exam) ?? null, enabled: storage === 'ready', networkMode: 'always' });
   const active = storage === 'ready' ? stored.data : null;
-  const offline = !online || options.fetchStatus === 'paused' || home.fetchStatus === 'paused' || [options.error ?? options.failureReason, home.error ?? home.failureReason, exams.error ?? exams.failureReason].some((error) => isApiError(error) && error.kind === 'network');
+  const offline = isOffline(online, options, home, exams);
   const unavailable = options.isError || home.isError || exams.isError;
   const [problem, setProblem] = useState<'offline' | 'failed' | 'noQuestions' | null>(null);
   const [busy, setBusy] = useState(false);

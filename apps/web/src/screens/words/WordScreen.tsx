@@ -14,6 +14,7 @@ import { useOnline } from '../../useOnline';
 import { useWord } from '../../words/hooks';
 import { wordSearchParams } from '../../words/search';
 import styles from '../screens.module.css';
+import { isOffline } from '../../offline';
 
 export function WordScreen() {
   const { t } = useI18n();
@@ -26,7 +27,7 @@ export function WordScreen() {
   const query = useWord(exam, wordId);
   const online = useOnline();
   const error = query.error ?? query.failureReason;
-  const offline = !online || query.fetchStatus === 'paused' || isApiError(error) && error.kind === 'network';
+  const offline = isOffline(online, query);
   const missing = isApiError(error) && error.status === 404;
   const word = query.data;
   return <div className={styles.wordsCard}>

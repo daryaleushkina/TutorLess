@@ -1,6 +1,6 @@
 // «Прогресс» (G1 в стиле B): насколько человек готов (точность Verbal и Quant и её ход), где проседает (с
 // «Потренировать») и что занимается регулярно (календарь, короткая история). Примерного балла до пробников нет.
-import { getProgress, getProgressCalendar, getTrainingHistory, isApiError, type Progress, type ProgressSection, type TrainingHistoryItem } from '@greprep/api-client';
+import { getProgress, getProgressCalendar, getTrainingHistory, type Progress, type ProgressSection, type TrainingHistoryItem } from '@greprep/api-client';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useId } from 'react';
@@ -20,10 +20,10 @@ import { calendarKey, MonthCalendar } from './MonthCalendar';
 import { HistoryRow } from './HistoryRow';
 import { answeredSections, historyMeta, monthOf, sectionDelta, sectionNameLang } from './progress';
 import { useToday } from './useToday';
+import { isOffline } from '../../offline';
 
 /** Короткая история G1; вся — экран G7 по ссылке «Вся история». */
 const HISTORY_LIMIT = 3;
-const networkFailure = (error: unknown) => isApiError(error) && error.kind === 'network';
 
 export function ProgressScreen() {
   const { t } = useI18n();
@@ -43,7 +43,7 @@ export function ProgressScreen() {
     queryFn: ({ signal }) => getTrainingHistory({ exam, limit: HISTORY_LIMIT }, { signal }) });
   const queries = [progress, calendar, history];
   const empty = progress.data !== undefined && answeredSections(progress.data.sections).length === 0;
-  const offline = !online || queries.some((query) => query.fetchStatus === 'paused' || networkFailure(query.error ?? query.failureReason));
+  const offline = isOffline(online, ...queries);
   const unavailable = queries.some((query) => query.isError);
   const ready = empty || Boolean(progress.data && calendar.data && history.data);
   const retry = () => { for (const query of queries) if (query.isError || !query.data) void query.refetch(); };

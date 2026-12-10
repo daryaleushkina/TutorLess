@@ -14,9 +14,10 @@ import { useAccount } from '../session/session';
 import { useShell } from '../shellContext';
 import { useBackButton } from '../telegram/hooks';
 import { useOnline } from '../useOnline';
-import { day, ESSAY_KEY, ESSAYS_KEY, networkFailure, useEssayError } from './hooks';
+import { day, ESSAY_KEY, ESSAYS_KEY, useEssayError } from './hooks';
 import styles from './Essay.module.css';
 import { useStillHere } from '../useStillHere';
+import { isOffline } from '../offline';
 
 export const TOPICS_KEY = 'essay-topics';
 const CLAIM_MAX = 1000;
@@ -42,7 +43,7 @@ export function TopicsScreen() {
   // Родная кнопка Telegram ведёт к родителю маршрута, а не по истории: мини-апп открывают и глубокой ссылкой.
   useBackButton(shell === 'telegram' ? () => void navigate({ to: '/exam' }) : null);
   const topics = useQuery({ queryKey: [TOPICS_KEY, owner], queryFn: ({ signal }) => listEssayTopics({ signal }), staleTime: 0 });
-  const offline = !online || topics.fetchStatus === 'paused' || networkFailure(topics.error ?? topics.failureReason);
+  const offline = isOffline(online, topics);
   const data = topics.data;
   const start = (request: Omit<EssayStart, 'timed'>, own = false) => {
     setBusy(true);

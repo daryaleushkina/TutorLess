@@ -139,4 +139,3 @@ export function useEssayWait(id: string, active: boolean, onSettled: (essay: Ess
 }
 
 /** Сеть недоступна (отказ или запрос стоит на паузе) — экран говорит «Нет сети», а не «Не получилось». */
-export const networkFailure = (error: unknown) => isApiError(error) && error.kind === 'network';
