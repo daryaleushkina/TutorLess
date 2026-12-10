@@ -47,4 +47,9 @@ services:
       retries: 60
 volumes:
   pgdata:
+  # Кэш npm браузеров e2e — один на все слоты и внешний: `pnpm e2e:browsers down` у слота N убирает его проект с
+  # томами (down -v), а кэш остаётся, и слот не качает playwright заново. Имя совпадает с прежним томом слота 0.
+  # Создаёт его `pnpm e2e:browsers up` (docker volume create — повтор ничего не делает); Postgres без него стартует.
   npmcache:
+    name: greprep_npmcache
+    external: true
