@@ -23,6 +23,7 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#7](https://github.com/daryaleushkina/TutorLess/issues/7) Экран входа: ссылки на условия и политику конфиденциальности
 - [#12](https://github.com/daryaleushkina/TutorLess/issues/12) Android: вход через Google и Apple (без Telegram — решение Даши 10.10.2026)
 - [#14](https://github.com/daryaleushkina/TutorLess/issues/14) Android: эмулятор и инструментальные тесты (Keystore, сеть, запуск)
+- [#101](https://github.com/daryaleushkina/TutorLess/issues/101) Вход через Apple и Google: проверить российский закон о входе через иностранные аккаунты
 
 ## Инфраструктура
 
@@ -33,6 +34,7 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#15](https://github.com/daryaleushkina/TutorLess/issues/15) Приложение Apple: правила вёрстки в тестах и прогон на iOS 18 в CI
 - [#38](https://github.com/daryaleushkina/TutorLess/issues/38) Агенты gp-explorer и gp-click-path: стенд под наш сервер вместо LifeCommit
 - [#48](https://github.com/daryaleushkina/TutorLess/issues/48) Android-гейт возвращает в src/test/snapshots 102 старых снимка удалённых тестов
+- [#102](https://github.com/daryaleushkina/TutorLess/issues/102) Убрать рудименты: архив дизайна, холст «Шагов», мёртвый код и устаревшие документы
 
 ## Дизайн
 
@@ -83,3 +85,4 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#95](https://github.com/daryaleushkina/TutorLess/issues/95) Mac: подсказка клавиш на экране задания обещает не то
 - [#96](https://github.com/daryaleushkina/TutorLess/issues/96) Итоговый разбор: при «Ошибки · 0» пустой экран без выхода
 - [#98](https://github.com/daryaleushkina/TutorLess/issues/98) Тексты тренировки: «скоро» в меню, «Заданий пока нет» при пустом поле, «Не успел»
+- [#103](https://github.com/daryaleushkina/TutorLess/issues/103) setup-bot.mjs ставит веб-хук на путь Worker из LifeCommit, которого нет в сервере
