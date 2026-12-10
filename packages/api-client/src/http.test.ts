@@ -19,7 +19,7 @@ async function failure(p: Promise<unknown>): Promise<ApiError> {
   return e;
 }
 
-beforeEach(() => configureHttp({ getToken: () => null, getAuthTag: () => 0, baseUrl: '', credentials: 'same-origin' }));
+beforeEach(() => configureHttp({ getToken: () => null, getAuthTag: () => 0, baseUrl: '', credentials: 'same-origin', headers: {} }));
 afterEach(() => vi.unstubAllGlobals());
 
 describe('http', () => {
@@ -223,6 +223,18 @@ describe('http: срок, тело и путь', () => {
     await http('/api/words?q=a..b', { schema: Thing });
     await http('/api/words/v1.2', { schema: Thing });
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  // Обзор 10.12.2026 (порция 3, п. 7): заголовок возможностей — один раз на все запросы, как у Android и Apple; забытый в
+  // новом вызове молча отдал бы «четыре старых типа».
+  it('общие заголовки configureHttp уходят в каждый запрос; заголовок самого вызова главнее', async () => {
+    configureHttp({ headers: { 'X-Training-Capabilities': 'a,b' } });
+    const fetch = respond(200, '{"id":"a"}');
+    vi.stubGlobal('fetch', fetch);
+    await http('/api/thing', { schema: Thing });
+    await http('/api/thing', { schema: Thing, headers: { 'X-Training-Capabilities': 'c' } });
+    expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get('X-Training-Capabilities')).toBe('a,b');
+    expect(new Headers(fetch.mock.calls[1]?.[1]?.headers).get('X-Training-Capabilities')).toBe('c');
   });
 
   it('параметр пути кодируется: «/» и «?» из адреса страницы не меняют адрес запроса API', () => {

@@ -59,9 +59,14 @@ interface HttpConfig {
    * WebView может принадлежать другому аккаунту сайта (и в окне, пока токена нет: вход заново, сбой входа).
    */
   credentials: RequestCredentials;
+  /**
+   * Заголовки каждого запроса (веб — X-Training-Capabilities, как у Android и Apple): забытый в новом вызове заголовок
+   * сервер молча понял бы как «четыре старых типа». Заголовок самого вызова главнее.
+   */
+  headers: Record<string, string>;
 }
 
-const config: HttpConfig = { getToken: () => null, getAuthTag: () => 0, baseUrl: '', credentials: 'same-origin' };
+const config: HttpConfig = { getToken: () => null, getAuthTag: () => 0, baseUrl: '', credentials: 'same-origin', headers: {} };
 
 /**
  * Срок одного запроса вместе с телом ответа. На мобильной сети соединение часто не рвётся, а замирает (в том
@@ -123,7 +128,8 @@ export async function http<T>(url: string, init: HttpInit = {}): Promise<T> {
   if ((url.split('?')[0] ?? '').split('/').some((segment) => DOT_SEGMENT.test(segment))) {
     throw new ApiError('contract', { code: 'bad_path', message: `${url}: dot segment in the request path` });
   }
-  const headers = new Headers(request.headers);
+  const headers = new Headers(config.headers);
+  new Headers(request.headers).forEach((value, name) => headers.set(name, value));
   headers.set('Accept', binary ? '*/*' : 'application/json');
   const token = config.getToken();
   if (token && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`);

@@ -513,7 +513,8 @@ describe('X7 — итог и разбор ошибок', () => {
     await expect.element(screen.getByText('19 из 27 верно')).toBeVisible();
     await expect.element(screen.getByText('312 слов', { exact: true })).toBeVisible();
     await expect.element(screen.getByRole('button', { name: 'Оценить эссе · осталось 20 из 20' })).toBeVisible();
-    expect(server.requests.find((r) => r.url.endsWith('/result'))?.headers.get('X-Training-Capabilities')).toBeNull();
+    // Заголовок возможностей — общий для всех запросов (configureHttp, как у Android и Apple); итогу он не нужен и не мешает.
+    expect(server.requests.find((r) => r.url.endsWith('/result'))?.headers.get('X-Training-Capabilities')).toContain('select_in_passage');
     await screen.getByRole('button', { name: 'Разобрать ошибки · 13' }).click();
     await expect.poll(() => router.state.location.pathname).toBe(`/exam/mock/${ATTEMPT_ID}/review/verbal1/1`);
   });

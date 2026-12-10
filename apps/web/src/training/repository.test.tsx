@@ -252,7 +252,7 @@ test('новый вход того же человека ждёт очистки
 
 test('опции объявляют реализованные типы и passage; старт скачивает всё и сохраняет до открытия', async () => {
   const m = make(); await m.repo.signedIn('a'); expect(await m.repo.options('gre')).toEqual(trainingOptions());
-  expect(m.api.options).toHaveBeenCalledWith({ exam: 'gre', types: ['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage'] }, { signal: undefined, headers: { 'X-Training-Capabilities': 'text_completion,sentence_equivalence,quantitative_comparison,multiple_choice,multiple_choice_multi,numeric_entry,select_in_passage,passage,figure' } });
+  expect(m.api.options).toHaveBeenCalledWith({ exam: 'gre', types: ['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage'] }, { signal: undefined });
   const id = await m.repo.start({ ...request, questionTypes: [...request.questionTypes] });
   expect(await m.repo.get(id)).toEqual(savedTraining(id, NOW));
   expect((await m.repo.active())?.session.id).toBe(id);
@@ -679,7 +679,7 @@ test('тренировки нет на устройстве: история от
   m.api.get.mockResolvedValueOnce(remote);
   expect(await m.repo.get(id)).toBeUndefined();
   const loaded = await m.repo.load(id);
-  expect(m.api.get).toHaveBeenCalledWith(id, expect.objectContaining({ headers: expect.any(Object) }));
+  expect(m.api.get).toHaveBeenCalledWith(id);
   expect(loaded).toMatchObject({ startedAtMillis: Date.parse('2026-09-01T08:00:00Z'), openedAtMillis: NOW, unsent: [], finishSent: true,
     finish: { finishedAt: '2026-09-01T08:12:00Z' }, answers: { 0: { optionIds: ['A'] } } });
   expect(await m.repo.get(id)).toEqual(loaded);

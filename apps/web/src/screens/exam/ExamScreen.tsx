@@ -18,7 +18,6 @@ import { PART_NAMES, partClosed } from '../../mock/rules';
 import { useAccount } from '../../session/session';
 import { useShell } from '../../shellContext';
 import { useBackButton } from '../../telegram/hooks';
-import { TRAINING_HEADERS } from '../../training/capabilities';
 import { useActiveExam } from '../../training/exam';
 import { useOnline } from '../../useOnline';
 import home from '../home/Home.module.css';
@@ -34,7 +33,7 @@ export function ExamScreen() {
   const online = useOnline();
   const navigate = useNavigate();
   const catalog = useQuery({ queryKey: [MOCKS_KEY, owner, exam], staleTime: 0,
-    queryFn: ({ signal }) => listMocks({ exam }, { signal, headers: TRAINING_HEADERS }) });
+    queryFn: ({ signal }) => listMocks({ exam }, { signal }) });
   const gre = exam !== 'toefl';
   const essays = useEssays(gre);
   const local = useActiveMock();

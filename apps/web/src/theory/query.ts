@@ -1,7 +1,6 @@
 import { getTheory, isApiError, type TheoryArticle } from '@greprep/api-client';
 import { queryOptions, useQuery, type QueryClient } from '@tanstack/react-query';
 import { useAccount } from '../session/session';
-import { TRAINING_HEADERS } from '../training/capabilities';
 
 /** Статья меняется редко: открытая раз за сессию страницы не перезапрашивается при каждом переходе. */
 const THEORY_STALE_MS = 10 * 60_000;
@@ -26,7 +25,7 @@ export function theoryQuery(owner: string, topicId: string) {
     queryFn: async (): Promise<TheoryArticle | TheoryGone> => {
       if (topicId === '.' || topicId === '..') return { gone: 'missing' };
       try {
-        return await getTheory(topicId, { headers: TRAINING_HEADERS });
+        return await getTheory(topicId);
       } catch (error) {
         if (theoryMissing(error)) return { gone: 'missing' };
         if (theoryForbidden(error)) return { gone: 'forbidden' };

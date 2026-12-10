@@ -8,7 +8,6 @@ import { AlertIcon, OfflineIcon } from '../../components/icons';
 import { useI18n } from '../../i18n/i18n';
 import { useAccount } from '../../session/session';
 import { TYPE_LABELS } from '../../training/builder';
-import { TRAINING_HEADERS } from '../../training/capabilities';
 import { useActiveExam } from '../../training/exam';
 import { SUPPORTED_TYPES } from '../../training/repository';
 import { useOnline } from '../../useOnline';
@@ -36,7 +35,7 @@ export function ProgressScreen() {
   const month = monthOf(today);
   // Свежие данные при каждом входе на вкладку, как на главной: после тренировки цифры уже другие.
   const progress = useQuery({ queryKey: ['progress', owner, exam], staleTime: 0,
-    queryFn: ({ signal }) => getProgress({ exam, tz, types: SUPPORTED_TYPES }, { signal, headers: TRAINING_HEADERS }) });
+    queryFn: ({ signal }) => getProgress({ exam, tz, types: SUPPORTED_TYPES }, { signal }) });
   const calendar = useQuery({ queryKey: calendarKey(owner, exam, month), staleTime: 0,
     queryFn: ({ signal }) => getProgressCalendar({ exam, tz, month }, { signal }) });
   const history = useQuery({ queryKey: ['history', owner, exam, HISTORY_LIMIT], staleTime: 0,

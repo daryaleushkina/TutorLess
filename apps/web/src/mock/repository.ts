@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { abandonMockAttempt, ApiError, finishMockPart, getMockAttempt, saveMockEssay, startMockAttempt, startMockPart, submitMockAnswers, type MockAttempt, type MockGivenAnswer, type MockPartName, type MockScope } from '@greprep/api-client';
 import { reportError } from '../errors/report';
-import { TRAINING_HEADERS } from '../training/capabilities';
 import { absorb, answerKey, storedMock, type StoredMock } from './model';
 import { hasPending, remainingSeconds, SCOPE_PARTS, serverTime } from './rules';
 import { MockStore, type MockOwner } from './store';
@@ -36,16 +35,15 @@ export interface MockApi {
   finish: (id: string, part: MockPartName, finishedAt: string, timedOut: boolean) => Promise<MockAttempt>;
   abandon: (id: string) => Promise<MockAttempt>;
 }
-// Заголовок возможностей — во всех вызовах пробника, кроме эссе и итога (договор: им он не нужен).
 const MOCK_API: MockApi = {
-  start: (formId, scope) => startMockAttempt({ formId, scope }, { headers: TRAINING_HEADERS }),
-  get: (id) => getMockAttempt(id, { headers: TRAINING_HEADERS }),
-  startPart: (id, part) => startMockPart(id, part, { headers: TRAINING_HEADERS }),
+  start: (formId, scope) => startMockAttempt({ formId, scope }),
+  get: (id) => getMockAttempt(id),
+  startPart: (id, part) => startMockPart(id, part),
   // Очередь переживает перезагрузку: keepalive дошлёт пачку, даже если страницу закрыли посреди запроса.
-  answers: (id, part, answers) => submitMockAnswers(id, part, { answers }, { headers: TRAINING_HEADERS, keepalive: true }),
+  answers: (id, part, answers) => submitMockAnswers(id, part, { answers }, { keepalive: true }),
   essay: (id, body, savedAt) => saveMockEssay(id, { body, savedAt }, { keepalive: body.length < KEEPALIVE_BODY }),
-  finish: (id, part, finishedAt, timedOut) => finishMockPart(id, part, { finishedAt, timedOut }, { headers: TRAINING_HEADERS, keepalive: true }),
-  abandon: (id) => abandonMockAttempt(id, { headers: TRAINING_HEADERS }),
+  finish: (id, part, finishedAt, timedOut) => finishMockPart(id, part, { finishedAt, timedOut }, { keepalive: true }),
+  abandon: (id) => abandonMockAttempt(id),
 };
 
 type Outcome = 'done' | 'later' | 'stop' | 'split';

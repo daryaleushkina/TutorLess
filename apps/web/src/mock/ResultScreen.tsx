@@ -16,7 +16,6 @@ import { useAccount } from '../session/session';
 import { useShell } from '../shellContext';
 import { useBackButton } from '../telegram/hooks';
 import { TrainingActions } from '../training/Action';
-import { TRAINING_HEADERS } from '../training/capabilities';
 import { useActiveExam } from '../training/exam';
 import { FigureQuestion } from '../training/DataFigure';
 import { PassageQuestion } from '../training/Passage';
@@ -73,7 +72,7 @@ function Result({ stored, close }: { stored: StoredMock; close: () => void }) {
   const pending = hasPending(stored);
   const result = useQuery({ queryKey: [RESULT_KEY, owner, id], enabled: !pending, staleTime: Infinity, retry: (count, error) => isApiError(error) && error.kind === 'network' && count < 3,
     queryFn: ({ signal }) => getMockResult(id, { signal }) });
-  const catalog = useQuery({ queryKey: [MOCKS_KEY, owner, exam], queryFn: ({ signal }) => listMocks({ exam }, { signal, headers: TRAINING_HEADERS }) });
+  const catalog = useQuery({ queryKey: [MOCKS_KEY, owner, exam], queryFn: ({ signal }) => listMocks({ exam }, { signal }) });
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus({ preventScroll: true }); }, [result.data]);
   // Попытка ещё идёт (открыли итог по ссылке) — к ней, а не к ошибке.

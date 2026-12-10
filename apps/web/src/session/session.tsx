@@ -14,6 +14,7 @@ import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-quer
 import { createContext, use, useEffect, type ReactNode } from 'react';
 import { reportError } from '../errors/report';
 import type { TelegramLaunch } from '../telegram/sdk';
+import { TRAINING_HEADERS } from '../training/capabilities';
 
 export const SESSION_KEY = ['session'] as const;
 
@@ -21,7 +22,7 @@ export const SESSION_KEY = ['session'] as const;
 let miniAppToken: string | null = null;
 /** Номер токена: растёт при каждой смене, запросы помнят, под каким ушли (ApiError.authTag). */
 let authTag = 0;
-configureHttp({ getToken: () => miniAppToken, getAuthTag: () => authTag });
+configureHttp({ getToken: () => miniAppToken, getAuthTag: () => authTag, headers: TRAINING_HEADERS });
 
 function setMiniAppToken(token: string | null): void {
   miniAppToken = token;

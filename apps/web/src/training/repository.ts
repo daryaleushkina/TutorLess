@@ -5,7 +5,7 @@ import { TrainingRules } from './rules';
 import { TrainingStore, TrainingOwnerChangedError, TrainingStorageBlockedError, type TrainingOwner } from './store';
 import { answerFormat } from './answerFormats';
 import { draftStamp, type LeavingDraft } from './leavingDraftStore';
-import { SUPPORTED_TYPES, TRAINING_HEADERS } from './capabilities';
+import { SUPPORTED_TYPES } from './capabilities';
 
 export { SUPPORTED_TYPES } from './capabilities';
 const PERMANENT = new Set([400, 404, 409, 410, 422]);
@@ -26,8 +26,8 @@ const TRAINING_API: TrainingApi = {
   options: getTrainingOptions, start: startTraining, get: getTraining,
   // Пачка ограничена договором (50 ответов, по три id до 16 знаков): keepalive переживает перезагрузку в WebKit.
   // Неотправленное остаётся на диске; повтор того же ответа после открытия подтверждается сервером идемпотентно.
-  answers: (id, answers, options) => submitTrainingAnswers(id, answers, { ...options, headers: TRAINING_HEADERS, keepalive: true }),
-  finish: (id, finish, options) => finishTraining(id, finish, { ...options, headers: TRAINING_HEADERS, keepalive: true }),
+  answers: (id, answers, options) => submitTrainingAnswers(id, answers, { ...options, keepalive: true }),
+  finish: (id, finish, options) => finishTraining(id, finish, { ...options, keepalive: true }),
   report: (id, report, options) => reportQuestion(id, report, { ...options, keepalive: true }),
 };
 
@@ -284,7 +284,7 @@ export class TrainingRepository {
 
   async options(exam: Exam, signal?: AbortSignal) {
     const generation = this.generation;
-    try { return await this.api.options({ exam, types: SUPPORTED_TYPES }, { signal, headers: TRAINING_HEADERS }); }
+    try { return await this.api.options({ exam, types: SUPPORTED_TYPES }, { signal }); }
     catch (error) { if (generation === this.generation) this.handle(error); throw error; }
   }
 
@@ -295,7 +295,7 @@ export class TrainingRepository {
     if (!owner) throw new Error('training start without session');
     let saving = false;
     try {
-      const session = await this.api.start(request, { headers: TRAINING_HEADERS });
+      const session = await this.api.start(request);
       if (!this.isCurrent(owner, generation)) throw new Error('training session changed during start');
       saving = true;
       if (!await this.store.put(owner, storedTraining(session, this.now()))) throw new Error('training owner changed during start');
@@ -389,7 +389,7 @@ export class TrainingRepository {
     const generation = this.generation;
     if (!owner || this.status !== 'ready') return undefined;
     let session: TrainingSession;
-    try { session = await this.api.get(id, { headers: TRAINING_HEADERS }); }
+    try { session = await this.api.get(id); }
     catch (error) {
       if (error instanceof ApiError && error.kind === 'network') throw new TrainingOfflineError();
       if (error instanceof ApiError && PERMANENT.has(error.status)) return undefined;

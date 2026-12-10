@@ -7,7 +7,6 @@ import { useRef, useState } from 'react';
 import { useAccount } from '../session/session';
 import { useShell } from '../shellContext';
 import { useBackButton } from '../telegram/hooks';
-import { TRAINING_HEADERS } from '../training/capabilities';
 import { useActiveExam } from '../training/exam';
 import { I18nProvider } from '../i18n/i18n';
 import { FocusLayout } from '../layout/AppLayout';
@@ -37,7 +36,7 @@ export function StartScreen() {
   const online = useOnline();
   const storage = useMockStorage();
   const text = EXAM_TEXT;
-  const catalog = useQuery({ queryKey: [MOCKS_KEY, owner, exam], queryFn: ({ signal }) => listMocks({ exam }, { signal, headers: TRAINING_HEADERS }) });
+  const catalog = useQuery({ queryKey: [MOCKS_KEY, owner, exam], queryFn: ({ signal }) => listMocks({ exam }, { signal }) });
   const [length, setLength] = useState<'full' | 'one'>(initial === 'full' ? 'full' : 'one');
   const [measure, setMeasure] = useState<Measure | undefined>(initial === 'full' || initial === 'one' ? undefined : initial);
   const [busy, setBusy] = useState(false);
