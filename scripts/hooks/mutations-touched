@@ -1,0 +1,11 @@
+#!/bin/sh
+# Нужна ли в гейте часть мутаций (gate-mutations): да, если против базы изменён код Go или TypeScript, который
+# мутируется, или его тесты. База — та же, что у самих мутаций: GATE_MUTATIONS_BASE, в GitHub Actions — коммит до пуша
+# (GATE_BASE там — сам коммит), иначе GATE_BASE от pre-push. Нет базы — мутациям не с чем сравнивать, часть не нужна.
+#   sh scripts/hooks/mutations-touched — код 0: гонять, 1: можно пропустить (почему — строкой в stdout).
+
+set -eu
+
+hooks="$(cd "$(dirname "$0")" && pwd)"
+cd "$(git rev-parse --show-toplevel)"
+exec node "$hooks/gate-mutations.ts" touched

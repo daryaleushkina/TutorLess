@@ -445,7 +445,11 @@ async function pool<T>(items: T[], size: number, work: (item: T) => Promise<void
   }));
 }
 
-const say = (text: string) => process.stderr.write(`gate: мутации — ${text}\n`);
+// Каждая строка вывода начинается с «gate:»: в параллельной части гейт выводит на экран только такие строки журнала
+// (scripts/hooks/gate, show), а выживших и пометки автор должен видеть сразу, а не искать в журнале.
+const PREFIX = 'gate: мутации';
+const say = (text: string) => process.stderr.write(`${text.split('\n').map((line, i) => `${PREFIX}${i === 0 ? ' — ' : '   '}${line}`).join('\n')}\n`);
+const detail = (text: string) => process.stderr.write(`${text.split('\n').map((line) => `${PREFIX}   ${line}`).join('\n')}\n`);
 const elapsed = (from: number) => {
   const s = Math.round((Date.now() - from) / 1000);
   return s >= 60 ? `${Math.floor(s / 60)} мин ${s % 60} с` : `${s} с`;
@@ -543,7 +547,8 @@ async function goPart(ctx: Context): Promise<PartResult | undefined> {
     };
 
     // Сухой прогон по модулю целиком: по пакету покрытие service дало бы только сам service, а его покрывает app.
-    const cover = ctx.env.GATE_GO_COVER;
+    // Профиль покрытия, который гейт уже снял (бэкенд кладёт его в общую папку $GATE_REPORTS); без него gremlins снимет свой.
+    const cover = ctx.env.GATE_GO_COVER || (ctx.env.GATE_REPORTS ? path.join(ctx.env.GATE_REPORTS, 'go.coverprofile') : undefined);
     const dry = unleash(['--dry-run', '--diff', ctx.base, '--coverpkg', './internal/...', '--exclude-files', GO_EXCLUDE,
       ...(cover && fs.existsSync(cover) ? ['--coverage-profile', cover, '--coverage-elapsed', '1m'] : [])], path.join(ctx.work, 'go-dry.json'));
     if (!dry) {
@@ -718,9 +723,9 @@ async function tsPart(ctx: Context): Promise<PartResult | undefined> {
 
 export function formatSurvivor(s: Survivor): string {
   return [
-    `  ${s.file}:${s.line}  \`${s.from}\` → \`${s.to}\`  (${s.mutator})${s.note ? ` — ${s.note}` : ''}`,
-    `      ${s.source}`,
-    `      что сделать: ${s.hint}; или упростить код; эквивалентный, время или логирование — ${markAdvice(s)}`,
+    `${s.file}:${s.line}  \`${s.from}\` → \`${s.to}\`  (${s.mutator})${s.note ? ` — ${s.note}` : ''}`,
+    `    ${s.source}`,
+    `    что сделать: ${s.hint}; или упростить код; эквивалентный, время или логирование — ${markAdvice(s)}`,
   ].join('\n');
 }
 
@@ -739,6 +744,27 @@ function stepSummary(env: NodeJS.ProcessEnv, lines: string[]) {
 
 // ─── Гейт ───
 
+/** Что изменено в пуше против базы — или почему мутациям нечего делать (нет базы, нет кода). */
+function pushChanges(env: NodeJS.ProcessEnv): { root: string; base: string; why: string; changes: Changes } | { skip: string } {
+  const root = git(process.cwd(), 'rev-parse', '--show-toplevel').stdout.trim();
+  const { base, why } = chooseBase(env);
+  if (!base) return { skip: why };
+  if (!reachable(root, base, env)) return { skip: `база ${base} (${why}) не найдена в истории` };
+  const changes = collectChanges(root, base);
+  if (![...changes.keys()].some((f) => isGoSource(f) || isGoTest(f) || isTsSource(f) || isTsTest(f))) {
+    return { skip: 'в пуше нет правок кода Go и TypeScript, который мутируется' };
+  }
+  return { root, base, why, changes };
+}
+
+/** Нужна ли гейту часть мутаций (scripts/hooks/mutations-touched): код 0 — да, 1 — нет; почему нет — одной строкой. */
+export function touched(env: NodeJS.ProcessEnv): number {
+  const found = pushChanges(env);
+  if (!('skip' in found)) return 0;
+  process.stdout.write(`${found.skip}\n`);
+  return 1;
+}
+
 export async function gate(argv: string[], env: NodeJS.ProcessEnv): Promise<number> {
   const at = argv.indexOf('--today');
   const today = at >= 0 ? (argv[at + 1] ?? '') : '';
@@ -749,22 +775,12 @@ export async function gate(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
     say(`красный: ${(error as Error).message}`);
     return 1;
   }
-  const root = git(process.cwd(), 'rev-parse', '--show-toplevel').stdout.trim();
-  const { base, why } = chooseBase(env);
-  if (!base) {
-    say(`пропуск: ${why}`);
+  const found = pushChanges(env);
+  if ('skip' in found) {
+    say(`пропуск: ${found.skip}`);
     return 0;
   }
-  if (!reachable(root, base, env)) {
-    say(`пропуск: база ${base} (${why}) не найдена в истории`);
-    return 0;
-  }
-  const changes = collectChanges(root, base);
-  const code = [...changes.keys()].filter((f) => isGoSource(f) || isGoTest(f) || isTsSource(f) || isTsTest(f));
-  if (code.length === 0) {
-    say('в пуше нет правок кода Go и TypeScript, который мутируется, — пропуск');
-    return 0;
-  }
+  const { root, base, why, changes } = found;
   const modeText = mode === 'block' ? 'блок' : `предупреждение (с ${BLOCK_FROM} — блок)`;
   say(`база ${base.slice(0, 12)} (${why}), режим: ${modeText}${env.GATE_MUTATIONS ? ' (GATE_MUTATIONS)' : ''}`);
 
@@ -784,14 +800,14 @@ export async function gate(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
 
   if (marks.length > 0) {
     say(`новые пометки-глушилки (${marks.length}):`);
-    for (const m of marks) process.stderr.write(`  ${m.file}:${m.line}  ${oneLine(m.text, 110)}${m.problem ? `\n      красный: ${m.problem}` : ''}\n`);
+    for (const m of marks) detail(`${m.file}:${m.line}  ${oneLine(m.text, 110)}${m.problem ? `\n    красный: ${m.problem}` : ''}`);
     summary.push(`Новые пометки (${marks.length}):`, '', ...marks.map((m) => `- \`${m.file}:${m.line}\` ${oneLine(m.text, 110)}${m.problem ? ` — **${m.problem}**` : ''}`), '');
   }
   const took = [ts && `TS ${ts.took}`, go && `Go ${go.took}`].filter(Boolean).join(', ');
   const checked = parts.reduce((n, p) => n + p.checked, 0);
   if (survivors.length > 0) {
     say(`выжили ${survivors.length}${hidden > 0 ? ` (ещё ${hidden} не показаны: не больше ${LIMIT} на пуш)` : ''} из ${checked} проверенных строк (${took}):`);
-    for (const s of survivors) process.stderr.write(`${formatSurvivor(s)}\n`);
+    for (const s of survivors) detail(formatSurvivor(s));
     summary.push(`Выжили (${survivors.length}):`, '', ...survivors.map((s) => `- \`${s.file}:${s.line}\` \`${s.from}\` → \`${s.to}\` (${s.mutator}) — ${s.hint}`), '');
   } else if (errors.length === 0 && checked === 0) {
     say(`в изменённых строках нет покрытых мутантов (${took})`);
@@ -802,7 +818,7 @@ export async function gate(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
   }
   if (duplicates.length > 0) {
     say(`похоже на дубль (предупреждение, пуш не останавливает) — ${duplicates.length}:`);
-    for (const d of duplicates) process.stderr.write(`  ${d.file}:${d.line}  ${d.name} — ${d.detail}; сначала найди существующую проверку этого поведения\n`);
+    for (const d of duplicates) detail(`${d.file}:${d.line}  ${d.name} — ${d.detail}; сначала найди существующую проверку этого поведения`);
     summary.push(`Похоже на дубль (${duplicates.length}):`, '', ...duplicates.map((d) => `- \`${d.file}:${d.line}\` ${d.name} — ${d.detail}`), '');
   }
   for (const note of notes) say(note);
@@ -887,6 +903,7 @@ async function main(argv: string[]): Promise<number> {
     return rest.slice(at + 1, next < 0 ? undefined : next);
   };
   if (command === 'gate') return gate(rest, process.env);
+  if (command === 'touched') return touched(process.env);
   if (command === 'plan') {
     const [dry] = option('--dry');
     const [shards] = option('--shards');

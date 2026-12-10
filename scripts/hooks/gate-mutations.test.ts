@@ -299,7 +299,10 @@ function fixture(base: Files, change: Files) {
     });
     return { ...r, calls: fs.readFileSync(calls, 'utf8') };
   };
-  return { run, repo };
+  const touched = (extra: Record<string, string> = {}) => spawnSync('/bin/sh', [path.join(HOOKS, 'mutations-touched')], {
+    cwd: repo, encoding: 'utf8', timeout: PROCESS_TIMEOUT_MS, env: { ...outer, ...gitEnv, GATE_MUTATIONS_BASE: baseSha, ...extra },
+  });
+  return { run, touched, repo };
 }
 
 const goFile = (body: string) => `package calc\n\nfunc Min(a, b int) int {\n${body}\treturn b\n}\n`;
@@ -313,8 +316,20 @@ describe('gate-mutations — вход целиком', { timeout: PROCESS_TIMEOU
     const { run } = fixture({ 'server/internal/calc/calc.go': goFile('') }, { 'README.md': 'другое\n', 'server/internal/calc/notes.txt': 'x\n' });
     const r = run();
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stderr).toContain('gate: мутации — в пуше нет правок кода Go и TypeScript, который мутируется, — пропуск');
+    expect(r.stderr).toContain('gate: мутации — пропуск: в пуше нет правок кода Go и TypeScript, который мутируется');
     expect(r.calls).toBe('');
+  });
+
+  it('mutations-touched: часть нужна, только когда изменён код Go или TS (или его тесты) и есть база', () => {
+    const goChange = fixture({ 'server/internal/calc/calc.go': goFile('') }, { 'server/internal/calc/calc.go': goFile('\tif a < b {\n\t\treturn a\n\t}\n') });
+    expect(goChange.touched().status).toBe(0);
+    const noBase = goChange.touched({ GATE_MUTATIONS_BASE: '' });
+    expect(noBase.status).toBe(1);
+    expect(noBase.stdout).toContain('базы нет');
+    const docs = fixture({ 'server/internal/calc/calc.go': goFile('') }, { 'README.md': 'другое\n' }).touched();
+    expect(docs.status).toBe(1);
+    expect(docs.stdout).toContain('в пуше нет правок кода Go и TypeScript');
+    expect(fixture({ 'apps/web/src/calc/min.test.ts': 'x\n' }, { 'apps/web/src/calc/min.test.ts': 'y\n' }).touched().status).toBe(0);
   });
 
   it('без базы (запуск руками) — пропуск с подсказкой', () => {
