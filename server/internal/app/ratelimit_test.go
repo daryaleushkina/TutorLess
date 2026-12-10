@@ -31,12 +31,5 @@ func TestAccountRateLimitIs429WithRetryAfter(t *testing.T) {
 	if wait, err := strconv.Atoi(r.header.Get("Retry-After")); err != nil || wait < 1 {
 		t.Fatalf("Retry-After = %q", r.header.Get("Retry-After"))
 	}
-	// Другой человек со своей квотой.
-	other, _ := e.devSignIn(t, "calm-reporter", "")
-	if r := e.do(t, call{
-		method: "POST", path: "/api/questions/" + qid + "/reports", bearer: other,
-		body: map[string]any{"kind": "other", "text": "опечатка"},
-	}); r.status >= 400 {
-		t.Fatalf("another account limited: %d %s", r.status, r.raw)
-	}
+	// Что у другого человека своя квота, проверяет service.TestRateLimitPerAccount без базы.
 }
