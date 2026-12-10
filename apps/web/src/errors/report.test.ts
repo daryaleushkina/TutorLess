@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const reportClientError = vi.fn(async (_body: unknown) => undefined);
-vi.mock('@greprep/api-client', () => ({ reportClientError, lastSeenRequestId: () => 'req-7' }));
+vi.mock('@greprep/api-client', () => ({ reportClientError, lastSeenRequestId: () => 'req-7', isApiError: (e: unknown) => e instanceof Error && e.name === 'ApiError' }));
 
 beforeEach(() => {
   vi.resetModules();
@@ -28,6 +28,13 @@ describe('reportError', () => {
       appVersion: expect.any(String),
       occurredAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
     });
+  });
+
+  // Обзор 10.12.2026: при параллельных запросах «последний» id — чужой; у ошибки API есть свой.
+  it('ошибка API несёт свой id запроса, а не id последнего ответа', async () => {
+    const { reportError } = await load();
+    reportError(Object.assign(new Error('GET /api/home: 500 internal'), { name: 'ApiError', requestId: 'req-own' }));
+    expect(reportClientError).toHaveBeenCalledWith(expect.objectContaining({ requestId: 'req-own' }));
   });
 
   it('initData и подписи в тексте ошибки вырезаются: это действующий вход на сутки', async () => {

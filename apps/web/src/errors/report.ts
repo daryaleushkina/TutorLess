@@ -1,6 +1,6 @@
 // Ошибки клиента — на сервер, в таблицу client_errors (api/openapi.yaml, /api/client-errors): падение экрана,
 // необработанная ошибка, ответ не по договору. Отчёт — фоновый: его неудача человеку не мешает и не показывается.
-import { lastSeenRequestId, reportClientError } from '@greprep/api-client';
+import { isApiError, lastSeenRequestId, reportClientError } from '@greprep/api-client';
 import { APP_VERSION } from '../config';
 import { clientKind, type Shell } from '../shell';
 
@@ -36,7 +36,8 @@ export function reportError(error: unknown): void {
   if (sent >= MAX_PER_PAGE || (last !== undefined && now - last < REPEAT_MS)) return;
   recent.set(message, now);
   sent++;
-  const requestId = lastSeenRequestId();
+  // У ошибки API — id её собственного запроса; «последний ответ» при параллельных запросах чужой (обзор 10.12.2026).
+  const requestId = isApiError(error) && error.requestId ? error.requestId : lastSeenRequestId();
   reportClientError({
     message,
     ...(err.stack && { stack: redact(err.stack).slice(0, 16000) }),

@@ -139,8 +139,8 @@ describe('черновики эссе на устройстве', () => {
     storage.setItem('greprep.theme', 'dark');
     drafts.save('u2', 'e3', draft('Again.'));
     await drafts.signOut();
-    // Выход стирает только черновики: остальное приложения на устройстве остаётся.
-    expect([...Array(storage.length).keys()].map((index) => storage.key(index))).toEqual(['greprep.theme']);
+    // Выход стирает только черновики: остальное приложения на устройстве остаётся, плюс отметка выхода для соседних вкладок.
+    expect([...Array(storage.length).keys()].map((index) => storage.key(index)).sort()).toEqual(['greprep.essay-drafts.epoch', 'greprep.theme']);
   });
   it('нечитаемые данные и отказ хранилища — отчёт и пустой черновик, запись честно говорит «не записалось»', async () => {
     const report = vi.fn();
@@ -158,6 +158,32 @@ describe('черновики эссе на устройстве', () => {
     expect(failing.save('u1', 'e1', draft('Lost.'))).toBe(false);
     expect(report).toHaveBeenCalledTimes(4);
   });
+  // Обзор 10.12.2026: на общем компьютере выход в одной вкладке, а вторая при уходе с экрана эссе пишет текст обратно.
+  it('выход в соседней вкладке — поздняя запись этой вкладки не возвращает текст прежнего человека', async () => {
+    const storage = memory();
+    const tabA = new EssayDrafts(() => storage), tabB = new EssayDrafts(() => storage);
+    await tabA.signedIn('u1'); await tabB.signedIn('u1');
+    expect(tabB.save('u1', 'e1', draft('Before.'))).toBe(true);
+    await tabA.signOut();
+    expect(tabB.save('u1', 'e1', draft('Mine, after sign-out.'))).toBe(false);
+    expect(storage.getItem(draftKey('e1'))).toBeNull();
+    // И в самой вкладке, которая вышла: размонтированный экран не пишет после выхода.
+    expect(tabA.save('u1', 'e1', draft('Late.'))).toBe(false);
+    // Новый вход — новая эпоха: черновики пишутся снова.
+    await tabB.signedIn('u2');
+    expect(tabB.save('u2', 'e2', draft('Next person.'))).toBe(true);
+  });
+
+  it('в отчёт уходит только имя ошибки хранилища, а не кусок текста эссе', () => {
+    const report = vi.fn();
+    const storage = memory();
+    storage.setItem(draftKey('e1'), '{"owner":"u1","body":"My secret essay');
+    expect(new EssayDrafts(() => storage, report).get('u1', 'e1')).toBeUndefined();
+    const sent = report.mock.calls.map(([error]) => String(error instanceof Error ? `${error.name} ${error.message}` : error));
+    expect(sent.join(' ')).not.toContain('secret');
+    expect(sent).toEqual(['Error essay draft storage failed: SyntaxError']);
+  });
+
   it('хранилище недоступно (данные сайта запрещены) — отчёт, пусто, без исключений', async () => {
     const report = vi.fn();
     const drafts = new EssayDrafts(() => { throw new DOMException('denied', 'SecurityError'); }, report);

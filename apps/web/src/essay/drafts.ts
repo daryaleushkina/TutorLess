@@ -8,6 +8,14 @@ import { reportError } from '../errors/report';
 import { MAX_BODY } from './rules';
 
 const PREFIX = 'greprep.essay-draft.';
+/**
+ * Отметка последнего выхода, общая для вкладок. Вкладка запоминает её при входе и не пишет черновик, если отметка
+ * сменилась: иначе на общем компьютере выход в одной вкладке, а вторая при уходе с экрана эссе (keep при размонтировании)
+ * вернула бы текст прежнего человека на устройство до следующего входа (обзор 10.12.2026). Как ревизия у тренировок.
+ */
+const EPOCH_KEY = 'greprep.essay-drafts.epoch';
+/** Вкладка вышла сама: до нового входа ни одна запись не совпадёт с отметкой. */
+const SIGNED_OUT = Symbol('signed out');
 export const draftKey = (id: string) => `${PREFIX}${id}`;
 /** Незаконченных эссе больше не бывает; при переполнении уходят отправленные, потом самые старые. */
 const KEEP = 10;
@@ -18,7 +26,27 @@ export type Draft = z.infer<typeof draftSchema>;
 type Stored = z.infer<typeof recordSchema>;
 
 export class EssayDrafts {
+  /** Отметка выхода на момент входа этой вкладки; undefined — вкладка ещё не входила (сверять не с чем). */
+  private epoch: string | typeof SIGNED_OUT | undefined;
+
   constructor(private storage: () => Storage = () => localStorage, private report: (error: unknown) => void = reportError) {}
+
+  /**
+   * Сбой хранилища — в отчёт только имя ошибки: SyntaxError разбора цитирует начало строки, а это кусок эссе
+   * (обзор 10.12.2026; тренировки и пробники так же шлют только имя).
+   */
+  private failed(error: unknown): void {
+    this.report(new Error(`essay draft storage failed: ${error instanceof Error ? error.name : typeof error}`));
+  }
+
+  private readEpoch(): string {
+    try {
+      return this.storage().getItem(EPOCH_KEY) ?? '';
+    } catch (error) {
+      this.failed(error);
+      return '';
+    }
+  }
 
   /** Ключи черновиков; хранилище недоступно — пусто (отчёт уже ушёл). */
   private keys(): string[] {
@@ -26,7 +54,7 @@ export class EssayDrafts {
       const storage = this.storage();
       return Array.from({ length: storage.length }, (_, index) => storage.key(index)).filter((key): key is string => key?.startsWith(PREFIX) ?? false);
     } catch (error) {
-      this.report(error);
+      this.failed(error);
       return [];
     }
   }
@@ -40,7 +68,7 @@ export class EssayDrafts {
       if (parsed.success) return parsed.data;
       this.report(new Error('essay draft unreadable'));
     } catch (error) {
-      this.report(error);
+      this.failed(error);
     }
     return undefined;
   }
@@ -51,7 +79,7 @@ export class EssayDrafts {
       this.storage().setItem(draftKey(id), JSON.stringify(record));
       return true;
     } catch (error) {
-      this.report(error);
+      this.failed(error);
       return false;
     }
   }
@@ -60,7 +88,7 @@ export class EssayDrafts {
     try {
       this.storage().removeItem(key);
     } catch (error) {
-      this.report(error);
+      this.failed(error);
     }
   }
 
@@ -72,6 +100,8 @@ export class EssayDrafts {
   }
 
   save(owner: string, id: string, draft: Draft): boolean {
+    // Выход в этой или соседней вкладке после входа — запись не ложится (поздний keep экрана прежнего человека).
+    if (this.epoch === SIGNED_OUT || this.epoch !== undefined && this.readEpoch() !== this.epoch) return false;
     // Старая вкладка (без сети, то же эссе), закрывшись позже, не затирает черновик новее своего. Отметки — целые секунды,
     // и у двух вкладок они могут совпасть: тогда другой текст записывается (последняя запись побеждает), а тот же — нет,
     // чтобы не сбросить «дошло».
@@ -112,10 +142,17 @@ export class EssayDrafts {
   setUnauthorizedHandler(): void {}
   pause(): void {}
   signedIn(userId: string): Promise<void> {
+    this.epoch = this.readEpoch();
     for (const key of this.keys()) if (this.read(key)?.owner !== userId) this.drop(key);
     return Promise.resolve();
   }
   signOut(): Promise<void> {
+    this.epoch = SIGNED_OUT;
+    try {
+      this.storage().setItem(EPOCH_KEY, crypto.randomUUID());
+    } catch (error) {
+      this.failed(error);
+    }
     for (const key of this.keys()) this.drop(key);
     return Promise.resolve();
   }
