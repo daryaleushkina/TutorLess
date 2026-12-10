@@ -36,7 +36,7 @@ import kotlinx.serialization.Contextual
  * @param title 
  * @param quote Фрагмент текста эссе как есть
  * @param body 
- * @param paragraph Номер абзаца с цитатой в тексте оценки (EssayEvaluation.body; абзацы — непустые строки)
+ * @param paragraph Номер абзаца с цитатой в тексте оценки (EssayScore.body; абзацы — непустые строки)
  * @param more У совета о языке — сколько ещё мест с той же ошибкой («найдите сами»); у остальных 0
  */
 @Serializable
@@ -56,7 +56,7 @@ data class EssayTip (
     @SerialName(value = "body")
     val body: kotlin.String,
 
-    /* Номер абзаца с цитатой в тексте оценки (EssayEvaluation.body; абзацы — непустые строки) */
+    /* Номер абзаца с цитатой в тексте оценки (EssayScore.body; абзацы — непустые строки) */
     @SerialName(value = "paragraph")
     val paragraph: kotlin.Int,
 

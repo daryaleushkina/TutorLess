@@ -4294,14 +4294,14 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/EssayEvaluate`.
         public struct EssayEvaluate: Codable, Hashable, Sendable {
-            /// Минуты письма по таймеру клиента; дольше 30 — пометка overTime
+            /// Минуты письма по таймеру клиента — от начала эссе, как на экзамене; дольше 30 — пометка overTime. У эссе без таймера не учитываются (решение Даши 10.12.2026)
             ///
             /// - Remark: Generated from `#/components/schemas/EssayEvaluate/minutes`.
             public var minutes: Swift.Int?
             /// Creates a new `EssayEvaluate`.
             ///
             /// - Parameters:
-            ///   - minutes: Минуты письма по таймеру клиента; дольше 30 — пометка overTime
+            ///   - minutes: Минуты письма по таймеру клиента — от начала эссе, как на экзамене; дольше 30 — пометка overTime. У эссе без таймера не учитываются (решение Даши 10.12.2026)
             public init(minutes: Swift.Int? = nil) {
                 self.minutes = minutes
             }
@@ -4360,7 +4360,7 @@ extension Components {
             public var quote: Swift.String
             /// - Remark: Generated from `#/components/schemas/EssayTip/body`.
             public var body: Swift.String
-            /// Номер абзаца с цитатой в тексте оценки (EssayEvaluation.body; абзацы — непустые строки)
+            /// Номер абзаца с цитатой в тексте оценки (EssayScore.body; абзацы — непустые строки)
             ///
             /// - Remark: Generated from `#/components/schemas/EssayTip/paragraph`.
             public var paragraph: Swift.Int
@@ -4375,7 +4375,7 @@ extension Components {
             ///   - title:
             ///   - quote: Фрагмент текста эссе как есть
             ///   - body:
-            ///   - paragraph: Номер абзаца с цитатой в тексте оценки (EssayEvaluation.body; абзацы — непустые строки)
+            ///   - paragraph: Номер абзаца с цитатой в тексте оценки (EssayScore.body; абзацы — непустые строки)
             ///   - more: У совета о языке — сколько ещё мест с той же ошибкой («найдите сами»); у остальных 0
             public init(
                 kind: Components.Schemas.EssayTipKind,
@@ -4401,31 +4401,31 @@ extension Components {
                 case more
             }
         }
-        /// - Remark: Generated from `#/components/schemas/EssayEvaluation`.
-        public struct EssayEvaluation: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/EssayEvaluation/id`.
+        /// - Remark: Generated from `#/components/schemas/EssayScore`.
+        public struct EssayScore: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/EssayScore/id`.
             public var id: Swift.String
-            /// - Remark: Generated from `#/components/schemas/EssayEvaluation/essayId`.
+            /// - Remark: Generated from `#/components/schemas/EssayScore/essayId`.
             public var essayId: Swift.String
-            /// - Remark: Generated from `#/components/schemas/EssayEvaluation/createdAt`.
+            /// - Remark: Generated from `#/components/schemas/EssayScore/createdAt`.
             public var createdAt: Foundation.Date
             /// Текст
             ///
-            /// - Remark: Generated from `#/components/schemas/EssayEvaluation/body`.
+            /// - Remark: Generated from `#/components/schemas/EssayScore/body`.
             public var body: Swift.String
-            /// - Remark: Generated from `#/components/schemas/EssayEvaluation/words`.
+            /// - Remark: Generated from `#/components/schemas/EssayScore/words`.
             public var words: Swift.Int
-            /// - Remark: Generated from `#/components/schemas/EssayEvaluation/band`.
+            /// - Remark: Generated from `#/components/schemas/EssayScore/band`.
             public var band: Components.Schemas.EssayBand
-            /// - Remark: Generated from `#/components/schemas/EssayEvaluation/tips`.
+            /// - Remark: Generated from `#/components/schemas/EssayScore/tips`.
             public var tips: [Components.Schemas.EssayTip]
-            /// - Remark: Generated from `#/components/schemas/EssayEvaluation/minutes`.
+            /// - Remark: Generated from `#/components/schemas/EssayScore/minutes`.
             public var minutes: Swift.Int?
             /// Писали дольше 30 минут
             ///
-            /// - Remark: Generated from `#/components/schemas/EssayEvaluation/overTime`.
+            /// - Remark: Generated from `#/components/schemas/EssayScore/overTime`.
             public var overTime: Swift.Bool
-            /// Creates a new `EssayEvaluation`.
+            /// Creates a new `EssayScore`.
             ///
             /// - Parameters:
             ///   - id:
@@ -4579,7 +4579,7 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/Essay/evaluating`.
             public var evaluating: Swift.Bool
             /// - Remark: Generated from `#/components/schemas/Essay/evaluation`.
-            public var evaluation: Components.Schemas.EssayEvaluation?
+            public var evaluation: Components.Schemas.EssayScore?
             /// Проверенные абзацы после последней оценки, от старых к новым
             ///
             /// - Remark: Generated from `#/components/schemas/Essay/rewrites`.
@@ -4612,7 +4612,7 @@ extension Components {
                 savedAt: Foundation.Date,
                 words: Swift.Int,
                 evaluating: Swift.Bool,
-                evaluation: Components.Schemas.EssayEvaluation? = nil,
+                evaluation: Components.Schemas.EssayScore? = nil,
                 rewrites: [Components.Schemas.EssayRewrite]
             ) {
                 self.id = id
@@ -4648,7 +4648,7 @@ extension Components {
         /// - Remark: Generated from `#/components/schemas/EssayEvaluated`.
         public struct EssayEvaluated: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/EssayEvaluated/evaluation`.
-            public var evaluation: Components.Schemas.EssayEvaluation
+            public var evaluation: Components.Schemas.EssayScore
             /// - Remark: Generated from `#/components/schemas/EssayEvaluated/quota`.
             public var quota: Components.Schemas.EssayQuota
             /// Creates a new `EssayEvaluated`.
@@ -4657,7 +4657,7 @@ extension Components {
             ///   - evaluation:
             ///   - quota:
             public init(
-                evaluation: Components.Schemas.EssayEvaluation,
+                evaluation: Components.Schemas.EssayScore,
                 quota: Components.Schemas.EssayQuota
             ) {
                 self.evaluation = evaluation
