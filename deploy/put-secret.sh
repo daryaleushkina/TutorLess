@@ -92,7 +92,12 @@ else
     # Новый секрет берёт свежая копия сервера: та же сборка выкладывается заново (tutorless-activate) — без паузы.
     # Не поднялась с ним — прежний файл обратно: люди на прежней копии, а неверный секрет не дожидался бы на диске
     # следующего перезапуска.
-    if [ -e /opt/tutorless/$env/current ] && ! /usr/local/sbin/tutorless-activate $env \$(basename \$(readlink /opt/tutorless/$env/current)); then
+    # Код 4 — новая копия уже живая с новым значением (не удался только хвост выкладки): файл не возвращаем.
+    rc=0
+    if [ -e /opt/tutorless/$env/current ]; then
+      /usr/local/sbin/tutorless-activate $env \$(basename \$(readlink /opt/tutorless/$env/current)) || rc=\$?
+    fi
+    if [ \"\$rc\" -ne 0 ] && [ \"\$rc\" -ne 4 ]; then
       mv \"\$f.prev\" \"\$f\"
       echo \"put-secret: сервер не поднялся с новым значением — прежнее возвращено\" >&2
       exit 1

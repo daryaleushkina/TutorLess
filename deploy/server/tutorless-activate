@@ -15,6 +15,14 @@ shopt -s nullglob
 # Оборвался ssh, из которого зовёт release.sh, — выкладка доводится до конца, а не бросается между шагами (Caddy уже
 # на новой копии, а прежняя ещё включена на перезагрузку).
 trap '' HUP
+# Код выхода: 0 — готово; 4 — новая копия уже живая, не удался только хвост (ссылка веба, уборка); иное — люди на
+# прежней копии. put-secret по нему решает, возвращать ли прежний файл настроек.
+switched=0
+on_exit() {
+  local rc=$?
+  if [ "$rc" -ne 0 ] && [ "$switched" = 1 ]; then exit 4; fi
+}
+trap on_exit EXIT
 
 env="${1:-}"
 sha="${2:-}"
@@ -177,6 +185,7 @@ if ! systemctl reload caddy; then
   systemctl reload caddy || true
   abort "caddy reload failed"
 fi
+switched=1
 # Веб — после API: старый веб с новым API совместим (сервер выкладывается раньше клиентов), наоборот — нет.
 ln -sfn "$rel" "$base/current.tmp" && mv -T "$base/current.tmp" "$base/current"
 
