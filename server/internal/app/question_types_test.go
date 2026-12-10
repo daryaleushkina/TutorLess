@@ -30,6 +30,17 @@ func capableCall(c call) call {
 	return c
 }
 
+// wiringCases — случаи question-types.json, которые идут через HTTP. Правила проверки (разбор числа, округление,
+// дроби, порядок вариантов) проверяет training.TestNewQuestionTypesConformance по всем случаям того же файла, а
+// совпадение заданий фикстуры с сидом — devseed.TestQuestionTypesFixtureMatchesSeed; своя база на каждый из 56
+// случаев их только повторяла. Здесь — проводка, которая зависит от формы ответа: перевод ответа в правила
+// (responseOf), запись и чтение числа, дроби и предложения, верность у ответа и «Не знаю» вместе с ответом,
+// счёт неотвеченных в итоге. Набор — наименьший, на котором падает каждая проба проводки (ревью s6, FIXLOG-server).
+var wiringCases = map[string]bool{
+	"number_wrong": true, "fraction_reduced": true, "sentence_correct": true, "sentence_wrong": true,
+	"number_with_dont_know_is_bad": true,
+}
+
 func TestNewQuestionAnswersHTTP(t *testing.T) {
 	raw, err := os.ReadFile("../../../api/conformance/question-types.json")
 	if err != nil {
@@ -46,7 +57,12 @@ func TestNewQuestionAnswersHTTP(t *testing.T) {
 	if err := json.Unmarshal(raw, &fixture); err != nil {
 		t.Fatal(err)
 	}
+	ran := 0
 	for _, c := range fixture.Answers {
+		if !wiringCases[c.Name] {
+			continue
+		}
+		ran++
 		t.Run(c.Name, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, nil)
@@ -91,6 +107,10 @@ func TestNewQuestionAnswersHTTP(t *testing.T) {
 				t.Fatalf("numeric/sentence incorrectly counted as unanswered: %s", r.raw)
 			}
 		})
+	}
+	// Переименованный в фикстуре случай не должен молча выпасть из проверки проводки.
+	if ran != len(wiringCases) {
+		t.Fatalf("%d of %d wiring cases found in question-types.json", ran, len(wiringCases))
 	}
 }
 
