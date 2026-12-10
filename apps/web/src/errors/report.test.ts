@@ -1,7 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const reportClientError = vi.fn(async (_body: unknown) => undefined);
 vi.mock('@greprep/api-client', () => ({ reportClientError, lastSeenRequestId: () => 'req-7', isApiError: (e: unknown) => e instanceof Error && e.name === 'ApiError' }));
+
+// Первый импорт report тянет и преобразует граф модулей: под нагрузкой Мака это дольше 5 с, и первый тест падал по
+// тайм-ауту, ничего не дождавшись (11.12.2026). Прогрев — один раз и со своим сроком.
+beforeAll(async () => {
+  await import('./report');
+}, 60_000);
 
 beforeEach(() => {
   vi.resetModules();
@@ -35,6 +41,13 @@ describe('reportError', () => {
     const { reportError } = await load();
     reportError(Object.assign(new Error('GET /api/home: 500 internal'), { name: 'ApiError', requestId: 'req-own' }));
     expect(reportClientError).toHaveBeenCalledWith(expect.objectContaining({ requestId: 'req-own' }));
+  });
+
+  // Мутант `&&` → `||` на выборе id выживал: у ошибки API без своего id отчёт уходил вовсе без id запроса.
+  it('ошибка API без своего id запроса берёт id последнего ответа', async () => {
+    const { reportError } = await load();
+    reportError(Object.assign(new Error('GET /api/home: 502'), { name: 'ApiError' }));
+    expect(reportClientError).toHaveBeenCalledWith(expect.objectContaining({ requestId: 'req-7' }));
   });
 
   it('initData и подписи в тексте ошибки вырезаются: это действующий вход на сутки', async () => {
