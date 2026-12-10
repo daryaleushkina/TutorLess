@@ -76,6 +76,9 @@ export class TrainingStore {
       blocking: () => {
         void opening.then((db) => { db.close(); if (this.db === cached) this.db = undefined; });
       },
+      // Браузер закрыл соединение сам (WKWebView потерял процесс IndexedDB, человек очистил данные сайта): следующая
+      // операция откроет базу заново, а не будет падать InvalidStateError до перезагрузки (обзор 10.12.2026).
+      terminated: () => { if (this.db === cached) this.db = undefined; },
     });
     // Запрос IndexedDB нельзя отменить. После blocked он ещё откроется: закрываем позднее соединение.
     const available = opening.then((db) => { if (blocked) db.close(); return db; });

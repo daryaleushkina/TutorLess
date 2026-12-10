@@ -41,6 +41,8 @@ export class MockStore {
     const opening = openDB<MockDB>(this.name, 1, {
       upgrade(db) { db.createObjectStore('attempts'); db.createObjectStore('quarantine'); db.createObjectStore('meta'); },
       blocking: () => { void opening.then((db) => { db.close(); if (this.db === opening) this.db = undefined; }); },
+      // Браузер закрыл соединение сам — следующая операция откроет базу заново (как у тренировок, training/store.ts).
+      terminated: () => { if (this.db === opening) this.db = undefined; },
     }).catch((error: unknown) => { this.db = undefined; throw error; });
     this.db = opening;
     return opening;

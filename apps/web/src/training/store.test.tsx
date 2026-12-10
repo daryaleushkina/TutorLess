@@ -1,4 +1,4 @@
-import { deleteDB, openDB } from 'idb';
+import { deleteDB, openDB, unwrap, type IDBPDatabase } from 'idb';
 import { afterEach, expect, test, vi } from 'vitest';
 import { savedTraining } from '../test/training';
 import { TrainingStore } from './store';
@@ -257,4 +257,15 @@ test('уборка не удаляет сессию, только что взя�
   await store.prune(owner);
   expect(await store.get(owner, opened.session.id)).toBeDefined();
   expect(await store.get(owner, newer.session.id)).toBeUndefined();
+});
+
+// Обзор 10.12.2026 (4а, п. 3): браузер закрыл соединение сам (WKWebView теряет процесс IndexedDB, «Очистить данные») —
+// следующая операция открывает базу заново, а не падает InvalidStateError до перезагрузки.
+test('соединение, закрытое браузером, открывается заново при следующей операции', async () => {
+  const { store } = makeStore();
+  const owner = await store.signIn('user-a'); const t = savedTraining(); await store.put(owner, t);
+  const connection = await (store as unknown as { open(): Promise<IDBPDatabase<unknown>> }).open();
+  unwrap(connection).close();
+  unwrap(connection).dispatchEvent(new Event('close'));
+  expect(await store.get(owner, t.session.id)).toEqual(t);
 });
