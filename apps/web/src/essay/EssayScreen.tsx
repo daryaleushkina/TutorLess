@@ -283,6 +283,9 @@ function ScoreView({ essay, evaluation, close }: { essay: Essay; evaluation: Ess
   const [edits, setEdits] = useState<Record<number, string>>({});
   // Причина, по которой проверка вернулась к правке (оценка не прошла или идёт слишком долго).
   const [notice, setNotice] = useState<string>();
+  // Ожидание проверки кончилось по времени: сколько проверок было до неё. Следующая проверка сначала спрашивает эссе —
+  // проверка могла пройти, и вторая отправка показала бы ошибку вместо готового «было — стало».
+  const [recheck, setRecheck] = useState<number>();
   const toScore = () => setMode({ kind: 'score' });
   const edit = (paragraph: number) => { setNotice(undefined); setMode({ kind: 'edit', paragraph }); };
   useBackButton(shell === 'telegram' ? mode.kind === 'score' || mode.kind === 'waiting' ? close : toScore : null);
@@ -294,12 +297,14 @@ function ScoreView({ essay, evaluation, close }: { essay: Essay; evaluation: Ess
     if (mode.paragraph === undefined) { setMode({ kind: 'score' }); return; }
     setMode({ kind: 'edit', paragraph: mode.paragraph });
     setNotice(fresh ? t.essay.errors.failed : t.essay.waitLong);
+    setRecheck(fresh ? undefined : mode.before);
   });
   if (mode.kind === 'waiting') return <WaitView title={t.essay.scoreTitle(evaluation.words, essay.kind === 'mock')} close={close} />;
   // По умолчанию — абзац первого совета; можно выбрать любой (решение Даши 09.12.2026).
   if (mode.kind === 'score') return <ScoreMain essay={essay} evaluation={evaluation} quota={quota} close={close} onRewrite={() => edit(evaluation.tips[0]?.paragraph ?? 0)}
     onResult={(rewrite) => setMode({ kind: 'result', rewrite })} />;
   if (mode.kind === 'edit') return <EditView essay={essay} evaluation={evaluation} quota={quota} paragraph={mode.paragraph} edits={edits} setEdits={setEdits} notice={notice}
+    recheck={recheck} onRechecked={() => setRecheck(undefined)}
     onSelect={edit} onBack={toScore} onResult={(rewrite) => setMode({ kind: 'result', rewrite })}
     onWait={(paragraph) => setMode({ kind: 'waiting', paragraph, before: essay.rewrites.length })} />;
   const rewrite = mode.rewrite;
@@ -427,9 +432,10 @@ function Marked({ text, marks: list }: { text: string; marks: Mark[] }) {
 
 // ---------- X10 — переписать абзац ----------
 
-function EditView({ essay, evaluation, quota, paragraph, edits, setEdits, notice, onSelect, onBack, onResult, onWait }: {
+function EditView({ essay, evaluation, quota, paragraph, edits, setEdits, notice, recheck, onRechecked, onSelect, onBack, onResult, onWait }: {
   essay: Essay; evaluation: EssayScore; quota: EssayQuota | undefined; paragraph: number; edits: Record<number, string>;
   setEdits: (update: (edits: Record<number, string>) => Record<number, string>) => void; notice: string | undefined;
+  recheck: number | undefined; onRechecked: () => void;
   onSelect: (paragraph: number) => void; onBack: () => void; onResult: (rewrite: EssayRewrite) => void; onWait: (paragraph: number) => void;
 }) {
   const { t, locale } = useI18n();
@@ -462,6 +468,13 @@ function EditView({ essay, evaluation, quota, paragraph, edits, setEdits, notice
     setBusy(true);
     setError(undefined);
     try {
+      if (recheck !== undefined) {
+        const fresh = await fetchEssay(client, owner, essay.id);
+        onRechecked();
+        const checked = fresh.rewrites.length > recheck ? fresh.rewrites.at(-1) : undefined;
+        if (checked) { setEdits(({ [checked.paragraph]: _checked, ...rest }) => rest); onResult(checked); return; }
+        if (fresh.evaluating) { onWait(paragraph); return; }
+      }
       const result = await rewriteEssayParagraph(essay.id, { paragraph, text: next });
       applyEssay(client, owner, { ...essay, evaluating: false, body: result.body, rewrites: [...essay.rewrites, result.rewrite] }, result.quota);
       setEdits(({ [paragraph]: _checked, ...rest }) => rest);

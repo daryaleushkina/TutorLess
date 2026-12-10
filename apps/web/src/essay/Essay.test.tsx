@@ -587,6 +587,53 @@ describe('X10 — оценка', () => {
     await expect.element(screen.getByRole('textbox', { name: 'Абзац 3 · совет 1 · правите сейчас' })).toHaveValue('A new last paragraph.');
     expect(server.sent.rewrites).toEqual([]);
   });
+  test('после «Оценка идёт дольше обычного» новая проверка абзаца сначала спрашивает эссе — готовое «было — стало» без второй отправки', async () => {
+    const server = essayServer(scored());
+    const check = server.handlers[`POST /api/essays/${ESSAY_ID}/rewrites`]!;
+    const original = Date.now;
+    let offset = 0;
+    let gets = 0;
+    let finished = false;
+    let checks = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => original.call(Date) + offset);
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, { ...server.handlers,
+      // Сервер проверил абзац, а ответ потерялся.
+      [`POST /api/essays/${ESSAY_ID}/rewrites`]: async (req) => { checks++; await check(req); throw new TypeError('connection reset'); },
+      // Первый опрос ожидания: проверка ещё идёт, а часы ушли на 4 минуты вперёд — ожидание кончается.
+      [`GET /api/essays/${ESSAY_ID}`]: () => {
+        if (finished) return json(server.current());
+        const waiting = gets++ > 0;
+        if (waiting) offset = 4 * 60_000;
+        // Пока проверка «идёт», сервер отдаёт эссе как до неё.
+        return json(scored({ evaluating: waiting }));
+      } });
+    await screen.getByRole('button', { name: 'Переписать абзац' }).click();
+    await screen.getByRole('textbox', { name: 'Абзац 3 · совет 1 · правите сейчас' }).fill('A new last paragraph.');
+    await screen.getByRole('button', { name: 'Проверить абзац' }).click();
+    await expect.element(screen.getByRole('alert')).toHaveTextContent('Оценка идёт дольше обычного. Загляните позже — она появится в «Моих эссе».');
+    finished = true;
+    await screen.getByRole('button', { name: 'Проверить абзац' }).click();
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'Абзац 3 · было и стало' })).toBeVisible();
+    expect(checks).toBe(1);
+  });
+  test('после «Оценка идёт дольше обычного» проверка абзаца всё ещё идёт — снова ожидание, без отправки', async () => {
+    const server = essayServer(scored());
+    const original = Date.now;
+    let offset = 0;
+    let gets = 0;
+    let checks = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => original.call(Date) + offset);
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, { ...server.handlers,
+      [`POST /api/essays/${ESSAY_ID}/rewrites`]: () => { checks++; return Promise.reject(new TypeError('connection reset')); },
+      [`GET /api/essays/${ESSAY_ID}`]: () => { const waiting = gets++ > 0; if (waiting) offset += 4 * 60_000; return json({ ...server.current(), evaluating: waiting }); } });
+    await screen.getByRole('button', { name: 'Переписать абзац' }).click();
+    await screen.getByRole('textbox', { name: 'Абзац 3 · совет 1 · правите сейчас' }).fill('A new last paragraph.');
+    await screen.getByRole('button', { name: 'Проверить абзац' }).click();
+    await expect.element(screen.getByRole('alert')).toHaveTextContent('Оценка идёт дольше обычного. Загляните позже — она появится в «Моих эссе».');
+    await screen.getByRole('button', { name: 'Проверить абзац' }).click();
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'Читаем эссе…' })).toBeVisible();
+    expect(checks).toBe(1);
+  });
   test('эссе открыли посреди проверки абзаца — ожидание без кнопок, потом советы', async () => {
     let gets = 0;
     let release = () => {};
