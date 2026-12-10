@@ -267,16 +267,25 @@ final class EssaySession {
 
     /// Ответ потерян (сеть, обрыв, чужое тело) или сервер говорит, что оценка этого эссе уже идёт: результат может
     /// появиться на сервере, и повторная отправка списала бы вторую оценку (находка обзора Android, 10.12.2026).
+    /// 5xx без кода договора — тоже неизвестность: сервер мог записать оценку или проверку абзаца и упасть после
+    /// (на чтении остатка), а повтор того же абзаца он отклонит 400 — результат остался бы невидим. Окончательны
+    /// только отказы модели с кодом: «не удалось оценить» (502) и «оценка выключена» (503) — ничего не записано.
     private func mayStillRun(_ error: APIFailure, route: String) -> Bool {
         switch error {
         case .offline: return true
         case .unexpected:
             _ = essays.handle(error, route: route)
             return true
-        case let .server(_, code, _): return code == "essay_evaluation_pending"
+        case let .server(status, code, _):
+            if code == "essay_evaluation_pending" { return true }
+            guard status >= 500, !Self.scoringRefusals.contains(code) else { return false }
+            _ = essays.handle(error, route: route)
+            return true
         case .unauthorized, .cancelled: return false
         }
     }
+
+    private static let scoringRefusals: Set<String> = ["essay_scoring_failed", "essay_scoring_unavailable"]
 
     /// «Читаем эссе…», пока сервер не доведёт идущую оценку или проверку абзаца; потом — её результат, а если его нет
     /// (модель не ответила, оценка снята без списания) — прежний экран, и отправить можно снова.
