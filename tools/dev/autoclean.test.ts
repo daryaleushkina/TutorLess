@@ -28,11 +28,12 @@ describe('решения без git', () => {
     ]);
   });
 
-  const idle = { locked: false, merged: true, dirty: false, keptIgnored: null, nested: false, busy: false, lostCommits: false, lastActivity: 0 };
+  const idle = { locked: false, merged: true, dirty: false, inProgress: null, keptIgnored: null, nested: false, busy: false, lostCommits: false, lastActivity: 0 };
   it.each([
     [{ locked: true }, 'заперто (git worktree lock)'],
     [{ merged: false }, 'есть коммиты не в origin/main'],
     [{ dirty: true }, 'есть правки или новые файлы (или git status не ответил)'],
+    [{ inProgress: 'rebase' }, 'не закончен rebase'],
     [{ keptIgnored: 'research_notes/' }, 'есть игнорируемое не из сборки: research_notes/'],
     [{ nested: true }, 'внутри другое дерево'],
     [{ busy: true }, 'в папке работает процесс'],
@@ -51,7 +52,7 @@ describe('решения без git', () => {
     ['apps/web/dist-e2e-7/', true], ['test-results-3/', true], ['coverage/', true], ['apps/apple/GrePrep.xcodeproj/', true],
     ['.DS_Store', true], ['design/.DS_Store', true], ['node_modules/.tmp/x.tsbuildinfo', true], ['.playwright-mcp/', true],
     ['research_notes/', false], ['reports/', false], ['e2e/_explore/', false], ['server/.env', false],
-    ['.claude/worktrees/', false], ['screenshots/', false], ['notes.md', false],
+    ['.claude/worktrees/', false], ['screenshots/', false], ['notes.md', false], ['tools/build/.env', false], ['build/notes.md', false],
   ])('игнорируемое %s пересобирается: %s', (p, expected) => {
     expect(isRebuildable(p)).toBe(expected);
   });
@@ -153,6 +154,10 @@ describe('файлы и замок', () => {
     fs.rmSync(lock, { recursive: true });
     fs.mkdirSync(lock); // pid ещё не записан: свежий замок уважаем
     expect(takeLock(lock)).toBe(false);
+    fs.writeFileSync(path.join(lock, 'pid'), '1'); // pid жив (launchd), но замку четыре часа: номер достался другому
+    age(lock, 4 * HOUR);
+    expect(takeLock(lock)).toBe(true);
+    expect(fs.readFileSync(path.join(lock, 'pid'), 'utf8')).toBe(String(process.pid));
   });
 });
 
@@ -250,6 +255,24 @@ describe('уборка на настоящих репозиториях', () => 
     ]));
   });
 
+  it('после rebase перед пушем дерево и ветка уходят; незаконченный merge держит дерево', SLOW, () => {
+    const rebased = tree('TutorLess-rebased', '-b', 'rebased');
+    commit(rebased, 'g');
+    const other = path.join(tmp, 'other');
+    sh(other, 'pull', '-q', '--ff-only');
+    commit(other, 'h');
+    sh(other, 'push', '-q', 'origin', 'main');
+    sh(rebased, 'fetch', '-q', 'origin');
+    sh(rebased, 'rebase', '-q', 'origin/main'); // коммит g до rebase остаётся только в журналах
+    sh(rebased, 'push', '-q', 'origin', 'HEAD:main');
+    const merging = tree('TutorLess-merging', '--detach');
+    fs.writeFileSync(path.resolve(merging, sh(merging, 'rev-parse', '--git-path', 'MERGE_HEAD')), `${sh(merging, 'rev-parse', 'HEAD')}\n`);
+    clean({ root: main, now: later(), cwds: [], docker: false, openPullHeads: [] });
+    expect(fs.existsSync(rebased)).toBe(false);
+    expect(branches(main, 'refs/heads')).not.toContain('rebased');
+    expect(fs.existsSync(merging)).toBe(true);
+  });
+
   it('ветка, только что созданная на старом коммите, и свежее дерево остаются', SLOW, () => {
     const scratch = tree('TutorLess-old', '-b', 'old-commit');
     const threeDaysAgo = new Date(Date.now() - 3 * IDLE_MS).toISOString();
@@ -271,6 +294,8 @@ describe('уборка на настоящих репозиториях', () => 
     expect(fs.existsSync(path.join(tmp, 'TutorLess-fresh'))).toBe(true);
     expect(log).toContain('убрала бы дерево TutorLess-fresh (влито, без правок, простаивало сутки)');
     expect(log).toContain('убрала бы ветку just-branched (влита)');
+    expect(log).toContain('оставила дерево TutorLess-dirty: есть правки или новые файлы (или git status не ответил)');
+    expect(log).toContain('оставила дерево TutorLess-merging: не закончен merge');
     expect(branches(main, 'refs/heads')).toEqual(expect.arrayContaining(['just-branched', 'just-started']));
   });
 

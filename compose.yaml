@@ -26,7 +26,8 @@ services:
   # Браузеры e2e (WebKit и Chromium) — из образа Playwright той же версии, что @playwright/test в package.json:
   # снимки экранов рисует один и тот же Linux и на Маке, и в CI, поэтому эталоны совпадают (docs/ROADMAP.md §2).
   # Тесты идут на Маке и подключаются сюда; localhost стенда браузеру отдаёт сам Playwright (exposeNetwork).
-  # Поднимается только для e2e: docker compose --profile e2e up -d --wait browsers.
+  # Поднимается только для e2e и только через `pnpm e2e:browsers up`: он же создаёт внешний том кэша npm (ниже),
+  # без которого голый `docker compose --profile e2e up browsers` на чистой машине не стартует.
   # Образ закреплён по дайджесту списка платформ (amd64 для CI и arm64 для Мака): перезалитый тег не подменит браузеры,
   # которым открыты сайт и OIDC стенда. Новая версия Playwright — новый тег и новый дайджест вместе:
   # docker buildx imagetools inspect mcr.microsoft.com/playwright:v<версия>-noble.

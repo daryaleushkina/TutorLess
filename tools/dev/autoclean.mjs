@@ -33,6 +33,7 @@ export const IDLE_MS = 24 * 3600_000;
 export const DOCKER_MIN_AGE_MS = 10 * 60_000;
 export const RUN_EVERY_MS = 3600_000;
 const LOCK_STALE_MS = 30 * 60_000;
+const LOCK_MAX_MS = 3 * 3600_000;
 const SLOT_PROJECT = /^greprep-e2e-\d+$/;
 
 // Игнорируемое, которое пересобирается само и потому не держит дерево. Остальное игнорируемое — держит.
@@ -76,24 +77,27 @@ export function parseWorktrees(text) {
   return out;
 }
 
-/** Пересобираемое ли игнорируемое: путь из `git ls-files -o -i --directory` (папка — со слешем на конце). @param {string} p */
+/**
+ * Пересобираемое ли игнорируемое: путь из `git ls-files -o -i --directory` (папка — со слешем на конце). git называет
+ * самую верхнюю игнорируемую папку, поэтому судим по последней части пути: `tools/build/.env` — это .env, а не сборка.
+ * @param {string} p
+ */
 export function isRebuildable(p) {
-  const parts = p.replace(/\/$/, '').split('/');
-  const name = parts[parts.length - 1] ?? '';
-  if (!p.endsWith('/')) return REBUILDABLE_FILE.test(name) || parts.slice(0, -1).some((s) => REBUILDABLE_DIRS.has(s) || REBUILDABLE_PREFIX.test(s));
-  return parts.some((s) => REBUILDABLE_DIRS.has(s) || REBUILDABLE_PREFIX.test(s));
+  const name = p.replace(/\/$/, '').split('/').pop() ?? '';
+  return p.endsWith('/') ? REBUILDABLE_DIRS.has(name) || REBUILDABLE_PREFIX.test(name) : REBUILDABLE_FILE.test(name);
 }
 
 /**
  * Почему дерево оставлено, или null — его можно убрать.
- * @param {{ locked: boolean, merged: boolean, dirty: boolean, keptIgnored: string | null, nested: boolean,
- *   busy: boolean, lastActivity: number, lostCommits: boolean }} s
+ * @param {{ locked: boolean, merged: boolean, dirty: boolean, inProgress: string | null, keptIgnored: string | null,
+ *   nested: boolean, busy: boolean, lastActivity: number, lostCommits: boolean }} s
  * @param {number} now
  */
 export function worktreeVerdict(s, now) {
   if (s.locked) return 'заперто (git worktree lock)';
   if (!s.merged) return 'есть коммиты не в origin/main';
   if (s.dirty) return 'есть правки или новые файлы (или git status не ответил)';
+  if (s.inProgress) return `не закончен ${s.inProgress}`;
   if (s.keptIgnored) return `есть игнорируемое не из сборки: ${s.keptIgnored}`;
   if (s.nested) return 'внутри другое дерево';
   if (s.busy) return 'в папке работает процесс';
@@ -231,14 +235,31 @@ export function clean(o) {
   const base = `refs/remotes/${remote}/main`;
   if (!git(['rev-parse', '--verify', '--quiet', base]).ok) return [...log, `нет ${remote}/main — уборка пропущена`];
   const merged = (/** @type {string} */ rev) => git(['merge-base', '--is-ancestor', rev, base]).ok;
-  // Коммиты из журнала ссылки, до которых не дойти ни из одной ветки, удалённой ветки или тега: удалить ссылку — потерять
-  // их (останется только git fsck до сборки мусора). Не удалось проверить — считаем, что такие есть.
+  // Коммиты из журнала ссылки, до которых не дойти ни из одной ветки, удалённой ветки или тега, и чьих правок нет в
+  // origin/main: удалить ссылку — потерять их (останется только git fsck до сборки мусора). Коммит до rebase перед
+  // пушем недостижим, но его правка уже в main под другим хешем — это не потеря: сверяем по patch-id (--cherry-pick).
+  // Конфликт при rebase разрешён иначе — patch-id другой, и ссылка остаётся: ошибка в безопасную сторону.
+  // Не удалось проверить — считаем, что потеря есть.
   const losesCommits = (/** @type {string[]} */ logArgs, /** @type {string} */ cwd) => {
     const shas = git(['log', '-g', '--format=%H', ...logArgs], cwd);
     if (!shas.ok) return true;
     if (!shas.out) return false;
-    const r = run('git', ['rev-list', '--stdin', '--not', '--branches', '--remotes', '--tags'], { cwd: o.root, input: `${shas.out}\n` });
-    return !r.ok || r.out !== '';
+    const lost = run('git', ['rev-list', '--stdin', '--not', '--branches', '--remotes', '--tags'], { cwd: o.root, input: `${shas.out}\n` });
+    if (!lost.ok) return true;
+    return lost.out.split('\n').filter(Boolean).some((sha) => {
+      const own = git(['rev-list', '--cherry-pick', '--right-only', '--no-merges', `${base}...${sha}`]);
+      return !own.ok || own.out !== '';
+    });
+  };
+  // Незаконченный rebase, merge, cherry-pick, revert или bisect: его состояние живёт в папке git дерева.
+  const unfinished = (/** @type {string} */ cwd) => {
+    for (const [file, what] of [['rebase-merge', 'rebase'], ['rebase-apply', 'rebase'], ['MERGE_HEAD', 'merge'],
+      ['CHERRY_PICK_HEAD', 'cherry-pick'], ['REVERT_HEAD', 'revert'], ['BISECT_LOG', 'bisect']]) {
+      const p = git(['rev-parse', '--git-path', file], cwd);
+      if (!p.ok) return 'git rev-parse не ответил';
+      if (fs.existsSync(path.resolve(cwd, p.out))) return what;
+    }
+    return null;
   };
 
   // Основная папка: на main, без правок в отслеживаемых файлах и без своих коммитов — подтянуть до origin/main.
@@ -261,20 +282,31 @@ export function clean(o) {
       const status = git(['status', '--porcelain'], t.path);
       const ignored = git(['ls-files', '--others', '--ignored', '--exclude-standard', '--directory'], t.path);
       const keptIgnored = ignored.ok ? ignored.out.split('\n').filter(Boolean).find((p) => !isRebuildable(p)) ?? null : 'git ls-files не ответил';
+      const name = path.basename(t.path);
+      // Пробный прогон говорит и почему дерево оставлено: иначе не видно, что уборка о нём думала.
+      const keep = (/** @type {string} */ why) => {
+        if (o.dryRun) log.push(`оставила дерево ${name}: ${why}`);
+      };
       const cheap = {
-        locked: t.locked, merged: merged(t.head), dirty: !status.ok || status.out !== '', keptIgnored,
+        locked: t.locked, merged: merged(t.head), dirty: !status.ok || status.out !== '', inProgress: unfinished(t.path), keptIgnored,
         nested: trees.some((other) => other !== t && other.path.startsWith(`${t.path}/`)),
         busy: isBusy(cwds, t.path), lostCommits: false, lastActivity: 0,
       };
       // Дорогое (обход файлов, журнал HEAD) — только для дерева, которое прошло дешёвые проверки.
-      if (worktreeVerdict(cheap, now)) continue;
+      const early = worktreeVerdict(cheap, now);
+      if (early) {
+        keep(early);
+        continue;
+      }
       const verdict = worktreeVerdict({
         ...cheap,
         lostCommits: losesCommits(['HEAD'], t.path),
         lastActivity: gitDir.ok && !touchedSince(t.path, now - IDLE_MS) ? lastGitActivity(gitDir.out) : now,
       }, now);
-      if (verdict) continue;
-      const name = path.basename(t.path);
+      if (verdict) {
+        keep(verdict);
+        continue;
+      }
       // Большое дерево удаляется минутами: таймаут посреди оставил бы его наполовину.
       if (act(`дерево ${name} (влито, без правок, простаивало сутки)`, () => git(['worktree', 'remove', t.path], o.root, 15 * 60_000)) && t.branch) {
         checkedOut.delete(t.branch);
@@ -320,9 +352,9 @@ export function clean(o) {
   return log;
 }
 
-/** Ветки, к которым открыт PR: их не трогаем. gh не ответил — null. @param {string} root */
+/** Ветки открытых PR — и откуда, и куда (удалить базу — закрыть PR): их не трогаем. gh не ответил — null. @param {string} root */
 function openPullHeads(root) {
-  const r = run('gh', ['pr', 'list', '--state', 'open', '--limit', '500', '--json', 'headRefName', '--jq', '.[].headRefName'], { cwd: root, timeout: 60_000 });
+  const r = run('gh', ['pr', 'list', '--state', 'open', '--limit', '500', '--json', 'headRefName,baseRefName', '--jq', '.[] | .headRefName, .baseRefName'], { cwd: root, timeout: 60_000 });
   return r.ok ? r.out.split('\n').filter(Boolean) : null;
 }
 
@@ -389,14 +421,31 @@ export function takeLock(lock) {
       // EPERM — процесс есть, просто чужой: значит, жив.
       alive = /** @type {NodeJS.ErrnoException} */ (e).code === 'EPERM';
     }
-    // pid известен — решает, жив ли владелец; pid ещё не записан — ждём полчаса, потом считаем замок брошенным.
-    const stale = owner > 0 ? !alive : age >= LOCK_STALE_MS;
+    // pid известен — решает, жив ли владелец; pid ещё не записан — ждём полчаса. Уборка идёт минуты, так что замок
+    // старше LOCK_MAX_MS брошен, даже если его pid жив: после перезагрузки номер мог достаться другому процессу.
+    const stale = age >= LOCK_MAX_MS || (owner > 0 ? !alive : age >= LOCK_STALE_MS);
     if (!stale) return false;
     // Переименование атомарно: из двух сессий, решивших снять мёртвый замок, это получится только у одной.
     const grave = `${lock}.stale-${process.pid}`;
     try {
       fs.renameSync(lock, grave);
     } catch {
+      return false;
+    }
+    // Между проверкой и переименованием замок могли снять и взять заново: тогда унесли чужой свежий — вернуть его.
+    let moved = 0;
+    try {
+      moved = Number(fs.readFileSync(path.join(grave, 'pid'), 'utf8'));
+    } catch {
+      moved = 0;
+    }
+    if (moved !== owner) {
+      try {
+        fs.renameSync(grave, lock);
+      } catch {
+        // Место уже занято третьим — тот и уберёт; наша копия чужого замка не нужна.
+        fs.rmSync(grave, { recursive: true, force: true });
+      }
       return false;
     }
     fs.rmSync(grave, { recursive: true, force: true });
