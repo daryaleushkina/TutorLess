@@ -69,8 +69,14 @@ func TestNewQuestionAnswersHTTP(t *testing.T) {
 			}
 			r = e.do(t, capableCall(call{method: "GET", path: "/api/trainings/" + id, bearer: token}))
 			it := items(t, r.body)[0]
-			if it["correct"] != c.Correct {
-				t.Fatalf("stored correct=%v want=%v: %s", it["correct"], c.Correct, r.raw)
+			// Проверка по ключу (Correct набора) у пустого ответа без «Не знаю» — false, но сервер такой ответ не
+			// проверяет и хранит без верности: «без ответа», а не ошибка.
+			var want any = c.Correct
+			if emptyAnswer(c.Answer) {
+				want = nil
+			}
+			if it["correct"] != want {
+				t.Fatalf("stored correct=%v want=%v: %s", it["correct"], want, r.raw)
 			}
 			got := it["answer"].(map[string]any)
 			if !reflect.DeepEqual(got["numericAnswer"], c.Answer["numericAnswer"]) || got["sentenceId"] != c.Answer["sentenceId"] {
@@ -129,9 +135,12 @@ func TestNewQuestionCompatibilityAndAccess(t *testing.T) {
 			wantError(t, e.do(t, capableCall(c)), 401, "unauthorized")
 		}
 		// Новому клиенту доступны свои ошибки; старый клиент не может запустить неизвестный тип тем же запросом.
+		// Ошибки — ответы «Не знаю»: пустой ответ ошибкой не считается.
 		answers := []any{}
 		for _, it := range items(t, rSession(t, e, token, id).body) {
-			answers = append(answers, answer(int(num(it["position"])), nil, time.Now()))
+			a := answer(int(num(it["position"])), nil, time.Now())
+			a["dontKnow"] = true
+			answers = append(answers, a)
 		}
 		r = e.do(t, capableCall(call{method: "POST", path: "/api/trainings/" + id + "/answers", bearer: token, body: map[string]any{"answers": answers}}))
 		if r.status != 204 {
@@ -188,4 +197,12 @@ func TestNewQuestionHomeWeakSpotCompatibility(t *testing.T) {
 	if legacy.status != 200 || legacy.body["weakSpot"] != nil || legacy.body["lastTraining"] != nil || num(legacy.body["mistakes"]) != 0 {
 		t.Fatalf("new enum on legacy home: %s", legacy.raw)
 	}
+}
+
+// emptyAnswer — ответ без выбора, числа и предложения и без «Не знаю».
+func emptyAnswer(a map[string]any) bool {
+	ids, _ := a["optionIds"].([]any)
+	_, numeric := a["numericAnswer"]
+	_, sentence := a["sentenceId"]
+	return len(ids) == 0 && !numeric && !sentence && a["dontKnow"] != true
 }

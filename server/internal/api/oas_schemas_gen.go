@@ -7898,7 +7898,8 @@ type TrainingItem struct {
 	Position int            `json:"position"`
 	Question Question       `json:"question"`
 	Answer   OptGivenAnswer `json:"answer"`
-	// Проверка сервера; нет — ответа нет или он ещё не дошёл.
+	// Проверка сервера; нет — ответа нет, он ещё не дошёл или
+	// пустой (без выбора и без «Не знаю»).
 	Correct OptBool `json:"correct"`
 }
 

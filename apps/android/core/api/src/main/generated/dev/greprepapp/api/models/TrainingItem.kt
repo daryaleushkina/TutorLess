@@ -36,7 +36,7 @@ import kotlinx.serialization.Contextual
  * @param position 
  * @param question 
  * @param answer 
- * @param correct Проверка сервера; нет — ответа нет или он ещё не дошёл
+ * @param correct Проверка сервера; нет — ответа нет, он ещё не дошёл или пустой (без выбора и без «Не знаю»)
  */
 @Serializable
 
@@ -51,7 +51,7 @@ data class TrainingItem (
     @SerialName(value = "answer")
     val answer: GivenAnswer? = null,
 
-    /* Проверка сервера; нет — ответа нет или он ещё не дошёл */
+    /* Проверка сервера; нет — ответа нет, он ещё не дошёл или пустой (без выбора и без «Не знаю») */
     @SerialName(value = "correct")
     val correct: kotlin.Boolean? = null
 

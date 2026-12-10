@@ -2596,7 +2596,7 @@ extension Components {
             public var question: Components.Schemas.Question
             /// - Remark: Generated from `#/components/schemas/TrainingItem/answer`.
             public var answer: Components.Schemas.GivenAnswer?
-            /// Проверка сервера; нет — ответа нет или он ещё не дошёл
+            /// Проверка сервера; нет — ответа нет, он ещё не дошёл или пустой (без выбора и без «Не знаю»)
             ///
             /// - Remark: Generated from `#/components/schemas/TrainingItem/correct`.
             public var correct: Swift.Bool?
@@ -2606,7 +2606,7 @@ extension Components {
             ///   - position:
             ///   - question:
             ///   - answer:
-            ///   - correct: Проверка сервера; нет — ответа нет или он ещё не дошёл
+            ///   - correct: Проверка сервера; нет — ответа нет, он ещё не дошёл или пустой (без выбора и без «Не знаю»)
             public init(
                 position: Swift.Int,
                 question: Components.Schemas.Question,

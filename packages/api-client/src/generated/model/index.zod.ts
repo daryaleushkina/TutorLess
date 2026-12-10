@@ -2067,7 +2067,7 @@ export const TrainingItem = zod.object({
   "answeredAt": zod.iso.datetime({"offset":true}),
   "elapsedMs": zod.int().min(trainingItemAnswerElapsedMsMin).max(trainingItemAnswerElapsedMsMax)
 }).optional(),
-  "correct": zod.boolean().optional().describe('Проверка сервера; нет — ответа нет или он ещё не дошёл')
+  "correct": zod.boolean().optional().describe('Проверка сервера; нет — ответа нет, он ещё не дошёл или пустой (без выбора и без «Не знаю»)')
 })
 
 export type TrainingItem = zod.input<typeof TrainingItem>;
@@ -2279,7 +2279,7 @@ export const TrainingSession = zod.object({
   "answeredAt": zod.iso.datetime({"offset":true}),
   "elapsedMs": zod.int().min(trainingSessionItemsItemAnswerElapsedMsMin).max(trainingSessionItemsItemAnswerElapsedMsMax)
 }).optional(),
-  "correct": zod.boolean().optional().describe('Проверка сервера; нет — ответа нет или он ещё не дошёл')
+  "correct": zod.boolean().optional().describe('Проверка сервера; нет — ответа нет, он ещё не дошёл или пустой (без выбора и без «Не знаю»)')
 })).min(1).max(trainingSessionItemsMax)
 })
 

@@ -2494,7 +2494,7 @@ components:
         answer: { $ref: '#/components/schemas/GivenAnswer' }
         correct:
           type: boolean
-          description: Проверка сервера; нет — ответа нет или он ещё не дошёл
+          description: Проверка сервера; нет — ответа нет, он ещё не дошёл или пустой (без выбора и без «Не знаю»)
 
     TrainingSession:
       type: object
