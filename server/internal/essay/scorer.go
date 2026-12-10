@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -14,8 +15,8 @@ import (
 // сверка на эталонных эссе (AGENTS.md, «Контент заданий»; greprep essay-reference-check) и новая калибровка.
 const (
 	ScorePromptVersion   = "issue-rubric-v1"
-	TipsPromptVersion    = "tips-v1"
-	RewritePromptVersion = "rewrite-v1"
+	TipsPromptVersion    = "tips-v2"
+	RewritePromptVersion = "rewrite-v2"
 )
 
 // ScorePrompt — рубрика своими словами; дословно та, на которой подогнана калибровка v1
@@ -49,31 +50,44 @@ func ScoreMessage(t Task, body string) string {
 	}, "\n")
 }
 
-// TipsMessage — сообщение модели для советов: текст между метками, язык советов назван явно.
+// TipsMessage — сообщение модели для советов: тема и текст — в XML-тегах с экранированием (ревью s2b п. 3, OWASP
+// LLM01): закрыть тег из текста эссе нельзя, и модель видит, где кончаются данные. Язык советов назван явно.
 func TipsMessage(t Task, body, locale string) string {
 	return strings.Join([]string{
 		"Language of title and body: " + languageName(locale), "",
-		"Statement:", strings.TrimSpace(t.Claim), "",
-		"Instructions:", strings.TrimSpace(t.Instructions), "",
-		"=== ESSAY START ===", strings.TrimSpace(body), "=== ESSAY END ===",
+		tagged("statement", t.Claim),
+		tagged("instructions", t.Instructions),
+		tagged("essay", body),
 	}, "\n")
+}
+
+// tagged — данные в XML-теге: &, < и > экранированы, края без пробелов.
+func tagged(name, text string) string {
+	return "<" + name + ">\n" + xmlEscaper.Replace(strings.TrimSpace(text)) + "\n</" + name + ">"
+}
+
+var xmlEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
+// unescapeQuote — цитата модели в исходных символах: промпт просит писать их, но экранированная цитата иначе не
+// нашлась бы в тексте эссе.
+func unescapeQuote(q string) string {
+	return strings.NewReplacer("&lt;", "<", "&gt;", ">", "&amp;", "&").Replace(q)
 }
 
 // RewriteMessage — сообщение модели для проверки переписанного абзаца.
 func RewriteMessage(t Task, tip *Tip, before, after, locale string) string {
-	lines := []string{
-		"Language of the comment: " + languageName(locale), "",
-		"Statement:", strings.TrimSpace(t.Claim), "",
-	}
+	// Прошлый совет — ответ модели, но для этого вызова он данные, как и абзацы: тоже в теге.
+	advice := "none"
 	if tip != nil {
-		lines = append(lines, "Tip:", tip.Title+". "+tip.Body, "")
-	} else {
-		lines = append(lines, "Tip: none", "")
+		advice = tip.Title + ". " + tip.Body
 	}
-	lines = append(lines,
-		"=== PARAGRAPH BEFORE START ===", strings.TrimSpace(before), "=== PARAGRAPH BEFORE END ===", "",
-		"=== PARAGRAPH AFTER START ===", strings.TrimSpace(after), "=== PARAGRAPH AFTER END ===")
-	return strings.Join(lines, "\n")
+	return strings.Join([]string{
+		"Language of the comment: " + languageName(locale), "",
+		tagged("statement", t.Claim),
+		tagged("tip", advice),
+		tagged("paragraph_before", before),
+		tagged("paragraph_after", after),
+	}, "\n")
 }
 
 func languageName(locale string) string {
@@ -106,6 +120,13 @@ func (r ScoreResult) Validate() error {
 	}
 	if r.Expected < 0 || r.Expected > 6 {
 		return fmt.Errorf("%w: score expected %v outside 0–6", ErrBadAnswer, r.Expected)
+	}
+	// Ответ согласован сам с собой (ревью s2b п. 3): «ожидаемый» балл, который переводит калибровка, не дальше 1 от
+	// целого балла и 1,5 от среднего четырёх признаков. Иначе ответ испорчен или его сдвинула вставка в тексте, и в
+	// полосу он не идёт. Пороги проверить на эталонных эссе при новой калибровке (essay-reference-check).
+	traits := float64(r.Position+r.Development+r.Organization+r.Language) / 4
+	if math.Abs(r.Expected-float64(r.Score)) > 1 || math.Abs(r.Expected-traits) > 1.5 {
+		return fmt.Errorf("%w: score expected %v does not match score %d and traits %.2f", ErrBadAnswer, r.Expected, r.Score, traits)
 	}
 	if strings.TrimSpace(r.Rationale) == "" {
 		return fmt.Errorf("%w: empty rationale", ErrBadAnswer)
@@ -195,6 +216,7 @@ func CheckTips(body string, raw []RawTip) ([]Tip, error) {
 		if more < 0 || more > 99 {
 			return nil, fmt.Errorf("%w: more %d", ErrBadTips, more)
 		}
+		t.Quote = unescapeQuote(t.Quote)
 		q := normalizeQuote(t.Quote)
 		// Цитата — фрагмент в 3–20 слов (промпт); предел — с запасом, но ниже договора (EssayTip.quote ≤ 1000), иначе
 		// клиент отверг бы уже записанную оценку.

@@ -464,7 +464,7 @@ func TestEssayAnthropic(t *testing.T) {
 		WHERE user_id = $1 AND status = 'done'`, userID).Scan(&model, &prompt, &calibration, &tokens); err != nil {
 		t.Fatal(err)
 	}
-	if model != "claude-sonnet-5-5" || prompt != "issue-rubric-v1+tips-v1" || calibration != "v1-sonnet-5-5" || tokens != 2000 {
+	if model != "claude-sonnet-5-5" || prompt != "issue-rubric-v1+tips-v2" || calibration != "v1-sonnet-5-5" || tokens != 2000 {
 		t.Fatalf("stored: %s %s %s %d", model, prompt, calibration, tokens)
 	}
 }

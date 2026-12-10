@@ -17,8 +17,9 @@ func TestPromptVersionsPinText(t *testing.T) {
 	t.Parallel()
 	pinned := map[string]string{
 		"issue-rubric-v1": "7d58d3dfa7d28b61304fa31f9b8e5d233470753613cff80461dd2d1034f6de85",
-		"tips-v1":         "a65eb25f55ed1d549bddf507329b194a1c576ae98ea7a675d821c4230b14fd13",
-		"rewrite-v1":      "e9a37e372134e4b9bd3f98895251f206c5c255e5ba130caf4f5f68e566dd8384",
+		// v2 — данные в XML-тегах с экранированием (ревью s2b п. 3).
+		"tips-v2":    "13ec1938f8adde48e88bfd287166d72bdc1449e6af6cb0aeb5d8f77897b80206",
+		"rewrite-v2": "4fa096db0fb5f39408790352b10762862a430990dd2255ae2bde778dd233b663",
 	}
 	for version, text := range map[string]string{
 		ScorePromptVersion: ScorePrompt, TipsPromptVersion: TipsPrompt, RewritePromptVersion: RewritePrompt,
