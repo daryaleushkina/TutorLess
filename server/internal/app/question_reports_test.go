@@ -118,11 +118,12 @@ func TestQuestionReportIDsAreScopedToUser(t *testing.T) {
 	e.reportCount(t, 2)
 }
 
-func TestQuestionReportWithoutIDStillInsertsEveryTime(t *testing.T) {
+// Без reportId (старые клиенты) повтор той же открытой жалобы новой строки не даёт, другой текст — новая жалоба.
+func TestQuestionReportWithoutIDIsNotDuplicated(t *testing.T) {
 	t.Parallel()
 	e, token, qid, tid := reportFixture(t)
-	body := map[string]any{"kind": "other", "text": "Опечатка.", "trainingId": tid}
-	for range 2 {
+	for _, text := range []string{"Опечатка.", "Опечатка.", "Опечатка во втором варианте."} {
+		body := map[string]any{"kind": "other", "text": text, "trainingId": tid}
 		if r := e.reportQuestion(t, token, qid, body); r.status != http.StatusNoContent {
 			t.Fatalf("legacy report: %d %s", r.status, r.raw)
 		}

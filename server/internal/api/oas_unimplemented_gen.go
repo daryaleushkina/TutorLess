@@ -418,8 +418,9 @@ func (UnimplementedHandler) ReportClientError(ctx context.Context, req *ClientEr
 // же reportId у того же пользователя и теми же questionId, kind, text и
 // trainingId возвращает 204 без новой записи. Изменение
 // содержимого с тем же reportId — 409 report_id_conflict. Ключи разных
-// пользователей независимы. Без reportId каждый запрос
-// создаёт новую жалобу, как у прежних клиентов.
+// пользователей независимы. Без reportId повтор той же
+// открытой жалобы (задание, вид, текст) новой не создаёт,
+// другой текст — новая жалоба.
 //
 // POST /api/questions/{questionId}/reports
 func (UnimplementedHandler) ReportQuestion(ctx context.Context, req *QuestionReport, params ReportQuestionParams) error {

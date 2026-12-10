@@ -559,6 +559,10 @@ func (s *Service) ReportQuestion(ctx context.Context, req *api.QuestionReport, p
 	if err != nil {
 		return fmt.Errorf("insert question report: %w", err)
 	}
+	if inserted == 0 && reportID == nil {
+		// Та же открытая жалоба без ключа уже есть — повтор принят, второй строки нет.
+		return nil
+	}
 	if inserted == 0 {
 		// ON CONFLICT дождался конкурирующей вставки. Отдельный SELECT видит её после commit;
 		// CTE в том же SQL мог бы остаться со снимком базы до вставки и не найти запись.
