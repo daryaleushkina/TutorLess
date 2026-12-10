@@ -44,9 +44,8 @@ var (
 
 // names — пространство имён баз testdb в общем Postgres и блокировки, под которыми с ним работают.
 type names struct {
-	test     string   // префикс баз тестов: <test><unix>_<12 hex>
-	template string   // префикс шаблонов: <template><16 hex>, при сборке — с хвостом _build
-	legacy   []string // постоянные имена баз прежних тестов
+	test     string // префикс баз тестов: <test><unix>_<12 hex>
+	template string // префикс шаблонов: <template><16 hex>, при сборке — с хвостом _build
 	// build — блокировка сборки шаблона: её берут все версии testdb, и уборка шаблонов идёт под ней же.
 	// sweep — уборка: одна на всех, остальные процессы её пропускают, а не ждут.
 	build, sweep int64
@@ -55,7 +54,7 @@ type names struct {
 }
 
 var production = names{
-	test: "greprep_test_", template: "greprep_tmpl_", legacy: []string{"greprep_migrations_test"},
+	test: "greprep_test_", template: "greprep_tmpl_",
 	build: 726371, sweep: 726372, budget: sweepBudget,
 }
 
@@ -251,8 +250,8 @@ func (n names) list(ctx context.Context, conn *pgx.Conn) ([]database, error) {
 		EXISTS (SELECT 1 FROM pg_stat_activity a WHERE a.datname = d.datname),
 		coalesce(shobj_description(d.oid, 'pg_database'), '')
 	FROM pg_database d
-	WHERE starts_with(d.datname, $1) OR starts_with(d.datname, $2) OR d.datname = ANY($3)
-	ORDER BY d.oid`, n.test, n.template, n.legacy)
+	WHERE starts_with(d.datname, $1) OR starts_with(d.datname, $2)
+	ORDER BY d.oid`, n.test, n.template)
 	if err != nil {
 		return nil, fmt.Errorf("list databases: %w", err)
 	}
@@ -268,14 +267,15 @@ func (n names) list(ctx context.Context, conn *pgx.Conn) ([]database, error) {
 
 // sweep убирает в общем Postgres то, что оставили прерванные прогоны, — и ничего, чем пользуется живой прогон
 // любого рабочего дерева (у соседей могут быть другие миграции и прежняя версия testdb):
-//   - недоудалённые базы (datconnlimit = -2) — всегда: в них нельзя войти, ими никто не пользуется;
-//   - базы тестов — без подключений и старше staleTest. Время создания — из имени; у баз прежнего вида
-//     (<test><12 hex>, legacy) его нет, поэтому первый проход ставит отметку «seen», а убирает следующий,
-//     когда отметка старше staleTest;
-//   - шаблоны — без подключений, которыми никто не пользовался дольше staleTemplate (отметка «used», её
-//     обновляет ensureTemplate), и недособранные (_build). Под блокировкой сборки: шаблон, который сосед только
-//     что взял, уже отмечен. Прежняя версия testdb отметку не обновляет, поэтому, пока идёт её прогон (есть
-//     база прежнего вида с подключением), шаблоны не трогаются.
+//   - базы тестов: недоудалённые (datconnlimit = -2) — всегда, остальные — без подключений и старше staleTest.
+//     Время создания — из имени; у баз прежнего вида (<test><12 hex>) его нет, поэтому первый проход ставит
+//     отметку «seen», а убирает следующий, когда отметка старше staleTest. Имена баз тестов случайные и второй
+//     раз не появляются: база, которую видел первый список, не может быть чужой новой базой с тем же именем;
+//   - шаблоны — только в sweepTemplates, под блокировкой сборки и по списку, прочитанному под ней. Имя шаблона
+//     повторяется: недоудалённый шаблон сосед пересобирает под тем же именем, и удаление по старому списку
+//     снесло бы готовый шаблон между его сборкой и клонированием (подключений к шаблону там нет, отказа DROP не
+//     будет). Прежняя версия testdb отметку «used» не обновляет, поэтому, пока идёт её прогон (есть база
+//     прежнего вида с подключением), шаблоны не трогаются.
 //
 // DROP — без FORCE: появилось подключение — Postgres откажет, и база останется. Уборку делает один процесс
 // (блокировка sweep, без ожидания), не дольше n.budget. Возвращает имена удалённых баз.
@@ -319,7 +319,10 @@ func sweep(ctx context.Context, admin string, n names, now time.Time) ([]string,
 
 	oldTestdbRunning := false
 	for _, d := range all {
-		legacy := legacyRe.MatchString(d.name) || slices.Contains(n.legacy, d.name)
+		if strings.HasPrefix(d.name, n.template) {
+			continue // шаблоны — под блокировкой сборки, в sweepTemplates
+		}
+		legacy := legacyRe.MatchString(d.name)
 		if legacy && d.busy {
 			oldTestdbRunning = true
 		}
@@ -363,7 +366,11 @@ func (n names) sweepTemplates(ctx context.Context, conn *pgx.Conn, now time.Time
 	for _, d := range all {
 		m := templateRe.FindStringSubmatch(d.name)
 		switch {
-		case m == nil || d.invalid || d.busy:
+		case m == nil:
+		case d.invalid:
+			// Прерванный DROP: клонировать из него нельзя, ensureTemplate пересоберёт шаблон под этой же блокировкой.
+			err = drop(d.name)
+		case d.busy:
 		case m[1] != "":
 			// Сборка идёт только под этой блокировкой — недособранный шаблон остался от прерванной сборки.
 			err = drop(d.name)

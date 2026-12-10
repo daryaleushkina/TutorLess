@@ -95,6 +95,10 @@ func TestSweepRemovesOnlyAbandoned(t *testing.T) {
 	busyTemplate := create(template(), used(8*24*time.Hour))
 	connectTo(busyTemplate)
 	building := create(template()+"_build", "")
+	invalidTemplate := create(template(), "")
+	if _, err := conn.Exec(ctx, "UPDATE pg_database SET datconnlimit = -2 WHERE datname = $1", invalidTemplate); err != nil {
+		t.Fatal(err)
+	}
 	foreign := create("greprep_sw"+tag+"_other", "")
 
 	exists := func(name string) bool {
@@ -119,7 +123,7 @@ func TestSweepRemovesOnlyAbandoned(t *testing.T) {
 		t.Fatal(err)
 	}
 	slices.Sort(dropped)
-	want := []string{abandoned, invalid, oldTemplate, building}
+	want := []string{abandoned, invalid, oldTemplate, building, invalidTemplate}
 	slices.Sort(want)
 	if !slices.Equal(dropped, want) {
 		t.Fatalf("dropped %v, want %v", dropped, want)
@@ -164,5 +168,71 @@ func TestSweepRemovesOnlyAbandoned(t *testing.T) {
 	}
 	if !slices.Equal(dropped, []string{unmarkedTemplate}) || !exists(recentTemplate) || !exists(busyTemplate) || !exists(foreign) || !exists(oldRun) {
 		t.Fatalf("templates: dropped %v, want only %s", dropped, unmarkedTemplate)
+	}
+}
+
+// Шаблон уборка трогает только под блокировкой сборки и по списку, прочитанному под ней. Имя шаблона повторяется:
+// недоудалённый шаблон сосед пересобирает под тем же именем, и удаление по списку, прочитанному раньше, снесло бы
+// готовый шаблон перед клонированием. Здесь соседнюю сборку изображает блокировка, которую держит тест: пока она
+// взята, уборка не трогает даже недоудалённый шаблон, а пересобранный и отмеченный после неё остаётся.
+func TestSweepTouchesTemplatesOnlyUnderTheBuildLock(t *testing.T) {
+	t.Parallel()
+	admin := os.Getenv("TEST_DATABASE_URL")
+	if admin == "" {
+		t.Fatal("TEST_DATABASE_URL is not set")
+	}
+	ctx := t.Context()
+	n := names{
+		test: "greprep_sw" + randomSuffix()[:6] + "_test_", template: "greprep_sw" + randomSuffix()[:6] + "_tmpl_",
+		build: rand.Int64(), sweep: rand.Int64(), budget: 5 * time.Minute,
+	}
+	now := time.Now()
+	conn, err := pgx.Connect(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := n.template + randomSuffix() + randomSuffix()[:4]
+	t.Cleanup(func() {
+		// Контекст теста к t.Cleanup уже отменён.
+		cctx := context.WithoutCancel(ctx)
+		if _, err := conn.Exec(cctx, "DROP DATABASE IF EXISTS "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)"); err != nil {
+			t.Error(err)
+		}
+		if err := conn.Close(cctx); err != nil {
+			t.Error(err)
+		}
+	})
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := conn.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := func() string {
+		t.Helper()
+		var s string
+		err := conn.QueryRow(ctx, `SELECT coalesce((SELECT CASE WHEN datconnlimit = -2 THEN 'invalid' ELSE 'ready' END
+			FROM pg_database WHERE datname = $1), 'gone')`, name).Scan(&s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+
+	exec("CREATE DATABASE " + pgx.Identifier{name}.Sanitize())
+	exec("UPDATE pg_database SET datconnlimit = -2 WHERE datname = $1", name)
+	exec("SELECT pg_advisory_lock($1)", n.build) // соседняя сборка шаблона
+	if dropped, err := sweep(ctx, admin, n, now); err != nil || len(dropped) != 0 || state() != "invalid" {
+		t.Fatalf("sweep during a template build: dropped %v, %v; template %s", dropped, err, state())
+	}
+	// Сосед пересобирает шаблон под тем же именем и отмечает, как ensureTemplate, потом отпускает блокировку.
+	exec("DROP DATABASE " + pgx.Identifier{name}.Sanitize())
+	exec("CREATE DATABASE " + pgx.Identifier{name}.Sanitize())
+	if err := mark(ctx, conn, name, markUsed, now); err != nil {
+		t.Fatal(err)
+	}
+	exec("SELECT pg_advisory_unlock($1)", n.build)
+	if dropped, err := sweep(ctx, admin, n, now); err != nil || len(dropped) != 0 || state() != "ready" {
+		t.Fatalf("sweep after the rebuild: dropped %v, %v; template %s", dropped, err, state())
 	}
 }
