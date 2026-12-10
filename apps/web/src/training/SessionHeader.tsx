@@ -7,8 +7,10 @@ import { Cross } from './QuestionContent';
 import { sectionLang } from './sectionLang';
 import styles from './Training.module.css';
 
-export function SessionHeader({ section, label, position, total, remaining, busy = false, onClose, onPrevious, onNext, calculator, title, closeLabel, progressLabel, counter, fraction }: {
+export function SessionHeader({ section, label, position, total, remaining, busy = false, onClose, onPrevious, onNext, calculator, title, closeLabel, progressLabel, counter, fraction, progressId }: {
   section: TrainingSession['section']; label: string; position: number; total: number; remaining?: number; busy?: boolean;
+  /** id счётчика «Вопрос N из M»: заголовок вопроса ссылается на него aria-describedby. */
+  progressId?: string;
   onClose: () => void; onPrevious?: () => void; onNext?: () => void;
   calculator?: ReactNode;
   /** Занятие словами: своя подпись вместо «раздел · тип», свои «Закрыть» и счётчик для диктора. */
@@ -22,7 +24,7 @@ export function SessionHeader({ section, label, position, total, remaining, busy
   return <header className={styles.sessionHeader}>
     {shell === 'site' && <button className={styles.close} aria-label={closeLabel ?? text.question_close} onClick={onClose}><Cross /></button>}
     <span className={styles.sessionLabel}><i aria-hidden="true" />{title ?? <><span lang={sectionLang(section)}>{t.sections[section]}</span> · {label}</>}</span>
-    <div className={styles.progress} aria-label={progressLabel ?? text.question_progress_description(position + 1, total)}>{counter ?? text.question_of(position + 1, total)}</div>
+    <div id={progressId} className={styles.progress} aria-label={progressLabel ?? text.question_progress_description(position + 1, total)}>{counter ?? text.question_of(position + 1, total)}</div>
     {remaining !== undefined && <span role="timer" className={styles.timer} data-low={remaining <= 60} aria-label={text.timer_description(Math.floor(remaining / 60), remaining % 60, position + 1, total)}>{Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</span>}
     {onPrevious && <button className={styles.iconButton} aria-label={text.previous_question} disabled={busy} onClick={onPrevious}><BackIcon /></button>}
     {onNext && <button className={styles.iconButton} aria-label={text.next_question} disabled={busy} onClick={onNext}><ChevronRightIcon /></button>}

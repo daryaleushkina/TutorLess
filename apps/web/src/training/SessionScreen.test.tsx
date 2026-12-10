@@ -462,6 +462,28 @@ test('таймер объявляет диктору только пороги, 
   await expect.poll(() => status.textContent).toBe('Осталось меньше 5 минут');
 });
 
+test('заголовок вопроса несёт номер в описании: диктор слышит, что вопрос сменился', async () => {
+  const { screen } = await boot();
+  await expect.element(screen.getByRole('heading', { level: 1 })).toHaveAccessibleDescription(/Вопрос 1 из 3/);
+  await screen.getByRole('button', { name: 'Не знаю', exact: true }).click();
+  await screen.getByRole('button', { name: /^Дальше$/ }).click();
+  await expect.element(screen.getByRole('heading', { level: 1 })).toHaveAccessibleDescription(/Вопрос 2 из 3/);
+});
+
+test('обзор закрыли, не выбрав вопрос, — фокус на «Вопросы», а не в начале экрана', async () => {
+  const { screen } = await boot(storedTraining(trainingSession({ mode: 'check', timeLimitSeconds: 270 }), Date.now()));
+  const opener = screen.getByRole('button', { name: 'Вопросы', exact: true });
+  await opener.click();
+  await expect.element(screen.getByRole('dialog', { name: 'Вопросы' })).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(opener).toHaveFocus();
+});
+
+test('время вышло — фокус на заголовке «Время вышло»', async () => {
+  const { screen } = await boot(storedTraining(trainingSession({ mode: 'check', timeLimitSeconds: 270 }), Date.now() - 271_000));
+  await expect.element(screen.getByRole('heading', { level: 1, name: 'Время вышло' })).toHaveFocus();
+});
+
 test('последний вопрос проверки ведёт к списку; назад возвращает к выбранному ответу', async () => {
   const { screen } = await boot({ ...storedTraining(trainingSession({ mode: 'check', timeLimitSeconds: 270 }), Date.now()), position: 2 });
   await screen.getByRole('button', { name: 'Предыдущий вопрос', exact: true }).click();

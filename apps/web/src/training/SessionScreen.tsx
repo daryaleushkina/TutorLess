@@ -1,7 +1,7 @@
 import { sectionLang } from './sectionLang';
 import { onlineManager } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { BackIcon, OfflineIcon, ChevronRightIcon } from '../components/icons';
 import { StatusScreen } from '../components/StatusScreen';
 import { useI18n } from '../i18n/i18n';
@@ -114,9 +114,16 @@ function ActiveSession({ incoming }: { incoming: StoredTraining }) {
   const act = () => { if (s.overview && unanswered) setConfirmation('finish'); else s.primary(); };
   const secondary = s.overview ? { text: text.overview_back(s.position + 1), onClick: () => s.setOverview(false) } : s.checkMode && s.position > 0 ? { text: text.previous_question, icon: <BackIcon />, onClick: s.previous } : s.checkMode ? undefined : !s.revealed ? { text: text.question_dont_know, onClick: s.dontKnow } : undefined;
   const heading = useRef<HTMLHeadingElement>(null);
+  const progressId = useId();
+  // Обзор закрыли, оставшись на том же вопросе, — фокус возвращается на «Вопросы» (WCAG 2.4.3), а не в начало экрана.
+  const overviewButton = useRef<HTMLButtonElement>(null);
+  const overviewFrom = useRef<number | undefined>(undefined);
   useEffect(() => {
     const back = theoryReturn.current;
     if (back && !s.overview && (back.summary ? Boolean(s.training.finish) : !s.training.finish && back.position === s.position)) return restoreTheoryReturn(back);
+    const returning = !s.overview && !s.training.finish && overviewFrom.current === s.position;
+    if (!s.overview) overviewFrom.current = undefined;
+    if (returning && overviewButton.current) { overviewButton.current.focus({ preventScroll: true }); return; }
     // Точка возврата — только для первого показа: следующий вопрос, обзор или итог открываются сверху.
     theoryReturn.current = undefined;
     document.querySelector('main')?.scrollTo({ top: 0 });
@@ -153,7 +160,7 @@ function ActiveSession({ incoming }: { incoming: StoredTraining }) {
   }, [shell]);
   if (s.training.finish) {
     if (s.training.finish.timedOut && !s.training.timeoutSeen) return <FocusLayout training session footer={<SessionFooter><TrainingActions primary={{ text: text.to_summary, disabled: s.busy, onClick: s.acknowledgeTimeout }} /></SessionFooter>}>
-      <div className={styles.timeout}><SessionIcon><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></SessionIcon><h1 className={styles.title}>{text.timeout_title}</h1><p>{text.timeout_text(total - unanswered, total)}</p>{s.failed && <p role="alert">{text.training_storage_message}</p>}</div>
+      <div className={styles.timeout}><SessionIcon><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></SessionIcon><h1 ref={heading} tabIndex={-1} className={styles.title}>{text.timeout_title}</h1><p>{text.timeout_text(total - unanswered, total)}</p>{s.failed && <p role="alert">{text.training_storage_message}</p>}</div>
     </FocusLayout>;
     return <Summary training={s.training} />;
   }
@@ -169,7 +176,7 @@ function ActiveSession({ incoming }: { incoming: StoredTraining }) {
   const questionContent = <div className={styles.questionLayout}>
         <section className={styles.question} data-revealed={s.revealed}>
           {s.browsingPast && <p className={styles.pastNotice}>{text.previous_notice(s.position + 1, s.returnPosition + 1)}</p>}
-          {s.checkMode && <div className={styles.questionTools}><button className={styles.secondaryAction} aria-haspopup="dialog" onClick={() => s.setOverview(true)}><Grid />{text.question_overview}</button><button className={styles.secondaryAction} disabled={s.busy} aria-label={s.flagged ? text.question_unflag : text.question_flag} aria-pressed={s.flagged} onClick={s.flag}><Flag filled={s.flagged} />{text.question_return}</button></div>}
+          {s.checkMode && <div className={styles.questionTools}><button ref={overviewButton} className={styles.secondaryAction} aria-haspopup="dialog" onClick={() => { overviewFrom.current = s.position; s.setOverview(true); }}><Grid />{text.question_overview}</button><button className={styles.secondaryAction} disabled={s.busy} aria-label={s.flagged ? text.question_unflag : text.question_flag} aria-pressed={s.flagged} onClick={s.flag}><Flag filled={s.flagged} />{text.question_return}</button></div>}
           {s.revealed && <Verdict question={s.question} answer={s.answer} language={language} />}
           {!s.revealed && <p className={styles.note} role={s.selectionLimit ? 'status' : undefined}>{answerFormat(s.question)?.instruction(s.question, text)}</p>}
           <QuestionPrompt question={s.question} selection={s.revealed ? s.question.answer : s.selection} revealed={s.revealed} />
@@ -188,14 +195,14 @@ function ActiveSession({ incoming }: { incoming: StoredTraining }) {
     </SessionFooter>
   }>
     <div className={`${styles.session} ${styles.screen}`} data-shell={shell} data-section={s.training.session.section} data-question-keys>
-      <SessionHeader section={s.training.session.section} label={s.checkMode ? text.mode_check : questionTitle(s.question, text)} position={s.position} total={total} remaining={s.remaining} busy={s.busy} onClose={close} onPrevious={!s.checkMode && s.position > 0 ? s.previous : undefined}
+      <SessionHeader progressId={progressId} section={s.training.session.section} label={s.checkMode ? text.mode_check : questionTitle(s.question, text)} position={s.position} total={total} remaining={s.remaining} busy={s.busy} onClose={close} onPrevious={!s.checkMode && s.position > 0 ? s.previous : undefined}
         calculator={calculatorAvailable && <CalculatorButton buttonRef={calculatorButton} open={calculatorOpen} onClick={() => calculatorOpen ? closeCalculator() : setCalculatorOpen(true)} />} />
       {calculatorAvailable && <Calculator sessionId={s.training.session.id} questionId={s.question.id} open={calculatorOpen} onClose={closeCalculator}
         onTransfer={s.question.questionType === 'numeric_entry' && s.question.numericEntry?.format === 'number' ? (value) => {
           setExternalValue(value); setCalculatorOpen(false);
           document.querySelector<HTMLInputElement>('main input')?.focus();
         } : undefined} />}
-      <h1 ref={heading} tabIndex={-1} className={styles.questionType} lang={s.question.passage || !answerFormat(s.question)?.title ? 'en' : locale}>{questionTitle(s.question, text)}{typeNote && <span lang={locale} className="visually-hidden"> · {typeNote}</span>}</h1>
+      <h1 ref={heading} tabIndex={-1} aria-describedby={progressId} className={styles.questionType} lang={s.question.passage || !answerFormat(s.question)?.title ? 'en' : locale}>{questionTitle(s.question, text)}{typeNote && <span lang={locale} className="visually-hidden"> · {typeNote}</span>}</h1>
       <TrainingFeedback />
       {!online && <p className={styles.offlineNotice} role="status"><OfflineIcon />{text.question_offline}</p>}
       {s.overview && !confirmation && <TrainingSheet title={text.question_overview} onClose={() => s.setOverview(false)}><section className={styles.overview}>
