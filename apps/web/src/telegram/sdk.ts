@@ -46,7 +46,9 @@ export async function startTelegram(onInitData?: (initDataRaw: string) => void):
     await mockTelegramEnvForDev();
   }
   try {
-    init();
+    // Без стилей клиента: SDK иначе пишет innerHTML в свой <style> по событию set_custom_style — под CSP style-src без
+    // unsafe-inline и Trusted Types это нарушение, а тема у приложения своя (обзор 10.12.2026).
+    init({ acceptCustomStyles: false });
   } catch (error) {
     return launchedByTelegram() ? { kind: 'failed', error } : { kind: 'not-telegram' };
   }

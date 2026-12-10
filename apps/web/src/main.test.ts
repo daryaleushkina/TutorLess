@@ -25,6 +25,14 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+// Обзор 10.12.2026 (CSP): zod 4 при первом разборе пробует Function('') — под CSP без unsafe-eval это нарушение в
+// каждой загрузке. jitless — до первого разбора.
+it('zod работает без eval', async () => {
+  await import('./main');
+  const { z } = await import('zod');
+  expect(z.config().jitless).toBe(true);
+});
+
 it('первый кадр не ждёт DeviceStorage; отказ фонового чтения обработан', async () => {
   let reject: ((error: Error) => void) | undefined;
   startup.restore.mockImplementation(async (device) => {

@@ -14,6 +14,11 @@ import type { TelegramLaunch } from './telegram/sdk';
 import { restoreTheme } from './styles/theme';
 import { configureHttp } from '@greprep/api-client';
 import { prefetchMiniAppSession } from './session/session';
+import { z } from 'zod';
+
+// zod 4 при первом разборе пробует Function('') ради быстрого пути: под CSP без unsafe-eval это нарушение в каждой
+// загрузке. Без eval разбор чуть медленнее, но ответы небольшие (обзор 10.12.2026; замер — порция 3).
+z.config({ jitless: true });
 
 async function bootstrap(): Promise<void> {
   const container = document.getElementById('root');

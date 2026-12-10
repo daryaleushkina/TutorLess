@@ -75,6 +75,13 @@ describe('startTelegram', () => {
     expect(sdk.secondaryButton.mount.ifAvailable).not.toHaveBeenCalled();
     expect(sdk.backButton.mount.ifAvailable).toHaveBeenCalledOnce();
   });
+  // Обзор 10.12.2026 (CSP): SDK по умолчанию пишет innerHTML в свой <style> по событию клиента — под style-src без
+  // unsafe-inline и Trusted Types это нарушение; тема у приложения своя.
+  it('SDK запускается без чужих стилей клиента', async () => {
+    environment();
+    await startTelegram();
+    expect(sdk.init).toHaveBeenCalledWith({ acceptCustomStyles: false });
+  });
   it('цвета клиента применяются сразу после miniApp.mount, до ожидания viewport', async () => {
     environment();
     vi.stubGlobal('document', { documentElement: {} });
