@@ -23,6 +23,10 @@ CLONE_MIN_TOKENS=100
 # Тестовые файлы для поиска копий (glob jscpd от корня). Скрытые папки jscpd 5.4 не обходит: тесты хуков .claude
 # в поиск не попадают.
 CLONE_FILES='{**/*_test.go,**/*.test.ts,**/*.test.tsx,e2e/**}'
+# Строки import в TS — не копия логики: две оболочки e2e импортируют одни и те же помощники, и каждая правка списка
+# выглядела бы «новой копией». Только однострочный import до «;» — дальше строки шаблон не заходит (как --ignore-imports
+# у PMD CPD).
+CLONE_IGNORE='(?m)^import\s[^;\n]*;$'
 
 hooks="$(cd "$(dirname "$0")" && pwd)"
 root="$(git rev-parse --show-toplevel)"
@@ -122,7 +126,8 @@ else
   # папку через свой индекс. --baseline-from-ref делает то же, но выкладывает всё дерево базы (4,7 тыс. файлов, 450 МБ
   # со снимками e2e): 7–20 с против долей секунды. Строк в копии — от одной: решает число токенов.
   # Бинарник — из node_modules корня (его ставит gate-web): базу jscpd читает из папки вне репозитория.
-  jscpd() { "$root/node_modules/.bin/jscpd" . --pattern "$CLONE_FILES" --min-tokens "$CLONE_MIN_TOKENS" --min-lines 1 --silent "$@"; }
+  jscpd() { "$root/node_modules/.bin/jscpd" . --pattern "$CLONE_FILES" --min-tokens "$CLONE_MIN_TOKENS" --min-lines 1 \
+    --ignore-pattern "$CLONE_IGNORE" --silent "$@"; }
   mkdir "$work/base"
   GIT_INDEX_FILE="$work/base.index" git read-tree "$base"
   GIT_INDEX_FILE="$work/base.index" git ls-files -z -- ':(glob)**/*_test.go' ':(glob)**/*.test.ts' ':(glob)**/*.test.tsx' \

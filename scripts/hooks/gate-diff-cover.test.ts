@@ -257,6 +257,18 @@ describe('gate-diff-cover', { timeout: PROCESS_TIMEOUT_MS + 5000 }, () => {
       expect(r.stderr).not.toMatch(/новые копии в тестах \(\d/);
     });
 
+    it('одинаковые строки import в двух тестах — не копия: это список помощников, а не логика', () => {
+      const { run, base, write, commit } = fixture();
+      const names = Array.from({ length: 30 }, (_, i) => `helper${i}`).join(', ');
+      const imports = `import { ${names} } from '../helpers';\nimport { ${names} } from '../more';\n`;
+      write('e2e/miniapp/one.spec.ts', `${imports}test('one', () => {});\n`);
+      write('e2e/site/one.spec.ts', `${imports}test('two', async () => { await helper1(); });\n`);
+      commit('same imports');
+      const r = run({ base });
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stderr).not.toMatch(/новые копии в тестах \(\d/);
+    });
+
     it('на базе тестов не было — новая каждая копия', () => {
       const { run, git, write, commit } = fixture();
       git('rm', '-q', 'apps/web/src/a.test.ts', 'apps/web/src/b.test.ts');
