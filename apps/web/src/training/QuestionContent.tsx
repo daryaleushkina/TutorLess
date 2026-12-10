@@ -1,5 +1,5 @@
 import type { GivenAnswer, Question } from '@greprep/api-client';
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { CheckIcon } from '../components/icons';
 import { dictionaries } from '../i18n/dict';
 import { useI18n } from '../i18n/i18n';
@@ -63,21 +63,43 @@ function ChoiceAnswer({ question: q, selection, revealed, onSelect, compact = fa
     })}
     {compact && <button className={styles.textButton} onClick={() => setAll(true)}>{t.training.all_options}</button>}
   </div>;
-  return <div className={styles.options}>{q.groups.map((group, index) => <div key={index} className={styles.optionGroup}
-    role={revealed ? undefined : q.selectCount === 1 ? 'radiogroup' : 'group'} aria-label={many ? `${t.training.question_blank} ${BLANKS[index]}` : t.training.builder_type}>
+  const single = q.selectCount === 1;
+  // Стрелки внутри группы — как у переключателей (WAI-ARIA APG, Radio Group): фокус переходит к соседнему варианту, у
+  // единственного выбора вместе с выбором. Вопрос стрелки здесь не меняют: обработчик сессии видит preventDefault.
+  const arrows = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const keys: Record<string, number> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
+    if (revealed || !(event.key in keys || event.key === 'Home' || event.key === 'End')) return;
+    const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-answer-option]')];
+    const from = buttons.indexOf(event.target as HTMLButtonElement);
+    if (from < 0) return;
+    event.preventDefault();
+    const to = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (from + keys[event.key]! + buttons.length) % buttons.length;
+    const target = buttons[to]!;
+    target.focus();
+    const id = target.dataset.optionId;
+    if (single && id !== undefined && !selection.includes(id)) onSelect(id);
+  };
+  return <div className={styles.options}>{q.groups.map((group, index) => {
+    const shown = group.options.filter((option) => !revealed || !compact || all || selection.includes(option.id) || q.answer.includes(option.id));
+    // Одна остановка Tab на группу переключателей: выбранный вариант, а без выбора — первый (roving tabindex).
+    const stop = shown.find((option) => selection.includes(option.id))?.id ?? shown[0]?.id;
+    return <div key={index} className={styles.optionGroup} onKeyDown={arrows}
+    role={revealed ? undefined : single ? 'radiogroup' : 'group'} aria-label={many ? `${t.training.question_blank} ${BLANKS[index]}` : t.training.builder_type}>
     {many && <p className={styles.note}>{t.training.question_blank} {BLANKS[index]}</p>}
     <div className={styles.options}>
-      {group.options.filter((option) => !revealed || !compact || all || selection.includes(option.id) || q.answer.includes(option.id)).map((option) => {
+      {shown.map((option) => {
         const checked = selection.includes(option.id);
         const correct = revealed && q.answer.includes(option.id);
         const wrong = revealed && checked && !correct;
         const content = <><span className={styles.choiceIndicator} data-many={q.selectCount !== 1} aria-hidden="true">{q.selectCount !== 1 && <CheckIcon />}</span><span lang="en" className={styles.optionText}><TextWithMath text={option.text} lang="en" /></span>{revealed && multiple && <span lang={locale} className="visually-hidden">{answerStateLabel(t.training, checked, correct)}</span>}{revealed && (correct || wrong) && <span lang={locale} aria-hidden={multiple || undefined} className={styles.optionMark}>{correct ? t.training.question_correct_mark : t.training.question_yours_mark}</span>}</>;
-        return <button key={option.id} className={styles.option} type="button" role={q.selectCount === 1 ? 'radio' : 'checkbox'}
+        return <button key={option.id} className={styles.option} type="button" role={single ? 'radio' : 'checkbox'} data-answer-option data-option-id={option.id}
+          tabIndex={single && !revealed ? option.id === stop ? 0 : -1 : undefined}
           disabled={revealed} aria-checked={checked} data-result={correct ? checked ? 'correct' : 'missed' : wrong ? 'wrong' : undefined}
           onClick={() => onSelect(option.id)}>{content}</button>;
       })}
     </div>
-  </div>)}{revealed && compact && <button className={styles.textButton} onClick={() => setAll(!all)}>{all ? t.training.hide_options : t.training.all_options}</button>}</div>;
+  </div>;
+  })}{revealed && compact && <button className={styles.textButton} onClick={() => setAll(!all)}>{all ? t.training.hide_options : t.training.all_options}</button>}</div>;
 }
 
 export function Verdict({ question, answer, language }: { question: Question; answer?: GivenAnswer; language?: Locale }) {

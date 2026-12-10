@@ -7,6 +7,13 @@ import { storedTraining, type StoredTraining } from './model';
 import { trainingRepository } from './repository';
 import { TrainingRules } from './rules';
 
+// Буква — команда только из вопроса (WCAG 2.1.4): нажатие идёт с заголовка, где фокус стоит после смены вопроса.
+function questionKey(key: string) {
+  const heading = document.querySelector('h1');
+  if (!heading) throw new Error('Нет заголовка вопроса');
+  heading.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true, bubbles: true }));
+}
+
 async function boot(training: StoredTraining = storedTraining(trainingSession(), Date.now()), handlers: Record<string, Handler> = {}, locale: 'ru' | 'en' = 'ru', shell: 'site' | 'telegram' = 'site') {
   fakeServer({ 'GET /api/me': () => json(user({ locale })), 'GET /api/trainings/options': () => json(OPTIONS), ...handlers });
   vi.spyOn(trainingRepository, 'requestSync').mockImplementation(() => {});
@@ -98,7 +105,7 @@ for (const [type, blanks, keys] of [['sentence_equivalence', 1, ['a', 'b']], ['t
   const { screen } = await boot(storedTraining(trainingSession({ items: [{ position: 0, question: q }] }), Date.now()));
   const held = holdDraft();
   try {
-    for (const key of keys) window.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true }));
+    for (const key of keys) questionKey(key);
     const role = q.selectCount === 2 ? 'checkbox' : 'radio';
     for (const option of screen.getByRole(role).all()) await expect.element(option).toBeEnabled();
     await expect.element(screen.getByRole(role, { name: type === 'sentence_equivalence' ? /B word 0/ : /B word 1/ })).toHaveAttribute('aria-checked', 'true');
@@ -178,8 +185,8 @@ test('фоновая отправка на дедлайне ждёт все пр
   });
   const held = holdAnswer();
   try {
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b' }));
+    questionKey('a');
+    questionKey('b');
     await expect.poll(() => held.spy.mock.calls.length).toBe(1);
     // Часы репозитория и экрана пересекли срок; запись ещё не закончилась, отправка пришла из фона.
     vi.spyOn(TrainingRules, 'remainingSeconds').mockReturnValue(0);
@@ -223,7 +230,7 @@ test('слушатель клавиш не пересоздаётся при в�
   await boot(storedTraining(trainingSession({ mode: 'check', timeLimitSeconds: 270 }), Date.now()));
   const add = vi.spyOn(window, 'addEventListener');
   const remove = vi.spyOn(window, 'removeEventListener');
-  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
+  questionKey('a');
   await expect.poll(async () => (await trainingRepository.get(trainingSession().id))?.answers['0']?.optionIds).toEqual(['A']);
   document.dispatchEvent(new Event('visibilitychange'));
   expect(add.mock.calls.filter(([type]) => type === 'keydown')).toHaveLength(0);
@@ -378,6 +385,55 @@ test('клавиши A–E, Enter и стрелки: практика и про�
   await expect.element(screen.getByLabelText('Вопрос 1 из 3')).toBeVisible();
   await screen.getByRole('button', { name: 'Вопросы', exact: true }).click();
   await screen.getByRole('button', { name: 'Назад' }).click();
+  await expect.element(screen.getByLabelText('Вопрос 1 из 3')).toBeVisible();
+});
+
+// Обзор 10.12.2026 (WCAG 2.1.1, 3.2.2): Enter на кнопке в фокусе — нажатие этой кнопки, а не главное действие экрана.
+test('Enter на кнопке в фокусе нажимает её: «Не знаю» — не выбранный вариант', async () => {
+  const { screen } = await boot();
+  await screen.getByRole('radio', { name: 'A', exact: true }).click();
+  screen.getByRole('button', { name: 'Не знаю', exact: true }).element().focus();
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(async () => (await trainingRepository.get(trainingSession().id))?.answers['0']?.dontKnow).toBe(true);
+  expect((await trainingRepository.get(trainingSession().id))?.answers['0']?.optionIds).toEqual([]);
+});
+
+test('Enter на «Предыдущий вопрос» в проверке ведёт назад, а не вперёд', async () => {
+  const { screen } = await boot({ ...storedTraining(trainingSession({ mode: 'check', timeLimitSeconds: 270 }), Date.now()), position: 1 });
+  await expect.element(screen.getByLabelText('Вопрос 2 из 3')).toBeVisible();
+  screen.getByRole('button', { name: 'Предыдущий вопрос', exact: true }).element().focus();
+  await userEvent.keyboard('{Enter}');
+  await expect.element(screen.getByLabelText('Вопрос 1 из 3')).toBeVisible();
+});
+
+// WCAG 2.1.4: буквы выбирают вариант только из вопроса — с кнопок управления и без фокуса они ничего не делают.
+test('буквы не выбирают вариант, когда фокус на кнопке управления', async () => {
+  const { screen } = await boot();
+  screen.getByRole('button', { name: 'Не знаю', exact: true }).element().focus();
+  await userEvent.keyboard('b');
+  await expect.element(screen.getByRole('radio', { name: 'B', exact: true })).toHaveAttribute('aria-checked', 'false');
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard('b');
+  await expect.element(screen.getByRole('radio', { name: 'B', exact: true })).toHaveAttribute('aria-checked', 'false');
+  screen.getByRole('heading', { level: 1 }).element().focus();
+  await userEvent.keyboard('b');
+  await expect.element(screen.getByRole('radio', { name: 'B', exact: true })).toHaveAttribute('aria-checked', 'true');
+});
+
+// Варианты с одним ответом — группа переключателей: одна остановка Tab, стрелки переводят выбор, а не вопрос.
+test('стрелки в группе вариантов меняют выбор, вопрос остаётся', async () => {
+  const { screen } = await boot();
+  const radios = () => screen.getByRole('radiogroup').getByRole('radio').all().map((radio) => radio.element());
+  expect(radios().map((radio) => radio.tabIndex)).toEqual([0, -1]);
+  await screen.getByRole('radio', { name: 'A', exact: true }).click();
+  await userEvent.keyboard('{ArrowDown}');
+  await expect.element(screen.getByRole('radio', { name: 'B', exact: true })).toHaveAttribute('aria-checked', 'true');
+  expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'B', exact: true }).element());
+  await userEvent.keyboard('{ArrowRight}');
+  await expect.element(screen.getByRole('radio', { name: 'A', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await userEvent.keyboard('{ArrowUp}');
+  await expect.element(screen.getByRole('radio', { name: 'B', exact: true })).toHaveAttribute('aria-checked', 'true');
+  expect(radios().map((radio) => radio.tabIndex)).toEqual([-1, 0]);
   await expect.element(screen.getByLabelText('Вопрос 1 из 3')).toBeVisible();
 });
 

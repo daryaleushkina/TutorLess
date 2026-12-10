@@ -136,8 +136,13 @@ function ActiveSession({ incoming }: { incoming: StoredTraining }) {
         // Стрелки внутри рисунка принадлежат прокрутке данных, а не смене вопроса.
         if (event.target.closest('[data-figure-scroll][role="region"]') && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown', ' '].includes(event.key)) return;
       }
-      // Enter всегда соответствует подсказке; пробел сохраняет нативный выбор сфокусированного варианта.
+      // Кнопка в фокусе (кроме вариантов ответа и предложений отрывка) нажимается сама: Enter — её действие, а буквы и
+      // стрелки на ней — не команды вопроса (обзор 10.12.2026, WCAG 2.1.1 и 3.2.2; так же в learn/steps.tsx).
+      if (event.target instanceof Element && event.target.closest('button:not([data-answer-option]), [role="button"], summary')) return;
+      // Enter с варианта или с фона — главное действие; пробел сохраняет нативный выбор сфокусированного варианта.
       if (/^[a-f]$/i.test(event.key) && !s.revealed) {
+        // Буква — команда только из вопроса: без фокуса (голосовой ввод, диктовка) она ничего не выбирает (WCAG 2.1.4).
+        if (!(event.target instanceof Element && event.target.closest('[data-question-keys]'))) return;
         event.preventDefault(); s.selectKey(event.key);
       } else if (event.key === 'Enter') { event.preventDefault(); s.primary(); }
       else if (event.key === 'ArrowRight') { event.preventDefault(); s.next(); }
@@ -182,7 +187,7 @@ function ActiveSession({ incoming }: { incoming: StoredTraining }) {
 
     </SessionFooter>
   }>
-    <div className={`${styles.session} ${styles.screen}`} data-shell={shell} data-section={s.training.session.section}>
+    <div className={`${styles.session} ${styles.screen}`} data-shell={shell} data-section={s.training.session.section} data-question-keys>
       <SessionHeader section={s.training.session.section} label={s.checkMode ? text.mode_check : questionTitle(s.question, text)} position={s.position} total={total} remaining={s.remaining} busy={s.busy} onClose={close} onPrevious={!s.checkMode && s.position > 0 ? s.previous : undefined}
         calculator={calculatorAvailable && <CalculatorButton buttonRef={calculatorButton} open={calculatorOpen} onClick={() => calculatorOpen ? closeCalculator() : setCalculatorOpen(true)} />} />
       {calculatorAvailable && <Calculator sessionId={s.training.session.id} questionId={s.question.id} open={calculatorOpen} onClose={closeCalculator}
