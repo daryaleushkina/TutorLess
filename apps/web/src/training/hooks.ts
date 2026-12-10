@@ -107,7 +107,9 @@ export function useRepeatMistakes(training: StoredTraining) {
     } catch (error) {
       setProblem(isApiError(error) && error.kind === 'network' ? t.training.builder_start_offline
         : isApiError(error) && error.code === 'no_questions' ? t.training.builder_no_questions : t.training.builder_start_failed);
-    } finally { starting.current = false; setBusy(false); }
+    }
+    // Сброс — после catch, а не в finally: finally не умеет React Compiler (reactCompiler.test.ts); catch не бросает.
+    starting.current = false; setBusy(false);
   };
   const note = problem ?? (!online && request ? t.training.builder_start_offline : undefined);
   return { request, busy, note, disabled: busy || !online, start };

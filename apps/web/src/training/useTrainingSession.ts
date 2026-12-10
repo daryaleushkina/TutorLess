@@ -16,6 +16,16 @@ const initialSelection = (training: StoredTraining) => {
   return training.session.mode === 'check' && training.drafts?.[String(training.position)] ? training.drafts[String(training.position)]! : answer ? format?.decode(answer) ?? [] : training.drafts?.[String(training.position)] ?? [];
 };
 
+/**
+ * try…catch…finally вне хука: finally, throw и условные выражения внутри try React Compiler не умеет и пропустил бы весь
+ * хук (reactCompiler.test.ts). Исход тот же: failed — на отказ work, settle — при любом исходе, даже если failed бросил.
+ */
+async function guarded(work: () => Promise<void>, failed: (error: unknown) => void, settle: () => void): Promise<void> {
+  try { await work(); }
+  catch (error) { failed(error); }
+  finally { settle(); }
+}
+
 /** Выбор виден сразу, записи идут по порядку; отложенные переходы читают уже записанное состояние. */
 export function useTrainingSession(incoming: StoredTraining) {
   const [training, setTraining] = useState(incoming);
@@ -65,15 +75,16 @@ export function useTrainingSession(incoming: StoredTraining) {
     const draft = dirty.current;
     if (!draft) return;
     dirty.current = undefined; persisting.current = draft;
-    try {
+    await guarded(async () => {
       if (draft.answer) await trainingRepository.answer(id, draft.answer, draft.ids, draft.savedAt);
       else await trainingRepository.draft(id, draft.position, draft.ids, draft.savedAt);
       trainingRepository.clearCheckpoint(id, draft, owner.current, reportJournal);
-    } catch (error) {
-      dirty.current ??= draft;
+    }, (error) => {
+      // Не «??=»: его React Compiler не умеет. Новее набранное остаётся, иначе запись ждёт этот черновик.
+      if (dirty.current === undefined) dirty.current = draft;
       checkpoint(dirty.current);
       throw error;
-    } finally { persisting.current = undefined; }
+    }, () => { persisting.current = undefined; });
   }, [id, checkpoint, reportJournal]);
 
   const run = useCallback((action: () => Promise<void>, interactive = true) => {
@@ -83,35 +94,33 @@ export function useTrainingSession(incoming: StoredTraining) {
     pending.current++;
     if (interactive) { foreground.current++; setBusy(true); }
     let succeeded = false;
-    const execute = async () => {
-      try {
-        await persistDraft();
-        await action();
-        const fresh = await trainingRepository.get(id);
-        if (!fresh) throw new Error('training record unavailable after write');
-        persisted.current = fresh;
-        // Подтверждение раннего касания не перерисовывает более поздний выбор.
-        const preserveSelection = selectionVersion.current !== version && fresh.position === latest.current.position;
-        latest.current = { ...fresh,
-          ...(preserveSelection && { drafts: latest.current.drafts, ...(fresh.session.mode === 'check' && { answers: latest.current.answers }) }),
-          ...(expiredFinish.current && { finish: expiredFinish.current }),
-        };
-        setTraining(latest.current);
-        if (!preserveSelection) { selected.current = initialSelection(latest.current); setSelection(selected.current); }
-        writeFailed.current = false; setFailed(false); succeeded = true;
-      } catch {
-        // Репозиторий сообщает о сбое без содержимого; откатываем только выбор, которому нет новой замены.
-        if (selectionVersion.current === version) {
-          latest.current = { ...persisted.current, ...(expiredFinish.current && { finish: expiredFinish.current }) };
-          setTraining(latest.current); selected.current = initialSelection(latest.current); setSelection(selected.current);
-        }
-        writeFailed.current = true; setFailed(true);
-      } finally {
-        pending.current--;
-        if (interactive) { foreground.current--; setBusy(foreground.current > 0); }
-        if (!pending.current && (!dirty.current || !mounted.current)) { releaseSync.current?.(); releaseSync.current = undefined; }
+    const execute = () => guarded(async () => {
+      await persistDraft();
+      await action();
+      const fresh = await trainingRepository.get(id);
+      if (!fresh) throw new Error('training record unavailable after write');
+      persisted.current = fresh;
+      // Подтверждение раннего касания не перерисовывает более поздний выбор.
+      const preserveSelection = selectionVersion.current !== version && fresh.position === latest.current.position;
+      latest.current = { ...fresh,
+        ...(preserveSelection && { drafts: latest.current.drafts, ...(fresh.session.mode === 'check' && { answers: latest.current.answers }) }),
+        ...(expiredFinish.current && { finish: expiredFinish.current }),
+      };
+      setTraining(latest.current);
+      if (!preserveSelection) { selected.current = initialSelection(latest.current); setSelection(selected.current); }
+      writeFailed.current = false; setFailed(false); succeeded = true;
+    }, () => {
+      // Репозиторий сообщает о сбое без содержимого; откатываем только выбор, которому нет новой замены.
+      if (selectionVersion.current === version) {
+        latest.current = { ...persisted.current, ...(expiredFinish.current && { finish: expiredFinish.current }) };
+        setTraining(latest.current); selected.current = initialSelection(latest.current); setSelection(selected.current);
       }
-    };
+      writeFailed.current = true; setFailed(true);
+    }, () => {
+      pending.current--;
+      if (interactive) { foreground.current--; setBusy(foreground.current > 0); }
+      if (!pending.current && (!dirty.current || !mounted.current)) { releaseSync.current?.(); releaseSync.current = undefined; }
+    });
     queue.current = queued ? queue.current.then(execute) : execute();
     return queue.current.then(() => succeeded);
   }, [id, persistDraft]);
@@ -156,8 +165,10 @@ export function useTrainingSession(incoming: StoredTraining) {
     return () => { clearInterval(interval); document.removeEventListener('visibilitychange', tick); window.removeEventListener('pageshow', tick); };
   }, [training.session.mode, training.finish, expire]);
 
-  const makeAnswer = (ids: string[], dontKnow = false, flagged = latest.current.answers[String(latest.current.position)]?.flagged ?? false): GivenAnswer => ({
-    position: latest.current.position, ...(answerFormat(latest.current.session.items[latest.current.position]!.question)?.encode(latest.current.session.items[latest.current.position]!.question, ids) ?? { optionIds: [] }), dontKnow, flagged,
+  // Флажок не передан — остаётся флажок прежнего ответа. Не значением параметра по умолчанию: «??» там React Compiler не умеет.
+  const makeAnswer = (ids: string[], dontKnow = false, flagged?: boolean): GivenAnswer => ({
+    position: latest.current.position, ...(answerFormat(latest.current.session.items[latest.current.position]!.question)?.encode(latest.current.session.items[latest.current.position]!.question, ids) ?? { optionIds: [] }), dontKnow,
+    flagged: flagged ?? latest.current.answers[String(latest.current.position)]?.flagged ?? false,
     answeredAt: new Date(Date.now()).toISOString(), elapsedMs: Math.min(MAX_ELAPSED_MS, Math.max(0, Date.now() - shownAt.current)),
   });
   const save = async (ids: string[], dontKnow = false, flagged?: boolean) => {

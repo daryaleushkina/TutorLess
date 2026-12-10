@@ -4,7 +4,7 @@ import { ChevronDownIcon } from '../../components/icons';
 import { useI18n } from '../../i18n/i18n';
 import { useShell } from '../../shellContext';
 import { Cross, SessionIcon } from '../QuestionContent';
-import { calculatorAnswer, pressCalculator } from './engine';
+import { calculatorAnswer, pressCalculator, type CalculatorState } from './engine';
 import { saveSessionCalculator, sessionCalculator, type Position } from './store';
 import styles from './Calculator.module.css';
 
@@ -19,6 +19,8 @@ export function CalculatorButton({ open, onClick, buttonRef }: { open: boolean; 
 const KEYS = ['MR', 'MC', 'M+', '(', ')', '7', '8', '9', '÷', 'C', '4', '5', '6', '×', 'CE', '1', '2', '3', '−', '√', '±', '0', '.', '+', '='] as const;
 const OPERATORS = new Set<string>(['÷', '×', '−', '+', '√', '±', '(', ')']);
 const localNumber = (value: string, locale: string) => locale === 'ru' ? value.replaceAll('.', ',') : value;
+/** В памяти не ноль — горит «M». Вне компонента: литерал 0n React Compiler не умеет (reactCompiler.test.ts). */
+const hasMemory = (state: CalculatorState) => state.memory.n !== 0n;
 const gutterOf = (element: Element) => parseFloat(getComputedStyle(element).getPropertyValue('--space-16'));
 /** Размер без transform: во входной анимации окно ещё уменьшено, а место ему нужно полное (offset* округляет до целых). */
 function untransformed(element: HTMLElement) {
@@ -57,11 +59,11 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
   const state = stored.calculator;
   // Ошибка на дисплее — словом ERROR, как на экзамене; что случилось — строкой выше.
   const displayed = state.error ? 'ERROR' : localNumber(state.display, locale) || '0';
-  const announced = useRef('');
-  const lastAnnouncement = useRef(state.announcement);
-  if (lastAnnouncement.current !== state.announcement) {
-    lastAnnouncement.current = state.announcement;
-    announced.current = state.error ? text.calculator_errors[state.error] : `${text.calculator_result}: ${displayed}`;
+  // Живая строка меняется, только когда калькулятор объявляет результат или ошибку (announcement), а не с каждой цифрой.
+  // Сверка во время рендера, как у wasOpen выше, — состоянием: ref при отрисовке не пишется и не читается (react.dev, useRef).
+  const [announced, setAnnounced] = useState({ id: state.announcement, message: '' });
+  if (announced.id !== state.announcement) {
+    setAnnounced({ id: state.announcement, message: state.error ? text.calculator_errors[state.error] : `${text.calculator_result}: ${displayed}` });
   }
   const answer = calculatorAnswer(state);
   const reason = state.error ? text.calculator_clear_first : answer === undefined ? text.calculator_empty : undefined;
@@ -230,12 +232,12 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
     </div>
     <div className={styles.display}>
       <div className={styles.expressionLine}>
-        {state.memory.n !== 0n && <span className={styles.memory}><span aria-hidden="true">M</span><span className="visually-hidden">{text.calculator_memory}</span></span>}
+        {hasMemory(state) && <span className={styles.memory}><span aria-hidden="true">M</span><span className="visually-hidden">{text.calculator_memory}</span></span>}
         <small className={styles.expression} data-error={Boolean(state.error)}><bdi dir="ltr">{state.error ? text.calculator_errors[state.error] : localNumber(state.expression, locale)}</bdi></small>
       </div>
       <span className={styles.result} data-error={Boolean(state.error)} data-testid="calculator-display">{displayed}</span>
     </div>
-    <span className="visually-hidden" aria-live="polite" aria-atomic="true">{announced.current}</span>
+    <span className="visually-hidden" aria-live="polite" aria-atomic="true">{announced.message}</span>
     {/* Клавиша не забирает фокус по нажатию указателем (Chrome иначе фокусирует кнопку, и Enter повторил бы её вместо «=»);
         фокус уходит в окно, чтобы дальше считать с клавиатуры. С клавиатуры Tab по клавишам и Enter на них работают как обычно. */}
     <div ref={fold} className={styles.fold} data-folded={keysCollapsed || undefined} inert={keysCollapsed} onTransitionRun={(event) => moving(event, true)}

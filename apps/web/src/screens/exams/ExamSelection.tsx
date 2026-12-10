@@ -52,12 +52,15 @@ export function ExamSelection({ anchor, close }: { anchor?: HTMLElement; close?:
     try {
       const user = await setActiveExam({ exam });
       await signedIn(user);
-      close?.();
+      // if, а не close?.(): условного выражения внутри try React Compiler не умеет (reactCompiler.test.ts).
+      if (close) close();
       // Форма другого экзамена не остаётся активной после смены.
       if (anchor) await router.navigate({ to: HOME_PATH, replace: true });
     } catch (error) {
       setProblem(isApiError(error) && error.kind === 'network' ? 'offline' : 'failed');
-    } finally { saving.current = false; setBusy(null); }
+    }
+    // Сброс — после catch, а не в finally: finally не умеет React Compiler (reactCompiler.test.ts); catch не бросает.
+    saving.current = false; setBusy(null);
   }, [selected, close, online, signedIn, router, anchor]);
   useBackButton(anchor && shell === 'telegram' ? () => close?.() : null);
   useEffect(() => {

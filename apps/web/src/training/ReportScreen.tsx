@@ -106,15 +106,18 @@ function ReportFields({ training, index, onBack, cancelRef, draft }: {
   const send = async () => {
     if (sending.current || !kind || kind === 'other' && !text.trim() || !item || index === null) return;
     sending.current = true; setBusy(true); setFailed(undefined);
+    // Жалоба собирается до try: условного выражения внутри try React Compiler не умеет (reactCompiler.test.ts).
+    const trimmed = text.trim();
+    const report = { kind, ...(trimmed && { text: trimmed }), trainingId: training.session.id };
     try {
-      const trimmed = text.trim();
-      await trainingRepository.recordReport(item.question.id, { kind, ...(trimmed && { text: trimmed }), trainingId: training.session.id }, owner);
+      await trainingRepository.recordReport(item.question.id, report, owner);
       // «Назад» уже очистил черновик. Поздний ответ очереди не стирает ввод повторно открытой формы.
       if (!cancelling.current) trainingRepository.discardReportDraft(training.session.id, index, owner);
       setSent(true); setText(''); setSaved(false);
       if (!cancelling.current) { reportSavedFeedback(); onBack(); }
     } catch (error) { setFailed(failureKind(error)); }
-    finally { sending.current = false; setBusy(false); }
+    // Сброс — после catch, а не в finally: finally не умеет React Compiler (reactCompiler.test.ts); catch не бросает.
+    sending.current = false; setBusy(false);
   };
   if (!item || index === null) return <StatusScreen title={copy.training_missing_title} text={copy.training_missing_message} />;
   return <>

@@ -11,11 +11,20 @@ import { BackLink } from '../../layout/AppLayout';
 import { useTabHistory } from '../../layout/TabsContext';
 import { onUnauthorized, SESSION_KEY, useAccount, useSession, type SessionData } from '../../session/session';
 import { HOME_PATH } from '../../homePath';
+import type { Shell } from '../../shell';
 import { useShell } from '../../shellContext';
 import { applyTheme, readTheme, saveTheme, type Theme } from '../../styles/theme';
 import { useBackButton } from '../../telegram/hooks';
 import { telegramRuntime } from '../../telegram/runtime';
 import styles from '../screens.module.css';
+
+/**
+ * Тема — в хранилище устройства Telegram, когда оно есть (модуль SDK грузится только в мини-аппе), иначе — в браузере.
+ * Вне компонента: import() внутри него React Compiler не умеет (reactCompiler.test.ts).
+ */
+async function storeTheme(next: Theme, shell: Shell): Promise<void> {
+  await saveTheme(next, shell === 'telegram' ? (await import('../../telegram/sdk')).telegramThemeStorage() : undefined);
+}
 
 export function SettingsScreen(): ReactNode {
   const { t, locale } = useI18n();
@@ -64,7 +73,8 @@ export function SettingsScreen(): ReactNode {
         setFailed(isApiError(error) && error.kind === 'network' ? t.settings.signOutOffline : t.settings.signOutFailed);
       }
     }
-    finally { setOthersBusy(false); }
+    // Сброс — после catch, а не в finally: finally не умеет React Compiler (reactCompiler.test.ts); catch не бросает.
+    setOthersBusy(false);
   };
   const changeLocale = async (next: Locale) => {
     if (localeBusy || next === locale) return;
@@ -77,17 +87,22 @@ export function SettingsScreen(): ReactNode {
     } catch {
       client.setQueryData<SessionData>(SESSION_KEY, (current) => current?.user?.id === account.id ? { ...current, user: { ...current.user, locale } } : current);
       setFailed(t.settings.localeFailed);
-    } finally { setLocaleBusy(false); }
+    }
+    // Сброс — после catch, а не в finally: finally не умеет React Compiler (reactCompiler.test.ts); catch не бросает.
+    setLocaleBusy(false);
   };
   const changeTheme = async (next: Theme) => {
     if (themeBusy || next === theme) return;
     setFailed(null); setThemeBusy(true); setTheme(next); applyTheme(next);
-    try { await saveTheme(next, shell === 'telegram' ? (await import('../../telegram/sdk')).telegramThemeStorage() : undefined); }
+    try { await storeTheme(next, shell); }
     catch { setTheme(theme); applyTheme(theme); setFailed(t.settings.saveFailed); }
-    finally { setThemeBusy(false); }
+    // Сброс — после catch, а не в finally: finally не умеет React Compiler (reactCompiler.test.ts); catch не бросает.
+    setThemeBusy(false);
   };
   const changeSize = (next: boolean) => {
-    try { localStorage.setItem('greprep.textSize', next ? 'large' : 'normal'); document.documentElement.dataset.textSize = next ? 'large' : 'normal'; setLarge(next); setFailed(null); }
+    // Размер — до try: условного выражения внутри try React Compiler не умеет (reactCompiler.test.ts).
+    const size = next ? 'large' : 'normal';
+    try { localStorage.setItem('greprep.textSize', size); document.documentElement.dataset.textSize = size; setLarge(next); setFailed(null); }
     catch { setFailed(t.settings.saveFailed); }
   };
   const identity = shell === 'telegram' ? 'telegram' : account.identities.find((entry) => entry.provider === 'apple' || entry.provider === 'google')?.provider;

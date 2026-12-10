@@ -18,37 +18,11 @@ function sources(dir: string): string[] {
   });
 }
 
-// Отказы, которые ещё предстоит убрать (fix/review-s3, список — только сокращается): try…finally и прочие конструкции,
-// которых компилятор не умеет, и чтение ref при отрисовке. Новый отказ или убранный без правки списка роняет тест.
-const KNOWN = [
-  'essay/EssayScreen.tsx Support value blocks (conditional, logical, optional chaining, etc) within a try/catch statement',
-  'essay/EssayScreen.tsx (BuildHIR::lowerAssignment) Handle computed properties in ObjectPattern',
-  'essay/EssayScreen.tsx (BuildHIR::lowerAssignment) Handle computed properties in ObjectPattern',
-  'layout/AppLayout.tsx Cannot access refs during render',
-  'layout/AppLayout.tsx Cannot access refs during render',
-  "learn/SessionScreen.tsx (BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause",
-  'learn/hooks.ts Cannot access refs during render',
-  "learn/useStart.ts (BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause",
-  "mock/AttemptScreen.tsx (BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause",
-  "mock/StartScreen.tsx (BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause",
-  "screens/exams/ExamSelection.tsx (BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause",
-  "screens/home/HomeScreen.tsx (BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause",
-  "screens/progress/SettingsScreen.tsx (BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause",
-  "screens/progress/SettingsScreen.tsx (BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause",
-  "screens/progress/SettingsScreen.tsx (BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause",
-  'screens/progress/SettingsScreen.tsx (BuildHIR::lowerExpression) Handle Import expressions',
-  "training/BuilderScreen.tsx (BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause",
-  'training/NumericAnswer.tsx Unexpected terminal kind `logical` for logical test block',
-  "training/ReportScreen.tsx (BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause",
-  'training/SessionScreen.tsx Cannot access refs during render',
-  'training/calculator/Calculator.tsx (BuildHIR::lowerExpression) Handle BigIntLiteral expressions',
-  "training/hooks.ts (BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause",
-  "training/useTrainingSession.ts (BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause",
-  'training/useTrainingSession.ts (BuildHIR::lowerExpression) Handle ??= operators in AssignmentExpression',
-  "training/useTrainingSession.ts (BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause",
-  'training/useTrainingSession.ts (BuildHIR::lowerStatement) Support ThrowStatement inside of try/catch',
-  'training/useTrainingSession.ts (BuildHIR::node.lowerReorderableExpression) Expression type `LogicalExpression` cannot be safely reordered',
-];
+// Отказов нет (fix/review-s3, 10.12.2026): компилятор берёт каждую функцию. Новый отказ роняет тест — конструкцию, которой
+// компилятор не умеет (try…finally, throw и условные выражения внутри try, import(), литерал 0n, «??=»), выносят в функцию
+// модуля или переписывают, а ref читают и пишут в эффектах и обработчиках, не при отрисовке. Строка здесь — только для
+// отказа, который без смены поведения не убрать, и с причиной рядом.
+const KNOWN: string[] = [];
 
 it('React Compiler компилирует каждую функцию приложения', { timeout: 120_000 }, () => {
   const failures: string[] = [];

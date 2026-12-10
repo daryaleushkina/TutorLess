@@ -97,7 +97,9 @@ function ReadyBuilder({ options }: { options: TrainingOptions }) {
       if (here()) await navigate({ to: '/training/$trainingId', params: { trainingId } });
     } catch (error) {
       setProblem(isApiError(error) && error.kind === 'network' ? 'offline' : isApiError(error) && error.code === 'no_questions' ? 'noQuestions' : 'failed');
-    } finally { starting.current = false; setBusy(false); }
+    }
+    // Сброс — после catch, а не в finally: finally не умеет React Compiler (reactCompiler.test.ts); catch не бросает.
+    starting.current = false; setBusy(false);
   };
 
   const topicCount = form.topicIds?.length ?? selectedTopics.length;

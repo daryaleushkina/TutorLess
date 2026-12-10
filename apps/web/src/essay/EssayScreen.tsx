@@ -226,10 +226,12 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
     // Оценивается текст сервера — сначала он должен получить последний набор; не дошёл — оценка не уходила.
     const unsaved = await send();
     if (unsaved !== undefined) { setPhase('write'); setError(describe(unsaved)); return; }
+    // Минуты — только с таймером: без него «дольше 30» человеку ни о чём не говорит. До try: условного выражения
+    // внутри try React Compiler не умеет (reactCompiler.test.ts).
+    const minutes = essay.timed ? minutesSince(essay.startedAt, Date.now()) : undefined;
+    const timing = minutes === undefined ? {} : { minutes };
     try {
-      // Минуты — только с таймером: без него «дольше 30» человеку ни о чём не говорит.
-      const minutes = essay.timed ? minutesSince(essay.startedAt, Date.now()) : undefined;
-      const result = await evaluateEssay(essay.id, minutes === undefined ? {} : { minutes });
+      const result = await evaluateEssay(essay.id, timing);
       essayDrafts.remove(owner, essay.id);
       applyEssay(client, owner, { ...essay, body, evaluating: false, evaluation: result.evaluation, rewrites: [] }, result.quota);
     } catch (failure) {
@@ -275,6 +277,18 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
 
 // ---------- X10 — оценка ----------
 
+/** Проверка абзаца, пришедшая после before прежних, — последняя в эссе; новой нет — undefined. */
+const rewriteAfter = (essay: Essay, before: number) => essay.rewrites.length > before ? essay.rewrites.at(-1) : undefined;
+
+/**
+ * Правки без проверенного абзаца. Вне компонента: деструктуризацию с вычисляемым ключом React Compiler не умеет
+ * (reactCompiler.test.ts).
+ */
+function withoutParagraph(edits: Record<number, string>, paragraph: number): Record<number, string> {
+  const { [paragraph]: _checked, ...rest } = edits;
+  return rest;
+}
+
 /** waiting — проверка абзаца идёт на сервере; paragraph — какой проверяли (нет — эссе открыли посреди проверки), before — сколько проверок было. */
 type Mode = { kind: 'score' } | { kind: 'edit'; paragraph: number } | { kind: 'result'; rewrite: EssayRewrite } | { kind: 'waiting'; paragraph?: number; before: number };
 
@@ -296,7 +310,7 @@ function ScoreView({ essay, evaluation, close }: { essay: Essay; evaluation: Ess
   // Проверка закончилась: новая — «было — стало»; нет — к правке с причиной (или к советам, если открыли посреди неё).
   useEssayWait(essay.id, mode.kind === 'waiting', (fresh) => {
     if (mode.kind !== 'waiting') return;
-    const checked = fresh && fresh.rewrites.length > mode.before ? fresh.rewrites.at(-1) : undefined;
+    const checked = fresh ? rewriteAfter(fresh, mode.before) : undefined;
     if (checked) { setMode({ kind: 'result', rewrite: checked }); return; }
     if (mode.paragraph === undefined) { setMode({ kind: 'score' }); return; }
     setMode({ kind: 'edit', paragraph: mode.paragraph });
@@ -475,13 +489,13 @@ function EditView({ essay, evaluation, quota, paragraph, edits, setEdits, notice
       if (recheck !== undefined) {
         const fresh = await fetchEssay(client, owner, essay.id);
         onRechecked();
-        const checked = fresh.rewrites.length > recheck ? fresh.rewrites.at(-1) : undefined;
-        if (checked) { setEdits(({ [checked.paragraph]: _checked, ...rest }) => rest); onResult(checked); return; }
+        const checked = rewriteAfter(fresh, recheck);
+        if (checked) { setEdits((edits) => withoutParagraph(edits, checked.paragraph)); onResult(checked); return; }
         if (fresh.evaluating) { onWait(paragraph); return; }
       }
       const result = await rewriteEssayParagraph(essay.id, { paragraph, text: next });
       applyEssay(client, owner, { ...essay, evaluating: false, body: result.body, rewrites: [...essay.rewrites, result.rewrite] }, result.quota);
-      setEdits(({ [paragraph]: _checked, ...rest }) => rest);
+      setEdits((edits) => withoutParagraph(edits, paragraph));
       onResult(result.rewrite);
     } catch (failure) {
       // Ответ потерялся или проверка уже идёт: ждём сервер, а не отправляем снова (вторая оценка из 20).

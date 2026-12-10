@@ -59,7 +59,9 @@ export function StartScreen() {
     } catch (error) {
       setProblem(isApiError(error) && error.kind === 'network' ? text.startOffline : isApiError(error) && error.code === 'unsupported_training' ? text.unsupported
         : isApiError(error) && error.status === 404 ? text.missing : text.startFailed);
-    } finally { starting.current = false; setBusy(false); }
+    }
+    // Сброс — после catch, а не в finally: finally не умеет React Compiler (reactCompiler.test.ts); catch не бросает.
+    starting.current = false; setBusy(false);
   };
   const note = problem ?? (!online ? text.startOffline : undefined);
   // X2 — по-английски, как на экзамене.

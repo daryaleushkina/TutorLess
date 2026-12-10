@@ -1,6 +1,6 @@
 import { getWordsToday, type Exam } from '@greprep/api-client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useSession } from '../session/session';
 import { useTrainingStorage } from '../training/hooks';
 import { wordPlayer, type PlayResult } from './audio';
@@ -77,7 +77,13 @@ export function useWordSound(exam: Exam, audioKey: string | undefined) {
   const mine = useRef<number | undefined>(undefined);
   /** Номер последнего нажатия этой кнопки: состояние меняет только его ответ, а не ответ более раннего нажатия. */
   const request = useRef(0);
-  current.current = audioKey;
+  // Ключ на экране пишется после отрисовки, а не во время неё: ref при отрисовке не пишется (react.dev, useRef).
+  // useLayoutEffect, а не useEffect: ключ меняется вместе с экраном, и поздний ответ прежнего слова уже не совпадёт с ним.
+  // Ушли с экрана — undefined: поздний ответ ничего не меняет.
+  useLayoutEffect(() => {
+    current.current = audioKey;
+    return () => { current.current = undefined; };
+  }, [audioKey]);
   const playing = useSyncExternalStore(
     useCallback((notify: () => void) => wordPlayer.subscribe(() => notify()), []),
     () => audioKey !== undefined && wordPlayer.current() === audioKey,
@@ -91,7 +97,6 @@ export function useWordSound(exam: Exam, audioKey: string | undefined) {
       if (pending || audioKey !== undefined && wordPlayer.current() === audioKey) wordPlayer.stop();
     };
   }, [audioKey]);
-  useEffect(() => () => { current.current = undefined; }, []);
   useEffect(() => {
     const online = () => setLoad((was) => was === 'offline' ? 'idle' : was);
     window.addEventListener('online', online);

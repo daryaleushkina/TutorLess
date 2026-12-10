@@ -81,7 +81,7 @@ function ActiveSession({ incoming }: { incoming: StoredTraining }) {
   // Вернулись из теории: тот же вопрос или итог, разбор (и раскрытый разбор прошлого вопроса) и прокрутка — как были.
   const returned = useTheoryReturn();
   const theoryReturn = useRef(returned);
-  const [pastExplanation, setPastExplanation] = useState(() => Boolean(theoryReturn.current?.explanation && theoryReturn.current.position === incoming.position));
+  const [pastExplanation, setPastExplanation] = useState(() => Boolean(returned?.explanation && returned.position === incoming.position));
   const [calculatorOpen, setCalculatorOpen] = useState(false);
   const [externalValue, setExternalValue] = useState<string>();
   const calculatorButton = useRef<HTMLButtonElement>(null);

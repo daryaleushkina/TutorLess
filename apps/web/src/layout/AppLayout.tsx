@@ -5,7 +5,7 @@ import { BrandMark } from '../components/BrandMark';
 //   • TabsLayout — нижние вкладки на телефоне, боковая панель на широком сайте.
 import { isApiError } from '@greprep/api-client';
 import { Link, Navigate, Outlet, useMatch, useMatchRoute, useRouter, useRouterState } from '@tanstack/react-router';
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ExamProvider, ExamSelection, ExamSwitch } from '../screens/exams/ExamSelection';
 import { BRAND_NAME } from '../config';
@@ -32,9 +32,10 @@ export function AppGate(): ReactNode {
   const { shell } = useShell();
   const online = useOnline();
   const href = useRouterState({ select: (state) => state.location.href });
-  const returnTo = useRef(href);
-  // Navigate меняет адрес раньше, чем уходит AppGate: не заменяем исходный экран адресом самого входа.
-  if (session.status !== 'signedOut') returnTo.current = href;
+  // Navigate меняет адрес раньше, чем уходит AppGate: не заменяем исходный экран адресом самого входа. Адрес прошлых
+  // отрисовок — состоянием, сверяемым во время рендера: ref при отрисовке не пишется и не читается (react.dev, useRef).
+  const [returnTo, setReturnTo] = useState(href);
+  if (session.status !== 'signedOut' && returnTo !== href) setReturnTo(href);
   const router = useRouter();
   useEffect(() => {
     if (session.status !== 'signedIn') return;
@@ -68,7 +69,7 @@ export function AppGate(): ReactNode {
     (Boolean(report) || Boolean(theory) || Boolean(questionId && (training.isPending || training.data && !training.data.finish))
       || Boolean(wordSessionId && (words.isPending || words.data && !words.data.finish))));
   if (session.status === 'signedOut') {
-    return <Navigate to="/signin" search={{ ...(!session.signedOutByUser && returnToSearch(returnTo.current)), ...(session.expired && { reason: 'expired' }) }} replace />;
+    return <Navigate to="/signin" search={{ ...(!session.signedOutByUser && returnToSearch(returnTo)), ...(session.expired && { reason: 'expired' }) }} replace />;
   }
   if (session.status === 'error') {
     const offline = isApiError(session.error) && session.error.kind === 'network';

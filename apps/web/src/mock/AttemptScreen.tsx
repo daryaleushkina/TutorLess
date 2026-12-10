@@ -83,7 +83,9 @@ function Between({ stored, next, previous }: { stored: StoredMock; next: MockPar
       setProblem(error instanceof MockPendingError || isApiError(error) && error.kind === 'network' ? text.pending : failure);
       // Сервер уже в другом состоянии (часть идёт на другом устройстве, попытка закончена) — берём его.
       if (isApiError(error) && error.status === 409) await mockRepository.load(id, true).catch(() => undefined);
-    } finally { acting.current = false; setBusy(false); }
+    }
+    // Сброс — после catch, а не в finally: finally не умеет React Compiler (reactCompiler.test.ts); catch не бросает.
+    acting.current = false; setBusy(false);
   };
   const timedOut = previous && (stored.finishes[previous.part]?.timedOut ?? previous.timedOut);
   const pending = hasPending(stored);

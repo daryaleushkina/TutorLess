@@ -33,7 +33,9 @@ export function NumericInput({ value, onChange, externalValue, integer = false, 
     field.addEventListener('beforeinput', before);
     return () => field.removeEventListener('beforeinput', before);
   }, [integer, hasUnits]);
-  const description = [describedBy, unitBefore && `${unitId}-before`, unitAfter && `${unitId}-after`].filter(Boolean).join(' ') || undefined;
+  // Двумя шагами: «||» поверх списка с «&&» внутри React Compiler не разбирает (reactCompiler.test.ts).
+  const descriptions = [describedBy, unitBefore && `${unitId}-before`, unitAfter && `${unitId}-after`].filter(Boolean).join(' ');
+  const description = descriptions || undefined;
   const field = <input ref={input} type="text" inputMode={ios ? 'text' : integer ? 'numeric' : 'decimal'} enterKeyHint={enterKeyHint}
     autoComplete="off" spellCheck={false} aria-label={label} aria-invalid={invalid} aria-describedby={description}
     className={styles.numericInput} value={value} onChange={(event) => onChange(event.target.value)}

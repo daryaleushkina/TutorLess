@@ -112,7 +112,8 @@ function ActiveWordSession({ incoming }: { incoming: StoredWordSession }) {
         if (fresh) setSession(fresh);
         setFailed(false);
       } catch { setFailed(true); }
-      finally { pending.current = false; }
+      // Сброс — после catch, а не в finally: finally не умеет React Compiler (reactCompiler.test.ts); catch не бросает.
+      pending.current = false;
     })();
   };
   const close = () => void navigate({ to: '/words' });

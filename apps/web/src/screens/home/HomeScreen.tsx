@@ -45,24 +45,27 @@ export function HomeScreen() {
     if (offline) { setProblem('offline'); return; }
     starting.current = true; setBusy(true); setProblem(null);
     const here = stillHere();
+    // Кандидаты — до try: условного выражения внутри try React Compiler не умеет (reactCompiler.test.ts).
+    const candidates = request.source === 'mistakes' ? [...new Set(availableTypes.map((type) => type.section))].map((section) => ({
+      ...request, section, questionTypes: availableTypes.filter((type) => type.section === section).map((type) => type.questionType),
+    })) : [request];
+    // /home считает ошибки всего экзамена, а запуск принимает один раздел. Пустой раздел пропускаем:
+    // математические ошибки не должны зависеть от наличия ошибок Verbal.
+    const tryStart = async (index: number): Promise<string> => {
+      try { return await trainingRepository.start(candidates[index]!); }
+      catch (error) {
+        if (isApiError(error) && error.code === 'no_questions' && index + 1 < candidates.length) return tryStart(index + 1);
+        throw error;
+      }
+    };
     try {
-      const candidates = request.source === 'mistakes' ? [...new Set(availableTypes.map((type) => type.section))].map((section) => ({
-        ...request, section, questionTypes: availableTypes.filter((type) => type.section === section).map((type) => type.questionType),
-      })) : [request];
-      // /home считает ошибки всего экзамена, а запуск принимает один раздел. Пустой раздел пропускаем:
-      // математические ошибки не должны зависеть от наличия ошибок Verbal.
-      const tryStart = async (index: number): Promise<string> => {
-        try { return await trainingRepository.start(candidates[index]!); }
-        catch (error) {
-          if (isApiError(error) && error.code === 'no_questions' && index + 1 < candidates.length) return tryStart(index + 1);
-          throw error;
-        }
-      };
       const trainingId = await tryStart(0);
       if (here()) await navigate({ to: '/training/$trainingId', params: { trainingId } });
     } catch (error) {
       setProblem(isApiError(error) && error.kind === 'network' ? 'offline' : isApiError(error) && error.code === 'no_questions' ? 'noQuestions' : 'failed');
-    } finally { starting.current = false; setBusy(false); }
+    }
+    // Сброс — после catch, а не в finally: finally не умеет React Compiler (reactCompiler.test.ts); catch не бросает.
+    starting.current = false; setBusy(false);
   };
   const startProblem = problem && <p role="alert" className={styles.notice}>{problem === 'offline' ? <OfflineIcon /> : <AlertIcon />}{problem === 'offline' ? t.home.needNetwork : problem === 'noQuestions' ? t.training.builder_no_questions : t.training.builder_start_failed}</p>;
   const mistakes = stats && availableTypes.length ? { exam, source: 'mistakes' as const, section: availableTypes[0]!.section, questionTypes: availableTypes.filter((type) => type.section === availableTypes[0]!.section).map((type) => type.questionType), count: Math.min(stats.mistakes, options.data!.maxQuestions), mode: 'practice' as const } : undefined;

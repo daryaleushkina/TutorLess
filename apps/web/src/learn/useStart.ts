@@ -31,14 +31,17 @@ export function useStartWordSession(exam: Exam, failed?: string) {
     const sound = !readPref('noSound');
     // Нажатие «Начать» — жест: плеер разблокируется сейчас, и слово первого знакомства прозвучит само (iOS).
     if (sound) wordPlayer.unlock();
+    const microphone = !readPref('noMicrophone') && speechSupported(shell);
     const here = stillHere();
     try {
-      const sessionId = await wordRepository.start(exam, { sound, microphone: !readPref('noMicrophone') && speechSupported(shell) });
+      const sessionId = await wordRepository.start(exam, { sound, microphone });
       if (here()) await navigate({ to: '/learn/session/$sessionId', params: { sessionId }, replace: true });
     } catch (error) {
       setProblem(isApiError(error) && error.kind === 'network' ? t.learn.startOffline
         : isApiError(error) && error.code === 'no_words' ? t.learn.noWords : failed ?? t.learn.startFailed);
-    } finally { starting.current = false; setBusy(false); }
+    }
+    // Сброс — после catch, а не в finally: finally не умеет React Compiler (reactCompiler.test.ts); catch не бросает.
+    starting.current = false; setBusy(false);
   };
   return { busy, note: problem ?? (!online ? t.learn.startOffline : undefined), disabled: busy || !online, start };
 }
