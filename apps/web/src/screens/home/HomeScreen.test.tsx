@@ -92,6 +92,21 @@ test('очередь из двух тренировок ушла — главн�
   unsubscribe();
 });
 
+// Обзор 10.12.2026 (4а, п. 21): статистику обновляет событие «сервер принял» (synced); возврат на вкладку через секунду
+// не перезапрашивает её заново (было staleTime: 0 — запрос на каждый показ и разворот мини-аппа).
+test('возврат на главную через секунду не перезапрашивает статистику', async () => {
+  const server = fakeServer({ ...signedIn, 'GET /api/trainings/options': () => json(trainingOptions()),
+    'GET /api/progress': () => json({ sections: [], types: [], weakTopic: null }) });
+  const count = (path: string) => server.requests.filter((r) => r.method === 'GET' && new URL(r.url).pathname === path).length;
+  const { screen } = await renderApp({ path: '/training' });
+  await expect.element(screen.getByRole('link', { name: /^Verbal/ })).toBeVisible();
+  const before = { home: count('/api/home'), options: count('/api/trainings/options') };
+  await screen.getByRole('link', { name: 'Прогресс', exact: true }).click();
+  await screen.getByRole('link', { name: 'Тренировка', exact: true }).click();
+  await expect.element(screen.getByRole('link', { name: /^Verbal/ })).toBeVisible();
+  expect({ home: count('/api/home'), options: count('/api/trainings/options') }).toEqual(before);
+});
+
 test('ошибка загрузки, повтор и устаревшие данные', async () => {
   let fail = true;
   fakeServer({ ...signedIn, 'GET /api/trainings/options': () => fail ? apiError(500, 'internal') : json(trainingOptions()) });

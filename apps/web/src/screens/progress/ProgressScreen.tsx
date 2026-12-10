@@ -34,11 +34,11 @@ export function ProgressScreen() {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const month = monthOf(today);
   // Свежие данные при каждом входе на вкладку, как на главной: после тренировки цифры уже другие.
-  const progress = useQuery({ queryKey: ['progress', owner, exam], staleTime: 0,
+  const progress = useQuery({ queryKey: ['progress', owner, exam],
     queryFn: ({ signal }) => getProgress({ exam, tz, types: SUPPORTED_TYPES }, { signal }) });
-  const calendar = useQuery({ queryKey: calendarKey(owner, exam, month), staleTime: 0,
+  const calendar = useQuery({ queryKey: calendarKey(owner, exam, month),
     queryFn: ({ signal }) => getProgressCalendar({ exam, tz, month }, { signal }) });
-  const history = useQuery({ queryKey: ['history', owner, exam, HISTORY_LIMIT], staleTime: 0,
+  const history = useQuery({ queryKey: ['history', owner, exam, HISTORY_LIMIT],
     queryFn: ({ signal }) => getTrainingHistory({ exam, limit: HISTORY_LIMIT }, { signal }) });
   const queries = [progress, calendar, history];
   const empty = progress.data !== undefined && answeredSections(progress.data.sections).length === 0;

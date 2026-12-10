@@ -32,7 +32,7 @@ export function ExamScreen() {
   const exam = useActiveExam();
   const online = useOnline();
   const navigate = useNavigate();
-  const catalog = useQuery({ queryKey: [MOCKS_KEY, owner, exam], staleTime: 0,
+  const catalog = useQuery({ queryKey: [MOCKS_KEY, owner, exam],
     queryFn: ({ signal }) => listMocks({ exam }, { signal }) });
   const gre = exam !== 'toefl';
   const essays = useEssays(gre);

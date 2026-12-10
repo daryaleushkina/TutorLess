@@ -36,7 +36,7 @@ export function HistoryScreen() {
   // Родная кнопка Telegram ведёт к родителю маршрута, а не по истории: мини-апп открывают и глубокой ссылкой.
   useBackButton(shell === 'telegram' ? () => void navigate({ to: '/progress' }) : null);
   // Разделы фильтра — из того же каталога тренировок, что на главной (общий кэш): только где есть задания.
-  const options = useQuery({ queryKey: ['training-options', owner, exam], queryFn: ({ signal }) => trainingRepository.options(exam, signal), staleTime: 0 });
+  const options = useQuery({ queryKey: ['training-options', owner, exam], queryFn: ({ signal }) => trainingRepository.options(exam, signal) });
   // Ключ начинается с 'history': очередь ответов, ушедшая на сервер, помечает устаревшей и эту историю (useTrainingUpdates).
   const history = useInfiniteQuery({
     queryKey: ['history', owner, exam, 'pages', section ?? 'all'],
@@ -46,7 +46,7 @@ export function HistoryScreen() {
     // Смена фильтра не мигает скелетом: прежний список остаётся под aria-busy, пока грузится новый. Без сети новый не
     // придёт — тогда не показываем строки прежнего фильтра под новой кнопкой, а говорим «Нет сети».
     placeholderData: (previous) => online ? keepPreviousData(previous) : undefined,
-    staleTime: 0,
+   
   });
   const offline = isOffline(online, history);
   // Фильтр не появляется после списка: ждём каталог, пока он грузится с первой попытки. Отказал, повторяет из-за

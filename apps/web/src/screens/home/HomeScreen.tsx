@@ -24,8 +24,8 @@ export function HomeScreen() {
   const online = useOnline();
   const storage = useTrainingStorage();
   const owner = account.id;
-  const options = useQuery({ queryKey: ['training-options', owner, exam], queryFn: ({ signal }) => trainingRepository.options(exam, signal), staleTime: 0 });
-  const home = useQuery({ queryKey: ['home', owner, exam], queryFn: ({ signal }) => getHome({ exam, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, types: SUPPORTED_TYPES }, { signal }), staleTime: 0 });
+  const options = useQuery({ queryKey: ['training-options', owner, exam], queryFn: ({ signal }) => trainingRepository.options(exam, signal) });
+  const home = useQuery({ queryKey: ['home', owner, exam], queryFn: ({ signal }) => getHome({ exam, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, types: SUPPORTED_TYPES }, { signal }) });
   const exams = useGetExams();
   const stored = useQuery({ queryKey: ['training', owner, 'active', exam], queryFn: async () => homeActive(await trainingRepository.list(), Date.now(), exam) ?? null, enabled: storage === 'ready', networkMode: 'always' });
   const active = storage === 'ready' ? stored.data : null;
