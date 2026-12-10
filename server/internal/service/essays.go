@@ -197,9 +197,9 @@ func (s *Service) StartEssay(ctx context.Context, req *api.EssayStart, params ap
 	return out, nil
 }
 
-// SaveEssay — автосохранение текста. С If-Match — правка той версии, что видел клиент (ifmatch.go), без него — самый
-// поздний текст по savedAt (прежние клиенты).
-func (s *Service) SaveEssay(ctx context.Context, req *api.EssayBody, params api.SaveEssayParams) (*api.EssaySaved, error) {
+// SaveEssay — автосохранение текста. С If-Match — правка той версии, что видел клиент (ifmatch.go), и 200 с новой
+// версией; без него — самый поздний текст по savedAt и 204 (прежние клиенты).
+func (s *Service) SaveEssay(ctx context.Context, req *api.EssayBody, params api.SaveEssayParams) (api.SaveEssayRes, error) {
 	p, err := s.trainee(ctx)
 	if err != nil {
 		return nil, err
@@ -241,15 +241,12 @@ func (s *Service) SaveEssay(ctx context.Context, req *api.EssayBody, params api.
 		}
 		return &api.EssaySaved{Revision: api.NewOptInt64(row.Revision), SavedAt: api.NewOptDateTime(row.SavedAt)}, nil
 	}
-	row, err := s.q.SaveEssayBody(qctx, db.SaveEssayBodyParams{Body: req.Body, Words: words, SavedAt: savedAt, ID: e.ID, UserID: p.user.ID})
-	if errors.Is(err, pgx.ErrNoRows) {
-		// Запоздавшее сохранение: свежее уже записано, ответ — с ним.
-		return &api.EssaySaved{Revision: api.NewOptInt64(e.Revision), SavedAt: api.NewOptDateTime(e.SavedAt)}, nil
+	// Без If-Match — как до версий: самый поздний текст по savedAt и 204 без тела. Установленные приложения ждут
+	// именно 204 (их не обновить силой), а версия нужна только тому, кто пишет с If-Match.
+	if _, err := s.q.SaveEssayBody(qctx, db.SaveEssayBodyParams{Body: req.Body, Words: words, SavedAt: savedAt, ID: e.ID, UserID: p.user.ID}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("save essay: %w", err) // ErrNoRows — запоздавшее сохранение: свежее уже записано
 	}
-	if err != nil {
-		return nil, fmt.Errorf("save essay: %w", err)
-	}
-	return &api.EssaySaved{Revision: api.NewOptInt64(row.Revision), SavedAt: api.NewOptDateTime(row.SavedAt)}, nil
+	return &api.SaveEssayNoContent{}, nil
 }
 
 // ListEssays — «Мои эссе» (решение Даши 09.12.2026) и остаток лимита.
@@ -535,19 +532,24 @@ func scoreAndTips(ctx context.Context, scorer essay.Scorer, t essay.Task, body, 
 			return call()
 		}
 	}
+	var scoreErr, tipsErr error
 	g.Go(guard(func() error {
-		var err error
-		out.score, su, err = scorer.Score(gctx, t, body)
-		return err
+		out.score, su, scoreErr = scorer.Score(gctx, t, body)
+		return scoreErr
 	}))
 	g.Go(guard(func() error {
-		var err error
-		out.tips, tu, err = scorer.Tips(gctx, t, body, locale)
-		return err
+		out.tips, tu, tipsErr = scorer.Tips(gctx, t, body, locale)
+		return tipsErr
 	}))
 	err := g.Wait()
 	if p := panicked.Load(); p != nil {
 		panic(*p)
+	}
+	// Модель ответила негодно, и это отменило второй вызов посреди работы: провайдер жив, второй вызов, скорее всего,
+	// выполнялся и оплачен, а его цена неизвестна (errCallCut — запись по резерву). При сбое провайдера второй вызов,
+	// скорее всего, тоже не выполнен — по резерву не пишем: потолок трат иначе таял бы от сбоев.
+	if errors.Is(err, essay.ErrBadAnswer) && ctx.Err() == nil && (errors.Is(scoreErr, context.Canceled) || errors.Is(tipsErr, context.Canceled)) {
+		err = errors.Join(err, errCallCut)
 	}
 	if err != nil {
 		return out, su.Add(tu), fmt.Errorf("score and tips: %w", err)

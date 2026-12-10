@@ -368,7 +368,7 @@ type Handler interface {
 	// здесь не правится — 409 essay_read_only.
 	//
 	// PUT /api/essays/{essayId}/body
-	SaveEssay(ctx context.Context, req *EssayBody, params SaveEssayParams) (*EssaySaved, error)
+	SaveEssay(ctx context.Context, req *EssayBody, params SaveEssayParams) (SaveEssayRes, error)
 	// SaveMockEssay implements saveMockEssay operation.
 	//
 	// С If-Match — правка той версии, что видел клиент
@@ -380,7 +380,7 @@ type Handler interface {
 	// засчитывается: ответ — с прежней версией.
 	//
 	// PUT /api/mocks/attempts/{attemptId}/essay
-	SaveMockEssay(ctx context.Context, req *MockEssay, params SaveMockEssayParams) (*EssaySaved, error)
+	SaveMockEssay(ctx context.Context, req *MockEssay, params SaveMockEssayParams) (SaveMockEssayRes, error)
 	// SetActiveExam implements setActiveExam operation.
 	//
 	// Выбрать активный экзамен аккаунта (решение Даши 09.10.2026).

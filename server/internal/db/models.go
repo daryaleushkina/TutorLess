@@ -86,6 +86,7 @@ type EssayEvaluation struct {
 	CacheWriteTokens *int
 	CostMicros       int64
 	ReserveMicros    int64
+	UserFault        bool
 	IgnoredFragments []string
 }
 

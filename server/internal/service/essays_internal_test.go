@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -96,5 +97,32 @@ func TestParseIfMatch(t *testing.T) {
 		if err != nil || p.any != c.any || !slices.Equal(p.revisions, c.want) || (!c.any && p.revisions == nil) {
 			t.Errorf("%q: %+v, %v; want any=%v %v", c.in, p, err, c.any, c.want)
 		}
+	}
+}
+
+// cutScorer — балл отвечает негодным ответом сразу, советы ждут отмены: так провал одного вызова обрывает другой.
+type cutScorer struct{ essay.Fake }
+
+func (cutScorer) Score(context.Context, essay.Task, string) (essay.ScoreResult, essay.Usage, error) {
+	return essay.ScoreResult{}, essay.Usage{InputTokens: 100, OutputTokens: 10}, fmt.Errorf("%w: bad JSON", essay.ErrBadAnswer)
+}
+
+func (cutScorer) Tips(ctx context.Context, _ essay.Task, _, _ string) ([]essay.Tip, essay.Usage, error) {
+	<-ctx.Done()
+	return nil, essay.Usage{}, fmt.Errorf("tips: %w", ctx.Err())
+}
+
+// Провал балла оборвал советы посреди вызова: ошибка несёт errCallCut (запись не дешевле резерва) и остаётся
+// негодным ответом модели (в вину человеку); свой срок оценки обрывом соседа не считается (внешнее ревью).
+func TestScoreAndTipsMarksTheCutCall(t *testing.T) {
+	t.Parallel()
+	_, u, err := scoreAndTips(t.Context(), cutScorer{}, essay.Task{}, "Body.", "ru")
+	if !errors.Is(err, errCallCut) || !errors.Is(err, essay.ErrBadAnswer) || u.InputTokens != 100 {
+		t.Fatalf("err %v, usage %+v; want a bad answer with a cut call", err, u)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, _, err := scoreAndTips(ctx, cutScorer{}, essay.Task{}, "Body.", "ru"); errors.Is(err, errCallCut) {
+		t.Fatalf("the evaluation's own end marked as a cut call: %v", err)
 	}
 }

@@ -24,6 +24,9 @@ ALTER TABLE essay_evaluations
   -- Худшая цена этой оценки по размеру её запроса (essay.Price.ScoreReserve, RewriteReserve): потолок трат держит её за
   -- идущей оценкой, сорванный по сроку вызов записывается с ней (внешнее ревью: постоянный резерв не был границей).
   ADD COLUMN reserve_micros bigint NOT NULL DEFAULT 0 CHECK (reserve_micros >= 0),
+  -- Неудача по ответу модели на текст человека (негодный ответ): только такие идут в его дневной предел неудач. Сбой
+  -- и срок провайдера, брошенная остановкой оценка и ошибка сервера человека не запирают (внешнее ревью).
+  ADD COLUMN user_fault boolean NOT NULL DEFAULT false,
   -- Служебные пометки, вырезанные из эссе пробника перед оценкой (ревью s2b п. 3, решение Даши 10.12.2026): до пяти,
   -- каждая до 300 знаков (essay.MaxIgnored, essay.MaxFragment).
   ADD COLUMN ignored_fragments text[] NOT NULL DEFAULT '{}'
@@ -31,7 +34,7 @@ ALTER TABLE essay_evaluations
 
 -- Лимит и нагрузка человека — по полному индексу с нужными столбцами: частичный (без неудач) не годился нагрузке,
 -- и запрос проходил оценки всех людей (723 буфера → 3).
-CREATE INDEX essay_evaluations_user_idx ON essay_evaluations (user_id, created_at) INCLUDE (status, cost_micros);
+CREATE INDEX essay_evaluations_user_idx ON essay_evaluations (user_id, created_at) INCLUDE (status, user_fault);
 DROP INDEX essay_evaluations_quota_idx;
 -- Общий потолок трат: суммы за сутки и месяц по всем оценкам.
 CREATE INDEX essay_evaluations_spend_idx ON essay_evaluations (created_at) INCLUDE (cost_micros, status, reserve_micros);
@@ -78,5 +81,5 @@ ALTER TABLE essays DROP COLUMN revision, DROP COLUMN words;
 DROP INDEX essay_evaluations_spend_idx;
 CREATE INDEX essay_evaluations_quota_idx ON essay_evaluations (user_id, created_at) WHERE status <> 'failed';
 DROP INDEX essay_evaluations_user_idx;
-ALTER TABLE essay_evaluations DROP COLUMN ignored_fragments, DROP COLUMN reserve_micros, DROP COLUMN cost_micros, DROP COLUMN cache_write_tokens,
+ALTER TABLE essay_evaluations DROP COLUMN ignored_fragments, DROP COLUMN user_fault, DROP COLUMN reserve_micros, DROP COLUMN cost_micros, DROP COLUMN cache_write_tokens,
   DROP COLUMN cache_read_tokens;

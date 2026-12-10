@@ -13,7 +13,8 @@ import (
 )
 
 // Уборка эссе: число слов считается у всех строк без него — больше одной пачки за проход; брошенная оценка
-// закрывается неудачей без текста, идущая моложе срока — нет (ревью s2b пп. 1, 9).
+// закрывается неудачей без текста и с ценой резерва (вызов мог быть оплачен), не в вину человеку; идущая моложе срока —
+// нет (ревью s2b пп. 1, 9, внешнее ревью).
 func TestOnceCleansEssays(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -32,8 +33,8 @@ func TestOnceCleansEssays(t *testing.T) {
 		t.Fatal(err)
 	}
 	ttl := service.DefaultEssayLimits().PendingTTL
-	insert := `INSERT INTO essay_evaluations (essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, created_at)
-		VALUES ($1, $2, 'score', 'pending', 'claude-sonnet-5-5', 'v', 'ru', 'the text', $3)`
+	insert := `INSERT INTO essay_evaluations (essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, reserve_micros, created_at)
+		VALUES ($1, $2, 'score', 'pending', 'claude-sonnet-5-5', 'v', 'ru', 'the text', 250000, $3)`
 	for _, at := range []time.Time{time.Now().Add(-ttl - time.Minute), time.Now()} {
 		if _, err := pool.Exec(ctx, insert, essayID, user, at); err != nil {
 			t.Fatal(err)
@@ -51,7 +52,7 @@ func TestOnceCleansEssays(t *testing.T) {
 		t.Fatalf("after cleanup: %d essays without words, %d with a wrong count", missing, wrong)
 	}
 	var failed, pending int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status = 'failed' AND essay_body = '' AND cost_micros = 0),
+	if err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status = 'failed' AND essay_body = '' AND cost_micros = reserve_micros AND NOT user_fault),
 		count(*) FILTER (WHERE status = 'pending' AND essay_body = 'the text') FROM essay_evaluations`).Scan(&failed, &pending); err != nil {
 		t.Fatal(err)
 	}

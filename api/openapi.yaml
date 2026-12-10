@@ -873,10 +873,13 @@ paths:
             schema: { $ref: '#/components/schemas/MockEssay' }
       responses:
         '200':
-          description: Сохранено — версия текста на сервере
+          description: Сохранено с If-Match — версия текста на сервере для следующего If-Match
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EssaySaved' }
+        '204':
+          description: >-
+            Сохранено без If-Match — как до версий: установленные приложения ждут 204, а версия им не нужна
         default: { $ref: '#/components/responses/Error' }
 
   /api/mocks/attempts/{attemptId}/parts/{part}/finish:
@@ -1049,10 +1052,13 @@ paths:
             schema: { $ref: '#/components/schemas/EssayBody' }
       responses:
         '200':
-          description: Сохранено — версия текста на сервере
+          description: Сохранено с If-Match — версия текста на сервере для следующего If-Match
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EssaySaved' }
+        '204':
+          description: >-
+            Сохранено без If-Match — как до версий: установленные приложения ждут 204, а версия им не нужна
         default: { $ref: '#/components/responses/Error' }
 
   /api/essays/{essayId}/evaluate:

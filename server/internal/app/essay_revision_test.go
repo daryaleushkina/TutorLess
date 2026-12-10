@@ -100,15 +100,19 @@ func TestEssayConditionalSave(t *testing.T) {
 	for _, bad := range []string{`6`, `"6`, `"6" "7"`, `*, "6"`, `,`} {
 		wantError(t, e.saveIf(t, token, path, bad, "Bad tag.", clock.Now()), http.StatusBadRequest, "bad_request")
 	}
-	// Без If-Match — прежний порядок: запоздавшее по часам сохранение не записано, ответ — с текущей версией.
-	if rev := savedRevision(t, e.saveIf(t, token, path, "", "Stale save.", clock.Now().Add(-time.Hour))); rev != 6 {
-		t.Fatalf("stale unconditional save: revision %d, want 6", rev)
+	// Без If-Match — прежний порядок и прежний ответ 204 (установленные приложения): запоздавшее по часам сохранение
+	// не записано.
+	if r := e.saveIf(t, token, path, "", "Stale save.", clock.Now().Add(-time.Hour)); r.status != http.StatusNoContent || r.raw != "" {
+		t.Fatalf("stale unconditional save: %d %s", r.status, r.raw)
 	}
-	if got := get(); got["body"] != "Any version." {
-		t.Fatalf("a stale unconditional save overwrote the text: %v", got["body"])
+	if got := get(); got["body"] != "Any version." || num(got["revision"]) != 6 {
+		t.Fatalf("a stale unconditional save overwrote the text: %v", got)
 	}
-	if rev := savedRevision(t, e.saveIf(t, token, path, "", "Fresh save.", clock.Now().Add(time.Minute))); rev != 7 {
-		t.Fatalf("fresh unconditional save: revision %d, want 7", rev)
+	if r := e.saveIf(t, token, path, "", "Fresh save.", clock.Now().Add(time.Minute)); r.status != http.StatusNoContent {
+		t.Fatalf("fresh unconditional save: %d %s", r.status, r.raw)
+	}
+	if got := get(); got["body"] != "Fresh save." || num(got["revision"]) != 7 {
+		t.Fatalf("after a fresh unconditional save: %v", got)
 	}
 }
 
@@ -161,9 +165,13 @@ func TestMockEssayConditionalSave(t *testing.T) {
 	if part["body"] != "Second device, kept." || num(part["revision"]) != 2 {
 		t.Fatalf("mock essay: %v", part)
 	}
-	// Без If-Match — по часам: запоздавшее не записано, ответ — с текущей версией.
-	if rev := savedRevision(t, e.saveIf(t, token, path, "", "Stale.", clock.Now().Add(-time.Minute))); rev != 2 {
-		t.Fatalf("stale save: revision %d", rev)
+	// Без If-Match — по часам и с ответом 204: запоздавшее не записано.
+	if r := e.saveIf(t, token, path, "", "Stale.", clock.Now().Add(-time.Minute)); r.status != http.StatusNoContent {
+		t.Fatalf("stale save: %d %s", r.status, r.raw)
+	}
+	got = e.mockCall(t, token, "GET", "/api/mocks/attempts/"+id, nil)
+	if part := partOf(t, got.body, "essay")["essay"].(map[string]any); part["body"] != "Second device, kept." || num(part["revision"]) != 2 {
+		t.Fatalf("mock essay after a stale save: %v", part)
 	}
 	if !strings.Contains(e.mockCall(t, token, "GET", "/api/mocks/attempts/"+id, nil).raw, "Second device, kept.") {
 		t.Fatal("a stale save overwrote the mock essay")
@@ -180,7 +188,7 @@ func TestMockEssayIsReadOnlyInTraining(t *testing.T) {
 	base := "/api/mocks/attempts/" + attempt
 	e.mockPart(t, token, attempt, "essay", "start", nil)
 	text := essayText(300)
-	if r := e.mockCall(t, token, "PUT", base+"/essay", map[string]any{"body": text, "savedAt": clock.Now().Format(time.RFC3339Nano)}); r.status != http.StatusOK {
+	if r := e.mockCall(t, token, "PUT", base+"/essay", map[string]any{"body": text, "savedAt": clock.Now().Format(time.RFC3339Nano)}); r.status != http.StatusNoContent {
 		t.Fatalf("save mock essay: %d %s", r.status, r.raw)
 	}
 	clock.advance(time.Minute)

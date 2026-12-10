@@ -304,6 +304,10 @@ type modelPanic struct {
 // после Wait.
 var errModelPanic = errors.New("essay model call panicked")
 
+// errCallCut — вызов модели оборван посреди работы (отменён провалом соседнего вызова или паникой): провайдер мог его
+// выполнить и выставить к оплате, а токенов мы не знаем — неудача записывается не дешевле резерва (внешнее ревью).
+var errCallCut = errors.New("a model call was cut short")
+
 // runEssayEvaluation — вызовы модели и запись итога вне запроса: оценка оплачена и должна сохраниться, даже если
 // человек закрыл экран (она появится в getEssay). Работа учтена в Drain; срок — свой (CallTimeout). Любой исход без
 // итога — неудача, в том числе ошибка записи итога и паника: оценка не остаётся «идущей» (ревью s2b п. 1).
@@ -329,7 +333,7 @@ func runEssayEvaluation[T, R any](
 				if mp, ok := p.(modelPanic); ok {
 					value, stack = mp.value, mp.stack
 				}
-				err := fmt.Errorf("essay evaluation panic: %v", value)
+				err := fmt.Errorf("essay evaluation panic: %v: %w", value, errCallCut)
 				s.log.ErrorContext(wctx, "essay evaluation panic", slog.String("evaluation", run.id.String()), slog.Any("panic", value),
 					slog.String("stack", string(stack)))
 				if !settled {
@@ -377,9 +381,12 @@ func (s *Service) closeEssay(ctx context.Context, run essayRun, usage essay.Usag
 	// Сорванный по сроку вызов провайдер мог выполнить и выставить к оплате, а его токенов мы не знаем (известны
 	// только у вызовов, которые успели ответить): записываем худшую цену этого запроса (резерв), чтобы потолок трат не
 	// недосчитывал.
-	if errors.Is(cause, context.DeadlineExceeded) {
+	if errors.Is(cause, context.DeadlineExceeded) || errors.Is(cause, errCallCut) {
 		cost = max(cost, run.reserve)
 	}
+	// В дневной предел неудач человека идёт только негодный ответ модели на его текст; сбой и срок провайдера, оборванный
+	// вызов и ошибка записи — не его вина.
+	userFault := errors.Is(cause, essay.ErrBadAnswer) && !errors.Is(cause, context.DeadlineExceeded)
 	now := s.now()
 	in, cacheRead, cacheWrite, out := usage.InputTokens, usage.CacheReadTokens, usage.CacheWriteTokens, usage.OutputTokens
 	// Запись — и после срока вызова: иначе оплаченная попытка повисла бы идущей.
@@ -387,7 +394,7 @@ func (s *Service) closeEssay(ctx context.Context, run essayRun, usage essay.Usag
 	defer cancel()
 	if err := s.q.FailEssayEvaluation(qctx, db.FailEssayEvaluationParams{
 		Error: &msg, InputTokens: &in, CacheReadTokens: &cacheRead, CacheWriteTokens: &cacheWrite, OutputTokens: &out,
-		CostMicros: cost, FinishedAt: &now, ID: run.id,
+		CostMicros: cost, UserFault: userFault, FinishedAt: &now, ID: run.id,
 	}); err != nil {
 		return fmt.Errorf("fail essay evaluation: %w (after %w)", err, cause)
 	}

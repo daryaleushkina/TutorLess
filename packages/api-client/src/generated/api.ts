@@ -29,7 +29,6 @@ import {
   EssayEvaluated,
   EssayList,
   EssayRewritten,
-  EssaySaved,
   EssayTopics,
   ExamList,
   Health,
@@ -64,6 +63,7 @@ import type {
   EssayBody,
   EssayEvaluate,
   EssayRewriteRequest,
+  EssaySaved,
   EssayStart,
   ExamChoice,
   GetHomeParams,
@@ -3570,7 +3570,7 @@ export const getSaveMockEssayUrl = (attemptId: string,) => {
  * @summary Автосохранение текста эссе (макет X3)
  */
 export const saveMockEssay = async (attemptId: string,
-    mockEssay: MockEssay, options?: Parameters<typeof http>[1]): Promise<EssaySaved> => {
+    mockEssay: MockEssay, options?: Parameters<typeof http>[1]): Promise<EssaySaved | void> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -3586,13 +3586,12 @@ export const saveMockEssay = async (attemptId: string,
     }
     return headers;
   };
-return http<EssaySaved>(getSaveMockEssayUrl(attemptId),
+return http<EssaySaved | void>(getSaveMockEssayUrl(attemptId),
   {
     ...options,
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(mockEssay),
-    schema: EssaySaved
+    body: JSON.stringify(mockEssay)
   }
 );}
 
@@ -4408,7 +4407,7 @@ export const getSaveEssayUrl = (essayId: string,) => {
  * @summary Автосохранение текста эссе тренировки
  */
 export const saveEssay = async (essayId: string,
-    essayBody: EssayBody, options?: Parameters<typeof http>[1]): Promise<EssaySaved> => {
+    essayBody: EssayBody, options?: Parameters<typeof http>[1]): Promise<EssaySaved | void> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -4424,13 +4423,12 @@ export const saveEssay = async (essayId: string,
     }
     return headers;
   };
-return http<EssaySaved>(getSaveEssayUrl(essayId),
+return http<EssaySaved | void>(getSaveEssayUrl(essayId),
   {
     ...options,
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(essayBody),
-    schema: EssaySaved
+    body: JSON.stringify(essayBody)
   }
 );}
 

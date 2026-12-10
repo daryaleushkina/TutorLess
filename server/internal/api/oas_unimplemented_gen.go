@@ -472,7 +472,7 @@ func (UnimplementedHandler) RewriteEssayParagraph(ctx context.Context, req *Essa
 // здесь не правится — 409 essay_read_only.
 //
 // PUT /api/essays/{essayId}/body
-func (UnimplementedHandler) SaveEssay(ctx context.Context, req *EssayBody, params SaveEssayParams) (r *EssaySaved, _ error) {
+func (UnimplementedHandler) SaveEssay(ctx context.Context, req *EssayBody, params SaveEssayParams) (r SaveEssayRes, _ error) {
 	return r, ht.ErrNotImplemented
 }
 
@@ -487,7 +487,7 @@ func (UnimplementedHandler) SaveEssay(ctx context.Context, req *EssayBody, param
 // засчитывается: ответ — с прежней версией.
 //
 // PUT /api/mocks/attempts/{attemptId}/essay
-func (UnimplementedHandler) SaveMockEssay(ctx context.Context, req *MockEssay, params SaveMockEssayParams) (r *EssaySaved, _ error) {
+func (UnimplementedHandler) SaveMockEssay(ctx context.Context, req *MockEssay, params SaveMockEssayParams) (r SaveMockEssayRes, _ error) {
 	return r, ht.ErrNotImplemented
 }
 

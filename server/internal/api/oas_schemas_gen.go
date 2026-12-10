@@ -1514,6 +1514,9 @@ func (s *EssaySaved) SetSavedAt(val OptDateTime) {
 	s.SavedAt = val
 }
 
+func (*EssaySaved) saveEssayRes()     {}
+func (*EssaySaved) saveMockEssayRes() {}
+
 // Ref: #/components/schemas/EssayScore
 type EssayScore struct {
 	ID        uuid.UUID `json:"id"`
@@ -7097,6 +7100,16 @@ func (s *Role) UnmarshalText(data []byte) error {
 		return errors.Errorf("invalid value: %q", data)
 	}
 }
+
+// SaveEssayNoContent is response for SaveEssay operation.
+type SaveEssayNoContent struct{}
+
+func (*SaveEssayNoContent) saveEssayRes() {}
+
+// SaveMockEssayNoContent is response for SaveMockEssay operation.
+type SaveMockEssayNoContent struct{}
+
+func (*SaveMockEssayNoContent) saveMockEssayRes() {}
 
 // Ref: #/components/schemas/Section
 type Section string

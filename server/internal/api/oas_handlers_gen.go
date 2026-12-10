@@ -5535,7 +5535,7 @@ func (s *Server) handleSaveEssayRequest(args [1]string, argsEscaped bool, w http
 		}
 	}()
 
-	var response *EssaySaved
+	var response SaveEssayRes
 	if m := s.cfg.Middleware; m != nil {
 		mreq := middleware.Request{
 			Context:          ctx,
@@ -5560,7 +5560,7 @@ func (s *Server) handleSaveEssayRequest(args [1]string, argsEscaped bool, w http
 		type (
 			Request  = *EssayBody
 			Params   = SaveEssayParams
-			Response = *EssaySaved
+			Response = SaveEssayRes
 		)
 		response, err = middleware.HookMiddleware[
 			Request,
@@ -5720,7 +5720,7 @@ func (s *Server) handleSaveMockEssayRequest(args [1]string, argsEscaped bool, w 
 		}
 	}()
 
-	var response *EssaySaved
+	var response SaveMockEssayRes
 	if m := s.cfg.Middleware; m != nil {
 		mreq := middleware.Request{
 			Context:          ctx,
@@ -5745,7 +5745,7 @@ func (s *Server) handleSaveMockEssayRequest(args [1]string, argsEscaped bool, w 
 		type (
 			Request  = *MockEssay
 			Params   = SaveMockEssayParams
-			Response = *EssaySaved
+			Response = SaveMockEssayRes
 		)
 		response, err = middleware.HookMiddleware[
 			Request,

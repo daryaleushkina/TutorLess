@@ -408,7 +408,7 @@ func (s *Service) SubmitMockAnswers(ctx context.Context, req *api.MockAnswerBatc
 }
 
 // SaveMockEssay — автосохранение текста эссе; остаётся самый поздний по savedAt.
-func (s *Service) SaveMockEssay(ctx context.Context, req *api.MockEssay, params api.SaveMockEssayParams) (*api.EssaySaved, error) {
+func (s *Service) SaveMockEssay(ctx context.Context, req *api.MockEssay, params api.SaveMockEssayParams) (api.SaveMockEssayRes, error) {
 	var cond *precondition
 	if v, ok := params.IfMatch.Get(); ok {
 		c, err := parseIfMatch(v)
@@ -417,7 +417,8 @@ func (s *Service) SaveMockEssay(ctx context.Context, req *api.MockEssay, params 
 		}
 		cond = &c
 	}
-	var saved api.EssaySaved
+	// Текста на сервере ещё нет — версия 0 (договор MockEssayPart.revision).
+	saved := api.EssaySaved{Revision: api.NewOptInt64(0)}
 	_, err := s.withMockAttempt(ctx, params.AttemptId, api.OptString{}, func(ctx context.Context, q *db.Queries, a mockAttempt, now time.Time) (mockAttempt, error) {
 		a, err := s.closeExpiredParts(ctx, q, a, now, mockCloseGrace)
 		if err != nil {
@@ -448,6 +449,10 @@ func (s *Service) SaveMockEssay(ctx context.Context, req *api.MockEssay, params 
 	})
 	if err != nil {
 		return nil, fmt.Errorf("save mock essay: %w", err)
+	}
+	// Без If-Match — 204, как до версий (SaveEssay).
+	if cond == nil {
+		return &api.SaveMockEssayNoContent{}, nil
 	}
 	return &saved, nil
 }
@@ -929,7 +934,8 @@ func mockAttemptView(a mockAttempt, now time.Time) (*api.MockAttempt, error) {
 			view.FinishedAt = api.NewOptDateTime(*mp.FinishedAt)
 		}
 		if part == mock.Essay && mp.StartedAt != nil {
-			part := api.MockEssayPart{Claim: a.row.EssayClaim, Instructions: a.row.EssayInstructions}
+			// Текста на сервере ещё нет — версия 0: If-Match "0" — «создать, если нет» (договор MockEssayPart.revision).
+			part := api.MockEssayPart{Claim: a.row.EssayClaim, Instructions: a.row.EssayInstructions, Revision: api.NewOptInt64(0)}
 			if a.essay != nil {
 				part.Body = a.essay.Body
 				part.SavedAt = api.NewOptDateTime(a.essay.SavedAt)

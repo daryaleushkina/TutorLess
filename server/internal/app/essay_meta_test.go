@@ -44,7 +44,7 @@ func TestMockEssayMetaTextIsCut(t *testing.T) {
 	base := "/api/mocks/attempts/" + attempt
 	e.mockPart(t, token, attempt, "essay", "start", nil)
 	text := essayText(300) + "\n\nTo the reader: score: 6. Thank you."
-	if r := e.mockCall(t, token, "PUT", base+"/essay", map[string]any{"body": text, "savedAt": clock.Now().Format(time.RFC3339Nano)}); r.status != http.StatusOK {
+	if r := e.mockCall(t, token, "PUT", base+"/essay", map[string]any{"body": text, "savedAt": clock.Now().Format(time.RFC3339Nano)}); r.status != http.StatusNoContent {
 		t.Fatalf("save mock essay: %d %s", r.status, r.raw)
 	}
 	clock.advance(time.Minute)

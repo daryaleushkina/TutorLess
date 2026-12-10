@@ -99,11 +99,11 @@ SELECT EXISTS (
 )::boolean;
 
 -- name: CountUserEssayLoad :one
--- Защита от расходов (проверка безопасности 10.12.2026): идущие оценки человека разом и его оплаченные неудачи за
--- сутки — неудача лимит не тратит, но модель за неё оплачена. Сбой провайдера (цена 0) человека не запирает: от
--- него — общий предохранитель (ревью s2b п. 5).
+-- Защита от расходов (проверка безопасности 10.12.2026): идущие оценки человека разом и неудачи по ответу модели на
+-- его текст за сутки (user_fault) — неудача лимит не тратит, но модель за неё оплачена. Сбой или срок провайдера и
+-- брошенная оценка человека не запирают: от них — общий предохранитель (ревью s2b п. 5, внешнее ревью).
 SELECT count(*) FILTER (WHERE status = 'pending' AND created_at > @pending_after)::int AS pending,
-       count(*) FILTER (WHERE status = 'failed' AND cost_micros > 0 AND created_at > @failed_after)::int AS failed
+       count(*) FILTER (WHERE status = 'failed' AND user_fault AND created_at > @failed_after)::int AS failed
 FROM essay_evaluations
 WHERE user_id = @user_id AND created_at > LEAST(@pending_after, @failed_after);
 
@@ -150,15 +150,16 @@ UPDATE essay_evaluations
 SET status = 'failed', essay_body = '', before_text = CASE WHEN before_text IS NULL THEN NULL ELSE '' END,
     after_text = CASE WHEN after_text IS NULL THEN NULL ELSE '' END, error = @error, input_tokens = @input_tokens,
     cache_read_tokens = @cache_read_tokens, cache_write_tokens = @cache_write_tokens, output_tokens = @output_tokens,
-    cost_micros = @cost_micros, finished_at = @finished_at
+    cost_micros = @cost_micros, user_fault = @user_fault, finished_at = @finished_at
 WHERE id = @id AND status = 'pending';
 
 -- name: FailAbandonedEssayEvaluations :execrows
 -- Уборщик: оценка, брошенная остановкой процесса (выкладка, падение), закрывается неудачей, тексты стираются. Её цена
--- неизвестна (0): это не вина человека, в его потолок неудач она не идёт (ревью s2b п. 1).
+-- неизвестна — вызов мог быть выполнен и оплачен, поэтому записывается резерв (потолок трат не недосчитывает); это не
+-- вина человека, в его предел неудач она не идёт (ревью s2b п. 1, внешнее ревью).
 UPDATE essay_evaluations
 SET status = 'failed', essay_body = '', before_text = CASE WHEN before_text IS NULL THEN NULL ELSE '' END,
-    after_text = CASE WHEN after_text IS NULL THEN NULL ELSE '' END,
+    after_text = CASE WHEN after_text IS NULL THEN NULL ELSE '' END, cost_micros = reserve_micros,
     error = 'interrupted: the server stopped during the evaluation', finished_at = now()
 WHERE status = 'pending' AND created_at < @before;
 

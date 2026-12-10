@@ -40,7 +40,7 @@ func TestMockEssayMinWordsBoundary(t *testing.T) {
 		attempt := e.startMock(t, token, "essay")["id"].(string)
 		base := "/api/mocks/attempts/" + attempt
 		e.mockPart(t, token, attempt, "essay", "start", nil)
-		if r := e.mockCall(t, token, "PUT", base+"/essay", map[string]any{"body": words(c.n), "savedAt": clock.Now().Format(time.RFC3339Nano)}); r.status != http.StatusOK {
+		if r := e.mockCall(t, token, "PUT", base+"/essay", map[string]any{"body": words(c.n), "savedAt": clock.Now().Format(time.RFC3339Nano)}); r.status != http.StatusNoContent {
 			t.Fatalf("save mock essay: %d %s", r.status, r.raw)
 		}
 		clock.advance(time.Minute)

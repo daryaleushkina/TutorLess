@@ -30,6 +30,17 @@ type evaluationRow struct {
 	cost                  int64
 }
 
+// userFault — последняя оценка человека записана в его вину (дневной предел неудач).
+func userFault(t *testing.T, e *env, userID string) bool {
+	t.Helper()
+	var fault bool
+	if err := e.pool.QueryRow(t.Context(), `SELECT user_fault FROM essay_evaluations WHERE user_id = $1
+		ORDER BY created_at DESC, id DESC LIMIT 1`, userID).Scan(&fault); err != nil {
+		t.Fatal(err)
+	}
+	return fault
+}
+
 func lastEvaluation(t *testing.T, e *env, userID string) evaluationRow {
 	t.Helper()
 	var r evaluationRow
@@ -100,6 +111,10 @@ func TestEssayModelControlCharacterIsAPaidFailure(t *testing.T) {
 	got := lastEvaluation(t, e, userID)
 	if got.status != "failed" || got.cost == 0 || got.body != "" || !strings.Contains(got.errText, "control character") {
 		t.Fatalf("the evaluation is %+v, want a paid failure without the text", got)
+	}
+	// Негодный ответ модели на текст человека — в его дневной предел неудач.
+	if fault := userFault(t, e, userID); !fault {
+		t.Fatal("a bad model answer is not counted against the learner")
 	}
 	if r := e.essayCall(t, token, "GET", "/api/essays", nil); quotaUsed(t, r) != 0 {
 		t.Fatalf("a failure spent the limit: %s", r.raw)
@@ -343,6 +358,10 @@ func TestEssayCallPastTheDeadlineReservesTheWorstPrice(t *testing.T) {
 	}
 	if got := lastEvaluation(t, e, userID); got.status != "failed" || got.cost != reserve || got.body != "" {
 		t.Fatalf("the evaluation past the deadline is %+v, want failed at the worst price %d", got, reserve)
+	}
+	// Срок провайдера — не вина человека: в его предел неудач не идёт (внешнее ревью).
+	if userFault(t, e, userID) {
+		t.Fatal("a provider timeout is counted against the learner")
 	}
 	if r := e.essayCall(t, token, "GET", "/api/essays", nil); quotaUsed(t, r) != 0 {
 		t.Fatalf("a timeout spent the limit: %s", r.raw)
