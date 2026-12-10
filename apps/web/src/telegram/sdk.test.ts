@@ -87,6 +87,13 @@ describe('startTelegram', () => {
       expect(method.ifAvailable.mock.invocationCallOrder[0]).toBeLessThan(sdk.viewport.mount.mock.invocationCallOrder[0]!);
     }
   });
+  it('вход по initData начинается сразу, не дожидаясь ответа клиента про размеры и полноэкранный режим', async () => {
+    environment({ hash: '#tgWebAppData=x' });
+    const onInitData = vi.fn();
+    expect((await startTelegram(onInitData)).kind).toBe('ok');
+    expect(onInitData).toHaveBeenCalledExactlyOnceWith('query_id=1&hash=x');
+    expect(onInitData.mock.invocationCallOrder[0]).toBeLessThan(sdk.viewport.mount.mock.invocationCallOrder[0]!);
+  });
   it('запуск из Telegram: параметры, язык; на телефоне — полноэкранный режим', async () => {
     environment({ hash: '#tgWebAppData=x' });
     expect(await startTelegram()).toEqual({ kind: 'ok', launch: { initDataRaw: 'query_id=1&hash=x', languageCode: 'en', platform: 'ios' } });

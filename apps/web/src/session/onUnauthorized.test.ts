@@ -9,7 +9,8 @@ describe('onUnauthorized в мини-аппе', () => {
     const queryClient = new QueryClient();
     const refetch = vi.spyOn(queryClient, 'refetchQueries');
     const stale = new ApiError('server', { status: 401, code: 'unauthorized', message: 'x', authTag: currentAuthTag() - 1 });
-    onUnauthorized(queryClient, stale, true);
+    // false — хранилища тренировок и пробников не встают на паузу (ждать нечего).
+    expect(onUnauthorized(queryClient, stale, true)).toBe(false);
     expect(refetch).not.toHaveBeenCalled();
   });
 
@@ -17,7 +18,7 @@ describe('onUnauthorized в мини-аппе', () => {
     resetReauthForTests();
     const queryClient = new QueryClient();
     const refetch = vi.spyOn(queryClient, 'refetchQueries').mockResolvedValue(undefined);
-    onUnauthorized(queryClient, new ApiError('server', { status: 401, code: 'unauthorized', message: 'x', authTag: currentAuthTag() }), true);
+    expect(onUnauthorized(queryClient, new ApiError('server', { status: 401, code: 'unauthorized', message: 'x', authTag: currentAuthTag() }), true)).toBe(true);
     expect(refetch).toHaveBeenCalledWith({ queryKey: ['session'] });
   });
 });
@@ -33,7 +34,7 @@ describe('вход заново — не чаще раза в 10 с', () => {
     const unauthorized = () => new ApiError('server', { status: 401, code: 'unauthorized', message: 'x', authTag: currentAuthTag() });
     onUnauthorized(queryClient, unauthorized(), true);
     vi.advanceTimersByTime(5_000);
-    onUnauthorized(queryClient, unauthorized(), true);
+    expect(onUnauthorized(queryClient, unauthorized(), true)).toBe(false);
     expect(refetch).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(6_000);
     onUnauthorized(queryClient, unauthorized(), true);

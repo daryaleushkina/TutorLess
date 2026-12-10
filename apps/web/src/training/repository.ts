@@ -112,7 +112,8 @@ export class TrainingRepository {
   private again = false;
   private refreshing = false;
   private refreshAgain = false;
-  private unauthorized: (error: ApiError) => void = () => {};
+  /** Обработчик сессии: false — 401 оказался поздним ответом старого входа или повтором, паузы не нужно. */
+  private unauthorized: (error: ApiError) => boolean | void = () => {};
   private edits = new Map<string, number>();
 
   // Позднее чтение часов сохраняет единое время репозитория и экрана при подмене часов в проверках.
@@ -164,7 +165,7 @@ export class TrainingRepository {
     }
   }
 
-  setUnauthorizedHandler(handler: (error: ApiError) => void) { this.unauthorized = handler; }
+  setUnauthorizedHandler(handler: (error: ApiError) => boolean | void) { this.unauthorized = handler; }
 
   /** Фоновый круг не заканчивает сессию раньше записи уже принятых нажатий. Другие сессии отправляются. */
   holdSync(id: string): () => void {
@@ -589,7 +590,7 @@ export class TrainingRepository {
   private handle(error: unknown, label = 'training API') {
     if (error instanceof DOMException && error.name === 'AbortError') return;
     if (error instanceof ApiError) {
-      if (error.status === 401) { this.pause(); this.unauthorized(error); }
+      if (error.status === 401) { if (this.unauthorized(error) !== false) this.pause(); }
       else if (error.kind === 'contract' || error.status >= 500) this.report(new Error(`${label} failed: ${error.status}`));
     } else this.reportStorage(error);
   }

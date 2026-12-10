@@ -19,6 +19,10 @@ import (
 // клиенту — только код invalid_init_data.
 var ErrInvalidInitData = errors.New("invalid init data")
 
+// ErrInitDataExpired — initData верна, но старше срока (вместе с ErrInvalidInitData): мини-апп открыт слишком
+// давно, помогает только открыть его заново — тогда Telegram даст свежую.
+var ErrInitDataExpired = errors.New("init data expired")
+
 // TelegramUser — то, что сервер берёт из initData. Остальные поля Telegram (фото, премиум и т. п.)
 // не нужны и не читаются.
 type TelegramUser struct {
@@ -87,7 +91,7 @@ func VerifyInitData(raw, botToken string, maxAge time.Duration, now time.Time) (
 		return InitData{}, fmt.Errorf("%w: auth_date in the future", ErrInvalidInitData)
 	}
 	if now.Sub(authDate) > maxAge {
-		return InitData{}, fmt.Errorf("%w: expired (%s old)", ErrInvalidInitData, now.Sub(authDate).Round(time.Second))
+		return InitData{}, fmt.Errorf("%w: %w (%s old)", ErrInvalidInitData, ErrInitDataExpired, now.Sub(authDate).Round(time.Second))
 	}
 
 	user, err := parseTelegramUser(values.Get("user"))

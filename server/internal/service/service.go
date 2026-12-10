@@ -9,12 +9,14 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ogen-go/ogen/ogenerrors"
+	"golang.org/x/time/rate"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/api"
 	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
@@ -31,7 +33,25 @@ import (
 const CookieName = "__Host-session"
 
 // touchEvery — как часто продлевать срок простоя сессии. Не на каждый запрос: иначе каждый запрос — запись.
+// Короткий срок простоя продлевается чаще — на середине (touchInterval).
 const touchEvery = time.Hour
+
+// Ошибки клиента можно прислать и без входа, поэтому кроме лимита на адрес (app.go) у записи есть общий
+// потолок: даже с тысяч адресов таблица растёт не быстрее него. Анонимным — своя, меньшая доля, чтобы поток
+// без входа не вытеснял отчёты учеников. Лишние отчёты принимаются (204) и не записываются: клиент их не
+// повторяет. Стек длиннее maxStoredStack обрезается — настоящий стек JS умещается в 1–3 тыс. знаков.
+const (
+	clientErrorsPerHour          = 1200
+	clientErrorsBurst            = 200
+	anonymousClientErrorsPerHour = 120
+	anonymousClientErrorsBurst   = 30
+	maxStoredStack               = 4000
+	// Человек — 60 в час (вебу хватает: он шлёт не больше 20 со страницы), адрес без входа — 10 в час.
+	userClientErrorsPerMinute    = 1
+	userClientErrorsBurst        = 20
+	addressClientErrorsPerMinute = 10.0 / 60
+	addressClientErrorsBurst     = 5
+)
 
 // dbTimeout — срок любого запроса к базе из обработчика.
 const dbTimeout = 5 * time.Second
@@ -49,6 +69,11 @@ type Service struct {
 	scorer essay.Scorer
 	// essaySlots — места для одновременных вызовов модели со всего сервера (essayModelSlots).
 	essaySlots chan struct{}
+
+	clientErrors, anonymousClientErrors *rate.Limiter
+	// Доли одного человека и одного адреса без входа: один клиент не выбирает общий потолок за всех.
+	userClientErrors, addressClientErrors *httpx.Limiter
+	droppedClientErrors                   rate.Sometimes
 }
 
 var (
@@ -64,6 +89,11 @@ func New(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.Logge
 	return &Service{
 		cfg: cfg, pool: pool, q: db.New(pool), oidc: oidc, log: log, now: now,
 		scorer: newEssayScorer(cfg.Essay), essaySlots: make(chan struct{}, essayModelSlots),
+		clientErrors:          rate.NewLimiter(rate.Every(time.Hour/clientErrorsPerHour), clientErrorsBurst),
+		anonymousClientErrors: rate.NewLimiter(rate.Every(time.Hour/anonymousClientErrorsPerHour), anonymousClientErrorsBurst),
+		droppedClientErrors:   rate.Sometimes{Interval: time.Minute},
+		userClientErrors:      httpx.NewLimiter(userClientErrorsPerMinute, userClientErrorsBurst),
+		addressClientErrors:   httpx.NewLimiter(addressClientErrorsPerMinute, addressClientErrorsBurst),
 	}
 }
 
@@ -84,47 +114,72 @@ func principalFrom(ctx context.Context) (principal, error) {
 }
 
 // HandleBearerAuth — токен из заголовка Authorization (мини-апп, приложения).
-func (s *Service) HandleBearerAuth(ctx context.Context, op api.OperationName, t api.BearerAuth) (context.Context, error) {
-	return s.authenticate(ctx, op, t.Token)
+func (s *Service) HandleBearerAuth(ctx context.Context, _ api.OperationName, t api.BearerAuth) (context.Context, error) {
+	return s.authenticate(ctx, t.Token)
 }
 
 // HandleCookieAuth — токен из куки __Host-session (сайт, админка).
-func (s *Service) HandleCookieAuth(ctx context.Context, op api.OperationName, t api.CookieAuth) (context.Context, error) {
-	return s.authenticate(ctx, op, t.APIKey)
+func (s *Service) HandleCookieAuth(ctx context.Context, _ api.OperationName, t api.CookieAuth) (context.Context, error) {
+	return s.authenticate(ctx, t.APIKey)
 }
 
-func (s *Service) authenticate(ctx context.Context, op api.OperationName, token string) (context.Context, error) {
-	// Ошибку клиента принимаем и без входа: протухший токен не должен глушить отчёт о сбое.
-	optional := op == api.ReportClientErrorOperation
-	fail := func(err error) (context.Context, error) {
-		if optional {
-			return ctx, ogenerrors.ErrSkipServerSecurity
-		}
-		return ctx, apperr.Unauthenticated(err)
+// authenticate — общая проверка для Bearer и куки. ogen проверяет обе схемы подряд (Bearer первым) и пускает
+// запрос, если подошла любая. Поэтому:
+//   - Bearer главнее: кука того же запроса (общее хранилище кук WebView мини-аппа и браузера) не подменяет
+//     человека, вошедшего по Bearer;
+//   - нет или протух токен одной схемы — не отказ, а «эта схема не подошла» (ErrSkipServerSecurity): протухшая
+//     кука не ломает живой Bearer. Не подошла ни одна — ogen отвечает 401 сам. Для ReportClientError в
+//     договоре есть пустое требование, и он проходит без входа;
+//   - сбой базы — не «вход закончился», а 503: иначе сайт выкидывал бы человека на вход при перезапуске базы.
+func (s *Service) authenticate(ctx context.Context, token string) (context.Context, error) {
+	if _, ok := ctx.Value(principalKey{}).(principal); ok {
+		return ctx, ogenerrors.ErrSkipServerSecurity
 	}
 	hash, err := auth.ParseSessionToken(token)
 	if err != nil {
-		return fail(err)
+		return ctx, ogenerrors.ErrSkipServerSecurity
 	}
 	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
 	row, err := s.q.GetLiveSession(qctx, hash)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return fail(errors.New("session not found or expired"))
+		return ctx, ogenerrors.ErrSkipServerSecurity
 	}
 	if err != nil {
-		return ctx, fmt.Errorf("load session: %w", err)
+		return ctx, apperr.New(http.StatusServiceUnavailable, apperr.Internal, "database unavailable", fmt.Errorf("load session: %w", err))
 	}
 	now := s.now()
-	if now.Sub(row.LastSeenAt) > touchEvery {
-		err := s.q.TouchSession(qctx, db.TouchSessionParams{IdleExpiresAt: now.Add(s.cfg.SessionIdle), TokenHash: hash})
+	idle := s.sessionIdle(row.ClientKind)
+	if every := touchInterval(idle); now.Sub(row.LastSeenAt) > every {
+		// Продление — по возможности: его сбой не валит запрос с живой сессией, до конца срока ещё далеко.
+		_, err := s.q.TouchSession(qctx, db.TouchSessionParams{IdleExpiresAt: now.Add(idle), TokenHash: hash, SeenBefore: now.Add(-every)})
 		if err != nil {
-			return ctx, fmt.Errorf("touch session: %w", err)
+			s.log.LogAttrs(ctx, slog.LevelWarn, "touch session failed", slog.String("request_id", httpx.FromContext(ctx).ID), slog.String("error", err.Error()))
 		}
 	}
 	user := db.User{ID: row.ID, Name: row.Name, Role: row.Role, Locale: row.Locale, CreatedAt: row.CreatedAt, ActiveExam: row.ActiveExam}
 	httpx.FromContext(ctx).SetUser(user.ID.String())
 	return context.WithValue(ctx, principalKey{}, principal{user: user, tokenHash: hash}), nil
+}
+
+// telegramSessionIdle — простой сессии мини-аппа. Токен живёт только в памяти webview: после закрытия его
+// никто не предъявит, а новый запуск входит заново по initData. 30 дней сайта оставляли бы «живую» строку на
+// каждое открытие на месяц. Но и срок initData (сутки) мал: свёрнутый на ночь мини-апп после него не вошёл бы
+// заново — initData к тому времени тоже протухла. Неделя покрывает свёрнутый мини-апп; дольше — экран
+// «откройте заново» (веб, init_data_expired).
+const telegramSessionIdle = 7 * 24 * time.Hour
+
+// sessionIdle — срок простоя сессии по виду клиента.
+func (s *Service) sessionIdle(clientKind string) time.Duration {
+	if clientKind == string(api.ClientKindTelegram) {
+		return min(s.cfg.SessionIdle, telegramSessionIdle)
+	}
+	return s.cfg.SessionIdle
+}
+
+// touchInterval — раз в час, а при коротком простое — на его середине, чтобы работа продлевала сессию.
+func touchInterval(idle time.Duration) time.Duration {
+	return min(touchEvery, idle/2)
 }
 
 // GetHealth — сервер жив и база отвечает.
@@ -140,6 +195,9 @@ func (s *Service) GetHealth(ctx context.Context) (*api.Health, error) {
 // SignInWithTelegramMiniApp — вход из мини-аппа по initData; токен — в теле, мини-апп держит его в памяти.
 func (s *Service) SignInWithTelegramMiniApp(ctx context.Context, req *api.TelegramMiniAppSignIn) (*api.Session, error) {
 	data, err := auth.VerifyInitData(req.InitData, s.cfg.BotToken, s.cfg.InitDataMaxAge, s.now())
+	if errors.Is(err, auth.ErrInitDataExpired) {
+		return nil, apperr.New(http.StatusUnauthorized, apperr.InitDataExpired, "init data expired", err)
+	}
 	if err != nil {
 		return nil, apperr.New(http.StatusUnauthorized, apperr.InvalidInitData, "init data rejected", err)
 	}
@@ -162,6 +220,9 @@ func (s *Service) SignInWithIdToken(ctx context.Context, req *api.IdTokenSignIn)
 	if err != nil {
 		return nil, oidcError(err)
 	}
+	if err := s.useIDToken(ctx, id); err != nil {
+		return nil, err
+	}
 	if id.Name == "" {
 		id.Name = req.DisplayName.Or("")
 	}
@@ -171,6 +232,20 @@ func (s *Service) SignInWithIdToken(ctx context.Context, req *api.IdTokenSignIn)
 		transport:  req.Transport,
 		clientKind: req.ClientKind.Or(defaultClientKind(req.Transport)),
 	})
+}
+
+// useIDToken — каждый id_token принимается один раз: повтор (перехват, двойная отправка) — отказ.
+func (s *Service) useIDToken(ctx context.Context, id auth.Identity) error {
+	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	n, err := s.q.UseIDToken(qctx, db.UseIDTokenParams{TokenHash: id.TokenHash, ExpiresAt: id.Expiry})
+	if err != nil {
+		return fmt.Errorf("use id token: %w", err)
+	}
+	if n == 0 {
+		return apperr.New(http.StatusUnauthorized, apperr.InvalidIDToken, "id token rejected", errors.New("id token already used"))
+	}
+	return nil
 }
 
 // SignInWithAuthorizationCode — вход по коду авторизации: обмен на сервере, секрет на устройство не уходит.
@@ -247,7 +322,7 @@ func (s *Service) signIn(ctx context.Context, r signInRequest) (*api.SessionHead
 	}
 	now := s.now()
 	token, hash := auth.NewSessionToken()
-	idle := now.Add(s.cfg.SessionIdle)
+	idle := now.Add(s.sessionIdle(string(r.clientKind)))
 	absolute := now.Add(s.cfg.SessionAbsolute)
 	err = s.q.CreateSession(tctx, db.CreateSessionParams{
 		TokenHash:         hash,
@@ -407,6 +482,21 @@ func (s *Service) SignOut(ctx context.Context) (*api.SignOutNoContent, error) {
 	return &api.SignOutNoContent{SetCookie: api.NewOptString(expiredSessionCookie().String())}, nil
 }
 
+// SignOutOtherSessions — «Выйти на других устройствах»: украденная или забытая на чужом компьютере сессия
+// гаснет сразу, текущая остаётся (решение Даши 10.12.2026).
+func (s *Service) SignOutOtherSessions(ctx context.Context) error {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return err
+	}
+	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	if err := s.q.DeleteOtherSessions(qctx, db.DeleteOtherSessionsParams{UserID: p.user.ID, TokenHash: p.tokenHash}); err != nil {
+		return fmt.Errorf("delete other sessions: %w", err)
+	}
+	return nil
+}
+
 // GetMe — кто вошёл.
 func (s *Service) GetMe(ctx context.Context) (*api.User, error) {
 	p, err := principalFrom(ctx)
@@ -447,6 +537,21 @@ func (s *Service) ReportClientError(ctx context.Context, req *api.ClientError) e
 	var userID *uuid.UUID
 	if p, err := principalFrom(ctx); err == nil {
 		userID = &p.user.ID
+	}
+	var allowed bool
+	if userID != nil {
+		allowed = s.userClientErrors.Allow(userID.String()) && s.clientErrors.Allow()
+	} else {
+		allowed = s.addressClientErrors.Allow(httpx.FromContext(ctx).Client) && s.anonymousClientErrors.Allow() && s.clientErrors.Allow()
+	}
+	if !allowed {
+		s.droppedClientErrors.Do(func() {
+			s.log.LogAttrs(ctx, slog.LevelWarn, "client errors over the cap: not stored", slog.Bool("anonymous", userID == nil))
+		})
+		return nil
+	}
+	if stack, ok := req.Stack.Get(); ok {
+		req.Stack.SetTo(truncateRunes(stack, maxStoredStack))
 	}
 	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
@@ -505,6 +610,9 @@ func classify(err error) (int, apperr.Code, string) {
 	switch ogenerrors.ErrorCode(err) {
 	case http.StatusBadRequest:
 		return http.StatusBadRequest, apperr.BadRequest, err.Error()
+	case http.StatusUnsupportedMediaType:
+		// Тело не JSON — неверный ввод, а не поломка сервера.
+		return http.StatusBadRequest, apperr.BadRequest, "unsupported content type"
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return http.StatusUnauthorized, apperr.Unauthorized, "sign in required"
 	case http.StatusNotFound:
@@ -521,4 +629,12 @@ func classify(err error) (int, apperr.Code, string) {
 func (s *Service) ErrorHandler(ctx context.Context, w http.ResponseWriter, r *http.Request, err error) {
 	e := s.NewError(ctx, err)
 	httpx.WriteError(w, r, e.StatusCode, e.Response.Code, e.Response.Message)
+}
+
+// truncateRunes — не больше n символов, не разрезая UTF-8.
+func truncateRunes(v string, n int) string {
+	if utf8.RuneCountInString(v) <= n {
+		return v
+	}
+	return string([]rune(v)[:n])
 }

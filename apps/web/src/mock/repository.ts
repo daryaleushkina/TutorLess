@@ -87,7 +87,8 @@ export class MockRepository {
   private again = false;
   private retry: (() => void) | undefined;
   private failures = 0;
-  private unauthorized: (error: ApiError) => void = () => {};
+  /** Обработчик сессии: false — 401 оказался поздним ответом старого входа или повтором, паузы не нужно. */
+  private unauthorized: (error: ApiError) => boolean | void = () => {};
 
   constructor(readonly store = new MockStore(), private api: MockApi = MOCK_API, private report = reportError,
     private now: () => number = () => Date.now(), private locks: LockManager | null | undefined = globalThis.navigator?.locks,
@@ -116,7 +117,7 @@ export class MockRepository {
     this.status = status;
     for (const listener of this.listeners) listener();
   }
-  setUnauthorizedHandler(handler: (error: ApiError) => void) { this.unauthorized = handler; }
+  setUnauthorizedHandler(handler: (error: ApiError) => boolean | void) { this.unauthorized = handler; }
 
   signedIn(userId: string): Promise<void> {
     const generation = ++this.generation;
@@ -446,7 +447,7 @@ export class MockRepository {
   private handle(error: unknown) {
     if (error instanceof DOMException && error.name === 'AbortError') return;
     if (error instanceof ApiError) {
-      if (error.status === 401) { this.pause(); this.unauthorized(error); }
+      if (error.status === 401) { if (this.unauthorized(error) !== false) this.pause(); }
       else if (error.kind === 'contract' || error.status >= 500) this.report(new Error(`mock API failed: ${error.status}`));
     } else this.reportStorage(error);
   }

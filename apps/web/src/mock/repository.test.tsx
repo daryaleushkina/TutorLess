@@ -123,6 +123,12 @@ describe('попытка', () => {
     expect(unauthorized).toHaveBeenCalledOnce(); expect(m.repo.storageStatus()).toBe('loading');
     await expect(m.repo.start('f', 'full')).rejects.toThrow('mock action without session');
   });
+  test('401, который сессия пропустила (поздний ответ старого входа), не ставит пробник на паузу', async () => {
+    const m = make(); await m.repo.signedIn('a'); m.repo.setUnauthorizedHandler(() => false);
+    m.api.start.mockRejectedValueOnce(fail(401));
+    await expect(m.repo.start('f', 'full')).rejects.toMatchObject({ status: 401 });
+    expect(m.repo.storageStatus()).not.toBe('loading');
+  });
   test('загрузка: своя копия, с сервера, без сети, чужая и сбой сервера', async () => {
     const m = make(); await m.repo.signedIn('a');
     m.api.get.mockRejectedValueOnce(fail(0, 'network'));

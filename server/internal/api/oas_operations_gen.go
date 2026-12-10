@@ -48,6 +48,7 @@ const (
 	SignInWithIdTokenOperation           OperationName = "SignInWithIdToken"
 	SignInWithTelegramMiniAppOperation   OperationName = "SignInWithTelegramMiniApp"
 	SignOutOperation                     OperationName = "SignOut"
+	SignOutOtherSessionsOperation        OperationName = "SignOutOtherSessions"
 	StartEssayOperation                  OperationName = "StartEssay"
 	StartMockAttemptOperation            OperationName = "StartMockAttempt"
 	StartMockPartOperation               OperationName = "StartMockPart"

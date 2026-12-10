@@ -18,6 +18,7 @@ const (
 	NotFound            Code = "not_found"
 	TooManyRequests     Code = "too_many_requests"
 	InvalidInitData     Code = "invalid_init_data"
+	InitDataExpired     Code = "init_data_expired"
 	InvalidIDToken      Code = "invalid_id_token"
 	ProviderUnavailable Code = "provider_unavailable"
 	// NoQuestions — под выбор конструктора нет ни одного проверенного задания.

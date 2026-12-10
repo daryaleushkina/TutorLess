@@ -290,7 +290,7 @@ export interface Dict {
     historyEmpty: string; historyEmptySection: { before: string; after: string }; moreLoading: string; moreOffline: string; moreFailed: string;
     questions: string; topicScore: (correct: number, total: number) => string; repeatMistakes: (count: string) => string;
   };
-  settings: { signOut: string; signOutFailed: string; signOutOffline: string; version: (v: string) => string; language: string; theme: string; textSize: string; light: string; dark: string; normal: string; large: string; subscription: string; identities: string; contact: string; saveFailed: string; localeFailed: string; telegram: string };
+  settings: { signOut: string; signOutFailed: string; signOutOffline: string; signOutOthers: string; signOutOthersDone: string; version: (v: string) => string; language: string; theme: string; textSize: string; light: string; dark: string; normal: string; large: string; subscription: string; identities: string; contact: string; saveFailed: string; localeFailed: string; telegram: string };
   exams: { title: string; lead: string; gre: string; toefl: string; chooseFailed: string; changeFailed: string; offline: string; note: string };
   signIn: {
     tagline: string; title: string;
@@ -302,6 +302,10 @@ export interface Dict {
     notConnected: Record<'apple' | 'google', string>;
     offline: string;
     tooMany: string;
+    /** Мини-апп открыт так давно, что initData протухла (init_data_expired): войти по ней нельзя — только открыть снова. */
+    reopenTitle: string;
+    reopenText: string;
+    close: string;
     failed: string;
     /** Заголовок экрана, когда войти не вышло совсем (мини-апп): коротко, совет — строкой ниже. */
     failedTitle: string;
@@ -374,6 +378,8 @@ const dictRu: Dict = {
     signOut: 'Выйти',
     signOutFailed: 'Не получилось выйти. Попробуйте ещё раз.',
     signOutOffline: 'Нет сети — выйти получится, когда она появится.',
+    signOutOthers: 'Выйти на других устройствах',
+    signOutOthersDone: 'Вы вышли на всех других устройствах.',
     version: (v) => `Версия ${v}`, language: 'Язык', theme: 'Тема', textSize: 'Размер текста', light: 'Светлая', dark: 'Тёмная', normal: 'Обычный', large: 'Крупнее', subscription: 'Подписка', identities: 'Способы входа', contact: 'Написать нам', saveFailed: 'Не получилось сохранить настройку на устройстве. Попробуйте ещё раз.', localeFailed: 'Не получилось сохранить язык. Попробуйте ещё раз.', telegram: 'Вход через Telegram',
   },
   exams: { title: 'К какому экзамену готовитесь?', lead: 'От него зависят задания, слова и пробный экзамен. Сменить можно в любой момент.', gre: 'Магистратура и PhD', toefl: 'Английский для учёбы', chooseFailed: 'Не получилось сохранить выбор. Попробуйте ещё раз.', changeFailed: 'Не получилось сменить экзамен. Попробуйте ещё раз.', offline: 'Нет сети — выбрать экзамен получится, когда она вернётся.', note: 'У каждого экзамена свой прогресс, при смене он не теряется.' },
@@ -390,6 +396,9 @@ const dictRu: Dict = {
     },
     offline: 'Нет сети — войти получится, когда она появится.',
     tooMany: 'Слишком много попыток подряд — подождите минуту.',
+    reopenTitle: 'Откройте мини-апп заново',
+    reopenText: 'Он был открыт слишком долго, и вход устарел. Закройте его и откройте снова из чата с ботом.',
+    close: 'Закрыть',
     failed: 'Не получилось войти. Попробуйте ещё раз.',
     failedTitle: 'Не получилось войти',
     cancelled: 'Вход отменён — можно попробовать снова.',
@@ -465,6 +474,8 @@ const dictEn: Dict = {
     signOut: 'Sign out',
     signOutFailed: 'Couldn’t sign out. Please try again.',
     signOutOffline: 'No connection — you can sign out once it’s back.',
+    signOutOthers: 'Sign out on other devices',
+    signOutOthersDone: 'You’re signed out on all other devices.',
     version: (v) => `Version ${v}`, language: 'Language', theme: 'Theme', textSize: 'Text size', light: 'Light', dark: 'Dark', normal: 'Normal', large: 'Larger', subscription: 'Subscription', identities: 'Sign-in methods', contact: 'Contact us', saveFailed: 'Couldn’t save this setting on your device. Please try again.', localeFailed: 'Couldn’t save your language. Please try again.', telegram: 'Signed in with Telegram',
   },
   exams: { title: 'Which exam are you preparing for?', lead: 'Your questions, words and practice tests depend on it. You can change it anytime.', gre: 'Graduate school and PhD', toefl: 'English for study', chooseFailed: 'Couldn’t save your choice. Please try again.', changeFailed: 'Couldn’t change the exam. Please try again.', offline: 'You need a connection to choose an exam.', note: 'Each exam keeps its own progress when you switch.' },
@@ -481,6 +492,9 @@ const dictEn: Dict = {
     },
     offline: 'No connection — you can sign in once it’s back.',
     tooMany: 'Too many attempts in a row — please wait a minute.',
+    reopenTitle: 'Reopen the mini app',
+    reopenText: 'It’s been open too long and the sign-in is out of date. Close it and open it again from the bot chat.',
+    close: 'Close',
     failed: 'Couldn’t sign in. Please try again.',
     failedTitle: 'Couldn’t sign in',
     cancelled: 'Sign-in was cancelled — you can try again.',

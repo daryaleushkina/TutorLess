@@ -14,7 +14,7 @@ extension Components {
     public enum Schemas {
         /// - Remark: Generated from `#/components/schemas/Error`.
         public struct _Error: Codable, Hashable, Sendable {
-            /// Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words, word_session_finished, unsupported_training, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_too_short, essay_meta_text, essay_limit_reached, essay_not_scored, essay_evaluation_pending, essay_scoring_unavailable, essay_scoring_failed, internal. Клиент показывает текст по коду, а не message.
+            /// Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, init_data_expired, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words, word_session_finished, unsupported_training, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_too_short, essay_meta_text, essay_limit_reached, essay_not_scored, essay_evaluation_pending, essay_scoring_unavailable, essay_scoring_failed, internal. Клиент показывает текст по коду, а не message.
             ///
             /// - Remark: Generated from `#/components/schemas/Error/code`.
             public var code: Swift.String
@@ -27,7 +27,7 @@ extension Components {
             /// Creates a new `_Error`.
             ///
             /// - Parameters:
-            ///   - code: Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words, word_session_finished, unsupported_training, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_too_short, essay_meta_text, essay_limit_reached, essay_not_scored, essay_evaluation_pending, essay_scoring_unavailable, essay_scoring_failed, internal. Клиент показывает текст по коду, а не message.
+            ///   - code: Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, init_data_expired, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words, word_session_finished, unsupported_training, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_too_short, essay_meta_text, essay_limit_reached, essay_not_scored, essay_evaluation_pending, essay_scoring_unavailable, essay_scoring_failed, internal. Клиент показывает текст по коду, а не message.
             ///   - message: Для журнала и разработчика, не для экрана
             ///   - requestId:
             public init(
@@ -110,7 +110,7 @@ extension Components {
             public var provider: Components.Schemas.IdentityProvider
             /// - Remark: Generated from `#/components/schemas/IdTokenSignIn/idToken`.
             public var idToken: Swift.String
-            /// Тот же nonce, что ушёл провайдеру; сервер сверяет его с токеном
+            /// Сырой nonce. Провайдеру клиент отдаёт его SHA-256 в hex, и сервер сверяет хэш с токеном: перехвативший id_token сырого nonce не знает. Каждый id_token принимается один раз.
             ///
             /// - Remark: Generated from `#/components/schemas/IdTokenSignIn/nonce`.
             public var nonce: Swift.String
@@ -131,7 +131,7 @@ extension Components {
             /// - Parameters:
             ///   - provider:
             ///   - idToken:
-            ///   - nonce: Тот же nonce, что ушёл провайдеру; сервер сверяет его с токеном
+            ///   - nonce: Сырой nonce. Провайдеру клиент отдаёт его SHA-256 в hex, и сервер сверяет хэш с токеном: перехвативший id_token сырого nonce не знает. Каждый id_token принимается один раз.
             ///   - displayName: Имя, которое Apple отдаёт приложению только при первом входе (в id_token его нет). Берётся только для нового аккаунта.
             ///   - transport:
             ///   - clientKind:

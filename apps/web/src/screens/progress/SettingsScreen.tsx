@@ -1,19 +1,20 @@
-import { isApiError, setLocale } from '@greprep/api-client';
+import { isApiError, setLocale, signOutOtherSessions } from '@greprep/api-client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { APP_VERSION } from '../../config';
-import { AlertIcon, CardIcon, KeyIcon, MailIcon } from '../../components/icons';
+import { AlertIcon, CardIcon, CheckIcon, KeyIcon, MailIcon } from '../../components/icons';
 import { GRE_DISCLAIMER } from '../../i18n/dict';
 import { useI18n } from '../../i18n/i18n';
 import type { Locale } from '../../i18n/locale';
 import { BackLink } from '../../layout/AppLayout';
 import { useTabHistory } from '../../layout/TabsContext';
-import { SESSION_KEY, useAccount, useSession, type SessionData } from '../../session/session';
+import { onUnauthorized, SESSION_KEY, useAccount, useSession, type SessionData } from '../../session/session';
 import { HOME_PATH } from '../../homePath';
 import { useShell } from '../../shellContext';
 import { applyTheme, readTheme, saveTheme, type Theme } from '../../styles/theme';
 import { useBackButton } from '../../telegram/hooks';
+import { telegramRuntime } from '../../telegram/runtime';
 import styles from '../screens.module.css';
 
 export function SettingsScreen(): ReactNode {
@@ -35,11 +36,35 @@ export function SettingsScreen(): ReactNode {
   }, []);
   const [large, setLarge] = useState(() => document.documentElement.dataset.textSize === 'large');
   const [failed, setFailed] = useState<string | null>(null);
+  const [othersBusy, setOthersBusy] = useState(false);
+  const [othersDone, setOthersDone] = useState(false);
+  // Ответ на нажатие под списками: на низком телефоне он ниже края экрана — прокрутить к нему.
+  const outcome = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (othersDone || failed) outcome.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [othersDone, failed]);
   useBackButton(shell === 'telegram' ? () => void router.navigate({ href: history.profileBack }) : null);
   const onSignOut = async () => {
     setBusy(true); setFailed(null);
     try { await signOut(); }
     catch (error) { setFailed(isApiError(error) && error.kind === 'network' ? t.settings.signOutOffline : t.settings.signOutFailed); setBusy(false); }
+  };
+  // Украденная или забытая на чужом компьютере сессия гаснет сразу; эта остаётся. Без окна подтверждения
+  // (решение Даши 10.12.2026): на других устройствах достаточно войти заново.
+  const onSignOutOthers = async () => {
+    setOthersBusy(true); setFailed(null); setOthersDone(false);
+    const haptic = (kind: 'success' | 'error') => telegramRuntime()?.hapticFeedback?.notificationOccurred.ifAvailable(kind);
+    try { await signOutOtherSessions(); setOthersDone(true); haptic('success'); }
+    catch (error) {
+      haptic('error');
+      // 401: сайт уводит на вход с «Вход закончился»; мини-апп входит заново молча — значит, о неудаче говорим мы,
+      // а повторное нажатие уйдёт уже с новым токеном.
+      if (isApiError(error) && error.status === 401) onUnauthorized(client, error, shell === 'telegram');
+      if (!(isApiError(error) && error.status === 401) || shell === 'telegram') {
+        setFailed(isApiError(error) && error.kind === 'network' ? t.settings.signOutOffline : t.settings.signOutFailed);
+      }
+    }
+    finally { setOthersBusy(false); }
   };
   const changeLocale = async (next: Locale) => {
     if (localeBusy || next === locale) return;
@@ -77,8 +102,17 @@ export function SettingsScreen(): ReactNode {
       <li className={styles.setting}><span>{t.settings.textSize}</span><Segment label={t.settings.textSize} values={[{ value: false, label: t.settings.normal }, { value: true, label: t.settings.large }]} selected={large} change={changeSize} /></li>
     </ul>
     <ul className={styles.profileList}>{[{ text: t.settings.subscription, Icon: CardIcon }, { text: t.settings.identities, Icon: KeyIcon }, { text: t.settings.contact, Icon: MailIcon }].map(({ text, Icon }) => <li key={text}><button className={styles.setting} type="button" disabled><span className={styles.rowIcon}><Icon /></span><span>{text}</span></button></li>)}</ul>
-    {shell === 'site' && <ul className={styles.profileList}><li><button className={styles.setting} type="button" onClick={() => void onSignOut()} disabled={busy}>{t.settings.signOut}</button></li></ul>}
-    {failed && <p className={styles.error} role="alert"><AlertIcon />{failed}</p>}
+    <ul className={styles.profileList}>
+      <li><button className={styles.setting} type="button" onClick={() => void onSignOutOthers()} disabled={othersBusy}>{t.settings.signOutOthers}</button></li>
+      {shell === 'site' && <li><button className={styles.setting} type="button" onClick={() => void onSignOut()} disabled={busy}>{t.settings.signOut}</button></li>}
+    </ul>
+    {/* Объявление — постоянной областью: вставленную вместе с текстом читалки объявляют через раз. Она вне потока
+        (visually-hidden — absolute), а обёртка ответа — только вместе с ответом: пустая добавила бы отступ колонки. */}
+    <span className="visually-hidden" role="status" aria-atomic="true">{othersDone ? t.settings.signOutOthersDone : ''}</span>
+    {(othersDone || failed) && <div ref={outcome}>
+      {othersDone && <p className={styles.done} aria-hidden="true"><CheckIcon />{t.settings.signOutOthersDone}</p>}
+      {failed && <p className={styles.error} role="alert"><AlertIcon />{failed}</p>}
+    </div>}
     <footer className={styles.legal}><p lang="en">{GRE_DISCLAIMER}</p><p>{t.settings.version(APP_VERSION || 'dev')}</p></footer>
   </section>;
 }

@@ -785,12 +785,12 @@ func (s *DifficultyCounts) SetHard(val int) {
 // Ref: #/components/schemas/Error
 type Error struct {
 	// Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests,
-	// invalid_init_data, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words,
-	// word_session_finished, unsupported_training, mock_part_order, mock_part_finished, mock_finished,
-	// mock_in_progress, no_essay_topics, essay_read_only, essay_too_short, essay_meta_text,
-	// essay_limit_reached, essay_not_scored, essay_evaluation_pending, essay_scoring_unavailable,
-	// essay_scoring_failed, internal. Клиент показывает текст по коду, а не
-	// message.
+	// invalid_init_data, init_data_expired, invalid_id_token, no_questions, training_finished,
+	// report_id_conflict, no_words, word_session_finished, unsupported_training, mock_part_order,
+	// mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only,
+	// essay_too_short, essay_meta_text, essay_limit_reached, essay_not_scored, essay_evaluation_pending,
+	// essay_scoring_unavailable, essay_scoring_failed, internal. Клиент показывает
+	// текст по коду, а не message.
 	Code string `json:"code"`
 	// Для журнала и разработчика, не для экрана.
 	Message   string `json:"message"`
@@ -2404,8 +2404,9 @@ func (s *Home) SetWeek(val WeekStats) {
 type IdTokenSignIn struct {
 	Provider IdentityProvider `json:"provider"`
 	IdToken  string           `json:"idToken"`
-	// Тот же nonce, что ушёл провайдеру; сервер сверяет его с
-	// токеном.
+	// Сырой nonce. Провайдеру клиент отдаёт его SHA-256 в hex, и
+	// сервер сверяет хэш с токеном: перехвативший id_token
+	// сырого nonce не знает. Каждый id_token принимается один раз.
 	Nonce string `json:"nonce"`
 	// Имя, которое Apple отдаёт приложению только при первом
 	// входе (в id_token его нет). Берётся только для нового
@@ -7166,6 +7167,9 @@ func (s *SignOutNoContent) GetSetCookie() OptString {
 func (s *SignOutNoContent) SetSetCookie(val OptString) {
 	s.SetCookie = val
 }
+
+// SignOutOtherSessionsNoContent is response for SignOutOtherSessions operation.
+type SignOutOtherSessionsNoContent struct{}
 
 // Ref: #/components/schemas/StepState
 type StepState string

@@ -2,9 +2,13 @@ package auth
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,6 +16,8 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	jose "github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 	"golang.org/x/oauth2"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/config"
@@ -31,6 +37,24 @@ type Identity struct {
 	Provider string
 	Subject  string
 	Name     string
+	// TokenHash и Expiry — SHA-256 проверенного содержимого id_token и его срок: сервис принимает каждый токен
+	// один раз, в какой бы записи его ни прислали.
+	TokenHash []byte
+	Expiry    time.Time
+}
+
+// compactJWT — только компактная запись: go-jose принимает и JSON-запись, и пробелы внутри, а запись не должна
+// влиять ни на что (договор проверяет то же).
+var compactJWT = regexp.MustCompile(`^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$`)
+
+// minNonceLen — сырой nonce не короче 32 знаков (клиенты шлют 43: 32 случайных байта в base64url).
+const minNonceLen = 32
+
+// NonceHash — что клиент кладёт провайдеру вместо сырого nonce: SHA-256 в hex (схема Apple и Firebase).
+// Сырой nonce уходит только на наш сервер, поэтому перехвативший id_token предъявить его не сможет.
+func NonceHash(raw string) string {
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
 }
 
 // outboundTimeout — срок любого запроса наружу (ключи провайдера, обмен кода). AGENTS.md: каждый запрос
@@ -42,7 +66,13 @@ const outboundTimeout = 10 * time.Second
 type OIDC struct {
 	client    *http.Client
 	providers map[string]*oidcProvider
+	// discoveryRetry — пауза после неудачной разведки провайдера: пока он лежит, входы сразу получают
+	// «недоступен», а не ждут каждый по outboundTimeout.
+	discoveryRetry time.Duration
 }
+
+// defaultDiscoveryRetry — пауза между попытками разведки недоступного провайдера.
+const defaultDiscoveryRetry = 10 * time.Second
 
 type oidcProvider struct {
 	name string
@@ -53,6 +83,51 @@ type oidcProvider struct {
 	// verifier создаётся один раз: у него общий кэш ключей. VerifierContext заводил бы новый кэш на
 	// каждый вход и каждый раз скачивал ключи заново.
 	verifier *oidc.IDTokenVerifier
+	// loading закрывается, когда идущая разведка закончилась; nil — разведка не идёт.
+	loading chan struct{}
+	// failed и failedAt — последняя неудача разведки (для паузы discoveryRetry).
+	failed   error
+	failedAt time.Time
+	// secret и secretRenewAt — подписанный client_secret Apple и когда его перевыпустить.
+	secret        string
+	secretRenewAt time.Time
+}
+
+// Подписанный client_secret живёт час и перевыпускается за 10 минут до конца: Apple принимает до полугода, но
+// короткий срок не даёт утёкшему секрету жить долго.
+const (
+	clientSecretTTL   = time.Hour
+	clientSecretRenew = 10 * time.Minute
+)
+
+// clientSecret — секрет клиента для обмена кода. С ключом (Apple) — JWT ES256: iss — Team ID, sub — client ID,
+// aud — издатель, kid — Key ID (документация Apple «Creating a client secret»). Без ключа — строка из окружения.
+func (p *oidcProvider) clientSecret(now time.Time) (string, error) {
+	k := p.cfg.SigningKey
+	if k == nil {
+		return p.cfg.ClientSecret, nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.secret != "" && now.Before(p.secretRenewAt) {
+		return p.secret, nil
+	}
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: k.Key}, (&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", k.KeyID))
+	if err != nil {
+		return "", fmt.Errorf("client secret signer: %w", err)
+	}
+	raw, err := jwt.Signed(signer).Claims(jwt.Claims{
+		Issuer:   k.TeamID,
+		Subject:  p.cfg.ClientID,
+		Audience: jwt.Audience{p.cfg.Issuer},
+		IssuedAt: jwt.NewNumericDate(now),
+		Expiry:   jwt.NewNumericDate(now.Add(clientSecretTTL)),
+	}).Serialize()
+	if err != nil {
+		return "", fmt.Errorf("sign client secret: %w", err)
+	}
+	p.secret, p.secretRenewAt = raw, now.Add(clientSecretTTL-clientSecretRenew)
+	return raw, nil
 }
 
 // NewOIDC — проверка для настроенных провайдеров. Сеть при создании не трогается: адреса ключей
@@ -61,7 +136,7 @@ func NewOIDC(client *http.Client, telegram, apple, google config.Provider) *OIDC
 	if client == nil {
 		client = &http.Client{Timeout: outboundTimeout}
 	}
-	o := &OIDC{client: client, providers: map[string]*oidcProvider{}}
+	o := &OIDC{client: client, providers: map[string]*oidcProvider{}, discoveryRetry: defaultDiscoveryRetry}
 	for name, cfg := range map[string]config.Provider{"telegram": telegram, "apple": apple, "google": google} {
 		if cfg.Enabled() {
 			o.providers[name] = &oidcProvider{name: name, cfg: cfg}
@@ -70,40 +145,73 @@ func NewOIDC(client *http.Client, telegram, apple, google config.Provider) *OIDC
 	return o
 }
 
-// discover — описание провайдера (/.well-known/openid-configuration). Неудача не запоминается:
-// следующий вход попробует снова.
+// discover — описание провайдера (/.well-known/openid-configuration). Сетевой запрос идёт без замка: одновременные
+// входы ждут одну и ту же попытку (каждый — не дольше своего контекста), а после неудачи до конца паузы
+// discoveryRetry сразу получают «недоступен». Удача запоминается навсегда.
 func (o *OIDC) discover(ctx context.Context, name string) (*oidcProvider, *oidc.Provider, error) {
 	p, ok := o.providers[name]
 	if !ok {
 		return nil, nil, fmt.Errorf("%w: %s is not configured", ErrProviderUnavailable, name)
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.provider != nil {
-		return p, p.provider, nil
+	for {
+		p.mu.Lock()
+		switch {
+		case p.provider != nil:
+			prov := p.provider
+			p.mu.Unlock()
+			return p, prov, nil
+		case p.failed != nil && time.Since(p.failedAt) < o.discoveryRetry:
+			err := p.failed
+			p.mu.Unlock()
+			return nil, nil, err
+		case p.loading != nil:
+			loading := p.loading
+			p.mu.Unlock()
+			select {
+			case <-loading:
+				continue
+			case <-ctx.Done():
+				return nil, nil, fmt.Errorf("%w: discover %s: %w", ErrProviderUnavailable, name, ctx.Err())
+			}
+		}
+		loading := make(chan struct{})
+		p.loading = loading
+		p.mu.Unlock()
+
+		// Разведка общая для всех ждущих, поэтому отмена запроса, который её начал, её не обрывает; срок свой.
+		// Ключи go-oidc потом грузит со своим фоновым контекстом и тем же HTTP-клиентом (он берётся отсюда).
+		dctx, cancel := context.WithTimeout(oidc.ClientContext(context.WithoutCancel(ctx), o.client), outboundTimeout)
+		prov, err := oidc.NewProvider(dctx, p.cfg.Issuer)
+		cancel()
+
+		p.mu.Lock()
+		p.loading = nil
+		close(loading)
+		if err != nil {
+			p.failed = fmt.Errorf("%w: discover %s: %w", ErrProviderUnavailable, name, err)
+			p.failedAt = time.Now()
+			err := p.failed
+			p.mu.Unlock()
+			return nil, nil, err
+		}
+		// Получателей у провайдера несколько (у Apple — bundle ID приложения и Services ID сайта), поэтому
+		// встроенная проверка одного client ID выключена и делается в verify по списку.
+		p.provider = prov
+		p.verifier = prov.Verifier(&oidc.Config{SkipClientIDCheck: true})
+		p.failed = nil
+		p.mu.Unlock()
+		return p, prov, nil
 	}
-	// Загрузка описания — со сроком и отменой вместе с запросом. Ключи go-oidc потом грузит со своим
-	// фоновым контекстом и тем же HTTP-клиентом (он берётся из контекста здесь).
-	dctx, cancel := context.WithTimeout(oidc.ClientContext(ctx, o.client), outboundTimeout)
-	defer cancel()
-	prov, err := oidc.NewProvider(dctx, p.cfg.Issuer)
-	if err != nil {
-		return nil, nil, fmt.Errorf("%w: discover %s: %w", ErrProviderUnavailable, name, err)
-	}
-	// Получателей у провайдера несколько (у Apple — bundle ID приложения и Services ID сайта), поэтому
-	// встроенная проверка одного client ID выключена и делается в verify по списку.
-	p.provider = prov
-	p.verifier = prov.Verifier(&oidc.Config{SkipClientIDCheck: true})
-	return p, prov, nil
 }
 
 // VerifyIDToken проверяет id_token, полученный клиентом на устройстве (родная кнопка Apple,
-// Credential Manager Google). nonce обязателен: без него перехваченный токен можно предъявить повторно.
-func (o *OIDC) VerifyIDToken(ctx context.Context, provider, rawIDToken, nonce string) (Identity, error) {
-	if nonce == "" {
-		return Identity{}, fmt.Errorf("%w: nonce is required", ErrInvalidIDToken)
+// Credential Manager Google). rawNonce — сырой nonce; в токене должен быть его NonceHash. Так id_token
+// без сырого nonce бесполезен, а одноразовость токена сервис проверяет по Identity.TokenHash.
+func (o *OIDC) VerifyIDToken(ctx context.Context, provider, rawIDToken, rawNonce string) (Identity, error) {
+	if len(rawNonce) < minNonceLen {
+		return Identity{}, fmt.Errorf("%w: nonce must be at least %d characters", ErrInvalidIDToken, minNonceLen)
 	}
-	return o.verify(ctx, provider, rawIDToken, nonce)
+	return o.verify(ctx, provider, rawIDToken, NonceHash(rawNonce))
 }
 
 // ExchangeCode меняет код авторизации на id_token (PKCE) и проверяет его. Секрет клиента живёт только
@@ -116,9 +224,13 @@ func (o *OIDC) ExchangeCode(ctx context.Context, provider, code, codeVerifier, r
 	if !slices.Contains(p.cfg.RedirectURIs, redirectURI) {
 		return Identity{}, fmt.Errorf("%w: %q", ErrRedirectNotAllowed, redirectURI)
 	}
+	secret, err := p.clientSecret(time.Now())
+	if err != nil {
+		return Identity{}, err
+	}
 	conf := oauth2.Config{
 		ClientID:     p.cfg.ClientID,
-		ClientSecret: p.cfg.ClientSecret,
+		ClientSecret: secret,
 		Endpoint:     prov.Endpoint(),
 		RedirectURL:  redirectURI,
 		Scopes:       []string{oidc.ScopeOpenID},
@@ -127,7 +239,13 @@ func (o *OIDC) ExchangeCode(ctx context.Context, provider, code, codeVerifier, r
 	defer cancel()
 	tok, err := conf.Exchange(ectx, code, oauth2.VerifierOption(codeVerifier))
 	if err != nil {
-		return Identity{}, fmt.Errorf("%w: exchange code with %s: %w", ErrInvalidIDToken, provider, err)
+		// Отказ входа — только invalid_grant: код протух, чужой или уже обменян (RFC 6749, 5.2). invalid_client,
+		// unauthorized_client, 429, 5xx, сеть и срок — сбой у нас или у провайдера: 503 и запись Error в журнал,
+		// а не «код отклонён» на уровне Info.
+		if re, ok := errors.AsType[*oauth2.RetrieveError](err); ok && re.ErrorCode == "invalid_grant" {
+			return Identity{}, fmt.Errorf("%w: exchange code with %s: %w", ErrInvalidIDToken, provider, err)
+		}
+		return Identity{}, fmt.Errorf("%w: exchange code with %s: %w", ErrProviderUnavailable, provider, err)
 	}
 	raw, ok := tok.Extra("id_token").(string)
 	if !ok || raw == "" {
@@ -140,6 +258,9 @@ func (o *OIDC) verify(ctx context.Context, provider, rawIDToken, nonce string) (
 	p, _, err := o.discover(ctx, provider)
 	if err != nil {
 		return Identity{}, err
+	}
+	if !compactJWT.MatchString(rawIDToken) {
+		return Identity{}, fmt.Errorf("%w: %s: not a compact JWT", ErrInvalidIDToken, provider)
 	}
 	vctx, cancel := context.WithTimeout(ctx, outboundTimeout)
 	defer cancel()
@@ -183,5 +304,12 @@ func (o *OIDC) verify(ctx context.Context, provider, rawIDToken, nonce string) (
 	if name == "" && claims.PreferredUsername != "" {
 		name = "@" + claims.PreferredUsername
 	}
-	return Identity{Provider: provider, Subject: subject, Name: truncate(name, 128)}, nil
+	// Ключ одноразовости — проверенное содержимое (раскодированный подписанный payload), а не присланная строка:
+	// у одного токена много записей (незначащие биты base64url, пробелы, JSON-запись JWS), а содержимое одно.
+	var payload json.RawMessage
+	if err := tok.Claims(&payload); err != nil {
+		return Identity{}, fmt.Errorf("%w: %s: payload: %w", ErrInvalidIDToken, provider, err)
+	}
+	tokenHash := sha256.Sum256(payload)
+	return Identity{Provider: provider, Subject: subject, Name: truncate(name, 128), TokenHash: tokenHash[:], Expiry: tok.Expiry}, nil
 }

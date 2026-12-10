@@ -30,7 +30,7 @@ func TestEssaysMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.DownTo(ctx, 11); err != nil {
+	if _, err := provider.DownTo(ctx, 12); err != nil {
 		t.Fatal(err)
 	}
 	exec := func(query string) {
@@ -48,7 +48,7 @@ func TestEssaysMigration(t *testing.T) {
 		}
 	}
 	exec(`INSERT INTO users (id, name) VALUES ('00000000-0000-4000-8000-000000000001', 'writer')`)
-	applied, err := provider.UpTo(ctx, 12)
+	applied, err := provider.UpTo(ctx, 13)
 	if err != nil || len(applied) != 1 {
 		t.Fatalf("essays migration: %d applied, err %v; want 1, nil", len(applied), err)
 	}
@@ -86,7 +86,7 @@ func TestEssaysMigration(t *testing.T) {
 		t.Fatalf("cascade left %d rows, %v", left, err)
 	}
 
-	if _, err := provider.DownTo(ctx, 11); err != nil {
+	if _, err := provider.DownTo(ctx, 12); err != nil {
 		t.Fatal(err)
 	}
 	var gone bool

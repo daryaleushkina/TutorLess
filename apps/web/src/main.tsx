@@ -12,18 +12,23 @@ import { detectShell } from './shell';
 import { StartFailure } from './components/StartFailure';
 import type { TelegramLaunch } from './telegram/sdk';
 import { restoreTheme } from './styles/theme';
+import { configureHttp } from '@greprep/api-client';
+import { prefetchMiniAppSession } from './session/session';
 
 async function bootstrap(): Promise<void> {
   const container = document.getElementById('root');
   if (!container) throw new Error('#root is missing in index.html');
   const shell = detectShell(location.pathname);
+  // Мини-апп входит только по Bearer: кука сайта из общего хранилища WebView не уходит никогда.
+  if (shell === 'telegram') configureHttp({ credentials: 'omit' });
   configureReporter(shell);
   installGlobalReporter();
 
+  const queryClient = makeQueryClient(shell);
   let launch: TelegramLaunch | null = null;
   if (shell === 'telegram') {
     const { syncTelegramTheme, startTelegram, telegramThemeStorage } = await import('./telegram/sdk');
-    const started = await startTelegram();
+    const started = await startTelegram((initDataRaw) => prefetchMiniAppSession(queryClient, initDataRaw));
     if (started.kind === 'not-telegram') {
       // /tg/ открыли в обычном браузере: мини-апп без Telegram бесполезен — на сайт, там свой вход.
       location.replace('/signin');
@@ -43,7 +48,6 @@ async function bootstrap(): Promise<void> {
       .catch((error: unknown) => reportError(error));
   }
 
-  const queryClient = makeQueryClient(shell);
   const router = makeRouter({ queryClient, shell });
 
   createRoot(container, {

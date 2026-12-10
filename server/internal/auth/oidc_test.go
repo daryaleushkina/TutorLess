@@ -2,17 +2,27 @@ package auth
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"errors"
+	"runtime"
+	"sync"
 	"testing"
 	"time"
 
+	jose "github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/config"
 	"github.com/daryaleushkina/greprepapp/server/internal/oidctest"
 )
 
-const nonce = "nonce-0123456789abcdef"
+// nonce — сырой, его присылает клиент; в id_token — его SHA-256 (hex), как в схеме Apple: перехвативший токен
+// сырого nonce не знает.
+const nonce = "nonce-0123456789abcdef-0123456789abcdef"
+
+var hashedNonce = NonceHash(nonce)
 
 func TestVerifyIDToken(t *testing.T) {
 	t.Parallel()
@@ -23,7 +33,7 @@ func TestVerifyIDToken(t *testing.T) {
 
 	t.Run("valid apple token, second audience", func(t *testing.T) {
 		t.Parallel()
-		id, err := o.VerifyIDToken(ctx, "apple", apple.Token(t, "web.services", "apple-sub", nonce, map[string]any{"name": "Маша"}), nonce)
+		id, err := o.VerifyIDToken(ctx, "apple", apple.Token(t, "web.services", "apple-sub", hashedNonce, map[string]any{"name": "Маша"}), nonce)
 		if err != nil {
 			t.Fatalf("VerifyIDToken: %v", err)
 		}
@@ -33,14 +43,14 @@ func TestVerifyIDToken(t *testing.T) {
 	})
 	t.Run("name from given and family", func(t *testing.T) {
 		t.Parallel()
-		id, err := o.VerifyIDToken(ctx, "apple", apple.Token(t, "app.bundle", "s", nonce, map[string]any{"given_name": "Маша", "family_name": "Иванова"}), nonce)
+		id, err := o.VerifyIDToken(ctx, "apple", apple.Token(t, "app.bundle", "s", hashedNonce, map[string]any{"given_name": "Маша", "family_name": "Иванова"}), nonce)
 		if err != nil || id.Name != "Маша Иванова" {
 			t.Fatalf("identity = %+v, err = %v", id, err)
 		}
 	})
 	t.Run("telegram subject is the telegram id", func(t *testing.T) {
 		t.Parallel()
-		id, err := o.VerifyIDToken(ctx, "telegram", telegram.Token(t, "app.bundle", "opaque-sub", nonce, map[string]any{"id": 42, "preferred_username": "masha"}), nonce)
+		id, err := o.VerifyIDToken(ctx, "telegram", telegram.Token(t, "app.bundle", "opaque-sub", hashedNonce, map[string]any{"id": 42, "preferred_username": "masha"}), nonce)
 		if err != nil {
 			t.Fatalf("VerifyIDToken: %v", err)
 		}
@@ -52,13 +62,15 @@ func TestVerifyIDToken(t *testing.T) {
 	invalid := []struct {
 		name, provider, token, nonce string
 	}{
-		{"wrong audience", "apple", apple.Token(t, "someone.else", "s", nonce, nil), nonce},
+		{"wrong audience", "apple", apple.Token(t, "someone.else", "s", hashedNonce, nil), nonce},
 		{"wrong nonce", "apple", apple.Token(t, "app.bundle", "s", "other-nonce-0123456789", nil), nonce},
-		{"no nonce in request", "apple", apple.Token(t, "app.bundle", "s", nonce, nil), ""},
-		{"signed by another provider", "apple", telegram.Token(t, "app.bundle", "s", nonce, nil), nonce},
+		{"no nonce in request", "apple", apple.Token(t, "app.bundle", "s", hashedNonce, nil), ""},
+		{"signed by another provider", "apple", telegram.Token(t, "app.bundle", "s", hashedNonce, nil), nonce},
 		{"garbage", "apple", "not.a.jwt", nonce},
-		{"telegram without id", "telegram", telegram.Token(t, "app.bundle", "s", nonce, nil), nonce},
-		{"empty subject", "apple", apple.Token(t, "app.bundle", "", nonce, nil), nonce},
+		{"telegram without id", "telegram", telegram.Token(t, "app.bundle", "s", hashedNonce, nil), nonce},
+		{"raw nonce in the token (replayable)", "apple", apple.Token(t, "app.bundle", "s", nonce, nil), nonce},
+		{"short nonce", "apple", apple.Token(t, "app.bundle", "s", NonceHash("short-nonce-0123"), nil), "short-nonce-0123"},
+		{"empty subject", "apple", apple.Token(t, "app.bundle", "", hashedNonce, nil), nonce},
 	}
 	for _, tc := range invalid {
 		t.Run(tc.name, func(t *testing.T) {
@@ -100,12 +112,13 @@ func TestDiscoveryFailureIsRetried(t *testing.T) {
 	t.Parallel()
 	p := oidctest.New(t)
 	o := NewOIDC(p.Srv.Client(), config.Provider{}, p.Config(), config.Provider{})
+	o.discoveryRetry = 0 // пауза после неудачи — в TestDiscoveryFailureIsShared
 	p.Broken.Store(true)
-	if _, err := o.VerifyIDToken(context.Background(), "apple", p.Token(t, "app.bundle", "s", nonce, nil), nonce); !errors.Is(err, ErrProviderUnavailable) {
+	if _, err := o.VerifyIDToken(context.Background(), "apple", p.Token(t, "app.bundle", "s", hashedNonce, nil), nonce); !errors.Is(err, ErrProviderUnavailable) {
 		t.Fatalf("err = %v, want ErrProviderUnavailable while provider is down", err)
 	}
 	p.Broken.Store(false)
-	if _, err := o.VerifyIDToken(context.Background(), "apple", p.Token(t, "app.bundle", "s", nonce, nil), nonce); err != nil {
+	if _, err := o.VerifyIDToken(context.Background(), "apple", p.Token(t, "app.bundle", "s", hashedNonce, nil), nonce); err != nil {
 		t.Fatalf("after recovery: %v", err)
 	}
 }
@@ -145,5 +158,129 @@ func TestExchangeCode(t *testing.T) {
 	}
 	if _, err := o.ExchangeCode(ctx, "google", oidctest.GoodCode, verifier, "https://app.example/auth/callback", ""); !errors.Is(err, ErrProviderUnavailable) {
 		t.Fatalf("unconfigured: err = %v, want ErrProviderUnavailable", err)
+	}
+}
+
+// Провайдер лежит — входы не выстраиваются в очередь по 10 с каждый: одновременные ждут одну попытку, после
+// неудачи до конца паузы «недоступен» приходит сразу, а ждущий уходит по своему сроку.
+func TestDiscoveryFailureIsShared(t *testing.T) {
+	t.Parallel()
+	p := oidctest.New(t)
+	o := NewOIDC(p.Srv.Client(), config.Provider{}, p.Config(), config.Provider{})
+	p.Broken.Store(true)
+	hold := make(chan struct{})
+	p.HoldDiscovery.Store(&hold)
+	ctx := context.Background()
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			if _, err := o.VerifyIDToken(ctx, "apple", "x.y.z", nonce); !errors.Is(err, ErrProviderUnavailable) {
+				t.Errorf("err = %v, want ErrProviderUnavailable", err)
+			}
+		})
+	}
+	for p.Discoveries.Load() == 0 {
+		runtime.Gosched()
+	}
+	close(hold) // провайдер «ответил» 500 — пока он молчал, остальные ждали ту же попытку или пришли после неё
+	wg.Wait()
+	if n := p.Discoveries.Load(); n != 1 {
+		t.Fatalf("discoveries = %d for 8 concurrent sign-ins, want 1", n)
+	}
+	if _, err := o.VerifyIDToken(ctx, "apple", "x.y.z", nonce); !errors.Is(err, ErrProviderUnavailable) || p.Discoveries.Load() != 1 {
+		t.Fatalf("right after a failure: err = %v, discoveries = %d; want ErrProviderUnavailable without a new request", err, p.Discoveries.Load())
+	}
+}
+
+func TestDiscoveryWaitHonoursContext(t *testing.T) {
+	t.Parallel()
+	p := oidctest.New(t)
+	o := NewOIDC(p.Srv.Client(), config.Provider{}, p.Config(), config.Provider{})
+	hold := make(chan struct{})
+	p.HoldDiscovery.Store(&hold)
+	t.Cleanup(func() { close(hold) })                                                     // провайдер молчит до конца теста
+	go func() { _, _ = o.VerifyIDToken(context.Background(), "apple", "x.y.z", nonce) }() // разведка идёт
+	for p.Discoveries.Load() == 0 {
+		runtime.Gosched()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := o.VerifyIDToken(ctx, "apple", "x.y.z", nonce); !errors.Is(err, ErrProviderUnavailable) {
+		t.Fatalf("err = %v, want ErrProviderUnavailable", err)
+	}
+	if waited := time.Since(start); waited > time.Second {
+		t.Fatalf("waited %v for someone else's discovery, want about the request deadline", waited)
+	}
+}
+
+// Сбой провайдера при обмене кода (5xx) — «недоступен», а не «код отклонён».
+func TestExchangeCodeProviderDown(t *testing.T) {
+	t.Parallel()
+	p := oidctest.New(t)
+	o := NewOIDC(p.Srv.Client(), p.Config(), config.Provider{}, config.Provider{})
+	p.TokenBroken.Store(true)
+	_, err := o.ExchangeCode(context.Background(), "telegram", oidctest.GoodCode, "pkce-verifier-0123456789-0123456789-0123456789", "https://app.example/auth/callback", "")
+	if !errors.Is(err, ErrProviderUnavailable) {
+		t.Fatalf("err = %v, want ErrProviderUnavailable", err)
+	}
+}
+
+// Apple на сайте: client_secret — свой JWT ES256, подписанный ключом .p8, а не строка из окружения; живёт час и
+// не перевыпускается на каждый вход.
+func TestExchangeCodeSignsAppleClientSecret(t *testing.T) {
+	t.Parallel()
+	p := oidctest.New(t)
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := p.Config()
+	cfg.ClientSecret = ""
+	cfg.SigningKey = &config.SigningKey{TeamID: "TEAM123456", KeyID: "KEY1234567", Key: key}
+	o := NewOIDC(p.Srv.Client(), config.Provider{}, cfg, config.Provider{})
+	const verifier = "pkce-verifier-0123456789-0123456789-0123456789"
+	exchange := func() string {
+		p.CodeToken.Store(p.Token(t, "web.services", "apple-web", "", nil))
+		if _, err := o.ExchangeCode(context.Background(), "apple", oidctest.GoodCode, verifier, "https://app.example/auth/callback", ""); err != nil {
+			t.Fatalf("ExchangeCode: %v", err)
+		}
+		secret, _ := p.LastClientSecret.Load().(string)
+		return secret
+	}
+	secret := exchange()
+	tok, err := jwt.ParseSigned(secret, []jose.SignatureAlgorithm{jose.ES256})
+	if err != nil {
+		t.Fatalf("client secret is not a JWT: %v (%q)", err, secret)
+	}
+	if kid := tok.Headers[0].KeyID; kid != "KEY1234567" {
+		t.Fatalf("kid = %q", kid)
+	}
+	var claims jwt.Claims
+	if err := tok.Claims(&key.PublicKey, &claims); err != nil {
+		t.Fatalf("signature: %v", err)
+	}
+	if err := claims.ValidateWithLeeway(jwt.Expected{Issuer: "TEAM123456", Subject: "web.services", AnyAudience: jwt.Audience{p.Srv.URL}, Time: time.Now()}, 0); err != nil {
+		t.Fatalf("claims: %v", err)
+	}
+	if life := claims.Expiry.Time().Sub(claims.IssuedAt.Time()); life > time.Hour {
+		t.Fatalf("secret lives %v, want at most an hour", life)
+	}
+	if again := exchange(); again != secret {
+		t.Fatal("secret re-signed on every sign-in, want it reused until renewal")
+	}
+}
+
+// Отказ входа — только invalid_grant; invalid_client (протухший или неверный секрет) — сбой у нас: 503 и Error в
+// журнале, а не «код отклонён».
+func TestExchangeCodeInvalidClientIsUnavailable(t *testing.T) {
+	t.Parallel()
+	p := oidctest.New(t)
+	o := NewOIDC(p.Srv.Client(), p.Config(), config.Provider{}, config.Provider{})
+	p.TokenError.Store("invalid_client")
+	_, err := o.ExchangeCode(context.Background(), "telegram", oidctest.GoodCode, "pkce-verifier-0123456789-0123456789-0123456789", "https://app.example/auth/callback", "")
+	if !errors.Is(err, ErrProviderUnavailable) {
+		t.Fatalf("err = %v, want ErrProviderUnavailable", err)
 	}
 }

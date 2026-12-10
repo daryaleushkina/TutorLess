@@ -56,7 +56,7 @@ for (const [button, provider] of PROVIDERS) {
     } else {
       await page.getByRole('navigation', { name: 'Разделы' }).getByRole('link', { name: 'Профиль' }).click();
     }
-    await page.getByRole('button', { name: 'Выйти' }).click();
+    await page.getByRole('button', { name: 'Выйти', exact: true }).click();
     await expect(page.getByRole('button', { name: button })).toBeVisible();
     // Выход закрыл сессию на сервере: полная загрузка кабинета снова ведёт на вход. (Лендинг на / открыт всем и
     // выхода не проверяет.)

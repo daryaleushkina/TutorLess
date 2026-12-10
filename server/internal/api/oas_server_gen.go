@@ -400,6 +400,13 @@ type Handler interface {
 	//
 	// POST /api/auth/logout
 	SignOut(ctx context.Context) (*SignOutNoContent, error)
+	// SignOutOtherSessions implements signOutOtherSessions operation.
+	//
+	// Выйти на других устройствах — удаляются все сессии
+	// аккаунта, кроме этой.
+	//
+	// POST /api/auth/logout-others
+	SignOutOtherSessions(ctx context.Context) error
 	// StartEssay implements startEssay operation.
 	//
 	// Ровно одно из topicId, random: true или claim (своя тема; instructions по

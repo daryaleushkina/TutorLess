@@ -1,6 +1,11 @@
 package config
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
 	"maps"
 	"strings"
 	"testing"
@@ -135,6 +140,50 @@ func TestEssayScoring(t *testing.T) {
 	for _, c := range bad {
 		if _, err := parse(env(c.vars)); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%v: err %v, want %s", c.vars, err, c.want)
+		}
+	}
+}
+
+func appleKeyPEM(t *testing.T) string {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+}
+
+// Секрет клиента Apple — JWT, подписанный ключом .p8, со сроком не больше полугода: строкой в окружении он
+// однажды молча протухнет. Поэтому ключ — да, готовая строка — нет.
+func TestAppleClientSecretKey(t *testing.T) {
+	t.Parallel()
+	base := map[string]string{
+		"DATABASE_URL": "postgres://x", "APPLE_OIDC_ISSUER": "https://appleid.apple.com",
+		"APPLE_OIDC_AUDIENCES": "web.services", "APPLE_OIDC_CLIENT_ID": "web.services",
+	}
+	with := func(extra map[string]string) map[string]string {
+		m := maps.Clone(base)
+		maps.Copy(m, extra)
+		return m
+	}
+	c, err := parse(env(with(map[string]string{"APPLE_OIDC_TEAM_ID": "TEAM123456", "APPLE_OIDC_KEY_ID": "KEY1234567", "APPLE_OIDC_PRIVATE_KEY": appleKeyPEM(t)})))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if k := c.Apple.SigningKey; k == nil || k.TeamID != "TEAM123456" || k.KeyID != "KEY1234567" || k.Key == nil {
+		t.Fatalf("signing key = %+v", k)
+	}
+	for name, extra := range map[string]map[string]string{
+		"static secret": {"APPLE_OIDC_CLIENT_SECRET": "eyJ..."},
+		"partial key":   {"APPLE_OIDC_TEAM_ID": "TEAM123456"},
+		"not a key":     {"APPLE_OIDC_TEAM_ID": "T", "APPLE_OIDC_KEY_ID": "K", "APPLE_OIDC_PRIVATE_KEY": "garbage"},
+	} {
+		if _, err := parse(env(with(extra))); err == nil {
+			t.Errorf("%s: parse accepted it", name)
 		}
 	}
 }

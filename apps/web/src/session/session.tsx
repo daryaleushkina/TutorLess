@@ -51,7 +51,15 @@ const SessionContext = createContext<SessionApi | null>(null);
 /** Данные запроса сессии: человек или null (не вошёл); expired — помечает, что сессия кончилась сама. */
 export type SessionData = { user: User | null; expired: boolean; signedOutByUser?: true };
 
-async function loadSession(launch: TelegramLaunch | null): Promise<SessionData> {
+/**
+ * Вход мини-аппа заранее, пока Telegram отвечает про окно: SessionProvider найдёт тот же запрос в кэше
+ * (ключ SESSION_KEY) и не пошлёт второй.
+ */
+export function prefetchMiniAppSession(queryClient: QueryClient, initDataRaw: string): void {
+  void queryClient.prefetchQuery({ queryKey: SESSION_KEY, queryFn: () => loadSession({ initDataRaw }), staleTime: Infinity });
+}
+
+async function loadSession(launch: Pick<TelegramLaunch, 'initDataRaw'> | null): Promise<SessionData> {
   if (launch) {
     const res = await signInWithTelegramMiniApp({ initData: launch.initDataRaw });
     // Вход по initData — всегда с токеном в теле (transport bearer); без него мини-апп не сможет ни одного запроса.
@@ -76,10 +84,11 @@ export function SessionProvider({ launch, children }: { launch: TelegramLaunch |
     staleTime: Infinity,
   });
 
-  // Ответ сервера не по договору при входе — ошибка у нас, а не у человека: в отчёт.
+  // Ответ сервера не по договору при входе — ошибка у нас, а не у человека: в отчёт. Отказ подписи initData
+  // (не просрочка) — тоже у нас: чужой токен бота на сервере, часы сервера.
   const error = query.error;
   useEffect(() => {
-    if (isApiError(error) && error.kind === 'contract') reportError(error);
+    if (isApiError(error) && (error.kind === 'contract' || error.code === 'invalid_init_data')) reportError(error);
   }, [error]);
 
   let session: Session;
@@ -131,16 +140,18 @@ export function useAccount(): User {
 /**
  * Сессия кончилась посреди работы (сервер ответил 401 на запрос данных). Сайт — на вход с «Вход закончился»;
  * мини-апп — входит заново по initData (её срок — сутки; дальше Telegram даст свежую при следующем запуске).
+ * false — 401 ничего не меняет (поздний ответ старого входа или повтор чаще раза в 10 секунд): хранилищам
+ * тренировок и пробников ждать нового входа незачем, иначе они остались бы на паузе до перезагрузки.
  */
-export function onUnauthorized(queryClient: QueryClient, error: unknown, isMiniApp: boolean): void {
-  if (!(error instanceof ApiError) || error.status !== 401) return;
+export function onUnauthorized(queryClient: QueryClient, error: unknown, isMiniApp: boolean): boolean {
+  if (!(error instanceof ApiError) || error.status !== 401) return false;
   if (isMiniApp) {
     // Запрос ушёл под старым токеном, а новый уже есть — его не трогаем.
-    if (error.authTag !== undefined && error.authTag !== authTag) return;
+    if (error.authTag !== undefined && error.authTag !== authTag) return false;
     // Не чаще раза в 10 секунд: если сервер отвечает 401 и свежей сессии, заново не входим по кругу —
     // экран покажет ошибку как есть.
     const now = Date.now();
-    if (now - lastReauthAt < REAUTH_EVERY_MS) return;
+    if (now - lastReauthAt < REAUTH_EVERY_MS) return false;
     lastReauthAt = now;
     setMiniAppToken(null);
     void queryClient.refetchQueries({ queryKey: SESSION_KEY }).then(() => {
@@ -149,9 +160,10 @@ export function onUnauthorized(queryClient: QueryClient, error: unknown, isMiniA
       if (queryClient.getQueryState(SESSION_KEY)?.status !== 'success') return;
       return queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] !== SESSION_KEY[0] });
     });
-    return;
+    return true;
   }
   forgetUserData(queryClient, true);
+  return true;
 }
 
 const REAUTH_EVERY_MS = 10_000;

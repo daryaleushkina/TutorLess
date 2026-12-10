@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -487,8 +488,9 @@ func TestTelegramMiniAppSignIn(t *testing.T) {
 		t.Fatal("each sign-in must get its own session token")
 	}
 
+	// Протухшая initData — свой код: клиенту помогает только открыть мини-апп заново. Подделка — общий отказ.
 	stale := signedInitData(t, `{"id":42}`, time.Now().Add(-2*time.Hour))
-	wantError(t, e.do(t, call{method: "POST", path: "/api/auth/telegram-mini-app", body: map[string]any{"initData": stale}}), http.StatusUnauthorized, "invalid_init_data")
+	wantError(t, e.do(t, call{method: "POST", path: "/api/auth/telegram-mini-app", body: map[string]any{"initData": stale}}), http.StatusUnauthorized, "init_data_expired")
 	forged := strings.Replace(data, "42", "43", 1)
 	wantError(t, e.do(t, call{method: "POST", path: "/api/auth/telegram-mini-app", body: map[string]any{"initData": forged}}), http.StatusUnauthorized, "invalid_init_data")
 }
@@ -497,7 +499,7 @@ func TestProviderUnavailable(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
 	r := e.do(t, call{method: "POST", path: "/api/auth/oidc", body: map[string]any{
-		"provider": "apple", "idToken": "x", "nonce": "nonce-0123456789abcdef", "transport": "bearer",
+		"provider": "apple", "idToken": "x.y.z", "nonce": "nonce-0123456789abcdef-0123456789abcdef", "transport": "bearer",
 	}})
 	wantError(t, r, http.StatusServiceUnavailable, "provider_unavailable")
 }
@@ -512,10 +514,10 @@ func TestOIDCSignIn(t *testing.T) {
 		c.Apple = apple.Config()
 		c.Telegram = telegram.Config()
 	})
-	const nonce = "nonce-0123456789abcdef"
+	const nonce = "nonce-0123456789abcdef-0123456789abcdef"
 
 	r := e.do(t, call{method: "POST", path: "/api/auth/oidc", body: map[string]any{
-		"provider": "apple", "idToken": apple.Token(t, "app.bundle", "apple-1", nonce, nil),
+		"provider": "apple", "idToken": apple.Token(t, "app.bundle", "apple-1", auth.NonceHash(nonce), nil),
 		"nonce": nonce, "transport": "bearer", "displayName": "Маша",
 	}})
 	if r.status != http.StatusOK {
@@ -524,6 +526,33 @@ func TestOIDCSignIn(t *testing.T) {
 	appleUser := r.body["user"].(map[string]any)
 	if appleUser["name"] != "Маша" {
 		t.Fatalf("name from displayName: %v", appleUser["name"])
+	}
+	// Тот же id_token второй раз (перехвачен или повторён) не впускает: каждый принимается один раз.
+	used := apple.Token(t, "app.bundle", "apple-2", auth.NonceHash(nonce), nil)
+	// Та же подпись другой записью: у base64url последнего знака подписи есть незначащие биты, проверка их не
+	// смотрит. Одноразовость не должна зависеть от записи — только от подписанного.
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+	reencoded := used[:len(used)-1] + string(alphabet[strings.IndexByte(alphabet, used[len(used)-1])^1])
+	for i, tc := range []struct {
+		token string
+		want  int
+	}{
+		{used, http.StatusOK},
+		{used, http.StatusUnauthorized},
+		{reencoded, http.StatusUnauthorized},
+		// Другие записи того же JWS (go-jose их принимает): только компактная запись, иначе — неверный ввод.
+		{strings.Replace(used, ".", ". ", 1), http.StatusBadRequest},
+		{strings.Replace(used, ".", ".\n", 1), http.StatusBadRequest},
+		{jsonJWS(t, used, true), http.StatusBadRequest},
+		{jsonJWS(t, used, false), http.StatusBadRequest},
+	} {
+		// Свой адрес на каждый случай: их много, а квота входа — на адрес.
+		xff := map[string]string{"X-Forwarded-For": fmt.Sprintf("198.51.100.%d", 200+i)}
+		r := e.do(t, call{method: "POST", path: "/api/auth/oidc", body: map[string]any{"provider": "apple", "idToken": tc.token, "nonce": nonce, "transport": "bearer"}, header: xff})
+		want := tc.want
+		if r.status != want {
+			t.Fatalf("presentation %d of one id_token: %d %s, want %d", i+1, r.status, r.raw, want)
+		}
 	}
 
 	// Тот же человек в мини-аппе — отдельный аккаунт, пока он сам не привяжет Apple в настройках.
@@ -592,9 +621,9 @@ func TestSignInLocale(t *testing.T) {
 	}
 	wantError(t, dev("locale-bad", map[string]any{"locale": "de"}), http.StatusBadRequest, "bad_request")
 
-	const nonce = "nonce-0123456789abcdef"
+	const nonce = "nonce-0123456789abcdef-0123456789abcdef"
 	idToken := e.do(t, call{method: "POST", path: "/api/auth/oidc", body: map[string]any{
-		"provider": "google", "idToken": google.Token(t, "web.services", "google-locale", nonce, nil),
+		"provider": "google", "idToken": google.Token(t, "web.services", "google-locale", auth.NonceHash(nonce), nil),
 		"nonce": nonce, "transport": "bearer", "locale": "en",
 	}})
 	if got := locale(idToken); got != "en" {
@@ -609,4 +638,19 @@ func TestSignInLocale(t *testing.T) {
 	if got := locale(code); got != "en" {
 		t.Fatalf("code sign-in with locale en: %v", got)
 	}
+}
+
+// jsonJWS — тот же подписанный токен в JSON-записи JWS; withDot — с точкой в лишнем поле.
+func jsonJWS(t *testing.T, compact string, withDot bool) string {
+	t.Helper()
+	parts := strings.Split(compact, ".")
+	m := map[string]string{"protected": parts[0], "payload": parts[1], "signature": parts[2]}
+	if withDot {
+		m["x"] = "a.b"
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

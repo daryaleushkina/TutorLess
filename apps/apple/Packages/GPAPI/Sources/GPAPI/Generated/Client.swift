@@ -551,6 +551,63 @@ public struct Client: APIProtocol {
             }
         )
     }
+    /// Выйти на других устройствах — удаляются все сессии аккаунта, кроме этой
+    ///
+    /// - Remark: HTTP `POST /api/auth/logout-others`.
+    /// - Remark: Generated from `#/paths//api/auth/logout-others/post(signOutOtherSessions)`.
+    public func signOutOtherSessions(_ input: Operations.SignOutOtherSessions.Input) async throws -> Operations.SignOutOtherSessions.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.SignOutOtherSessions.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/api/auth/logout-others",
+                    parameters: []
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .post
+                )
+                suppressMutabilityWarning(&request)
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                return (request, nil)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 204:
+                    return .noContent(.init())
+                default:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses._Error.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas._Error.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .`default`(
+                        statusCode: response.status.code,
+                        .init(body: body)
+                    )
+                }
+            }
+        )
+    }
     /// Кто вошёл
     ///
     /// - Remark: HTTP `GET /api/me`.

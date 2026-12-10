@@ -3,6 +3,11 @@
 package config
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"net/url"
@@ -34,6 +39,16 @@ type Provider struct {
 	ClientSecret string
 	// RedirectURIs — зарегистрированные у провайдера адреса возврата; чужой адрес в запросе — отказ.
 	RedirectURIs []string
+	// SigningKey — только у Apple: им сервер сам подписывает client_secret, вместо ClientSecret.
+	SigningKey *SigningKey
+}
+
+// SigningKey — ключ «Sign in with Apple» (.p8). Готовый client_secret Apple — JWT со сроком не больше полугода:
+// строкой в окружении он однажды молча протух бы, поэтому сервер подписывает его сам (auth.OIDC).
+type SigningKey struct {
+	TeamID string
+	KeyID  string
+	Key    *ecdsa.PrivateKey
 }
 
 // Enabled — провайдер настроен.
@@ -194,6 +209,21 @@ func parse(get func(string) string) (Config, error) {
 	if c.DatabaseURL == "" {
 		errs = append(errs, errors.New("DATABASE_URL: required"))
 	}
+	if c.Apple.ClientSecret != "" {
+		errs = append(errs, errors.New("APPLE_OIDC_CLIENT_SECRET: Apple accepts only a short-lived JWT signed with the .p8 key; set APPLE_OIDC_TEAM_ID, APPLE_OIDC_KEY_ID and APPLE_OIDC_PRIVATE_KEY instead"))
+	}
+	team, keyID, keyPEM := str("APPLE_OIDC_TEAM_ID", ""), str("APPLE_OIDC_KEY_ID", ""), str("APPLE_OIDC_PRIVATE_KEY", "")
+	switch {
+	case team == "" && keyID == "" && keyPEM == "":
+	case team == "" || keyID == "" || keyPEM == "":
+		errs = append(errs, errors.New("APPLE_OIDC_TEAM_ID, APPLE_OIDC_KEY_ID, APPLE_OIDC_PRIVATE_KEY: set all three or none"))
+	default:
+		if key, err := parseP8(keyPEM); err != nil {
+			errs = append(errs, fmt.Errorf("APPLE_OIDC_PRIVATE_KEY: %w", err))
+		} else {
+			c.Apple.SigningKey = &SigningKey{TeamID: team, KeyID: keyID, Key: key}
+		}
+	}
 	if c.SessionIdle > c.SessionAbsolute {
 		errs = append(errs, errors.New("SESSION_IDLE: longer than SESSION_ABSOLUTE"))
 	}
@@ -248,4 +278,29 @@ func essayErrors(e *EssayScoring, env Env) []error {
 		errs = append(errs, errors.New("ESSAY_MODEL: empty"))
 	}
 	return errs
+}
+
+// parseP8 — ключ .p8 Apple (PKCS #8, P-256). В файле окружения многострочное значение неудобно, поэтому
+// принимаются и PEM целиком, и PEM с «\n» вместо переводов строки, и одна строка base64 без заголовков.
+func parseP8(v string) (*ecdsa.PrivateKey, error) {
+	v = strings.ReplaceAll(v, `\n`, "\n")
+	var der []byte
+	if block, _ := pem.Decode([]byte(v)); block != nil {
+		der = block.Bytes
+	} else {
+		b, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(v), ""))
+		if err != nil {
+			return nil, errors.New("neither PEM nor base64")
+		}
+		der = b
+	}
+	key, err := x509.ParsePKCS8PrivateKey(der)
+	if err != nil {
+		return nil, fmt.Errorf("not a PKCS #8 key: %w", err)
+	}
+	ec, ok := key.(*ecdsa.PrivateKey)
+	if !ok || ec.Curve != elliptic.P256() {
+		return nil, errors.New("not a P-256 key")
+	}
+	return ec, nil
 }

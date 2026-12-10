@@ -44,7 +44,7 @@ test('главная T2, пустые вкладки и настройки', asy
   await expect(page.getByText('После первой тренировки здесь появятся точность по\u00a0разделам, слабые темы и\u00a0календарь занятий.')).toBeVisible();
   await checkScreen(page, 'progress');
   await page.goto('/settings');
-  await expect(page.getByRole('button', { name: 'Выйти' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Выйти', exact: true })).toBeVisible();
   await expect(page.getByText('Вход с Apple', { exact: true })).toBeVisible();
   if (page.viewportSize()!.width >= 900) await expect(page.getByRole('navigation', { name: 'Разделы' }).locator('[aria-current="page"]')).toHaveCount(1);
   await checkScreen(page, 'settings');
