@@ -3670,7 +3670,7 @@ public struct Client: APIProtocol {
     }
     /// Отправить эссе на оценку (макет X10) — идёт в лимит оценок
     ///
-    /// Модель ставит балл по рубрике, калибровка переводит его в полосу, отдельный вызов даёт три совета. Ответ — за 10–30 с. До модели: меньше 50 слов — 422 essay_too_short, служебные пометки об оценке в тексте — 422 essay_meta_text; лимит исчерпан — 403 essay_limit_reached; оценка выключена — 503 essay_scoring_unavailable; модель не ответила — 502 essay_scoring_failed; оценка этого эссе уже идёт — 409 essay_evaluation_pending. Ни один отказ лимит не тратит. Оборвалось соединение — сервер доводит оценку, она видна в getEssay, а пока идёт — Essay.evaluating; повтор после потерянного ответа — не evaluate, а ожидание getEssay.
+    /// Модель ставит балл по рубрике, калибровка переводит его в полосу, отдельный вызов даёт три совета. Ответ — за 10–30 с. До модели: меньше 50 слов — 422 essay_too_short, служебные пометки об оценке в тексте — 422 essay_meta_text; лимит исчерпан — 403 essay_limit_reached; оценка выключена — 503 essay_scoring_unavailable; модель не ответила — 502 essay_scoring_failed; оценка этого эссе уже идёт — 409 essay_evaluation_pending. Ни один отказ лимит не тратит. Тот же текст, что уже оценён, — та же оценка, без модели и без списания. Оборвалось соединение — сервер доводит оценку, она видна в getEssay, а пока идёт — Essay.evaluating; повтор после потерянного ответа — не evaluate, а ожидание getEssay.
     ///
     /// - Remark: HTTP `POST /api/essays/{essayId}/evaluate`.
     /// - Remark: Generated from `#/paths//api/essays/{essayId}/evaluate/post(evaluateEssay)`.
