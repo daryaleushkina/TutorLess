@@ -4,7 +4,7 @@ import type { DataFigure as Figure } from '@greprep/api-client';
 import { DataFigure } from './DataFigure';
 import { I18nProvider } from '../i18n/i18n';
 import { page, userEvent } from 'vitest/browser';
-import { fakeServer, json, OPTIONS, renderApp, user } from '../test/app';
+import { openStoredTraining } from '../test/app';
 import { questionFixture, trainingSession } from '../test/training';
 import { storedTraining } from './model';
 import { trainingRepository } from './repository';
@@ -110,15 +110,9 @@ for (const [yLabel, unit, expected] of [['Orders', 'orders', 'Orders'], ['Orders
 });
 
 async function bootFigures(data = figure, check = false, nextData = data) {
-  fakeServer({ 'GET /api/me': () => json(user()), 'GET /api/trainings/options': () => json(OPTIONS) });
-  vi.spyOn(trainingRepository, 'requestSync').mockImplementation(() => {});
-  const app = await renderApp({ path: '/training' });
-  await expect.element(app.screen.getByRole('heading', { name: 'Тренировка' })).toBeVisible();
-  const owner = await trainingRepository.store.currentOwner(); if (!owner) throw new Error('fixture owner missing');
   const q = { ...questionFixture('multiple_choice'), figure: data };
   const training = storedTraining(trainingSession({ mode: check ? 'check' : 'practice', timeLimitSeconds: check ? 300 : undefined, section: 'quant', items: [0, 1].map((position) => ({ position, question: { ...q, figure: position === 0 ? data : nextData, id: `00000000-0000-4000-8000-00000000000${position}` } })) }), Date.now());
-  await trainingRepository.store.put(owner, training);
-  await app.router.navigate({ to: '/training/$trainingId', params: { trainingId: training.session.id } });
+  const app = await openStoredTraining(training);
   await expect.element(app.screen.getByRole('figure', { name: data.description })).toBeVisible();
   return { app, training };
 }

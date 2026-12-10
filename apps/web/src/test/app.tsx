@@ -12,7 +12,9 @@ import { makeRouter } from '../router';
 import type { Shell } from '../shell';
 import { setTelegramRuntime } from '../telegram/runtime';
 import type { TelegramLaunch } from '../telegram/sdk';
+import type { StoredTraining } from '../training/model';
 import { trainingRepository } from '../training/repository';
+import { OPTIONS } from './options';
 
 export type Handler = (req: Request) => Response | Promise<Response>;
 
@@ -29,7 +31,7 @@ export const user = (over: Partial<User> = {}): User => ({
   ...over,
 });
 
-export { OPTIONS } from './options';
+export { OPTIONS };
 export const EXAMS: ExamList = { exams: [{ id: 'gre', sections: ['verbal', 'quant', 'essay'] }, { id: 'toefl', sections: ['reading', 'listening', 'writing', 'speaking'] }] };
 /** Лимит оценок эссе: свежий аккаунт, период до 14 января. */
 export const QUOTA: EssayQuota = { limit: 20, used: 0, remaining: 20, resetsAt: '2027-01-14T09:00:00Z' };
@@ -71,6 +73,20 @@ export async function renderApp(opts: { path: string; shell?: Shell; launch?: Te
  */
 export async function claimTrainingStorage(userId = user().id): Promise<void> {
   await trainingRepository.store.signIn(userId);
+}
+
+/** Сохранённая тренировка, открытая на сайте: вход, тренировка в хранилище этого человека, переход на её экран.
+ * Отправка на сервер выключена — проверяется экран, а не синхронизация. */
+export async function openStoredTraining(training: StoredTraining) {
+  fakeServer({ 'GET /api/me': () => json(user()), 'GET /api/trainings/options': () => json(OPTIONS) });
+  vi.spyOn(trainingRepository, 'requestSync').mockImplementation(() => {});
+  const app = await renderApp({ path: '/training' });
+  await expect.element(app.screen.getByRole('heading', { name: 'Тренировка' })).toBeVisible();
+  const owner = await trainingRepository.store.currentOwner();
+  if (!owner) throw new Error('fixture owner missing');
+  await trainingRepository.store.put(owner, training);
+  await app.router.navigate({ to: '/training/$trainingId', params: { trainingId: training.session.id } });
+  return app;
 }
 
 /**

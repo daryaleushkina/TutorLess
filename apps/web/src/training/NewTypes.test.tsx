@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { schemas, type Question } from '@greprep/api-client';
 import { z } from 'zod';
 import conformance from '../../../../api/conformance/question-types.json';
-import { fakeServer, json, OPTIONS, renderApp, user } from '../test/app';
+import { fakeServer, openStoredTraining } from '../test/app';
 import { givenAnswer, questionFixture, trainingSession } from '../test/training';
 import { storedTraining, type StoredTraining } from './model';
 import { trainingRepository } from './repository';
@@ -32,16 +32,9 @@ function paste(field: Element, value: string) {
 }
 
 async function boot(questions: Question[], over: Partial<StoredTraining> = {}, check = false) {
-  fakeServer({ 'GET /api/me': () => json(user()), 'GET /api/trainings/options': () => json(OPTIONS) });
-  vi.spyOn(trainingRepository, 'requestSync').mockImplementation(() => {});
-  const app = await renderApp({ path: '/training' });
-  await expect.element(app.screen.getByRole('heading', { name: 'Тренировка' })).toBeVisible();
-  const owner = await trainingRepository.store.currentOwner();
-  if (!owner) throw new Error('fixture owner missing');
   const training = { ...storedTraining(trainingSession({ mode: check ? 'check' : 'practice', section: questions[0]!.section,
     questionTypes: [...new Set(questions.map((q) => q.questionType))], items: questions.map((question, position) => ({ position, question })) }), Date.now()), ...over };
-  await trainingRepository.store.put(owner, training);
-  await app.router.navigate({ to: '/training/$trainingId', params: { trainingId: training.session.id } });
+  const app = await openStoredTraining(training);
   await expect.element(app.screen.getByRole('heading', { level: 1 })).toBeVisible();
   return { ...app, training };
 }

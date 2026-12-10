@@ -1,22 +1,12 @@
 import { expect, test, vi } from 'vitest';
-import { fakeServer, json, renderApp, OPTIONS, user } from '../test/app';
+import { openStoredTraining } from '../test/app';
 import { givenAnswer, questionFixture, trainingSession } from '../test/training';
-import { storedTraining, type StoredTraining } from './model';
+import { storedTraining } from './model';
 import { trainingRepository } from './repository';
 import { page, userEvent } from 'vitest/browser';
 import { reportSavedFeedback } from './TrainingFeedback';
 
-async function boot(training: StoredTraining) {
-  fakeServer({ 'GET /api/me': () => json(user()), 'GET /api/trainings/options': () => json(OPTIONS) });
-  vi.spyOn(trainingRepository, 'requestSync').mockImplementation(() => {});
-  const app = await renderApp({ path: '/training' });
-  await expect.element(app.screen.getByRole('heading', { name: 'Тренировка' })).toBeVisible();
-  const owner = await trainingRepository.store.currentOwner();
-  if (!owner) throw new Error('fixture owner missing');
-  await trainingRepository.store.put(owner, training);
-  await app.router.navigate({ to: '/training/$trainingId', params: { trainingId: training.session.id } });
-  return app;
-}
+const boot = openStoredTraining;
 
 test('B: варианты без букв; третье слово SE не заменяет выбранные два', async () => {
   const q = questionFixture('sentence_equivalence');
