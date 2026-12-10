@@ -249,7 +249,8 @@ describe('звук: гонки нажатий (обзор)', () => {
     const handler = () => new Promise<Response>((resolve, reject) => { pending.push({ resolve, reject }); });
     return { pending, handler, ok: (i: number) => pending[i]!.resolve(mp3('')()), fail: (i: number) => pending[i]!.reject(new TypeError('Failed to fetch')) };
   }
-  it('диктант: свой запрос не удался, а «послушать» достало файл — остаётся на слух; не достало и оно — по значению', async () => {
+  /** Диктант со звуком: свой запрос шага ещё грузится, «Послушать слово» нажато, его запрос — последний в очереди. */
+  async function dictationRetry() {
     const session = voicedSession();
     const dictation = session.steps.find((s) => s.kind === 'dictation')!;
     const q = queued();
@@ -262,6 +263,10 @@ describe('звук: гонки нажатий (обзор)', () => {
     const before = q.pending.length;
     await screen.getByRole('button', { name: 'Послушать слово', exact: true }).click();
     await expect.poll(() => q.pending.length).toBe(before + 1);
+    return { q, screen, before, loads };
+  }
+  it('диктант: свой запрос не удался, а «послушать» достало файл — остаётся на слух; не достало и оно — по значению', async () => {
+    const { q, screen, before, loads } = await dictationRetry();
     q.ok(before);
     await expect.poll(() => played.length).toBe(1);
     for (let i = 0; i < before; i++) q.fail(i);
@@ -273,15 +278,7 @@ describe('звук: гонки нажатий (обзор)', () => {
     await expect.element(screen.getByText('lasting a very short time')).not.toBeInTheDocument();
   });
   it('диктант: и свой запрос, и «послушать» не достали файл — письмо по значению', async () => {
-    const session = voicedSession();
-    const dictation = session.steps.find((s) => s.kind === 'dictation')!;
-    const q = queued();
-    server(session, { [`GET /api/words/audio/${AUDIO.ephemeral}`]: q.handler });
-    const { screen } = await openAt(session, dictation.position, { sound: true, microphone: false });
-    await expect.poll(() => q.pending.length).toBe(BOTH_LOADING);
-    const before = q.pending.length;
-    await screen.getByRole('button', { name: 'Послушать слово', exact: true }).click();
-    await expect.poll(() => q.pending.length).toBe(before + 1);
+    const { q, screen, before } = await dictationRetry();
     for (let i = 0; i <= before; i++) q.fail(i);
     await expect.element(screen.getByText('Звук не\u00a0загрузился\u00a0— напишите слово по\u00a0значению.')).toBeVisible();
   });
