@@ -83,7 +83,8 @@ import xml.etree.ElementTree as ET
 root = ET.parse(sys.argv[1]).getroot()
 line = next(c for c in root.findall("counter") if c.get("type") == "LINE")
 missed, covered = int(line.get("missed")), int(line.get("covered"))
-print(f"{100 * covered / (missed + covered):.1f}")
+# Отбросить, а не округлить: 94,96 не должно проходить порог 95.
+print(f"{int(10000 * covered / (missed + covered)) / 100:.2f}")
 EOF
 )"
 if ! awk -v t="$total" -v m="$ANDROID_COVERAGE_MIN" 'BEGIN { exit !(t + 0 >= m + 0) }'; then

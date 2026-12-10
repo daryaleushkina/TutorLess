@@ -3,8 +3,8 @@
 # договор, токены, сервер или сам гейт (apple-touched; решение Даши 06.10.2026); руками — sh scripts/hooks/gate-apple.
 #
 #   клиент API свежий → swift format → проект из project.yml → релизная сборка iOS и Mac →
-#   на iPhone: юнит-тесты, снимки, сценарии UI против своего сервера и порог покрытия →
-#   снимки на iPad → юнит-тесты и снимки на Mac.
+#   юнит-тесты и снимки на Mac → снимки на iPad → на iPhone: юнит-тесты, снимки, сценарии UI против своего
+#   сервера и порог покрытия (короткое — до долгого iPhone, чтобы красное приходило раньше).
 #
 # Симуляторы гейт загружает по одному, только на время их шагов, и гасит сам — и при ошибке тоже. Состояние
 # после ожидания проверяет снова: уже включённый человеком или соседним прогоном не трогает. Своё не погасло
@@ -151,27 +151,31 @@ ipad="$(sh scripts/simulator.sh ipad)"
 export TEST_RUNNER_SNAPSHOT_TESTING_RECORD=never
 export TEST_RUNNER_GP_UI_SERVER="http://127.0.0.1:$UI_PORT"
 
-echo "gate: Apple — iPhone: юнит-тесты, снимки, сценарии UI, покрытие ≥ ${APPLE_COVERAGE_MIN}%" >&2
+# Короткие шаги — до долгого iPhone (~21 мин): красный снимок Mac или iPad приходил на 29-й минуте, а сами шаги
+# идут около минуты (замер 10.12.2026). Сборка для тестов общая: iPad гоняет тот же продукт, что и iPhone.
 build_step tests-ios -scheme GrePrep -destination "id=$iphone" build-for-testing
-sim_boot "$iphone"
-run_tests iphone -scheme GrePrep -destination "id=$iphone" -enableCodeCoverage YES \
-  -resultBundlePath "$work/iphone.xcresult" test-without-building
-sim_release "$iphone"
-total="$(xcrun xccov view --report --json "$work/iphone.xcresult" | /usr/bin/python3 -c '
-import json, sys
-targets = [t for t in json.load(sys.stdin)["targets"] if t["name"] == "GrePrep.app"]
-print(round(targets[0]["lineCoverage"] * 100, 1) if targets else -1)
-')"
-if ! awk -v t="$total" -v m="$APPLE_COVERAGE_MIN" 'BEGIN { exit !(t + 0 >= m + 0) }'; then
-  echo "gate: покрытие приложения Apple ${total}% ниже порога ${APPLE_COVERAGE_MIN}% — дописать тесты, порог не опускать" >&2
-  exit 1
-fi
-echo "gate: покрытие приложения Apple ${total}%" >&2
+
+echo "gate: Apple — Mac: юнит-тесты и снимки" >&2
+run_tests mac -scheme GrePrepMac -destination 'platform=macOS' test
 
 echo "gate: Apple — iPad: снимки" >&2
 sim_boot "$ipad"
 run_tests ipad -scheme GrePrep -destination "id=$ipad" -only-testing:GrePrepTests/ScreenSnapshotTests test-without-building
 sim_release "$ipad"
 
-echo "gate: Apple — Mac: юнит-тесты и снимки" >&2
-run_tests mac -scheme GrePrepMac -destination 'platform=macOS' test
+echo "gate: Apple — iPhone: юнит-тесты, снимки, сценарии UI, покрытие ≥ ${APPLE_COVERAGE_MIN}%" >&2
+sim_boot "$iphone"
+run_tests iphone -scheme GrePrep -destination "id=$iphone" -enableCodeCoverage YES \
+  -resultBundlePath "$work/iphone.xcresult" test-without-building
+sim_release "$iphone"
+# Точное значение, без округления до десятых: 95,96 не должно проходить порог 96.
+total="$(xcrun xccov view --report --json "$work/iphone.xcresult" | /usr/bin/python3 -c '
+import json, sys
+targets = [t for t in json.load(sys.stdin)["targets"] if t["name"] == "GrePrep.app"]
+print("%.2f" % (int(targets[0]["lineCoverage"] * 10000) / 100) if targets else -1)
+')"
+if ! awk -v t="$total" -v m="$APPLE_COVERAGE_MIN" 'BEGIN { exit !(t + 0 >= m + 0) }'; then
+  echo "gate: покрытие приложения Apple ${total}% ниже порога ${APPLE_COVERAGE_MIN}% — дописать тесты, порог не опускать" >&2
+  exit 1
+fi
+echo "gate: покрытие приложения Apple ${total}%" >&2
