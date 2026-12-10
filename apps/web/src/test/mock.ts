@@ -41,7 +41,7 @@ export function activePart(part: MockPartName, over: Partial<MockPart> & { remai
   const left = remainingSeconds ?? LIMITS[part];
   return { part, status: 'active', timeLimitSeconds: LIMITS[part], questions: COUNTS[part], timedOut: false, ...(part !== 'essay' && { stage: 's1' }),
     startedAt: new Date(now - (LIMITS[part] - left) * 1000).toISOString(), deadline: new Date(now + left * 1000).toISOString(),
-    ...(part === 'essay' ? { essay: { claim: 'Cities should spend more on ordinary streets.', instructions: 'Discuss the extent to which you agree.', body: '' } } : { items: items(part) }), ...rest };
+    ...(part === 'essay' ? { essay: { claim: 'Cities should spend more on ordinary streets.', instructions: 'Discuss the extent to which you agree.', body: '', revision: 0 } } : { items: items(part) }), ...rest };
 }
 
 export function pendingPart(part: MockPartName, over: Partial<MockPart> = {}): MockPart {
@@ -83,7 +83,7 @@ export function mockServer(initial: MockAttempt = mockAttempt({ parts: [pendingP
     'POST /api/mocks/attempts': () => respond(view(), 201),
     [`GET ${base}`]: () => respond(view()),
     [`POST ${base}/abandon`]: () => { current = { ...current, finishedAt: new Date().toISOString(), abandoned: true }; return respond(view()); },
-    [`PUT ${base}/essay`]: async (req) => { sent.essays.push(await req.json() as { body: string; savedAt: string }); return new Response(null, { status: 204 }); },
+    [`PUT ${base}/essay`]: async (req) => { sent.essays.push(await req.json() as { body: string; savedAt: string }); return respond({ revision: sent.essays.length }); },
   };
   for (const part of ['essay', 'verbal1', 'verbal2', 'quant1', 'quant2'] as const) {
     handlers[`POST ${base}/parts/${part}/start`] = () => { sent.starts.push(part); update(part, () => activePart(part)); return respond(view()); };

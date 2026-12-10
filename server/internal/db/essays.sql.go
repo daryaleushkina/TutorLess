@@ -1014,7 +1014,7 @@ func (q *Queries) SetEssayBody(ctx context.Context, arg SetEssayBodyParams) (int
 	return revision, err
 }
 
-const setEssayWords = `-- name: SetEssayWords :exec
+const setEssayWords = `-- name: SetEssayWords :execrows
 UPDATE essays SET words = $1 WHERE id = $2 AND body = $3 AND words IS NULL
 `
 
@@ -1025,9 +1025,12 @@ type SetEssayWordsParams struct {
 }
 
 // Только если текст тот же, что прочитан: правка между чтением и записью получила своё число сама.
-func (q *Queries) SetEssayWords(ctx context.Context, arg SetEssayWordsParams) error {
-	_, err := q.db.Exec(ctx, setEssayWords, arg.Words, arg.ID, arg.Body)
-	return err
+func (q *Queries) SetEssayWords(ctx context.Context, arg SetEssayWordsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setEssayWords, arg.Words, arg.ID, arg.Body)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const suggestEssayTopics = `-- name: SuggestEssayTopics :many

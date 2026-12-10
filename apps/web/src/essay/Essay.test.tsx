@@ -760,3 +760,85 @@ describe('X10 — оценка', () => {
     await expect.element(screen.getByText('20 of 20 scores left until January 14')).toBeVisible();
   });
 });
+
+describe('X9 — два устройства: условная запись и выбор версии (ревью s2b п. 4, решение Даши 10.12.2026)', () => {
+  const field = (screen: Awaited<ReturnType<typeof boot>>['screen']) => screen.getByRole('textbox', { name: 'Текст эссе' });
+  const stored = () => JSON.parse(localStorage.getItem(draftKey(ESSAY_ID)) ?? '{}') as { body?: string; sent?: boolean; base?: number };
+
+  test('сохранения идут с версией текста, следующее — с версией из ответа предыдущего', async () => {
+    const server = essayServer(essay({ body: 'Start.', revision: 4 }));
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, server.handlers);
+    await field(screen).fill('Start. One.');
+    await expect.poll(() => server.current().body, { timeout: 6000 }).toBe('Start. One.');
+    await field(screen).fill('Start. One. Two.');
+    await expect.poll(() => server.current().body, { timeout: 6000 }).toBe('Start. One. Two.');
+    expect(server.sent.saves.map((save) => save.ifMatch)).toEqual(['"4"', '"5"']);
+    expect(stored()).toMatchObject({ body: 'Start. One. Two.', sent: true, base: 6 });
+  });
+
+  test('другое устройство записало своё — плашка; «Взять ту версию» — в поле его текст, дальше пишется поверх него', async () => {
+    const server = essayServer(essay({ body: 'Start.' }));
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, server.handlers);
+    await expect.element(field(screen)).toHaveValue('Start.');
+    server.elsewhere('Written on the laptop meanwhile.');
+    await field(screen).fill('Typed on the phone.');
+    await expect.element(screen.getByRole('alert')).toHaveTextContent('Эссе изменено на другом устройстве');
+    await expect.element(screen.getByText('Там — 5 слов, здесь — 4 слова. Какой текст оставить?')).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: 'Отправить на оценку' })).not.toBeInTheDocument();
+    expect(server.current().body).toBe('Written on the laptop meanwhile.');
+    await screen.getByRole('button', { name: 'Взять ту версию' }).click();
+    await expect.element(field(screen)).toHaveValue('Written on the laptop meanwhile.');
+    await expect.element(screen.getByRole('alert')).not.toBeInTheDocument();
+    expect(localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
+    await field(screen).fill('Written on the laptop meanwhile. Continued.');
+    await expect.poll(() => server.current().body, { timeout: 6000 }).toBe('Written on the laptop meanwhile. Continued.');
+    expect(server.sent.saves.at(-1)?.ifMatch).toBe('"2"');
+  });
+
+  test('«Оставить мою» — текст поля уходит поверх той версии', async () => {
+    const server = essayServer(essay({ body: 'Start.' }));
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, server.handlers);
+    await expect.element(field(screen)).toHaveValue('Start.');
+    server.elsewhere('Laptop text.');
+    await field(screen).fill('Phone text wins.');
+    await screen.getByRole('button', { name: 'Оставить мою' }).click();
+    await expect.poll(() => server.current().body).toBe('Phone text wins.');
+    expect(server.current().revision).toBe(3);
+    await expect.element(field(screen)).toHaveValue('Phone text wins.');
+    await expect.element(screen.getByRole('button', { name: 'Отправить на оценку' })).toBeVisible();
+  });
+
+  test('открыли эссе, а черновик не дошёл и сервер ушёл вперёд — плашка сразу, на сервер ничего не уходит до выбора', async () => {
+    const server = essayServer(essay({ body: 'Laptop text.', revision: 3 }));
+    localStorage.setItem(draftKey(ESSAY_ID), JSON.stringify({ owner: user().id, body: 'Unsent phone text.', savedAt: new Date().toISOString(), sent: false, base: 2 }));
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, server.handlers);
+    await expect.element(field(screen)).toHaveValue('Unsent phone text.');
+    await expect.element(screen.getByRole('alert')).toHaveTextContent('Эссе изменено на другом устройстве');
+    await expect.element(screen.getByRole('alert')).toHaveFocus();
+    await field(screen).fill('Unsent phone text, still typing.');
+    blur(field(screen).element());
+    await expect.poll(() => stored()).toMatchObject({ body: 'Unsent phone text, still typing.', sent: false, base: 2 });
+    expect(server.sent.saves).toEqual([]);
+    await screen.getByRole('button', { name: 'Оставить мою' }).click();
+    await expect.poll(() => server.current().body).toBe('Unsent phone text, still typing.');
+    expect(server.sent.saves.at(-1)?.ifMatch).toBe('"3"');
+  });
+
+  test('ответ на сохранение потерялся, а сервер его записал — следующее сохранение не показывает плашку', async () => {
+    const server = essayServer(essay({ body: 'Start.' }));
+    const save = server.handlers[`PUT /api/essays/${ESSAY_ID}/body`]!;
+    let lose = true;
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, { ...server.handlers, [`PUT /api/essays/${ESSAY_ID}/body`]: async (req) => {
+      const answer = await save(req);
+      if (!lose) return answer;
+      lose = false;
+      throw new TypeError('connection reset after the write');
+    } });
+    await field(screen).fill('Saved, answer lost.');
+    await expect.poll(() => server.current().body, { timeout: 6000 }).toBe('Saved, answer lost.');
+    await field(screen).fill('Saved, answer lost. Next.');
+    await expect.poll(() => server.current().body, { timeout: 6000 }).toBe('Saved, answer lost. Next.');
+    await expect.element(screen.getByRole('alert')).not.toBeInTheDocument();
+    expect(server.sent.saves.map((s) => s.ifMatch)).toEqual(['"1"', '"1"', '"2"']);
+  });
+});

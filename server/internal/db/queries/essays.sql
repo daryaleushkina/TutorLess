@@ -54,7 +54,7 @@ RETURNING revision;
 -- клиенты (essay.CountWords).
 SELECT id, body FROM essays WHERE words IS NULL LIMIT 500;
 
--- name: SetEssayWords :exec
+-- name: SetEssayWords :execrows
 -- Только если текст тот же, что прочитан: правка между чтением и записью получила своё число сама.
 UPDATE essays SET words = @words WHERE id = @id AND body = @body AND words IS NULL;
 

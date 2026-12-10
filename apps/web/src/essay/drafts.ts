@@ -1,5 +1,6 @@
 // Черновик эссе на устройстве (X9): текст пишется сюда сразу после набора, на сервер — с паузой (как эссе пробника).
-// Сервер оставляет самый поздний текст по savedAt, поэтому черновик хранит своё время правки и признак «дошло».
+// Черновик хранит своё время правки, признак «дошло» и версию текста сервера, поверх которой он набран (base): по ней
+// экран узнаёт, что другое устройство успело записать своё (ревью s2b п. 4). Черновики до версий — без base.
 // Хранилище — localStorage, у каждого эссе свой ключ: общий объект две вкладки читали бы старым, и последняя запись
 // стирала бы неотправленный черновик соседней (обзор 10.12.2026). Владелец — в каждой записи, как у тренировок: 401
 // черновики оставляет, выход и другой аккаунт стирают (bindTrainingSession), чтение сверяет владельца.
@@ -20,7 +21,7 @@ export const draftKey = (id: string) => `${PREFIX}${id}`;
 /** Незаконченных эссе больше не бывает; при переполнении уходят отправленные, потом самые старые. */
 const KEEP = 10;
 
-const draftSchema = z.object({ body: z.string().max(MAX_BODY), savedAt: z.iso.datetime(), sent: z.boolean() });
+const draftSchema = z.object({ body: z.string().max(MAX_BODY), savedAt: z.iso.datetime(), sent: z.boolean(), base: z.int().nonnegative().optional() });
 const recordSchema = draftSchema.extend({ owner: z.string() });
 export type Draft = z.infer<typeof draftSchema>;
 type Stored = z.infer<typeof recordSchema>;
@@ -99,9 +100,13 @@ export class EssayDrafts {
     return draft;
   }
 
+  /** Выход в этой или соседней вкладке после входа — запись не ложится (поздний keep экрана прежнего человека). */
+  private signedOut(): boolean {
+    return this.epoch === SIGNED_OUT || this.epoch !== undefined && this.readEpoch() !== this.epoch;
+  }
+
   save(owner: string, id: string, draft: Draft): boolean {
-    // Выход в этой или соседней вкладке после входа — запись не ложится (поздний keep экрана прежнего человека).
-    if (this.epoch === SIGNED_OUT || this.epoch !== undefined && this.readEpoch() !== this.epoch) return false;
+    if (this.signedOut()) return false;
     // Старая вкладка (без сети, то же эссе), закрывшись позже, не затирает черновик новее своего. Отметки — целые секунды,
     // и у двух вкладок они могут совпасть: тогда другой текст записывается (последняя запись побеждает), а тот же — нет,
     // чтобы не сбросить «дошло».
@@ -125,13 +130,16 @@ export class EssayDrafts {
   }
 
   /**
-   * Сервер принял этот текст с этим временем. «Дошло» — только если на устройстве лежит он же: новее набранный черновик
-   * и другой текст с той же отметкой (вторая вкладка — отметки целые секунды) остаются неотправленными, иначе чистка
-   * сверх десяти могла бы стереть то, чего на сервере нет (обзор 10.12.2026).
+   * Сервер принял этот текст с этим временем и записал его версией revision. «Дошло» — только если на устройстве лежит
+   * он же: новее набранный черновик и другой текст с той же отметкой (вторая вкладка — отметки целые секунды) остаются
+   * неотправленными, иначе чистка сверх десяти могла бы стереть то, чего на сервере нет (обзор 10.12.2026). Новее
+   * набранный черновик набран поверх этой версии — она становится его base.
    */
-  sent(owner: string, id: string, text: Pick<Draft, 'body' | 'savedAt'>): void {
+  sent(owner: string, id: string, text: Pick<Draft, 'body' | 'savedAt'>, revision: number): void {
     const draft = this.get(owner, id);
-    if (draft?.savedAt === text.savedAt && draft.body === text.body) this.write(id, { owner, ...draft, sent: true });
+    if (!draft || this.signedOut()) return;
+    if (draft.savedAt === text.savedAt && draft.body === text.body) this.write(id, { owner, ...draft, sent: true, base: revision });
+    else if (!draft.sent) this.write(id, { owner, ...draft, base: revision });
   }
 
   remove(owner: string, id: string): void {
@@ -159,3 +167,19 @@ export class EssayDrafts {
 }
 
 export const essayDrafts = new EssayDrafts();
+
+/** Текст сервера, с которым сверяется черновик при открытии. */
+export interface ServerText { body: string; savedAt: string; revision: number }
+
+/**
+ * Что показать при открытии: 'server' — текст сервера (черновика нет, он тот же или сервер его уже принял и ушёл
+ * дальше); 'draft' — черновик устройства (сервер его не видел — сеть, закрыли до отправки); 'conflict' — черновик не
+ * дошёл, а другое устройство тем временем записало свою версию: человек выбирает сам (решение Даши 10.12.2026).
+ * Черновик до версий (без base) сверяется по времени правки, как раньше.
+ */
+export function openDraft(draft: Draft | undefined, server: ServerText): 'server' | 'draft' | 'conflict' {
+  if (!draft || draft.body === server.body) return 'server';
+  if (draft.base === undefined) return Date.parse(draft.savedAt) > Date.parse(server.savedAt) ? 'draft' : 'server';
+  if (draft.base >= server.revision) return 'draft';
+  return draft.sent ? 'server' : 'conflict';
+}

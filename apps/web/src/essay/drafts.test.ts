@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { draftKey, EssayDrafts, type Draft } from './drafts';
+import { draftKey, EssayDrafts, openDraft, type Draft } from './drafts';
 
 /** Хранилище в памяти: localStorage в node нет, а поведение то же. */
 function memory(fail = false): Storage {
@@ -69,7 +69,7 @@ describe('черновики эссе на устройстве', () => {
     const first = draft('Text from the first tab.', 5);
     new EssayDrafts(() => shared).save('u1', 'e1', first);
     new EssayDrafts(() => shared).save('u1', 'e1', draft('Different text from the second tab.', 5));
-    new EssayDrafts(() => shared).sent('u1', 'e1', first);
+    new EssayDrafts(() => shared).sent('u1', 'e1', first, 2);
     expect(new EssayDrafts(() => shared).get('u1', 'e1')).toMatchObject({ body: 'Different text from the second tab.', sent: false });
   });
   it('тот же текст с той же отметкой не сбрасывает «дошло»', () => {
@@ -77,7 +77,7 @@ describe('черновики эссе на устройстве', () => {
     const drafts = new EssayDrafts(() => shared);
     const typed = draft('Same text.', 5);
     drafts.save('u1', 'e1', typed);
-    drafts.sent('u1', 'e1', typed);
+    drafts.sent('u1', 'e1', typed, 2);
     expect(drafts.save('u1', 'e1', typed)).toBe(true);
     expect(drafts.get('u1', 'e1')?.sent).toBe(true);
   });
@@ -86,11 +86,11 @@ describe('черновики эссе на устройстве', () => {
     const storage = memory();
     const local = new EssayDrafts(() => storage);
     local.save('u1', 'e1', draft('Newer.', 2));
-    local.sent('u1', 'e1', draft('Older.', 1));
+    local.sent('u1', 'e1', draft('Older.', 1), 2);
     expect(local.get('u1', 'e1')?.sent).toBe(false);
-    local.sent('u1', 'e1', draft('Newer.', 2));
+    local.sent('u1', 'e1', draft('Newer.', 2), 3);
     expect(local.get('u1', 'e1')?.sent).toBe(true);
-    drafts.sent('u1', 'missing', draft('', 0));
+    drafts.sent('u1', 'missing', draft('', 0), 1);
   });
   it('удаление; чужое и несуществующее не трогает', () => {
     const storage = memory();
@@ -174,6 +174,16 @@ describe('черновики эссе на устройстве', () => {
     expect(tabB.save('u2', 'e2', draft('Next person.'))).toBe(true);
   });
 
+  it('ответ сохранения, пришедший во вкладку после выхода в соседней, не помечает черновик нового входа', async () => {
+    const storage = memory();
+    const tabA = new EssayDrafts(() => storage), tabB = new EssayDrafts(() => storage);
+    await tabA.signedIn('u1'); await tabB.signedIn('u1');
+    await tabA.signOut(); await tabA.signedIn('u1');
+    expect(tabA.save('u1', 'e1', draft('Again.'))).toBe(true);
+    tabB.sent('u1', 'e1', draft('Again.'), 7);
+    expect(tabA.get('u1', 'e1')).toEqual(draft('Again.'));
+  });
+
   it('в отчёт уходит только имя ошибки хранилища, а не кусок текста эссе', () => {
     const report = vi.fn();
     const storage = memory();
@@ -193,5 +203,29 @@ describe('черновики эссе на устройстве', () => {
     await drafts.signedIn('u1');
     await drafts.signOut();
     expect(report).toHaveBeenCalled();
+  });
+});
+
+describe('версия черновика (ревью s2b п. 4)', () => {
+  it('ответ сохранения ставит версию: отправленному — «дошло» с ней, набранному после — она как основа', () => {
+    const storage = memory();
+    const drafts = new EssayDrafts(() => storage);
+    drafts.save('u1', 'e1', { ...draft('Sent.', 1), base: 3 });
+    drafts.sent('u1', 'e1', draft('Sent.', 1), 4);
+    expect(drafts.get('u1', 'e1')).toMatchObject({ sent: true, base: 4 });
+    drafts.save('u1', 'e1', { ...draft('Typed while sending.', 2), base: 3 });
+    drafts.sent('u1', 'e1', draft('Sent.', 1), 4);
+    expect(drafts.get('u1', 'e1')).toMatchObject({ body: 'Typed while sending.', sent: false, base: 4 });
+  });
+  it.each([
+    ['черновика нет', undefined, 'server'],
+    ['тот же текст', { ...draft('Server.'), base: 1 }, 'server'],
+    ['набран поверх той же версии', { ...draft('Mine.'), base: 5 }, 'draft'],
+    ['не дошёл, сервер ушёл вперёд', { ...draft('Mine.'), base: 4 }, 'conflict'],
+    ['дошёл, сервер ушёл вперёд', { ...draft('Mine.', 0, true), base: 4 }, 'server'],
+    ['до версий, новее сервера', draft('Mine.', 30), 'draft'],
+    ['до версий, старше сервера', draft('Mine.', 0), 'server'],
+  ] as const)('%s', (_, local, want) => {
+    expect(openDraft(local, { body: 'Server.', savedAt: new Date(Date.UTC(2026, 11, 10, 10, 10)).toISOString(), revision: 5 })).toBe(want);
   });
 });

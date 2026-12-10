@@ -87,16 +87,32 @@ func closeAbandonedEssays(ctx context.Context, log *slog.Logger, q *db.Queries) 
 }
 
 // countEssayWords ставит число слов эссе, у которых его нет (до 00018 или после правки старым кодом), тем же
-// правилом, что клиенты (essay.CountWords): в SQL его не повторить.
+// правилом, что клиенты (essay.CountWords): в SQL его не повторить. Пачками, пока есть что считать и не вышел срок
+// уборки; пачка без единой записи (все строки правятся прямо сейчас) — до следующего раза, а не круг вхолостую.
 func countEssayWords(ctx context.Context, log *slog.Logger, q *db.Queries) {
-	rows, err := q.ListEssaysWithoutWords(ctx)
-	if err != nil {
-		log.Error("cleanup essay words", slog.String("error", err.Error()))
-		return
-	}
-	for _, r := range rows {
-		if err := q.SetEssayWords(ctx, db.SetEssayWordsParams{Words: new(essay.CountWords(r.Body)), ID: r.ID, Body: r.Body}); err != nil {
-			log.Error("cleanup essay words", slog.String("essay", r.ID.String()), slog.String("error", err.Error()))
+	var total int
+	defer func() {
+		if total > 0 {
+			log.Info("cleanup essay words", slog.Int("counted", total))
+		}
+	}()
+	for ctx.Err() == nil {
+		rows, err := q.ListEssaysWithoutWords(ctx)
+		if err != nil {
+			log.Error("cleanup essay words", slog.String("error", err.Error()))
+			return
+		}
+		counted := 0
+		for _, r := range rows {
+			n, err := q.SetEssayWords(ctx, db.SetEssayWordsParams{Words: new(essay.CountWords(r.Body)), ID: r.ID, Body: r.Body})
+			if err != nil {
+				log.Error("cleanup essay words", slog.String("essay", r.ID.String()), slog.String("error", err.Error()))
+				return
+			}
+			counted += int(n)
+		}
+		total += counted
+		if counted == 0 {
 			return
 		}
 	}

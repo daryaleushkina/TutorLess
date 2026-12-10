@@ -41,7 +41,9 @@ const MOCK_API: MockApi = {
   startPart: (id, part) => startMockPart(id, part),
   // Очередь переживает перезагрузку: keepalive дошлёт пачку, даже если страницу закрыли посреди запроса.
   answers: (id, part, answers) => submitMockAnswers(id, part, { answers }, { keepalive: true }),
-  essay: (id, body, savedAt) => saveMockEssay(id, { body, savedAt }, { keepalive: body.length < KEEPALIVE_BODY }),
+  // Без If-Match — прежний порядок по savedAt: пробник идёт на одном устройстве, а выбор версии посреди части по
+  // времени отнял бы минуты экзамена (условная запись пробника — для приложений, ревью s2b п. 4).
+  essay: async (id, body, savedAt) => { await saveMockEssay(id, { body, savedAt }, { keepalive: body.length < KEEPALIVE_BODY }); },
   finish: (id, part, finishedAt, timedOut) => finishMockPart(id, part, { finishedAt, timedOut }, { keepalive: true }),
   abandon: (id) => abandonMockAttempt(id),
 };

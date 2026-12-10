@@ -1,7 +1,7 @@
 // Эссе для тестов: эссе, оценка, темы и сервер по договору с состоянием (проверяет та же схема Zod, что в бою).
 import { schemas, type Essay, type EssayScore, type EssayQuota, type EssayRewrite, type EssayTip } from '@greprep/api-client';
 import { countWords } from '../essay/rules';
-import { json, QUOTA, type Handler } from './app';
+import { apiError, json, QUOTA, type Handler } from './app';
 
 export const ESSAY_ID = '00000000-0000-4000-8000-0000000000e1';
 export const CLAIM = 'A city that closes its center to cars becomes a better place to live for everyone.';
@@ -23,7 +23,7 @@ export function essay(over: Partial<Essay> = {}): Essay {
   // Начали полминуты назад: на таймере «29:…», минут письма — одна. Новое эссе сервер отдаёт с отметкой сохранения на
   // нижней границе (начало минус сутки): первое сохранение по отстающим часам устройства не проигрывает.
   const started = Date.now() - 30_000;
-  return schemas.Essay.parse({ id: ESSAY_ID, kind: 'training', topicId: 'dev-car-free-centers', claim: CLAIM, instructions: INSTRUCTIONS, body: '', timed: true,
+  return schemas.Essay.parse({ id: ESSAY_ID, kind: 'training', topicId: 'dev-car-free-centers', claim: CLAIM, instructions: INSTRUCTIONS, body: '', revision: 1, timed: true,
     startedAt: new Date(started).toISOString(), savedAt: new Date(started - 86_400_000).toISOString(), words: 0, evaluating: false, rewrites: [], ...over });
 }
 
@@ -49,17 +49,25 @@ export const less = (quota: EssayQuota, n = 1): EssayQuota => ({ ...quota, used:
 export function essayServer(initial: Essay = essay(), quota: EssayQuota = QUOTA) {
   let current = initial;
   let left = quota;
-  const sent = { saves: [] as { body: string; savedAt: string; keepalive: boolean }[], evaluations: [] as unknown[], rewrites: [] as unknown[] };
+  const sent = { saves: [] as { body: string; savedAt: string; keepalive: boolean; ifMatch: string | null }[], evaluations: [] as unknown[], rewrites: [] as unknown[] };
   const base = `/api/essays/${current.id}`;
   const handlers: Record<string, Handler> = {
     'GET /api/essays': () => json({ items: [], quota: left }),
     [`GET ${base}`]: () => json(current),
     [`PUT ${base}/body`]: async (req) => {
       const body = schemas.EssayBody.parse(await req.json());
-      sent.saves.push({ ...body, keepalive: req.keepalive });
-      // Как сервер (SaveEssayBody): остаётся самый поздний текст по savedAt, запоздавшее сохранение молча отбрасывается.
-      if (Date.parse(body.savedAt) >= Date.parse(current.savedAt)) current = { ...current, body: body.body, savedAt: body.savedAt, words: countWords(body.body) };
-      return new Response(null, { status: 204 });
+      const ifMatch = req.headers.get('If-Match');
+      sent.saves.push({ ...body, keepalive: req.keepalive, ifMatch });
+      // Как сервер: с If-Match — только поверх той же версии (иначе 412), без него — самый поздний текст по savedAt.
+      if (ifMatch !== null && ifMatch !== `"${current.revision}"`) {
+        return apiError(412, 'essay_revision_conflict');
+      }
+      if (ifMatch !== null || Date.parse(body.savedAt) >= Date.parse(current.savedAt)) {
+        const changed = body.body !== current.body;
+        const savedAt = ifMatch !== null && Date.parse(current.savedAt) > Date.parse(body.savedAt) ? current.savedAt : body.savedAt;
+        current = { ...current, body: body.body, savedAt, words: countWords(body.body), revision: current.revision + (changed ? 1 : 0) };
+      }
+      return json(schemas.EssaySaved.parse({ revision: current.revision, savedAt: current.savedAt }));
     },
     [`POST ${base}/evaluate`]: async (req) => {
       sent.evaluations.push(await req.json());
@@ -74,9 +82,11 @@ export function essayServer(initial: Essay = essay(), quota: EssayQuota = QUOTA)
       const paragraphs = current.body.split('\n\n');
       const done = rewrite({ paragraph: request.paragraph, before: paragraphs[request.paragraph]!, after: request.text });
       paragraphs[request.paragraph] = request.text;
-      current = { ...current, body: paragraphs.join('\n\n'), rewrites: [...current.rewrites, done] };
-      return json({ rewrite: done, body: current.body, quota: left });
+      current = { ...current, body: paragraphs.join('\n\n'), revision: current.revision + 1, rewrites: [...current.rewrites, done] };
+      return json({ rewrite: done, body: current.body, revision: current.revision, quota: left });
     },
   };
-  return { handlers, sent, current: () => current };
+  /** Другое устройство записало свой текст: новая версия на сервере. */
+  const elsewhere = (body: string) => { current = { ...current, body, words: countWords(body), revision: current.revision + 1, savedAt: new Date().toISOString() }; };
+  return { handlers, sent, current: () => current, elsewhere };
 }

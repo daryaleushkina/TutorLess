@@ -291,7 +291,7 @@ describe('очередь', () => {
     const calls: string[] = [];
     m.api.essay.mockImplementation(async () => { calls.push('essay'); await m.repo.essay(ATTEMPT_ID, 'changed while sending'); });
     m.api.finish.mockImplementation(async () => { calls.push('finish');
-      return mockAttempt({ parts: [finishedPart('essay', { essay: { claim: 'c', instructions: 'i', body: 'changed while sending', savedAt: new Date().toISOString() } }), pendingPart('verbal1')] }); });
+      return mockAttempt({ parts: [finishedPart('essay', { essay: { claim: 'c', instructions: 'i', body: 'changed while sending', savedAt: new Date().toISOString(), revision: 2 } }), pendingPart('verbal1')] }); });
     await m.repo.essay(ATTEMPT_ID, 'First draft');
     await m.repo.sync();
     expect(calls).toEqual(['essay']);

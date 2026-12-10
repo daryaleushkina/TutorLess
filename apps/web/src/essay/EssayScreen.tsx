@@ -19,7 +19,7 @@ import { Cross } from '../training/QuestionContent';
 import { SessionFooter } from '../training/SessionFooter';
 import training from '../training/Training.module.css';
 import { useOnline } from '../useOnline';
-import { essayDrafts } from './drafts';
+import { essayDrafts, openDraft } from './drafts';
 import { applyEssay, day, ESSAY_KEY, fetchEssay, uncertainFailure, useEssay, useEssayError, useEssays, useEssayWait } from './hooks';
 import { bandText, countWords, marks, MAX_BODY, MIN_WORDS, minutesSince, nextSavedAt, oneParagraph, paragraphs, sameText, secondsLeft, wordDiff, type Mark, SCORING_DEADLINE_MS } from './rules';
 import styles from './Essay.module.css';
@@ -114,13 +114,25 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
   const describe = useEssayError();
   const quota = useEssays().data?.quota;
   const readOnly = essay.kind === 'mock';
-  // Черновик устройства новее текста сервера — в поле он и уходит на сервер, даже если отмечен отправленным: значит,
-  // сервер его не сохранил (или ответ о сохранении потерялся).
-  const [draft] = useState(() => {
+  // Черновик устройства, которого сервер не видел, — в поле он и уходит на сервер. Не дошёл, а другое устройство тем
+  // временем записало своё, — в поле он же, но отправка ждёт выбора человека (openDraft, плашка «изменено на другом
+  // устройстве»).
+  const [opened] = useState(() => {
     const local = essayDrafts.get(owner, essay.id);
-    return local && Date.parse(local.savedAt) > Date.parse(essay.savedAt) ? local : undefined;
+    const state = openDraft(local, essay);
+    return { draft: state === 'server' ? undefined : local, conflict: state === 'conflict' };
   });
+  const draft = opened.draft;
   const [body, setBody] = useState(draft?.body ?? essay.body);
+  // Версия текста сервера, поверх которой набран текст поля: с ней уходит If-Match (ревью s2b п. 4). Пока человек
+  // выбирает версию, она прежняя — черновик на устройстве так и остаётся «не дошёл поверх старой».
+  const revision = useRef(opened.draft?.base ?? essay.revision);
+  const [conflict, setConflict] = useState<Essay | undefined>(opened.conflict ? essay : undefined);
+  const conflictRef = useRef(conflict);
+  // Текст, ответ на сохранение которого потерялся: если сервер его всё же записал, 412 на следующем — не чужая правка.
+  const uncertain = useRef<string>(undefined);
+  // Сохранения по одному: следующее — с версией из ответа предыдущего, иначе своё же второе получило бы 412.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
   const [failed, setFailed] = useState(false);
   const [kept, setKept] = useState(true);
   const [error, setError] = useState<string>();
@@ -144,29 +156,88 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
   /** Последний набор — на устройство; не записался (место, запрет данных сайта) — экран скажет. */
   const keep = () => {
     clearTimeout(localTimer.current);
-    if (unsent.current) setKept(essayDrafts.save(owner, essay.id, { ...unsent.current, sent: false }));
+    if (unsent.current) setKept(essayDrafts.save(owner, essay.id, { ...unsent.current, sent: false, base: revision.current }));
   };
-  /** Набор — на сервер (keepalive — при уходе со страницы). undefined — дошёл или слать нечего, иначе — отказ. */
-  const send = async (keepalive = false): Promise<unknown> => {
+  const showConflict = (theirs: Essay | undefined) => {
+    conflictRef.current = theirs;
+    setConflict(theirs);
+  };
+  /**
+   * 412: на сервере другая версия. Если там тот же текст, что это устройство отправляло (своё сохранение с потерянным
+   * ответом или та же правка из второй вкладки), — это не расхождение: берём версию и отправляем дальше. Иначе — плашка.
+   * true — можно отправлять снова.
+   */
+  const reconcile = async (text: { body: string }): Promise<boolean> => {
+    const fresh = await fetchEssay(client, owner, essay.id);
+    if (fresh.body === text.body || fresh.body === uncertain.current) {
+      revision.current = fresh.revision;
+      uncertain.current = undefined;
+      return true;
+    }
+    showConflict(fresh);
+    return false;
+  };
+  /** Одно сохранение. undefined — дошло или слать нечего, иначе — отказ. */
+  const sendOnce = async (keepalive: boolean, retried = false): Promise<unknown> => {
     keep();
     clearTimeout(sendTimer.current);
     const text = unsent.current;
-    if (!text) return undefined;
+    // Пока человек выбирает версию, на сервер ничего не уходит: набранное ждёт на устройстве.
+    if (!text || conflictRef.current) return undefined;
     try {
-      await saveEssay(essay.id, text, { keepalive });
-      essayDrafts.sent(owner, essay.id, text);
+      const saved = await saveEssay(essay.id, text, { keepalive, headers: { 'If-Match': `"${revision.current}"` } });
+      revision.current = saved.revision;
+      uncertain.current = undefined;
+      essayDrafts.sent(owner, essay.id, text, saved.revision);
       // Сохранённое — и в кэш эссе: следующее открытие начинается с него, а не с текста первой загрузки.
-      client.setQueryData<Essay>([ESSAY_KEY, owner, essay.id], (cached) => cached && Date.parse(text.savedAt) > Date.parse(cached.savedAt)
-        ? { ...cached, body: text.body, savedAt: text.savedAt, words: countWords(text.body) } : cached);
+      client.setQueryData<Essay>([ESSAY_KEY, owner, essay.id], (cached) => cached && saved.revision >= cached.revision
+        ? { ...cached, body: text.body, savedAt: saved.savedAt ?? text.savedAt, revision: saved.revision, words: countWords(text.body) } : cached);
       if (unsent.current === text) unsent.current = undefined;
       setFailed(false);
       return undefined;
     } catch (failure) {
       onUnauthorized(client, failure, shell === 'telegram');
+      if (isApiError(failure) && failure.code === 'essay_revision_conflict') {
+        const again = await reconcile(text).catch(() => false);
+        setFailed(false);
+        return again && !retried ? sendOnce(keepalive, true) : failure;
+      }
+      // Ответ мог потеряться после записи: запомним текст, чтобы не принять своё сохранение за чужое.
+      if (isNetworkError(failure)) uncertain.current = text.body;
       // Без сети текст ждёт на устройстве, а строка «Нет сети» уже на экране; отказ сервера — своя строка.
       setFailed(!isNetworkError(failure));
       return failure;
     }
+  };
+  /** Набор — на сервер (keepalive — при уходе со страницы), после уже идущего сохранения. */
+  const send = (keepalive = false): Promise<unknown> => {
+    const next = queue.current.then(() => sendOnce(keepalive));
+    queue.current = next.catch(() => undefined);
+    return next;
+  };
+  /** «Взять ту версию»: текст другого устройства — в поле, свой черновик стирается (человек выбрал сам). */
+  const takeTheirs = () => {
+    const theirs = conflictRef.current;
+    if (!theirs) return;
+    clearTimeout(localTimer.current);
+    clearTimeout(sendTimer.current);
+    revision.current = theirs.revision;
+    unsent.current = undefined;
+    lastSavedAt.current = undefined;
+    essayDrafts.remove(owner, essay.id);
+    setBody(theirs.body);
+    showConflict(undefined);
+  };
+  /** «Оставить мою»: текст поля уходит поверх той версии. Пока решали, могла появиться ещё одна — тогда плашка снова. */
+  const keepMine = () => {
+    const theirs = conflictRef.current;
+    if (!theirs) return;
+    revision.current = theirs.revision;
+    showConflict(undefined);
+    const savedAt = nextSavedAt(Date.now(), theirs.savedAt, lastSavedAt.current);
+    lastSavedAt.current = savedAt;
+    unsent.current = { body, savedAt };
+    void send();
   };
   const change = (value: string) => {
     setBody(value);
@@ -195,6 +266,8 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
     };
   }, []);
   useEffect(() => { if (scoring) waiting.current?.focus({ preventScroll: true }); }, [scoring]);
+  // Плашка выбора версии — в фокус: диктор читает её сразу, клавиатура начинает с выбора.
+  useEffect(() => { if (conflict) alert.current?.focus({ preventScroll: true }); }, [conflict]);
   // Ожидание сменилось письмом — заголовок в фокусе исчез: фокус на причине, а не на body.
   useEffect(() => {
     if (previous.current !== 'write' && phase === 'write') alert.current?.focus({ preventScroll: true });
@@ -226,7 +299,8 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
     }
     // Оценивается текст сервера — сначала он должен получить последний набор; не дошёл — оценка не уходила.
     const unsaved = await send();
-    if (unsaved !== undefined) { setPhase('write'); setError(describe(unsaved)); return; }
+    // Разошлось с другим устройством — плашка уже на экране, ошибкой её не дублируем.
+    if (unsaved !== undefined || conflictRef.current) { setPhase('write'); if (!conflictRef.current) setError(describe(unsaved)); return; }
     // Минуты — только с таймером: без него «дольше 30» человеку ни о чём не говорит. До try: условного выражения
     // внутри try React Compiler не умеет (reactCompiler.test.ts).
     const minutes = essay.timed ? minutesSince(essay.startedAt, Date.now()) : undefined;
@@ -244,9 +318,16 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
   };
   const left = essay.timed && !readOnly ? secondsLeft(essay.startedAt, now) : undefined;
   const footer = !readOnly && !scoring && <SessionFooter>
-    {error && <p ref={alert} tabIndex={-1} role="alert" className={mock.error}>{error}</p>}
-    <TrainingActions primary={{ text: t.essay.submit, disabled: quota?.remaining === 0, onClick: () => void submit() }} />
-    {quota && <p className={training.note}>{quotaNote(quota, (remaining) => t.essay.willRemain(remaining, quota.limit, day(quota.resetsAt, locale)), t.essay.errors.limit, locale)}</p>}
+    {conflict ? <>
+      <p ref={alert} tabIndex={-1} role="alert" className={mock.error}>{t.essay.conflict.title}</p>
+      <p className={training.note}>{t.essay.conflict.text(countWords(conflict.body), countWords(body))}</p>
+      <TrainingActions secondary={{ text: t.essay.conflict.theirs, disabled: false, onClick: takeTheirs }}
+        primary={{ text: t.essay.conflict.mine, disabled: false, onClick: keepMine }} />
+    </> : <>
+      {error && <p ref={alert} tabIndex={-1} role="alert" className={mock.error}>{error}</p>}
+      <TrainingActions primary={{ text: t.essay.submit, disabled: quota?.remaining === 0, onClick: () => void submit() }} />
+      {quota && <p className={training.note}>{quotaNote(quota, (remaining) => t.essay.willRemain(remaining, quota.limit, day(quota.resetsAt, locale)), t.essay.errors.limit, locale)}</p>}
+    </>}
   </SessionFooter>;
   return <FocusLayout training wide session footer={footer || undefined}>
     <div className={mock.screen} data-section="essay">
@@ -495,7 +576,7 @@ function EditView({ essay, evaluation, quota, paragraph, edits, setEdits, notice
         if (fresh.evaluating) { onWait(paragraph); return; }
       }
       const result = await rewriteEssayParagraph(essay.id, { paragraph, text: next }, { deadlineMs: SCORING_DEADLINE_MS });
-      applyEssay(client, owner, { ...essay, evaluating: false, body: result.body, rewrites: [...essay.rewrites, result.rewrite] }, result.quota);
+      applyEssay(client, owner, { ...essay, evaluating: false, body: result.body, revision: result.revision, rewrites: [...essay.rewrites, result.rewrite] }, result.quota);
       setEdits((edits) => withoutParagraph(edits, paragraph));
       onResult(result.rewrite);
     } catch (failure) {

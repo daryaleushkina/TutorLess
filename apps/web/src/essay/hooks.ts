@@ -63,6 +63,7 @@ export function essayErrorText(error: unknown, t: Dict, locale: Locale, resetsAt
     case 'essay_scoring_unavailable': return text.unavailable;
     case 'essay_scoring_failed': return text.failed;
     case 'essay_read_only': return text.readOnly;
+    case 'essay_revision_conflict': return t.essay.conflict.title;
     case 'no_essay_topics': return t.essay.noTopics;
     default: return fallback.other;
   }

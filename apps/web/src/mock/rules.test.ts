@@ -90,7 +90,7 @@ describe('ответ сервера поверх копии устройства
     expect(closed.finishes.verbal1?.sent).toBe(true);
   });
   it('эссе: неотправленный текст устройства главнее, иначе — текст сервера', () => {
-    const saved = activePart('essay', { essay: { claim: 'c', instructions: 'i', body: 'server text', savedAt: '2026-12-07T10:00:00Z' } });
+    const saved = activePart('essay', { essay: { claim: 'c', instructions: 'i', body: 'server text', savedAt: '2026-12-07T10:00:00Z', revision: 1 } });
     const server = mockAttempt({ parts: [saved] });
     const local = storedMock(server, at);
     expect(local.essay).toEqual({ body: 'server text', savedAt: '2026-12-07T10:00:00Z', unsent: false });

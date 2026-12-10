@@ -20,6 +20,8 @@ export interface EssayDict {
   close: string; field: string; words: Plural; timeLeft: (minutes: number) => string; timeUp: string;
   submit: string; willRemain: (remaining: number, limit: number, date: string) => string;
   offline: string; saveFailed: string; localFailed: string; waitLong: string; evaluating: string; readOnly: string; scoring: string; scoringText: string;
+  /** Текст разошёлся на двух устройствах (решение Даши 10.12.2026): плашка и выбор версии. */
+  conflict: { title: string; text: (there: number, here: number) => string; theirs: string; mine: string };
   loading: string; loadOffline: string; loadFailed: string; missing: string;
   errors: { tooShort: string; metaText: string; limit: (date: string | undefined) => string; unavailable: string; failed: string; readOnly: string; offline: string; other: string };
   scoreTitle: (words: number, mock: boolean) => string; tipsTitle: (n: number) => string; kinds: Record<EssayTipKind, string>;
@@ -34,6 +36,7 @@ export interface EssayDict {
   evaluate: (remaining: number | undefined, limit: number) => string; openScore: string; bandLine: (range: string, nearest: string) => string;
 }
 
+const wordsEn = en(`#${nb}word`, `#${nb}words`);
 const wordsRu = ru({ one: '#\u00a0слово', few: '#\u00a0слова', many: '#\u00a0слов', other: '#\u00a0слова' });
 const minutesRu = ru({ one: '#\u00a0минуту', few: '#\u00a0минуты', many: '#\u00a0минут', other: '#\u00a0минуты' });
 
@@ -52,6 +55,11 @@ export const essayRu: EssayDict = {
   offline: 'Нет сети\u00a0— текст сохранён на устройстве и уйдёт на сервер сам.',
   saveFailed: 'Не получилось сохранить на сервере\u00a0— текст остался на устройстве. Попробуем снова, когда вы продолжите.',
   localFailed: 'Не получилось сохранить текст на\u00a0устройстве. Не закрывайте экран, пока он не уйдёт на\u00a0сервер.',
+  conflict: {
+    title: 'Эссе изменено на другом устройстве',
+    text: (there, here) => `Там${nb}— ${wordsRu(there)}, здесь${nb}— ${wordsRu(here)}. Какой текст оставить?`,
+    theirs: 'Взять ту версию', mine: 'Оставить мою',
+  },
   waitLong: 'Оценка идёт дольше обычного. Загляните позже\u00a0— она появится в «Моих эссе».', evaluating: 'оценивается',
   readOnly: 'Эссе пробника\u00a0— только для чтения.',
   scoring: 'Читаем эссе…', scoringText: `Обычно это 10–30${nb}секунд. Экран можно закрыть: оценка появится в «Моих эссе».`,
@@ -107,12 +115,17 @@ export const essayEn: EssayDict = {
   noTopics: 'Topics are coming soon', topicsLoading: 'Loading topics', topicsOffline: 'Topics will load once you’re back online.',
   topicsFailed: 'Couldn’t load topics',
   startFailed: 'Couldn’t start the essay. Please try again.', startOffline: 'No connection\u00a0— you can start once it’s back.',
-  close: 'Close essay', field: 'Essay text', words: en(`#${nb}word`, `#${nb}words`), timeLeft: (minutes) => `${minutes}${nb}min left`, timeUp: 'Time’s up',
+  close: 'Close essay', field: 'Essay text', words: wordsEn, timeLeft: (minutes) => `${minutes}${nb}min left`, timeUp: 'Time’s up',
   submit: 'Get a score',
   willRemain: (remaining, limit, date) => `${remaining}${nb}of${nb}${limit} scores will be left until ${date}`,
   offline: 'No connection\u00a0— your text is saved on this device and will be sent by itself.',
   saveFailed: 'Couldn’t save to the server\u00a0— your text is still on this device. We’ll try again as you keep writing.',
   localFailed: 'Couldn’t save the text on this device. Keep this screen open until it’s sent to the server.',
+  conflict: {
+    title: 'This essay was changed on another device',
+    text: (there, here) => `There: ${wordsEn(there)}, here: ${wordsEn(here)}. Which text should stay?`,
+    theirs: 'Use that version', mine: 'Keep mine',
+  },
   waitLong: 'Scoring is taking longer than usual. Check back later\u00a0— it will appear in My essays.', evaluating: 'being scored',
   readOnly: 'Practice test essay\u00a0— read only.',
   scoring: 'Reading your essay…', scoringText: `This usually takes 10–30${nb}seconds. You can close this screen: the score will appear in My essays.`,

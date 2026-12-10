@@ -122,6 +122,27 @@ export async function ownTopic(page: Page, me: Me) {
   expect(await essay(me, essayId(page))).toMatchObject({ kind: 'training', timed: false, claim: 'Every student should spend a year working before university.' });
 }
 
+/**
+ * Два устройства (ревью s2b п. 4, решение Даши 10.12.2026): пока здесь набирали, другое устройство записало своё —
+ * плашка с выбором версии; «Взять ту версию» — его текст в поле, дальше пишется поверх него.
+ */
+export async function essayTwoDevices(page: Page, me: Me) {
+  await openTopics(page);
+  await page.getByRole('button', { name: 'Случайная тема' }).click();
+  await field(page).fill('Typed on this device first.');
+  const id = essayId(page);
+  await expect.poll(async () => (await essay(me, id)).body).toBe('Typed on this device first.');
+  await me.api('PUT', `/essays/${id}/body`, { body: 'Written on the laptop meanwhile.', savedAt: new Date(Date.now() + 3_600_000).toISOString() });
+  await field(page).fill('Typed on this device first. And more.');
+  await expect(page.getByRole('alert')).toHaveText('Эссе изменено на другом устройстве');
+  await expect(page.getByText('Там — 5 слов, здесь — 7 слов. Какой текст оставить?')).toBeVisible();
+  expect((await essay(me, id)).body).toBe('Written on the laptop meanwhile.');
+  await page.getByRole('button', { name: 'Взять ту версию' }).click();
+  await expect(field(page)).toHaveValue('Written on the laptop meanwhile.');
+  await field(page).fill('Written on the laptop meanwhile. Continued here.');
+  await expect.poll(async () => (await essay(me, id)).body).toBe('Written on the laptop meanwhile. Continued here.');
+}
+
 /** Эссе пробника: «Оценить эссе» на итоге X7 → полоса → советы на X10 только для чтения; в «Моих эссе» — «Пробник». */
 export async function mockEssayScore(page: Page) {
   await startMock(page, 'essay');
@@ -165,8 +186,11 @@ async function steadyEssays(page: Page) {
   await page.route('**/api/essays/*/rewrites', withQuota);
 }
 
-/** Снимки X1 с «Моими эссе», X8, X9 (время вышло), ожидания, X10 (верх и текст), правки и «было — стало». */
-export async function essayScreens(page: Page) {
+/**
+ * Снимки X1 с «Моими эссе», X8, X9 (время вышло и плашка «изменено на другом устройстве»), ожидания, X10 (верх и
+ * текст), правки и «было — стало».
+ */
+export async function essayScreens(page: Page, me: Me) {
   await steadyEssays(page);
   await page.clock.install();
   await examTab(page);
@@ -185,6 +209,18 @@ export async function essayScreens(page: Page) {
   await page.clock.fastForward('34:30');
   await expect(page.getByText('Время вышло', { exact: true })).toBeVisible();
   await checkScreen(page, 'essay-write');
+  // Другое устройство записало своё (час вперёд: часы страницы уже ушли на 34 минуты, а сохранение без If-Match идёт по
+  // отметке); здесь набрали ещё — плашка. «Оставить мою» с прежним текстом: дальше снимки те же.
+  const id = essayId(page);
+  await me.api('PUT', `/essays/${id}/body`, { body: 'Written on the laptop meanwhile.', savedAt: new Date(Date.now() + 3_600_000).toISOString() });
+  await field(page).fill(`${ESSAY} More.`);
+  await page.clock.runFor(2500);
+  await expect(page.getByRole('alert')).toHaveText('Эссе изменено на другом устройстве');
+  await field(page).fill(ESSAY);
+  await field(page).blur();
+  await checkScreen(page, 'essay-conflict');
+  await page.getByRole('button', { name: 'Оставить мою' }).click();
+  await expect.poll(async () => (await essay(me, id)).body).toBe(ESSAY);
   let release = () => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
   await page.route('**/api/essays/*/evaluate', async (route) => { await held; await route.fallback(); });
