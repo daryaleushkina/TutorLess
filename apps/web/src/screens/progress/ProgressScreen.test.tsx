@@ -2,7 +2,7 @@ import type { Progress, ProgressCalendar, ProgressWeek, TrainingHistory } from '
 import { page } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { apiError, claimTrainingStorage, clickRecovering, fakeServer, json, renderApp, user, type Handler } from '../../test/app';
-import { trainingOptions, trainingSession } from '../../test/training';
+import { givenAnswer, trainingOptions, trainingSession } from '../../test/training';
 import { storedTraining } from '../../training/model';
 import { trainingRepository } from '../../training/repository';
 
@@ -295,14 +295,16 @@ test('экран оставили на ночь: при возврате на н
 });
 
 test('очередь ответов ушла после возврата сети — статистика и история запрашиваются заново', async () => {
-  const { requests } = fakeServer(handlers());
+  const { requests } = fakeServer({ ...handlers(), [`POST /api/trainings/${trainingSession().id}/answers`]: () => new Response(null, { status: 204 }) });
   const { screen } = await renderApp({ path: '/progress' });
   await expect.element(screen.getByRole('region', { name: 'История' })).toBeVisible();
   const count = (path: string) => requests.filter((req) => new URL(req.url).pathname === path).length;
   const before = { progress: count('/api/progress'), history: count('/api/history') };
-  // Синхронизация, подтвердив ответы, переписывает запись тренировки — это и есть сигнал.
+  // Сигнал — круг очереди, в котором сервер принял ответы (событие synced), а не любая запись на устройстве.
+  vi.spyOn(trainingRepository, 'requestSync').mockImplementation(() => {});
   const owner = (await trainingRepository.store.currentOwner())!;
-  await trainingRepository.store.put(owner, storedTraining(trainingSession(), Date.now()));
+  await trainingRepository.store.put(owner, { ...storedTraining(trainingSession(), Date.now()), answers: { 0: givenAnswer() }, unsent: [0] });
+  await trainingRepository.sync();
   await expect.poll(() => count('/api/progress')).toBeGreaterThan(before.progress);
   await expect.poll(() => count('/api/history')).toBeGreaterThan(before.history);
 });

@@ -2,7 +2,8 @@ import { onlineManager } from '@tanstack/react-query';
 import { expect, test, vi } from 'vitest';
 import { apiError, fakeServer, json, renderApp, HOME, user } from '../../test/app';
 import { trainingRepository } from '../../training/repository';
-import { trainingOptions, trainingSession } from '../../test/training';
+import { givenAnswer, trainingOptions, trainingSession } from '../../test/training';
+import { storedTraining } from '../../training/model';
 
 const signedIn = { 'GET /api/me': () => json(user({ activeExam: 'gre' })) };
 
@@ -59,6 +60,36 @@ test('«Начать» на медленном сервере: ушёл на д�
   expect(navigate.mock.calls.filter(([options]) => options.to === '/training/$trainingId')).toHaveLength(0);
   expect(router.state.location.pathname).toBe('/progress');
   expect(await trainingRepository.list()).toHaveLength(1);
+});
+
+// Обзор 10.12.2026: статистика главной перезапрашивается один раз, когда сервер принял очередь, — не на каждую запись
+// на устройстве и не на каждое подтверждение (было: 11 GET /api/home на 10 POST, каждый обрывал прошлый).
+test('очередь из двух тренировок ушла — главная перезапрошена один раз; запись на устройстве её не трогает', async () => {
+  const ids = ['00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a2'];
+  const server = fakeServer({ ...signedIn, 'GET /api/trainings/options': () => json(trainingOptions()),
+    ...Object.fromEntries(ids.map((id) => [`POST /api/trainings/${id}/answers`, () => new Response(null, { status: 204 })])) });
+  const homeRequests = () => server.requests.filter((r) => r.method === 'GET' && new URL(r.url).pathname === '/api/home').length;
+  // Подписка до загрузки: вход тоже меняет владельца, и это законный повод перезапросить статистику — его считаем.
+  const events: string[] = [];
+  const unsubscribe = trainingRepository.store.subscribe((change) => events.push(change.kind));
+  const { screen } = await renderApp({ path: '/training' });
+  await expect.element(screen.getByRole('heading', { level: 1, name: 'Тренировка', exact: true })).toBeVisible();
+  await expect.poll(homeRequests).toBeGreaterThanOrEqual(1);
+  vi.spyOn(trainingRepository, 'requestSync').mockImplementation(() => {});
+  const owner = await trainingRepository.store.currentOwner();
+  if (!owner) throw new Error('fixture owner missing');
+  for (const id of ids) {
+    const base = storedTraining(trainingSession({ id }), Date.now());
+    await trainingRepository.store.put(owner, { ...base, answers: { 0: givenAnswer() }, unsent: [0] });
+  }
+  await trainingRepository.store.update(owner, ids[0]!, (t) => ({ ...t, position: 1 }));
+  await trainingRepository.sync();
+  // Два подтверждения ответов — одно событие «сервер принял» на круг.
+  expect(events.filter((kind) => kind === 'synced')).toHaveLength(1);
+  await expect.poll(homeRequests).toBeGreaterThan(1);
+  // Записи на устройстве и подтверждения главную не трогают: перезапрос — по «synced» и по смене владельца, если она была.
+  expect(homeRequests()).toBeLessThanOrEqual(1 + 1 + events.filter((kind) => kind === 'owner').length);
+  unsubscribe();
 });
 
 test('ошибка загрузки, повтор и устаревшие данные', async () => {

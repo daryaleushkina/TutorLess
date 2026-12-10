@@ -511,6 +511,13 @@ export class TrainingRepository {
     const owner = this.current();
     const generation = this.generation;
     if (!owner) return;
+    // Сервер принял хоть что-то за круг — одно событие «synced» в конце, даже если круг прервался (stop, смена владельца).
+    let accepted = false;
+    try { await this.syncRound(owner, generation, () => { accepted = true; }); }
+    finally { if (accepted && this.isCurrent(owner, generation)) this.store.announce({ kind: 'synced' }); }
+  }
+
+  private async syncRound(owner: TrainingOwner, generation: number, accept: () => void) {
     const all = (await this.store.list(owner)).sort((a, b) => a.startedAtMillis - b.startedAtMillis);
     for (let training of all) {
       if (!this.isCurrent(owner, generation)) return;
@@ -526,6 +533,7 @@ export class TrainingRepository {
       if (training.unsent.length > 0) {
         const sent = Object.values(training.answers).filter((answer) => training.unsent.includes(answer.position)).sort((a, b) => a.position - b.position);
         const acknowledge = async (answers: GivenAnswer[]) => {
+          accept();
           // Новый выбор во время запроса не подтверждён этим запросом и остаётся в очереди.
           await this.store.update(owner, id, (t) => ({ ...t, unsent: t.unsent.filter((position) =>
             !answers.some((answer) => JSON.stringify(answer) === JSON.stringify(t.answers[String(position)]))) }));
@@ -545,6 +553,7 @@ export class TrainingRepository {
       if (fresh?.finish && !fresh.finishSent && fresh.unsent.length === 0 && !this.edits.has(id)) {
         const finish = fresh.finish;
         const outcome = await this.send(owner, generation, () => this.api.finish(id, finish), async () => {
+          accept();
           await this.store.update(owner, id, (t) => ({ ...t, finishSent: true }));
         }, 'training sync');
         if (outcome === 'stop') return;

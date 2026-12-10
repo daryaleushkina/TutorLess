@@ -17,9 +17,13 @@ export function useTrainingUpdates(): void {
   const client = useQueryClient();
   useEffect(() => trainingRepository.store.subscribe((change) => {
     if (change.kind === 'reports') return;
-    // Сервер принял ответы или конец из очереди — статистика главной и «Прогресса» и история уже другие. Экран мог
-    // запросить их раньше, чем ушла очередь (сеть вернулась), а сам staleTime: 0 повторного запроса не делает.
-    void client.invalidateQueries({ predicate: (query) => STATS_KEYS.has(String(query.queryKey[0])) });
+    // Статистика главной и «Прогресса» и история меняются, только когда сервер что-то принял: круг очереди тренировок
+    // закончен (synced), слова подтверждены, сменился человек. Записи на устройстве и каждое отдельное подтверждение
+    // её не трогают, а уже идущий запрос не обрывается (обзор 10.12.2026: было 11 GET /api/home на 10 POST).
+    if (change.kind === 'synced' || change.kind === 'owner' || change.kind === 'words' && change.confirmed) {
+      void client.invalidateQueries({ predicate: (query) => STATS_KEYS.has(String(query.queryKey[0])) }, { cancelRefetch: false });
+    }
+    if (change.kind === 'synced') return;
     if (change.kind === 'owner') {
       if (change.remote) void client.invalidateQueries({ queryKey: SESSION_KEY });
       void client.invalidateQueries({ queryKey: ['training'] });

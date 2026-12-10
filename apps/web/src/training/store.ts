@@ -10,7 +10,10 @@ const changeSchema = z.discriminatedUnion('kind', [z.object({ kind: z.literal('o
   z.object({ kind: z.literal('training'), ids: z.array(z.string()), activeChanged: z.boolean() }), z.object({ kind: z.literal('reports') }),
   // Занятия «Учить слова» живут в той же базе и у того же владельца (learn/store.ts). confirmed — сервер принял то, что
   // меняет слова человека (старт, отметки «Уже знаю», конец): карточки словаря в кэше устарели.
-  z.object({ kind: z.literal('words'), ids: z.array(z.string()), confirmed: z.boolean().optional() })]);
+  z.object({ kind: z.literal('words'), ids: z.array(z.string()), confirmed: z.boolean().optional() }),
+  // Круг отправки закончен, и сервер что-то принял (ответы, конец): статистика главной и «Прогресса» устарела. Одно
+  // событие на круг, а не на каждую запись — главная не перезапрашивается на каждое подтверждение (обзор 10.12.2026).
+  z.object({ kind: z.literal('synced') })]);
 export type TrainingChange = z.infer<typeof changeSchema> & { remote?: boolean };
 export interface TrainingOwner { userId: string; revision: number }
 export interface TrainingDB extends DBSchema {
