@@ -103,19 +103,3 @@ func TestNumericKeyErrorIsDistinctFromResponseError(t *testing.T) {
 		})
 	}
 }
-
-func TestCheckAnswerHandlesNewTypesAndRejectsConflictingSkip(t *testing.T) {
-	t.Parallel()
-	for _, typ := range []Type{NumericEntry, SelectInPassage} {
-		for _, dontKnow := range []bool{false, true} {
-			correct, err := CheckAnswer(Question{Type: typ}, nil, dontKnow)
-			if correct || err != nil {
-				t.Errorf("empty answer %s, dontKnow=%v: %v, %v", typ, dontKnow, correct, err)
-			}
-		}
-	}
-	q := question(MultipleChoiceMulti, "Select all.", 0, []string{"A", "C"}, opts("A", "B", "C"))
-	if correct, err := CheckAnswer(q, []string{"A"}, true); correct || !errors.Is(err, ErrBadAnswer) {
-		t.Fatalf("skip with selected options: %v, %v", correct, err)
-	}
-}

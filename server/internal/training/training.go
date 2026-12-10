@@ -393,16 +393,11 @@ func validateExplanation(q Question, ids map[string]int) error {
 // ErrBadAnswer — ответ не подходит к заданию (чужой вариант, лишний выбор, «Не знаю» с выбором).
 var ErrBadAnswer = errors.New("answer does not fit the question")
 
-// CheckAnswer проверяет, что ответ собран из вариантов задания, и говорит, верен ли он. Пустой ответ —
-// «не ответил»: correct=false, ошибки нет. Верен только полный ответ: в Text Completion с тремя пропусками
-// и в Sentence Equivalence балл, как в GRE, — лишь за все верные части.
-func CheckAnswer(q Question, optionIDs []string, dontKnow bool) (correct bool, err error) {
-	if q.Type == NumericEntry || q.Type == SelectInPassage {
-		return CheckResponse(q, Response{OptionIDs: optionIDs, DontKnow: dontKnow})
-	}
-	if dontKnow && len(optionIDs) > 0 {
-		return false, fmt.Errorf("%w: dont know with chosen options", ErrBadAnswer)
-	}
+// checkOptions — ответ на задание с вариантами (ветка CheckResponse): ответ собран из вариантов задания, и верен
+// ли он. Пустой ответ — «не ответил»: correct=false, ошибки нет. Верен только полный ответ: в Text Completion с
+// тремя пропусками и в Sentence Equivalence балл, как в GRE, — лишь за все верные части. «Не знаю» вместе с
+// выбором и другие формы ответа CheckResponse отклоняет раньше.
+func checkOptions(q Question, optionIDs []string) (correct bool, err error) {
 	group := map[string]int{}
 	for gi, g := range q.Body.Groups {
 		for _, o := range g.Options {

@@ -297,6 +297,6 @@ func CheckResponse(q Question, a Response) (bool, error) {
 		if a.Numeric != nil || a.SentenceID != "" {
 			return bad()
 		}
-		return CheckAnswer(q, a.OptionIDs, a.DontKnow)
+		return checkOptions(q, a.OptionIDs)
 	}
 }
