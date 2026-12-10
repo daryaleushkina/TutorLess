@@ -16,8 +16,10 @@ func TestAccountRateLimitIs429WithRetryAfter(t *testing.T) {
 	s := e.start(t, token, practice("verbal", 1, "sentence_equivalence"))
 	qid, _ := question(t, items(t, s)[0])["id"].(string)
 	report := func() resp {
-		return e.do(t, call{method: "POST", path: "/api/questions/" + qid + "/reports", bearer: token,
-			body: map[string]any{"kind": "other", "text": "опечатка"}})
+		return e.do(t, call{
+			method: "POST", path: "/api/questions/" + qid + "/reports", bearer: token,
+			body: map[string]any{"kind": "other", "text": "опечатка"},
+		})
 	}
 	for i := range 20 {
 		if r := report(); r.status >= 400 {
@@ -31,8 +33,10 @@ func TestAccountRateLimitIs429WithRetryAfter(t *testing.T) {
 	}
 	// Другой человек со своей квотой.
 	other, _ := e.devSignIn(t, "calm-reporter", "")
-	if r := e.do(t, call{method: "POST", path: "/api/questions/" + qid + "/reports", bearer: other,
-		body: map[string]any{"kind": "other", "text": "опечатка"}}); r.status >= 400 {
+	if r := e.do(t, call{
+		method: "POST", path: "/api/questions/" + qid + "/reports", bearer: other,
+		body: map[string]any{"kind": "other", "text": "опечатка"},
+	}); r.status >= 400 {
 		t.Fatalf("another account limited: %d %s", r.status, r.raw)
 	}
 }

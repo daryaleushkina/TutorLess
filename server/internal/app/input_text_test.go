@@ -19,8 +19,10 @@ func TestUnstorableTextIsBadRequest(t *testing.T) {
 	token, _ := e.devSignIn(t, "nul-text", "")
 	s := e.start(t, token, practice("verbal", 1, "sentence_equivalence"))
 	qid, _ := question(t, items(t, s)[0])["id"].(string)
-	wantError(t, e.do(t, call{method: "POST", path: "/api/questions/" + qid + "/reports", bearer: token,
-		body: map[string]any{"kind": "other", "text": "опечатка\x00"}}), http.StatusBadRequest, "bad_request")
+	wantError(t, e.do(t, call{
+		method: "POST", path: "/api/questions/" + qid + "/reports", bearer: token,
+		body: map[string]any{"kind": "other", "text": "опечатка\x00"},
+	}), http.StatusBadRequest, "bad_request")
 
 	for _, id := range []string{"Contrast", "bad id", "a\x00", "-lead", ""} {
 		request := practice("verbal", 5, "text_completion")
