@@ -1,75 +1,9 @@
 package training
 
 import (
-	"encoding/json"
 	"errors"
-	"math"
-	"strings"
 	"testing"
 )
-
-func TestNewQuestionValidationRejectsBrokenMaterials(t *testing.T) {
-	passage := func() *Passage {
-		return &Passage{ID: "p", Paragraphs: []Paragraph{{Sentences: []Sentence{{ID: "s1", Text: "First."}, {ID: "s2", Text: "Second."}}}}}
-	}
-	figure := func() *Figure {
-		return &Figure{ID: "f", Kind: "table", Title: "Data", Categories: []string{"Day"}, Series: []Series{{ID: "a", Label: "Orders", Values: []float64{1}}}, Description: "One order."}
-	}
-	for _, mutate := range []func(*Passage){
-		func(p *Passage) { p.ID = "" }, func(p *Passage) { p.Paragraphs = nil },
-		func(p *Passage) { p.Paragraphs[0].Sentences = nil }, func(p *Passage) { p.Paragraphs[0].Sentences[1].ID = "s1" },
-		func(p *Passage) { p.Paragraphs[0].Sentences[0].Text = "" },
-	} {
-		p := passage()
-		mutate(p)
-		if err := ValidatePassage(*p); err == nil {
-			t.Error("broken passage accepted")
-		}
-	}
-	for _, mutate := range []func(*Figure){
-		func(f *Figure) { f.ID = "" }, func(f *Figure) { f.Kind = "pie" }, func(f *Figure) { f.Description = "" },
-		func(f *Figure) { f.Series[0].Values = nil }, func(f *Figure) { f.Series = append(f.Series, f.Series[0]) },
-		func(f *Figure) { f.Series[0].Values[0] = math.Inf(1) }, func(f *Figure) { f.Categories[0] = "" },
-		func(f *Figure) { f.XLabel = strings.Repeat("x", 201) }, func(f *Figure) { f.Categories = nil },
-	} {
-		f := figure()
-		mutate(f)
-		if err := ValidateFigure(*f); err == nil {
-			t.Error("broken figure accepted")
-		}
-	}
-	q := Question{Type: NumericEntry, Body: Body{Prompt: "Enter a number.", Groups: []Group{}, NumericEntry: &NumericSpec{Format: "number"}}, NumericAnswer: &NumericResponse{Number: "1.25"}, Explanation: Explanation{Solution: Text{Ru: "Разбор.", En: "Solution."}}}
-	for _, mutate := range []func(*Question){
-		func(q *Question) { q.Body.NumericEntry = nil }, func(q *Question) { q.Body.NumericEntry.Format = "unknown" },
-		func(q *Question) { p := 13; q.Body.NumericEntry.DecimalPlaces = &p }, func(q *Question) { q.NumericAnswer = nil },
-		func(q *Question) { q.NumericAnswer.Number = "NaN" }, func(q *Question) { q.Answer = []string{"A"} },
-		func(q *Question) { q.Body.Passage = passage() }, func(q *Question) { q.Body.Groups = []Group{opts("A", "B")} },
-	} {
-		raw, err := json.Marshal(q)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var broken Question
-		if err := json.Unmarshal(raw, &broken); err != nil {
-			t.Fatal(err)
-		}
-		mutate(&broken)
-		if err := Validate(broken); err == nil {
-			t.Error("broken numeric shape accepted")
-		}
-	}
-	multi := question(MultipleChoiceMulti, "Select all.", 0, []string{"A", "B", "C", "D", "E", "F", "G", "H", "I", "J"}, opts("A", "B", "C", "D", "E", "F", "G", "H", "I", "J"))
-	if err := Validate(multi); err != nil {
-		t.Fatal(err)
-	}
-	if correct, err := CheckResponse(multi, Response{OptionIDs: multi.Answer}); !correct || err != nil {
-		t.Fatalf("ten answers: %v %v", correct, err)
-	}
-	multi.Body.Groups[0].Options = append(multi.Body.Groups[0].Options, Option{ID: "K", Text: "11"})
-	if err := Validate(multi); err == nil {
-		t.Error("eleven options accepted")
-	}
-}
 
 func TestNumericRoundingNegativeMidpoint(t *testing.T) {
 	p := 2

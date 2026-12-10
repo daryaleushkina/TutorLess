@@ -2,6 +2,8 @@ package training
 
 import (
 	"errors"
+	"math"
+	"strings"
 	"testing"
 )
 
@@ -22,6 +24,26 @@ func TestNewQuestionValidationRejectsInconsistentShapes(t *testing.T) {
 	sentence := func() Question {
 		return Question{Type: SelectInPassage, Body: Body{Prompt: "Select a sentence.", Passage: passage()}, Answer: []string{"s1"}, Explanation: Explanation{Solution: Text{Ru: "Разбор.", En: "Solution."}}}
 	}
+	// Отрывок и рисунок проверяются у задания с вариантами: его ключ от материала не зависит, так что отказ даёт
+	// только ValidatePassage или ValidateFigure (их же набор зовёт для общих материалов).
+	reading := func() Question {
+		q := multi()
+		q.Body.Passage = passage()
+		return q
+	}
+	chart := func() Question {
+		q := multi()
+		q.Body.Figure = figure()
+		return q
+	}
+	decimal := func() Question {
+		return Question{Type: NumericEntry, Body: Body{Prompt: "Enter a number.", Groups: []Group{}, NumericEntry: &NumericSpec{Format: "number"}}, NumericAnswer: &NumericResponse{Number: "1.25"}, Explanation: Explanation{Solution: Text{Ru: "Разбор.", En: "Solution."}}}
+	}
+	// Десять вариантов — предел, и все десять могут быть верными.
+	allTen := func() Question {
+		ids := []string{"A", "B", "C", "D", "E", "F", "G", "H", "I", "J"}
+		return question(MultipleChoiceMulti, "Select all.", 0, ids, opts(ids...))
+	}
 	cases := []struct {
 		name   string
 		make   func() Question
@@ -38,9 +60,39 @@ func TestNewQuestionValidationRejectsInconsistentShapes(t *testing.T) {
 			q.Body.Passage = passage()
 			q.Body.Groups[0].Options = append(q.Body.Groups[0].Options, Option{ID: "D", Text: "Fourth"})
 		}},
-		{"reading multi broken passage", multi, func(q *Question) { q.Body.Passage = passage(); q.Body.Passage.ID = "" }},
-		{"multi broken figure", multi, func(q *Question) { q.Body.Figure = figure(); q.Body.Figure.Series[0].Values = nil }},
+		{"multi eleven options", allTen, func(q *Question) {
+			q.Body.Groups[0].Options = append(q.Body.Groups[0].Options, Option{ID: "K", Text: "word K"})
+			q.Explanation.Options = whyNot(q.Answer, q.Body.Groups...)
+		}},
+		{"passage without id", reading, func(q *Question) { q.Body.Passage.ID = "" }},
+		{"passage without paragraphs", reading, func(q *Question) { q.Body.Passage.Paragraphs = nil }},
+		{"passage paragraph without sentences", reading, func(q *Question) { q.Body.Passage.Paragraphs[0].Sentences = nil }},
+		{"passage sentence id repeats", reading, func(q *Question) {
+			p := &q.Body.Passage.Paragraphs[0]
+			p.Sentences = append(p.Sentences, Sentence{ID: "s1", Text: "Again."})
+		}},
+		{"passage empty sentence", reading, func(q *Question) { q.Body.Passage.Paragraphs[0].Sentences[0].Text = "" }},
+		{"figure without id", chart, func(q *Question) { q.Body.Figure.ID = "" }},
+		{"figure unknown kind", chart, func(q *Question) { q.Body.Figure.Kind = "pie" }},
+		{"figure without description", chart, func(q *Question) { q.Body.Figure.Description = "" }},
+		{"figure series without values", chart, func(q *Question) { q.Body.Figure.Series[0].Values = nil }},
+		{"figure series repeats", chart, func(q *Question) { q.Body.Figure.Series = append(q.Body.Figure.Series, q.Body.Figure.Series[0]) }},
+		{"figure infinite value", chart, func(q *Question) { q.Body.Figure.Series[0].Values[0] = math.Inf(1) }},
+		{"figure empty category", chart, func(q *Question) { q.Body.Figure.Categories[0] = "" }},
+		{"figure long axis label", chart, func(q *Question) { q.Body.Figure.XLabel = strings.Repeat("x", 201) }},
+		{"figure without categories", chart, func(q *Question) { q.Body.Figure.Categories, q.Body.Figure.Series[0].Values = nil, nil }},
 		{"multi both materials", multi, func(q *Question) { q.Body.Passage = passage(); q.Body.Figure = figure() }},
+		{"numeric without field", decimal, func(q *Question) { q.Body.NumericEntry = nil }},
+		{"numeric unknown format", decimal, func(q *Question) { q.Body.NumericEntry.Format = "unknown" }},
+		{"numeric too many places", decimal, func(q *Question) { p := 13; q.Body.NumericEntry.DecimalPlaces = &p }},
+		{"numeric without key", decimal, func(q *Question) { q.NumericAnswer = nil }},
+		{"numeric key not a number", decimal, func(q *Question) { q.NumericAnswer.Number = "NaN" }},
+		{"numeric option key", decimal, func(q *Question) { q.Answer = []string{"A"} }},
+		{"numeric passage", decimal, func(q *Question) { q.Body.Passage = passage() }},
+		{"numeric option group", decimal, func(q *Question) {
+			q.Body.Groups = []Group{opts("A", "B")}
+			q.Explanation.Options = whyNot(nil, q.Body.Groups...)
+		}},
 		{"unit on fraction", numeric, func(q *Question) {
 			q.Body.NumericEntry.Format = "fraction"
 			q.NumericAnswer = &NumericResponse{Numerator: "1", Denominator: "2"}
