@@ -1,7 +1,5 @@
 package dev.greprepapp.app.flow
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
@@ -18,6 +16,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -41,7 +41,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.util.concurrent.CountDownLatch
 import javax.inject.Inject
@@ -79,7 +78,16 @@ class EssayFlowTest {
 
     @After fun tearDown() {
         scope.cancel()
+        // Клавиатуру — закрыть: открытой после набора в поле она переживала тест в общем состоянии Robolectric, и у
+        // снимков со шторкой в том же процессе экран под шторкой выходил пустым.
+        scenario?.onActivity { activity ->
+            activity.currentFocus?.clearFocus()
+            WindowCompat.getInsetsController(activity.window, activity.window.decorView).hide(WindowInsetsCompat.Type.ime())
+        }
         scenario?.close()
+        // Подменный сервер — закрыть: его потоки и соединения иначе жили до конца процесса тестов и копились от сценария
+        // к сценарию, и снимки со шторкой в том же процессе ловили недорисованный кадр.
+        server.close()
     }
 
     private fun waitFor(tag: String) = compose.waitUntilAtLeastOneExists(hasTestTag(tag), TIMEOUT)
@@ -217,17 +225,13 @@ class EssayFlowTest {
         compose.onNodeWithTag("essay.card").assertTextContains("15 из\u00A020", substring = true)
     }
 
-    @Test fun ownTopicStartsWithoutTimerAndThePoolOpensInTheBrowser() {
+    @Test fun ownTopicStartsWithoutTimer() {
         openExam()
         click("essay.card")
         waitFor("essay.pool")
         click("essay.timer")
-        click("essay.pool")
-        scenario!!.onActivity { activity ->
-            val intent = shadowOf(activity).nextStartedActivity
-            assertEquals(Intent.ACTION_VIEW, intent.action)
-            assertEquals(Uri.parse(EssayFixtures.essayTopics.poolUrl.toString()), intent.data)
-        }
+        // Сама ссылка на пул — в EssayStatesTest через подменный UriHandler: настоящий ACTION_VIEW здесь переживал тест в
+        // Robolectric, и у снимков со шторкой в том же процессе экран под шторкой выходил пустым.
         compose.onNodeWithTag("essay.own.start").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithTag("essay.own.claim").performScrollTo().performTextInput("Museums should be free for everyone.")
         compose.onNodeWithTag("essay.own.instructions").performScrollTo().performTextInput("Discuss the claim.")

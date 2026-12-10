@@ -128,6 +128,58 @@ class EssayViewModelTest {
             )
         }
 
+    // Сервер (ogen) отдаёт savedAt без долей секунды: сохранённое в 12:05:00.900 приходит как 12:05:00. Отметка новой
+    // правки — не раньше savedAt сервера + 1 с, иначе при отстающих часах сервер молча (204) отбросил бы её и оценил
+    // старый текст. Как у веба и Apple: max(сейчас, сервер + 1 с, прошлая отметка + 1 мс).
+    @Test fun saveMarkIsAtLeastASecondAfterTheServerMark() =
+        runTest(main.dispatcher) {
+            setup(Reply.Ok(blank.copy(body = "Server text.", savedAt = "2026-12-10T12:05:00Z")))
+            graph.clock.now = Instant.parse("2026-12-10T12:04:59.500Z")
+            val vm = model()
+            advanceUntilIdle()
+            vm.edit("Server text. More.")
+            vm.edit("Server text. More and more.")
+            later(0)
+            val first =
+                Instant.parse(
+                    graph.essaysApi.saves
+                        .single()
+                        .second.savedAt,
+                )
+            assertEquals(Instant.parse("2026-12-10T12:05:01.001Z"), first)
+            graph.clock.now = Instant.parse("2026-12-10T12:10:00Z")
+            vm.edit("Server text. Later.")
+            later(2)
+            // Часы ушли вперёд — отметка по ним.
+            assertEquals(
+                Instant.parse("2026-12-10T12:10:00Z"),
+                Instant.parse(
+                    graph.essaysApi.saves
+                        .last()
+                        .second.savedAt,
+                ),
+            )
+        }
+
+    // Неотправленный черновик в ту же секунду, что текст сервера, — на экране он, и уходит с отметкой, которую сервер
+    // примет (после его savedAt + 1 с), а не со старой.
+    @Test fun anUnsentDraftIsResentWithAMarkTheServerAccepts() =
+        runTest(main.dispatcher) {
+            setup(Reply.Ok(blank.copy(body = "Server text.", savedAt = "2026-12-10T12:05:00Z")))
+            graph.clock.now = Instant.parse("2026-12-10T12:04:59Z")
+            graph.essayStore.remember(id, "Typed offline.", Instant.parse("2026-12-10T12:05:00.500Z").toEpochMilli())
+            val vm = model()
+            advanceUntilIdle()
+            assertEquals("Typed offline.", vm.body)
+            later(0)
+            val sent =
+                graph.essaysApi.saves
+                    .single()
+                    .second
+            assertEquals("Typed offline.", sent.body)
+            assertTrue(Instant.parse(sent.savedAt) >= Instant.parse("2026-12-10T12:05:01Z"))
+        }
+
     @Test fun anOlderDraftLosesToTheServerText() =
         runTest(main.dispatcher) {
             setup(Reply.Ok(blank.copy(body = "From the other phone.", savedAt = "2026-12-10T11:29:00Z")))
