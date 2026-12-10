@@ -3,6 +3,10 @@
 -- одновременных запросов не ловит. Текст до 2000 знаков в индекс не помещается целиком — по его md5.
 
 -- +goose Up
+-- Миграция идёт при работающем прежнем сервере: без замка его вставка между DELETE и CREATE UNIQUE INDEX оставила бы
+-- дубль, и индекс (а с ним выкладка) упал бы. SHARE ROW EXCLUSIVE запрещает запись до конца транзакции миграции,
+-- чтение не трогает; таблица маленькая, ждут доли секунды.
+LOCK TABLE question_reports IN SHARE ROW EXCLUSIVE MODE;
 DELETE FROM question_reports r
 USING question_reports keep
 WHERE r.report_id IS NULL AND keep.report_id IS NULL
