@@ -297,31 +297,36 @@ func (b *builder) choice(w Card, kind Kind, sense int, prompt, gap, answer strin
 	}
 	options := []string{answer}
 	seen := []string{Normalize(answer)}
-	order := slices.Clone(b.candidates)
-	b.rnd.Shuffle(len(order), func(i, j int) { order[i], order[j] = order[j], order[i] })
-	// Устойчивая сортировка после перемешивания: та же часть речи — первой, внутри — случайно.
-	slices.SortStableFunc(order, func(x, y Card) int {
-		switch {
-		case same(x) && !same(y):
-			return -1
-		case !same(x) && same(y):
-			return 1
+	// Кандидаты делятся на «та же часть речи» и прочие одним проходом (same — по разу на кандидата), случайный
+	// порядок внутри группы — ленивым тасованием Фишера — Йетса: случайных чисел столько, сколько кандидатов
+	// просмотрено, а не перемешивание и сортировка всех на каждый шаг (ревью s2b п. 25: 25,7 → 4,1 тыс. аллокаций).
+	var groups [2][]int
+	for k, c := range b.candidates {
+		if same(c) {
+			groups[0] = append(groups[0], k)
+		} else {
+			groups[1] = append(groups[1], k)
 		}
-		return 0
-	})
-	for _, c := range order {
-		if len(options) == choiceCount {
-			break
+	}
+	for _, g := range groups {
+		for i := 0; i < len(g) && len(options) < choiceCount; i++ {
+			j := i + b.rnd.IntN(len(g)-i)
+			g[i], g[j] = g[j], g[i]
+			c := b.candidates[g[i]]
+			if c.ID == w.ID || (conflict != nil && conflict(c)) {
+				continue
+			}
+			v := value(c)
+			if v == "" || utf8.RuneCountInString(v) > MaxAnswerRunes {
+				continue
+			}
+			norm := Normalize(v)
+			if slices.Contains(seen, norm) {
+				continue
+			}
+			options = append(options, v)
+			seen = append(seen, norm)
 		}
-		if c.ID == w.ID || (conflict != nil && conflict(c)) {
-			continue
-		}
-		v := value(c)
-		if v == "" || utf8.RuneCountInString(v) > MaxAnswerRunes || slices.Contains(seen, Normalize(v)) {
-			continue
-		}
-		options = append(options, v)
-		seen = append(seen, Normalize(v))
 	}
 	if len(options) < choiceCount {
 		return Step{}, false
@@ -343,7 +348,8 @@ func partOfSpeech(w Card, i int) string {
 // firstSenseIs — годится ли слово лишним переводом или определением: варианты берутся из его первого значения,
 // и часть речи нужна именно у него.
 func firstSenseIs(pos string) func(Card) bool {
-	return func(c Card) bool { return Normalize(partOfSpeech(c, 0)) == Normalize(pos) }
+	want := Normalize(pos)
+	return func(c Card) bool { return Normalize(partOfSpeech(c, 0)) == want }
 }
 
 // someSenseIs — годится ли слово лишним вариантом-словом (пропуск, синоним): слово встаёт в предложение, если

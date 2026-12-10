@@ -583,3 +583,19 @@ func TestBuildSoundAndMicrophone(t *testing.T) {
 		}
 	}
 }
+
+// Сборка занятия из 10 слов с пулом 120 — цена на старт занятия (ревью s2b п. 25: выбор вариантов перемешивал и
+// сортировал всех кандидатов на каждый шаг).
+func BenchmarkBuild(b *testing.B) {
+	pos := []string{"noun", "verb", "adjective", "adverb"}
+	var all []Card
+	for i := range 130 {
+		all = append(all, cards(i*3+1, 1, pos[i%len(pos)])...)
+	}
+	news, familiar, pool := all[:5], all[5:10], all[10:]
+	rnd := rand.New(rand.NewPCG(1, 2))
+	b.ReportAllocs()
+	for b.Loop() {
+		Build(news, familiar, pool, rnd, Options{Sound: true})
+	}
+}

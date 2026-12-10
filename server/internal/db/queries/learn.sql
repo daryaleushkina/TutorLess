@@ -130,7 +130,8 @@ FROM word_session_answers WHERE session_id = sqlc.arg(session_id)
 ORDER BY position, attempt;
 
 -- Попытка заменяется более поздней по времени ответа: очередь без сети может прийти не по порядку.
--- name: SaveWordAnswer :exec
+-- Пакетом (pgx.Batch): вся пачка ответов — один круг к базе.
+-- name: SaveWordAnswer :batchexec
 INSERT INTO word_session_answers (session_id, position, attempt, value, correct, almost, hinted, answered_at)
 VALUES (sqlc.arg(session_id), sqlc.arg(position), sqlc.arg(attempt), sqlc.arg(value), sqlc.arg(correct),
         sqlc.arg(almost), sqlc.arg(hinted), sqlc.arg(answered_at))
@@ -142,12 +143,17 @@ WHERE word_session_answers.answered_at <= EXCLUDED.answered_at;
 -- name: FinishWordSession :exec
 UPDATE word_sessions SET finished_at = sqlc.arg(finished_at) WHERE id = sqlc.arg(id) AND finished_at IS NULL;
 
--- name: LockUserWord :one
-SELECT * FROM user_words WHERE user_id = sqlc.arg(user_id) AND word_id = sqlc.arg(word_id) FOR UPDATE;
+-- Строки слов занятия — одним запросом и по порядку id (блокировки берутся в порядке выдачи): так же, как старт
+-- (IntroduceWords) и отметки «Уже знаю», иначе два занятия с общими словами могли бы взять их навстречу друг другу.
+-- name: LockUserWords :many
+SELECT * FROM user_words WHERE user_id = sqlc.arg(user_id) AND word_id = ANY (sqlc.arg(word_ids)::uuid[])
+ORDER BY word_id
+FOR UPDATE;
 
 -- Оценка слова: память FSRS после повторения. due_at — полночь UTC дня срока: его читает только старый код (откат
 -- выкладки), а триггер 00017 получает из него ту же дату и due_on не трогает.
--- name: SaveUserWordReview :exec
+-- Пакетом (pgx.Batch): оценки всех слов занятия — один круг к базе.
+-- name: SaveUserWordReview :batchexec
 INSERT INTO user_words (user_id, word_id, exam_id, state, stability, difficulty, due_on, due_at, reps, lapses, last_review_at, introduced_at)
 VALUES (sqlc.arg(user_id), sqlc.arg(word_id), sqlc.arg(exam_id), sqlc.arg(state), sqlc.arg(stability), sqlc.arg(difficulty),
         sqlc.arg(due_on)::date, sqlc.arg(due_on)::date::timestamp AT TIME ZONE 'UTC', sqlc.arg(reps), sqlc.arg(lapses),

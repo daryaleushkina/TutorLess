@@ -466,35 +466,52 @@ func (q *Queries) ListWordSessionKnown(ctx context.Context, sessionID uuid.UUID)
 	return items, nil
 }
 
-const lockUserWord = `-- name: LockUserWord :one
-SELECT user_id, word_id, exam_id, state, stability, difficulty, due_at, reps, lapses, last_review_at, queued_at, introduced_at, known_at, due_on FROM user_words WHERE user_id = $1 AND word_id = $2 FOR UPDATE
+const lockUserWords = `-- name: LockUserWords :many
+SELECT user_id, word_id, exam_id, state, stability, difficulty, due_at, reps, lapses, last_review_at, queued_at, introduced_at, known_at, due_on FROM user_words WHERE user_id = $1 AND word_id = ANY ($2::uuid[])
+ORDER BY word_id
+FOR UPDATE
 `
 
-type LockUserWordParams struct {
-	UserID uuid.UUID
-	WordID uuid.UUID
+type LockUserWordsParams struct {
+	UserID  uuid.UUID
+	WordIds []uuid.UUID
 }
 
-func (q *Queries) LockUserWord(ctx context.Context, arg LockUserWordParams) (UserWord, error) {
-	row := q.db.QueryRow(ctx, lockUserWord, arg.UserID, arg.WordID)
-	var i UserWord
-	err := row.Scan(
-		&i.UserID,
-		&i.WordID,
-		&i.ExamID,
-		&i.State,
-		&i.Stability,
-		&i.Difficulty,
-		&i.DueAt,
-		&i.Reps,
-		&i.Lapses,
-		&i.LastReviewAt,
-		&i.QueuedAt,
-		&i.IntroducedAt,
-		&i.KnownAt,
-		&i.DueOn,
-	)
-	return i, err
+// Строки слов занятия — одним запросом и по порядку id (блокировки берутся в порядке выдачи): так же, как старт
+// (IntroduceWords) и отметки «Уже знаю», иначе два занятия с общими словами могли бы взять их навстречу друг другу.
+func (q *Queries) LockUserWords(ctx context.Context, arg LockUserWordsParams) ([]UserWord, error) {
+	rows, err := q.db.Query(ctx, lockUserWords, arg.UserID, arg.WordIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UserWord{}
+	for rows.Next() {
+		var i UserWord
+		if err := rows.Scan(
+			&i.UserID,
+			&i.WordID,
+			&i.ExamID,
+			&i.State,
+			&i.Stability,
+			&i.Difficulty,
+			&i.DueAt,
+			&i.Reps,
+			&i.Lapses,
+			&i.LastReviewAt,
+			&i.QueuedAt,
+			&i.IntroducedAt,
+			&i.KnownAt,
+			&i.DueOn,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockWordSession = `-- name: LockWordSession :one
@@ -573,85 +590,6 @@ func (q *Queries) QueueWord(ctx context.Context, arg QueueWordParams) error {
 		arg.WordID,
 		arg.ExamID,
 		arg.At,
-	)
-	return err
-}
-
-const saveUserWordReview = `-- name: SaveUserWordReview :exec
-INSERT INTO user_words (user_id, word_id, exam_id, state, stability, difficulty, due_on, due_at, reps, lapses, last_review_at, introduced_at)
-VALUES ($1, $2, $3, $4, $5, $6,
-        $7::date, $7::date::timestamp AT TIME ZONE 'UTC', $8, $9,
-        $10, $10)
-ON CONFLICT (user_id, word_id) DO UPDATE
-SET state = EXCLUDED.state, stability = EXCLUDED.stability, difficulty = EXCLUDED.difficulty, due_on = EXCLUDED.due_on,
-    due_at = EXCLUDED.due_at,
-    reps = EXCLUDED.reps, lapses = EXCLUDED.lapses, last_review_at = EXCLUDED.last_review_at,
-    introduced_at = coalesce(user_words.introduced_at, EXCLUDED.introduced_at)
-`
-
-type SaveUserWordReviewParams struct {
-	UserID       uuid.UUID
-	WordID       uuid.UUID
-	ExamID       string
-	State        string
-	Stability    *float64
-	Difficulty   *float64
-	DueOn        pgtype.Date
-	Reps         int
-	Lapses       int
-	LastReviewAt *time.Time
-}
-
-// Оценка слова: память FSRS после повторения. due_at — полночь UTC дня срока: его читает только старый код (откат
-// выкладки), а триггер 00017 получает из него ту же дату и due_on не трогает.
-func (q *Queries) SaveUserWordReview(ctx context.Context, arg SaveUserWordReviewParams) error {
-	_, err := q.db.Exec(ctx, saveUserWordReview,
-		arg.UserID,
-		arg.WordID,
-		arg.ExamID,
-		arg.State,
-		arg.Stability,
-		arg.Difficulty,
-		arg.DueOn,
-		arg.Reps,
-		arg.Lapses,
-		arg.LastReviewAt,
-	)
-	return err
-}
-
-const saveWordAnswer = `-- name: SaveWordAnswer :exec
-INSERT INTO word_session_answers (session_id, position, attempt, value, correct, almost, hinted, answered_at)
-VALUES ($1, $2, $3, $4, $5,
-        $6, $7, $8)
-ON CONFLICT (session_id, position, attempt) DO UPDATE
-SET value = EXCLUDED.value, correct = EXCLUDED.correct, almost = EXCLUDED.almost, hinted = EXCLUDED.hinted,
-    answered_at = EXCLUDED.answered_at
-WHERE word_session_answers.answered_at <= EXCLUDED.answered_at
-`
-
-type SaveWordAnswerParams struct {
-	SessionID  uuid.UUID
-	Position   int
-	Attempt    int
-	Value      string
-	Correct    bool
-	Almost     bool
-	Hinted     bool
-	AnsweredAt time.Time
-}
-
-// Попытка заменяется более поздней по времени ответа: очередь без сети может прийти не по порядку.
-func (q *Queries) SaveWordAnswer(ctx context.Context, arg SaveWordAnswerParams) error {
-	_, err := q.db.Exec(ctx, saveWordAnswer,
-		arg.SessionID,
-		arg.Position,
-		arg.Attempt,
-		arg.Value,
-		arg.Correct,
-		arg.Almost,
-		arg.Hinted,
-		arg.AnsweredAt,
 	)
 	return err
 }
