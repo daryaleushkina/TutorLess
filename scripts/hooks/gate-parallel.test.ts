@@ -46,9 +46,9 @@ function fixture(parts: Parts, { node = '24' } = {}) {
   if (parts.android) write('repo/apps/android/settings.gradle.kts', '');
   write('repo/package.json', '{}');
   spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: repo });
-  // Гейт, внутри которого идут эти тесты, сам задаёт GATE_BASE и GATE_E2E (в Actions — ещё GITHUB_ACTIONS):
-  // здесь они не должны решать, какие части идут.
-  const { GATE_BASE: _base, GATE_E2E: _e2e, GITHUB_ACTIONS: _actions, ...outer } = process.env;
+  // Гейт, внутри которого идут эти тесты, сам задаёт GATE_BASE, GATE_E2E и GATE_E2E_WORKERS (в Actions — ещё
+  // GITHUB_ACTIONS): здесь они не должны решать, какие части и как идут.
+  const { GATE_BASE: _base, GATE_E2E: _e2e, GATE_E2E_WORKERS: _workers, GITHUB_ACTIONS: _actions, ...outer } = process.env;
   const env = {
     ...outer,
     PATH: `${path.join(dir, 'bin')}:${process.env.PATH ?? ''}`,
