@@ -2,7 +2,7 @@
 # Гейт перед продом — одни и те же проверки для хука pre-push и GitHub Actions, чтобы они не расходились.
 # Каждая часть включается, когда она есть в репозитории (каркас собирается частями, docs/ROADMAP.md §2).
 #
-#   бэкенд (server/go.mod): сгенерированное свежее → go vet → golangci-lint → go test -race → порог покрытия;
+#   бэкенд (server/go.mod): сгенерированное свежее → go vet → golangci-lint → deadcode → go test -race → порог покрытия;
 #   приложение Apple (apps/apple/project.yml): gate-apple — только когда пуш задевает приложение, договор, токены
 #   или гейт (apple-touched; база — GATE_BASE, её даёт pre-push; решение Даши 06.10.2026). Режим печатает
 #   apple-touched: полный — при правке самого приложения, лёгкий, без сценариев UI, — при правке договора, токенов или
@@ -81,6 +81,17 @@ if [ -f server/go.mod ] && [ -z "$ci_run" ]; then
     exit 1
   fi
   (cd server && "$lint" run ./...)
+
+  # Функции, до которых не доходит ни одна команда (решение Даши 10.12.2026). Помощники тестов и migrations.FS живут
+  # ради тестов — их не считаем.
+  echo "gate: бэкенд — мёртвый код (deadcode)" >&2
+  dead="$(cd server && go tool -modfile=tools/go.mod deadcode ./...)"
+  dead="$(printf '%s\n' "$dead" | grep -v -E '^internal/(testdb|oidctest)/|^internal/migrations/migrations\.go:[0-9:]+ unreachable func: FS$' || true)"
+  if [ -n "$dead" ]; then
+    printf '%s\n' "$dead" >&2
+    echo "gate: бэкенд — недостижимые функции: удалить, а нужные только тестам — в export_test.go" >&2
+    exit 1
+  fi
 
   # Известные уязвимости Go и зависимостей — только достижимые из нашего кода (govulncheck смотрит вызовы).
   # Бой два месяца собирался Go 1.27.1 без четырёх патчей безопасности, и ничто этого не показывало (ревью 10.12.2026).
