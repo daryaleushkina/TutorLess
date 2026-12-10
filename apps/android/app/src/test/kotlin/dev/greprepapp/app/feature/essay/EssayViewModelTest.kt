@@ -204,6 +204,41 @@ class EssayViewModelTest {
             assertTrue(graph.essaysApi.saves.isEmpty())
         }
 
+    // Буквы, набранные, пока автосохранение в пути, в ту же секунду, не теряются: после ответа они уходят следующими, а
+    // эссе, открытое заново до этого, показывает их, а не сохранённый сервером текст.
+    @Test fun textTypedDuringAnInFlightSaveSurvivesTheResponseAndReopening() =
+        runTest(main.dispatcher) {
+            setup()
+            graph.clock.now = Instant.parse("2026-12-10T11:30:00.100Z")
+            val vm = model()
+            advanceUntilIdle()
+            vm.edit("Cars make noise.")
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            graph.essaysApi.saveGate = gate
+            later(0)
+            assertEquals(1, graph.essaysApi.saves.size)
+            vm.edit("Cars make noise. Buses too.")
+            gate.complete(Unit)
+            advanceUntilIdle()
+            val stored =
+                graph.essaysApi.saves
+                    .single()
+                    .second
+            // Сервер хранит первый текст; эссе открыли заново до следующего автосохранения.
+            graph.essaysApi.saveGate = null
+            graph.essaysApi.essays[id] = Reply.Ok(blank.copy(body = stored.body, savedAt = stored.savedAt))
+            val reopened = model()
+            advanceUntilIdle()
+            assertEquals("Cars make noise. Buses too.", reopened.body)
+            later(2)
+            assertEquals(
+                "Cars make noise. Buses too.",
+                graph.essaysApi.saves
+                    .last()
+                    .second.body,
+            )
+        }
+
     @Test fun anOlderDraftLosesToTheServerText() =
         runTest(main.dispatcher) {
             setup(Reply.Ok(blank.copy(body = "From the other phone.", savedAt = "2026-12-10T11:29:00Z")))

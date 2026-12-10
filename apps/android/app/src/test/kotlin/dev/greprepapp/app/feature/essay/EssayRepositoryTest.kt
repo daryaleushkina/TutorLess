@@ -182,6 +182,32 @@ class EssayRepositoryTest {
             drafts.setWritable(true)
         }
 
+    // Текст набран, пока сохранение в пути, в ту же секунду: ответ не помечает его отправленным — он уходит следующим,
+    // с отметкой позже отправленной, и на диске лежит он.
+    @Test fun textTypedWhileASaveIsInFlightIsSentNext() =
+        runTest(main.dispatcher) {
+            val g = graph()
+            g.essays.keepDraft(id, "First.", 1_000)
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            g.essaysApi.saveGate = gate
+            val first = async { g.essays.sendDraft(id) }
+            advanceUntilIdle()
+            assertEquals(1, g.essaysApi.saves.size)
+            val mark = g.essays.keepDraft(id, "First. Second.", 1_500)!!
+            assertTrue("отметка $mark", mark >= 2_000)
+            gate.complete(Unit)
+            assertEquals(EssayResult.Ok(Unit), first.await())
+            advanceUntilIdle()
+            val draft = g.essays.draft(id)!!
+            assertEquals("First. Second.", draft.body)
+            assertTrue(draft.unsent)
+            g.essaysApi.saveGate = null
+            assertEquals(EssayResult.Ok(Unit), g.essays.sendDraft(id))
+            assertEquals(listOf("First.", "First. Second."), g.essaysApi.saves.map { it.second.body })
+            assertEquals(listOf("1970-01-01T00:00:01Z", "1970-01-01T00:00:02Z"), g.essaysApi.saves.map { it.second.savedAt })
+            assertEquals("First. Second.", EssayDraftStore(folder.root, g.reporter).get(id)?.body)
+        }
+
     @Test fun draftThatCannotBeSavedAnyMoreIsDropped() =
         runTest(main.dispatcher) {
             val g = graph()
