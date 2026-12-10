@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"runtime/debug"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -514,22 +516,39 @@ type scored struct {
 }
 
 // scoreAndTips — балл и советы параллельно. Неудача одного отменяет другой: советы к эссе без балла не нужны, а
-// оплачивать их незачем (ревью s2b п. 2).
+// оплачивать их незачем (ревью s2b п. 2). Паника вызова поднимается заново здесь, в горутине оценки: errgroup паник
+// не передаёт, а в своей горутине она уронила бы весь сервер мимо recover оценки (runEssayEvaluation).
 func scoreAndTips(ctx context.Context, scorer essay.Scorer, t essay.Task, body, locale string) (scored, essay.Usage, error) {
 	g, gctx := errgroup.WithContext(ctx)
 	var out scored
 	var su, tu essay.Usage
-	g.Go(func() error {
+	var panicked atomic.Pointer[modelPanic]
+	guard := func(call func() error) func() error {
+		return func() (err error) {
+			defer func() {
+				if p := recover(); p != nil {
+					panicked.CompareAndSwap(nil, &modelPanic{value: p, stack: debug.Stack()})
+					err = errModelPanic // отменяет второй вызов
+				}
+			}()
+			return call()
+		}
+	}
+	g.Go(guard(func() error {
 		var err error
 		out.score, su, err = scorer.Score(gctx, t, body)
 		return err
-	})
-	g.Go(func() error {
+	}))
+	g.Go(guard(func() error {
 		var err error
 		out.tips, tu, err = scorer.Tips(gctx, t, body, locale)
 		return err
-	})
-	if err := g.Wait(); err != nil {
+	}))
+	err := g.Wait()
+	if p := panicked.Load(); p != nil {
+		panic(*p)
+	}
+	if err != nil {
 		return out, su.Add(tu), fmt.Errorf("score and tips: %w", err)
 	}
 	return out, su.Add(tu), nil

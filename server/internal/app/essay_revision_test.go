@@ -170,3 +170,48 @@ func TestMockEssayConditionalSave(t *testing.T) {
 		t.Fatal("a stale save overwrote the mock essay")
 	}
 }
+
+// Эссе пробника после оценки лежит в «Моих эссе», но правится только в пробнике: сохранение и правка абзаца через
+// эндпоинты тренировки — 409 essay_read_only, текст не меняется.
+func TestMockEssayIsReadOnlyInTraining(t *testing.T) {
+	t.Parallel()
+	e, clock := newEssayEnv(t, fakeScorer)
+	token, userID := e.devSignIn(t, "essay-mock-read-only", "")
+	attempt := e.startMock(t, token, "essay")["id"].(string)
+	base := "/api/mocks/attempts/" + attempt
+	e.mockPart(t, token, attempt, "essay", "start", nil)
+	text := essayText(300)
+	if r := e.mockCall(t, token, "PUT", base+"/essay", map[string]any{"body": text, "savedAt": clock.Now().Format(time.RFC3339Nano)}); r.status != http.StatusOK {
+		t.Fatalf("save mock essay: %d %s", r.status, r.raw)
+	}
+	clock.advance(time.Minute)
+	e.mockPart(t, token, attempt, "essay", "finish", map[string]any{"finishedAt": clock.Now().Format(time.RFC3339Nano), "timedOut": false})
+	if r := e.essayCall(t, token, "POST", base+"/essay/evaluate", nil); r.status != http.StatusOK {
+		t.Fatalf("evaluate mock essay: %d %s", r.status, r.raw)
+	}
+	var id string
+	if err := e.pool.QueryRow(context.Background(), `SELECT id FROM essays WHERE user_id = $1 AND kind = 'mock'`, userID).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	clock.advance(time.Minute)
+	save := e.essayCall(t, token, "PUT", "/api/essays/"+id+"/body", map[string]any{"body": "Changed.", "savedAt": clock.Now().Format(time.RFC3339Nano)})
+	wantError(t, save, http.StatusConflict, "essay_read_only")
+	wantError(t, e.essayCall(t, token, "POST", "/api/essays/"+id+"/rewrites", map[string]any{"paragraph": 0, "text": "Changed."}), http.StatusConflict, "essay_read_only")
+	if got := e.essayCall(t, token, "GET", "/api/essays/"+id, nil); got.body["body"] != text {
+		t.Fatalf("mock essay after training writes: %s", got.raw)
+	}
+}
+
+// Эссе, текст которого записал старый код (числа слов нет, уборщик ещё не дошёл): «Мои эссе» считают слова по тексту.
+func TestEssayListCountsLegacyWords(t *testing.T) {
+	t.Parallel()
+	e, clock := newEssayEnv(t, fakeScorer)
+	token, _ := e.devSignIn(t, "essay-legacy-words", "")
+	id := e.startEssay(t, token, map[string]any{"topicId": "cars", "timed": true})["id"].(string)
+	e.writeEssay(t, token, id, essayText(300), clock.Now())
+	e.exec(t, `UPDATE essays SET words = NULL WHERE id = $1`, id)
+	items := list(e.essayCall(t, token, "GET", "/api/essays", nil).body["items"])
+	if len(items) != 1 || num(items[0]["words"]) != essay.CountWords(essayText(300)) {
+		t.Fatalf("legacy essay in the list: %v", items)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -292,6 +293,17 @@ func (s *Service) essaySlot(ctx context.Context, run essayRun) (release func(), 
 	return func() { s.essays.slots.Release(1) }, nil
 }
 
+// modelPanic — паника вызова модели в горутине errgroup со стеком той горутины: поднимается заново в горутине оценки,
+// где её ловит recover runEssayEvaluation (scoreAndTips).
+type modelPanic struct {
+	value any
+	stack []byte
+}
+
+// errModelPanic — ошибка запаниковавшего вызова для errgroup: она отменяет второй вызов, а сама паника поднимается
+// после Wait.
+var errModelPanic = errors.New("essay model call panicked")
+
 // runEssayEvaluation — вызовы модели и запись итога вне запроса: оценка оплачена и должна сохраниться, даже если
 // человек закрыл экран (она появится в getEssay). Работа учтена в Drain; срок — свой (CallTimeout). Любой исход без
 // итога — неудача, в том числе ошибка записи итога и паника: оценка не остаётся «идущей» (ревью s2b п. 1).
@@ -313,8 +325,13 @@ func runEssayEvaluation[T, R any](
 		settled := false
 		defer func() {
 			if p := recover(); p != nil {
-				err := fmt.Errorf("essay evaluation panic: %v", p)
-				s.log.ErrorContext(wctx, "essay evaluation panic", slog.String("evaluation", run.id.String()), slog.Any("panic", p))
+				value, stack := p, debug.Stack()
+				if mp, ok := p.(modelPanic); ok {
+					value, stack = mp.value, mp.stack
+				}
+				err := fmt.Errorf("essay evaluation panic: %v", value)
+				s.log.ErrorContext(wctx, "essay evaluation panic", slog.String("evaluation", run.id.String()), slog.Any("panic", value),
+					slog.String("stack", string(stack)))
 				if !settled {
 					err = errors.Join(err, s.closeEssay(wctx, run, usage, err))
 				}

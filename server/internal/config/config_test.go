@@ -134,11 +134,37 @@ func TestEssayScoring(t *testing.T) {
 		{base(map[string]string{"ANTHROPIC_API_KEY": "k", "ANTHROPIC_BASE_URL": "https://proxy.example.com"}), "ANTHROPIC_BASE_URL"},
 		{base(map[string]string{"APP_ENV": "production", "ANTHROPIC_API_KEY": "k", "ANTHROPIC_BASE_URL": "http://127.0.0.1:1"}), "ANTHROPIC_BASE_URL"},
 		{base(map[string]string{"ANTHROPIC_API_KEY": "k", "ANTHROPIC_BASE_URL": "http://localhost:1"}), "ANTHROPIC_BASE_URL"},
+		// Без цены модели потолок трат не работал бы.
+		{base(map[string]string{"ANTHROPIC_API_KEY": "k", "ESSAY_MODEL": "claude-unknown-9"}), "ESSAY_MODEL: no price"},
 	}
 	for _, c := range bad {
 		if _, err := parse(env(c.vars)); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%v: err %v, want %s", c.vars, err, c.want)
 		}
+	}
+}
+
+// Потолок трат на оценку эссе: по умолчанию $5 в день и $50 в месяц (решение Даши 10.12.2026), сумма — в
+// миллионных долях доллара; не число, меньше нуля, больше миллиона и дневной больше месячного — сервер не стартует.
+func TestEssayBudget(t *testing.T) {
+	t.Parallel()
+	c, err := parse(env(map[string]string{"DATABASE_URL": "postgres://x"}))
+	if err != nil || c.Essay.DailyBudgetMicros != 5_000_000 || c.Essay.MonthlyBudgetMicros != 50_000_000 {
+		t.Fatalf("defaults: %+v, %v", c.Essay, err)
+	}
+	c, err = parse(env(map[string]string{"DATABASE_URL": "postgres://x", "ESSAY_BUDGET_DAILY_USD": " 12.50 ", "ESSAY_BUDGET_MONTHLY_USD": "1e2"}))
+	if err != nil || c.Essay.DailyBudgetMicros != 12_500_000 || c.Essay.MonthlyBudgetMicros != 100_000_000 {
+		t.Fatalf("dollars: %+v, %v", c.Essay, err)
+	}
+	for _, v := range []string{"five", "-1", "NaN", "1000000.01", "Inf"} {
+		_, err := parse(env(map[string]string{"DATABASE_URL": "postgres://x", "ESSAY_BUDGET_MONTHLY_USD": v}))
+		if err == nil || !strings.Contains(err.Error(), "ESSAY_BUDGET_MONTHLY_USD: want dollars") {
+			t.Errorf("%q: err %v", v, err)
+		}
+	}
+	_, err = parse(env(map[string]string{"DATABASE_URL": "postgres://x", "ESSAY_BUDGET_DAILY_USD": "60"}))
+	if err == nil || !strings.Contains(err.Error(), "ESSAY_BUDGET_DAILY_USD: more than ESSAY_BUDGET_MONTHLY_USD") {
+		t.Fatalf("daily over monthly: %v", err)
 	}
 }
 

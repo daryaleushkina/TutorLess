@@ -344,3 +344,96 @@ func TestEssayCallPastTheDeadlineReservesTheWorstPrice(t *testing.T) {
 		t.Fatalf("a timeout spent the limit: %s", r.raw)
 	}
 }
+
+// panicScorer — подмена, у которой паникует один вызов модели: балл, советы или правка абзаца.
+type panicScorer struct {
+	essay.Fake
+	in string
+}
+
+func (p panicScorer) Score(ctx context.Context, t essay.Task, body string) (essay.ScoreResult, essay.Usage, error) {
+	if p.in == "score" {
+		panic("score exploded")
+	}
+	return p.Fake.Score(ctx, t, body)
+}
+
+func (p panicScorer) Tips(ctx context.Context, t essay.Task, body, locale string) ([]essay.Tip, essay.Usage, error) {
+	if p.in == "tips" {
+		panic("tips exploded")
+	}
+	return p.Fake.Tips(ctx, t, body, locale)
+}
+
+func (p panicScorer) Rewrite(ctx context.Context, t essay.Task, tip *essay.Tip, before, after, locale string) (essay.RewriteAnswer, essay.Usage, error) {
+	if p.in == "rewrite" {
+		panic("rewrite exploded")
+	}
+	return p.Fake.Rewrite(ctx, t, tip, before, after, locale)
+}
+
+// Паника в вызове модели — неудача этой оценки (502, без текста и без лимита), а не падение сервера: балл и советы
+// идут в своих горутинах (errgroup), и паника оттуда тоже доходит до recover оценки.
+func TestEssayModelPanicIsAFailure(t *testing.T) {
+	t.Parallel()
+	for _, in := range []string{"score", "tips", "rewrite"} {
+		t.Run(in, func(t *testing.T) {
+			t.Parallel()
+			e, clock := newEssayEnv(t, fakeScorer, service.WithEssayScorer(panicScorer{ModelName: "claude-sonnet-5-5", in: in}))
+			token, userID := e.devSignIn(t, "essay-panic-"+in, "")
+			id := e.startEssay(t, token, map[string]any{"topicId": "cars", "timed": true})["id"].(string)
+			e.writeEssay(t, token, id, essayText(300), clock.Now())
+			r := e.essayCall(t, token, "POST", "/api/essays/"+id+"/evaluate", map[string]any{})
+			used := 0
+			if in == "rewrite" {
+				if r.status != http.StatusOK {
+					t.Fatalf("evaluate: %d %s", r.status, r.raw)
+				}
+				used = 1
+				clock.advance(time.Minute)
+				r = e.essayCall(t, token, "POST", "/api/essays/"+id+"/rewrites", map[string]any{"paragraph": 2, "text": "In Oslo, closing the center cut traffic deaths to zero in 2019."})
+			}
+			wantError(t, r, http.StatusBadGateway, "essay_scoring_failed")
+			got := lastEvaluation(t, e, userID)
+			if got.status != "failed" || got.body != "" || !strings.Contains(got.errText, in+" exploded") {
+				t.Fatalf("the evaluation is %+v, want a failure that names the panic", got)
+			}
+			if r := e.essayCall(t, token, "GET", "/api/essays", nil); r.status != http.StatusOK || quotaUsed(t, r) != used {
+				t.Fatalf("after the panic: %d %s", r.status, r.raw)
+			}
+		})
+	}
+}
+
+// Одновременных оценок у человека — не больше PendingPerUser: оценка второго эссе, пока идёт первая, — 409 до модели,
+// без записи и без лимита.
+func TestEssayPendingPerUser(t *testing.T) {
+	t.Parallel()
+	api := newFakeClaude(t)
+	e, clock := newEssayEnv(t, api.config("claude-sonnet-5-5"), essayLimits(func(l *service.EssayLimits) {
+		l.PendingPerUser = 1
+	}))
+	token, userID := e.devSignIn(t, "essay-pending-per-user", "")
+	first := e.startEssay(t, token, map[string]any{"topicId": "cars", "timed": true})["id"].(string)
+	second := e.startEssay(t, token, map[string]any{"topicId": "cars", "timed": true})["id"].(string)
+	e.writeEssay(t, token, first, essayText(300), clock.Now())
+	e.writeEssay(t, token, second, essayText(310), clock.Now())
+
+	api.hold.Store(true)
+	done := make(chan resp, 1)
+	go func() { done <- e.essayCall(t, token, "POST", "/api/essays/"+first+"/evaluate", map[string]any{}) }()
+	waitUntil(t, func() bool { return api.calls.Load() >= 1 })
+	r := e.essayCall(t, token, "POST", "/api/essays/"+second+"/evaluate", map[string]any{})
+	wantError(t, r, http.StatusConflict, "essay_evaluation_pending")
+	var n int
+	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM essay_evaluations WHERE user_id = $1`, userID).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("evaluations: %d, %v; want only the running one", n, err)
+	}
+	close(api.release)
+	if r := <-done; r.status != http.StatusOK || quotaUsed(t, r) != 1 {
+		t.Fatalf("first: %d %s", r.status, r.raw)
+	}
+	if r := e.essayCall(t, token, "POST", "/api/essays/"+second+"/evaluate", map[string]any{}); r.status != http.StatusOK {
+		t.Fatalf("second after the first: %d %s", r.status, r.raw)
+	}
+}

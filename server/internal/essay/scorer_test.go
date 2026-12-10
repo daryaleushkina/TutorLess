@@ -50,15 +50,16 @@ func TestCheckTips(t *testing.T) {
 	}
 
 	bad := map[string]func([]RawTip) []RawTip{
-		"invented quote": func(r []RawTip) []RawTip { r[0].Quote = "presented as a simple gain"; return r },
-		"two of a kind":  func(r []RawTip) []RawTip { r[1].Kind = TipLanguage; return r },
-		"only two":       func(r []RawTip) []RawTip { return r[:2] },
-		"four":           func(r []RawTip) []RawTip { return append(r, r[0]) },
-		"empty title":    func(r []RawTip) []RawTip { r[2].Title = "  "; return r },
-		"long body":      func(r []RawTip) []RawTip { r[2].Body = strings.Repeat("я", 601); return r },
-		"short quote":    func(r []RawTip) []RawTip { r[2].Quote = "…a…"; return r },
-		"negative more":  func(r []RawTip) []RawTip { r[0].More = -1; return r },
-		"unknown kind":   func(r []RawTip) []RawTip { r[2].Kind = "style"; return r },
+		"invented quote":  func(r []RawTip) []RawTip { r[0].Quote = "presented as a simple gain"; return r },
+		"two of a kind":   func(r []RawTip) []RawTip { r[1].Kind = TipLanguage; return r },
+		"only two":        func(r []RawTip) []RawTip { return r[:2] },
+		"four":            func(r []RawTip) []RawTip { return append(r, r[0]) },
+		"empty title":     func(r []RawTip) []RawTip { r[2].Title = "  "; return r },
+		"long body":       func(r []RawTip) []RawTip { r[2].Body = strings.Repeat("я", 601); return r },
+		"short quote":     func(r []RawTip) []RawTip { r[2].Quote = "…a…"; return r },
+		"negative more":   func(r []RawTip) []RawTip { r[0].More = -1; return r },
+		"unknown kind":    func(r []RawTip) []RawTip { r[2].Kind = "style"; return r },
+		"control in body": func(r []RawTip) []RawTip { r[2].Body = "Пропущен\aартикль."; return r },
 	}
 	for name, mutate := range bad {
 		if _, err := CheckTips(sampleBody, mutate(goodTips())); !errors.Is(err, ErrBadTips) {
@@ -86,6 +87,10 @@ func TestValidateAnswers(t *testing.T) {
 	if err := ok.Validate(); err != nil {
 		t.Fatal(err)
 	}
+	// Перевод строки и табуляция в обосновании — обычный текст.
+	if err := (ScoreResult{Rationale: "First.\n\tSecond.", Position: 4, Development: 4, Organization: 4, Language: 4, Score: 4, Expected: 4}).Validate(); err != nil {
+		t.Fatalf("multiline rationale: %v", err)
+	}
 	// На краю допуска — годится: ровно 1 от балла и 1,5 от признаков.
 	edge := ScoreResult{Rationale: "r", Position: 3, Development: 3, Organization: 4, Language: 4, Score: 4, Expected: 5}
 	if err := edge.Validate(); err != nil {
@@ -94,7 +99,11 @@ func TestValidateAnswers(t *testing.T) {
 	for _, r := range []ScoreResult{
 		{Rationale: "r", Score: 7, Expected: 4},
 		{Rationale: "r", Score: 4, Expected: 6.5},
-		{Rationale: " ", Score: 4, Expected: 4},
+		{Rationale: " ", Position: 4, Development: 4, Organization: 4, Language: 4, Score: 4, Expected: 4},
+		// Текст модели — без управляющих и невидимых символов и только UTF-8 (OWASP LLM05).
+		{Rationale: "Ade\x00quate.", Position: 4, Development: 4, Organization: 4, Language: 4, Score: 4, Expected: 4},
+		{Rationale: "Ade\u200bquate.", Position: 4, Development: 4, Organization: 4, Language: 4, Score: 4, Expected: 4},
+		{Rationale: "Ade\xffquate.", Position: 4, Development: 4, Organization: 4, Language: 4, Score: 4, Expected: 4},
 		{Rationale: "r", Language: -1, Expected: 1},
 		// Не согласован сам с собой: «ожидаемый» далеко от балла или от признаков.
 		{Rationale: "r", Position: 4, Development: 4, Organization: 4, Language: 4, Score: 4, Expected: 5.5},
