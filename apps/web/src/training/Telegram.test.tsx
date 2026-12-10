@@ -4,18 +4,7 @@ import { trainingOptions, trainingSession } from '../test/training';
 import { trainingRepository } from './repository';
 import { TrainingStorageBlockedError } from './store';
 
-const sdk = vi.hoisted(() => {
-  let visible = false;
-  const handlers = new Set<() => void>();
-  return { visible: () => visible, clickBack: () => { for (const handler of handlers) handler(); },
-  backButton: { show: { ifAvailable: vi.fn(() => { visible = true; }) }, hide: { ifAvailable: vi.fn(() => { visible = false; }) }, onClick: { ifAvailable: vi.fn((handler: () => void) => { handlers.add(handler); return { ok: true, data: () => { handlers.delete(handler); } }; }) } },
-  mainButton: { setParams: { isAvailable: vi.fn(() => false), ifAvailable: vi.fn() }, onClick: { ifAvailable: vi.fn((_handler: () => void) => ({ ok: true, data: () => {} })) } },
-  secondaryButton: { setParams: { isAvailable: vi.fn(() => false), ifAvailable: vi.fn() }, onClick: { ifAvailable: vi.fn(() => ({ ok: true, data: () => {} })) } },
-  closingBehavior: { mount: { ifAvailable: vi.fn() }, isConfirmationEnabled: vi.fn(() => false), enableConfirmation: { isAvailable: vi.fn(() => false), ifAvailable: vi.fn() }, disableConfirmation: { ifAvailable: vi.fn() } },
-  swipeBehavior: { disableVertical: { isAvailable: vi.fn(() => true), ifAvailable: vi.fn() }, enableVertical: { ifAvailable: vi.fn() }, isVerticalEnabled: vi.fn(() => true) },
-  miniApp: { ready: { ifAvailable: vi.fn() } },
-  hapticFeedback: { impactOccurred: { ifAvailable: vi.fn() } },
-}; });
+const sdk = await vi.hoisted(async () => (await import('../test/telegramSdk')).telegramSdk());
 vi.mock('@tma.js/sdk-react', () => sdk);
 const signedIn = { 'POST /api/auth/telegram-mini-app': () => json({ token: 'fixture', expiresAt: '2026-11-06T00:00:00Z', user: user() }), 'GET /api/trainings/options': () => json(OPTIONS) };
 const launch = { initDataRaw: 'fixture', languageCode: 'ru' };

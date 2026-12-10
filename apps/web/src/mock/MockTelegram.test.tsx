@@ -4,14 +4,7 @@ import { activePart, ATTEMPT_ID, finishedPart, FORM_ID, mockAttempt, mockCatalog
 import { storedMock, type StoredMock } from './model';
 import { mockRepository } from './repository';
 
-const sdk = vi.hoisted(() => {
-  const handlers = new Set<() => void>();
-  return { clickBack: () => { for (const handler of [...handlers]) handler(); },
-    backButton: { show: { ifAvailable: vi.fn() }, hide: { ifAvailable: vi.fn() }, onClick: { ifAvailable: vi.fn((handler: () => void) => { handlers.add(handler); return { ok: true, data: () => { handlers.delete(handler); } }; }) } },
-    swipeBehavior: { disableVertical: { isAvailable: vi.fn(() => true), ifAvailable: vi.fn() }, enableVertical: { ifAvailable: vi.fn() }, isVerticalEnabled: vi.fn(() => true) },
-    miniApp: { ready: { ifAvailable: vi.fn() } }, hapticFeedback: { impactOccurred: { ifAvailable: vi.fn() } },
-  };
-});
+const sdk = await vi.hoisted(async () => (await import('../test/telegramSdk')).telegramSdk());
 vi.mock('@tma.js/sdk-react', () => sdk);
 const launch = { initDataRaw: 'fixture', languageCode: 'ru' };
 

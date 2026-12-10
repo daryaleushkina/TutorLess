@@ -2,14 +2,7 @@ import { expect, test, vi } from 'vitest';
 import { fakeServer, json, QUOTA, renderApp, user, type Handler } from '../test/app';
 import { essay, ESSAY_ID, essayServer, scored } from '../test/essay';
 
-const sdk = vi.hoisted(() => {
-  const handlers = new Set<() => void>();
-  return { clickBack: () => { for (const handler of [...handlers]) handler(); },
-    backButton: { show: { ifAvailable: vi.fn() }, hide: { ifAvailable: vi.fn() }, onClick: { ifAvailable: vi.fn((handler: () => void) => { handlers.add(handler); return { ok: true, data: () => { handlers.delete(handler); } }; }) } },
-    swipeBehavior: { disableVertical: { isAvailable: vi.fn(() => true), ifAvailable: vi.fn() }, enableVertical: { ifAvailable: vi.fn() }, isVerticalEnabled: vi.fn(() => true) },
-    miniApp: { ready: { ifAvailable: vi.fn() } }, hapticFeedback: { impactOccurred: { ifAvailable: vi.fn() } },
-  };
-});
+const sdk = await vi.hoisted(async () => (await import('../test/telegramSdk')).telegramSdk());
 vi.mock('@tma.js/sdk-react', () => sdk);
 const launch = { initDataRaw: 'fixture', languageCode: 'ru' };
 const back = () => sdk.clickBack();

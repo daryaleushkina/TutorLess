@@ -3,17 +3,7 @@ import { claimTrainingStorage, fakeServer, json, renderApp, user } from '../test
 import { WORD_SESSION_ID, wordCard, wordSession, wordsToday } from '../test/learn';
 import { wordRepository } from './repository';
 
-const sdk = vi.hoisted(() => {
-  let visible = false;
-  const handlers = new Set<() => void>();
-  return { visible: () => visible, handlers: () => handlers.size, clickBack: () => { for (const handler of handlers) handler(); },
-    backButton: { show: { ifAvailable: vi.fn(() => { visible = true; }) }, hide: { ifAvailable: vi.fn(() => { visible = false; }) },
-      onClick: { ifAvailable: vi.fn((handler: () => void) => { handlers.add(handler); return { ok: true, data: () => { handlers.delete(handler); } }; }) } },
-    swipeBehavior: { disableVertical: { isAvailable: vi.fn(() => true), ifAvailable: vi.fn() }, enableVertical: { ifAvailable: vi.fn() }, isVerticalEnabled: vi.fn(() => true) },
-    miniApp: { ready: { ifAvailable: vi.fn() } },
-    hapticFeedback: { impactOccurred: { ifAvailable: vi.fn() }, notificationOccurred: { ifAvailable: vi.fn() } },
-  };
-});
+const sdk = await vi.hoisted(async () => (await import('../test/telegramSdk')).telegramSdk());
 vi.mock('@tma.js/sdk-react', () => sdk);
 // Раскрытие вердикта мгновенное: «Дальше» сразу принимает нажатие (защиту от двойного касания проверяет Learn.test.tsx).
 beforeEach(() => document.documentElement.style.setProperty('--motion-duration-reveal', '0ms'));
