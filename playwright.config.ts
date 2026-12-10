@@ -62,6 +62,9 @@ export default defineConfig<TgOptions>({
   outputDir: slot.outputDir,
   testIgnore: EXPLORE,
   fullyParallel: true,
+  // Забытый test.only оставил бы в прогоне один сценарий, и все шарды были бы зелёными. Не только в CI: гейт на Маке
+  // идёт без CI, и .only не должен пройти и там.
+  forbidOnly: true,
   workers: process.env.CI ? 2 : 6,
   retries: 1,
   // Упал и прошёл со второго раза — это не «прошёл»: нестабильный тест надо чинить.

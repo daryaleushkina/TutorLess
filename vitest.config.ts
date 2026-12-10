@@ -9,6 +9,8 @@ import { defineConfig } from 'vitest/config';
 // pnpm test — всё; pnpm coverage — то же с порогом покрытия (его запускает гейт, scripts/hooks/gate).
 export default defineConfig({
   test: {
+    // .only — красный прогон везде: по умолчанию vitest запрещает его только при CI, а гейт на Маке идёт без CI.
+    allowOnly: false,
     projects: [
       {
         test: {
