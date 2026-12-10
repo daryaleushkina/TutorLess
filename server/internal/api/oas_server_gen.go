@@ -495,11 +495,8 @@ type Handler interface {
 	// порядку). Сервер сам проверяет ответ по ключу —
 	// клиенту для статистики не верит. Пустой ответ без «Не
 	// знаю» (отметка без выбора, снятый выбор) хранится без
-	// проверки — «без ответа», не ошибка. У сессии со сроком
-	// ответ с answeredAt позже startedAt + timeLimitSeconds не сохраняется
-	// (честный клиент таких не шлёт), остальные ответы пачки
-	// сохраняются. После завершения сессии ответы не
-	// принимаются (409 training_finished).
+	// проверки — «без ответа», не ошибка. После завершения
+	// сессии ответы не принимаются (409 training_finished).
 	//
 	// POST /api/trainings/{trainingId}/answers
 	SubmitTrainingAnswers(ctx context.Context, req *AnswerBatch, params SubmitTrainingAnswersParams) error

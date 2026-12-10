@@ -121,36 +121,3 @@ func TestEmptyCheckAnswerIsNotAMistake(t *testing.T) {
 		t.Fatalf("mistakes selection: %v", picked)
 	}
 }
-
-// «Проверка» на время: ответ позже срока — «не успел», сервер его не сохраняет и не засчитывает; ответ в срок,
-// пришедший позже (очередь без сети), засчитывается (ревью 10.12.2026).
-func TestLateCheckAnswersAreNotCounted(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, nil)
-	e.seed(t)
-	token, _ := e.devSignIn(t, "late-check", "")
-	check := practice("verbal", 5, "text_completion")
-	check["mode"] = "check"
-	c := e.start(t, token, check)
-	id := c["id"].(string)
-	started := time.Now().Add(-3 * time.Hour).UTC()
-	e.exec(t, "UPDATE trainings SET started_at = $2 WHERE id = $1", id, started)
-	its := items(t, c)
-	batch := []map[string]any{answer(0, strs(question(t, its[0])["answer"]), started.Add(time.Minute))}
-	for pos := 1; pos < len(its); pos++ {
-		batch = append(batch, answer(pos, strs(question(t, its[pos])["answer"]), time.Now()))
-	}
-	if r := e.submit(t, token, id, batch...); r.status != http.StatusNoContent {
-		t.Fatalf("submit: %d %s", r.status, r.raw)
-	}
-	for _, it := range items(t, e.do(t, call{method: "GET", path: "/api/trainings/" + id, bearer: token}).body) {
-		_, answered := it["answer"]
-		if pos := num(it["position"]); answered != (pos == 0) {
-			t.Fatalf("position %d: %v", pos, it)
-		}
-	}
-	sum := e.finish(t, token, id, time.Now(), true)
-	if sum.status != http.StatusOK || num(sum.body["correct"]) != 1 || num(sum.body["unanswered"]) != len(its)-1 {
-		t.Fatalf("summary: %d %s", sum.status, sum.raw)
-	}
-}

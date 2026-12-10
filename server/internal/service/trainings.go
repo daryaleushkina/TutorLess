@@ -399,13 +399,11 @@ func (s *Service) SubmitTrainingAnswers(ctx context.Context, req *api.AnswerBatc
 					return fmt.Errorf("encode numeric answer: %w", err)
 				}
 			}
+			// Срок «Проверки» здесь не проверяется: таймер и answeredAt — часы устройства, отсчёт идёт с получения
+			// сессии, а не со startedAt сервера, поэтому задержка старта и сдвиг часов отбросили бы честные ответы
+			// последних секунд. Ввод закрывает таймер клиента; подделанный клиент подделал бы и answeredAt (ревью
+			// 10.12.2026, находка отклонена после обзора).
 			answeredAt := clampTime(a.AnsweredAt, tr.StartedAt, s.now())
-			// «Проверка» на время: ответ позже срока не сохраняется и не засчитывается — «не успел», как в итоге на
-			// устройстве. Срок и answeredAt — в одних часах устройства (клиент считает срок от startedAt сервера),
-			// поэтому честный ответ в срок, даже пришедший позже из очереди без сети, сюда не попадает.
-			if tr.TimeLimitSeconds != nil && answeredAt.After(tr.StartedAt.Add(time.Duration(*tr.TimeLimitSeconds)*time.Second)) {
-				continue
-			}
 			_, err = q.SaveTrainingAnswer(tctx, db.SaveTrainingAnswerParams{
 				NumericAnswer: numeric, SentenceID: optPtr(a.SentenceId),
 				OptionIds: ids, DontKnow: a.DontKnow, Flagged: a.Flagged, AnsweredAt: &answeredAt,

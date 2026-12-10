@@ -139,20 +139,14 @@ SELECT EXISTS (SELECT 1 FROM training_items WHERE training_id = $1 AND question_
 SELECT question_id, training_id, kind, text FROM question_reports
 WHERE user_id = $1 AND report_id = $2;
 
--- С report_id одновременные повторы вставят только одну запись (уникальный индекс). Без ключа (старые клиенты)
--- повтор той же открытой жалобы — тот же человек, задание, вид и текст — новой строки не даёт: двойное нажатие и
--- повтор без ответа не множат очередь проверки. Другой текст — новая жалоба: в нём новые сведения.
+-- Повтор не даёт второй строки: с report_id — уникальный индекс (user_id, report_id); без ключа (старые клиенты) —
+-- уникальный индекс открытых жалоб (человек, задание, вид, текст), другой текст — новая жалоба. Конфликт любого из
+-- них — 0 строк; что совпало, решает вызывающий код.
 -- name: InsertQuestionReport :execrows
 INSERT INTO question_reports (user_id, question_id, training_id, kind, text, report_id)
-SELECT sqlc.narg(user_id)::uuid, sqlc.arg(question_id)::uuid, sqlc.narg(training_id)::uuid, sqlc.arg(kind)::text,
-       sqlc.narg(text)::text, sqlc.narg(report_id)::uuid
-WHERE sqlc.narg(report_id)::uuid IS NOT NULL OR NOT EXISTS (
-  SELECT 1 FROM question_reports r
-  WHERE r.user_id = sqlc.narg(user_id)::uuid AND r.question_id = sqlc.arg(question_id)::uuid
-    AND r.kind = sqlc.arg(kind)::text AND r.text IS NOT DISTINCT FROM sqlc.narg(text)::text
-    AND r.report_id IS NULL AND r.resolved_at IS NULL
-)
-ON CONFLICT (user_id, report_id) DO NOTHING;
+VALUES (sqlc.narg(user_id)::uuid, sqlc.arg(question_id)::uuid, sqlc.narg(training_id)::uuid, sqlc.arg(kind)::text,
+        sqlc.narg(text)::text, sqlc.narg(report_id)::uuid)
+ON CONFLICT DO NOTHING;
 
 -- Набор для разработки (greprep seed-dev) и тестов; в бой контент приходит через админку.
 -- name: UpsertTopic :exec
