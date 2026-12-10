@@ -100,12 +100,15 @@ if [ "$step" = "$GP_TEST_FAIL_STEP" ]; then ${failure}; fi`);
   // ссылку на общий сервер, а не новый файл.
   executable('tools/server', 'exit 0');
   executable('bin/go', `echo "go:$*" >>"$GP_TEST_ROOT/calls"\n/bin/ln -f "${path.join(tools, 'server')}" "$3"`);
-  for (const command of ['cat', 'chmod']) fs.symlinkSync(`/bin/${command}`, path.join(bin, command));
+  for (const command of ['cat', 'chmod', 'cp']) fs.symlinkSync(`/bin/${command}`, path.join(bin, command));
+  // Перевод покрытия Apple для gate-diff-cover — скрипт на Node; ссылка на тот же node, что гоняет тесты.
+  fs.symlinkSync(process.execPath, path.join(bin, 'node'));
   executable('bin/adb', 'echo "List of devices attached"');
   executable('bin/xcrun', `
 echo "xcrun:$*" >>"$GP_TEST_ROOT/calls"
 case "$*" in
-  'xccov view --report --json '*) echo '{"targets":[{"name":"GrePrep.app","lineCoverage":1}]}' ;;
+  'xccov view --report --json '*) echo '{"targets":[{"name":"GrePrep.app","lineCoverage":1,"files":[{"path":"'"$GP_TEST_ROOT"'/apps/apple/GrePrep/Home.swift"}]}]}' ;;
+  'xccov view --archive --json '*) echo '{"'"$GP_TEST_ROOT"'/apps/apple/GrePrep/Home.swift":[{"line":3,"isExecutable":true,"executionCount":2}]}' ;;
   'simctl list devices booted') echo '== Devices ==' ;;
   'simctl boot iphone'|'simctl bootstatus iphone -b'|'simctl boot ipad'|'simctl bootstatus ipad -b') ;;
   'simctl shutdown iphone'|'simctl shutdown ipad') exit "$GP_TEST_SHUTDOWN_STATUS" ;;
@@ -143,6 +146,7 @@ function fixture() {
   link('gradlew', 'apps/android/gradlew');
   write('apps/android/app/build/reports/kover/reportDebug.xml', '<report><counter type="LINE" missed="0" covered="100"/></report>');
   write('scripts/hooks/sim-devices', fs.readFileSync(path.join(HOOKS, 'sim-devices'), 'utf8'));
+  fs.symlinkSync(path.join(HOOKS, 'xccov-cobertura.ts'), path.join(dir, 'scripts/hooks/xccov-cobertura.ts'));
   link('remove-app-copies', 'scripts/hooks/remove-app-copies');
   for (const script of ['generate-api.sh', 'generate-project.sh', 'simulator.sh']) link(script, `apps/apple/scripts/${script}`);
   const run = (
@@ -158,14 +162,18 @@ function fixture() {
       signalStep = '',
       // Режим задаётся всегда: гейт, внутри которого идут эти тесты, экспортирует свой GATE_APPLE_MODE.
       appleMode = 'full',
+      reports = '',
     } = {},
   ) => {
+    // Гейт, внутри которого идут эти тесты, сам задаёт GATE_REPORTS: части здесь не должны писать в его отчёты.
+    const { GATE_REPORTS: _reports, ...outer } = process.env;
     const r = spawnSync('/bin/sh', [path.join(HOOKS, gate)], {
       cwd: dir,
       encoding: 'utf8',
       timeout: PROCESS_TIMEOUT_MS,
       env: {
-        ...process.env,
+        ...outer,
+        ...(reports ? { GATE_REPORTS: reports } : {}),
         PATH: bin,
         ANDROID_HOME: path.join(dir, 'sdk'),
         GP_TEST_ROOT: dir,
@@ -239,6 +247,37 @@ describe('Apple: уборка копий приложений в cleanup', { tim
       expect.soft(r.stderr).toContain('предупреждение');
       for (const appCopy of appCopies) expect.soft(r.stderr).toContain(appCopy);
     }
+  });
+});
+
+describe('покрытие по строкам для gate-diff-cover', { timeout: TEST_TIMEOUT_MS }, () => {
+  const reportsDir = () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gp-gate-reports-')));
+    temporaryDirs.push(dir);
+    return dir;
+  };
+
+  it('Android кладёт в GATE_REPORTS отчёт Kover как есть', () => {
+    const reports = reportsDir();
+    const r = fixture().run('gate-android', '', 0, { reports });
+    expect(r.status, r.stderr).toBe(0);
+    expect(fs.readFileSync(path.join(reports, 'android.xml'), 'utf8')).toContain('<counter type="LINE" missed="0" covered="100"/>');
+  });
+
+  it('Apple кладёт в GATE_REPORTS Cobertura из xcresult: файлы приложения по пути от корня', () => {
+    const reports = reportsDir();
+    const r = fixture().run('gate-apple', '', 0, { reports });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.calls.some((call) => call.startsWith('xcrun:xccov view --archive --json '))).toBe(true);
+    const xml = fs.readFileSync(path.join(reports, 'apple.xml'), 'utf8');
+    expect(xml).toContain('filename="apps/apple/GrePrep/Home.swift"');
+    expect(xml).toContain('<line number="3" hits="2"/>');
+  });
+
+  it('без GATE_REPORTS (запуск части руками) — без отчёта и без лишнего вызова xccov', () => {
+    const r = fixture().run('gate-apple', '', 0);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.calls.some((call) => call.includes('--archive'))).toBe(false);
   });
 });
 

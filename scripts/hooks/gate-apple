@@ -195,14 +195,20 @@ sim_boot "$iphone"
 run_tests iphone -scheme GrePrep -destination "id=$iphone" -enableCodeCoverage YES \
   -resultBundlePath "$work/iphone.xcresult" test-without-building
 sim_release "$iphone"
+xcrun xccov view --report --json "$work/iphone.xcresult" >"$work/coverage.json"
 # Точное значение, без округления до десятых: 95,96 не должно проходить порог 96.
-total="$(xcrun xccov view --report --json "$work/iphone.xcresult" | /usr/bin/python3 -c '
+total="$(/usr/bin/python3 -c '
 import json, sys
 targets = [t for t in json.load(sys.stdin)["targets"] if t["name"] == "GrePrep.app"]
 print("%.2f" % (int(targets[0]["lineCoverage"] * 10000) / 100) if targets else -1)
-')"
+' <"$work/coverage.json")"
 if ! awk -v t="$total" -v m="$APPLE_COVERAGE_MIN" 'BEGIN { exit !(t + 0 >= m + 0) }'; then
   echo "gate: покрытие приложения Apple ${total}% ниже порога ${APPLE_COVERAGE_MIN}% — дописать тесты, порог не опускать" >&2
   exit 1
 fi
 echo "gate: покрытие приложения Apple ${total}%" >&2
+# По строкам — для покрытия изменённых строк (gate-diff-cover).
+if [ -n "${GATE_REPORTS:-}" ]; then
+  xcrun xccov view --archive --json "$work/iphone.xcresult" >"$work/coverage-lines.json"
+  node "$root/scripts/hooks/xccov-cobertura.ts" "$work/coverage.json" "$work/coverage-lines.json" "$root" >"$GATE_REPORTS/apple.xml"
+fi

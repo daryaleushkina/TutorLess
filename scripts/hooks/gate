@@ -9,7 +9,8 @@
 #   гейта (решение Даши 13.12.2026);
 #   приложение Android (apps/android): gate-android — когда пуш задевает приложение, договор, токены или гейт
 #   (android-touched), без эмулятора (решение Даши 06.10.2026);
-#   веб (package.json): gate-web — при каждом пуше (согласие Даши 07.10.2026).
+#   веб (package.json): gate-web — при каждом пуше (согласие Даши 07.10.2026);
+#   после всех частей — gate-diff-cover: покрытие изменённых строк и новые копии в тестах против базы.
 #
 # Бэкенд и веб на Маке не идут, когда pre-push нашёл прогон Actions на этом же коммите (GATE_CI_RUN — его адрес):
 # там тот же гейт и e2e шардами, их итог pre-push дожидается сам (решение Даши 13.12.2026). Тогда на Маке остаются
@@ -49,6 +50,10 @@ trap 'eval "$cleanup"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
+# Отчёты покрытия частей — для покрытия изменённых строк в gate-diff-cover.
+GATE_REPORTS="$(mktemp -d)"
+export GATE_REPORTS
+cleanup="$cleanup rm -rf '$GATE_REPORTS';"
 
 if [ -n "$ci_run" ]; then
   echo "gate: бэкенд, веб и e2e — в Actions на этом коммите ($ci_run), на Маке — только Apple и Android" >&2
@@ -128,6 +133,7 @@ if [ -f server/go.mod ] && [ -z "$ci_run" ]; then
     exit 1
   fi
   echo "gate: покрытие бэкенда ${total}%" >&2
+  cp "$cover.own" "$GATE_REPORTS/go.coverprofile"
 fi
 
 # Части после бэкенда: какие нужны в этом пуше.
@@ -249,6 +255,7 @@ elif [ "$count" -gt 1 ]; then
     exit 1
   fi
 fi
+sh "$hooks/gate-diff-cover" $parts
 
 in_ci="${ci_run:+ (в Actions: бэкенд, веб, e2e)}"
 if [ -n "$ran" ]; then

@@ -52,7 +52,8 @@ export default defineConfig({
         // Сгенерировано Orval из договора.
         'packages/api-client/src/generated/**',
       ],
-      reporter: ['text-summary', 'json-summary', 'html'],
+      // cobertura — покрытие по строкам для покрытия изменённых строк в гейте (scripts/hooks/gate-diff-cover).
+      reporter: ['text-summary', 'json-summary', 'html', 'cobertura'],
       // Порог — достигнутый уровень с запасом в несколько десятых (замер 07.10.2026, каркас веба после второго круга
       // ревью: строки 99,12 %, операторы 97,88 %, функции 95,97 %, ветвления 95,04 %). Порог не опускать; подняли
       // покрытие — поднять и порог (AGENTS.md, «Тесты»).

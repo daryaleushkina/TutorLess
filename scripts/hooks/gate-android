@@ -92,6 +92,8 @@ if ! awk -v t="$total" -v m="$ANDROID_COVERAGE_MIN" 'BEGIN { exit !(t + 0 >= m +
   exit 1
 fi
 echo "gate: Android — покрытие ${total}%" >&2
+# По строкам — для покрытия изменённых строк (gate-diff-cover): XML Kover в формате JaCoCo diff-cover читает сам.
+if [ -n "${GATE_REPORTS:-}" ]; then cp "$report" "$GATE_REPORTS/android.xml"; fi
 
 step "релизная сборка" :app:assembleRelease
 

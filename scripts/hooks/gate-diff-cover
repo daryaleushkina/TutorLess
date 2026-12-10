@@ -1,0 +1,137 @@
+#!/bin/sh
+# Изменения против базы — последний шаг гейта, после всех частей (scripts/hooks/gate). Решения Даши 10.12.2026:
+#   покрытие изменённых строк — не меньше 90 %, если покрываемых изменённых строк от 5 (меньше — пропуск);
+#   новые копии в тестах (*_test.go, *.test.ts(x), e2e/) от 100 токенов — красный, старые не мешают.
+# Отчёты покрытия кладут части гейта в общую папку $GATE_REPORTS (её создаёт gate): бэкенд — профиль go test,
+# веб — Cobertura vitest, Android — XML Kover (формат JaCoCo), Apple — Cobertura из xcresult (xccov-cobertura.ts).
+# Всё приводится к XML: diff-cover 12 не берёт LCOV и XML в одном прогоне. Файл, которого нет ни в одном отчёте,
+# не считается: так части, пропущенные в этом пуше (Apple, Android), не влияют на итог.
+#
+# База — GATE_BASE: pre-push даёт коммит, который уже лежит в main на GitHub. В Actions гейт получает базой сам коммит
+# (deploy.yml: так apple-touched и android-touched пропускают Apple и Android), поэтому здесь база — before из события
+# push. Нет базы (ручной запуск, первый пуш, запуск workflow руками) — пропуск с сообщением.
+#   sh scripts/hooks/gate-diff-cover [часть…] — части, которые прошли в этом гейте (apple android web) и обязаны
+#   оставить отчёт; бэкенд оставляет его всегда, когда есть server/go.mod.
+#
+# Правка этой папки — только с согласия Даши (.claude/hooks/protect-gates.mjs).
+
+set -eu
+
+DIFF_COVER_MIN=90
+DIFF_COVER_MIN_LINES=5
+CLONE_MIN_TOKENS=100
+# Тестовые файлы для поиска копий (glob jscpd от корня). Скрытые папки jscpd 5.4 не обходит: тесты хуков .claude
+# в поиск не попадают.
+CLONE_FILES='{**/*_test.go,**/*.test.ts,**/*.test.tsx,e2e/**}'
+
+hooks="$(cd "$(dirname "$0")" && pwd)"
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
+base="${GATE_BASE:-}"
+if [ "${GITHUB_ACTIONS:-}" = true ] && [ -n "$base" ] && [ -n "${GITHUB_EVENT_PATH:-}" ] &&
+  [ "$(git rev-parse "$base^{commit}" 2>/dev/null || true)" = "$(git rev-parse HEAD)" ]; then
+  base="$(node -e 'const e = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(e.before ?? "")' "$GITHUB_EVENT_PATH")"
+fi
+case "$base" in
+  '' | 0000000000000000000000000000000000000000)
+    echo "gate: изменения — пропуск: нет базы (запуск руками, первый пуш или workflow вручную) — покрытие правки и копии в тестах не проверены" >&2
+    exit 0
+    ;;
+esac
+if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+  # В Actions checkout в глубину одного коммита: базу докачиваем так же. Сравнение — двумя точками (дерево с деревом),
+  # общий предок не нужен.
+  git fetch --quiet --no-tags --depth=1 origin "$base" >&2 || true
+  if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+    echo "gate: изменения — нет коммита базы $base и он не докачался: git fetch origin и повторить" >&2
+    exit 1
+  fi
+fi
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+failed=""
+
+# diff-cover 12.0.0 — через uv, а без него через pipx (он есть на раннерах Ubuntu).
+diff_cover() {
+  if command -v uvx >/dev/null 2>&1; then
+    uvx --quiet diff-cover==12.0.0 "$@"
+  elif command -v pipx >/dev/null 2>&1; then
+    pipx run --spec diff-cover==12.0.0 diff-cover "$@"
+  else
+    echo "gate: изменения — нет ни uvx, ни pipx для diff-cover: brew install uv (или pipx)" >&2
+    return 127
+  fi
+}
+
+if [ -n "${GATE_REPORTS:-}" ]; then
+  echo "gate: изменения — покрытие изменённых строк (diff-cover, база ${base%"${base#???????}"})" >&2
+  expected=""
+  if [ -f server/go.mod ]; then expected="go"; fi
+  for part in "$@"; do expected="$expected $part"; done
+  missing=""
+  for part in $expected; do
+    case "$part" in go) report=go.coverprofile ;; *) report="$part.xml" ;; esac
+    [ -f "$GATE_REPORTS/$report" ] || missing="$missing $report"
+  done
+  if [ -n "$missing" ]; then
+    # Без отчёта части её строки молча выпали бы из подсчёта.
+    echo "gate: изменения — части прошли, а отчётов покрытия нет:$missing (папка $GATE_REPORTS)" >&2
+    exit 1
+  fi
+  if [ -f "$GATE_REPORTS/go.coverprofile" ]; then
+    (cd server && go tool -modfile=tools/go.mod gocover-cobertura <"$GATE_REPORTS/go.coverprofile" >"$GATE_REPORTS/go.xml")
+  fi
+  # Корни исходников Kotlin для отчёта Kover: в нём только пакет и имя файла. Отладочная сборка — main и debug.
+  roots=""
+  for dir in apps/android/*/src/main/kotlin apps/android/*/src/debug/kotlin apps/android/*/*/src/main/kotlin; do
+    if [ -d "$dir" ]; then roots="$roots $dir"; fi
+  done
+  set --
+  for report in "$GATE_REPORTS"/*.xml; do
+    if [ -f "$report" ]; then set -- "$@" "$report"; fi
+  done
+  if [ "$#" -eq 0 ]; then
+    echo "gate: изменения — отчётов покрытия нет: проверять нечего" >&2
+  else
+    # shellcheck disable=SC2086 # roots — список папок без пробелов
+    diff_cover "$@" ${roots:+--src-roots $roots} --compare-branch="$base" --diff-range-notation=.. \
+      --ignore-staged --ignore-unstaged --quiet --format "json:$work/diff-cover.json,markdown:$work/diff-cover.md"
+    if node "$hooks/diff-checks.ts" coverage "$work/diff-cover.json" "$DIFF_COVER_MIN" "$DIFF_COVER_MIN_LINES"; then :; else
+      failed="$failed покрытие"
+    fi
+    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then cat "$work/diff-cover.md" >>"$GITHUB_STEP_SUMMARY"; fi
+  fi
+else
+  echo "gate: изменения — покрытие правки: нет отчётов частей (GATE_REPORTS задаёт gate), пропуск" >&2
+fi
+
+echo "gate: изменения — новые копии в тестах (jscpd, от $CLONE_MIN_TOKENS токенов)" >&2
+# Копии на базе — базовая линия jscpd (отпечатки копий без путей): снимаем её с тестов базы, выложенных во временную
+# папку через свой индекс. --baseline-from-ref делает то же, но выкладывает всё дерево базы (4,7 тыс. файлов, 450 МБ
+# со снимками e2e): 7–20 с против долей секунды. Строк в копии — от одной: решает число токенов.
+# Бинарник — из node_modules корня (его ставит gate-web): базу jscpd читает из папки вне репозитория.
+jscpd() { "$root/node_modules/.bin/jscpd" . --pattern "$CLONE_FILES" --min-tokens "$CLONE_MIN_TOKENS" --min-lines 1 --silent "$@"; }
+mkdir "$work/base"
+GIT_INDEX_FILE="$work/base.index" git read-tree "$base"
+GIT_INDEX_FILE="$work/base.index" git ls-files -z -- ':(glob)**/*_test.go' ':(glob)**/*.test.ts' ':(glob)**/*.test.tsx' \
+  ':(glob)e2e/**' ':(exclude,glob)e2e/**/*.png' |
+  GIT_INDEX_FILE="$work/base.index" git checkout-index -z --stdin --prefix="$work/base/"
+if ! (cd "$work/base" && jscpd --baseline "$work/jscpd-base.json" --update-baseline) >"$work/jscpd-base.log" 2>&1; then
+  cat "$work/jscpd-base.log" >&2
+  echo "gate: изменения — jscpd не снял копии базы" >&2
+  exit 1
+fi
+jscpd --baseline "$work/jscpd-base.json" --reporters json --output "$work/jscpd" >/dev/null
+if node "$hooks/diff-checks.ts" clones "$work/jscpd/jscpd-report.json"; then :; else
+  failed="$failed копии"
+fi
+
+if [ -n "$failed" ]; then
+  echo "gate: изменения — красный:$failed" >&2
+  exit 1
+fi

@@ -40,6 +40,8 @@ echo "gate: веб — модульные тесты и компоненты, п
 # Тесты компонентов идут в настоящем Chromium; есть — ничего не скачивается.
 pnpm --silent exec playwright install chromium >/dev/null
 pnpm --silent coverage >&2
+# Покрытие по строкам — для покрытия изменённых строк (gate-diff-cover).
+if [ -n "${GATE_REPORTS:-}" ]; then cp coverage/cobertura-coverage.xml "$GATE_REPORTS/web.xml"; fi
 
 # То же условие — в scripts/hooks/gate, для строки «пропущено» в итоге.
 if [ "${GATE_E2E:-}" = shards ] && [ "${GITHUB_ACTIONS:-}" = true ]; then

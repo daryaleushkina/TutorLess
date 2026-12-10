@@ -39,6 +39,8 @@ function fixture(parts: Parts, { node = '24' } = {}) {
     write(`hooks/${script}`, fs.readFileSync(path.join(HOOKS, script), 'utf8'), 0o755);
   }
   for (const [name, body] of Object.entries(parts)) write(`hooks/gate-${name}`, `#!/bin/sh\nset -eu\n${body}\n`, 0o755);
+  // Изменения против базы — после всех частей: какие части прошли и какие отчёты они оставили.
+  write('hooks/gate-diff-cover', 'echo "$*" >"$GP_TEST_DIR/diff-cover-parts"\nls "$GATE_REPORTS" >"$GP_TEST_DIR/diff-cover-reports"\n');
   write('bin/node', `#!/bin/sh\necho ${node}\n`, 0o755);
   const repo = path.join(dir, 'repo');
   fs.mkdirSync(repo);
@@ -48,8 +50,16 @@ function fixture(parts: Parts, { node = '24' } = {}) {
   spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: repo });
   // Гейт, внутри которого идут эти тесты, сам задаёт GATE_BASE, GATE_E2E и GATE_E2E_WORKERS (в Actions — ещё
   // GITHUB_ACTIONS): здесь они не должны решать, какие части и как идут.
-  const { GATE_BASE: _base, GATE_E2E: _e2e, GATE_E2E_WORKERS: _workers, GITHUB_ACTIONS: _actions, GATE_CI_RUN: _ciRun, GATE_APPLE_MODE: _appleMode, ...outer } =
-    process.env;
+  const {
+    GATE_BASE: _base,
+    GATE_E2E: _e2e,
+    GATE_E2E_WORKERS: _workers,
+    GITHUB_ACTIONS: _actions,
+    GATE_CI_RUN: _ciRun,
+    GATE_APPLE_MODE: _appleMode,
+    GATE_REPORTS: _reports,
+    ...outer
+  } = process.env;
   const env = {
     ...outer,
     PATH: `${path.join(dir, 'bin')}:${process.env.PATH ?? ''}`,
@@ -81,6 +91,24 @@ describe('gate — части после бэкенда параллельно',
     // Подробности остаются в журнале части, на экран идут только строки «gate:».
     expect(r.stderr).not.toContain('подробности Apple');
     expect(r.stderr).toContain('gate: зелёный — Apple Android веб');
+  });
+
+  it('после зелёных частей — gate-diff-cover с их списком и общей папкой отчётов; после гейта папки нет', () => {
+    const report = (name: string) => `${barrier(name, all)}\necho "<coverage/>" >"$GATE_REPORTS/${name}.xml"\necho "$GATE_REPORTS" >"$GP_TEST_DIR/reports-${name}"`;
+    const { run, dir } = fixture({ apple: report('apple'), android: report('android'), web: report('web') });
+    const r = run();
+    expect(r.status, r.stderr).toBe(0);
+    expect(fs.readFileSync(path.join(dir, 'diff-cover-parts'), 'utf8').trim()).toBe('apple android web');
+    expect(fs.readFileSync(path.join(dir, 'diff-cover-reports'), 'utf8').split('\n').filter(Boolean)).toEqual(['android.xml', 'apple.xml', 'web.xml']);
+    const folders = new Set(['apple', 'android', 'web'].map((name) => fs.readFileSync(path.join(dir, `reports-${name}`), 'utf8').trim()));
+    expect(folders.size).toBe(1);
+    expect(fs.existsSync([...folders][0] ?? '')).toBe(false);
+  });
+
+  it('красная часть — до gate-diff-cover дело не доходит', () => {
+    const { run, dir } = fixture({ android: `${barrier('android', ['android', 'web'])}\nexit 3`, web: barrier('web', ['android', 'web']) });
+    expect(run().status).toBe(1);
+    expect(fs.existsSync(path.join(dir, 'diff-cover-parts'))).toBe(false);
   });
 
   it('одна часть красная — остальные доходят до конца, на экране конец её журнала, итог красный', () => {

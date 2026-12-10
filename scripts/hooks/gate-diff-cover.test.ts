@@ -1,0 +1,262 @@
+// gate-diff-cover во временном репозитории: база (pre-push, Actions, нет базы), обязательные отчёты частей, порог
+// покрытия изменённых строк и новые копии в тестах. diff-cover, pipx и go — заглушки; jscpd — настоящий из node_modules
+// репозитория: копии ищет он сам, проверяется и его настройка.
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
+
+const HOOKS = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HOOKS, '../..');
+const PROCESS_TIMEOUT_MS = 30000;
+const temporaryDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of temporaryDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// Заглушки — одни на файл: macOS проверяет каждый новый исполняемый файл при первом запуске (≈ 0,4 с). Системные команды
+// — ссылками, заглушки — жёсткими ссылками на один файл: второй проверки нет. PATH теста — только эти папки, поэтому
+// настоящие uvx и pipx машины в прогон не попадают.
+let shared: { withUv: string; withPipx: string; bare: string } | undefined;
+
+afterAll(() => {
+  if (shared) fs.rmSync(path.dirname(shared.bare), { recursive: true, force: true });
+});
+
+function which(command: string) {
+  const found = spawnSync('/bin/sh', ['-c', `command -v ${command}`], { encoding: 'utf8' }).stdout.trim();
+  if (!found) throw new Error(`нет команды ${command}`);
+  return found;
+}
+
+function stubs() {
+  if (shared) return shared;
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gp-diff-cover-stubs-')));
+  const executable = (file: string, body: string) => fs.writeFileSync(path.join(dir, file), `#!/bin/sh\nset -eu\n${body}\n`, { mode: 0o755 });
+  // diff-cover: записывает вызов и кладёт отчёты, которые задал тест.
+  executable('diff-cover', `
+echo "\${0##*/} $*" >>"$GP_TEST_DIR/calls"
+prev=""
+for arg do
+  if [ "$prev" = --format ]; then formats="$arg"; fi
+  prev="$arg"
+done
+json="\${formats#json:}"
+printf '%s' "$GP_TEST_DIFF_COVER" >"\${json%%,*}"
+echo "## Diff Coverage" >"\${formats##*markdown:}"`);
+  executable('go', `
+echo "go $*" >>"$GP_TEST_DIR/calls"
+[ "$*" = "tool -modfile=tools/go.mod gocover-cobertura" ]
+echo "<coverage from=\\"$(wc -l)\\"/>"`);
+  const bins = { withUv: path.join(dir, 'uv'), withPipx: path.join(dir, 'pipx'), bare: path.join(dir, 'bare') };
+  const system = ['cat', 'dirname', 'git', 'mkdir', 'mktemp', 'rm', 'sh', 'tar', 'wc'].map((c) => [c, which(c)] as const);
+  for (const bin of Object.values(bins)) {
+    fs.mkdirSync(bin);
+    for (const [name, real] of system) fs.symlinkSync(real, path.join(bin, name));
+    fs.symlinkSync(process.execPath, path.join(bin, 'node'));
+    fs.linkSync(path.join(dir, 'go'), path.join(bin, 'go'));
+  }
+  fs.linkSync(path.join(dir, 'diff-cover'), path.join(bins.withUv, 'uvx'));
+  fs.linkSync(path.join(dir, 'diff-cover'), path.join(bins.withPipx, 'pipx'));
+  shared = bins;
+  return shared;
+}
+
+// Кусок теста больше 100 токенов: его копия — «копия в тестах».
+const block = (name: string) => `
+it('${name}', () => {
+  const plan = { words: ['alpha', 'beta', 'gamma', 'delta'], minutes: 25, attempts: 3, strict: true };
+  const answers = plan.words.map((word, index) => ({ word, index, upper: word.toUpperCase(), size: word.length }));
+  expect(answers.filter((a) => a.size > 4).map((a) => a.upper)).toEqual(['ALPHA', 'GAMMA', 'DELTA']);
+  expect(plan.minutes * plan.attempts).toBe(75);
+});
+`;
+
+type Run = { base?: string; reports?: Record<string, string>; parts?: string[]; bin?: keyof NonNullable<typeof shared>; diffCover?: object; env?: Record<string, string> };
+
+function fixture() {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gp-diff-cover-')));
+  temporaryDirs.push(dir);
+  const repo = path.join(dir, 'repo');
+  const write = (file: string, text: string) => {
+    fs.mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+    fs.writeFileSync(path.join(repo, file), text);
+  };
+  const git = (...args: string[]) =>
+    spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: repo, encoding: 'utf8' }).stdout.trim();
+  fs.mkdirSync(repo);
+  git('init', '-q', '-b', 'main');
+  // jscpd — из node_modules корня, как в гейте; ссылку jscpd в обход не читает.
+  fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(repo, 'node_modules'));
+  write('.gitignore', 'node_modules\n');
+  write('apps/web/src/a.test.ts', block('a'));
+  write('apps/web/src/b.test.ts', block('a'));
+  const commit = (message: string) => {
+    git('add', '-A');
+    git('commit', '-q', '-m', message);
+    return git('rev-parse', 'HEAD');
+  };
+  const base = commit('base');
+
+  const run = ({ base: from, reports, parts = [], bin = 'withUv', diffCover = { src_stats: {} }, env = {} }: Run = {}) => {
+    let reportDir = '';
+    if (reports) {
+      // Папка отчётов — своя на каждый прогон, как у гейта: прошлый прогон не подкладывает свои.
+      reportDir = fs.mkdtempSync(path.join(dir, 'reports-'));
+      for (const [name, text] of Object.entries(reports)) fs.writeFileSync(path.join(reportDir, name), text);
+    }
+    fs.writeFileSync(path.join(dir, 'calls'), '');
+    const r = spawnSync('/bin/sh', [path.join(HOOKS, 'gate-diff-cover'), ...parts], {
+      cwd: repo,
+      encoding: 'utf8',
+      timeout: PROCESS_TIMEOUT_MS,
+      env: {
+        HOME: dir,
+        TMPDIR: dir,
+        PATH: stubs()[bin],
+        GIT_CONFIG_GLOBAL: '/dev/null',
+        GIT_CONFIG_NOSYSTEM: '1',
+        GP_TEST_DIR: dir,
+        GP_TEST_DIFF_COVER: JSON.stringify(diffCover),
+        ...(from === undefined ? {} : { GATE_BASE: from }),
+        ...(reportDir ? { GATE_REPORTS: reportDir } : {}),
+        ...env,
+      },
+    });
+    return { ...r, calls: fs.readFileSync(path.join(dir, 'calls'), 'utf8') };
+  };
+  return { dir, repo, base, write, commit, git, run };
+}
+
+/** Отчёт diff-cover: покрыто covered строк файла, не покрыты uncovered. */
+const coverage = (covered: number, uncovered: number[]) => ({
+  src_stats: { 'apps/web/src/screen.ts': { covered_lines: Array.from({ length: covered }, (_, i) => 50 + i), violation_lines: uncovered } },
+});
+
+describe('gate-diff-cover', { timeout: PROCESS_TIMEOUT_MS + 5000 }, () => {
+  it('без базы (запуск руками) — пропуск с сообщением, ничего не запускается', () => {
+    const r = fixture().run({ reports: { 'web.xml': '<coverage/>' }, parts: ['web'] });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain('gate: изменения — пропуск: нет базы');
+    expect(r.calls).toBe('');
+  });
+
+  it('покрыто 8 из 10 изменённых строк — красный со списком непокрытых строк', () => {
+    const { run, base } = fixture();
+    const r = run({ base, reports: { 'web.xml': '<coverage/>' }, parts: ['web'], diffCover: coverage(8, [12, 13]) });
+    expect(r.status, r.stderr).toBe(1);
+    expect(r.stderr).toContain('покрыто 80.00% изменённых строк (8 из 10), порог 90%');
+    expect(r.stderr).toContain('  apps/web/src/screen.ts: 12-13');
+    expect(r.stderr).toContain('gate: изменения — красный: покрытие');
+    expect(r.calls).toContain(`--compare-branch=${base} --diff-range-notation=.. --ignore-staged --ignore-unstaged`);
+  });
+
+  it('9 из 10 — зелёный; 4 строки без единого теста — тоже: правка меньше 5 строк', () => {
+    const { run, base } = fixture();
+    const reports = { 'web.xml': '<coverage/>' };
+    const enough = run({ base, reports, parts: ['web'], diffCover: coverage(9, [12]) });
+    expect(enough.status, enough.stderr).toBe(0);
+    expect(enough.stderr).toContain('покрыто 90.00% изменённых строк (9 из 10)');
+    const small = run({ base, reports, parts: ['web'], diffCover: coverage(0, [1, 2, 3, 4]) });
+    expect(small.status, small.stderr).toBe(0);
+    expect(small.stderr).toContain('правка меньше 5 строк — порог не применяется');
+  });
+
+  it('часть прошла, а отчёта нет — красный до diff-cover: её строки выпали бы молча', () => {
+    const { run, base } = fixture();
+    const r = run({ base, reports: { 'web.xml': '<coverage/>' }, parts: ['android', 'web'] });
+    expect(r.status, r.stderr).toBe(1);
+    expect(r.stderr).toContain('части прошли, а отчётов покрытия нет: android.xml');
+    expect(r.calls).toBe('');
+  });
+
+  it('бэкенд: профиль go test — в Cobertura, корни Kotlin — для отчёта Kover; пропущенные части не нужны', () => {
+    const { run, base, write, commit } = fixture();
+    write('server/go.mod', 'module x\n');
+    write('apps/android/app/src/main/kotlin/A.kt', 'class A\n');
+    commit('backend and android');
+    const r = run({ base, reports: { 'go.coverprofile': 'mode: atomic\nx/a.go:1.1,2.2 1 1\n', 'web.xml': '<coverage/>' }, parts: ['web'] });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.calls).toMatch(/^go tool -modfile=tools\/go.mod gocover-cobertura$/m);
+    expect(r.calls).toMatch(/^uvx --quiet diff-cover==12\.0\.0 \S+\/go\.xml \S+\/web\.xml --src-roots apps\/android\/app\/src\/main\/kotlin --compare-branch=/m);
+    const missingBackend = run({ base, reports: { 'web.xml': '<coverage/>' }, parts: ['web'] });
+    expect(missingBackend.status).toBe(1);
+    expect(missingBackend.stderr).toContain('отчётов покрытия нет: go.coverprofile');
+  });
+
+  it('без uvx — diff-cover через pipx; нет ни того, ни другого — красный с подсказкой', () => {
+    const { run, base } = fixture();
+    const reports = { 'web.xml': '<coverage/>' };
+    const pipx = run({ base, reports, parts: ['web'], bin: 'withPipx' });
+    expect(pipx.status, pipx.stderr).toBe(0);
+    expect(pipx.calls).toMatch(/^pipx run --spec diff-cover==12\.0\.0 diff-cover /m);
+    const none = run({ base, reports, parts: ['web'], bin: 'bare' });
+    expect(none.status).not.toBe(0);
+    expect(none.stderr).toContain('нет ни uvx, ни pipx для diff-cover: brew install uv');
+  });
+
+  it('в Actions база гейта — сам коммит, поэтому сравнение идёт с before из события push; итог — в Job Summary', () => {
+    const { run, base, dir, write, commit } = fixture();
+    write('apps/web/src/screen.ts', 'export const x = 1;\n');
+    const head = commit('change');
+    const event = path.join(dir, 'event.json');
+    fs.writeFileSync(event, JSON.stringify({ before: base, after: head }));
+    const summary = path.join(dir, 'summary.md');
+    const env = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_PATH: event, GITHUB_STEP_SUMMARY: summary };
+    const r = run({ base: head, reports: { 'web.xml': '<coverage/>' }, parts: ['web'], env, diffCover: coverage(5, []) });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.calls).toContain(`--compare-branch=${base} `);
+    expect(fs.readFileSync(summary, 'utf8')).toContain('## Diff Coverage');
+    // Запуск workflow руками: в событии нет before — сравнивать не с чем.
+    fs.writeFileSync(event, JSON.stringify({ ref: 'refs/heads/main' }));
+    const manual = run({ base: head, reports: { 'web.xml': '<coverage/>' }, parts: ['web'], env });
+    expect(manual.status, manual.stderr).toBe(0);
+    expect(manual.stderr).toContain('пропуск: нет базы');
+  });
+
+  it('коммита базы нет и он не докачивается — красный', () => {
+    const r = fixture().run({ base: 'f'.repeat(40) });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(`нет коммита базы ${'f'.repeat(40)} и он не докачался`);
+  });
+
+  describe('копии в тестах (настоящий jscpd)', () => {
+    it('новая копия от 100 токенов в тесте — красный с местами копии', () => {
+      const { run, base, write, commit } = fixture();
+      write('server/internal/x/x_test.go', 'package x\n');
+      write('e2e/site/new.spec.ts', block('новый'));
+      commit('copy');
+      const r = run({ base });
+      expect(r.status, r.stderr).toBe(1);
+      expect(r.stderr).toContain('gate: изменения — новые копии в тестах (1)');
+      expect(r.stderr).toMatch(/^ {2}apps\/web\/src\/a\.test\.ts:\d+-\d+ ↔ e2e\/site\/new\.spec\.ts:\d+-\d+ \(\d+ токенов, \d+ строк\)$/m);
+      expect(r.stderr).toContain('gate: изменения — красный: копии');
+    });
+
+    it('копия, которая была на базе, и копия вне тестов — не мешают', () => {
+      const { run, base, write, commit } = fixture();
+      write('apps/web/src/a.test.ts', `${block('a')}\n// правка рядом со старой копией\n`);
+      write('apps/web/src/screen.ts', block('копия в коде, не в тесте'));
+      commit('no new test copies');
+      const r = run({ base });
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stderr).not.toMatch(/новые копии в тестах \(\d/);
+    });
+
+    it('на базе тестов не было — новая каждая копия', () => {
+      const { run, git, write, commit } = fixture();
+      git('rm', '-q', 'apps/web/src/a.test.ts', 'apps/web/src/b.test.ts');
+      write('README.md', 'x\n');
+      const empty = commit('no tests');
+      write('apps/web/src/a.test.ts', block('a'));
+      write('apps/web/src/b.test.ts', block('a'));
+      commit('tests back');
+      const r = run({ base: empty });
+      expect(r.status, r.stderr).toBe(1);
+      expect(r.stderr).toContain('новые копии в тестах (1)');
+    });
+  });
+});
