@@ -21,7 +21,7 @@ import training from '../training/Training.module.css';
 import { useOnline } from '../useOnline';
 import { essayDrafts } from './drafts';
 import { applyEssay, day, ESSAY_KEY, fetchEssay, networkFailure, uncertainFailure, useEssay, useEssayError, useEssays, useEssayWait } from './hooks';
-import { bandText, countWords, marks, MAX_BODY, MIN_WORDS, minutesSince, oneParagraph, paragraphs, sameText, secondsLeft, wordDiff, type Mark } from './rules';
+import { bandText, countWords, marks, MAX_BODY, MIN_WORDS, minutesSince, nextSavedAt, oneParagraph, paragraphs, sameText, secondsLeft, wordDiff, type Mark } from './rules';
 import styles from './Essay.module.css';
 
 /** Как у эссе пробника: на устройство — почти сразу, на сервер — после паузы в наборе и при уходе. */
@@ -127,6 +127,8 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
   const [phase, setPhase] = useState<'write' | 'sending' | 'waiting'>(essay.evaluating ? 'waiting' : 'write');
   const scoring = phase !== 'write';
   const unsent = useRef(draft && { body: draft.body, savedAt: draft.savedAt });
+  // Своя последняя отметка сохранения: следующая — строго позже неё и сохранения на сервере (nextSavedAt).
+  const lastSavedAt = useRef(draft?.savedAt);
   const localTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const sendTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const waiting = useRef<HTMLHeadingElement>(null);
@@ -168,7 +170,9 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
   const change = (value: string) => {
     setBody(value);
     setError(undefined);
-    unsent.current = { body: value, savedAt: new Date().toISOString() };
+    const savedAt = nextSavedAt(Date.now(), essay.savedAt, lastSavedAt.current);
+    lastSavedAt.current = savedAt;
+    unsent.current = { body: value, savedAt };
     clearTimeout(localTimer.current);
     localTimer.current = setTimeout(keep, LOCAL_DELAY_MS);
     clearTimeout(sendTimer.current);
