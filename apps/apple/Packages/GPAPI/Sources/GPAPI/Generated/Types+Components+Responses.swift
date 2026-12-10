@@ -13,6 +13,22 @@ extension Components {
     /// Types generated from the `#/components/responses` section of the OpenAPI document.
     public enum Responses {
         public struct _Error: Sendable, Hashable {
+            /// - Remark: Generated from `#/components/responses/Error/headers`.
+            public struct Headers: Sendable, Hashable {
+                /// У 429 и 503 — через сколько секунд повторить
+                ///
+                /// - Remark: Generated from `#/components/responses/Error/headers/Retry-After`.
+                public var retryAfter: Swift.Int?
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - retryAfter: У 429 и 503 — через сколько секунд повторить
+                public init(retryAfter: Swift.Int? = nil) {
+                    self.retryAfter = retryAfter
+                }
+            }
+            /// Received HTTP response headers
+            public var headers: Components.Responses._Error.Headers
             /// - Remark: Generated from `#/components/responses/Error/content`.
             @frozen public enum Body: Sendable, Hashable {
                 /// - Remark: Generated from `#/components/responses/Error/content/application\/json`.
@@ -35,8 +51,13 @@ extension Components {
             /// Creates a new `_Error`.
             ///
             /// - Parameters:
+            ///   - headers: Received HTTP response headers
             ///   - body: Received HTTP response body
-            public init(body: Components.Responses._Error.Body) {
+            public init(
+                headers: Components.Responses._Error.Headers = .init(),
+                body: Components.Responses._Error.Body
+            ) {
+                self.headers = headers
                 self.body = body
             }
         }

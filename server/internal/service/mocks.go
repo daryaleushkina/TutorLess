@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"time"
 
@@ -31,20 +30,20 @@ const (
 
 // Ошибки пробника — коды договора (api/openapi.yaml, Error.code).
 func mockPartOrder() error {
-	return apperr.New(http.StatusConflict, "mock_part_order", "this part is not next", nil)
+	return apperr.New(apperr.MockPartOrder, "this part is not next", nil)
 }
 
 func mockPartFinished() error {
-	return apperr.New(http.StatusConflict, "mock_part_finished", "this part is closed", nil)
+	return apperr.New(apperr.MockPartFinished, "this part is closed", nil)
 }
 
 func mockFinished() error {
-	return apperr.New(http.StatusConflict, "mock_finished", "this mock attempt is finished", nil)
+	return apperr.New(apperr.MockFinished, "this mock attempt is finished", nil)
 }
 
 func mockLookupError(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
-		return apperr.New(http.StatusNotFound, apperr.NotFound, "mock attempt not found", nil)
+		return apperr.New(apperr.NotFound, "mock attempt not found", nil)
 	}
 	return fmt.Errorf("get mock attempt: %w", err)
 }
@@ -194,7 +193,7 @@ func (s *Service) StartMockAttempt(ctx context.Context, req *api.MockStart, para
 		q := s.q.WithTx(tx)
 		form, err := q.GetApprovedMockForm(tctx, req.FormId)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return apperr.New(http.StatusNotFound, apperr.NotFound, "mock form not found", nil)
+			return apperr.New(apperr.NotFound, "mock form not found", nil)
 		}
 		if err != nil {
 			return fmt.Errorf("get mock form: %w", err)
@@ -257,7 +256,7 @@ func (s *Service) StartMockAttempt(ctx context.Context, req *api.MockStart, para
 		row, err := q.CreateMockAttempt(tctx, db.CreateMockAttemptParams{UserID: p.user.ID, FormID: form.ID, Scope: string(req.Scope), StartedAt: now})
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Форму закрыли между проверкой и созданием (сняли задание), или у экзамена нет действующих таблиц балла.
-			return apperr.New(http.StatusNotFound, apperr.NotFound, "mock form is not open", nil)
+			return apperr.New(apperr.NotFound, "mock form is not open", nil)
 		}
 		if err != nil {
 			return fmt.Errorf("create mock attempt: %w", err)
@@ -723,7 +722,7 @@ func (s *Service) GetMockResult(ctx context.Context, params api.GetMockResultPar
 		return nil, mockLookupError(err)
 	}
 	if row.FinishedAt == nil {
-		return nil, apperr.New(http.StatusConflict, "mock_in_progress", "mock attempt is not finished", nil)
+		return nil, apperr.New(apperr.MockInProgress, "mock attempt is not finished", nil)
 	}
 	a, err := loadMockAttempt(qctx, s.q, row)
 	if err != nil {

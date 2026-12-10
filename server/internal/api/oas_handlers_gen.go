@@ -168,7 +168,7 @@ func (s *Server) handleAbandonMockAttemptRequest(args [1]string, argsEscaped boo
 		response, err = s.h.AbandonMockAttempt(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -356,7 +356,7 @@ func (s *Server) handleEvaluateEssayRequest(args [1]string, argsEscaped bool, w 
 		response, err = s.h.EvaluateEssay(ctx, request, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -521,7 +521,7 @@ func (s *Server) handleEvaluateMockEssayRequest(args [1]string, argsEscaped bool
 		response, err = s.h.EvaluateMockEssay(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -706,7 +706,7 @@ func (s *Server) handleFinishMockPartRequest(args [2]string, argsEscaped bool, w
 		response, err = s.h.FinishMockPart(ctx, request, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -885,7 +885,7 @@ func (s *Server) handleFinishTrainingRequest(args [1]string, argsEscaped bool, w
 		response, err = s.h.FinishTraining(ctx, request, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -1067,7 +1067,7 @@ func (s *Server) handleFinishWordSessionRequest(args [1]string, argsEscaped bool
 		response, err = s.h.FinishWordSession(ctx, request, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -1227,7 +1227,7 @@ func (s *Server) handleGetEssayRequest(args [1]string, argsEscaped bool, w http.
 		response, err = s.h.GetEssay(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -1303,7 +1303,7 @@ func (s *Server) handleGetExamsRequest(args [0]string, argsEscaped bool, w http.
 		response, err = s.h.GetExams(ctx)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -1379,7 +1379,7 @@ func (s *Server) handleGetHealthRequest(args [0]string, argsEscaped bool, w http
 		response, err = s.h.GetHealth(ctx)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -1559,7 +1559,7 @@ func (s *Server) handleGetHomeRequest(args [0]string, argsEscaped bool, w http.R
 		response, err = s.h.GetHome(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -1704,7 +1704,7 @@ func (s *Server) handleGetMeRequest(args [0]string, argsEscaped bool, w http.Res
 		response, err = s.h.GetMe(ctx)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -1871,7 +1871,7 @@ func (s *Server) handleGetMockAttemptRequest(args [1]string, argsEscaped bool, w
 		response, err = s.h.GetMockAttempt(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -2033,7 +2033,7 @@ func (s *Server) handleGetMockResultRequest(args [1]string, argsEscaped bool, w 
 		response, err = s.h.GetMockResult(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -2210,7 +2210,7 @@ func (s *Server) handleGetProgressRequest(args [0]string, argsEscaped bool, w ht
 		response, err = s.h.GetProgress(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -2382,7 +2382,7 @@ func (s *Server) handleGetProgressCalendarRequest(args [0]string, argsEscaped bo
 		response, err = s.h.GetProgressCalendar(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -2527,7 +2527,7 @@ func (s *Server) handleGetReviewQueueRequest(args [0]string, argsEscaped bool, w
 		response, err = s.h.GetReviewQueue(ctx)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -2702,7 +2702,7 @@ func (s *Server) handleGetTheoryRequest(args [1]string, argsEscaped bool, w http
 		response, err = s.h.GetTheory(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -2847,7 +2847,7 @@ func (s *Server) handleGetTodayRequest(args [0]string, argsEscaped bool, w http.
 		response, err = s.h.GetToday(ctx)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -3012,7 +3012,7 @@ func (s *Server) handleGetTrainingRequest(args [1]string, argsEscaped bool, w ht
 		response, err = s.h.GetTraining(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -3190,7 +3190,7 @@ func (s *Server) handleGetTrainingHistoryRequest(args [0]string, argsEscaped boo
 		response, err = s.h.GetTrainingHistory(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -3361,7 +3361,7 @@ func (s *Server) handleGetTrainingOptionsRequest(args [0]string, argsEscaped boo
 		response, err = s.h.GetTrainingOptions(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -3531,7 +3531,7 @@ func (s *Server) handleGetWordRequest(args [1]string, argsEscaped bool, w http.R
 		response, err = s.h.GetWord(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -3704,7 +3704,7 @@ func (s *Server) handleGetWordAudioRequest(args [1]string, argsEscaped bool, w h
 		response, err = s.h.GetWordAudio(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -3866,7 +3866,7 @@ func (s *Server) handleGetWordSessionRequest(args [1]string, argsEscaped bool, w
 		response, err = s.h.GetWordSession(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -4043,7 +4043,7 @@ func (s *Server) handleGetWordsRequest(args [0]string, argsEscaped bool, w http.
 		response, err = s.h.GetWords(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -4210,7 +4210,7 @@ func (s *Server) handleGetWordsTodayRequest(args [0]string, argsEscaped bool, w 
 		response, err = s.h.GetWordsToday(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -4386,7 +4386,7 @@ func (s *Server) handleLearnWordRequest(args [1]string, argsEscaped bool, w http
 		err = s.h.LearnWord(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -4535,7 +4535,7 @@ func (s *Server) handleListEssayTopicsRequest(args [0]string, argsEscaped bool, 
 		response, err = s.h.ListEssayTopics(ctx)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -4681,7 +4681,7 @@ func (s *Server) handleListEssaysRequest(args [0]string, argsEscaped bool, w htt
 		response, err = s.h.ListEssays(ctx)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -4843,7 +4843,7 @@ func (s *Server) handleListMocksRequest(args [0]string, argsEscaped bool, w http
 		response, err = s.h.ListMocks(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -5005,7 +5005,7 @@ func (s *Server) handleReportClientErrorRequest(args [0]string, argsEscaped bool
 		err = s.h.ReportClientError(ctx, request)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -5185,7 +5185,7 @@ func (s *Server) handleReportQuestionRequest(args [1]string, argsEscaped bool, w
 		err = s.h.ReportQuestion(ctx, request, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -5364,7 +5364,7 @@ func (s *Server) handleRewriteEssayParagraphRequest(args [1]string, argsEscaped 
 		response, err = s.h.RewriteEssayParagraph(ctx, request, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -5540,7 +5540,7 @@ func (s *Server) handleSaveEssayRequest(args [1]string, argsEscaped bool, w http
 		err = s.h.SaveEssay(ctx, request, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -5717,7 +5717,7 @@ func (s *Server) handleSaveMockEssayRequest(args [1]string, argsEscaped bool, w 
 		err = s.h.SaveMockEssay(ctx, request, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -5877,7 +5877,7 @@ func (s *Server) handleSetActiveExamRequest(args [0]string, argsEscaped bool, w 
 		response, err = s.h.SetActiveExam(ctx, request)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -6037,7 +6037,7 @@ func (s *Server) handleSetLocaleRequest(args [0]string, argsEscaped bool, w http
 		response, err = s.h.SetLocale(ctx, request)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -6135,7 +6135,7 @@ func (s *Server) handleSignInForDevelopmentRequest(args [0]string, argsEscaped b
 		response, err = s.h.SignInForDevelopment(ctx, request)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -6232,7 +6232,7 @@ func (s *Server) handleSignInWithAuthorizationCodeRequest(args [0]string, argsEs
 		response, err = s.h.SignInWithAuthorizationCode(ctx, request)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -6329,7 +6329,7 @@ func (s *Server) handleSignInWithIdTokenRequest(args [0]string, argsEscaped bool
 		response, err = s.h.SignInWithIdToken(ctx, request)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -6425,7 +6425,7 @@ func (s *Server) handleSignInWithTelegramMiniAppRequest(args [0]string, argsEsca
 		response, err = s.h.SignInWithTelegramMiniApp(ctx, request)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -6570,7 +6570,7 @@ func (s *Server) handleSignOutRequest(args [0]string, argsEscaped bool, w http.R
 		response, err = s.h.SignOut(ctx)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -6716,7 +6716,7 @@ func (s *Server) handleSignOutOtherSessionsRequest(args [0]string, argsEscaped b
 		err = s.h.SignOutOtherSessions(ctx)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -6878,7 +6878,7 @@ func (s *Server) handleStartEssayRequest(args [0]string, argsEscaped bool, w htt
 		response, err = s.h.StartEssay(ctx, request)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -7059,7 +7059,7 @@ func (s *Server) handleStartMockAttemptRequest(args [0]string, argsEscaped bool,
 		response, err = s.h.StartMockAttempt(ctx, request, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -7231,7 +7231,7 @@ func (s *Server) handleStartMockPartRequest(args [2]string, argsEscaped bool, w 
 		response, err = s.h.StartMockPart(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -7413,7 +7413,7 @@ func (s *Server) handleStartTrainingRequest(args [0]string, argsEscaped bool, w 
 		response, err = s.h.StartTraining(ctx, request, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -7591,7 +7591,7 @@ func (s *Server) handleStartWordSessionRequest(args [0]string, argsEscaped bool,
 		response, err = s.h.StartWordSession(ctx, request)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -7779,7 +7779,7 @@ func (s *Server) handleSubmitMockAnswersRequest(args [2]string, argsEscaped bool
 		err = s.h.SubmitMockAnswers(ctx, request, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -7969,7 +7969,7 @@ func (s *Server) handleSubmitTrainingAnswersRequest(args [1]string, argsEscaped 
 		err = s.h.SubmitTrainingAnswers(ctx, request, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -8164,7 +8164,7 @@ func (s *Server) handleSubmitWordAnswersRequest(args [1]string, argsEscaped bool
 		err = s.h.SubmitWordAnswers(ctx, request, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}

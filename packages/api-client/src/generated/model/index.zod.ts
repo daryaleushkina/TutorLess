@@ -8,7 +8,7 @@
 import * as zod from 'zod';
 
 export const Error = zod.object({
-  "code": zod.string().describe('Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, init_data_expired, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words, word_session_finished, unsupported_training, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_too_short, essay_meta_text, essay_limit_reached, essay_not_scored, essay_evaluation_pending, essay_scoring_unavailable, essay_scoring_failed, internal. Клиент показывает текст по коду, а не message.'),
+  "code": zod.string().describe('Машинный код — одно из ErrorCode. Строкой, а не перечислением: новый код сервера не ломает разбор ответа у выпущенных приложений, они показывают общий текст по статусу. Клиент показывает текст по коду, а не message.'),
   "message": zod.string().describe('Для журнала и разработчика, не для экрана'),
   "requestId": zod.string()
 })
@@ -1301,6 +1301,11 @@ export const ReviewQueue = zod.object({
 
 export type ReviewQueue = zod.input<typeof ReviewQueue>;
 export type ReviewQueueOutput = zod.output<typeof ReviewQueue>;
+
+export const ErrorCode = zod.enum(['bad_request', 'unauthorized', 'forbidden', 'not_found', 'method_not_allowed', 'payload_too_large', 'unsupported_media_type', 'too_many_requests', 'invalid_init_data', 'init_data_expired', 'invalid_id_token', 'provider_unavailable', 'no_questions', 'training_finished', 'unsupported_training', 'report_id_conflict', 'no_words', 'word_session_finished', 'mock_part_order', 'mock_part_finished', 'mock_finished', 'mock_in_progress', 'no_essay_topics', 'essay_read_only', 'essay_too_short', 'essay_meta_text', 'essay_limit_reached', 'essay_not_scored', 'essay_evaluation_pending', 'essay_scoring_unavailable', 'essay_scoring_failed', 'unavailable', 'internal']).describe('Все машинные коды ошибок (Error.code) и их статусы: 400 bad_request; 401 unauthorized, invalid_init_data, init_data_expired, invalid_id_token; 403 forbidden, essay_limit_reached; 404 not_found; 405 method_not_allowed; 409 no_questions, training_finished, unsupported_training, report_id_conflict, no_words, word_session_finished, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_not_scored, essay_evaluation_pending; 413 payload_too_large; 415 unsupported_media_type; 422 essay_too_short, essay_meta_text; 429 too_many_requests (Retry-After); 500 internal; 502 essay_scoring_failed; 503 unavailable (Retry-After), provider_unavailable, essay_scoring_unavailable. Сервер сверяет список тестом (internal/apperr).')
+
+export type ErrorCode = zod.input<typeof ErrorCode>;
+export type ErrorCodeOutput = zod.output<typeof ErrorCode>;
 
 export const difficultyCountsEasyMin = 0;
 

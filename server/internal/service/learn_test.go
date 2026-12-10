@@ -40,7 +40,7 @@ func TestLearnWordsAccessBeforeStorage(t *testing.T) {
 			},
 		}
 		for name, call := range calls {
-			if e, ok := apperr.As(call()); !ok || e.Status != test.status {
+			if e, ok := apperr.As(call()); !ok || e.Status() != test.status {
 				t.Fatalf("%s as %q: %v", name, test.role, e)
 			}
 		}

@@ -84,7 +84,7 @@ func (c trainingCapabilities) checkSession(tr db.Training, rows []db.ListTrainin
 }
 
 func unsupportedTraining() error {
-	return apperr.New(409, "unsupported_training", "client cannot display this training", nil)
+	return apperr.New(apperr.UnsupportedTraining, "client cannot display this training", nil)
 }
 
 func apiNumeric(a training.NumericResponse) api.NumericAnswer {

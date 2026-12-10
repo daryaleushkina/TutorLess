@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"net/url"
 	"strings"
 	"sync"
@@ -48,19 +47,19 @@ var essaySlotWait = 10 * time.Second
 
 // Ошибки эссе — коды договора (api/openapi.yaml, Error.code).
 func essayUnavailable() error {
-	return apperr.New(http.StatusServiceUnavailable, "essay_scoring_unavailable", "essay scoring is off", nil)
+	return apperr.New(apperr.EssayScoringOff, "essay scoring is off", nil)
 }
 
 func essayFailed(err error) error {
-	return apperr.New(http.StatusBadGateway, "essay_scoring_failed", "essay scoring failed", err)
+	return apperr.New(apperr.EssayScoringFailed, "essay scoring failed", err)
 }
 
 func essayReadOnly() error {
-	return apperr.New(http.StatusConflict, "essay_read_only", "this essay can't be changed", nil)
+	return apperr.New(apperr.EssayReadOnly, "this essay can't be changed", nil)
 }
 
 func essayNotFound() error {
-	return apperr.New(http.StatusNotFound, apperr.NotFound, "essay not found", nil)
+	return apperr.New(apperr.NotFound, "essay not found", nil)
 }
 
 // newEssayScorer — оценщик по настройкам; nil — оценка выключена (нет ключа до выкладки, решение Даши 09.12.2026).
@@ -147,7 +146,7 @@ func (s *Service) StartEssay(ctx context.Context, req *api.EssayStart) (*api.Ess
 	case hasTopic:
 		t, err := s.q.GetApprovedEssayTopic(qctx, topicID)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperr.New(http.StatusNotFound, apperr.NotFound, "essay topic not found", nil)
+			return nil, apperr.New(apperr.NotFound, "essay topic not found", nil)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("get essay topic: %w", err)
@@ -159,7 +158,7 @@ func (s *Service) StartEssay(ctx context.Context, req *api.EssayStart) (*api.Ess
 			return nil, fmt.Errorf("random essay topic: %w", err)
 		}
 		if len(rows) == 0 {
-			return nil, apperr.New(http.StatusConflict, "no_essay_topics", "no essay topics yet", nil)
+			return nil, apperr.New(apperr.NoEssayTopics, "no essay topics yet", nil)
 		}
 		params.TopicID, params.Claim, params.Instructions = &rows[0].ID, rows[0].Claim, rows[0].Instructions
 	default:
@@ -323,7 +322,7 @@ func (s *Service) EvaluateMockEssay(ctx context.Context, params api.EvaluateMock
 		return nil, mockLookupError(err)
 	}
 	if m.FinishedAt == nil {
-		return nil, apperr.New(http.StatusConflict, "mock_in_progress", "this mock attempt is not finished", nil)
+		return nil, apperr.New(apperr.MockInProgress, "this mock attempt is not finished", nil)
 	}
 	e, err := s.q.GetEssayByMockAttempt(qctx, db.GetEssayByMockAttemptParams{MockAttemptID: &m.ID, UserID: p.user.ID})
 	switch {
@@ -358,7 +357,7 @@ func (s *Service) EvaluateMockEssay(ctx context.Context, params api.EvaluateMock
 }
 
 func essayTooShort() error {
-	return apperr.New(http.StatusUnprocessableEntity, "essay_too_short",
+	return apperr.New(apperr.EssayTooShort,
 		fmt.Sprintf("an essay needs at least %d words to be scored", essay.MinWords), nil)
 }
 
@@ -378,7 +377,7 @@ func (s *Service) essayGate(e db.Essay) error {
 }
 
 func essayMetaText() error {
-	return apperr.New(http.StatusUnprocessableEntity, "essay_meta_text", "the text contains scoring notes", nil)
+	return apperr.New(apperr.EssayMetaText, "the text contains scoring notes", nil)
 }
 
 // essaySlot — место для вызова модели из общих essayModelSlots; release освобождает его. Все места заняты дольше
@@ -432,7 +431,7 @@ func (s *Service) reserveEssay(ctx context.Context, u db.User, params db.CreateE
 			return fmt.Errorf("essay evaluation pending: %w", err)
 		}
 		if pending {
-			return apperr.New(http.StatusConflict, "essay_evaluation_pending", "this essay is being evaluated", nil)
+			return apperr.New(apperr.EssayEvalPending, "this essay is being evaluated", nil)
 		}
 		now := s.now()
 		load, err := q.CountUserEssayLoad(tctx, db.CountUserEssayLoadParams{
@@ -442,14 +441,14 @@ func (s *Service) reserveEssay(ctx context.Context, u db.User, params db.CreateE
 			return fmt.Errorf("essay load: %w", err)
 		}
 		if load.Pending >= essayPendingPerUser {
-			return apperr.New(http.StatusConflict, "essay_evaluation_pending", "other essays are being evaluated", nil)
+			return apperr.New(apperr.EssayEvalPending, "other essays are being evaluated", nil)
 		}
 		if load.Failed >= essayFailedPerDay {
 			s.log.WarnContext(tctx, "essay failures limit", slog.String("user", u.ID.String()), slog.Int("failed", load.Failed))
-			return apperr.New(http.StatusServiceUnavailable, "essay_scoring_unavailable", "too many failed evaluations today", nil)
+			return apperr.New(apperr.EssayScoringOff, "too many failed evaluations today", nil)
 		}
 		if quota.Remaining <= 0 {
-			return apperr.New(http.StatusForbidden, "essay_limit_reached", "the essay evaluation limit is used up", nil)
+			return apperr.New(apperr.EssayLimitReached, "the essay evaluation limit is used up", nil)
 		}
 		params.CreatedAt = s.now()
 		row, err := q.CreateEssayEvaluation(tctx, params)
@@ -636,7 +635,7 @@ func (s *Service) RewriteEssayParagraph(ctx context.Context, req *api.EssayRewri
 	}
 	last, err := s.q.LatestEssayScore(qctx, e.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, apperr.New(http.StatusConflict, "essay_not_scored", "score the essay first", nil)
+		return nil, apperr.New(apperr.EssayNotScored, "score the essay first", nil)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("latest essay score: %w", err)

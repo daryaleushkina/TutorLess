@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 
 	"github.com/jackc/pgx/v5"
@@ -31,7 +30,7 @@ func (s *Service) GetTheory(ctx context.Context, params api.GetTheoryParams) (*a
 	row, err := s.q.GetTheoryArticle(qctx, string(params.TopicId))
 	if errors.Is(err, pgx.ErrNoRows) {
 		// Нет темы, нет статьи, черновик и снятая неотличимы: черновик людям не виден.
-		return nil, apperr.New(http.StatusNotFound, apperr.NotFound, "theory not found", nil)
+		return nil, apperr.New(apperr.NotFound, "theory not found", nil)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("get theory %s: %w", params.TopicId, err)

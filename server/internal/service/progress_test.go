@@ -60,7 +60,7 @@ func TestMonthBounds(t *testing.T) {
 	// Договор отсекает неверный месяц шаблоном; обработчик всё равно не доверяет вводу.
 	if _, _, err := monthBounds("2026-13", time.UTC); err == nil {
 		t.Fatal("month 13 accepted")
-	} else if e, ok := apperr.As(err); !ok || e.Status != http.StatusBadRequest {
+	} else if e, ok := apperr.As(err); !ok || e.Status() != http.StatusBadRequest {
 		t.Fatalf("want 400, got %v", err)
 	}
 }

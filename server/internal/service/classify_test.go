@@ -3,9 +3,11 @@ package service
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/ogen-go/ogen/ogenerrors"
+	"github.com/ogen-go/ogen/validate"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
 )
@@ -22,17 +24,21 @@ func TestClassify(t *testing.T) {
 		{"app error", apperr.Denied("admin only"), http.StatusForbidden, apperr.Forbidden},
 		{"wrapped app error", errors.Join(errors.New("ctx"), apperr.Invalid("x", nil)), http.StatusBadRequest, apperr.BadRequest},
 		{"decode error", &ogenerrors.DecodeRequestError{Err: errors.New(`unexpected field "x"`)}, http.StatusBadRequest, apperr.BadRequest},
+		{"body over the limit", &ogenerrors.DecodeRequestError{Err: &http.MaxBytesError{Limit: 1}}, http.StatusRequestEntityTooLarge, apperr.PayloadTooLarge},
+		{"content type", &ogenerrors.DecodeRequestError{Err: &validate.InvalidContentTypeError{ContentType: "text/plain"}}, http.StatusUnsupportedMediaType, apperr.UnsupportedMediaType},
 		{"security error", &ogenerrors.SecurityError{Err: errors.New("no")}, http.StatusUnauthorized, apperr.Unauthorized},
 		{"security wrapping app error", &ogenerrors.SecurityError{Err: apperr.Unauthenticated(nil)}, http.StatusUnauthorized, apperr.Unauthorized},
+		{"database down", apperr.New(apperr.Unavailable, "database unavailable", secret), http.StatusServiceUnavailable, apperr.Unavailable},
 		{"internal", secret, http.StatusInternalServerError, apperr.Internal},
 	}
 	for _, c := range cases {
-		status, code, msg := classify(c.err)
-		if status != c.status || code != c.code {
-			t.Errorf("%s: classify = %d %s, want %d %s", c.name, status, code, c.status, c.code)
+		e := classify(c.err)
+		if e.Status() != c.status || e.Code != c.code {
+			t.Errorf("%s: classify = %d %s, want %d %s", c.name, e.Status(), e.Code, c.status, c.code)
 		}
-		if c.code == apperr.Internal && msg != "internal error" {
-			t.Errorf("internal error leaked: %q", msg)
+		// Тексты разбора ogen и внутренних ошибок наружу не идут: в них имена операций и подробности базы.
+		if strings.Contains(e.Message, "unexpected field") || strings.Contains(e.Message, "password") {
+			t.Errorf("%s: detail leaked: %q", c.name, e.Message)
 		}
 	}
 }

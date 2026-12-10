@@ -29,7 +29,7 @@ func TestWordsAccessBeforeStorage(t *testing.T) {
 				_, err = s.GetWords(ctx, api.GetWordsParams{Exam: api.ExamGre})
 			}
 			e, ok := apperr.As(err)
-			if !ok || e.Status != test.status {
+			if !ok || e.Status() != test.status {
 				t.Fatalf("access: %v", err)
 			}
 		}

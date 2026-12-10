@@ -87,6 +87,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -109,7 +114,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -173,6 +181,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -195,7 +208,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -269,6 +285,11 @@ public struct Client: APIProtocol {
                         body: body
                     ))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -291,7 +312,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -365,6 +389,11 @@ public struct Client: APIProtocol {
                         body: body
                     ))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -387,7 +416,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -461,6 +493,11 @@ public struct Client: APIProtocol {
                         body: body
                     ))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -483,7 +520,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -523,6 +563,11 @@ public struct Client: APIProtocol {
                     ))
                     return .noContent(.init(headers: headers))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -545,7 +590,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -580,6 +628,11 @@ public struct Client: APIProtocol {
                 case 204:
                     return .noContent(.init())
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -602,7 +655,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -657,6 +713,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -679,7 +740,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -743,6 +807,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -765,7 +834,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -843,6 +915,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -865,7 +942,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -943,6 +1023,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -965,7 +1050,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -1043,6 +1131,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -1065,7 +1158,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -1150,6 +1246,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -1172,7 +1273,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -1227,6 +1331,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -1249,7 +1358,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -1334,6 +1446,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -1356,7 +1473,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -1422,6 +1542,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -1444,7 +1569,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -1490,6 +1618,11 @@ public struct Client: APIProtocol {
                 case 204:
                     return .noContent(.init())
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -1512,7 +1645,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -1578,6 +1714,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -1600,7 +1741,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -1664,6 +1808,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -1686,7 +1835,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -1752,6 +1904,11 @@ public struct Client: APIProtocol {
                     }
                     return .created(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -1774,7 +1931,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -1833,6 +1993,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -1855,7 +2020,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -1903,6 +2071,11 @@ public struct Client: APIProtocol {
                 case 204:
                     return .noContent(.init())
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -1925,7 +2098,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -1993,6 +2169,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -2015,7 +2196,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -2079,6 +2263,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -2101,7 +2290,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -2156,6 +2348,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -2178,7 +2375,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -2249,6 +2449,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -2271,7 +2476,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -2337,6 +2545,11 @@ public struct Client: APIProtocol {
                     }
                     return .created(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -2359,7 +2572,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -2418,6 +2634,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -2440,7 +2661,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -2488,6 +2712,11 @@ public struct Client: APIProtocol {
                 case 204:
                     return .noContent(.init())
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -2510,7 +2739,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -2578,6 +2810,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -2600,7 +2837,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -2664,6 +2904,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -2686,7 +2931,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -2752,6 +3000,11 @@ public struct Client: APIProtocol {
                     }
                     return .created(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -2774,7 +3027,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -2833,6 +3089,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -2855,7 +3116,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -2915,6 +3179,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -2937,7 +3206,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -2986,6 +3258,11 @@ public struct Client: APIProtocol {
                 case 204:
                     return .noContent(.init())
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -3008,7 +3285,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -3056,6 +3336,11 @@ public struct Client: APIProtocol {
                 case 204:
                     return .noContent(.init())
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -3078,7 +3363,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -3147,6 +3435,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -3169,7 +3462,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -3228,6 +3524,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -3250,7 +3551,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -3309,6 +3613,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -3331,7 +3640,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -3390,6 +3702,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -3412,7 +3729,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -3469,6 +3789,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -3491,7 +3816,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -3546,6 +3874,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -3568,7 +3901,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -3634,6 +3970,11 @@ public struct Client: APIProtocol {
                     }
                     return .created(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -3656,7 +3997,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -3715,6 +4059,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -3737,7 +4086,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -3785,6 +4137,11 @@ public struct Client: APIProtocol {
                 case 204:
                     return .noContent(.init())
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -3807,7 +4164,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -3875,6 +4235,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -3897,7 +4262,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -3965,6 +4333,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -3987,7 +4360,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -4035,6 +4411,11 @@ public struct Client: APIProtocol {
                 case 204:
                     return .noContent(.init())
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -4057,7 +4438,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -4116,6 +4500,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -4138,7 +4527,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -4184,6 +4576,11 @@ public struct Client: APIProtocol {
                 case 204:
                     return .noContent(.init())
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -4206,7 +4603,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }
@@ -4263,6 +4663,11 @@ public struct Client: APIProtocol {
                     }
                     return .ok(.init(body: body))
                 default:
+                    let headers: Components.Responses._Error.Headers = .init(retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "Retry-After",
+                        as: Swift.Int.self
+                    ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
                     let chosenContentType = try converter.bestContentType(
@@ -4285,7 +4690,10 @@ public struct Client: APIProtocol {
                     }
                     return .`default`(
                         statusCode: response.status.code,
-                        .init(body: body)
+                        .init(
+                            headers: headers,
+                            body: body
+                        )
                     )
                 }
             }

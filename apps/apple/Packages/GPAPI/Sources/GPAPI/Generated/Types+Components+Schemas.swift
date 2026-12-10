@@ -14,7 +14,7 @@ extension Components {
     public enum Schemas {
         /// - Remark: Generated from `#/components/schemas/Error`.
         public struct _Error: Codable, Hashable, Sendable {
-            /// Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, init_data_expired, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words, word_session_finished, unsupported_training, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_too_short, essay_meta_text, essay_limit_reached, essay_not_scored, essay_evaluation_pending, essay_scoring_unavailable, essay_scoring_failed, internal. Клиент показывает текст по коду, а не message.
+            /// Машинный код — одно из ErrorCode. Строкой, а не перечислением: новый код сервера не ломает разбор ответа у выпущенных приложений, они показывают общий текст по статусу. Клиент показывает текст по коду, а не message.
             ///
             /// - Remark: Generated from `#/components/schemas/Error/code`.
             public var code: Swift.String
@@ -27,7 +27,7 @@ extension Components {
             /// Creates a new `_Error`.
             ///
             /// - Parameters:
-            ///   - code: Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests, invalid_init_data, init_data_expired, invalid_id_token, no_questions, training_finished, report_id_conflict, no_words, word_session_finished, unsupported_training, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_too_short, essay_meta_text, essay_limit_reached, essay_not_scored, essay_evaluation_pending, essay_scoring_unavailable, essay_scoring_failed, internal. Клиент показывает текст по коду, а не message.
+            ///   - code: Машинный код — одно из ErrorCode. Строкой, а не перечислением: новый код сервера не ломает разбор ответа у выпущенных приложений, они показывают общий текст по статусу. Клиент показывает текст по коду, а не message.
             ///   - message: Для журнала и разработчика, не для экрана
             ///   - requestId:
             public init(
@@ -2022,6 +2022,44 @@ extension Components {
             case easy = "easy"
             case medium = "medium"
             case hard = "hard"
+        }
+        /// Все машинные коды ошибок (Error.code) и их статусы: 400 bad_request; 401 unauthorized, invalid_init_data, init_data_expired, invalid_id_token; 403 forbidden, essay_limit_reached; 404 not_found; 405 method_not_allowed; 409 no_questions, training_finished, unsupported_training, report_id_conflict, no_words, word_session_finished, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_not_scored, essay_evaluation_pending; 413 payload_too_large; 415 unsupported_media_type; 422 essay_too_short, essay_meta_text; 429 too_many_requests (Retry-After); 500 internal; 502 essay_scoring_failed; 503 unavailable (Retry-After), provider_unavailable, essay_scoring_unavailable. Сервер сверяет список тестом (internal/apperr).
+        ///
+        /// - Remark: Generated from `#/components/schemas/ErrorCode`.
+        @frozen public enum ErrorCode: String, Codable, Hashable, Sendable, CaseIterable {
+            case badRequest = "bad_request"
+            case unauthorized = "unauthorized"
+            case forbidden = "forbidden"
+            case notFound = "not_found"
+            case methodNotAllowed = "method_not_allowed"
+            case payloadTooLarge = "payload_too_large"
+            case unsupportedMediaType = "unsupported_media_type"
+            case tooManyRequests = "too_many_requests"
+            case invalidInitData = "invalid_init_data"
+            case initDataExpired = "init_data_expired"
+            case invalidIdToken = "invalid_id_token"
+            case providerUnavailable = "provider_unavailable"
+            case noQuestions = "no_questions"
+            case trainingFinished = "training_finished"
+            case unsupportedTraining = "unsupported_training"
+            case reportIdConflict = "report_id_conflict"
+            case noWords = "no_words"
+            case wordSessionFinished = "word_session_finished"
+            case mockPartOrder = "mock_part_order"
+            case mockPartFinished = "mock_part_finished"
+            case mockFinished = "mock_finished"
+            case mockInProgress = "mock_in_progress"
+            case noEssayTopics = "no_essay_topics"
+            case essayReadOnly = "essay_read_only"
+            case essayTooShort = "essay_too_short"
+            case essayMetaText = "essay_meta_text"
+            case essayLimitReached = "essay_limit_reached"
+            case essayNotScored = "essay_not_scored"
+            case essayEvaluationPending = "essay_evaluation_pending"
+            case essayScoringUnavailable = "essay_scoring_unavailable"
+            case essayScoringFailed = "essay_scoring_failed"
+            case unavailable = "unavailable"
+            case _internal = "internal"
         }
         /// Как CHECK topics.id в базе; неверный id — 400 до обращения к базе
         ///

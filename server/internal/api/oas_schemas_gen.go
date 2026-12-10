@@ -12,7 +12,7 @@ import (
 	"github.com/google/uuid"
 )
 
-func (s *ErrorStatusCode) Error() string {
+func (s *ErrorStatusCodeWithHeaders) Error() string {
 	return fmt.Sprintf("code %d: %+v", s.StatusCode, s.Response)
 }
 
@@ -784,13 +784,11 @@ func (s *DifficultyCounts) SetHard(val int) {
 
 // Ref: #/components/schemas/Error
 type Error struct {
-	// Машинный код: bad_request, unauthorized, forbidden, not_found, too_many_requests,
-	// invalid_init_data, init_data_expired, invalid_id_token, no_questions, training_finished,
-	// report_id_conflict, no_words, word_session_finished, unsupported_training, mock_part_order,
-	// mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only,
-	// essay_too_short, essay_meta_text, essay_limit_reached, essay_not_scored, essay_evaluation_pending,
-	// essay_scoring_unavailable, essay_scoring_failed, internal. Клиент показывает
-	// текст по коду, а не message.
+	// Машинный код — одно из ErrorCode. Строкой, а не
+	// перечислением: новый код сервера не ломает разбор
+	// ответа у выпущенных приложений, они показывают общий
+	// текст по статусу. Клиент показывает текст по коду, а не
+	// message.
 	Code string `json:"code"`
 	// Для журнала и разработчика, не для экрана.
 	Message   string `json:"message"`
@@ -827,29 +825,40 @@ func (s *Error) SetRequestId(val string) {
 	s.RequestId = val
 }
 
-// ErrorStatusCode wraps Error with StatusCode.
-type ErrorStatusCode struct {
+// ErrorStatusCodeWithHeaders wraps Error with status code and response headers.
+type ErrorStatusCodeWithHeaders struct {
 	StatusCode int
+	RetryAfter OptInt
 	Response   Error
 }
 
 // GetStatusCode returns the value of StatusCode.
-func (s *ErrorStatusCode) GetStatusCode() int {
+func (s *ErrorStatusCodeWithHeaders) GetStatusCode() int {
 	return s.StatusCode
 }
 
+// GetRetryAfter returns the value of RetryAfter.
+func (s *ErrorStatusCodeWithHeaders) GetRetryAfter() OptInt {
+	return s.RetryAfter
+}
+
 // GetResponse returns the value of Response.
-func (s *ErrorStatusCode) GetResponse() Error {
+func (s *ErrorStatusCodeWithHeaders) GetResponse() Error {
 	return s.Response
 }
 
 // SetStatusCode sets the value of StatusCode.
-func (s *ErrorStatusCode) SetStatusCode(val int) {
+func (s *ErrorStatusCodeWithHeaders) SetStatusCode(val int) {
 	s.StatusCode = val
 }
 
+// SetRetryAfter sets the value of RetryAfter.
+func (s *ErrorStatusCodeWithHeaders) SetRetryAfter(val OptInt) {
+	s.RetryAfter = val
+}
+
 // SetResponse sets the value of Response.
-func (s *ErrorStatusCode) SetResponse(val Error) {
+func (s *ErrorStatusCodeWithHeaders) SetResponse(val Error) {
 	s.Response = val
 }
 

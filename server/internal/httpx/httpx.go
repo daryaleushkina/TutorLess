@@ -10,15 +10,19 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/netip"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"golang.org/x/time/rate"
+
+	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
 )
 
 // RequestIDHeader — заголовок с id запроса в каждом ответе; тот же id — в журнале и в теле ошибки.
@@ -140,7 +144,7 @@ func Recover(logger *slog.Logger, next http.Handler) http.Handler {
 					slog.Any("panic", v),
 					slog.String("stack", string(debug.Stack())),
 				)
-				WriteError(w, r, http.StatusInternalServerError, "internal", "internal error")
+				WriteError(w, r, apperr.Internal, "internal error")
 			}
 		}(r.Context())
 		next.ServeHTTP(w, r)
@@ -164,6 +168,12 @@ func SecureHeaders(next http.Handler) http.Handler {
 // память сервера.
 func MaxBody(limit int64, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Длина известна заранее — отказ сразу, тело не читается; без длины (chunked) предел ловит MaxBytesReader,
+		// а его ошибку разбора сервис отдаёт тем же 413.
+		if r.ContentLength > limit {
+			WriteError(w, r, apperr.PayloadTooLarge, "request body too large")
+			return
+		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)
 	})
@@ -175,7 +185,7 @@ func MaxBody(limit int64, next http.Handler) http.Handler {
 func CrossOrigin(next http.Handler) http.Handler {
 	p := http.NewCrossOriginProtection()
 	p.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		WriteError(w, r, http.StatusForbidden, "forbidden", "cross-origin request")
+		WriteError(w, r, apperr.Forbidden, "cross-origin request")
 	}))
 	return p.Handler(next)
 }
@@ -200,7 +210,8 @@ func NewLimiter(perMinute float64, burst int) *Limiter {
 	return &Limiter{rate: rate.Limit(perMinute / 60), burst: burst, clients: map[string]*rate.Limiter{}}
 }
 
-func (l *Limiter) allow(key string) bool {
+// allow — есть ли у ключа запрос в квоте; нет — через сколько появится (для Retry-After).
+func (l *Limiter) allow(key string) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	lim, ok := l.clients[key]
@@ -211,7 +222,14 @@ func (l *Limiter) allow(key string) bool {
 		lim = rate.NewLimiter(l.rate, l.burst)
 		l.clients[key] = lim
 	}
-	return lim.Allow()
+	now := time.Now()
+	res := lim.ReserveN(now, 1)
+	if delay := res.DelayFrom(now); delay > 0 {
+		// Запрос отклонён — жетон не тратится, иначе отказы отодвигали бы квоту всё дальше.
+		res.CancelAt(now)
+		return false, delay
+	}
+	return true, 0
 }
 
 // evict — место под новых клиентов (под замком).
@@ -229,17 +247,22 @@ func (l *Limiter) evict() {
 	}
 }
 
-// Allow — квота ключа (человек, адрес) для ограничений внутри обработчиков.
-func (l *Limiter) Allow(key string) bool { return l.allow(key) }
+// Allow — квота ключа (человек, адрес) для ограничений внутри обработчиков; нет квоты — через сколько повторить.
+func (l *Limiter) Allow(key string) (bool, time.Duration) { return l.allow(key) }
+
+// RetryAfter — заголовок Retry-After в целых секундах, не меньше одной (RFC 9110 §10.2.3).
+func RetryAfter(w http.ResponseWriter, wait time.Duration) {
+	w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(wait.Seconds())))))
+}
 
 // Limit применяет ограничение к путям с данными префиксами.
 func (l *Limiter) Limit(prefixes []string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for _, p := range prefixes {
 			if strings.HasPrefix(r.URL.Path, p) {
-				if !l.allow(limitKey(ClientIP(r))) {
-					w.Header().Set("Retry-After", "60")
-					WriteError(w, r, http.StatusTooManyRequests, "too_many_requests", "rate limit")
+				if ok, wait := l.allow(limitKey(ClientIP(r))); !ok {
+					RetryAfter(w, wait)
+					WriteError(w, r, apperr.TooManyRequests, "rate limit")
 					return
 				}
 				break

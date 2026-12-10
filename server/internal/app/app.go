@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/api"
+	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
 	"github.com/daryaleushkina/greprepapp/server/internal/auth"
 	"github.com/daryaleushkina/greprepapp/server/internal/config"
 	"github.com/daryaleushkina/greprepapp/server/internal/httpx"
@@ -27,11 +28,11 @@ func Handler(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.L
 	srv, err := api.NewServer(svc, svc,
 		api.WithErrorHandler(svc.ErrorHandler),
 		api.WithNotFound(func(w http.ResponseWriter, r *http.Request) {
-			httpx.WriteError(w, r, http.StatusNotFound, "not_found", "not found")
+			httpx.WriteError(w, r, apperr.NotFound, "not found")
 		}),
 		api.WithMethodNotAllowed(func(w http.ResponseWriter, r *http.Request, allowed string) {
 			w.Header().Set("Allow", allowed)
-			httpx.WriteError(w, r, http.StatusMethodNotAllowed, "bad_request", "method not allowed")
+			httpx.WriteError(w, r, apperr.MethodNotAllowed, "method not allowed")
 		}),
 	)
 	if err != nil {

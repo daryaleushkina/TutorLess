@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 	"unicode"
 
@@ -122,7 +121,7 @@ func (s *Service) GetWord(ctx context.Context, p api.GetWordParams) (*api.Word, 
 	}
 	row, err := s.q.GetWord(qctx, db.GetWordParams{ID: p.WordId, ExamID: string(p.Exam)})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, apperr.New(404, apperr.NotFound, "word not found", err)
+		return nil, apperr.New(apperr.NotFound, "word not found", err)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("get word: %w", err)
@@ -167,7 +166,7 @@ func (s *Service) GetWordAudio(ctx context.Context, p api.GetWordAudioParams) (a
 	}
 	data, err := s.q.GetWordAudio(qctx, db.GetWordAudioParams{AudioSha: sha, ExamID: string(p.Exam)})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return api.GetWordAudioOK{}, apperr.New(http.StatusNotFound, apperr.NotFound, "word audio not found", err)
+		return api.GetWordAudioOK{}, apperr.New(apperr.NotFound, "word audio not found", err)
 	}
 	if err != nil {
 		return api.GetWordAudioOK{}, fmt.Errorf("get word audio: %w", err)

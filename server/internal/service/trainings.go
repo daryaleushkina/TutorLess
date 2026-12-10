@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"slices"
 	"time"
 
@@ -267,7 +266,7 @@ func (s *Service) StartTraining(ctx context.Context, req *api.TrainingRequest, p
 			return fmt.Errorf("pick questions: %w", err)
 		}
 		if len(ids) == 0 {
-			return apperr.New(http.StatusConflict, apperr.NoQuestions, "no approved questions match", nil)
+			return apperr.New(apperr.NoQuestions, "no approved questions match", nil)
 		}
 		var limit *int
 		if req.Mode == api.TrainingModeCheck {
@@ -327,7 +326,7 @@ func (s *Service) GetTraining(ctx context.Context, params api.GetTrainingParams)
 // trainingLookupError — чужая тренировка неотличима от несуществующей.
 func trainingLookupError(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
-		return apperr.New(http.StatusNotFound, apperr.NotFound, "training not found", nil)
+		return apperr.New(apperr.NotFound, "training not found", nil)
 	}
 	return fmt.Errorf("get training: %w", err)
 }
@@ -351,7 +350,7 @@ func (s *Service) SubmitTrainingAnswers(ctx context.Context, req *api.AnswerBatc
 			return trainingLookupError(err)
 		}
 		if tr.FinishedAt != nil {
-			return apperr.New(http.StatusConflict, apperr.TrainingFinished, "training is finished", nil)
+			return apperr.New(apperr.TrainingFinished, "training is finished", nil)
 		}
 		rows, err := q.ListTrainingItems(tctx, tr.ID)
 		if err != nil {
@@ -546,7 +545,7 @@ func (s *Service) ReportQuestion(ctx context.Context, req *api.QuestionReport, p
 			return fmt.Errorf("check training question: %w", err)
 		}
 		if !in {
-			return apperr.New(http.StatusNotFound, apperr.NotFound, "question is not in the training", nil)
+			return apperr.New(apperr.NotFound, "question is not in the training", nil)
 		}
 	}
 	ok, err := s.q.QuestionReportable(qctx, db.QuestionReportableParams{QuestionID: params.QuestionId, UserID: p.user.ID})
@@ -554,7 +553,7 @@ func (s *Service) ReportQuestion(ctx context.Context, req *api.QuestionReport, p
 		return fmt.Errorf("check question: %w", err)
 	}
 	if !ok {
-		return apperr.New(http.StatusNotFound, apperr.NotFound, "question not found", nil)
+		return apperr.New(apperr.NotFound, "question not found", nil)
 	}
 	inserted, err := s.q.InsertQuestionReport(qctx, report)
 	if err != nil {
@@ -575,7 +574,7 @@ func (s *Service) ReportQuestion(ctx context.Context, req *api.QuestionReport, p
 func compareQuestionReport(stored db.GetQuestionReportRow, report db.InsertQuestionReportParams) error {
 	if stored.QuestionID != report.QuestionID || stored.Kind != report.Kind ||
 		!sameOptional(stored.Text, report.Text) || !sameOptional(stored.TrainingID, report.TrainingID) {
-		return apperr.New(http.StatusConflict, apperr.ReportIDConflict, "reportId already used with different content", nil)
+		return apperr.New(apperr.ReportIDConflict, "reportId already used with different content", nil)
 	}
 	return nil
 }

@@ -528,10 +528,10 @@ type Handler interface {
 	//
 	// POST /api/words/sessions/{sessionId}/answers
 	SubmitWordAnswers(ctx context.Context, req *WordAnswerBatch, params SubmitWordAnswersParams) error
-	// NewError creates *ErrorStatusCode from error returned by handler.
+	// NewError creates *ErrorStatusCodeWithHeaders from error returned by handler.
 	//
 	// Used for common default response.
-	NewError(ctx context.Context, err error) *ErrorStatusCode
+	NewError(ctx context.Context, err error) *ErrorStatusCodeWithHeaders
 }
 
 // Server implements http server based on OpenAPI v3 specification and

@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -147,7 +149,7 @@ func (s *Service) authenticate(ctx context.Context, token string) (context.Conte
 		return ctx, ogenerrors.ErrSkipServerSecurity
 	}
 	if err != nil {
-		return ctx, apperr.New(http.StatusServiceUnavailable, apperr.Internal, "database unavailable", fmt.Errorf("load session: %w", err))
+		return ctx, apperr.New(apperr.Unavailable, "database unavailable", fmt.Errorf("load session: %w", err))
 	}
 	now := s.now()
 	idle := s.sessionIdle(row.ClientKind)
@@ -188,7 +190,7 @@ func (s *Service) GetHealth(ctx context.Context) (*api.Health, error) {
 	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	if err := s.pool.Ping(pctx); err != nil {
-		return nil, apperr.New(http.StatusServiceUnavailable, apperr.Internal, "database unavailable", err)
+		return nil, apperr.New(apperr.Unavailable, "database unavailable", err)
 	}
 	return &api.Health{Status: api.HealthStatusOk, Version: s.cfg.Version}, nil
 }
@@ -197,10 +199,10 @@ func (s *Service) GetHealth(ctx context.Context) (*api.Health, error) {
 func (s *Service) SignInWithTelegramMiniApp(ctx context.Context, req *api.TelegramMiniAppSignIn) (*api.Session, error) {
 	data, err := auth.VerifyInitData(req.InitData, s.cfg.BotToken, s.cfg.InitDataMaxAge, s.now())
 	if errors.Is(err, auth.ErrInitDataExpired) {
-		return nil, apperr.New(http.StatusUnauthorized, apperr.InitDataExpired, "init data expired", err)
+		return nil, apperr.New(apperr.InitDataExpired, "init data expired", err)
 	}
 	if err != nil {
-		return nil, apperr.New(http.StatusUnauthorized, apperr.InvalidInitData, "init data rejected", err)
+		return nil, apperr.New(apperr.InvalidInitData, "init data rejected", err)
 	}
 	id := auth.Identity{Provider: "telegram", Subject: fmt.Sprint(data.User.ID), Name: data.User.DisplayName()}
 	res, err := s.signIn(ctx, signInRequest{
@@ -244,7 +246,7 @@ func (s *Service) useIDToken(ctx context.Context, id auth.Identity) error {
 		return fmt.Errorf("use id token: %w", err)
 	}
 	if n == 0 {
-		return apperr.New(http.StatusUnauthorized, apperr.InvalidIDToken, "id token rejected", errors.New("id token already used"))
+		return apperr.New(apperr.InvalidIDToken, "id token rejected", errors.New("id token already used"))
 	}
 	return nil
 }
@@ -267,7 +269,7 @@ func (s *Service) SignInWithAuthorizationCode(ctx context.Context, req *api.Auth
 // путь отвечает 404, как будто его нет.
 func (s *Service) SignInForDevelopment(ctx context.Context, req *api.DevSignIn) (*api.SessionHeaders, error) {
 	if !s.cfg.DevAuth || s.cfg.Env == config.EnvProduction {
-		return nil, apperr.New(http.StatusNotFound, apperr.NotFound, "not found", nil)
+		return nil, apperr.New(apperr.NotFound, "not found", nil)
 	}
 	return s.signIn(ctx, signInRequest{
 		identity:   auth.Identity{Provider: "dev", Subject: req.Name, Name: req.Name},
@@ -294,11 +296,11 @@ func defaultClientKind(t api.SessionTransport) api.ClientKind {
 func oidcError(err error) error {
 	switch {
 	case errors.Is(err, auth.ErrProviderUnavailable):
-		return apperr.New(http.StatusServiceUnavailable, apperr.ProviderUnavailable, "identity provider unavailable", err)
+		return apperr.New(apperr.ProviderUnavailable, "identity provider unavailable", err)
 	case errors.Is(err, auth.ErrRedirectNotAllowed):
 		return apperr.Invalid("redirect uri not allowed", err)
 	default:
-		return apperr.New(http.StatusUnauthorized, apperr.InvalidIDToken, "id token rejected", err)
+		return apperr.New(apperr.InvalidIDToken, "id token rejected", err)
 	}
 }
 
@@ -549,9 +551,11 @@ func (s *Service) ReportClientError(ctx context.Context, req *api.ClientError) e
 	}
 	var allowed bool
 	if userID != nil {
-		allowed = s.userClientErrors.Allow(userID.String()) && s.clientErrors.Allow()
+		ok, _ := s.userClientErrors.Allow(userID.String())
+		allowed = ok && s.clientErrors.Allow()
 	} else {
-		allowed = s.addressClientErrors.Allow(httpx.FromContext(ctx).Client) && s.anonymousClientErrors.Allow() && s.clientErrors.Allow()
+		ok, _ := s.addressClientErrors.Allow(httpx.FromContext(ctx).Client)
+		allowed = ok && s.anonymousClientErrors.Allow() && s.clientErrors.Allow()
 	}
 	if !allowed {
 		s.droppedClientErrors.Do(func() {
@@ -607,48 +611,68 @@ func (s *Service) GetReviewQueue(ctx context.Context) (*api.ReviewQueue, error) 
 	return &api.ReviewQueue{Items: []api.ReviewItem{}}, nil
 }
 
-// NewError — тело и статус для любой ошибки обработчика или проверки входа.
-func (s *Service) NewError(ctx context.Context, err error) *api.ErrorStatusCode {
-	status, code, message := classify(err)
+// NewError — тело, статус и Retry-After для любой ошибки обработчика или проверки входа.
+func (s *Service) NewError(ctx context.Context, err error) *api.ErrorStatusCodeWithHeaders {
+	e := classify(err)
 	reqID := httpx.FromContext(ctx).ID
-	if status >= http.StatusInternalServerError {
+	status := e.Status()
+	if status >= http.StatusInternalServerError && e.Code != apperr.Unavailable && e.Code != apperr.ProviderUnavailable {
 		s.log.LogAttrs(ctx, slog.LevelError, "handler error", slog.String("request_id", reqID), slog.String("error", err.Error()))
 	} else {
-		s.log.LogAttrs(ctx, slog.LevelInfo, "client error", slog.String("request_id", reqID), slog.String("code", string(code)), slog.String("error", err.Error()))
+		level := slog.LevelInfo
+		if status >= http.StatusInternalServerError {
+			// Временная недоступность (база, провайдер входа) — не поломка кода, но её видно в журнале.
+			level = slog.LevelWarn
+		}
+		s.log.LogAttrs(ctx, level, "client error", slog.String("request_id", reqID), slog.String("code", string(e.Code)), slog.String("error", err.Error()))
 	}
-	return &api.ErrorStatusCode{StatusCode: status, Response: api.Error{Code: string(code), Message: message, RequestId: reqID}}
+	out := &api.ErrorStatusCodeWithHeaders{
+		StatusCode: status,
+		Response:   api.Error{Code: string(e.Code), Message: e.Message, RequestId: reqID},
+	}
+	if e.RetryAfter > 0 {
+		out.RetryAfter = api.NewOptInt(max(1, int(math.Ceil(e.RetryAfter.Seconds()))))
+	}
+	return out
 }
 
-// classify — статус, код и безопасный текст. Внутренние ошибки наружу не описываются.
-func classify(err error) (int, apperr.Code, string) {
+// classify — код, безопасный текст и срок повтора. Внутренние ошибки и тексты разбора ogen наружу не идут —
+// подробности только в журнале (NewError пишет err целиком).
+func classify(err error) *apperr.Error {
 	if e, ok := apperr.As(err); ok {
-		return e.Status, e.Code, e.Message
+		return e
+	}
+	// Тело больше предела (MaxBody без Content-Length) — 413, а не «неверный JSON» (RFC 9110 §15.5.14).
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		return apperr.New(apperr.PayloadTooLarge, "request body too large", nil)
+	}
+	if _, ok := errors.AsType[*ogenerrors.SecurityError](err); ok {
+		return apperr.New(apperr.Unauthorized, "sign in required", nil)
+	}
+	if isUnstorableText(err) {
+		return apperr.New(apperr.BadRequest, "text contains a character that cannot be stored", nil)
 	}
 	switch ogenerrors.ErrorCode(err) {
 	case http.StatusBadRequest:
-		return http.StatusBadRequest, apperr.BadRequest, err.Error()
+		return apperr.New(apperr.BadRequest, "invalid request", nil)
 	case http.StatusUnsupportedMediaType:
-		// Тело не JSON — неверный ввод, а не поломка сервера.
-		return http.StatusBadRequest, apperr.BadRequest, "unsupported content type"
+		return apperr.New(apperr.UnsupportedMediaType, "unsupported content type", nil)
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return http.StatusUnauthorized, apperr.Unauthorized, "sign in required"
+		return apperr.New(apperr.Unauthorized, "sign in required", nil)
 	case http.StatusNotFound:
-		return http.StatusNotFound, apperr.NotFound, "not found"
+		return apperr.New(apperr.NotFound, "not found", nil)
 	}
-	if _, ok := errors.AsType[*ogenerrors.SecurityError](err); ok {
-		return http.StatusUnauthorized, apperr.Unauthorized, "sign in required"
-	}
-	if isUnstorableText(err) {
-		return http.StatusBadRequest, apperr.BadRequest, "text contains a character that cannot be stored"
-	}
-	return http.StatusInternalServerError, apperr.Internal, "internal error"
+	return apperr.New(apperr.Internal, "internal error", nil)
 }
 
 // ErrorHandler — ошибки, которые ogen ловит до обработчика (тело не разобралось, лишнее поле, неверное
-// значение): 400 с кодом в формате договора, а не 500.
+// значение, тело больше предела): код в формате договора, а не 500.
 func (s *Service) ErrorHandler(ctx context.Context, w http.ResponseWriter, r *http.Request, err error) {
 	e := s.NewError(ctx, err)
-	httpx.WriteError(w, r, e.StatusCode, e.Response.Code, e.Response.Message)
+	if v, ok := e.RetryAfter.Get(); ok {
+		w.Header().Set("Retry-After", strconv.Itoa(v))
+	}
+	httpx.WriteError(w, r, apperr.Code(e.Response.Code), e.Response.Message)
 }
 
 // storableText — текст без NUL, которого не хранит Postgres: NUL заменяется на U+FFFD.

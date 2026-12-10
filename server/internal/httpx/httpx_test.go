@@ -118,7 +118,10 @@ func TestLimiterIsBounded(t *testing.T) {
 	if n := len(l.clients); n > maxLimiterClients {
 		t.Fatalf("limiter grew to %d entries", n)
 	}
-	if !l.allow("fresh") || l.allow("fresh") {
+	if ok, _ := l.allow("fresh"); !ok {
+		t.Fatal("fresh client denied")
+	}
+	if ok, wait := l.allow("fresh"); ok || wait <= 0 {
 		t.Fatal("burst 1: first request allowed, second limited")
 	}
 }
@@ -157,7 +160,7 @@ func TestLimiterOverflowKeepsSpentQuota(t *testing.T) {
 		l.clients[fmt.Sprint("idle-", i)] = rate.NewLimiter(l.rate, l.burst)
 	}
 	l.allow("newcomer")
-	if l.allow("spender") {
+	if ok, _ := l.allow("spender"); ok {
 		t.Fatal("overflow reset the quota of a client that had spent it")
 	}
 	if len(l.clients) > maxLimiterClients {

@@ -37,7 +37,7 @@ func TestNewQuestionContentRequiresTrainingRights(t *testing.T) {
 	} {
 		err := call()
 		app, ok := apperr.As(err)
-		if !ok || app.Status != 403 || app.Code != apperr.Forbidden {
+		if !ok || app.Status() != 403 || app.Code != apperr.Forbidden {
 			t.Errorf("content without rights: %v", err)
 		}
 	}

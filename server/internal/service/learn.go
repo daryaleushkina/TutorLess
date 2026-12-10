@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
-	"net/http"
 	"slices"
 	"time"
 
@@ -59,7 +58,7 @@ func (s *Service) LearnWord(ctx context.Context, params api.LearnWordParams) err
 	// Тот же поиск, что у карточки: неодобренное и чужого экзамена не находится.
 	word, err := s.q.GetWord(qctx, db.GetWordParams{ID: params.WordId, ExamID: string(params.Exam)})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return apperr.New(http.StatusNotFound, apperr.NotFound, "word not found", nil)
+		return apperr.New(apperr.NotFound, "word not found", nil)
 	} else if err != nil {
 		return fmt.Errorf("get word to learn: %w", err)
 	}
@@ -69,7 +68,7 @@ func (s *Service) LearnWord(ctx context.Context, params api.LearnWordParams) err
 		return fmt.Errorf("word %s: %w", word.ID, err)
 	}
 	if len(senses) == 0 {
-		return apperr.New(http.StatusConflict, apperr.NoWords, "word has no card yet", nil)
+		return apperr.New(apperr.NoWords, "word has no card yet", nil)
 	}
 	err = s.q.QueueWord(qctx, db.QueueWordParams{UserID: p.user.ID, WordID: params.WordId, ExamID: string(params.Exam), At: s.now()})
 	if err != nil {
@@ -136,7 +135,7 @@ func (s *Service) StartWordSession(ctx context.Context, req *api.WordSessionRequ
 			return fmt.Errorf("list new words: %w", err)
 		}
 		if len(dueRows)+len(newRows) == 0 {
-			return apperr.New(http.StatusConflict, apperr.NoWords, "no words to learn", nil)
+			return apperr.New(apperr.NoWords, "no words to learn", nil)
 		}
 		poolRows, err := q.ListWordPool(tctx, db.ListWordPoolParams{ExamID: exam, PoolSize: wordPoolSize})
 		if err != nil {
@@ -250,7 +249,7 @@ func (s *Service) SubmitWordAnswers(ctx context.Context, req *api.WordAnswerBatc
 		// конца (занятие могли закончить на другом устройстве), иначе слово молча осталось бы в изучении. Итог занятия
 		// она уже не меняет. Ответы после конца — 409.
 		if ws.FinishedAt != nil && (len(req.Answers) > 0 || len(req.Known) == 0) {
-			return apperr.New(http.StatusConflict, apperr.WordSessionFinished, "word session is finished", nil)
+			return apperr.New(apperr.WordSessionFinished, "word session is finished", nil)
 		}
 		if err := saveKnownMarks(tctx, q, p.user.ID, ws, cards, req.Known, s.now()); err != nil {
 			return err
@@ -432,7 +431,7 @@ func memoryOf(row db.UserWord) wordlearn.Memory {
 // wordSessionLookupError — чужое занятие неотличимо от несуществующего.
 func wordSessionLookupError(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
-		return apperr.New(http.StatusNotFound, apperr.NotFound, "word session not found", nil)
+		return apperr.New(apperr.NotFound, "word session not found", nil)
 	}
 	return fmt.Errorf("get word session: %w", err)
 }
