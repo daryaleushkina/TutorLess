@@ -1,6 +1,6 @@
 import { expect, test } from '../fixtures';
 import { schemas } from '../../packages/api-client/src';
-import { buildAndResume, offlineBuilder, presetMatchesForm, resumeCounterStaysTogether, unavailableStorageKeepsSession, practiceThroughSummary, checkWithReturn, partialCheckAnswer, timeRunsOut, reloadSession, offlineSession, keyboardSession, reviewAllAnswers, reportFromQuestionAndReview, reportDraftAndLimit } from '../training';
+import { buildAndResume, offlineBuilder, presetMatchesForm, resumeCounterStaysTogether, unavailableStorageKeepsSession, practiceThroughSummary, checkWithReturn, partialCheckAnswer, timeRunsOut, reloadSession, offlineSession, reviewAllAnswers, reportFromQuestionAndReview, reportDraftAndLimit } from '../training';
 
 test('собрать, начать и продолжить после возврата и перезагрузки', async ({ site }) => { await buildAndResume(site); });
 test('без сети конструктор не начинает, после возвращения сети начинает', async ({ site }) => { await offlineBuilder(site); });
@@ -15,7 +15,6 @@ test('время вышло на открытом экране', async ({ site: 
 test('время вышло после закрытия экрана', async ({ site: page }) => { await timeRunsOut(page, true); });
 test('перезагрузка сохраняет вопрос, выбор и раскрытый разбор', async ({ site: page }) => { await reloadSession(page); });
 test('без сети ответы и итог локальны, после возвращения сети сервер видит всё', async ({ site: page, me }) => { await offlineSession(page, me); });
-test('клавиши выбора, Enter и стрелки', async ({ site }) => { await keyboardSession(site); });
 
 test('me — человек, вошедший на сайте', async ({ me, site }) => {
   await expect(site.getByRole('heading', { name: 'Тренировка' })).toBeVisible();

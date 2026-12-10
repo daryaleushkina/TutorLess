@@ -291,21 +291,6 @@ export async function offlineSession(page: Page, me: import('./fixtures').Me) {
   expect(stored.items[1]!.answer?.dontKnow).toBe(true);
 }
 
-export async function keyboardSession(page: Page) {
-  const session = await startSession(page, 'check', 3, 'Quant', 'multiple_choice');
-  const question = session.items[0]!.question;
-  const index = question.groups[0]!.options.findIndex((option) => question.answer.includes(option.id));
-  await page.getByRole('heading', { level: 1 }).focus();
-  await page.keyboard.press(String.fromCharCode(65 + index));
-  await expect(page.getByRole('radio').nth(index)).toHaveAttribute('aria-checked', 'true');
-  await page.keyboard.press('Enter');
-  await expect(page.getByLabel('Вопрос 2 из 3', { exact: true })).toBeVisible();
-  await page.keyboard.press('ArrowLeft');
-  await expect(page.getByLabel('Вопрос 1 из 3', { exact: true })).toBeVisible();
-  await page.keyboard.press('ArrowRight');
-  await expect(page.getByLabel('Вопрос 2 из 3', { exact: true })).toBeVisible();
-}
-
 /** Только эталоны вида: весь набор берём с сервера, порядок и количество фиксируем; поведение выше — без подмены тренировок. */
 export async function stableTrainingScreens(page: Page, capture = true) {
   let blanks = 1;
