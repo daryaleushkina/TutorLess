@@ -83,6 +83,11 @@ import { mockAccessibility } from '../mock';
 test('пробник X1–X7 и разбор ошибок без нарушений', async ({ site: page }) => {
   await mockAccessibility(page, async () => { await expectAccessible(page); });
 });
+
+import { essayAccessibility } from '../essay';
+test('эссе X8–X10: «Мои эссе», темы, письмо, оценка, правка и «было — стало» без нарушений', async ({ site: page }) => {
+  await essayAccessibility(page, async () => { await expectAccessible(page); });
+});
 import { learnScreens, learnSummaryScreen } from '../learn';
 test('учить слова: W1, старт, карта и шаги без нарушений', async ({ site: page }) => {
   // Тринадцать проверок axe подряд под нагрузкой всех проектов дольше обычной минуты теста.

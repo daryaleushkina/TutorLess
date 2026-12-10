@@ -169,11 +169,11 @@ export async function offlineAnswer(page: Page, me: Me) {
   await expect.poll(async () => (await attempt(me, id)).parts[0]?.items?.[0]?.answer?.optionIds).toEqual(['A']);
 }
 
-/** Итог для снимка — постоянный: дата, длительность и баллы не зависят от прогона. */
+/** Итог для снимка — постоянный: дата, длительность и баллы не зависят от прогона; эссе длинное — видна кнопка оценки. */
 const RESULT = { formId: 'dev-practice-1', title: 'Practice Test 1', scope: 'full', startedAt: '2026-10-02T09:00:00Z', finishedAt: '2026-10-02T11:00:00Z', durationSeconds: 7080, abandoned: false,
   percentiles: { id: 'ets-2026-27', windowStart: '2022-07-01', windowEnd: '2025-06-30' },
   measures: [{ measure: 'verbal', correct: 19, total: 27, careless: false, repeat: false, score: { point: 154, low: 146, high: 162, percentileLow: 27, percentileHigh: 90 } },
-    { measure: 'quant', correct: 5, total: 12, careless: false, repeat: false, withheld: 'both_sections_needed' }], essay: { words: 19 } };
+    { measure: 'quant', correct: 5, total: 12, careless: false, repeat: false, withheld: 'both_sections_needed' }], essay: { words: 312 } };
 
 /** Снимки X1–X7 одним проходом: вкладка, старт, эссе, пауза, вопрос, Review, итог. */
 export async function mockScreens(page: Page) {

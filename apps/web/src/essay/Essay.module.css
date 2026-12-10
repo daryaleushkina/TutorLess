@@ -1,0 +1,154 @@
+/* Эссе с оценкой: X8 — design/night-studio (группа X), X10 — вариант Б «Пометки на тексте»
+   (design/night-studio/essay-x10/b.html, выбор Даши 10.12.2026). Шапка, поле письма и подвал — общие с эссе пробника
+   (mock/Mock.module.css). Цвет эссе — метка: кружок номера, подчёркивание цитаты, точка полосы (DESIGN.md, «Правило
+   метки»); текст цветом эссе — только --color-essay-ink. */
+
+/* ---------- X8 ---------- */
+.topics { max-width: var(--layout-content-max); }
+.topicsHead { display: flex; flex-direction: column; gap: var(--space-6); }
+.quota { font: var(--font-meta); color: var(--color-text-2); }
+.topicList { display: flex; flex-direction: column; gap: var(--space-10); }
+.topic { display: flex; align-items: center; gap: var(--space-12); width: 100%; min-height: var(--size-section-row); padding: var(--space-16); border: var(--size-hairline) solid var(--color-line); border-radius: var(--radius-m); background: var(--color-surface); color: var(--color-text); text-align: left; font: var(--font-body); }
+.topic > span { flex: 1; min-width: 0; }
+.topic svg { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--color-text-3); }
+.topic:disabled, .secondary:disabled { opacity: var(--opacity-disabled); }
+.secondary { align-self: flex-start; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-8); min-height: var(--size-button); padding: 0 var(--space-20); border: 0; border-radius: var(--radius-full); background: var(--color-surface-2); color: var(--color-text); font: var(--font-button); letter-spacing: var(--tracking-button); }
+.secondary svg { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); }
+
+/* Таймер — переключатель: включённый цветом текста, а не акцентом (DESIGN.md, «Правило одной кнопки»). */
+.switch { display: flex; align-items: center; gap: var(--space-16); min-height: var(--size-tap-target); }
+.switchText { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.switchText b { font: var(--font-body); font-weight: var(--font-weight-semibold); }
+.switchText small { font: var(--font-caption); color: var(--color-text-2); }
+.switch input { appearance: none; position: relative; flex: none; width: calc(var(--space-40) + var(--space-4)); height: calc(var(--space-24) + var(--space-2)); margin: 0; border-radius: var(--radius-full); background: var(--color-line-strong); transition: background-color var(--motion-duration-press) var(--motion-easing-out); }
+.switch input::after { content: ''; position: absolute; top: var(--space-2); left: var(--space-2); width: calc(var(--space-20) + var(--space-2)); height: calc(var(--space-20) + var(--space-2)); border-radius: var(--radius-full); background: var(--color-surface); transition: transform var(--motion-duration-press) var(--motion-easing-out); }
+.switch input:checked { background: var(--color-text); }
+.switch input:checked::after { background: var(--color-bg); transform: translateX(calc(var(--space-16) + var(--space-2))); }
+.switch input:focus-visible { outline: calc(var(--size-hairline) * 2) solid var(--color-focus); outline-offset: var(--space-2); }
+
+/* «Вставить свою тему» — раскрывается по нажатию: три темы остаются главным. */
+.own { border: var(--size-hairline) solid var(--color-line); border-radius: var(--radius-m); background: var(--color-surface); }
+.ownToggle { display: flex; align-items: center; gap: var(--space-12); width: 100%; min-height: var(--size-section-row); padding: 0 var(--space-16); border: 0; border-radius: var(--radius-m); background: none; color: var(--color-text); text-align: left; font: var(--font-body); font-weight: var(--font-weight-semibold); }
+.ownToggle svg { margin-left: auto; flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--color-text-3); transition: transform var(--motion-duration-press) var(--motion-easing-out); }
+.ownToggle[aria-expanded='true'] svg { transform: rotate(180deg); }
+.ownForm { display: flex; flex-direction: column; gap: var(--space-14); padding: 0 var(--space-16) var(--space-16); }
+.ownForm label { display: flex; flex-direction: column; gap: var(--space-6); font: var(--font-meta); color: var(--color-text-2); }
+.input { width: 100%; padding: var(--space-12) var(--space-14); border: 0; border-radius: var(--radius-s); background: var(--color-bg); box-shadow: inset 0 0 0 var(--size-hairline) var(--color-line-strong); color: var(--color-text); font: var(--font-body); resize: vertical; }
+.input:focus-visible { outline: none; box-shadow: inset 0 0 0 calc(var(--size-hairline) * 2) var(--color-focus); }
+.ownActions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-12) var(--space-20); }
+
+/* ---------- X9 ---------- */
+.timeUp { font: var(--font-meta); font-weight: var(--font-weight-semibold); color: var(--color-text-2); white-space: nowrap; }
+/* Ожидание оценки (10–30 с): спокойная бегущая полоса цвета эссе, без процентов, которых нет. */
+.scoring { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: var(--space-10); max-width: var(--layout-content-max); padding-block: var(--space-48); }
+.scoring h1 { font: var(--font-h2); letter-spacing: var(--tracking-h2); }
+.scoring p { font: var(--font-body); color: var(--color-text-2); }
+.reading { position: relative; overflow: hidden; width: calc(var(--space-64) * 2); height: var(--space-6); margin-bottom: var(--space-10); border-radius: var(--radius-full); background: var(--color-surface-2); }
+.reading::after { content: ''; position: absolute; inset: 0 auto 0 0; width: 40%; border-radius: inherit; background: var(--color-essay); animation: reading var(--motion-duration-pulse) ease-in-out infinite alternate; }
+@keyframes reading { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@media (prefers-reduced-motion: reduce) { .reading::after { animation: none; width: 100%; opacity: var(--opacity-disabled); } }
+
+/* ---------- X10 ---------- */
+.layout { display: flex; flex-direction: column; gap: var(--space-24); }
+.side { display: flex; flex-direction: column; gap: var(--space-20); min-width: 0; }
+.h { font: var(--font-h2); letter-spacing: var(--tracking-h2); }
+.label { font: var(--font-caption); font-weight: var(--font-weight-medium); color: var(--color-text-3); }
+
+.tips { display: flex; flex-direction: column; margin-top: calc(var(--space-8) * -1); }
+.tip { display: grid; grid-template-columns: var(--space-28) minmax(0, 1fr); gap: 0 var(--space-12); padding: var(--space-14) 0; }
+.tips > .tip + .tip { border-top: var(--size-hairline) solid var(--color-line); }
+.side > .tip { padding: 0; }
+.marker { display: grid; place-items: center; width: calc(var(--space-24) + var(--space-2)); height: calc(var(--space-24) + var(--space-2)); border-radius: var(--radius-full); background: var(--color-essay-ink); color: var(--color-bg); font: var(--font-action); font-variant-numeric: tabular-nums; }
+.tipBody { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.kind { font: var(--font-caption); font-weight: var(--font-weight-medium); color: var(--color-text-3); }
+.tipTitle { font: var(--font-h3); letter-spacing: var(--tracking-h3); }
+/* Цитата — до трёх строк: целиком она видна в тексте ниже, под тем же номером. */
+.quote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; font: var(--font-meta); color: var(--color-essay-ink); }
+.why, .howto { font: var(--font-meta); color: var(--color-text-2); }
+.find { display: inline-flex; align-items: center; gap: var(--space-8); margin-top: var(--space-2); font: var(--font-meta); font-weight: var(--font-weight-medium); color: var(--color-essay-ink); }
+.find svg { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); }
+
+/* Полоса 0–6: отрезок — «примерно», точка — «ближе к»; деления через единицу. */
+.score { display: flex; flex-direction: column; gap: var(--space-10); padding: var(--space-16); border: var(--size-hairline) solid var(--color-line); border-radius: var(--radius-l); background: var(--color-surface); }
+.scoreLine { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-10); font: var(--font-meta); color: var(--color-text-2); }
+.scoreLine b { font-weight: var(--font-weight-bold); color: var(--color-text); }
+.range { font: var(--font-score-num); letter-spacing: var(--tracking-score-num); color: var(--color-essay-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.band { display: grid; gap: var(--space-8); padding-top: var(--space-6); }
+/* Концы и точка приходят из разметки (style), здесь — значения по умолчанию. */
+.track { --from: 0; --to: 0; --at: 0; position: relative; height: var(--space-6); border-radius: var(--radius-full); background: repeating-linear-gradient(90deg, transparent 0 calc(100% / 6 - var(--space-2)), var(--color-surface) calc(100% / 6 - var(--space-2)) calc(100% / 6)), var(--color-surface-2); }
+.bandRange { position: absolute; top: calc(var(--space-4) * -1); bottom: calc(var(--space-4) * -1); left: calc(var(--from) / 6 * 100%); width: calc((var(--to) - var(--from)) / 6 * 100%); border-radius: var(--radius-full); background: var(--color-essay-soft); box-shadow: inset 0 0 0 calc(var(--size-hairline) * 1.5) var(--color-essay); }
+.dot { position: absolute; top: 50%; left: calc(var(--at) / 6 * 100%); width: var(--space-10); height: var(--space-10); margin: calc(var(--space-10) / -2) 0 0 calc(var(--space-10) / -2); border-radius: var(--radius-full); background: var(--color-essay); }
+.scale { display: flex; justify-content: space-between; font: var(--font-caption); color: var(--color-text-3); font-variant-numeric: tabular-nums; }
+.note { font: var(--font-caption); color: var(--color-text-3); }
+
+.meta { display: flex; flex-direction: column; gap: var(--space-6); font: var(--font-caption); color: var(--color-text-3); }
+.meta:empty { display: none; }
+.time { display: inline-flex; align-items: center; gap: var(--space-6); color: var(--color-text-2); }
+.time svg { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--color-essay-ink); }
+
+.checked { display: flex; flex-direction: column; gap: var(--space-8); }
+.checked ul { display: flex; flex-direction: column; gap: var(--space-8); }
+.checkedRow { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); width: 100%; min-height: var(--size-tap-target); padding: var(--space-10) var(--space-14); border: var(--size-hairline) solid var(--color-line); border-radius: var(--radius-m); background: var(--color-surface); color: var(--color-text); text-align: left; font: var(--font-meta); }
+.checkedRow b { font-weight: var(--font-weight-semibold); }
+.checkedRow small { font: var(--font-caption); color: var(--color-text-2); }
+
+/* Текст ученика — «лист»: номера абзацев на полях, пометка совета — подсветка и номер в кружке. */
+.paper { display: flex; flex-direction: column; gap: var(--space-12); min-width: 0; padding: var(--space-16) var(--space-16) var(--space-20); border: var(--size-hairline) solid var(--color-line); border-radius: var(--radius-l); background: var(--color-surface); }
+.paperHead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--space-4) var(--space-10); }
+.legend { font: var(--font-caption); color: var(--color-text-3); }
+.text { display: flex; flex-direction: column; gap: var(--space-12); font: var(--font-explain-body); letter-spacing: var(--tracking-explain-body); }
+.para { position: relative; padding-left: var(--space-24); overflow-wrap: anywhere; }
+.pn { position: absolute; left: 0; top: 0; font: var(--font-caption); line-height: inherit; color: var(--color-text-3); font-variant-numeric: tabular-nums; }
+.mark { color: inherit; background: var(--color-essay-soft); border-radius: calc(var(--radius-s) / 3) calc(var(--radius-s) / 3) 0 0; box-shadow: inset 0 calc(var(--size-hairline) * -2) 0 var(--color-essay); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.sup { display: inline-grid; place-items: center; min-width: calc(var(--space-16) + var(--space-2)); height: calc(var(--space-16) + var(--space-2)); margin: 0 var(--space-2) 0 var(--space-4); padding: 0 var(--space-4); border-radius: var(--radius-full); background: var(--color-essay-ink); color: var(--color-bg); font: var(--font-caption); font-weight: var(--font-weight-semibold); line-height: 1; vertical-align: super; font-variant-numeric: tabular-nums; }
+
+/* Правка: невыбранные абзацы свёрнуты в строку, нажатие раскрывает абзац в поле. */
+.row { position: relative; display: block; width: 100%; min-height: var(--size-tap-target); margin: calc(var(--space-10) * -1) 0; padding: var(--space-10) 0 var(--space-10) var(--space-24); border: 0; border-radius: var(--radius-s); background: none; color: var(--color-text-3); text-align: left; font: var(--font-meta); }
+.row .pn { top: var(--space-10); }
+.rowText { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dim { color: var(--color-text-3); font: var(--font-meta); }
+.editing { position: relative; display: flex; flex-direction: column; gap: var(--space-6); margin-inline: calc(var(--space-8) * -1); padding: var(--space-12) var(--space-14) var(--space-14) calc(var(--space-24) + var(--space-12)); border-radius: var(--radius-m); background: var(--color-bg); box-shadow: inset 0 0 0 calc(var(--size-hairline) * 2) var(--color-line-strong); }
+.editing:focus-within { box-shadow: inset 0 0 0 calc(var(--size-hairline) * 2) var(--color-focus); }
+.editing > .pn { left: var(--space-14); top: var(--space-12); color: var(--color-text); font-weight: var(--font-weight-semibold); }
+.editingTag { font: var(--font-caption); font-weight: var(--font-weight-semibold); color: var(--color-text-2); }
+.editField { width: 100%; min-height: calc(var(--space-72) * 2); field-sizing: content; padding: 0; border: 0; background: transparent; color: var(--color-text); font: var(--font-explain-body); letter-spacing: var(--tracking-explain-body); resize: none; }
+.editField:focus-visible { outline: none; }
+.count { align-self: flex-end; font: var(--font-caption); color: var(--color-text-3); font-variant-numeric: tabular-nums; }
+
+/* Было — стало: убранное зачёркнуто, добавленное подчёркнуто — цвет не единственный признак. */
+.verdict { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-10); padding: var(--space-16); border: var(--size-hairline) solid var(--color-line); border-radius: var(--radius-l); background: var(--color-surface); }
+.applied { display: inline-flex; align-items: center; gap: var(--space-6); padding: var(--space-4) var(--space-12) var(--space-4) var(--space-8); border-radius: var(--radius-full); background: var(--color-surface-2); font: var(--font-action); color: var(--color-text); }
+.applied svg { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--color-text-2); }
+.applied[data-applied='yes'] { background: var(--color-right-soft); }
+.applied[data-applied='yes'] svg { color: var(--color-right); }
+.applied[data-applied='partly'] { background: var(--color-essay-soft); }
+.applied[data-applied='partly'] svg { color: var(--color-essay-ink); }
+.comment { font: var(--font-body); }
+.key { display: inline-flex; gap: var(--space-10); }
+.del { color: var(--color-text-2); background: var(--color-wrong-soft); border-radius: calc(var(--radius-s) / 3); text-decoration: line-through; text-decoration-color: var(--color-wrong); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.ins { color: var(--color-text); background: var(--color-right-soft); border-radius: calc(var(--radius-s) / 3) calc(var(--radius-s) / 3) 0 0; text-decoration: underline; text-decoration-color: var(--color-right); text-decoration-thickness: calc(var(--size-hairline) * 2); text-underline-offset: var(--space-2); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.key .del, .key .ins { padding-inline: var(--space-4); }
+
+@media (hover: hover) and (pointer: fine) {
+  .topic:not(:disabled):hover, .ownToggle:hover, .checkedRow:hover { background: var(--color-surface-2); }
+  .secondary:not(:disabled):hover { background: var(--color-surface-3); }
+  .row:hover { color: var(--color-text-2); }
+}
+.topic:not(:disabled):active, .secondary:not(:disabled):active, .checkedRow:active { transform: scale(var(--motion-press-scale)); }
+@media (prefers-reduced-motion: reduce) {
+  .topic:active, .secondary:active, .checkedRow:active { transform: none; }
+  .switch input, .switch input::after, .ownToggle svg { transition: none; }
+}
+
+@media (min-width: 900px) {
+  /* Рукопись с полями: слева советы и полоса, справа текст (вариант Б на компьютере). */
+  .layout { display: grid; grid-template-columns: minmax(0, calc(var(--space-64) * 6)) minmax(0, 1fr); gap: var(--space-40); align-items: start; }
+  .paper { padding: var(--space-32) var(--space-48) var(--space-32) var(--space-64); }
+  .text { gap: var(--space-16); }
+  .para { padding-left: 0; }
+  .pn { left: calc(var(--space-32) * -1); }
+  .row { padding-left: 0; }
+  .row .pn, .dim .pn { left: calc(var(--space-32) * -1); }
+  .editing { margin-inline: calc(var(--space-20) * -1); padding: var(--space-16) var(--space-20) var(--space-20); }
+  .editing > .pn { left: calc(var(--space-14) * -1); top: var(--space-16); }
+}

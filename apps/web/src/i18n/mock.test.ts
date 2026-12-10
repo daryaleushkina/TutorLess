@@ -21,8 +21,8 @@ it('длительность — неразрывно, не меньше мин�
 it('название формы: RU — по порядку, EN — с сервера; слова эссе', () => {
   expect(mockRu.formTitle(2, 'Practice Test 7')).toBe('Пробный экзамен 2');
   expect(mockEn.formTitle(2, 'Practice Test 7')).toBe('Practice Test 7');
-  expect([1, 3, 5, 21].map(mockRu.essay)).toEqual(['1 слово · оценка появится позже', '3 слова · оценка появится позже', '5 слов · оценка появится позже', '21 слово · оценка появится позже']);
-  expect([1, 2].map(mockEn.essay)).toEqual(['1 word · score coming later', '2 words · score coming later']);
+  expect([1, 3, 5, 21].map(mockRu.essay)).toEqual(['1\u00a0слово', '3\u00a0слова', '5\u00a0слов', '21\u00a0слово']);
+  expect([1, 2].map(mockEn.essay)).toEqual(['1\u00a0word', '2\u00a0words']);
 });
 
 it('нет слова «бета»', () => {

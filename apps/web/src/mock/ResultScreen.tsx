@@ -1,13 +1,16 @@
 // X7 — итог пробника на языке интерфейса (docs/SCORING.md, §8): по мере диапазон крупно, «скорее всего N» мелко,
-// перцентили ETS для концов диапазона; без балла — честная причина. И разбор ошибок на экранах разбора тренировки.
-import { getMockResult, isApiError, listMocks, type MockMeasureResult, type MockResult } from '@greprep/api-client';
-import { useQuery } from '@tanstack/react-query';
-import { Navigate, useNavigate, useParams, useSearch } from '@tanstack/react-router';
+// перцентили ETS для концов диапазона; без балла — честная причина. Эссе пробника оценивается по кнопке и идёт в лимит
+// оценок (решение Даши 09.12.2026). И разбор ошибок на экранах разбора тренировки.
+import { evaluateMockEssay, getMockResult, isApiError, listMocks, type EssayList, type MockEssayResult, type MockMeasureResult, type MockResult } from '@greprep/api-client';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, Navigate, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { OfflineIcon } from '../components/icons';
 import { StatusScreen } from '../components/StatusScreen';
 import { useI18n } from '../i18n/i18n';
 import { MOCK_DISCLAIMER, POWERPREP_URL } from '../i18n/mock';
+import { day, ESSAYS_KEY, uncertainFailure, useEssayError, useEssays, WAIT_LIMIT_MS, WAIT_POLL_MS } from '../essay/hooks';
+import { bandText, MIN_WORDS } from '../essay/rules';
 import { FocusFooter, FocusLayout } from '../layout/AppLayout';
 import { useAccount } from '../session/session';
 import { useShell } from '../shellContext';
@@ -96,6 +99,7 @@ function Result({ stored, close }: { stored: StoredMock; close: () => void }) {
             {data.measures.map((measure) => <li key={measure.measure} data-section={measure.measure}><span className={styles.tallyName} lang="en">{t.sections[measure.measure]}</span><span className={styles.tallyValue}>{t.mock.correctOf(measure.correct, measure.total)}</span></li>)}
             {data.essay && <li data-section="essay"><span className={styles.tallyName}>{t.sections.essay}</span><span className={styles.tallyValue}>{t.mock.essay(data.essay.words)}</span></li>}
           </ul>
+          {data.essay && <MockEssay attemptId={id} essay={data.essay} />}
           <a className={styles.quietLink} href={POWERPREP_URL} target="_blank" rel="noreferrer">{t.mock.powerprep}</a>
         </section>
       </div> : pending ? <p role="status" className={styles.notice}>{!online && <OfflineIcon />}{online ? t.mock.sending : t.mock.resultOfflineText}</p>
@@ -106,6 +110,60 @@ function Result({ stored, close }: { stored: StoredMock; close: () => void }) {
     {data && <FooterActions primary={first ? { text: t.mock.reviewMistakes(errors.length), onClick: () => void navigate({ to: '/exam/mock/$attemptId/review/$part/$position', params: { attemptId: id, part: first.part, position: first.position } }) }
       : { text: t.mock.done, onClick: close }} />}
   </>;
+}
+
+/**
+ * Оценка эссе пробника: кнопка с остатком лимита, ожидание «Читаем эссе…», потом полоса и ссылка на советы (X10). Уже
+ * оценённое (MockEssayResult.band и essayId) — сразу полоса. Меньше 50 слов — причина вместо кнопки: сервер такое не
+ * оценивает, а нажатие ничего бы не дало.
+ */
+function MockEssay({ attemptId, essay }: { attemptId: string; essay: MockEssayResult }) {
+  const { t, locale } = useI18n();
+  const client = useQueryClient();
+  const owner = useAccount().id;
+  const quota = useEssays().data?.quota;
+  const describe = useEssayError();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const retry = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Ушли с итога — ответ, пришедший позже, не заводит новый повтор и не трогает экран.
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; clearTimeout(retry.current); }; }, []);
+  if (essay.band && essay.essayId) {
+    const band = bandText(essay.band, locale);
+    return <div className={styles.essayScore}>
+      <p className={styles.essayBand}>{t.essay.bandLine(band.range, band.nearest)}</p>
+      <p className={styles.note}>{t.essay.practice}</p>
+      <Link to="/exam/essay/$essayId" params={{ essayId: essay.essayId }} className={styles.quietLink}>{t.essay.openScore}</Link>
+    </div>;
+  }
+  if (essay.words < MIN_WORDS) return <p className={styles.note}>{t.essay.errors.tooShort}</p>;
+  const evaluate = (started: number) => {
+    setBusy(true);
+    setError(undefined);
+    // Оценка пришла и после ухода с итога — в кэш: вернувшись, человек увидит полосу.
+    evaluateMockEssay(attemptId).then((result) => {
+      client.setQueryData<MockResult>([RESULT_KEY, owner, attemptId], (data) => data && { ...data, essay: { ...essay, essayId: result.evaluation.essayId, band: result.evaluation.band } });
+      client.setQueryData<EssayList>([ESSAYS_KEY, owner], (list) => list && { ...list, quota: result.quota });
+      void client.invalidateQueries({ queryKey: [ESSAYS_KEY, owner] });
+    }, (failure: unknown) => {
+      if (!mounted.current) return;
+      // Ответ потерялся или оценка уже идёт. Повтор у эссе пробника не тратит оценку и не начинает вторую (договор
+      // evaluateMockEssay: «уже идёт» — 409, готовая — та же), поэтому спрашиваем снова раз в 3 с, до 3 минут.
+      const waiting = uncertainFailure(failure);
+      if (waiting && Date.now() - started < WAIT_LIMIT_MS) { retry.current = setTimeout(() => evaluate(started), WAIT_POLL_MS); return; }
+      setBusy(false);
+      setError(waiting ? t.essay.waitLong : describe(failure));
+    });
+  };
+  return <div className={styles.essayScore}>
+    <button type="button" className={styles.evaluate} disabled={busy || quota?.remaining === 0} aria-busy={busy} onClick={() => evaluate(Date.now())}>
+      {busy ? t.essay.scoring : t.essay.evaluate(quota?.remaining, quota?.limit ?? 0)}
+    </button>
+    {busy && <p role="status" className={styles.note}>{t.essay.scoringText}</p>}
+    {quota?.remaining === 0 && <p className={styles.note}>{t.essay.errors.limit(day(quota.resetsAt, locale))}</p>}
+    {error && <p role="alert" className={styles.error}>{error}</p>}
+  </div>;
 }
 
 function FooterActions({ primary, secondary }: { primary: { text: string; onClick: () => void }; secondary?: { text: string; onClick: () => void } }) {

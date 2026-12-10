@@ -91,7 +91,8 @@ export function TabsLayout(): ReactNode {
   const nested = Boolean(matchRoute({ to: '/settings' }) || matchRoute({ to: '/words/$wordId' }));
   // История «Прогресса» (G7, G8) — шаг внутри вкладки: вкладки остаются (макеты G7 и G8), а вместо шапки раздела —
   // «Назад» (на сайте ссылка, в мини-аппе кнопка Telegram).
-  const inner = Boolean(matchRoute({ to: '/progress/history', fuzzy: true }));
+  // Выбор темы эссе (X8) — тоже шаг внутри вкладки «Экзамен».
+  const inner = Boolean(matchRoute({ to: '/progress/history', fuzzy: true }) || matchRoute({ to: '/exam/essay' }));
   return <ShellFrame nested={nested} header={!inner}><Outlet /></ShellFrame>;
 }
 

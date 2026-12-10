@@ -1,6 +1,6 @@
 // Приложение целиком для тестов компонентов: настоящие маршруты, сессия, кэш и клиент API, а сервер подменён
 // (fetch по таблице «метод путь → ответ»). Ответы — по договору: их проверяет та же схема Zod, что в бою.
-import type { Home, ExamList, User } from '@greprep/api-client';
+import type { EssayQuota, Home, ExamList, User } from '@greprep/api-client';
 import type { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { expect, vi } from 'vitest';
@@ -31,6 +31,8 @@ export const user = (over: Partial<User> = {}): User => ({
 
 export { OPTIONS } from './options';
 export const EXAMS: ExamList = { exams: [{ id: 'gre', sections: ['verbal', 'quant', 'essay'] }, { id: 'toefl', sections: ['reading', 'listening', 'writing', 'speaking'] }] };
+/** Лимит оценок эссе: свежий аккаунт, период до 14 января. */
+export const QUOTA: EssayQuota = { limit: 20, used: 0, remaining: 20, resetsAt: '2027-01-14T09:00:00Z' };
 export const HOME: Home = { lastTraining: null, sections: [], mistakes: 0, weakSpot: null, week: { days: 0, answers: 0, minutes: 0 } };
 
 /** Подменный сервер: запросы, которые пришли, и ответы по таблице; чего нет в таблице — 404 из договора. */
@@ -40,7 +42,8 @@ export function fakeServer(handlers: Record<string, Handler>) {
     const req = new Request(new URL(String(input), location.origin), init);
     requests.push(req.clone());
     // Каталог пробников по умолчанию пуст: вкладка «Экзамен» — прежняя строка о том, что здесь будет.
-    const defaults: Record<string, Handler> = { 'GET /api/exams': () => json(EXAMS), 'GET /api/home': () => json(HOME), 'GET /api/mocks': () => json({ forms: [], attempts: [] }) };
+    const defaults: Record<string, Handler> = { 'GET /api/exams': () => json(EXAMS), 'GET /api/home': () => json(HOME), 'GET /api/mocks': () => json({ forms: [], attempts: [] }),
+      'GET /api/essays': () => json({ items: [], quota: QUOTA }) };
     const key = `${req.method} ${new URL(req.url).pathname}`;
     const handler = handlers[key] ?? defaults[key];
     return handler ? handler(req) : apiError(404, 'not_found');
