@@ -18,12 +18,19 @@ class EssayTextTest {
         assertEquals(emptyList<String>(), essayParagraphs(""))
         assertEquals(emptyList<String>(), essayParagraphs(" \n\t\n\u00A0\n"))
         assertEquals(listOf("One.", "Two."), essayParagraphs("One.\n\nTwo."))
-        assertEquals(listOf("One.", "Two."), essayParagraphs("  One.  \r\n Two.\u0085\n"))
+        assertEquals(listOf("One.", "Two."), essayParagraphs("  One.  \r\n\u2003Two.\u0085\n"))
         // U+001C Go пробелом не считает (Kotlin isWhitespace считал бы): строка из него — абзац, как у сервера.
         assertEquals(listOf("\u001C"), essayParagraphs("\u001C\n"))
         assertTrue(' '.isGoSpace())
         assertFalse('\u001F'.isGoSpace())
         assertFalse('a'.isGoSpace())
+    }
+
+    @Test
+    fun spacesCollapseLikeTheServerComparesParagraphs() {
+        assertEquals("One two three.", normalizeSpaces("  One\ttwo \u00A0 three.\u2003"))
+        assertEquals("", normalizeSpaces(" \t "))
+        assertEquals("Same.", normalizeSpaces("Same."))
     }
 
     @Test

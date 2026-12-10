@@ -197,7 +197,8 @@ internal fun ScoreStage(
             side = {
                 Tips(evaluation.tips)
                 ScoreCard(evaluation.band)
-                ScoreMeta(evaluation.overTime, evaluation.minutes, state.quota)
+                // Без таймера минут нет и пометки «дольше 30» тоже (решение Даши 10.12.2026).
+                ScoreMeta(evaluation.overTime && content.essay.timed, evaluation.minutes, state.quota)
             },
             main = {
                 if (content.readOnly) Text(stringResource(R.string.essay_mock_note), style = Gp.type.meta, color = Gp.colors.text2)

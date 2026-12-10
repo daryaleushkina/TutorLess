@@ -38,6 +38,26 @@ internal fun Char.isGoSpace(): Boolean =
 fun essayParagraphs(body: String): List<String> = body.split('\n').map { line -> line.trim { it.isGoSpace() } }.filter { it.isNotEmpty() }
 
 /**
+ * Пробелы схлопнуты, края без них — как strings.Join(strings.Fields(s), " ") сервера: так он решает, что абзац не
+ * изменился (тот же текст — 400, проверка не тратится).
+ */
+fun normalizeSpaces(text: String): String = text.split { it.isGoSpace() }.filter { it.isNotEmpty() }.joinToString(" ")
+
+/** split по признаку знака: у Kotlin есть только по разделителям-строкам. */
+private fun String.split(isSeparator: (Char) -> Boolean): List<String> {
+    val out = mutableListOf<String>()
+    var start = 0
+    for (i in indices) {
+        if (isSeparator(this[i])) {
+            out += substring(start, i)
+            start = i + 1
+        }
+    }
+    out += substring(start)
+    return out
+}
+
+/**
  * Слова — как essay.CountWords сервера и countWords веба: куски из букв, цифр, апострофов и дефисов, в которых есть
  * хотя бы одна буква или цифра («don’t» и «well-known» — по одному слову, одинокое тире — не слово).
  */

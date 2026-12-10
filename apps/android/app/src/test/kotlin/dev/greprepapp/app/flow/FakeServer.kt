@@ -8,7 +8,6 @@ import dev.greprepapp.api.models.EssayBand
 import dev.greprepapp.api.models.EssayBody
 import dev.greprepapp.api.models.EssayEvaluate
 import dev.greprepapp.api.models.EssayEvaluated
-import dev.greprepapp.api.models.EssayEvaluation
 import dev.greprepapp.api.models.EssayKind
 import dev.greprepapp.api.models.EssayList
 import dev.greprepapp.api.models.EssayQuota
@@ -16,6 +15,7 @@ import dev.greprepapp.api.models.EssayRewrite
 import dev.greprepapp.api.models.EssayRewriteApplied
 import dev.greprepapp.api.models.EssayRewriteRequest
 import dev.greprepapp.api.models.EssayRewritten
+import dev.greprepapp.api.models.EssayScore
 import dev.greprepapp.api.models.EssayStart
 import dev.greprepapp.api.models.EssaySummary
 import dev.greprepapp.api.models.EssayTip
@@ -417,6 +417,9 @@ class FakeServer(
                         else -> null
                     }
                 val now = clock().toString()
+                // Как сервер: начальная отметка сохранения — на нижней границе (сутки до начала), чтобы отстающие часы
+                // телефона не проиграли ей первые сохранения.
+                val lowest = clock().minusSeconds(SAVE_SKEW_SECONDS).toString()
                 val essay =
                     Essay(
                         id = "00000000-0000-0000-0000-%012d".format(essayCounter.incrementAndGet()),
@@ -427,7 +430,7 @@ class FakeServer(
                         body = "",
                         timed = start.timed,
                         startedAt = now,
-                        savedAt = now,
+                        savedAt = lowest,
                         words = 0,
                         evaluating = false,
                         rewrites = emptyList(),
@@ -463,7 +466,9 @@ class FakeServer(
                 }
                 if (words(essay.body) < MIN_WORDS) return error(422, "essay_too_short")
                 if (essayQuota.remaining == 0) return error(403, "essay_limit_reached")
-                val evaluation = evaluate(essay, ApiJson.decodeFromString(EssayEvaluate.serializer(), body).minutes)
+                // Минуты — только с таймером (решение Даши 10.12.2026).
+                val minutes = ApiJson.decodeFromString(EssayEvaluate.serializer(), body).minutes?.takeIf { essay.timed }
+                val evaluation = evaluate(essay, minutes)
                 spend()
                 essays[id] = essay.copy(evaluation = evaluation, rewrites = emptyList())
                 lost(json(200, ApiJson.encodeToString(EssayEvaluated.serializer(), EssayEvaluated(evaluation, essayQuota))))
@@ -482,6 +487,8 @@ class FakeServer(
                 val paragraphs = paragraphs(essay.body).toMutableList()
                 val after = ask.text.trim()
                 if (ask.paragraph >= paragraphs.size || after.isEmpty() || '\n' in after) return error(400, "bad_request")
+                // Тот же абзац (с точностью до пробелов) — не правка: 400, оценка не тратится.
+                if (after.split(Regex("\\s+")) == paragraphs[ask.paragraph].split(Regex("\\s+"))) return error(400, "bad_request")
                 if (essayQuota.remaining == 0) return error(403, "essay_limit_reached")
                 val before = paragraphs[ask.paragraph]
                 paragraphs[ask.paragraph] = after
@@ -524,7 +531,7 @@ class FakeServer(
     private fun evaluate(
         essay: Essay,
         minutes: Int?,
-    ): EssayEvaluation {
+    ): EssayScore {
         val parts = paragraphs(essay.body)
         val first = parts.first().split(' ')
         val last = parts.last().split(' ')
@@ -535,7 +542,7 @@ class FakeServer(
             } else {
                 EssayBand(BigDecimal("3.5"), BigDecimal("4.5"), BigDecimal("4"))
             }
-        return EssayEvaluation(
+        return EssayScore(
             id = "00000000-0000-0000-0000-%012d".format(essayCounter.incrementAndGet()),
             essayId = essay.id,
             createdAt = clock().toString(),
@@ -591,5 +598,6 @@ class FakeServer(
         const val MIN_WORDS = 50
         const val LONG_ESSAY = 200
         const val TIMED_MINUTES = 30
+        const val SAVE_SKEW_SECONDS = 24 * 60 * 60L
     }
 }

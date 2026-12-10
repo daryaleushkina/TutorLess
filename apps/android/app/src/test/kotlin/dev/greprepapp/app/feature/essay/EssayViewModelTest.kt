@@ -110,6 +110,24 @@ class EssayViewModelTest {
             )
         }
 
+    // Новое эссе сервер начинает с отметкой сохранения на нижней границе (сутки до начала): черновик с телефона,
+    // чьи часы отстают на минуты, всё равно новее и побеждает.
+    @Test fun aDraftWinsOverAFreshEssayWhoseSaveMarkIsAtTheLowerBound() =
+        runTest(main.dispatcher) {
+            setup(Reply.Ok(blank.copy(startedAt = "2026-12-10T11:20:00Z", savedAt = "2026-12-09T11:20:00Z")))
+            graph.essayStore.remember(id, "Typed with a lagging clock.", Instant.parse("2026-12-10T11:18:00Z").toEpochMilli())
+            val vm = model()
+            advanceUntilIdle()
+            assertEquals("Typed with a lagging clock.", vm.body)
+            later(2)
+            assertEquals(
+                "Typed with a lagging clock.",
+                graph.essaysApi.saves
+                    .single()
+                    .second.body,
+            )
+        }
+
     @Test fun anOlderDraftLosesToTheServerText() =
         runTest(main.dispatcher) {
             setup(Reply.Ok(blank.copy(body = "From the other phone.", savedAt = "2026-12-10T11:29:00Z")))
@@ -445,6 +463,9 @@ class EssayViewModelTest {
             assertEquals(EssayFixtures.paragraphs[3], vm.editText)
             assertFalse(vm.canCheck())
             vm.editParagraph("  ")
+            assertFalse(vm.canCheck())
+            // Тот же абзац, только с другими пробелами, — не правка: сервер ответил бы 400.
+            vm.editParagraph("  " + EssayFixtures.paragraphs[3].replace(" ", "   ") + " ")
             assertFalse(vm.canCheck())
             vm.selectParagraph(9)
             assertEquals(Stage.Edit(3), vm.state.value.stage)

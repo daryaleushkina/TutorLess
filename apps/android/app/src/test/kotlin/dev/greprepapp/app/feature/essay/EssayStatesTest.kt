@@ -117,6 +117,10 @@ class EssayStatesTest {
         state = UiState(Content.Scored(EssayFixtures.scored, EssayFixtures.evaluation.copy(tips = emptyList(), overTime = false)))
         compose.onAllNodesWithTag("essay.tips").assertCountEquals(0)
         compose.onAllNodesWithTag("essay.overtime").assertCountEquals(0)
+        // Без таймера пометки «дольше 30» нет, даже если она пришла в старой оценке (решение Даши 10.12.2026).
+        state = UiState(Content.Scored(EssayFixtures.scored.copy(timed = false), EssayFixtures.evaluation))
+        compose.onNodeWithTag("essay.result").assertExists()
+        compose.onAllNodesWithTag("essay.overtime").assertCountEquals(0)
 
         // Открыли эссе, пока сервер доводит проверку абзаца, — ожидание, а не старая оценка.
         state = UiState(scored, evaluating = true)

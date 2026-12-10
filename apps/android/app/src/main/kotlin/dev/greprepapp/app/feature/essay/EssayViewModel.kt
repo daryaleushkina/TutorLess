@@ -12,10 +12,10 @@ import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.greprepapp.api.models.Essay
-import dev.greprepapp.api.models.EssayEvaluation
 import dev.greprepapp.api.models.EssayKind
 import dev.greprepapp.api.models.EssayQuota
 import dev.greprepapp.api.models.EssayRewrite
+import dev.greprepapp.api.models.EssayScore
 import dev.greprepapp.app.core.NetworkStatus
 import dev.greprepapp.app.core.Ticker
 import kotlinx.coroutines.Job
@@ -71,7 +71,7 @@ class EssayViewModel
             /** X10: эссе с оценкой; у пробника — только чтение, без «Переписать абзац». */
             data class Scored(
                 val essay: Essay,
-                val evaluation: EssayEvaluation,
+                val evaluation: EssayScore,
             ) : Content {
                 val readOnly: Boolean get() = essay.kind == EssayKind.MOCK
             }
@@ -473,12 +473,16 @@ class EssayViewModel
             if (mutableState.value.problem != null) mutableState.update { it.copy(problem = null) }
         }
 
-        /** Проверить можно изменённый непустой абзац. */
+        /**
+         * Проверить можно изменённый непустой абзац. Изменённый — не только пробелами: тот же текст сервер отвергает (400),
+         * и случайное нажатие не должно уходить запросом.
+         */
         fun canCheck(): Boolean {
             val scored = mutableState.value.content as? Content.Scored ?: return false
             val edit = mutableState.value.stage as? Stage.Edit ?: return false
-            val text = editText.trim()
-            return text.isNotEmpty() && text != essayParagraphs(scored.essay.body).getOrNull(edit.paragraph)
+            val text = normalizeSpaces(editText)
+            val original = essayParagraphs(scored.essay.body).getOrNull(edit.paragraph)?.let(::normalizeSpaces)
+            return text.isNotEmpty() && text != original
         }
 
         fun check() {

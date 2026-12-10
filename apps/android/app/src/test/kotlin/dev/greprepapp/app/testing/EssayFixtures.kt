@@ -2,12 +2,12 @@ package dev.greprepapp.app.testing
 
 import dev.greprepapp.api.models.Essay
 import dev.greprepapp.api.models.EssayBand
-import dev.greprepapp.api.models.EssayEvaluation
 import dev.greprepapp.api.models.EssayKind
 import dev.greprepapp.api.models.EssayList
 import dev.greprepapp.api.models.EssayQuota
 import dev.greprepapp.api.models.EssayRewrite
 import dev.greprepapp.api.models.EssayRewriteApplied
+import dev.greprepapp.api.models.EssayScore
 import dev.greprepapp.api.models.EssaySummary
 import dev.greprepapp.api.models.EssayTip
 import dev.greprepapp.api.models.EssayTipKind
@@ -114,7 +114,7 @@ object EssayFixtures {
     const val ESSAY_ID = "00000000-0000-0000-0000-0000000000e1"
 
     val evaluation =
-        EssayEvaluation(
+        EssayScore(
             id = "00000000-0000-0000-0000-0000000000a1",
             essayId = ESSAY_ID,
             createdAt = "2026-12-10T12:00:00Z",
