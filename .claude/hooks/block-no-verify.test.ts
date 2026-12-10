@@ -111,11 +111,12 @@ describe('block-no-verify: обходы без --no-verify в самой ком�
   });
 
   it.each([
-    "find . -name '*.orig' -delete",
     'find node_modules -name pre-push -delete',
     'find . -path ./scripts/hooks/gate -print',
-    "find . -name '*.orig' | xargs rm",
     `find . -name '*.sh' -exec sh -c 'chmod +x "$1"' _ {} \\;`,
+    'echo a.orig b.orig | xargs rm',
+    'tmp=$(mktemp); echo x > "$tmp"; rm -f "$tmp"',
+    'rm -rf "$HOME/.cache/block-no-verify-x"',
     'if true; then echo ok; fi',
   ])('find и if без хуков — не мешают: %s', (command) => {
     expect(decide(asTool(command, REPO))).toBeNull();
@@ -182,10 +183,31 @@ describe('block-no-verify: обходы без --no-verify в самой ком�
     'cd "$(git rev-parse --show-toplevel)" && pnpm lint',
     'cd "$X" && rm -f out.log',
     'git diff --name-only | xargs grep -n TODO',
-    "find . -name '*.orig' -delete",
     'chmod +x scripts/hooks/new-hook',
   ])('обычная работа агента — без блока: %s', (command) => {
     expect(decide(asTool(command, REPO))).toBeNull();
+  });
+
+  // Четвёртый круг (agent-tasks/TutorLess/reviews/20261211-0016-00e335c5.md): сужение find и xargs убрано совсем.
+  // find с действием, которое пишет, — вся начальная папка; xargs с пишущей командой — цель не известна, кроме входа
+  // из литералов той же команды; $… без известного значения — не известно. Под папкой хуки — блок.
+  it.each([
+    "find . -name '*.orig' -delete -o -name pre-push -exec chmod -x {} +",
+    'P=pre-push; find . -name "$P" -path ./scripts/hooks/pre-push -delete',
+    'git -C scripts/hooks ls-files | xargs -I{} chmod -x scripts/hooks/{}',
+    // Раньше шли без блока: find и xargs с удалением теперь не сужаются по -name.
+    "find . -name '*.orig' -delete",
+    "find . -name '*.orig' | xargs rm",
+    'cat list.txt | xargs rm',
+    'git ls-files | xargs chmod 644',
+    'rm -f "$SOME_UNKNOWN_PATH"',
+    'chmod -x "$(cat which-hook.txt)"',
+  ])('четвёртый круг: %s', (command) => {
+    expect(decide(asTool(command, REPO))).toMatch(/^Обход git-хуков запрещён: .*отключает хуки проекта\./);
+  });
+
+  it('четвёртый круг: внутри одного env побеждает последний -C', () => {
+    expect(decide(asTool('env -C /tmp -C hooks chmod -x pre-push', `${REPO}scripts`))).toContain('scripts/hooks/pre-push');
   });
 
   it('путь хука считается от cwd входа: из scripts/hooks хватает имени файла', () => {

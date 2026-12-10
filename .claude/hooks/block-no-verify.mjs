@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { dirsBelow, expandTarget, findMatches, joinText, listDir, shellWrites, suffixMatch } from './lib/shell-writes.mjs';
+import { dirsBelow, expandTarget, joinText, listDir, shellWrites, suffixMatch } from './lib/shell-writes.mjs';
 
 const require = createRequire(import.meta.url);
 const { checkCommand, extractCommand } = require('./lib/no-verify-check.cjs');
@@ -104,25 +104,33 @@ export function hookTamper(command, cwd, projectDir = null) {
     const removes = ['rm', 'rmdir', 'unlink', 'shred', 'srm', 'trash', 'git rm', 'find -delete'].includes(op) || ((op === 'mv' || op === 'gmv' || op === 'git mv') && target.role === 'source');
     if (!removes && !(op === 'chmod' && !onlyAdds(target.mode))) continue;
     const verb = VERBS[op] ?? `удаление (${op})`;
+    // Принцип: разбор не доказал, что хуки не задеты, — блок.
+    if (target.unknown) return `${verb} путей со входа xargs (какие файлы придут, не известно — среди них могут быть scripts/hooks) отключает хуки проекта`;
     const starts = expandTarget(target);
-    if (starts === null && !target.dynamic && target.dir === null) {
-      const rel = knownHooks().find((r) => suffixMatch(target.value, r) && (HOOK_PATH.test(r) || (target.recursive && /^(?:scripts|\.git)$/.test(r))));
-      if (rel) return `${verb} ${target.value} (папка команды не известна заранее — cd -, popd, cd "$X", — а это может быть ${rel}) отключает хуки проекта`;
+    const byName = (/** @type {string} */ value) => knownHooks().find((r) => suffixMatch(value, r) && (HOOK_PATH.test(r) || (target.recursive && /^(?:scripts|\.git)$/.test(r))));
+    if (starts === null) {
+      const textual = tamperAt(joinText(target.dirText, target.value), target, verb);
+      if (textual) return textual;
+      if (target.under) return `${verb} через find в папке ${target.value}, которая не известна заранее (под ней могут быть хуки), отключает хуки проекта`;
+      if (target.dynamic && !target.suffix) return `${verb} ${target.value} (путь из подстановки не известен — это может быть хук) отключает хуки проекта`;
+      const value = target.dynamic ? (target.suffix ?? '') : target.value;
+      const rel = byName(value);
+      if (rel) return `${verb} ${target.value} (папка или подстановка не известны заранее, а это может быть ${rel}) отключает хуки проекта`;
+      continue;
     }
-    const list = starts ?? [joinText(target.dirText, target.value)];
-    // find: не вся папка, а то, что он может под ней найти.
-    if (target.filter) {
-      for (const start of list) {
+    // find и шаблон xargs -I: вся папка и всё под ней.
+    if (target.under) {
+      for (const start of starts) {
         const found = hookCandidates(start);
-        if (found === null) return `${verb} через find по большой папке ${start}: что он найдёт, не проверить, — а там могут быть scripts/hooks; это отключает хуки проекта`;
+        if (found === null) return `${verb} через find по большой папке ${start} (что он найдёт, не проверить, — там могут быть scripts/hooks) отключает хуки проекта`;
         for (const candidate of found) {
-          if (!findMatches(target.filter, list.length === 1 ? target.value : start, start, candidate)) continue;
           const reason = tamperAt(candidate, target, verb);
           if (reason) return reason;
         }
       }
       continue;
     }
+    const list = starts;
     for (const p of list) {
       const reason = tamperAt(p, target, verb);
       if (reason) return reason;

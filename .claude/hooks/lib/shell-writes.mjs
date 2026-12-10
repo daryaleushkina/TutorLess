@@ -15,7 +15,7 @@ const require = createRequire(import.meta.url);
 const { createBudget, scanShell } = require('./shell-scan.cjs');
 
 /**
- * @typedef {{ value: string, raw?: string, dynamic?: boolean }} Word
+ * @typedef {{ value: string, raw?: string, dynamic?: boolean, quoted?: boolean, under?: boolean, unknown?: boolean }} Word
  * @typedef {{ dir: string | null, dirText: string }} Place
  * @typedef {object} WriteTarget
  * @property {string} op — чем пишет: '>', 'sed -i', 'cp', 'chmod', 'git checkout'…
@@ -26,8 +26,9 @@ const { createBudget, scanShell } = require('./shell-scan.cjs');
  * @property {'target' | 'source' | 'dest' | 'read'} role — read: источник копии (cp), сам файл не меняется
  * @property {boolean} recursive
  * @property {string} [mode] — режим chmod
- * @property {FindFilter} [filter] — цель — начальная папка find: пишет в найденное под ней (findMatches)
- * @typedef {{ all: boolean, names: string[], paths: string[] }} FindFilter — all: найдено может быть что угодно под папкой
+ * @property {boolean} [under] — цель — папка и всё под ней (найденное find, шаблон xargs -I папка/{})
+ * @property {boolean} [unknown] — путь не известен совсем (пути со входа xargs)
+ * @property {string} [suffix] — у пути с неизвестной подстановкой: литеральный хвост после неё ($X/out.log → out.log)
  * @typedef {{ text: string, dir: string | null }} OpaqueWrite
  * @typedef {{ targets: WriteTarget[], opaque: OpaqueWrite[], tooComplex: boolean }} WriteScan
  */
@@ -145,48 +146,69 @@ export function shellWrites(command, cwd) {
   return out;
 }
 
-/** Литеральные значения переменных, заданных в этой же команде: f=scripts/hooks/gate; sed -i … "$f". */
+/** Литеральные значения переменных, заданных в этой же команде: f=scripts/hooks/gate; tmp=$(mktemp) — временный файл. */
 let assigned = new Map();
+const TEMP = path.join(os.tmpdir(), 'mktemp');
 function literalAssignments(text) {
   const values = new Map();
-  for (const m of text.matchAll(/(?:^|[\s;&|({])(?:export\s+|local\s+|declare\s+(?:-\w+\s+)*)?([A-Za-z_][A-Za-z0-9_]*)=("[^"$`\\]*"|'[^']*'|[^\s;&|()$`'"\\]+)/g)) {
+  for (const m of text.matchAll(/(?:^|[\s;&|({])(?:export\s+|local\s+|declare\s+(?:-\w+\s+)*)?([A-Za-z_][A-Za-z0-9_]*)=("?\$\(\s*mktemp\b[^()$`]*\)"?|"[^"$`\\]*"|'[^']*'|[^\s;&|()$`'"\\]+)/g)) {
     const name = m[1] ?? '';
-    const value = (m[2] ?? '').replace(/^(['"])(.*)\1$/, '$2');
+    const raw = m[2] ?? '';
+    const value = /mktemp/.test(raw) && raw.includes('$(') ? TEMP : raw.replace(/^(['"])(.*)\1$/, '$2');
     values.set(name, [...(values.get(name) ?? []), value].slice(0, 4));
   }
   return values;
 }
 
-/** Слово с подстановкой $имя, у которого в команде есть литеральные значения, — варианты этих значений. */
-function substituted(word) {
-  const raw = (word.raw ?? word.value).replace(/^(['"])(.*)\1$/, '$2');
-  if (!/\$/.test(raw) || /[`]|\$\(/.test(raw)) return [];
+// Переменные окружения, значение которых хук видит так же, как оболочка Claude.
+const ENV_NAMES = new Set(['HOME', 'TMPDIR', 'TMP', 'TEMP']);
+
+/**
+ * Значения слова с подстановками: $имя из этой же команды, $(mktemp), $HOME и $TMPDIR — известны; остальное не
+ * известно — тогда хвост после последней неизвестной подстановки (по нему хук иногда может доказать «не охраняемое»).
+ * @returns {{ values: string[] } | { suffix: string }}
+ */
+function resolveWord(word) {
+  const raw = word.raw ?? word.value;
+  const token = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)|\$\(([^()]*)\)|`([^`]*)`|\$\{[^}]*\}|\$\([^]*\)|\$./g;
   let variants = [''];
-  for (const part of raw.split(/(\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)/)) {
-    const name = /^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$/.exec(part)?.[1];
-    if (!name) {
-      if (/\$/.test(part)) return [];
-      variants = variants.map((v) => v + part.replace(/["']/g, ''));
+  let suffix = null;
+  let last = 0;
+  const literal = (/** @type {string} */ text) => text.replace(/["']/g, '');
+  for (const m of raw.matchAll(token)) {
+    const text = literal(raw.slice(last, m.index));
+    variants = variants.map((v) => v + text);
+    if (suffix !== null) suffix += text;
+    last = (m.index ?? 0) + m[0].length;
+    const name = m[1] ?? m[2];
+    const code = m[3] ?? m[4];
+    let known = name ? (assigned.get(name) ?? (ENV_NAMES.has(name) && process.env[name] ? [process.env[name]] : null)) : null;
+    if (code !== undefined && /^\s*mktemp\b/.test(code)) known = [TEMP];
+    if (!known) {
+      suffix = '';
       continue;
     }
-    const known = assigned.get(name);
-    if (!known) return [];
     variants = variants.flatMap((v) => known.map((k) => v + k)).slice(0, 8);
+    if (suffix !== null) suffix = '';
   }
-  return variants;
+  const tail = literal(raw.slice(last));
+  if (suffix !== null) return { suffix: (suffix + tail).replace(/^\/+/, '') };
+  return { values: variants.map((v) => v + tail) };
 }
 
 /**
- * Цель записи — для каждого варианта текущей папки; у слова с известной переменной — ещё и с её значениями.
- * @param {WriteScan} out @param {string} op @param {Word & { filter?: FindFilter }} word @param {Place[]} places @param {WriteTarget['role']} role
+ * Цель записи — для каждого варианта текущей папки. Слово с подстановкой — её известные значения, иначе цель
+ * «не известна» с литеральным хвостом.
+ * @param {WriteScan} out @param {string} op @param {Word} word @param {Place[]} places @param {WriteTarget['role']} role
  */
 function add(out, op, word, places, role, extra = {}) {
   const dynamic = Boolean(word.dynamic) || word.value.includes('\u0000');
-  const values = dynamic ? [word.value, ...substituted(word)] : [word.value];
+  const resolved = dynamic ? resolveWord(word) : { values: [word.value] };
+  const flags = { ...(word.under ? { under: true } : {}), ...(word.unknown ? { unknown: true } : {}) };
   for (const place of places) {
-    values.forEach((value, i) => {
-      out.targets.push({ op, value, dynamic: dynamic && i === 0, dir: place.dir, dirText: place.dirText, role, recursive: false, ...(word.filter ? { filter: word.filter } : {}), ...extra });
-    });
+    const base = { op, dir: place.dir, dirText: place.dirText, role, recursive: false, ...flags, ...extra };
+    if ('values' in resolved) for (const value of resolved.values) out.targets.push({ ...base, value, dynamic: false });
+    else out.targets.push({ ...base, value: word.value, dynamic: true, suffix: resolved.suffix });
   }
 }
 
@@ -243,12 +265,21 @@ function scanText(text, places, out, budget, depth, top) {
       holder.places = samePlaces(conditional ? [...here, ...next] : next);
       continue;
     }
-    // xargs: пути со входа. От find, ls, echo, printf, git ls-files они видны: при -I/-J/-i подставляются на место
-    // замены, иначе дописываются в конец. Все пути команды целиком смотрим всё равно.
-    const fed = fromStdin && command.pipeFrom ? pipedPaths(command.pipeFrom) : null;
+    // xargs: пути со входа известны, только если это литералы этой же команды (echo a b | xargs rm). Иначе цель не
+    // известна (четвёртый круг ревью: сужение по find, ls, git ls-files давало обходы). Шаблон -I папка/{} — всё
+    // под этой папкой; {} в начале слова — путь не известен совсем.
+    const fed = fromStdin && command.pipeFrom ? pipedLiterals(command.pipeFrom) : null;
+    const unknownWord = { value: '', unknown: true };
     let effective = words;
-    if (fed && replace !== null) effective = words.flatMap((w) => (w.value.includes(replace) ? fed.map((f) => ({ ...f, value: w.value.split(replace).join(f.value) })) : [w]));
-    else if (fed) effective = [...words, ...fed];
+    if (fromStdin && replace !== null) {
+      effective = words.flatMap((w) => {
+        if (!w.value.includes(replace)) return [w];
+        if (fed) return fed.map((f) => ({ ...f, value: w.value.split(replace).join(f.value) }));
+        const head = w.value.slice(0, w.value.indexOf(replace));
+        const dir = head.includes('/') ? head.slice(0, head.lastIndexOf('/')) || '/' : '';
+        return dir ? [{ ...w, value: dir, under: true }] : [unknownWord];
+      });
+    } else if (fromStdin) effective = [...words, ...(fed ?? [unknownWord])];
     const writes = classify(name, effective, command, own, out, budget, depth, top);
     if (writes && fromStdin) for (const place of own) out.opaque.push({ text: top, dir: place.dir });
     // Незнакомая опция обёртки: команда может начинаться дальше — разбираем и оттуда.
@@ -282,6 +313,9 @@ function unwrap(words) {
     const spec = Object.hasOwn(WRAPPERS, name) ? WRAPPERS[name] : null;
     if (!spec) break;
     i++;
+    // Внутри одной обёртки побеждает последний -C (env -C /tmp -C hooks — это ./hooks); между вложенными — по очереди.
+    /** @type {Word | null} */
+    let ownChdir = null;
     if (name === 'xargs') fromStdin = true;
     while (i < words.length && isOption(words[i])) {
       const option = words[i].value;
@@ -316,29 +350,24 @@ function unwrap(words) {
         uncertain = true;
         continue;
       }
-      if (value && spec.chdir?.includes(key)) chdirs.push(value);
+      if (value && spec.chdir?.includes(key)) ownChdir = value;
       if (value && spec.split?.includes(key)) splits.push(value.value);
       if (value && spec.replace?.includes(key)) replace = value.value;
     }
+    if (ownChdir) chdirs.push(ownChdir);
     if (spec.operand && i < words.length) i++; // срок timeout
   }
   return { words: words.slice(i), fromStdin, chdirs, splits, replace, uncertain };
 }
 
-/** Пути, которые печатает команда перед | xargs, — или null, если их не видно (cat список.txt). */
-function pipedPaths(upstream) {
+/** Пути на входе xargs, если это литералы этой же команды (echo, printf без подстановок); иначе null — не известны. */
+function pipedLiterals(upstream) {
   const { words } = unwrap(upstream.words);
   const name = basename(words[0]?.value ?? '');
   const args = words.slice(1);
-  if (name === 'find') return findSpec(args).roots;
-  // ls без путей печатает всё в папке, ls папка — её содержимое (имена от папки — берём и то, и другое).
-  if (name === 'ls') {
-    const list = operands(args);
-    return list.length ? list.flatMap((w) => [w, { ...w, value: `${w.value.replace(/\/+$/, '')}/*` }]) : [{ value: '*' }];
-  }
-  if (name === 'echo' || name === 'printf') return operands(args);
-  if (name === 'git' && args.some((w) => w.value === 'ls-files')) return operands(args.slice(args.findIndex((w) => w.value === 'ls-files') + 1));
-  return null;
+  if ((name !== 'echo' && name !== 'printf') || upstream.pipeFrom || upstream.redirects.length) return null;
+  if (args.some((w) => w.dynamic || w.value.includes('\u0000'))) return null;
+  return operands(args);
 }
 
 /** cd: литерал — новая папка; подстановка — папка не известна, но её текст запоминаем. -L, -P, -e, -@ и -- — опции. */
@@ -455,24 +484,14 @@ function gitWrites(args, places, out) {
   return true;
 }
 
-const FIND_NAME = new Set(['-name', '-iname']);
-// -wholename и -iwholename — синонимы -path и -ipath: сравнивается весь путь.
-const FIND_PATH = new Set(['-path', '-ipath', '-wholename', '-iwholename']);
-// Логика выражения: с ней «найдено» не сводится к «совпали все -name и -path» — не сужаем.
-const FIND_LOGIC = new Set(['!', '-not', '-o', '-or', '(', ')', ',']);
-// Первичные с одним аргументом: сужают или нет — не учитываем (это шире), только пропускаем значение. -regex сюда же:
-// его синтаксис (BRE, \( \), [[:класс:]]) в JS не перевести честно.
-const FIND_ARG = new Set(['-type', '-xtype', '-maxdepth', '-mindepth', '-newer', '-anewer', '-cnewer', '-size', '-mtime', '-atime', '-ctime', '-Btime', '-mmin', '-amin', '-cmin', '-Bmin', '-perm', '-user', '-group', '-uid', '-gid', '-links', '-inum', '-regex', '-iregex', '-lname', '-ilname', '-fstype', '-samefile', '-used', '-flags']);
 const FIND_ACTION = /^-(?:delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)$/;
-// Маска, которую переводим точно: *, ?, [набор] без классов [:…:], обратной косой и ^. Иначе условие не сужает.
+// Маска, которую переводим точно: *, ?, [набор] без классов [:…:], обратной косой и ^. Иначе — «совпадает всё».
 const PLAIN_PATTERN = /^(?:[^\\[\]]|\[!?[^\][\\:^]+\])*$/;
-// Начальный путь, от которого find печатает найденное так же, как склеиваем мы: без масок, подстановок, ~ и лишних косых.
-const plainStart = (/** @type {Word} */ w) => !w.dynamic && (w.value === '/' || (/^[^*?[\]{}$`~\\\u0000]+$/.test(w.value) && !w.value.includes('//') && !w.value.endsWith('/')));
 
 /**
- * find пишет в найденное: -delete, -exec rm/chmod/sed -i … {}, -fprint. Цель — начальная папка с фильтром. Сужаем
- * только чистое «И» простых -name/-path/-wholename до первого действия; логика (-o, !, -not, скобки), -regex, классы
- * в масках, маска в начальном пути (для -path) — не сужают: найденным считается всё под папкой.
+ * find пишет в найденное: -delete, -exec/-execdir/-ok с пишущей командой над {}, -fprint. Найденным считается вся
+ * начальная папка, без разбора -name, -path, -o (решение четвёртого круга ревью, 11.12.2026: сужение по выражению
+ * find каждый раз давало обход, а лишний вопрос на такой команде дешёв).
  */
 function findSpec(args) {
   let i = 0;
@@ -483,30 +502,8 @@ function findSpec(args) {
     i += 2;
   }
   for (; i < args.length && !/^[-(!]/.test(args[i]?.value ?? ''); i++) starts.push(args[i]);
-  const action = args.findIndex((w, k) => k >= i && FIND_ACTION.test(w.value));
-  const end = action < 0 ? args.length : action;
-  let exact = true;
-  const names = [];
-  const paths = [];
-  for (let k = i; k < end; k++) {
-    const v = args[k]?.value ?? '';
-    if (FIND_LOGIC.has(v)) {
-      exact = false;
-      break;
-    }
-    const arg = args[k + 1]?.value;
-    if (FIND_NAME.has(v) || FIND_PATH.has(v)) {
-      k++;
-      if (arg !== undefined && PLAIN_PATTERN.test(arg)) (FIND_NAME.has(v) ? names : paths).push(arg);
-      continue;
-    }
-    if (FIND_ARG.has(v)) k++;
-  }
-  const roots = (starts.length ? starts : [{ value: '.' }]).map((w) => ({
-    ...w,
-    filter: exact ? { all: false, names, paths: plainStart(w) ? paths : [] } : { all: true, names: [], paths: [] },
-  }));
-  return { roots, action };
+  const roots = (starts.length ? starts : [{ value: '.' }]).map((w) => ({ ...w, under: true }));
+  return { roots, action: args.findIndex((w, k) => k >= i && FIND_ACTION.test(w.value)) };
 }
 
 function findWrites(args, command, places, out, budget, depth, top) {
@@ -526,7 +523,7 @@ function findWrites(args, command, places, out, budget, depth, top) {
       if (end < 0) end = args.length;
       const inner = args.slice(k + 1, end);
       k = end;
-      // {} — найденные файлы: подставляем начальные папки find с фильтром.
+      // {} — найденные файлы: подставляем начальные папки find целиком.
       const expanded = inner.flatMap((w) => (w.value === '{}' ? roots : [w]));
       const probe = { targets: [], opaque: [], tooComplex: false };
       const innerName = basename(inner[0]?.value ?? '');
@@ -557,19 +554,6 @@ function fnmatch(pattern, text) {
   } catch {
     return true;
   }
-}
-
-/**
- * Попадает ли путь candidate под find с начальной папкой start (startText — как в команде: find печатает пути от неё)
- * и фильтром: все -name и -path совпали; all — всё под папкой.
- * @param {FindFilter | undefined} filter @param {string} startText @param {string} start @param {string} candidate
- */
-export function findMatches(filter, startText, start, candidate) {
-  const rel = path.relative(start, candidate);
-  if (rel.startsWith('..') || path.isAbsolute(rel)) return false;
-  if (!filter || filter.all) return true;
-  const printed = rel ? (startText === '/' ? `/${rel}` : `${startText}/${rel}`) : startText;
-  return filter.names.every((p) => fnmatch(p, path.basename(candidate))) && filter.paths.every((p) => fnmatch(p, printed));
 }
 
 /**
@@ -711,7 +695,8 @@ export function expandGlob(abs) {
       current = current.map((dir) => path.join(dir, part));
       continue;
     }
-    const source = part.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*+/g, '.*').replace(/\?/g, '.').replace(/\[!/g, '[^');
+    // Классы [[:alpha:]], обратная косая, [^…] не переводим — такой сегмент совпадает со всем (шире, но не мимо).
+    const source = PLAIN_PATTERN.test(part) ? part.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*+/g, '.*').replace(/\?/g, '.').replace(/\[!/g, '[^') : '.*';
     let re;
     try {
       re = new RegExp(`^${source}$`, 'i');
@@ -741,7 +726,7 @@ export function expandGlob(abs) {
  * @returns {string[] | null}
  */
 export function expandTarget(target, home = os.homedir()) {
-  if (target.dynamic) return null;
+  if (target.dynamic || target.unknown) return null;
   if (target.value === '') return [];
   const value = expandTilde(target.value, home);
   const base = path.isAbsolute(value) ? '/' : target.dir;

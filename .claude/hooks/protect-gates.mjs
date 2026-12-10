@@ -21,7 +21,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { dirsBelow, expandBraces, expandGlob, expandTarget, expandTilde, findMatches, joinText, listDir, pathTokens, shellWrites, suffixMatch } from './lib/shell-writes.mjs';
+import { dirsBelow, expandBraces, expandGlob, expandTarget, expandTilde, joinText, listDir, pathTokens, shellWrites, suffixMatch } from './lib/shell-writes.mjs';
 
 /**
  * @typedef {{ root: string, rel: string }} Location
@@ -430,7 +430,7 @@ function decideBash(command, deps) {
     }
     return found;
   };
-  // Что может найти find под начальной папкой. Папка над деревьями (~/work/tutorless) — охраняемое каждого checkout
+  // Что под папкой find (или шаблона xargs -I). Папка над деревьями (~/work/tutorless) — охраняемое каждого checkout
   // ниже; обход упёрся в предел — не знаем (null), спрашиваем.
   const underFind = (/** @type {string} */ start) => {
     const where = deps.locate(start);
@@ -463,20 +463,29 @@ function decideBash(command, deps) {
   const opaque = [...scan.opaque];
   for (const target of scan.targets) {
     if (target.role === 'read') continue;
+    // Принцип: разбор не доказал, что охраняемое не задето, — спросить.
+    if (target.unknown) return ask(target.op, 'пути со входа xargs', 'какие файлы придут со входа, заранее не известно.');
     const paths = expandTarget(target);
     if (paths === null) {
-      const reason = byText(joinText(target.dirText, target.value), target.op) ?? (target.dynamic ? null : byName(target.value, target.op));
+      const reason = byText(joinText(target.dirText, target.value), target.op);
       if (reason) return reason;
-      // Путь из переменной: f=scripts/hooks/gate; sed -i … "$f" — смотрим все пути команды.
-      opaque.push({ text: command, dir: target.dir ?? deps.cwd ?? null });
+      if (target.under) return ask(target.op, target.value, 'папка find не известна заранее, а под ней может быть что угодно.');
+      if (target.dynamic) {
+        // Литеральный хвост ($X/out.log) может доказать, что это не охраняемый файл; без хвоста — не доказать.
+        if (!target.suffix) return ask(target.op, target.value, 'путь из подстановки ($…) не известен заранее.');
+        const named = byName(target.suffix, target.op);
+        if (named) return named;
+        continue;
+      }
+      const named = byName(target.value, target.op);
+      if (named) return named;
       continue;
     }
-    if (target.filter) {
+    if (target.under) {
       for (const start of paths) {
         const found = underFind(start);
         if (found === null) return ask(target.op, start, 'find по большой папке: что он найдёт, заранее не проверить.');
         for (const candidate of found) {
-          if (!findMatches(target.filter, paths.length === 1 ? target.value : start, start, candidate)) continue;
           const reason = check(candidate, target.op);
           if (reason) return reason;
         }

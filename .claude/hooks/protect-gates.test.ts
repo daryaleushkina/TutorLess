@@ -356,13 +356,16 @@ describe('protect-gates как процесс: дыры ревью', SLOW, () =>
     expect(r.out).toMatchObject({ hookSpecificOutput: { permissionDecision: 'ask' } });
   });
 
+  // Четвёртый круг: find с удалением больше не сужается по -name, `find . -name '*.orig' -delete` спрашивает (выше).
   it.each([
-    "find . -name '*.orig' -delete",
     'find . -path ./scripts/hooks/gate -print',
     '(cd /tmp && echo x > protect-gates-out.txt)',
+    'echo a.orig b.orig | xargs rm',
+    'tmp=$(mktemp); echo x > "$tmp"; rm -f "$tmp"',
+    'echo x > "$HOME/.cache/protect-gates-x"',
+    'echo x > "$X/out.log"',
     "env -C /tmp sh -c 'echo x > gate'",
     "sed -E -n 's/a/b/p' scripts/hooks/gate",
-    "find . -name '*.orig' | xargs rm",
     `find . -name '*.json' -exec sh -c 'cat "$1"' _ {} \\;`,
   ])('Bash без записи в охраняемое — без вопросов: %s', (command) => {
     const r = hook(bash(command));
@@ -425,6 +428,26 @@ describe('protect-gates как процесс: дыры ревью', SLOW, () =>
   ])('обычная работа агента — без вопросов: %s', (command) => {
     const r = hook(bash(command));
     expect([r.status, r.out]).toEqual([0, null]);
+  });
+
+  // Четвёртый круг (agent-tasks/TutorLess/reviews/20261211-0016-00e335c5.md): сужение find и xargs убрано совсем.
+  // find с пишущим действием — вся начальная папка; xargs с пишущей командой — цель не известна (кроме литералов той же
+  // команды); $… без известного значения — не известно. Спросить дешевле, чем пропустить.
+  it.each([
+    "find . -name '*.orig' -delete -o -name pre-push -exec chmod -x {} +",
+    'P=pre-push; find . -name "$P" -path ./scripts/hooks/pre-push -delete',
+    'git -C scripts/hooks ls-files | xargs -I{} chmod -x scripts/hooks/{}',
+    // Раньше шли без вопроса: find и xargs с удалением больше не сужаются по -name.
+    "find . -name '*.orig' -delete",
+    "find . -name '*.orig' | xargs rm",
+    'cat list.txt | xargs sed -i ""',
+    'echo x > "$SOME_UNKNOWN_PATH"',
+  ])('четвёртый круг: %s', (command) => {
+    expect(hook(bash(command)).out).toMatchObject({ hookSpecificOutput: { permissionDecision: 'ask' } });
+  });
+
+  it('четвёртый круг: внутри одного env побеждает последний -C', () => {
+    expect(hook(bash('env -C /tmp -C hooks chmod -x pre-push'), path.join(main, 'scripts')).reason).toContain('scripts/hooks/pre-push');
   });
 
   it('уборка: rm -rf целого дерева задачи — не правка гейта; git rm --cached хука — правка (коммит его удалит)', () => {
