@@ -1,6 +1,7 @@
 import { page } from 'vitest/browser';
 import { describe, expect, it } from 'vitest';
 import { fakeServer, json, renderApp, OPTIONS, user } from '../test/app';
+import { trainingOptions } from '../test/training';
 
 const signedIn = { 'GET /api/words': () => json({ words: [] }), 'GET /api/me': () => json(user()), 'GET /api/trainings/options': () => json(OPTIONS),
   'GET /api/progress': () => json({ sections: [], types: [], weakTopic: null }) };
@@ -24,6 +25,31 @@ describe('разделы', () => {
     back.element().dispatchEvent(event);
     expect(intercepted).toBe(false);
     expect(router.state.location.pathname).toBe('/settings');
+  });
+
+  // Обзор 10.12.2026 (WCAG 2.4.11): панель вкладок лежит поверх прокрутки main, и браузер считал элемент под ней видимым.
+  it('телефон: элемент в фокусе не прячется под панелью вкладок', async () => {
+    fakeServer({ ...signedIn, 'GET /api/me': () => json(user({ activeExam: 'gre' })), 'GET /api/trainings/options': () => json(trainingOptions()) });
+    await page.viewport(375, 520);
+    try {
+      const { screen } = await renderApp({ path: '/training' });
+      // Сначала грузится сама страница с тем же заголовком: ждём строку раздела главной.
+      await expect.element(screen.getByRole('link', { name: /^Quant/ })).toBeVisible();
+      const main = screen.getByRole('link', { name: /^Quant/ }).element().closest('main');
+      const tabs = screen.getByRole('navigation', { name: 'Разделы' }).last();
+      await expect.element(tabs).toBeVisible();
+      const bar = tabs.element();
+      if (!main) throw new Error('Нет main');
+      const focusables = () => [...main.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), [tabindex="0"]')];
+      await expect.poll(() => focusables().length).toBeGreaterThan(3);
+      const focusable = focusables();
+      for (const element of focusable) {
+        element.focus();
+        await expect.poll(() => element.getBoundingClientRect().bottom, { message: element.textContent ?? '' }).toBeLessThanOrEqual(bar.getBoundingClientRect().top + 1);
+      }
+    } finally {
+      await page.viewport(390, 844);
+    }
   });
 
   it('телефон: панель вкладок ведёт по разделам; профиль — из шапки, с «Назад» и без капсулы', async () => {

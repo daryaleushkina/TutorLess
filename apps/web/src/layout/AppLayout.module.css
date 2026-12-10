@@ -12,6 +12,9 @@
 /* WKWebView не учитывает нижний padding при прокрутке: место под панелью создаёт настоящий блок. */
 .main::after { content: ''; display: block; height: calc(var(--layout-main-bottom-nav) + var(--app-inset-bottom) + var(--space-24)); }
 .frame[data-nested] .main::after { height: calc(var(--app-inset-bottom) + var(--space-32)); }
+/* Панель вкладок лежит поверх прокрутки main: без отступа прокрутки браузер считает элемент под ней видимым и не
+   докручивает к нему фокус Tab (обзор 10.12.2026, WCAG 2.4.11). Отступ — та же высота, что у места под панелью. */
+.frame:not([data-nested]) .main { scroll-padding-bottom: calc(var(--layout-main-bottom-nav) + var(--app-inset-bottom)); }
 .column { width: 100%; max-width: var(--layout-content-max); margin: 0 auto; }
 .frame[data-tabs] .main { padding-top: calc(var(--app-inset-top) + var(--layout-main-top)); }
 
@@ -62,6 +65,7 @@
   .profileText b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--font-weight-semibold); }
   .profileText small { color: var(--color-text-3); font: var(--font-caption); letter-spacing: var(--tracking-caption); }
   .frame[data-shell='site'] .tabBar, .frame[data-shell='site'] .sectionHeader { display: none; }
+  .frame[data-shell='site']:not([data-nested]) .main { scroll-padding-bottom: 0; }
 }
 
 /* ── «назад» на сайте ── */
