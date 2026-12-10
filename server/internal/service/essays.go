@@ -287,6 +287,24 @@ func (s *Service) EvaluateEssay(ctx context.Context, req *api.EssayEvaluate, par
 	if e.Kind != "training" {
 		return nil, essayReadOnly()
 	}
+	// Тот же текст уже оценён — отдаём ту же оценку, не вызывая модель и не тратя лимит: так повтор после
+	// потерянного ответа не спишет вторую оценку ни на одном клиенте. Правка текста — новая оценка в лимит
+	// (решение Даши 08.12.2026).
+	last, err := s.q.LatestEssayScore(qctx, e.ID)
+	switch {
+	case err == nil && last.EssayBody == e.Body:
+		ev, err := apiEvaluation(last)
+		if err != nil {
+			return nil, err
+		}
+		quota, err := s.essayQuota(qctx, s.q, p.user)
+		if err != nil {
+			return nil, err
+		}
+		return &api.EssayEvaluated{Evaluation: ev, Quota: quota}, nil
+	case err != nil && !errors.Is(err, pgx.ErrNoRows):
+		return nil, fmt.Errorf("latest essay score: %w", err)
+	}
 	// Минуты — только с таймером: без него человек сам выбрал писать без ограничения, и пометки «дольше 30» нет
 	// (решение Даши 10.12.2026).
 	var minutes *int

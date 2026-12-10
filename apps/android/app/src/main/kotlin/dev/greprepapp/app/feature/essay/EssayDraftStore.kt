@@ -1,0 +1,218 @@
+package dev.greprepapp.app.feature.essay
+
+import dev.greprepapp.api.ApiJson
+import dev.greprepapp.app.core.report.ClientErrorReporter
+import dev.greprepapp.app.core.session.PersonalData
+import kotlinx.serialization.Serializable
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+
+/**
+ * Черновик эссе на устройстве: текст и когда его набрали (часы устройства — по ним сервер выбирает самый поздний текст,
+ * saveEssay), и до какой правки сервер его уже получил. Пока sentAtMillis < savedAtMillis, текст есть только здесь.
+ */
+@Serializable
+data class EssayDraft(
+    val essayId: String,
+    val body: String,
+    val savedAtMillis: Long,
+    val sentAtMillis: Long = 0,
+) {
+    val unsent: Boolean get() = sentAtMillis < savedAtMillis
+}
+
+/**
+ * Черновики эссе (X9): текст попадает в память сразу при наборе и следом — на диск, на сервер — примерно раз в две
+ * секунды, поэтому набранное без сети или перед тем, как система закрыла приложение, не теряется. Эссе — личный текст
+ * входа: выход его стирает, вход другого человека — тоже (PersonalData). 401 не стирает: неотправленный текст ждёт, пока
+ * тот же человек войдёт снова, — как тренировки (TrainingStore, решение Даши 09.10.2026, #25). Чей текст — owner: id
+ * человека и SHA-256 токена. Файл — на эссе, имя — хэш id: id приходит с сервера и в путь как есть не попадает.
+ */
+class EssayDraftStore(
+    directory: File,
+    private val reporter: ClientErrorReporter,
+) : PersonalData {
+    private val folder = File(directory, FOLDER)
+    private val ownerFile = File(folder, OWNER_FILE)
+    private val drafts = HashMap<String, EssayDraft>()
+    private val unwritten = HashSet<String>()
+    private var owner: Owner? = null
+    private var loaded = false
+
+    @Serializable
+    private data class Owner(
+        val id: String,
+        val credentialHash: String,
+    )
+
+    /** Прочитать сохранённое; повторный вызов ничего не делает. Чтение — на диспетчере ввода-вывода. */
+    @Synchronized
+    fun load() {
+        if (loaded) return
+        loaded = true
+        owner = readOwner()
+        folder.listFiles { file -> file.name.endsWith(SUFFIX) }?.forEach { file ->
+            try {
+                val draft = ApiJson.decodeFromString(EssayDraft.serializer(), file.readText())
+                if (file.name == fileName(draft.essayId)) drafts[draft.essayId] = draft else file.delete()
+            } catch (failure: IOException) {
+                reporter.report("essay draft read failed: ${failure.javaClass.simpleName}", route = ROUTE)
+            } catch (failure: IllegalArgumentException) {
+                // SerializationException — его подкласс: порча или старый формат. Удаляется с отчётом: сервер получал текст
+                // каждые две секунды, потеряться могли только последние.
+                file.delete()
+                reporter.report("essay draft unreadable: ${failure.javaClass.simpleName}", route = ROUTE)
+            }
+        }
+    }
+
+    @Synchronized
+    fun get(essayId: String): EssayDraft? {
+        load()
+        return drafts[essayId]
+    }
+
+    /**
+     * Новый текст — в память, без диска: зовётся на каждую букву. Более ранний по часам (запись, обогнанная следующей) не
+     * затирает поздний. На диск его кладёт persist.
+     */
+    @Synchronized
+    fun remember(
+        essayId: String,
+        body: String,
+        savedAtMillis: Long,
+    ) {
+        load()
+        val old = drafts[essayId]
+        if (old != null && old.savedAtMillis > savedAtMillis) return
+        drafts[essayId] = EssayDraft(essayId, body, savedAtMillis, sentAtMillis = old?.sentAtMillis ?: 0)
+        unwritten += essayId
+    }
+
+    /** Записать на диск то, что в памяти. Сбой записи бросается вызывающему: текст остаётся в памяти и уйдёт на сервер. */
+    @Synchronized
+    fun persist(essayId: String) {
+        if (!unwritten.remove(essayId)) return
+        val draft = drafts[essayId] ?: return
+        try {
+            write(draft)
+        } catch (failure: IOException) {
+            unwritten += essayId
+            throw failure
+        }
+    }
+
+    /** Сервер принял текст, набранный к savedAtMillis. */
+    @Synchronized
+    fun markSent(
+        essayId: String,
+        savedAtMillis: Long,
+    ) {
+        load()
+        val old = drafts[essayId] ?: return
+        if (old.sentAtMillis >= savedAtMillis) return
+        drafts[essayId] = old.copy(sentAtMillis = savedAtMillis)
+        unwritten -= essayId
+        write(drafts.getValue(essayId))
+    }
+
+    /** Эссе больше не правится (оценено, пробник, его нет): черновик не нужен. */
+    @Synchronized
+    fun remove(essayId: String) {
+        load()
+        drafts.remove(essayId)
+        unwritten -= essayId
+        File(folder, fileName(essayId)).let { if (it.exists() && !it.delete()) it.writeText("") }
+    }
+
+    /** Черновики — того, кто вошёл этим токеном: можно показывать и отправлять без запроса /me. */
+    @Synchronized
+    override fun isConnected(credential: String): Boolean {
+        load()
+        return owner?.credentialHash == hash(credential)
+    }
+
+    /** 401 — вход кончился, но текст не стирается: тот же человек войдёт и допишет (решение Даши 09.10.2026, #25). */
+    override fun expire() = Unit
+
+    /**
+     * Вошёл человек ownerId. Другой — черновики прошлого стираются (в отчёт — только число неотправленных, без текста);
+     * тот же или первый — остаются и привязываются к новому токену.
+     */
+    @Synchronized
+    override fun connect(
+        ownerId: String,
+        credential: String,
+    ): String? {
+        load()
+        val previous = owner
+        val lost = if (previous != null && previous.id != ownerId) drafts.values.count { it.unsent } else 0
+        if (previous != null && previous.id != ownerId) clear()
+        val next = Owner(ownerId, hash(credential))
+        folder.mkdirs()
+        writeFile(ownerFile, ApiJson.encodeToString(Owner.serializer(), next))
+        owner = next
+        return if (lost > 0) "essay drafts owner changed: lost unsent=$lost" else null
+    }
+
+    @Synchronized
+    override fun clear() {
+        drafts.clear()
+        unwritten.clear()
+        owner = null
+        loaded = true
+        // Не стёрся файл — затереть пустым: пустой черновик не читается и при следующем чтении удаляется.
+        folder.listFiles()?.forEach { if (!it.delete()) it.writeText("") }
+    }
+
+    private fun write(draft: EssayDraft) {
+        folder.mkdirs()
+        writeFile(File(folder, fileName(draft.essayId)), ApiJson.encodeToString(EssayDraft.serializer(), draft))
+    }
+
+    /** Через временный файл и переименование: оборванная запись не портит прошлую. */
+    private fun writeFile(
+        target: File,
+        text: String,
+    ) {
+        val tmp = File(folder, target.name + ".tmp")
+        tmp.writeText(text)
+        if (!tmp.renameTo(target)) {
+            tmp.delete()
+            throw IOException("essay draft rename failed")
+        }
+    }
+
+    /** Владелец черновиков; нет файла или он испорчен — неизвестен: черновики ждут подтверждения /me (connect). */
+    private fun readOwner(): Owner? {
+        if (!ownerFile.exists()) return null
+        return try {
+            ApiJson.decodeFromString(Owner.serializer(), ownerFile.readText())
+        } catch (failure: IOException) {
+            reporter.report("essay drafts owner read failed: ${failure.javaClass.simpleName}", route = ROUTE)
+            null
+        } catch (failure: IllegalArgumentException) {
+            ownerFile.delete()
+            reporter.report("essay drafts owner unreadable: ${failure.javaClass.simpleName}", route = ROUTE)
+            null
+        }
+    }
+
+    private fun fileName(essayId: String): String = hash(essayId) + SUFFIX
+
+    private fun hash(value: String): String =
+        MessageDigest
+            .getInstance("SHA-256")
+            .digest(value.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+
+    companion object {
+        private const val FOLDER = "essays"
+        private const val SUFFIX = ".json"
+
+        /** Не .json: файлы черновиков читаются по этому окончанию. */
+        private const val OWNER_FILE = "owner.state"
+        const val ROUTE = "essay"
+    }
+}

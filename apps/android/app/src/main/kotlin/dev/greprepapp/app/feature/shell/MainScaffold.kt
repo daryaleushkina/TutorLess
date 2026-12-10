@@ -67,6 +67,17 @@ import greprep.design.GpRadius
 import greprep.design.GpSize
 import greprep.design.GpSpace
 
+/**
+ * Раздел «Эссе» вкладки «Экзамен» (X8–X10): корень вкладки и выбор темы над ним. Без него вкладка — заглушка: у TOEFL
+ * эссе GRE «Analyze an Issue» нет. open — открыть эссе поверх вкладок.
+ */
+@androidx.compose.runtime.Immutable
+class ExamEssays(
+    val home: @Composable (onTopics: () -> Unit) -> Unit,
+    val topics: @Composable (onBack: () -> Unit, onStarted: (String) -> Unit) -> Unit,
+    val open: (String) -> Unit,
+)
+
 /** Четыре независимые стопки сохраняются и при смене ширины окна. */
 @Composable
 fun MainScaffold(
@@ -85,6 +96,7 @@ fun MainScaffold(
     onTheme: (dev.greprepapp.app.core.theme.AppTheme) -> Unit = {},
     onLargeText: (Boolean) -> Unit = {},
     onExam: () -> Unit = {},
+    essays: ExamEssays? = null,
     training: @Composable () -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab) }
@@ -142,24 +154,40 @@ fun MainScaffold(
                                 }
 
                                 AppTab.Exam -> {
-                                    EmptySection(
-                                        stringResource(
-                                            if (profile.exam ==
-                                                dev.greprepapp.api.models.Exam.TOEFL
-                                            ) {
-                                                R.string.placeholder_exam_toefl
-                                            } else {
-                                                R.string.placeholder_exam
-                                            },
-                                        ),
-                                        "exam.placeholder",
-                                    )
+                                    if (essays != null) {
+                                        essays.home { stack.add(TabRoute.EssayTopics) }
+                                    } else {
+                                        EmptySection(
+                                            stringResource(
+                                                if (profile.exam ==
+                                                    dev.greprepapp.api.models.Exam.TOEFL
+                                                ) {
+                                                    R.string.placeholder_exam_toefl
+                                                } else {
+                                                    R.string.placeholder_exam
+                                                },
+                                            ),
+                                            "exam.placeholder",
+                                        )
+                                    }
                                 }
 
                                 AppTab.Progress -> {
                                     EmptySection(stringResource(R.string.progress_empty_message), "progress.empty")
                                 }
                             }
+                        }
+                    }
+                    entry<TabRoute.EssayTopics> {
+                        if (essays != null) {
+                            essays.topics({ stack.popUnlessRoot() }) { id ->
+                                // Выбор темы уходит из вкладки: из письма и оценки человек возвращается к «Моим эссе».
+                                stack.popUnlessRoot()
+                                essays.open(id)
+                            }
+                        } else {
+                            // Экзамен сменили на TOEFL, пока был открыт выбор темы: у TOEFL эссе GRE нет.
+                            LaunchedEffect(Unit) { stack.popUnlessRoot() }
                         }
                     }
                     entry<TabRoute.Settings> {

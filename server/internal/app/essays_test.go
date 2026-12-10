@@ -161,11 +161,16 @@ func TestEssayTrainingFlow(t *testing.T) {
 
 	// Новая оценка: проверки абзацев до неё в ответе больше не показываются.
 	clock.advance(time.Second)
-	if r := e.essayCall(t, token, "POST", "/api/essays/"+id+"/evaluate", map[string]any{}); r.status != http.StatusOK || quotaUsed(t, r) != 3 || obj(r.body["evaluation"])["overTime"] != false {
+	second := e.essayCall(t, token, "POST", "/api/essays/"+id+"/evaluate", map[string]any{})
+	if r := second; r.status != http.StatusOK || quotaUsed(t, r) != 3 || obj(r.body["evaluation"])["overTime"] != false {
 		t.Fatalf("second evaluate: %d %s", r.status, r.raw)
 	}
 	if got := e.essayCall(t, token, "GET", "/api/essays/"+id, nil); len(list(got.body["rewrites"])) != 0 || obj(got.body["evaluation"])["body"] != newBody {
 		t.Fatalf("essay after the second score: %s", got.raw)
+	}
+	// Тот же текст снова — та же оценка, без модели и без списания (повтор после потерянного ответа).
+	if again := e.essayCall(t, token, "POST", "/api/essays/"+id+"/evaluate", map[string]any{}); obj(again.body["evaluation"])["id"] != obj(second.body["evaluation"])["id"] || quotaUsed(t, again) != 3 {
+		t.Fatalf("re-evaluating the same text: %s", again.raw)
 	}
 
 	// Тема, на которую уже писали, предлагается последней: из четырёх тем три ещё не написаны.
@@ -274,9 +279,12 @@ func TestEssayRefusalsDoNotSpendTheLimit(t *testing.T) {
 	if r := e.essayCall(t, token, "GET", "/api/essays", nil); quotaUsed(t, r) != 19 || num(obj(r.body["quota"])["remaining"]) != 1 {
 		t.Fatalf("quota before the last one: %s", r.raw)
 	}
+	// Каждая новая оценка — по изменённому тексту: тот же текст отдаёт прежнюю оценку без списания.
+	e.writeEssay(t, token, id, essayText(300)+"\n\nOne more line.", clock.Now().Add(3*time.Second))
 	if r := e.essayCall(t, token, "POST", base+"/evaluate", map[string]any{}); r.status != http.StatusOK || num(obj(r.body["quota"])["remaining"]) != 0 {
 		t.Fatalf("the twentieth: %d %s", r.status, r.raw)
 	}
+	e.writeEssay(t, token, id, essayText(300)+"\n\nAnother line.", clock.Now().Add(4*time.Second))
 	wantError(t, e.essayCall(t, token, "POST", base+"/evaluate", map[string]any{}), http.StatusForbidden, "essay_limit_reached")
 	wantError(t, e.essayCall(t, token, "POST", base+"/rewrites", map[string]any{"paragraph": 0, "text": "Better."}), http.StatusForbidden, "essay_limit_reached")
 	// Новый период — лимит снова полный.

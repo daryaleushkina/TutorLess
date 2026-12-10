@@ -19,6 +19,9 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import dev.greprepapp.app.feature.essay.EssayHomeSection
+import dev.greprepapp.app.feature.essay.EssayScreen
+import dev.greprepapp.app.feature.essay.EssayTopicsScreen
 import dev.greprepapp.app.feature.theory.TheoryScreen
 import dev.greprepapp.app.feature.training.ActiveTrainingViewModel
 import dev.greprepapp.app.feature.training.BuilderScreen
@@ -90,6 +93,19 @@ fun MainScreen(
         ExamPicker(profile, shell.shell::choose, shell.shell::refresh)
         return
     }
+    // Эссе с оценкой — тренировка GRE «Analyze an Issue»; у TOEFL вкладка «Экзамен» пока заглушка.
+    val essays =
+        if (profile.exam == dev.greprepapp.api.models.Exam.GRE) {
+            remember(stack) {
+                ExamEssays(
+                    home = { onTopics -> EssayHomeSection(onTopics = onTopics, onOpen = { open(MainRoute.Essay(it)) }) },
+                    topics = { onBack, onStarted -> EssayTopicsScreen(onBack = onBack, onStarted = onStarted) },
+                    open = { open(MainRoute.Essay(it)) },
+                )
+            }
+        } else {
+            null
+        }
     if (picker) {
         ExamSheet(
             state = profile,
@@ -118,6 +134,7 @@ fun MainScreen(
                             onTheme = shell::theme,
                             onLargeText = shell::largeText,
                             onExam = { picker = true },
+                            essays = essays,
                             training = {
                                 TrainingHome(
                                     state = profile,
@@ -170,6 +187,9 @@ fun MainScreen(
                             onReport = { report = it },
                             onTheory = { open(MainRoute.Theory(it)) },
                         )
+                    }
+                    entry<MainRoute.Essay> { route ->
+                        EssayScreen(essayId = route.essayId, onClose = ::back)
                     }
                     entry<MainRoute.Theory> { route ->
                         TheoryScreen(

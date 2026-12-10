@@ -1,0 +1,368 @@
+package dev.greprepapp.app.feature.essay
+
+import dev.greprepapp.api.ApiFailure
+import dev.greprepapp.api.ApiResult
+import dev.greprepapp.api.apiCall
+import dev.greprepapp.api.apiCallNoContent
+import dev.greprepapp.api.apis.EssaysApi
+import dev.greprepapp.api.models.Essay
+import dev.greprepapp.api.models.EssayBody
+import dev.greprepapp.api.models.EssayEvaluate
+import dev.greprepapp.api.models.EssayEvaluated
+import dev.greprepapp.api.models.EssayList
+import dev.greprepapp.api.models.EssayQuota
+import dev.greprepapp.api.models.EssayRewriteRequest
+import dev.greprepapp.api.models.EssayRewritten
+import dev.greprepapp.api.models.EssayStart
+import dev.greprepapp.api.models.EssayTopics
+import dev.greprepapp.app.core.AppScope
+import dev.greprepapp.app.core.IoDispatcher
+import dev.greprepapp.app.core.report.ClientErrorReporter
+import dev.greprepapp.app.core.session.SessionManager
+import dev.greprepapp.app.core.session.SessionState
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
+import javax.inject.Inject
+import javax.inject.Qualifier
+import javax.inject.Singleton
+
+/**
+ * Клиент эссе с долгим сроком ответа: оценка и проверка абзаца идут к модели синхронно, до 60 с на сервере (договор,
+ * evaluateEssay). С обычным сроком 30 с телефон бросал бы ответ, который сервер всё равно доводит до конца.
+ */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class EssayScoring
+
+/** Чем кончилось действие с эссе — в тех словах, в которых экран выбирает текст (по коду договора, а не по message). */
+enum class EssayProblem {
+    /** Нет сети или сервер недоступен (прокси 502–504, обрыв). */
+    Offline,
+
+    /** Сбой без своего текста: «не получилось», повторить. */
+    Failed,
+
+    /** Эссе нет (404): чужое или удалено. */
+    Missing,
+
+    /** 409 no_essay_topics — «Темы скоро появятся». */
+    NoTopics,
+
+    /** 409 essay_read_only — эссе пробника не правится. */
+    ReadOnly,
+
+    /** 409 essay_not_scored — абзац проверяется только после оценки. */
+    NotScored,
+
+    /** 409 essay_evaluation_pending — оценка или проверка этого эссе уже идёт: ждать её, а не отправлять снова. */
+    Pending,
+
+    /** 422 essay_too_short — меньше 50 слов; лимит не тратится. */
+    TooShort,
+
+    /** 422 essay_meta_text — в тексте пометки об оценке; лимит не тратится. */
+    MetaText,
+
+    /** 403 essay_limit_reached — оценки периода закончились. */
+    LimitReached,
+
+    /** 503 essay_scoring_unavailable — оценка выключена; текст сохранён. */
+    ScoringUnavailable,
+
+    /** 502 essay_scoring_failed — модель не ответила; оценка не потрачена. */
+    ScoringFailed,
+}
+
+sealed interface EssayResult<out T> {
+    data class Ok<T>(
+        val value: T,
+    ) : EssayResult<T>
+
+    data class Failed(
+        val problem: EssayProblem,
+    ) : EssayResult<Nothing>
+}
+
+/**
+ * Эссе с оценкой (X8–X10): темы, начало, черновик на устройстве и на сервере, оценка, проверка абзаца, «Мои эссе».
+ * Остаток оценок приходит с темами, списком и каждой оценкой — экраны берут последний известный (quota) для текущего
+ * входа: после выхода чужой остаток не показывается. Сохранение черновика идёт в области приложения: закрыл экран сразу
+ * после буквы — текст всё равно уходит.
+ */
+@Singleton
+class EssayRepository
+    @Inject
+    constructor(
+        private val api: EssaysApi,
+        @param:EssayScoring private val scoring: EssaysApi,
+        private val drafts: EssayDraftStore,
+        private val session: SessionManager,
+        private val reporter: ClientErrorReporter,
+        @param:AppScope private val scope: CoroutineScope,
+        @param:IoDispatcher private val io: CoroutineDispatcher,
+    ) {
+        private data class KnownQuota(
+            val sessionId: Long,
+            val quota: EssayQuota,
+        )
+
+        private val known = MutableStateFlow<KnownQuota?>(null)
+        private val sending = Mutex()
+        private val persisting = ConcurrentHashMap.newKeySet<String>()
+
+        /** Последний известный остаток оценок текущего входа; null — ещё не приходил. */
+        val quota: Flow<EssayQuota?> =
+            combine(known, session.state) { quota, state -> quota?.takeIf { (state as? SessionState.SignedIn)?.id == it.sessionId }?.quota }
+
+        suspend fun topics(): EssayResult<EssayTopics> =
+            call("topics", { api.listEssayTopics() }) { sessionId, topics ->
+                know(sessionId, topics.quota)
+                topics
+            }
+
+        suspend fun list(): EssayResult<EssayList> =
+            call("list", { api.listEssays() }) { sessionId, list ->
+                know(sessionId, list.quota)
+                list
+            }
+
+        suspend fun essay(essayId: String): EssayResult<Essay> = call("get", { api.getEssay(essayId) }) { _, essay -> essay }
+
+        suspend fun start(request: EssayStart): EssayResult<Essay> = call("start", { api.startEssay(request) }) { _, essay -> essay }
+
+        /**
+         * Черновик на устройстве: набранное, но, возможно, ещё не отправленное. Только если черновики — этого человека
+         * (ensureOwner: после 401 и нового входа токен другой); не подтвердилось — черновика как бы нет.
+         */
+        suspend fun draft(essayId: String): EssayDraft? {
+            val sessionId = current() ?: return null
+            if (session.ensureOwner(sessionId) is ApiResult.Failed) return null
+            return withContext(io) { drafts.get(essayId) }
+        }
+
+        /**
+         * Человек набрал текст: в память сразу (сохранение на сервер возьмёт именно его), на диск — следом, по одной записи
+         * за раз: пока пишется прошлый текст, буквы копятся, и следующая запись берёт последний.
+         */
+        fun keepDraft(
+            essayId: String,
+            body: String,
+            savedAtMillis: Long,
+        ) {
+            val sessionId = current() ?: return
+            drafts.remember(essayId, body, savedAtMillis)
+            if (!persisting.add(essayId)) return
+            scope.launch(io) {
+                persisting.remove(essayId)
+                try {
+                    session.writeIfCurrent(sessionId) { drafts.persist(essayId) }
+                } catch (failure: IOException) {
+                    // Текст остаётся в памяти и уходит на сервер раз в две секунды; без диска потерять можно только хвост.
+                    reporter.report("essay draft write failed: ${failure.javaClass.simpleName}", route = EssayDraftStore.ROUTE)
+                }
+            }
+        }
+
+        /** Отправить черновик в фоне приложения: уход с экрана и сворачивание не отменяют отправку. */
+        fun flush(essayId: String) {
+            scope.launch { sendDraft(essayId) }
+        }
+
+        /**
+         * Отправить последний набранный текст, если сервер его ещё не получил. Ok — у сервера тот же текст, что на экране:
+         * после этого можно оценивать. По одному запросу за раз: поздний текст не обгоняет ранний в пути.
+         */
+        suspend fun sendDraft(essayId: String): EssayResult<Unit> =
+            sending.withLock {
+                val sessionId = current() ?: return@withLock EssayResult.Failed(EssayProblem.Failed)
+                val owner = session.ensureOwner(sessionId)
+                if (owner is ApiResult.Failed) {
+                    return@withLock EssayResult.Failed(
+                        if (owner.failure ==
+                            ApiFailure.Offline
+                        ) {
+                            EssayProblem.Offline
+                        } else {
+                            EssayProblem.Failed
+                        },
+                    )
+                }
+                val draft = withContext(io) { drafts.get(essayId) }
+                if (draft == null || !draft.unsent) return@withLock EssayResult.Ok(Unit)
+                val body = EssayBody(draft.body, Instant.ofEpochMilli(draft.savedAtMillis).toString())
+                when (val result = apiCallNoContent { api.saveEssay(essayId, body) }) {
+                    is ApiResult.Ok -> {
+                        write(sessionId) { drafts.markSent(essayId, draft.savedAtMillis) }
+                        EssayResult.Ok(Unit)
+                    }
+
+                    is ApiResult.Failed -> {
+                        val problem = problem(sessionId, result.failure, "save")
+                        // Эссе не правится или его нет: черновик больше никуда не уйдёт.
+                        if (problem == EssayProblem.ReadOnly || problem == EssayProblem.Missing) write(sessionId) { drafts.remove(essayId) }
+                        EssayResult.Failed(problem)
+                    }
+                }
+            }
+
+        /** Оценка пришла не ответом на evaluate, а при ожидании (ответ потерялся): черновик оценённого эссе не нужен. */
+        suspend fun forgetDraft(essayId: String) {
+            val sessionId = current() ?: return
+            write(sessionId) { drafts.remove(essayId) }
+        }
+
+        /** Оценка (X10). Удалась — черновик не нужен: оценённое эссе больше не пишется. */
+        suspend fun evaluate(
+            essayId: String,
+            minutes: Int?,
+        ): EssayResult<EssayEvaluated> {
+            val result =
+                call("evaluate", { scoring.evaluateEssay(essayId, EssayEvaluate(minutes)) }) { sessionId, evaluated ->
+                    know(sessionId, evaluated.quota)
+                    write(sessionId) { drafts.remove(essayId) }
+                    evaluated
+                }
+            if (result == EssayResult.Failed(EssayProblem.LimitReached)) refreshQuota()
+            return result
+        }
+
+        /** Проверка переписанного абзаца: «было — стало» и новый текст эссе, без нового балла. */
+        suspend fun rewrite(
+            essayId: String,
+            paragraph: Int,
+            text: String,
+        ): EssayResult<EssayRewritten> {
+            val result =
+                call("rewrite", { scoring.rewriteEssayParagraph(essayId, EssayRewriteRequest(paragraph, text)) }) { sessionId, rewritten ->
+                    know(sessionId, rewritten.quota)
+                    rewritten
+                }
+            if (result == EssayResult.Failed(EssayProblem.LimitReached)) refreshQuota()
+            return result
+        }
+
+        /**
+         * Свежий остаток: лимит кончился (нужна дата сброса) или оценка пришла не ответом, а ожиданием (ответ с остатком
+         * потерялся). Не вышло — остаётся прежний.
+         */
+        suspend fun refreshQuota() {
+            list()
+        }
+
+        private suspend fun <T : Any, R> call(
+            what: String,
+            request: suspend () -> retrofit2.Response<T>,
+            onOk: suspend (Long, T) -> R,
+        ): EssayResult<R> {
+            val sessionId = current() ?: return EssayResult.Failed(EssayProblem.Failed)
+            return when (val result = apiCall(request)) {
+                is ApiResult.Ok -> {
+                    // Поздний ответ прошлого входа не попадает на экран нового.
+                    if (!session.isCurrent(
+                            sessionId,
+                        )
+                    ) {
+                        EssayResult.Failed(EssayProblem.Failed)
+                    } else {
+                        EssayResult.Ok(onOk(sessionId, result.value))
+                    }
+                }
+
+                is ApiResult.Failed -> {
+                    EssayResult.Failed(problem(sessionId, result.failure, what))
+                }
+            }
+        }
+
+        private fun problem(
+            sessionId: Long,
+            failure: ApiFailure,
+            what: String,
+        ): EssayProblem =
+            when (failure) {
+                ApiFailure.Offline -> {
+                    EssayProblem.Offline
+                }
+
+                ApiFailure.Unauthorized -> {
+                    session.handleUnauthorized(sessionId)
+                    EssayProblem.Failed
+                }
+
+                is ApiFailure.Server -> {
+                    CODES[failure.code] ?: if (failure.status == NOT_FOUND) {
+                        EssayProblem.Missing
+                    } else {
+                        report(what, failure)
+                        EssayProblem.Failed
+                    }
+                }
+
+                is ApiFailure.Unexpected -> {
+                    report(what, failure)
+                    EssayProblem.Failed
+                }
+            }
+
+        private fun report(
+            what: String,
+            failure: ApiFailure,
+        ) {
+            if (failure.isReportable) {
+                reporter.report(
+                    "essay $what: $failure",
+                    route = EssayDraftStore.ROUTE,
+                    requestId = failure.requestIdOrNull,
+                )
+            }
+        }
+
+        private fun know(
+            sessionId: Long,
+            quota: EssayQuota,
+        ) {
+            known.value = KnownQuota(sessionId, quota)
+        }
+
+        /** Запись черновика — только для того входа, при котором ушёл запрос; сбой диска — в отчёт, а не падение. */
+        private suspend fun write(
+            sessionId: Long,
+            change: () -> Unit,
+        ) {
+            try {
+                session.writeIfCurrent(sessionId, change)
+            } catch (failure: IOException) {
+                reporter.report("essay draft write failed: ${failure.javaClass.simpleName}", route = EssayDraftStore.ROUTE)
+            }
+        }
+
+        private fun current(): Long? = (session.state.value as? SessionState.SignedIn)?.id
+
+        private companion object {
+            const val NOT_FOUND = 404
+
+            /** Коды договора с текстом на экране (api/openapi.yaml, Error.code). */
+            val CODES =
+                mapOf(
+                    "no_essay_topics" to EssayProblem.NoTopics,
+                    "essay_read_only" to EssayProblem.ReadOnly,
+                    "essay_not_scored" to EssayProblem.NotScored,
+                    "essay_evaluation_pending" to EssayProblem.Pending,
+                    "essay_too_short" to EssayProblem.TooShort,
+                    "essay_meta_text" to EssayProblem.MetaText,
+                    "essay_limit_reached" to EssayProblem.LimitReached,
+                    "essay_scoring_unavailable" to EssayProblem.ScoringUnavailable,
+                    "essay_scoring_failed" to EssayProblem.ScoringFailed,
+                )
+        }
+    }

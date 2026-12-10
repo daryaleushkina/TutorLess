@@ -391,4 +391,151 @@
     <string name="theory_diagram_open">Схема во\u00A0весь экран</string>
     <string name="theory_diagram_close">Закрыть</string>
     <string name="theory_diagram_failed">Схему не\u00A0удалось нарисовать. Что на\u00A0ней:</string>
+    <!-- Эссе с оценкой (X8–X10). Не «балл GRE» и не «официальный»; модель и ETS оценщиком не называем (решение Даши 10.12.2026). -->
+    <string name="essay_card_title">Эссе · Analyze an Issue</string>
+    <string name="essay_card_subtitle">30\u00A0минут, оценка примерная</string>
+    <string name="essay_card_left">%1$d из\u00A0%2$d</string>
+    <string name="essay_card_left_note">оценок осталось</string>
+    <string name="essay_mine_title">Мои эссе</string>
+    <string name="essay_mine_empty">Здесь появятся ваши эссе с\u00A0оценками.</string>
+    <string name="essay_mine_mock">Пробник</string>
+    <string name="essay_mine_unscored">Не\u00A0оценено</string>
+    <string name="essay_mine_about">примерно</string>
+    <string name="essay_mine_offline">Нет сети\u00A0— список обновится, когда она вернётся.</string>
+    <string name="essay_mine_failed">Не\u00A0получилось загрузить эссе.</string>
+    <string name="essay_mine_evaluating">оценивается</string>
+    <string name="essay_pool_failed">Не\u00A0получилось открыть ссылку\u00A0— на\u00A0телефоне нет браузера. Адрес: %1$s</string>
+    <string name="essay_error_pending">Эссе уже оценивается\u00A0— подождите немного</string>
+    <string name="essay_retry">Попробовать снова</string>
+    <string name="essay_close">Закрыть</string>
+
+    <string name="essay_topics_title">Эссе</string>
+    <string name="essay_topics_lead">Analyze an Issue · 30\u00A0минут</string>
+    <string name="essay_timer_title">Таймер 30\u00A0минут</string>
+    <string name="essay_timer_note">Можно писать и\u00A0дольше\u00A0— в\u00A0оценке будет пометка.</string>
+    <string name="essay_random">Случайная тема</string>
+    <string name="essay_own_title">Вставить свою тему</string>
+    <string name="essay_own_note">Утверждение по-английски, как в\u00A0пуле тем ETS.</string>
+    <string name="essay_pool_link">Пул тем ETS</string>
+    <string name="essay_own_claim">Утверждение</string>
+    <string name="essay_own_instructions">Инструкция\u00A0— по\u00A0желанию</string>
+    <string name="essay_own_start">Начать со\u00A0своей темой</string>
+    <string name="essay_topics_loading">Загружаем темы…</string>
+    <string name="essay_topics_offline_message">Темы загрузятся, когда сеть вернётся.</string>
+    <string name="essay_topics_failed_title">Не\u00A0получилось загрузить темы</string>
+
+    <string name="essay_write_title">Эссе</string>
+    <plurals name="essay_words">
+        <item quantity="one">%d слово</item>
+        <item quantity="few">%d слова</item>
+        <item quantity="many">%d слов</item>
+        <item quantity="other">%d слова</item>
+    </plurals>
+    <string name="essay_field_label">Текст эссе</string>
+    <string name="essay_field_placeholder">Пишите здесь по-английски</string>
+    <string name="essay_time_up">Время вышло</string>
+    <string name="essay_time_left">Осталось %1$s</string>
+    <string name="essay_submit">Отправить на\u00A0оценку</string>
+    <plurals name="essay_submit_left">
+        <item quantity="one">Останется %1$d из\u00A0%2$d оценки</item>
+        <item quantity="few">Останется %1$d из\u00A0%2$d оценок</item>
+        <item quantity="many">Останется %1$d из\u00A0%2$d оценок</item>
+        <item quantity="other">Останется %1$d из\u00A0%2$d оценки</item>
+    </plurals>
+    <string name="essay_waiting">Читаем эссе…</string>
+    <string name="essay_waiting_note">Обычно это 10–30\u00A0секунд. Можно закрыть экран\u00A0— оценка появится в\u00A0«Моих эссе».</string>
+    <string name="essay_mock_note">Эссе пробника\u00A0— только для чтения.</string>
+
+    <string name="essay_error_too_short">Для оценки нужно хотя\u00A0бы 50\u00A0слов</string>
+    <string name="essay_error_meta">Уберите из\u00A0текста пометки об\u00A0оценке\u00A0— при проверке их\u00A0не\u00A0учитываем</string>
+    <string name="essay_error_limit">Оценки на\u00A0этот месяц закончились\u00A0— новые будут %1$s</string>
+    <string name="essay_error_limit_plain">Оценки на\u00A0этот месяц закончились</string>
+    <string name="essay_error_unavailable">Оценка сейчас недоступна\u00A0— текст сохранён, попробуйте позже</string>
+    <string name="essay_error_scoring_failed">Не\u00A0удалось оценить\u00A0— оценка не\u00A0потрачена, попробуйте ещё раз</string>
+    <string name="essay_error_no_topics">Темы скоро появятся</string>
+    <string name="essay_error_read_only">Эссе пробника можно только читать</string>
+    <string name="essay_error_not_scored">Сначала отправьте эссе на\u00A0оценку</string>
+    <string name="essay_error_offline">Нет сети\u00A0— попробуйте, когда она появится</string>
+    <string name="essay_error_failed">Не\u00A0получилось\u00A0— попробуйте ещё раз</string>
+    <string name="essay_error_missing">Эссе не\u00A0найдено</string>
+    <string name="essay_loading">Открываем эссе…</string>
+    <string name="essay_offline_title">Нет сети</string>
+    <string name="essay_offline_message">Эссе загрузится, когда сеть вернётся.</string>
+    <string name="essay_failed_title">Не\u00A0получилось открыть эссе</string>
+    <string name="essay_failed_message">Мы уже знаем об\u00A0ошибке. Попробуйте ещё раз чуть позже.</string>
+    <string name="essay_missing_message">Возможно, его удалили.</string>
+
+    <plurals name="essay_header_words">
+        <item quantity="one">Эссе · %d слово</item>
+        <item quantity="few">Эссе · %d слова</item>
+        <item quantity="many">Эссе · %d слов</item>
+        <item quantity="other">Эссе · %d слова</item>
+    </plurals>
+    <string name="essay_tips_three">Три совета</string>
+    <string name="essay_tips">Советы</string>
+    <string name="essay_tip_argument">Аргумент</string>
+    <string name="essay_tip_coherence">Связность</string>
+    <string name="essay_tip_language">Язык</string>
+    <string name="essay_tip_meta">%1$s · абзац\u00A0%2$d</string>
+    <plurals name="essay_tip_more">
+        <item quantity="one">Ещё %d место\u00A0— найдите сами</item>
+        <item quantity="few">Ещё %d места\u00A0— найдите сами</item>
+        <item quantity="many">Ещё %d мест\u00A0— найдите сами</item>
+        <item quantity="other">Ещё %d места\u00A0— найдите сами</item>
+    </plurals>
+    <string name="essay_tip_number">Совет %d</string>
+    <string name="essay_score_label">Оценка</string>
+    <string name="essay_score_about">примерно</string>
+    <string name="essay_score_near">ближе к\u00A0%1$s</string>
+    <string name="essay_score_note">Тренировочная оценка, не\u00A0балл ETS</string>
+    <string name="essay_band_description">Оценка примерно от\u00A0%1$s до\u00A0%2$s из\u00A06, ближе к\u00A0%3$s</string>
+    <plurals name="essay_over_time">
+        <item quantity="one">Писали %d минуту\u00A0— дольше 30</item>
+        <item quantity="few">Писали %d минуты\u00A0— дольше 30</item>
+        <item quantity="many">Писали %d минут\u00A0— дольше 30</item>
+        <item quantity="other">Писали %d минуты\u00A0— дольше 30</item>
+    </plurals>
+    <plurals name="essay_quota_left">
+        <item quantity="one">Осталось %1$d из\u00A0%2$d оценки до\u00A0%3$s</item>
+        <item quantity="few">Осталось %1$d из\u00A0%2$d оценок до\u00A0%3$s</item>
+        <item quantity="many">Осталось %1$d из\u00A0%2$d оценок до\u00A0%3$s</item>
+        <item quantity="other">Осталось %1$d из\u00A0%2$d оценки до\u00A0%3$s</item>
+    </plurals>
+    <string name="essay_paper_title">Ваш текст</string>
+    <string name="essay_paper_legend">номер в\u00A0кружке\u00A0— номер совета</string>
+    <string name="essay_paragraph">Абзац %d</string>
+    <string name="essay_done">Готово</string>
+    <string name="essay_rewrite">Переписать абзац</string>
+    <string name="essay_rewrites_title">Проверенные абзацы</string>
+
+    <string name="essay_edit_tip_meta">Совет %1$d · абзац\u00A0%2$d</string>
+    <string name="essay_edit_howto">Правьте прямо в\u00A0тексте. Другой абзац\u00A0— нажмите на\u00A0него, свёрнутый раскроется.</string>
+    <string name="essay_edit_selected">выбран абзац %d</string>
+    <string name="essay_edit_tag_tip">Абзац %1$d · совет %2$d · правите сейчас</string>
+    <string name="essay_edit_tag">Абзац %1$d · правите сейчас</string>
+    <plurals name="essay_edit_words">
+        <item quantity="one">%d слово в\u00A0абзаце</item>
+        <item quantity="few">%d слова в\u00A0абзаце</item>
+        <item quantity="many">%d слов в\u00A0абзаце</item>
+        <item quantity="other">%d слова в\u00A0абзаце</item>
+    </plurals>
+    <string name="essay_check">Проверить абзац</string>
+    <plurals name="essay_check_cost">
+        <item quantity="one">Проверка займёт 1 из\u00A0%2$d оценки\u00A0— останется %1$d</item>
+        <item quantity="few">Проверка займёт 1 из\u00A0%2$d оценок\u00A0— останется %1$d</item>
+        <item quantity="many">Проверка займёт 1 из\u00A0%2$d оценок\u00A0— останется %1$d</item>
+        <item quantity="other">Проверка займёт 1 из\u00A0%2$d оценки\u00A0— останется %1$d</item>
+    </plurals>
+    <string name="essay_check_cost_plain">Проверка займёт одну оценку из\u00A0лимита</string>
+
+    <string name="essay_result_title">Абзац %d · было и\u00A0стало</string>
+    <string name="essay_applied_yes">Совет учтён</string>
+    <string name="essay_applied_partly">Совет учтён частично</string>
+    <string name="essay_applied_no">Совет пока не\u00A0учтён</string>
+    <string name="essay_no_new_score">Балл не\u00A0пересчитываем: это проверка совета, а\u00A0не\u00A0новая оценка.</string>
+    <string name="essay_diff_before">было</string>
+    <string name="essay_diff_after">стало</string>
+    <string name="essay_diff_description">Было: %1$s Стало: %2$s</string>
+    <string name="essay_other_paragraph">Другой абзац</string>
+    <string name="essay_date_pattern">d\u00A0MMMM</string>
 </resources>

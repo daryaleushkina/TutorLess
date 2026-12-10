@@ -202,10 +202,11 @@ func (s *Server) handleAbandonMockAttemptRequest(args [1]string, argsEscaped boo
 // лимит исчерпан — 403 essay_limit_reached; оценка выключена — 503
 // essay_scoring_unavailable; модель не ответила — 502 essay_scoring_failed;
 // оценка этого эссе уже идёт — 409 essay_evaluation_pending. Ни один
-// отказ лимит не тратит. Оборвалось соединение — сервер
-// доводит оценку, она видна в getEssay, а пока идёт —
-// Essay.evaluating; повтор после потерянного ответа — не evaluate, а
-// ожидание getEssay.
+// отказ лимит не тратит. Тот же текст, что уже оценён, —
+// та же оценка, без модели и без списания. Оборвалось
+// соединение — сервер доводит оценку, она видна в getEssay, а
+// пока идёт — Essay.evaluating; повтор после потерянного ответа
+// — не evaluate, а ожидание getEssay.
 //
 // POST /api/essays/{essayId}/evaluate
 func (s *Server) handleEvaluateEssayRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
