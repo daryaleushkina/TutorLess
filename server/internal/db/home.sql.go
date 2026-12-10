@@ -45,46 +45,6 @@ func (q *Queries) CountHomeMistakes(ctx context.Context, arg CountHomeMistakesPa
 	return mistakes, err
 }
 
-const getHomeLastTraining = `-- name: GetHomeLastTraining :one
-SELECT (tr.request || jsonb_build_object('exam', tr.exam_id))::jsonb AS request,
-       (SELECT count(*)::integer FROM training_items i WHERE i.training_id = tr.id) AS size,
-  NOT EXISTS (SELECT 1 FROM training_items i JOIN questions q ON q.id = i.question_id
-    WHERE i.training_id = tr.id AND NOT (q.question_type = ANY ($3::text[])
-  AND ($4::boolean OR q.passage_id IS NULL)
-  AND ($5::boolean OR q.figure_id IS NULL))) AS compatible
-FROM trainings tr
-WHERE tr.user_id = $1 AND tr.exam_id = $2
-ORDER BY tr.started_at DESC, tr.id DESC LIMIT 1
-`
-
-type GetHomeLastTrainingParams struct {
-	UserID         uuid.UUID
-	ExamID         string
-	SupportedTypes []string
-	WithPassage    bool
-	WithFigure     bool
-}
-
-type GetHomeLastTrainingRow struct {
-	Request    []byte
-	Size       int
-	Compatible bool
-}
-
-// Последняя начатая сессия и её фактический размер, в том числе до первого ответа.
-func (q *Queries) GetHomeLastTraining(ctx context.Context, arg GetHomeLastTrainingParams) (GetHomeLastTrainingRow, error) {
-	row := q.db.QueryRow(ctx, getHomeLastTraining,
-		arg.UserID,
-		arg.ExamID,
-		arg.SupportedTypes,
-		arg.WithPassage,
-		arg.WithFigure,
-	)
-	var i GetHomeLastTrainingRow
-	err := row.Scan(&i.Request, &i.Size, &i.Compatible)
-	return i, err
-}
-
 const getHomeSections = `-- name: GetHomeSections :many
 SELECT s.section, count(i.correct)::integer AS total,
        count(*) FILTER (WHERE i.correct)::integer AS correct

@@ -151,16 +151,25 @@ func (q *Queries) FinishTraining(ctx context.Context, arg FinishTrainingParams) 
 	return err
 }
 
-const getLastTrainingRequest = `-- name: GetLastTrainingRequest :one
-SELECT (request || jsonb_build_object('exam', exam_id))::jsonb AS request,
-  NOT EXISTS (SELECT 1 FROM training_items i JOIN questions q ON q.id = i.question_id
-    WHERE i.training_id = trainings.id AND NOT (q.question_type = ANY ($1::text[])
-  AND ($2::boolean OR q.passage_id IS NULL)
-  AND ($3::boolean OR q.figure_id IS NULL))) AS compatible
-FROM trainings WHERE user_id = $4 AND exam_id = $5 ORDER BY started_at DESC, id DESC LIMIT 1
+const getLastTraining = `-- name: GetLastTraining :one
+WITH last AS (
+  SELECT id, request, exam_id FROM trainings
+  WHERE user_id = $4 AND exam_id = $5
+  ORDER BY started_at DESC, id DESC LIMIT 1
+)
+SELECT (last.request || jsonb_build_object('exam', last.exam_id))::jsonb AS request, items.size, items.compatible
+FROM last
+CROSS JOIN LATERAL (
+  SELECT count(*)::integer AS size,
+         coalesce(bool_and(q.question_type = ANY ($1::text[])
+           AND ($2::boolean OR q.passage_id IS NULL)
+           AND ($3::boolean OR q.figure_id IS NULL)), true)::boolean AS compatible
+  FROM training_items i JOIN questions q ON q.id = i.question_id
+  WHERE i.training_id = last.id
+) items
 `
 
-type GetLastTrainingRequestParams struct {
+type GetLastTrainingParams struct {
 	SupportedTypes []string
 	WithPassage    bool
 	WithFigure     bool
@@ -168,22 +177,26 @@ type GetLastTrainingRequestParams struct {
 	ExamID         string
 }
 
-type GetLastTrainingRequestRow struct {
+type GetLastTrainingRow struct {
 	Request    []byte
+	Size       int
 	Compatible bool
 }
 
-// Старый сервер после миграции ещё пишет JSON без exam; источником истины остаётся столбец строки.
-func (q *Queries) GetLastTrainingRequest(ctx context.Context, arg GetLastTrainingRequestParams) (GetLastTrainingRequestRow, error) {
-	row := q.db.QueryRow(ctx, getLastTrainingRequest,
+// Последняя начатая тренировка для «Как в прошлый раз» (главная и конструктор): запрос, фактический размер (в том
+// числе до первого ответа) и может ли клиент её показать. Сначала одна строка по индексу (user_id, exam_id,
+// started_at), затем её позиции (не больше 50) с заданиями по первичному ключу — без чтения всей таблицы заданий.
+// В JSON запроса exam — из столбца строки: старый сервер мог записать запрос без него.
+func (q *Queries) GetLastTraining(ctx context.Context, arg GetLastTrainingParams) (GetLastTrainingRow, error) {
+	row := q.db.QueryRow(ctx, getLastTraining,
 		arg.SupportedTypes,
 		arg.WithPassage,
 		arg.WithFigure,
 		arg.UserID,
 		arg.ExamID,
 	)
-	var i GetLastTrainingRequestRow
-	err := row.Scan(&i.Request, &i.Compatible)
+	var i GetLastTrainingRow
+	err := row.Scan(&i.Request, &i.Size, &i.Compatible)
 	return i, err
 }
 

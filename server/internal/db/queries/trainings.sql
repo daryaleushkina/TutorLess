@@ -10,14 +10,26 @@ WHERE q.status = 'approved' AND q.usage = 'training' AND t.exam_id = sqlc.arg(ex
 GROUP BY t.section, q.question_type, t.id, t.title_ru, t.title_en, t.position, q.difficulty
 ORDER BY t.position, t.id;
 
--- name: GetLastTrainingRequest :one
--- Старый сервер после миграции ещё пишет JSON без exam; источником истины остаётся столбец строки.
-SELECT (request || jsonb_build_object('exam', exam_id))::jsonb AS request,
-  NOT EXISTS (SELECT 1 FROM training_items i JOIN questions q ON q.id = i.question_id
-    WHERE i.training_id = trainings.id AND NOT (q.question_type = ANY (sqlc.arg(supported_types)::text[])
-  AND (sqlc.arg(with_passage)::boolean OR q.passage_id IS NULL)
-  AND (sqlc.arg(with_figure)::boolean OR q.figure_id IS NULL))) AS compatible
-FROM trainings WHERE user_id = sqlc.arg(user_id) AND exam_id = sqlc.arg(exam_id) ORDER BY started_at DESC, id DESC LIMIT 1;
+-- Последняя начатая тренировка для «Как в прошлый раз» (главная и конструктор): запрос, фактический размер (в том
+-- числе до первого ответа) и может ли клиент её показать. Сначала одна строка по индексу (user_id, exam_id,
+-- started_at), затем её позиции (не больше 50) с заданиями по первичному ключу — без чтения всей таблицы заданий.
+-- В JSON запроса exam — из столбца строки: старый сервер мог записать запрос без него.
+-- name: GetLastTraining :one
+WITH last AS (
+  SELECT id, request, exam_id FROM trainings
+  WHERE user_id = sqlc.arg(user_id) AND exam_id = sqlc.arg(exam_id)
+  ORDER BY started_at DESC, id DESC LIMIT 1
+)
+SELECT (last.request || jsonb_build_object('exam', last.exam_id))::jsonb AS request, items.size, items.compatible
+FROM last
+CROSS JOIN LATERAL (
+  SELECT count(*)::integer AS size,
+         coalesce(bool_and(q.question_type = ANY (sqlc.arg(supported_types)::text[])
+           AND (sqlc.arg(with_passage)::boolean OR q.passage_id IS NULL)
+           AND (sqlc.arg(with_figure)::boolean OR q.figure_id IS NULL)), true)::boolean AS compatible
+  FROM training_items i JOIN questions q ON q.id = i.question_id
+  WHERE i.training_id = last.id
+) items;
 
 -- Подбор заданий: только проверенные, сначала те, что человек ещё не видел, внутри — случайно. Виденное —
 -- по тренировкам самого человека в этом экзамене и разделе (индекс по user_id, exam_id): задание принадлежит

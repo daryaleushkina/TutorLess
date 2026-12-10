@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 	_ "time/tzdata" // База IANA доступна и в образе без системного пакета tzdata.
 
@@ -14,7 +13,6 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/api"
 	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
-	"github.com/daryaleushkina/greprepapp/server/internal/httpx"
 )
 
 const weakSpotWindow = 30 * 24 * time.Hour
@@ -87,17 +85,12 @@ func (s *Service) GetHome(ctx context.Context, params api.GetHomeParams) (*api.H
 	err = s.readSnapshot(ctx, func(qctx context.Context, q *db.Queries) error {
 		result.LastTraining = api.NilLastTraining{Null: true}
 		result.WeakSpot = api.NilWeakSpot{Null: true}
-		last, err := q.GetHomeLastTraining(qctx, db.GetHomeLastTrainingParams{UserID: p.user.ID, ExamID: string(params.Exam), SupportedTypes: caps.strings(), WithPassage: caps.Passage, WithFigure: caps.Figure})
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("home last training: %w", err)
+		last, ok, err := s.lastTraining(qctx, q, p.user.ID, params.Exam, caps.narrowed(params.Types))
+		if err != nil {
+			return err
 		}
-		if err == nil {
-			var request api.TrainingRequest
-			if err := request.UnmarshalJSON(last.Request); err != nil {
-				s.log.LogAttrs(ctx, slog.LevelError, "home last training request", slog.String("request_id", httpx.FromContext(ctx).ID), slog.String("error", err.Error()))
-			} else if last.Compatible && supportsAll(caps.narrowed(params.Types).Types, request.QuestionTypes) {
-				result.LastTraining.SetTo(api.LastTraining{Request: request, Size: last.Size})
-			}
+		if ok {
+			result.LastTraining.SetTo(last)
 		}
 		sections, err := q.GetHomeSections(qctx, db.GetHomeSectionsParams{UserID: p.user.ID, ExamID: string(params.Exam)})
 		if err != nil {

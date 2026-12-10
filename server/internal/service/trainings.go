@@ -70,19 +70,15 @@ func (s *Service) GetTrainingOptions(ctx context.Context, params api.GetTraining
 	}
 
 	presets := []api.TrainingPreset{}
-	last, hasLast, err := s.lastRequest(qctx, p.user.ID, params.Exam, caps)
-	if errors.Is(err, errUnreadableRequest) {
-		// Старый формат запроса после правки договора не должен закрывать конструктор насовсем: набор «Как в
-		// прошлый раз» пропадает, сбой — в журнал.
-		s.log.LogAttrs(ctx, slog.LevelError, "last training request",
-			slog.String("request_id", httpx.FromContext(ctx).ID), slog.String("error", err.Error()))
-	} else if err != nil {
+	last, hasLast, err := s.lastTraining(ctx, s.q, p.user.ID, params.Exam, caps)
+	if err != nil {
 		return nil, err
 	}
 	timedSection := api.SectionVerbal
-	if hasLast && supportsAll(availableTypes, last.QuestionTypes) {
-		presets = append(presets, api.TrainingPreset{Kind: presetLast, Request: last})
-		timedSection = last.Section
+	// Набор конструктора — ещё и только из типов, по которым сейчас есть задания.
+	if hasLast && supportsAll(availableTypes, last.Request.QuestionTypes) {
+		presets = append(presets, api.TrainingPreset{Kind: presetLast, Request: last.Request})
+		timedSection = last.Request.Section
 	}
 	if timed, ok := timedPreset(types, params.Exam, timedSection); ok {
 		presets = append(presets, timed)
@@ -164,29 +160,36 @@ func timedPreset(types []api.TrainingType, exam api.Exam, section api.Section) (
 	}}, true
 }
 
-// lastRequest — запрос прошлой тренировки для «Как в прошлый раз»; ok=false — тренировок ещё не было.
-func (s *Service) lastRequest(ctx context.Context, userID uuid.UUID, exam api.Exam, caps trainingCapabilities) (r api.TrainingRequest, ok bool, err error) {
-	raw, err := s.q.GetLastTrainingRequest(ctx, db.GetLastTrainingRequestParams{UserID: userID, ExamID: string(exam), SupportedTypes: caps.strings(), WithPassage: caps.Passage, WithFigure: caps.Figure})
+// lastTraining — прошлая тренировка для «Как в прошлый раз» на главной и в конструкторе, одним правилом:
+// ok=false — тренировок не было, в прошлой есть форма, которую клиент не покажет (caps уже сужены типами запроса
+// клиента), или её запрос не разбирается по нынешнему договору. Последнее — не отказ экрана: набор пропадает,
+// сбой — в журнал.
+func (s *Service) lastTraining(ctx context.Context, q *db.Queries, userID uuid.UUID, exam api.Exam, caps trainingCapabilities) (api.LastTraining, bool, error) {
+	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	row, err := q.GetLastTraining(qctx, db.GetLastTrainingParams{
+		UserID: userID, ExamID: string(exam), SupportedTypes: caps.strings(), WithPassage: caps.Passage, WithFigure: caps.Figure,
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return r, false, nil
+		return api.LastTraining{}, false, nil
 	}
 	if err != nil {
-		return r, false, fmt.Errorf("last training request: %w", err)
+		return api.LastTraining{}, false, fmt.Errorf("last training: %w", err)
 	}
-	if !raw.Compatible {
-		return r, false, nil
+	if !row.Compatible {
+		return api.LastTraining{}, false, nil
 	}
-	if err := r.UnmarshalJSON(raw.Request); err != nil {
-		return r, false, fmt.Errorf("%w: %w", errUnreadableRequest, err)
+	var request api.TrainingRequest
+	if err := request.UnmarshalJSON(row.Request); err != nil {
+		s.log.LogAttrs(ctx, slog.LevelError, "last training request",
+			slog.String("request_id", httpx.FromContext(ctx).ID), slog.String("error", err.Error()))
+		return api.LastTraining{}, false, nil
 	}
-	if r.Exam != exam {
-		return r, false, fmt.Errorf("%w: exam mismatch", errUnreadableRequest)
+	if !supportsAll(caps.Types, request.QuestionTypes) {
+		return api.LastTraining{}, false, nil
 	}
-	return r, true, nil
+	return api.LastTraining{Request: request, Size: row.Size}, true, nil
 }
-
-// errUnreadableRequest — сохранённый запрос прошлой тренировки не разбирается по нынешнему договору.
-var errUnreadableRequest = errors.New("decode last training request")
 
 // StartTraining подбирает задания и отдаёт сессию целиком, чтобы она дожила без сети.
 func (s *Service) StartTraining(ctx context.Context, req *api.TrainingRequest, params api.StartTrainingParams) (*api.TrainingSession, error) {
