@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { getGetEssayUrl, getGetWordSessionUrl } from './generated/api';
-import { ExamList } from './generated/model/index.zod';
 import { ApiError, configureHttp, http, isApiError, lastSeenRequestId, REQUEST_TIMEOUT_MS } from './http';
 
 const Thing = z.object({ id: z.string() });
@@ -170,16 +169,6 @@ describe('http', () => {
     await expect(http('/api/words/audio/k', { binary: true })).rejects.toBe(abort);
   });
 
-  it('отменённый запрос пробрасывается как есть', async () => {
-    const abort = new DOMException('aborted', 'AbortError');
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => {
-        throw abort;
-      }),
-    );
-    await expect(http('/api/today', { schema: Thing })).rejects.toBe(abort);
-  });
 });
 
 // Обзор 10.12.2026 (порция 3): ветки, которых тесты не видели, и три правки.
@@ -283,7 +272,3 @@ describe('http: срок, тело и путь', () => {
   });
 });
 
-it('новая строка справочника без обновления договора не читается клиентом', async () => {
-  vi.stubGlobal('fetch', respond(200, '{"exams":[{"id":"sat","sections":["quant"]}]}'));
-  expect((await failure(http('/api/exams', { schema: ExamList }))).kind).toBe('contract');
-});

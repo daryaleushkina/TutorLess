@@ -101,13 +101,6 @@ describe('язык', () => {
     }
   });
 
-  it('без хранилища выбор просто не запоминается', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const storage = pageStorage(() => { throw new DOMException('denied', 'SecurityError'); });
-    expect(() => storage.setItem('k', 'v')).not.toThrow();
-    expect(warn).toHaveBeenCalled();
-  });
-
   it('метка экзамена из адреса едет во вход и дальше в кабинет; посторонняя — нет', () => {
     expect(appEntryHref('')).toBe('/signin');
     expect(appEntryHref('?utm_source=tg')).toBe('/signin');

@@ -17,7 +17,8 @@ test('последний запрос: фактический размер, фи
   expect(homeStart(options, 'gre', { request, size: 3 })).toEqual({ previous: true, request: { ...request, count: 3 } });
   expect(homeStart(options, 'toefl', { request, size: 3 })?.previous).toBe(false);
   expect(homeStart(options, 'gre', { request: { ...request, topicIds: ['gone'] }, size: 3 })?.previous).toBe(false);
-  expect(availableFor(options, { ...request, topicIds: ['cause'], difficulty: 'easy' })).toBeGreaterThanOrEqual(0);
+  // Обзор 10.12.2026: было «>= 0» — верно при любом коде. Тема «cause», лёгкие: 3 (без фильтра темы — 6, сложности — 6).
+  expect(availableFor(options, { ...request, topicIds: ['cause'], difficulty: 'easy' })).toBe(3);
   expect(homeStart({ ...options, maxQuestions: 0 }, 'gre', null)).toBeUndefined();
 });
 test('продолжение только своего экзамена, незаконченная и не истёкшая сессия', () => {

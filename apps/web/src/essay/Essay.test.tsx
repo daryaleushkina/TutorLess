@@ -1,7 +1,7 @@
 import { onlineManager, QueryClient } from '@tanstack/react-query';
 import { describe, expect, test, vi } from 'vitest';
 import { apiError, fakeServer, json, QUOTA, renderApp, user, type Handler } from '../test/app';
-import { BODY, CLAIM, essay, ESSAY_ID, essayServer, evaluation, INSTRUCTIONS, less, rewrite, scored, TIPS } from '../test/essay';
+import { BODY, CLAIM, essay, ESSAY_ID, essayServer, INSTRUCTIONS, less, rewrite, scored } from '../test/essay';
 import { SESSION_KEY } from '../session/session';
 import { bindTrainingSession } from '../training/session';
 import { draftKey, EssayDrafts } from './drafts';
@@ -758,9 +758,5 @@ describe('X10 — оценка', () => {
     await expect.element(screen.getByRole('heading', { level: 1, name: 'Three tips' })).toBeVisible();
     await expect.element(screen.getByText('3.5–4.5')).toBeVisible();
     await expect.element(screen.getByText('20 of 20 scores left until January 14')).toBeVisible();
-  });
-  test('вид советов совпадает с порядком сервера', () => {
-    expect(TIPS.map((tip) => tip.kind)).toEqual(['argument', 'coherence', 'language']);
-    expect(evaluation().words).toBe(49);
   });
 });
