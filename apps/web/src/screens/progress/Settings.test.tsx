@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest';
-import { apiError, fakeServer, json, renderApp, OPTIONS, user } from '../../test/app';
+import { describe, expect, it, vi } from 'vitest';
+import { essayDrafts } from '../../essay/drafts';
+import { apiError, fakeServer, json, renderApp, OPTIONS, user, type Handler } from '../../test/app';
+import { ESSAY_ID } from '../../test/essay';
+import { givenAnswer, trainingSession } from '../../test/training';
+import { storedTraining } from '../../training/model';
+import { trainingRepository } from '../../training/repository';
 
 const signedIn = { 'GET /api/me': () => json(user()), 'GET /api/trainings/options': () => json(OPTIONS) };
 const launch = { initDataRaw: 'query_id=1&hash=x', languageCode: 'ru' };
@@ -62,6 +67,85 @@ describe('настройки', () => {
     await expect.element(screen.getByRole('alert')).toHaveTextContent(text);
     expect(router.state.location.pathname).toBe('/settings');
     await expect.element(screen.getByRole('button', { name: 'Выйти' })).toBeEnabled();
+  });
+
+  /** Ответ тренировки на устройстве, которого сервер ещё не получил; фоновая очередь не шлёт его сама до нажатия. */
+  const unsentAnswer = async () => {
+    vi.spyOn(trainingRepository, 'requestSync').mockImplementation(() => {});
+    await trainingRepository.whenReady();
+    const owner = (await trainingRepository.store.currentOwner())!;
+    await trainingRepository.store.put(owner, { ...storedTraining(trainingSession(), Date.now()), answers: { 0: givenAnswer() }, unsent: [0] });
+  };
+  const answersPath = `/api/trainings/${trainingSession().id}/answers`;
+
+  it('сайт: «Выйти» сначала отправляет то, чего сервер ещё не получил, и выходит без вопроса (решение Даши 10.12.2026)', async () => {
+    const { requests } = fakeServer({ ...signedIn, 'POST /api/auth/logout': () => new Response(null, { status: 204 }),
+      [`POST ${answersPath}`]: () => new Response(null, { status: 204 }) });
+    const { screen } = await renderApp({ path: '/settings' });
+    await expect.element(screen.getByText(/^Версия /)).toBeVisible();
+    await unsentAnswer();
+    await screen.getByRole('button', { name: 'Выйти' }).click();
+    await expect.element(screen.getByRole('button', { name: 'Вход с Apple' })).toBeVisible();
+    const order = requests.map((r) => `${r.method} ${new URL(r.url).pathname}`);
+    expect(order.indexOf(`POST ${answersPath}`)).toBeGreaterThan(-1);
+    expect(order.indexOf(`POST ${answersPath}`)).toBeLessThan(order.indexOf('POST /api/auth/logout'));
+  });
+
+  /** Экран настроек с ответом (сервер отвечает 503) и черновиком эссе (вне экрана эссе он пока не отправляется) на устройстве. */
+  const stuck = async (handlers: Record<string, Handler> = {}) => {
+    const server = fakeServer({ ...signedIn, 'POST /api/auth/logout': () => new Response(null, { status: 204 }), [`POST ${answersPath}`]: () => apiError(503, 'unavailable'), ...handlers });
+    const app = await renderApp({ path: '/settings' });
+    await expect.element(app.screen.getByText(/^Версия /)).toBeVisible();
+    await unsentAnswer();
+    essayDrafts.save(user().id, ESSAY_ID, { body: 'Typed offline and never sent.', savedAt: new Date().toISOString(), sent: false });
+    const signOut = app.screen.getByRole('button', { name: 'Выйти', exact: true });
+    await signOut.click();
+    const dialog = app.screen.getByRole('alertdialog', { name: 'Не всё отправлено' });
+    await expect.element(dialog).toBeVisible();
+    return { ...app, ...server, signOut, dialog };
+  };
+
+  it('сайт: не ушло и перед выходом — окно с перечнем; «Отмена» оставляет всё и возвращает фокус на «Выйти» (решение Даши 11.12.2026)', async () => {
+    const { screen, router, requests, signOut, dialog } = await stuck();
+    await expect.element(dialog).toHaveAccessibleDescription('1 ответ и черновик эссе ещё не дошли до сервера. Сохраним на этом устройстве и отправим, когда вы снова войдёте. На чужом компьютере лучше удалить.');
+    // Первым в фокусе — безопасное «сохранить», отмена — последней (Apple HIG).
+    await expect.element(dialog.getByRole('button', { name: 'Выйти и сохранить' })).toHaveFocus();
+    await dialog.getByRole('button', { name: 'Отмена' }).click();
+    await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument();
+    await expect.element(signOut).toHaveFocus();
+    expect(router.state.location.pathname).toBe('/settings');
+    expect(requests.some((r) => r.url.endsWith('/api/auth/logout'))).toBe(false);
+    expect((await trainingRepository.unsent()).answers).toBe(1);
+  });
+
+  it('сайт: «Выйти и удалить» — выход, на устройстве ничего не остаётся', async () => {
+    const { screen, requests, dialog } = await stuck();
+    await dialog.getByRole('button', { name: 'Выйти и удалить' }).click();
+    await expect.element(screen.getByRole('button', { name: 'Вход с Apple' })).toBeVisible();
+    expect(requests.some((r) => r.method === 'POST' && r.url.endsWith('/api/auth/logout'))).toBe(true);
+    await expect.poll(async () => trainingRepository.store.currentOwner()).toBeUndefined();
+    expect(essayDrafts.unsent(user().id)).toEqual([]);
+  });
+
+  it('сайт: «Выйти и сохранить» — неотправленное ждёт на устройстве и уходит, когда тот же человек снова вошёл', async () => {
+    let up = false;
+    const sent: string[] = [];
+    const { screen, dialog } = await stuck({
+      [`POST ${answersPath}`]: () => { if (!up) return apiError(503, 'unavailable'); sent.push('answer'); return new Response(null, { status: 204 }); },
+      'POST /api/auth/dev': () => json({ expiresAt: '2026-11-05T10:00:00Z', user: user() }) });
+    await dialog.getByRole('button', { name: 'Выйти и сохранить' }).click();
+    await expect.element(screen.getByPlaceholder('Имя тестового пользователя')).toBeVisible();
+    // Сессии на устройстве нет, а ответ и черновик — за тем же человеком.
+    const owner = (await trainingRepository.store.currentOwner())!;
+    expect(owner.userId).toBe(user().id);
+    expect((await trainingRepository.store.list(owner)).map((t) => t.unsent)).toEqual([[0]]);
+    expect(essayDrafts.unsent(user().id)).toHaveLength(1);
+    up = true;
+    vi.mocked(trainingRepository.requestSync).mockRestore();
+    await screen.getByPlaceholder('Имя тестового пользователя').fill(user().name);
+    await screen.getByRole('button', { name: 'Войти', exact: true }).click();
+    await expect.poll(() => sent).toEqual(['answer']);
+    await expect.poll(async () => (await trainingRepository.unsent()).answers).toBe(0);
   });
 
   it('«Выйти на других устройствах»: успех объявляется постоянной областью и виден', async () => {

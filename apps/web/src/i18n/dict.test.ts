@@ -98,7 +98,7 @@ describe('все строки-функции отвечают текстом н�
     'home.mistakeCount': t.home.mistakeCount(3), 'home.days': t.home.days(3), 'home.answers': t.home.answers(3),
     'home.approxShort': t.home.approxShort(3),
     'navigation.examSwitch': t.navigation.examSwitch('GRE'),
-    'settings.version': t.settings.version('X'),
+    'settings.version': t.settings.version('X'), 'settings.signOutUnsentText': t.settings.signOutUnsentText({ answers: 2, results: 0, reports: 0, essays: 1 }),
     'progress.percent': t.progress.percent(68), 'progress.delta': t.progress.delta(-3), 'progress.sectionTypes': t.progress.sectionTypes('Verbal'),
     'progress.weakest': t.progress.weakest('Inference'), 'progress.weakNote': t.progress.weakNote(52),
     'progress.previousMonth': t.progress.previousMonth('ноябрь'), 'progress.nextMonth': t.progress.nextMonth('январь'),
@@ -167,4 +167,19 @@ it('теория: минуты не отрываются от числа, стр
   expect(dictionaries.ru.theory.reviewTheory(2)).toBe('Теория · 2\u00a0мин');
   expect(dictionaries.ru.theory.reviewTheory(undefined)).toBe('Теория');
   expect(dictionaries.en.theory.reviewTheory(4)).toBe('Theory · 4\u00a0min');
+});
+
+it('«Выйти» с неотправленным: перечень с числом ответов, одиночные — без числа, склонения и сказуемое по перечню', () => {
+  const sentence = (locale: 'ru' | 'en', over: Partial<Record<'answers' | 'results' | 'reports' | 'essays', number>>) =>
+    dictionaries[locale].settings.signOutUnsentText({ answers: 0, results: 0, reports: 0, essays: 0, ...over }).split(/(?<=\.) /)[0];
+  expect(sentence('ru', { answers: 1 })).toBe('1 ответ ещё не дошёл до сервера.');
+  expect(sentence('ru', { answers: 21 })).toBe('21 ответ ещё не дошёл до сервера.');
+  expect(sentence('ru', { answers: 3, essays: 1 })).toBe('3 ответа и черновик эссе ещё не дошли до сервера.');
+  expect(sentence('ru', { answers: 5, results: 1, reports: 2, essays: 2 })).toBe('5 ответов, итог, 2 сообщения об ошибке и 2 черновика эссе ещё не дошли до сервера.');
+  expect(sentence('ru', { essays: 1 })).toBe('Черновик эссе ещё не дошёл до сервера.');
+  expect(sentence('ru', { reports: 1 })).toBe('Сообщение об ошибке ещё не дошло до сервера.');
+  expect(sentence('ru', { results: 2 })).toBe('2 итога ещё не дошли до сервера.');
+  expect(sentence('en', { answers: 1, reports: 1 })).toBe('1 answer and an error report haven’t reached the server yet.');
+  expect(sentence('en', { essays: 1 })).toBe('An essay draft hasn’t reached the server yet.');
+  expect(sentence('en', { answers: 3, results: 2, essays: 1 })).toBe('3 answers, 2 results, and an essay draft haven’t reached the server yet.');
 });

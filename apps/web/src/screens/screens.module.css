@@ -299,14 +299,20 @@ li + li .wordsRow { border-top: var(--size-hairline) solid var(--color-line); }
 /* Тема — одна-две строки: длинное утверждение не раздувает список. */
 .essayClaim { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .quietLink { align-self: flex-start; display: inline-flex; align-items: center; min-height: var(--size-tap-target); font: var(--font-meta); color: var(--color-text); text-decoration: underline; text-underline-offset: var(--space-4); }
-.examDialog { position: fixed; inset: auto 0 0; margin: 0; padding: 0; width: 100%; max-width: none; color: var(--color-text); background: var(--color-surface); border: var(--size-hairline) solid var(--color-line); border-radius: calc(var(--radius-l) + var(--space-6)) calc(var(--radius-l) + var(--space-6)) 0 0; }
-.examDialog::backdrop { background: rgb(from var(--color-on-accent) r g b / var(--opacity-disabled)); }
-.examSheet { display: flex; flex-direction: column; gap: var(--space-12); padding: var(--space-24) calc(var(--layout-gutter) + var(--app-inset-right)) calc(var(--space-24) + var(--app-inset-bottom)) calc(var(--layout-gutter) + var(--app-inset-left)); }
-.examSheet h2 { font: var(--font-h2); letter-spacing: var(--tracking-h2); }
-.examSheet p { font: var(--font-body); color: var(--color-text-2); }
+/* Окно подтверждения (components/ConfirmSheet): шторка снизу на телефоне, окно по центру на широком экране. Здесь, а не в
+   своём модуле: пакет разделов грузится своим адресом, и CSS, который подключают только его экраны, никто бы не загрузил
+   (sections.build.test.ts). */
+.confirmDialog { position: fixed; inset: auto 0 0; margin: 0; padding: 0; width: 100%; max-width: none; color: var(--color-text); background: var(--color-surface); border: var(--size-hairline) solid var(--color-line); border-radius: calc(var(--radius-l) + var(--space-6)) calc(var(--radius-l) + var(--space-6)) 0 0; }
+.confirmDialog::backdrop { background: rgb(from var(--color-on-accent) r g b / var(--opacity-disabled)); }
+.confirmSheet { display: flex; flex-direction: column; gap: var(--space-12); padding: var(--space-24) calc(var(--layout-gutter) + var(--app-inset-right)) calc(var(--space-24) + var(--app-inset-bottom)) calc(var(--layout-gutter) + var(--app-inset-left)); }
+.confirmSheet h2 { font: var(--font-h2); letter-spacing: var(--tracking-h2); }
+.confirmSheet p { font: var(--font-body); color: var(--color-text-2); }
+.confirmActions[data-stacked] { flex-direction: column; }
+/* Потеря данных — словом и цветом текста, без красной заливки: главная кнопка одна, ошибка — спокойно (DESIGN.md). */
+.confirmDestructive { color: var(--color-wrong); }
 @media (min-width: 900px) {
   .examGrid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: var(--space-28); align-items: start; }
-  .examDialog { inset: 0; margin: auto; width: var(--layout-auth-column-max); max-width: calc(100% - var(--space-48)); height: fit-content; border-radius: var(--radius-l); }
+  .confirmDialog { inset: 0; margin: auto; width: var(--layout-auth-column-max); max-width: calc(100% - var(--space-48)); height: fit-content; border-radius: var(--radius-l); }
 }
 /* W1 — «N слов на сегодня»: карточка над поиском, число цветом раздела слов (DESIGN.md, «Правило метки»). */
 .today { display: flex; flex-direction: column; gap: var(--space-6); padding: calc(var(--space-24) - var(--space-2)) var(--space-20) var(--space-20); border-radius: var(--radius-l); background: var(--color-surface); border: var(--size-hairline) solid var(--color-line); }

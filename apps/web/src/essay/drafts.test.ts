@@ -42,6 +42,28 @@ describe('черновики эссе на устройстве', () => {
     expect(drafts.get('u1', 'e1')).toBeUndefined();
     expect(drafts.get('u2', 'e2')?.body).toBe('Other.');
   });
+  it('неотправленные — только свои и только не дошедшие: их «Выйти» отправляет без экрана эссе', () => {
+    const storage = memory();
+    const drafts = new EssayDrafts(() => storage);
+    drafts.save('u1', 'e1', draft('Waiting.', 1));
+    drafts.save('u1', 'e2', draft('Already on the server.', 2, true));
+    expect(drafts.unsent('u1')).toEqual([{ id: 'e1', draft: draft('Waiting.', 1) }]);
+    expect(drafts.unsent('u2')).toEqual([]);
+  });
+  it('«Выйти и сохранить» оставляет только неотправленные черновики; вход того же человека их видит, другого — стирает', async () => {
+    const storage = memory();
+    const drafts = new EssayDrafts(() => storage);
+    await drafts.signedIn('u1');
+    drafts.save('u1', 'e1', draft('Waiting.', 1));
+    drafts.save('u1', 'e2', draft('Already on the server.', 2, true));
+    await drafts.signOut({ keepUnsent: true });
+    expect(drafts.save('u1', 'e3', draft('After sign-out.', 3))).toBe(false);
+    await drafts.signedIn('u1');
+    expect(drafts.unsent('u1')).toEqual([{ id: 'e1', draft: draft('Waiting.', 1) }]);
+    expect(drafts.get('u1', 'e2')).toBeUndefined();
+    await drafts.signedIn('u2');
+    expect(drafts.unsent('u1')).toEqual([]);
+  });
   it('две вкладки разом сохраняют разные эссе — неотправленный черновик первой не пропадает (обзор)', () => {
     const shared = memory();
     const first = new EssayDrafts(() => shared);

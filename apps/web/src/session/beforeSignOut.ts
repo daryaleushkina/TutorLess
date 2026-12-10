@@ -1,0 +1,29 @@
+// «Выйти» стирает устройство: тренировки, занятия словами, пробники и черновики эссе. Неотправленное сначала уходит на
+// сервер, а не вышло — человек решает сам (4а п. 19, решение Даши 10.12.2026: «Отправить, иначе спросить»).
+import { essayDrafts } from '../essay/drafts';
+import { wordRepository } from '../learn/repository';
+import { mockRepository } from '../mock/repository';
+import { trainingRepository } from '../training/repository';
+import { addUnsent, NOTHING_UNSENT, type Unsent } from '../unsent';
+
+/** Сколько «Выйти» ждёт отправки: дольше человек решит, что кнопка не работает. Запросы дойдут и позже, если успеют. */
+export const SEND_BEFORE_SIGN_OUT_MS = 5_000;
+
+/** Неотправленное этого человека на устройстве — во всех хранилищах. */
+export async function unsentOnDevice(owner: string): Promise<Unsent> {
+  const counts = await Promise.all([trainingRepository.unsent(), wordRepository.unsent(), mockRepository.unsent()]);
+  return counts.reduce(addUnsent, { ...NOTHING_UNSENT, essays: essayDrafts.unsent(owner).length });
+}
+
+/**
+ * Отправить очереди тренировок, слов (отметки «Уже знаю» — без окна отмены: человек уходит) и пробника. Ждёт не дольше
+ * срока; отказы не бросает — что осталось, покажет повторный подсчёт. Черновики эссе отсюда пока не уходят: их отправку
+ * с версиями (If-Match, отметка «в пути», 412 — плашка выбора) tutorless-28 выносит в общую функцию essay/save.ts
+ * (fix/review-s2b); до неё черновик считается в окне, при «Выйти и сохранить» остаётся и уходит с экрана эссе.
+ */
+export async function sendUnsent(deadlineMs = SEND_BEFORE_SIGN_OUT_MS): Promise<void> {
+  const all = Promise.allSettled([trainingRepository.sync(), wordRepository.releaseKnown().then(() => wordRepository.sync()), mockRepository.sync()]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([all, new Promise<void>((resolve) => { timer = setTimeout(resolve, deadlineMs); })]);
+  clearTimeout(timer);
+}

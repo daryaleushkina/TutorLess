@@ -109,6 +109,23 @@ export class MockStore {
     if (cleared) this.changed({ kind: 'owner' });
   }
 
+  /**
+   * «Выйти и сохранить» (решение Даши 11.12.2026): остаются только попытки с неотправленным (ответы, концы частей,
+   * эссе). Владелец прежний: вход того же человека дошлёт их, вход другого сотрёт с отчётом (signIn).
+   */
+  async keepUnsent(owner: MockOwner): Promise<void> {
+    const kept = await this.edit(owner, async (tx) => {
+      const attempts = tx.objectStore('attempts');
+      for (const key of await attempts.getAllKeys()) {
+        const record = storedMockSchema.safeParse(await attempts.get(key));
+        if (!record.success || !hasPending(record.data)) await attempts.delete(key);
+      }
+      await tx.objectStore('quarantine').clear();
+      return true;
+    });
+    if (kept) this.changed({ kind: 'owner' });
+  }
+
   /** Нечитаемая запись уходит в карантин с отчётом без содержимого: попытка остаётся на сервере. */
   private async quarantine(owner: MockOwner, keys: string[]) {
     if (keys.length === 0) return;

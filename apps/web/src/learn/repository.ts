@@ -9,6 +9,7 @@ import { storedWordSession, type StoredWordSession } from './model';
 import { attemptKey, buildPlan, complete, ungraded, type PlanEntry } from './plan';
 import { WordSessionStore } from './store';
 import { startIntents, type StartIntents } from '../startIntents';
+import { NOTHING_UNSENT, type Unsent } from '../unsent';
 
 // Как у тренировок (training/repository.ts): постоянный отказ записи — в отчёт и из очереди, временный — позже.
 const PERMANENT = new Set([400, 404, 409, 410, 422]);
@@ -155,6 +156,17 @@ export class WordRepository {
       }
       throw error;
     }
+  }
+
+  /** Попытки, отметки «Уже знаю» (и те, что ждут окна отмены) и концы, которых сервер ещё не получил (unsent.ts). */
+  async unsent(): Promise<Unsent> {
+    const owner = this.training.reportOwner();
+    if (!owner || this.storageStatus() === 'unavailable') return NOTHING_UNSENT;
+    try {
+      const sessions = await this.store.list(owner);
+      return { ...NOTHING_UNSENT, results: sessions.filter((s) => s.finish && !s.finishSent).length,
+        answers: sessions.reduce((sum, s) => sum + s.unsent.length + s.unsentKnown.length + s.heldKnown.length + Object.keys(s.lateKnown).length, 0) };
+    } catch (error) { this.training.wordStorageFailed(error); return NOTHING_UNSENT; }
   }
 
   async list(): Promise<StoredWordSession[]> {

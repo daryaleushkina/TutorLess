@@ -7,6 +7,7 @@ import { answerFormat } from './answerFormats';
 import { draftStamp, type LeavingDraft } from './leavingDraftStore';
 import { SUPPORTED_TYPES, TRAINING_HEADERS } from './capabilities';
 import { startIntents, type StartIntents } from '../startIntents';
+import { NOTHING_UNSENT, type SignOutOptions, type Unsent } from '../unsent';
 
 export { SUPPORTED_TYPES } from './capabilities';
 const PERMANENT = new Set([400, 404, 409, 410, 422]);
@@ -255,15 +256,17 @@ export class TrainingRepository {
   /** 401 оставляет владельца и его очередь на диске до следующего входа. */
   pause(): void { this.generation++; this.authenticated = false; this.setStatus('loading'); }
 
-  async signOut(): Promise<void> {
+  /** Выход стирает устройство; «Выйти и сохранить» оставляет неотправленное до следующего входа того же человека. */
+  async signOut({ keepUnsent = false }: SignOutOptions = {}): Promise<void> {
     const userId = this.userId;
     this.pause();
-    try { this.store.leavingDrafts.clear(); } catch (error) { this.reportStorage(error); }
+    // Журнал ухода — тоже неотправленное: вход того же человека перенесёт его в IndexedDB и отправит.
+    if (!keepUnsent) try { this.store.leavingDrafts.clear(); } catch (error) { this.reportStorage(error); }
     this.userId = undefined; this.owner = undefined; this.activeKnown = false;
     const cleared = this.authChanges.then(async () => {
       try {
         const owner = userId ? await this.store.currentOwner() : undefined;
-        if (owner && owner.userId === userId) await this.store.signOut(owner);
+        if (owner && owner.userId === userId) await (keepUnsent ? this.store.keepUnsent(owner) : this.store.signOut(owner));
       } catch (error) { this.reportStorage(error); }
     });
     this.authChanges = cleared;
@@ -316,6 +319,17 @@ export class TrainingRepository {
       this.store.announce({ kind: 'synced' });
       return training.session.id;
     } catch (error) { if (generation === this.generation) { if (saving) this.storageFailed(error); else this.handle(error); } throw error; }
+  }
+
+  /** Ответы, концы и сообщения об ошибке, которых сервер ещё не получил: «Выйти» сначала отправляет их (unsent.ts). */
+  async unsent(): Promise<Unsent> {
+    const owner = this.owner;
+    if (!owner || this.status === 'unavailable') return NOTHING_UNSENT;
+    try {
+      const [trainings, reports] = await Promise.all([this.store.list(owner), this.store.reports(owner)]);
+      return { ...NOTHING_UNSENT, answers: trainings.reduce((sum, t) => sum + t.unsent.length, 0),
+        results: trainings.filter((t) => t.finish && !t.finishSent).length, reports: reports.length };
+    } catch (error) { this.storageFailed(error); return NOTHING_UNSENT; }
   }
 
   async list(): Promise<StoredTraining[]> {

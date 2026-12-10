@@ -35,6 +35,27 @@ async function seeded(attempt = mockAttempt({ parts: [activePart('verbal1'), pen
   return { ...m, owner };
 }
 
+test('неотправленное пробника: ответы, концы частей и эссе — для «Выйти»; без входа — ничего', async () => {
+  const m = await seeded();
+  expect(await m.repo.unsent()).toEqual({ answers: 0, results: 0, reports: 0, essays: 0 });
+  await m.store.upsert(m.owner, ATTEMPT_ID, (existing) => ({ ...existing!, answers: { [answerKey('verbal1', 0)]: answer(0), [answerKey('verbal1', 1)]: answer(1) }, unsent: [answerKey('verbal1', 0), answerKey('verbal1', 1)],
+    finishes: { verbal1: { finishedAt: new Date().toISOString(), timedOut: false, sent: false }, verbal2: { finishedAt: new Date().toISOString(), timedOut: true, sent: true } },
+    essay: { body: 'Unsent mock essay.', savedAt: new Date().toISOString(), unsent: true } }));
+  expect(await m.repo.unsent()).toEqual({ answers: 2, results: 1, reports: 0, essays: 1 });
+  await m.repo.signOut();
+  expect(await m.repo.unsent()).toEqual({ answers: 0, results: 0, reports: 0, essays: 0 });
+});
+
+test('«Выйти и сохранить»: остаётся попытка с неотправленным, остальные уходят; владелец прежний', async () => {
+  const m = await seeded();
+  const other = mockAttempt({ id: '00000000-0000-4000-8000-0000000000f2', parts: [finishedPart('verbal1'), pendingPart('verbal2')], scope: 'verbal' });
+  await m.store.upsert(m.owner, other.id, () => storedMock(other, Date.now()));
+  await m.store.upsert(m.owner, ATTEMPT_ID, (existing) => ({ ...existing!, answers: { [answerKey('verbal1', 0)]: answer(0) }, unsent: [answerKey('verbal1', 0)] }));
+  await m.repo.signOut({ keepUnsent: true });
+  expect(await m.store.currentOwner()).toEqual(m.owner);
+  expect((await m.store.list(m.owner)).map((a) => a.attempt.id)).toEqual([ATTEMPT_ID]);
+});
+
 describe('хранилище', () => {
   test('владелец и попытка переживают перезапуск; другой человек стирает всё с отчётом без содержимого', async () => {
     const { store, report, name } = make();

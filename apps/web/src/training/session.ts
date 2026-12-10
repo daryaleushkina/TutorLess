@@ -18,7 +18,8 @@ export function bindTrainingSession(client: QueryClient, shell: Shell, repositor
     if (next === previous) return;
     previous = next;
     if (next === 'pending' || next === 'expired') repository.pause();
-    else if (next === 'signOut') void repository.signOut();
+    // «Выйти и сохранить» — неотправленное остаётся до следующего входа того же человека (unsent.ts).
+    else if (next === 'signOut') void repository.signOut({ keepUnsent: data?.keepUnsent === true });
     else void repository.signedIn(next);
   };
   const unsubscribe = client.getQueryCache().subscribe((event) => {

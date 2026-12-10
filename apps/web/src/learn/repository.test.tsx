@@ -133,6 +133,20 @@ describe('начало и чтение', () => {
     expect(await m.repo.get(WORD_SESSION_ID)).toBeDefined();
     expect(m.report).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('word session write not saved') }));
   });
+  test('неотправленное занятий: попытки, отметки «Уже знаю» (и в окне отмены) и конец — для «Выйти»', async () => {
+    const m = make();
+    expect(await m.repo.unsent()).toEqual({ answers: 0, results: 0, reports: 0, essays: 0 });
+    await seed(m, { attempts: { '1/1': attemptResult() }, unsent: ['1/1'], known: { [LACONIC]: new Date(NOW).toISOString() }, heldKnown: [LACONIC],
+      finish: { finishedAt: '2026-12-07T09:04:00Z' } });
+    expect(await m.repo.unsent()).toEqual({ answers: 2, results: 1, reports: 0, essays: 0 });
+  });
+  test('«Выйти и сохранить»: остаётся занятие с очередью, законченное и отправленное уходит', async () => {
+    const m = make();
+    const { owner } = await seed(m, { attempts: { '1/1': attemptResult() }, unsent: ['1/1'] });
+    await m.repo.store.put(owner, { ...storedWordSession(wordSession({ id: '00000000-0000-4000-8000-00000000b002' }), NOW, NOW), finish: { finishedAt: '2026-12-07T09:04:00Z' }, finishSent: true });
+    await m.training.signOut({ keepUnsent: true });
+    expect((await m.repo.store.list(owner)).map((s) => s.session.id)).toEqual([WORD_SESSION_ID]);
+  });
   test('«Ещё занятие» ждёт очередь прошлого: ответы, отметки (окно отмены закрывается) и конец уходят до старта', async () => {
     const m = make();
     await seed(m, { attempts: { '1/1': attemptResult() }, unsent: ['1/1'], known: { [LACONIC]: new Date(NOW).toISOString() }, heldKnown: [LACONIC],

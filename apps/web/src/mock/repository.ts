@@ -3,6 +3,7 @@ import { abandonMockAttempt, ApiError, finishMockPart, getMockAttempt, saveMockE
 import { reportError } from '../errors/report';
 import { absorb, answerKey, storedMock, type StoredMock } from './model';
 import { hasPending, remainingSeconds, SCOPE_PARTS, serverTime } from './rules';
+import { NOTHING_UNSENT, type SignOutOptions, type Unsent } from '../unsent';
 import { MockStore, type MockOwner } from './store';
 
 const PERMANENT = new Set([400, 404, 409, 410, 422]);
@@ -137,14 +138,15 @@ export class MockRepository {
   /** 401 оставляет владельца и его очередь на диске до следующего входа. */
   pause(): void { this.generation++; this.authenticated = false; this.setStatus('loading'); this.planRetry('stop'); }
 
-  async signOut(): Promise<void> {
+  /** Выход стирает попытки; «Выйти и сохранить» оставляет неотправленное до следующего входа того же человека. */
+  async signOut({ keepUnsent = false }: SignOutOptions = {}): Promise<void> {
     const userId = this.userId;
     this.pause();
     this.userId = undefined; this.owner = undefined;
     const cleared = this.authChanges.then(async () => {
       try {
         const owner = userId ? await this.store.currentOwner() : undefined;
-        if (owner && owner.userId === userId) await this.store.signOut(owner);
+        if (owner && owner.userId === userId) await (keepUnsent ? this.store.keepUnsent(owner) : this.store.signOut(owner));
       } catch (error) { this.reportStorage(error); }
     });
     this.authChanges = cleared;
@@ -183,6 +185,18 @@ export class MockRepository {
   async get(id: string): Promise<StoredMock | undefined> {
     try { return this.owner && this.status === 'ready' ? await this.store.get(this.owner, id) : undefined; }
     catch (error) { this.storageFailed(error); return undefined; }
+  }
+
+  /** Ответы, концы частей и эссе пробника, которых сервер ещё не получил (unsent.ts). */
+  async unsent(): Promise<Unsent> {
+    const owner = this.owner;
+    if (!owner || this.status === 'unavailable') return NOTHING_UNSENT;
+    try {
+      const attempts = await this.store.list(owner);
+      return { ...NOTHING_UNSENT, answers: attempts.reduce((sum, m) => sum + m.unsent.length, 0),
+        results: attempts.reduce((sum, m) => sum + Object.values(m.finishes).filter((finish) => !finish.sent).length, 0),
+        essays: attempts.filter((m) => m.essay?.unsent).length };
+    } catch (error) { this.storageFailed(error); return NOTHING_UNSENT; }
   }
 
   /** Самая свежая незаконченная попытка на устройстве — «Продолжить» без сети. */

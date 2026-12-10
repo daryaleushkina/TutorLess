@@ -7,6 +7,7 @@
 import { z } from 'zod';
 import { reportError } from '../errors/report';
 import { MAX_BODY } from './rules';
+import type { SignOutOptions } from '../unsent';
 
 const PREFIX = 'greprep.essay-draft.';
 /**
@@ -171,6 +172,16 @@ export class EssayDrafts {
     this.write(id, { ...record, sending: { body, base } });
   }
 
+  /** Неотправленные черновики этого человека: «Выйти» отправляет их сам, без экрана эссе (unsent.ts). */
+  unsent(owner: string): { id: string; draft: Draft }[] {
+    return this.keys().flatMap((key) => {
+      const record = this.read(key);
+      if (record?.owner !== owner || record.sent) return [];
+      const { owner: _owner, ...draft } = record;
+      return [{ id: key.slice(PREFIX.length), draft }];
+    });
+  }
+
   remove(owner: string, id: string): void {
     if (this.get(owner, id)) this.drop(draftKey(id));
   }
@@ -183,14 +194,15 @@ export class EssayDrafts {
     for (const key of this.keys()) if (this.read(key)?.owner !== userId) this.drop(key);
     return Promise.resolve();
   }
-  signOut(): Promise<void> {
+  /** «Выйти и сохранить» оставляет неотправленные черновики этого человека: вход другого сотрёт их (signedIn). */
+  signOut({ keepUnsent = false }: SignOutOptions = {}): Promise<void> {
     this.epoch = SIGNED_OUT;
     try {
       this.storage().setItem(EPOCH_KEY, crypto.randomUUID());
     } catch (error) {
       this.failed(error);
     }
-    for (const key of this.keys()) this.drop(key);
+    for (const key of this.keys()) if (!keepUnsent || this.read(key)?.sent !== false) this.drop(key);
     return Promise.resolve();
   }
 }

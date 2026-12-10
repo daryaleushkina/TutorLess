@@ -15,6 +15,7 @@ import { createContext, use, useEffect, type ReactNode } from 'react';
 import { reportError } from '../errors/report';
 import type { TelegramLaunch } from '../telegram/sdk';
 import { TRAINING_HEADERS } from '../training/capabilities';
+import type { SignOutOptions } from '../unsent';
 
 export const SESSION_KEY = ['session'] as const;
 
@@ -44,13 +45,14 @@ interface SessionApi {
   session: Session;
   /** Вошли на сайте (кнопкой или подменой): сервер уже поставил куку, здесь — кто вошёл. */
   signedIn: (user: User) => Promise<void>;
-  signOut: () => Promise<void>;
+  /** keepUnsent — неотправленное остаётся на устройстве до следующего входа того же человека (unsent.ts). */
+  signOut: (options?: SignOutOptions) => Promise<void>;
 }
 
 const SessionContext = createContext<SessionApi | null>(null);
 
 /** Данные запроса сессии: человек или null (не вошёл); expired — помечает, что сессия кончилась сама. */
-export type SessionData = { user: User | null; expired: boolean; signedOutByUser?: true };
+export type SessionData = { user: User | null; expired: boolean; signedOutByUser?: true; keepUnsent?: true };
 
 /**
  * Вход мини-аппа заранее, пока Telegram отвечает про окно: SessionProvider найдёт тот же запрос в кэше
@@ -110,7 +112,7 @@ export function SessionProvider({ launch, children }: { launch: TelegramLaunch |
       await queryClient.cancelQueries({ queryKey: SESSION_KEY });
       queryClient.setQueryData<SessionData>(SESSION_KEY, { user, expired: false });
     },
-    signOut: async () => {
+    signOut: async (options?: SignOutOptions) => {
       try {
         await apiSignOut();
       } catch (e) {
@@ -119,7 +121,7 @@ export function SessionProvider({ launch, children }: { launch: TelegramLaunch |
         if (!(isApiError(e) && e.status === 401)) throw e;
       }
       setMiniAppToken(null);
-      forgetUserData(queryClient, false);
+      forgetUserData(queryClient, false, options?.keepUnsent ?? false);
     },
   };
   return <SessionContext value={api}>{children}</SessionContext>;
@@ -176,7 +178,7 @@ export function resetReauthForTests(): void {
 }
 
 /** Чужие данные в кэше после выхода не остаются: следующий, кто войдёт на этом компьютере, их не увидит. */
-function forgetUserData(queryClient: QueryClient, expired: boolean): void {
+function forgetUserData(queryClient: QueryClient, expired: boolean, keepUnsent = false): void {
   queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== SESSION_KEY[0] });
-  queryClient.setQueryData<SessionData>(SESSION_KEY, { user: null, expired, ...(!expired && { signedOutByUser: true }) });
+  queryClient.setQueryData<SessionData>(SESSION_KEY, { user: null, expired, ...(!expired && { signedOutByUser: true }), ...(keepUnsent && { keepUnsent: true }) });
 }

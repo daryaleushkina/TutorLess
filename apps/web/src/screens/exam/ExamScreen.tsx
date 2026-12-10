@@ -5,8 +5,8 @@
 import { listMocks, type EssayQuota, type EssaySummary, type MockAttemptBrief, type MockForm, type MockScoreRange } from '@greprep/api-client';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useState } from 'react';
+import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { AlertIcon, ChevronRightIcon, EssayIcon, OfflineIcon, ResumeIcon } from '../../components/icons';
 import { day, useEssays } from '../../essay/hooks';
 import { bandText } from '../../essay/rules';
@@ -16,8 +16,6 @@ import { POWERPREP_URL } from '../../i18n/mock';
 import { MOCKS_KEY, useActiveMock } from '../../mock/hooks';
 import { PART_NAMES, partClosed } from '../../mock/rules';
 import { useAccount } from '../../session/session';
-import { useShell } from '../../shellContext';
-import { useBackButton } from '../../telegram/hooks';
 import { useActiveExam } from '../../training/exam';
 import { useOnline } from '../../useOnline';
 import home from '../home/Home.module.css';
@@ -145,23 +143,6 @@ function PastAttempt({ attempt, title }: { attempt: MockAttemptBrief; title: str
 /** Новая попытка при незаконченной: у человека одна незаконченная попытка, сервер закончит прежнюю. */
 function ReplaceSheet({ onClose, onConfirm }: { onClose: () => void; onConfirm: () => void }) {
   const { t } = useI18n();
-  const { shell } = useShell();
-  const dialog = useRef<HTMLDialogElement>(null);
-  useBackButton(shell === 'telegram' ? onClose : null);
-  useEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
-  return createPortal(<dialog ref={dialog} className={styles.examDialog} aria-labelledby="exam-replace-title" onCancel={(event) => { event.preventDefault(); onClose(); }}
-    onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <div className={styles.examSheet}>
-      <h2 id="exam-replace-title">{t.mock.replaceTitle}</h2>
-      <p>{t.mock.replaceText}</p>
-      <div className={home.actions}>
-        <button type="button" className={styles.mockSecondary} onClick={onClose}>{t.mock.replaceCancel}</button>
-        <button type="button" className={home.startButton} onClick={onConfirm}>{t.mock.replaceConfirm}</button>
-      </div>
-    </div>
-  </dialog>, document.body);
+  return <ConfirmSheet title={t.mock.replaceTitle} text={t.mock.replaceText} onCancel={onClose}
+    actions={[{ text: t.mock.replaceCancel, tone: 'secondary', onClick: onClose }, { text: t.mock.replaceConfirm, tone: 'primary', onClick: onConfirm }]} />;
 }

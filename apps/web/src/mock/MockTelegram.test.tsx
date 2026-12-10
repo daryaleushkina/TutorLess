@@ -32,9 +32,9 @@ test('X1 и X2: «Назад» закрывает подтверждение, с
   const open = { id: ATTEMPT_ID, formId: FORM_ID, title: 'Practice Test 1', scope: 'full', startedAt: '2026-12-07T09:00:00Z', abandoned: false, nextPart: 'verbal1' } as const;
   const { screen, router } = await boot('/exam', undefined, { 'GET /api/mocks': () => json(mockCatalog({ attempts: [open], openAttempt: open })) });
   await screen.getByRole('button', { name: 'Начать весь' }).first().click();
-  await expect.element(screen.getByRole('dialog')).toBeVisible();
+  await expect.element(screen.getByRole('alertdialog')).toBeVisible();
   back();
-  await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument();
+  await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument();
   await router.navigate({ to: '/exam/start/$formId', params: { formId: FORM_ID }, search: { scope: 'full' } });
   await expect.element(screen.getByRole('button', { name: 'Start' })).toBeVisible();
   await expect.element(screen.getByRole('button', { name: 'Close' })).not.toBeInTheDocument();

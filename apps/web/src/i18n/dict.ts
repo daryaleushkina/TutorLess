@@ -8,8 +8,38 @@ import { learnEn, learnRu, type LearnDict } from './learn';
 import { theoryEn, theoryRu, type TheoryDict } from './theory';
 import { mockEn, mockRu, type MockDict } from './mock';
 import { essayEn, essayRu, type EssayDict } from './essay';
+import type { Unsent } from '../unsent';
 
 const topicCountRu = ru({ one: '# тема', few: '# темы', many: '# тем', other: '# темы' });
+/**
+ * Что ещё не отправлено — перечнем: «3 ответа, итог и черновик эссе». Одно сообщение, итог или черновик — без числа:
+ * «1 черновик эссе» читается хуже. Порядок — от того, что человек делал чаще всего. Сказуемое — по перечню: «3 ответа ещё
+ * не дошли», «черновик эссе ещё не дошёл», «сообщение об ошибке ещё не дошло».
+ */
+const UNSENT_KINDS = ['answers', 'results', 'reports', 'essays'] as const;
+function unsentList(unsent: Unsent, locale: Locale, forms: Record<keyof Unsent, Plural>, single: Record<Exclude<keyof Unsent, 'answers'>, string>): { list: string; one: keyof Unsent | undefined } {
+  const kinds = UNSENT_KINDS.filter((kind) => unsent[kind] > 0);
+  const parts = kinds.map((kind) => kind !== 'answers' && unsent[kind] === 1 ? single[kind] : forms[kind](unsent[kind]));
+  const list = new Intl.ListFormat(locale, { type: 'conjunction' }).format(parts);
+  // Единственное число — один вид и «один» по правилам языка (1, 21 ответ).
+  const one = kinds.length === 1 && new Intl.PluralRules(locale).select(unsent[kinds[0]!]) === 'one' ? kinds[0] : undefined;
+  return { list: list.charAt(0).toLocaleUpperCase(locale) + list.slice(1), one };
+}
+const unsentRu = (unsent: Unsent) => {
+  const { list, one } = unsentList(unsent, 'ru', {
+    answers: ru({ one: '# ответ', few: '# ответа', many: '# ответов', other: '# ответа' }),
+    results: ru({ one: '# итог', few: '# итога', many: '# итогов', other: '# итога' }),
+    reports: ru({ one: '# сообщение об ошибке', few: '# сообщения об ошибке', many: '# сообщений об ошибке', other: '# сообщения об ошибке' }),
+    essays: ru({ one: '# черновик эссе', few: '# черновика эссе', many: '# черновиков эссе', other: '# черновика эссе' }),
+  }, { results: 'итог', reports: 'сообщение об ошибке', essays: 'черновик эссе' });
+  return `${list} ещё не ${!one ? 'дошли' : one === 'reports' ? 'дошло' : 'дошёл'} до сервера.`;
+};
+const unsentEn = (unsent: Unsent) => {
+  const { list, one } = unsentList(unsent, 'en', {
+    answers: en('# answer', '# answers'), results: en('# result', '# results'), reports: en('# error report', '# error reports'), essays: en('# essay draft', '# essay drafts'),
+  }, { results: 'a result', reports: 'an error report', essays: 'an essay draft' });
+  return `${list} ${one ? 'hasn’t' : 'haven’t'} reached the server yet.`;
+};
 const availableCountRu = ru({ one: '# задание', few: '# задания', many: '# заданий', other: '# задания' });
 const questionCountRu = ru({ one: '# вопроса', few: '# вопросов', many: '# вопросов', other: '# вопроса' });
 const availableCountEn = en('# question available', '# questions available');
@@ -296,7 +326,7 @@ export interface Dict {
     historyEmpty: string; historyEmptySection: { before: string; after: string }; moreLoading: string; moreOffline: string; moreFailed: string;
     questions: string; topicScore: (correct: number, total: number) => string; repeatMistakes: (count: string) => string;
   };
-  settings: { signOut: string; signOutFailed: string; signOutOffline: string; signOutOthers: string; signOutOthersDone: string; version: (v: string) => string; language: string; theme: string; textSize: string; light: string; dark: string; normal: string; large: string; subscription: string; identities: string; contact: string; saveFailed: string; localeFailed: string; telegram: string };
+  settings: { signOut: string; signOutFailed: string; signOutOffline: string; signOutUnsentTitle: string; signOutUnsentText: (unsent: Unsent) => string; signOutKeep: string; signOutDelete: string; signOutCancel: string; signOutOthers: string; signOutOthersDone: string; version: (v: string) => string; language: string; theme: string; textSize: string; light: string; dark: string; normal: string; large: string; subscription: string; identities: string; contact: string; saveFailed: string; localeFailed: string; telegram: string };
   exams: { title: string; lead: string; gre: string; toefl: string; chooseFailed: string; changeFailed: string; offline: string; note: string };
   signIn: {
     tagline: string; title: string;
@@ -384,6 +414,10 @@ const dictRu: Dict = {
     signOut: 'Выйти',
     signOutFailed: 'Не получилось выйти. Попробуйте ещё раз.',
     signOutOffline: 'Нет сети — выйти получится, когда она появится.',
+    // Неотправленное после попытки отправить (4а п. 19; решение Даши 11.12.2026 — «Сохранить или удалить», как Figma и Apple).
+    signOutUnsentTitle: 'Не всё отправлено',
+    signOutUnsentText: (unsent) => `${unsentRu(unsent)} Сохраним на этом устройстве и отправим, когда вы снова войдёте. На чужом компьютере лучше удалить.`,
+    signOutKeep: 'Выйти и сохранить', signOutDelete: 'Выйти и удалить', signOutCancel: 'Отмена',
     signOutOthers: 'Выйти на других устройствах',
     signOutOthersDone: 'Вы вышли на всех других устройствах.',
     version: (v) => `Версия ${v}`, language: 'Язык', theme: 'Тема', textSize: 'Размер текста', light: 'Светлая', dark: 'Тёмная', normal: 'Обычный', large: 'Крупнее', subscription: 'Подписка', identities: 'Способы входа', contact: 'Написать нам', saveFailed: 'Не получилось сохранить настройку на устройстве. Попробуйте ещё раз.', localeFailed: 'Не получилось сохранить язык. Попробуйте ещё раз.', telegram: 'Вход через Telegram',
@@ -480,6 +514,9 @@ const dictEn: Dict = {
     signOut: 'Sign out',
     signOutFailed: 'Couldn’t sign out. Please try again.',
     signOutOffline: 'No connection — you can sign out once it’s back.',
+    signOutUnsentTitle: 'Not everything is sent',
+    signOutUnsentText: (unsent) => `${unsentEn(unsent)} We’ll keep it all on this device and send it when you sign in again. On someone else’s computer, it’s better to delete it.`,
+    signOutKeep: 'Sign out and keep', signOutDelete: 'Sign out and delete', signOutCancel: 'Cancel',
     signOutOthers: 'Sign out on other devices',
     signOutOthersDone: 'You’re signed out on all other devices.',
     version: (v) => `Version ${v}`, language: 'Language', theme: 'Theme', textSize: 'Text size', light: 'Light', dark: 'Dark', normal: 'Normal', large: 'Larger', subscription: 'Subscription', identities: 'Sign-in methods', contact: 'Contact us', saveFailed: 'Couldn’t save this setting on your device. Please try again.', localeFailed: 'Couldn’t save your language. Please try again.', telegram: 'Signed in with Telegram',

@@ -65,13 +65,15 @@ describe('X1 — вкладка «Экзамен»', () => {
     const { screen, router } = await boot({ handlers: { 'GET /api/mocks': () => json(mockCatalog({ attempts: [open], openAttempt: open })) } });
     await expect.element(screen.getByText('Вы остановились на части Verbal 2.')).toBeVisible();
     await screen.getByRole('button', { name: 'Одна секция' }).first().click();
-    const dialog = screen.getByRole('dialog', { name: 'Начать пробник заново?' });
+    // Окно, которое требует ответа, — alertdialog с текстом-описанием (ConfirmSheet).
+    const dialog = screen.getByRole('alertdialog', { name: 'Начать пробник заново?' });
     await expect.element(dialog).toBeVisible();
+    await expect.element(dialog).toHaveAccessibleDescription(/^Незаконченная попытка закончится/);
     await dialog.getByRole('button', { name: 'Отмена' }).click();
     await expect.element(dialog).not.toBeInTheDocument();
     await screen.getByRole('button', { name: 'Начать весь' }).first().click();
     await userEvent.keyboard('{Escape}');
-    await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument();
+    await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument();
     await screen.getByRole('button', { name: 'Одна секция' }).first().click();
     await screen.getByRole('button', { name: 'Начать заново' }).click();
     await expect.poll(() => router.state.location.href).toBe('/exam/start/dev-practice-1?scope=one');
@@ -737,7 +739,7 @@ describe('остальные состояния', () => {
     const { screen } = await boot({ handlers: { 'GET /api/mocks': () => json(mockCatalog({ attempts: [open], openAttempt: open })) } });
     await expect.element(screen.getByText('Пробник не закончен')).toBeVisible();
     await screen.getByRole('button', { name: 'Начать весь' }).first().click();
-    const dialog = screen.getByRole('dialog');
+    const dialog = screen.getByRole('alertdialog');
     await dialog.click({ position: { x: 2, y: 2 } });
     await expect.element(dialog).not.toBeInTheDocument();
   });

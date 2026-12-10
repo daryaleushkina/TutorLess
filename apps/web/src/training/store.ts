@@ -30,6 +30,9 @@ export type StoreEdit = IDBPTransaction<TrainingDB, Stores, 'readwrite'>;
 type Edit = StoreEdit;
 const stores: Stores = ['trainings', 'reports', 'quarantine', 'meta', 'wordSessions', 'wordAudio'];
 const KEEP_FINISHED = 3;
+/** Очередь занятия словами — без разбора всей записи (её схема — в learn/model.ts, а база общая). */
+const wordQueueSchema = z.object({ unsent: z.array(z.string()), unsentKnown: z.array(z.string()), heldKnown: z.array(z.string()).default([]),
+  lateKnown: z.record(z.string(), z.string()).default({}), finish: z.unknown().optional(), finishSent: z.boolean() });
 
 export class TrainingStorageBlockedError extends Error {
   constructor() { super('training database upgrade blocked'); this.name = 'TrainingStorageBlockedError'; }
@@ -193,6 +196,33 @@ export class TrainingStore {
       return true;
     });
     if (cleared) this.changed({ kind: 'owner' });
+  }
+
+  /**
+   * «Выйти и сохранить» (решение Даши 11.12.2026): на устройстве остаётся только то, чего сервер ещё не получил, —
+   * тренировки с неотправленными ответами или концом, сообщения об ошибке и занятия словами с очередью. Владелец и
+   * ревизия прежние: вход того же человека дошлёт это (requestSync после входа, журнал ухода тоже восстановится), вход
+   * другого сотрёт с отчётом о потерянном (signIn). Остальное — копии сессий, звук, карантин — уходит, как при выходе.
+   */
+  async keepUnsent(owner: TrainingOwner): Promise<void> {
+    this.reportDrafts.clear(owner.userId);
+    const kept = await this.edit(owner, async (tx) => {
+      const trainings = tx.objectStore('trainings');
+      for (const key of await trainings.getAllKeys()) {
+        const record = storedTrainingSchema.safeParse(await trainings.get(key));
+        if (!record.success || record.data.unsent.length === 0 && !(record.data.finish && !record.data.finishSent)) await trainings.delete(key);
+      }
+      const words = tx.objectStore('wordSessions');
+      for (const key of await words.getAllKeys()) {
+        const record = wordQueueSchema.safeParse(await words.get(key));
+        if (!record.success || !(record.data.finish && !record.data.finishSent) && record.data.unsent.length + record.data.unsentKnown.length
+          + record.data.heldKnown.length + Object.keys(record.data.lateKnown).length === 0) await words.delete(key);
+      }
+      await tx.objectStore('quarantine').clear();
+      await tx.objectStore('wordAudio').clear();
+      return true;
+    });
+    if (kept) this.changed({ kind: 'owner' });
   }
 
   /** Обычное чтение не мешает соседним вкладкам. Карантин — отдельная запись с повторной проверкой. */

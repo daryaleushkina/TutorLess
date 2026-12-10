@@ -425,6 +425,34 @@ test('ответ старта пришёл, но не записался на у
   expect(keys).toHaveLength(2);
   expect(keys[1]).toBe(keys[0]);
 });
+test('неотправленное тренировок: ответы, концы и сообщения об ошибке — для «Выйти»; после выхода — ничего', async () => {
+  const m = make();
+  expect(await m.repo.unsent()).toEqual({ answers: 0, results: 0, reports: 0, essays: 0 });
+  const { owner } = await seed(m);
+  await m.store.put(owner, { ...savedTraining('00000000-0000-4000-8000-00000000b009', NOW), answers: { 0: givenAnswer(), 1: givenAnswer({ position: 1 }) }, unsent: [0, 1],
+    finish: { finishedAt: '2026-10-06T09:01:00Z', timedOut: false } });
+  await m.repo.recordReport(questionId, complaint);
+  expect(await m.repo.unsent()).toEqual({ answers: 3, results: 1, reports: 1, essays: 0 });
+  await m.repo.signOut();
+  expect(await m.repo.unsent()).toEqual({ answers: 0, results: 0, reports: 0, essays: 0 });
+});
+
+test('«Выйти и сохранить»: остаётся только неотправленное, за тем же владельцем; вход того же человека его отправляет, другого — стирает', async () => {
+  const m = make();
+  const { owner } = await seed(m);
+  const done = '00000000-0000-4000-8000-00000000b010';
+  await m.store.put(owner, { ...savedTraining(done, NOW), finish: { finishedAt: '2026-10-06T09:01:00Z', timedOut: false }, finishSent: true });
+  await m.repo.recordReport(questionId, complaint);
+  await m.repo.signOut({ keepUnsent: true });
+  expect(await m.store.currentOwner()).toEqual(owner);
+  expect((await m.store.list(owner)).map((t) => t.session.id)).toEqual([trainingSession().id]);
+  expect(await m.store.reports(owner)).toHaveLength(1);
+  await m.repo.signedIn('a');
+  expect(await m.repo.unsent()).toEqual({ answers: 1, results: 0, reports: 1, essays: 0 });
+  await m.repo.signedIn('b');
+  expect(await m.repo.unsent()).toEqual({ answers: 0, results: 0, reports: 0, essays: 0 });
+  expect(m.report).toHaveBeenCalledWith(expect.objectContaining({ message: 'training account changed: 1 unsent answers lost' }));
+});
 
 test('без Web Locks очередь остаётся на устройстве и сообщает причину', async () => {
   const m = make(undefined, null); await seed(m); await m.repo.sync();
