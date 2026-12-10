@@ -1285,10 +1285,15 @@ pnpm e2e:browsers down    # погасить и удалить только бр
   прогону (время начала, дата) закрывается маской `checkScreen(…, { mask })`, а гонка теста — ожиданием, а не
   допуском. Проекты: `tg-ios-*`, `tg-android-*`
   (мини-апп, обе темы), `site-desktop-light`, `site-desktop-safari-dark`, `site-medium`/`site-medium-dark` (760 px), `site-phone`/`site-phone-dark`.
-  Всего десять проектов. Вид — снимки, axe, тема и вёрстка — проверяется на всех десяти, поведение — на пяти
+  Всего десять проектов. Вид — снимки, axe и вёрстка — проверяется на всех десяти, поведение — на пяти
   основных (`tg-ios-light`, `tg-android-dark`, `site-desktop-light`, `site-desktop-safari-dark`, `site-phone`;
   решение Даши 08.12.2026; тёмный Android — 09.12: светлые проекты сохраняют выбор темы, тёмные — без него): прогон короче на треть. Остальные пять берут только файлы про вид (`screens`, `a11y`,
-  `theme`, `layout`, `session-layout`) и сценарии с тегом `@look` (`test('…', { tag: LOOK }, …)`, `e2e/look.ts`).
+  `layout`, `session-layout`) и сценарии с тегом `@look` (`test('…', { tag: LOOK }, …)`, `e2e/look.ts`). Выбор темы
+  (`theme.spec`) — поведение: сценарий сам задаёт тему, он идёт на пяти основных. Ещё три тега убирают пустые прогоны:
+  `@layout` (вёрстка без цвета) не идёт на тёмных двойниках `site-medium-dark` и `site-phone-dark` — тема меняет только
+  цвета, а стилей под тему в приложении нет (это сверяет `scripts/e2e-look.test.ts`); `@safari` — один прогон в
+  `site-desktop-safari-dark` для того, что логикой держит vitest в Chromium; `@pointer` (наведение мыши) не идёт на
+  сенсорных проектах.
   Снимок (`checkScreen`, `expectScreenshot`) и axe (`expectAccessible`) в сценарии без тега вне этих файлов
   роняют его, тег без снимка и axe — тоже; прямой `toHaveScreenshot` и axe мимо `fixtures.ts` запрещает
   `scripts/e2e-look.test.ts`. Фикстура `site` открывает `/training`, `miniApp` — `/tg/`, как бот, и проверяет переадресацию на `/tg/training`.
@@ -1325,8 +1330,9 @@ pnpm e2e:browsers down    # погасить и удалить только бр
   и гасит их после прогона при любом исходе (на слоте 0 браузеры остаются, как раньше).
   Пушить при этом всё равно по очереди: второй пуш поверх ушедшего `main` отклонят.
 - Новый экран или состояние — строка в `e2e/miniapp/screens.spec.ts` или `e2e/site/screens.spec.ts` с
-  `checkScreen`; доступность — `e2e/*/a11y.spec.ts` (`expectAccessible`: axe, WCAG 2.2 AA). Снимок или axe
-  в другом файле — с тегом `@look`, иначе сценарий не пройдёт.
+  `checkScreen`, а если экран ещё не проверял axe — `checkScreenAccessible` (снимок и axe одного состояния, путь
+  проходится один раз); доступность состояний вне пути снимков — `e2e/*/a11y.spec.ts` (`expectAccessible`: axe, WCAG
+  2.2 AA). Снимок или axe в другом файле — с тегом `@look`, иначе сценарий не пройдёт.
   Safe area, клавиатура, загрузка и отсутствие вызовов родных кнопок — `e2e/miniapp/actions.spec.ts`.
 - Тренировки: `pnpm e2e training.spec.ts training-types.spec.ts training-b.spec.ts screens.spec.ts a11y.spec.ts layout.spec.ts --workers=2 --repeat-each=3` — все десять
   проектов (поведение — на пяти основных); очередь, отказы и экраны — в модульных тестах `src/training`. У договора пока нет чтения жалоб:

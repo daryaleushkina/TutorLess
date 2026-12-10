@@ -1,6 +1,8 @@
+// Вёрстка оболочки сайта без цвета (@layout): на тёмных двойниках не идёт — тема меняет только цвета (e2e/look.ts).
 import { expect, navLink, test } from '../fixtures';
+import { LAYOUT } from '../look';
 
-test('панель по ширине, экзамен аккаунта и профиль', async ({ site: page, me }) => {
+test('панель по ширине, экзамен аккаунта и профиль', { tag: LAYOUT }, async ({ site: page, me }) => {
   const width = page.viewportSize()?.width ?? 0;
   await me.api('PUT', '/me/exam', { exam: 'toefl' });
   await page.reload();
@@ -30,7 +32,7 @@ test('панель по ширине, экзамен аккаунта и про�
   await expect(page.getByRole('heading', { name: 'Профиль' })).toBeAttached();
 });
 
-test('возврат во вкладку сохраняет конструктор и введённое число вопросов', async ({ site: page }) => {
+test('возврат во вкладку сохраняет конструктор и введённое число вопросов', { tag: LAYOUT }, async ({ site: page }) => {
   await page.getByRole('link', { name: /^Quant/ }).click();
   await page.getByRole('button', { name: '5', exact: true }).click();
   await navLink(page, 'Слова').click();
@@ -41,7 +43,7 @@ test('возврат во вкладку сохраняет конструкто
   await expect(page.getByRole('heading', { name: 'Тренировка', exact: true })).toBeVisible();
 });
 
-test('главная начинает тренировку в режиме фокуса', async ({ site: page }) => {
+test('главная начинает тренировку в режиме фокуса', { tag: LAYOUT }, async ({ site: page }) => {
   await page.getByRole('button', { name: 'Начать', exact: true }).click();
   await expect(page.getByRole('heading', { name: /Text Completion/ })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Разделы' })).toHaveCount(0);

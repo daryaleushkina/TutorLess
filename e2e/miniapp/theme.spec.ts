@@ -1,3 +1,5 @@
+// Выбор темы — поведение, а не вид: сценарий сам задаёт тему Telegram в адресе и сохранённый выбор, тема проекта на него
+// не влияет. Поэтому он идёт на iPhone и Android основных проектов, а не на всех четырёх (e2e/look.ts).
 import { THEME_STORAGE_KEY } from '../../apps/web/src/styles/theme';
 import { expect, miniAppUrl, test } from '../fixtures';
 

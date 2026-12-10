@@ -16,12 +16,12 @@
 //     проверяет подпись; сайт — кнопками через подменный провайдер или входом подменой.
 //
 // Проекты: мини-апп — iPhone/WebKit и Android/Chromium, светлая и тёмная тема (AGENTS.md, «Тесты»); сайт — компьютер
-// (Chromium и WebKit/Safari, обе темы), средняя ширина и телефон. Вид (снимки, axe, тема, вёрстка) проверяется на всех
+// (Chromium и WebKit/Safari, обе темы), средняя ширина и телефон. Вид (снимки, axe, вёрстка) проверяется на всех
 // десяти, поведение — на пяти основных (e2e/look.ts). В CI прогон делится на шарды (--shard, .github/workflows/deploy.yml):
 // порядок проектов задаёт и состав шардов.
 import { defineConfig, devices, type PlaywrightTestOptions, type PlaywrightWorkerOptions, type Project } from '@playwright/test';
 import { e2eSlot } from './tools/dev/e2e-slot';
-import { FULL_PROJECTS, LOOK_FILES, LOOK_TAG } from './e2e/look';
+import { projectScope } from './e2e/look';
 
 export interface TgOptions {
   /** Тема Telegram в подменённом окружении. */
@@ -52,10 +52,11 @@ const desktop = { viewport: { width: 1280, height: 800 } };
 type E2EProject = Project<PlaywrightTestOptions & TgOptions, PlaywrightWorkerOptions>;
 // Холодные контексты WebKit заметно нагружают общий контейнер; Chromium сохраняет общий параллелизм шесть.
 const webkitWorkers = (use: E2EProject['use']) => !process.env.CI && use?.defaultBrowserType === 'webkit' ? { workers: 1 } : {};
-// Вне пяти основных проектов — только вид: файлы про вид и сценарии с тегом @look (e2e/look.ts).
-const scope = (name: string): Pick<E2EProject, 'grep'> => FULL_PROJECTS.includes(name) ? {} : { grep: [LOOK_TAG, LOOK_FILES] };
-const miniapp = (name: string, use: E2EProject['use']): E2EProject => ({ name, testMatch: MINIAPP, use, ...webkitWorkers(use), ...scope(name) });
-const site = (name: string, use: E2EProject['use']): E2EProject => ({ name, testMatch: SITE, use, ...webkitWorkers(use), ...scope(name) });
+// Вне пяти основных проектов — только вид: файлы про вид и сценарии с тегом @look; теги @layout, @safari и @pointer
+// убирают прогоны, которые на этом проекте ничего не проверяют (e2e/look.ts).
+const scope = (name: string, use: E2EProject['use']) => projectScope(name, use?.hasTouch === true);
+const miniapp = (name: string, use: E2EProject['use']): E2EProject => ({ name, testMatch: MINIAPP, use, ...webkitWorkers(use), ...scope(name, use) });
+const site = (name: string, use: E2EProject['use']): E2EProject => ({ name, testMatch: SITE, use, ...webkitWorkers(use), ...scope(name, use) });
 
 export default defineConfig<TgOptions>({
   testDir: 'e2e',

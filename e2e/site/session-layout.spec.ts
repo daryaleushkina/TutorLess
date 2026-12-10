@@ -1,6 +1,8 @@
+// Вёрстка экрана тренировки. Без цвета — @layout: на тёмных двойниках не идёт, тема меняет только цвета (e2e/look.ts).
 import type { Page } from '@playwright/test';
 import { schemas } from '../../packages/api-client/src';
 import { expect, test } from '../fixtures';
+import { LAYOUT } from '../look';
 import { pick, startSession } from '../training';
 
 /** Геометрия не зависит от случайного задания: сохраняем серверные варианты, меняем только длину текста. */
@@ -28,7 +30,7 @@ async function layoutSession(page: Page, longExplanation = false, longAnswer = f
   return startSession(page, 'practice', 50);
 }
 
-test('короткий вопрос помещается над панелью без прокрутки', async ({ site: page }) => {
+test('короткий вопрос помещается над панелью без прокрутки', { tag: LAYOUT }, async ({ site: page }) => {
   await layoutSession(page);
   await expect.poll(() => page.locator('main').evaluate((main) => main.scrollHeight - main.clientHeight)).toBe(0);
   const geometry = await page.evaluate(() => {
@@ -51,7 +53,7 @@ test('короткий вопрос помещается над панелью �
   }
 });
 
-test('длинный выбранный ответ переносится внутри пропуска и не расширяет страницу', async ({ site: page }) => {
+test('длинный выбранный ответ переносится внутри пропуска и не расширяет страницу', { tag: LAYOUT }, async ({ site: page }) => {
   await layoutSession(page, false, true);
   await page.getByRole('radio').first().click();
   const geometry = await page.getByRole('img', { name: /пропуск/ }).evaluate((blank) => ({
@@ -62,7 +64,7 @@ test('длинный выбранный ответ переносится вну
   expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.mainWidth + 1);
 });
 
-test('последний текст длинного разбора виден над панелью; под safe area содержимое не просвечивает', async ({ site: page }) => {
+test('последний текст длинного разбора виден над панелью; под safe area содержимое не просвечивает', { tag: LAYOUT }, async ({ site: page }) => {
   const session = await layoutSession(page, true);
   await pick(page, session.items[0]!.question, true);
   await page.getByRole('button', { name: 'Проверить', exact: true }).click();
@@ -86,7 +88,7 @@ test('последний текст длинного разбора виден �
   expect(geometry.bottomIsFooter).toBe(true);
 });
 
-test('запятая после пропуска остаётся на его строке при любой ширине текста', async ({ site: page }) => {
+test('запятая после пропуска остаётся на его строке при любой ширине текста', { tag: LAYOUT }, async ({ site: page }) => {
   await layoutSession(page);
   await page.evaluate(() => document.fonts.ready);
   const failures = await page.locator('p[lang="en"]').first().evaluate((prompt) => {
@@ -112,6 +114,7 @@ test('запятая после пропуска остаётся на его с
   expect(failures, 'ширины, при которых запятая начинает новую строку').toEqual([]);
 });
 
+// Без @layout: подложка — цвет темы, и тёмная тема проверяет свои значения.
 test('наведение сохраняет подложку выбранного ответа', async ({ site: page }) => {
   await layoutSession(page);
   const option = page.getByRole('radio').first();
