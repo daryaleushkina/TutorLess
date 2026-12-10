@@ -5420,7 +5420,13 @@ func (s *Server) handleRewriteEssayParagraphRequest(args [1]string, argsEscaped 
 
 // handleSaveEssayRequest handles saveEssay operation.
 //
-// Остаётся самый поздний текст по savedAt. Эссе пробника
+// С If-Match — правка той версии, что видел клиент (Essay.revision):
+// другое устройство успело записать свою — 412
+// essay_revision_conflict, текст не записан; клиент берёт эссе
+// заново и предлагает выбрать версию (решение Даши
+// 10.12.2026). Сохранения одного устройства идут по одному:
+// следующее — с версией из ответа предыдущего. Без If-Match
+// остаётся самый поздний текст по savedAt. Эссе пробника
 // здесь не правится — 409 essay_read_only.
 //
 // PUT /api/essays/{essayId}/body
@@ -5529,7 +5535,7 @@ func (s *Server) handleSaveEssayRequest(args [1]string, argsEscaped bool, w http
 		}
 	}()
 
-	var response *SaveEssayNoContent
+	var response *EssaySaved
 	if m := s.cfg.Middleware; m != nil {
 		mreq := middleware.Request{
 			Context:          ctx,
@@ -5543,6 +5549,10 @@ func (s *Server) handleSaveEssayRequest(args [1]string, argsEscaped bool, w http
 					Name: "essayId",
 					In:   "path",
 				}: params.EssayId,
+				{
+					Name: "If-Match",
+					In:   "header",
+				}: params.IfMatch,
 			},
 			Raw: r,
 		}
@@ -5550,7 +5560,7 @@ func (s *Server) handleSaveEssayRequest(args [1]string, argsEscaped bool, w http
 		type (
 			Request  = *EssayBody
 			Params   = SaveEssayParams
-			Response = *SaveEssayNoContent
+			Response = *EssaySaved
 		)
 		response, err = middleware.HookMiddleware[
 			Request,
@@ -5561,12 +5571,12 @@ func (s *Server) handleSaveEssayRequest(args [1]string, argsEscaped bool, w http
 			mreq,
 			unpackSaveEssayParams,
 			func(ctx context.Context, request Request, params Params) (response Response, err error) {
-				err = s.h.SaveEssay(ctx, request, params)
+				response, err = s.h.SaveEssay(ctx, request, params)
 				return response, err
 			},
 		)
 	} else {
-		err = s.h.SaveEssay(ctx, request, params)
+		response, err = s.h.SaveEssay(ctx, request, params)
 	}
 	if err != nil {
 		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
@@ -5596,9 +5606,13 @@ func (s *Server) handleSaveEssayRequest(args [1]string, argsEscaped bool, w http
 
 // handleSaveMockEssayRequest handles saveMockEssay operation.
 //
-// Остаётся самый поздний текст по savedAt. Только пока часть
-// эссе идёт; закрыта — 409 mock_part_finished. Оценка эссе моделью
-// — позже, отдельной задачей (решение Даши 07.12.2026).
+// С If-Match — правка той версии, что видел клиент
+// (MockEssayPart.revision; "0" — текста на сервере ещё нет): другое
+// устройство успело записать свою — 412 essay_revision_conflict,
+// текст не записан. Без If-Match остаётся самый поздний
+// текст по savedAt. Только пока часть эссе идёт; закрыта — 409
+// mock_part_finished. Текст, набранный после конца времени, не
+// засчитывается: ответ — с прежней версией.
 //
 // PUT /api/mocks/attempts/{attemptId}/essay
 func (s *Server) handleSaveMockEssayRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
@@ -5706,7 +5720,7 @@ func (s *Server) handleSaveMockEssayRequest(args [1]string, argsEscaped bool, w 
 		}
 	}()
 
-	var response *SaveMockEssayNoContent
+	var response *EssaySaved
 	if m := s.cfg.Middleware; m != nil {
 		mreq := middleware.Request{
 			Context:          ctx,
@@ -5720,6 +5734,10 @@ func (s *Server) handleSaveMockEssayRequest(args [1]string, argsEscaped bool, w 
 					Name: "attemptId",
 					In:   "path",
 				}: params.AttemptId,
+				{
+					Name: "If-Match",
+					In:   "header",
+				}: params.IfMatch,
 			},
 			Raw: r,
 		}
@@ -5727,7 +5745,7 @@ func (s *Server) handleSaveMockEssayRequest(args [1]string, argsEscaped bool, w 
 		type (
 			Request  = *MockEssay
 			Params   = SaveMockEssayParams
-			Response = *SaveMockEssayNoContent
+			Response = *EssaySaved
 		)
 		response, err = middleware.HookMiddleware[
 			Request,
@@ -5738,12 +5756,12 @@ func (s *Server) handleSaveMockEssayRequest(args [1]string, argsEscaped bool, w 
 			mreq,
 			unpackSaveMockEssayParams,
 			func(ctx context.Context, request Request, params Params) (response Response, err error) {
-				err = s.h.SaveMockEssay(ctx, request, params)
+				response, err = s.h.SaveMockEssay(ctx, request, params)
 				return response, err
 			},
 		)
 	} else {
-		err = s.h.SaveMockEssay(ctx, request, params)
+		response, err = s.h.SaveMockEssay(ctx, request, params)
 	}
 	if err != nil {
 		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {

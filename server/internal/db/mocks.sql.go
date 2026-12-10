@@ -122,6 +122,31 @@ func (q *Queries) CreateMockAttempt(ctx context.Context, arg CreateMockAttemptPa
 	return i, err
 }
 
+const createMockEssayIfAbsent = `-- name: CreateMockEssayIfAbsent :one
+INSERT INTO mock_essays (attempt_id, body, saved_at) VALUES ($1, $2, $3)
+ON CONFLICT (attempt_id) DO NOTHING
+RETURNING revision, saved_at
+`
+
+type CreateMockEssayIfAbsentParams struct {
+	AttemptID uuid.UUID
+	Body      string
+	SavedAt   time.Time
+}
+
+type CreateMockEssayIfAbsentRow struct {
+	Revision int64
+	SavedAt  time.Time
+}
+
+// If-Match "0": первый текст, только если другое устройство не успело записать свой. Нет строки — успело.
+func (q *Queries) CreateMockEssayIfAbsent(ctx context.Context, arg CreateMockEssayIfAbsentParams) (CreateMockEssayIfAbsentRow, error) {
+	row := q.db.QueryRow(ctx, createMockEssayIfAbsent, arg.AttemptID, arg.Body, arg.SavedAt)
+	var i CreateMockEssayIfAbsentRow
+	err := row.Scan(&i.Revision, &i.SavedAt)
+	return i, err
+}
+
 const createMockPart = `-- name: CreateMockPart :exec
 INSERT INTO mock_parts (attempt_id, part, position, stage, time_limit_seconds) VALUES ($1, $2, $3, $4, $5)
 `
@@ -283,13 +308,18 @@ func (q *Queries) GetMockAttempt(ctx context.Context, arg GetMockAttemptParams) 
 }
 
 const getMockEssay = `-- name: GetMockEssay :one
-SELECT attempt_id, body, saved_at FROM mock_essays WHERE attempt_id = $1
+SELECT attempt_id, body, saved_at, revision FROM mock_essays WHERE attempt_id = $1
 `
 
 func (q *Queries) GetMockEssay(ctx context.Context, attemptID uuid.UUID) (MockEssay, error) {
 	row := q.db.QueryRow(ctx, getMockEssay, attemptID)
 	var i MockEssay
-	err := row.Scan(&i.AttemptID, &i.Body, &i.SavedAt)
+	err := row.Scan(
+		&i.AttemptID,
+		&i.Body,
+		&i.SavedAt,
+		&i.Revision,
+	)
 	return i, err
 }
 
@@ -904,10 +934,13 @@ func (q *Queries) SaveMockAnswer(ctx context.Context, arg SaveMockAnswerParams) 
 	return result.RowsAffected(), nil
 }
 
-const saveMockEssay = `-- name: SaveMockEssay :exec
+const saveMockEssay = `-- name: SaveMockEssay :one
 INSERT INTO mock_essays (attempt_id, body, saved_at) VALUES ($1, $2, $3)
-ON CONFLICT (attempt_id) DO UPDATE SET body = excluded.body, saved_at = excluded.saved_at
+ON CONFLICT (attempt_id) DO UPDATE
+SET body = excluded.body, saved_at = excluded.saved_at,
+    revision = mock_essays.revision + (mock_essays.body IS DISTINCT FROM excluded.body)::int
 WHERE mock_essays.saved_at <= excluded.saved_at
+RETURNING revision, saved_at
 `
 
 type SaveMockEssayParams struct {
@@ -916,9 +949,51 @@ type SaveMockEssayParams struct {
 	SavedAt   time.Time
 }
 
-func (q *Queries) SaveMockEssay(ctx context.Context, arg SaveMockEssayParams) error {
-	_, err := q.db.Exec(ctx, saveMockEssay, arg.AttemptID, arg.Body, arg.SavedAt)
-	return err
+type SaveMockEssayRow struct {
+	Revision int64
+	SavedAt  time.Time
+}
+
+// Без If-Match (прежние клиенты): остаётся самый поздний текст по saved_at. Версия растёт только с новым текстом.
+// Нет строки — сохранение запоздало.
+func (q *Queries) SaveMockEssay(ctx context.Context, arg SaveMockEssayParams) (SaveMockEssayRow, error) {
+	row := q.db.QueryRow(ctx, saveMockEssay, arg.AttemptID, arg.Body, arg.SavedAt)
+	var i SaveMockEssayRow
+	err := row.Scan(&i.Revision, &i.SavedAt)
+	return i, err
+}
+
+const saveMockEssayIfMatch = `-- name: SaveMockEssayIfMatch :one
+UPDATE mock_essays SET body = $1, saved_at = GREATEST(saved_at, $2),
+                       revision = revision + (body IS DISTINCT FROM $1)::int
+WHERE attempt_id = $3 AND ($4::bigint[] IS NULL OR revision = ANY($4::bigint[]))
+RETURNING revision, saved_at
+`
+
+type SaveMockEssayIfMatchParams struct {
+	Body      string
+	SavedAt   time.Time
+	AttemptID uuid.UUID
+	Revisions []int64
+}
+
+type SaveMockEssayIfMatchRow struct {
+	Revision int64
+	SavedAt  time.Time
+}
+
+// С If-Match: правка той версии, что видел клиент (revisions — версии из заголовка, NULL — «*», любой записанный
+// текст). Нет строки — версия разошлась или текста ещё нет.
+func (q *Queries) SaveMockEssayIfMatch(ctx context.Context, arg SaveMockEssayIfMatchParams) (SaveMockEssayIfMatchRow, error) {
+	row := q.db.QueryRow(ctx, saveMockEssayIfMatch,
+		arg.Body,
+		arg.SavedAt,
+		arg.AttemptID,
+		arg.Revisions,
+	)
+	var i SaveMockEssayIfMatchRow
+	err := row.Scan(&i.Revision, &i.SavedAt)
+	return i, err
 }
 
 const saveMockScores = `-- name: SaveMockScores :exec

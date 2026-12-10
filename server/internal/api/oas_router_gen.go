@@ -46,7 +46,7 @@ var (
 		"GET": "Authorization",
 	}
 	rn52AllowedHeaders = map[string]string{
-		"PUT": "Authorization,Content-Type",
+		"PUT": "Authorization,Content-Type,If-Match",
 	}
 	rn7AllowedHeaders = map[string]string{
 		"POST": "Authorization,Content-Type",
@@ -82,7 +82,7 @@ var (
 		"POST": "Authorization,X-Training-Capabilities",
 	}
 	rn53AllowedHeaders = map[string]string{
-		"PUT": "Authorization,Content-Type",
+		"PUT": "Authorization,Content-Type,If-Match",
 	}
 	rn9AllowedHeaders = map[string]string{
 		"POST": "Authorization",

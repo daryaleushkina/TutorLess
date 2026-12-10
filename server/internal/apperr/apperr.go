@@ -58,6 +58,9 @@ const (
 	// NoActiveExam — запрос без exam (главная, конструктор), а экзамен аккаунта ещё не выбран: запрос верный, но
 	// состояние аккаунта не даёт на него ответить — 409, а не 400.
 	NoActiveExam Code = "no_active_exam"
+	// EssayRevisionConflict — условная запись текста (If-Match) не совпала с версией на сервере: другое устройство
+	// успело записать свою.
+	EssayRevisionConflict Code = "essay_revision_conflict"
 	// Unavailable — сервер временно не может ответить (база недоступна): повторить позже, это не поломка запроса.
 	Unavailable Code = "unavailable"
 	Internal    Code = "internal"
@@ -65,41 +68,42 @@ const (
 
 // statuses — HTTP-статус каждого кода. Код без статуса — ошибка программиста: Status отвечает 500.
 var statuses = map[Code]int{
-	BadRequest:           http.StatusBadRequest,
-	Unauthorized:         http.StatusUnauthorized,
-	Forbidden:            http.StatusForbidden,
-	NotFound:             http.StatusNotFound,
-	MethodNotAllowed:     http.StatusMethodNotAllowed,
-	PayloadTooLarge:      http.StatusRequestEntityTooLarge,
-	UnsupportedMediaType: http.StatusUnsupportedMediaType,
-	TooManyRequests:      http.StatusTooManyRequests,
-	InvalidInitData:      http.StatusUnauthorized,
-	InitDataExpired:      http.StatusUnauthorized,
-	InvalidIDToken:       http.StatusUnauthorized,
-	ProviderUnavailable:  http.StatusServiceUnavailable,
-	NoQuestions:          http.StatusConflict,
-	TrainingFinished:     http.StatusConflict,
-	UnsupportedTraining:  http.StatusConflict,
-	ReportIDConflict:     http.StatusConflict,
-	NoWords:              http.StatusConflict,
-	WordSessionFinished:  http.StatusConflict,
-	NoActiveExam:         http.StatusConflict,
-	MockPartOrder:        http.StatusConflict,
-	MockPartFinished:     http.StatusConflict,
-	MockFinished:         http.StatusConflict,
-	MockInProgress:       http.StatusConflict,
-	NoEssayTopics:        http.StatusConflict,
-	EssayReadOnly:        http.StatusConflict,
-	EssayTooShort:        http.StatusUnprocessableEntity,
-	EssayMetaText:        http.StatusUnprocessableEntity,
-	EssayLimitReached:    http.StatusForbidden,
-	EssayNotScored:       http.StatusConflict,
-	EssayEvalPending:     http.StatusConflict,
-	EssayScoringOff:      http.StatusServiceUnavailable,
-	EssayScoringFailed:   http.StatusBadGateway,
-	IdempotencyKeyReused: http.StatusUnprocessableEntity,
-	Unavailable:          http.StatusServiceUnavailable,
-	Internal:             http.StatusInternalServerError,
+	BadRequest:            http.StatusBadRequest,
+	Unauthorized:          http.StatusUnauthorized,
+	Forbidden:             http.StatusForbidden,
+	NotFound:              http.StatusNotFound,
+	MethodNotAllowed:      http.StatusMethodNotAllowed,
+	PayloadTooLarge:       http.StatusRequestEntityTooLarge,
+	UnsupportedMediaType:  http.StatusUnsupportedMediaType,
+	TooManyRequests:       http.StatusTooManyRequests,
+	InvalidInitData:       http.StatusUnauthorized,
+	InitDataExpired:       http.StatusUnauthorized,
+	InvalidIDToken:        http.StatusUnauthorized,
+	ProviderUnavailable:   http.StatusServiceUnavailable,
+	NoQuestions:           http.StatusConflict,
+	TrainingFinished:      http.StatusConflict,
+	UnsupportedTraining:   http.StatusConflict,
+	ReportIDConflict:      http.StatusConflict,
+	NoWords:               http.StatusConflict,
+	WordSessionFinished:   http.StatusConflict,
+	NoActiveExam:          http.StatusConflict,
+	MockPartOrder:         http.StatusConflict,
+	MockPartFinished:      http.StatusConflict,
+	MockFinished:          http.StatusConflict,
+	MockInProgress:        http.StatusConflict,
+	NoEssayTopics:         http.StatusConflict,
+	EssayReadOnly:         http.StatusConflict,
+	EssayTooShort:         http.StatusUnprocessableEntity,
+	EssayMetaText:         http.StatusUnprocessableEntity,
+	EssayLimitReached:     http.StatusForbidden,
+	EssayNotScored:        http.StatusConflict,
+	EssayEvalPending:      http.StatusConflict,
+	EssayScoringOff:       http.StatusServiceUnavailable,
+	EssayScoringFailed:    http.StatusBadGateway,
+	IdempotencyKeyReused:  http.StatusUnprocessableEntity,
+	EssayRevisionConflict: http.StatusPreconditionFailed,
+	Unavailable:           http.StatusServiceUnavailable,
+	Internal:              http.StatusInternalServerError,
 }
 
 // Status — HTTP-статус кода.

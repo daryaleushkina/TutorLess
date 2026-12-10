@@ -7,9 +7,14 @@
 -- - Токены кэша — отдельно: прочитанные из кэша и записанные в кэш стоят по-разному.
 -- - essays.words — число слов текста: «Мои эссе» больше не читают полные тексты ради подсчёта. Пишет его сервер тем же
 --   правилом, что и клиенты (essay.CountWords); прежним строкам — уборщик сервера, на Go: правило в SQL не повторить.
+-- - revision у essays и mock_essays — версия текста для условной записи (If-Match, RFC 9110): эссе, которое правят
+--   два устройства, больше не упорядочено по их часам, а расхождение видно человеку (ревью s2b п. 4, решение Даши
+--   10.12.2026: плашка и выбор версии). Новый код поднимает версию сам при каждой записи нового текста.
 --
--- Совместимо со старым кодом: новые столбцы с умолчаниями; старый код меняет текст эссе без words — триггер сбрасывает
--- число, и уборщик пересчитывает его (триггер уходит следующей выкладкой).
+-- Совместимо со старым кодом (откат выкладки): новые столбцы с умолчаниями. Старый код меняет текст, не трогая версию,
+-- — триггер поднимает её сам (иначе условная запись нового клиента затёрла бы этот текст) и сбрасывает число слов,
+-- которое пересчитает уборщик. По версии, а не по числу слов: новый текст с тем же числом слов — обычная правка, и
+-- сброс по числу ронял бы его у каждой второй записи. Триггеры уходят следующей выкладкой.
 
 -- +goose Up
 ALTER TABLE essay_evaluations
@@ -24,27 +29,45 @@ DROP INDEX essay_evaluations_quota_idx;
 -- Общий потолок трат: суммы за сутки и месяц по всем оценкам.
 CREATE INDEX essay_evaluations_spend_idx ON essay_evaluations (created_at) INCLUDE (cost_micros, status, kind);
 
-ALTER TABLE essays ADD COLUMN words integer CHECK (words >= 0);
+ALTER TABLE essays
+  ADD COLUMN words integer CHECK (words >= 0),
+  ADD COLUMN revision bigint NOT NULL DEFAULT 1 CHECK (revision >= 1);
+ALTER TABLE mock_essays ADD COLUMN revision bigint NOT NULL DEFAULT 1 CHECK (revision >= 1);
 -- +goose StatementBegin
-CREATE FUNCTION essays_reset_words() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION essays_old_code_write() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  -- Текст изменён без числа слов (старый код) — число неизвестно, его пересчитает уборщик.
-  IF NEW.body IS DISTINCT FROM OLD.body AND NEW.words IS NOT DISTINCT FROM OLD.words THEN
+  -- Текст изменён без новой версии — это старый код: версия растёт сама, число слов неизвестно до уборщика.
+  IF NEW.body IS DISTINCT FROM OLD.body AND NEW.revision = OLD.revision THEN
+    NEW.revision := OLD.revision + 1;
     NEW.words := NULL;
   END IF;
   RETURN NEW;
 END;
 $$;
 -- +goose StatementEnd
-CREATE TRIGGER essays_reset_words BEFORE UPDATE ON essays FOR EACH ROW EXECUTE FUNCTION essays_reset_words();
+CREATE TRIGGER essays_old_code_write BEFORE UPDATE ON essays FOR EACH ROW EXECUTE FUNCTION essays_old_code_write();
+-- +goose StatementBegin
+CREATE FUNCTION mock_essays_old_code_write() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.body IS DISTINCT FROM OLD.body AND NEW.revision = OLD.revision THEN
+    NEW.revision := OLD.revision + 1;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+-- +goose StatementEnd
+CREATE TRIGGER mock_essays_old_code_write BEFORE UPDATE ON mock_essays FOR EACH ROW EXECUTE FUNCTION mock_essays_old_code_write();
 -- Уборщику — строки без числа слов.
 CREATE INDEX essays_words_missing_idx ON essays (id) WHERE words IS NULL;
 
 -- +goose Down
 DROP INDEX essays_words_missing_idx;
-DROP TRIGGER essays_reset_words ON essays;
-DROP FUNCTION essays_reset_words();
-ALTER TABLE essays DROP COLUMN words;
+DROP TRIGGER mock_essays_old_code_write ON mock_essays;
+DROP FUNCTION mock_essays_old_code_write();
+DROP TRIGGER essays_old_code_write ON essays;
+DROP FUNCTION essays_old_code_write();
+ALTER TABLE mock_essays DROP COLUMN revision;
+ALTER TABLE essays DROP COLUMN revision, DROP COLUMN words;
 DROP INDEX essay_evaluations_spend_idx;
 CREATE INDEX essay_evaluations_quota_idx ON essay_evaluations (user_id, created_at) WHERE status <> 'failed';
 DROP INDEX essay_evaluations_user_idx;

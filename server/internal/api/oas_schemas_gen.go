@@ -864,8 +864,11 @@ func (s *ErrorStatusCodeWithHeaders) SetResponse(val Error) {
 
 // Ref: #/components/schemas/Essay
 type Essay struct {
-	ID           uuid.UUID `json:"id"`
-	Kind         EssayKind `json:"kind"`
+	ID   uuid.UUID `json:"id"`
+	Kind EssayKind `json:"kind"`
+	// Версия текста — растёт с каждой записью нового текста;
+	// для If-Match у saveEssay.
+	Revision     int64     `json:"revision"`
 	TopicId      OptString `json:"topicId"`
 	Claim        string    `json:"claim"`
 	Instructions string    `json:"instructions"`
@@ -892,6 +895,11 @@ func (s *Essay) GetID() uuid.UUID {
 // GetKind returns the value of Kind.
 func (s *Essay) GetKind() EssayKind {
 	return s.Kind
+}
+
+// GetRevision returns the value of Revision.
+func (s *Essay) GetRevision() int64 {
+	return s.Revision
 }
 
 // GetTopicId returns the value of TopicId.
@@ -957,6 +965,11 @@ func (s *Essay) SetID(val uuid.UUID) {
 // SetKind sets the value of Kind.
 func (s *Essay) SetKind(val EssayKind) {
 	s.Kind = val
+}
+
+// SetRevision sets the value of Revision.
+func (s *Essay) SetRevision(val int64) {
+	s.Revision = val
 }
 
 // SetTopicId sets the value of TopicId.
@@ -1403,8 +1416,11 @@ func (s *EssayRewriteRequest) SetText(val string) {
 type EssayRewritten struct {
 	Rewrite EssayRewrite `json:"rewrite"`
 	// Текст эссе с новым абзацем.
-	Body  string     `json:"body"`
-	Quota EssayQuota `json:"quota"`
+	Body string `json:"body"`
+	// Версия текста после проверки абзаца — следующее
+	// сохранение идёт с ней.
+	Revision int64      `json:"revision"`
+	Quota    EssayQuota `json:"quota"`
 }
 
 // GetRewrite returns the value of Rewrite.
@@ -1415,6 +1431,11 @@ func (s *EssayRewritten) GetRewrite() EssayRewrite {
 // GetBody returns the value of Body.
 func (s *EssayRewritten) GetBody() string {
 	return s.Body
+}
+
+// GetRevision returns the value of Revision.
+func (s *EssayRewritten) GetRevision() int64 {
+	return s.Revision
 }
 
 // GetQuota returns the value of Quota.
@@ -1432,9 +1453,43 @@ func (s *EssayRewritten) SetBody(val string) {
 	s.Body = val
 }
 
+// SetRevision sets the value of Revision.
+func (s *EssayRewritten) SetRevision(val int64) {
+	s.Revision = val
+}
+
 // SetQuota sets the value of Quota.
 func (s *EssayRewritten) SetQuota(val EssayQuota) {
 	s.Quota = val
+}
+
+// Ref: #/components/schemas/EssaySaved
+type EssaySaved struct {
+	// Версия текста на сервере после сохранения — для If-Match
+	// следующего; 0 — текста на сервере нет.
+	Revision int64 `json:"revision"`
+	// Отметка текста на сервере; нет — текста на сервере нет.
+	SavedAt OptDateTime `json:"savedAt"`
+}
+
+// GetRevision returns the value of Revision.
+func (s *EssaySaved) GetRevision() int64 {
+	return s.Revision
+}
+
+// GetSavedAt returns the value of SavedAt.
+func (s *EssaySaved) GetSavedAt() OptDateTime {
+	return s.SavedAt
+}
+
+// SetRevision sets the value of Revision.
+func (s *EssaySaved) SetRevision(val int64) {
+	s.Revision = val
+}
+
+// SetSavedAt sets the value of SavedAt.
+func (s *EssaySaved) SetSavedAt(val OptDateTime) {
+	s.SavedAt = val
 }
 
 // Ref: #/components/schemas/EssayScore
@@ -3018,6 +3073,9 @@ type MockEssayPart struct {
 	// Сохранённый текст; пусто — ещё не писал.
 	Body    string      `json:"body"`
 	SavedAt OptDateTime `json:"savedAt"`
+	// Версия сохранённого текста для If-Match у saveMockEssay; 0 —
+	// текста на сервере ещё нет.
+	Revision int64 `json:"revision"`
 }
 
 // GetClaim returns the value of Claim.
@@ -3040,6 +3098,11 @@ func (s *MockEssayPart) GetSavedAt() OptDateTime {
 	return s.SavedAt
 }
 
+// GetRevision returns the value of Revision.
+func (s *MockEssayPart) GetRevision() int64 {
+	return s.Revision
+}
+
 // SetClaim sets the value of Claim.
 func (s *MockEssayPart) SetClaim(val string) {
 	s.Claim = val
@@ -3058,6 +3121,11 @@ func (s *MockEssayPart) SetBody(val string) {
 // SetSavedAt sets the value of SavedAt.
 func (s *MockEssayPart) SetSavedAt(val OptDateTime) {
 	s.SavedAt = val
+}
+
+// SetRevision sets the value of Revision.
+func (s *MockEssayPart) SetRevision(val int64) {
+	s.Revision = val
 }
 
 // Ref: #/components/schemas/MockEssayResult
@@ -6943,12 +7011,6 @@ func (s *Role) UnmarshalText(data []byte) error {
 		return errors.Errorf("invalid value: %q", data)
 	}
 }
-
-// SaveEssayNoContent is response for SaveEssay operation.
-type SaveEssayNoContent struct{}
-
-// SaveMockEssayNoContent is response for SaveMockEssay operation.
-type SaveMockEssayNoContent struct{}
 
 // Ref: #/components/schemas/Section
 type Section string

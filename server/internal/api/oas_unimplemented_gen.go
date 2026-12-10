@@ -462,23 +462,33 @@ func (UnimplementedHandler) RewriteEssayParagraph(ctx context.Context, req *Essa
 
 // SaveEssay implements saveEssay operation.
 //
-// Остаётся самый поздний текст по savedAt. Эссе пробника
+// С If-Match — правка той версии, что видел клиент (Essay.revision):
+// другое устройство успело записать свою — 412
+// essay_revision_conflict, текст не записан; клиент берёт эссе
+// заново и предлагает выбрать версию (решение Даши
+// 10.12.2026). Сохранения одного устройства идут по одному:
+// следующее — с версией из ответа предыдущего. Без If-Match
+// остаётся самый поздний текст по savedAt. Эссе пробника
 // здесь не правится — 409 essay_read_only.
 //
 // PUT /api/essays/{essayId}/body
-func (UnimplementedHandler) SaveEssay(ctx context.Context, req *EssayBody, params SaveEssayParams) error {
-	return ht.ErrNotImplemented
+func (UnimplementedHandler) SaveEssay(ctx context.Context, req *EssayBody, params SaveEssayParams) (r *EssaySaved, _ error) {
+	return r, ht.ErrNotImplemented
 }
 
 // SaveMockEssay implements saveMockEssay operation.
 //
-// Остаётся самый поздний текст по savedAt. Только пока часть
-// эссе идёт; закрыта — 409 mock_part_finished. Оценка эссе моделью
-// — позже, отдельной задачей (решение Даши 07.12.2026).
+// С If-Match — правка той версии, что видел клиент
+// (MockEssayPart.revision; "0" — текста на сервере ещё нет): другое
+// устройство успело записать свою — 412 essay_revision_conflict,
+// текст не записан. Без If-Match остаётся самый поздний
+// текст по savedAt. Только пока часть эссе идёт; закрыта — 409
+// mock_part_finished. Текст, набранный после конца времени, не
+// засчитывается: ответ — с прежней версией.
 //
 // PUT /api/mocks/attempts/{attemptId}/essay
-func (UnimplementedHandler) SaveMockEssay(ctx context.Context, req *MockEssay, params SaveMockEssayParams) error {
-	return ht.ErrNotImplemented
+func (UnimplementedHandler) SaveMockEssay(ctx context.Context, req *MockEssay, params SaveMockEssayParams) (r *EssaySaved, _ error) {
+	return r, ht.ErrNotImplemented
 }
 
 // SetActiveExam implements setActiveExam operation.

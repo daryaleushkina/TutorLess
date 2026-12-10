@@ -358,19 +358,29 @@ type Handler interface {
 	RewriteEssayParagraph(ctx context.Context, req *EssayRewriteRequest, params RewriteEssayParagraphParams) (*EssayRewritten, error)
 	// SaveEssay implements saveEssay operation.
 	//
-	// Остаётся самый поздний текст по savedAt. Эссе пробника
+	// С If-Match — правка той версии, что видел клиент (Essay.revision):
+	// другое устройство успело записать свою — 412
+	// essay_revision_conflict, текст не записан; клиент берёт эссе
+	// заново и предлагает выбрать версию (решение Даши
+	// 10.12.2026). Сохранения одного устройства идут по одному:
+	// следующее — с версией из ответа предыдущего. Без If-Match
+	// остаётся самый поздний текст по savedAt. Эссе пробника
 	// здесь не правится — 409 essay_read_only.
 	//
 	// PUT /api/essays/{essayId}/body
-	SaveEssay(ctx context.Context, req *EssayBody, params SaveEssayParams) error
+	SaveEssay(ctx context.Context, req *EssayBody, params SaveEssayParams) (*EssaySaved, error)
 	// SaveMockEssay implements saveMockEssay operation.
 	//
-	// Остаётся самый поздний текст по savedAt. Только пока часть
-	// эссе идёт; закрыта — 409 mock_part_finished. Оценка эссе моделью
-	// — позже, отдельной задачей (решение Даши 07.12.2026).
+	// С If-Match — правка той версии, что видел клиент
+	// (MockEssayPart.revision; "0" — текста на сервере ещё нет): другое
+	// устройство успело записать свою — 412 essay_revision_conflict,
+	// текст не записан. Без If-Match остаётся самый поздний
+	// текст по savedAt. Только пока часть эссе идёт; закрыта — 409
+	// mock_part_finished. Текст, набранный после конца времени, не
+	// засчитывается: ответ — с прежней версией.
 	//
 	// PUT /api/mocks/attempts/{attemptId}/essay
-	SaveMockEssay(ctx context.Context, req *MockEssay, params SaveMockEssayParams) error
+	SaveMockEssay(ctx context.Context, req *MockEssay, params SaveMockEssayParams) (*EssaySaved, error)
 	// SetActiveExam implements setActiveExam operation.
 	//
 	// Выбрать активный экзамен аккаунта (решение Даши 09.10.2026).

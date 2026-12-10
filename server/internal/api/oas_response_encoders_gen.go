@@ -423,14 +423,28 @@ func encodeRewriteEssayParagraphResponse(response *EssayRewritten, w http.Respon
 	return nil
 }
 
-func encodeSaveEssayResponse(response *SaveEssayNoContent, w http.ResponseWriter) error {
-	w.WriteHeader(204)
+func encodeSaveEssayResponse(response *EssaySaved, w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(200)
+
+	e := new(jx.Encoder)
+	response.Encode(e)
+	if _, err := e.WriteTo(w); err != nil {
+		return errors.Wrap(err, "write")
+	}
 
 	return nil
 }
 
-func encodeSaveMockEssayResponse(response *SaveMockEssayNoContent, w http.ResponseWriter) error {
-	w.WriteHeader(204)
+func encodeSaveMockEssayResponse(response *EssaySaved, w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(200)
+
+	e := new(jx.Encoder)
+	response.Encode(e)
+	if _, err := e.WriteTo(w); err != nil {
+		return errors.Wrap(err, "write")
+	}
 
 	return nil
 }

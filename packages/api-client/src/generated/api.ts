@@ -29,6 +29,7 @@ import {
   EssayEvaluated,
   EssayList,
   EssayRewritten,
+  EssaySaved,
   EssayTopics,
   ExamList,
   Health,
@@ -3565,11 +3566,11 @@ export const getSaveMockEssayUrl = (attemptId: string,) => {
 }
 
 /**
- * Остаётся самый поздний текст по savedAt. Только пока часть эссе идёт; закрыта — 409 mock_part_finished. Оценка эссе моделью — позже, отдельной задачей (решение Даши 07.12.2026).
+ * С If-Match — правка той версии, что видел клиент (MockEssayPart.revision; "0" — текста на сервере ещё нет): другое устройство успело записать свою — 412 essay_revision_conflict, текст не записан. Без If-Match остаётся самый поздний текст по savedAt. Только пока часть эссе идёт; закрыта — 409 mock_part_finished. Текст, набранный после конца времени, не засчитывается: ответ — с прежней версией.
  * @summary Автосохранение текста эссе (макет X3)
  */
 export const saveMockEssay = async (attemptId: string,
-    mockEssay: MockEssay, options?: Parameters<typeof http>[1]): Promise<void> => {
+    mockEssay: MockEssay, options?: Parameters<typeof http>[1]): Promise<EssaySaved> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -3585,12 +3586,13 @@ export const saveMockEssay = async (attemptId: string,
     }
     return headers;
   };
-return http<void>(getSaveMockEssayUrl(attemptId),
+return http<EssaySaved>(getSaveMockEssayUrl(attemptId),
   {
     ...options,
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(mockEssay)
+    body: JSON.stringify(mockEssay),
+    schema: EssaySaved
   }
 );}
 
@@ -4402,11 +4404,11 @@ export const getSaveEssayUrl = (essayId: string,) => {
 }
 
 /**
- * Остаётся самый поздний текст по savedAt. Эссе пробника здесь не правится — 409 essay_read_only.
+ * С If-Match — правка той версии, что видел клиент (Essay.revision): другое устройство успело записать свою — 412 essay_revision_conflict, текст не записан; клиент берёт эссе заново и предлагает выбрать версию (решение Даши 10.12.2026). Сохранения одного устройства идут по одному: следующее — с версией из ответа предыдущего. Без If-Match остаётся самый поздний текст по savedAt. Эссе пробника здесь не правится — 409 essay_read_only.
  * @summary Автосохранение текста эссе тренировки
  */
 export const saveEssay = async (essayId: string,
-    essayBody: EssayBody, options?: Parameters<typeof http>[1]): Promise<void> => {
+    essayBody: EssayBody, options?: Parameters<typeof http>[1]): Promise<EssaySaved> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -4422,12 +4424,13 @@ export const saveEssay = async (essayId: string,
     }
     return headers;
   };
-return http<void>(getSaveEssayUrl(essayId),
+return http<EssaySaved>(getSaveEssayUrl(essayId),
   {
     ...options,
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(essayBody)
+    body: JSON.stringify(essayBody),
+    schema: EssaySaved
   }
 );}
 

@@ -117,3 +117,85 @@ func TestContractExamsSeeded(t *testing.T) {
 		}
 	}
 }
+
+// 00018: версия текста эссе и число слов. Запись старого кода (откат выкладки) меняет текст, не трогая версию, —
+// триггер поднимает версию и сбрасывает число слов (его пересчитает уборщик). Запись нового кода поднимает версию сама —
+// число слов остаётся, даже если оно то же, что было. То же у эссе пробника (без числа слов).
+func TestEssayRevisionMigration(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	pool := testdb.New(t)
+	p := provider(t, pool)
+	if _, err := p.DownTo(ctx, 17); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, query, args...); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	const (
+		user    = "00000000-0000-4000-8000-000000000001"
+		essayID = "00000000-0000-4000-8000-0000000000e1"
+		attempt = "00000000-0000-4000-8000-0000000000f1"
+	)
+	exec(`INSERT INTO users (id, name) VALUES ($1, 'Ученик')`, user)
+	exec(`INSERT INTO essays (id, user_id, kind, claim, instructions, body, timed, started_at, saved_at)
+		VALUES ($1, $2, 'training', 'Claim.', 'Write.', 'Before the release.', true, now(), now())`, essayID, user)
+	exec(`INSERT INTO mock_forms (id, exam_id, title, position, essay_claim, essay_instructions)
+		VALUES ('form', 'gre', 'Practice Test 1', 0, 'Claim.', 'Write.')`)
+	exec(`INSERT INTO mock_attempts (id, user_id, form_id, scope, scale, percentile_edition, essay_claim, essay_instructions, started_at)
+		VALUES ($1, $2, 'form', 'essay', 'pp1-community', 'ets-2026-27', 'Claim.', 'Write.', now())`, attempt, user)
+	exec(`INSERT INTO mock_essays (attempt_id, body, saved_at) VALUES ($1, 'Mock before.', now())`, attempt)
+	if _, err := p.UpTo(ctx, 18); err != nil {
+		t.Fatal(err)
+	}
+	state := func() (revision int64, words *int) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, `SELECT revision, words FROM essays WHERE id = $1`, essayID).Scan(&revision, &words); err != nil {
+			t.Fatal(err)
+		}
+		return revision, words
+	}
+	mockRevision := func() (revision int64) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, `SELECT revision FROM mock_essays WHERE attempt_id = $1`, attempt).Scan(&revision); err != nil {
+			t.Fatal(err)
+		}
+		return revision
+	}
+	if rev, words := state(); rev != 1 || words != nil {
+		t.Fatalf("existing essay: revision %d, words %v; want 1 and none until the sweeper", rev, words)
+	}
+	// Новый код: текст с числом слов и новой версией.
+	exec(`UPDATE essays SET body = 'One two three.', words = 3, revision = revision + 1 WHERE id = $1`, essayID)
+	// Новый код: другой текст с тем же числом слов — число не сбрасывается.
+	exec(`UPDATE essays SET body = 'Four five six.', words = 3, revision = revision + 1 WHERE id = $1`, essayID)
+	if rev, words := state(); rev != 3 || words == nil || *words != 3 {
+		t.Fatalf("new-code writes: revision %d, words %v; want 3 and 3", rev, words)
+	}
+	// Старый код: только текст — версия растёт сама, число слов неизвестно.
+	exec(`UPDATE essays SET body = 'Old code text.', saved_at = now() WHERE id = $1`, essayID)
+	if rev, words := state(); rev != 4 || words != nil {
+		t.Fatalf("old-code write: revision %d, words %v; want 4 and none", rev, words)
+	}
+	// Старый код: тот же текст — ничего не меняется.
+	exec(`UPDATE essays SET body = 'Old code text.', saved_at = now() WHERE id = $1`, essayID)
+	if rev, _ := state(); rev != 4 {
+		t.Fatalf("old-code same text: revision %d, want 4", rev)
+	}
+	// Эссе пробника: прежняя запись старого кода (upsert) поднимает версию, новая — сама.
+	exec(`INSERT INTO mock_essays (attempt_id, body, saved_at) VALUES ($1, 'Mock old code.', now())
+		ON CONFLICT (attempt_id) DO UPDATE SET body = excluded.body, saved_at = excluded.saved_at`, attempt)
+	if rev := mockRevision(); rev != 2 {
+		t.Fatalf("old-code mock write: revision %d, want 2", rev)
+	}
+	exec(`UPDATE mock_essays SET body = 'Mock new code.', revision = revision + 1 WHERE attempt_id = $1`, attempt)
+	if rev := mockRevision(); rev != 3 {
+		t.Fatalf("new-code mock write: revision %d, want 3", rev)
+	}
+	if _, err := p.DownTo(ctx, 17); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+}

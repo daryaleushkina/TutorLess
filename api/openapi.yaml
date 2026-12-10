@@ -857,19 +857,25 @@ paths:
       operationId: saveMockEssay
       summary: Автосохранение текста эссе (макет X3)
       description: >-
-        Остаётся самый поздний текст по savedAt. Только пока часть эссе идёт; закрыта — 409 mock_part_finished.
-        Оценка эссе моделью — позже, отдельной задачей (решение Даши 07.12.2026).
+        С If-Match — правка той версии, что видел клиент (MockEssayPart.revision; "0" — текста на сервере ещё нет):
+        другое устройство успело записать свою — 412 essay_revision_conflict, текст не записан. Без If-Match
+        остаётся самый поздний текст по savedAt. Только пока часть эссе идёт; закрыта — 409 mock_part_finished.
+        Текст, набранный после конца времени, не засчитывается: ответ — с прежней версией.
       tags: [mocks]
       parameters:
         - $ref: '#/components/parameters/MockAttemptId'
+        - $ref: '#/components/parameters/IfMatchRevision'
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/MockEssay' }
       responses:
-        '204':
-          description: Сохранено
+        '200':
+          description: Сохранено — версия текста на сервере
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EssaySaved' }
         default: { $ref: '#/components/responses/Error' }
 
   /api/mocks/attempts/{attemptId}/parts/{part}/finish:
@@ -1026,18 +1032,26 @@ paths:
     put:
       operationId: saveEssay
       summary: Автосохранение текста эссе тренировки
-      description: Остаётся самый поздний текст по savedAt. Эссе пробника здесь не правится — 409 essay_read_only.
+      description: >-
+        С If-Match — правка той версии, что видел клиент (Essay.revision): другое устройство успело записать свою —
+        412 essay_revision_conflict, текст не записан; клиент берёт эссе заново и предлагает выбрать версию (решение
+        Даши 10.12.2026). Сохранения одного устройства идут по одному: следующее — с версией из ответа предыдущего.
+        Без If-Match остаётся самый поздний текст по savedAt. Эссе пробника здесь не правится — 409 essay_read_only.
       tags: [essays]
       parameters:
         - $ref: '#/components/parameters/EssayId'
+        - $ref: '#/components/parameters/IfMatchRevision'
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/EssayBody' }
       responses:
-        '204':
-          description: Сохранено
+        '200':
+          description: Сохранено — версия текста на сервере
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EssaySaved' }
         default: { $ref: '#/components/responses/Error' }
 
   /api/essays/{essayId}/evaluate:
@@ -1273,6 +1287,15 @@ components:
       schema:
         type: string
         format: uuid
+    IfMatchRevision:
+      name: If-Match
+      in: header
+      required: false
+      description: >-
+        Условная запись (RFC 9110 §13.1.1): версия текста, на которой основана правка, — revision в кавычках, как
+        entity-tag ("7"). Сравнение строгое; W/ не совпадает ни с чем, * — любая записанная версия. Не совпала —
+        412 essay_revision_conflict.
+      schema: { type: string, minLength: 1, maxLength: 256 }
     MockPartName:
       name: part
       in: path
@@ -2304,11 +2327,11 @@ components:
         init_data_expired, invalid_id_token; 403 forbidden, essay_limit_reached; 404 not_found; 405 method_not_allowed;
         409 no_questions, training_finished, unsupported_training, report_id_conflict, no_words, word_session_finished,
         no_active_exam, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics,
-        essay_read_only, essay_not_scored, essay_evaluation_pending; 413 payload_too_large; 415 unsupported_media_type; 422 essay_too_short,
-        essay_meta_text, idempotency_key_reused; 429 too_many_requests (Retry-After); 500 internal; 502
-        essay_scoring_failed; 503 unavailable (Retry-After), provider_unavailable, essay_scoring_unavailable. Сервер
-        сверяет список тестом (internal/apperr).
-      enum: [bad_request, unauthorized, forbidden, not_found, method_not_allowed, payload_too_large, unsupported_media_type, too_many_requests, invalid_init_data, init_data_expired, invalid_id_token, provider_unavailable, no_questions, training_finished, unsupported_training, report_id_conflict, no_words, word_session_finished, no_active_exam, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_too_short, essay_meta_text, essay_limit_reached, essay_not_scored, essay_evaluation_pending, essay_scoring_unavailable, essay_scoring_failed, idempotency_key_reused, unavailable, internal]
+        essay_read_only, essay_not_scored, essay_evaluation_pending; 412 essay_revision_conflict; 413 payload_too_large;
+        415 unsupported_media_type; 422 essay_too_short, essay_meta_text, idempotency_key_reused; 429 too_many_requests
+        (Retry-After); 500 internal; 502 essay_scoring_failed; 503 unavailable (Retry-After), provider_unavailable,
+        essay_scoring_unavailable. Сервер сверяет список тестом (internal/apperr).
+      enum: [bad_request, unauthorized, forbidden, not_found, method_not_allowed, payload_too_large, unsupported_media_type, too_many_requests, invalid_init_data, init_data_expired, invalid_id_token, provider_unavailable, no_questions, training_finished, unsupported_training, report_id_conflict, no_words, word_session_finished, no_active_exam, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_too_short, essay_meta_text, essay_limit_reached, essay_not_scored, essay_evaluation_pending, essay_scoring_unavailable, essay_scoring_failed, idempotency_key_reused, essay_revision_conflict, unavailable, internal]
 
     TopicId:
       type: string
@@ -3109,12 +3132,17 @@ components:
     MockEssayPart:
       type: object
       additionalProperties: false
-      required: [claim, instructions, body]
+      required: [claim, instructions, body, revision]
       properties:
         claim: { type: string, maxLength: 2000, description: Утверждение темы Analyze an Issue }
         instructions: { type: string, maxLength: 2000 }
         body: { type: string, maxLength: 20000, description: Сохранённый текст; пусто — ещё не писал }
         savedAt: { type: string, format: date-time }
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Версия сохранённого текста для If-Match у saveMockEssay; 0 — текста на сервере ещё нет
 
     MockPart:
       type: object
@@ -3375,10 +3403,15 @@ components:
     Essay:
       type: object
       additionalProperties: false
-      required: [id, kind, claim, instructions, body, timed, startedAt, savedAt, words, evaluating, rewrites]
+      required: [id, kind, claim, instructions, body, revision, timed, startedAt, savedAt, words, evaluating, rewrites]
       properties:
         id: { type: string, format: uuid }
         kind: { $ref: '#/components/schemas/EssayKind' }
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Версия текста — растёт с каждой записью нового текста; для If-Match у saveEssay
         # Без maxLength: константа Orval essayTopicIdMax совпала бы с той, что у EssayTopic.id.
         topicId: { type: string }
         claim: { type: string, maxLength: 2000 }
@@ -3411,11 +3444,28 @@ components:
     EssayRewritten:
       type: object
       additionalProperties: false
-      required: [rewrite, body, quota]
+      required: [rewrite, body, revision, quota]
       properties:
         rewrite: { $ref: '#/components/schemas/EssayRewrite' }
         body: { type: string, maxLength: 20000, description: Текст эссе с новым абзацем }
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Версия текста после проверки абзаца — следующее сохранение идёт с ней
         quota: { $ref: '#/components/schemas/EssayQuota' }
+
+    EssaySaved:
+      type: object
+      additionalProperties: false
+      required: [revision]
+      properties:
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Версия текста на сервере после сохранения — для If-Match следующего; 0 — текста на сервере нет
+        savedAt: { type: string, format: date-time, description: Отметка текста на сервере; нет — текста на сервере нет }
 
     EssaySummary:
       type: object

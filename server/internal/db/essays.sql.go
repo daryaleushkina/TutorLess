@@ -63,7 +63,7 @@ func (q *Queries) CountUserEssayLoad(ctx context.Context, arg CountUserEssayLoad
 const createEssay = `-- name: CreateEssay :one
 INSERT INTO essays (user_id, kind, topic_id, mock_attempt_id, claim, instructions, body, words, timed, started_at, saved_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-RETURNING id, user_id, kind, topic_id, mock_attempt_id, claim, instructions, body, timed, started_at, saved_at, created_at, words
+RETURNING id, user_id, kind, topic_id, mock_attempt_id, claim, instructions, body, timed, started_at, saved_at, created_at, words, revision
 `
 
 type CreateEssayParams struct {
@@ -109,6 +109,7 @@ func (q *Queries) CreateEssay(ctx context.Context, arg CreateEssayParams) (Essay
 		&i.SavedAt,
 		&i.CreatedAt,
 		&i.Words,
+		&i.Revision,
 	)
 	return i, err
 }
@@ -486,7 +487,7 @@ func (q *Queries) GetApprovedEssayTopic(ctx context.Context, id string) (GetAppr
 }
 
 const getEssay = `-- name: GetEssay :one
-SELECT id, user_id, kind, topic_id, mock_attempt_id, claim, instructions, body, timed, started_at, saved_at, created_at, words FROM essays WHERE id = $1 AND user_id = $2
+SELECT id, user_id, kind, topic_id, mock_attempt_id, claim, instructions, body, timed, started_at, saved_at, created_at, words, revision FROM essays WHERE id = $1 AND user_id = $2
 `
 
 type GetEssayParams struct {
@@ -511,12 +512,13 @@ func (q *Queries) GetEssay(ctx context.Context, arg GetEssayParams) (Essay, erro
 		&i.SavedAt,
 		&i.CreatedAt,
 		&i.Words,
+		&i.Revision,
 	)
 	return i, err
 }
 
 const getEssayByMockAttempt = `-- name: GetEssayByMockAttempt :one
-SELECT id, user_id, kind, topic_id, mock_attempt_id, claim, instructions, body, timed, started_at, saved_at, created_at, words FROM essays WHERE mock_attempt_id = $1 AND user_id = $2
+SELECT id, user_id, kind, topic_id, mock_attempt_id, claim, instructions, body, timed, started_at, saved_at, created_at, words, revision FROM essays WHERE mock_attempt_id = $1 AND user_id = $2
 `
 
 type GetEssayByMockAttemptParams struct {
@@ -541,6 +543,7 @@ func (q *Queries) GetEssayByMockAttempt(ctx context.Context, arg GetEssayByMockA
 		&i.SavedAt,
 		&i.CreatedAt,
 		&i.Words,
+		&i.Revision,
 	)
 	return i, err
 }
@@ -872,7 +875,7 @@ func (q *Queries) ListEssaysWithoutWords(ctx context.Context) ([]ListEssaysWitho
 }
 
 const lockEssay = `-- name: LockEssay :one
-SELECT id, user_id, kind, topic_id, mock_attempt_id, claim, instructions, body, timed, started_at, saved_at, created_at, words FROM essays WHERE id = $1 AND user_id = $2 FOR UPDATE
+SELECT id, user_id, kind, topic_id, mock_attempt_id, claim, instructions, body, timed, started_at, saved_at, created_at, words, revision FROM essays WHERE id = $1 AND user_id = $2 FOR UPDATE
 `
 
 type LockEssayParams struct {
@@ -897,6 +900,7 @@ func (q *Queries) LockEssay(ctx context.Context, arg LockEssayParams) (Essay, er
 		&i.SavedAt,
 		&i.CreatedAt,
 		&i.Words,
+		&i.Revision,
 	)
 	return i, err
 }
@@ -910,9 +914,11 @@ func (q *Queries) LockEssayTopicsImport(ctx context.Context) error {
 	return err
 }
 
-const saveEssayBody = `-- name: SaveEssayBody :execrows
-UPDATE essays SET body = $1, words = $2, saved_at = $3
+const saveEssayBody = `-- name: SaveEssayBody :one
+UPDATE essays SET body = $1, words = $2, saved_at = $3,
+                  revision = revision + (body IS DISTINCT FROM $1)::int
 WHERE id = $4 AND user_id = $5 AND kind = 'training' AND saved_at <= $3
+RETURNING revision, saved_at
 `
 
 type SaveEssayBodyParams struct {
@@ -923,23 +929,69 @@ type SaveEssayBodyParams struct {
 	UserID  uuid.UUID
 }
 
-// Остаётся самый поздний текст по saved_at: запоздавшее сохранение не затирает свежее.
-func (q *Queries) SaveEssayBody(ctx context.Context, arg SaveEssayBodyParams) (int64, error) {
-	result, err := q.db.Exec(ctx, saveEssayBody,
+type SaveEssayBodyRow struct {
+	Revision int64
+	SavedAt  time.Time
+}
+
+// Без If-Match (прежние клиенты): остаётся самый поздний текст по saved_at, запоздавшее сохранение не затирает
+// свежее. Версия растёт только с новым текстом. Нет строки — сохранение запоздало.
+func (q *Queries) SaveEssayBody(ctx context.Context, arg SaveEssayBodyParams) (SaveEssayBodyRow, error) {
+	row := q.db.QueryRow(ctx, saveEssayBody,
 		arg.Body,
 		arg.Words,
 		arg.SavedAt,
 		arg.ID,
 		arg.UserID,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	var i SaveEssayBodyRow
+	err := row.Scan(&i.Revision, &i.SavedAt)
+	return i, err
 }
 
-const setEssayBody = `-- name: SetEssayBody :exec
-UPDATE essays SET body = $1, words = $2, saved_at = $3 WHERE id = $4
+const saveEssayBodyIfMatch = `-- name: SaveEssayBodyIfMatch :one
+UPDATE essays SET body = $1, words = $2, saved_at = GREATEST(saved_at, $3),
+                  revision = revision + (body IS DISTINCT FROM $1)::int
+WHERE id = $4 AND user_id = $5 AND kind = 'training'
+  AND ($6::bigint[] IS NULL OR revision = ANY($6::bigint[]))
+RETURNING revision, saved_at
+`
+
+type SaveEssayBodyIfMatchParams struct {
+	Body      string
+	Words     *int
+	SavedAt   time.Time
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	Revisions []int64
+}
+
+type SaveEssayBodyIfMatchRow struct {
+	Revision int64
+	SavedAt  time.Time
+}
+
+// С If-Match: правка той версии, что видел клиент (revisions — версии из заголовка, NULL — «*», любая). Порядок — по
+// версии, а не по часам устройств; отметка сохранения назад не идёт. Нет строки — версия разошлась.
+func (q *Queries) SaveEssayBodyIfMatch(ctx context.Context, arg SaveEssayBodyIfMatchParams) (SaveEssayBodyIfMatchRow, error) {
+	row := q.db.QueryRow(ctx, saveEssayBodyIfMatch,
+		arg.Body,
+		arg.Words,
+		arg.SavedAt,
+		arg.ID,
+		arg.UserID,
+		arg.Revisions,
+	)
+	var i SaveEssayBodyIfMatchRow
+	err := row.Scan(&i.Revision, &i.SavedAt)
+	return i, err
+}
+
+const setEssayBody = `-- name: SetEssayBody :one
+UPDATE essays SET body = $1, words = $2, saved_at = $3,
+                  revision = revision + (body IS DISTINCT FROM $1)::int
+WHERE id = $4
+RETURNING revision
 `
 
 type SetEssayBodyParams struct {
@@ -949,14 +1001,17 @@ type SetEssayBodyParams struct {
 	ID      uuid.UUID
 }
 
-func (q *Queries) SetEssayBody(ctx context.Context, arg SetEssayBodyParams) error {
-	_, err := q.db.Exec(ctx, setEssayBody,
+// Текст после проверки абзаца — новая версия.
+func (q *Queries) SetEssayBody(ctx context.Context, arg SetEssayBodyParams) (int64, error) {
+	row := q.db.QueryRow(ctx, setEssayBody,
 		arg.Body,
 		arg.Words,
 		arg.SavedAt,
 		arg.ID,
 	)
-	return err
+	var revision int64
+	err := row.Scan(&revision)
+	return revision, err
 }
 
 const setEssayWords = `-- name: SetEssayWords :exec

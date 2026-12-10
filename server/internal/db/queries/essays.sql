@@ -25,13 +25,29 @@ SELECT * FROM essays WHERE id = $1 AND user_id = $2 FOR UPDATE;
 -- name: GetEssayByMockAttempt :one
 SELECT * FROM essays WHERE mock_attempt_id = $1 AND user_id = $2;
 
--- name: SaveEssayBody :execrows
--- Остаётся самый поздний текст по saved_at: запоздавшее сохранение не затирает свежее.
-UPDATE essays SET body = @body, words = @words, saved_at = @saved_at
-WHERE id = @id AND user_id = @user_id AND kind = 'training' AND saved_at <= @saved_at;
+-- name: SaveEssayBody :one
+-- Без If-Match (прежние клиенты): остаётся самый поздний текст по saved_at, запоздавшее сохранение не затирает
+-- свежее. Версия растёт только с новым текстом. Нет строки — сохранение запоздало.
+UPDATE essays SET body = @body, words = @words, saved_at = @saved_at,
+                  revision = revision + (body IS DISTINCT FROM @body)::int
+WHERE id = @id AND user_id = @user_id AND kind = 'training' AND saved_at <= @saved_at
+RETURNING revision, saved_at;
 
--- name: SetEssayBody :exec
-UPDATE essays SET body = @body, words = @words, saved_at = @saved_at WHERE id = @id;
+-- name: SaveEssayBodyIfMatch :one
+-- С If-Match: правка той версии, что видел клиент (revisions — версии из заголовка, NULL — «*», любая). Порядок — по
+-- версии, а не по часам устройств; отметка сохранения назад не идёт. Нет строки — версия разошлась.
+UPDATE essays SET body = @body, words = @words, saved_at = GREATEST(saved_at, @saved_at),
+                  revision = revision + (body IS DISTINCT FROM @body)::int
+WHERE id = @id AND user_id = @user_id AND kind = 'training'
+  AND (sqlc.narg(revisions)::bigint[] IS NULL OR revision = ANY(sqlc.narg(revisions)::bigint[]))
+RETURNING revision, saved_at;
+
+-- name: SetEssayBody :one
+-- Текст после проверки абзаца — новая версия.
+UPDATE essays SET body = @body, words = @words, saved_at = @saved_at,
+                  revision = revision + (body IS DISTINCT FROM @body)::int
+WHERE id = @id
+RETURNING revision;
 
 -- name: ListEssaysWithoutWords :many
 -- Уборщик: строки без числа слов (до 00018 или после правки старым кодом); считает их сервер тем же правилом, что

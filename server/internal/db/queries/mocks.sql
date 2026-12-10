@@ -135,10 +135,29 @@ WHERE attempt_id = sqlc.arg(attempt_id) AND part = sqlc.arg(part) AND position =
 -- name: GetMockEssay :one
 SELECT * FROM mock_essays WHERE attempt_id = $1;
 
--- name: SaveMockEssay :exec
-INSERT INTO mock_essays (attempt_id, body, saved_at) VALUES ($1, $2, $3)
-ON CONFLICT (attempt_id) DO UPDATE SET body = excluded.body, saved_at = excluded.saved_at
-WHERE mock_essays.saved_at <= excluded.saved_at;
+-- name: SaveMockEssay :one
+-- Без If-Match (прежние клиенты): остаётся самый поздний текст по saved_at. Версия растёт только с новым текстом.
+-- Нет строки — сохранение запоздало.
+INSERT INTO mock_essays (attempt_id, body, saved_at) VALUES (@attempt_id, @body, @saved_at)
+ON CONFLICT (attempt_id) DO UPDATE
+SET body = excluded.body, saved_at = excluded.saved_at,
+    revision = mock_essays.revision + (mock_essays.body IS DISTINCT FROM excluded.body)::int
+WHERE mock_essays.saved_at <= excluded.saved_at
+RETURNING revision, saved_at;
+
+-- name: CreateMockEssayIfAbsent :one
+-- If-Match "0": первый текст, только если другое устройство не успело записать свой. Нет строки — успело.
+INSERT INTO mock_essays (attempt_id, body, saved_at) VALUES (@attempt_id, @body, @saved_at)
+ON CONFLICT (attempt_id) DO NOTHING
+RETURNING revision, saved_at;
+
+-- name: SaveMockEssayIfMatch :one
+-- С If-Match: правка той версии, что видел клиент (revisions — версии из заголовка, NULL — «*», любой записанный
+-- текст). Нет строки — версия разошлась или текста ещё нет.
+UPDATE mock_essays SET body = @body, saved_at = GREATEST(saved_at, @saved_at),
+                       revision = revision + (body IS DISTINCT FROM @body)::int
+WHERE attempt_id = @attempt_id AND (sqlc.narg(revisions)::bigint[] IS NULL OR revision = ANY(sqlc.narg(revisions)::bigint[]))
+RETURNING revision, saved_at;
 
 -- Меры этой формы, которые человек уже начинал в прежних попытках: вопросы знакомы.
 -- name: MockRepeatedMeasures :many

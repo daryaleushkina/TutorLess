@@ -77,7 +77,7 @@ func (e *env) startEssay(t *testing.T, token string, body map[string]any) map[st
 func (e *env) writeEssay(t *testing.T, token, id, text string, at time.Time) {
 	t.Helper()
 	r := e.essayCall(t, token, "PUT", "/api/essays/"+id+"/body", map[string]any{"body": text, "savedAt": at.Format(time.RFC3339Nano)})
-	if r.status != http.StatusNoContent {
+	if r.status != http.StatusOK {
 		t.Fatalf("save essay: %d %s", r.status, r.raw)
 	}
 }
@@ -559,7 +559,7 @@ func TestEssayMock(t *testing.T) {
 	e.mockPart(t, token, attempt, "essay", "start", nil)
 	wantError(t, e.essayCall(t, token, "POST", base+"/essay/evaluate", nil), http.StatusConflict, "mock_in_progress")
 	text := essayText(300)
-	if r := e.mockCall(t, token, "PUT", base+"/essay", map[string]any{"body": text, "savedAt": clock.Now().Format(time.RFC3339Nano)}); r.status != http.StatusNoContent {
+	if r := e.mockCall(t, token, "PUT", base+"/essay", map[string]any{"body": text, "savedAt": clock.Now().Format(time.RFC3339Nano)}); r.status != http.StatusOK {
 		t.Fatalf("save mock essay: %d %s", r.status, r.raw)
 	}
 	clock.advance(time.Minute)

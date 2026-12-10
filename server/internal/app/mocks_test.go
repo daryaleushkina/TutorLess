@@ -195,7 +195,7 @@ func TestMockFullAttempt(t *testing.T) {
 		method: "PUT", path: "/api/mocks/attempts/" + id + "/essay", bearer: token,
 		body: map[string]any{"body": "Streets are lived in; monuments are looked at.", "savedAt": clock.Now().Format(time.RFC3339Nano)},
 	})
-	if r.status != http.StatusNoContent {
+	if r.status != http.StatusOK || r.body["revision"] != 1.0 {
 		t.Fatalf("save essay: %d %s", r.status, r.raw)
 	}
 	clock.advance(25 * time.Minute)

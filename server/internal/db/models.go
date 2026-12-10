@@ -38,6 +38,7 @@ type Essay struct {
 	SavedAt       time.Time
 	CreatedAt     time.Time
 	Words         *int
+	Revision      int64
 }
 
 type EssayCalibration struct {
@@ -190,6 +191,7 @@ type MockEssay struct {
 	AttemptID uuid.UUID
 	Body      string
 	SavedAt   time.Time
+	Revision  int64
 }
 
 type MockForm struct {

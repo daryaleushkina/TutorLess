@@ -195,33 +195,59 @@ func (s *Service) StartEssay(ctx context.Context, req *api.EssayStart, params ap
 	return out, nil
 }
 
-// SaveEssay — автосохранение текста; остаётся самый поздний по savedAt.
-func (s *Service) SaveEssay(ctx context.Context, req *api.EssayBody, params api.SaveEssayParams) error {
+// SaveEssay — автосохранение текста. С If-Match — правка той версии, что видел клиент (ifmatch.go), без него — самый
+// поздний текст по savedAt (прежние клиенты).
+func (s *Service) SaveEssay(ctx context.Context, req *api.EssayBody, params api.SaveEssayParams) (*api.EssaySaved, error) {
 	p, err := s.trainee(ctx)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	var cond *precondition
+	if v, ok := params.IfMatch.Get(); ok {
+		c, err := parseIfMatch(v)
+		if err != nil {
+			return nil, err
+		}
+		cond = &c
 	}
 	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
 	e, err := s.q.GetEssay(qctx, db.GetEssayParams{ID: params.EssayId, UserID: p.user.ID})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return essayNotFound()
+		return nil, essayNotFound()
 	}
 	if err != nil {
-		return fmt.Errorf("get essay: %w", err)
+		return nil, fmt.Errorf("get essay: %w", err)
 	}
 	if e.Kind != "training" {
-		return essayReadOnly()
+		return nil, essayReadOnly()
 	}
-	// Порядок сохранений — по часам устройства как есть: прижатое к началу эссе запоздавшее сохранение сравнялось
-	// бы со свежим и затёрло его. Границы — только от нелепых часов (сутки в обе стороны).
-	// Отметка — целыми секундами: договор отдаёт date-time без долей секунды, и клиент сравнивает свой черновик ровно
-	// с тем, что хранится, — иначе черновик из той же секунды выглядел бы новее записанного текста.
+	// Отметка — по часам устройства как есть: прижатое к началу эссе запоздавшее сохранение сравнялось бы со свежим и
+	// затёрло его. Границы — только от нелепых часов (сутки в обе стороны). Целыми секундами: договор отдаёт date-time
+	// без долей секунды, и клиент сравнивает свой черновик ровно с тем, что хранится.
 	savedAt := clampTime(req.SavedAt, e.StartedAt.Add(-essaySaveSkew), s.now().Add(essaySaveSkew)).Truncate(time.Second)
-	if _, err := s.q.SaveEssayBody(qctx, db.SaveEssayBodyParams{Body: req.Body, Words: new(essay.CountWords(req.Body)), SavedAt: savedAt, ID: e.ID, UserID: p.user.ID}); err != nil {
-		return fmt.Errorf("save essay: %w", err)
+	words := new(essay.CountWords(req.Body))
+	if cond != nil {
+		row, err := s.q.SaveEssayBodyIfMatch(qctx, db.SaveEssayBodyIfMatchParams{
+			Body: req.Body, Words: words, SavedAt: savedAt, ID: e.ID, UserID: p.user.ID, Revisions: cond.match(),
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, essayRevisionConflict()
+		}
+		if err != nil {
+			return nil, fmt.Errorf("save essay: %w", err)
+		}
+		return &api.EssaySaved{Revision: row.Revision, SavedAt: api.NewOptDateTime(row.SavedAt)}, nil
 	}
-	return nil // 0 строк — запоздавшее сохранение, свежее уже записано
+	row, err := s.q.SaveEssayBody(qctx, db.SaveEssayBodyParams{Body: req.Body, Words: words, SavedAt: savedAt, ID: e.ID, UserID: p.user.ID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Запоздавшее сохранение: свежее уже записано, ответ — с ним.
+		return &api.EssaySaved{Revision: e.Revision, SavedAt: api.NewOptDateTime(e.SavedAt)}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("save essay: %w", err)
+	}
+	return &api.EssaySaved{Revision: row.Revision, SavedAt: api.NewOptDateTime(row.SavedAt)}, nil
 }
 
 // ListEssays — «Мои эссе» (решение Даши 09.12.2026) и остаток лимита.
@@ -615,7 +641,7 @@ func (s *Service) RewriteEssayParagraph(ctx context.Context, req *api.EssayRewri
 	if err != nil {
 		return nil, err
 	}
-	return &api.EssayRewritten{Rewrite: rw, Body: res.body, Quota: quota}, nil
+	return &api.EssayRewritten{Rewrite: rw, Body: res.body, Revision: res.revision, Quota: quota}, nil
 }
 
 // tipOfParagraph — совет оценки к переписываемому абзацу. Ищется по тексту, а не по номеру: номер совета — абзац
@@ -642,10 +668,11 @@ func tipOfParagraph(last db.EssayEvaluation, paragraph string) (tip essay.Tip, f
 	return essay.Tip{}, false, nil
 }
 
-// essayRewritten — записанная проверка абзаца и текст эссе с новым абзацем.
+// essayRewritten — записанная проверка абзаца, текст эссе с новым абзацем и его версия.
 type essayRewritten struct {
-	row  db.EssayEvaluation
-	body string
+	row      db.EssayEvaluation
+	body     string
+	revision int64
 }
 
 // finishRewrite — проверка записана, абзац заменён в тексте эссе; одной транзакцией, чтобы «было — стало» и
@@ -664,6 +691,7 @@ func (s *Service) finishRewrite(ctx context.Context, id uuid.UUID, e db.Essay, p
 		// абзац с тем же номером — вставленное вступление сдвинуло бы номер и правка затёрла бы чужой абзац. Нет его
 		// больше или он не один — текст не трогаем, «было — стало» всё равно записано.
 		body, ok, target := cur.Body, false, essay.FindParagraph(cur.Body, paragraph, before)
+		revision := cur.Revision
 		// Абзац уехал за последний номер, который хранит проверка (CHECK 0–199, как в договоре): текст не трогаем,
 		// иначе запись итога упала бы, а оплаченная проверка пропала (ревью s2b п. 1).
 		if target >= 0 && target <= essay.MaxParagraph {
@@ -695,11 +723,13 @@ func (s *Service) finishRewrite(ctx context.Context, id uuid.UUID, e db.Essay, p
 			if !cur.SavedAt.Before(saved) {
 				saved = cur.SavedAt.Truncate(time.Second).Add(time.Second)
 			}
-			if err := q.SetEssayBody(tctx, db.SetEssayBodyParams{Body: body, Words: new(essay.CountWords(body)), SavedAt: saved, ID: e.ID}); err != nil {
+			rev, err := q.SetEssayBody(tctx, db.SetEssayBodyParams{Body: body, Words: new(essay.CountWords(body)), SavedAt: saved, ID: e.ID})
+			if err != nil {
 				return fmt.Errorf("set essay body: %w", err)
 			}
+			revision = rev
 		}
-		out.row, out.body = row, body
+		out.row, out.body, out.revision = row, body, revision
 		return nil
 	})
 	if err != nil {
@@ -755,7 +785,7 @@ func apiRewrite(r db.EssayEvaluation) (api.EssayRewrite, error) {
 func apiEssay(e db.Essay, evaluating bool, last *db.EssayEvaluation, rewrites []db.EssayEvaluation) (*api.Essay, error) {
 	out := &api.Essay{
 		ID: e.ID, Kind: api.EssayKind(e.Kind), Claim: e.Claim, Instructions: e.Instructions, Body: e.Body,
-		Timed: e.Timed, StartedAt: e.StartedAt, SavedAt: e.SavedAt, Words: essay.CountWords(e.Body), Evaluating: evaluating,
+		Revision: e.Revision, Timed: e.Timed, StartedAt: e.StartedAt, SavedAt: e.SavedAt, Words: essay.CountWords(e.Body), Evaluating: evaluating,
 		Rewrites: make([]api.EssayRewrite, 0, len(rewrites)),
 	}
 	if e.TopicID != nil {

@@ -408,7 +408,16 @@ func (s *Service) SubmitMockAnswers(ctx context.Context, req *api.MockAnswerBatc
 }
 
 // SaveMockEssay — автосохранение текста эссе; остаётся самый поздний по savedAt.
-func (s *Service) SaveMockEssay(ctx context.Context, req *api.MockEssay, params api.SaveMockEssayParams) error {
+func (s *Service) SaveMockEssay(ctx context.Context, req *api.MockEssay, params api.SaveMockEssayParams) (*api.EssaySaved, error) {
+	var cond *precondition
+	if v, ok := params.IfMatch.Get(); ok {
+		c, err := parseIfMatch(v)
+		if err != nil {
+			return nil, err
+		}
+		cond = &c
+	}
+	var saved api.EssaySaved
 	_, err := s.withMockAttempt(ctx, params.AttemptId, api.OptString{}, func(ctx context.Context, q *db.Queries, a mockAttempt, now time.Time) (mockAttempt, error) {
 		a, err := s.closeExpiredParts(ctx, q, a, now, mockCloseGrace)
 		if err != nil {
@@ -418,19 +427,48 @@ func (s *Service) SaveMockEssay(ctx context.Context, req *api.MockEssay, params 
 		if err != nil {
 			return a, err
 		}
+		if a.essay != nil {
+			saved = api.EssaySaved{Revision: a.essay.Revision, SavedAt: api.NewOptDateTime(a.essay.SavedAt)}
+		}
 		savedAt := clampTime(req.SavedAt, *target.StartedAt, now)
 		if savedAt.After(target.Deadline.Add(mockAnswerSlack)) {
-			return a, nil // текст, набранный после конца времени, не засчитывается
+			return a, nil // текст, набранный после конца времени, не засчитывается: ответ — с тем, что записано
 		}
-		if err := q.SaveMockEssay(ctx, db.SaveMockEssayParams{AttemptID: a.row.ID, Body: req.Body, SavedAt: savedAt}); err != nil {
+		row, err := saveMockEssay(ctx, q, cond, db.SaveMockEssayParams{AttemptID: a.row.ID, Body: req.Body, SavedAt: savedAt})
+		switch {
+		case errors.Is(err, pgx.ErrNoRows) && cond != nil:
+			return a, essayRevisionConflict()
+		case errors.Is(err, pgx.ErrNoRows):
+			return a, nil // запоздавшее сохранение: свежее уже записано
+		case err != nil:
 			return a, fmt.Errorf("save mock essay: %w", err)
 		}
+		saved = api.EssaySaved{Revision: row.Revision, SavedAt: api.NewOptDateTime(row.SavedAt)}
 		return a, nil
 	})
 	if err != nil {
-		return fmt.Errorf("save mock essay: %w", err)
+		return nil, fmt.Errorf("save mock essay: %w", err)
 	}
-	return nil
+	return &saved, nil
+}
+
+// saveMockEssay — запись текста эссе пробника: без условия — по savedAt; с If-Match — поверх названной версии, а
+// версия 0 — «текста на сервере ещё нет» (первое сохранение, если другое устройство не успело своё). Нет строки
+// (pgx.ErrNoRows) — сохранение запоздало или версия разошлась.
+func saveMockEssay(ctx context.Context, q *db.Queries, cond *precondition, p db.SaveMockEssayParams) (db.SaveMockEssayRow, error) {
+	if cond == nil {
+		return q.SaveMockEssay(ctx, p)
+	}
+	if cond.has(0) {
+		row, err := q.CreateMockEssayIfAbsent(ctx, db.CreateMockEssayIfAbsentParams(p))
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return db.SaveMockEssayRow(row), err
+		}
+	}
+	row, err := q.SaveMockEssayIfMatch(ctx, db.SaveMockEssayIfMatchParams{
+		Body: p.Body, SavedAt: p.SavedAt, AttemptID: p.AttemptID, Revisions: cond.match(),
+	})
+	return db.SaveMockEssayRow(row), err
 }
 
 // FinishMockPart закрывает часть; после первой секции меры выбирает вариант второй.
@@ -891,12 +929,13 @@ func mockAttemptView(a mockAttempt, now time.Time) (*api.MockAttempt, error) {
 			view.FinishedAt = api.NewOptDateTime(*mp.FinishedAt)
 		}
 		if part == mock.Essay && mp.StartedAt != nil {
-			essay := api.MockEssayPart{Claim: a.row.EssayClaim, Instructions: a.row.EssayInstructions}
+			part := api.MockEssayPart{Claim: a.row.EssayClaim, Instructions: a.row.EssayInstructions}
 			if a.essay != nil {
-				essay.Body = a.essay.Body
-				essay.SavedAt = api.NewOptDateTime(a.essay.SavedAt)
+				part.Body = a.essay.Body
+				part.SavedAt = api.NewOptDateTime(a.essay.SavedAt)
+				part.Revision = a.essay.Revision
 			}
-			view.Essay = api.NewOptMockEssayPart(essay)
+			view.Essay = api.NewOptMockEssayPart(part)
 		}
 		if mp.StartedAt != nil {
 			rows := a.answersOf(part)

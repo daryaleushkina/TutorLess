@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -52,5 +53,48 @@ func TestEssayRequestBudget(t *testing.T) {
 	}
 	if l.PendingTTL <= EssayRequestBudget() {
 		t.Fatalf("pending TTL %v must outlive the longest evaluation %v: the sweeper would close a running one", l.PendingTTL, EssayRequestBudget())
+	}
+}
+
+// If-Match по RFC 9110 §13.1.1 и §5.6.1: «*», список тегов с пустыми элементами и пробелами, запятая внутри тега;
+// слабые и чужие теги разбираются, но не совпадают ни с чем; неверный синтаксис — ошибка, а не запись без условия.
+func TestParseIfMatch(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		in   string
+		any  bool
+		want []int64
+		bad  bool
+	}{
+		{in: `*`, any: true},
+		{in: ` * `, any: true},
+		{in: `"7"`, want: []int64{7}},
+		{in: `"0"`, want: []int64{0}},
+		{in: `, "7" ,, "9",`, want: []int64{7, 9}},
+		{in: `W/"7"`, want: []int64{}},
+		{in: `"a,b", "3"`, want: []int64{3}},
+		{in: `"-1"`, want: []int64{}},
+		{in: `"99999999999999999999"`, want: []int64{}},
+		{in: "\"\x80\"", want: []int64{}},
+		{in: `""`, want: []int64{}},
+		{in: `7`, bad: true},
+		{in: `"7`, bad: true},
+		{in: `"7" "8"`, bad: true},
+		{in: `*, "7"`, bad: true},
+		{in: `w/"7"`, bad: true},
+		{in: `"7 8"`, bad: true},
+		{in: `,`, bad: true},
+		{in: ``, bad: true},
+	} {
+		p, err := parseIfMatch(c.in)
+		if c.bad {
+			if err == nil {
+				t.Errorf("%q: parsed as %+v, want an error", c.in, p)
+			}
+			continue
+		}
+		if err != nil || p.any != c.any || !slices.Equal(p.revisions, c.want) || (!c.any && p.revisions == nil) {
+			t.Errorf("%q: %+v, %v; want any=%v %v", c.in, p, err, c.any, c.want)
+		}
 	}
 }

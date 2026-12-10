@@ -953,7 +953,7 @@ export const ReviewQueue = zod.object({
 export type ReviewQueue = zod.input<typeof ReviewQueue>;
 export type ReviewQueueOutput = zod.output<typeof ReviewQueue>;
 
-export const ErrorCode = zod.enum(['bad_request', 'unauthorized', 'forbidden', 'not_found', 'method_not_allowed', 'payload_too_large', 'unsupported_media_type', 'too_many_requests', 'invalid_init_data', 'init_data_expired', 'invalid_id_token', 'provider_unavailable', 'no_questions', 'training_finished', 'unsupported_training', 'report_id_conflict', 'no_words', 'word_session_finished', 'no_active_exam', 'mock_part_order', 'mock_part_finished', 'mock_finished', 'mock_in_progress', 'no_essay_topics', 'essay_read_only', 'essay_too_short', 'essay_meta_text', 'essay_limit_reached', 'essay_not_scored', 'essay_evaluation_pending', 'essay_scoring_unavailable', 'essay_scoring_failed', 'idempotency_key_reused', 'unavailable', 'internal']);
+export const ErrorCode = zod.enum(['bad_request', 'unauthorized', 'forbidden', 'not_found', 'method_not_allowed', 'payload_too_large', 'unsupported_media_type', 'too_many_requests', 'invalid_init_data', 'init_data_expired', 'invalid_id_token', 'provider_unavailable', 'no_questions', 'training_finished', 'unsupported_training', 'report_id_conflict', 'no_words', 'word_session_finished', 'no_active_exam', 'mock_part_order', 'mock_part_finished', 'mock_finished', 'mock_in_progress', 'no_essay_topics', 'essay_read_only', 'essay_too_short', 'essay_meta_text', 'essay_limit_reached', 'essay_not_scored', 'essay_evaluation_pending', 'essay_scoring_unavailable', 'essay_scoring_failed', 'idempotency_key_reused', 'essay_revision_conflict', 'unavailable', 'internal']);
 
 export type ErrorCode = zod.input<typeof ErrorCode>;
 export type ErrorCodeOutput = zod.output<typeof ErrorCode>;
@@ -1708,13 +1708,16 @@ export const mockEssayPartInstructionsMax = 2000;
 
 export const mockEssayPartBodyMax = 20000;
 
+export const mockEssayPartRevisionMin = 0;
+
 
 
 export const MockEssayPart = zod.object({
   "claim": zod.string().max(mockEssayPartClaimMax),
   "instructions": zod.string().max(mockEssayPartInstructionsMax),
   "body": zod.string().max(mockEssayPartBodyMax),
-  "savedAt": zod.iso.datetime({"offset":true}).optional()
+  "savedAt": zod.iso.datetime({"offset":true}).optional(),
+  "revision": zod.int().min(mockEssayPartRevisionMin)
 });
 
 export type MockEssayPart = zod.input<typeof MockEssayPart>;
@@ -2050,6 +2053,7 @@ export const EssayRewriteRequest = zod.object({
 export type EssayRewriteRequest = zod.input<typeof EssayRewriteRequest>;
 export type EssayRewriteRequestOutput = zod.output<typeof EssayRewriteRequest>;
 
+
 export const essayClaimMax = 2000;
 
 export const essayInstructionsMax = 2000;
@@ -2065,6 +2069,7 @@ export const essayRewritesMax = 200;
 export const Essay = zod.object({
   "id": zod.uuid(),
   "kind": EssayKind,
+  "revision": zod.int().min(1),
   "topicId": zod.string().optional(),
   "claim": zod.string().max(essayClaimMax),
   "instructions": zod.string().max(essayInstructionsMax),
@@ -2093,14 +2098,28 @@ export const essayRewrittenBodyMax = 20000;
 
 
 
+
 export const EssayRewritten = zod.object({
   "rewrite": EssayRewrite,
   "body": zod.string().max(essayRewrittenBodyMax),
+  "revision": zod.int().min(1),
   "quota": EssayQuota
 });
 
 export type EssayRewritten = zod.input<typeof EssayRewritten>;
 export type EssayRewrittenOutput = zod.output<typeof EssayRewritten>;
+
+export const essaySavedRevisionMin = 0;
+
+
+
+export const EssaySaved = zod.object({
+  "revision": zod.int().min(essaySavedRevisionMin),
+  "savedAt": zod.iso.datetime({"offset":true}).optional()
+});
+
+export type EssaySaved = zod.input<typeof EssaySaved>;
+export type EssaySavedOutput = zod.output<typeof EssaySaved>;
 
 export const essaySummaryClaimMax = 2000;
 
@@ -2435,6 +2454,16 @@ export const SubmitMockAnswersHeaders = zod.object({
 export type SubmitMockAnswersHeaders = zod.input<typeof SubmitMockAnswersHeaders>;
 export type SubmitMockAnswersHeadersOutput = zod.output<typeof SubmitMockAnswersHeaders>;
 
+export const saveMockEssayHeadersIfMatchMax = 256;
+
+
+export const SaveMockEssayHeaders = zod.object({
+  "If-Match": zod.string().min(1).max(saveMockEssayHeadersIfMatchMax).optional()
+})
+
+export type SaveMockEssayHeaders = zod.input<typeof SaveMockEssayHeaders>;
+export type SaveMockEssayHeadersOutput = zod.output<typeof SaveMockEssayHeaders>;
+
 export const finishMockPartHeadersXTrainingCapabilitiesMax = 512;
 
 
@@ -2461,6 +2490,16 @@ export const StartEssayHeaders = zod.object({
 
 export type StartEssayHeaders = zod.input<typeof StartEssayHeaders>;
 export type StartEssayHeadersOutput = zod.output<typeof StartEssayHeaders>;
+
+export const saveEssayHeadersIfMatchMax = 256;
+
+
+export const SaveEssayHeaders = zod.object({
+  "If-Match": zod.string().min(1).max(saveEssayHeadersIfMatchMax).optional()
+})
+
+export type SaveEssayHeaders = zod.input<typeof SaveEssayHeaders>;
+export type SaveEssayHeadersOutput = zod.output<typeof SaveEssayHeaders>;
 
 export const getTheoryHeadersXTrainingCapabilitiesMax = 512;
 

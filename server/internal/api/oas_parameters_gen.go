@@ -3892,6 +3892,11 @@ func decodeRewriteEssayParagraphParams(args [1]string, argsEscaped bool, r *http
 // SaveEssayParams is parameters of saveEssay operation.
 type SaveEssayParams struct {
 	EssayId uuid.UUID
+	// Условная запись (RFC 9110 §13.1.1): версия текста, на которой
+	// основана правка, — revision в кавычках, как entity-tag ("7").
+	// Сравнение строгое; W/ не совпадает ни с чем, * — любая
+	// записанная версия. Не совпала — 412 essay_revision_conflict.
+	IfMatch OptString `json:",omitempty,omitzero"`
 }
 
 func unpackSaveEssayParams(packed middleware.Parameters) (params SaveEssayParams) {
@@ -3902,10 +3907,20 @@ func unpackSaveEssayParams(packed middleware.Parameters) (params SaveEssayParams
 		}
 		params.EssayId = packed[key].(uuid.UUID)
 	}
+	{
+		key := middleware.ParameterKey{
+			Name: "If-Match",
+			In:   "header",
+		}
+		if v, ok := packed[key]; ok {
+			params.IfMatch = v.(OptString)
+		}
+	}
 	return params
 }
 
 func decodeSaveEssayParams(args [1]string, argsEscaped bool, r *http.Request) (params SaveEssayParams, _ error) {
+	h := uri.NewHeaderDecoder(r.Header)
 	// Decode path: essayId.
 	if err := func() error {
 		param := args[0]
@@ -3951,12 +3966,83 @@ func decodeSaveEssayParams(args [1]string, argsEscaped bool, r *http.Request) (p
 			Err:  err,
 		}
 	}
+	// Decode header: If-Match.
+	if err := func() error {
+		cfg := uri.HeaderParameterDecodingConfig{
+			Name:    "If-Match",
+			Explode: false,
+		}
+		if err := h.HasParam(cfg); err == nil {
+			if err := h.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotIfMatchVal string
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotIfMatchVal = c
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.IfMatch.SetTo(paramsDotIfMatchVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.IfMatch.Get(); ok {
+					if err := func() error {
+						if err := (validate.String{
+							MinLength:     1,
+							MinLengthSet:  true,
+							MaxLength:     256,
+							MaxLengthSet:  true,
+							Email:         false,
+							Hostname:      false,
+							Regex:         nil,
+							MinNumeric:    0,
+							MinNumericSet: false,
+							MaxNumeric:    0,
+							MaxNumericSet: false,
+						}).Validate(string(value)); err != nil {
+							return errors.Wrap(err, "string")
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "If-Match",
+			In:   "header",
+			Err:  err,
+		}
+	}
 	return params, nil
 }
 
 // SaveMockEssayParams is parameters of saveMockEssay operation.
 type SaveMockEssayParams struct {
 	AttemptId uuid.UUID
+	// Условная запись (RFC 9110 §13.1.1): версия текста, на которой
+	// основана правка, — revision в кавычках, как entity-tag ("7").
+	// Сравнение строгое; W/ не совпадает ни с чем, * — любая
+	// записанная версия. Не совпала — 412 essay_revision_conflict.
+	IfMatch OptString `json:",omitempty,omitzero"`
 }
 
 func unpackSaveMockEssayParams(packed middleware.Parameters) (params SaveMockEssayParams) {
@@ -3967,10 +4053,20 @@ func unpackSaveMockEssayParams(packed middleware.Parameters) (params SaveMockEss
 		}
 		params.AttemptId = packed[key].(uuid.UUID)
 	}
+	{
+		key := middleware.ParameterKey{
+			Name: "If-Match",
+			In:   "header",
+		}
+		if v, ok := packed[key]; ok {
+			params.IfMatch = v.(OptString)
+		}
+	}
 	return params
 }
 
 func decodeSaveMockEssayParams(args [1]string, argsEscaped bool, r *http.Request) (params SaveMockEssayParams, _ error) {
+	h := uri.NewHeaderDecoder(r.Header)
 	// Decode path: attemptId.
 	if err := func() error {
 		param := args[0]
@@ -4013,6 +4109,72 @@ func decodeSaveMockEssayParams(args [1]string, argsEscaped bool, r *http.Request
 		return params, &ogenerrors.DecodeParamError{
 			Name: "attemptId",
 			In:   "path",
+			Err:  err,
+		}
+	}
+	// Decode header: If-Match.
+	if err := func() error {
+		cfg := uri.HeaderParameterDecodingConfig{
+			Name:    "If-Match",
+			Explode: false,
+		}
+		if err := h.HasParam(cfg); err == nil {
+			if err := h.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotIfMatchVal string
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotIfMatchVal = c
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.IfMatch.SetTo(paramsDotIfMatchVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.IfMatch.Get(); ok {
+					if err := func() error {
+						if err := (validate.String{
+							MinLength:     1,
+							MinLengthSet:  true,
+							MaxLength:     256,
+							MaxLengthSet:  true,
+							Email:         false,
+							Hostname:      false,
+							Regex:         nil,
+							MinNumeric:    0,
+							MinNumericSet: false,
+							MaxNumeric:    0,
+							MaxNumericSet: false,
+						}).Validate(string(value)); err != nil {
+							return errors.Wrap(err, "string")
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "If-Match",
+			In:   "header",
 			Err:  err,
 		}
 	}
