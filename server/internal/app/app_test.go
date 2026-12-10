@@ -220,17 +220,37 @@ func TestBearerSessionLifecycle(t *testing.T) {
 func TestSameDevNameIsSameUser(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
-	// Два первых входа одновременно — один аккаунт, а не два (гонка на уникальности способа входа).
+	// Два первых входа одновременно — один аккаунт, а не два (гонка на уникальности способа входа). Наложение задаёт
+	// тест: пока соседнее соединение держит замок identities, входы уже не нашли аккаунт и ждут на записи способа
+	// входа; отстающие получают нарушение уникальности и читают аккаунт первого. Без замка наложение было делом
+	// случая, и ветка повтора в findOrCreateUser покрывалась не в каждом прогоне.
+	holder, watcher := e.conn(t), e.conn(t)
+	hold, err := holder.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hold.Exec(t.Context(), "LOCK TABLE identities IN SHARE ROW EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
 	var wg sync.WaitGroup
 	ids := make([]string, 8)
 	for i := range ids {
 		wg.Go(func() { _, ids[i] = e.devSignIn(t, "same", "") })
+	}
+	waitForLockWaiters(t, watcher, 2)
+	if err := hold.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 	wg.Wait()
 	for _, id := range ids[1:] {
 		if id != ids[0] {
 			t.Fatalf("parallel first sign-ins created different users: %v", ids)
 		}
+	}
+	// Проигравший вход откатывает и свой аккаунт: брошенных пользователей без способа входа нет.
+	var users int
+	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM users").Scan(&users); err != nil || users != 1 {
+		t.Fatalf("users = %d, %v; want 1", users, err)
 	}
 }
 
