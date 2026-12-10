@@ -74,3 +74,16 @@ func TestEssayRewriteMaxBodyBoundary(t *testing.T) {
 		t.Fatalf("an overlong rewrite spent the limit: %s", got.raw)
 	}
 }
+
+// Допустимый текст, который NFKC удлинил бы сверх предела хранения (лигатура «ﬃ» — три буквы): оценка проходит, а не
+// падает 500 на CHECK текста оценки (внешнее ревью).
+func TestEssayCompatibilityCharactersStayWithinTheLimit(t *testing.T) {
+	t.Parallel()
+	e, clock := newEssayEnv(t, fakeScorer)
+	token, _ := e.devSignIn(t, "essay-ligatures", "")
+	id := e.startEssay(t, token, map[string]any{"topicId": "cars", "timed": false})["id"].(string)
+	e.writeEssay(t, token, id, strings.Repeat("oﬃce ", 3333), clock.Now())
+	if r := e.essayCall(t, token, "POST", "/api/essays/"+id+"/evaluate", map[string]any{}); r.status != http.StatusOK {
+		t.Fatalf("evaluate: %d %s", r.status, r.raw)
+	}
+}

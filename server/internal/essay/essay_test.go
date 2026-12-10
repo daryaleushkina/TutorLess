@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestCountWords(t *testing.T) {
@@ -233,7 +234,12 @@ func TestCutMetaText(t *testing.T) {
 // Текст для модели: NFKC, без невидимых и управляющих символов, перевод строки и табуляция — на месте.
 func TestModelText(t *testing.T) {
 	t.Parallel()
-	if got := ModelText("A\u200bB\u00adC\x01\n\t\uff24 \ufb01ne"); got != "ABC\n\tD fine" {
+	if got := ModelText("A\u200bB\u00adC\x01\n\t\uff24\uff11 \u2126 \ufb01ne"); got != "ABC\n\tD1 \u03a9 \ufb01ne" {
 		t.Fatalf("ModelText = %q", got)
+	}
+	// Текст для модели не длиннее текста человека: предел хранения оценки (MaxBody) держится (внешнее ревью).
+	long := strings.Repeat("o\ufb03ce \ufdfa ", 2000)
+	if got := ModelText(long); utf8.RuneCountInString(got) > utf8.RuneCountInString(long) {
+		t.Fatalf("ModelText grew %d → %d runes", utf8.RuneCountInString(long), utf8.RuneCountInString(got))
 	}
 }

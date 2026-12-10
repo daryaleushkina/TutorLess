@@ -422,3 +422,31 @@ func TestAnthropicCallLimits(t *testing.T) {
 		t.Errorf("required not sorted: %v", required)
 	}
 }
+
+// Резерв покрывает запрос, каким бы ни был текст: вход оплачен хотя бы за все байты промптов, сообщений и схем по самой
+// дорогой входной цене (токен — не меньше байта), выход — за пределы max_tokens. Редкие символы (4 байта) и «&»
+// (экранируется в советах) стоят больше латиницы (внешнее ревью: постоянные 8000 токенов не были границей).
+func TestReserveCoversTheRequest(t *testing.T) {
+	t.Parallel()
+	p, _ := PriceOf("claude-sonnet-5-5")
+	task := Task{Claim: "Claim.", Instructions: "Write a response."}
+	latin, rare, amps := strings.Repeat("a", 20000), strings.Repeat("\U0001d51e", 20000), strings.Repeat("&", 20000)
+	for _, body := range []string{latin, rare, amps} {
+		bytes := len(ScorePrompt) + len(ScoreMessage(task, body)) + 2*(len(TipsPrompt)+len(TipsMessage(task, body, "ru")))
+		floor := p.Micros(Usage{CacheWriteTokens: bytes, OutputTokens: ScoreMaxTokens + 2*TipsMaxTokens})
+		if got := p.ScoreReserve(task, body, "ru"); got < floor {
+			t.Errorf("score reserve %d for a %d-byte request, want at least %d", got, bytes, floor)
+		}
+	}
+	if l, r, a := p.ScoreReserve(task, latin, "ru"), p.ScoreReserve(task, rare, "ru"), p.ScoreReserve(task, amps, "ru"); l >= r || l >= a {
+		t.Fatalf("reserves latin %d, rare %d, ampersands %d: rare and escaped text must cost more", l, r, a)
+	}
+	tip := &Tip{Kind: TipArgument, Title: "Пример", Quote: "a", Body: "Тело совета."}
+	bytes := len(RewritePrompt) + len(RewriteMessage(task, tip, rare, amps, "ru"))
+	if got, floor := p.RewriteReserve(task, tip, rare, amps, "ru"), p.Micros(Usage{CacheWriteTokens: bytes, OutputTokens: RewriteMaxTokens}); got < floor {
+		t.Fatalf("rewrite reserve %d, want at least %d", got, floor)
+	}
+	if (Price{}).ScoreReserve(task, latin, "ru") != 0 {
+		t.Fatal("a free model reserves money")
+	}
+}

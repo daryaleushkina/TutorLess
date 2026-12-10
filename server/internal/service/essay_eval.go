@@ -160,8 +160,9 @@ func (s *Service) essayAdmit(ctx context.Context) error {
 
 // essayRun — записанная идущая оценка: её id и вид («score» | «rewrite»), по виду — худшая цена.
 type essayRun struct {
-	id   uuid.UUID
-	kind string
+	id      uuid.UUID
+	kind    string
+	reserve int64 // худшая цена по размеру запроса (reserve_micros)
 }
 
 // essayReservation — что резервирует оценка.
@@ -226,7 +227,7 @@ func (s *Service) reserveEssay(ctx context.Context, r essayReservation) (run ess
 		if quota.Remaining <= 0 {
 			return apperr.New(apperr.EssayLimitReached, "the essay evaluation limit is used up", nil)
 		}
-		if err := s.essayBudget(tctx, q, r.kind, now); err != nil {
+		if err := s.essayBudget(tctx, q, r.params.ReserveMicros, now); err != nil {
 			return err
 		}
 		r.params.CreatedAt = now
@@ -234,7 +235,7 @@ func (s *Service) reserveEssay(ctx context.Context, r essayReservation) (run ess
 		if err != nil {
 			return fmt.Errorf("create essay evaluation: %w", err)
 		}
-		run = essayRun{id: row.ID, kind: r.kind}
+		run = essayRun{id: row.ID, kind: r.kind, reserve: r.params.ReserveMicros}
 		return nil
 	})
 	if err != nil {
@@ -245,7 +246,7 @@ func (s *Service) reserveEssay(ctx context.Context, r essayReservation) (run ess
 
 // essayBudget — общий потолок трат (решение Даши 10.12.2026: $5 в сутки, $50 в месяц UTC). Под общей блокировкой:
 // две оценки разом не проскочат вдвоём последний доллар. За идущими оценками держится их худшая цена.
-func (s *Service) essayBudget(ctx context.Context, q *db.Queries, kind string, now time.Time) error {
+func (s *Service) essayBudget(ctx context.Context, q *db.Queries, reserve int64, now time.Time) error {
 	r := s.essays
 	if r.price == (essay.Price{}) {
 		return nil // подмена разработки ничего не стоит
@@ -260,8 +261,7 @@ func (s *Service) essayBudget(ctx context.Context, q *db.Queries, kind string, n
 	if err != nil {
 		return fmt.Errorf("essay spend: %w", err)
 	}
-	held := int64(spend.PendingScores)*r.price.ReserveMicros("score") + int64(spend.PendingRewrites)*r.price.ReserveMicros("rewrite") +
-		r.price.ReserveMicros(kind)
+	held := spend.PendingMicros + reserve
 	switch {
 	case spend.MonthMicros+held > r.monthlyBudget:
 		s.log.ErrorContext(ctx, "essay monthly budget exhausted", slog.Int64("spent_micros", spend.MonthMicros), slog.Int64("budget_micros", r.monthlyBudget))
@@ -375,10 +375,10 @@ func (s *Service) closeEssay(ctx context.Context, run essayRun, usage essay.Usag
 	}
 	cost := s.essays.price.Micros(usage)
 	// Сорванный по сроку вызов провайдер мог выполнить и выставить к оплате, а его токенов мы не знаем (известны
-	// только у вызовов, которые успели ответить): записываем худшую цену оценки этого вида, чтобы потолок трат не
+	// только у вызовов, которые успели ответить): записываем худшую цену этого запроса (резерв), чтобы потолок трат не
 	// недосчитывал.
 	if errors.Is(cause, context.DeadlineExceeded) {
-		cost = max(cost, s.essays.price.ReserveMicros(run.kind))
+		cost = max(cost, run.reserve)
 	}
 	now := s.now()
 	in, cacheRead, cacheWrite, out := usage.InputTokens, usage.CacheReadTokens, usage.CacheWriteTokens, usage.OutputTokens

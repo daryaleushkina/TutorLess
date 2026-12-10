@@ -109,11 +109,10 @@ WHERE user_id = @user_id AND created_at > LEAST(@pending_after, @failed_after);
 
 -- name: EssaySpend :one
 -- Общий потолок трат (решение Даши 10.12.2026): цена оценок с начала суток и месяца (UTC) и идущие оценки — за ними
--- держится их худшая цена (essay.Price.ReserveMicros), пока настоящая не известна.
+-- держится их худшая цена (reserve_micros), пока настоящая не известна.
 SELECT coalesce(sum(cost_micros) FILTER (WHERE created_at >= @day_start), 0)::bigint AS day_micros,
-       coalesce(sum(cost_micros), 0)::bigint AS month_micros,
-       count(*) FILTER (WHERE status = 'pending' AND kind = 'score' AND created_at > @pending_after)::int AS pending_scores,
-       count(*) FILTER (WHERE status = 'pending' AND kind = 'rewrite' AND created_at > @pending_after)::int AS pending_rewrites
+       coalesce(sum(cost_micros) FILTER (WHERE created_at >= @month_start), 0)::bigint AS month_micros,
+       coalesce(sum(reserve_micros) FILTER (WHERE status = 'pending' AND created_at > @pending_after), 0)::bigint AS pending_micros
 FROM essay_evaluations
 WHERE created_at >= LEAST(@month_start, @pending_after);
 
@@ -122,9 +121,9 @@ SELECT * FROM essay_calibrations WHERE active;
 
 -- name: CreateEssayEvaluation :one
 INSERT INTO essay_evaluations (essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, minutes,
-                               paragraph, before_text, after_text, ignored_fragments, created_at)
+                               paragraph, before_text, after_text, ignored_fragments, reserve_micros, created_at)
 VALUES (@essay_id, @user_id, @kind, 'pending', @model, @prompt_version, @locale, @essay_body, @minutes,
-        @paragraph, @before_text, @after_text, @ignored_fragments, @created_at)
+        @paragraph, @before_text, @after_text, @ignored_fragments, @reserve_micros, @created_at)
 RETURNING id, created_at;
 
 -- name: FinishEssayScore :one

@@ -145,7 +145,8 @@ func TestEssayProviderOutageTripsTheBreaker(t *testing.T) {
 func TestEssayDailySpendCeiling(t *testing.T) {
 	t.Parallel()
 	price, _ := essay.PriceOf("claude-sonnet-5-5")
-	reserve := price.ReserveMicros("score")
+	// Резерв — по размеру запроса этой оценки (тема «cars», текст ниже; язык советов не меняет его заметно).
+	reserve := price.ScoreReserve(essay.Task{Claim: "A city that closes its center to cars becomes a better place to live.", Instructions: "Write a response."}, essayText(300), "ru")
 	api := newFakeClaude(t)
 	e, clock := newEssayEnv(t, func(c *config.Config) {
 		api.config("claude-sonnet-5-5")(c)
@@ -336,9 +337,12 @@ func TestEssayCallPastTheDeadlineReservesTheWorstPrice(t *testing.T) {
 	id := e.startEssay(t, token, map[string]any{"topicId": "cars", "timed": true})["id"].(string)
 	e.writeEssay(t, token, id, essayText(300), clock.Now())
 	wantError(t, e.essayCall(t, token, "POST", "/api/essays/"+id+"/evaluate", map[string]any{}), http.StatusServiceUnavailable, "essay_scoring_unavailable")
-	price, _ := essay.PriceOf("claude-sonnet-5-5")
-	if got := lastEvaluation(t, e, userID); got.status != "failed" || got.cost != price.ReserveMicros("score") || got.body != "" {
-		t.Fatalf("the evaluation past the deadline is %+v, want failed at the worst price %d", got, price.ReserveMicros("score"))
+	var reserve int64
+	if err := e.pool.QueryRow(t.Context(), `SELECT reserve_micros FROM essay_evaluations WHERE user_id = $1`, userID).Scan(&reserve); err != nil || reserve == 0 {
+		t.Fatalf("reserve %d: %v", reserve, err)
+	}
+	if got := lastEvaluation(t, e, userID); got.status != "failed" || got.cost != reserve || got.body != "" {
+		t.Fatalf("the evaluation past the deadline is %+v, want failed at the worst price %d", got, reserve)
 	}
 	if r := e.essayCall(t, token, "GET", "/api/essays", nil); quotaUsed(t, r) != 0 {
 		t.Fatalf("a timeout spent the limit: %s", r.raw)
