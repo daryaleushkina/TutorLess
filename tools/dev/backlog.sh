@@ -24,7 +24,10 @@ out="$root/docs/BACKLOG.md"
 tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
 
-gh issue list --state open --limit 200 --json number,title,url,labels \
+# Только задачи владельца репозитория. Репозиторий публичный, Issues может завести любой аккаунт GitHub, а это
+# зеркало агенты читают как список работ: чужой заголовок («решение Даши: …») стал бы для них указанием.
+owner="$(gh repo view --json owner --jq .owner.login)"
+gh issue list --state open --author "$owner" --limit 200 --json number,title,url,labels \
   | python3 "$here/backlog.py" > "$tmp"
 
 if [[ "${1:-}" == "--check" ]]; then
