@@ -99,6 +99,29 @@ private fun Char.quoteFold(): Char =
 /** Края цитаты, которые сервер срезает (trimQuote): кавычки, многоточия и точки, которые добавляет модель. */
 private const val QUOTE_EDGES = " \t\"'“”«»‘’…."
 
+/** Пометка советов в абзаце: подсвеченный кусок и номера всех советов, чьи цитаты в нём (с единицы, по порядку). */
+data class TipMark(
+    val range: IntRange,
+    val numbers: List<Int>,
+)
+
+/**
+ * Пометки из цитат советов абзаца (место и номер). Пересекающиеся и вложенные цитаты — тренировочный оценщик кладёт
+ * цитату языка внутрь цитаты связности — одна пометка на объединённый кусок с номерами всех этих советов: номер не теряется.
+ */
+fun mergeTipMarks(marks: List<Pair<IntRange, Int>>): List<TipMark> {
+    val merged = mutableListOf<TipMark>()
+    marks.sortedWith(compareBy({ it.first.first }, { it.second })).forEach { (range, number) ->
+        val last = merged.lastOrNull()
+        if (last != null && range.first <= last.range.last) {
+            merged[merged.lastIndex] = TipMark(last.range.first..maxOf(last.range.last, range.last), (last.numbers + number).sorted())
+        } else {
+            merged += TipMark(range, listOf(number))
+        }
+    }
+    return merged
+}
+
 /**
  * Где в абзаце цитата совета: тот же поиск, что у сервера (normalizeQuote) — без разницы в регистре, виде кавычек и
  * тире, числе пробелов и кавычках с многоточиями по краям. Возвращает места в исходном абзаце (конец — не включая)

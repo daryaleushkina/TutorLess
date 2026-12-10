@@ -214,9 +214,11 @@ internal fun ScoreStage(
                     val paragraphs = essayParagraphs(evaluation.body)
                     paragraphs.forEachIndexed { index, text ->
                         val marks =
-                            evaluation.tips.mapIndexedNotNull { number, tip ->
-                                if (tip.paragraph != index) null else quoteRange(text, tip.quote)?.let { it to number + 1 }
-                            }
+                            mergeTipMarks(
+                                evaluation.tips.mapIndexedNotNull { number, tip ->
+                                    if (tip.paragraph != index) null else quoteRange(text, tip.quote)?.let { it to number + 1 }
+                                },
+                            )
                         if (marks.isEmpty()) PlainParagraph(index, text) else MarkedParagraph(index, text, marks)
                     }
                 }
@@ -328,27 +330,28 @@ private fun ScoreMeta(
 private fun MarkedParagraph(
     index: Int,
     text: String,
-    marks: List<Pair<IntRange, Int>>,
+    marks: List<TipMark>,
 ) {
-    val labels = marks.associate { (_, number) -> number to stringResource(R.string.essay_tip_number, number) }
+    val numbers = marks.flatMap { it.numbers }
+    val labels = numbers.associateWith { number -> stringResource(R.string.essay_tip_number, number) }
     val annotated =
         remember(text, marks, labels) {
             buildAnnotatedString {
                 var cursor = 0
-                marks.sortedBy { it.first.first }.forEach { (range, number) ->
-                    if (range.first < cursor) return@forEach
-                    append(text.substring(cursor, range.first))
-                    pushStringAnnotation(MARK, "$number")
-                    append(text.substring(range.first, range.last + 1))
+                marks.forEach { mark ->
+                    append(text.substring(cursor, mark.range.first))
+                    pushStringAnnotation(MARK, mark.numbers.joinToString(","))
+                    append(text.substring(mark.range.first, mark.range.last + 1))
                     pop()
-                    appendInlineContent("tip$number", " (${labels.getValue(number)})")
-                    cursor = range.last + 1
+                    // Цитаты нескольких советов слились в одну пометку — после неё номера всех.
+                    mark.numbers.forEach { number -> appendInlineContent("tip$number", " (${labels.getValue(number)})") }
+                    cursor = mark.range.last + 1
                 }
                 append(text.substring(cursor))
             }
         }
     val inline =
-        marks.associate { (_, number) ->
+        numbers.associate { number ->
             "tip$number" to
                 InlineTextContent(Placeholder(InlineMarkWidth, InlineMarkHeight, PlaceholderVerticalAlign.TextCenter)) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {

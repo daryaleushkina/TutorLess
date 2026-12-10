@@ -23,8 +23,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.MapSerializer
@@ -108,6 +110,8 @@ class EssayViewModel
             /** Последнее действие не удалось: текст — по коду. */
             val problem: EssayProblem? = null,
             val quota: EssayQuota? = null,
+            /** Набранное не записалось на устройство, а сервер недоступен: надёжной копии пока нет. */
+            val unsafe: Boolean = false,
         )
 
         /** Таймер 30 минут: сколько осталось; ноль — «время вышло», а писать можно дальше. */
@@ -145,9 +149,8 @@ class EssayViewModel
         private var lastSavedAt = 0L
 
         /**
-         * Отметка сохранения на сервере + 1 с: ogen отдаёт savedAt без долей секунды (12:05:00.900 приходит как 12:05:00),
-         * и правка с отметкой «сервер + 1 мс» при отстающих часах оказалась бы раньше сохранённой — сервер молча (204)
-         * отбросил бы её и оценил старый текст. Как у веба и Apple.
+         * Отметка сохранения на сервере + 1 с. Сервер хранит отметки целыми секундами и отдаёт ровно их; правка с отметкой
+         * не позже сохранённой при отстающих часах проиграла бы ей — сервер молча (204) отбросил бы её и оценил старый текст.
          */
         private var serverFloor = 0L
         private var lastSentAt = 0L
@@ -168,6 +171,11 @@ class EssayViewModel
         init {
             load()
             viewModelScope.launch { repository.quota.collect { quota -> mutableState.update { it.copy(quota = quota ?: it.quota) } } }
+            viewModelScope.launch {
+                repository.unsafeDrafts.map { essayId in it }.distinctUntilChanged().collect { unsafe ->
+                    mutableState.update { it.copy(unsafe = unsafe) }
+                }
+            }
             viewModelScope.launch {
                 network.isOnline.filter { it }.collect {
                     val content = mutableState.value.content
@@ -202,18 +210,18 @@ class EssayViewModel
                     }
 
                     else -> {
-                        // Черновик на устройстве новее текста сервера (набран без сети, приложение закрыли до отправки) —
-                        // на экран он, и он же уходит на сервер. Часы — устройства в обоих случаях: по ним сервер и хранит.
+                        // Черновик на устройстве строго новее текста сервера (набран без сети, приложение закрыли до
+                        // отправки) — на экран он и уходит со своей отметкой. Не новее (та же секунда или раньше) — на
+                        // экране текст сервера, а черновик забыт: равную секунду сервер принял бы и затёр свой текст.
+                        // Часы — устройства в обоих случаях: по ним сервер и хранит.
                         val draft = repository.draft(essay.id)
                         val serverSaved = parseTime(essay.savedAt)?.toEpochMilli() ?: 0
                         val local = draft != null && draft.savedAtMillis > serverSaved
+                        if (draft != null && !local) repository.forgetDraft(essay.id)
                         showBody(if (local) draft.body else essay.body)
-                        serverFloor = serverSaved + SERVER_MARK_STEP_MS
-                        lastSavedAt = draft?.savedAtMillis ?: 0
+                        serverFloor = serverSaved + SECOND_MS
+                        lastSavedAt = if (local) draft.savedAtMillis else 0
                         dirty = local && draft.unsent
-                        // Неотправленный черновик уходит с отметкой, которую сервер примет: его старая могла оказаться в
-                        // ту же секунду, что и сохранённое на сервере, и проиграть ему.
-                        if (dirty) repository.keepDraft(essay.id, body, nextMark())
                         startedAt = parseTime(essay.startedAt)?.takeIf { essay.timed }
                         Content.Writing(essay)
                     }
@@ -242,7 +250,7 @@ class EssayViewModel
             if (value == body) return
             showBody(value)
             dirty = true
-            repository.keepDraft(essayId, value, nextMark())
+            repository.keepDraft(essayId, value, nextMark())?.let { lastSavedAt = it }
             if (mutableState.value.problem != null) mutableState.update { it.copy(problem = null) }
         }
 
@@ -448,10 +456,14 @@ class EssayViewModel
                 ?.toSet()
                 .orEmpty()
 
-        /** Отметка новой правки: не раньше часов, отметки сервера + 1 с и прошлой своей + 1 мс. */
+        /**
+         * Отметка правки — целая секунда: часы без долей, не раньше отметки сервера + 1 с и прошлой своей. Буквы до отправки
+         * делят отметку и не уводят её вперёд часов; текст после отправки хранилище кладёт хотя бы на секунду позже
+         * отправленного (EssayDraftStore.remember) — так отметки отправок растут, и запоздавший запрос не затрёт свежий.
+         */
         private fun nextMark(): Long {
-            lastSavedAt = maxOf(clock.millis(), serverFloor, lastSavedAt + 1)
-            return lastSavedAt
+            val now = clock.millis()
+            return maxOf(now - Math.floorMod(now, SECOND_MS), serverFloor, lastSavedAt)
         }
 
         private fun showBody(value: String) {
@@ -630,7 +642,7 @@ class EssayViewModel
             const val SAVE_EVERY_MS = 2_000L
 
             /** Шаг над отметкой сервера: она приходит с точностью до секунды. */
-            const val SERVER_MARK_STEP_MS = 1_000L
+            const val SECOND_MS = 1_000L
 
             /** Как часто спрашивать эссе, пока сервер оценивает. */
             val POLL_EVERY: Duration = Duration.ofSeconds(3)

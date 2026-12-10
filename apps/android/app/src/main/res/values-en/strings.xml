@@ -371,6 +371,7 @@
     <string name="essay_error_no_topics">Topics are coming soon</string>
     <string name="essay_error_read_only">Practice test essays are read-only</string>
     <string name="essay_error_not_scored">Submit the essay for scoring first</string>
+    <string name="essay_draft_unsafe">Your text wasn’t saved on this device and the server can’t be reached — keep the essay open until you’re back online</string>
     <string name="essay_error_offline">No connection — try again when you’re back online</string>
     <string name="essay_error_failed">Something went wrong — try again</string>
     <string name="essay_error_missing">Essay not found</string>
