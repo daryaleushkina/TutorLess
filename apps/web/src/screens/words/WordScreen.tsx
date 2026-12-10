@@ -31,11 +31,15 @@ export function WordScreen() {
   const word = query.data;
   return <div className={styles.wordsCard}>
     {shell === 'site' && <Link to="/words" search={wordSearchParams(q)} className={styles.wordsBack}><BackIcon />{t.back}</Link>}
-    {offline ? <StatusScreen live icon={<OfflineIcon />} title={t.home.offlineTitle} text={t.words.offline} action={{ label: t.home.retry, onClick: () => void query.refetch() }} />
+    {/* Загруженная карточка остаётся на экране и без сети, и после сбоя фонового обновления — тихой строкой, как у списка
+        слов, «Прогресса» и теории (обзор 10.12.2026); полный экран «Нет сети» или ошибки — только без данных. */}
+    {!word ? offline ? <StatusScreen live icon={<OfflineIcon />} title={t.home.offlineTitle} text={t.words.offline} action={{ label: t.home.retry, onClick: () => void query.refetch() }} />
       : query.isError ? <StatusScreen live icon={<AlertIcon />} title={missing ? t.words.missing : t.words.cardFailed}
         {...(!missing && { action: { label: t.home.retry, onClick: () => void query.refetch() } })} />
-        : !word ? <p role="status" className={styles.wordsNotice}>{t.words.loading}</p>
+        : <p role="status" className={styles.wordsNotice}>{t.words.loading}</p>
           : <>
+            {offline ? <p role="status" className={styles.wordsNotice}>{t.home.staleOffline}</p>
+              : query.isRefetchError && <p role="status" className={styles.wordsNotice}>{t.home.staleFailed}</p>}
             <header><h1 className={styles.wordsHeadword} lang="en">{word.lemma}</h1>
               {/* Карточка словаря звучит всегда, когда слово озвучено: переключатель «Без звука» — только для занятия. */}
               {(word.partOfSpeech || word.ipa || word.audioKey) && <p className={word.audioKey ? `${styles.wordsMeta} ${styles.wordsMetaAudio}` : styles.wordsMeta}>{word.partOfSpeech && <span lang="en">{word.partOfSpeech}</span>}{word.ipa && <span className={styles.wordsIpa} lang="en">{word.ipa}</span>}<WordListen exam={exam} audioKey={word.audioKey} label={t.learn.listenWord(word.lemma)} slow /></p>}

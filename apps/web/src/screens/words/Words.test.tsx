@@ -72,6 +72,25 @@ it('карточка: ошибка, повтор и не найденное сл
   await expect.element(screen.getByRole('button', { name: 'Попробовать снова' })).not.toBeInTheDocument();
 });
 
+// Обзор 10.12.2026: загруженная карточка остаётся на экране, когда пропала сеть, — как список, «Прогресс» и теория.
+it('карточка без сети и после сбоя фонового обновления остаётся с тихой строкой', async () => {
+  let fail = false;
+  fakeServer({ ...session, [`GET /api/words/${id}`]: () => fail ? apiError(500, 'internal') : json(word) });
+  const { screen, queryClient } = await renderApp({ path: `/words/${id}` });
+  await expect.element(screen.getByRole('heading', { name: 'zorble', exact: true })).toBeVisible();
+  onlineManager.setOnline(false);
+  try {
+    await expect.element(screen.getByText('Нет сети — обновим, когда она появится.')).toBeVisible();
+    await expect.element(screen.getByRole('heading', { name: 'zorble', exact: true })).toBeVisible();
+  } finally {
+    onlineManager.setOnline(true);
+  }
+  fail = true;
+  await queryClient.refetchQueries({ queryKey: ['word'] });
+  await expect.element(screen.getByText('Не получилось обновить — покажем свежее, как только сервер ответит.')).toBeVisible();
+  await expect.element(screen.getByRole('heading', { name: 'zorble', exact: true })).toBeVisible();
+});
+
 it('загрузка карточки до ответа', async () => {
   let release = (_response: Response) => {};
   const held = new Promise<Response>((resolve) => { release = resolve; });
