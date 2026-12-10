@@ -118,3 +118,47 @@ func TestSessionExpiryMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// 00017: из одинаковых открытых жалоб без ключа остаётся первая (NULL и пустой текст — одно, как в индексе); другой
+// текст, закрытые и с ключом — не трогаются.
+func TestOpenReportUniqueMigration(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	pool := testdb.New(t)
+	p := provider(t, pool)
+	if _, err := p.DownTo(ctx, 16); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO users(id,name) VALUES('00000000-0000-4000-8000-000000000001','Ученик')`,
+		`INSERT INTO topics(id,section,title_ru,title_en) VALUES('t','verbal','Тема','Topic')`,
+		`INSERT INTO questions(id,question_type,topic_id,difficulty,body,answer,explanation)
+ VALUES('00000000-0000-4000-8000-00000000000a','text_completion','t','easy','{}',ARRAY['A'],'{}')`,
+		`INSERT INTO question_reports(user_id,question_id,kind,text,resolved_at,report_id) VALUES
+ ('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-00000000000a','answer','Ключ',NULL,NULL),
+ ('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-00000000000a','answer','Ключ',NULL,NULL),
+ ('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-00000000000a','answer','Ключ',NULL,NULL),
+ ('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-00000000000a','answer','Другое',NULL,NULL),
+ ('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-00000000000a','answer','Ключ',now(),NULL),
+ ('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-00000000000a','answer','Ключ',NULL,'00000000-0000-4000-8000-0000000000c1'),
+ ('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-00000000000a','other',NULL,NULL,NULL),
+ ('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-00000000000a','other','',NULL,NULL)`,
+	} {
+		if _, err := pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := p.UpTo(ctx, 17); err != nil {
+		t.Fatal(err)
+	}
+	var ids string
+	if err := pool.QueryRow(ctx, `SELECT string_agg(id::text, ',' ORDER BY id) FROM question_reports`).Scan(&ids); err != nil {
+		t.Fatal(err)
+	}
+	if ids != "1,4,5,6,7" {
+		t.Fatalf("reports left: %s, want 1,4,5,6,7 (NULL and empty text are one report)", ids)
+	}
+	if _, err := p.DownTo(ctx, 16); err != nil {
+		t.Fatal(err)
+	}
+}

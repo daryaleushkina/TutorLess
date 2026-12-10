@@ -401,8 +401,8 @@ type InsertQuestionReportParams struct {
 
 // С report_id повтор отсекает уникальный индекс (user_id, report_id). Без ключа (старые клиенты) повтор той же
 // открытой жалобы — тот же человек, задание, вид и текст (NULL и пустой — одно и то же) — второй строки не даёт;
-// другой текст — новая жалоба. ON CONFLICT без цели: следующим выпуском одновременные повторы без ключа отсечёт и
-// уникальный индекс открытых жалоб — эта вставка уже готова к нему (миграции идут раньше выкладки кода).
+// другой текст — новая жалоба. Одновременные повторы без ключа отсекает уникальный индекс открытых жалоб
+// (question_reports_open_unkeyed_idx, 00017) — поэтому ON CONFLICT без цели.
 func (q *Queries) InsertQuestionReport(ctx context.Context, arg InsertQuestionReportParams) (int64, error) {
 	result, err := q.db.Exec(ctx, insertQuestionReport,
 		arg.UserID,

@@ -141,8 +141,8 @@ WHERE user_id = $1 AND report_id = $2;
 
 -- С report_id повтор отсекает уникальный индекс (user_id, report_id). Без ключа (старые клиенты) повтор той же
 -- открытой жалобы — тот же человек, задание, вид и текст (NULL и пустой — одно и то же) — второй строки не даёт;
--- другой текст — новая жалоба. ON CONFLICT без цели: следующим выпуском одновременные повторы без ключа отсечёт и
--- уникальный индекс открытых жалоб — эта вставка уже готова к нему (миграции идут раньше выкладки кода).
+-- другой текст — новая жалоба. Одновременные повторы без ключа отсекает уникальный индекс открытых жалоб
+-- (question_reports_open_unkeyed_idx, 00017) — поэтому ON CONFLICT без цели.
 -- name: InsertQuestionReport :execrows
 INSERT INTO question_reports (user_id, question_id, training_id, kind, text, report_id)
 SELECT sqlc.narg(user_id)::uuid, sqlc.arg(question_id)::uuid, sqlc.narg(training_id)::uuid, sqlc.arg(kind)::text,
