@@ -9,8 +9,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/daryaleushkina/greprepapp/server/internal/config"
 	"github.com/daryaleushkina/greprepapp/server/internal/wordaudio"
 )
@@ -35,14 +33,9 @@ func importWordAudio(ctx context.Context, log *slog.Logger, cfg config.Config, a
 	}
 	ictx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	pcfg, err := pgxpool.ParseConfig(cfg.DatabaseURL)
+	pool, err := importPool(ictx, cfg)
 	if err != nil {
-		return fmt.Errorf("parse import database: %w", err)
-	}
-	pcfg.MaxConns = 2
-	pool, err := pgxpool.NewWithConfig(ictx, pcfg)
-	if err != nil {
-		return fmt.Errorf("connect import database: %w", err)
+		return err
 	}
 	defer pool.Close()
 	changed, err := wordaudio.Import(ictx, pool, *exam, clips)

@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/migrations"
+	"github.com/daryaleushkina/greprepapp/server/internal/pgpool"
 )
 
 var (
@@ -50,15 +51,12 @@ func New(t testing.TB) *pgxpool.Pool {
 	if err := exec(ctx, admin, fmt.Sprintf("CREATE DATABASE %s TEMPLATE %s", pgx.Identifier{name}.Sanitize(), pgx.Identifier{templateName}.Sanitize())); err != nil {
 		t.Fatalf("create test database: %v", err)
 	}
-	cfg, err := pgxpool.ParseConfig(admin)
+	// Настройки пула боя (предел запроса и брошенной транзакции): тесты проверяют то, что работает в бою.
+	pool, err := pgpool.Open(ctx, admin, pgpool.Options{
+		Name: "greprep test", MaxConns: 4, StatementTimeout: pgpool.ServeStatementTimeout, Database: name,
+	})
 	if err != nil {
-		t.Fatalf("parse TEST_DATABASE_URL: %v", err)
-	}
-	cfg.ConnConfig.Database = name
-	cfg.MaxConns = 4
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
-	if err != nil {
-		t.Fatalf("connect to test database: %v", err)
+		t.Fatalf("test database: %v", err)
 	}
 	t.Cleanup(func() {
 		pool.Close()

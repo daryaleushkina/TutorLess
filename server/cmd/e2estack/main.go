@@ -35,7 +35,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/app"
@@ -43,6 +42,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/config"
 	"github.com/daryaleushkina/greprepapp/server/internal/devseed"
 	"github.com/daryaleushkina/greprepapp/server/internal/migrations"
+	"github.com/daryaleushkina/greprepapp/server/internal/pgpool"
 )
 
 func main() {
@@ -112,9 +112,12 @@ func run(ctx context.Context, log *slog.Logger) error {
 		Essay: config.EssayScoring{Scorer: config.ScorerFake, Model: "claude-sonnet-5-5"},
 	}
 
-	pool, err := pgxpool.New(ctx, dbURL)
+	// Те же настройки пула, что у боя: стенд проверяет ровно то, что работает в бою.
+	pool, err := pgpool.Open(ctx, dbURL, pgpool.Options{
+		Name: "greprep e2estack", MaxConns: 10, StatementTimeout: pgpool.ServeStatementTimeout,
+	})
 	if err != nil {
-		return fmt.Errorf("connect to %s: %w", dbName, err)
+		return fmt.Errorf("%s: %w", dbName, err)
 	}
 	defer pool.Close()
 	seed, err := devseed.Load()

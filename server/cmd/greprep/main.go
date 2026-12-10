@@ -48,6 +48,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/essaytopics"
 	"github.com/daryaleushkina/greprepapp/server/internal/migrations"
 	"github.com/daryaleushkina/greprepapp/server/internal/mockform"
+	"github.com/daryaleushkina/greprepapp/server/internal/pgpool"
 	"github.com/daryaleushkina/greprepapp/server/internal/questionset"
 	"github.com/daryaleushkina/greprepapp/server/internal/recalls"
 	"github.com/daryaleushkina/greprepapp/server/internal/theory"
@@ -171,14 +172,9 @@ func importRecalls(ctx context.Context, log *slog.Logger, cfg config.Config, arg
 	}
 	ictx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	pcfg, err := pgxpool.ParseConfig(cfg.DatabaseURL)
+	pool, err := importPool(ictx, cfg)
 	if err != nil {
-		return fmt.Errorf("parse import database: %w", err)
-	}
-	pcfg.MaxConns = 2
-	pool, err := pgxpool.NewWithConfig(ictx, pcfg)
-	if err != nil {
-		return fmt.Errorf("connect import database: %w", err)
+		return err
 	}
 	defer pool.Close()
 	res, err := recalls.Import(ictx, pool, *exam, set)
@@ -332,15 +328,12 @@ func importMockForm(ctx context.Context, log *slog.Logger, cfg config.Config, ar
 }
 
 // importPool — небольшой пул для разовой команды: Postgres на том же сервере обслуживает бой и стенд.
+// importPool — пул команд импорта: два соединения, без предела запроса (импорт пакета идёт минутами), срок задаёт
+// контекст команды.
 func importPool(ctx context.Context, cfg config.Config) (*pgxpool.Pool, error) {
-	pcfg, err := pgxpool.ParseConfig(cfg.DatabaseURL)
+	pool, err := pgpool.Open(ctx, cfg.DatabaseURL, pgpool.Options{Name: "greprep import", MaxConns: 2})
 	if err != nil {
-		return nil, fmt.Errorf("parse import database: %w", err)
-	}
-	pcfg.MaxConns = 2
-	pool, err := pgxpool.NewWithConfig(ctx, pcfg)
-	if err != nil {
-		return nil, fmt.Errorf("connect import database: %w", err)
+		return nil, fmt.Errorf("import database: %w", err)
 	}
 	return pool, nil
 }
@@ -398,9 +391,9 @@ func seedDev(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	}
 	sctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	pool, err := pgxpool.New(sctx, cfg.DatabaseURL)
+	pool, err := pgpool.Open(sctx, cfg.DatabaseURL, pgpool.Options{Name: "greprep seed-dev", MaxConns: 2})
 	if err != nil {
-		return fmt.Errorf("connect to database: %w", err)
+		return err
 	}
 	defer pool.Close()
 	if err := devseed.Apply(sctx, pool, set); err != nil {
@@ -511,15 +504,12 @@ func closeDB(log *slog.Logger, db *sql.DB) {
 }
 
 func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
-	pcfg, err := pgxpool.ParseConfig(cfg.DatabaseURL)
-	if err != nil {
-		return fmt.Errorf("parse DATABASE_URL: %w", err)
-	}
 	// Пул ограничен: Postgres на том же сервере обслуживает и бой, и стенд.
-	pcfg.MaxConns = 10
-	pool, err := pgxpool.NewWithConfig(ctx, pcfg)
+	pool, err := pgpool.Open(ctx, cfg.DatabaseURL, pgpool.Options{
+		Name: "greprep serve", MaxConns: 10, StatementTimeout: pgpool.ServeStatementTimeout,
+	})
 	if err != nil {
-		return fmt.Errorf("connect to database: %w", err)
+		return err
 	}
 	defer pool.Close()
 

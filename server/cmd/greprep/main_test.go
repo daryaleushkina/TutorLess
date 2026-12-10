@@ -299,7 +299,7 @@ func TestRetireQuestions(t *testing.T) {
 	if got := read(t, pool, questionStatuses); got != "retired,approved,retired,approved" {
 		t.Fatalf("refused retire changed statuses: %s", got)
 	}
-	if err := retireQuestions(ctx, log, config.Config{DatabaseURL: "://bad"}, ids); err == nil || !strings.Contains(err.Error(), "parse import database") {
+	if err := retireQuestions(ctx, log, config.Config{DatabaseURL: "://bad"}, ids); err == nil || !strings.Contains(err.Error(), "import database: parse database url") {
 		t.Fatalf("retire with a bad address: %v", err)
 	}
 }
@@ -309,11 +309,12 @@ func TestImportQuestionsDatabaseFailure(t *testing.T) {
 	t.Parallel()
 	cfg := config.Config{Env: config.EnvProduction, DatabaseURL: "postgres://nobody@127.0.0.1:1/none?connect_timeout=1"}
 	err := importQuestions(context.Background(), slog.New(slog.DiscardHandler), cfg, []string{"--file", "../../internal/questionset/testdata/set.json"}, nil)
-	if err == nil || !strings.Contains(err.Error(), "import question set") {
+	// Пул проверяет соединение сразу: команда падает до разбора пакета в базе, с понятной причиной.
+	if err == nil || !strings.Contains(err.Error(), "import database: ping database") {
 		t.Fatalf("import without a database: %v", err)
 	}
 	err = retireDevSeed(context.Background(), slog.New(slog.DiscardHandler), config.Config{DatabaseURL: "://bad"})
-	if err == nil || !strings.Contains(err.Error(), "parse import database") {
+	if err == nil || !strings.Contains(err.Error(), "import database: parse database url") {
 		t.Fatalf("retire with a bad address: %v", err)
 	}
 }

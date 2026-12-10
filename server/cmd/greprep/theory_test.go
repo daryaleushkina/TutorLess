@@ -100,11 +100,11 @@ func TestImportTheoryProduction(t *testing.T) {
 	}
 	// Ошибка базы после разбора — тоже отказ команды.
 	err = importTheory(ctx, log, config.Config{DatabaseURL: "://bad"}, []string{"--file", theoryFile}, nil)
-	if err == nil || !strings.Contains(err.Error(), "parse import database") {
+	if err == nil || !strings.Contains(err.Error(), "import database: parse database url") {
 		t.Fatalf("import with a bad address: %v", err)
 	}
 	err = importTheory(ctx, log, config.Config{DatabaseURL: "postgres://nobody@127.0.0.1:1/none?connect_timeout=1"}, []string{"--file", theoryFile}, nil)
-	if err == nil || !strings.Contains(err.Error(), "import theory") {
+	if err == nil || !strings.Contains(err.Error(), "import database: ping database") {
 		t.Fatalf("import without a database: %v", err)
 	}
 }
