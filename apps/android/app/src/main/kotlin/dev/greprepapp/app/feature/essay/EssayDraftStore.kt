@@ -37,6 +37,9 @@ class EssayDraftStore(
     private val ownerFile = File(folder, OWNER_FILE)
     private val drafts = HashMap<String, EssayDraft>()
     private val unwritten = HashSet<String>()
+
+    /** Отметка текста, ушедшего на сервер последним (ответа могло ещё не быть): набранное после — позже неё. */
+    private val sending = HashMap<String, Long>()
     private var owner: Owner? = null
     private var loaded = false
 
@@ -85,9 +88,11 @@ class EssayDraftStore(
     ): Long {
         load()
         val old = drafts[essayId]
-        // Текст после отправки — хотя бы на секунду позже отправленного: сервер хранит целые секунды и равную принимает,
-        // так что запоздавший запрос с той же отметкой затёр бы новый текст.
-        val sentFloor = old?.sentAtMillis?.takeIf { it > 0 }?.let { it - Math.floorMod(it, SECOND_MS) + SECOND_MS } ?: 0
+        // Текст после начала отправки — хотя бы на секунду позже отправленного, даже пока ответа нет: сервер хранит целые
+        // секунды и равную принимает, так что запрос с той же отметкой затёр бы новый текст, а ответ на прошлый пометил
+        // бы его отправленным.
+        val sent = maxOf(old?.sentAtMillis ?: 0, sending[essayId] ?: 0)
+        val sentFloor = if (sent > 0) sent - Math.floorMod(sent, SECOND_MS) + SECOND_MS else 0
         val mark = maxOf(savedAtMillis, sentFloor)
         if (old != null && old.savedAtMillis > mark) return old.savedAtMillis
         drafts[essayId] = EssayDraft(essayId, body, mark, sentAtMillis = old?.sentAtMillis ?: 0)
@@ -108,15 +113,31 @@ class EssayDraftStore(
         }
     }
 
-    /** Сервер принял текст, набранный к savedAtMillis. */
+    /**
+     * Черновик уходит на сервер: его отметка запоминается за один шаг с чтением, и всё набранное дальше ляжет позже неё
+     * (remember), даже пока ответа нет.
+     */
+    @Synchronized
+    fun startSending(essayId: String): EssayDraft? {
+        load()
+        val draft = drafts[essayId] ?: return null
+        if (draft.unsent) sending[essayId] = maxOf(sending[essayId] ?: 0, draft.savedAtMillis)
+        return draft
+    }
+
+    /**
+     * Сервер принял текст body с отметкой savedAtMillis. Отправленным черновик становится, только если в нём всё ещё этот
+     * текст: набранное, пока ответ был в пути, остаётся неотправленным и уходит следующим.
+     */
     @Synchronized
     fun markSent(
         essayId: String,
         savedAtMillis: Long,
+        body: String,
     ) {
         load()
         val old = drafts[essayId] ?: return
-        if (old.sentAtMillis >= savedAtMillis) return
+        if (old.body != body || old.sentAtMillis >= savedAtMillis) return
         drafts[essayId] = old.copy(sentAtMillis = savedAtMillis)
         unwritten -= essayId
         write(drafts.getValue(essayId))
@@ -128,6 +149,7 @@ class EssayDraftStore(
         load()
         drafts.remove(essayId)
         unwritten -= essayId
+        sending -= essayId
         File(folder, fileName(essayId)).let { if (it.exists() && !it.delete()) it.writeText("") }
     }
 
@@ -165,6 +187,7 @@ class EssayDraftStore(
     override fun clear() {
         drafts.clear()
         unwritten.clear()
+        sending.clear()
         owner = null
         loaded = true
         // Не стёрся файл — затереть пустым: пустой черновик не читается и при следующем чтении удаляется.

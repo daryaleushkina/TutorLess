@@ -225,12 +225,12 @@ class EssayRepository
                         },
                     )
                 }
-                val draft = withContext(io) { drafts.get(essayId) }
+                val draft = withContext(io) { drafts.startSending(essayId) }
                 if (draft == null || !draft.unsent) return@withLock EssayResult.Ok(Unit)
                 val body = EssayBody(draft.body, Instant.ofEpochMilli(draft.savedAtMillis).toString())
                 when (val result = apiCallNoContent { api.saveEssay(essayId, body) }) {
                     is ApiResult.Ok -> {
-                        write(sessionId) { drafts.markSent(essayId, draft.savedAtMillis) }
+                        write(sessionId) { drafts.markSent(essayId, draft.savedAtMillis, draft.body) }
                         // Копия теперь на сервере.
                         unreachable -= essayId
                         updateUnsafe(essayId)
