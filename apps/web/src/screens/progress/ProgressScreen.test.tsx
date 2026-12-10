@@ -81,6 +81,8 @@ test('G1: точность разделов с ответами, изменен�
   expect(server.requests.find((request) => request.url.includes('/api/progress?'))!.headers.get('X-Training-Capabilities')).toContain('figure');
   expect(query('/api/progress/calendar').get('month')).toBe('2026-12');
   expect(query('/api/history').get('limit')).toBe('3');
+  // Без заголовка сервер скрыл бы из истории тренировки новых форм.
+  expect(server.requests.find((request) => new URL(request.url).pathname === '/api/history')!.headers.get('X-Training-Capabilities')).toContain('figure');
 });
 
 test('график: неделя без ответов — разрыв, у диктора — таблица значений; одна неделя с ответами — без графика', async () => {

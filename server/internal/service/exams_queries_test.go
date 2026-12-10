@@ -72,14 +72,14 @@ func TestExamQueriesAndCapabilities(t *testing.T) {
 	s := &Service{pool: pool, q: db.New(pool), now: time.Now, log: slog.New(slog.DiscardHandler)}
 	ctx = context.WithValue(ctx, principalKey{}, principal{user: u})
 	// Пока все значения enum относятся к GRE; техническая фикстура моделирует возможности будущего клиента.
-	options, err := s.GetTrainingOptions(ctx, api.GetTrainingOptionsParams{Exam: api.ExamGre, Types: []api.QuestionType{api.QuestionTypeTextCompletion, api.QuestionType("future_toefl_type")}})
+	options, err := s.GetTrainingOptions(ctx, api.GetTrainingOptionsParams{Exam: api.NewOptExam(api.ExamGre), Types: []api.QuestionType{api.QuestionTypeTextCompletion, api.QuestionType("future_toefl_type")}})
 	if err != nil {
 		t.Error(err)
 	} else if len(options.Types) != 1 || options.Types[0].QuestionType != api.QuestionTypeTextCompletion {
 		t.Fatalf("foreign capability returned: %+v", options.Types)
 	}
 	counter.reset()
-	if _, err := s.GetTrainingOptions(ctx, api.GetTrainingOptionsParams{Exam: api.ExamGre, Types: []api.QuestionType{api.QuestionTypeTextCompletion}}); err != nil {
+	if _, err := s.GetTrainingOptions(ctx, api.GetTrainingOptionsParams{Exam: api.NewOptExam(api.ExamGre), Types: []api.QuestionType{api.QuestionTypeTextCompletion}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := counter.total(); got != 2 {

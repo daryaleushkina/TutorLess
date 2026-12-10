@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { render } from 'vitest-browser-react';
 import conformance from '../../../../api/conformance/svg.json';
 import { DiagramFigure } from './Diagram';
-import { parseDiagram, type DiagramElement } from './diagramTree';
+import { parseDiagram, type DiagramElement, type DiagramNode } from './diagramTree';
 import styles from './Theory.module.css';
 
 const svg = (inner: string, root = 'viewBox="0 0 200 120" xmlns="http://www.w3.org/2000/svg"') => `<svg ${root}>${inner}</svg>`;
@@ -90,10 +90,28 @@ describe('разбор схемы', () => {
   });
 });
 
+// Что от схемы рисуется: число фигур (в группах тоже) и текст каждой подписи — так же это сводят Android и Apple.
+function drawnMarks(nodes: DiagramNode[]): { shapes: number; labels: string[] } {
+  const out = { shapes: 0, labels: [] as string[] };
+  const text = (node: DiagramNode): string => typeof node === 'string' ? node : node.children.map(text).join('');
+  for (const node of nodes) {
+    if (typeof node === 'string') continue;
+    if (node.tag === 'g') {
+      const inner = drawnMarks(node.children);
+      out.shapes += inner.shapes; out.labels.push(...inner.labels);
+    } else if (node.tag === 'text') out.labels.push(text(node));
+    else out.shapes += 1;
+  }
+  return out;
+}
+
 // Общие случаи (api/conformance/svg.json): схему, которую пропускает сервер, клиент рисует, а без корня svg с верным
-// viewBox, с DOCTYPE или битую — нет. Чужое внутри верного корня клиент пропускает, а не бросает всю схему.
-test.each(conformance.documents)('общий случай $name', ({ svg: source, drawn }) => {
-  expect(parseDiagram(source) !== null).toBe(drawn);
+// viewBox, с DOCTYPE или битую — нет. Чужое внутри верного корня клиент пропускает, а не бросает всю схему: от
+// враждебной разметки (script, on*, href, use, foreignObject, style) остаются только фигуры и подписи белого списка.
+test.each(conformance.documents)('общий случай $name', (document) => {
+  const diagram = parseDiagram(document.svg);
+  expect(diagram !== null).toBe(document.drawn);
+  if (diagram) expect(drawnMarks(diagram.children)).toEqual('draws' in document ? document.draws : undefined);
 });
 
 // Каскад оформления (api/conformance/svg.json, styles): вычисленный стиль каждого элемента сводится к токенам темы и

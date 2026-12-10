@@ -4,7 +4,7 @@ test('профиль: тема, размер, язык с сохранением
 test('экзамен: смена через T7 и пустые разделы TOEFL', async ({ miniApp }) => switchExam(miniApp));
 test('первый вход выбирает экзамен через T3', async ({ miniApp }) => firstSelection(miniApp, 'telegram'));
 test('повтор ошибок запускает source mistakes', async ({ miniApp: page }) => {
-  await page.route('**/api/home?**', (route) => route.fulfill({ json: { lastTraining: null, sections: [{ section: 'verbal', total: 10, correct: 7 }], mistakes: 3, weakSpot: null, week: { days: 1, answers: 10, minutes: 12 } } }));
+  await page.route('**/api/home?**', (route) => route.fulfill({ json: { exam: 'gre', lastTraining: null, sections: [{ section: 'verbal', total: 10, correct: 7 }], mistakes: 3, weakSpot: null, week: { days: 1, answers: 10, minutes: 12 } } }));
   await page.reload();
   const posted = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/api/trainings'));
   await page.route('**/api/trainings', (route) => route.fulfill({ status: 409, json: { code: 'no_questions', message: 'synthetic empty', requestId: 'mistakes' } }));

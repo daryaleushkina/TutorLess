@@ -52,25 +52,30 @@ func (s *Service) GetTrainingOptions(ctx context.Context, params api.GetTraining
 	if err != nil {
 		return nil, err
 	}
+	// Сначала заголовок — 400; потом экзамен аккаунта — 409 no_active_exam (как на главной).
 	caps, err := clientCapabilities(params.XTrainingCapabilities)
+	if err != nil {
+		return nil, err
+	}
+	exam, err := requestExam(p, params.Exam)
 	if err != nil {
 		return nil, err
 	}
 	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
 	caps = caps.narrowed(params.Types)
-	rows, err := s.q.CountApprovedQuestions(qctx, db.CountApprovedQuestionsParams{ExamID: string(params.Exam), SupportedTypes: caps.strings(), WithPassage: caps.Passage, WithFigure: caps.Figure})
+	rows, err := s.q.CountApprovedQuestions(qctx, db.CountApprovedQuestionsParams{ExamID: string(exam), SupportedTypes: caps.strings(), WithPassage: caps.Passage, WithFigure: caps.Figure})
 	if err != nil {
 		return nil, fmt.Errorf("count questions: %w", err)
 	}
-	types := trainingTypes(rows, params.Exam, caps.Types)
+	types := trainingTypes(rows, exam, caps.Types)
 	availableTypes := make([]api.QuestionType, 0, len(types))
 	for _, t := range types {
 		availableTypes = append(availableTypes, t.QuestionType)
 	}
 
 	presets := []api.TrainingPreset{}
-	last, hasLast, err := s.lastTraining(ctx, s.q, p.user.ID, params.Exam, caps)
+	last, hasLast, err := s.lastTraining(ctx, s.q, p.user.ID, exam, caps)
 	if err != nil {
 		return nil, err
 	}
@@ -80,10 +85,10 @@ func (s *Service) GetTrainingOptions(ctx context.Context, params api.GetTraining
 		presets = append(presets, api.TrainingPreset{Kind: presetLast, Request: last.Request})
 		timedSection = last.Request.Section
 	}
-	if timed, ok := timedPreset(types, params.Exam, timedSection); ok {
+	if timed, ok := timedPreset(types, exam, timedSection); ok {
 		presets = append(presets, timed)
 	}
-	return &api.TrainingOptions{Types: types, Presets: presets, MaxQuestions: training.MaxQuestions}, nil
+	return &api.TrainingOptions{Exam: api.NewOptExam(exam), Types: types, Presets: presets, MaxQuestions: training.MaxQuestions}, nil
 }
 
 func supportsAll(supported, types []api.QuestionType) bool {
@@ -257,10 +262,16 @@ func (s *Service) StartTraining(ctx context.Context, req *api.TrainingRequest, p
 		}
 		// Повтор старта с тем же ключом — уже начатая тренировка, как её отдаёт чтение: новый подбор оставил бы
 		// сироту, чьи задания ушли бы в «виденные».
-		if id, replay, err := idem.claim(tctx, q, p.user.ID); err != nil {
+		id, replay, err := idem.claim(tctx, q, p.user.ID)
+		// После блокировки и ключа: ни ожидание импорта, ни ожидание параллельного повтора не съедают время
+		// «Проверки». Тот же момент — начало новой тренировки и serverNow ответа (на повторе — момент ответа), так что
+		// поправка часов клиента не включает задержку между записью и ответом.
+		now := s.now()
+		if err != nil {
 			return err
-		} else if replay {
-			session, err = trainingView(tctx, q, p.user.ID, id, caps)
+		}
+		if replay {
+			session, err = trainingView(tctx, q, p.user.ID, id, caps, now)
 			return err
 		}
 		valid, err := q.TrainingSelectionValid(tctx, db.TrainingSelectionValidParams{
@@ -292,7 +303,7 @@ func (s *Service) StartTraining(ctx context.Context, req *api.TrainingRequest, p
 		tr, err := q.CreateTraining(tctx, db.CreateTrainingParams{
 			ExamID: string(req.Exam),
 			UserID: p.user.ID, Mode: string(req.Mode), Section: string(req.Section), QuestionTypes: types,
-			Request: request, TimeLimitSeconds: limit, StartedAt: s.now(),
+			Request: request, TimeLimitSeconds: limit, StartedAt: now,
 		})
 		if err != nil {
 			return fmt.Errorf("create training: %w", err)
@@ -307,7 +318,7 @@ func (s *Service) StartTraining(ctx context.Context, req *api.TrainingRequest, p
 		if err != nil {
 			return fmt.Errorf("list training items: %w", err)
 		}
-		session, err = sessionOf(tr, rows)
+		session, err = sessionOf(tr, rows, now)
 		return err
 	})
 	if err != nil {
@@ -328,12 +339,12 @@ func (s *Service) GetTraining(ctx context.Context, params api.GetTrainingParams)
 	}
 	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
-	return trainingView(qctx, s.q, p.user.ID, params.TrainingId, caps)
+	return trainingView(qctx, s.q, p.user.ID, params.TrainingId, caps, s.now())
 }
 
 // trainingView — тренировка человека с ответами, которые уже дошли: одно правило для чтения и повтора старта.
-// Форма, которую клиент не покажет, — 409 unsupported_training, а не обрезанная сессия.
-func trainingView(ctx context.Context, q *db.Queries, userID, id uuid.UUID, caps trainingCapabilities) (*api.TrainingSession, error) {
+// Форма, которую клиент не покажет, — 409 unsupported_training, а не обрезанная сессия. now — часы сервера для serverNow.
+func trainingView(ctx context.Context, q *db.Queries, userID, id uuid.UUID, caps trainingCapabilities, now time.Time) (*api.TrainingSession, error) {
 	tr, err := q.GetTraining(ctx, db.GetTrainingParams{ID: id, UserID: userID})
 	if err != nil {
 		return nil, trainingLookupError(err)
@@ -345,7 +356,7 @@ func trainingView(ctx context.Context, q *db.Queries, userID, id uuid.UUID, caps
 	if err := caps.checkSession(tr, rows); err != nil {
 		return nil, err
 	}
-	return sessionOf(tr, rows)
+	return sessionOf(tr, rows, now)
 }
 
 // trainingLookupError — чужая тренировка неотличима от несуществующей.
@@ -644,7 +655,9 @@ func questionOf(r db.ListTrainingItemsRow) (training.Question, error) {
 	return q, nil
 }
 
-func sessionOf(tr db.Training, rows []db.ListTrainingItemsRow) (*api.TrainingSession, error) {
+// sessionOf — сессия для клиента; now — часы сервера в момент ответа (serverNow): по ним устройство считает таймер
+// «Проверки», а не по своим часам.
+func sessionOf(tr db.Training, rows []db.ListTrainingItemsRow, now time.Time) (*api.TrainingSession, error) {
 	items := make([]api.TrainingItem, 0, len(rows))
 	for _, r := range rows {
 		q, err := questionOf(r)
@@ -690,7 +703,7 @@ func sessionOf(tr db.Training, rows []db.ListTrainingItemsRow) (*api.TrainingSes
 	out := &api.TrainingSession{
 		Exam: api.NewOptExam(api.Exam(tr.ExamID)),
 		ID:   tr.ID, Mode: api.TrainingMode(tr.Mode), Section: api.Section(tr.Section), QuestionTypes: types,
-		StartedAt: tr.StartedAt, Items: items,
+		StartedAt: tr.StartedAt, ServerNow: api.NewOptDateTime(now), Items: items,
 	}
 	if tr.TimeLimitSeconds != nil {
 		out.TimeLimitSeconds = api.NewOptInt(*tr.TimeLimitSeconds)

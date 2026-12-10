@@ -32,6 +32,20 @@ class NewQuestionRulesTest {
                 assertEquals(c.name, 0, expected.compareTo(NumericResponseComponent.keyText(c.question).toBigDecimal()))
             }
         }
+        // Неверный ввод числа («.», NaN, ноль в знаменателе, число вместе с другой формой) устройство не отправит:
+        // такой ответ либо не разбирается, либо не считается заполненным. «Не знаю» с ответом отсекает сервер (400).
+        val badNumbers = cases.answers.filter { it.badAnswer && !it.answer.dontKnow && it.answer.numericAnswer != null }
+        assertTrue(badNumbers.isNotEmpty())
+        badNumbers.forEach { c ->
+            val complete =
+                runCatching {
+                    c.answer
+                        .toRecordedAnswer()
+                        .response
+                        .isComplete(c.question)
+                }.getOrDefault(false)
+            assertFalse(c.name, complete)
+        }
     }
 
     @Test fun fixedCountMultiCanBeClearedAndDoesNotReplaceAnExistingChoice() {

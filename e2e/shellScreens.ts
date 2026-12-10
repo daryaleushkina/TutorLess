@@ -30,7 +30,7 @@ export async function selectionScreens(page: Page, shell: 'site' | 'telegram') {
 }
 
 export async function homeStatsScreens(page: Page) {
-  await page.route('**/api/home?**', (route) => route.fulfill({ json: { lastTraining: { request: { exam: 'gre', section: 'verbal', questionTypes: ['text_completion'], mode: 'practice', count: 10 }, size: 10 }, sections: [{ section: 'verbal', total: 100, correct: 68 }, { section: 'quant', total: 100, correct: 74 }, { section: 'essay', total: 0, correct: 0 }], mistakes: 12, weakSpot: { section: 'verbal', questionType: 'text_completion', accuracy: 52 }, week: { days: 4, answers: 86, minutes: 130 } } }));
+  await page.route('**/api/home?**', (route) => route.fulfill({ json: { exam: 'gre', lastTraining: { request: { exam: 'gre', section: 'verbal', questionTypes: ['text_completion'], mode: 'practice', count: 10 }, size: 10 }, sections: [{ section: 'verbal', total: 100, correct: 68 }, { section: 'quant', total: 100, correct: 74 }, { section: 'essay', total: 0, correct: 0 }], mistakes: 12, weakSpot: { section: 'verbal', questionType: 'text_completion', accuracy: 52 }, week: { days: 4, answers: 86, minutes: 130 } } }));
   await page.reload();
   await expect(page.getByText('68 %', { exact: true })).toBeVisible();
   await checkScreen(page, 'home-statistics');

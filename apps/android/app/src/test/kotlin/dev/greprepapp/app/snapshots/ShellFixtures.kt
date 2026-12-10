@@ -30,7 +30,7 @@ object ShellFixtures {
                     ExamInfo(Exam.GRE, listOf(Section.VERBAL, Section.QUANT, Section.ESSAY)),
                     ExamInfo(Exam.TOEFL, listOf(Section.READING, Section.LISTENING, Section.WRITING, Section.SPEAKING)),
                 ),
-            home = Home(null, emptyList(), 0, null, WeekStats(0, 0, 0)),
+            home = Home(null, emptyList(), 0, null, WeekStats(0, 0, 0), exam = Exam.GRE),
             options = Fixtures.options(emptyList()),
             loading = false,
         )
@@ -44,7 +44,12 @@ object ShellFixtures {
                     dev.greprepapp.api.models
                         .WeakSpot(dev.greprepapp.api.models.QuestionType.SENTENCE_EQUIVALENCE, Section.VERBAL, 38.0),
                     WeekStats(3, 42, 38),
+                    exam = Exam.GRE,
                 ),
         )
-    val toefl = first.copy(user = first.user!!.copy(activeExam = ActiveExam.TOEFL), options = first.options!!.copy(types = emptyList()))
+    val toefl =
+        first.copy(
+            user = first.user!!.copy(activeExam = ActiveExam.TOEFL),
+            options = first.options!!.copy(exam = Exam.TOEFL, types = emptyList()),
+        )
 }

@@ -16,6 +16,11 @@ type svgFixture struct {
 		SVG    string `json:"svg"`
 		Server bool   `json:"server"`
 		Drawn  bool   `json:"drawn"`
+		// Draws — что рисует клиент; сверяют клиенты, сервер проверяет только, что поле есть ровно у рисуемых.
+		Draws *struct {
+			Shapes int      `json:"shapes"`
+			Labels []string `json:"labels"`
+		} `json:"draws"`
 	} `json:"documents"`
 }
 
@@ -78,6 +83,10 @@ func TestSVGConformanceDocuments(t *testing.T) {
 		// Схема, которую клиент не рисует, не может пройти импорт: иначе статья показала бы вместо схемы описание.
 		if d.Server && !d.Drawn {
 			t.Errorf("%s: accepted by the server but not drawn", d.Name)
+		}
+		// У рисуемой схемы клиенты сверяют, что от неё остаётся; без draws враждебный случай проверял бы только «рисуется».
+		if d.Drawn != (d.Draws != nil) || (d.Draws != nil && (d.Draws.Shapes < 0 || d.Draws.Labels == nil)) {
+			t.Errorf("%s: draws must be set exactly for drawn documents, with shapes and labels", d.Name)
 		}
 	}
 }

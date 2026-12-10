@@ -942,7 +942,7 @@ export const getGetHomeUrl = (params: GetHomeParams,) => {
 }
 
 /**
- * Только данные текущего пользователя и exam. Определения — решение техлида 11.10.2026. Ответы — сохранённые позиции training_items с answeredAt: повторная отправка и изменение ответа в «Проверке» не создают ещё одну попытку. «Не знаю» и пустой отправленный ответ считаются неверными; позиции без answeredAt не считаются. История учитывает и начатые, и завершённые тренировки, включая задания, впоследствии снятые с публикации. Нет доступа к тренировкам — 403 forbidden.
+ * Только данные текущего пользователя и exam. Без exam — активный экзамен аккаунта (User.activeExam, setActiveExam): клиент грузит главную вместе с getMe, не дожидаясь его, и сверяет Home.exam с activeExam; экзамен не выбран — 409 no_active_exam. Определения — решение техлида 11.10.2026. Ответы — сохранённые позиции training_items с answeredAt: повторная отправка и изменение ответа в «Проверке» не создают ещё одну попытку. «Не знаю» и пустой отправленный ответ считаются неверными; позиции без answeredAt не считаются. История учитывает и начатые, и завершённые тренировки, включая задания, впоследствии снятые с публикации. Нет доступа к тренировкам — 403 forbidden.
  * @summary Данные главной тренировки выбранного экзамена
  */
 export const getHome = async (params: GetHomeParams, options?: Parameters<typeof http>[1]): Promise<Home> => {
@@ -1060,7 +1060,7 @@ export const getGetProgressUrl = (params: GetProgressParams,) => {
 }
 
 /**
- * Только данные текущего пользователя и exam. Ответы считаются так же, как в getHome: сохранённые позиции training_items с answeredAt, «Не знаю» и пустой ответ — неверные, позиции без answeredAt не считаются, начатые и завершённые тренировки вместе, включая снятые с публикации задания. Нет доступа к тренировкам — 403 forbidden.
+ * Только данные текущего пользователя и exam. Ответы считаются так же, как в getHome: сохранённые позиции training_items с answeredAt, «Не знаю» и пустой ответ — неверные, позиции без answeredAt не считаются, начатые и завершённые тренировки вместе, включая снятые с публикации задания. Типы в ответе — только из X-Training-Capabilities (без заголовка — четыре прежних): тип, которого нет в перечислении клиента, не ломает ему разбор ответа. Нет доступа к тренировкам — 403 forbidden.
  * @summary «Прогресс» выбранного экзамена — точность, её изменение и слабая тема (макет G1)
  */
 export const getProgress = async (params: GetProgressParams, options?: Parameters<typeof http>[1]): Promise<Progress> => {
@@ -1280,7 +1280,7 @@ export const getGetTrainingHistoryUrl = (params: GetTrainingHistoryParams,) => {
 }
 
 /**
- * Тренировки, где сохранён хотя бы один ответ или которые завершены; начатые и брошенные без ответа не показываются. Порядок — startedAt по убыванию, при совпадении — id по убыванию. Страница — limit строк; next — непрозрачный курсор следующей страницы, null — страниц больше нет. Курсор чужого запроса или испорченный — 400 bad_request. Нет доступа к тренировкам — 403 forbidden.
+ * Тренировки, где сохранён хотя бы один ответ или которые завершены; начатые и брошенные без ответа не показываются. Порядок — startedAt по убыванию, при совпадении — id по убыванию. Страница — limit строк; next — непрозрачный курсор следующей страницы, null — страниц больше нет. Курсор чужого запроса или испорченный — 400 bad_request. Тренировки, которые клиент не откроет (тип, текст или рисунок вне X-Training-Capabilities — getTraining ответил бы 409 unsupported_training), не показываются: в questionTypes не приходит незнакомое клиенту значение. Они отсеиваются до деления на страницы, так что страница полная, а курсор верен и при другом заголовке. Нет доступа к тренировкам — 403 forbidden.
  * @summary История тренировок выбранного экзамена, новые сверху (макеты G1 и G7)
  */
 export const getTrainingHistory = async (params: GetTrainingHistoryParams, options?: Parameters<typeof http>[1]): Promise<TrainingHistory> => {
@@ -1721,7 +1721,7 @@ export const getLearnWordUrl = (wordId: string,
 }
 
 /**
- * Добавленное слово приходит в следующем занятии раньше слов по рейтингу; добавленные между собой — по времени добавления. Повтор безопасен: время первого добавления не меняется. Слово, которое уже учится (было оценено в занятии), не меняется. Слово, убранное кнопкой «Уже знаю», возвращается в изучение и встаёт первым (решение Даши 07.12.2026); отметка «Уже знаю» из очереди устройства, пришедшая позже, его не убирает. Слово без карточки — 409 no_words: в занятие оно не придёт, пока карточку не импортируют. Слово без карточки встаёт в очередь и попадёт в занятие, когда карточка появится. Неодобренное слово, слово другого экзамена или неизвестный id — 404. Доступ — права тренировок.
+ * Добавленное слово приходит в следующем занятии раньше слов по рейтингу; добавленные между собой — по времени добавления. Повтор безопасен: время первого добавления не меняется. Слово, которое уже учится (было оценено в занятии), не меняется. Слово, убранное кнопкой «Уже знаю», возвращается в изучение и встаёт первым (решение Даши 07.12.2026); отметка «Уже знаю», поставленная раньше «Учить» и дошедшая из очереди устройства позже, его не убирает. Слово без карточки — 409 no_words, в очередь оно не встаёт: в занятие оно не пришло бы, пока карточку не импортируют. Неодобренное слово, слово другого экзамена или неизвестный id — 404. Доступ — права тренировок.
  * @summary «Учить» на карточке — слово первым среди новых (макет W7, карточка словаря)
  */
 export const learnWord = async (wordId: string,
@@ -2581,7 +2581,7 @@ export function useGetToday<TData = Awaited<ReturnType<typeof getToday>>, TError
 
 
 
-export const getGetTrainingOptionsUrl = (params: GetTrainingOptionsParams,) => {
+export const getGetTrainingOptionsUrl = (params?: GetTrainingOptionsParams,) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
@@ -2605,10 +2605,10 @@ export const getGetTrainingOptionsUrl = (params: GetTrainingOptionsParams,) => {
 }
 
 /**
- * Типы заданий с темами и числом доступных заданий (пустую выборку не собрать), готовые наборы и прошлая тренировка — чтобы «Начать» было видно сразу. Только проверенные задания.
+ * Типы заданий с темами и числом доступных заданий (пустую выборку не собрать), готовые наборы и прошлая тренировка — чтобы «Начать» было видно сразу. Только проверенные задания. Без exam — активный экзамен аккаунта, как у getHome (TrainingOptions.exam — какой взят); экзамен не выбран — 409 no_active_exam.
  * @summary Что можно собрать в конструкторе тренировки (макеты R1, R2)
  */
-export const getTrainingOptions = async (params: GetTrainingOptionsParams, options?: Parameters<typeof http>[1]): Promise<TrainingOptions> => {
+export const getTrainingOptions = async (params?: GetTrainingOptionsParams, options?: Parameters<typeof http>[1]): Promise<TrainingOptions> => {
 
   return http<TrainingOptions>(getGetTrainingOptionsUrl(params),
   {
@@ -2631,7 +2631,7 @@ export const getGetTrainingOptionsQueryKey = (params?: GetTrainingOptionsParams,
     }
 
 
-export const getGetTrainingOptionsQueryOptions = <TData = Awaited<ReturnType<typeof getTrainingOptions>>, TError = ErrorType<Error>>(params: GetTrainingOptionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrainingOptions>>, TError, TData>>, request?: SecondParameter<typeof http>}
+export const getGetTrainingOptionsQueryOptions = <TData = Awaited<ReturnType<typeof getTrainingOptions>>, TError = ErrorType<Error>>(params?: GetTrainingOptionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrainingOptions>>, TError, TData>>, request?: SecondParameter<typeof http>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -2654,7 +2654,7 @@ export type GetTrainingOptionsQueryError = ErrorType<Error>
 
 
 export function useGetTrainingOptions<TData = Awaited<ReturnType<typeof getTrainingOptions>>, TError = ErrorType<Error>>(
- params: GetTrainingOptionsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrainingOptions>>, TError, TData>> & Pick<
+ params: undefined |  GetTrainingOptionsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrainingOptions>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getTrainingOptions>>,
           TError,
@@ -2664,7 +2664,7 @@ export function useGetTrainingOptions<TData = Awaited<ReturnType<typeof getTrain
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetTrainingOptions<TData = Awaited<ReturnType<typeof getTrainingOptions>>, TError = ErrorType<Error>>(
- params: GetTrainingOptionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrainingOptions>>, TError, TData>> & Pick<
+ params?: GetTrainingOptionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrainingOptions>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getTrainingOptions>>,
           TError,
@@ -2674,7 +2674,7 @@ export function useGetTrainingOptions<TData = Awaited<ReturnType<typeof getTrain
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetTrainingOptions<TData = Awaited<ReturnType<typeof getTrainingOptions>>, TError = ErrorType<Error>>(
- params: GetTrainingOptionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrainingOptions>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ params?: GetTrainingOptionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrainingOptions>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -2682,7 +2682,7 @@ export function useGetTrainingOptions<TData = Awaited<ReturnType<typeof getTrain
  */
 
 export function useGetTrainingOptions<TData = Awaited<ReturnType<typeof getTrainingOptions>>, TError = ErrorType<Error>>(
- params: GetTrainingOptionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrainingOptions>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ params?: GetTrainingOptionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrainingOptions>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 

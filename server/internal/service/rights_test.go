@@ -52,7 +52,7 @@ func TestTrainingRightsBeforeStorage(t *testing.T) {
 			return err
 		},
 		"GetTrainingOptions": func(ctx context.Context) error {
-			_, err := s.GetTrainingOptions(ctx, api.GetTrainingOptionsParams{Exam: api.ExamGre, XTrainingCapabilities: caps})
+			_, err := s.GetTrainingOptions(ctx, api.GetTrainingOptionsParams{Exam: api.NewOptExam(api.ExamGre), XTrainingCapabilities: caps})
 			return err
 		},
 		"StartTraining": func(ctx context.Context) error {

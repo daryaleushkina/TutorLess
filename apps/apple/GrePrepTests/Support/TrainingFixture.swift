@@ -87,6 +87,7 @@ enum TrainingFixture {
         return session
     }
     static let options = TrainingOptions(
+        exam: .gre,
         types: [
             .init(
                 section: .verbal, questionType: .textCompletion, paceSeconds: 90,

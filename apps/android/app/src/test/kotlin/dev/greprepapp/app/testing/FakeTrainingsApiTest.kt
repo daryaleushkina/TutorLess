@@ -16,7 +16,7 @@ class FakeTrainingsApiTest {
             val fake = FakeTrainingsApi()
             val api: TrainingsApi = fake
             val types = listOf(QuestionType.MULTIPLE_CHOICE)
-            val response = api.getHome(Exam.GRE, "UTC", types)
+            val response = api.getHome(exam = Exam.GRE, tz = "UTC", types = types)
 
             assertTrue(response.isSuccessful)
             val home = response.body()

@@ -223,6 +223,7 @@ object Fixtures {
 
     fun options(presets: List<TrainingPreset> = emptyList()): TrainingOptions =
         TrainingOptions(
+            exam = dev.greprepapp.api.models.Exam.GRE,
             types =
                 listOf(
                     TrainingType(
@@ -286,6 +287,7 @@ class FakeTrainingsApi : TrainingsApi {
     var home: Reply<Home> =
         Reply.Ok(
             Home(
+                exam = dev.greprepapp.api.models.Exam.GRE,
                 lastTraining = null,
                 sections =
                     listOf(
@@ -312,8 +314,10 @@ class FakeTrainingsApi : TrainingsApi {
     var answerReply: ((AnswerBatch) -> Reply<Unit>)? = null
 
     val optionCalls = mutableListOf<List<QuestionType>>()
-    val homeCalls = mutableListOf<Triple<dev.greprepapp.api.models.Exam, String, List<QuestionType>>>()
-    val optionExams = mutableListOf<dev.greprepapp.api.models.Exam>()
+
+    // exam — null, когда клиент спросил без него (сервер взял бы активный экзамен аккаунта).
+    val homeCalls = mutableListOf<Triple<dev.greprepapp.api.models.Exam?, String, List<QuestionType>>>()
+    val optionExams = mutableListOf<dev.greprepapp.api.models.Exam?>()
     val starts = mutableListOf<TrainingRequest>()
     val sentAnswers = mutableListOf<Pair<String, AnswerBatch>>()
     val finishes = mutableListOf<Pair<String, TrainingFinish>>()
@@ -322,9 +326,9 @@ class FakeTrainingsApi : TrainingsApi {
     var homeGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
     override suspend fun getHome(
-        exam: dev.greprepapp.api.models.Exam,
         tz: String,
         types: List<QuestionType>,
+        exam: dev.greprepapp.api.models.Exam?,
     ): Response<Home> {
         homeCalls += Triple(exam, tz, types)
         homeGate?.await()
@@ -352,8 +356,8 @@ class FakeTrainingsApi : TrainingsApi {
     ): Response<TrainingHistory> = error("Android does not call getTrainingHistory yet")
 
     override suspend fun getTrainingOptions(
-        exam: dev.greprepapp.api.models.Exam,
         types: List<QuestionType>,
+        exam: dev.greprepapp.api.models.Exam?,
     ): Response<TrainingOptions> {
         optionCalls += types
         optionExams += exam

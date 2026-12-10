@@ -122,7 +122,7 @@ class TrainingRepository
 
         suspend fun options(exam: dev.greprepapp.api.models.Exam = dev.greprepapp.api.models.Exam.GRE): ApiResult<TrainingOptions> {
             val id = currentSession()
-            val result = apiCall { api.getTrainingOptions(exam, SUPPORTED) }
+            val result = apiCall { api.getTrainingOptions(exam = exam, types = SUPPORTED) }
             if (result is ApiResult.Failed && id != null) handle(result.failure, id, "options")
             return result
         }

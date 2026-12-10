@@ -221,8 +221,12 @@ func TestTrainingOptions(t *testing.T) {
 	if only["kind"] != "timed" || fmt.Sprint(strs(onlyReq["questionTypes"])) != "[text_completion]" {
 		t.Fatalf("old client presets = %s", old.raw)
 	}
-	for _, path := range []string{"/api/trainings/options", "/api/trainings/options?types=text_completion", "/api/trainings/options?exam=sat&types=text_completion", "/api/trainings/options?exam=gre&types=reading_aloud"} {
+	for _, path := range []string{"/api/trainings/options?exam=sat&types=text_completion", "/api/trainings/options?exam=gre&types=reading_aloud"} {
 		wantError(t, e.do(t, call{method: "GET", path: path, bearer: token}), http.StatusBadRequest, "bad_request")
+	}
+	// Без exam — активный экзамен аккаунта (TestHomeAndOptionsDefaultToActiveExam); у этого аккаунта его нет.
+	for _, path := range []string{"/api/trainings/options", "/api/trainings/options?types=text_completion"} {
+		wantError(t, e.do(t, call{method: "GET", path: path, bearer: token}), http.StatusConflict, "no_active_exam")
 	}
 }
 
@@ -490,6 +494,36 @@ func TestCheckTrainingTimesOut(t *testing.T) {
 	other := e.start(t, token, map[string]any{"exam": "gre", "section": "quant", "questionTypes": []string{"multiple_choice"}, "count": 1, "mode": "check"})
 	if _, ok := other["timedOut"]; ok {
 		t.Fatalf("unfinished session must not carry timedOut: %v", other)
+	}
+}
+
+// Тренировка, взятая с сервера (другое устройство, «Продолжить»), считает таймер «Проверки» по часам сервера:
+// serverNow — момент ответа, а не начала, и на старте, и при чтении, и при повторе старта с тем же ключом.
+func TestTrainingSessionCarriesServerClock(t *testing.T) {
+	t.Parallel()
+	clock := &mockClock{now: time.Now().UTC().Truncate(time.Second)}
+	e := newEnvWithClock(t, nil, clock.Now)
+	e.seed(t)
+	token, _ := e.devSignIn(t, "server-clock", "")
+	body := map[string]any{"exam": "gre", "section": "quant", "questionTypes": []string{"multiple_choice"}, "count": 2, "mode": "check"}
+	key := uuid.NewString()
+	start := clock.Now()
+	r := e.do(t, call{method: "POST", path: "/api/trainings", bearer: token, body: body, header: map[string]string{"Idempotency-Key": key}})
+	if r.status != http.StatusCreated || !sameTime(t, r.body["serverNow"], start) || !sameTime(t, r.body["startedAt"], start) {
+		t.Fatalf("start: %d %s", r.status, r.raw)
+	}
+	id := r.body["id"].(string)
+
+	clock.advance(7 * time.Minute)
+	r = e.do(t, call{method: "GET", path: "/api/trainings/" + id, bearer: token})
+	if r.status != http.StatusOK || !sameTime(t, r.body["serverNow"], start.Add(7*time.Minute)) || !sameTime(t, r.body["startedAt"], start) {
+		t.Fatalf("read: %d %s", r.status, r.raw)
+	}
+
+	clock.advance(time.Minute)
+	r = e.do(t, call{method: "POST", path: "/api/trainings", bearer: token, body: body, header: map[string]string{"Idempotency-Key": key}})
+	if r.status != http.StatusCreated || r.body["id"] != id || !sameTime(t, r.body["serverNow"], start.Add(8*time.Minute)) {
+		t.Fatalf("replayed start: %d %s", r.status, r.raw)
 	}
 }
 

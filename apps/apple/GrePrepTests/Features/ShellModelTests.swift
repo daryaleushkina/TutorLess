@@ -53,7 +53,7 @@ struct ShellModelTests {
         server.on("GET /api/me", .json(200, ShellFixture.json(ShellFixture.user(exam: .toefl))))
         server.on(
             "GET /api/trainings/options",
-            .json(200, ShellFixture.json(TrainingOptions(types: [], presets: [], maxQuestions: 50))))
+            .json(200, ShellFixture.json(TrainingOptions(exam: .toefl, types: [], presets: [], maxQuestions: 50))))
         #expect(await model.choose(.toefl))
         await eventually { model.home != nil && model.choosing == nil }
         #expect(model.exam == .toefl && app.trainings.exam == .toefl)

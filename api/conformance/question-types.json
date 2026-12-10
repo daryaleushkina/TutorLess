@@ -1636,6 +1636,489 @@
       "badAnswer": false
     },
     {
+      "name": "round_half_away_from_zero",
+      "question": {
+        "id": "d3f00000-0000-4000-8000-000000000044",
+        "questionType": "numeric_entry",
+        "section": "quant",
+        "topicId": "numeric-values",
+        "topicTitle": {
+          "ru": "Числа и дроби",
+          "en": "Numbers and fractions"
+        },
+        "difficulty": "medium",
+        "prompt": "What is 1 divided by 8, rounded to the nearest hundredth?",
+        "groups": [],
+        "selectCount": 0,
+        "numericEntry": {
+          "format": "number",
+          "decimalPlaces": 2
+        },
+        "answer": [],
+        "explanation": {
+          "solution": {
+            "ru": "1 / 8 = 0,125. До сотых это 0,13: третий знак после запятой равен 5, а половина округляется от нуля.",
+            "en": "1 / 8 = 0.125. The third decimal digit is 5 and a half is rounded away from zero, so the value rounded to the nearest hundredth is 0.13."
+          },
+          "options": []
+        },
+        "numericAnswer": {
+          "number": "0.125"
+        }
+      },
+      "answer": {
+        "position": 0,
+        "optionIds": [],
+        "dontKnow": false,
+        "flagged": false,
+        "answeredAt": "2026-10-12T00:00:00Z",
+        "elapsedMs": 1000,
+        "numericAnswer": {
+          "number": "0.13"
+        }
+      },
+      "correct": true,
+      "badAnswer": false,
+      "ruleOnly": true
+    },
+    {
+      "name": "round_half_even_is_wrong",
+      "question": {
+        "id": "d3f00000-0000-4000-8000-000000000044",
+        "questionType": "numeric_entry",
+        "section": "quant",
+        "topicId": "numeric-values",
+        "topicTitle": {
+          "ru": "Числа и дроби",
+          "en": "Numbers and fractions"
+        },
+        "difficulty": "medium",
+        "prompt": "What is 1 divided by 8, rounded to the nearest hundredth?",
+        "groups": [],
+        "selectCount": 0,
+        "numericEntry": {
+          "format": "number",
+          "decimalPlaces": 2
+        },
+        "answer": [],
+        "explanation": {
+          "solution": {
+            "ru": "1 / 8 = 0,125. До сотых это 0,13: третий знак после запятой равен 5, а половина округляется от нуля.",
+            "en": "1 / 8 = 0.125. The third decimal digit is 5 and a half is rounded away from zero, so the value rounded to the nearest hundredth is 0.13."
+          },
+          "options": []
+        },
+        "numericAnswer": {
+          "number": "0.125"
+        }
+      },
+      "answer": {
+        "position": 0,
+        "optionIds": [],
+        "dontKnow": false,
+        "flagged": false,
+        "answeredAt": "2026-10-12T00:00:00Z",
+        "elapsedMs": 1000,
+        "numericAnswer": {
+          "number": "0.12"
+        }
+      },
+      "correct": false,
+      "badAnswer": false,
+      "ruleOnly": true
+    },
+    {
+      "name": "round_answer_with_leading_dot",
+      "question": {
+        "id": "d3f00000-0000-4000-8000-000000000044",
+        "questionType": "numeric_entry",
+        "section": "quant",
+        "topicId": "numeric-values",
+        "topicTitle": {
+          "ru": "Числа и дроби",
+          "en": "Numbers and fractions"
+        },
+        "difficulty": "medium",
+        "prompt": "What is 1 divided by 8, rounded to the nearest hundredth?",
+        "groups": [],
+        "selectCount": 0,
+        "numericEntry": {
+          "format": "number",
+          "decimalPlaces": 2
+        },
+        "answer": [],
+        "explanation": {
+          "solution": {
+            "ru": "1 / 8 = 0,125. До сотых это 0,13: третий знак после запятой равен 5, а половина округляется от нуля.",
+            "en": "1 / 8 = 0.125. The third decimal digit is 5 and a half is rounded away from zero, so the value rounded to the nearest hundredth is 0.13."
+          },
+          "options": []
+        },
+        "numericAnswer": {
+          "number": "0.125"
+        }
+      },
+      "answer": {
+        "position": 0,
+        "optionIds": [],
+        "dontKnow": false,
+        "flagged": false,
+        "answeredAt": "2026-10-12T00:00:00Z",
+        "elapsedMs": 1000,
+        "numericAnswer": {
+          "number": ".13"
+        }
+      },
+      "correct": true,
+      "badAnswer": false,
+      "ruleOnly": true
+    },
+    {
+      "name": "round_negative_leading_dot_is_a_number",
+      "question": {
+        "id": "d3f00000-0000-4000-8000-000000000044",
+        "questionType": "numeric_entry",
+        "section": "quant",
+        "topicId": "numeric-values",
+        "topicTitle": {
+          "ru": "Числа и дроби",
+          "en": "Numbers and fractions"
+        },
+        "difficulty": "medium",
+        "prompt": "What is 1 divided by 8, rounded to the nearest hundredth?",
+        "groups": [],
+        "selectCount": 0,
+        "numericEntry": {
+          "format": "number",
+          "decimalPlaces": 2
+        },
+        "answer": [],
+        "explanation": {
+          "solution": {
+            "ru": "1 / 8 = 0,125. До сотых это 0,13: третий знак после запятой равен 5, а половина округляется от нуля.",
+            "en": "1 / 8 = 0.125. The third decimal digit is 5 and a half is rounded away from zero, so the value rounded to the nearest hundredth is 0.13."
+          },
+          "options": []
+        },
+        "numericAnswer": {
+          "number": "0.125"
+        }
+      },
+      "answer": {
+        "position": 0,
+        "optionIds": [],
+        "dontKnow": false,
+        "flagged": false,
+        "answeredAt": "2026-10-12T00:00:00Z",
+        "elapsedMs": 1000,
+        "numericAnswer": {
+          "number": "-.13"
+        }
+      },
+      "correct": false,
+      "badAnswer": false,
+      "ruleOnly": true
+    },
+    {
+      "name": "round_negative_half_away_from_zero",
+      "question": {
+        "id": "d3f00000-0000-4000-8000-000000000045",
+        "questionType": "numeric_entry",
+        "section": "quant",
+        "topicId": "numeric-values",
+        "topicTitle": {
+          "ru": "Числа и дроби",
+          "en": "Numbers and fractions"
+        },
+        "difficulty": "medium",
+        "prompt": "What is \\(-5 \\div 2\\), rounded to the nearest whole number?",
+        "groups": [],
+        "selectCount": 0,
+        "numericEntry": {
+          "format": "number",
+          "decimalPlaces": 0
+        },
+        "answer": [],
+        "explanation": {
+          "solution": {
+            "ru": "\\(-5 \\div 2 = -2{,}5\\). Половина округляется от нуля, поэтому до целого это \\(-3\\), а не \\(-2\\).",
+            "en": "\\(-5 \\div 2 = -2.5\\). A half is rounded away from zero, so the nearest whole number is \\(-3\\), not \\(-2\\)."
+          },
+          "options": []
+        },
+        "numericAnswer": {
+          "number": "-2.5"
+        }
+      },
+      "answer": {
+        "position": 0,
+        "optionIds": [],
+        "dontKnow": false,
+        "flagged": false,
+        "answeredAt": "2026-10-12T00:00:00Z",
+        "elapsedMs": 1000,
+        "numericAnswer": {
+          "number": "-3"
+        }
+      },
+      "correct": true,
+      "badAnswer": false,
+      "ruleOnly": true
+    },
+    {
+      "name": "round_negative_half_toward_zero_is_wrong",
+      "question": {
+        "id": "d3f00000-0000-4000-8000-000000000045",
+        "questionType": "numeric_entry",
+        "section": "quant",
+        "topicId": "numeric-values",
+        "topicTitle": {
+          "ru": "Числа и дроби",
+          "en": "Numbers and fractions"
+        },
+        "difficulty": "medium",
+        "prompt": "What is \\(-5 \\div 2\\), rounded to the nearest whole number?",
+        "groups": [],
+        "selectCount": 0,
+        "numericEntry": {
+          "format": "number",
+          "decimalPlaces": 0
+        },
+        "answer": [],
+        "explanation": {
+          "solution": {
+            "ru": "\\(-5 \\div 2 = -2{,}5\\). Половина округляется от нуля, поэтому до целого это \\(-3\\), а не \\(-2\\).",
+            "en": "\\(-5 \\div 2 = -2.5\\). A half is rounded away from zero, so the nearest whole number is \\(-3\\), not \\(-2\\)."
+          },
+          "options": []
+        },
+        "numericAnswer": {
+          "number": "-2.5"
+        }
+      },
+      "answer": {
+        "position": 0,
+        "optionIds": [],
+        "dontKnow": false,
+        "flagged": false,
+        "answeredAt": "2026-10-12T00:00:00Z",
+        "elapsedMs": 1000,
+        "numericAnswer": {
+          "number": "-2"
+        }
+      },
+      "correct": false,
+      "badAnswer": false,
+      "ruleOnly": true
+    },
+    {
+      "name": "round_to_whole_with_trailing_dot",
+      "question": {
+        "id": "d3f00000-0000-4000-8000-000000000045",
+        "questionType": "numeric_entry",
+        "section": "quant",
+        "topicId": "numeric-values",
+        "topicTitle": {
+          "ru": "Числа и дроби",
+          "en": "Numbers and fractions"
+        },
+        "difficulty": "medium",
+        "prompt": "What is \\(-5 \\div 2\\), rounded to the nearest whole number?",
+        "groups": [],
+        "selectCount": 0,
+        "numericEntry": {
+          "format": "number",
+          "decimalPlaces": 0
+        },
+        "answer": [],
+        "explanation": {
+          "solution": {
+            "ru": "\\(-5 \\div 2 = -2{,}5\\). Половина округляется от нуля, поэтому до целого это \\(-3\\), а не \\(-2\\).",
+            "en": "\\(-5 \\div 2 = -2.5\\). A half is rounded away from zero, so the nearest whole number is \\(-3\\), not \\(-2\\)."
+          },
+          "options": []
+        },
+        "numericAnswer": {
+          "number": "-2.5"
+        }
+      },
+      "answer": {
+        "position": 0,
+        "optionIds": [],
+        "dontKnow": false,
+        "flagged": false,
+        "answeredAt": "2026-10-12T00:00:00Z",
+        "elapsedMs": 1000,
+        "numericAnswer": {
+          "number": "-3."
+        }
+      },
+      "correct": true,
+      "badAnswer": false,
+      "ruleOnly": true
+    },
+    {
+      "name": "round_to_whole_unrounded_answer_is_wrong",
+      "question": {
+        "id": "d3f00000-0000-4000-8000-000000000045",
+        "questionType": "numeric_entry",
+        "section": "quant",
+        "topicId": "numeric-values",
+        "topicTitle": {
+          "ru": "Числа и дроби",
+          "en": "Numbers and fractions"
+        },
+        "difficulty": "medium",
+        "prompt": "What is \\(-5 \\div 2\\), rounded to the nearest whole number?",
+        "groups": [],
+        "selectCount": 0,
+        "numericEntry": {
+          "format": "number",
+          "decimalPlaces": 0
+        },
+        "answer": [],
+        "explanation": {
+          "solution": {
+            "ru": "\\(-5 \\div 2 = -2{,}5\\). Половина округляется от нуля, поэтому до целого это \\(-3\\), а не \\(-2\\).",
+            "en": "\\(-5 \\div 2 = -2.5\\). A half is rounded away from zero, so the nearest whole number is \\(-3\\), not \\(-2\\)."
+          },
+          "options": []
+        },
+        "numericAnswer": {
+          "number": "-2.5"
+        }
+      },
+      "answer": {
+        "position": 0,
+        "optionIds": [],
+        "dontKnow": false,
+        "flagged": false,
+        "answeredAt": "2026-10-12T00:00:00Z",
+        "elapsedMs": 1000,
+        "numericAnswer": {
+          "number": "-2.5"
+        }
+      },
+      "correct": false,
+      "badAnswer": false,
+      "ruleOnly": true
+    },
+    {
+      "name": "number_trailing_dot_equivalence",
+      "question": {
+        "id": "d3f00000-0000-4000-8000-000000000035",
+        "questionType": "numeric_entry",
+        "section": "quant",
+        "topicId": "data-interpretation",
+        "topicTitle": {
+          "ru": "Чтение данных",
+          "en": "Data interpretation"
+        },
+        "difficulty": "hard",
+        "prompt": "According to the graph, how many orders were received over the four days in total?",
+        "groups": [],
+        "selectCount": 0,
+        "numericEntry": {
+          "format": "number"
+        },
+        "answer": [],
+        "explanation": {
+          "solution": {
+            "ru": "Сумма равна 6 + 10 + 14 + 18 = 48 заказов.",
+            "en": "The total is 6 + 10 + 14 + 18 = 48 orders."
+          },
+          "options": []
+        },
+        "numericAnswer": {
+          "number": "48"
+        },
+        "figure": {
+          "id": "daily-orders",
+          "kind": "line",
+          "title": "Orders received over four days",
+          "xLabel": "Day",
+          "yLabel": "Orders",
+          "unit": "orders",
+          "categories": [
+            "1",
+            "2",
+            "3",
+            "4"
+          ],
+          "series": [
+            {
+              "id": "orders",
+              "label": "Orders",
+              "values": [
+                6,
+                10,
+                14,
+                18
+              ]
+            }
+          ],
+          "description": "On days 1, 2, 3, and 4 the shop received 6, 10, 14, and 18 orders, respectively."
+        }
+      },
+      "answer": {
+        "position": 0,
+        "optionIds": [],
+        "dontKnow": false,
+        "flagged": false,
+        "answeredAt": "2026-10-12T00:00:00Z",
+        "elapsedMs": 1000,
+        "numericAnswer": {
+          "number": "48."
+        }
+      },
+      "correct": true,
+      "badAnswer": false
+    },
+    {
+      "name": "number_bad_'.'",
+      "question": {
+        "id": "d3f00000-0000-4000-8000-000000000033",
+        "questionType": "numeric_entry",
+        "section": "quant",
+        "topicId": "numeric-values",
+        "topicTitle": {
+          "ru": "Числа и дроби",
+          "en": "Numbers and fractions"
+        },
+        "difficulty": "easy",
+        "prompt": "A ribbon 14 meters long is cut into 4 equal pieces. What is the length, in meters, of each piece?",
+        "groups": [],
+        "selectCount": 0,
+        "numericEntry": {
+          "format": "number"
+        },
+        "answer": [],
+        "explanation": {
+          "solution": {
+            "ru": "Длина одного отрезка равна 14 / 4 = 3,5 м.",
+            "en": "Each piece is 14 / 4 = 3.5 meters long."
+          },
+          "options": []
+        },
+        "numericAnswer": {
+          "number": "3.5"
+        }
+      },
+      "answer": {
+        "position": 0,
+        "optionIds": [],
+        "dontKnow": false,
+        "flagged": false,
+        "answeredAt": "2026-10-12T00:00:00Z",
+        "elapsedMs": 1000,
+        "numericAnswer": {
+          "number": "."
+        }
+      },
+      "correct": false,
+      "badAnswer": true
+    },
+    {
       "name": "fraction_unreduced",
       "question": {
         "id": "d3f00000-0000-4000-8000-000000000036",

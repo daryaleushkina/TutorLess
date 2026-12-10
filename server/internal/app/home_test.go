@@ -58,7 +58,7 @@ func TestHomeEmptyAndValidation(t *testing.T) {
 	requireEmptyHome(t, home(t, e, token, "gre", "Asia/Saigon"), 3)
 	requireEmptyHome(t, home(t, e, token, "gre", "US/Pacific"), 3)
 	for _, path := range []string{
-		"/api/home", "/api/home?exam=gre", "/api/home?tz=UTC", "/api/home?exam=no&tz=UTC",
+		"/api/home", "/api/home?exam=gre", "/api/home?exam=no&tz=UTC",
 		"/api/home?exam=gre&tz=", "/api/home?exam=gre&tz=Mars/Olympus", "/api/home?exam=gre&tz=Local",
 		"/api/home?exam=gre&tz=../UTC", "/api/home?exam=gre&tz=+07:00",
 	} {
@@ -68,6 +68,8 @@ func TestHomeEmptyAndValidation(t *testing.T) {
 		}
 		wantError(t, e.do(t, call{method: "GET", path: path + separator + "types=text_completion", bearer: token}), http.StatusBadRequest, "bad_request")
 	}
+	// Без exam — активный экзамен аккаунта (TestHomeAndOptionsDefaultToActiveExam); у нового аккаунта его нет.
+	wantError(t, e.do(t, call{method: "GET", path: "/api/home?tz=UTC", bearer: token}), http.StatusConflict, "no_active_exam")
 	wantError(t, home(t, e, "", "gre", "UTC"), http.StatusUnauthorized, "unauthorized")
 }
 

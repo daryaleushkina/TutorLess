@@ -147,8 +147,10 @@ class ShellRepository
             }
             val result =
                 coroutineScope {
-                    val options = async { apiCall { api.getTrainingOptions(exam, TrainingRepository.SUPPORTED) } }
-                    val home = apiCall { api.getHome(exam, ZoneId.systemDefault().id, TrainingRepository.SUPPORTED) }
+                    // Именованные аргументы: генератор ставит необязательный exam после обязательных.
+                    val options = async { apiCall { api.getTrainingOptions(exam = exam, types = TrainingRepository.SUPPORTED) } }
+                    val home =
+                        apiCall { api.getHome(exam = exam, tz = ZoneId.systemDefault().id, types = TrainingRepository.SUPPORTED) }
                     home to options.await()
                 }
             if (!session.isCurrent(id) || state.value.exam != exam) return

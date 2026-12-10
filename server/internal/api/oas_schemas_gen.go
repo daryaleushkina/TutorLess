@@ -2343,6 +2343,13 @@ func (s *HealthStatus) UnmarshalText(data []byte) error {
 
 // Ref: #/components/schemas/Home
 type Home struct {
+	// Экзамен, по которому собран ответ: переданный exam или
+	// активный экзамен аккаунта. Клиент, запросивший
+	// главную без exam, кладёт её в кэш этого экзамена и не
+	// показывает под другим. Сервер присылает его всегда;
+	// необязателен в схеме на один выпуск — новый веб против
+	// откаченного сервера не ломает разбор ответа.
+	Exam         OptExam         `json:"exam"`
 	LastTraining NilLastTraining `json:"lastTraining"`
 	// Все разделы экзамена в порядке справочника; без
 	// ответов — нули; точность correct / total.
@@ -2357,6 +2364,11 @@ type Home struct {
 	Mistakes int         `json:"mistakes"`
 	WeakSpot NilWeakSpot `json:"weakSpot"`
 	Week     WeekStats   `json:"week"`
+}
+
+// GetExam returns the value of Exam.
+func (s *Home) GetExam() OptExam {
+	return s.Exam
 }
 
 // GetLastTraining returns the value of LastTraining.
@@ -2382,6 +2394,11 @@ func (s *Home) GetWeakSpot() NilWeakSpot {
 // GetWeek returns the value of Week.
 func (s *Home) GetWeek() WeekStats {
 	return s.Week
+}
+
+// SetExam sets the value of Exam.
+func (s *Home) SetExam(val OptExam) {
+	s.Exam = val
 }
 
 // SetLastTraining sets the value of LastTraining.
@@ -6052,7 +6069,9 @@ type Progress struct {
 	// время, то же число, что на главной.
 	Sections []ProgressSection `json:"sections"`
 	// Точность по типам заданий за всё время — только типы с
-	// ответами. Порядок — раздел по справочнику, затем тип в
+	// ответами и только из X-Training-Capabilities: ответы на другие
+	// типы входят в точность раздела, но строки типа не
+	// получают. Порядок — раздел по справочнику, затем тип в
 	// порядке перечисления QuestionType.
 	Types     []ProgressType `json:"types"`
 	WeakTopic NilWeakTopic   `json:"weakTopic"`
@@ -8000,11 +8019,19 @@ func (s *TrainingMode) UnmarshalText(data []byte) error {
 
 // Ref: #/components/schemas/TrainingOptions
 type TrainingOptions struct {
+	// Экзамен, по которому собран ответ — переданный exam или
+	// активный экзамен аккаунта (как Home.exam).
+	Exam    OptExam          `json:"exam"`
 	Types   []TrainingType   `json:"types"`
 	Presets []TrainingPreset `json:"presets"`
 	// Больше этого числа вопросов в одной тренировке не
 	// бывает.
 	MaxQuestions int `json:"maxQuestions"`
+}
+
+// GetExam returns the value of Exam.
+func (s *TrainingOptions) GetExam() OptExam {
+	return s.Exam
 }
 
 // GetTypes returns the value of Types.
@@ -8020,6 +8047,11 @@ func (s *TrainingOptions) GetPresets() []TrainingPreset {
 // GetMaxQuestions returns the value of MaxQuestions.
 func (s *TrainingOptions) GetMaxQuestions() int {
 	return s.MaxQuestions
+}
+
+// SetExam sets the value of Exam.
+func (s *TrainingOptions) SetExam(val OptExam) {
+	s.Exam = val
 }
 
 // SetTypes sets the value of Types.
@@ -8174,6 +8206,16 @@ type TrainingSession struct {
 	Section       Section        `json:"section"`
 	QuestionTypes []QuestionType `json:"questionTypes"`
 	StartedAt     time.Time      `json:"startedAt"`
+	// Часы сервера в момент ответа, как MockAttempt.serverNow: клиент
+	// приводит startedAt к своим часам (поправка — serverNow минус
+	// время получения ответа по часам устройства) и считает
+	// таймер «Проверки» по ней, а не по startedAt против своих
+	// часов, которые могут спешить или отставать. Срок
+	// сервер не проверяет: время «Проверки» считает
+	// устройство (TrainingFinish.timedOut). Сервер присылает всегда;
+	// необязательно только для сессий, сохранённых на
+	// устройстве раньше.
+	ServerNow OptDateTime `json:"serverNow"`
 	// Только у «Проверки» — темп секции экзамена.
 	TimeLimitSeconds OptInt      `json:"timeLimitSeconds"`
 	FinishedAt       OptDateTime `json:"finishedAt"`
@@ -8213,6 +8255,11 @@ func (s *TrainingSession) GetQuestionTypes() []QuestionType {
 // GetStartedAt returns the value of StartedAt.
 func (s *TrainingSession) GetStartedAt() time.Time {
 	return s.StartedAt
+}
+
+// GetServerNow returns the value of ServerNow.
+func (s *TrainingSession) GetServerNow() OptDateTime {
+	return s.ServerNow
 }
 
 // GetTimeLimitSeconds returns the value of TimeLimitSeconds.
@@ -8263,6 +8310,11 @@ func (s *TrainingSession) SetQuestionTypes(val []QuestionType) {
 // SetStartedAt sets the value of StartedAt.
 func (s *TrainingSession) SetStartedAt(val time.Time) {
 	s.StartedAt = val
+}
+
+// SetServerNow sets the value of ServerNow.
+func (s *TrainingSession) SetServerNow(val OptDateTime) {
+	s.ServerNow = val
 }
 
 // SetTimeLimitSeconds sets the value of TimeLimitSeconds.

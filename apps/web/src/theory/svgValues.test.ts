@@ -9,7 +9,9 @@ const cases = z.object({ valid: z.array(z.string()).min(1), invalid: z.array(z.s
 const fixture = z.object({
   description: z.string(),
   values: z.object({ number: cases, size: cases, points: cases, path: cases, transform: cases, viewBox: cases }).strict(),
-  documents: z.array(z.object({ name: z.string(), svg: z.string(), server: z.boolean(), drawn: z.boolean() }).strict()).min(1),
+  documents: z.array(z.object({ name: z.string(), svg: z.string(), server: z.boolean(), drawn: z.boolean(),
+    draws: z.object({ shapes: z.number().int().min(0), labels: z.array(z.string()) }).strict().optional() }).strict()
+    .refine((document) => document.drawn === (document.draws !== undefined), 'draws — ровно у рисуемых схем')).min(1),
   styles: z.object({ description: z.string(), cases: z.array(z.unknown()).min(1) }).strict(),
 }).strict().parse(JSON.parse(readFileSync(new URL('../../../../api/conformance/svg.json', import.meta.url), 'utf8')));
 

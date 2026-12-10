@@ -12,7 +12,9 @@ export function optionName(text: string) {
 
 const raw: unknown = JSON.parse(readFileSync(new URL('../api/conformance/question-types.json', import.meta.url), 'utf8'));
 if (!raw || typeof raw !== 'object' || !('answers' in raw) || !Array.isArray(raw.answers)) throw new Error('invalid conformance fixtures');
-const conformance = { answers: raw.answers.map((value: unknown) => {
+// ruleOnly — примеры только для правил клиентов (округление): их заданий нет на стенде, в сквозные тесты они не идут.
+const isRuleOnly = (value: unknown) => typeof value === 'object' && value !== null && 'ruleOnly' in value && value.ruleOnly === true;
+const conformance = { answers: raw.answers.filter((value: unknown) => !isRuleOnly(value)).map((value: unknown) => {
   if (!value || typeof value !== 'object' || !('question' in value) || !('answer' in value) || !('correct' in value) || typeof value.correct !== 'boolean' || !('badAnswer' in value) || typeof value.badAnswer !== 'boolean') throw new Error('invalid answer fixture');
   return { question: schemas.Question.parse(value.question), answer: schemas.GivenAnswer.parse(value.answer), correct: value.correct, badAnswer: value.badAnswer };
 }) };

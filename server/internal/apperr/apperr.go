@@ -55,6 +55,9 @@ const (
 	// IdempotencyKeyReused — ключ Idempotency-Key уже занят запросом с другим телом: это не повтор, а ошибка клиента
 	// (IETF draft-ietf-httpapi-idempotency-key-header — 422).
 	IdempotencyKeyReused Code = "idempotency_key_reused"
+	// NoActiveExam — запрос без exam (главная, конструктор), а экзамен аккаунта ещё не выбран: запрос верный, но
+	// состояние аккаунта не даёт на него ответить — 409, а не 400.
+	NoActiveExam Code = "no_active_exam"
 	// Unavailable — сервер временно не может ответить (база недоступна): повторить позже, это не поломка запроса.
 	Unavailable Code = "unavailable"
 	Internal    Code = "internal"
@@ -80,6 +83,7 @@ var statuses = map[Code]int{
 	ReportIDConflict:     http.StatusConflict,
 	NoWords:              http.StatusConflict,
 	WordSessionFinished:  http.StatusConflict,
+	NoActiveExam:         http.StatusConflict,
 	MockPartOrder:        http.StatusConflict,
 	MockPartFinished:     http.StatusConflict,
 	MockFinished:         http.StatusConflict,

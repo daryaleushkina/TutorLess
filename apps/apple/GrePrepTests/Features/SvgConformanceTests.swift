@@ -14,9 +14,15 @@ struct SvgConformanceTests {
     private struct Values: Decodable {
         let number, size, points, path, transform, viewBox: Cases
     }
+    /// Что от схемы рисуется: число фигур и текст каждой подписи по порядку (так же это сводят веб и Android).
+    private struct Draws: Decodable, Equatable {
+        let shapes: Int
+        let labels: [String]
+    }
     private struct Document: Decodable {
         let name, svg: String
         let server, drawn: Bool
+        let draws: Draws?
     }
     private struct Expected: Decodable {
         let path: String
@@ -67,12 +73,25 @@ struct SvgConformanceTests {
         }
     }
 
-    @Test("схема целиком: рисуется или вместо неё описание")
+    /// От враждебной разметки (script, on*, href, use, foreignObject, style) остаются только фигуры и подписи белого
+    /// списка: у рисуемой схемы сверяется, что именно рисуется.
+    @Test("схема целиком: рисуется или вместо неё описание, и что от неё остаётся")
     func documents() throws {
         let documents = try Self.fixture().documents
         #expect(!documents.isEmpty)
         for document in documents {
-            #expect((TheoryDiagram.parse(document.svg) != nil) == document.drawn, "\(document.name)")
+            let diagram = TheoryDiagram.parse(document.svg)
+            #expect((diagram != nil) == document.drawn, "\(document.name)")
+            guard let diagram else { continue }
+            var drawn = Draws(shapes: 0, labels: [])
+            for mark in diagram.marks {
+                switch mark {
+                case .shape: drawn = Draws(shapes: drawn.shapes + 1, labels: drawn.labels)
+                case let .label(label):
+                    drawn = Draws(shapes: drawn.shapes, labels: drawn.labels + [label.runs.map(\.text).joined()])
+                }
+            }
+            #expect(drawn == document.draws, "\(document.name)")
         }
     }
 

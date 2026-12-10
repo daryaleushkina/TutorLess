@@ -35,7 +35,7 @@ import kotlinx.serialization.Contextual
  * 
  *
  * @param sections Все разделы экзамена в порядке справочника, как Home.sections; без ответов — нули. Точность — correct / total за всё время, то же число, что на главной.
- * @param types Точность по типам заданий за всё время — только типы с ответами. Порядок — раздел по справочнику, затем тип в порядке перечисления QuestionType.
+ * @param types Точность по типам заданий за всё время — только типы с ответами и только из X-Training-Capabilities: ответы на другие типы входят в точность раздела, но строки типа не получают. Порядок — раздел по справочнику, затем тип в порядке перечисления QuestionType.
  * @param weakTopic 
  */
 @Serializable
@@ -46,7 +46,7 @@ data class Progress (
     @SerialName(value = "sections")
     val sections: kotlin.collections.List<ProgressSection>,
 
-    /* Точность по типам заданий за всё время — только типы с ответами. Порядок — раздел по справочнику, затем тип в порядке перечисления QuestionType. */
+    /* Точность по типам заданий за всё время — только типы с ответами и только из X-Training-Capabilities: ответы на другие типы входят в точность раздела, но строки типа не получают. Порядок — раздел по справочнику, затем тип в порядке перечисления QuestionType. */
     @SerialName(value = "types")
     val types: kotlin.collections.List<ProgressType>,
 

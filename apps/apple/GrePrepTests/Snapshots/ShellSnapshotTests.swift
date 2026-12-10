@@ -20,14 +20,14 @@ extension ScreenSnapshotTests {
             user.activeExam = .toefl
             snapshot.homes["toefl"] = .init(
                 stats: .init(
-                    sections: [.init(section: .reading, total: 0, correct: 0)], mistakes: 0,
+                    exam: .toefl, sections: [.init(section: .reading, total: 0, correct: 0)], mistakes: 0,
                     week: .init(days: 0, answers: 0, minutes: 0)),
-                options: .init(types: [], presets: [], maxQuestions: 50))
+                options: .init(exam: .toefl, types: [], presets: [], maxQuestions: 50))
         }
         snapshot.user = user
         if screen == .greEmpty {
             snapshot.homes["gre"] = .init(
-                stats: ShellFixture.stats, options: .init(types: [], presets: [], maxQuestions: 50))
+                stats: ShellFixture.stats, options: .init(exam: .gre, types: [], presets: [], maxQuestions: 50))
         }
         if screen == .historyEmptyWeek {
             var stats = ShellFixture.stats

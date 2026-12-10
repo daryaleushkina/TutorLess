@@ -27,6 +27,10 @@ type AbandonMockAttemptParams struct {
 	// Неподдерживаемая сессия целиком — 409 unsupported_training:
 	// позиции и итог не обрезаются. Тот же заголовок
 	// отправляется при старте, чтении, ответах и завершении.
+	// Правило договора: операция, в ответе которой есть
+	// QuestionType, принимает этот заголовок и не отдаёт типов вне
+	// него (что заголовок объявлен — тест internal/service, что
+	// значения отсекаются — HTTP-тесты internal/app).
 	XTrainingCapabilities OptString `json:",omitempty,omitzero"`
 }
 
@@ -308,6 +312,10 @@ type FinishMockPartParams struct {
 	// Неподдерживаемая сессия целиком — 409 unsupported_training:
 	// позиции и итог не обрезаются. Тот же заголовок
 	// отправляется при старте, чтении, ответах и завершении.
+	// Правило договора: операция, в ответе которой есть
+	// QuestionType, принимает этот заголовок и не отдаёт типов вне
+	// него (что заголовок объявлен — тест internal/service, что
+	// значения отсекаются — HTTP-тесты internal/app).
 	XTrainingCapabilities OptString `json:",omitempty,omitzero"`
 }
 
@@ -518,6 +526,10 @@ type FinishTrainingParams struct {
 	// Неподдерживаемая сессия целиком — 409 unsupported_training:
 	// позиции и итог не обрезаются. Тот же заголовок
 	// отправляется при старте, чтении, ответах и завершении.
+	// Правило договора: операция, в ответе которой есть
+	// QuestionType, принимает этот заголовок и не отдаёт типов вне
+	// него (что заголовок объявлен — тест internal/service, что
+	// значения отсекаются — HTTP-тесты internal/app).
 	XTrainingCapabilities OptString `json:",omitempty,omitzero"`
 }
 
@@ -789,7 +801,8 @@ func decodeGetEssayParams(args [1]string, argsEscaped bool, r *http.Request) (pa
 
 // GetHomeParams is parameters of getHome operation.
 type GetHomeParams struct {
-	Exam Exam
+	// Экзамен главной; без него — активный экзамен аккаунта.
+	Exam OptExam `json:",omitempty,omitzero"`
 	// IANA-зона клиента из базы зон сервера, включая UTC;
 	// неизвестная зона или Local — 400 bad_request.
 	Tz string
@@ -806,6 +819,10 @@ type GetHomeParams struct {
 	// Неподдерживаемая сессия целиком — 409 unsupported_training:
 	// позиции и итог не обрезаются. Тот же заголовок
 	// отправляется при старте, чтении, ответах и завершении.
+	// Правило договора: операция, в ответе которой есть
+	// QuestionType, принимает этот заголовок и не отдаёт типов вне
+	// него (что заголовок объявлен — тест internal/service, что
+	// значения отсекаются — HTTP-тесты internal/app).
 	XTrainingCapabilities OptString `json:",omitempty,omitzero"`
 }
 
@@ -815,7 +832,9 @@ func unpackGetHomeParams(packed middleware.Parameters) (params GetHomeParams) {
 			Name: "exam",
 			In:   "query",
 		}
-		params.Exam = packed[key].(Exam)
+		if v, ok := packed[key]; ok {
+			params.Exam = v.(OptExam)
+		}
 	}
 	{
 		key := middleware.ParameterKey{
@@ -858,31 +877,43 @@ func decodeGetHomeParams(args [0]string, argsEscaped bool, r *http.Request) (par
 
 		if err := q.HasParam(cfg); err == nil {
 			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
-				val, err := d.DecodeValue()
-				if err != nil {
+				var paramsDotExamVal Exam
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotExamVal = Exam(c)
+					return nil
+				}(); err != nil {
 					return err
 				}
-
-				c, err := conv.ToString(val)
-				if err != nil {
-					return err
-				}
-
-				params.Exam = Exam(c)
+				params.Exam.SetTo(paramsDotExamVal)
 				return nil
 			}); err != nil {
 				return err
 			}
 			if err := func() error {
-				if err := params.Exam.Validate(); err != nil {
-					return err
+				if value, ok := params.Exam.Get(); ok {
+					if err := func() error {
+						if err := value.Validate(); err != nil {
+							return err
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
 				}
 				return nil
 			}(); err != nil {
 				return err
 			}
-		} else {
-			return err
 		}
 		return nil
 	}(); err != nil {
@@ -1105,6 +1136,10 @@ type GetMockAttemptParams struct {
 	// Неподдерживаемая сессия целиком — 409 unsupported_training:
 	// позиции и итог не обрезаются. Тот же заголовок
 	// отправляется при старте, чтении, ответах и завершении.
+	// Правило договора: операция, в ответе которой есть
+	// QuestionType, принимает этот заголовок и не отдаёт типов вне
+	// него (что заголовок объявлен — тест internal/service, что
+	// значения отсекаются — HTTP-тесты internal/app).
 	XTrainingCapabilities OptString `json:",omitempty,omitzero"`
 }
 
@@ -1317,8 +1352,9 @@ type GetProgressParams struct {
 	Tz string
 	// Типы заданий, которые клиент умеет показывать: слабая
 	// тема ищется только среди них, чтобы «Потренировать»
-	// запускало доступную тренировку. Точность разделов и
-	// типов общая.
+	// запускало доступную тренировку. Точность разделов
+	// общая; список types ответа сужает X-Training-Capabilities, а не этот
+	// параметр.
 	Types []QuestionType `json:",omitempty"`
 	// Через запятую: поддерживаемые QuestionType и формы passage, figure.
 	// Без заголовка — четыре старых типа и только задания
@@ -1328,6 +1364,10 @@ type GetProgressParams struct {
 	// Неподдерживаемая сессия целиком — 409 unsupported_training:
 	// позиции и итог не обрезаются. Тот же заголовок
 	// отправляется при старте, чтении, ответах и завершении.
+	// Правило договора: операция, в ответе которой есть
+	// QuestionType, принимает этот заголовок и не отдаёт типов вне
+	// него (что заголовок объявлен — тест internal/service, что
+	// значения отсекаются — HTTP-тесты internal/app).
 	XTrainingCapabilities OptString `json:",omitempty,omitzero"`
 }
 
@@ -1818,6 +1858,10 @@ type GetTheoryParams struct {
 	// Неподдерживаемая сессия целиком — 409 unsupported_training:
 	// позиции и итог не обрезаются. Тот же заголовок
 	// отправляется при старте, чтении, ответах и завершении.
+	// Правило договора: операция, в ответе которой есть
+	// QuestionType, принимает этот заголовок и не отдаёт типов вне
+	// него (что заголовок объявлен — тест internal/service, что
+	// значения отсекаются — HTTP-тесты internal/app).
 	XTrainingCapabilities OptString `json:",omitempty,omitzero"`
 }
 
@@ -1983,6 +2027,10 @@ type GetTrainingParams struct {
 	// Неподдерживаемая сессия целиком — 409 unsupported_training:
 	// позиции и итог не обрезаются. Тот же заголовок
 	// отправляется при старте, чтении, ответах и завершении.
+	// Правило договора: операция, в ответе которой есть
+	// QuestionType, принимает этот заголовок и не отдаёт типов вне
+	// него (что заголовок объявлен — тест internal/service, что
+	// значения отсекаются — HTTP-тесты internal/app).
 	XTrainingCapabilities OptString `json:",omitempty,omitzero"`
 }
 
@@ -2129,6 +2177,19 @@ type GetTrainingHistoryParams struct {
 	Section OptSection `json:",omitempty,omitzero"`
 	Limit   OptInt     `json:",omitempty,omitzero"`
 	Cursor  OptString  `json:",omitempty,omitzero"`
+	// Через запятую: поддерживаемые QuestionType и формы passage, figure.
+	// Без заголовка — четыре старых типа и только задания
+	// без текста/рисунка. Заголовок задаёт полный список; query
+	// types на главной и в конструкторе дополнительно сужает
+	// его. Неизвестная или пустая возможность — 400 bad_request.
+	// Неподдерживаемая сессия целиком — 409 unsupported_training:
+	// позиции и итог не обрезаются. Тот же заголовок
+	// отправляется при старте, чтении, ответах и завершении.
+	// Правило договора: операция, в ответе которой есть
+	// QuestionType, принимает этот заголовок и не отдаёт типов вне
+	// него (что заголовок объявлен — тест internal/service, что
+	// значения отсекаются — HTTP-тесты internal/app).
+	XTrainingCapabilities OptString `json:",omitempty,omitzero"`
 }
 
 func unpackGetTrainingHistoryParams(packed middleware.Parameters) (params GetTrainingHistoryParams) {
@@ -2166,11 +2227,21 @@ func unpackGetTrainingHistoryParams(packed middleware.Parameters) (params GetTra
 			params.Cursor = v.(OptString)
 		}
 	}
+	{
+		key := middleware.ParameterKey{
+			Name: "X-Training-Capabilities",
+			In:   "header",
+		}
+		if v, ok := packed[key]; ok {
+			params.XTrainingCapabilities = v.(OptString)
+		}
+	}
 	return params
 }
 
 func decodeGetTrainingHistoryParams(args [0]string, argsEscaped bool, r *http.Request) (params GetTrainingHistoryParams, _ error) {
 	q := uri.NewQueryDecoder(r.URL.Query())
+	h := uri.NewHeaderDecoder(r.Header)
 	// Decode query: exam.
 	if err := func() error {
 		cfg := uri.QueryParameterDecodingConfig{
@@ -2410,12 +2481,80 @@ func decodeGetTrainingHistoryParams(args [0]string, argsEscaped bool, r *http.Re
 			Err:  err,
 		}
 	}
+	// Decode header: X-Training-Capabilities.
+	if err := func() error {
+		cfg := uri.HeaderParameterDecodingConfig{
+			Name:    "X-Training-Capabilities",
+			Explode: false,
+		}
+		if err := h.HasParam(cfg); err == nil {
+			if err := h.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotXTrainingCapabilitiesVal string
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotXTrainingCapabilitiesVal = c
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.XTrainingCapabilities.SetTo(paramsDotXTrainingCapabilitiesVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.XTrainingCapabilities.Get(); ok {
+					if err := func() error {
+						if err := (validate.String{
+							MinLength:     1,
+							MinLengthSet:  true,
+							MaxLength:     512,
+							MaxLengthSet:  true,
+							Email:         false,
+							Hostname:      false,
+							Regex:         nil,
+							MinNumeric:    0,
+							MinNumericSet: false,
+							MaxNumeric:    0,
+							MaxNumericSet: false,
+						}).Validate(string(value)); err != nil {
+							return errors.Wrap(err, "string")
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "X-Training-Capabilities",
+			In:   "header",
+			Err:  err,
+		}
+	}
 	return params, nil
 }
 
 // GetTrainingOptionsParams is parameters of getTrainingOptions operation.
 type GetTrainingOptionsParams struct {
-	Exam Exam
+	// Экзамен конструктора; без него — активный экзамен
+	// аккаунта.
+	Exam OptExam `json:",omitempty,omitzero"`
 	// Типы заданий, которые клиент умеет показывать. Других
 	// сервер не присылает ни в списке, ни в наборах: новый тип
 	// на сервере не ломает уже установленные версии
@@ -2429,6 +2568,10 @@ type GetTrainingOptionsParams struct {
 	// Неподдерживаемая сессия целиком — 409 unsupported_training:
 	// позиции и итог не обрезаются. Тот же заголовок
 	// отправляется при старте, чтении, ответах и завершении.
+	// Правило договора: операция, в ответе которой есть
+	// QuestionType, принимает этот заголовок и не отдаёт типов вне
+	// него (что заголовок объявлен — тест internal/service, что
+	// значения отсекаются — HTTP-тесты internal/app).
 	XTrainingCapabilities OptString `json:",omitempty,omitzero"`
 }
 
@@ -2438,7 +2581,9 @@ func unpackGetTrainingOptionsParams(packed middleware.Parameters) (params GetTra
 			Name: "exam",
 			In:   "query",
 		}
-		params.Exam = packed[key].(Exam)
+		if v, ok := packed[key]; ok {
+			params.Exam = v.(OptExam)
+		}
 	}
 	{
 		key := middleware.ParameterKey{
@@ -2474,31 +2619,43 @@ func decodeGetTrainingOptionsParams(args [0]string, argsEscaped bool, r *http.Re
 
 		if err := q.HasParam(cfg); err == nil {
 			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
-				val, err := d.DecodeValue()
-				if err != nil {
+				var paramsDotExamVal Exam
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotExamVal = Exam(c)
+					return nil
+				}(); err != nil {
 					return err
 				}
-
-				c, err := conv.ToString(val)
-				if err != nil {
-					return err
-				}
-
-				params.Exam = Exam(c)
+				params.Exam.SetTo(paramsDotExamVal)
 				return nil
 			}); err != nil {
 				return err
 			}
 			if err := func() error {
-				if err := params.Exam.Validate(); err != nil {
-					return err
+				if value, ok := params.Exam.Get(); ok {
+					if err := func() error {
+						if err := value.Validate(); err != nil {
+							return err
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
 				}
 				return nil
 			}(); err != nil {
 				return err
 			}
-		} else {
-			return err
 		}
 		return nil
 	}(); err != nil {
@@ -3869,6 +4026,10 @@ type StartMockAttemptParams struct {
 	// Неподдерживаемая сессия целиком — 409 unsupported_training:
 	// позиции и итог не обрезаются. Тот же заголовок
 	// отправляется при старте, чтении, ответах и завершении.
+	// Правило договора: операция, в ответе которой есть
+	// QuestionType, принимает этот заголовок и не отдаёт типов вне
+	// него (что заголовок объявлен — тест internal/service, что
+	// значения отсекаются — HTTP-тесты internal/app).
 	XTrainingCapabilities OptString `json:",omitempty,omitzero"`
 }
 
@@ -3968,6 +4129,10 @@ type StartMockPartParams struct {
 	// Неподдерживаемая сессия целиком — 409 unsupported_training:
 	// позиции и итог не обрезаются. Тот же заголовок
 	// отправляется при старте, чтении, ответах и завершении.
+	// Правило договора: операция, в ответе которой есть
+	// QuestionType, принимает этот заголовок и не отдаёт типов вне
+	// него (что заголовок объявлен — тест internal/service, что
+	// значения отсекаются — HTTP-тесты internal/app).
 	XTrainingCapabilities OptString `json:",omitempty,omitzero"`
 }
 
@@ -4177,6 +4342,10 @@ type StartTrainingParams struct {
 	// Неподдерживаемая сессия целиком — 409 unsupported_training:
 	// позиции и итог не обрезаются. Тот же заголовок
 	// отправляется при старте, чтении, ответах и завершении.
+	// Правило договора: операция, в ответе которой есть
+	// QuestionType, принимает этот заголовок и не отдаёт типов вне
+	// него (что заголовок объявлен — тест internal/service, что
+	// значения отсекаются — HTTP-тесты internal/app).
 	XTrainingCapabilities OptString `json:",omitempty,omitzero"`
 	// Ключ намерения создать ресурс (IETF
 	// draft-ietf-httpapi-idempotency-key-header). Клиент делает новый UUID на
@@ -4421,6 +4590,10 @@ type SubmitMockAnswersParams struct {
 	// Неподдерживаемая сессия целиком — 409 unsupported_training:
 	// позиции и итог не обрезаются. Тот же заголовок
 	// отправляется при старте, чтении, ответах и завершении.
+	// Правило договора: операция, в ответе которой есть
+	// QuestionType, принимает этот заголовок и не отдаёт типов вне
+	// него (что заголовок объявлен — тест internal/service, что
+	// значения отсекаются — HTTP-тесты internal/app).
 	XTrainingCapabilities OptString `json:",omitempty,omitzero"`
 }
 
@@ -4631,6 +4804,10 @@ type SubmitTrainingAnswersParams struct {
 	// Неподдерживаемая сессия целиком — 409 unsupported_training:
 	// позиции и итог не обрезаются. Тот же заголовок
 	// отправляется при старте, чтении, ответах и завершении.
+	// Правило договора: операция, в ответе которой есть
+	// QuestionType, принимает этот заголовок и не отдаёт типов вне
+	// него (что заголовок объявлен — тест internal/service, что
+	// значения отсекаются — HTTP-тесты internal/app).
 	XTrainingCapabilities OptString `json:",omitempty,omitzero"`
 }
 

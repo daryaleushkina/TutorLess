@@ -51,7 +51,9 @@ func checkedPart(typ training.Type, section string, answer []string, numeric *tr
 // Задания api/conformance/question-types.json — задания набора разработки с теми же id: HTTP-тест новых типов
 // (app.TestNewQuestionAnswersHTTP) и сквозные тесты отвечают по фикстуре на задания сида. Разойдись ключ или вариант —
 // правила клиентов проверялись бы на одном задании, а сервер проверял бы другое. Сверка всех заданий фикстуры — здесь,
-// без базы: HTTP-тест гоняет только случаи проводки, а не каждое задание.
+// без базы: HTTP-тест гоняет только случаи проводки, а не каждое задание. Исключение — случаи ruleOnly: примеры
+// только для правил клиентов (округление half-up против half-even, записи числа), их задания в сид не входят — лишнее
+// задание поменяло бы счётчики конструктора и снимки e2e; через HTTP и e2e они не идут.
 func TestQuestionTypesFixtureMatchesSeed(t *testing.T) {
 	raw, err := os.ReadFile("../../../api/conformance/question-types.json")
 	if err != nil {
@@ -60,6 +62,7 @@ func TestQuestionTypesFixtureMatchesSeed(t *testing.T) {
 	var fixture struct {
 		Answers []struct {
 			Question json.RawMessage `json:"question"`
+			RuleOnly bool            `json:"ruleOnly"`
 		} `json:"answers"`
 	}
 	if err := json.Unmarshal(raw, &fixture); err != nil {
@@ -102,6 +105,14 @@ func TestQuestionTypesFixtureMatchesSeed(t *testing.T) {
 		}
 		if err := json.Unmarshal(a.Question, &body); err != nil {
 			t.Fatal(err)
+		}
+		if a.RuleOnly {
+			// Задание примера только для правил не должно совпасть по id с заданием сида — иначе ruleOnly прятал бы
+			// расхождение с сидом.
+			if _, inSeed := seed[q.ID]; inSeed {
+				t.Errorf("%s: a ruleOnly example uses a dev seed question id", q.ID)
+			}
+			continue
 		}
 		if seen[q.ID] {
 			continue

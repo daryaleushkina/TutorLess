@@ -73,6 +73,8 @@ describe('G7 «Вся история»', () => {
     const requests = historyRequests(server.requests).map(params);
     expect(new Set(requests.map((query) => [query.get('limit'), query.get('cursor'), query.get('exam'), query.get('section')].join()))).toEqual(new Set(['20,,gre,', '20,cursor-2,gre,']));
     expect(requests.at(-1)!.get('cursor')).toBe('cursor-2');
+    // Каждая страница — с возможностями: без них сервер скрыл бы тренировки новых форм.
+    for (const request of historyRequests(server.requests)) expect(request.headers.get('X-Training-Capabilities')).toContain('numeric_entry');
   });
 
   test('фильтр — «Все · Verbal · Quant», только разделы с заданиями; выбор в адресе и в запросе; пусто в разделе — спокойная строка', async () => {

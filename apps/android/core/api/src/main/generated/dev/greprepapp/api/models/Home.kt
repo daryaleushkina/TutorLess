@@ -23,6 +23,7 @@
 
 package dev.greprepapp.api.models
 
+import dev.greprepapp.api.models.Exam
 import dev.greprepapp.api.models.LastTraining
 import dev.greprepapp.api.models.SectionStats
 import dev.greprepapp.api.models.WeakSpot
@@ -40,6 +41,7 @@ import kotlinx.serialization.Contextual
  * @param mistakes Число разных опубликованных заданий (status=approved), последний сохранённый ответ на которые неверный, за всё время. Последний — по answeredAt, при совпадении по началу тренировки и её id. Неотвеченные позиции не заменяют последний ответ; черновики и снятые задания не считаются. Число соответствует source=mistakes без дополнительных фильтров конструктора.
  * @param weakSpot 
  * @param week 
+ * @param exam Экзамен, по которому собран ответ: переданный exam или активный экзамен аккаунта. Клиент, запросивший главную без exam, кладёт её в кэш этого экзамена и не показывает под другим. Сервер присылает его всегда; необязателен в схеме на один выпуск — новый веб против откаченного сервера не ломает разбор ответа.
  */
 @Serializable
 
@@ -60,7 +62,11 @@ data class Home (
     val weakSpot: WeakSpot?,
 
     @SerialName(value = "week")
-    val week: WeekStats
+    val week: WeekStats,
+
+    /* Экзамен, по которому собран ответ: переданный exam или активный экзамен аккаунта. Клиент, запросивший главную без exam, кладёт её в кэш этого экзамена и не показывает под другим. Сервер присылает его всегда; необязателен в схеме на один выпуск — новый веб против откаченного сервера не ломает разбор ответа. */
+    @Contextual @SerialName(value = "exam")
+    val exam: Exam? = null
 
 ) {
 

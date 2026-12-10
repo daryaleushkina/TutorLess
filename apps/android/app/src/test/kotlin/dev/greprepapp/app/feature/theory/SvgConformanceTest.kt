@@ -67,6 +67,34 @@ class SvgConformanceTest {
         assertEquals(emptyList<String>(), wrong)
     }
 
+    /** Что от схемы рисуется: число фигур (в группах тоже) и текст каждой подписи — так же это сводят веб и Apple. */
+    private fun marks(nodes: List<SvgNode>): Pair<Int, List<String>> {
+        var shapes = 0
+        val labels = mutableListOf<String>()
+        for (node in nodes) {
+            when (node) {
+                is SvgNode.Group -> {
+                    val (inner, innerLabels) = marks(node.children)
+                    shapes += inner
+                    labels += innerLabels
+                }
+
+                is SvgNode.Text -> {
+                    labels += node.runs.joinToString("") { it.text }
+                }
+
+                else -> {
+                    shapes += 1
+                }
+            }
+        }
+        return shapes to labels
+    }
+
+    /**
+     * Схема рисуется или заменяется описанием, как на всех клиентах; у рисуемой — то, что остаётся: от враждебной
+     * разметки (script, on*, href, use, foreignObject, style) — только фигуры и подписи белого списка.
+     */
     @Test fun documentsAreDrawnOrDescribedLikeOnEveryClient() {
         val documents = fixture.getValue("documents").jsonArray
         check(documents.isNotEmpty())
@@ -75,8 +103,20 @@ class SvgConformanceTest {
                 val case = document.jsonObject
                 val name = case.getValue("name").jsonPrimitive.content
                 val drawn = case.getValue("drawn").jsonPrimitive.boolean
-                val parsed = SvgDiagramParser.parse(case.getValue("svg").jsonPrimitive.content) != null
-                if (parsed == drawn) null else "$name: drawn=$drawn, а разбор ${if (parsed) "рисует" else "не рисует"}"
+                val parsed = SvgDiagramParser.parse(case.getValue("svg").jsonPrimitive.content)
+                if ((parsed != null) != drawn) {
+                    return@mapNotNull "$name: drawn=$drawn, а разбор ${if (parsed != null) "рисует" else "не рисует"}"
+                }
+                val draws = case["draws"]?.jsonObject ?: return@mapNotNull null
+                val shapes =
+                    draws
+                        .getValue("shapes")
+                        .jsonPrimitive.content
+                        .toInt()
+                val labels = draws.getValue("labels").jsonArray.map { it.jsonPrimitive.content }
+                val want = shapes to labels
+                val got = marks(checkNotNull(parsed).nodes)
+                if (got == want) null else "$name: рисует $got, а нужно $want"
             }
         assertEquals(emptyList<String>(), wrong)
     }

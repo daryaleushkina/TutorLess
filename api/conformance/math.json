@@ -1345,6 +1345,50 @@
       }
     },
     {
+      "name": "thousands_three_digit_lead",
+      "source": "250,000",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "250,000"
+          }
+        ]
+      },
+      "plain": "250,000",
+      "speech": {
+        "en": "250,000",
+        "ru": "250,000"
+      }
+    },
+    {
+      "name": "four_digit_lead_is_not_thousands",
+      "source": "1000,000",
+      "tree": {
+        "k": "row",
+        "c": [
+          {
+            "k": "num",
+            "t": "1000"
+          },
+          {
+            "k": "op",
+            "t": ","
+          },
+          {
+            "k": "num",
+            "t": "000"
+          }
+        ]
+      },
+      "plain": "1000, 000",
+      "speech": {
+        "en": "1000, 000",
+        "ru": "1000, 000"
+      }
+    },
+    {
       "name": "tab_and_newline_are_spaces",
       "source": "x\t+\n1",
       "tree": {

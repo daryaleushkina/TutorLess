@@ -70,8 +70,16 @@ func (s *Service) GetTrainingHistory(ctx context.Context, params api.GetTraining
 	if err != nil {
 		return nil, err
 	}
+	// Только тренировки, которые клиент откроет: в questionTypes не придёт значение вне его перечисления.
+	caps, err := clientCapabilities(params.XTrainingCapabilities)
+	if err != nil {
+		return nil, err
+	}
 	limit := params.Limit.Or(historyPageSize)
-	arg := db.ListTrainingHistoryParams{UserID: p.user.ID, ExamID: string(params.Exam), PageSize: limit + 1}
+	arg := db.ListTrainingHistoryParams{
+		UserID: p.user.ID, ExamID: string(params.Exam), PageSize: limit + 1,
+		SupportedTypes: caps.strings(), WithPassage: caps.Passage, WithFigure: caps.Figure,
+	}
 	section := ""
 	if v, ok := params.Section.Get(); ok {
 		section = string(v)

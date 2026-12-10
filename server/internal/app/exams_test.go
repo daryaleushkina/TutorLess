@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"net/http"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -199,5 +200,51 @@ func TestExamStorageFailures(t *testing.T) {
 				t.Fatalf("failed choice changed the account: %v, %v", exam, err)
 			}
 		})
+	}
+}
+
+// Главная и конструктор без exam — активный экзамен аккаунта: клиент грузит их вместе с getMe. Ответ называет взятый
+// экзамен, переданный exam главнее активного, а без выбранного экзамена — 409 no_active_exam, а не чужие данные.
+func TestHomeAndOptionsDefaultToActiveExam(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	e.seed(t)
+	token, _ := e.devSignIn(t, "active-exam-default", "")
+	get := func(path string) resp {
+		return e.do(t, capableCall(call{method: "GET", path: path, bearer: token}))
+	}
+	const home, options = "/api/home?tz=UTC", "/api/trainings/options"
+	for _, path := range []string{home, options} {
+		wantError(t, get(path), http.StatusConflict, "no_active_exam")
+	}
+	// Неверный ввод — 400 и у аккаунта без экзамена: ввод проверяется раньше экзамена.
+	wantError(t, get("/api/home?tz=Mars/Olympus"), http.StatusBadRequest, "bad_request")
+	for _, path := range []string{home, options} {
+		bad := e.do(t, call{method: "GET", path: path, bearer: token, header: map[string]string{"X-Training-Capabilities": "unknown"}})
+		wantError(t, bad, http.StatusBadRequest, "bad_request")
+	}
+	// Без выбранного экзамена явный exam работает как раньше и называет себя в ответе.
+	for _, path := range []string{home + "&exam=gre", options + "?exam=gre"} {
+		if r := get(path); r.status != http.StatusOK || r.body["exam"] != "gre" {
+			t.Fatalf("%s: %d %s", path, r.status, r.raw)
+		}
+	}
+	for _, active := range []string{"toefl", "gre"} {
+		if r := e.do(t, call{method: "PUT", path: "/api/me/exam", bearer: token, body: map[string]any{"exam": active}}); r.status != http.StatusOK {
+			t.Fatalf("choose %s: %d %s", active, r.status, r.raw)
+		}
+		other := map[string]string{"gre": "toefl", "toefl": "gre"}[active]
+		for _, c := range []struct{ implicit, explicit, foreign string }{
+			{home, home + "&exam=" + active, home + "&exam=" + other},
+			{options, options + "?exam=" + active, options + "?exam=" + other},
+		} {
+			implicit, explicit := get(c.implicit), get(c.explicit)
+			if implicit.status != http.StatusOK || implicit.body["exam"] != active || !reflect.DeepEqual(implicit.body, explicit.body) {
+				t.Fatalf("%s with active %s: %s, want as %s: %s", c.implicit, active, implicit.raw, c.explicit, explicit.raw)
+			}
+			if foreign := get(c.foreign); foreign.status != http.StatusOK || foreign.body["exam"] != other {
+				t.Fatalf("explicit exam must win over the active one: %s", foreign.raw)
+			}
+		}
 	}
 }

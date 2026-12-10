@@ -342,6 +342,10 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/Home`.
         public struct Home: Codable, Hashable, Sendable {
+            /// Экзамен, по которому собран ответ: переданный exam или активный экзамен аккаунта. Клиент, запросивший главную без exam, кладёт её в кэш этого экзамена и не показывает под другим. Сервер присылает его всегда; необязателен в схеме на один выпуск — новый веб против откаченного сервера не ломает разбор ответа.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Home/exam`.
+            public var exam: Components.Schemas.Exam?
             /// - Remark: Generated from `#/components/schemas/Home/lastTraining`.
             public var lastTraining: Components.Schemas.LastTraining?
             /// Все разделы экзамена в порядке справочника; без ответов — нули; точность correct / total
@@ -359,18 +363,21 @@ extension Components {
             /// Creates a new `Home`.
             ///
             /// - Parameters:
+            ///   - exam: Экзамен, по которому собран ответ: переданный exam или активный экзамен аккаунта. Клиент, запросивший главную без exam, кладёт её в кэш этого экзамена и не показывает под другим. Сервер присылает его всегда; необязателен в схеме на один выпуск — новый веб против откаченного сервера не ломает разбор ответа.
             ///   - lastTraining:
             ///   - sections: Все разделы экзамена в порядке справочника; без ответов — нули; точность correct / total
             ///   - mistakes: Число разных опубликованных заданий (status=approved), последний сохранённый ответ на которые неверный, за всё время. Последний — по answeredAt, при совпадении по началу тренировки и её id. Неотвеченные позиции не заменяют последний ответ; черновики и снятые задания не считаются. Число соответствует source=mistakes без дополнительных фильтров конструктора.
             ///   - weakSpot:
             ///   - week:
             public init(
+                exam: Components.Schemas.Exam? = nil,
                 lastTraining: Components.Schemas.LastTraining? = nil,
                 sections: [Components.Schemas.SectionStats],
                 mistakes: Swift.Int,
                 weakSpot: Components.Schemas.WeakSpot? = nil,
                 week: Components.Schemas.WeekStats
             ) {
+                self.exam = exam
                 self.lastTraining = lastTraining
                 self.sections = sections
                 self.mistakes = mistakes
@@ -378,6 +385,7 @@ extension Components {
                 self.week = week
             }
             public enum CodingKeys: String, CodingKey {
+                case exam
                 case lastTraining
                 case sections
                 case mistakes
@@ -534,7 +542,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Progress/sections`.
             public var sections: [Components.Schemas.ProgressSection]
-            /// Точность по типам заданий за всё время — только типы с ответами. Порядок — раздел по справочнику, затем тип в порядке перечисления QuestionType.
+            /// Точность по типам заданий за всё время — только типы с ответами и только из X-Training-Capabilities: ответы на другие типы входят в точность раздела, но строки типа не получают. Порядок — раздел по справочнику, затем тип в порядке перечисления QuestionType.
             ///
             /// - Remark: Generated from `#/components/schemas/Progress/types`.
             public var types: [Components.Schemas.ProgressType]
@@ -544,7 +552,7 @@ extension Components {
             ///
             /// - Parameters:
             ///   - sections: Все разделы экзамена в порядке справочника, как Home.sections; без ответов — нули. Точность — correct / total за всё время, то же число, что на главной.
-            ///   - types: Точность по типам заданий за всё время — только типы с ответами. Порядок — раздел по справочнику, затем тип в порядке перечисления QuestionType.
+            ///   - types: Точность по типам заданий за всё время — только типы с ответами и только из X-Training-Capabilities: ответы на другие типы входят в точность раздела, но строки типа не получают. Порядок — раздел по справочнику, затем тип в порядке перечисления QuestionType.
             ///   - weakTopic:
             public init(
                 sections: [Components.Schemas.ProgressSection],
@@ -2023,7 +2031,7 @@ extension Components {
             case medium = "medium"
             case hard = "hard"
         }
-        /// Все машинные коды ошибок (Error.code) и их статусы: 400 bad_request; 401 unauthorized, invalid_init_data, init_data_expired, invalid_id_token; 403 forbidden, essay_limit_reached; 404 not_found; 405 method_not_allowed; 409 no_questions, training_finished, unsupported_training, report_id_conflict, no_words, word_session_finished, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_not_scored, essay_evaluation_pending; 413 payload_too_large; 415 unsupported_media_type; 422 essay_too_short, essay_meta_text, idempotency_key_reused; 429 too_many_requests (Retry-After); 500 internal; 502 essay_scoring_failed; 503 unavailable (Retry-After), provider_unavailable, essay_scoring_unavailable. Сервер сверяет список тестом (internal/apperr).
+        /// Все машинные коды ошибок (Error.code) и их статусы: 400 bad_request; 401 unauthorized, invalid_init_data, init_data_expired, invalid_id_token; 403 forbidden, essay_limit_reached; 404 not_found; 405 method_not_allowed; 409 no_questions, training_finished, unsupported_training, report_id_conflict, no_words, word_session_finished, no_active_exam, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_not_scored, essay_evaluation_pending; 413 payload_too_large; 415 unsupported_media_type; 422 essay_too_short, essay_meta_text, idempotency_key_reused; 429 too_many_requests (Retry-After); 500 internal; 502 essay_scoring_failed; 503 unavailable (Retry-After), provider_unavailable, essay_scoring_unavailable. Сервер сверяет список тестом (internal/apperr).
         ///
         /// - Remark: Generated from `#/components/schemas/ErrorCode`.
         @frozen public enum ErrorCode: String, Codable, Hashable, Sendable, CaseIterable {
@@ -2045,6 +2053,7 @@ extension Components {
             case reportIdConflict = "report_id_conflict"
             case noWords = "no_words"
             case wordSessionFinished = "word_session_finished"
+            case noActiveExam = "no_active_exam"
             case mockPartOrder = "mock_part_order"
             case mockPartFinished = "mock_part_finished"
             case mockFinished = "mock_finished"
@@ -2220,6 +2229,10 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/TrainingOptions`.
         public struct TrainingOptions: Codable, Hashable, Sendable {
+            /// Экзамен, по которому собран ответ — переданный exam или активный экзамен аккаунта (как Home.exam)
+            ///
+            /// - Remark: Generated from `#/components/schemas/TrainingOptions/exam`.
+            public var exam: Components.Schemas.Exam?
             /// - Remark: Generated from `#/components/schemas/TrainingOptions/types`.
             public var types: [Components.Schemas.TrainingType]
             /// - Remark: Generated from `#/components/schemas/TrainingOptions/presets`.
@@ -2231,19 +2244,23 @@ extension Components {
             /// Creates a new `TrainingOptions`.
             ///
             /// - Parameters:
+            ///   - exam: Экзамен, по которому собран ответ — переданный exam или активный экзамен аккаунта (как Home.exam)
             ///   - types:
             ///   - presets:
             ///   - maxQuestions: Больше этого числа вопросов в одной тренировке не бывает
             public init(
+                exam: Components.Schemas.Exam? = nil,
                 types: [Components.Schemas.TrainingType],
                 presets: [Components.Schemas.TrainingPreset],
                 maxQuestions: Swift.Int
             ) {
+                self.exam = exam
                 self.types = types
                 self.presets = presets
                 self.maxQuestions = maxQuestions
             }
             public enum CodingKeys: String, CodingKey {
+                case exam
                 case types
                 case presets
                 case maxQuestions
@@ -2680,6 +2697,10 @@ extension Components {
             public var questionTypes: [Components.Schemas.QuestionType]
             /// - Remark: Generated from `#/components/schemas/TrainingSession/startedAt`.
             public var startedAt: Foundation.Date
+            /// Часы сервера в момент ответа, как MockAttempt.serverNow: клиент приводит startedAt к своим часам (поправка — serverNow минус время получения ответа по часам устройства) и считает таймер «Проверки» по ней, а не по startedAt против своих часов, которые могут спешить или отставать. Срок сервер не проверяет: время «Проверки» считает устройство (TrainingFinish.timedOut). Сервер присылает всегда; необязательно только для сессий, сохранённых на устройстве раньше.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TrainingSession/serverNow`.
+            public var serverNow: Foundation.Date?
             /// Только у «Проверки» — темп секции экзамена
             ///
             /// - Remark: Generated from `#/components/schemas/TrainingSession/timeLimitSeconds`.
@@ -2701,6 +2722,7 @@ extension Components {
             ///   - section:
             ///   - questionTypes:
             ///   - startedAt:
+            ///   - serverNow: Часы сервера в момент ответа, как MockAttempt.serverNow: клиент приводит startedAt к своим часам (поправка — serverNow минус время получения ответа по часам устройства) и считает таймер «Проверки» по ней, а не по startedAt против своих часов, которые могут спешить или отставать. Срок сервер не проверяет: время «Проверки» считает устройство (TrainingFinish.timedOut). Сервер присылает всегда; необязательно только для сессий, сохранённых на устройстве раньше.
             ///   - timeLimitSeconds: Только у «Проверки» — темп секции экзамена
             ///   - finishedAt:
             ///   - timedOut: Только у законченной: время «Проверки» вышло, оставшиеся вопросы — «не успел». Нужно устройству, которое открывает чужую законченную сессию из истории: итог считается так же, как там, где закончили.
@@ -2712,6 +2734,7 @@ extension Components {
                 section: Components.Schemas.Section,
                 questionTypes: [Components.Schemas.QuestionType],
                 startedAt: Foundation.Date,
+                serverNow: Foundation.Date? = nil,
                 timeLimitSeconds: Swift.Int? = nil,
                 finishedAt: Foundation.Date? = nil,
                 timedOut: Swift.Bool? = nil,
@@ -2723,6 +2746,7 @@ extension Components {
                 self.section = section
                 self.questionTypes = questionTypes
                 self.startedAt = startedAt
+                self.serverNow = serverNow
                 self.timeLimitSeconds = timeLimitSeconds
                 self.finishedAt = finishedAt
                 self.timedOut = timedOut
@@ -2735,6 +2759,7 @@ extension Components {
                 case section
                 case questionTypes
                 case startedAt
+                case serverNow
                 case timeLimitSeconds
                 case finishedAt
                 case timedOut

@@ -7,7 +7,8 @@ import { startSession } from './training';
 
 const raw: unknown = JSON.parse(readFileSync(new URL('../api/conformance/question-types.json', import.meta.url), 'utf8'));
 if (!raw || typeof raw !== 'object' || !('answers' in raw) || !Array.isArray(raw.answers)) throw new Error('invalid question fixtures');
-const examples = raw.answers.map((entry: unknown): Question => {
+// ruleOnly — примеры только для правил клиентов (округление): их заданий нет на стенде.
+const examples = raw.answers.filter((entry: unknown) => !(typeof entry === 'object' && entry !== null && 'ruleOnly' in entry && entry.ruleOnly === true)).map((entry: unknown): Question => {
   if (!entry || typeof entry !== 'object' || !('question' in entry)) throw new Error('invalid question fixture');
   return schemas.Question.parse(entry.question);
 });

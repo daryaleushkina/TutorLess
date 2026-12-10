@@ -124,14 +124,16 @@ JOIN exam_sections s ON s.exam_id = tr.exam_id AND s.section = tr.section
 JOIN training_items i ON i.training_id = tr.id
 JOIN questions q ON q.id = i.question_id
 WHERE tr.user_id = $1 AND tr.exam_id = $2 AND i.correct IS NOT NULL
+  AND q.question_type = ANY ($3::text[])
 GROUP BY s.position, tr.section, q.question_type
-ORDER BY s.position, array_position($3::text[], q.question_type)
+ORDER BY s.position, array_position($4::text[], q.question_type)
 `
 
 type GetProgressTypesParams struct {
-	UserID    uuid.UUID
-	ExamID    string
-	TypeOrder []string
+	UserID     uuid.UUID
+	ExamID     string
+	KnownTypes []string
+	TypeOrder  []string
 }
 
 type GetProgressTypesRow struct {
@@ -141,9 +143,15 @@ type GetProgressTypesRow struct {
 	Correct      int
 }
 
-// Точность по типам за всё время; порядок перечисления QuestionType передаёт Go из договора.
+// Точность по типам за всё время; порядок перечисления QuestionType передаёт Go из договора. Только типы, которые
+// клиент знает (X-Training-Capabilities): незнакомое значение перечисления сломало бы ему разбор всего ответа.
 func (q *Queries) GetProgressTypes(ctx context.Context, arg GetProgressTypesParams) ([]GetProgressTypesRow, error) {
-	rows, err := q.db.Query(ctx, getProgressTypes, arg.UserID, arg.ExamID, arg.TypeOrder)
+	rows, err := q.db.Query(ctx, getProgressTypes,
+		arg.UserID,
+		arg.ExamID,
+		arg.KnownTypes,
+		arg.TypeOrder,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -256,19 +264,27 @@ FROM trainings tr
 CROSS JOIN LATERAL (
   SELECT count(*)::integer AS size,
          count(i.correct)::integer AS answered,
-         count(*) FILTER (WHERE i.correct)::integer AS correct
-  FROM training_items i WHERE i.training_id = tr.id
+         count(*) FILTER (WHERE i.correct)::integer AS correct,
+         coalesce(bool_and(q.question_type = ANY ($1::text[])
+           AND ($2::boolean OR q.passage_id IS NULL)
+           AND ($3::boolean OR q.figure_id IS NULL)), true) AS compatible
+  FROM training_items i JOIN questions q ON q.id = i.question_id
+  WHERE i.training_id = tr.id
 ) c
-WHERE tr.user_id = $1 AND tr.exam_id = $2
-  AND ($3::text IS NULL OR tr.section = $3::text)
-  AND (tr.started_at, tr.id) < (coalesce($4::timestamptz, 'infinity'),
-                                coalesce($5::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff'))
+WHERE tr.user_id = $4 AND tr.exam_id = $5
+  AND ($6::text IS NULL OR tr.section = $6::text)
+  AND (tr.started_at, tr.id) < (coalesce($7::timestamptz, 'infinity'),
+                                coalesce($8::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff'))
   AND (tr.finished_at IS NOT NULL OR c.answered > 0)
+  AND tr.question_types <@ $1::text[] AND c.compatible
 ORDER BY tr.started_at DESC, tr.id DESC
-LIMIT $6::integer
+LIMIT $9::integer
 `
 
 type ListTrainingHistoryParams struct {
+	SupportedTypes  []string
+	WithPassage     bool
+	WithFigure      bool
 	UserID          uuid.UUID
 	ExamID          string
 	Section         *string
@@ -295,8 +311,14 @@ type ListTrainingHistoryRow struct {
 // подготовленного запроса Postgres выводит из него started_at <= граница как условие индекса
 // trainings_user_exam_started_idx, поэтому любая страница читает из индекса только свои строки, а
 // совпадения started_at досортировывает Incremental Sort по id.
+// Тренировка, которую клиент не откроет (getTraining ответил бы 409 unsupported_training: тип, текст или рисунок
+// вне X-Training-Capabilities — то же правило, что checkSession), в историю не попадает: в questionTypes не придёт
+// незнакомое клиенту значение. Фильтр — здесь, а не после выборки: страница остаётся полной, курсор — верным.
 func (q *Queries) ListTrainingHistory(ctx context.Context, arg ListTrainingHistoryParams) ([]ListTrainingHistoryRow, error) {
 	rows, err := q.db.Query(ctx, listTrainingHistory,
+		arg.SupportedTypes,
+		arg.WithPassage,
+		arg.WithFigure,
 		arg.UserID,
 		arg.ExamID,
 		arg.Section,

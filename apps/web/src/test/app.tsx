@@ -33,7 +33,7 @@ export { OPTIONS } from './options';
 export const EXAMS: ExamList = { exams: [{ id: 'gre', sections: ['verbal', 'quant', 'essay'] }, { id: 'toefl', sections: ['reading', 'listening', 'writing', 'speaking'] }] };
 /** Лимит оценок эссе: свежий аккаунт, период до 14 января. */
 export const QUOTA: EssayQuota = { limit: 20, used: 0, remaining: 20, resetsAt: '2027-01-14T09:00:00Z' };
-export const HOME: Home = { lastTraining: null, sections: [], mistakes: 0, weakSpot: null, week: { days: 0, answers: 0, minutes: 0 } };
+export const HOME: Home = { exam: 'gre', lastTraining: null, sections: [], mistakes: 0, weakSpot: null, week: { days: 0, answers: 0, minutes: 0 } };
 
 /** Подменный сервер: запросы, которые пришли, и ответы по таблице; чего нет в таблице — 404 из договора. */
 export function fakeServer(handlers: Record<string, Handler>) {

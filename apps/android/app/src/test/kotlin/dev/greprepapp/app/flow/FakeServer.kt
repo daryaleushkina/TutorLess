@@ -76,6 +76,7 @@ class FakeServer(
                 null,
                 dev.greprepapp.api.models
                     .WeekStats(0, 0, 0),
+                exam = dev.greprepapp.api.models.Exam.GRE,
             )
     val examChanges = CopyOnWriteArrayList<dev.greprepapp.api.models.ExamChoice>()
     val localeChanges = CopyOnWriteArrayList<dev.greprepapp.api.models.LocaleChoice>()
@@ -280,12 +281,19 @@ class FakeServer(
                 if (token in
                     valid
                 ) {
+                    // Как сервер: ответ называет экзамен, по которому собран.
+                    val exam =
+                        if (request.target.contains("exam=toefl")) {
+                            dev.greprepapp.api.models.Exam.TOEFL
+                        } else {
+                            dev.greprepapp.api.models.Exam.GRE
+                        }
                     json(
                         200,
                         ApiJson.encodeToString(
                             dev.greprepapp.api.models.Home
                                 .serializer(),
-                            home,
+                            home.copy(exam = exam),
                         ),
                     )
                 } else {
@@ -328,7 +336,7 @@ class FakeServer(
                                 "exam=toefl",
                             )
                         ) {
-                            trainingOptions.copy(types = emptyList(), presets = emptyList())
+                            trainingOptions.copy(exam = dev.greprepapp.api.models.Exam.TOEFL, types = emptyList(), presets = emptyList())
                         } else {
                             trainingOptions
                         },

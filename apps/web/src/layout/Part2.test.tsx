@@ -3,7 +3,7 @@ import { apiError, fakeServer, json, renderApp, user } from '../test/app';
 import { trainingOptions } from '../test/training';
 
 const exams = { exams: [{ id: 'gre', sections: ['verbal', 'quant', 'essay'] }, { id: 'toefl', sections: ['reading', 'listening', 'writing', 'speaking'] }] };
-const home = { lastTraining: null, sections: [{ section: 'verbal', total: 10, correct: 7 }], mistakes: 3,
+const home = { exam: 'gre', lastTraining: null, sections: [{ section: 'verbal', total: 10, correct: 7 }], mistakes: 3,
   weakSpot: { section: 'verbal', questionType: 'text_completion', accuracy: 52 }, week: { days: 2, answers: 12, minutes: 18 } };
 
 test('T1: главная получает статистику своего экзамена, «Сегодня» больше не запрашивается', async () => {
@@ -20,7 +20,7 @@ test('T1: главная получает статистику своего эк
 
 test('T3: новый аккаунт выбирает только экзамены сервера, выбор сохраняется', async () => {
   const server = fakeServer({ 'GET /api/me': () => json(user({ activeExam: null })), 'GET /api/exams': () => json(exams),
-    'PUT /api/me/exam': () => json(user({ activeExam: 'toefl' })), 'GET /api/home': () => json({ ...home, sections: [], mistakes: 0, weakSpot: null, week: { days: 0, answers: 0, minutes: 0 } }),
+    'PUT /api/me/exam': () => json(user({ activeExam: 'toefl' })), 'GET /api/home': () => json({ ...home, exam: 'toefl', sections: [], mistakes: 0, weakSpot: null, week: { days: 0, answers: 0, minutes: 0 } }),
     'GET /api/trainings/options': () => json({ ...trainingOptions(), types: [], presets: [] }) });
   const { screen } = await renderApp({ path: '/training' });
   await expect.element(screen.getByRole('heading', { name: 'К какому экзамену готовитесь?' })).toBeVisible();

@@ -53,12 +53,13 @@ func (s *Service) GetProgress(ctx context.Context, params api.GetProgressParams)
 	if err != nil {
 		return nil, err
 	}
-	caps, err := clientCapabilities(params.XTrainingCapabilities)
+	known, err := clientCapabilities(params.XTrainingCapabilities)
 	if err != nil {
 		return nil, err
 	}
-	// «Потренировать» открывает конструктор: тема ищется только среди форм, которые клиент покажет.
-	caps = caps.narrowed(params.Types)
+	// «Потренировать» открывает конструктор: тема ищется только среди форм, которые клиент покажет. Строки типов —
+	// все типы, которые клиент знает (заголовок), а не только те, что он предлагает начать (query types).
+	caps := known.narrowed(params.Types)
 	zone, err := s.clientZone(params.Tz)
 	if err != nil {
 		return nil, err
@@ -78,7 +79,9 @@ func (s *Service) GetProgress(ctx context.Context, params api.GetProgressParams)
 		if err != nil {
 			return err
 		}
-		types, err := q.GetProgressTypes(qctx, db.GetProgressTypesParams{UserID: p.user.ID, ExamID: string(params.Exam), TypeOrder: questionTypeOrder})
+		types, err := q.GetProgressTypes(qctx, db.GetProgressTypesParams{
+			UserID: p.user.ID, ExamID: string(params.Exam), KnownTypes: known.strings(), TypeOrder: questionTypeOrder,
+		})
 		if err != nil {
 			return fmt.Errorf("progress types: %w", err)
 		}

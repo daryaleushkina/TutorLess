@@ -170,15 +170,15 @@ export const LocaleChoice = zod.object({
 export type LocaleChoice = zod.input<typeof LocaleChoice>;
 export type LocaleChoiceOutput = zod.output<typeof LocaleChoice>;
 
-export const TrainingSource = zod.enum(['catalog', 'mistakes']);
-
-export type TrainingSource = zod.input<typeof TrainingSource>;
-export type TrainingSourceOutput = zod.output<typeof TrainingSource>;
-
 export const Exam = zod.enum(['gre', 'toefl']);
 
 export type Exam = zod.input<typeof Exam>;
 export type ExamOutput = zod.output<typeof Exam>;
+
+export const TrainingSource = zod.enum(['catalog', 'mistakes']);
+
+export type TrainingSource = zod.input<typeof TrainingSource>;
+export type TrainingSourceOutput = zod.output<typeof TrainingSource>;
 
 export const Section = zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']);
 
@@ -294,6 +294,7 @@ export const homeMistakesMin = 0;
 
 
 export const Home = zod.object({
+  "exam": Exam.optional(),
   "lastTraining": LastTraining,
   "sections": zod.array(SectionStats),
   "mistakes": zod.int().min(homeMistakesMin),
@@ -952,7 +953,7 @@ export const ReviewQueue = zod.object({
 export type ReviewQueue = zod.input<typeof ReviewQueue>;
 export type ReviewQueueOutput = zod.output<typeof ReviewQueue>;
 
-export const ErrorCode = zod.enum(['bad_request', 'unauthorized', 'forbidden', 'not_found', 'method_not_allowed', 'payload_too_large', 'unsupported_media_type', 'too_many_requests', 'invalid_init_data', 'init_data_expired', 'invalid_id_token', 'provider_unavailable', 'no_questions', 'training_finished', 'unsupported_training', 'report_id_conflict', 'no_words', 'word_session_finished', 'mock_part_order', 'mock_part_finished', 'mock_finished', 'mock_in_progress', 'no_essay_topics', 'essay_read_only', 'essay_too_short', 'essay_meta_text', 'essay_limit_reached', 'essay_not_scored', 'essay_evaluation_pending', 'essay_scoring_unavailable', 'essay_scoring_failed', 'idempotency_key_reused', 'unavailable', 'internal']);
+export const ErrorCode = zod.enum(['bad_request', 'unauthorized', 'forbidden', 'not_found', 'method_not_allowed', 'payload_too_large', 'unsupported_media_type', 'too_many_requests', 'invalid_init_data', 'init_data_expired', 'invalid_id_token', 'provider_unavailable', 'no_questions', 'training_finished', 'unsupported_training', 'report_id_conflict', 'no_words', 'word_session_finished', 'no_active_exam', 'mock_part_order', 'mock_part_finished', 'mock_finished', 'mock_in_progress', 'no_essay_topics', 'essay_read_only', 'essay_too_short', 'essay_meta_text', 'essay_limit_reached', 'essay_not_scored', 'essay_evaluation_pending', 'essay_scoring_unavailable', 'essay_scoring_failed', 'idempotency_key_reused', 'unavailable', 'internal']);
 
 export type ErrorCode = zod.input<typeof ErrorCode>;
 export type ErrorCodeOutput = zod.output<typeof ErrorCode>;
@@ -1022,6 +1023,7 @@ export const trainingOptionsPresetsMax = 10;
 
 
 export const TrainingOptions = zod.object({
+  "exam": Exam.optional(),
   "types": zod.array(TrainingType).max(trainingOptionsTypesMax),
   "presets": zod.array(TrainingPreset).max(trainingOptionsPresetsMax),
   "maxQuestions": zod.int().min(1)
@@ -1313,6 +1315,7 @@ export const TrainingSession = zod.object({
   "section": Section,
   "questionTypes": zod.array(QuestionType).min(1).max(trainingSessionQuestionTypesMax),
   "startedAt": zod.iso.datetime({"offset":true}),
+  "serverNow": zod.iso.datetime({"offset":true}).optional(),
   "timeLimitSeconds": zod.int().min(1).optional(),
   "finishedAt": zod.iso.datetime({"offset":true}).optional(),
   "timedOut": zod.boolean().optional(),
@@ -2176,7 +2179,7 @@ export const getHomeParamsTypesMax = 20;
 
 
 export const GetHomeParams = zod.object({
-  "exam": Exam,
+  "exam": Exam.optional(),
   "tz": zod.string().min(1).max(getHomeParamsTzMax),
   "types": zod.array(QuestionType).min(1).max(getHomeParamsTypesMax).optional()
 })
@@ -2246,6 +2249,16 @@ export const GetTrainingHistoryParams = zod.object({
 export type GetTrainingHistoryParams = zod.input<typeof GetTrainingHistoryParams>;
 export type GetTrainingHistoryParamsOutput = zod.output<typeof GetTrainingHistoryParams>;
 
+export const getTrainingHistoryHeadersXTrainingCapabilitiesMax = 512;
+
+
+export const GetTrainingHistoryHeaders = zod.object({
+  "X-Training-Capabilities": zod.string().min(1).max(getTrainingHistoryHeadersXTrainingCapabilitiesMax).optional()
+})
+
+export type GetTrainingHistoryHeaders = zod.input<typeof GetTrainingHistoryHeaders>;
+export type GetTrainingHistoryHeadersOutput = zod.output<typeof GetTrainingHistoryHeaders>;
+
 export const getWordsParamsQMax = 128;
 
 export const getWordsParamsLimitDefault = 50;
@@ -2303,7 +2316,7 @@ export const getTrainingOptionsParamsTypesMax = 20;
 
 
 export const GetTrainingOptionsParams = zod.object({
-  "exam": Exam,
+  "exam": Exam.optional(),
   "types": zod.array(QuestionType).min(1).max(getTrainingOptionsParamsTypesMax).optional()
 })
 

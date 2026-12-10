@@ -339,7 +339,8 @@ func TestProgressTypesOrder(t *testing.T) {
 		user: user, section: "quant", started: when,
 		items: []fixtureItem{{question: e.questionIDs(t, "geometry", "multiple_choice")[0]}},
 	})
-	r := progress(t, e, token, "gre", "UTC", "")
+	// numeric_entry — новая форма: строку типа получает только клиент, который её знает.
+	r := progress(t, e, token, "gre", "UTC", plainTrainingCapabilities)
 	want := []struct {
 		section, questionType string
 		counts
@@ -465,10 +466,15 @@ func TestProgressWeakTopic(t *testing.T) {
 		if r := progress(t, e, token, "gre", "UTC", allTrainingCapabilities, "numeric_entry"); r.body["weakTopic"] != nil {
 			t.Fatalf("weak topic outside requested types: %s", r.raw)
 		}
-		// Точность разделов и типов от возможностей клиента не зависит.
+		// Точность разделов от возможностей клиента не зависит. Строки типов — только те, что клиент знает (заголовок;
+		// без него — четыре прежних: text_completion и multiple_choice из этих ответов), query types их не сужает.
 		r := progress(t, e, token, "gre", "UTC", "", "numeric_entry")
+		if countsOf(section(t, r, "verbal")) != (counts{20, 6}) || len(r.body["types"].([]any)) != 2 {
+			t.Fatalf("sections filtered or unknown types sent to a legacy client: %s", r.raw)
+		}
+		r = progress(t, e, token, "gre", "UTC", allTrainingCapabilities, "numeric_entry")
 		if countsOf(section(t, r, "verbal")) != (counts{20, 6}) || len(r.body["types"].([]any)) != 4 {
-			t.Fatalf("sections or types filtered by client: %s", r.raw)
+			t.Fatalf("sections or types filtered by query types: %s", r.raw)
 		}
 	})
 	t.Run("question_type", func(t *testing.T) {

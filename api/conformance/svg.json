@@ -1,5 +1,5 @@
 {
-  "description": "Схема статьи теории (R18) — подмножество SVG (FORMAT.md, «Схема — подмножество SVG»). values — грамматика значений атрибутов: сервер (internal/theory/svgvalues.go) отклоняет схему с неверным значением, клиенты (веб, Android, Apple) такой атрибут не рисуют. Каждая реализация обязана решать про каждое значение так же, как здесь. Число — необязательный минус, цифры и дробь после точки, без экспоненты и знака «+», по модулю не больше 10000 и не длиннее 16 знаков; между числами — пробелы и не больше одной запятой; без разделителя числа не склеиваются. documents — схема целиком: server — пройдёт ли она импорт, drawn — нарисует ли её клиент (иначе экран показывает словесное описание).",
+  "description": "Схема статьи теории (R18) — подмножество SVG (FORMAT.md, «Схема — подмножество SVG»). values — грамматика значений атрибутов: сервер (internal/theory/svgvalues.go) отклоняет схему с неверным значением, клиенты (веб, Android, Apple) такой атрибут не рисуют. Каждая реализация обязана решать про каждое значение так же, как здесь. Число — необязательный минус, цифры и дробь после точки, без экспоненты и знака «+», по модулю не больше 10000 и не длиннее 16 знаков; между числами — пробелы и не больше одной запятой; без разделителя числа не склеиваются. documents — схема целиком: server — пройдёт ли она импорт, drawn — нарисует ли её клиент (иначе экран показывает словесное описание), draws (только у drawn) — что именно клиент рисует: shapes — число фигур (line, polyline, polygon, path, circle, ellipse, rect, в группах тоже), labels — текст каждой подписи text по порядку, куски text и tspan подряд. Враждебная разметка (script, обработчики on*, href и xlink:href, a, use, foreignObject, style, url(), xml-stylesheet, внешний DTD) сервер не пропускает, а клиент, если она всё же дошла, не рисует и не исполняет: draws показывает, что от схемы остаётся только белый список.",
   "values": {
     "number": {
       "valid": [
@@ -186,25 +186,43 @@
       "name": "simple",
       "svg": "<svg viewBox=\"0 0 200 120\" xmlns=\"http://www.w3.org/2000/svg\"><line x1=\"0\" y1=\"0\" x2=\"10\" y2=\"10\" class=\"line\"/><text x=\"5\" y=\"5\" class=\"label\">A<tspan dy=\"4\" class=\"label-small\">1</tspan></text></svg>",
       "server": true,
-      "drawn": true
+      "drawn": true,
+      "draws": {
+        "shapes": 1,
+        "labels": [
+          "A1"
+        ]
+      }
     },
     {
       "name": "no_namespace",
       "svg": "<svg viewBox=\"0 0 200 120\"><circle cx=\"1\" cy=\"1\" r=\"1\" class=\"point\"/></svg>",
       "server": true,
-      "drawn": true
+      "drawn": true,
+      "draws": {
+        "shapes": 1,
+        "labels": []
+      }
     },
     {
       "name": "unknown_element_skipped_by_client",
       "svg": "<svg viewBox=\"0 0 200 120\" xmlns=\"http://www.w3.org/2000/svg\"><image width=\"1\" height=\"1\"/><circle cx=\"1\" cy=\"1\" r=\"1\" class=\"point\"/></svg>",
       "server": false,
-      "drawn": true
+      "drawn": true,
+      "draws": {
+        "shapes": 1,
+        "labels": []
+      }
     },
     {
       "name": "bad_value_skipped_by_client",
       "svg": "<svg viewBox=\"0 0 200 120\" xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"1e3\" cy=\"1\" r=\"1\" class=\"point\"/></svg>",
       "server": false,
-      "drawn": true
+      "drawn": true,
+      "draws": {
+        "shapes": 1,
+        "labels": []
+      }
     },
     {
       "name": "root_is_not_svg",
@@ -239,6 +257,106 @@
     {
       "name": "not_xml",
       "svg": "<svg viewBox=\"0 0 200 120\"><line x1=\"0\"",
+      "server": false,
+      "drawn": false
+    },
+    {
+      "name": "script_element_skipped",
+      "svg": "<svg viewBox=\"0 0 200 120\" xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script><circle cx=\"10\" cy=\"10\" r=\"2\" class=\"point\"/></svg>",
+      "server": false,
+      "drawn": true,
+      "draws": {
+        "shapes": 1,
+        "labels": []
+      }
+    },
+    {
+      "name": "event_handlers_dropped",
+      "svg": "<svg viewBox=\"0 0 200 120\" xmlns=\"http://www.w3.org/2000/svg\" onload=\"alert(1)\"><circle cx=\"10\" cy=\"10\" r=\"2\" class=\"point\" onclick=\"alert(2)\"/><text x=\"5\" y=\"20\" class=\"label\" onmouseover=\"alert(3)\">A</text></svg>",
+      "server": false,
+      "drawn": true,
+      "draws": {
+        "shapes": 1,
+        "labels": [
+          "A"
+        ]
+      }
+    },
+    {
+      "name": "link_element_skipped",
+      "svg": "<svg viewBox=\"0 0 200 120\" xmlns=\"http://www.w3.org/2000/svg\"><a href=\"https://example.com\"><text x=\"5\" y=\"20\" class=\"label\">link</text></a><line x1=\"0\" y1=\"0\" x2=\"10\" y2=\"10\" class=\"line\"/></svg>",
+      "server": false,
+      "drawn": true,
+      "draws": {
+        "shapes": 1,
+        "labels": []
+      }
+    },
+    {
+      "name": "href_attributes_dropped",
+      "svg": "<svg viewBox=\"0 0 200 120\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"><text x=\"5\" y=\"20\" class=\"label\" href=\"javascript:alert(1)\">B</text><circle cx=\"10\" cy=\"10\" r=\"2\" class=\"point\" xlink:href=\"#a\"/></svg>",
+      "server": false,
+      "drawn": true,
+      "draws": {
+        "shapes": 1,
+        "labels": [
+          "B"
+        ]
+      }
+    },
+    {
+      "name": "use_element_skipped",
+      "svg": "<svg viewBox=\"0 0 200 120\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"><use href=\"#a\" x=\"5\" y=\"5\"/><use xlink:href=\"https://example.com/sprite.svg#icon\"/><circle cx=\"10\" cy=\"10\" r=\"2\" class=\"point\"/></svg>",
+      "server": false,
+      "drawn": true,
+      "draws": {
+        "shapes": 1,
+        "labels": []
+      }
+    },
+    {
+      "name": "foreign_object_skipped",
+      "svg": "<svg viewBox=\"0 0 200 120\" xmlns=\"http://www.w3.org/2000/svg\"><foreignObject x=\"0\" y=\"0\" width=\"100\" height=\"50\"><div xmlns=\"http://www.w3.org/1999/xhtml\"><img src=\"https://example.com/x.png\"/>html</div></foreignObject><circle cx=\"10\" cy=\"10\" r=\"2\" class=\"point\"/></svg>",
+      "server": false,
+      "drawn": true,
+      "draws": {
+        "shapes": 1,
+        "labels": []
+      }
+    },
+    {
+      "name": "style_element_skipped",
+      "svg": "<svg viewBox=\"0 0 200 120\" xmlns=\"http://www.w3.org/2000/svg\"><style>.point { fill: url(https://example.com/track.png) }</style><circle cx=\"10\" cy=\"10\" r=\"2\" class=\"point\"/></svg>",
+      "server": false,
+      "drawn": true,
+      "draws": {
+        "shapes": 1,
+        "labels": []
+      }
+    },
+    {
+      "name": "style_and_paint_attributes_dropped",
+      "svg": "<svg viewBox=\"0 0 200 120\" xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"10\" cy=\"10\" r=\"2\" class=\"point\" style=\"fill: url(https://example.com/track.png)\"/><rect x=\"0\" y=\"0\" width=\"10\" height=\"10\" class=\"area\" fill=\"url(#pattern)\" stroke=\"url(javascript:alert(1))\"/></svg>",
+      "server": false,
+      "drawn": true,
+      "draws": {
+        "shapes": 2,
+        "labels": []
+      }
+    },
+    {
+      "name": "stylesheet_instruction_ignored",
+      "svg": "<?xml-stylesheet type=\"text/css\" href=\"https://example.com/x.css\"?><svg viewBox=\"0 0 200 120\" xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"10\" cy=\"10\" r=\"2\" class=\"point\"/></svg>",
+      "server": false,
+      "drawn": true,
+      "draws": {
+        "shapes": 1,
+        "labels": []
+      }
+    },
+    {
+      "name": "external_dtd",
+      "svg": "<!DOCTYPE svg SYSTEM \"https://example.com/svg.dtd\"><svg viewBox=\"0 0 200 120\" xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"10\" cy=\"10\" r=\"2\" class=\"point\"/></svg>",
       "server": false,
       "drawn": false
     }

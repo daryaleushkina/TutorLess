@@ -23,6 +23,7 @@
 
 package dev.greprepapp.api.models
 
+import dev.greprepapp.api.models.Exam
 import dev.greprepapp.api.models.TrainingPreset
 import dev.greprepapp.api.models.TrainingType
 
@@ -36,6 +37,7 @@ import kotlinx.serialization.Contextual
  * @param types 
  * @param presets 
  * @param maxQuestions Больше этого числа вопросов в одной тренировке не бывает
+ * @param exam Экзамен, по которому собран ответ — переданный exam или активный экзамен аккаунта (как Home.exam)
  */
 @Serializable
 
@@ -49,7 +51,11 @@ data class TrainingOptions (
 
     /* Больше этого числа вопросов в одной тренировке не бывает */
     @SerialName(value = "maxQuestions")
-    val maxQuestions: kotlin.Int
+    val maxQuestions: kotlin.Int,
+
+    /* Экзамен, по которому собран ответ — переданный exam или активный экзамен аккаунта (как Home.exam) */
+    @Contextual @SerialName(value = "exam")
+    val exam: Exam? = null
 
 ) {
 

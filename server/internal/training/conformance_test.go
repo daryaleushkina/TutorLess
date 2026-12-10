@@ -19,6 +19,8 @@ type conformanceCases struct {
 		Answer    api.GivenAnswer `json:"answer"`
 		Correct   bool            `json:"correct"`
 		BadAnswer bool            `json:"badAnswer"`
+		// RuleOnly — пример только для правил: задания нет в сиде, через HTTP и e2e не идёт (devseed пропускает).
+		RuleOnly bool `json:"ruleOnly"`
 	} `json:"answers"`
 	Summaries []struct {
 		Name            string              `json:"name"`

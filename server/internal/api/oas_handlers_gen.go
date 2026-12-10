@@ -1406,15 +1406,18 @@ func (s *Server) handleGetHealthRequest(args [0]string, argsEscaped bool, w http
 
 // handleGetHomeRequest handles getHome operation.
 //
-// Только данные текущего пользователя и exam. Определения
-// — решение техлида 11.10.2026. Ответы — сохранённые позиции
-// training_items с answeredAt: повторная отправка и изменение ответа
-// в «Проверке» не создают ещё одну попытку. «Не знаю» и
-// пустой отправленный ответ считаются неверными;
-// позиции без answeredAt не считаются. История учитывает и
-// начатые, и завершённые тренировки, включая задания,
-// впоследствии снятые с публикации. Нет доступа к
-// тренировкам — 403 forbidden.
+// Только данные текущего пользователя и exam. Без exam —
+// активный экзамен аккаунта (User.activeExam, setActiveExam): клиент
+// грузит главную вместе с getMe, не дожидаясь его, и сверяет
+// Home.exam с activeExam; экзамен не выбран — 409 no_active_exam.
+// Определения — решение техлида 11.10.2026. Ответы —
+// сохранённые позиции training_items с answeredAt: повторная
+// отправка и изменение ответа в «Проверке» не создают
+// ещё одну попытку. «Не знаю» и пустой отправленный
+// ответ считаются неверными; позиции без answeredAt не
+// считаются. История учитывает и начатые, и завершённые
+// тренировки, включая задания, впоследствии снятые с
+// публикации. Нет доступа к тренировкам — 403 forbidden.
 //
 // GET /api/home
 func (s *Server) handleGetHomeRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
@@ -2065,7 +2068,10 @@ func (s *Server) handleGetMockResultRequest(args [1]string, argsEscaped bool, w 
 // training_items с answeredAt, «Не знаю» и пустой ответ — неверные,
 // позиции без answeredAt не считаются, начатые и завершённые
 // тренировки вместе, включая снятые с публикации
-// задания. Нет доступа к тренировкам — 403 forbidden.
+// задания. Типы в ответе — только из X-Training-Capabilities (без
+// заголовка — четыре прежних): тип, которого нет в
+// перечислении клиента, не ломает ему разбор ответа. Нет
+// доступа к тренировкам — 403 forbidden.
 //
 // GET /api/progress
 func (s *Server) handleGetProgressRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
@@ -3045,7 +3051,13 @@ func (s *Server) handleGetTrainingRequest(args [1]string, argsEscaped bool, w ht
 // совпадении — id по убыванию. Страница — limit строк; next —
 // непрозрачный курсор следующей страницы, null — страниц
 // больше нет. Курсор чужого запроса или испорченный — 400
-// bad_request. Нет доступа к тренировкам — 403 forbidden.
+// bad_request. Тренировки, которые клиент не откроет (тип,
+// текст или рисунок вне X-Training-Capabilities — getTraining ответил бы
+// 409 unsupported_training), не показываются: в questionTypes не приходит
+// незнакомое клиенту значение. Они отсеиваются до
+// деления на страницы, так что страница полная, а курсор
+// верен и при другом заголовке. Нет доступа к
+// тренировкам — 403 forbidden.
 //
 // GET /api/history
 func (s *Server) handleGetTrainingHistoryRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
@@ -3164,6 +3176,10 @@ func (s *Server) handleGetTrainingHistoryRequest(args [0]string, argsEscaped boo
 					Name: "cursor",
 					In:   "query",
 				}: params.Cursor,
+				{
+					Name: "X-Training-Capabilities",
+					In:   "header",
+				}: params.XTrainingCapabilities,
 			},
 			Raw: r,
 		}
@@ -3220,7 +3236,9 @@ func (s *Server) handleGetTrainingHistoryRequest(args [0]string, argsEscaped boo
 // Типы заданий с темами и числом доступных заданий
 // (пустую выборку не собрать), готовые наборы и прошлая
 // тренировка — чтобы «Начать» было видно сразу. Только
-// проверенные задания.
+// проверенные задания. Без exam — активный экзамен
+// аккаунта, как у getHome (TrainingOptions.exam — какой взят); экзамен
+// не выбран — 409 no_active_exam.
 //
 // GET /api/trainings/options
 func (s *Server) handleGetTrainingOptionsRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
@@ -4243,13 +4261,13 @@ func (s *Server) handleGetWordsTodayRequest(args [0]string, argsEscaped bool, w 
 // добавления не меняется. Слово, которое уже учится (было
 // оценено в занятии), не меняется. Слово, убранное
 // кнопкой «Уже знаю», возвращается в изучение и встаёт
-// первым (решение Даши 07.12.2026); отметка «Уже знаю» из
-// очереди устройства, пришедшая позже, его не убирает.
-// Слово без карточки — 409 no_words: в занятие оно не придёт,
-// пока карточку не импортируют. Слово без карточки
-// встаёт в очередь и попадёт в занятие, когда карточка
-// появится. Неодобренное слово, слово другого экзамена
-// или неизвестный id — 404. Доступ — права тренировок.
+// первым (решение Даши 07.12.2026); отметка «Уже знаю»,
+// поставленная раньше «Учить» и дошедшая из очереди
+// устройства позже, его не убирает. Слово без карточки —
+// 409 no_words, в очередь оно не встаёт: в занятие оно не пришло
+// бы, пока карточку не импортируют. Неодобренное слово,
+// слово другого экзамена или неизвестный id — 404. Доступ
+// — права тренировок.
 //
 // POST /api/words/{wordId}/learn
 func (s *Server) handleLearnWordRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {

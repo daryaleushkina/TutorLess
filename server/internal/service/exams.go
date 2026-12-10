@@ -54,3 +54,21 @@ func (s *Service) SetActiveExam(ctx context.Context, req *api.ExamChoice) (*api.
 	user.ActiveExam.SetTo(api.ActiveExam(req.Exam))
 	return &user, nil
 }
+
+// requestExam — экзамен запроса: переданный или активный экзамен аккаунта. Главная и конструктор без exam грузятся
+// вместе с getMe, не дожидаясь его; ответ называет взятый экзамен (Home.exam, TrainingOptions.exam). Не выбран —
+// 409 no_active_exam: запрос верный, но аккаунту ещё нечего показать.
+func requestExam(p principal, exam api.OptExam) (api.Exam, error) {
+	if v, ok := exam.Get(); ok {
+		return v, nil
+	}
+	if p.user.ActiveExam == nil {
+		return "", apperr.New(apperr.NoActiveExam, "no exam in the request and no active exam", nil)
+	}
+	active := api.Exam(*p.user.ActiveExam)
+	// Экзамен в базе, которого нет в договоре, клиент не разобрал бы: это поломка сервера, а не запроса.
+	if err := active.Validate(); err != nil {
+		return "", fmt.Errorf("active exam %q: %w", *p.user.ActiveExam, err)
+	}
+	return active, nil
+}

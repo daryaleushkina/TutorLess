@@ -5,7 +5,7 @@ import GPAPI
 
 enum ShellFixture {
     static let homeJSON =
-        #"{"sections":[{"section":"verbal","total":0,"correct":0},{"section":"quant","total":0,"correct":0},{"section":"essay","total":0,"correct":0}],"mistakes":0,"week":{"days":0,"answers":0,"minutes":0}}"#
+        #"{"exam":"gre","sections":[{"section":"verbal","total":0,"correct":0},{"section":"quant","total":0,"correct":0},{"section":"essay","total":0,"correct":0}],"mistakes":0,"week":{"days":0,"answers":0,"minutes":0}}"#
     static let examsJSON =
         #"{"exams":[{"id":"gre","sections":["verbal","quant","essay"]},{"id":"toefl","sections":["reading","listening","writing","speaking"]}]}"#
     static func user(exam: Exam? = .gre, locale: Components.Schemas.Locale = .ru) -> UserDTO {

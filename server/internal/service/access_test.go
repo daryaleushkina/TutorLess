@@ -18,7 +18,7 @@ func TestTraineeAccessBeforeStorage(t *testing.T) {
 	caps := api.NewOptString("multiple_choice_multi,numeric_entry,select_in_passage,passage,figure")
 	calls := map[string]func(context.Context) error{
 		"training options": func(ctx context.Context) error {
-			_, err := s.GetTrainingOptions(ctx, api.GetTrainingOptionsParams{Exam: api.ExamGre, XTrainingCapabilities: caps})
+			_, err := s.GetTrainingOptions(ctx, api.GetTrainingOptionsParams{Exam: api.NewOptExam(api.ExamGre), XTrainingCapabilities: caps})
 			return err
 		},
 		"start training": func(ctx context.Context) error {

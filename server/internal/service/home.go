@@ -71,6 +71,8 @@ func (s *Service) GetHome(ctx context.Context, params api.GetHomeParams) (*api.H
 	if err != nil {
 		return nil, err
 	}
+	// Сначала ввод (заголовок, зона) — 400; потом экзамен аккаунта — 409 no_active_exam: неверный запрос остаётся
+	// неверным и у аккаунта без выбранного экзамена.
 	caps, err := clientCapabilities(params.XTrainingCapabilities)
 	if err != nil {
 		return nil, err
@@ -79,20 +81,24 @@ func (s *Service) GetHome(ctx context.Context, params api.GetHomeParams) (*api.H
 	if err != nil {
 		return nil, err
 	}
+	exam, err := requestExam(p, params.Exam)
+	if err != nil {
+		return nil, err
+	}
 	now := s.now()
 	start, end, dayStarts := weekBounds(now, zone)
-	var result api.Home
+	result := api.Home{Exam: api.NewOptExam(exam)}
 	err = s.readSnapshot(ctx, func(qctx context.Context, q *db.Queries) error {
 		result.LastTraining = api.NilLastTraining{Null: true}
 		result.WeakSpot = api.NilWeakSpot{Null: true}
-		last, ok, err := s.lastTraining(qctx, q, p.user.ID, params.Exam, caps.narrowed(params.Types))
+		last, ok, err := s.lastTraining(qctx, q, p.user.ID, exam, caps.narrowed(params.Types))
 		if err != nil {
 			return err
 		}
 		if ok {
 			result.LastTraining.SetTo(last)
 		}
-		sections, err := q.GetHomeSections(qctx, db.GetHomeSectionsParams{UserID: p.user.ID, ExamID: string(params.Exam)})
+		sections, err := q.GetHomeSections(qctx, db.GetHomeSectionsParams{UserID: p.user.ID, ExamID: string(exam)})
 		if err != nil {
 			return fmt.Errorf("home sections: %w", err)
 		}
@@ -100,12 +106,12 @@ func (s *Service) GetHome(ctx context.Context, params api.GetHomeParams) (*api.H
 		for _, section := range sections {
 			result.Sections = append(result.Sections, api.SectionStats{Section: api.Section(section.Section), Total: section.Total, Correct: section.Correct})
 		}
-		result.Mistakes, err = q.CountHomeMistakes(qctx, db.CountHomeMistakesParams{UserID: p.user.ID, ExamID: string(params.Exam), SupportedTypes: caps.strings(), WithPassage: caps.Passage, WithFigure: caps.Figure})
+		result.Mistakes, err = q.CountHomeMistakes(qctx, db.CountHomeMistakesParams{UserID: p.user.ID, ExamID: string(exam), SupportedTypes: caps.strings(), WithPassage: caps.Passage, WithFigure: caps.Figure})
 		if err != nil {
 			return fmt.Errorf("home mistakes: %w", err)
 		}
 		weak, err := q.GetHomeWeakSpot(qctx, db.GetHomeWeakSpotParams{
-			UserID: p.user.ID, ExamID: string(params.Exam), Since: now.Add(-weakSpotWindow), Until: now,
+			UserID: p.user.ID, ExamID: string(exam), Since: now.Add(-weakSpotWindow), Until: now,
 			SupportedTypes: caps.strings(), WithPassage: caps.Passage, WithFigure: caps.Figure,
 			MinAnswers: weakMinAnswers, BelowPercent: weakBelowPercent,
 		})
@@ -115,7 +121,7 @@ func (s *Service) GetHome(ctx context.Context, params api.GetHomeParams) (*api.H
 		if err == nil {
 			result.WeakSpot.SetTo(api.WeakSpot{QuestionType: api.QuestionType(weak.QuestionType), Section: api.Section(weak.Section), Accuracy: weak.Accuracy})
 		}
-		week, err := q.GetActivity(qctx, activityParams(p.user.ID, params.Exam, start, end, dayStarts))
+		week, err := q.GetActivity(qctx, activityParams(p.user.ID, exam, start, end, dayStarts))
 		if err != nil {
 			return fmt.Errorf("home week: %w", err)
 		}
