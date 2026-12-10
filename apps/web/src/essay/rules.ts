@@ -24,6 +24,13 @@ const goTrim = (line: string) => line.replace(EDGES, '');
 /** Абзацы — непустые строки без пробелов по краям (essay.Paragraphs); номер абзаца в советах — индекс здесь. */
 export const paragraphs = (body: string) => body.split('\n').map(goTrim).filter(Boolean);
 
+const SPACES = new RegExp(`${GO_SPACE}+`, 'gu');
+/**
+ * Тот же абзац с точностью до пробелов — как strings.Fields на сервере: такую «правку» он отклоняет (400), а
+ * случайное нажатие не должно стоить оценки, поэтому кнопка проверки ждёт настоящей правки.
+ */
+export const sameText = (a: string, b: string) => a.split(SPACES).filter(Boolean).join(' ') === b.split(SPACES).filter(Boolean).join(' ');
+
 /** Абзац для проверки — одна строка: перевод строки в поле правки становится пробелом. */
 export const oneParagraph = (text: string) => text.replace(/\s*\n\s*/g, ' ');
 

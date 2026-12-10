@@ -1,5 +1,5 @@
 // Эссе для тестов: эссе, оценка, темы и сервер по договору с состоянием (проверяет та же схема Zod, что в бою).
-import { schemas, type Essay, type EssayEvaluation, type EssayQuota, type EssayRewrite, type EssayTip } from '@greprep/api-client';
+import { schemas, type Essay, type EssayScore, type EssayQuota, type EssayRewrite, type EssayTip } from '@greprep/api-client';
 import { countWords } from '../essay/rules';
 import { json, QUOTA, type Handler } from './app';
 
@@ -20,19 +20,20 @@ export const TIPS: EssayTip[] = [
 ];
 
 export function essay(over: Partial<Essay> = {}): Essay {
-  // Начали полминуты назад: на таймере «29:…», минут письма — одна.
-  const startedAt = new Date(Date.now() - 30_000).toISOString();
+  // Начали полминуты назад: на таймере «29:…», минут письма — одна. Новое эссе сервер отдаёт с отметкой сохранения на
+  // нижней границе (начало минус сутки): первое сохранение по отстающим часам устройства не проигрывает.
+  const started = Date.now() - 30_000;
   return schemas.Essay.parse({ id: ESSAY_ID, kind: 'training', topicId: 'dev-car-free-centers', claim: CLAIM, instructions: INSTRUCTIONS, body: '', timed: true,
-    startedAt, savedAt: startedAt, words: 0, evaluating: false, rewrites: [], ...over });
+    startedAt: new Date(started).toISOString(), savedAt: new Date(started - 86_400_000).toISOString(), words: 0, evaluating: false, rewrites: [], ...over });
 }
 
-export function evaluation(over: Partial<EssayEvaluation> = {}): EssayEvaluation {
+export function evaluation(over: Partial<EssayScore> = {}): EssayScore {
   const body = over.body ?? BODY;
-  return schemas.EssayEvaluation.parse({ id: '00000000-0000-4000-8000-0000000000f1', essayId: ESSAY_ID, createdAt: new Date().toISOString(), body, words: countWords(body),
+  return schemas.EssayScore.parse({ id: '00000000-0000-4000-8000-0000000000f1', essayId: ESSAY_ID, createdAt: new Date().toISOString(), body, words: countWords(body),
     band: { low: 3.5, high: 4.5, nearest: 4 }, tips: TIPS, minutes: 34, overTime: true, ...over });
 }
 
-export const scored = (over: Partial<Essay> = {}, evaluated: Partial<EssayEvaluation> = {}) => essay({ body: BODY, words: countWords(BODY), evaluation: evaluation(evaluated), ...over });
+export const scored = (over: Partial<Essay> = {}, evaluated: Partial<EssayScore> = {}) => essay({ body: BODY, words: countWords(BODY), evaluation: evaluation(evaluated), ...over });
 
 export const rewrite = (over: Partial<EssayRewrite> = {}): EssayRewrite => ({ id: '00000000-0000-4000-8000-0000000000f2', paragraph: 2,
   before: 'In the end, closing a center to cars makes a city better for most of its residents.',

@@ -532,6 +532,14 @@ describe('X10 — оценка', () => {
     await screen.getByRole('button', { name: 'Проверить абзац' }).click();
     await expect.element(screen.getByRole('alert')).toHaveTextContent('Оценка идёт дольше обычного. Загляните позже — она появится в «Моих эссе».');
   });
+  test('правка только пробелами — проверка выключена; без таймера пометки о времени нет', async () => {
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, essayServer(scored({ timed: false })).handlers);
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'Три совета' })).toBeVisible();
+    await expect.element(screen.getByText(/^Писали/)).not.toBeInTheDocument();
+    await screen.getByRole('button', { name: 'Переписать абзац' }).click();
+    await screen.getByRole('textbox', { name: 'Абзац 3 · совет 1 · правите сейчас' }).fill('In the end,  closing a center to cars makes a city better for most of its residents. ');
+    await expect.element(screen.getByRole('button', { name: 'Проверить абзац' })).toBeDisabled();
+  });
   test('лимит исчерпан — проверка выключена, дата новых; проверенные «частично» и «пока нет»', async () => {
     const partly = rewrite({ id: '00000000-0000-4000-8000-0000000000f3', applied: 'partly', paragraph: 0 });
     const no = rewrite({ id: '00000000-0000-4000-8000-0000000000f4', applied: 'no', paragraph: 1 });

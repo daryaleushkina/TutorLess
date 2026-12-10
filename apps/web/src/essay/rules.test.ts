@@ -1,6 +1,6 @@
 import type { EssayTip } from '@greprep/api-client';
 import { describe, expect, it } from 'vitest';
-import { bandText, countWords, marks, minutesSince, oneParagraph, paragraphs, secondsLeft, wordDiff } from './rules';
+import { bandText, countWords, marks, minutesSince, oneParagraph, paragraphs, sameText, secondsLeft, wordDiff } from './rules';
 
 describe('абзацы как у сервера (essay.Paragraphs)', () => {
   it('непустые строки без пробелов по краям — тот же случай, что TestParagraphs в Go', () => {
@@ -10,6 +10,11 @@ describe('абзацы как у сервера (essay.Paragraphs)', () => {
   });
   it('пробелы — как unicode.IsSpace: NEL и неразрывный срезаются, BOM остаётся, делит только \\n', () => {
     expect(paragraphs('\u00a0One\u2003\n\u0085\n\ufeffTwo\rstill two\n\u3000')).toEqual(['One', '\ufeffTwo\rstill two']);
+  });
+  it('тот же абзац с точностью до пробелов — как strings.Fields на сервере', () => {
+    expect(sameText('In the end,  cities\u00a0win.', ' In the end, cities win. ')).toBe(true);
+    expect(sameText('In the end, cities win.', 'In the end, cities lose.')).toBe(false);
+    expect(sameText('Cities\u0085win.', 'Cities win.')).toBe(true);
   });
   it('поле правки абзаца: переводы строки — пробел', () => {
     expect(oneParagraph('One line.\n\nNext  \n line.')).toBe('One line. Next line.');

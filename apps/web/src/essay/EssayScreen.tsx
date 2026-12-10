@@ -1,7 +1,7 @@
 // Одно эссе: письмо (X9), ожидание «Читаем эссе…» и оценка (X10, вариант Б «Пометки на тексте» — выбор Даши
 // 10.12.2026, design/night-studio/essay-x10/b.html): советы с номерами, полоса, текст с теми же номерами; правка абзаца
 // прямо в тексте и «было — стало». Неоценённое эссе — письмо; эссе пробника — только чтение.
-import { evaluateEssay, isApiError, rewriteEssayParagraph, saveEssay, type Essay, type EssayBand, type EssayEvaluation, type EssayQuota, type EssayRewrite, type EssayTip } from '@greprep/api-client';
+import { evaluateEssay, isApiError, rewriteEssayParagraph, saveEssay, type Essay, type EssayBand, type EssayScore, type EssayQuota, type EssayRewrite, type EssayTip } from '@greprep/api-client';
 import { useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
@@ -21,7 +21,7 @@ import training from '../training/Training.module.css';
 import { useOnline } from '../useOnline';
 import { essayDrafts } from './drafts';
 import { applyEssay, day, networkFailure, uncertainFailure, useEssay, useEssayError, useEssays, useEssayWait } from './hooks';
-import { bandText, countWords, marks, MAX_BODY, MIN_WORDS, minutesSince, oneParagraph, paragraphs, secondsLeft, wordDiff, type Mark } from './rules';
+import { bandText, countWords, marks, MAX_BODY, MIN_WORDS, minutesSince, oneParagraph, paragraphs, sameText, secondsLeft, wordDiff, type Mark } from './rules';
 import styles from './Essay.module.css';
 
 /** Как у эссе пробника: на устройство — почти сразу, на сервер — после паузы в наборе и при уходе. */
@@ -244,7 +244,7 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
 /** waiting — проверка абзаца идёт на сервере; paragraph — какой проверяли (нет — эссе открыли посреди проверки), before — сколько проверок было. */
 type Mode = { kind: 'score' } | { kind: 'edit'; paragraph: number } | { kind: 'result'; rewrite: EssayRewrite } | { kind: 'waiting'; paragraph?: number; before: number };
 
-function ScoreView({ essay, evaluation, close }: { essay: Essay; evaluation: EssayEvaluation; close: () => void }) {
+function ScoreView({ essay, evaluation, close }: { essay: Essay; evaluation: EssayScore; close: () => void }) {
   const { shell } = useShell();
   const quota = useEssays().data?.quota;
   const { t } = useI18n();
@@ -293,7 +293,7 @@ function QuotaLine({ quota }: { quota: EssayQuota | undefined }) {
 }
 
 function ScoreMain({ essay, evaluation, quota, close, onRewrite, onResult }: {
-  essay: Essay; evaluation: EssayEvaluation; quota: EssayQuota | undefined; close: () => void; onRewrite: () => void; onResult: (rewrite: EssayRewrite) => void;
+  essay: Essay; evaluation: EssayScore; quota: EssayQuota | undefined; close: () => void; onRewrite: () => void; onResult: (rewrite: EssayRewrite) => void;
 }) {
   const { t } = useI18n();
   const heading = useHeading();
@@ -312,7 +312,8 @@ function ScoreMain({ essay, evaluation, quota, close, onRewrite, onResult }: {
           {tips.length > 0 && <ol className={styles.tips}>{tips.map((tip, index) => <TipItem key={index} tip={tip} n={index + 1} />)}</ol>}
           <Band band={evaluation.band} />
           <div className={styles.meta}>
-            {evaluation.overTime && <p className={styles.time}><ClockIcon />{t.essay.overTime(evaluation.minutes)}</p>}
+            {/* Без таймера минут нет и пометки нет (решение Даши 10.12.2026): человек сам выбрал писать без ограничения. */}
+            {essay.timed && evaluation.overTime && <p className={styles.time}><ClockIcon />{t.essay.overTime(evaluation.minutes)}</p>}
             <QuotaLine quota={quota} />
           </div>
           {essay.rewrites.length > 0 && <section className={styles.checked} aria-labelledby={checked}>
@@ -397,7 +398,7 @@ function Marked({ text, marks: list }: { text: string; marks: Mark[] }) {
 // ---------- X10 — переписать абзац ----------
 
 function EditView({ essay, evaluation, quota, paragraph, edits, setEdits, notice, onSelect, onBack, onResult, onWait }: {
-  essay: Essay; evaluation: EssayEvaluation; quota: EssayQuota | undefined; paragraph: number; edits: Record<number, string>;
+  essay: Essay; evaluation: EssayScore; quota: EssayQuota | undefined; paragraph: number; edits: Record<number, string>;
   setEdits: (update: (edits: Record<number, string>) => Record<number, string>) => void; notice: string | undefined;
   onSelect: (paragraph: number) => void; onBack: () => void; onResult: (rewrite: EssayRewrite) => void; onWait: (paragraph: number) => void;
 }) {
@@ -442,7 +443,7 @@ function EditView({ essay, evaluation, quota, paragraph, edits, setEdits, notice
   // Проверка тратит одну оценку из 20 (решение Даши 09.12.2026): без правки её не отправить.
   const footer = <SessionFooter>
     {error && <p role="alert" className={mock.error}>{error}</p>}
-    <TrainingActions primary={{ text: busy ? t.essay.checking : t.essay.check, disabled: !next || next === before || quota?.remaining === 0, busy, onClick: () => void check() }} />
+    <TrainingActions primary={{ text: busy ? t.essay.checking : t.essay.check, disabled: !next || sameText(next, before) || quota?.remaining === 0, busy, onClick: () => void check() }} />
     {quota && <p className={training.note}>{quotaNote(quota, (remaining) => t.essay.cost(remaining, quota.limit), t.essay.errors.limit, locale)}</p>}
   </SessionFooter>;
   return <FocusLayout training wide session footer={footer}>
