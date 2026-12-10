@@ -1,0 +1,160 @@
+name: Mutation weekly
+
+# Полный прогон мутаций раз в неделю (решение Даши 10.12.2026, agent-tasks/2026-12-10-code-review/s6/TASK-mutations.md):
+# gremlins по всему модулю Go и Stryker по всему коду веба и клиента API (проект unit). Это отчёт и тренд, а не
+# ворота: ничего не блокирует, итог — в Job Summary, отчёты — артефактами на 30 дней. На каждой правке те же
+# инструменты по изменённым строкам гоняет гейт (scripts/hooks/gate-mutations).
+#
+# Go: модуль целиком — около 2300 покрытых мутантов, и каждый гоняет тесты своего пакета и всех, кто от него
+# зависит (--cross-package: service покрывают тесты app). На одной машине это часы, поэтому мутанты делятся
+# поровну на 16 машин, у каждой свой Postgres. Воркер на машине один: параллельные прогоны тестов с общей базой
+# дают ложное «убит» (tools-research.md, 9.2), а ложное «убит» прячет дыру.
+on:
+  schedule:
+    # Понедельник, 02:17 UTC (09:17 у Даши): к началу недели отчёт готов.
+    - cron: '17 2 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-weekly
+  cancel-in-progress: false
+
+env:
+  TEST_DATABASE_URL: postgres://greprep:greprep@127.0.0.1:55432/greprep?sslmode=disable
+  GREMLINS: github.com/go-gremlins/gremlins/cmd/gremlins@v0.8.0
+  # Сгенерированный код и помощники тестов — как в пороге покрытия Go (scripts/hooks/gate).
+  GO_EXCLUDE: internal/(api|db|oidctest|testdb)/
+
+jobs:
+  # Покрытые мутанты модуля (сухой прогон по профилю покрытия всех тестов) — поровну на машины, по хешу.
+  go-plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .node-version
+      - name: Postgres (compose.yaml, как гейт)
+        run: docker compose up -d --wait postgres
+      - name: Покрытие всех тестов модуля
+        working-directory: server
+        run: go test -count=1 -coverpkg=./internal/... -coverprofile="$RUNNER_TEMP/cover.out" ./...
+      - name: Покрытые мутанты и план по машинам
+        working-directory: server
+        run: |
+          GOBIN="$RUNNER_TEMP/bin" go install "$GREMLINS"
+          "$RUNNER_TEMP/bin/gremlins" unleash --dry-run --coverpkg ./internal/... --exclude-files "$GO_EXCLUDE" \
+            --coverage-profile "$RUNNER_TEMP/cover.out" --coverage-elapsed 1m --output "$RUNNER_TEMP/dry.json" > /dev/null
+          node ../scripts/hooks/gate-mutations.ts plan --dry "$RUNNER_TEMP/dry.json" --shards 16 --out "$RUNNER_TEMP/plan"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: go-plan
+          path: ${{ runner.temp }}/plan/
+          retention-days: 1
+
+  go:
+    needs: go-plan
+    name: go ${{ matrix.shard }}/16
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: go-plan
+          path: ${{ runner.temp }}/plan
+      - name: Postgres (compose.yaml, как гейт)
+        run: docker compose up -d --wait postgres
+      - name: Мутанты своей доли, один воркер
+        working-directory: server
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          GOBIN="$RUNNER_TEMP/bin" go install "$GREMLINS"
+          ids="$(cat "$RUNNER_TEMP/plan/shard-$SHARD.txt")"
+          mkdir -p "$RUNNER_TEMP/out"
+          if [ -z "$ids" ]; then echo '{"files":[]}' > "$RUNNER_TEMP/out/gremlins-$SHARD.json"; exit 0; fi
+          # Код выхода gremlins в режиме --mutant ненулевой, если кто-то выжил: здесь это отчёт, а не ошибка.
+          "$RUNNER_TEMP/bin/gremlins" unleash --mutant "$ids" --cross-package --workers 1 --timeout-min 3m \
+            --output "$RUNNER_TEMP/out/gremlins-$SHARD.json" || true
+          test -s "$RUNNER_TEMP/out/gremlins-$SHARD.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: gremlins-${{ matrix.shard }}
+          path: ${{ runner.temp }}/out/gremlins-${{ matrix.shard }}.json
+          retention-days: 30
+
+  ts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Stryker по всему коду веба и клиента API (stryker.config.mjs)
+        env:
+          GATE_STRYKER_REPORT: ${{ runner.temp }}/stryker.json
+        run: pnpm exec stryker run stryker.config.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: stryker
+          path: |
+            ${{ runner.temp }}/stryker.json
+            .stryker/mutation.html
+          if-no-files-found: ignore
+          retention-days: 30
+
+  report:
+    needs: [go, ts]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .node-version
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: gremlins-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/reports
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: stryker
+          path: ${{ runner.temp }}/reports
+        continue-on-error: true
+      - name: Итог в Job Summary
+        run: |
+          # Упавшая машина Go или Stryker — часть отчёта пропадёт, а не весь итог.
+          node scripts/hooks/gate-mutations.ts summary --go "$RUNNER_TEMP"/reports/gremlins-*.json \
+            --ts "$RUNNER_TEMP/reports/stryker.json" >> "$GITHUB_STEP_SUMMARY"
