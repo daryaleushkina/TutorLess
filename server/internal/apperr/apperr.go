@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"time"
 )
 
@@ -117,16 +116,6 @@ func (c Code) Status() int {
 	return http.StatusInternalServerError
 }
 
-// All — все коды по алфавиту: столько же, сколько в схеме ErrorCode договора.
-func All() []Code {
-	codes := make([]Code, 0, len(statuses))
-	for c := range statuses {
-		codes = append(codes, c)
-	}
-	slices.Sort(codes)
-	return codes
-}
-
 // Error — ошибка с кодом для клиента и причиной для журнала.
 type Error struct {
 	Code Code
@@ -166,10 +155,6 @@ func Denied(message string) *Error {
 
 func Invalid(message string, err error) *Error {
 	return New(BadRequest, message, err)
-}
-
-func NotFoundError(message string) *Error {
-	return New(NotFound, message, nil)
 }
 
 // As достаёт *Error из цепочки.
