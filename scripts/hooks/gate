@@ -151,7 +151,12 @@ elif [ "$count" -gt 1 ]; then
   pids=""
   cleanup="$cleanup for _p in \$pids; do kill_tree \"\${_p#*:}\"; done;"
 
-  echo "gate: параллельно —$ran, журналы: $logs" >&2
+  title() { case "$1" in apple) echo Apple ;; android) echo Android ;; *) echo веб ;; esac; }
+  echo "gate: параллельно —$(for part in $parts; do printf ' %s' "$(title "$part")"; done), журналы: $logs" >&2
+  # Рядом с Apple сквозные тесты идут в три потока вместо шести: Apple — самая долгая часть (~22 мин), e2e в три
+  # потока в неё укладываются, а в шесть под симулятором (и чужими прогонами на том же Маке) не успевали в свои
+  # ожидания и становились нестабильными (замер 10.12.2026: e2e 25 мин и три повтора). Свой GATE_E2E_WORKERS главнее.
+  case " $parts " in *" apple "*) export GATE_E2E_WORKERS="${GATE_E2E_WORKERS:-3}" ;; esac
   for part in $parts; do
     # Код выхода, начало и сколько строк уже показано — файлами рядом с журналом. Код — файлом ещё и потому, что
     # wait по pid, который оболочка уже сама собрала, в dash и bash ведёт себя по-разному; пишется через mv,
@@ -165,7 +170,6 @@ elif [ "$count" -gt 1 ]; then
     echo 0 > "$logs/$part.shown"
   done
 
-  title() { case "$1" in apple) echo Apple ;; android) echo Android ;; *) echo веб ;; esac; }
   # Новые строки «gate:» части — на экран, с прошлого показа.
   show() {
     _from="$(cat "$logs/$1.shown")"

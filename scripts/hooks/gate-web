@@ -47,8 +47,9 @@ elif [ "${GATE_E2E:-}" = actions ]; then
   # GATE_E2E=local git push или sh scripts/hooks/gate.
   echo "gate: веб — сквозные тесты пройдут шардами в Actions до выкладки (deploy.yml)" >&2
 else
-  echo "gate: веб — сквозные тесты (стенд server/cmd/e2estack, браузеры в Docker)" >&2
-  sh "$hooks/gate-e2e"
+  echo "gate: веб — сквозные тесты (стенд server/cmd/e2estack, браузеры в Docker)${GATE_E2E_WORKERS:+, потоков: $GATE_E2E_WORKERS}" >&2
+  # Потоков меньше, когда рядом идёт часть Apple (scripts/hooks/gate).
+  sh "$hooks/gate-e2e" ${GATE_E2E_WORKERS:+"--workers=$GATE_E2E_WORKERS"}
 fi
 
 echo "gate: веб — сборка" >&2

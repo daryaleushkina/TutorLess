@@ -99,6 +99,27 @@ describe('gate — части после бэкенда параллельно',
     expect(r.stderr).not.toContain('gate: зелёный');
   });
 
+  it('рядом с Apple сквозные тесты веба — в три потока, без Apple — как задано в playwright.config.ts', () => {
+    const web = 'echo "gate: веб — потоков ${GATE_E2E_WORKERS:-по умолчанию}" >&2';
+    const withApple = fixture({ apple: barrier('apple', ['apple', 'web']), web: `${barrier('web', ['apple', 'web'])}\n${web}` }).run();
+    expect(withApple.status, withApple.stderr).toBe(0);
+    expect(withApple.stderr).toContain('gate: веб — потоков 3');
+    const withoutApple = fixture({ android: barrier('android', ['android', 'web']), web: `${barrier('web', ['android', 'web'])}\n${web}` }).run();
+    expect(withoutApple.status, withoutApple.stderr).toBe(0);
+    expect(withoutApple.stderr).toContain('gate: веб — потоков по умолчанию');
+    expect(withoutApple.stderr).toContain('gate: параллельно — Android веб, журналы:');
+  });
+
+  it('свой GATE_E2E_WORKERS главнее', () => {
+    const { gate, repo, env } = fixture({
+      apple: barrier('apple', ['apple', 'web']),
+      web: `${barrier('web', ['apple', 'web'])}\necho "gate: веб — потоков $GATE_E2E_WORKERS" >&2`,
+    });
+    const r = spawnSync('/bin/sh', [gate], { cwd: repo, encoding: 'utf8', env: { ...env, GATE_E2E_WORKERS: '5' }, timeout: PROCESS_TIMEOUT_MS });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain('gate: веб — потоков 5');
+  });
+
   it('журналы частей остаются после гейта — по ним разбирают упавший прогон', () => {
     const { run } = fixture({
       android: `${barrier('android', ['android', 'web'])}\necho "полный вывод gradle" >&2\nexit 5`,
