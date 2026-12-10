@@ -226,6 +226,17 @@ describe('X9 — письмо', () => {
     const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, server.handlers);
     await expect.element(screen.getByRole('textbox', { name: 'Текст эссе' })).toHaveValue('Device text.');
   });
+  test('часы устройства отстают от последнего сохранения (другое устройство спешит) — набор всё равно сохраняется (обзор)', async () => {
+    const ahead = new Date(Date.now() + 60 * 60_000).toISOString();
+    const server = essayServer(essay({ body: 'From the laptop.', savedAt: ahead }));
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, server.handlers);
+    const field = screen.getByRole('textbox', { name: 'Текст эссе' });
+    await expect.element(field).toHaveValue('From the laptop.');
+    await field.fill('From the laptop. And from the phone.');
+    await expect.poll(() => server.current().body, { timeout: 6000 }).toBe('From the laptop. And from the phone.');
+    await field.fill('From the laptop. And from the phone. Again.');
+    await expect.poll(() => server.current().body, { timeout: 6000 }).toBe('From the laptop. And from the phone. Again.');
+  });
   test('черновик старше сервера или уже отправленный — в поле текст сервера', async () => {
     const server = essayServer(essay({ body: 'Server text.', savedAt: new Date().toISOString() }));
     localStorage.setItem(DRAFTS_KEY, JSON.stringify({ owner: user().id, drafts: { [ESSAY_ID]: { body: 'Old device text.', savedAt: '2026-01-01T00:00:00.000Z', sent: false } } }));
@@ -409,7 +420,8 @@ describe('X9 — письмо', () => {
     vi.spyOn(Date, 'now').mockImplementation(() => original.call(Date) + offset);
     const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, { ...server.handlers,
       [`POST /api/essays/${ESSAY_ID}/evaluate`]: () => { evaluations++; return Promise.reject(new TypeError('connection reset')); },
-      [`GET /api/essays/${ESSAY_ID}`]: () => { const waiting = gets++ > 0; if (waiting) offset += 4 * 60_000; return json({ ...server.current(), evaluating: waiting }); } });
+      // Часы уходят вперёд один раз — на первом опросе: второе ожидание идёт как обычно и видно на экране.
+      [`GET /api/essays/${ESSAY_ID}`]: () => { const waiting = gets++ > 0; if (gets === 2) offset = 4 * 60_000; return json({ ...server.current(), evaluating: waiting }); } });
     await screen.getByRole('button', { name: 'Отправить на оценку' }).click();
     await expect.element(screen.getByRole('alert')).toHaveTextContent('Оценка идёт дольше обычного. Загляните позже — она появится в «Моих эссе».');
     await screen.getByRole('button', { name: 'Отправить на оценку' }).click();
@@ -625,7 +637,8 @@ describe('X10 — оценка', () => {
     vi.spyOn(Date, 'now').mockImplementation(() => original.call(Date) + offset);
     const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, { ...server.handlers,
       [`POST /api/essays/${ESSAY_ID}/rewrites`]: () => { checks++; return Promise.reject(new TypeError('connection reset')); },
-      [`GET /api/essays/${ESSAY_ID}`]: () => { const waiting = gets++ > 0; if (waiting) offset += 4 * 60_000; return json({ ...server.current(), evaluating: waiting }); } });
+      // Часы уходят вперёд один раз — на первом опросе: второе ожидание идёт как обычно и видно на экране.
+      [`GET /api/essays/${ESSAY_ID}`]: () => { const waiting = gets++ > 0; if (gets === 2) offset = 4 * 60_000; return json({ ...server.current(), evaluating: waiting }); } });
     await screen.getByRole('button', { name: 'Переписать абзац' }).click();
     await screen.getByRole('textbox', { name: 'Абзац 3 · совет 1 · правите сейчас' }).fill('A new last paragraph.');
     await screen.getByRole('button', { name: 'Проверить абзац' }).click();

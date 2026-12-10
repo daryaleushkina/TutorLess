@@ -57,7 +57,8 @@ export function essayServer(initial: Essay = essay(), quota: EssayQuota = QUOTA)
     [`PUT ${base}/body`]: async (req) => {
       const body = schemas.EssayBody.parse(await req.json());
       sent.saves.push({ ...body, keepalive: req.keepalive });
-      current = { ...current, body: body.body, savedAt: body.savedAt, words: countWords(body.body) };
+      // Как сервер (SaveEssayBody): остаётся самый поздний текст по savedAt, запоздавшее сохранение молча отбрасывается.
+      if (Date.parse(body.savedAt) >= Date.parse(current.savedAt)) current = { ...current, body: body.body, savedAt: body.savedAt, words: countWords(body.body) };
       return new Response(null, { status: 204 });
     },
     [`POST ${base}/evaluate`]: async (req) => {

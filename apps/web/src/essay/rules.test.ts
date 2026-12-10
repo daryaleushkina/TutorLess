@@ -1,6 +1,6 @@
 import type { EssayTip } from '@greprep/api-client';
 import { describe, expect, it } from 'vitest';
-import { bandText, countWords, marks, minutesSince, oneParagraph, paragraphs, sameText, secondsLeft, wordDiff } from './rules';
+import { bandText, countWords, marks, minutesSince, nextSavedAt, oneParagraph, paragraphs, sameText, secondsLeft, wordDiff } from './rules';
 
 describe('абзацы как у сервера (essay.Paragraphs)', () => {
   it('непустые строки без пробелов по краям — тот же случай, что TestParagraphs в Go', () => {
@@ -98,5 +98,17 @@ describe('таймер 30 минут', () => {
     expect(minutesSince(start, at(-30))).toBe(0);
     expect(minutesSince(start, at(34 * 60 - 20))).toBe(34);
     expect(minutesSince(start, at(3 * 86400))).toBe(1440);
+  });
+});
+
+describe('отметка сохранения', () => {
+  const at = (iso: string) => Date.parse(iso);
+  it('обычно — часы устройства', () => {
+    expect(nextSavedAt(at('2026-12-10T10:00:05.000Z'), '2026-12-10T09:00:00Z', undefined)).toBe('2026-12-10T10:00:05.000Z');
+  });
+  it('не раньше сохранения на сервере плюс секунда и своей прошлой плюс миллисекунда', () => {
+    expect(nextSavedAt(at('2026-12-10T10:00:00.000Z'), '2026-12-10T11:00:00Z', undefined)).toBe('2026-12-10T11:00:01.000Z');
+    expect(nextSavedAt(at('2026-12-10T10:00:00.000Z'), '2026-12-10T11:00:00Z', '2026-12-10T11:00:01.000Z')).toBe('2026-12-10T11:00:01.001Z');
+    expect(nextSavedAt(at('2026-12-10T10:00:00.000Z'), '2026-12-10T09:00:00Z', '2026-12-10T10:00:00.000Z')).toBe('2026-12-10T10:00:00.001Z');
   });
 });

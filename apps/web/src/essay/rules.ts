@@ -137,3 +137,13 @@ export function secondsLeft(startedAt: string, now: number): number {
 
 /** Минуты письма для оценки (дольше 30 — пометка): от начала эссе, целые вверх, не больше суток. */
 export const minutesSince = (startedAt: string, now: number) => Math.min(MAX_MINUTES, Math.max(0, Math.ceil((now - Date.parse(startedAt)) / 60_000)));
+
+/**
+ * Отметка сохранения: по часам устройства, но не раньше своей прошлой (+1 мс) и не раньше сохранения на сервере (+1 с:
+ * сервер хранит секунды). Сервер оставляет самый поздний текст по отметке и запоздавшее молча отбрасывает — с отстающими
+ * часами (последнее сохранение сделано устройством, которое спешит) набор иначе пропадал бы.
+ */
+export function nextSavedAt(now: number, server: string, previous: string | undefined): string {
+  const floor = Math.max(Date.parse(server) + 1000, previous === undefined ? 0 : Date.parse(previous) + 1);
+  return new Date(Math.max(now, floor)).toISOString();
+}
