@@ -5,7 +5,8 @@
 //
 // Как устроено:
 //   • браузеры — в образе Playwright (compose.yaml, сервис browsers): снимки рисует один и тот же Linux и на Маке, и в
-//     CI, эталоны сравниваются везде (docs/ROADMAP.md §2). localhost стенда браузеру отдаёт Playwright (exposeNetwork);
+//     CI, эталоны сравниваются везде (docs/ROADMAP.md §2). Сайт и OIDC стенда браузеру отдаёт Playwright (exposeNetwork),
+//     остальной loopback Мака ему не виден;
 //   • стенд — свои порты и база (сайт 5191 по https, API 8093, подменный OIDC 8094, greprep_web_e2e): сервер разработки,
 //     стенд сценариев Apple (8091) и соседние проекты на Маке не мешают;
 //   • веб — собранный (vite build + preview), а не сервер разработки: страница — один пакет, как в бою, а не сотни
@@ -93,7 +94,9 @@ export default defineConfig<TgOptions>({
     actionTimeout: process.env.CI ? 15_000 : 8_000,
     // Цепочка OIDC и загрузка первого документа — навигация, а не обычное нажатие (Issue #28).
     navigationTimeout: 30_000,
-    connectOptions: { wsEndpoint: BROWSERS, exposeNetwork: '<loopback>' },
+    // Браузеру в контейнере Playwright прокладывает к Маку только два адреса стенда: сайт (API идёт через его прокси) и
+    // подменный OIDC. '<loopback>' открыл бы ему весь loopback Мака — Postgres, сервер разработки, соседние стенды.
+    connectOptions: { wsEndpoint: BROWSERS, exposeNetwork: `localhost:${slot.webPort},127.0.0.1:${slot.oidcPort}` },
   },
   webServer: [
     {
