@@ -52,6 +52,12 @@ sealed interface MainRoute : NavKey {
         val topicId: String,
     ) : MainRoute
 
+    /** Эссе (X9–X10): письмо, оценка, правка абзаца — поверх вкладок, как тренировка. */
+    @Serializable
+    data class Essay(
+        val essayId: String,
+    ) : MainRoute
+
     @Serializable
     data class ReviewItem(
         val trainingId: String,
@@ -92,4 +98,8 @@ sealed interface TabRoute : NavKey {
     data class Settings(
         val tab: AppTab,
     ) : TabRoute
+
+    /** Выбор темы эссе (X8) — во вкладке «Экзамен», с её панелью вкладок (макет X8). */
+    @Serializable
+    data object EssayTopics : TabRoute
 }

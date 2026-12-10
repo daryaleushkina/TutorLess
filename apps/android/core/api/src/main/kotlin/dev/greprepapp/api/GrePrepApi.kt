@@ -2,6 +2,7 @@ package dev.greprepapp.api
 
 import dev.greprepapp.api.apis.AccountApi
 import dev.greprepapp.api.apis.AuthApi
+import dev.greprepapp.api.apis.EssaysApi
 import dev.greprepapp.api.apis.PublicApi
 import dev.greprepapp.api.apis.TheoryApi
 import dev.greprepapp.api.apis.TrainingsApi
@@ -27,6 +28,7 @@ val ApiJson: Json =
         // Необязательное поле без значения не отправляется: сервер (ogen) не принимает null вместо отсутствия.
         explicitNulls = false
         encodeDefaults = false
+        serializersModule = contractSerializers
     }
 
 /** Клиент договора поверх одного OkHttp: токен, срок и журнал добавляет тот, кто собирает client. */
@@ -48,4 +50,5 @@ class GrePrepApi(
     val public: PublicApi = retrofit.create()
     val trainings: TrainingsApi = retrofit.create()
     val theory: TheoryApi = retrofit.create()
+    val essays: EssaysApi = retrofit.create()
 }

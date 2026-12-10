@@ -105,6 +105,25 @@ class ApiCallTest {
             }
         }
 
+    // Оценку эссе выключил или не довёл сам сервер: у экрана свой текст, а не «нет сети». Прочие 502–504 с телом
+    // договора (база недоступна — internal) остаются «нет сети», как раньше.
+    @Test
+    fun essayScoringCodesOnProxyStatusesComeFromTheServer() =
+        runTest {
+            server.enqueue(json(503, """{"code":"essay_scoring_unavailable","message":"off","requestId":"r-1"}"""))
+            assertEquals(
+                ApiResult.Failed(ApiFailure.Server(503, "essay_scoring_unavailable", "r-1")),
+                apiCall { api.essays.listEssayTopics() },
+            )
+            server.enqueue(json(502, """{"code":"essay_scoring_failed","message":"model","requestId":"r-2"}"""))
+            assertEquals(
+                ApiResult.Failed(ApiFailure.Server(502, "essay_scoring_failed", "r-2")),
+                apiCall { api.essays.listEssays() },
+            )
+            server.enqueue(json(503, """{"code":"internal","message":"database unavailable","requestId":"r-3"}"""))
+            assertEquals(ApiResult.Failed(ApiFailure.Offline), apiCall { api.essays.listEssays() })
+        }
+
     @Test
     fun contractErrorCarriesCodeAndRequestId() =
         runTest {

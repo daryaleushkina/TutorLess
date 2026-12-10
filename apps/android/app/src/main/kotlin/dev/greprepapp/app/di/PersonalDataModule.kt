@@ -6,6 +6,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import dagger.multibindings.IntoSet
 import dev.greprepapp.app.core.session.PersonalData
+import dev.greprepapp.app.feature.essay.EssayDraftStore
 import dev.greprepapp.app.feature.shell.ShellCache
 import dev.greprepapp.app.feature.theory.TheoryStore
 import dev.greprepapp.app.feature.training.TrainingStore
@@ -29,4 +30,9 @@ interface PersonalDataModule {
     @Binds
     @IntoSet
     fun theoryIsPersonal(store: TheoryStore): PersonalData
+
+    // Текст эссе — личный: выход и новый вход не оставляют черновики на устройстве.
+    @Binds
+    @IntoSet
+    fun essayDraftsArePersonal(store: EssayDraftStore): PersonalData
 }

@@ -24,6 +24,7 @@ import dev.greprepapp.app.core.session.KeystoreTokenStore
 import dev.greprepapp.app.core.session.TokenStore
 import dev.greprepapp.app.core.theme.DataStoreThemeStore
 import dev.greprepapp.app.core.theme.ThemeStore
+import dev.greprepapp.app.feature.essay.EssayDraftStore
 import dev.greprepapp.app.feature.shell.ShellCache
 import dev.greprepapp.app.feature.theory.TheoryStore
 import dev.greprepapp.app.feature.training.TrainingStore
@@ -111,6 +112,13 @@ object AppModule {
         @ApplicationContext context: Context,
         reporter: ClientErrorReporter,
     ): TheoryStore = TheoryStore(context.noBackupFilesDir, reporter)
+
+    @Provides
+    @Singleton
+    fun essayDraftStore(
+        @ApplicationContext context: Context,
+        reporter: ClientErrorReporter,
+    ): EssayDraftStore = EssayDraftStore(context.noBackupFilesDir, reporter)
 
     @Provides
     @Singleton
