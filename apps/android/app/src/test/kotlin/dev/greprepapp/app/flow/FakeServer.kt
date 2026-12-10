@@ -462,11 +462,19 @@ class FakeServer(
                     val revision = (essay.revision ?: 1) + if (save.body != essay.body) 1 else 0
                     essays[id] = essay.copy(body = save.body, savedAt = save.savedAt, words = words(save.body), revision = revision)
                 }
-                val saved = essays.getValue(id)
-                json(
-                    200,
-                    ApiJson.encodeToString(EssaySaved.serializer(), EssaySaved(revision = saved.revision ?: 1, savedAt = saved.savedAt)),
-                )
+                // Как сервер: без If-Match — 204 без тела, с ним — 200 с версией.
+                if (request.headers["If-Match"] == null) {
+                    MockResponse.Builder().code(204).build()
+                } else {
+                    val saved = essays.getValue(id)
+                    json(
+                        200,
+                        ApiJson.encodeToString(
+                            EssaySaved.serializer(),
+                            EssaySaved(revision = saved.revision ?: 1, savedAt = saved.savedAt),
+                        ),
+                    )
+                }
             }
 
             path.endsWith("/evaluate") -> {

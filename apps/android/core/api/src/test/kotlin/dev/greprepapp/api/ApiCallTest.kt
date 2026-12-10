@@ -84,6 +84,18 @@ class ApiCallTest {
         }
 
     @Test
+    fun saveEssayTakesNoContentAndVersionAlike() =
+        runTest {
+            val body =
+                dev.greprepapp.api.models
+                    .EssayBody("Text.", "2026-12-10T10:00:00Z")
+            server.enqueue(MockResponse.Builder().code(204).build())
+            assertEquals(ApiResult.Ok(Unit), apiCallIgnoringBody { api.essays.saveEssay("e1", body) })
+            server.enqueue(json(200, """{"revision":2,"savedAt":"2026-12-10T10:00:00Z"}"""))
+            assertEquals(ApiResult.Ok(Unit), apiCallIgnoringBody { api.essays.saveEssay("e1", body) })
+        }
+
+    @Test
     fun unauthorizedMeansSessionIsGone() =
         runTest {
             server.enqueue(json(401, """{"code":"unauthorized","message":"no session","requestId":"r1"}"""))

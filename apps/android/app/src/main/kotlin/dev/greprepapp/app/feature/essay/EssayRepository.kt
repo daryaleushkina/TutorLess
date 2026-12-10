@@ -3,6 +3,7 @@ package dev.greprepapp.app.feature.essay
 import dev.greprepapp.api.ApiFailure
 import dev.greprepapp.api.ApiResult
 import dev.greprepapp.api.apiCall
+import dev.greprepapp.api.apiCallIgnoringBody
 import dev.greprepapp.api.apiCallNoContent
 import dev.greprepapp.api.apis.EssaysApi
 import dev.greprepapp.api.models.Essay
@@ -228,9 +229,9 @@ class EssayRepository
                 val draft = withContext(io) { drafts.startSending(essayId) }
                 if (draft == null || !draft.unsent) return@withLock EssayResult.Ok(Unit)
                 val body = EssayBody(draft.body, Instant.ofEpochMilli(draft.savedAtMillis).toString())
-                // Условную запись (If-Match с версией из ответа) приложение пока не шлёт: без неё сервер пишет
-                // по-старому — самый поздний текст по savedAt. Версию из ответа не храним.
-                when (val result = apiCall { api.saveEssay(essayId, body) }) {
+                // Условную запись (If-Match с версией) приложение пока не шлёт: без неё сервер пишет по-старому —
+                // самый поздний текст по savedAt — и отвечает 204; 200 с версией бывает только с If-Match.
+                when (val result = apiCallIgnoringBody { api.saveEssay(essayId, body) }) {
                     is ApiResult.Ok -> {
                         write(sessionId) { drafts.markSent(essayId, draft.savedAtMillis, draft.body) }
                         // Копия теперь на сервере.

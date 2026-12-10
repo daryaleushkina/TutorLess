@@ -5368,7 +5368,7 @@ public enum Operations {
                     self.body = body
                 }
             }
-            /// Сохранено — версия текста на сервере
+            /// Сохранено с If-Match — версия текста на сервере для следующего If-Match
             ///
             /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/essay/put(saveMockEssay)/responses/200`.
             ///
@@ -5386,6 +5386,41 @@ public enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct NoContent: Sendable, Hashable {
+                /// Creates a new `NoContent`.
+                public init() {}
+            }
+            /// Сохранено без If-Match — как до версий: установленные приложения ждут 204, а версия им не нужна
+            ///
+            /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/essay/put(saveMockEssay)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            case noContent(Operations.SaveMockEssay.Output.NoContent)
+            /// Сохранено без If-Match — как до версий: установленные приложения ждут 204, а версия им не нужна
+            ///
+            /// - Remark: Generated from `#/paths//api/mocks/attempts/{attemptId}/essay/put(saveMockEssay)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            public static var noContent: Self {
+                .noContent(.init())
+            }
+            /// The associated value of the enum case if `self` is `.noContent`.
+            ///
+            /// - Throws: An error if `self` is not `.noContent`.
+            /// - SeeAlso: `.noContent`.
+            public var noContent: Operations.SaveMockEssay.Output.NoContent {
+                get throws {
+                    switch self {
+                    case let .noContent(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "noContent",
                             response: self
                         )
                     }
@@ -6708,7 +6743,7 @@ public enum Operations {
                     self.body = body
                 }
             }
-            /// Сохранено — версия текста на сервере
+            /// Сохранено с If-Match — версия текста на сервере для следующего If-Match
             ///
             /// - Remark: Generated from `#/paths//api/essays/{essayId}/body/put(saveEssay)/responses/200`.
             ///
@@ -6726,6 +6761,41 @@ public enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct NoContent: Sendable, Hashable {
+                /// Creates a new `NoContent`.
+                public init() {}
+            }
+            /// Сохранено без If-Match — как до версий: установленные приложения ждут 204, а версия им не нужна
+            ///
+            /// - Remark: Generated from `#/paths//api/essays/{essayId}/body/put(saveEssay)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            case noContent(Operations.SaveEssay.Output.NoContent)
+            /// Сохранено без If-Match — как до версий: установленные приложения ждут 204, а версия им не нужна
+            ///
+            /// - Remark: Generated from `#/paths//api/essays/{essayId}/body/put(saveEssay)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            public static var noContent: Self {
+                .noContent(.init())
+            }
+            /// The associated value of the enum case if `self` is `.noContent`.
+            ///
+            /// - Throws: An error if `self` is not `.noContent`.
+            /// - SeeAlso: `.noContent`.
+            public var noContent: Operations.SaveEssay.Output.NoContent {
+                get throws {
+                    switch self {
+                    case let .noContent(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "noContent",
                             response: self
                         )
                     }

@@ -179,7 +179,7 @@ struct EssayModelTests {
         let drafts = temporaryEssayDrafts()
         let now = EssayFixture.started.addingTimeInterval(300)
         let essays = essayModel(server, drafts: drafts, now: now)
-        server.on("PUT /api/essays/\(EssayFixture.id)/body", .json(200, EssayFixture.saved))
+        server.on("PUT /api/essays/\(EssayFixture.id)/body", .status(204))
         let session = EssaySession(essay: EssayFixture.essay(body: ""), essays: essays)
         #expect(session.phase == .writing)
         #expect(session.remainingSeconds == 1500)
@@ -214,7 +214,7 @@ struct EssayModelTests {
         server.on("PUT /api/essays/\(EssayFixture.id)/body", .json(500, Fixture.error("internal")))
         #expect(!(await session.flush()))
         #expect(session.saveProblem == .failed)
-        server.on("PUT /api/essays/\(EssayFixture.id)/body", .json(200, EssayFixture.saved))
+        server.on("PUT /api/essays/\(EssayFixture.id)/body", .status(204))
         #expect(await session.flush())
         #expect(session.saveProblem == nil)
     }
@@ -246,7 +246,7 @@ struct EssayModelTests {
                 pauses.add("slept \(duration)")
             })
         let gate = StubServer.Gate()
-        server.on("PUT /api/essays/\(EssayFixture.id)/body", .gated(gate, 200, EssayFixture.saved), .json(200, EssayFixture.saved))
+        server.on("PUT /api/essays/\(EssayFixture.id)/body", .gated(gate, 204, ""), .status(204))
         let session = EssaySession(essay: EssayFixture.essay(body: ""), essays: essays)
         session.body = "Typed"
         let flush = Task { await session.flush() }
@@ -274,7 +274,7 @@ struct EssayModelTests {
         let essay = EssayFixture.essay(body: "Server text")
         try await drafts.save(EssayFixture.id, .init(body: "Device text", savedAt: essay.savedAt.addingTimeInterval(5)))
         EssayFixture.stub(server, essay: essay)
-        server.on("PUT /api/essays/\(EssayFixture.id)/body", .json(200, EssayFixture.saved))
+        server.on("PUT /api/essays/\(EssayFixture.id)/body", .status(204))
         let session = EssaySession(id: EssayFixture.id, essays: essayModel(server, drafts: drafts))
         #expect(session.phase == .loading)
         await session.load()
@@ -308,7 +308,7 @@ struct EssayModelTests {
         let essays = essayModel(
             server, drafts: drafts, now: minute.addingTimeInterval(0.7),
             sleep: { _ in try await Task.sleep(for: .seconds(60)) })
-        server.on(bodyPath, .json(200, EssayFixture.saved), .failure(.notConnectedToInternet))
+        server.on(bodyPath, .status(204), .failure(.notConnectedToInternet))
         let session = EssaySession(essay: EssayFixture.essay(body: ""), essays: essays)
         session.body = "Sent words"
         #expect(await session.flush())
@@ -338,7 +338,7 @@ struct EssayModelTests {
         let essays = essayModel(
             server, drafts: EssayDrafts(directory: blocker.appending(path: "essays")),
             sleep: { _ in try await Task.sleep(for: .seconds(60)) }, reports: reports)
-        server.on(bodyPath, .failure(.notConnectedToInternet), .json(200, EssayFixture.saved))
+        server.on(bodyPath, .failure(.notConnectedToInternet), .status(204))
         let session = EssaySession(essay: EssayFixture.essay(body: ""), essays: essays)
         session.body = "Typed offline"
         #expect(!(await session.flush()))
@@ -416,7 +416,7 @@ struct EssayModelTests {
         try Data().write(to: blocked)
         let essays = essayModel(
             server, drafts: EssayDrafts(directory: blocked.appending(path: "essays")), reports: reports)
-        server.on("PUT /api/essays/\(EssayFixture.id)/body", .json(200, EssayFixture.saved))
+        server.on("PUT /api/essays/\(EssayFixture.id)/body", .status(204))
         let session = EssaySession(essay: EssayFixture.essay(body: ""), essays: essays)
         session.body = "Secret essay words"
         #expect(await session.flush())
@@ -440,7 +440,7 @@ struct EssayModelTests {
         let drafts = temporaryEssayDrafts()
         let essays = essayModel(server, drafts: drafts)
         EssayFixture.stub(server)
-        server.on("PUT /api/essays/\(EssayFixture.id)/body", .json(200, EssayFixture.saved))
+        server.on("PUT /api/essays/\(EssayFixture.id)/body", .status(204))
         server.on("POST /api/essays/\(EssayFixture.id)/evaluate", .json(200, evaluated()))
         let session = EssaySession(essay: EssayFixture.essay(body: ""), essays: essays)
         session.body = EssayFixture.body
@@ -689,7 +689,7 @@ struct EssayModelTests {
         server.on(
             essayPath, .json(200, ShellFixture.json(essay)),
             .json(200, ShellFixture.json(EssayFixture.essay(body: "Server text"))))
-        server.on("PUT /api/essays/\(EssayFixture.id)/body", .json(200, EssayFixture.saved))
+        server.on("PUT /api/essays/\(EssayFixture.id)/body", .status(204))
         let failed = EssaySession(id: EssayFixture.id, essays: essayModel(server, drafts: drafts))
         await failed.load()
         #expect(failed.phase == .writing)
@@ -764,7 +764,7 @@ struct EssayModelTests {
     @Test("выход посреди сохранения перед оценкой: экран не меняется")
     func retireDuringSave() async {
         let gate = StubServer.Gate()
-        server.on("PUT /api/essays/\(EssayFixture.id)/body", .gated(gate, 200, EssayFixture.saved))
+        server.on("PUT /api/essays/\(EssayFixture.id)/body", .gated(gate, 204, ""))
         let essays = essayModel(server, sleep: { _ in try await Task.sleep(for: .seconds(60)) })
         let session = EssaySession(essay: EssayFixture.essay(body: ""), essays: essays)
         session.body = EssayFixture.body

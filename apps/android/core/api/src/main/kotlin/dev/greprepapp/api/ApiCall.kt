@@ -90,6 +90,13 @@ suspend fun <T : Any> apiCall(request: suspend () -> Response<T>): ApiResult<T> 
 /** Для операций без тела ответа (204). */
 suspend fun apiCallNoContent(request: suspend () -> Response<Unit>): ApiResult<Unit> = apiCallInternal(request) { ApiResult.Ok(Unit) }
 
+/**
+ * Для операций, у которых успех — 204 без тела или 200 с телом, а телом клиент не пользуется: сохранение эссе без
+ * If-Match отвечает 204, с ним — 200 с версией (договор saveEssay, ревью s2b). Тело не читается и не проверяется.
+ */
+suspend fun <T : Any> apiCallIgnoringBody(request: suspend () -> Response<T>): ApiResult<Unit> =
+    apiCallInternal(request) { ApiResult.Ok(Unit) }
+
 private suspend fun <T : Any, R> apiCallInternal(
     request: suspend () -> Response<T>,
     onSuccess: (Response<T>) -> ApiResult<R>,
