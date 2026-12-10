@@ -72,9 +72,18 @@ final class EssaySession {
             let value = API.prefix(newValue, EssayText.maximumLength)
             guard value != text, editable else { return }
             text = value
-            editedAt = essays.now()
+            editedAt = nextStamp()
             scheduleSaves()
         }
+    }
+
+    /// Отметка правки для `savedAt`: часы устройства, но не раньше отметки сервера и прошлой правки. Отстающие часы
+    /// иначе проиграли бы сохранению, уже лежащему на сервере (сервер оставляет самый поздний текст), и копии на
+    /// устройстве при открытии эссе. Сервер получает дату с точностью до секунды, поэтому от его отметки — шаг в
+    /// секунду; от своей прошлой правки хватает миллисекунды: равные секунды сервер принимает (`saved_at <=`).
+    private func nextStamp() -> Date {
+        let server = (essay?.savedAt ?? .distantPast).addingTimeInterval(1)
+        return max(essays.now(), server, editedAt.addingTimeInterval(0.001))
     }
 
     var words: Int { EssayText.words(text) }
@@ -84,7 +93,8 @@ final class EssaySession {
 
     /// Секунды до конца 30 минут; nil — эссе без таймера.
     var remainingSeconds: Int? {
-        guard let essay, essay.timed else { return nil }
+        // У эссе пробника таймер не идёт: его только читают.
+        guard let essay, essay.timed, !readOnly else { return nil }
         return EssayText.remainingSeconds(from: essay.startedAt, to: essays.now())
     }
 
@@ -159,8 +169,10 @@ final class EssaySession {
         return await saveServer()
     }
 
+    /// На устройство пишется и после 401: текст ждёт входа того же человека. Не пишется после выхода и входа другого
+    /// — их данные стираются вместе с тренировками (`EssayModel.draftsWritable`).
     private func saveLocal() async {
-        guard !essays.retired, !readOnly, text != localBody else { return }
+        guard essays.draftsWritable, !readOnly, text != localBody else { return }
         let body = text
         do {
             try await essays.drafts.save(id, .init(body: body, savedAt: editedAt))
@@ -345,7 +357,18 @@ final class EssaySession {
     }
 
     var draftWords: Int { EssayText.words(draft) }
-    var canCheck: Bool { !checking && !EssayText.oneParagraph(draft).isEmpty }
+    /// Проверка тратит оценку: тот же абзац (с точностью до пробелов) не отправляется — сервер ответил бы 400.
+    var canCheck: Bool {
+        let new = EssayText.oneParagraph(draft)
+        let old = paragraphs.indices.contains(paragraph) ? EssayText.normalized(paragraphs[paragraph]) : ""
+        return !checking && !new.isEmpty && EssayText.normalized(new) != old
+    }
+
+    /// «Писали N минут — дольше 30» — только у эссе с таймером (решение Даши 10.12.2026).
+    var overTimeMinutes: Int? {
+        guard essay?.timed == true, let evaluation, evaluation.overTime else { return nil }
+        return evaluation.minutes
+    }
 
     /// «Проверить абзац»: тратит одну оценку из 20; нового балла нет.
     func checkRewrite() async {
@@ -362,7 +385,8 @@ final class EssaySession {
             essay?.rewrites.append(result.rewrite)
             essays.update(result.quota)
             edits[index] = nil
-            phase = .rewritten(result.rewrite)
+            // Экран мог уйти с правки (закрыли поверх): ответ ложится в список переписанных, а не уводит на «было — стало».
+            if phase == .rewriting { phase = .rewritten(result.rewrite) }
             Task { await essays.load() }
         } catch {
             guard !essays.retired else { return }
@@ -375,8 +399,10 @@ final class EssaySession {
         }
     }
 
-    /// «Назад к советам» и «Готово» после «было — стало».
+    /// «Назад к советам» и «Готово» после «было — стало». Пока абзац проверяется, назад не уйти: ответ увёл бы
+    /// с советов на «было — стало» посреди чтения.
     func backToReview() {
+        guard !checking else { return }
         problem = nil
         phase = .review
     }

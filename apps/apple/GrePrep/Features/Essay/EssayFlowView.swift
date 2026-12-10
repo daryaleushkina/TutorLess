@@ -34,6 +34,8 @@ struct EssayFlowView: View {
         }
         .tint(Color(.text))
         .task { await session.load() }
+        // Экран убрали не крестиком (выход, 401, смена окна): набранное — на устройство и, если можно, на сервер.
+        .onDisappear { Task { await session.flush() } }
         // Фон и возврат сети: набранное — на сервер сейчас, а не через 2 с, которых у фона может не быть.
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { Task { await session.flush() } }
@@ -56,8 +58,9 @@ struct EssayFlowView: View {
     @ViewBuilder private var leading: some View {
         switch session.phase {
         case .rewriting, .rewritten:
+            // Пока абзац проверяется, назад не уйти: ответ увёл бы с советов на «было — стало».
             Button(action: session.backToReview) { Label("Назад к советам", systemImage: "chevron.backward") }
-                .accessibilityIdentifier("essay.back")
+                .disabled(session.checking).accessibilityIdentifier("essay.back")
         case .loading, .unavailable, .writing, .evaluating, .review:
             Button(action: close) { Label("Закрыть эссе", systemImage: "xmark") }
                 .accessibilityIdentifier("essay.close")

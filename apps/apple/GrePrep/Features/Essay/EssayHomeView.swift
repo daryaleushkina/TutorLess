@@ -74,9 +74,10 @@ struct EssayHomeView: View {
                     VStack(alignment: .leading, spacing: GPSpace.s4) {
                         title
                         if let quota = model.quota {
-                            HStack(alignment: .firstTextBaseline, spacing: GPSpace.s4) {
-                                Text("\(quota.remaining) из \(quota.limit)").gpText(\.statValue)
-                                Text("оценок осталось").gpText(\.caption).foregroundStyle(Color(.text3))
+                            // На крупном тексте подпись уходит строкой ниже, а не рвётся посреди слова.
+                            ViewThatFits(in: .horizontal) {
+                                HStack(alignment: .firstTextBaseline, spacing: GPSpace.s4) { remaining(quota) }
+                                VStack(alignment: .leading, spacing: 0) { remaining(quota) }
                             }
                             .accessibilityElement(children: .combine)
                         }
@@ -90,12 +91,19 @@ struct EssayHomeView: View {
         .buttonStyle(PressScaleStyle()).accessibilityIdentifier("essay.new")
     }
 
+    @ViewBuilder private func remaining(_ quota: EssayQuota) -> some View {
+        Text("\(quota.remaining) из \(quota.limit)").gpText(\.statValue)
+        Text("оценок осталось").gpText(\.caption).foregroundStyle(Color(.text3))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     private var title: some View {
         VStack(alignment: .leading, spacing: GPSpace.s2) {
             Text("Эссе · Analyze an Issue").gpText(\.sectionName)
             Text("30 минут, оценка примерная").gpText(\.caption).foregroundStyle(Color(.text2))
         }
-        .fixedSize()
+        // По ширине — перенос: на крупном тексте узкий вариант карточки иначе вылез бы за край.
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func list(_ items: [EssaySummary]) -> some View {
@@ -274,10 +282,12 @@ private struct EssayTopicsContent: View {
                 .lineLimit(2...6).gpText(\.body).padding(GPSpace.s12)
                 .background(Color(.bg), in: RoundedRectangle(cornerRadius: GPRadius.s))
                 .accessibilityIdentifier("essay.own.claim")
+            OwnTopicLimit(text: model.claim)
             TextField("Инструкция\u{00A0}— по желанию", text: $model.instructions, axis: .vertical)
                 .lineLimit(1...4).gpText(\.meta).padding(GPSpace.s12)
                 .background(Color(.bg), in: RoundedRectangle(cornerRadius: GPRadius.s))
                 .accessibilityIdentifier("essay.own.instructions")
+            OwnTopicLimit(text: model.instructions)
             Button {
                 start(.own)
             } label: {
@@ -303,6 +313,21 @@ private struct EssayTopicsContent: View {
 
     private func start(_ choice: EssayTopicsModel.Choice) {
         Task { if let essay = await model.start(choice) { onStarted(essay) } }
+    }
+}
+
+/// Предел поля своей темы (1000 знаков договора): счётчик появляется у края, лишнее поле не принимает.
+private struct OwnTopicLimit: View {
+    let text: String
+
+    var body: some View {
+        let count = text.unicodeScalars.count
+        if count > EssayTopicsModel.ownLimit * 9 / 10 {
+            Text("\(count) из \(EssayTopicsModel.ownLimit)").gpText(\.caption).monospacedDigit()
+                .foregroundStyle(count >= EssayTopicsModel.ownLimit ? Color(.essayInk) : Color(.text3))
+                .frame(maxWidth: .infinity, alignment: .trailing).padding(.top, -GPSpace.s8)
+                .accessibilityIdentifier("essay.own.limit")
+        }
     }
 }
 

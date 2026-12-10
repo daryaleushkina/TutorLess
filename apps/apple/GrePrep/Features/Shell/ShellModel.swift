@@ -330,9 +330,10 @@ final class ShellModel {
             await self.refresh()
         }
     }
-    func retire() {
+    /// `keepingDrafts` — 401: несохранённый текст эссе остаётся на устройстве до входа того же человека.
+    func retire(keepingDrafts: Bool = false) {
         stopRecovery()
-        essays.retire()
+        essays.retire(keepingDrafts: keepingDrafts)
         retired = true
         generation += 1
     }

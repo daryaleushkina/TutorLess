@@ -234,13 +234,27 @@ struct EssayModelTests {
 
     @Test("письмо: пауза автосохранения отменена — сохраняет flush, а не отложенная задача")
     func pendingSavesCancelled() async {
+        // Пауза автосохранения отмечает, чем кончилась: отменённая flush-ем — «cancelled», дождавшаяся — «slept».
+        let pauses = Reports()
+        let essays = essayModel(
+            server,
+            sleep: { duration in
+                do { try await Task.sleep(for: .seconds(3600)) } catch {
+                    pauses.add("cancelled \(duration)")
+                    throw error
+                }
+                pauses.add("slept \(duration)")
+            })
         let gate = StubServer.Gate()
-        let essays = essayModel(server, sleep: { _ in try await Task.sleep(for: .seconds(60)) })
         server.on("PUT /api/essays/\(EssayFixture.id)/body", .gated(gate, 204, ""), .status(204))
         let session = EssaySession(essay: EssayFixture.essay(body: ""), essays: essays)
         session.body = "Typed"
         let flush = Task { await session.flush() }
         await eventually { server.requests("PUT /api/essays/\(EssayFixture.id)/body").count == 1 }
+        await eventually { pauses.messages.count == 2 }
+        #expect(
+            Set(pauses.messages) == ["cancelled \(Duration.milliseconds(400))", "cancelled \(Duration.seconds(2))"],
+            "отложенные сохранения отменены, сохранил flush")
         // Второе сохранение ждёт первое, а не идёт рядом.
         session.body = "Typed more"
         let second = Task { await session.flush() }
@@ -248,6 +262,10 @@ struct EssayModelTests {
         #expect(await flush.value)
         #expect(await second.value)
         #expect(server.requests("PUT /api/essays/\(EssayFixture.id)/body").count == 2)
+        let bodies = server.requests("PUT /api/essays/\(EssayFixture.id)/body").compactMap {
+            try? $0.json()["body"] as? String
+        }
+        #expect(bodies == ["Typed", "Typed more"])
     }
 
     @Test("эссе из списка: текст на устройстве новее сервера — он и уходит на сервер")
@@ -298,7 +316,7 @@ struct EssayModelTests {
         #expect(expired.phase == .unavailable(.failed))
     }
 
-    @Test("эссе пробника — только чтение: правка, сохранение и оценка не идут")
+    @Test("эссе пробника — только чтение: правка, сохранение и оценка не идут, таймера нет")
     func mockIsReadOnly() async {
         let evaluated = EssayFixture.essay(kind: .mock, evaluation: EssayFixture.evaluation())
         let review = EssaySession(essay: evaluated, essays: essayModel(server))
@@ -308,7 +326,8 @@ struct EssayModelTests {
         review.startRewrite()
         #expect(review.phase == .review)
 
-        let draft = EssaySession(essay: EssayFixture.essay(kind: .mock), essays: essayModel(server))
+        let draft = EssaySession(essay: EssayFixture.essay(timed: true, kind: .mock), essays: essayModel(server))
+        #expect(draft.remainingSeconds == nil, "у эссе пробника таймер не идёт")
         draft.body = "changed"
         #expect(draft.body == EssayFixture.body)
         #expect(!(await draft.flush()))
@@ -546,6 +565,11 @@ struct EssayModelTests {
         #expect(app.phase == .signedOut(.sessionExpired))
         let drafts = EssayDrafts.live(beside: cache)
         #expect(try await drafts.load(EssayFixture.id)?.body == "Unsent words")
+        // Набранное в последние доли секунды до 401 уходит на устройство при уходе с экрана, не на сервер.
+        session.body = "Unsent words and the last ones"
+        #expect(!(await session.flush()))
+        #expect(try await drafts.load(EssayFixture.id)?.body == "Unsent words and the last ones")
+        #expect(server.requests("PUT /api/essays/\(EssayFixture.id)/body").count == 1)
         // Вход другого человека стирает очередь тренировок целиком (TrainingStore.clear) — и текст эссе с ней.
         try TrainingStore.live(beside: cache).clear()
         #expect(try await drafts.load(EssayFixture.id) == nil)
@@ -658,6 +682,91 @@ struct EssayModelTests {
         #expect(server.requests("POST /api/essays/\(EssayFixture.id)/evaluate").isEmpty)
     }
 
+    @Test("отстающие часы: отметка правки — после отметки сервера, текст не теряется ни на сервере, ни на устройстве")
+    func laggingClock() async throws {
+        let drafts = temporaryEssayDrafts()
+        // Часы устройства отстают на 10 минут от начала эссе по серверу.
+        let essays = essayModel(server, drafts: drafts, now: EssayFixture.started.addingTimeInterval(-600))
+        server.on("PUT /api/essays/\(EssayFixture.id)/body", .failure(.notConnectedToInternet))
+        let essay = EssayFixture.essay(body: "")
+        let session = EssaySession(essay: essay, essays: essays)
+        session.body = "Words typed on a lagging clock"
+        #expect(!(await session.flush()))
+        let saved = try #require(try server.requests("PUT /api/essays/\(EssayFixture.id)/body").first?.json())
+        let stamp = try #require((saved["savedAt"] as? String).flatMap { try? Date($0, strategy: .iso8601) })
+        #expect(stamp > essay.savedAt, "сервер оставляет самый поздний текст: отметка не раньше его собственной")
+        session.body = "Words typed on a lagging clock, more"
+        _ = await session.flush()
+        let draft = try #require(try await drafts.load(EssayFixture.id))
+        #expect(draft.savedAt > essay.savedAt)
+        // Открыли снова: текст сервера пустой — берётся копия с устройства, а не пустое эссе.
+        EssayFixture.stub(server, essay: essay)
+        let reopened = EssaySession(id: EssayFixture.id, essays: essays)
+        await reopened.load()
+        #expect(reopened.body == "Words typed on a lagging clock, more")
+    }
+
+    @Test("выход (не 401): текст на устройство больше не пишется")
+    func signOutStopsDrafts() async {
+        let drafts = temporaryEssayDrafts()
+        let essays = essayModel(server, drafts: drafts)
+        let session = EssaySession(essay: EssayFixture.essay(body: ""), essays: essays)
+        essays.retire()
+        #expect(!essays.draftsWritable)
+        session.body = "after sign-out"
+        #expect(!(await session.flush()))
+        #expect(!essayDraftExists(drafts))
+    }
+
+    @Test("«Писали N минут — дольше 30» — только с таймером")
+    func overTimeOnlyWhenTimed() {
+        let timed = EssaySession(
+            essay: EssayFixture.essay(evaluation: EssayFixture.evaluation()), essays: essayModel(server))
+        #expect(timed.overTimeMinutes == 34)
+        let untimed = EssaySession(
+            essay: EssayFixture.essay(timed: false, evaluation: EssayFixture.evaluation()), essays: essayModel(server))
+        #expect(untimed.overTimeMinutes == nil)
+        let inTime = EssaySession(
+            essay: EssayFixture.essay(evaluation: EssayFixture.evaluation(minutes: 25)), essays: essayModel(server))
+        #expect(inTime.overTimeMinutes == nil)
+    }
+
+    @Test("своя тема — не длиннее 1000 знаков договора")
+    func ownTopicLimit() {
+        let model = EssayTopicsModel(essays: essayModel(server))
+        model.claim = String(repeating: "a", count: EssayTopicsModel.ownLimit + 20)
+        model.instructions = String(repeating: "b", count: EssayTopicsModel.ownLimit + 1)
+        #expect(model.claim.count == EssayTopicsModel.ownLimit)
+        #expect(model.instructions.count == EssayTopicsModel.ownLimit)
+    }
+
+    @Test("пока абзац проверяется, «Назад к советам» не уводит, а ответ открывает «было — стало»")
+    func backWhileChecking() async {
+        let gate = StubServer.Gate()
+        var after = EssayFixture.paragraphs
+        after[3] = EssayFixture.rewrite.after
+        server.on(
+            "POST /api/essays/\(EssayFixture.id)/rewrites",
+            .gated(
+                gate, 200,
+                ShellFixture.json(
+                    EssayRewritten(
+                        rewrite: EssayFixture.rewrite, body: after.joined(separator: "\n\n"),
+                        quota: EssayFixture.quota(remaining: 15)))))
+        server.on("GET /api/essays", .json(200, EssayFixture.listJSON()))
+        let session = EssaySession(
+            essay: EssayFixture.essay(evaluation: EssayFixture.evaluation()), essays: essayModel(server))
+        session.startRewrite()
+        session.draft = EssayFixture.rewrite.after
+        let check = Task { await session.checkRewrite() }
+        await eventually { session.checking }
+        session.backToReview()
+        #expect(session.phase == .rewriting, "назад посреди проверки не уходит")
+        gate.open()
+        await check.value
+        #expect(session.phase == .rewritten(EssayFixture.rewrite))
+    }
+
     // MARK: - Переписать абзац
 
     @Test("переписать: по умолчанию абзац первого совета, можно любой; проверка — «было — стало» без нового балла")
@@ -671,6 +780,14 @@ struct EssayModelTests {
         #expect(session.phase == .rewriting)
         #expect(session.paragraph == 3)
         #expect(session.draft == EssayFixture.paragraphs[3])
+        #expect(!session.canCheck, "тот же абзац проверка не отправляет")
+        session.draft = "  " + EssayFixture.paragraphs[3].replacingOccurrences(of: " ", with: "  ") + "\n"
+        #expect(!session.canCheck, "разница только в пробелах — тот же абзац")
+        await session.checkRewrite()
+        #expect(server.requests.isEmpty)
+        session.draft = EssayFixture.paragraphs[3] + " Pontevedra is one."
+        #expect(session.canCheck)
+        session.draft = EssayFixture.paragraphs[3]
         session.select(1)
         session.draft = "Edited second paragraph."
         session.select(99)

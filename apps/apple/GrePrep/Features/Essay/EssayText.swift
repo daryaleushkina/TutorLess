@@ -87,6 +87,11 @@ enum EssayText {
             .filter { !$0.isEmpty }.joined(separator: " ")
     }
 
+    /// Текст с пробелами, сведёнными к одному, — как сервер сравнивает абзацы (`strings.Fields`).
+    static func normalized(_ text: String) -> String {
+        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
     /// Где в абзаце цитата совета: модель цитирует дословно (сервер сверяет), но пробелы могли схлопнуться.
     static func quoteRange(_ quote: String, in paragraph: String) -> Range<String.Index>? {
         let trimmed = quote.trimmingCharacters(in: .whitespacesAndNewlines)

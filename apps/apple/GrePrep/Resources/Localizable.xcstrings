@@ -4126,6 +4126,26 @@
           }
         }
       }
+    },
+    "совет %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tip %lld"
+          }
+        }
+      }
+    },
+    "Совет %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tip %lld"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -166,7 +166,7 @@ final class AppModel {
     private func forgetSession(reason: SignOutReason?) {
         // 401 оставляет ответы до следующего входа; явный выход стирает их (решение Даши 08.10.2026).
         trainings.disconnect(clear: reason != .sessionExpired)
-        shell?.retire()
+        shell?.retire(keepingDrafts: reason == .sessionExpired)
         do {
             try tokens.clear()
         } catch {

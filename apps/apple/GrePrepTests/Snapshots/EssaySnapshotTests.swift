@@ -29,6 +29,11 @@ extension ScreenSnapshotTests {
         await assertScreens(
             NavigationStack { EssayHomeView(model: empty) }.environment(app), named: "essay-home-empty",
             devices: [.phone])
+        // Крупный текст системы: карточка складывается в столбик и переносит название, а не вылезает за край.
+        await assertScreens(
+            NavigationStack { EssayHomeView(model: empty) }.environment(app)
+                .environment(\.dynamicTypeSize, .accessibility3),
+            named: "essay-home-accessibility", devices: [.phone], themes: [.light])
         // Оценка ещё идёт на сервере — «Оценивается» вместо полосы.
         var items = EssayFixture.summaries
         items[0].evaluating = true
@@ -69,6 +74,13 @@ extension ScreenSnapshotTests {
         await assertScreens(
             NavigationStack { EssayTopicsView(model: empty) }.environment(app), named: "essay-topics-empty",
             devices: [.phone], themes: [.light])
+        // Своя тема у предела договора: счётчик «1000 из 1000», лишнее поле не принимает.
+        let long = EssayTopicsModel(essays: essays())
+        await long.load()
+        long.claim = String(repeating: "Technology makes people less creative. ", count: 30)
+        await assertScreens(
+            NavigationStack { EssayTopicsView(model: long) }.environment(app), named: "essay-topics-own-limit",
+            devices: [.phone], themes: [.light], presentation: .homeBottom)
         // Темы были, а к нажатию «Случайной темы» их сняли: отказ — под кнопкой.
         server.on("GET /api/essays/topics", .json(200, EssayFixture.topicsJSON()))
         server.on("POST /api/essays", .json(409, Fixture.error("no_essay_topics")))
@@ -117,7 +129,8 @@ extension ScreenSnapshotTests {
     @Test("эссе пробника — только чтение; загрузка не удалась")
     func essayReadOnlyAndUnavailable() async throws {
         let app = try signedInApp()
-        let mock = EssaySession(essay: EssayFixture.essay(timed: false, kind: .mock), essays: essays())
+        // С таймером: у эссе пробника он не должен идти («Время вышло» здесь было бы ошибкой).
+        let mock = EssaySession(essay: EssayFixture.essay(timed: true, kind: .mock), essays: essays())
         await assertScreens(flow(mock, app: app), named: "essay-readonly", devices: [.phone], themes: [.light])
         server.on("GET /api/essays/\(EssayFixture.id)", .json(500, Fixture.error("internal")))
         let missing = EssaySession(id: EssayFixture.id, essays: essays())
@@ -192,6 +205,8 @@ extension ScreenSnapshotTests {
             essays: essays(quota: EssayFixture.quota(remaining: 0)))
         spent.startRewrite()
         spent.select(2)
+        // Тот же абзац проверка не отправляет: правка нужна, чтобы дойти до отказа лимита.
+        spent.draft = EssayFixture.paragraphs[2] + " Night buses stop at midnight."
         server.on("POST /api/essays/\(EssayFixture.id)/rewrites", .json(403, Fixture.error("essay_limit_reached")))
         server.on("GET /api/essays", .json(200, EssayFixture.listJSON(quota: EssayFixture.quota(remaining: 0))))
         await spent.checkRewrite()

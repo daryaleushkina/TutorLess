@@ -45,6 +45,9 @@ final class EssayModel {
     @ObservationIgnored private let reportError: (String, String?) -> Void
     /// Выход: поздние ответы и отложенные сохранения прежнего входа ничего не трогают и не уходят на сервер.
     @ObservationIgnored private(set) var retired = false
+    /// Текст эссе ещё можно писать на устройство: после 401 — да (ждёт входа того же человека, как ответы тренировок,
+    /// решение Даши 09.10.2026), после выхода и смены человека — нет.
+    @ObservationIgnored private(set) var draftsWritable = true
     @ObservationIgnored private var reloadAgain = false
 
     init(
@@ -95,7 +98,10 @@ final class EssayModel {
         self.quota = quota
     }
 
-    func retire() { retired = true }
+    func retire(keepingDrafts: Bool = false) {
+        retired = true
+        draftsWritable = keepingDrafts
+    }
 
     /// Отказ под кнопкой; «оценки закончились» уже сказано строкой остатка — второй раз не повторяется.
     func visible(_ problem: EssayProblem?) -> EssayProblem? {
@@ -155,8 +161,19 @@ final class EssayTopicsModel {
     private(set) var problem: EssayProblem?
     /// Таймер 30 минут — по умолчанию включён (решение Даши 09.12.2026).
     var timed = true
-    var claim = ""
-    var instructions = ""
+    /// Предел своей темы и инструкции в договоре (`EssayStart.claim`, `instructions`): длиннее поле не принимает, а
+    /// не отказывает уже на сервере.
+    static let ownLimit = 1000
+    private var ownClaim = ""
+    private var ownInstructions = ""
+    var claim: String {
+        get { ownClaim }
+        set { ownClaim = API.prefix(newValue, Self.ownLimit) }
+    }
+    var instructions: String {
+        get { ownInstructions }
+        set { ownInstructions = API.prefix(newValue, Self.ownLimit) }
+    }
     private(set) var starting: Choice?
     private(set) var startProblem: EssayProblem?
 

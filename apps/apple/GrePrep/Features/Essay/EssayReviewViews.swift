@@ -62,7 +62,7 @@ struct EssayReviewView: View {
 
     private func meta(_ evaluation: EssayEvaluation) -> some View {
         VStack(alignment: .leading, spacing: GPSpace.s6) {
-            if evaluation.overTime, let minutes = evaluation.minutes {
+            if let minutes = session.overTimeMinutes {
                 HStack(spacing: GPSpace.s6) {
                     Image(systemName: "clock").foregroundStyle(Color(.essayInk)).accessibilityHidden(true)
                     Text("Писали \(minutes) минут\u{00A0}— дольше 30").foregroundStyle(Color(.text2))
@@ -166,36 +166,58 @@ struct EssayMarkedText: View {
     }
     let paragraph: String
     let marks: [Mark]
+    @Environment(\.locale) private var locale
 
     var body: some View {
-        text.gpText(\.explainBody).fixedSize(horizontal: false, vertical: true)
-            .environment(\.locale, Locale(identifier: "en"))
+        Text(Self.attributed(paragraph, marks: marks)).gpText(\.explainBody).fixedSize(
+            horizontal: false, vertical: true
+        )
+        .environment(\.locale, Locale(identifier: "en"))
+        // Диктор читает номер словами «совет 1», а не знак «❶».
+        .accessibilityLabel(Text(verbatim: Self.spoken(paragraph, marks: marks, locale: locale)))
     }
 
-    private var text: Text {
+    /// Куски абзаца: подсветка цитат и после каждой — номер совета (`badge` для экрана, `spoken` для диктора).
+    private static func pieces(_ paragraph: String, marks: [Mark]) -> [(text: Substring, marked: Bool, after: [Int])] {
         let found = marks.compactMap { mark in EssayText.quoteRange(mark.quote, in: paragraph).map { (mark, $0) } }
-        let missing = marks.filter { mark in !found.contains { $0.0 == mark } }
         var cuts = Set([paragraph.startIndex, paragraph.endIndex])
         for (_, range) in found {
             cuts.insert(range.lowerBound)
             cuts.insert(range.upperBound)
         }
         let ordered = cuts.sorted()
+        var out = zip(ordered, ordered.dropFirst()).map { start, end in
+            (
+                text: paragraph[start..<end],
+                marked: found.contains { $0.1.lowerBound <= start && end <= $0.1.upperBound },
+                after: found.filter { $0.1.upperBound == end }.map(\.0.number).sorted()
+            )
+        }
+        // Цитату не нашли (пробелы схлопнулись): номер — в конце абзаца, совет всё равно привязан к нему.
+        let missing = marks.filter { mark in !found.contains { $0.0 == mark } }.map(\.number)
+        if !missing.isEmpty { out.append((text: "", marked: false, after: missing)) }
+        return out
+    }
+
+    static func attributed(_ paragraph: String, marks: [Mark]) -> AttributedString {
         var text = AttributedString()
-        for (start, end) in zip(ordered, ordered.dropFirst()) {
-            var piece = AttributedString(paragraph[start..<end])
-            if found.contains(where: { $0.1.lowerBound <= start && end <= $0.1.upperBound }) {
+        for part in pieces(paragraph, marks: marks) {
+            var piece = AttributedString(part.text)
+            if part.marked {
                 piece.backgroundColor = Color(.essaySoft)
                 piece.underlineStyle = Text.LineStyle(pattern: .solid, color: Color(.essay))
             }
             text.append(piece)
-            for (mark, _) in found.filter({ $0.1.upperBound == end }).sorted(by: { $0.0.number < $1.0.number }) {
-                text.append(Self.badge(mark.number))
-            }
+            for number in part.after { text.append(badge(number)) }
         }
-        // Цитату не нашли (пробелы схлопнулись): номер — в конце абзаца, совет всё равно привязан к нему.
-        for mark in missing { text.append(Self.badge(mark.number)) }
-        return Text(text)
+        return text
+    }
+
+    /// Текст для диктора: «… as simple gain (совет 3): …» на языке интерфейса.
+    static func spoken(_ paragraph: String, marks: [Mark], locale: Locale) -> String {
+        pieces(paragraph, marks: marks).map { part in
+            part.text + part.after.map { " (" + String(localized: "совет \($0)", locale: locale) + ")" }.joined()
+        }.joined()
     }
 
     /// Номер совета — знак «❶» цвета эссе: одна строка текста переносится и читается целиком, без картинок внутри.
@@ -214,7 +236,7 @@ private struct EssayTipRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: GPSpace.s12) {
-            EssayMarker(number: number)
+            EssayMarker(number: number, spoken: true)
             VStack(alignment: .leading, spacing: GPSpace.s4) {
                 Text("\(Text(Self.kind(tip.kind))) · абзац\u{00A0}\(tip.paragraph + 1)").gpText(\.eyebrow)
                     .foregroundStyle(Color(.text3))
@@ -244,12 +266,14 @@ private struct EssayTipRow: View {
     }
 }
 
+/// Номер совета в кружке. Диктор читает его «Совет 1» там, где номер больше нигде не назван (строка совета).
 private struct EssayMarker: View {
     let number: Int
+    var spoken = false
     var body: some View {
         Text(verbatim: "\(number)").gpText(\.caption).fontWeight(.semibold).foregroundStyle(Color(.bg))
             .frame(width: GPSpace.s28, height: GPSpace.s28).background(Color(.essay), in: Circle())
-            .accessibilityHidden(true)
+            .accessibilityLabel(Text("Совет \(number)")).accessibilityHidden(!spoken)
     }
 }
 
