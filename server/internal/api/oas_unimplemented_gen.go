@@ -86,9 +86,11 @@ func (UnimplementedHandler) FinishTraining(ctx context.Context, req *TrainingFin
 // первой попытки и без подсказки — Good, хотя бы одно нет —
 // Again; слово, до заданий которого не дошли или прошли не
 // все без ошибок, не оценивается. Повторный вызов
-// возвращает тот же итог и не оценивает снова. Конец — по
-// часам устройства в пределах от начала до «сейчас»
-// сервера. Чужое или несуществующее — 404.
+// возвращает тот же итог и не оценивает снова — и после
+// того, как снимок занятия стёрт (через 90 дней после
+// конца). Конец — по часам устройства в пределах от
+// начала до «сейчас» сервера. Чужое или несуществующее
+// — 404.
 //
 // POST /api/words/sessions/{sessionId}/finish
 func (UnimplementedHandler) FinishWordSession(ctx context.Context, req *WordSessionFinish, params FinishWordSessionParams) (r *WordSessionSummary, _ error) {
@@ -324,7 +326,10 @@ func (UnimplementedHandler) GetWordAudio(ctx context.Context, params GetWordAudi
 //
 // Для устройства, на котором занятия нет (второе
 // устройство, очищенное хранилище), и для сверки очереди.
-// Чужое или несуществующее — 404 not_found.
+// Чужое или несуществующее — 404 not_found. Занятие,
+// законченное больше 90 дней назад, — тоже 404: его снимок
+// (карточки и шаги) сервер стирает, итог по-прежнему
+// отдаёт повтор finishWordSession.
 //
 // GET /api/words/sessions/{sessionId}
 func (UnimplementedHandler) GetWordSession(ctx context.Context, params GetWordSessionParams) (r *WordSession, _ error) {

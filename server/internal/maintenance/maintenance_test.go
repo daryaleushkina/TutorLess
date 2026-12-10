@@ -88,3 +88,35 @@ func deletedLog(t *testing.T, raw []byte) map[string]float64 {
 	}
 	return out
 }
+
+// Снимки занятий словами, законченных больше 90 дней назад, стираются все — больше одной пачки за проход (пачка —
+// 1000); итог и свежие снимки остаются (ревью s2b п. 27).
+func TestOnceTrimsWordSnapshots(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool := testdb.New(t)
+	for _, q := range []string{
+		`INSERT INTO users(id,name) VALUES('00000000-0000-4000-8000-000000000001','Ученик')`,
+		`INSERT INTO word_sessions(user_id,exam_id,started_at,finished_at,words,steps,summary)
+ SELECT '00000000-0000-4000-8000-000000000001','gre',now() - interval '100 days',now() - interval '91 days','[{}]','[{}]','{}'
+ FROM generate_series(1, 1500)`,
+		`INSERT INTO word_sessions(user_id,exam_id,started_at,finished_at,words,steps,summary) VALUES
+ ('00000000-0000-4000-8000-000000000001','gre',now() - interval '10 days',now() - interval '9 days','[{}]','[{}]','{}'),
+ ('00000000-0000-4000-8000-000000000001','gre',now() - interval '100 days',NULL,'[{}]','[{}]',NULL)`,
+	} {
+		if _, err := pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	maintenance.Once(ctx, slog.New(slog.DiscardHandler), db.New(pool))
+
+	var trimmed, kept, summaries int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE words IS NULL AND steps IS NULL),
+		count(*) FILTER (WHERE words IS NOT NULL), count(summary) FROM word_sessions`).Scan(&trimmed, &kept, &summaries); err != nil {
+		t.Fatal(err)
+	}
+	if trimmed != 1500 || kept != 2 || summaries != 1501 {
+		t.Fatalf("trimmed %d, kept %d, summaries %d; want 1500, 2, 1501", trimmed, kept, summaries)
+	}
+}

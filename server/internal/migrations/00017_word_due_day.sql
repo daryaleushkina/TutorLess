@@ -57,8 +57,24 @@ ALTER TABLE word_sessions ADD COLUMN time_zone text NOT NULL DEFAULT 'UTC'
 -- Номер формата снимка (words, steps): сервер читает снимок терпимо к новым полям, а несовместимую правку формата
 -- отмечает новым номером — старый сервер после отката честно не прочтёт такое занятие, а не исказит его (s2b п. 23).
 ALTER TABLE word_sessions ADD COLUMN format smallint NOT NULL DEFAULT 1 CHECK (format >= 1);
+-- Итог занятия запоминается при первом конце: повтор конца отдаёт его, не читая снимок. Снимок (words, steps, ~9,5 КБ)
+-- законченного занятия нужен только этому повтору и устройству, которое ещё не узнало о конце, поэтому через 90 дней
+-- уборщик его стирает — иначе при целевой активности это гигабайты в год (ревью s2b п. 27). Ответы остаются: по ним
+-- считаются минуты занятий в статистике.
+ALTER TABLE word_sessions ADD COLUMN summary jsonb CHECK (summary IS NULL OR jsonb_typeof(summary) = 'object');
+ALTER TABLE word_sessions ALTER COLUMN words DROP NOT NULL, ALTER COLUMN steps DROP NOT NULL;
+ALTER TABLE word_sessions ADD CONSTRAINT word_sessions_snapshot_check
+  CHECK ((words IS NULL) = (steps IS NULL) AND (words IS NOT NULL OR (finished_at IS NOT NULL AND summary IS NOT NULL)));
+-- Уборщику — только законченные занятия со снимком: индекс худеет по мере уборки.
+CREATE INDEX word_sessions_trim_idx ON word_sessions (finished_at) WHERE words IS NOT NULL AND finished_at IS NOT NULL;
 
 -- +goose Down
+-- Стёртые снимки не вернуть: такие занятия уходят (ответы — с ними), остальным возвращается прежний NOT NULL.
+DELETE FROM word_sessions WHERE words IS NULL;
+DROP INDEX word_sessions_trim_idx;
+ALTER TABLE word_sessions DROP CONSTRAINT word_sessions_snapshot_check;
+ALTER TABLE word_sessions ALTER COLUMN words SET NOT NULL, ALTER COLUMN steps SET NOT NULL;
+ALTER TABLE word_sessions DROP COLUMN summary;
 ALTER TABLE word_sessions DROP COLUMN format;
 ALTER TABLE word_sessions DROP COLUMN time_zone;
 ALTER TABLE user_words RESET (autovacuum_vacuum_scale_factor);

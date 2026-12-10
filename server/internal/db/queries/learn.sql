@@ -141,7 +141,18 @@ SET value = EXCLUDED.value, correct = EXCLUDED.correct, almost = EXCLUDED.almost
 WHERE word_session_answers.answered_at <= EXCLUDED.answered_at;
 
 -- name: FinishWordSession :exec
-UPDATE word_sessions SET finished_at = sqlc.arg(finished_at) WHERE id = sqlc.arg(id) AND finished_at IS NULL;
+UPDATE word_sessions SET finished_at = sqlc.arg(finished_at), summary = sqlc.arg(summary)
+WHERE id = sqlc.arg(id) AND finished_at IS NULL;
+
+-- Уборка: снимок законченного больше 90 дней назад занятия стирается, итог остаётся (00017). Пачками по 1000, чтобы
+-- не держать блокировки долго; уборщик зовёт, пока есть что стирать.
+-- name: TrimOldWordSessions :execrows
+UPDATE word_sessions SET words = NULL, steps = NULL
+WHERE id IN (
+  SELECT id FROM word_sessions
+  WHERE finished_at < sqlc.arg(before)::timestamptz AND words IS NOT NULL AND finished_at IS NOT NULL AND summary IS NOT NULL
+  LIMIT 1000
+);
 
 -- Строки слов занятия — одним запросом и по порядку id (блокировки берутся в порядке выдачи): так же, как старт
 -- (IntroduceWords) и отметки «Уже знаю», иначе два занятия с общими словами могли бы взять их навстречу друг другу.

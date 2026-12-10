@@ -917,9 +917,11 @@ func (s *Server) handleFinishTrainingRequest(args [1]string, argsEscaped bool, w
 // первой попытки и без подсказки — Good, хотя бы одно нет —
 // Again; слово, до заданий которого не дошли или прошли не
 // все без ошибок, не оценивается. Повторный вызов
-// возвращает тот же итог и не оценивает снова. Конец — по
-// часам устройства в пределах от начала до «сейчас»
-// сервера. Чужое или несуществующее — 404.
+// возвращает тот же итог и не оценивает снова — и после
+// того, как снимок занятия стёрт (через 90 дней после
+// конца). Конец — по часам устройства в пределах от
+// начала до «сейчас» сервера. Чужое или несуществующее
+// — 404.
 //
 // POST /api/words/sessions/{sessionId}/finish
 func (s *Server) handleFinishWordSessionRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
@@ -3751,7 +3753,10 @@ func (s *Server) handleGetWordAudioRequest(args [1]string, argsEscaped bool, w h
 //
 // Для устройства, на котором занятия нет (второе
 // устройство, очищенное хранилище), и для сверки очереди.
-// Чужое или несуществующее — 404 not_found.
+// Чужое или несуществующее — 404 not_found. Занятие,
+// законченное больше 90 дней назад, — тоже 404: его снимок
+// (карточки и шаги) сервер стирает, итог по-прежнему
+// отдаёт повтор finishWordSession.
 //
 // GET /api/words/sessions/{sessionId}
 func (s *Server) handleGetWordSessionRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {

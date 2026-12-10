@@ -264,6 +264,10 @@ func wordSessionView(ctx context.Context, q *db.Queries, userID, id uuid.UUID) (
 		return nil, wordSessionLookupError(err)
 	}
 	cards, steps, err := decodeWordSession(ws)
+	if errors.Is(err, errWordSnapshotTrimmed) {
+		// Занятие закончено давно, снимок стёрт: устройству, которое его не знает, оно уже не нужно.
+		return nil, apperr.New(apperr.NotFound, "word session is too old", nil)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -296,6 +300,10 @@ func (s *Service) SubmitWordAnswers(ctx context.Context, req *api.WordAnswerBatc
 			return wordSessionLookupError(err)
 		}
 		cards, steps, err := decodeWordSession(ws)
+		if errors.Is(err, errWordSnapshotTrimmed) {
+			// Без снимка отметку «Уже знаю» не проверить, а занятие закончено давно.
+			return apperr.New(apperr.WordSessionFinished, "word session is finished", nil)
+		}
 		if err != nil {
 			return err
 		}
@@ -380,6 +388,11 @@ func (s *Service) FinishWordSession(ctx context.Context, req *api.WordSessionFin
 		if err != nil {
 			return wordSessionLookupError(err)
 		}
+		// Повтор конца: итог закреплён первым концом и хранится, снимок для него не нужен (его могли уже стереть).
+		if ws.FinishedAt != nil && ws.Summary != nil {
+			summary, err = readWordSummary(ws)
+			return err
+		}
 		cards, steps, err := decodeWordSession(ws)
 		if err != nil {
 			return err
@@ -398,29 +411,36 @@ func (s *Service) FinishWordSession(ctx context.Context, req *api.WordSessionFin
 			known[k.WordID] = true
 		}
 		results := wordlearn.Results(cards, steps, answers, known)
-		if ws.FinishedAt == nil {
-			// Конец — по часам устройства (занятие могли закончить без сети), в пределах от начала до «сейчас».
-			end := clampTime(req.FinishedAt, ws.StartedAt, s.now())
-			if err := q.FinishWordSession(tctx, db.FinishWordSessionParams{ID: ws.ID, FinishedAt: &end}); err != nil {
-				return fmt.Errorf("finish word session: %w", err)
+		if ws.FinishedAt != nil {
+			// Закончено до 00017, итога в базе нет: считается заново, как раньше.
+			summary = wordSummaryOf(ws, cards, results, answers)
+			return nil
+		}
+		// Конец — по часам устройства (занятие могли закончить без сети), в пределах от начала до «сейчас».
+		end := clampTime(req.FinishedAt, ws.StartedAt, s.now())
+		// Строки слов блокируются по порядку id, а не показа: два занятия с общими словами, законченные разом, иначе
+		// могли бы взять блокировки навстречу друг другу и упасть взаимной блокировкой.
+		byID := slices.Clone(cards)
+		slices.SortFunc(byID, func(a, b wordlearn.Card) int { return bytes.Compare(a.ID[:], b.ID[:]) })
+		knownNow, err := reviewWords(tctx, q, p.user.ID, ws.ExamID, byID, results, end, s.sessionZone(ctx, ws))
+		if err != nil {
+			return err
+		}
+		for _, id := range knownNow {
+			// Итог закрепляется в занятии: повторный finish отдаёт тот же known, а не learned/again.
+			if err := q.SaveWordSessionKnown(tctx, db.SaveWordSessionKnownParams{SessionID: ws.ID, WordID: id, MarkedAt: end}); err != nil {
+				return fmt.Errorf("save known result: %w", err)
 			}
-			// Строки слов блокируются по порядку id, а не показа: два занятия с общими словами, законченные разом, иначе
-			// могли бы взять блокировки навстречу друг другу и упасть взаимной блокировкой.
-			byID := slices.Clone(cards)
-			slices.SortFunc(byID, func(a, b wordlearn.Card) int { return bytes.Compare(a.ID[:], b.ID[:]) })
-			known, err := reviewWords(tctx, q, p.user.ID, ws.ExamID, byID, results, end, s.sessionZone(ctx, ws))
-			if err != nil {
-				return err
-			}
-			for _, id := range known {
-				// Итог закрепляется в занятии: повторный finish отдаёт тот же known, а не learned/again.
-				if err := q.SaveWordSessionKnown(tctx, db.SaveWordSessionKnownParams{SessionID: ws.ID, WordID: id, MarkedAt: end}); err != nil {
-					return fmt.Errorf("save known result: %w", err)
-				}
-				results[id] = wordlearn.Known
-			}
+			results[id] = wordlearn.Known
 		}
 		summary = wordSummaryOf(ws, cards, results, answers)
+		raw, err := json.Marshal(storedWordSummaryOf(summary))
+		if err != nil {
+			return fmt.Errorf("encode word summary: %w", err)
+		}
+		if err := q.FinishWordSession(tctx, db.FinishWordSessionParams{ID: ws.ID, FinishedAt: &end, Summary: raw}); err != nil {
+			return fmt.Errorf("finish word session: %w", err)
+		}
 		return nil
 	})
 	if err != nil {
@@ -600,6 +620,13 @@ func cardOf(r wordRow) (wordlearn.Card, error) {
 	return c, nil
 }
 
+// WordSnapshotRetention — сколько хранится снимок (карточки и шаги) законченного занятия; итог и ответы остаются
+// (ревью s2b п. 27). Стирает уборщик сервера (internal/maintenance).
+const WordSnapshotRetention = 90 * 24 * time.Hour
+
+// errWordSnapshotTrimmed — снимок законченного занятия стёрт уборщиком.
+var errWordSnapshotTrimmed = errors.New("word session snapshot is trimmed")
+
 // wordSessionFormat — формат снимка занятия, который пишет и читает этот сервер. Новое поле номер не меняет: снимок
 // читается терпимо (поле сервера новее после отката выкладки пропускается). Номер растёт только у несовместимой
 // правки — убранного или переименованного поля, другого смысла (ревью s2b п. 23).
@@ -607,6 +634,9 @@ const wordSessionFormat = 1
 
 // decodeWordSession — снимок карточек и шаги из строки занятия; повреждённое содержимое — ошибка сервера.
 func decodeWordSession(ws db.WordSession) ([]wordlearn.Card, []wordlearn.Step, error) {
+	if ws.Words == nil {
+		return nil, nil, errWordSnapshotTrimmed
+	}
 	if ws.Format > wordSessionFormat {
 		return nil, nil, fmt.Errorf("word session %s has format %d, this server reads up to %d", ws.ID, ws.Format, wordSessionFormat)
 	}
@@ -725,6 +755,49 @@ func apiWordStep(s wordlearn.Step) api.WordStep {
 		out.AnswerIndex = api.NewOptInt(*s.AnswerIndex)
 	}
 	return out
+}
+
+// storedWordSummary — итог занятия в базе (word_sessions.summary): свой тип, а не WordSessionSummary договора, чтобы
+// договор и хранение менялись раздельно; читается терпимо к полям сервера новее (ревью s2b пп. 23, 27).
+type storedWordSummary struct {
+	Words           []storedWordResult `json:"words"`
+	NewCount        int                `json:"newCount"`
+	ReviewedCount   int                `json:"reviewedCount"`
+	DurationSeconds int                `json:"durationSeconds"`
+}
+
+type storedWordResult struct {
+	WordID      uuid.UUID `json:"wordId"`
+	Lemma       string    `json:"lemma"`
+	Translation string    `json:"translation"`
+	Result      string    `json:"result"`
+}
+
+func storedWordSummaryOf(s *api.WordSessionSummary) storedWordSummary {
+	out := storedWordSummary{NewCount: s.NewCount, ReviewedCount: s.ReviewedCount, DurationSeconds: s.DurationSeconds}
+	for _, w := range s.Words {
+		out.Words = append(out.Words, storedWordResult{WordID: w.WordId, Lemma: w.Lemma, Translation: w.Translation, Result: string(w.Result)})
+	}
+	return out
+}
+
+// readWordSummary — итог, сохранённый первым концом; испорченный — ошибка сервера.
+func readWordSummary(ws db.WordSession) (*api.WordSessionSummary, error) {
+	var stored storedWordSummary
+	if err := json.Unmarshal(ws.Summary, &stored); err != nil {
+		return nil, fmt.Errorf("decode word session %s summary: %w", ws.ID, err)
+	}
+	out := &api.WordSessionSummary{
+		Words: make([]api.WordResult, 0, len(stored.Words)), NewCount: stored.NewCount, ReviewedCount: stored.ReviewedCount,
+		DurationSeconds: stored.DurationSeconds,
+	}
+	for _, w := range stored.Words {
+		out.Words = append(out.Words, api.WordResult{WordId: w.WordID, Lemma: w.Lemma, Translation: w.Translation, Result: api.WordResultResult(w.Result)})
+	}
+	if err := out.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid word session %s summary in storage: %w", ws.ID, err)
+	}
+	return out, nil
 }
 
 func wordSummaryOf(ws db.WordSession, cards []wordlearn.Card, results map[uuid.UUID]wordlearn.Result, answers []wordlearn.Answer) *api.WordSessionSummary {

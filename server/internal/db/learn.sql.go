@@ -16,7 +16,7 @@ import (
 const createWordSession = `-- name: CreateWordSession :one
 INSERT INTO word_sessions (user_id, exam_id, started_at, time_zone, format, words, steps)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, user_id, exam_id, started_at, finished_at, words, steps, time_zone, format
+RETURNING id, user_id, exam_id, started_at, finished_at, words, steps, time_zone, format, summary
 `
 
 type CreateWordSessionParams struct {
@@ -50,26 +50,29 @@ func (q *Queries) CreateWordSession(ctx context.Context, arg CreateWordSessionPa
 		&i.Steps,
 		&i.TimeZone,
 		&i.Format,
+		&i.Summary,
 	)
 	return i, err
 }
 
 const finishWordSession = `-- name: FinishWordSession :exec
-UPDATE word_sessions SET finished_at = $1 WHERE id = $2 AND finished_at IS NULL
+UPDATE word_sessions SET finished_at = $1, summary = $2
+WHERE id = $3 AND finished_at IS NULL
 `
 
 type FinishWordSessionParams struct {
 	FinishedAt *time.Time
+	Summary    []byte
 	ID         uuid.UUID
 }
 
 func (q *Queries) FinishWordSession(ctx context.Context, arg FinishWordSessionParams) error {
-	_, err := q.db.Exec(ctx, finishWordSession, arg.FinishedAt, arg.ID)
+	_, err := q.db.Exec(ctx, finishWordSession, arg.FinishedAt, arg.Summary, arg.ID)
 	return err
 }
 
 const getWordSession = `-- name: GetWordSession :one
-SELECT id, user_id, exam_id, started_at, finished_at, words, steps, time_zone, format FROM word_sessions WHERE id = $1 AND user_id = $2
+SELECT id, user_id, exam_id, started_at, finished_at, words, steps, time_zone, format, summary FROM word_sessions WHERE id = $1 AND user_id = $2
 `
 
 type GetWordSessionParams struct {
@@ -91,6 +94,7 @@ func (q *Queries) GetWordSession(ctx context.Context, arg GetWordSessionParams) 
 		&i.Steps,
 		&i.TimeZone,
 		&i.Format,
+		&i.Summary,
 	)
 	return i, err
 }
@@ -515,7 +519,7 @@ func (q *Queries) LockUserWords(ctx context.Context, arg LockUserWordsParams) ([
 }
 
 const lockWordSession = `-- name: LockWordSession :one
-SELECT id, user_id, exam_id, started_at, finished_at, words, steps, time_zone, format FROM word_sessions WHERE id = $1 AND user_id = $2 FOR UPDATE
+SELECT id, user_id, exam_id, started_at, finished_at, words, steps, time_zone, format, summary FROM word_sessions WHERE id = $1 AND user_id = $2 FOR UPDATE
 `
 
 type LockWordSessionParams struct {
@@ -538,6 +542,7 @@ func (q *Queries) LockWordSession(ctx context.Context, arg LockWordSessionParams
 		&i.Steps,
 		&i.TimeZone,
 		&i.Format,
+		&i.Summary,
 	)
 	return i, err
 }
@@ -610,6 +615,25 @@ type SaveWordSessionKnownParams struct {
 func (q *Queries) SaveWordSessionKnown(ctx context.Context, arg SaveWordSessionKnownParams) error {
 	_, err := q.db.Exec(ctx, saveWordSessionKnown, arg.SessionID, arg.WordID, arg.MarkedAt)
 	return err
+}
+
+const trimOldWordSessions = `-- name: TrimOldWordSessions :execrows
+UPDATE word_sessions SET words = NULL, steps = NULL
+WHERE id IN (
+  SELECT id FROM word_sessions
+  WHERE finished_at < $1::timestamptz AND summary IS NOT NULL AND words IS NOT NULL
+  LIMIT 1000
+)
+`
+
+// Уборка: снимок законченного больше 90 дней назад занятия стирается, итог остаётся (00017). Пачками по 1000, чтобы
+// не держать блокировки долго; уборщик зовёт, пока есть что стирать.
+func (q *Queries) TrimOldWordSessions(ctx context.Context, before time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, trimOldWordSessions, before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const wordStudy = `-- name: WordStudy :one

@@ -96,6 +96,10 @@ func TestWordDueDayMigration(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT time_zone FROM word_sessions`).Scan(&zone); err != nil || zone != "UTC" {
 		t.Fatalf("old-code session zone %q: %v", zone, err)
 	}
+	// Снимок стирается только у законченного занятия с итогом, и только целиком.
+	fails("23514", `UPDATE word_sessions SET words = NULL, steps = NULL`)
+	fails("23514", `UPDATE word_sessions SET words = NULL, finished_at = now(), summary = '{}'`)
+	exec(`UPDATE word_sessions SET words = NULL, steps = NULL, finished_at = now(), summary = '{}'`)
 	if _, err := p.DownTo(ctx, 16); err != nil {
 		t.Fatalf("down: %v", err)
 	}

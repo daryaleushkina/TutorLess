@@ -1,5 +1,6 @@
 // Package maintenance — фоновая уборка базы сервера: истёкшие сессии и id_token, старые ошибки клиентов, ключи
-// повторов старта. Живёт вместе с serve; отдельно от main, чтобы её проверяли тесты и порог покрытия.
+// повторов старта, снимки давно законченных занятий словами. Живёт вместе с serve; отдельно от main, чтобы её
+// проверяли тесты и порог покрытия.
 package maintenance
 
 import (
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/service"
 )
 
 // Every — как часто идёт уборка. Сроки таблиц — сутки и больше, час — с запасом.
@@ -45,5 +47,26 @@ func Once(ctx context.Context, log *slog.Logger, q *db.Queries) {
 		} else if n > 0 {
 			log.Info("cleanup "+job.name, slog.Int64("deleted", n))
 		}
+	}
+	trimWordSessions(cctx, log, q)
+}
+
+// trimWordSessions стирает снимки давно законченных занятий словами пачками, пока есть что стирать и не вышел срок
+// уборки (service.WordSnapshotRetention).
+func trimWordSessions(ctx context.Context, log *slog.Logger, q *db.Queries) {
+	var total int64
+	for ctx.Err() == nil {
+		n, err := q.TrimOldWordSessions(ctx, time.Now().Add(-service.WordSnapshotRetention))
+		if err != nil {
+			log.Error("cleanup word session snapshots", slog.String("error", err.Error()))
+			break
+		}
+		total += n
+		if n == 0 {
+			break
+		}
+	}
+	if total > 0 {
+		log.Info("cleanup word session snapshots", slog.Int64("trimmed", total))
 	}
 }

@@ -416,6 +416,7 @@ type WordSession struct {
 	Steps      []byte
 	TimeZone   string
 	Format     int
+	Summary    []byte
 }
 
 type WordSessionAnswer struct {
