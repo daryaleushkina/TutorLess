@@ -110,25 +110,33 @@ else
   echo "gate: изменения — покрытие правки: нет отчётов частей (GATE_REPORTS задаёт gate), пропуск" >&2
 fi
 
-echo "gate: изменения — новые копии в тестах (jscpd, от $CLONE_MIN_TOKENS токенов)" >&2
-# Копии на базе — базовая линия jscpd (отпечатки копий без путей): снимаем её с тестов базы, выложенных во временную
-# папку через свой индекс. --baseline-from-ref делает то же, но выкладывает всё дерево базы (4,7 тыс. файлов, 450 МБ
-# со снимками e2e): 7–20 с против долей секунды. Строк в копии — от одной: решает число токенов.
-# Бинарник — из node_modules корня (его ставит gate-web): базу jscpd читает из папки вне репозитория.
-jscpd() { "$root/node_modules/.bin/jscpd" . --pattern "$CLONE_FILES" --min-tokens "$CLONE_MIN_TOKENS" --min-lines 1 --silent "$@"; }
-mkdir "$work/base"
-GIT_INDEX_FILE="$work/base.index" git read-tree "$base"
-GIT_INDEX_FILE="$work/base.index" git ls-files -z -- ':(glob)**/*_test.go' ':(glob)**/*.test.ts' ':(glob)**/*.test.tsx' \
-  ':(glob)e2e/**' ':(exclude,glob)e2e/**/*.png' |
-  GIT_INDEX_FILE="$work/base.index" git checkout-index -z --stdin --prefix="$work/base/"
-if ! (cd "$work/base" && jscpd --baseline "$work/jscpd-base.json" --update-baseline) >"$work/jscpd-base.log" 2>&1; then
-  cat "$work/jscpd-base.log" >&2
-  echo "gate: изменения — jscpd не снял копии базы" >&2
+# jscpd ставит часть веба (pnpm install): без package.json — каркас без веба, искать копии нечем.
+if [ ! -f package.json ]; then
+  echo "gate: изменения — копии в тестах: нет package.json (jscpd ставит часть веба), пропуск" >&2
+elif [ ! -x node_modules/.bin/jscpd ]; then
+  echo "gate: изменения — нет node_modules/.bin/jscpd: pnpm install --frozen-lockfile" >&2
   exit 1
-fi
-jscpd --baseline "$work/jscpd-base.json" --reporters json --output "$work/jscpd" >/dev/null
-if node "$hooks/diff-checks.ts" clones "$work/jscpd/jscpd-report.json"; then :; else
-  failed="$failed копии"
+else
+  echo "gate: изменения — новые копии в тестах (jscpd, от $CLONE_MIN_TOKENS токенов)" >&2
+  # Копии на базе — базовая линия jscpd (отпечатки копий без путей): снимаем её с тестов базы, выложенных во временную
+  # папку через свой индекс. --baseline-from-ref делает то же, но выкладывает всё дерево базы (4,7 тыс. файлов, 450 МБ
+  # со снимками e2e): 7–20 с против долей секунды. Строк в копии — от одной: решает число токенов.
+  # Бинарник — из node_modules корня (его ставит gate-web): базу jscpd читает из папки вне репозитория.
+  jscpd() { "$root/node_modules/.bin/jscpd" . --pattern "$CLONE_FILES" --min-tokens "$CLONE_MIN_TOKENS" --min-lines 1 --silent "$@"; }
+  mkdir "$work/base"
+  GIT_INDEX_FILE="$work/base.index" git read-tree "$base"
+  GIT_INDEX_FILE="$work/base.index" git ls-files -z -- ':(glob)**/*_test.go' ':(glob)**/*.test.ts' ':(glob)**/*.test.tsx' \
+    ':(glob)e2e/**' ':(exclude,glob)e2e/**/*.png' |
+    GIT_INDEX_FILE="$work/base.index" git checkout-index -z --stdin --prefix="$work/base/"
+  if ! (cd "$work/base" && jscpd --baseline "$work/jscpd-base.json" --update-baseline) >"$work/jscpd-base.log" 2>&1; then
+    cat "$work/jscpd-base.log" >&2
+    echo "gate: изменения — jscpd не снял копии базы" >&2
+    exit 1
+  fi
+  jscpd --baseline "$work/jscpd-base.json" --reporters json --output "$work/jscpd" >/dev/null
+  if node "$hooks/diff-checks.ts" clones "$work/jscpd/jscpd-report.json"; then :; else
+    failed="$failed копии"
+  fi
 fi
 
 if [ -n "$failed" ]; then

@@ -92,6 +92,7 @@ function fixture() {
   // jscpd — из node_modules корня, как в гейте; ссылку jscpd в обход не читает.
   fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(repo, 'node_modules'));
   write('.gitignore', 'node_modules\n');
+  write('package.json', '{}\n');
   write('apps/web/src/a.test.ts', block('a'));
   write('apps/web/src/b.test.ts', block('a'));
   const commit = (message: string) => {
@@ -221,6 +222,16 @@ describe('gate-diff-cover', { timeout: PROCESS_TIMEOUT_MS + 5000 }, () => {
     const r = fixture().run({ base: 'f'.repeat(40) });
     expect(r.status).toBe(1);
     expect(r.stderr).toContain(`нет коммита базы ${'f'.repeat(40)} и он не докачался`);
+  });
+
+  it('каркас без веба (нет package.json) — копии не ищутся: jscpd ставит часть веба', () => {
+    const { run, base, git, write, commit } = fixture();
+    git('rm', '-q', 'package.json');
+    write('apps/web/src/c.test.ts', block('a'));
+    commit('no web part');
+    const r = run({ base });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain('копии в тестах: нет package.json');
   });
 
   describe('копии в тестах (настоящий jscpd)', () => {
