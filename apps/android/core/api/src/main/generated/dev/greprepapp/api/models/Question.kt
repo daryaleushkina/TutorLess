@@ -44,7 +44,7 @@ import kotlinx.serialization.Contextual
  * @param id 
  * @param questionType 
  * @param section 
- * @param topicId 
+ * @param topicId Как CHECK topics.id в базе; неверный id — 400 до обращения к базе
  * @param topicTitle 
  * @param difficulty 
  * @param prompt Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \\( … \\) (api/conformance/math.json) здесь, в условии, величинах, вариантах и разборе; сервер не пропускает битую запись, а в подписях графика, единицах поля и тексте RC формулы отклоняет.
@@ -75,6 +75,7 @@ data class Question (
     @Contextual @SerialName(value = "section")
     val section: Section,
 
+    /* Как CHECK topics.id в базе; неверный id — 400 до обращения к базе */
     @SerialName(value = "topicId")
     val topicId: kotlin.String,
 

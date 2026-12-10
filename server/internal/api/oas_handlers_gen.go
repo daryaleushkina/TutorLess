@@ -7811,8 +7811,13 @@ func (s *Server) handleSubmitMockAnswersRequest(args [2]string, argsEscaped bool
 // первый ответ (разбор уже показан), в «Проверке» — самый
 // поздний по answeredAt (очередь без сети может прийти не по
 // порядку). Сервер сам проверяет ответ по ключу —
-// клиенту для статистики не верит. После завершения
-// сессии ответы не принимаются (409 training_finished).
+// клиенту для статистики не верит. Пустой ответ без «Не
+// знаю» (отметка без выбора, снятый выбор) хранится без
+// проверки — «без ответа», не ошибка. У сессии со сроком
+// ответ с answeredAt позже startedAt + timeLimitSeconds не сохраняется
+// (честный клиент таких не шлёт), остальные ответы пачки
+// сохраняются. После завершения сессии ответы не
+// принимаются (409 training_finished).
 //
 // POST /api/trainings/{trainingId}/answers
 func (s *Server) handleSubmitTrainingAnswersRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {

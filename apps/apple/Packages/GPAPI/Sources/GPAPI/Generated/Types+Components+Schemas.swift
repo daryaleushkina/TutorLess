@@ -677,7 +677,7 @@ extension Components {
         /// - Remark: Generated from `#/components/schemas/WeakTopic`.
         public struct WeakTopic: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/WeakTopic/topicId`.
-            public var topicId: Swift.String
+            public var topicId: Components.Schemas.TopicId
             /// - Remark: Generated from `#/components/schemas/WeakTopic/title`.
             public var title: Components.Schemas.LocalizedText
             /// - Remark: Generated from `#/components/schemas/WeakTopic/section`.
@@ -702,7 +702,7 @@ extension Components {
             ///   - total:
             ///   - accuracy: Процент верных ответов, 100 * correct / total, без округления
             public init(
-                topicId: Swift.String,
+                topicId: Components.Schemas.TopicId,
                 title: Components.Schemas.LocalizedText,
                 section: Components.Schemas.Section,
                 questionType: Components.Schemas.QuestionType,
@@ -2023,6 +2023,10 @@ extension Components {
             case medium = "medium"
             case hard = "hard"
         }
+        /// Как CHECK topics.id в базе; неверный id — 400 до обращения к базе
+        ///
+        /// - Remark: Generated from `#/components/schemas/TopicId`.
+        public typealias TopicId = Swift.String
         /// practice — разбор после каждого вопроса, без таймера, вместо пропуска «Не знаю»; check — разбор в конце, таймер темпа экзамена, пропустить и вернуться можно, время вышло — сессия кончилась.
         ///
         /// - Remark: Generated from `#/components/schemas/TrainingMode`.
@@ -2228,7 +2232,7 @@ extension Components {
             /// Пусто или нет — все темы
             ///
             /// - Remark: Generated from `#/components/schemas/TrainingRequest/topicIds`.
-            public var topicIds: [Swift.String]?
+            public var topicIds: [Components.Schemas.TopicId]?
             /// - Remark: Generated from `#/components/schemas/TrainingRequest/difficulty`.
             public var difficulty: Components.Schemas.Difficulty?
             /// - Remark: Generated from `#/components/schemas/TrainingRequest/count`.
@@ -2251,7 +2255,7 @@ extension Components {
                 exam: Components.Schemas.Exam,
                 section: Components.Schemas.Section,
                 questionTypes: [Components.Schemas.QuestionType],
-                topicIds: [Swift.String]? = nil,
+                topicIds: [Components.Schemas.TopicId]? = nil,
                 difficulty: Components.Schemas.Difficulty? = nil,
                 count: Swift.Int,
                 mode: Components.Schemas.TrainingMode
@@ -2379,7 +2383,7 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/Question/section`.
             public var section: Components.Schemas.Section
             /// - Remark: Generated from `#/components/schemas/Question/topicId`.
-            public var topicId: Swift.String
+            public var topicId: Components.Schemas.TopicId
             /// - Remark: Generated from `#/components/schemas/Question/topicTitle`.
             public var topicTitle: Components.Schemas.LocalizedText
             /// - Remark: Generated from `#/components/schemas/Question/difficulty`.
@@ -2457,7 +2461,7 @@ extension Components {
                 id: Swift.String,
                 questionType: Components.Schemas.QuestionType,
                 section: Components.Schemas.Section,
-                topicId: Swift.String,
+                topicId: Components.Schemas.TopicId,
                 topicTitle: Components.Schemas.LocalizedText,
                 difficulty: Components.Schemas.Difficulty,
                 prompt: Swift.String,
@@ -2741,7 +2745,7 @@ extension Components {
         /// - Remark: Generated from `#/components/schemas/TopicToReview`.
         public struct TopicToReview: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/TopicToReview/topicId`.
-            public var topicId: Swift.String
+            public var topicId: Components.Schemas.TopicId
             /// - Remark: Generated from `#/components/schemas/TopicToReview/title`.
             public var title: Components.Schemas.LocalizedText
             /// - Remark: Generated from `#/components/schemas/TopicToReview/mistakes`.
@@ -2766,7 +2770,7 @@ extension Components {
             ///   - hasTheory: У темы есть одобренная статья теории: только тогда тема в «Что повторить» ведёт на неё. Сервер ставит всегда; в схеме необязательно для итогов, сохранённых раньше.
             ///   - theoryMinutes: Минуты чтения одобренной статьи темы (TheoryArticle.minutes); есть, только когда hasTheory = true
             public init(
-                topicId: Swift.String,
+                topicId: Components.Schemas.TopicId,
                 title: Components.Schemas.LocalizedText,
                 mistakes: Swift.Int,
                 positions: [Swift.Int],
@@ -2839,7 +2843,7 @@ extension Components {
         /// - Remark: Generated from `#/components/schemas/TheoryArticle`.
         public struct TheoryArticle: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/TheoryArticle/topicId`.
-            public var topicId: Swift.String
+            public var topicId: Components.Schemas.TopicId
             /// Название темы — заголовок страницы
             ///
             /// - Remark: Generated from `#/components/schemas/TheoryArticle/title`.
@@ -2863,7 +2867,7 @@ extension Components {
             ///   - minutes: Время чтения всей страницы, минуты
             ///   - sections:
             public init(
-                topicId: Swift.String,
+                topicId: Components.Schemas.TopicId,
                 title: Components.Schemas.LocalizedText,
                 section: Components.Schemas.Section,
                 minutes: Swift.Int,
@@ -3730,7 +3734,7 @@ extension Components {
         /// - Remark: Generated from `#/components/schemas/MockReview`.
         public struct MockReview: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/MockReview/topicId`.
-            public var topicId: Swift.String
+            public var topicId: Components.Schemas.TopicId
             /// - Remark: Generated from `#/components/schemas/MockReview/topicTitle`.
             public var topicTitle: Components.Schemas.LocalizedText
             /// - Remark: Generated from `#/components/schemas/MockReview/difficulty`.
@@ -3756,7 +3760,7 @@ extension Components {
             ///   - explanation:
             ///   - correct: Пропуск и «не успел» — неверно
             public init(
-                topicId: Swift.String,
+                topicId: Components.Schemas.TopicId,
                 topicTitle: Components.Schemas.LocalizedText,
                 difficulty: Components.Schemas.Difficulty,
                 answer: [Swift.String],

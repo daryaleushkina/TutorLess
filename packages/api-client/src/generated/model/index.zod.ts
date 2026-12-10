@@ -201,6 +201,13 @@ export const QuestionType = zod.enum(['text_completion', 'sentence_equivalence',
 export type QuestionType = zod.input<typeof QuestionType>;
 export type QuestionTypeOutput = zod.output<typeof QuestionType>;
 
+export const TopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
+
+export const TopicId = zod.string().regex(TopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе')
+
+export type TopicId = zod.input<typeof TopicId>;
+export type TopicIdOutput = zod.output<typeof TopicId>;
+
 export const Difficulty = zod.enum(['easy', 'medium', 'hard'])
 
 export type Difficulty = zod.input<typeof Difficulty>;
@@ -213,8 +220,7 @@ export type TrainingModeOutput = zod.output<typeof TrainingMode>;
 
 export const trainingRequestQuestionTypesMax = 7;
 
-export const trainingRequestTopicIdsItemMax = 64;
-
+export const trainingRequestTopicIdsItemRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 export const trainingRequestTopicIdsMax = 50;
 
 export const trainingRequestCountMax = 50;
@@ -225,7 +231,7 @@ export const TrainingRequest = zod.object({
   "exam": zod.enum(['gre', 'toefl']),
   "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
   "questionTypes": zod.array(zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.')).min(1).max(trainingRequestQuestionTypesMax).describe('Конструктор даёт один тип; «Проверка на время» — все типы раздела вперемешку (макет R16)'),
-  "topicIds": zod.array(zod.string().max(trainingRequestTopicIdsItemMax)).max(trainingRequestTopicIdsMax).optional().describe('Пусто или нет — все темы'),
+  "topicIds": zod.array(zod.string().regex(trainingRequestTopicIdsItemRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе')).max(trainingRequestTopicIdsMax).optional().describe('Пусто или нет — все темы'),
   "difficulty": zod.enum(['easy', 'medium', 'hard']).optional(),
   "count": zod.int().min(1).max(trainingRequestCountMax),
   "mode": zod.enum(['practice', 'check']).describe('practice — разбор после каждого вопроса, без таймера, вместо пропуска «Не знаю»; check — разбор в конце, таймер темпа экзамена, пропустить и вернуться можно, время вышло — сессия кончилась.')
@@ -236,8 +242,7 @@ export type TrainingRequestOutput = zod.output<typeof TrainingRequest>;
 
 export const lastTrainingRequestQuestionTypesMax = 7;
 
-export const lastTrainingRequestTopicIdsItemMax = 64;
-
+export const lastTrainingRequestTopicIdsItemRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 export const lastTrainingRequestTopicIdsMax = 50;
 
 export const lastTrainingRequestCountMax = 50;
@@ -251,7 +256,7 @@ export const LastTraining = zod.object({
   "exam": zod.enum(['gre', 'toefl']),
   "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
   "questionTypes": zod.array(zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.')).min(1).max(lastTrainingRequestQuestionTypesMax).describe('Конструктор даёт один тип; «Проверка на время» — все типы раздела вперемешку (макет R16)'),
-  "topicIds": zod.array(zod.string().max(lastTrainingRequestTopicIdsItemMax)).max(lastTrainingRequestTopicIdsMax).optional().describe('Пусто или нет — все темы'),
+  "topicIds": zod.array(zod.string().regex(lastTrainingRequestTopicIdsItemRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе')).max(lastTrainingRequestTopicIdsMax).optional().describe('Пусто или нет — все темы'),
   "difficulty": zod.enum(['easy', 'medium', 'hard']).optional(),
   "count": zod.int().min(1).max(lastTrainingRequestCountMax),
   "mode": zod.enum(['practice', 'check']).describe('practice — разбор после каждого вопроса, без таймера, вместо пропуска «Не знаю»; check — разбор в конце, таймер темпа экзамена, пропустить и вернуться можно, время вышло — сессия кончилась.')
@@ -308,8 +313,7 @@ export type WeekStatsOutput = zod.output<typeof WeekStats>;
 
 export const homeLastTrainingRequestQuestionTypesMax = 7;
 
-export const homeLastTrainingRequestTopicIdsItemMax = 64;
-
+export const homeLastTrainingRequestTopicIdsItemRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 export const homeLastTrainingRequestTopicIdsMax = 50;
 
 export const homeLastTrainingRequestCountMax = 50;
@@ -340,7 +344,7 @@ export const Home = zod.object({
   "exam": zod.enum(['gre', 'toefl']),
   "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
   "questionTypes": zod.array(zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.')).min(1).max(homeLastTrainingRequestQuestionTypesMax).describe('Конструктор даёт один тип; «Проверка на время» — все типы раздела вперемешку (макет R16)'),
-  "topicIds": zod.array(zod.string().max(homeLastTrainingRequestTopicIdsItemMax)).max(homeLastTrainingRequestTopicIdsMax).optional().describe('Пусто или нет — все темы'),
+  "topicIds": zod.array(zod.string().regex(homeLastTrainingRequestTopicIdsItemRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе')).max(homeLastTrainingRequestTopicIdsMax).optional().describe('Пусто или нет — все темы'),
   "difficulty": zod.enum(['easy', 'medium', 'hard']).optional(),
   "count": zod.int().min(1).max(homeLastTrainingRequestCountMax),
   "mode": zod.enum(['practice', 'check']).describe('practice — разбор после каждого вопроса, без таймера, вместо пропуска «Не знаю»; check — разбор в конце, таймер темпа экзамена, пропустить и вернуться можно, время вышло — сессия кончилась.')
@@ -451,8 +455,7 @@ export const LocalizedText = zod.object({
 export type LocalizedText = zod.input<typeof LocalizedText>;
 export type LocalizedTextOutput = zod.output<typeof LocalizedText>;
 
-export const weakTopicTopicIdMax = 64;
-
+export const weakTopicTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 export const weakTopicTotalMin = 10;
 
 export const weakTopicAccuracyMin = 0;
@@ -460,7 +463,7 @@ export const weakTopicAccuracyMax = 100;
 
 
 export const WeakTopic = zod.object({
-  "topicId": zod.string().max(weakTopicTopicIdMax),
+  "topicId": zod.string().regex(weakTopicTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
   "title": zod.object({
   "ru": zod.string(),
   "en": zod.string()
@@ -496,8 +499,7 @@ export const progressTypesItemCorrectMin = 0;
 
 export const progressTypesMax = 20;
 
-export const progressWeakTopicTopicIdMax = 64;
-
+export const progressWeakTopicTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 export const progressWeakTopicTotalMin = 10;
 
 export const progressWeakTopicAccuracyMin = 0;
@@ -526,7 +528,7 @@ export const Progress = zod.object({
   "correct": zod.int().min(progressTypesItemCorrectMin)
 })).max(progressTypesMax).describe('Точность по типам заданий за всё время — только типы с ответами. Порядок — раздел по справочнику, затем тип в порядке перечисления QuestionType.'),
   "weakTopic": zod.object({
-  "topicId": zod.string().max(progressWeakTopicTopicIdMax),
+  "topicId": zod.string().regex(progressWeakTopicTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
   "title": zod.object({
   "ru": zod.string(),
   "en": zod.string()
@@ -1378,8 +1380,7 @@ export const trainingPresetKindMax = 32;
 
 export const trainingPresetRequestQuestionTypesMax = 7;
 
-export const trainingPresetRequestTopicIdsItemMax = 64;
-
+export const trainingPresetRequestTopicIdsItemRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 export const trainingPresetRequestTopicIdsMax = 50;
 
 export const trainingPresetRequestCountMax = 50;
@@ -1392,7 +1393,7 @@ export const TrainingPreset = zod.object({
   "exam": zod.enum(['gre', 'toefl']),
   "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
   "questionTypes": zod.array(zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.')).min(1).max(trainingPresetRequestQuestionTypesMax).describe('Конструктор даёт один тип; «Проверка на время» — все типы раздела вперемешку (макет R16)'),
-  "topicIds": zod.array(zod.string().max(trainingPresetRequestTopicIdsItemMax)).max(trainingPresetRequestTopicIdsMax).optional().describe('Пусто или нет — все темы'),
+  "topicIds": zod.array(zod.string().regex(trainingPresetRequestTopicIdsItemRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе')).max(trainingPresetRequestTopicIdsMax).optional().describe('Пусто или нет — все темы'),
   "difficulty": zod.enum(['easy', 'medium', 'hard']).optional(),
   "count": zod.int().min(1).max(trainingPresetRequestCountMax),
   "mode": zod.enum(['practice', 'check']).describe('practice — разбор после каждого вопроса, без таймера, вместо пропуска «Не знаю»; check — разбор в конце, таймер темпа экзамена, пропустить и вернуться можно, время вышло — сессия кончилась.')
@@ -1419,8 +1420,7 @@ export const trainingOptionsPresetsItemKindMax = 32;
 
 export const trainingOptionsPresetsItemRequestQuestionTypesMax = 7;
 
-export const trainingOptionsPresetsItemRequestTopicIdsItemMax = 64;
-
+export const trainingOptionsPresetsItemRequestTopicIdsItemRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 export const trainingOptionsPresetsItemRequestTopicIdsMax = 50;
 
 export const trainingOptionsPresetsItemRequestCountMax = 50;
@@ -1454,7 +1454,7 @@ export const TrainingOptions = zod.object({
   "exam": zod.enum(['gre', 'toefl']),
   "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
   "questionTypes": zod.array(zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.')).min(1).max(trainingOptionsPresetsItemRequestQuestionTypesMax).describe('Конструктор даёт один тип; «Проверка на время» — все типы раздела вперемешку (макет R16)'),
-  "topicIds": zod.array(zod.string().max(trainingOptionsPresetsItemRequestTopicIdsItemMax)).max(trainingOptionsPresetsItemRequestTopicIdsMax).optional().describe('Пусто или нет — все темы'),
+  "topicIds": zod.array(zod.string().regex(trainingOptionsPresetsItemRequestTopicIdsItemRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе')).max(trainingOptionsPresetsItemRequestTopicIdsMax).optional().describe('Пусто или нет — все темы'),
   "difficulty": zod.enum(['easy', 'medium', 'hard']).optional(),
   "count": zod.int().min(1).max(trainingOptionsPresetsItemRequestCountMax),
   "mode": zod.enum(['practice', 'check']).describe('practice — разбор после каждого вопроса, без таймера, вместо пропуска «Не знаю»; check — разбор в конце, таймер темпа экзамена, пропустить и вернуться можно, время вышло — сессия кончилась.')
@@ -1681,8 +1681,7 @@ export const DataFigure = zod.object({
 export type DataFigure = zod.input<typeof DataFigure>;
 export type DataFigureOutput = zod.output<typeof DataFigure>;
 
-export const questionTopicIdMax = 64;
-
+export const questionTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 export const questionPromptMax = 4000;
 
 export const questionConditionMax = 500;
@@ -1767,7 +1766,7 @@ export const Question = zod.object({
   "id": zod.uuid(),
   "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
   "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "topicId": zod.string().max(questionTopicIdMax),
+  "topicId": zod.string().regex(questionTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
   "topicTitle": zod.object({
   "ru": zod.string(),
   "en": zod.string()
@@ -1880,8 +1879,7 @@ export type GivenAnswerOutput = zod.output<typeof GivenAnswer>;
 export const trainingItemPositionMin = 0;
 export const trainingItemPositionMax = 49;
 
-export const trainingItemQuestionTopicIdMax = 64;
-
+export const trainingItemQuestionTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 export const trainingItemQuestionPromptMax = 4000;
 
 export const trainingItemQuestionConditionMax = 500;
@@ -1986,7 +1984,7 @@ export const TrainingItem = zod.object({
   "id": zod.uuid(),
   "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
   "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "topicId": zod.string().max(trainingItemQuestionTopicIdMax),
+  "topicId": zod.string().regex(trainingItemQuestionTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
   "topicTitle": zod.object({
   "ru": zod.string(),
   "en": zod.string()
@@ -2081,8 +2079,7 @@ export const trainingSessionQuestionTypesMax = 7;
 export const trainingSessionItemsItemPositionMin = 0;
 export const trainingSessionItemsItemPositionMax = 49;
 
-export const trainingSessionItemsItemQuestionTopicIdMax = 64;
-
+export const trainingSessionItemsItemQuestionTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 export const trainingSessionItemsItemQuestionPromptMax = 4000;
 
 export const trainingSessionItemsItemQuestionConditionMax = 500;
@@ -2199,7 +2196,7 @@ export const TrainingSession = zod.object({
   "id": zod.uuid(),
   "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
   "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "topicId": zod.string().max(trainingSessionItemsItemQuestionTopicIdMax),
+  "topicId": zod.string().regex(trainingSessionItemsItemQuestionTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
   "topicTitle": zod.object({
   "ru": zod.string(),
   "en": zod.string()
@@ -2338,8 +2335,7 @@ export const TrainingFinish = zod.object({
 export type TrainingFinish = zod.input<typeof TrainingFinish>;
 export type TrainingFinishOutput = zod.output<typeof TrainingFinish>;
 
-export const topicToReviewTopicIdMax = 64;
-
+export const topicToReviewTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 
 export const topicToReviewPositionsItemMin = 0;
 
@@ -2349,7 +2345,7 @@ export const topicToReviewTheoryMinutesMax = 8;
 
 
 export const TopicToReview = zod.object({
-  "topicId": zod.string().max(topicToReviewTopicIdMax),
+  "topicId": zod.string().regex(topicToReviewTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
   "title": zod.object({
   "ru": zod.string(),
   "en": zod.string()
@@ -2370,8 +2366,7 @@ export const trainingSummaryUnansweredMin = 0;
 
 export const trainingSummaryDurationSecondsMin = 0;
 
-export const trainingSummaryReviewItemTopicIdMax = 64;
-
+export const trainingSummaryReviewItemTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 
 export const trainingSummaryReviewItemPositionsItemMin = 0;
 
@@ -2388,7 +2383,7 @@ export const TrainingSummary = zod.object({
   "unanswered": zod.int().min(trainingSummaryUnansweredMin).describe('Без ответа — «Не знаю», пропущенные и не успел'),
   "durationSeconds": zod.int().min(trainingSummaryDurationSecondsMin),
   "review": zod.array(zod.object({
-  "topicId": zod.string().max(trainingSummaryReviewItemTopicIdMax),
+  "topicId": zod.string().regex(trainingSummaryReviewItemTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
   "title": zod.object({
   "ru": zod.string(),
   "en": zod.string()
@@ -2431,8 +2426,7 @@ export const theoryBlockPromptMax = 4000;
 
 export const theoryBlockSvgMax = 20000;
 
-export const theoryBlockQuestionTopicIdMax = 64;
-
+export const theoryBlockQuestionTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 export const theoryBlockQuestionPromptMax = 4000;
 
 export const theoryBlockQuestionConditionMax = 500;
@@ -2551,7 +2545,7 @@ export const TheoryBlock = zod.object({
   "id": zod.uuid(),
   "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
   "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "topicId": zod.string().max(theoryBlockQuestionTopicIdMax),
+  "topicId": zod.string().regex(theoryBlockQuestionTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
   "topicTitle": zod.object({
   "ru": zod.string(),
   "en": zod.string()
@@ -2643,8 +2637,7 @@ export const theorySectionBlocksItemPromptMax = 4000;
 
 export const theorySectionBlocksItemSvgMax = 20000;
 
-export const theorySectionBlocksItemQuestionTopicIdMax = 64;
-
+export const theorySectionBlocksItemQuestionTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 export const theorySectionBlocksItemQuestionPromptMax = 4000;
 
 export const theorySectionBlocksItemQuestionConditionMax = 500;
@@ -2771,7 +2764,7 @@ export const TheorySection = zod.object({
   "id": zod.uuid(),
   "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
   "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "topicId": zod.string().max(theorySectionBlocksItemQuestionTopicIdMax),
+  "topicId": zod.string().regex(theorySectionBlocksItemQuestionTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
   "topicTitle": zod.object({
   "ru": zod.string(),
   "en": zod.string()
@@ -2846,8 +2839,7 @@ export const TheorySection = zod.object({
 export type TheorySection = zod.input<typeof TheorySection>;
 export type TheorySectionOutput = zod.output<typeof TheorySection>;
 
-export const theoryArticleTopicIdMax = 64;
-
+export const theoryArticleTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 export const theoryArticleMinutesMax = 8;
 
 export const theoryArticleSectionsItemIdMin = 2;
@@ -2868,8 +2860,7 @@ export const theoryArticleSectionsItemBlocksItemPromptMax = 4000;
 
 export const theoryArticleSectionsItemBlocksItemSvgMax = 20000;
 
-export const theoryArticleSectionsItemBlocksItemQuestionTopicIdMax = 64;
-
+export const theoryArticleSectionsItemBlocksItemQuestionTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 export const theoryArticleSectionsItemBlocksItemQuestionPromptMax = 4000;
 
 export const theoryArticleSectionsItemBlocksItemQuestionConditionMax = 500;
@@ -2955,7 +2946,7 @@ export const theoryArticleSectionsMax = 3;
 
 
 export const TheoryArticle = zod.object({
-  "topicId": zod.string().min(1).max(theoryArticleTopicIdMax),
+  "topicId": zod.string().regex(theoryArticleTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
   "title": zod.object({
   "ru": zod.string(),
   "en": zod.string()
@@ -3006,7 +2997,7 @@ export const TheoryArticle = zod.object({
   "id": zod.uuid(),
   "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
   "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "topicId": zod.string().max(theoryArticleSectionsItemBlocksItemQuestionTopicIdMax),
+  "topicId": zod.string().regex(theoryArticleSectionsItemBlocksItemQuestionTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
   "topicTitle": zod.object({
   "ru": zod.string(),
   "en": zod.string()
@@ -3551,8 +3542,7 @@ export const MockGivenAnswer = zod.object({
 export type MockGivenAnswer = zod.input<typeof MockGivenAnswer>;
 export type MockGivenAnswerOutput = zod.output<typeof MockGivenAnswer>;
 
-export const mockReviewTopicIdMax = 64;
-
+export const mockReviewTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 export const mockReviewAnswerItemMax = 16;
 
 export const mockReviewAnswerMax = 10;
@@ -3569,7 +3559,7 @@ export const mockReviewExplanationOptionsMax = 18;
 
 
 export const MockReview = zod.object({
-  "topicId": zod.string().max(mockReviewTopicIdMax),
+  "topicId": zod.string().regex(mockReviewTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
   "topicTitle": zod.object({
   "ru": zod.string(),
   "en": zod.string()
@@ -3683,8 +3673,7 @@ export const mockItemAnswerSentenceIdMax = 16;
 export const mockItemAnswerElapsedMsMin = 0;
 export const mockItemAnswerElapsedMsMax = 86400000;
 
-export const mockItemReviewTopicIdMax = 64;
-
+export const mockItemReviewTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 export const mockItemReviewAnswerItemMax = 16;
 
 export const mockItemReviewAnswerMax = 10;
@@ -3762,7 +3751,7 @@ export const MockItem = zod.object({
   "elapsedMs": zod.int().min(mockItemAnswerElapsedMsMin).max(mockItemAnswerElapsedMsMax).describe('Сколько всего времени человек провёл на вопросе')
 }).optional(),
   "review": zod.object({
-  "topicId": zod.string().max(mockItemReviewTopicIdMax),
+  "topicId": zod.string().regex(mockItemReviewTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
   "topicTitle": zod.object({
   "ru": zod.string(),
   "en": zod.string()
@@ -3898,8 +3887,7 @@ export const mockPartItemsItemAnswerSentenceIdMax = 16;
 export const mockPartItemsItemAnswerElapsedMsMin = 0;
 export const mockPartItemsItemAnswerElapsedMsMax = 86400000;
 
-export const mockPartItemsItemReviewTopicIdMax = 64;
-
+export const mockPartItemsItemReviewTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 export const mockPartItemsItemReviewAnswerItemMax = 16;
 
 export const mockPartItemsItemReviewAnswerMax = 10;
@@ -3995,7 +3983,7 @@ export const MockPart = zod.object({
   "elapsedMs": zod.int().min(mockPartItemsItemAnswerElapsedMsMin).max(mockPartItemsItemAnswerElapsedMsMax).describe('Сколько всего времени человек провёл на вопросе')
 }).optional(),
   "review": zod.object({
-  "topicId": zod.string().max(mockPartItemsItemReviewTopicIdMax),
+  "topicId": zod.string().regex(mockPartItemsItemReviewTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
   "topicTitle": zod.object({
   "ru": zod.string(),
   "en": zod.string()
@@ -4125,8 +4113,7 @@ export const mockAttemptPartsItemItemsItemAnswerSentenceIdMax = 16;
 export const mockAttemptPartsItemItemsItemAnswerElapsedMsMin = 0;
 export const mockAttemptPartsItemItemsItemAnswerElapsedMsMax = 86400000;
 
-export const mockAttemptPartsItemItemsItemReviewTopicIdMax = 64;
-
+export const mockAttemptPartsItemItemsItemReviewTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 export const mockAttemptPartsItemItemsItemReviewAnswerItemMax = 16;
 
 export const mockAttemptPartsItemItemsItemReviewAnswerMax = 10;
@@ -4233,7 +4220,7 @@ export const MockAttempt = zod.object({
   "elapsedMs": zod.int().min(mockAttemptPartsItemItemsItemAnswerElapsedMsMin).max(mockAttemptPartsItemItemsItemAnswerElapsedMsMax).describe('Сколько всего времени человек провёл на вопросе')
 }).optional(),
   "review": zod.object({
-  "topicId": zod.string().max(mockAttemptPartsItemItemsItemReviewTopicIdMax),
+  "topicId": zod.string().regex(mockAttemptPartsItemItemsItemReviewTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
   "topicTitle": zod.object({
   "ru": zod.string(),
   "en": zod.string()
@@ -5313,8 +5300,7 @@ export type GetTrainingOptionsHeadersOutput = zod.output<typeof GetTrainingOptio
 
 export const startTrainingBodyQuestionTypesMax = 7;
 
-export const startTrainingBodyTopicIdsItemMax = 64;
-
+export const startTrainingBodyTopicIdsItemRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 export const startTrainingBodyTopicIdsMax = 50;
 
 export const startTrainingBodyCountMax = 50;
@@ -5325,7 +5311,7 @@ export const StartTrainingBody = zod.object({
   "exam": zod.enum(['gre', 'toefl']),
   "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
   "questionTypes": zod.array(zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.')).min(1).max(startTrainingBodyQuestionTypesMax).describe('Конструктор даёт один тип; «Проверка на время» — все типы раздела вперемешку (макет R16)'),
-  "topicIds": zod.array(zod.string().max(startTrainingBodyTopicIdsItemMax)).max(startTrainingBodyTopicIdsMax).optional().describe('Пусто или нет — все темы'),
+  "topicIds": zod.array(zod.string().regex(startTrainingBodyTopicIdsItemRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе')).max(startTrainingBodyTopicIdsMax).optional().describe('Пусто или нет — все темы'),
   "difficulty": zod.enum(['easy', 'medium', 'hard']).optional(),
   "count": zod.int().min(1).max(startTrainingBodyCountMax),
   "mode": zod.enum(['practice', 'check']).describe('practice — разбор после каждого вопроса, без таймера, вместо пропуска «Не знаю»; check — разбор в конце, таймер темпа экзамена, пропустить и вернуться можно, время вышло — сессия кончилась.')

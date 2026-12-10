@@ -31,7 +31,7 @@ WITH seen AS (
   SELECT DISTINCT ON (i.question_id) i.question_id, i.correct
   FROM trainings tr JOIN training_items i ON i.training_id = tr.id
   WHERE sqlc.arg(mistakes_only)::boolean
-    AND tr.user_id = sqlc.arg(user_id) AND tr.exam_id = sqlc.arg(exam_id) AND i.answered_at IS NOT NULL
+    AND tr.user_id = sqlc.arg(user_id) AND tr.exam_id = sqlc.arg(exam_id) AND i.correct IS NOT NULL
   ORDER BY i.question_id, i.answered_at DESC, tr.started_at DESC, tr.id DESC
 )
 SELECT q.id

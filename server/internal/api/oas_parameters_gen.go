@@ -1809,7 +1809,7 @@ func decodeGetProgressCalendarParams(args [0]string, argsEscaped bool, r *http.R
 
 // GetTheoryParams is parameters of getTheory operation.
 type GetTheoryParams struct {
-	TopicId string
+	TopicId TopicId
 	// Через запятую: поддерживаемые QuestionType и формы passage, figure.
 	// Без заголовка — четыре старых типа и только задания
 	// без текста/рисунка. Заголовок задаёт полный список; query
@@ -1827,7 +1827,7 @@ func unpackGetTheoryParams(packed middleware.Parameters) (params GetTheoryParams
 			Name: "topicId",
 			In:   "path",
 		}
-		params.TopicId = packed[key].(string)
+		params.TopicId = packed[key].(TopicId)
 	}
 	{
 		key := middleware.ParameterKey{
@@ -1862,36 +1862,31 @@ func decodeGetTheoryParams(args [1]string, argsEscaped bool, r *http.Request) (p
 			})
 
 			if err := func() error {
-				val, err := d.DecodeValue()
-				if err != nil {
+				var paramsDotTopicIdVal string
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotTopicIdVal = c
+					return nil
+				}(); err != nil {
 					return err
 				}
-
-				c, err := conv.ToString(val)
-				if err != nil {
-					return err
-				}
-
-				params.TopicId = c
+				params.TopicId = TopicId(paramsDotTopicIdVal)
 				return nil
 			}(); err != nil {
 				return err
 			}
 			if err := func() error {
-				if err := (validate.String{
-					MinLength:     1,
-					MinLengthSet:  true,
-					MaxLength:     64,
-					MaxLengthSet:  true,
-					Email:         false,
-					Hostname:      false,
-					Regex:         nil,
-					MinNumeric:    0,
-					MinNumericSet: false,
-					MaxNumeric:    0,
-					MaxNumericSet: false,
-				}).Validate(string(params.TopicId)); err != nil {
-					return errors.Wrap(err, "string")
+				if err := params.TopicId.Validate(); err != nil {
+					return err
 				}
 				return nil
 			}(); err != nil {

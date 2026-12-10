@@ -100,7 +100,7 @@ func (s *Service) GetProgress(ctx context.Context, params api.GetProgressParams)
 			return fmt.Errorf("progress weak topic: %w", err)
 		}
 		result.WeakTopic.SetTo(api.WeakTopic{
-			TopicId: weak.TopicID, Title: api.LocalizedText{Ru: weak.TitleRu, En: weak.TitleEn},
+			TopicId: api.TopicId(weak.TopicID), Title: api.LocalizedText{Ru: weak.TitleRu, En: weak.TitleEn},
 			Section: api.Section(weak.Section), QuestionType: api.QuestionType(weak.QuestionType), Total: weak.Total,
 			// Одно деление точных целых: результат — ближайшее к 100·correct/total число double.
 			Accuracy: float64(100*weak.Correct) / float64(weak.Total),

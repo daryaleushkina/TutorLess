@@ -17,7 +17,7 @@ SELECT count(*)::integer AS mistakes FROM (
   SELECT DISTINCT ON (i.question_id) i.correct
   FROM trainings tr JOIN training_items i ON i.training_id = tr.id
   JOIN questions q ON q.id = i.question_id AND q.status = 'approved'
-  WHERE tr.user_id = $1 AND tr.exam_id = $2 AND i.answered_at IS NOT NULL AND q.question_type = ANY ($3::text[])
+  WHERE tr.user_id = $1 AND tr.exam_id = $2 AND i.correct IS NOT NULL AND q.question_type = ANY ($3::text[])
   AND ($4::boolean OR q.passage_id IS NULL)
   AND ($5::boolean OR q.figure_id IS NULL)
   ORDER BY i.question_id, i.answered_at DESC, tr.started_at DESC, tr.id DESC
@@ -86,8 +86,8 @@ func (q *Queries) GetHomeLastTraining(ctx context.Context, arg GetHomeLastTraini
 }
 
 const getHomeSections = `-- name: GetHomeSections :many
-SELECT s.section, count(i.answered_at)::integer AS total,
-       count(*) FILTER (WHERE i.answered_at IS NOT NULL AND i.correct)::integer AS correct
+SELECT s.section, count(i.correct)::integer AS total,
+       count(*) FILTER (WHERE i.correct)::integer AS correct
 FROM exam_sections s
 LEFT JOIN trainings tr ON tr.user_id = $1 AND tr.exam_id = s.exam_id AND tr.section = s.section
 LEFT JOIN training_items i ON i.training_id = tr.id
@@ -106,7 +106,8 @@ type GetHomeSectionsRow struct {
 	Correct int
 }
 
-// Нули остаются в ответе: справочник разделов не зависит от истории человека.
+// Нули остаются в ответе: справочник разделов не зависит от истории человека. Ответ — позиция с проверкой
+// сервера (correct не NULL): пустой ответ «Проверки» (отметка без выбора) — «без ответа», а не ошибка.
 func (q *Queries) GetHomeSections(ctx context.Context, arg GetHomeSectionsParams) ([]GetHomeSectionsRow, error) {
 	rows, err := q.db.Query(ctx, getHomeSections, arg.UserID, arg.ExamID)
 	if err != nil {
@@ -138,6 +139,7 @@ WHERE tr.user_id = $1 AND tr.exam_id = $2
   AND ($4::boolean OR q.passage_id IS NULL)
   AND ($5::boolean OR q.figure_id IS NULL)
   AND i.answered_at >= $6::timestamptz AND i.answered_at <= $7::timestamptz
+  AND i.correct IS NOT NULL
 GROUP BY q.question_type, tr.section
 HAVING count(*) >= $8::integer
   AND count(*) FILTER (WHERE i.correct) * 100 < count(*) * $9::integer

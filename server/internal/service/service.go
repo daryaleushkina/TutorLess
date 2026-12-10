@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -420,6 +421,14 @@ func isUniqueViolation(err error) bool {
 	return errors.As(err, &pg) && pg.Code == "23505"
 }
 
+// isUnstorableText — база не принимает символ текста: NUL (22021 character_not_in_repertoire; в JSON — «\u0000»)
+// или символ, которого нет в кодировке базы (22P05). Это неверный ввод любого текстового поля, а не поломка
+// сервера: 400, а не 500 с записью Error.
+func isUnstorableText(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && (pg.Code == "22021" || pg.Code == "22P05")
+}
+
 func sessionCookie(token string, maxAge time.Duration) *http.Cookie {
 	return &http.Cookie{
 		Name:     CookieName,
@@ -553,6 +562,14 @@ func (s *Service) ReportClientError(ctx context.Context, req *api.ClientError) e
 	if stack, ok := req.Stack.Get(); ok {
 		req.Stack.SetTo(truncateRunes(stack, maxStoredStack))
 	}
+	// Отчёт о сбое не теряется из-за NUL в тексте (база его не хранит): символ заменяется знаком замены.
+	req.Message = storableText(req.Message)
+	for _, field := range []*api.OptString{&req.Stack, &req.Route, &req.RequestId} {
+		if v, ok := field.Get(); ok {
+			field.SetTo(storableText(v))
+		}
+	}
+	req.AppVersion = storableText(req.AppVersion)
 	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
 	err := s.q.InsertClientError(qctx, db.InsertClientErrorParams{
@@ -621,6 +638,9 @@ func classify(err error) (int, apperr.Code, string) {
 	if _, ok := errors.AsType[*ogenerrors.SecurityError](err); ok {
 		return http.StatusUnauthorized, apperr.Unauthorized, "sign in required"
 	}
+	if isUnstorableText(err) {
+		return http.StatusBadRequest, apperr.BadRequest, "text contains a character that cannot be stored"
+	}
 	return http.StatusInternalServerError, apperr.Internal, "internal error"
 }
 
@@ -629,6 +649,11 @@ func classify(err error) (int, apperr.Code, string) {
 func (s *Service) ErrorHandler(ctx context.Context, w http.ResponseWriter, r *http.Request, err error) {
 	e := s.NewError(ctx, err)
 	httpx.WriteError(w, r, e.StatusCode, e.Response.Code, e.Response.Message)
+}
+
+// storableText — текст без NUL, которого не хранит Postgres: NUL заменяется на U+FFFD.
+func storableText(v string) string {
+	return strings.ReplaceAll(v, "\x00", "\uFFFD")
 }
 
 // truncateRunes — не больше n символов, не разрезая UTF-8.

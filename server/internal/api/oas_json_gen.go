@@ -9261,7 +9261,7 @@ func (s *MockReview) Encode(e *jx.Encoder) {
 func (s *MockReview) encodeFields(e *jx.Encoder) {
 	{
 		e.FieldStart("topicId")
-		e.Str(s.TopicId)
+		s.TopicId.Encode(e)
 	}
 	{
 		e.FieldStart("topicTitle")
@@ -9317,9 +9317,7 @@ func (s *MockReview) Decode(d *jx.Decoder) error {
 		case "topicId":
 			requiredBitSet[0] |= 1 << 0
 			if err := func() error {
-				v, err := d.Str()
-				s.TopicId = string(v)
-				if err != nil {
+				if err := s.TopicId.Decode(d); err != nil {
 					return err
 				}
 				return nil
@@ -12760,7 +12758,7 @@ func (s *Question) encodeFields(e *jx.Encoder) {
 	}
 	{
 		e.FieldStart("topicId")
-		e.Str(s.TopicId)
+		s.TopicId.Encode(e)
 	}
 	{
 		e.FieldStart("topicTitle")
@@ -12921,9 +12919,7 @@ func (s *Question) Decode(d *jx.Decoder) error {
 		case "topicId":
 			requiredBitSet[0] |= 1 << 3
 			if err := func() error {
-				v, err := d.Str()
-				s.TopicId = string(v)
-				if err != nil {
+				if err := s.TopicId.Decode(d); err != nil {
 					return err
 				}
 				return nil
@@ -14339,7 +14335,7 @@ func (s *TheoryArticle) Encode(e *jx.Encoder) {
 func (s *TheoryArticle) encodeFields(e *jx.Encoder) {
 	{
 		e.FieldStart("topicId")
-		e.Str(s.TopicId)
+		s.TopicId.Encode(e)
 	}
 	{
 		e.FieldStart("title")
@@ -14383,9 +14379,7 @@ func (s *TheoryArticle) Decode(d *jx.Decoder) error {
 		case "topicId":
 			requiredBitSet[0] |= 1 << 0
 			if err := func() error {
-				v, err := d.Str()
-				s.TopicId = string(v)
-				if err != nil {
+				if err := s.TopicId.Decode(d); err != nil {
 					return err
 				}
 				return nil
@@ -15325,6 +15319,46 @@ func (s *TodayStep) UnmarshalJSON(data []byte) error {
 	return s.Decode(d)
 }
 
+// Encode encodes TopicId as json.
+func (s TopicId) Encode(e *jx.Encoder) {
+	unwrapped := string(s)
+
+	e.Str(unwrapped)
+}
+
+// Decode decodes TopicId from json.
+func (s *TopicId) Decode(d *jx.Decoder) error {
+	if s == nil {
+		return errors.New("invalid: unable to decode TopicId to nil")
+	}
+	var unwrapped string
+	if err := func() error {
+		v, err := d.Str()
+		unwrapped = string(v)
+		if err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
+		return errors.Wrap(err, "alias")
+	}
+	*s = TopicId(unwrapped)
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s TopicId) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *TopicId) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
 // Encode implements json.Marshaler.
 func (s *TopicToReview) Encode(e *jx.Encoder) {
 	e.ObjStart()
@@ -15336,7 +15370,7 @@ func (s *TopicToReview) Encode(e *jx.Encoder) {
 func (s *TopicToReview) encodeFields(e *jx.Encoder) {
 	{
 		e.FieldStart("topicId")
-		e.Str(s.TopicId)
+		s.TopicId.Encode(e)
 	}
 	{
 		e.FieldStart("title")
@@ -15389,9 +15423,7 @@ func (s *TopicToReview) Decode(d *jx.Decoder) error {
 		case "topicId":
 			requiredBitSet[0] |= 1 << 0
 			if err := func() error {
-				v, err := d.Str()
-				s.TopicId = string(v)
-				if err != nil {
+				if err := s.TopicId.Decode(d); err != nil {
 					return err
 				}
 				return nil
@@ -16505,7 +16537,7 @@ func (s *TrainingRequest) encodeFields(e *jx.Encoder) {
 			e.FieldStart("topicIds")
 			e.ArrStart()
 			for _, elem := range s.TopicIds {
-				e.Str(elem)
+				elem.Encode(e)
 			}
 			e.ArrEnd()
 		}
@@ -16596,12 +16628,10 @@ func (s *TrainingRequest) Decode(d *jx.Decoder) error {
 			}
 		case "topicIds":
 			if err := func() error {
-				s.TopicIds = make([]string, 0)
+				s.TopicIds = make([]TopicId, 0)
 				if err := d.Arr(func(d *jx.Decoder) error {
-					var elem string
-					v, err := d.Str()
-					elem = string(v)
-					if err != nil {
+					var elem TopicId
+					if err := elem.Decode(d); err != nil {
 						return err
 					}
 					s.TopicIds = append(s.TopicIds, elem)
@@ -17782,7 +17812,7 @@ func (s *WeakTopic) Encode(e *jx.Encoder) {
 func (s *WeakTopic) encodeFields(e *jx.Encoder) {
 	{
 		e.FieldStart("topicId")
-		e.Str(s.TopicId)
+		s.TopicId.Encode(e)
 	}
 	{
 		e.FieldStart("title")
@@ -17827,9 +17857,7 @@ func (s *WeakTopic) Decode(d *jx.Decoder) error {
 		case "topicId":
 			requiredBitSet[0] |= 1 << 0
 			if err := func() error {
-				v, err := d.Str()
-				s.TopicId = string(v)
-				if err != nil {
+				if err := s.TopicId.Decode(d); err != nil {
 					return err
 				}
 				return nil

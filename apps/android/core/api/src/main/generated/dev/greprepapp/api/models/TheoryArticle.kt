@@ -34,7 +34,7 @@ import kotlinx.serialization.Contextual
 /**
  * Статья теории по теме заданий (макет R18, решения Даши 07.12.2026). Текст во всех LocalizedText и в prompt примера — разметка разбора: *выделение* и формулы \\( … \\) (api/conformance/math.json); переводы строк в prompt сохраняются. Исключения — alt схемы и подписи внутри svg: простой текст.
  *
- * @param topicId 
+ * @param topicId Как CHECK topics.id в базе; неверный id — 400 до обращения к базе
  * @param title Название темы — заголовок страницы
  * @param section Раздел темы — для «Потренировать»
  * @param minutes Время чтения всей страницы, минуты
@@ -44,6 +44,7 @@ import kotlinx.serialization.Contextual
 
 data class TheoryArticle (
 
+    /* Как CHECK topics.id в базе; неверный id — 400 до обращения к базе */
     @SerialName(value = "topicId")
     val topicId: kotlin.String,
 

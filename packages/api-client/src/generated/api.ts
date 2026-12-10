@@ -84,6 +84,7 @@ import type {
   MockStart,
   QuestionReport,
   TelegramMiniAppSignIn,
+  TopicId,
   TrainingFinish,
   TrainingRequest,
   WordAnswerBatch,
@@ -2899,7 +2900,7 @@ export const getSubmitTrainingAnswersUrl = (trainingId: string,) => {
 }
 
 /**
- * Повторная отправка безопасна: ответ на позицию заменяется, а не дублируется. В «Практике» остаётся первый ответ (разбор уже показан), в «Проверке» — самый поздний по answeredAt (очередь без сети может прийти не по порядку). Сервер сам проверяет ответ по ключу — клиенту для статистики не верит. После завершения сессии ответы не принимаются (409 training_finished).
+ * Повторная отправка безопасна: ответ на позицию заменяется, а не дублируется. В «Практике» остаётся первый ответ (разбор уже показан), в «Проверке» — самый поздний по answeredAt (очередь без сети может прийти не по порядку). Сервер сам проверяет ответ по ключу — клиенту для статистики не верит. Пустой ответ без «Не знаю» (отметка без выбора, снятый выбор) хранится без проверки — «без ответа», не ошибка. У сессии со сроком ответ с answeredAt позже startedAt + timeLimitSeconds не сохраняется (честный клиент таких не шлёт), остальные ответы пачки сохраняются. После завершения сессии ответы не принимаются (409 training_finished).
  * @summary Ответы, накопленные на устройстве (в том числе без сети)
  */
 export const submitTrainingAnswers = async (trainingId: string,
@@ -4742,7 +4743,7 @@ export const useReportQuestion = <TError = ErrorType<Error>,
       return useMutation(getReportQuestionMutationOptions(options), queryClient);
     }
 
-export const getGetTheoryUrl = (topicId: string,) => {
+export const getGetTheoryUrl = (topicId: TopicId,) => {
 
 
 
@@ -4754,7 +4755,7 @@ export const getGetTheoryUrl = (topicId: string,) => {
  * Только одобренная статья. Темы нет, у темы нет статьи, статья — черновик или снята — 404 not_found; ссылку клиент показывает только при hasTheory = true у задания или темы итога. Платный контент: права тренировок, без прав — 403 до чтения статьи. Заголовок страницы — название темы (title), внизу — «Потренировать» по topicId и section. Мини-проверки (блоки check) — задания в том же виде, что в тренировке, с ключом и разбором: ответ проверяется на устройстве и в статистику не идёт. Приходят только проверки типов из X-Training-Capabilities (без заголовка — четыре прежних типа), поэтому раздел может прийти и без проверки.
  * @summary Теория по теме — страница из ссылки на тему в разборе и из «Что повторить» в итоге (макет R18)
  */
-export const getTheory = async (topicId: string, options?: Parameters<typeof http>[1]): Promise<TheoryArticle> => {
+export const getTheory = async (topicId: TopicId, options?: Parameters<typeof http>[1]): Promise<TheoryArticle> => {
 
   return http<TheoryArticle>(getGetTheoryUrl(topicId),
   {
@@ -4770,14 +4771,14 @@ export const getTheory = async (topicId: string, options?: Parameters<typeof htt
 
 
 
-export const getGetTheoryQueryKey = (topicId: string,) => {
+export const getGetTheoryQueryKey = (topicId: TopicId,) => {
     return [
     `/api/theory/${topicId}`
     ] as const;
     }
 
 
-export const getGetTheoryQueryOptions = <TData = Awaited<ReturnType<typeof getTheory>>, TError = ErrorType<Error>>(topicId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTheory>>, TError, TData>>, request?: SecondParameter<typeof http>}
+export const getGetTheoryQueryOptions = <TData = Awaited<ReturnType<typeof getTheory>>, TError = ErrorType<Error>>(topicId: TopicId, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTheory>>, TError, TData>>, request?: SecondParameter<typeof http>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -4800,7 +4801,7 @@ export type GetTheoryQueryError = ErrorType<Error>
 
 
 export function useGetTheory<TData = Awaited<ReturnType<typeof getTheory>>, TError = ErrorType<Error>>(
- topicId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTheory>>, TError, TData>> & Pick<
+ topicId: TopicId, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTheory>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getTheory>>,
           TError,
@@ -4810,7 +4811,7 @@ export function useGetTheory<TData = Awaited<ReturnType<typeof getTheory>>, TErr
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetTheory<TData = Awaited<ReturnType<typeof getTheory>>, TError = ErrorType<Error>>(
- topicId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTheory>>, TError, TData>> & Pick<
+ topicId: TopicId, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTheory>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getTheory>>,
           TError,
@@ -4820,7 +4821,7 @@ export function useGetTheory<TData = Awaited<ReturnType<typeof getTheory>>, TErr
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetTheory<TData = Awaited<ReturnType<typeof getTheory>>, TError = ErrorType<Error>>(
- topicId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTheory>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ topicId: TopicId, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTheory>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -4828,7 +4829,7 @@ export function useGetTheory<TData = Awaited<ReturnType<typeof getTheory>>, TErr
  */
 
 export function useGetTheory<TData = Awaited<ReturnType<typeof getTheory>>, TError = ErrorType<Error>>(
- topicId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTheory>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ topicId: TopicId, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTheory>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 

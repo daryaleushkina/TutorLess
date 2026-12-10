@@ -96,7 +96,7 @@ func TestTrainingRulesConformance(t *testing.T) {
 						t.Fatalf("position %d: %v", item.Position, err)
 					}
 					results = append(results, Result{
-						Position: item.Position, TopicID: item.Question.TopicId,
+						Position: item.Position, TopicID: string(item.Question.TopicId),
 						Title:    Text{Ru: item.Question.TopicTitle.Ru, En: item.Question.TopicTitle.En},
 						Answered: conformanceResponse(answer).Answered(), DontKnow: answer.DontKnow, Correct: correct,
 					})
@@ -105,7 +105,7 @@ func TestTrainingRulesConformance(t *testing.T) {
 				want := Summary{Correct: c.Expected.Correct, Total: c.Expected.Total, Unanswered: c.Expected.Unanswered}
 				for _, topic := range c.Expected.Review {
 					want.Review = append(want.Review, TopicToReview{
-						TopicID: topic.TopicId, Title: Text{Ru: topic.Title.Ru, En: topic.Title.En},
+						TopicID: string(topic.TopicId), Title: Text{Ru: topic.Title.Ru, En: topic.Title.En},
 						Mistakes: topic.Mistakes, Positions: topic.Positions,
 					})
 				}

@@ -35,7 +35,7 @@ import kotlinx.serialization.Contextual
 /**
  * Ключ, разбор и проверка — только у закрытой секции
  *
- * @param topicId 
+ * @param topicId Как CHECK topics.id в базе; неверный id — 400 до обращения к базе
  * @param topicTitle 
  * @param difficulty 
  * @param answer 
@@ -47,6 +47,7 @@ import kotlinx.serialization.Contextual
 
 data class MockReview (
 
+    /* Как CHECK topics.id в базе; неверный id — 400 до обращения к базе */
     @SerialName(value = "topicId")
     val topicId: kotlin.String,
 

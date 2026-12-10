@@ -15,7 +15,7 @@ import (
 const getActivity = `-- name: GetActivity :one
 WITH answers AS (
   SELECT 'training'::text AS source, tr.id, tr.started_at, tr.time_limit_seconds, i.position::integer AS position,
-         0 AS attempt, i.answered_at
+         0 AS attempt, i.answered_at, i.correct IS NOT NULL AS answer
   FROM trainings tr JOIN training_items i ON i.training_id = tr.id
   WHERE tr.user_id = $1 AND tr.exam_id = $2
     AND i.answered_at < $3::timestamptz
@@ -25,7 +25,7 @@ WITH answers AS (
         AND recent.answered_at < $3::timestamptz
     )
   UNION ALL
-  SELECT 'words'::text, ws.id, ws.started_at, NULL::integer, a.position::integer, a.attempt::integer, a.answered_at
+  SELECT 'words'::text, ws.id, ws.started_at, NULL::integer, a.position::integer, a.attempt::integer, a.answered_at, TRUE
   FROM word_sessions ws JOIN word_session_answers a ON a.session_id = ws.id
   WHERE ws.user_id = $1 AND ws.exam_id = $2
     AND a.answered_at < $3::timestamptz
@@ -35,10 +35,10 @@ WITH answers AS (
         AND recent.answered_at < $3::timestamptz
     )
 ), intervals AS (
-  SELECT source, id, started_at, time_limit_seconds, position, attempt, answered_at, lag(answered_at) OVER (PARTITION BY source, id ORDER BY answered_at, position, attempt) AS previous_answer
+  SELECT source, id, started_at, time_limit_seconds, position, attempt, answered_at, answer, lag(answered_at) OVER (PARTITION BY source, id ORDER BY answered_at, position, attempt) AS previous_answer
   FROM answers
 ), activity AS (
-  SELECT source, id, started_at, time_limit_seconds, position, attempt, answered_at, previous_answer, greatest(0, least($5::integer,
+  SELECT source, id, started_at, time_limit_seconds, position, attempt, answered_at, answer, previous_answer, greatest(0, least($5::integer,
       extract(epoch FROM answered_at - coalesce(previous_answer, started_at)))) AS active_seconds,
     CASE WHEN previous_answer IS NULL AND started_at < $4::timestamptz THEN 0
       ELSE greatest(0, least($5::integer,
@@ -46,26 +46,26 @@ WITH answers AS (
     END AS window_seconds
   FROM intervals
 ), consumption AS (
-  SELECT source, id, started_at, time_limit_seconds, position, attempt, answered_at, previous_answer, active_seconds, window_seconds, coalesce(sum(active_seconds) OVER (
+  SELECT source, id, started_at, time_limit_seconds, position, attempt, answered_at, answer, previous_answer, active_seconds, window_seconds, coalesce(sum(active_seconds) OVER (
     PARTITION BY source, id ORDER BY answered_at, position, attempt ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
   ), 0) AS spent_before
   FROM activity
 ), windowed AS (
   -- Сутки ответа (номер width_bucket, 1 — первые сутки окна) и их начало: минуты дня считаются теми же
   -- правилами, только окно — эти местные сутки (CalendarDay.minutes).
-  SELECT source, id, started_at, time_limit_seconds, position, attempt, answered_at, previous_answer, active_seconds, window_seconds, spent_before, ($6::timestamptz[])[width_bucket(answered_at, $6::timestamptz[])] AS day_start,
+  SELECT source, id, started_at, time_limit_seconds, position, attempt, answered_at, answer, previous_answer, active_seconds, window_seconds, spent_before, ($6::timestamptz[])[width_bucket(answered_at, $6::timestamptz[])] AS day_start,
     width_bucket(answered_at, $6::timestamptz[]) AS day
   FROM consumption
   WHERE answered_at >= $4::timestamptz
 ), daily AS (
-  SELECT source, id, started_at, time_limit_seconds, position, attempt, answered_at, previous_answer, active_seconds, window_seconds, spent_before, day_start, day, CASE WHEN previous_answer IS NULL AND started_at < day_start THEN 0
+  SELECT source, id, started_at, time_limit_seconds, position, attempt, answered_at, answer, previous_answer, active_seconds, window_seconds, spent_before, day_start, day, CASE WHEN previous_answer IS NULL AND started_at < day_start THEN 0
       ELSE greatest(0, least($5::integer,
         extract(epoch FROM answered_at - greatest(coalesce(previous_answer, started_at), day_start))))
     END AS day_seconds
   FROM windowed
 ), counted AS (
   -- active_seconds - window_seconds — расход текущего интервала до окна; он тоже уменьшает остаток лимита.
-  SELECT day,
+  SELECT day, answer,
     greatest(0, least(window_seconds,
       coalesce(time_limit_seconds - spent_before - (active_seconds - window_seconds), window_seconds))) AS seconds,
     greatest(0, least(day_seconds,
@@ -76,7 +76,7 @@ WITH answers AS (
 )
 SELECT coalesce((SELECT array_agg(day ORDER BY day) FROM per_day), '{}')::integer[] AS days,
        coalesce((SELECT array_agg(minutes ORDER BY day) FROM per_day), '{}')::integer[] AS day_minutes,
-       (SELECT count(*) FROM counted)::integer AS answers,
+       (SELECT count(*) FILTER (WHERE answer) FROM counted)::integer AS answers,
        (SELECT floor(coalesce(sum(seconds), 0) / 60) FROM counted)::integer AS minutes
 `
 
@@ -103,6 +103,8 @@ type GetActivityRow struct {
 // Сессия — тренировка или занятие словами (решение Даши 07.12.2026: время слов входит в минуты дня и недели).
 // У занятия словами лимита нет, попытка — отдельный ответ; source разделяет сессии двух таблиц.
 // Предыдущий ответ и израсходованный лимит читаются до фильтра окна: иначе начало окна обнуляет сессию.
+// Время считается по каждому сохранению (и пустому ответу «Проверки» — человек занимался), а answers —
+// только настоящие ответы (correct не NULL), как на главной.
 func (q *Queries) GetActivity(ctx context.Context, arg GetActivityParams) (GetActivityRow, error) {
 	row := q.db.QueryRow(ctx, getActivity,
 		arg.UserID,

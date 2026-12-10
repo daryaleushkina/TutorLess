@@ -14,7 +14,7 @@ SELECT s.section,
        count(*) FILTER (WHERE i.answered_at <= sqlc.arg(until)::timestamptz AND i.correct)::integer AS until_correct
 FROM exam_sections s
 LEFT JOIN trainings tr ON tr.user_id = sqlc.arg(user_id) AND tr.exam_id = s.exam_id AND tr.section = s.section
-LEFT JOIN training_items i ON i.training_id = tr.id AND i.answered_at IS NOT NULL
+LEFT JOIN training_items i ON i.training_id = tr.id AND i.correct IS NOT NULL
 WHERE s.exam_id = sqlc.arg(exam_id)
 GROUP BY s.section, s.position, week
 ORDER BY s.position, week;
@@ -26,7 +26,7 @@ FROM trainings tr
 JOIN exam_sections s ON s.exam_id = tr.exam_id AND s.section = tr.section
 JOIN training_items i ON i.training_id = tr.id
 JOIN questions q ON q.id = i.question_id
-WHERE tr.user_id = sqlc.arg(user_id) AND tr.exam_id = sqlc.arg(exam_id) AND i.answered_at IS NOT NULL
+WHERE tr.user_id = sqlc.arg(user_id) AND tr.exam_id = sqlc.arg(exam_id) AND i.correct IS NOT NULL
 GROUP BY s.position, tr.section, q.question_type
 ORDER BY s.position, array_position(sqlc.arg(type_order)::text[], q.question_type);
 
@@ -45,6 +45,7 @@ WITH answers AS (
     AND (sqlc.arg(with_passage)::boolean OR q.passage_id IS NULL)
     AND (sqlc.arg(with_figure)::boolean OR q.figure_id IS NULL)
     AND i.answered_at >= sqlc.arg(since)::timestamptz AND i.answered_at <= sqlc.arg(until)::timestamptz
+    AND i.correct IS NOT NULL
 ), weakest AS (
   SELECT topic_id, count(*)::integer AS total, count(*) FILTER (WHERE correct)::integer AS correct
   FROM answers
@@ -88,8 +89,8 @@ SELECT tr.id, tr.section, tr.question_types, tr.mode, tr.started_at, tr.finished
 FROM trainings tr
 CROSS JOIN LATERAL (
   SELECT count(*)::integer AS size,
-         count(i.answered_at)::integer AS answered,
-         count(*) FILTER (WHERE i.answered_at IS NOT NULL AND i.correct)::integer AS correct
+         count(i.correct)::integer AS answered,
+         count(*) FILTER (WHERE i.correct)::integer AS correct
   FROM training_items i WHERE i.training_id = tr.id
 ) c
 WHERE tr.user_id = sqlc.arg(user_id) AND tr.exam_id = sqlc.arg(exam_id)

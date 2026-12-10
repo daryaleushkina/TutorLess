@@ -32,7 +32,7 @@ import kotlinx.serialization.Contextual
 /**
  * 
  *
- * @param topicId 
+ * @param topicId Как CHECK topics.id в базе; неверный id — 400 до обращения к базе
  * @param title 
  * @param mistakes 
  * @param positions 
@@ -43,6 +43,7 @@ import kotlinx.serialization.Contextual
 
 data class TopicToReview (
 
+    /* Как CHECK topics.id в базе; неверный id — 400 до обращения к базе */
     @SerialName(value = "topicId")
     val topicId: kotlin.String,
 

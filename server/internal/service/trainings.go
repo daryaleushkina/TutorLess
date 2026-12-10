@@ -161,7 +161,7 @@ func timedPreset(types []api.TrainingType, exam api.Exam, section api.Section) (
 		return api.TrainingPreset{}, false
 	}
 	return api.TrainingPreset{Kind: presetTimed, Request: api.TrainingRequest{
-		Exam: exam, Section: section, QuestionTypes: qt, TopicIds: []string{}, Count: training.TimedCount, Mode: api.TrainingModeCheck,
+		Exam: exam, Section: section, QuestionTypes: qt, TopicIds: []api.TopicId{}, Count: training.TimedCount, Mode: api.TrainingModeCheck,
 	}}, true
 }
 
@@ -212,8 +212,8 @@ func (s *Service) StartTraining(ctx context.Context, req *api.TrainingRequest, p
 	// Темы — множество. Нормализуем копию запроса, чтобы повтор клиента не превращался в 400 и не
 	// попадал в пресет, а переданный вызывающим кодом запрос оставался неизменным.
 	normalized := *req
-	normalized.TopicIds = make([]string, 0, len(req.TopicIds))
-	seen := make(map[string]struct{}, len(req.TopicIds))
+	normalized.TopicIds = make([]api.TopicId, 0, len(req.TopicIds))
+	seen := make(map[api.TopicId]struct{}, len(req.TopicIds))
 	for _, id := range req.TopicIds {
 		if _, exists := seen[id]; !exists {
 			seen[id] = struct{}{}
@@ -233,9 +233,9 @@ func (s *Service) StartTraining(ctx context.Context, req *api.TrainingRequest, p
 		v := string(d)
 		difficulty = &v
 	}
-	topicIDs := req.TopicIds
-	if topicIDs == nil {
-		topicIDs = []string{}
+	topicIDs := make([]string, 0, len(req.TopicIds))
+	for _, id := range req.TopicIds {
+		topicIDs = append(topicIDs, string(id))
 	}
 
 	tctx, cancel := context.WithTimeout(ctx, dbTimeout)
@@ -368,12 +368,21 @@ func (s *Service) SubmitTrainingAnswers(ctx context.Context, req *api.AnswerBatc
 			if err != nil {
 				return err
 			}
-			correct, err := training.CheckResponse(question, responseOf(a))
+			response := responseOf(a)
+			correct, err := training.CheckResponse(question, response)
 			if err != nil {
 				if errors.Is(err, training.ErrBadAnswer) {
 					return apperr.Invalid(fmt.Sprintf("answer at position %d", a.Position), err)
 				}
 				return fmt.Errorf("check answer at position %d: %w", a.Position, err)
+			}
+			// Пустой ответ без «Не знаю» (отметка «вернуться» без выбора, снятый выбор) — не ответ: верность не
+			// ставится, и подсчёты (главная, прогресс, история, source=mistakes) не считают его ни ответом, ни
+			// ошибкой — «без ответа» отдельное состояние, как в итоге. answered_at остаётся: по нему
+			// SaveTrainingAnswer держит порядок ответов, пришедших не по порядку, и по нему считается активность.
+			verdict := &correct
+			if !response.DontKnow && !response.Answered() {
+				verdict = nil
 			}
 			ids := a.OptionIds
 			if ids == nil {
@@ -389,10 +398,16 @@ func (s *Service) SubmitTrainingAnswers(ctx context.Context, req *api.AnswerBatc
 				}
 			}
 			answeredAt := clampTime(a.AnsweredAt, tr.StartedAt, s.now())
+			// «Проверка» на время: ответ позже срока не сохраняется и не засчитывается — «не успел», как в итоге на
+			// устройстве. Срок и answeredAt — в одних часах устройства (клиент считает срок от startedAt сервера),
+			// поэтому честный ответ в срок, даже пришедший позже из очереди без сети, сюда не попадает.
+			if tr.TimeLimitSeconds != nil && answeredAt.After(tr.StartedAt.Add(time.Duration(*tr.TimeLimitSeconds)*time.Second)) {
+				continue
+			}
 			_, err = q.SaveTrainingAnswer(tctx, db.SaveTrainingAnswerParams{
 				NumericAnswer: numeric, SentenceID: optPtr(a.SentenceId),
 				OptionIds: ids, DontKnow: a.DontKnow, Flagged: a.Flagged, AnsweredAt: &answeredAt,
-				ElapsedMs: &a.ElapsedMs, Correct: &correct, TrainingID: tr.ID, Position: a.Position,
+				ElapsedMs: &a.ElapsedMs, Correct: verdict, TrainingID: tr.ID, Position: a.Position,
 				KeepFirst: tr.Mode == string(api.TrainingModePractice),
 			})
 			if err != nil {
@@ -480,7 +495,7 @@ func summaryOf(tr db.Training, rows []db.ListTrainingItemsRow) *api.TrainingSumm
 	review := make([]api.TopicToReview, 0, len(sum.Review))
 	for _, t := range sum.Review {
 		review = append(review, api.TopicToReview{
-			TopicId: t.TopicID, Title: api.LocalizedText{Ru: t.Title.Ru, En: t.Title.En}, Mistakes: t.Mistakes, Positions: t.Positions,
+			TopicId: api.TopicId(t.TopicID), Title: api.LocalizedText{Ru: t.Title.Ru, En: t.Title.En}, Mistakes: t.Mistakes, Positions: t.Positions,
 			HasTheory: api.NewOptBool(theory[t.TopicID] > 0), TheoryMinutes: optMinutes(theory[t.TopicID]),
 		})
 	}
@@ -698,7 +713,7 @@ func apiQuestion(m questionMeta, q training.Question) api.Question {
 		why = append(why, api.OptionExplanation{OptionId: o.OptionID, Text: api.LocalizedText{Ru: o.Text.Ru, En: o.Text.En}})
 	}
 	out := api.Question{
-		ID: m.ID, QuestionType: api.QuestionType(q.Type), Section: api.Section(m.Section), TopicId: m.TopicID,
+		ID: m.ID, QuestionType: api.QuestionType(q.Type), Section: api.Section(m.Section), TopicId: api.TopicId(m.TopicID),
 		TopicTitle: api.LocalizedText{Ru: m.TopicTitle.Ru, En: m.TopicTitle.En}, Difficulty: api.Difficulty(m.Difficulty),
 		Prompt: q.Body.Prompt, Groups: groups, SelectCount: q.Body.SelectCount, Answer: q.Answer,
 		Explanation: api.Explanation{Solution: api.LocalizedText{Ru: q.Explanation.Solution.Ru, En: q.Explanation.Solution.En}, Options: why},

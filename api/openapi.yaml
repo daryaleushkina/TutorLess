@@ -678,8 +678,10 @@ paths:
       description: >-
         Повторная отправка безопасна: ответ на позицию заменяется, а не дублируется. В «Практике» остаётся первый
         ответ (разбор уже показан), в «Проверке» — самый поздний по answeredAt (очередь без сети может прийти не
-        по порядку). Сервер сам проверяет ответ по ключу — клиенту для статистики не верит. После завершения
-        сессии ответы не принимаются (409 training_finished).
+        по порядку). Сервер сам проверяет ответ по ключу — клиенту для статистики не верит. Пустой ответ без
+        «Не знаю» (отметка без выбора, снятый выбор) хранится без проверки — «без ответа», не ошибка. У сессии со
+        сроком ответ с answeredAt позже startedAt + timeLimitSeconds не сохраняется (честный клиент таких не шлёт),
+        остальные ответы пачки сохраняются. После завершения сессии ответы не принимаются (409 training_finished).
       tags: [trainings]
       parameters:
         - $ref: '#/components/parameters/TrainingId'
@@ -1102,7 +1104,7 @@ paths:
         - name: topicId
           in: path
           required: true
-          schema: { type: string, minLength: 1, maxLength: 64 }
+          schema: { $ref: '#/components/schemas/TopicId' }
         - $ref: '#/components/parameters/TrainingCapabilities'
       responses:
         '200':
@@ -1568,7 +1570,7 @@ components:
         30 суток и точностью строго ниже 70 процентов — пороги WeakSpot главной. Учитываются только формы,
         которые клиент умеет показывать. При одинаковой точности — тема с меньшим id. Нет кандидата — null.
       properties:
-        topicId: { type: string, maxLength: 64 }
+        topicId: { $ref: '#/components/schemas/TopicId' }
         title: { $ref: '#/components/schemas/LocalizedText' }
         section: { $ref: '#/components/schemas/Section' }
         questionType:
@@ -2228,6 +2230,11 @@ components:
       type: string
       enum: [easy, medium, hard]
 
+    TopicId:
+      type: string
+      pattern: '^[a-z0-9][a-z0-9-]{0,63}$'
+      description: Как CHECK topics.id в базе; неверный id — 400 до обращения к базе
+
     TrainingMode:
       type: string
       enum: [practice, check]
@@ -2334,7 +2341,7 @@ components:
         topicIds:
           type: array
           maxItems: 50
-          items: { type: string, maxLength: 64 }
+          items: { $ref: '#/components/schemas/TopicId' }
           description: Пусто или нет — все темы
         difficulty: { $ref: '#/components/schemas/Difficulty' }
         count:
@@ -2398,7 +2405,7 @@ components:
         id: { type: string, format: uuid }
         questionType: { $ref: '#/components/schemas/QuestionType' }
         section: { $ref: '#/components/schemas/Section' }
-        topicId: { type: string, maxLength: 64 }
+        topicId: { $ref: '#/components/schemas/TopicId' }
         topicTitle: { $ref: '#/components/schemas/LocalizedText' }
         difficulty: { $ref: '#/components/schemas/Difficulty' }
         prompt:
@@ -2548,7 +2555,7 @@ components:
       additionalProperties: false
       required: [topicId, title, mistakes, positions]
       properties:
-        topicId: { type: string, maxLength: 64 }
+        topicId: { $ref: '#/components/schemas/TopicId' }
         title: { $ref: '#/components/schemas/LocalizedText' }
         mistakes: { type: integer, minimum: 1 }
         positions:
@@ -2593,7 +2600,7 @@ components:
         примера — разметка разбора: *выделение* и формулы \( … \) (api/conformance/math.json); переводы строк в
         prompt сохраняются. Исключения — alt схемы и подписи внутри svg: простой текст.
       properties:
-        topicId: { type: string, minLength: 1, maxLength: 64 }
+        topicId: { $ref: '#/components/schemas/TopicId' }
         title:
           $ref: '#/components/schemas/LocalizedText'
           description: Название темы — заголовок страницы
@@ -2986,7 +2993,7 @@ components:
       required: [topicId, topicTitle, difficulty, answer, explanation, correct]
       description: Ключ, разбор и проверка — только у закрытой секции
       properties:
-        topicId: { type: string, maxLength: 64 }
+        topicId: { $ref: '#/components/schemas/TopicId' }
         topicTitle: { $ref: '#/components/schemas/LocalizedText' }
         difficulty: { $ref: '#/components/schemas/Difficulty' }
         answer:

@@ -5,10 +5,12 @@
 -- Сессия — тренировка или занятие словами (решение Даши 07.12.2026: время слов входит в минуты дня и недели).
 -- У занятия словами лимита нет, попытка — отдельный ответ; source разделяет сессии двух таблиц.
 -- Предыдущий ответ и израсходованный лимит читаются до фильтра окна: иначе начало окна обнуляет сессию.
+-- Время считается по каждому сохранению (и пустому ответу «Проверки» — человек занимался), а answers —
+-- только настоящие ответы (correct не NULL), как на главной.
 -- name: GetActivity :one
 WITH answers AS (
   SELECT 'training'::text AS source, tr.id, tr.started_at, tr.time_limit_seconds, i.position::integer AS position,
-         0 AS attempt, i.answered_at
+         0 AS attempt, i.answered_at, i.correct IS NOT NULL AS answer
   FROM trainings tr JOIN training_items i ON i.training_id = tr.id
   WHERE tr.user_id = sqlc.arg(user_id) AND tr.exam_id = sqlc.arg(exam_id)
     AND i.answered_at < sqlc.arg(window_end)::timestamptz
@@ -18,7 +20,7 @@ WITH answers AS (
         AND recent.answered_at < sqlc.arg(window_end)::timestamptz
     )
   UNION ALL
-  SELECT 'words'::text, ws.id, ws.started_at, NULL::integer, a.position::integer, a.attempt::integer, a.answered_at
+  SELECT 'words'::text, ws.id, ws.started_at, NULL::integer, a.position::integer, a.attempt::integer, a.answered_at, TRUE
   FROM word_sessions ws JOIN word_session_answers a ON a.session_id = ws.id
   WHERE ws.user_id = sqlc.arg(user_id) AND ws.exam_id = sqlc.arg(exam_id)
     AND a.answered_at < sqlc.arg(window_end)::timestamptz
@@ -58,7 +60,7 @@ WITH answers AS (
   FROM windowed
 ), counted AS (
   -- active_seconds - window_seconds — расход текущего интервала до окна; он тоже уменьшает остаток лимита.
-  SELECT day,
+  SELECT day, answer,
     greatest(0, least(window_seconds,
       coalesce(time_limit_seconds - spent_before - (active_seconds - window_seconds), window_seconds))) AS seconds,
     greatest(0, least(day_seconds,
@@ -69,5 +71,5 @@ WITH answers AS (
 )
 SELECT coalesce((SELECT array_agg(day ORDER BY day) FROM per_day), '{}')::integer[] AS days,
        coalesce((SELECT array_agg(minutes ORDER BY day) FROM per_day), '{}')::integer[] AS day_minutes,
-       (SELECT count(*) FROM counted)::integer AS answers,
+       (SELECT count(*) FILTER (WHERE answer) FROM counted)::integer AS answers,
        (SELECT floor(coalesce(sum(seconds), 0) / 60) FROM counted)::integer AS minutes;

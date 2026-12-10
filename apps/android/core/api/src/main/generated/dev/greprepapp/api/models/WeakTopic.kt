@@ -34,7 +34,7 @@ import kotlinx.serialization.Contextual
 /**
  * Тема с наименьшей точностью среди тем с минимум 10 сохранёнными ответами за скользящие последние 30 суток и точностью строго ниже 70 процентов — пороги WeakSpot главной. Учитываются только формы, которые клиент умеет показывать. При одинаковой точности — тема с меньшим id. Нет кандидата — null.
  *
- * @param topicId 
+ * @param topicId Как CHECK topics.id в базе; неверный id — 400 до обращения к базе
  * @param title 
  * @param section 
  * @param questionType Тип, по которому в теме больше всего ответов за те же 30 суток (при равенстве — первый в порядке перечисления), — с ним «Потренировать» открывает конструктор.
@@ -45,6 +45,7 @@ import kotlinx.serialization.Contextual
 
 data class WeakTopic (
 
+    /* Как CHECK topics.id в базе; неверный id — 400 до обращения к базе */
     @SerialName(value = "topicId")
     val topicId: kotlin.String,
 

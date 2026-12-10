@@ -3805,7 +3805,7 @@ func (s *MockResult) SetEssay(val OptMockEssayResult) {
 // Ключ, разбор и проверка — только у закрытой секции.
 // Ref: #/components/schemas/MockReview
 type MockReview struct {
-	TopicId       string           `json:"topicId"`
+	TopicId       TopicId          `json:"topicId"`
 	TopicTitle    LocalizedText    `json:"topicTitle"`
 	Difficulty    Difficulty       `json:"difficulty"`
 	Answer        []string         `json:"answer"`
@@ -3816,7 +3816,7 @@ type MockReview struct {
 }
 
 // GetTopicId returns the value of TopicId.
-func (s *MockReview) GetTopicId() string {
+func (s *MockReview) GetTopicId() TopicId {
 	return s.TopicId
 }
 
@@ -3851,7 +3851,7 @@ func (s *MockReview) GetCorrect() bool {
 }
 
 // SetTopicId sets the value of TopicId.
-func (s *MockReview) SetTopicId(val string) {
+func (s *MockReview) SetTopicId(val TopicId) {
 	s.TopicId = val
 }
 
@@ -6292,7 +6292,7 @@ type Question struct {
 	ID           uuid.UUID     `json:"id"`
 	QuestionType QuestionType  `json:"questionType"`
 	Section      Section       `json:"section"`
-	TopicId      string        `json:"topicId"`
+	TopicId      TopicId       `json:"topicId"`
 	TopicTitle   LocalizedText `json:"topicTitle"`
 	Difficulty   Difficulty    `json:"difficulty"`
 	// Текст задания на английском. Пропуски Text Completion и Sentence
@@ -6352,7 +6352,7 @@ func (s *Question) GetSection() Section {
 }
 
 // GetTopicId returns the value of TopicId.
-func (s *Question) GetTopicId() string {
+func (s *Question) GetTopicId() TopicId {
 	return s.TopicId
 }
 
@@ -6452,7 +6452,7 @@ func (s *Question) SetSection(val Section) {
 }
 
 // SetTopicId sets the value of TopicId.
-func (s *Question) SetTopicId(val string) {
+func (s *Question) SetTopicId(val TopicId) {
 	s.TopicId = val
 }
 
@@ -7252,7 +7252,7 @@ func (s *TelegramMiniAppSignIn) SetInitData(val string) {
 // схемы и подписи внутри svg: простой текст.
 // Ref: #/components/schemas/TheoryArticle
 type TheoryArticle struct {
-	TopicId string `json:"topicId"`
+	TopicId TopicId `json:"topicId"`
 	// Название темы — заголовок страницы.
 	Title LocalizedText `json:"title"`
 	// Раздел темы — для «Потренировать».
@@ -7263,7 +7263,7 @@ type TheoryArticle struct {
 }
 
 // GetTopicId returns the value of TopicId.
-func (s *TheoryArticle) GetTopicId() string {
+func (s *TheoryArticle) GetTopicId() TopicId {
 	return s.TopicId
 }
 
@@ -7288,7 +7288,7 @@ func (s *TheoryArticle) GetSections() []TheorySection {
 }
 
 // SetTopicId sets the value of TopicId.
-func (s *TheoryArticle) SetTopicId(val string) {
+func (s *TheoryArticle) SetTopicId(val TopicId) {
 	s.TopicId = val
 }
 
@@ -7630,9 +7630,11 @@ func (s *TodayStep) SetState(val StepState) {
 	s.State = val
 }
 
+type TopicId string
+
 // Ref: #/components/schemas/TopicToReview
 type TopicToReview struct {
-	TopicId   string        `json:"topicId"`
+	TopicId   TopicId       `json:"topicId"`
 	Title     LocalizedText `json:"title"`
 	Mistakes  int           `json:"mistakes"`
 	Positions []int         `json:"positions"`
@@ -7647,7 +7649,7 @@ type TopicToReview struct {
 }
 
 // GetTopicId returns the value of TopicId.
-func (s *TopicToReview) GetTopicId() string {
+func (s *TopicToReview) GetTopicId() TopicId {
 	return s.TopicId
 }
 
@@ -7677,7 +7679,7 @@ func (s *TopicToReview) GetTheoryMinutes() OptInt {
 }
 
 // SetTopicId sets the value of TopicId.
-func (s *TopicToReview) SetTopicId(val string) {
+func (s *TopicToReview) SetTopicId(val TopicId) {
 	s.TopicId = val
 }
 
@@ -8066,7 +8068,7 @@ type TrainingRequest struct {
 	// типы раздела вперемешку (макет R16).
 	QuestionTypes []QuestionType `json:"questionTypes"`
 	// Пусто или нет — все темы.
-	TopicIds   []string      `json:"topicIds"`
+	TopicIds   []TopicId     `json:"topicIds"`
 	Difficulty OptDifficulty `json:"difficulty"`
 	Count      int           `json:"count"`
 	Mode       TrainingMode  `json:"mode"`
@@ -8093,7 +8095,7 @@ func (s *TrainingRequest) GetQuestionTypes() []QuestionType {
 }
 
 // GetTopicIds returns the value of TopicIds.
-func (s *TrainingRequest) GetTopicIds() []string {
+func (s *TrainingRequest) GetTopicIds() []TopicId {
 	return s.TopicIds
 }
 
@@ -8133,7 +8135,7 @@ func (s *TrainingRequest) SetQuestionTypes(val []QuestionType) {
 }
 
 // SetTopicIds sets the value of TopicIds.
-func (s *TrainingRequest) SetTopicIds(val []string) {
+func (s *TrainingRequest) SetTopicIds(val []TopicId) {
 	s.TopicIds = val
 }
 
@@ -8586,7 +8588,7 @@ func (s *WeakSpot) SetAccuracy(val float64) {
 // меньшим id. Нет кандидата — null.
 // Ref: #/components/schemas/WeakTopic
 type WeakTopic struct {
-	TopicId string        `json:"topicId"`
+	TopicId TopicId       `json:"topicId"`
 	Title   LocalizedText `json:"title"`
 	Section Section       `json:"section"`
 	// Тип, по которому в теме больше всего ответов за те же 30
@@ -8599,7 +8601,7 @@ type WeakTopic struct {
 }
 
 // GetTopicId returns the value of TopicId.
-func (s *WeakTopic) GetTopicId() string {
+func (s *WeakTopic) GetTopicId() TopicId {
 	return s.TopicId
 }
 
@@ -8629,7 +8631,7 @@ func (s *WeakTopic) GetAccuracy() float64 {
 }
 
 // SetTopicId sets the value of TopicId.
-func (s *WeakTopic) SetTopicId(val string) {
+func (s *WeakTopic) SetTopicId(val TopicId) {
 	s.TopicId = val
 }
 

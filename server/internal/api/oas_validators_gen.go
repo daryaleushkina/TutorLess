@@ -4822,20 +4822,8 @@ func (s *MockReview) Validate() error {
 
 	var failures []validate.FieldError
 	if err := func() error {
-		if err := (validate.String{
-			MinLength:     0,
-			MinLengthSet:  false,
-			MaxLength:     64,
-			MaxLengthSet:  true,
-			Email:         false,
-			Hostname:      false,
-			Regex:         nil,
-			MinNumeric:    0,
-			MinNumericSet: false,
-			MaxNumeric:    0,
-			MaxNumericSet: false,
-		}).Validate(string(s.TopicId)); err != nil {
-			return errors.Wrap(err, "string")
+		if err := s.TopicId.Validate(); err != nil {
+			return err
 		}
 		return nil
 	}(); err != nil {
@@ -6143,20 +6131,8 @@ func (s *Question) Validate() error {
 		})
 	}
 	if err := func() error {
-		if err := (validate.String{
-			MinLength:     0,
-			MinLengthSet:  false,
-			MaxLength:     64,
-			MaxLengthSet:  true,
-			Email:         false,
-			Hostname:      false,
-			Regex:         nil,
-			MinNumeric:    0,
-			MinNumericSet: false,
-			MaxNumeric:    0,
-			MaxNumericSet: false,
-		}).Validate(string(s.TopicId)); err != nil {
-			return errors.Wrap(err, "string")
+		if err := s.TopicId.Validate(); err != nil {
+			return err
 		}
 		return nil
 	}(); err != nil {
@@ -6957,20 +6933,8 @@ func (s *TheoryArticle) Validate() error {
 
 	var failures []validate.FieldError
 	if err := func() error {
-		if err := (validate.String{
-			MinLength:     1,
-			MinLengthSet:  true,
-			MaxLength:     64,
-			MaxLengthSet:  true,
-			Email:         false,
-			Hostname:      false,
-			Regex:         nil,
-			MinNumeric:    0,
-			MinNumericSet: false,
-			MaxNumeric:    0,
-			MaxNumericSet: false,
-		}).Validate(string(s.TopicId)); err != nil {
-			return errors.Wrap(err, "string")
+		if err := s.TopicId.Validate(); err != nil {
+			return err
 		}
 		return nil
 	}(); err != nil {
@@ -7445,6 +7409,26 @@ func (s *TodayStep) Validate() error {
 	return nil
 }
 
+func (s TopicId) Validate() error {
+	alias := (string)(s)
+	if err := (validate.String{
+		MinLength:     0,
+		MinLengthSet:  false,
+		MaxLength:     0,
+		MaxLengthSet:  false,
+		Email:         false,
+		Hostname:      false,
+		Regex:         regexMap["^[a-z0-9][a-z0-9-]{0,63}$"],
+		MinNumeric:    0,
+		MinNumericSet: false,
+		MaxNumeric:    0,
+		MaxNumericSet: false,
+	}).Validate(string(alias)); err != nil {
+		return errors.Wrap(err, "string")
+	}
+	return nil
+}
+
 func (s *TopicToReview) Validate() error {
 	if s == nil {
 		return validate.ErrNilPointer
@@ -7452,20 +7436,8 @@ func (s *TopicToReview) Validate() error {
 
 	var failures []validate.FieldError
 	if err := func() error {
-		if err := (validate.String{
-			MinLength:     0,
-			MinLengthSet:  false,
-			MaxLength:     64,
-			MaxLengthSet:  true,
-			Email:         false,
-			Hostname:      false,
-			Regex:         nil,
-			MinNumeric:    0,
-			MinNumericSet: false,
-			MaxNumeric:    0,
-			MaxNumericSet: false,
-		}).Validate(string(s.TopicId)); err != nil {
-			return errors.Wrap(err, "string")
+		if err := s.TopicId.Validate(); err != nil {
+			return err
 		}
 		return nil
 	}(); err != nil {
@@ -8141,20 +8113,8 @@ func (s *TrainingRequest) Validate() error {
 		var failures []validate.FieldError
 		for i, elem := range s.TopicIds {
 			if err := func() error {
-				if err := (validate.String{
-					MinLength:     0,
-					MinLengthSet:  false,
-					MaxLength:     64,
-					MaxLengthSet:  true,
-					Email:         false,
-					Hostname:      false,
-					Regex:         nil,
-					MinNumeric:    0,
-					MinNumericSet: false,
-					MaxNumeric:    0,
-					MaxNumericSet: false,
-				}).Validate(string(elem)); err != nil {
-					return errors.Wrap(err, "string")
+				if err := elem.Validate(); err != nil {
+					return err
 				}
 				return nil
 			}(); err != nil {
@@ -8812,20 +8772,8 @@ func (s *WeakTopic) Validate() error {
 
 	var failures []validate.FieldError
 	if err := func() error {
-		if err := (validate.String{
-			MinLength:     0,
-			MinLengthSet:  false,
-			MaxLength:     64,
-			MaxLengthSet:  true,
-			Email:         false,
-			Hostname:      false,
-			Regex:         nil,
-			MinNumeric:    0,
-			MinNumericSet: false,
-			MaxNumeric:    0,
-			MaxNumericSet: false,
-		}).Validate(string(s.TopicId)); err != nil {
-			return errors.Wrap(err, "string")
+		if err := s.TopicId.Validate(); err != nil {
+			return err
 		}
 		return nil
 	}(); err != nil {

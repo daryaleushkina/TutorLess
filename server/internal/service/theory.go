@@ -28,7 +28,7 @@ func (s *Service) GetTheory(ctx context.Context, params api.GetTheoryParams) (*a
 	}
 	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
-	row, err := s.q.GetTheoryArticle(qctx, params.TopicId)
+	row, err := s.q.GetTheoryArticle(qctx, string(params.TopicId))
 	if errors.Is(err, pgx.ErrNoRows) {
 		// Нет темы, нет статьи, черновик и снятая неотличимы: черновик людям не виден.
 		return nil, apperr.New(http.StatusNotFound, apperr.NotFound, "theory not found", nil)
@@ -48,7 +48,7 @@ func (s *Service) GetTheory(ctx context.Context, params api.GetTheoryParams) (*a
 	}
 	// Мини-проверка — задание темы статьи: ссылка «Тема: …» из её разбора ведёт на эту же страницу.
 	meta := questionMeta{
-		Section: row.Section, TopicID: params.TopicId, TopicTitle: title, Difficulty: theory.CheckDifficulty, TheoryMinutes: row.Minutes,
+		Section: row.Section, TopicID: string(params.TopicId), TopicTitle: title, Difficulty: theory.CheckDifficulty, TheoryMinutes: row.Minutes,
 	}
 	for _, sec := range a.Sections {
 		blocks := make([]api.TheoryBlock, 0, len(sec.Blocks))

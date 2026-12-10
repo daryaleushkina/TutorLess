@@ -4180,7 +4180,7 @@ public enum Operations {
     }
     /// Ответы, накопленные на устройстве (в том числе без сети)
     ///
-    /// Повторная отправка безопасна: ответ на позицию заменяется, а не дублируется. В «Практике» остаётся первый ответ (разбор уже показан), в «Проверке» — самый поздний по answeredAt (очередь без сети может прийти не по порядку). Сервер сам проверяет ответ по ключу — клиенту для статистики не верит. После завершения сессии ответы не принимаются (409 training_finished).
+    /// Повторная отправка безопасна: ответ на позицию заменяется, а не дублируется. В «Практике» остаётся первый ответ (разбор уже показан), в «Проверке» — самый поздний по answeredAt (очередь без сети может прийти не по порядку). Сервер сам проверяет ответ по ключу — клиенту для статистики не верит. Пустой ответ без «Не знаю» (отметка без выбора, снятый выбор) хранится без проверки — «без ответа», не ошибка. У сессии со сроком ответ с answeredAt позже startedAt + timeLimitSeconds не сохраняется (честный клиент таких не шлёт), остальные ответы пачки сохраняются. После завершения сессии ответы не принимаются (409 training_finished).
     ///
     /// - Remark: HTTP `POST /api/trainings/{trainingId}/answers`.
     /// - Remark: Generated from `#/paths//api/trainings/{trainingId}/answers/post(submitTrainingAnswers)`.
@@ -7140,12 +7140,12 @@ public enum Operations {
             /// - Remark: Generated from `#/paths/api/theory/{topicId}/GET/path`.
             public struct Path: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/api/theory/{topicId}/GET/path/topicId`.
-                public var topicId: Swift.String
+                public var topicId: Components.Schemas.TopicId
                 /// Creates a new `Path`.
                 ///
                 /// - Parameters:
                 ///   - topicId:
-                public init(topicId: Swift.String) {
+                public init(topicId: Components.Schemas.TopicId) {
                     self.topicId = topicId
                 }
             }
