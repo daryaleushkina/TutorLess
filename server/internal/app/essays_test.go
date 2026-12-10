@@ -718,30 +718,47 @@ func TestEssayTopicMetaAndOverlongRewrite(t *testing.T) {
 	}
 }
 
-// Пока модель проверяет абзац, другое устройство вставило новое вступление: правка заменяет тот же абзац, а не
-// абзац с тем же номером.
-func TestEssayRewriteFollowsTheParagraph(t *testing.T) {
-	t.Parallel()
+// heldRewrite — оценённое эссе на 300 слов и проверка абзаца, на которой модель остановлена: тест успевает поменять
+// эссе с другого устройства, потом отпускает модель (close(api.release)) и читает ответ из done.
+type heldRewrite struct {
+	e     *env
+	clock *mockClock
+	api   *fakeClaude
+	token string
+	id    string
+	text  string
+	done  chan resp
+}
+
+func startHeldRewrite(t *testing.T, login string, rewrite map[string]any) *heldRewrite {
+	t.Helper()
 	api := newFakeClaude(t)
 	e, clock := newEssayEnv(t, api.config("claude-sonnet-5-5"))
-	token, _ := e.devSignIn(t, "essay-moved", "")
+	token, _ := e.devSignIn(t, login, "")
 	id := e.startEssay(t, token, map[string]any{"topicId": "cars", "timed": true})["id"].(string)
 	text := essayText(300)
 	e.writeEssay(t, token, id, text, clock.Now())
 	if r := e.essayCall(t, token, "POST", "/api/essays/"+id+"/evaluate", map[string]any{}); r.status != http.StatusOK {
 		t.Fatalf("evaluate: %d %s", r.status, r.raw)
 	}
-	ps := essay.Paragraphs(text)
 	api.hold.Store(true)
 	before := api.calls.Load()
 	done := make(chan resp, 1)
-	go func() {
-		done <- e.essayCall(t, token, "POST", "/api/essays/"+id+"/rewrites", map[string]any{"paragraph": 1, "text": "In Oslo, the car-free center doubled foot traffic."})
-	}()
+	go func() { done <- e.essayCall(t, token, "POST", "/api/essays/"+id+"/rewrites", rewrite) }()
 	waitUntil(t, func() bool { return api.calls.Load() == before+1 })
-	e.writeEssay(t, token, id, "A new opening written on another device.\n\n"+text, clock.Now().Add(time.Minute))
-	close(api.release)
-	r := <-done
+	return &heldRewrite{e: e, clock: clock, api: api, token: token, id: id, text: text, done: done}
+}
+
+// Пока модель проверяет абзац, другое устройство вставило новое вступление: правка заменяет тот же абзац, а не
+// абзац с тем же номером.
+func TestEssayRewriteFollowsTheParagraph(t *testing.T) {
+	t.Parallel()
+	h := startHeldRewrite(t, "essay-moved", map[string]any{"paragraph": 1, "text": "In Oslo, the car-free center doubled foot traffic."})
+	e, token, id, text := h.e, h.token, h.id, h.text
+	ps := essay.Paragraphs(text)
+	e.writeEssay(t, token, id, "A new opening written on another device.\n\n"+text, h.clock.Now().Add(time.Minute))
+	close(h.api.release)
+	r := <-h.done
 	if r.status != http.StatusOK || obj(r.body["rewrite"])["paragraph"] != 2.0 {
 		t.Fatalf("rewrite: %d %s", r.status, r.raw)
 	}
@@ -759,26 +776,12 @@ func TestEssayRewriteFollowsTheParagraph(t *testing.T) {
 // записана, а текст не тронут.
 func TestEssayRewriteRechecksLengthUnderTheLock(t *testing.T) {
 	t.Parallel()
-	api := newFakeClaude(t)
-	e, clock := newEssayEnv(t, api.config("claude-sonnet-5-5"))
-	token, _ := e.devSignIn(t, "essay-grown", "")
-	id := e.startEssay(t, token, map[string]any{"topicId": "cars", "timed": true})["id"].(string)
-	text := essayText(300)
-	e.writeEssay(t, token, id, text, clock.Now())
-	if r := e.essayCall(t, token, "POST", "/api/essays/"+id+"/evaluate", map[string]any{}); r.status != http.StatusOK {
-		t.Fatalf("evaluate: %d %s", r.status, r.raw)
-	}
-	api.hold.Store(true)
-	before := api.calls.Load()
-	done := make(chan resp, 1)
-	go func() {
-		done <- e.essayCall(t, token, "POST", "/api/essays/"+id+"/rewrites", map[string]any{"paragraph": 0, "text": strings.Repeat("Longer opening words. ", 150)})
-	}()
-	waitUntil(t, func() bool { return api.calls.Load() == before+1 })
-	grown := text + "\n\n" + strings.TrimSpace(strings.Repeat("Added later on another device. ", 560))
-	e.writeEssay(t, token, id, grown, clock.Now().Add(time.Minute))
-	close(api.release)
-	if r := <-done; r.status != http.StatusOK || obj(r.body["rewrite"])["applied"] != "yes" || r.body["body"] != grown {
+	h := startHeldRewrite(t, "essay-grown", map[string]any{"paragraph": 0, "text": strings.Repeat("Longer opening words. ", 150)})
+	e, token, id := h.e, h.token, h.id
+	grown := h.text + "\n\n" + strings.TrimSpace(strings.Repeat("Added later on another device. ", 560))
+	e.writeEssay(t, token, id, grown, h.clock.Now().Add(time.Minute))
+	close(h.api.release)
+	if r := <-h.done; r.status != http.StatusOK || obj(r.body["rewrite"])["applied"] != "yes" || r.body["body"] != grown {
 		t.Fatalf("rewrite over the limit: %d %.300s", r.status, r.raw)
 	}
 	if got := e.essayCall(t, token, "GET", "/api/essays/"+id, nil); got.body["body"] != grown {
