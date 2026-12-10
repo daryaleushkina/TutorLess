@@ -62,11 +62,12 @@ export function StartScreen() {
     // Сброс — после catch, а не в finally: finally не умеет React Compiler (reactCompiler.test.ts); catch не бросает.
     starting.current = false; setBusy(false);
   };
-  const note = problem ?? (!online ? text.startOffline : undefined);
+  // Хранилище пробников недоступно — Start выключен, и причина названа (обзор 10.12.2026), а не молчаливая кнопка.
+  const note = problem ?? (!online ? text.startOffline : storage === 'unavailable' ? text.storageText : undefined);
   // X2 — по-английски, как на экзамене.
   if (!form) return <I18nProvider locale="en"><FocusLayout training session><div className={styles.screen} lang="en">
     <ExamHead title={text.test} closeLabel={text.close} onClose={close} />
-    <ExamState storage="ready" pending={catalog.isPending && online} offline={!catalog.data && (!online || isApiError(catalog.error) && catalog.error.kind === 'network')}
+    <ExamState storage={storage} pending={catalog.isPending && online} offline={!catalog.data && (!online || isApiError(catalog.error) && catalog.error.kind === 'network')}
       failed={catalog.isError} retry={() => void catalog.refetch()} />
   </div></FocusLayout></I18nProvider>;
   return <I18nProvider locale="en"><FocusLayout training wide session footer={<SessionFooter><div lang="en" className={styles.en}>

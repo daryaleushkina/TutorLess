@@ -95,6 +95,16 @@ describe('X1 — вкладка «Экзамен»', () => {
 });
 
 describe('X2 — старт', () => {
+  // Обзор 10.12.2026 (4б, bc6): Start выключен, пока хранилище пробников недоступно, — причина видна, а не молчание.
+  test('хранилище недоступно — Start выключен и причина названа', async () => {
+    const server = mockServer();
+    const { screen, router } = await boot({ handlers: server.handlers });
+    vi.spyOn(mockRepository, 'storageStatus').mockReturnValue('unavailable');
+    await router.navigate({ href: `/exam/start/${FORM_ID}` });
+    await expect.element(screen.getByRole('button', { name: 'Start' })).toBeDisabled();
+    await expect.element(screen.getByText('The browser didn’t let us save your answers. Free up space or allow site data, then reopen the app.')).toBeVisible();
+  });
+
   test('весь пробник: Start создаёт попытку и запускает эссе', async () => {
     const server = mockServer();
     const { screen, router } = await boot({ path: `/exam/start/${FORM_ID}`, handlers: server.handlers });
