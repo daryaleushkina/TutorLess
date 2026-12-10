@@ -24,9 +24,19 @@ const essayId = (page: Page) => /\/exam\/essay\/([0-9a-f-]{36})/.exec(page.url()
 async function essay(me: Me, id: string): Promise<Essay> { return schemas.Essay.parse(await me.api('GET', `/essays/${id}`)); }
 const field = (page: Page) => page.getByRole('textbox', { name: 'Текст эссе' });
 
+/**
+ * Вкладка «Экзамен», когда она устоялась: форма пробника встаёт над карточкой эссе, а остаток оценок меняет её высоту.
+ * Нажатие раньше попадало в место, откуда карточка уже уехала (WebKit, site-phone, 1 из 225 прогонов).
+ */
+async function examTab(page: Page) {
+  await navLink(page, 'Экзамен').click();
+  await expect(page.getByText('Загружаем пробники')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /^Эссе\s*Analyze an Issue.*оценок осталось$/ })).toBeVisible();
+}
+
 /** X1 → X8: карточка эссе на вкладке «Экзамен». */
 export async function openTopics(page: Page) {
-  await navLink(page, 'Экзамен').click();
+  await examTab(page);
   await page.getByRole('link', { name: /^Эссе\s*Analyze an Issue/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Эссе' })).toBeVisible();
 }
@@ -159,7 +169,7 @@ async function steadyEssays(page: Page) {
 export async function essayScreens(page: Page) {
   await steadyEssays(page);
   await page.clock.install();
-  await navLink(page, 'Экзамен').click();
+  await examTab(page);
   await expect(page.getByRole('heading', { name: 'Мои эссе' })).toBeVisible();
   await checkScreen(page, 'essay-mine');
   await page.getByRole('link', { name: /^Эссе\s*Analyze an Issue/ }).click();
@@ -199,7 +209,7 @@ export async function essayScreens(page: Page) {
 /** Доступность тех же экранов: check — axe текущего экрана (своя в каждом a11y.spec). */
 export async function essayAccessibility(page: Page, check: () => Promise<void>) {
   await steadyEssays(page);
-  await navLink(page, 'Экзамен').click();
+  await examTab(page);
   await expect(page.getByRole('heading', { name: 'Мои эссе' })).toBeVisible();
   await check();
   await page.getByRole('link', { name: /^Эссе\s*Analyze an Issue/ }).click();
