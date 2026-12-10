@@ -92,6 +92,8 @@ class FakeAuthApi : AuthApi {
     override suspend fun signInWithTelegramMiniApp(telegramMiniAppSignIn: TelegramMiniAppSignIn): Response<Session> = error("not used")
 
     override suspend fun signOut(): Response<Unit> = error("not used")
+
+    override suspend fun signOutOtherSessions(): Response<Unit> = error("not used")
 }
 
 class FakePublicApi : PublicApi {
