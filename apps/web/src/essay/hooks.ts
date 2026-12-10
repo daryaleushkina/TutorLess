@@ -113,6 +113,15 @@ export function useEssayWait(id: string, active: boolean, onSettled: (essay: Ess
     const started = Date.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
+    const finish = (essay: Essay | undefined) => {
+      if (stopped) return;
+      stopped = true;
+      clearTimeout(timer);
+      clearTimeout(limit);
+      settled.current(essay);
+    };
+    // Свой срок: без сети опрос стоит на паузе (onlineManager) и сам до проверки времени не дойдёт.
+    const limit = setTimeout(() => finish(undefined), WAIT_LIMIT_MS);
     const poll = async () => {
       const essay = await fetchEssay(client, owner, id)
         // Сеть или сбой одного опроса — не конец ожидания: следующий опрос через 3 с (401 обработает кэш запросов).
@@ -120,12 +129,12 @@ export function useEssayWait(id: string, active: boolean, onSettled: (essay: Ess
       if (stopped) return;
       if (essay && !essay.evaluating) {
         void client.invalidateQueries({ queryKey: [ESSAYS_KEY, owner] });
-        settled.current(essay);
-      } else if (Date.now() - started >= WAIT_LIMIT_MS) settled.current(undefined);
+        finish(essay);
+      } else if (Date.now() - started >= WAIT_LIMIT_MS) finish(undefined);
       else timer = setTimeout(() => void poll(), WAIT_POLL_MS);
     };
     void poll();
-    return () => { stopped = true; clearTimeout(timer); };
+    return () => { stopped = true; clearTimeout(timer); clearTimeout(limit); };
   }, [active, client, owner, id]);
 }
 

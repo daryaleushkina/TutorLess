@@ -72,6 +72,9 @@ export class EssayDrafts {
   }
 
   save(owner: string, id: string, draft: Draft): boolean {
+    // Старая вкладка (без сети, то же эссе), закрывшись позже, не затирает черновик новее своего.
+    const stored = this.get(owner, id);
+    if (stored && Date.parse(stored.savedAt) >= Date.parse(draft.savedAt)) return true;
     if (!this.write(id, { owner, ...draft })) return false;
     // Чужие черновики — от прошлого аккаунта на устройстве; свои сверх десяти — сначала отправленные, потом старые.
     const own: [string, Stored][] = [];

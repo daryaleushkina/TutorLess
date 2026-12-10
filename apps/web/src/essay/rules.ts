@@ -139,11 +139,12 @@ export function secondsLeft(startedAt: string, now: number): number {
 export const minutesSince = (startedAt: string, now: number) => Math.min(MAX_MINUTES, Math.max(0, Math.ceil((now - Date.parse(startedAt)) / 60_000)));
 
 /**
- * Отметка сохранения: по часам устройства, но не раньше своей прошлой (+1 мс) и не раньше сохранения на сервере (+1 с:
- * сервер хранит секунды). Сервер оставляет самый поздний текст по отметке и запоздавшее молча отбрасывает — с отстающими
- * часами (последнее сохранение сделано устройством, которое спешит) набор иначе пропадал бы.
+ * Отметка сохранения — целые секунды, как сервер хранит и отдаёт: по часам устройства, но не раньше своей прошлой и
+ * сохранения на сервере, каждой плюс секунда. Сервер оставляет самый поздний текст по отметке и запоздавшее молча
+ * отбрасывает — с отстающими часами (последнее сохранение сделано устройством, которое спешит) набор иначе пропадал бы.
  */
 export function nextSavedAt(now: number, server: string, previous: string | undefined): string {
-  const floor = Math.max(Date.parse(server) + 1000, previous === undefined ? 0 : Date.parse(previous) + 1);
-  return new Date(Math.max(now, floor)).toISOString();
+  const second = 1000;
+  const floor = Math.max(Date.parse(server) + second, previous === undefined ? 0 : Date.parse(previous) + second);
+  return new Date(Math.max(Math.floor(now / second) * second, floor)).toISOString();
 }

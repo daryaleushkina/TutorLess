@@ -5,6 +5,7 @@ import { BODY, CLAIM, essay, ESSAY_ID, essayServer, evaluation, INSTRUCTIONS, le
 import { SESSION_KEY } from '../session/session';
 import { bindTrainingSession } from '../training/session';
 import { draftKey, EssayDrafts } from './drafts';
+import { WAIT_LIMIT_MS } from './hooks';
 
 const TOPICS = { poolUrl: 'https://www.ets.org/gre/test-takers/general-test/prepare/content/analytical-writing/issue-pool.html', quota: QUOTA, topics: [
   { id: 'dev-local-languages', claim: 'Governments should spend more on keeping local languages alive.', instructions: INSTRUCTIONS },
@@ -434,6 +435,19 @@ describe('X9 — письмо', () => {
     const heading = screen.getByRole('heading', { level: 1, name: 'Читаем эссе…' });
     await expect.element(heading).toHaveFocus();
     expect(heading.element().closest('[role="status"]')).toBeNull();
+  });
+  test('ожидание кончается через 3 минуты, даже когда опрос стоит на паузе без сети (обзор)', async () => {
+    const server = essayServer(essay({ body: LONG }));
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, { ...server.handlers, [`POST /api/essays/${ESSAY_ID}/evaluate`]: () => Promise.reject(new TypeError('offline')) });
+    await expect.element(screen.getByRole('textbox', { name: 'Текст эссе' })).toBeVisible();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      onlineManager.setOnline(false);
+      await screen.getByRole('button', { name: 'Отправить на оценку' }).click();
+      await expect.element(screen.getByRole('heading', { level: 1, name: 'Читаем эссе…' })).toBeVisible();
+      await vi.advanceTimersByTimeAsync(WAIT_LIMIT_MS + 1000);
+      await expect.element(screen.getByRole('alert')).toHaveTextContent('Оценка идёт дольше обычного. Загляните позже — она появится в «Моих эссе».');
+    } finally { vi.useRealTimers(); }
   });
   test('сохранение перед оценкой не дошло — оценка не запрашивается', async () => {
     const server = essayServer();
