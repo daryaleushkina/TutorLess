@@ -552,6 +552,21 @@ describe('X7 — итог и разбор ошибок', () => {
     await expect.element(screen.getByRole('alert')).toHaveTextContent('Оценка идёт дольше обычного. Загляните позже — она появится в «Моих эссе».');
     await expect.element(screen.getByRole('button', { name: 'Оценить эссе · осталось 20 из 20' })).toBeEnabled();
   });
+  test('эссе пробника: ушли с итога посреди ожидания — повторы оценки прекращаются (обзор)', async () => {
+    let calls = 0;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const { screen, router } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/result`, stored: local(finished()), handlers: { [`GET /api/mocks/attempts/${ATTEMPT_ID}/result`]: () => json(mockResult()),
+      [`POST /api/mocks/attempts/${ATTEMPT_ID}/essay/evaluate`]: async () => { calls++; await held; return apiError(409, 'essay_evaluation_pending'); } } });
+    await screen.getByRole('button', { name: 'Оценить эссе · осталось 20 из 20' }).click();
+    await expect.poll(() => calls).toBe(1);
+    await router.navigate({ to: '/exam' });
+    await expect.element(screen.getByRole('button', { name: /^Оценить эссе/ })).not.toBeInTheDocument();
+    release();
+    // Отрицательная проверка: за время, когда повтор пришёл бы (3 с), запросов больше нет.
+    await new Promise((resolve) => setTimeout(resolve, 3500));
+    expect(calls).toBe(1);
+  });
   test('эссе пробника уже оценено — полоса сразу, без кнопки', async () => {
     const result = mockResult({ essay: { words: 312, essayId: ESSAY_ID, band: { low: 3, high: 4, nearest: 3.5 } } });
     const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/result`, stored: local(finished()), handlers: { [`GET /api/mocks/attempts/${ATTEMPT_ID}/result`]: () => json(result) } });

@@ -99,6 +99,10 @@ export function uncertainFailure(error: unknown): boolean {
  * закончилась, но не дольше 3 минут. onSettled — эссе без идущей оценки (кэш уже обновлён) или undefined, если время
  * вышло. Пока ждём, оценка заново не отправляется (решение после обзора Android, 10.12.2026).
  */
+/** Эссе с сервера сейчас, мимо кэша (и в кэш): решение «ждать или отправлять» — только по свежему ответу. */
+export const fetchEssay = (client: QueryClient, owner: string, id: string) =>
+  client.fetchQuery({ queryKey: [ESSAY_KEY, owner, id], queryFn: ({ signal }) => getEssay(id, { signal }), staleTime: 0, retry: false });
+
 export function useEssayWait(id: string, active: boolean, onSettled: (essay: Essay | undefined) => void): void {
   const client = useQueryClient();
   const owner = useAccount().id;
@@ -110,7 +114,7 @@ export function useEssayWait(id: string, active: boolean, onSettled: (essay: Ess
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
     const poll = async () => {
-      const essay = await client.fetchQuery({ queryKey: [ESSAY_KEY, owner, id], queryFn: ({ signal }) => getEssay(id, { signal }), staleTime: 0, retry: false })
+      const essay = await fetchEssay(client, owner, id)
         // Сеть или сбой одного опроса — не конец ожидания: следующий опрос через 3 с (401 обработает кэш запросов).
         .catch(() => undefined);
       if (stopped) return;

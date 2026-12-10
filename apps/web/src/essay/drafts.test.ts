@@ -58,6 +58,15 @@ describe('черновики эссе на устройстве', () => {
     expect(drafts.get('u1', 'e2')).toBeDefined();
     expect(drafts.get('u1', 'e11')).toBeDefined();
   });
+  it('при переполнении уходят отправленные черновики, а не неотправленные', () => {
+    const storage = memory();
+    const drafts = new EssayDrafts(() => storage);
+    drafts.save('u1', 'unsent-old', draft('Not on the server yet.', 0));
+    for (let minute = 1; minute <= 10; minute++) drafts.save('u1', `sent${minute}`, draft(`Sent ${minute}.`, minute, true));
+    expect(drafts.get('u1', 'unsent-old')?.body).toBe('Not on the server yet.');
+    expect(drafts.get('u1', 'sent1')).toBeUndefined();
+    expect(drafts.get('u1', 'sent10')).toBeDefined();
+  });
   it('вход другого человека и выход стирают черновики; тот же человек — нет', async () => {
     const storage = memory();
     const drafts = new EssayDrafts(() => storage);

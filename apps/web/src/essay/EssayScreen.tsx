@@ -20,7 +20,7 @@ import { SessionFooter } from '../training/SessionFooter';
 import training from '../training/Training.module.css';
 import { useOnline } from '../useOnline';
 import { essayDrafts } from './drafts';
-import { applyEssay, day, networkFailure, uncertainFailure, useEssay, useEssayError, useEssays, useEssayWait } from './hooks';
+import { applyEssay, day, ESSAY_KEY, fetchEssay, networkFailure, uncertainFailure, useEssay, useEssayError, useEssays, useEssayWait } from './hooks';
 import { bandText, countWords, marks, MAX_BODY, MIN_WORDS, minutesSince, oneParagraph, paragraphs, sameText, secondsLeft, wordDiff, type Mark } from './rules';
 import styles from './Essay.module.css';
 
@@ -34,8 +34,11 @@ export function EssayScreen() {
   const { essayId } = useParams({ from: '/app/exam/essay/$essayId' });
   const navigate = useNavigate();
   const essay = useEssay(essayId);
+  const online = useOnline();
   const close = () => void navigate({ to: '/exam' });
-  const data = essay.data;
+  // Письмо и оценка — по ответу сервера после открытия: копия из кэша прошлого открытия могла устареть (текст, идущая
+  // оценка), и следующий набор затёр бы на сервере всё эссе. Без сети — копия кэша, текст новее — в черновике устройства.
+  const data = essay.isFetchedAfterMount || !online || essay.fetchStatus === 'paused' ? essay.data : undefined;
   if (data?.evaluation) return <ScoreView key={data.id} essay={data} evaluation={data.evaluation} close={close} />;
   if (data) return <WriteView key={data.id} essay={data} close={close} />;
   return <EssayState query={essay} close={close} />;
@@ -88,7 +91,8 @@ function useNow(active: boolean) {
 /** Ожидание оценки (10–30 с, до 3 минут): спокойная полоса цвета эссе и подсказка, что экран можно закрыть. */
 function Reading({ heading }: { heading: Ref<HTMLHeadingElement> }) {
   const { t } = useI18n();
-  return <div className={styles.scoring} role="status">
+  // Без role="status": заголовок получает фокус, и диктор прочёл бы его дважды.
+  return <div className={styles.scoring}>
     <span className={styles.reading} aria-hidden="true" />
     <h1 ref={heading} tabIndex={-1}>{t.essay.scoring}</h1>
     <p>{t.essay.scoringText}</p>
@@ -109,10 +113,11 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
   const describe = useEssayError();
   const quota = useEssays().data?.quota;
   const readOnly = essay.kind === 'mock';
-  // Черновик устройства, которого сервер ещё не получил, новее текста сервера — в поле он.
+  // Черновик устройства новее текста сервера — в поле он и уходит на сервер, даже если отмечен отправленным: значит,
+  // сервер его не сохранил (или ответ о сохранении потерялся).
   const [draft] = useState(() => {
     const local = essayDrafts.get(owner, essay.id);
-    return local && !local.sent && Date.parse(local.savedAt) > Date.parse(essay.savedAt) ? local : undefined;
+    return local && Date.parse(local.savedAt) > Date.parse(essay.savedAt) ? local : undefined;
   });
   const [body, setBody] = useState(draft?.body ?? essay.body);
   const [failed, setFailed] = useState(false);
@@ -125,6 +130,10 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
   const localTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const sendTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const waiting = useRef<HTMLHeadingElement>(null);
+  const alert = useRef<HTMLParagraphElement>(null);
+  const previous = useRef(phase);
+  // Ожидание кончилось без оценки — сначала спросить сервер: оценка могла поставиться, а вторая отправка её бы списала.
+  const recheck = useRef(false);
   const now = useNow(essay.timed && !readOnly);
   useBackButton(shell === 'telegram' ? close : null);
   // Как в части пробника: случайный свайп вниз у верха поля не сворачивает мини-апп посреди эссе.
@@ -143,6 +152,9 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
     try {
       await saveEssay(essay.id, text, { keepalive });
       essayDrafts.sent(owner, essay.id, text.savedAt);
+      // Сохранённое — и в кэш эссе: следующее открытие начинается с него, а не с текста первой загрузки.
+      client.setQueryData<Essay>([ESSAY_KEY, owner, essay.id], (cached) => cached && Date.parse(text.savedAt) > Date.parse(cached.savedAt)
+        ? { ...cached, body: text.body, savedAt: text.savedAt, words: countWords(text.body) } : cached);
       if (unsent.current === text) unsent.current = undefined;
       setFailed(false);
       return undefined;
@@ -178,9 +190,15 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
     };
   }, []);
   useEffect(() => { if (scoring) waiting.current?.focus({ preventScroll: true }); }, [scoring]);
-  // Оценка закончилась: есть — экран оценки придёт из кэша; нет — можно отправить снова.
+  // Ожидание сменилось письмом — заголовок в фокусе исчез: фокус на причине, а не на body.
+  useEffect(() => {
+    if (previous.current !== 'write' && phase === 'write') alert.current?.focus({ preventScroll: true });
+    previous.current = phase;
+  }, [phase]);
+  // Оценка закончилась: есть — экран оценки придёт из кэша; нет — можно отправить снова; время вышло — сначала спросить.
   useEssayWait(essay.id, phase === 'waiting', (fresh) => {
     if (fresh?.evaluation) { essayDrafts.remove(owner, essay.id); return; }
+    recheck.current = !fresh;
     setPhase('write');
     setError(fresh ? t.essay.errors.failed : t.essay.waitLong);
   });
@@ -189,6 +207,18 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
     if (countWords(body) < MIN_WORDS) { setError(t.essay.errors.tooShort); return; }
     setError(undefined);
     setPhase('sending');
+    if (recheck.current) {
+      try {
+        const fresh = await fetchEssay(client, owner, essay.id);
+        recheck.current = false;
+        if (fresh.evaluation) { essayDrafts.remove(owner, essay.id); return; }
+        if (fresh.evaluating) { setPhase('waiting'); return; }
+      } catch (failure) {
+        setPhase('write');
+        setError(describe(failure));
+        return;
+      }
+    }
     // Оценивается текст сервера — сначала он должен получить последний набор; не дошёл — оценка не уходила.
     const unsaved = await send();
     if (unsaved !== undefined) { setPhase('write'); setError(describe(unsaved)); return; }
@@ -207,7 +237,7 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
   };
   const left = essay.timed && !readOnly ? secondsLeft(essay.startedAt, now) : undefined;
   const footer = !readOnly && !scoring && <SessionFooter>
-    {error && <p role="alert" className={mock.error}>{error}</p>}
+    {error && <p ref={alert} tabIndex={-1} role="alert" className={mock.error}>{error}</p>}
     <TrainingActions primary={{ text: t.essay.submit, disabled: quota?.remaining === 0, onClick: () => void submit() }} />
     {quota && <p className={training.note}>{quotaNote(quota, (remaining) => t.essay.willRemain(remaining, quota.limit, day(quota.resetsAt, locale)), t.essay.errors.limit, locale)}</p>}
   </SessionFooter>;
@@ -410,8 +440,11 @@ function EditView({ essay, evaluation, quota, paragraph, edits, setEdits, notice
   const tag = useId();
   const field = useRef<HTMLTextAreaElement>(null);
   const shown = useRef(paragraph);
+  const { shell } = useShell();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(notice);
+  // Набранный абзац не пропадает от случайного свайпа вниз в мини-аппе.
+  useTrainingSwipes(shell === 'telegram');
   // Абзацы — текущего текста: после прошлых проверок в нём уже новые абзацы, номера те же (договор, rewriteEssayParagraph).
   const current = paragraphs(essay.body);
   const before = current[paragraph] ?? '';
@@ -466,7 +499,8 @@ function EditView({ essay, evaluation, quota, paragraph, edits, setEdits, notice
             ? <div key={index} className={styles.editing}>
               <Num n={index + 1} />
               <span id={tag} className={styles.editingTag} lang={locale}>{t.essay.editing(index + 1, tip && tipIndex + 1)}</span>
-              <textarea ref={field} className={styles.editField} aria-labelledby={tag} value={text} maxLength={PARAGRAPH_MAX} spellCheck={false}
+              {/* Пока идёт проверка, поле заперто: набранное после отправки пропало бы с ответом. */}
+              <textarea ref={field} className={styles.editField} aria-labelledby={tag} value={text} readOnly={busy} maxLength={PARAGRAPH_MAX} spellCheck={false}
                 onChange={(event) => { setError(undefined); setEdits((all) => ({ ...all, [paragraph]: oneParagraph(event.target.value) })); }} />
             </div>
             : <p key={index} className={styles.para}>

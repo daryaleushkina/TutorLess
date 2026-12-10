@@ -126,7 +126,9 @@ function MockEssay({ attemptId, essay }: { attemptId: string; essay: MockEssayRe
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const retry = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(retry.current), []);
+  // Ушли с итога — ответ, пришедший позже, не заводит новый повтор и не трогает экран.
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; clearTimeout(retry.current); }; }, []);
   if (essay.band && essay.essayId) {
     const band = bandText(essay.band, locale);
     return <div className={styles.essayScore}>
@@ -139,11 +141,13 @@ function MockEssay({ attemptId, essay }: { attemptId: string; essay: MockEssayRe
   const evaluate = (started: number) => {
     setBusy(true);
     setError(undefined);
+    // Оценка пришла и после ухода с итога — в кэш: вернувшись, человек увидит полосу.
     evaluateMockEssay(attemptId).then((result) => {
       client.setQueryData<MockResult>([RESULT_KEY, owner, attemptId], (data) => data && { ...data, essay: { ...essay, essayId: result.evaluation.essayId, band: result.evaluation.band } });
       client.setQueryData<EssayList>([ESSAYS_KEY, owner], (list) => list && { ...list, quota: result.quota });
       void client.invalidateQueries({ queryKey: [ESSAYS_KEY, owner] });
     }, (failure: unknown) => {
+      if (!mounted.current) return;
       // Ответ потерялся или оценка уже идёт. Повтор у эссе пробника не тратит оценку и не начинает вторую (договор
       // evaluateMockEssay: «уже идёт» — 409, готовая — та же), поэтому спрашиваем снова раз в 3 с, до 3 минут.
       const waiting = uncertainFailure(failure);

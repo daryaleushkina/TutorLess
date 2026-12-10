@@ -49,7 +49,8 @@ export class EssayDrafts {
   save(owner: string, id: string, draft: Draft): boolean {
     const state = this.read();
     const drafts = state.owner === owner ? { ...state.drafts, [id]: draft } : { [id]: draft };
-    const kept = Object.entries(drafts).sort(([, a], [, b]) => b.savedAt.localeCompare(a.savedAt)).slice(0, KEEP);
+    // Переполнение — сначала уходят отправленные (они есть на сервере), из оставшихся — самые старые.
+    const kept = Object.entries(drafts).sort(([, a], [, b]) => Number(a.sent) - Number(b.sent) || b.savedAt.localeCompare(a.savedAt)).slice(0, KEEP);
     return this.write({ owner, drafts: Object.fromEntries(kept) });
   }
 

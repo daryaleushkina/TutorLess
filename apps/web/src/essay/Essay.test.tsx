@@ -194,6 +194,38 @@ describe('X9 — письмо', () => {
     await expect.element(screen.getByRole('textbox', { name: 'Текст эссе' })).toHaveValue('Newer device text.');
     await expect.poll(() => server.current().body).toBe('Newer device text.');
   });
+  test('закрыли и снова открыли эссе в том же приложении — в поле сохранённый текст, следующий набор его не затирает (обзор: потеря текста)', async () => {
+    const server = essayServer();
+    const { screen, router } = await boot(`/exam/essay/${ESSAY_ID}`, server.handlers);
+    await screen.getByRole('textbox', { name: 'Текст эссе' }).fill('My whole essay text that was saved.');
+    await expect.poll(() => server.current().body, { timeout: 6000 }).toBe('My whole essay text that was saved.');
+    await screen.getByRole('button', { name: 'Закрыть эссе' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe('/exam');
+    await router.navigate({ to: '/exam/essay/$essayId', params: { essayId: ESSAY_ID } });
+    const field = screen.getByRole('textbox', { name: 'Текст эссе' });
+    await expect.element(field).toHaveValue('My whole essay text that was saved.');
+    await field.fill('My whole essay text that was saved. And more.');
+    await expect.poll(() => server.current().body, { timeout: 6000 }).toBe('My whole essay text that was saved. And more.');
+  });
+  test('снова открыли эссе, а на сервере уже идёт оценка — ожидание, а не письмо по старой копии', async () => {
+    const server = essayServer();
+    let evaluating = false;
+    const { screen, router } = await boot(`/exam/essay/${ESSAY_ID}`, { ...server.handlers,
+      [`GET /api/essays/${ESSAY_ID}`]: () => json({ ...server.current(), evaluating }) });
+    await expect.element(screen.getByRole('textbox', { name: 'Текст эссе' })).toBeVisible();
+    await screen.getByRole('button', { name: 'Закрыть эссе' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe('/exam');
+    evaluating = true;
+    await router.navigate({ to: '/exam/essay/$essayId', params: { essayId: ESSAY_ID } });
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'Читаем эссе…' })).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: 'Отправить на оценку' })).not.toBeInTheDocument();
+  });
+  test('черновик устройства новее сервера, хоть и отмечен отправленным, — в поле он', async () => {
+    const server = essayServer(essay({ body: 'Server text.' }));
+    localStorage.setItem(DRAFTS_KEY, JSON.stringify({ owner: user().id, drafts: { [ESSAY_ID]: { body: 'Device text.', savedAt: new Date().toISOString(), sent: true } } }));
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, server.handlers);
+    await expect.element(screen.getByRole('textbox', { name: 'Текст эссе' })).toHaveValue('Device text.');
+  });
   test('черновик старше сервера или уже отправленный — в поле текст сервера', async () => {
     const server = essayServer(essay({ body: 'Server text.', savedAt: new Date().toISOString() }));
     localStorage.setItem(DRAFTS_KEY, JSON.stringify({ owner: user().id, drafts: { [ESSAY_ID]: { body: 'Old device text.', savedAt: '2026-01-01T00:00:00.000Z', sent: false } } }));
@@ -295,6 +327,8 @@ describe('X9 — письмо', () => {
     const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, { ...server.handlers, [`POST /api/essays/${ESSAY_ID}/evaluate`]: reply });
     await screen.getByRole('button', { name: 'Отправить на оценку' }).click();
     await expect.element(screen.getByRole('alert')).toHaveTextContent(text);
+    // Ожидание с заголовком в фокусе исчезло — фокус на причине, а не на body.
+    await expect.element(screen.getByRole('alert')).toHaveFocus();
     await expect.element(screen.getByRole('textbox', { name: 'Текст эссе' })).toHaveValue(LONG);
   });
   test('ответ оценки потерялся — «Читаем эссе…» и опрос эссе вместо повтора; оценка появилась — экран оценки', async () => {
@@ -341,6 +375,53 @@ describe('X9 — письмо', () => {
     vi.spyOn(Date, 'now').mockImplementation(() => now + 4 * 60_000);
     release();
     await expect.element(screen.getByRole('alert')).toHaveTextContent('Оценка идёт дольше обычного. Загляните позже — она появится в «Моих эссе».');
+  });
+  test('после «Оценка идёт дольше обычного» новое нажатие сначала спрашивает эссе — готовую оценку показывает без второй отправки', async () => {
+    const server = essayServer(essay({ body: LONG }));
+    const original = Date.now;
+    let offset = 0;
+    let gets = 0;
+    let finished = false;
+    let evaluations = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => original.call(Date) + offset);
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, { ...server.handlers,
+      [`POST /api/essays/${ESSAY_ID}/evaluate`]: () => { evaluations++; return Promise.reject(new TypeError('connection reset')); },
+      // Первый опрос ожидания: оценка ещё идёт, а часы ушли на 4 минуты вперёд — ожидание кончается.
+      [`GET /api/essays/${ESSAY_ID}`]: () => {
+        if (finished) return json(scored({ body: LONG }));
+        const waiting = gets++ > 0;
+        if (waiting) offset = 4 * 60_000;
+        return json({ ...server.current(), evaluating: waiting });
+      } });
+    await screen.getByRole('button', { name: 'Отправить на оценку' }).click();
+    await expect.element(screen.getByRole('alert')).toHaveTextContent('Оценка идёт дольше обычного. Загляните позже — она появится в «Моих эссе».');
+    finished = true;
+    await screen.getByRole('button', { name: 'Отправить на оценку' }).click();
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'Три совета' })).toBeVisible();
+    expect(evaluations).toBe(1);
+  });
+  test('после «Оценка идёт дольше обычного» сервер всё ещё оценивает — снова ожидание, без отправки', async () => {
+    const server = essayServer(essay({ body: LONG }));
+    const original = Date.now;
+    let offset = 0;
+    let evaluations = 0;
+    let gets = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => original.call(Date) + offset);
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, { ...server.handlers,
+      [`POST /api/essays/${ESSAY_ID}/evaluate`]: () => { evaluations++; return Promise.reject(new TypeError('connection reset')); },
+      [`GET /api/essays/${ESSAY_ID}`]: () => { const waiting = gets++ > 0; if (waiting) offset += 4 * 60_000; return json({ ...server.current(), evaluating: waiting }); } });
+    await screen.getByRole('button', { name: 'Отправить на оценку' }).click();
+    await expect.element(screen.getByRole('alert')).toHaveTextContent('Оценка идёт дольше обычного. Загляните позже — она появится в «Моих эссе».');
+    await screen.getByRole('button', { name: 'Отправить на оценку' }).click();
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'Читаем эссе…' })).toBeVisible();
+    expect(evaluations).toBe(1);
+  });
+  test('ожидание: заголовок в фокусе и не внутри живой области — диктор читает его один раз', async () => {
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, { ...essayServer().handlers,
+      [`GET /api/essays/${ESSAY_ID}`]: () => json(essay({ body: LONG, evaluating: true })) });
+    const heading = screen.getByRole('heading', { level: 1, name: 'Читаем эссе…' });
+    await expect.element(heading).toHaveFocus();
+    expect(heading.element().closest('[role="status"]')).toBeNull();
   });
   test('сохранение перед оценкой не дошло — оценка не запрашивается', async () => {
     const server = essayServer();
@@ -419,7 +500,7 @@ describe('X10 — оценка', () => {
   test('дольше 30 минут без минут — словами; полоса из одного числа', async () => {
     const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, essayServer(scored({}, { minutes: undefined, band: { low: 6, high: 6, nearest: 6 } })).handlers);
     await expect.element(screen.getByText('Писали дольше 30 минут')).toBeVisible();
-    await expect.element(screen.getByRole('img', { name: 'Оценка примерно от 6 до 6 из 6, ближе к 6' })).toBeVisible();
+    await expect.element(screen.getByRole('img', { name: 'Оценка примерно 6 из 6' })).toBeVisible();
   });
   test('переписать: по умолчанию абзац первого совета, другой — нажатием, набранное не пропадает; проверка → было и стало', async () => {
     const server = essayServer(scored());
@@ -476,6 +557,8 @@ describe('X10 — оценка', () => {
     await screen.getByRole('textbox', { name: 'Абзац 3 · совет 1 · правите сейчас' }).fill('A newer paragraph.');
     await expect.element(screen.getByRole('alert')).not.toBeInTheDocument();
     await screen.getByRole('button', { name: 'Проверить абзац' }).click();
+    // Ждём ответа второй проверки: иначе исчезновение причины ниже ничего бы не доказало.
+    await expect.element(screen.getByRole('alert')).toHaveTextContent(text);
     await screen.getByRole('button', { name: /Править абзац 1/ }).click();
     await expect.element(screen.getByRole('alert')).not.toBeInTheDocument();
   });
@@ -531,6 +614,20 @@ describe('X10 — оценка', () => {
     await screen.getByRole('textbox', { name: 'Абзац 3 · совет 1 · правите сейчас' }).fill('A new last paragraph.');
     await screen.getByRole('button', { name: 'Проверить абзац' }).click();
     await expect.element(screen.getByRole('alert')).toHaveTextContent('Оценка идёт дольше обычного. Загляните позже — она появится в «Моих эссе».');
+  });
+  test('пока абзац проверяется, поле правки заперто: набранное не пропадает при ответе', async () => {
+    const server = essayServer(scored());
+    const check = server.handlers[`POST /api/essays/${ESSAY_ID}/rewrites`]!;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, { ...server.handlers, [`POST /api/essays/${ESSAY_ID}/rewrites`]: async (req) => { await held; return check(req); } });
+    await screen.getByRole('button', { name: 'Переписать абзац' }).click();
+    const field = screen.getByRole('textbox', { name: 'Абзац 3 · совет 1 · правите сейчас' });
+    await field.fill('A new last paragraph.');
+    await screen.getByRole('button', { name: 'Проверить абзац' }).click();
+    await expect.element(field).toHaveAttribute('readonly');
+    release();
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'Абзац 3 · было и стало' })).toBeVisible();
   });
   test('правка только пробелами — проверка выключена; без таймера пометки о времени нет', async () => {
     const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, essayServer(scored({ timed: false })).handlers);

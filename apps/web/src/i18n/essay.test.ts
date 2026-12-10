@@ -27,6 +27,11 @@ describe('тексты эссе', () => {
     expect(essayEn.scoreTitle(1, true)).toBe('Practice test essay · 1 word');
     expect(essayRu.scoreTitle(312, true)).toBe('Эссе пробника · 312 слов');
   });
+  it('полоса из одного числа читается одним числом', () => {
+    expect(essayRu.bandLabel('6', '6', '6')).toBe('Оценка примерно 6 из\u00a06');
+    expect(essayEn.bandLabel('6', '6', '6')).toBe('Score about 6 out of 6');
+    expect(essayRu.bandLabel('3,5', '4,5', '4')).toBe('Оценка примерно от\u00a03,5 до\u00a04,5 из\u00a06, ближе к\u00a04');
+  });
   it('лимит закончился: с датой и без неё', () => {
     expect(essayRu.errors.limit('14 января')).toBe('Оценки на этот месяц закончились — новые будут 14 января');
     expect(essayRu.errors.limit(undefined)).toBe('Оценки на этот месяц закончились');

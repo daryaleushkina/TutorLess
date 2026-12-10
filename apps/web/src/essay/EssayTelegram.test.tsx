@@ -44,8 +44,11 @@ test('X10: «Назад» из правки и «было — стало» — �
   const { screen, router } = await boot(`/exam/essay/${ESSAY_ID}`, essayServer(scored()).handlers);
   await expect.element(screen.getByRole('heading', { level: 1, name: 'Три совета' })).toBeVisible();
   await expect.element(screen.getByRole('button', { name: 'Закрыть оценку' })).not.toBeInTheDocument();
+  const swipesBefore = sdk.swipeBehavior.disableVertical.ifAvailable.mock.calls.length;
   await screen.getByRole('button', { name: 'Переписать абзац' }).click();
   await expect.element(screen.getByRole('heading', { level: 1, name: 'Переписать абзац' })).toBeVisible();
+  // Набранный абзац не пропадает от случайного свайпа вниз.
+  await expect.poll(() => sdk.swipeBehavior.disableVertical.ifAvailable.mock.calls.length).toBeGreaterThan(swipesBefore);
   await expect.element(screen.getByRole('button', { name: 'Назад к советам' })).not.toBeInTheDocument();
   back();
   await expect.element(screen.getByRole('heading', { level: 1, name: 'Три совета' })).toBeVisible();
