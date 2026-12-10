@@ -783,6 +783,26 @@ describe('X9 — два устройства: условная запись и �
     expect(stored()).toMatchObject({ body: 'Start. One. Two.', sent: true, base: 6 });
   });
 
+  test('сервер откатили на выпуск без версий: сохранения уходят без If-Match, ответ 204 без тела экран не ломает', async () => {
+    const server = essayServer(essay({ body: 'Start.' }));
+    const { revision: _revision, ...legacy } = server.current();
+    const put = server.handlers[`PUT /api/essays/${ESSAY_ID}/body`]!;
+    const handlers: Record<string, Handler> = {
+      ...server.handlers,
+      [`GET /api/essays/${ESSAY_ID}`]: () => json(legacy),
+      [`PUT /api/essays/${ESSAY_ID}/body`]: async (req) => { await put(req); return new Response(null, { status: 204 }); },
+    };
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, handlers);
+    await field(screen).fill('Start. One.');
+    await expect.poll(() => server.current().body, { timeout: 6000 }).toBe('Start. One.');
+    await field(screen).fill('Start. One. Two.');
+    await expect.poll(() => server.current().body, { timeout: 6000 }).toBe('Start. One. Two.');
+    expect(server.sent.saves.map((save) => save.ifMatch)).toEqual([null, null]);
+    expect(stored()).toMatchObject({ body: 'Start. One. Two.', sent: true });
+    expect(stored().base).toBeUndefined();
+    await expect.element(screen.getByText('Эссе изменено на другом устройстве')).not.toBeInTheDocument();
+  });
+
   test('другое устройство записало своё — плашка; «Взять ту версию» — в поле его текст, дальше пишется поверх него', async () => {
     const server = essayServer(essay({ body: 'Start.' }));
     const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, server.handlers);

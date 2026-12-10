@@ -3432,10 +3432,8 @@ func decodeGetWordsParams(args [0]string, argsEscaped bool, r *http.Request) (pa
 // GetWordsTodayParams is parameters of getWordsToday operation.
 type GetWordsTodayParams struct {
 	Exam Exam
-	// IANA-зона клиента из базы зон сервера, включая UTC, для
-	// местного дня «Учить слова» (сутки с 04:00). Без неё — UTC
-	// (клиенты, выпущенные до зоны). Неизвестная зона или Local
-	// — 400 bad_request.
+	// IANA-зона клиента из базы зон сервера, включая UTC;
+	// неизвестная зона или Local — 400 bad_request.
 	Tz OptString `json:",omitempty,omitzero"`
 }
 
@@ -4763,10 +4761,8 @@ type StartWordSessionParams struct {
 	// Без заголовка каждый запрос создаёт новый ресурс. Не
 	// UUID или нулевой UUID — 400 bad_request.
 	IdempotencyKey OptUUID `json:",omitempty,omitzero"`
-	// IANA-зона клиента из базы зон сервера, включая UTC, для
-	// местного дня «Учить слова» (сутки с 04:00). Без неё — UTC
-	// (клиенты, выпущенные до зоны). Неизвестная зона или Local
-	// — 400 bad_request.
+	// IANA-зона клиента из базы зон сервера, включая UTC;
+	// неизвестная зона или Local — 400 bad_request.
 	Tz OptString `json:",omitempty,omitzero"`
 }
 

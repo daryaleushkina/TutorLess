@@ -135,7 +135,7 @@ export class EssayDrafts {
    * неотправленными, иначе чистка сверх десяти могла бы стереть то, чего на сервере нет (обзор 10.12.2026). Новее
    * набранный черновик набран поверх этой версии — она становится его base.
    */
-  sent(owner: string, id: string, text: Pick<Draft, 'body' | 'savedAt'>, revision: number): void {
+  sent(owner: string, id: string, text: Pick<Draft, 'body' | 'savedAt'>, revision: number | undefined): void {
     const draft = this.get(owner, id);
     if (!draft || this.signedOut()) return;
     if (draft.savedAt === text.savedAt && draft.body === text.body) this.write(id, { owner, ...draft, sent: true, base: revision });
@@ -168,18 +168,18 @@ export class EssayDrafts {
 
 export const essayDrafts = new EssayDrafts();
 
-/** Текст сервера, с которым сверяется черновик при открытии. */
-export interface ServerText { body: string; savedAt: string; revision: number }
+/** Текст сервера, с которым сверяется черновик при открытии. Без revision — откаченный сервер (договор, один выпуск). */
+export interface ServerText { body: string; savedAt: string; revision?: number }
 
 /**
  * Что показать при открытии: 'server' — текст сервера (черновика нет, он тот же или сервер его уже принял и ушёл
  * дальше); 'draft' — черновик устройства (сервер его не видел — сеть, закрыли до отправки); 'conflict' — черновик не
  * дошёл, а другое устройство тем временем записало свою версию: человек выбирает сам (решение Даши 10.12.2026).
- * Черновик до версий (без base) сверяется по времени правки, как раньше.
+ * Черновик до версий (без base) и сервер без версий (откаченный) сверяются по времени правки, как раньше.
  */
 export function openDraft(draft: Draft | undefined, server: ServerText): 'server' | 'draft' | 'conflict' {
   if (!draft || draft.body === server.body) return 'server';
-  if (draft.base === undefined) return Date.parse(draft.savedAt) > Date.parse(server.savedAt) ? 'draft' : 'server';
+  if (draft.base === undefined || server.revision === undefined) return Date.parse(draft.savedAt) > Date.parse(server.savedAt) ? 'draft' : 'server';
   if (draft.base >= server.revision) return 'draft';
   return draft.sent ? 'server' : 'conflict';
 }

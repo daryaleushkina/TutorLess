@@ -47,7 +47,7 @@ export const less = (quota: EssayQuota, n = 1): EssayQuota => ({ ...quota, used:
  * Ответы можно подменить в тесте поверх handlers.
  */
 export function essayServer(initial: Essay = essay(), quota: EssayQuota = QUOTA) {
-  let current = initial;
+  let current: Essay & { revision: number } = { ...initial, revision: initial.revision ?? 1 };
   let left = quota;
   const sent = { saves: [] as { body: string; savedAt: string; keepalive: boolean; ifMatch: string | null }[], evaluations: [] as unknown[], rewrites: [] as unknown[] };
   const base = `/api/essays/${current.id}`;

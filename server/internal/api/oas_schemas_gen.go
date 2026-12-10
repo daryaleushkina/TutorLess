@@ -881,8 +881,10 @@ type Essay struct {
 	ID   uuid.UUID `json:"id"`
 	Kind EssayKind `json:"kind"`
 	// Версия текста — растёт с каждой записью нового текста;
-	// для If-Match у saveEssay.
-	Revision     int64     `json:"revision"`
+	// для If-Match у saveEssay. Присылается всегда; необязателен в
+	// схеме на один выпуск: новый клиент против откаченного
+	// сервера без него пишет по-старому, без If-Match.
+	Revision     OptInt64  `json:"revision"`
 	TopicId      OptString `json:"topicId"`
 	Claim        string    `json:"claim"`
 	Instructions string    `json:"instructions"`
@@ -912,7 +914,7 @@ func (s *Essay) GetKind() EssayKind {
 }
 
 // GetRevision returns the value of Revision.
-func (s *Essay) GetRevision() int64 {
+func (s *Essay) GetRevision() OptInt64 {
 	return s.Revision
 }
 
@@ -982,7 +984,7 @@ func (s *Essay) SetKind(val EssayKind) {
 }
 
 // SetRevision sets the value of Revision.
-func (s *Essay) SetRevision(val int64) {
+func (s *Essay) SetRevision(val OptInt64) {
 	s.Revision = val
 }
 
@@ -1432,8 +1434,11 @@ type EssayRewritten struct {
 	// Текст эссе с новым абзацем.
 	Body string `json:"body"`
 	// Версия текста после проверки абзаца — следующее
-	// сохранение идёт с ней.
-	Revision int64      `json:"revision"`
+	// сохранение идёт с ней. Присылается всегда;
+	// необязателен в схеме на один выпуск: новый клиент
+	// против откаченного сервера без него пишет по-старому,
+	// без If-Match.
+	Revision OptInt64   `json:"revision"`
 	Quota    EssayQuota `json:"quota"`
 }
 
@@ -1448,7 +1453,7 @@ func (s *EssayRewritten) GetBody() string {
 }
 
 // GetRevision returns the value of Revision.
-func (s *EssayRewritten) GetRevision() int64 {
+func (s *EssayRewritten) GetRevision() OptInt64 {
 	return s.Revision
 }
 
@@ -1468,7 +1473,7 @@ func (s *EssayRewritten) SetBody(val string) {
 }
 
 // SetRevision sets the value of Revision.
-func (s *EssayRewritten) SetRevision(val int64) {
+func (s *EssayRewritten) SetRevision(val OptInt64) {
 	s.Revision = val
 }
 
@@ -1480,14 +1485,17 @@ func (s *EssayRewritten) SetQuota(val EssayQuota) {
 // Ref: #/components/schemas/EssaySaved
 type EssaySaved struct {
 	// Версия текста на сервере после сохранения — для If-Match
-	// следующего; 0 — текста на сервере нет.
-	Revision int64 `json:"revision"`
+	// следующего; 0 — текста на сервере нет. Присылается
+	// всегда; необязателен в схеме на один выпуск: новый
+	// клиент против откаченного сервера без него пишет
+	// по-старому, без If-Match.
+	Revision OptInt64 `json:"revision"`
 	// Отметка текста на сервере; нет — текста на сервере нет.
 	SavedAt OptDateTime `json:"savedAt"`
 }
 
 // GetRevision returns the value of Revision.
-func (s *EssaySaved) GetRevision() int64 {
+func (s *EssaySaved) GetRevision() OptInt64 {
 	return s.Revision
 }
 
@@ -1497,7 +1505,7 @@ func (s *EssaySaved) GetSavedAt() OptDateTime {
 }
 
 // SetRevision sets the value of Revision.
-func (s *EssaySaved) SetRevision(val int64) {
+func (s *EssaySaved) SetRevision(val OptInt64) {
 	s.Revision = val
 }
 
@@ -3103,8 +3111,11 @@ type MockEssayPart struct {
 	Body    string      `json:"body"`
 	SavedAt OptDateTime `json:"savedAt"`
 	// Версия сохранённого текста для If-Match у saveMockEssay; 0 —
-	// текста на сервере ещё нет.
-	Revision int64 `json:"revision"`
+	// текста на сервере ещё нет. Присылается всегда;
+	// необязателен в схеме на один выпуск: новый клиент
+	// против откаченного сервера без него пишет по-старому,
+	// без If-Match.
+	Revision OptInt64 `json:"revision"`
 }
 
 // GetClaim returns the value of Claim.
@@ -3128,7 +3139,7 @@ func (s *MockEssayPart) GetSavedAt() OptDateTime {
 }
 
 // GetRevision returns the value of Revision.
-func (s *MockEssayPart) GetRevision() int64 {
+func (s *MockEssayPart) GetRevision() OptInt64 {
 	return s.Revision
 }
 
@@ -3153,7 +3164,7 @@ func (s *MockEssayPart) SetSavedAt(val OptDateTime) {
 }
 
 // SetRevision sets the value of Revision.
-func (s *MockEssayPart) SetRevision(val int64) {
+func (s *MockEssayPart) SetRevision(val OptInt64) {
 	s.Revision = val
 }
 
@@ -5124,6 +5135,52 @@ func (o OptInt) Get() (v int, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o OptInt) Or(d int) int {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptInt64 returns new OptInt64 with value set to v.
+func NewOptInt64(v int64) OptInt64 {
+	return OptInt64{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptInt64 is optional int64.
+type OptInt64 struct {
+	Value int64
+	Set   bool
+}
+
+// IsSet returns true if OptInt64 was set.
+func (o OptInt64) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptInt64) Reset() {
+	var v int64
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptInt64) SetTo(v int64) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptInt64) Get() (v int64, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptInt64) Or(d int64) int64 {
 	if v, ok := o.Get(); ok {
 		return v
 	}

@@ -1722,7 +1722,7 @@ export const MockEssayPart = zod.object({
   "instructions": zod.string().max(mockEssayPartInstructionsMax),
   "body": zod.string().max(mockEssayPartBodyMax),
   "savedAt": zod.iso.datetime({"offset":true}).optional(),
-  "revision": zod.int().min(mockEssayPartRevisionMin)
+  "revision": zod.int().min(mockEssayPartRevisionMin).optional()
 });
 
 export type MockEssayPart = zod.input<typeof MockEssayPart>;
@@ -2079,7 +2079,7 @@ export const essayRewritesMax = 200;
 export const Essay = zod.object({
   "id": zod.uuid(),
   "kind": EssayKind,
-  "revision": zod.int().min(1),
+  "revision": zod.int().min(1).optional(),
   "topicId": zod.string().optional(),
   "claim": zod.string().max(essayClaimMax),
   "instructions": zod.string().max(essayInstructionsMax),
@@ -2112,7 +2112,7 @@ export const essayRewrittenBodyMax = 20000;
 export const EssayRewritten = zod.object({
   "rewrite": EssayRewrite,
   "body": zod.string().max(essayRewrittenBodyMax),
-  "revision": zod.int().min(1),
+  "revision": zod.int().min(1).optional(),
   "quota": EssayQuota
 });
 
@@ -2124,7 +2124,7 @@ export const essaySavedRevisionMin = 0;
 
 
 export const EssaySaved = zod.object({
-  "revision": zod.int().min(essaySavedRevisionMin),
+  "revision": zod.int().min(essaySavedRevisionMin).optional(),
   "savedAt": zod.iso.datetime({"offset":true}).optional()
 });
 

@@ -1816,8 +1816,10 @@ func (s *Essay) encodeFields(e *jx.Encoder) {
 		s.Kind.Encode(e)
 	}
 	{
-		e.FieldStart("revision")
-		e.Int64(s.Revision)
+		if s.Revision.Set {
+			e.FieldStart("revision")
+			s.Revision.Encode(e)
+		}
 	}
 	{
 		if s.TopicId.Set {
@@ -1922,11 +1924,9 @@ func (s *Essay) Decode(d *jx.Decoder) error {
 				return errors.Wrap(err, "decode field \"kind\"")
 			}
 		case "revision":
-			requiredBitSet[0] |= 1 << 2
 			if err := func() error {
-				v, err := d.Int64()
-				s.Revision = int64(v)
-				if err != nil {
+				s.Revision.Reset()
+				if err := s.Revision.Decode(d); err != nil {
 					return err
 				}
 				return nil
@@ -2077,7 +2077,7 @@ func (s *Essay) Decode(d *jx.Decoder) error {
 	// Validate required fields.
 	var failures []validate.FieldError
 	for i, mask := range [2]uint8{
-		0b11110111,
+		0b11110011,
 		0b00101111,
 	} {
 		if result := (requiredBitSet[i] & mask) ^ mask; result != 0 {
@@ -3216,8 +3216,10 @@ func (s *EssayRewritten) encodeFields(e *jx.Encoder) {
 		e.Str(s.Body)
 	}
 	{
-		e.FieldStart("revision")
-		e.Int64(s.Revision)
+		if s.Revision.Set {
+			e.FieldStart("revision")
+			s.Revision.Encode(e)
+		}
 	}
 	{
 		e.FieldStart("quota")
@@ -3264,11 +3266,9 @@ func (s *EssayRewritten) Decode(d *jx.Decoder) error {
 				return errors.Wrap(err, "decode field \"body\"")
 			}
 		case "revision":
-			requiredBitSet[0] |= 1 << 2
 			if err := func() error {
-				v, err := d.Int64()
-				s.Revision = int64(v)
-				if err != nil {
+				s.Revision.Reset()
+				if err := s.Revision.Decode(d); err != nil {
 					return err
 				}
 				return nil
@@ -3295,7 +3295,7 @@ func (s *EssayRewritten) Decode(d *jx.Decoder) error {
 	// Validate required fields.
 	var failures []validate.FieldError
 	for i, mask := range [1]uint8{
-		0b00001111,
+		0b00001011,
 	} {
 		if result := (requiredBitSet[i] & mask) ^ mask; result != 0 {
 			// Mask only required fields and check equality to mask using XOR.
@@ -3351,8 +3351,10 @@ func (s *EssaySaved) Encode(e *jx.Encoder) {
 // encodeFields encodes fields.
 func (s *EssaySaved) encodeFields(e *jx.Encoder) {
 	{
-		e.FieldStart("revision")
-		e.Int64(s.Revision)
+		if s.Revision.Set {
+			e.FieldStart("revision")
+			s.Revision.Encode(e)
+		}
 	}
 	{
 		if s.SavedAt.Set {
@@ -3372,16 +3374,13 @@ func (s *EssaySaved) Decode(d *jx.Decoder) error {
 	if s == nil {
 		return errors.New("invalid: unable to decode EssaySaved to nil")
 	}
-	var requiredBitSet [1]uint8
 
 	if err := d.ObjBytes(func(d *jx.Decoder, k []byte) error {
 		switch string(k) {
 		case "revision":
-			requiredBitSet[0] |= 1 << 0
 			if err := func() error {
-				v, err := d.Int64()
-				s.Revision = int64(v)
-				if err != nil {
+				s.Revision.Reset()
+				if err := s.Revision.Decode(d); err != nil {
 					return err
 				}
 				return nil
@@ -3404,38 +3403,6 @@ func (s *EssaySaved) Decode(d *jx.Decoder) error {
 		return nil
 	}); err != nil {
 		return errors.Wrap(err, "decode EssaySaved")
-	}
-	// Validate required fields.
-	var failures []validate.FieldError
-	for i, mask := range [1]uint8{
-		0b00000001,
-	} {
-		if result := (requiredBitSet[i] & mask) ^ mask; result != 0 {
-			// Mask only required fields and check equality to mask using XOR.
-			//
-			// If XOR result is not zero, result is not equal to expected, so some fields are missed.
-			// Bits of fields which would be set are actually bits of missed fields.
-			missed := bits.OnesCount8(result)
-			for bitN := 0; bitN < missed; bitN++ {
-				bitIdx := bits.TrailingZeros8(result)
-				fieldIdx := i*8 + bitIdx
-				var name string
-				if fieldIdx < len(jsonFieldsNameOfEssaySaved) {
-					name = jsonFieldsNameOfEssaySaved[fieldIdx]
-				} else {
-					name = strconv.Itoa(fieldIdx)
-				}
-				failures = append(failures, validate.FieldError{
-					Name:  name,
-					Error: validate.ErrFieldRequired,
-				})
-				// Reset bit.
-				result &^= 1 << bitIdx
-			}
-		}
-	}
-	if len(failures) > 0 {
-		return &validate.Error{Fields: failures}
 	}
 
 	return nil
@@ -7515,8 +7482,10 @@ func (s *MockEssayPart) encodeFields(e *jx.Encoder) {
 		}
 	}
 	{
-		e.FieldStart("revision")
-		e.Int64(s.Revision)
+		if s.Revision.Set {
+			e.FieldStart("revision")
+			s.Revision.Encode(e)
+		}
 	}
 }
 
@@ -7584,11 +7553,9 @@ func (s *MockEssayPart) Decode(d *jx.Decoder) error {
 				return errors.Wrap(err, "decode field \"savedAt\"")
 			}
 		case "revision":
-			requiredBitSet[0] |= 1 << 4
 			if err := func() error {
-				v, err := d.Int64()
-				s.Revision = int64(v)
-				if err != nil {
+				s.Revision.Reset()
+				if err := s.Revision.Decode(d); err != nil {
 					return err
 				}
 				return nil
@@ -7605,7 +7572,7 @@ func (s *MockEssayPart) Decode(d *jx.Decoder) error {
 	// Validate required fields.
 	var failures []validate.FieldError
 	for i, mask := range [1]uint8{
-		0b00010111,
+		0b00000111,
 	} {
 		if result := (requiredBitSet[i] & mask) ^ mask; result != 0 {
 			// Mask only required fields and check equality to mask using XOR.
@@ -10992,6 +10959,41 @@ func (s OptInt) MarshalJSON() ([]byte, error) {
 
 // UnmarshalJSON implements stdjson.Unmarshaler.
 func (s *OptInt) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
+// Encode encodes int64 as json.
+func (o OptInt64) Encode(e *jx.Encoder) {
+	if !o.Set {
+		return
+	}
+	e.Int64(int64(o.Value))
+}
+
+// Decode decodes int64 from json.
+func (o *OptInt64) Decode(d *jx.Decoder) error {
+	if o == nil {
+		return errors.New("invalid: unable to decode OptInt64 to nil")
+	}
+	o.Set = true
+	v, err := d.Int64()
+	if err != nil {
+		return err
+	}
+	o.Value = int64(v)
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s OptInt64) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *OptInt64) UnmarshalJSON(data []byte) error {
 	d := jx.DecodeBytes(data)
 	return s.Decode(d)
 }

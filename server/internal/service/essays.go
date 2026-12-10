@@ -239,17 +239,17 @@ func (s *Service) SaveEssay(ctx context.Context, req *api.EssayBody, params api.
 		if err != nil {
 			return nil, fmt.Errorf("save essay: %w", err)
 		}
-		return &api.EssaySaved{Revision: row.Revision, SavedAt: api.NewOptDateTime(row.SavedAt)}, nil
+		return &api.EssaySaved{Revision: api.NewOptInt64(row.Revision), SavedAt: api.NewOptDateTime(row.SavedAt)}, nil
 	}
 	row, err := s.q.SaveEssayBody(qctx, db.SaveEssayBodyParams{Body: req.Body, Words: words, SavedAt: savedAt, ID: e.ID, UserID: p.user.ID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		// Запоздавшее сохранение: свежее уже записано, ответ — с ним.
-		return &api.EssaySaved{Revision: e.Revision, SavedAt: api.NewOptDateTime(e.SavedAt)}, nil
+		return &api.EssaySaved{Revision: api.NewOptInt64(e.Revision), SavedAt: api.NewOptDateTime(e.SavedAt)}, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("save essay: %w", err)
 	}
-	return &api.EssaySaved{Revision: row.Revision, SavedAt: api.NewOptDateTime(row.SavedAt)}, nil
+	return &api.EssaySaved{Revision: api.NewOptInt64(row.Revision), SavedAt: api.NewOptDateTime(row.SavedAt)}, nil
 }
 
 // ListEssays — «Мои эссе» (решение Даши 09.12.2026) и остаток лимита.
@@ -691,7 +691,7 @@ func (s *Service) RewriteEssayParagraph(ctx context.Context, req *api.EssayRewri
 	if err != nil {
 		return nil, err
 	}
-	return &api.EssayRewritten{Rewrite: rw, Body: res.body, Revision: res.revision, Quota: quota}, nil
+	return &api.EssayRewritten{Rewrite: rw, Body: res.body, Revision: api.NewOptInt64(res.revision), Quota: quota}, nil
 }
 
 // tipOfParagraph — совет оценки к переписываемому абзацу. Ищется по тексту, а не по номеру: номер совета — абзац
@@ -841,7 +841,7 @@ func apiRewrite(r db.EssayEvaluation) (api.EssayRewrite, error) {
 func apiEssay(e db.Essay, evaluating bool, last *db.EssayEvaluation, rewrites []db.EssayEvaluation) (*api.Essay, error) {
 	out := &api.Essay{
 		ID: e.ID, Kind: api.EssayKind(e.Kind), Claim: e.Claim, Instructions: e.Instructions, Body: e.Body,
-		Revision: e.Revision, Timed: e.Timed, StartedAt: e.StartedAt, SavedAt: e.SavedAt, Words: essay.CountWords(e.Body), Evaluating: evaluating,
+		Revision: api.NewOptInt64(e.Revision), Timed: e.Timed, StartedAt: e.StartedAt, SavedAt: e.SavedAt, Words: essay.CountWords(e.Body), Evaluating: evaluating,
 		Rewrites: make([]api.EssayRewrite, 0, len(rewrites)),
 	}
 	if e.TopicID != nil {

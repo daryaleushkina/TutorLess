@@ -1,7 +1,7 @@
 // Одно эссе: письмо (X9), ожидание «Читаем эссе…» и оценка (X10, вариант Б «Пометки на тексте» — выбор Даши
 // 10.12.2026, design/night-studio/essay-x10/b.html): советы с номерами, полоса, текст с теми же номерами; правка абзаца
 // прямо в тексте и «было — стало». Неоценённое эссе — письмо; эссе пробника — только чтение.
-import { evaluateEssay, isApiError, rewriteEssayParagraph, saveEssay, type Essay, type EssayBand, type EssayScore, type EssayQuota, type EssayRewrite, type EssayTip } from '@greprep/api-client';
+import { evaluateEssay, isApiError, rewriteEssayParagraph, saveEssay, type Essay, type EssayBand, type EssayScore, type EssayQuota, type EssayRewrite, type EssaySaved, type EssayTip } from '@greprep/api-client';
 import { useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
@@ -185,13 +185,17 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
     // Пока человек выбирает версию, на сервер ничего не уходит: набранное ждёт на устройстве.
     if (!text || conflictRef.current) return undefined;
     try {
-      const saved = await saveEssay(essay.id, text, { keepalive, headers: { 'If-Match': `"${revision.current}"` } });
-      revision.current = saved.revision;
+      // Версии нет — сервер откатили на выпуск до них: пишем по-старому, без If-Match (порядок по savedAt).
+      const match = revision.current === undefined ? undefined : { 'If-Match': `"${revision.current}"` };
+      // Откаченный сервер отвечает 204 без тела — ответа (и версии) тогда нет.
+      const saved: EssaySaved | undefined = await saveEssay(essay.id, text, { keepalive, headers: match });
+      const next = saved?.revision;
+      revision.current = next;
       uncertain.current = undefined;
-      essayDrafts.sent(owner, essay.id, text, saved.revision);
+      essayDrafts.sent(owner, essay.id, text, next);
       // Сохранённое — и в кэш эссе: следующее открытие начинается с него, а не с текста первой загрузки.
-      client.setQueryData<Essay>([ESSAY_KEY, owner, essay.id], (cached) => cached && saved.revision >= cached.revision
-        ? { ...cached, body: text.body, savedAt: saved.savedAt ?? text.savedAt, revision: saved.revision, words: countWords(text.body) } : cached);
+      client.setQueryData<Essay>([ESSAY_KEY, owner, essay.id], (cached) => cached && (next === undefined || cached.revision === undefined || next >= cached.revision)
+        ? { ...cached, body: text.body, savedAt: saved?.savedAt ?? text.savedAt, revision: next, words: countWords(text.body) } : cached);
       if (unsent.current === text) unsent.current = undefined;
       setFailed(false);
       return undefined;

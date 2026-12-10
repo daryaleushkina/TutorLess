@@ -428,7 +428,7 @@ func (s *Service) SaveMockEssay(ctx context.Context, req *api.MockEssay, params 
 			return a, err
 		}
 		if a.essay != nil {
-			saved = api.EssaySaved{Revision: a.essay.Revision, SavedAt: api.NewOptDateTime(a.essay.SavedAt)}
+			saved = api.EssaySaved{Revision: api.NewOptInt64(a.essay.Revision), SavedAt: api.NewOptDateTime(a.essay.SavedAt)}
 		}
 		savedAt := clampTime(req.SavedAt, *target.StartedAt, now)
 		if savedAt.After(target.Deadline.Add(mockAnswerSlack)) {
@@ -443,7 +443,7 @@ func (s *Service) SaveMockEssay(ctx context.Context, req *api.MockEssay, params 
 		case err != nil:
 			return a, fmt.Errorf("save mock essay: %w", err)
 		}
-		saved = api.EssaySaved{Revision: row.Revision, SavedAt: api.NewOptDateTime(row.SavedAt)}
+		saved = api.EssaySaved{Revision: api.NewOptInt64(row.Revision), SavedAt: api.NewOptDateTime(row.SavedAt)}
 		return a, nil
 	})
 	if err != nil {
@@ -933,7 +933,7 @@ func mockAttemptView(a mockAttempt, now time.Time) (*api.MockAttempt, error) {
 			if a.essay != nil {
 				part.Body = a.essay.Body
 				part.SavedAt = api.NewOptDateTime(a.essay.SavedAt)
-				part.Revision = a.essay.Revision
+				part.Revision = api.NewOptInt64(a.essay.Revision)
 			}
 			view.Essay = api.NewOptMockEssayPart(part)
 		}

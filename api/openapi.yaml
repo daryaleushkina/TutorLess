@@ -465,7 +465,7 @@ paths:
       tags: [words]
       parameters:
         - { $ref: '#/components/parameters/WordExam' }
-        - $ref: '#/components/parameters/WordZone'
+        - $ref: '#/components/parameters/Tz'
       responses:
         '200':
           description: Счётчики слов
@@ -490,7 +490,8 @@ paths:
         установленные клиенты их не получат. sound — письменный шаг чередуется по словам: write_meaning или
         dictation (решение Даши 09.12.2026), диктант — только у слова с озвучкой (WordCard.audioKey).
         microphone — последним шагом каждого слова speak. Зона tz запоминается в занятии: знакомые слова берутся по
-        местному дню, и оценки конца занятия считают дни и срок в ней же.
+        местному дню (сутки с 04:00, как в Anki), и оценки конца занятия считают дни и срок в ней же; без tz — UTC
+        (клиенты, выпущенные до зоны).
 
         Повтор после обрыва связи — с тем же Idempotency-Key: слова не подбираются заново и не отмечаются начатыми ещё
         раз, приходит уже начатое занятие (201, тело — как у getWordSession сейчас, с попытками, которые уже дошли).
@@ -498,7 +499,7 @@ paths:
       tags: [words]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
-        - $ref: '#/components/parameters/WordZone'
+        - $ref: '#/components/parameters/Tz'
       requestBody:
         required: true
         content:
@@ -1214,13 +1215,11 @@ components:
       description: Токен сессии — сайт и админка
 
   parameters:
-    WordZone:
+    Tz:
       name: tz
       in: query
       required: false
-      description: >-
-        IANA-зона клиента из базы зон сервера, включая UTC, для местного дня «Учить слова» (сутки с 04:00). Без неё —
-        UTC (клиенты, выпущенные до зоны). Неизвестная зона или Local — 400 bad_request.
+      description: IANA-зона клиента из базы зон сервера, включая UTC; неизвестная зона или Local — 400 bad_request
       schema: { type: string, minLength: 1, maxLength: 100 }
     WordExam:
       name: exam
@@ -3138,7 +3137,7 @@ components:
     MockEssayPart:
       type: object
       additionalProperties: false
-      required: [claim, instructions, body, revision]
+      required: [claim, instructions, body]
       properties:
         claim: { type: string, maxLength: 2000, description: Утверждение темы Analyze an Issue }
         instructions: { type: string, maxLength: 2000 }
@@ -3148,7 +3147,10 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: Версия сохранённого текста для If-Match у saveMockEssay; 0 — текста на сервере ещё нет
+          description: >-
+            Версия сохранённого текста для If-Match у saveMockEssay; 0 — текста на сервере ещё нет. Присылается
+            всегда; необязателен в схеме на один выпуск: новый клиент против откаченного сервера без него пишет
+            по-старому, без If-Match
 
     MockPart:
       type: object
@@ -3416,7 +3418,7 @@ components:
     Essay:
       type: object
       additionalProperties: false
-      required: [id, kind, claim, instructions, body, revision, timed, startedAt, savedAt, words, evaluating, rewrites]
+      required: [id, kind, claim, instructions, body, timed, startedAt, savedAt, words, evaluating, rewrites]
       properties:
         id: { type: string, format: uuid }
         kind: { $ref: '#/components/schemas/EssayKind' }
@@ -3424,7 +3426,10 @@ components:
           type: integer
           format: int64
           minimum: 1
-          description: Версия текста — растёт с каждой записью нового текста; для If-Match у saveEssay
+          description: >-
+            Версия текста — растёт с каждой записью нового текста; для If-Match у saveEssay. Присылается всегда;
+            необязателен в схеме на один выпуск: новый клиент против откаченного сервера без него пишет по-старому,
+            без If-Match
         # Без maxLength: константа Orval essayTopicIdMax совпала бы с той, что у EssayTopic.id.
         topicId: { type: string }
         claim: { type: string, maxLength: 2000 }
@@ -3457,7 +3462,7 @@ components:
     EssayRewritten:
       type: object
       additionalProperties: false
-      required: [rewrite, body, revision, quota]
+      required: [rewrite, body, quota]
       properties:
         rewrite: { $ref: '#/components/schemas/EssayRewrite' }
         body: { type: string, maxLength: 20000, description: Текст эссе с новым абзацем }
@@ -3465,19 +3470,23 @@ components:
           type: integer
           format: int64
           minimum: 1
-          description: Версия текста после проверки абзаца — следующее сохранение идёт с ней
+          description: >-
+            Версия текста после проверки абзаца — следующее сохранение идёт с ней. Присылается всегда; необязателен в
+            схеме на один выпуск: новый клиент против откаченного сервера без него пишет по-старому, без If-Match
         quota: { $ref: '#/components/schemas/EssayQuota' }
 
     EssaySaved:
       type: object
       additionalProperties: false
-      required: [revision]
       properties:
         revision:
           type: integer
           format: int64
           minimum: 0
-          description: Версия текста на сервере после сохранения — для If-Match следующего; 0 — текста на сервере нет
+          description: >-
+            Версия текста на сервере после сохранения — для If-Match следующего; 0 — текста на сервере нет.
+            Присылается всегда; необязателен в схеме на один выпуск: новый клиент против откаченного сервера без него
+            пишет по-старому, без If-Match
         savedAt: { type: string, format: date-time, description: Отметка текста на сервере; нет — текста на сервере нет }
 
     EssaySummary:
