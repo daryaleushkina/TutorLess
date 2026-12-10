@@ -32,10 +32,11 @@
   "overrides": [
     // Сквозные тесты — не React: use(...) в фикстурах Playwright линтер принимает за хук.
     { "files": ["e2e/**"], "rules": { "react/rules-of-hooks": "off", "react/exhaustive-deps": "off" } },
-    // Повторный import в трёх экранах веба: эти экраны сейчас правит соседняя ветка, и слияние импортов здесь столкнулось
-    // бы с её правками. Исключение убрать вместе со слиянием импортов в этих файлах (10.12.2026).
+    // Повторный import в четырёх экранах веба: прод-код веба в этой порции правит другая ветка, и слияние импортов здесь
+    // столкнулось бы с её правками. Исключение убрать вместе со слиянием импортов в этих файлах (10.12.2026).
     {
-      "files": ["apps/web/src/screens/words/WordsScreen.tsx", "apps/web/src/training/BuilderScreen.tsx", "apps/web/src/training/ReviewScreens.tsx"],
+      "files": ["apps/web/src/screens/words/WordsScreen.tsx", "apps/web/src/training/BuilderScreen.tsx", "apps/web/src/training/ReviewScreens.tsx",
+        "apps/web/src/mock/ResultScreen.tsx"],
       "rules": { "import/no-duplicates": "off" }
     }
   ]
