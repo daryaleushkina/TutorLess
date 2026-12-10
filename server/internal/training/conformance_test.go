@@ -42,8 +42,10 @@ type conformanceCases struct {
 	Repeats       json.RawMessage `json:"repeats"`
 }
 
-func TestTrainingRulesConformance(t *testing.T) {
-	raw, err := os.ReadFile("../../../api/conformance/training-rules.json")
+// loadConformance читает файл общих случаев; поле, которого Go не знает, — ошибка, а не молча пропущенный случай.
+func loadConformance(t *testing.T, name string) conformanceCases {
+	t.Helper()
+	raw, err := os.ReadFile("../../../api/conformance/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,32 +53,44 @@ func TestTrainingRulesConformance(t *testing.T) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&cases); err != nil {
-		t.Fatal(err)
+		t.Fatalf("%s: %v", name, err)
 	}
-	if len(cases.Answers) == 0 || len(cases.Summaries) == 0 || len(cases.Pace) == 0 {
+	if len(cases.Answers) == 0 {
+		t.Fatalf("%s: no answer cases", name)
+	}
+	return cases
+}
+
+// checkAnswerCases — один цикл для файлов training-rules.json и question-types.json: ответ проходит договор
+// (GivenAnswer), задание — правила, и CheckResponse говорит «верно», «неверно» или ErrBadAnswer.
+func checkAnswerCases(t *testing.T, cases conformanceCases) {
+	t.Helper()
+	for _, c := range cases.Answers {
+		t.Run(c.Name, func(t *testing.T) {
+			q := conformanceQuestion(t, c.Question)
+			if err := c.Answer.Validate(); err != nil {
+				t.Fatalf("GivenAnswer: %v", err)
+			}
+			got, err := CheckResponse(q, conformanceResponse(c.Answer))
+			if c.BadAnswer && !errors.Is(err, ErrBadAnswer) {
+				t.Errorf("CheckResponse error = %v, want ErrBadAnswer", err)
+			}
+			if !c.BadAnswer && err != nil {
+				t.Fatalf("CheckResponse: %v", err)
+			}
+			if got != c.Correct {
+				t.Errorf("CheckResponse correct = %v, want %v", got, c.Correct)
+			}
+		})
+	}
+}
+
+func TestTrainingRulesConformance(t *testing.T) {
+	cases := loadConformance(t, "training-rules.json")
+	if len(cases.Summaries) == 0 || len(cases.Pace) == 0 {
 		t.Fatal("conformance file must contain answers, summaries and pace")
 	}
-	t.Run("answers", func(t *testing.T) {
-		for _, c := range cases.Answers {
-			t.Run(c.Name, func(t *testing.T) {
-				q := conformanceQuestion(t, c.Question)
-				if err := c.Answer.Validate(); err != nil {
-					t.Fatalf("GivenAnswer: %v", err)
-				}
-				got, err := CheckResponse(q, conformanceResponse(c.Answer))
-				if c.BadAnswer {
-					if !errors.Is(err, ErrBadAnswer) {
-						t.Errorf("CheckAnswer error = %v, want ErrBadAnswer", err)
-					}
-				} else if err != nil {
-					t.Fatalf("CheckAnswer: %v", err)
-				}
-				if got != c.Correct {
-					t.Errorf("CheckAnswer correct = %v, want %v", got, c.Correct)
-				}
-			})
-		}
-	})
+	t.Run("answers", func(t *testing.T) { checkAnswerCases(t, cases) })
 	t.Run("summaries", func(t *testing.T) {
 		for _, c := range cases.Summaries {
 			t.Run(c.Name, func(t *testing.T) {
@@ -172,29 +186,5 @@ func conformanceResponse(a api.GivenAnswer) Response {
 }
 
 func TestNewQuestionTypesConformance(t *testing.T) {
-	raw, err := os.ReadFile("../../../api/conformance/question-types.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var cases conformanceCases
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&cases); err != nil {
-		t.Fatal(err)
-	}
-	if len(cases.Answers) == 0 {
-		t.Fatal("empty conformance")
-	}
-	for _, c := range cases.Answers {
-		t.Run(c.Name, func(t *testing.T) {
-			q := conformanceQuestion(t, c.Question)
-			got, err := CheckResponse(q, conformanceResponse(c.Answer))
-			if c.BadAnswer != errors.Is(err, ErrBadAnswer) || got != c.Correct {
-				t.Fatalf("correct=%v error=%v; want correct=%v bad=%v", got, err, c.Correct, c.BadAnswer)
-			}
-			if err != nil && !c.BadAnswer {
-				t.Fatal(err)
-			}
-		})
-	}
+	checkAnswerCases(t, loadConformance(t, "question-types.json"))
 }
