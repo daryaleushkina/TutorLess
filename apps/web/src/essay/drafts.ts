@@ -22,11 +22,14 @@ export const draftKey = (id: string) => `${PREFIX}${id}`;
 const KEEP = 10;
 
 const draftSchema = z.object({ body: z.string().max(MAX_BODY), savedAt: z.iso.datetime(), sent: z.boolean(), base: z.int().nonnegative().optional() });
-const recordSchema = draftSchema.extend({ owner: z.string() });
+/** tab — вкладка, которая набрала черновик: версию из ответа на своё сохранение она переносит только на свой набор. */
+const recordSchema = draftSchema.extend({ owner: z.string(), tab: z.string().optional() });
 export type Draft = z.infer<typeof draftSchema>;
 type Stored = z.infer<typeof recordSchema>;
 
 export class EssayDrafts {
+  /** Эта вкладка (экземпляр хранилища на страницу). */
+  private readonly tab = crypto.randomUUID();
   /** Отметка выхода на момент входа этой вкладки; undefined — вкладка ещё не входила (сверять не с чем). */
   private epoch: string | typeof SIGNED_OUT | undefined;
 
@@ -96,7 +99,7 @@ export class EssayDrafts {
   get(owner: string, id: string): Draft | undefined {
     const record = this.read(draftKey(id));
     if (record?.owner !== owner) return undefined;
-    const { owner: _owner, ...draft } = record;
+    const { owner: _owner, tab: _tab, ...draft } = record;
     return draft;
   }
 
@@ -116,7 +119,7 @@ export class EssayDrafts {
       const at = Date.parse(draft.savedAt);
       if (storedAt > at || (storedAt === at && stored.body === draft.body)) return true;
     }
-    if (!this.write(id, { owner, ...draft })) return false;
+    if (!this.write(id, { owner, tab: this.tab, ...draft })) return false;
     // Чужие черновики — от прошлого аккаунта на устройстве; свои сверх десяти — сначала отправленные, потом старые.
     const own: [string, Stored][] = [];
     for (const key of this.keys()) {
@@ -133,13 +136,15 @@ export class EssayDrafts {
    * Сервер принял этот текст с этим временем и записал его версией revision. «Дошло» — только если на устройстве лежит
    * он же: новее набранный черновик и другой текст с той же отметкой (вторая вкладка — отметки целые секунды) остаются
    * неотправленными, иначе чистка сверх десяти могла бы стереть то, чего на сервере нет (обзор 10.12.2026). Новее
-   * набранный черновик набран поверх этой версии — она становится его base.
+   * набранный этой же вкладкой черновик набран поверх этой версии — она становится его base. Черновик соседней вкладки
+   * набран поверх своей версии: поднять его base — значит при открытии молча записать его поверх этого текста вместо
+   * выбора версии (внешнее ревью).
    */
   sent(owner: string, id: string, text: Pick<Draft, 'body' | 'savedAt'>, revision: number | undefined): void {
-    const draft = this.get(owner, id);
-    if (!draft || this.signedOut()) return;
-    if (draft.savedAt === text.savedAt && draft.body === text.body) this.write(id, { owner, ...draft, sent: true, base: revision });
-    else if (!draft.sent) this.write(id, { owner, ...draft, base: revision });
+    const record = this.read(draftKey(id));
+    if (record?.owner !== owner || this.signedOut()) return;
+    if (record.savedAt === text.savedAt && record.body === text.body) this.write(id, { ...record, sent: true, base: revision });
+    else if (!record.sent && record.tab === this.tab) this.write(id, { ...record, base: revision });
   }
 
   remove(owner: string, id: string): void {

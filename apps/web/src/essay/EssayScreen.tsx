@@ -177,6 +177,19 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
     showConflict(fresh);
     return false;
   };
+  /** Сохранение дошло: версия из ответа — следующему, текст — «дошло» на устройстве и в кэше эссе. */
+  const settle = (text: { body: string; savedAt: string }, saved: EssaySaved | undefined) => {
+    // Откаченный сервер отвечает 204 без тела: версии нет — дальше пишем по-старому, без If-Match.
+    const next = saved?.revision;
+    revision.current = next;
+    uncertain.current = undefined;
+    essayDrafts.sent(owner, essay.id, text, next);
+    // Сохранённое — и в кэш эссе: следующее открытие начинается с него, а не с текста первой загрузки.
+    client.setQueryData<Essay>([ESSAY_KEY, owner, essay.id], (cached) => cached && (next === undefined || cached.revision === undefined || next >= cached.revision)
+      ? { ...cached, body: text.body, savedAt: saved?.savedAt ?? text.savedAt, revision: next, words: countWords(text.body) } : cached);
+    if (unsent.current === text) unsent.current = undefined;
+    setFailed(false);
+  };
   /** Одно сохранение. undefined — дошло или слать нечего, иначе — отказ. */
   const sendOnce = async (keepalive: boolean, retried = false): Promise<unknown> => {
     keep();
@@ -184,21 +197,12 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
     const text = unsent.current;
     // Пока человек выбирает версию, на сервер ничего не уходит: набранное ждёт на устройстве.
     if (!text || conflictRef.current) return undefined;
+    // Версии нет — сервер откатили на выпуск до них: пишем по-старому, без If-Match (порядок по savedAt). Условные
+    // выражения — вне try: внутри него React Compiler их не умеет (reactCompiler.test.ts).
+    const match = revision.current === undefined ? undefined : { 'If-Match': `"${revision.current}"` };
+    let saved: EssaySaved | undefined;
     try {
-      // Версии нет — сервер откатили на выпуск до них: пишем по-старому, без If-Match (порядок по savedAt).
-      const match = revision.current === undefined ? undefined : { 'If-Match': `"${revision.current}"` };
-      // Откаченный сервер отвечает 204 без тела — ответа (и версии) тогда нет.
-      const saved: EssaySaved | undefined = await saveEssay(essay.id, text, { keepalive, headers: match });
-      const next = saved?.revision;
-      revision.current = next;
-      uncertain.current = undefined;
-      essayDrafts.sent(owner, essay.id, text, next);
-      // Сохранённое — и в кэш эссе: следующее открытие начинается с него, а не с текста первой загрузки.
-      client.setQueryData<Essay>([ESSAY_KEY, owner, essay.id], (cached) => cached && (next === undefined || cached.revision === undefined || next >= cached.revision)
-        ? { ...cached, body: text.body, savedAt: saved?.savedAt ?? text.savedAt, revision: next, words: countWords(text.body) } : cached);
-      if (unsent.current === text) unsent.current = undefined;
-      setFailed(false);
-      return undefined;
+      saved = await saveEssay(essay.id, text, { keepalive, headers: match });
     } catch (failure) {
       onUnauthorized(client, failure, shell === 'telegram');
       if (isApiError(failure) && failure.code === 'essay_revision_conflict') {
@@ -212,9 +216,15 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
       setFailed(!isNetworkError(failure));
       return failure;
     }
+    settle(text, saved);
+    return undefined;
   };
-  /** Набор — на сервер (keepalive — при уходе со страницы), после уже идущего сохранения. */
+  /**
+   * Набор — на сервер (keepalive — при уходе со страницы), после уже идущего сохранения. На устройство — сразу: пока
+   * ждёт очередь, страница может выгрузиться, и последний набор не попал бы ни в черновик, ни в запрос.
+   */
   const send = (keepalive = false): Promise<unknown> => {
+    keep();
     const next = queue.current.then(() => sendOnce(keepalive));
     queue.current = next.catch(() => undefined);
     return next;

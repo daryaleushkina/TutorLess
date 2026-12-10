@@ -207,6 +207,17 @@ describe('черновики эссе на устройстве', () => {
 });
 
 describe('версия черновика (ревью s2b п. 4)', () => {
+  it('ответ на сохранение одной вкладки не поднимает версию неотправленного черновика соседней — при открытии будет выбор', () => {
+    const storage = memory();
+    const tabA = new EssayDrafts(() => storage), tabB = new EssayDrafts(() => storage);
+    expect(tabB.save('u1', 'e1', { ...draft('Text of tab B.', 2), base: 1 })).toBe(true);
+    tabA.sent('u1', 'e1', draft('Text of tab A.', 1), 2);
+    expect(tabB.get('u1', 'e1')).toMatchObject({ body: 'Text of tab B.', sent: false, base: 1 });
+    expect(openDraft(tabB.get('u1', 'e1'), { body: 'Text of tab A.', savedAt: draft('', 1).savedAt, revision: 2 })).toBe('conflict');
+    // Свой набор вкладка переносит на новую версию: он набран поверх неё.
+    tabB.sent('u1', 'e1', draft('Earlier text of tab B.', 1), 2);
+    expect(tabB.get('u1', 'e1')).toMatchObject({ body: 'Text of tab B.', sent: false, base: 2 });
+  });
   it('ответ сохранения ставит версию: отправленному — «дошло» с ней, набранному после — она как основа', () => {
     const storage = memory();
     const drafts = new EssayDrafts(() => storage);

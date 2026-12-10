@@ -281,6 +281,22 @@ describe('X9 — письмо', () => {
     blur(screen.getByRole('textbox', { name: 'Текст эссе' }).element());
     await expect.element(screen.getByRole('alert')).toHaveTextContent('Не получилось сохранить текст на устройстве. Не закрывайте экран, пока он не уйдёт на сервер.');
   });
+  test('сохранение ещё в пути, человек допечатал и ушёл — последний набор на устройстве сразу, а не после ответа', async () => {
+    const server = essayServer();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let puts = 0;
+    const put = server.handlers[`PUT /api/essays/${ESSAY_ID}/body`]!;
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, { ...server.handlers, [`PUT /api/essays/${ESSAY_ID}/body`]: async (req) => { puts++; await held; return put(req); } });
+    const field = screen.getByRole('textbox', { name: 'Текст эссе' });
+    await field.fill('First text.');
+    await expect.poll(() => puts, { timeout: 6000 }).toBe(1);
+    await field.fill('First text. And the last words.');
+    window.dispatchEvent(new Event('pagehide'));
+    expect(JSON.parse(localStorage.getItem(draftKey(ESSAY_ID))!)).toMatchObject({ body: 'First text. And the last words.', sent: false });
+    release();
+    await expect.poll(() => server.current().body, { timeout: 6000 }).toBe('First text. And the last words.');
+  });
   test('уход со страницы и закрытие — текст уходит сразу, при уходе — с keepalive', async () => {
     const server = essayServer();
     const { screen, router } = await boot(`/exam/essay/${ESSAY_ID}`, server.handlers);
