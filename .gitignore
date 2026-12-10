@@ -24,6 +24,8 @@ playwright-report-*/
 coverage/
 coverage-e2e/
 coverage-e2e-raw/
+# Мутации Stryker: песочница, файл инкрементального режима, отчёты (scripts/hooks/gate-mutations)
+.stryker/
 .vitest/
 screenshots/
 
