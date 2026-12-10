@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import {
-  BLOCK_FROM, changedGoTests, checkGoMark, checkTsMark, chooseBase, coveredBlocks, describeGo, findMarks, goOperatorAt, goSubsets, isGoSource,
+  BLOCK_FROM, changedGoTests, checkGoMark, checkTsMark, chooseBase, coveredBlocks, describeGo, findMarks, goOperatorAt, goSubsets, hash, isGoSource,
   isTsSource, isTsTest, parseDiff, pick, plan, resolveMode, summarize, tsDuplicates, tsSurvivors,
   type Changes, type GremlinsReport, type StrykerReport,
 } from './gate-mutations.ts';
@@ -284,10 +284,11 @@ function fixture(base: Files, change: Files) {
   const baseSha = git('rev-parse', 'HEAD');
   write(change);
   const calls = path.join(dir, 'calls');
-  fs.writeFileSync(calls, '');
   // Гейт, внутри которого идут эти тесты, задаёт свои GATE_* и GITHUB_*: здесь они решать не должны.
   const outer = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(GATE_|GITHUB_)/.test(name)));
   const run = (extra: Record<string, string> = {}) => {
+    // Журнал вызовов — свой у каждого запуска.
+    fs.writeFileSync(calls, '');
     const r = spawnSync('/bin/sh', [path.join(HOOKS, 'gate-mutations')], {
       cwd: repo, encoding: 'utf8', timeout: PROCESS_TIMEOUT_MS,
       env: {
@@ -365,12 +366,18 @@ describe('gate-mutations — вход целиком', { timeout: PROCESS_TIMEOU
     expect(killed.stderr).toContain('выживших нет: проверено строк — 1');
   });
 
-  it('не больше 4 воркеров; «убит» при параллельном прогоне перепроверяется одним воркером — ложное «убит» становится выжившим', () => {
+  it('по умолчанию мутанты Go — по одному; с GATE_MUTATIONS_GO_WORKERS — не больше 4, и «убит» перепроверяется одним воркером', () => {
     const body = Array.from({ length: 6 }, (_, i) => `\tif a < b+${i} {\n\t\treturn a\n\t}\n`).join('');
     const mutants = Array.from({ length: 6 }, (_, i) => ({ id: `internal/calc/calc.go:Min:CONDITIONALS_BOUNDARY#${i + 1}`, line: 4 + 3 * i, column: 7, type: 'CONDITIONALS_BOUNDARY' }));
     const { run } = fixture({ 'server/internal/calc/calc.go': goFile('') }, { 'server/internal/calc/calc.go': goFile(body) });
     const falseKill = mutants[2]?.id ?? '';
-    const r = run({ GP_TEST_DRY: dryWith(mutants), GP_TEST_VERDICTS: JSON.stringify({ 4: { '*': 'KILLED' }, 1: { '*': 'KILLED', [falseKill]: 'LIVED' } }) });
+    const verdicts = JSON.stringify({ 4: { '*': 'KILLED' }, 1: { '*': 'KILLED', [falseKill]: 'LIVED' } });
+    const sequential = run({ GP_TEST_DRY: dryWith(mutants), GP_TEST_VERDICTS: verdicts });
+    expect(sequential.calls.split('\n').filter((line) => line.includes('--mutant')).map((line) => /--workers (\d)/.exec(line)?.[1])).toEqual(['1']);
+    expect(sequential.stderr).toContain('server/internal/calc/calc.go:10  `<` → `<=`  (conditionals-boundary)\n');
+    expect(run({ GATE_MUTATIONS_GO_WORKERS: '5' }).stderr).toContain('GATE_MUTATIONS_GO_WORKERS=5: от 1 до 4');
+
+    const r = run({ GP_TEST_DRY: dryWith(mutants), GP_TEST_VERDICTS: verdicts, GATE_MUTATIONS_GO_WORKERS: '4' });
     expect(r.status, r.stderr).toBe(0);
     const runs = r.calls.split('\n').filter((line) => line.includes('--mutant'));
     expect(runs).toHaveLength(2);
@@ -387,12 +394,23 @@ describe('gate-mutations — вход целиком', { timeout: PROCESS_TIMEOU
     const body = Array.from({ length: 30 }, (_, i) => `\tif a < b+${i} {\n\t\treturn a\n\t}\n`).join('');
     const mutants = Array.from({ length: 30 }, (_, i) => ['CONDITIONALS_BOUNDARY', 'CONDITIONALS_NEGATION'].map((type) => ({ id: `internal/calc/calc.go:Min:${type}#${i + 1}`, line: 4 + 3 * i, column: 7, type }))).flat();
     const { run } = fixture({ 'server/internal/calc/calc.go': goFile('') }, { 'server/internal/calc/calc.go': goFile(body) });
-    const r = run({ GP_TEST_DRY: dryWith(mutants), GP_TEST_VERDICTS: JSON.stringify({ 4: { '*': 'LIVED' } }) });
+    const r = run({ GP_TEST_DRY: dryWith(mutants), GP_TEST_VERDICTS: JSON.stringify({ 1: { '*': 'LIVED' } }) });
     const ids = r.calls.split('\n').find((line) => line.includes('--mutant'))?.split('--mutant ')[1]?.split(' ')[0]?.split(',') ?? [];
     expect(ids).toHaveLength(20);
     const lines = ids.map((id) => mutants.find((m) => m.id === id)?.line);
     expect(new Set(lines).size).toBe(20);
     expect(r.stderr).toContain('gate: мутации — выжили 20 из 20 проверенных строк');
+  });
+
+  it('мутант строки не собрался (NOT VIABLE) — строку проверяет следующий мутант той же строки', () => {
+    const { run } = fixture({ 'server/internal/calc/calc.go': goFile('') }, { 'server/internal/calc/calc.go': goFile('\tif a < b {\n\t\treturn a\n\t}\n') });
+    const negation = { ...boundary, id: 'internal/calc/calc.go:Min:CONDITIONALS_NEGATION#1', type: 'CONDITIONALS_NEGATION' };
+    const key = (m: typeof boundary) => `server/internal/calc/calc.go:${m.line}:${m.column}:${m.type}`;
+    const [first, second] = [boundary, negation].sort((a, b) => (hash(key(a)) < hash(key(b)) ? -1 : 1));
+    const r = run({ GP_TEST_DRY: dryWith([boundary, negation]), GP_TEST_VERDICTS: JSON.stringify({ 1: { [first?.id ?? '']: 'NOT VIABLE', [second?.id ?? '']: 'LIVED' } }) });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.calls.split('\n').filter((line) => line.includes('--mutant')).map((line) => line.split('--mutant ')[1]?.split(' ')[0])).toEqual([first?.id, second?.id]);
+    expect(r.stderr).toContain(`(${second?.type.toLowerCase().replace(/_/g, '-')})`);
   });
 
   it('TS: выживший в изменённой строке и новый тест-дубль — предупреждения; Stryker — по изменённым строкам и коду из импортов теста', () => {

@@ -28,8 +28,19 @@ export const GREMLINS = 'github.com/go-gremlins/gremlins/cmd/gremlins@v0.8.0';
 export const STRYKER_VERSION = '10.1.1';
 /** Не больше одного мутанта на строку и 20 на пуш — как у Google (tools-research.md 9.1, 9.3). */
 export const LIMIT = 20;
-/** Воркеры gremlins на тестах с базой — не больше 4 (решение Даши 10.12.2026). */
-export const GO_WORKERS = 4;
+/** Воркеры gremlins. Потолок — 4 на тестах с базой (решение Даши 10.12.2026), по умолчанию — один: параллельные прогоны
+ *  тестов с общей базой дают ложное «убит» (поймано и здесь: 4 воркера, idempotency.go:49), а перепроверка каждого «убит»
+ *  одним воркером стоит почти столько же, сколько прогон всех по одному — убитых 80–90 %, и каждый прогон и так занимает
+ *  все ядра (go test гоняет пакет мутанта и всех зависимых разом). Замер 11.12.2026 на 12 мутантах service и
+ *  maintenance (Мак под чужой нагрузкой 50–130): по одному — 288 с; в 4 воркера — 200 с и перепроверка убитых — ещё
+ *  249 с. GATE_MUTATIONS_GO_WORKERS=2…4 включает параллельный прогон с перепроверкой. */
+export const GO_WORKERS_MAX = 4;
+export function goWorkers(value: string | undefined): number {
+  if (!value) return 1;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1 || n > GO_WORKERS_MAX) throw new Error(`GATE_MUTATIONS_GO_WORKERS=${value}: от 1 до ${GO_WORKERS_MAX}`);
+  return n;
+}
 export const REASONS = ['equivalent', 'time', 'logging'] as const;
 /** Сгенерированный код и помощники тестов: так же их не считает порог покрытия Go в scripts/hooks/gate. */
 export const GO_EXCLUDE = 'internal/(api|db|oidctest|testdb)/';
@@ -176,17 +187,21 @@ export const hash = (key: string) => createHash('sha1').update(key).digest('hex'
 
 export type Located = { file: string; line: number; key: string };
 
-/** По одному на строку (наименьший хеш), затем первые limit по хешу: одна правка — один и тот же отбор везде. */
-export function pick<T extends Located>(items: T[], limit = LIMIT): T[] {
-  const best = new Map<string, { item: T; h: string }>();
+/** Строки для проверки — не больше limit, по хешу их первого мутанта; у каждой — все её мутанты по хешу: если первый не
+ *  собрался (NOT VIABLE), строку проверяет следующий. Одна правка — один и тот же отбор на Маке и в CI. */
+export function pickLines<T extends Located>(items: T[], limit = LIMIT): T[][] {
+  const lines = new Map<string, { item: T; h: string }[]>();
   for (const item of items) {
-    const h = hash(item.key);
     const where = `${item.file}:${item.line}`;
-    const seen = best.get(where);
-    if (!seen || h < seen.h) best.set(where, { item, h });
+    lines.set(where, [...(lines.get(where) ?? []), { item, h: hash(item.key) }]);
   }
-  return [...best.values()].sort((a, b) => (a.h < b.h ? -1 : a.h > b.h ? 1 : 0)).slice(0, limit).map(({ item }) => item);
+  const order = (a: { h: string }, b: { h: string }) => (a.h < b.h ? -1 : a.h > b.h ? 1 : 0);
+  return [...lines.values()].map((line) => line.sort(order)).sort((a, b) => order(a[0] ?? { h: '' }, b[0] ?? { h: '' }))
+    .slice(0, limit).map((line) => line.map(({ item }) => item));
 }
+
+/** По одному на строку (наименьший хеш), не больше limit строк. */
+export const pick = <T extends Located>(items: T[], limit = LIMIT): T[] => pickLines(items, limit).flatMap((line) => line.slice(0, 1));
 
 // ─── Выжившие: что заменено и что сделать ───
 
@@ -500,6 +515,13 @@ async function goPart(ctx: Context): Promise<PartResult | undefined> {
   const log = path.join(ctx.work, 'go.log');
   const errors: string[] = [];
   const result: PartResult = { survivors: [], duplicates: [], checked: 0, errors, notes: [], took: '' };
+  let maxWorkers: number;
+  try {
+    maxWorkers = goWorkers(ctx.env.GATE_MUTATIONS_GO_WORKERS);
+  } catch (error) {
+    errors.push(`Go: ${(error as Error).message}`);
+    return { ...result, took: elapsed(started) };
+  }
   if (!ctx.env.TEST_DATABASE_URL) {
     errors.push('Go: нет TEST_DATABASE_URL — тестам нужен Postgres (гейт поднимает его сам; руками — docs/HANDOFF.md, «Бэкенд»)');
     return { ...result, took: elapsed(started) };
@@ -514,6 +536,7 @@ async function goPart(ctx: Context): Promise<PartResult | undefined> {
       return { ...result, took: elapsed(started) };
     }
     const unleash = (args: string[], out: string): GoMutant[] | undefined => {
+      fs.rmSync(out, { force: true });
       run(gremlins, ['unleash', ...args, '--output', out], { cwd: server, env: ctx.env, log });
       if (!fs.existsSync(out)) return undefined;
       return goMutants(JSON.parse(fs.readFileSync(out, 'utf8')) as GremlinsReport);
@@ -527,39 +550,45 @@ async function goPart(ctx: Context): Promise<PartResult | undefined> {
       errors.push(`Go: сухой прогон gremlins не дал отчёта, журнал ${log}:\n${tail(log)}`);
       return { ...result, took: elapsed(started) };
     }
-    const selected = pick(dry.filter((m) => m.status === 'RUNNABLE' && ctx.changes.get(m.file)?.has(m.line)));
-    result.checked = selected.length;
-    if (selected.length > 0) {
-      const workers = Math.min(GO_WORKERS, selected.length);
-      const common = ['--cross-package', '--timeout-min', GO_MUTANT_TIMEOUT];
-      const first = unleash(['--mutant', selected.map((m) => m.id).join(','), '--workers', String(workers), ...common], path.join(ctx.work, 'go-run.json'));
+    const lines = pickLines(dry.filter((m) => m.status === 'RUNNABLE' && ctx.changes.get(m.file)?.has(m.line)));
+    result.checked = lines.length;
+    const status = new Map<string, string>();
+    const parallelOnly = new Set<string>();
+    const common = ['--cross-package', '--timeout-min', GO_MUTANT_TIMEOUT];
+    // Строку проверяет первый мутант; не собрался (NOT VIABLE: «+» у строк и т. п.) — следующий мутант той же строки.
+    const current = (line: GoMutant[]) => line.find((m) => status.get(m.id) !== 'NOT VIABLE');
+    const pending = () => lines.map(current).filter((m): m is GoMutant => m !== undefined && !status.has(m.id));
+    for (let round = pending(); round.length > 0; round = pending()) {
+      const workers = Math.min(maxWorkers, round.length);
+      const first = unleash(['--mutant', round.map((m) => m.id).join(','), '--workers', String(workers), ...common], path.join(ctx.work, 'go-run.json'));
       if (!first) {
         errors.push(`Go: прогон мутантов gremlins не дал отчёта, журнал ${log}:\n${tail(log)}`);
         return { ...result, took: elapsed(started) };
       }
-      const status = new Map(first.map((m) => [m.id, m.status]));
-      const parallelOnly = new Set<string>();
+      for (const m of first) status.set(m.id, m.status);
+      for (const m of round) if (!status.has(m.id)) status.set(m.id, 'ERRORED');
       // «Убит» при параллельных воркерах бывает ложным: посторонний сбой теста с базой засчитывается как убийство.
-      // Ложное «убит» прячет дыру, поэтому всё, что не «выжил», перепроверяется одним воркером.
-      const recheck = workers > 1 ? selected.filter((m) => ['KILLED', 'TIMED OUT', 'ERRORED'].includes(status.get(m.id) ?? '')) : [];
+      // Ложное «убит» прячет дыру, поэтому всё, что не «выжил» и не «не собрался», перепроверяется одним воркером.
+      const recheck = workers > 1 ? round.filter((m) => ['KILLED', 'TIMED OUT', 'ERRORED'].includes(status.get(m.id) ?? '')) : [];
       if (recheck.length > 0) {
         const again = unleash(['--mutant', recheck.map((m) => m.id).join(','), '--workers', '1', ...common], path.join(ctx.work, 'go-recheck.json'));
         if (!again) errors.push(`Go: перепроверка «убит» одним воркером не дала отчёта, журнал ${log}:\n${tail(log)}`);
         for (const m of again ?? []) {
-          if (m.status === 'LIVED' && status.get(m.id) !== 'LIVED') parallelOnly.add(m.id);
+          if (m.status === 'LIVED') parallelOnly.add(m.id);
           status.set(m.id, m.status);
         }
       }
-      for (const m of selected) {
-        const verdict = status.get(m.id);
-        if (verdict === 'ERRORED') result.notes.push(`Go: ${m.file}:${m.line} — мутант без вердикта (ERRORED: сбой прогона), журнал ${log}`);
-        if (verdict !== 'LIVED') continue;
-        const source = (fs.readFileSync(path.join(ctx.root, m.file), 'utf8').split('\n')[m.line - 1] ?? '');
-        result.survivors.push({
-          file: m.file, line: m.line, key: m.key, lang: 'go', source: oneLine(source, 100), ...describeGo(m.type, source, m.column),
-          ...(parallelOnly.has(m.id) ? { note: 'при параллельном прогоне — ложное «убит», одним воркером — выжил' } : {}),
-        });
-      }
+    }
+    for (const m of lines.map(current)) {
+      if (!m) continue;
+      const verdict = status.get(m.id);
+      if (verdict === 'ERRORED') result.notes.push(`Go: ${m.file}:${m.line} — мутант без вердикта (ERRORED: сбой прогона), журнал ${log}`);
+      if (verdict !== 'LIVED') continue;
+      const source = (fs.readFileSync(path.join(ctx.root, m.file), 'utf8').split('\n')[m.line - 1] ?? '');
+      result.survivors.push({
+        file: m.file, line: m.line, key: m.key, lang: 'go', source: oneLine(source, 100), ...describeGo(m.type, source, m.column),
+        ...(parallelOnly.has(m.id) ? { note: 'при параллельном прогоне — ложное «убит», одним воркером — выжил' } : {}),
+      });
     }
   }
 
