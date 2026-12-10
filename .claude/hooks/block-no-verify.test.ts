@@ -114,11 +114,77 @@ describe('block-no-verify: обходы без --no-verify в самой ком�
     "find . -name '*.orig' -delete",
     'find node_modules -name pre-push -delete',
     'find . -path ./scripts/hooks/gate -print',
-    "find . ! -path './scripts/*' -name '*.orig' -delete",
     "find . -name '*.orig' | xargs rm",
     `find . -name '*.sh' -exec sh -c 'chmod +x "$1"' _ {} \\;`,
     'if true; then echo ok; fi',
   ])('find и if без хуков — не мешают: %s', (command) => {
+    expect(decide(asTool(command, REPO))).toBeNull();
+  });
+
+  // Третий круг ревью (agent-tasks/TutorLess/reviews/20261210-2330-b3a632a5.md): сужение по find и cwd было слабее
+  // прежней консервативной проверки. Принцип: разбор не доказал, что хуки не задеты, — блок.
+  it.each([
+    'find . -name pre-push | xargs -I{} rm {}',
+    'echo scripts/hooks/pre-push | xargs -J % chmod -x %',
+    "find scripts/hooks -name '*.orig' -o -type f -delete",
+    "find scripts/hooks ! \\( -name '*.orig' \\) -delete",
+    'find scripts/hooks -wholename scripts/hooks/pre-push -delete',
+    'find scripts/hooks -iwholename SCRIPTS/HOOKS/PRE-PUSH -exec rm {} +',
+    `cd /tmp && cd / && cd /usr && cd /bin && cd /var && cd ${REPO}/scripts/hooks && chmod -x pre-push`,
+    'find scrip* -path scripts/hooks/pre-push -delete',
+    "find scripts/hooks -regex 'scripts/hooks/\\(pre-push\\)' -delete",
+    "find scripts/hooks -name '*[[:alpha:]]*' -delete",
+    'env -C scripts env -C hooks chmod -x pre-push',
+    'env --chdir=scripts/hooks chmod -x pre-push',
+    'env -Cscripts/hooks chmod -x pre-push',
+    'sudo -D scripts/hooks chmod -x pre-push',
+    'find . -name pre-push | xargs -i rm {}',
+    'find . -name pre-push | xargs --replace=@ rm @',
+    'find -L scripts -name pre-push -delete',
+    `cd /a && cd /b && cd /c && cd /d && cd /e && cd /f && cd /g && cd /h && cd /i && cd /j && cd /k && cd /l && cd /m && cd ${REPO}/scripts/hooks && chmod -x pre-push`,
+    'popd; chmod -x pre-push',
+    'find scripts -name scripts -exec chmod -R -x {} +',
+    'find . -name scripts -exec rm -rf {} +',
+  ])('третий круг: %s', (command) => {
+    expect(decide(asTool(command, REPO))).toMatch(/^Обход git-хуков запрещён: .*(scripts|\.git)\/hooks.*отключает хуки проекта\./i);
+  });
+
+  it.each([
+    'cd - && chmod -x pre-push',
+    'cd "$HOOKS" && rm gate',
+    'H=scripts/hooks/pre-push; chmod -x "$H"',
+    // Третий круг: отрицание в find не моделируется — найденным считается всё под папкой (во втором круге это шло без блока).
+    "find . ! -path './scripts/*' -name '*.orig' -delete",
+    'nice --adjustment 5 chmod -x scripts/hooks/pre-push',
+    'nice --frobnicate 5 chmod -x scripts/hooks/pre-push',
+    "env -S 'chmod -x scripts/hooks/pre-push'",
+  ])('неизвестная папка, обёртка или переменная рядом с хуком — блок: %s', (command) => {
+    expect(decide(asTool(command, REPO))).toMatch(/^Обход git-хуков запрещён: .*отключает хуки проекта\./);
+  });
+
+  it.each([
+    'git status',
+    'git diff --stat',
+    'git add -A && git commit -m "fix"',
+    'git fetch origin && git rebase origin/main',
+    'git worktree add ../TutorLess-x -b x origin/main',
+    'pnpm install',
+    'pnpm test > /tmp/x.log 2>&1',
+    'cd apps/web && pnpm build',
+    'cd server && go test ./... 2>&1 | tail -20',
+    "sed -n '1,40p' scripts/hooks/gate",
+    'cat vitest.config.ts',
+    "find . -name '*.ts' -not -path './node_modules/*'",
+    'find . -type f | wc -l',
+    "find apps -name '*.tsx' | xargs grep -l useState",
+    'ls -la scripts/hooks',
+    'rm -rf node_modules/.vite',
+    'cd "$(git rev-parse --show-toplevel)" && pnpm lint',
+    'cd "$X" && rm -f out.log',
+    'git diff --name-only | xargs grep -n TODO',
+    "find . -name '*.orig' -delete",
+    'chmod +x scripts/hooks/new-hook',
+  ])('обычная работа агента — без блока: %s', (command) => {
     expect(decide(asTool(command, REPO))).toBeNull();
   });
 

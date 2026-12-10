@@ -21,7 +21,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { expandBraces, expandGlob, expandTarget, expandTilde, findMatches, joinText, listDir, pathTokens, shellWrites } from './lib/shell-writes.mjs';
+import { dirsBelow, expandBraces, expandGlob, expandTarget, expandTilde, findMatches, joinText, listDir, pathTokens, shellWrites, suffixMatch } from './lib/shell-writes.mjs';
 
 /**
  * @typedef {{ root: string, rel: string }} Location
@@ -418,11 +418,8 @@ function decideBash(command, deps) {
     const found = marker(text);
     return found ? ask(op, text, `путь не известен заранее, а в нём ${found}.`) : null;
   };
-  // Охраняемое под начальной папкой find (сама папка — тоже кандидат): его и сверяем с -name/-path/-regex.
-  const underFind = (/** @type {string} */ start) => {
-    const where = deps.locate(start);
-    if (!where) return [];
-    const base = lower(where.rel);
+  // Охраняемое под папкой (сама папка — тоже кандидат), когда она внутри checkout.
+  const protectedUnder = (/** @type {string} */ start, /** @type {string} */ base) => {
     const found = fs.existsSync(start) ? [start] : [];
     for (const rel of FIND_CANDIDATES) {
       if (base && rel !== base && !rel.startsWith(`${base}/`)) continue;
@@ -433,6 +430,34 @@ function decideBash(command, deps) {
     }
     return found;
   };
+  // Что может найти find под начальной папкой. Папка над деревьями (~/work/tutorless) — охраняемое каждого checkout
+  // ниже; обход упёрся в предел — не знаем (null), спрашиваем.
+  const underFind = (/** @type {string} */ start) => {
+    const where = deps.locate(start);
+    if (where) return protectedUnder(start, lower(where.rel));
+    const below = dirsBelow(start, 2, (d) => fs.existsSync(path.join(d, '.claude/hooks/protect-gates.mjs')) && fs.existsSync(path.join(d, 'AGENTS.md')));
+    return below.truncated ? null : below.found.flatMap((root) => protectedUnder(root, ''));
+  };
+  // Охраняемое известных checkout (папка команды и папка сессии): с ним сверяем пути из неизвестной папки (cd -, popd).
+  /** @type {string[] | null} */
+  let known = null;
+  const knownProtected = () => {
+    if (known) return known;
+    known = [];
+    for (const dir of [deps.cwd, deps.projectDir]) {
+      const where = dir ? deps.locate(path.resolve(dir)) : null;
+      if (!where) continue;
+      for (const abs of protectedUnder(where.root, '')) {
+        const rel = path.relative(where.root, abs).split(path.sep).join('/');
+        if (rel && bashReason(rel)) known.push(rel);
+      }
+    }
+    return known;
+  };
+  const byName = (/** @type {string} */ value, /** @type {string} */ op) => {
+    const hit = knownProtected().find((rel) => suffixMatch(value, rel));
+    return hit ? ask(op, value, `папка команды не известна заранее (cd -, popd, cd "$X", незнакомая опция обёртки), а это может быть ${hit}.`) : null;
+  };
   const scan = shellWrites(command, deps.cwd ?? null);
   if (scan.tooComplex) return byText(command, 'слишком сложная команда');
   const opaque = [...scan.opaque];
@@ -440,7 +465,7 @@ function decideBash(command, deps) {
     if (target.role === 'read') continue;
     const paths = expandTarget(target);
     if (paths === null) {
-      const reason = byText(joinText(target.dirText, target.value), target.op);
+      const reason = byText(joinText(target.dirText, target.value), target.op) ?? (target.dynamic ? null : byName(target.value, target.op));
       if (reason) return reason;
       // Путь из переменной: f=scripts/hooks/gate; sed -i … "$f" — смотрим все пути команды.
       opaque.push({ text: command, dir: target.dir ?? deps.cwd ?? null });
@@ -448,7 +473,9 @@ function decideBash(command, deps) {
     }
     if (target.filter) {
       for (const start of paths) {
-        for (const candidate of underFind(start)) {
+        const found = underFind(start);
+        if (found === null) return ask(target.op, start, 'find по большой папке: что он найдёт, заранее не проверить.');
+        for (const candidate of found) {
           if (!findMatches(target.filter, paths.length === 1 ? target.value : start, start, candidate)) continue;
           const reason = check(candidate, target.op);
           if (reason) return reason;
@@ -465,7 +492,7 @@ function decideBash(command, deps) {
   for (const { text, dir } of opaque) {
     for (const token of pathTokens(text)) {
       if (/[$`\u0000]/.test(token) || dir === null) {
-        const reason = byText(token, 'запись неизвестно куда');
+        const reason = byText(token, 'запись неизвестно куда') ?? (dir === null && !/[$`\u0000]/.test(token) ? byName(token, 'запись неизвестно куда') : null);
         if (reason) return reason;
         continue;
       }

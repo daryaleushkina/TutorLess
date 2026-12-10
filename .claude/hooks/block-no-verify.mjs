@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { expandTarget, findMatches, joinText, listDir, shellWrites } from './lib/shell-writes.mjs';
+import { dirsBelow, expandTarget, findMatches, joinText, listDir, shellWrites, suffixMatch } from './lib/shell-writes.mjs';
 
 const require = createRequire(import.meta.url);
 const { checkCommand, extractCommand } = require('./lib/no-verify-check.cjs');
@@ -31,51 +31,101 @@ function onlyAdds(mode) {
   return /^[ugoa]*\+[rwxXst]+(?:,[ugoa]*\+[rwxXst]+)*$/.test(mode);
 }
 
-/** Что может найти find под начальной папкой: сама папка, папки хуков под ней и их содержимое. */
-function hookCandidates(start) {
-  const dirs = [path.join(start, 'scripts/hooks'), path.join(start, '.git/hooks')];
-  const base = path.basename(start).toLowerCase();
-  if (base === 'scripts' || base === '.git') dirs.push(path.join(start, 'hooks'));
-  if (HOOK_PATH.test(start.toLowerCase())) dirs.push(start);
-  const found = [start];
-  for (const dir of dirs) {
-    if (fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) found.push(dir, ...listDir(dir));
+const isDir = (/** @type {string} */ p) => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() ?? false;
+const isUnder = (/** @type {string} */ p, /** @type {string} */ dir) => {
+  const rel = path.relative(dir.toLowerCase(), p.toLowerCase());
+  return !rel.startsWith('..') && !path.isAbsolute(rel);
+};
+
+/** Корень репозитория над путём (папка с .git) или null. */
+function repoRoot(p) {
+  for (let d = path.resolve(p); ; d = path.dirname(d)) {
+    if (fs.existsSync(path.join(d, '.git'))) return d;
+    if (path.dirname(d) === d) return null;
+  }
+}
+
+/** Хуки репозитория с корнем root: корень, scripts и .git, папки хуков и их содержимое. */
+function hookPaths(root) {
+  const found = [root];
+  for (const dir of [path.join(root, 'scripts/hooks'), path.join(root, '.git/hooks')]) {
+    if (isDir(dir)) found.push(path.dirname(dir), dir, ...listDir(dir));
   }
   return found;
 }
 
+/**
+ * Что может найти find под начальной папкой: хуки репозитория, в котором она лежит, или репозиториев ниже (find из
+ * ~/work/tutorless). null — обход упёрся в предел, проверить нельзя.
+ */
+function hookCandidates(start) {
+  const root = repoRoot(start);
+  let roots = root ? [root] : null;
+  if (!roots) {
+    const below = dirsBelow(start, 2, (d) => fs.existsSync(path.join(d, '.git')));
+    if (below.truncated) return null;
+    roots = below.found;
+  }
+  return [start, ...roots.flatMap(hookPaths).filter((p) => isUnder(p, start))];
+}
+
 const shown = (/** @type {string} */ lower, /** @type {RegExpExecArray} */ hit) => lower.slice(hit.index + (hit[0].startsWith('/') ? 1 : 0));
 
-/** chmod, rm, unlink, mv у git-хуков: хук без права на запуск или без файла git просто пропускает. */
-export function hookTamper(command, cwd) {
+/**
+ * Задевает ли действие хуки по пути p: сам хук или его папка; рекурсивно — папка scripts или .git, а для chmod -R —
+ * любая папка, в которой лежат хуки (rm -rf всего дерева задачи — уборка, не обход).
+ */
+function tamperAt(p, target, verb) {
+  const lower = p.toLowerCase().replace(/\/+$/, '');
+  const hit = HOOK_PATH.exec(lower);
+  if (hit) return `${verb} ${shown(lower, hit)} отключает хуки проекта`;
+  if (!target.recursive) return null;
+  const folder = /(?:^|\/)(scripts|\.git)$/.exec(lower)?.[1];
+  const inside = folder ? `${folder}/hooks` : target.op === 'chmod' ? ['scripts/hooks', '.git/hooks'].find((hooks) => fs.existsSync(path.join(p, hooks))) : undefined;
+  return inside ? `рекурсивное ${verb} папки ${p} задевает ${inside} и отключает хуки проекта` : null;
+}
+
+/**
+ * chmod, rm, unlink, mv у git-хуков: хук без права на запуск или без файла git просто пропускает. Принцип: разбор не
+ * доказал, что хуки не задеты, — блок. Папка не известна (cd -, popd) — сверяем путь с хуками известных репозиториев
+ * по последним сегментам; find — с тем, что он может найти.
+ */
+export function hookTamper(command, cwd, projectDir = null) {
+  /** @type {string[] | null} */
+  let known = null;
+  const knownHooks = () => {
+    if (known) return known;
+    const roots = [...new Set([cwd, projectDir].filter((d) => typeof d === 'string' && d).map((d) => repoRoot(d)).filter((r) => r !== null))];
+    known = roots.flatMap((root) => hookPaths(root).map((p) => path.relative(root, p).split(path.sep).join('/')).filter(Boolean));
+    return known;
+  };
   for (const target of shellWrites(command, cwd).targets) {
     const op = target.op;
     const removes = ['rm', 'rmdir', 'unlink', 'shred', 'srm', 'trash', 'git rm', 'find -delete'].includes(op) || ((op === 'mv' || op === 'gmv' || op === 'git mv') && target.role === 'source');
     if (!removes && !(op === 'chmod' && !onlyAdds(target.mode))) continue;
     const verb = VERBS[op] ?? `удаление (${op})`;
-    const starts = expandTarget(target) ?? [joinText(target.dirText, target.value)];
-    // find: не вся папка, а найденное в ней по -name/-path/-regex.
+    const starts = expandTarget(target);
+    if (starts === null && !target.dynamic && target.dir === null) {
+      const rel = knownHooks().find((r) => suffixMatch(target.value, r) && (HOOK_PATH.test(r) || (target.recursive && /^(?:scripts|\.git)$/.test(r))));
+      if (rel) return `${verb} ${target.value} (папка команды не известна заранее — cd -, popd, cd "$X", — а это может быть ${rel}) отключает хуки проекта`;
+    }
+    const list = starts ?? [joinText(target.dirText, target.value)];
+    // find: не вся папка, а то, что он может под ней найти.
     if (target.filter) {
-      for (const start of starts) {
-        for (const candidate of hookCandidates(start)) {
-          if (!findMatches(target.filter, starts.length === 1 ? target.value : start, start, candidate)) continue;
-          const lower = candidate.toLowerCase();
-          const hit = HOOK_PATH.exec(lower);
-          if (hit) return `${verb} ${shown(lower, hit)} через find отключает хуки проекта`;
+      for (const start of list) {
+        const found = hookCandidates(start);
+        if (found === null) return `${verb} через find по большой папке ${start}: что он найдёт, не проверить, — а там могут быть scripts/hooks; это отключает хуки проекта`;
+        for (const candidate of found) {
+          if (!findMatches(target.filter, list.length === 1 ? target.value : start, start, candidate)) continue;
+          const reason = tamperAt(candidate, target, verb);
+          if (reason) return reason;
         }
       }
       continue;
     }
-    for (const p of starts) {
-      const lower = p.toLowerCase().replace(/\/+$/, '');
-      const hit = HOOK_PATH.exec(lower);
-      if (hit) return `${verb} ${shown(lower, hit)} отключает хуки проекта`;
-      if (!target.recursive) continue;
-      // rm -rf scripts — хуки пропали; rm -rf всего дерева задач — нет: удалить checkout целиком не значит обойти гейт.
-      // chmod -R по корню снимает запуск и с хуков — его ловим и по содержимому папки.
-      const folder = /(?:^|\/)(scripts|\.git)$/.exec(lower)?.[1];
-      const inside = folder ? `${folder}/hooks` : op === 'chmod' ? ['scripts/hooks', '.git/hooks'].find((hooks) => fs.existsSync(path.join(p, hooks))) : undefined;
-      if (inside) return `рекурсивное ${verb} папки ${p} задевает ${inside} и отключает хуки проекта`;
+    for (const p of list) {
+      const reason = tamperAt(p, target, verb);
+      if (reason) return reason;
     }
   }
   return null;
@@ -93,13 +143,13 @@ function inputCwd(raw) {
 /**
  * Решение по сырому входу хука (JSON Claude Code или голая команда): null — пропустить, строка — текст отказа.
  * @param {string} raw
- * @param {{ cwd?: string | null }} [options] — папка команды; по умолчанию cwd из входа
+ * @param {{ cwd?: string | null, projectDir?: string | null }} [options] — папка команды (по умолчанию cwd из входа) и сессии
  * @returns {string | null}
  */
 export function decide(raw, options = {}) {
   const command = extractCommand(raw);
   const { blocked, reason } = checkCommand(command);
-  const why = blocked ? reason : hookTamper(command, options.cwd ?? inputCwd(raw));
+  const why = blocked ? reason : hookTamper(command, options.cwd ?? inputCwd(raw), options.projectDir ?? null);
   if (!why) return null;
   return [
     `Обход git-хуков запрещён: ${why}.`,
@@ -115,7 +165,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (raw.length < MAX_STDIN) raw += chunk.slice(0, MAX_STDIN - raw.length);
   });
   process.stdin.on('end', () => {
-    const message = decide(raw);
+    const message = decide(raw, { projectDir: process.env.CLAUDE_PROJECT_DIR || null });
     if (message) {
       process.stderr.write(`${message}\n`);
       process.exit(2);

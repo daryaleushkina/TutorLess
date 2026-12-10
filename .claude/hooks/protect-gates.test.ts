@@ -369,6 +369,64 @@ describe('protect-gates как процесс: дыры ревью', SLOW, () =>
     expect([r.status, r.out]).toEqual([0, null]);
   });
 
+  // Третий круг ревью (agent-tasks/TutorLess/reviews/20261210-2330-b3a632a5.md). Принцип: разбор не доказал, что
+  // охраняемое не задето, — спросить.
+  it.each([
+    'echo /tmp/new-gate | xargs -I{} cp {} scripts/hooks/gate',
+    "find scripts/hooks -name '*.orig' -o -type f -delete",
+    "find scripts/hooks ! \\( -name '*.orig' \\) -delete",
+    'find scripts/hooks -wholename scripts/hooks/pre-push -delete',
+    'find scrip* -path scripts/hooks/pre-push -delete',
+    "find scripts/hooks -regex 'scripts/hooks/\\(pre-push\\)' -delete",
+    "find scripts/hooks -name '*[[:alpha:]]*' -delete",
+    'env -C scripts env -C hooks chmod -x pre-push',
+    'find scripts -name scripts -exec chmod -R -x {} +',
+  ])('третий круг: %s', (command) => {
+    expect(hook(bash(command)).out).toMatchObject({ hookSpecificOutput: { permissionDecision: 'ask' } });
+  });
+
+  it('третий круг: переполнение вариантов cwd не теряет настоящую папку', () => {
+    const chain = `cd /tmp && cd / && cd /usr && cd /bin && cd /var && cd ${main}/scripts/hooks && chmod -x pre-push`;
+    expect(hook(bash(chain)).reason).toContain('scripts/hooks/pre-push');
+  });
+
+  it.each([
+    "find scripts/hooks \\( -name a -o -name b \\) -exec rm {} +",
+    'cat list.txt | xargs -I{} cp {} scripts/hooks/gate',
+    "cd \"$X\" && sed -i '' s/a/b/ package.json",
+    'cd - && chmod -x pre-push',
+    'nice --adjustment 5 chmod -x scripts/hooks/pre-push',
+    'nice --frobnicate 5 chmod -x scripts/hooks/pre-push',
+    "env -S 'chmod -x scripts/hooks/pre-push'",
+  ])('принцип: неподдерживаемое рядом с охраняемым — спросить: %s', (command) => {
+    expect(hook(bash(command)).out).toMatchObject({ hookSpecificOutput: { permissionDecision: 'ask' } });
+  });
+
+  it.each([
+    'git status',
+    'git diff --stat',
+    'git add -A && git commit -m "fix"',
+    'git fetch origin && git rebase origin/main',
+    'pnpm install',
+    'pnpm test > /tmp/protect-gates-x.log 2>&1',
+    'cd apps/web && pnpm build',
+    'cd server && go test ./... 2>&1 | tail -20',
+    "sed -n '1,40p' scripts/hooks/gate",
+    'cat vitest.config.ts',
+    "find . -name '*.ts' -not -path './node_modules/*'",
+    'find . -type f | wc -l',
+    "find apps -name '*.tsx' | xargs grep -l useState",
+    'ls -la scripts/hooks',
+    'cd "$(git rev-parse --show-toplevel)" && pnpm lint',
+    'cd "$X" && rm -f out.log',
+    'git diff --name-only | xargs grep -n TODO',
+    "git commit -m \"$(cat <<'EOF'\nfix: thresholds\nEOF\n)\"",
+    "cat > /tmp/protect-gates-payload.json <<'EOF'\n{}\nEOF",
+  ])('обычная работа агента — без вопросов: %s', (command) => {
+    const r = hook(bash(command));
+    expect([r.status, r.out]).toEqual([0, null]);
+  });
+
   it('уборка: rm -rf целого дерева задачи — не правка гейта; git rm --cached хука — правка (коммит его удалит)', () => {
     const doomed = checkout('TutorLess-fix-old');
     expect(hook(bash(`rm -rf ${doomed}`)).out).toBeNull();
