@@ -17,7 +17,7 @@ func TestIdempotencyKeysMigration(t *testing.T) {
 	ctx := context.Background()
 	pool := testdb.New(t)
 	p := provider(t, pool)
-	if _, err := p.DownTo(ctx, 16); err != nil {
+	if _, err := p.DownTo(ctx, 15); err != nil {
 		t.Fatal(err)
 	}
 	table := func() bool {
@@ -31,7 +31,7 @@ func TestIdempotencyKeysMigration(t *testing.T) {
 	if table() {
 		t.Fatal("idempotency_keys before 00017")
 	}
-	if _, err := p.UpTo(ctx, 17); err != nil {
+	if _, err := p.UpTo(ctx, 16); err != nil {
 		t.Fatal(err)
 	}
 	exec := func(query string) error {
@@ -80,7 +80,7 @@ func TestIdempotencyKeysMigration(t *testing.T) {
 		t.Fatalf("no index on created_at: %v", err)
 	}
 
-	if _, err := p.DownTo(ctx, 16); err != nil {
+	if _, err := p.DownTo(ctx, 15); err != nil {
 		t.Fatal(err)
 	}
 	if table() {

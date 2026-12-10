@@ -153,7 +153,7 @@ func (s *Service) StartEssay(ctx context.Context, req *api.EssayStart, params ap
 			create.Instructions = essay.DefaultInstructions
 		}
 	}
-	idem, err := newIdempotency(opStartEssay, params.IdempotencyKey, req)
+	idem, err := newIdempotency(ctx, opStartEssay, params.IdempotencyKey)
 	if err != nil {
 		return nil, err
 	}

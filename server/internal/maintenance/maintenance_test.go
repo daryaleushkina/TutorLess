@@ -1,4 +1,4 @@
-package main
+package maintenance_test
 
 import (
 	"context"
@@ -8,12 +8,13 @@ import (
 	"testing"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/maintenance"
 	"github.com/daryaleushkina/greprepapp/server/internal/testdb"
 )
 
 // Проход уборки: ключи повторов старше суток, истёкшие сессии и id_token, ошибки клиентов старше 90 дней уходят,
 // свежее остаётся.
-func TestCleanupOnce(t *testing.T) {
+func TestOnce(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	pool := testdb.New(t)
@@ -34,7 +35,7 @@ func TestCleanupOnce(t *testing.T) {
 		}
 	}
 
-	cleanupOnce(ctx, slog.New(slog.DiscardHandler), db.New(pool))
+	maintenance.Once(ctx, slog.New(slog.DiscardHandler), db.New(pool))
 
 	// Осталась только свежая строка каждой таблицы.
 	for query, want := range map[string]string{

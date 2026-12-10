@@ -47,6 +47,19 @@ func clientCapabilities(header api.OptString) (trainingCapabilities, error) {
 	return c, nil
 }
 
+// canonical — возможности одной строкой, не зависящей от порядка и повторов в заголовке (отпечаток Idempotency-Key).
+func (c trainingCapabilities) canonical() string {
+	out := c.strings()
+	slices.Sort(out)
+	if c.Passage {
+		out = append(out, "+passage")
+	}
+	if c.Figure {
+		out = append(out, "+figure")
+	}
+	return strings.Join(out, ",")
+}
+
 func (c trainingCapabilities) strings() []string {
 	out := make([]string, 0, len(c.Types))
 	for _, t := range c.Types {

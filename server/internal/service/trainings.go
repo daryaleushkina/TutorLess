@@ -230,8 +230,8 @@ func (s *Service) StartTraining(ctx context.Context, req *api.TrainingRequest, p
 	if err != nil {
 		return nil, fmt.Errorf("encode training request: %w", err)
 	}
-	// Отпечаток — нормализованного запроса: те же темы с повторами и без них — один и тот же старт.
-	idem, err := newIdempotency(opStartTraining, params.IdempotencyKey, req)
+	// Отпечаток — присланное тело и возможности клиента: подбор зависит от них обоих.
+	idem, err := newIdempotency(ctx, opStartTraining, params.IdempotencyKey, caps.canonical())
 	if err != nil {
 		return nil, err
 	}

@@ -114,7 +114,7 @@ func (s *Service) StartWordSession(ctx context.Context, req *api.WordSessionRequ
 	if err != nil {
 		return nil, err
 	}
-	idem, err := newIdempotency(opStartWordSession, params.IdempotencyKey, req)
+	idem, err := newIdempotency(ctx, opStartWordSession, params.IdempotencyKey)
 	if err != nil {
 		return nil, err
 	}

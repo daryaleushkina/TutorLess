@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/ogen-go/ogen/middleware"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/api"
 	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
@@ -33,20 +34,49 @@ type idempotency struct {
 	hash []byte
 }
 
-// newIdempotency — ключ из заголовка и SHA-256 тела. body — разобранный ogen запрос (для тренировки — уже
-// нормализованный): его MarshalJSON пишет поля в порядке договора и без лишних, так что отпечаток не зависит от
-// порядка полей и пробелов в присланном JSON.
-func newIdempotency(op idempotentOp, header api.OptUUID, body json.Marshaler) (idempotency, error) {
+// bodyDigestKey — SHA-256 присланного тела запроса в контексте (Fingerprint).
+type bodyDigestKey struct{}
+
+// Fingerprint — middleware ogen: для операций с Idempotency-Key кладёт в контекст SHA-256 тела как оно пришло.
+// Отпечаток — от байтов, а не от перекодировки разобранного запроса: перекодировка зависит от схемы сервера, и
+// выкладка между запросом и повтором (новое поле, умолчание, нормализация) превратила бы честный повтор в 422.
+// Клиент повторяет сохранённый запрос теми же байтами (черновик IETF сравнивает именно присланное).
+func (s *Service) Fingerprint(req middleware.Request, next middleware.Next) (middleware.Response, error) {
+	switch idempotentOp(req.OperationID) {
+	case opStartTraining, opStartEssay, opStartWordSession:
+		// Пустое тело у этих операций ogen не пропустит; без отпечатка newIdempotency откажет, а не примет любой
+		// повтор за тот же запрос.
+		if len(req.RawBody) > 0 {
+			sum := sha256.Sum256(req.RawBody)
+			req.Context = context.WithValue(req.Context, bodyDigestKey{}, sum[:])
+		}
+	}
+	return next(req)
+}
+
+// newIdempotency — ключ из заголовка и отпечаток запроса: SHA-256 тела (Fingerprint) и того, что вне тела меняет
+// результат (extra: возможности клиента у тренировки). Тот же ключ с другими возможностями — другой запрос: 422, а
+// не тихо отданная тренировка, подобранная под чужие возможности.
+func newIdempotency(ctx context.Context, op idempotentOp, header api.OptUUID, extra ...string) (idempotency, error) {
 	key, ok := header.Get()
 	if !ok {
 		return idempotency{}, nil
 	}
-	raw, err := body.MarshalJSON()
-	if err != nil {
-		return idempotency{}, fmt.Errorf("encode %s request: %w", op, err)
+	if key == uuid.Nil {
+		// Нулевой UUID — ошибка клиента «один ключ на всё»: сутки отдавал бы ему первый ресурс.
+		return idempotency{}, apperr.Invalid("Idempotency-Key must not be the nil UUID", nil)
 	}
-	sum := sha256.Sum256(raw)
-	return idempotency{op: op, key: key, hash: sum[:]}, nil
+	body, ok := ctx.Value(bodyDigestKey{}).([]byte)
+	if !ok {
+		return idempotency{}, fmt.Errorf("%s: request body digest missing (Fingerprint middleware)", op)
+	}
+	h := sha256.New()
+	h.Write(body)
+	for _, e := range extra {
+		h.Write([]byte{0})
+		h.Write([]byte(e))
+	}
+	return idempotency{op: op, key: key, hash: h.Sum(nil)}, nil
 }
 
 // claim занимает ключ — внутри транзакции обработчика, до создания ресурса. replay — ресурс с этим ключом уже
@@ -56,27 +86,35 @@ func (k idempotency) claim(ctx context.Context, q *db.Queries, userID uuid.UUID)
 	if k.hash == nil {
 		return uuid.Nil, false, nil
 	}
-	inserted, err := q.ClaimIdempotencyKey(ctx, db.ClaimIdempotencyKeyParams{
-		UserID: userID, Operation: string(k.op), Key: k.key, RequestHash: k.hash,
-	})
-	if err != nil {
-		return uuid.Nil, false, fmt.Errorf("claim idempotency key: %w", err)
+	// Второй круг — если занятая строка исчезла между вставкой и чтением (уборка суточных ключей): тогда ключ
+	// свободен, и вставка во втором круге его займёт.
+	for range 2 {
+		inserted, err := q.ClaimIdempotencyKey(ctx, db.ClaimIdempotencyKeyParams{
+			UserID: userID, Operation: string(k.op), Key: k.key, RequestHash: k.hash,
+		})
+		if err != nil {
+			return uuid.Nil, false, fmt.Errorf("claim idempotency key: %w", err)
+		}
+		if inserted == 1 {
+			return uuid.Nil, false, nil
+		}
+		row, err := q.GetIdempotencyKey(ctx, db.GetIdempotencyKeyParams{UserID: userID, Operation: string(k.op), Key: k.key})
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return uuid.Nil, false, fmt.Errorf("get idempotency key: %w", err)
+		}
+		if !bytes.Equal(row.RequestHash, k.hash) {
+			return uuid.Nil, false, apperr.New(apperr.IdempotencyKeyReused, "idempotency key was used with another request", nil)
+		}
+		if row.ResourceID == nil {
+			// Строка без ресурса видна только транзакции, которая её вставила (complete — до commit).
+			return uuid.Nil, false, errors.New("idempotency key without a resource")
+		}
+		return *row.ResourceID, true, nil
 	}
-	if inserted == 1 {
-		return uuid.Nil, false, nil
-	}
-	row, err := q.GetIdempotencyKey(ctx, db.GetIdempotencyKeyParams{UserID: userID, Operation: string(k.op), Key: k.key})
-	if err != nil {
-		return uuid.Nil, false, fmt.Errorf("get idempotency key: %w", err)
-	}
-	if !bytes.Equal(row.RequestHash, k.hash) {
-		return uuid.Nil, false, apperr.New(apperr.IdempotencyKeyReused, "idempotency key was used with another request", nil)
-	}
-	if row.ResourceID == nil {
-		// Строка без ресурса видна только транзакции, которая её вставила (complete — до commit).
-		return uuid.Nil, false, errors.New("idempotency key without a resource")
-	}
-	return *row.ResourceID, true, nil
+	return uuid.Nil, false, errors.New("idempotency key vanished twice")
 }
 
 // complete записывает созданный ресурс в строку ключа — в той же транзакции, до commit: снаружи строка без ресурса

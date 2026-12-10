@@ -46,6 +46,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
 	"github.com/daryaleushkina/greprepapp/server/internal/devseed"
 	"github.com/daryaleushkina/greprepapp/server/internal/essaytopics"
+	"github.com/daryaleushkina/greprepapp/server/internal/maintenance"
 	"github.com/daryaleushkina/greprepapp/server/internal/migrations"
 	"github.com/daryaleushkina/greprepapp/server/internal/mockform"
 	"github.com/daryaleushkina/greprepapp/server/internal/pgpool"
@@ -527,7 +528,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	cleanupDone := make(chan struct{})
 	go func() {
 		defer close(cleanupDone)
-		cleanup(ctx, log, db.New(pool))
+		maintenance.Run(ctx, log, db.New(pool))
 	}()
 
 	log.Info("listening", slog.String("addr", cfg.HTTPAddr), slog.String("env", string(cfg.Env)), slog.String("version", cfg.Version))
@@ -572,39 +573,4 @@ func serveUntilStopped(ctx context.Context, srv *http.Server, ln net.Listener) e
 		return fmt.Errorf("shutdown: %w", err)
 	}
 	return nil
-}
-
-// cleanup раз в час удаляет истёкшие сессии, старые ошибки клиентов и ключи повторов. Живёт, пока жив сервер.
-func cleanup(ctx context.Context, log *slog.Logger, q *db.Queries) {
-	tick := time.NewTicker(time.Hour)
-	defer tick.Stop()
-	for {
-		cleanupOnce(ctx, log, q)
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-		}
-	}
-}
-
-// cleanupOnce — один проход уборки. Ошибка одной таблицы не останавливает остальные: уборка — фон, а не запрос.
-func cleanupOnce(ctx context.Context, log *slog.Logger, q *db.Queries) {
-	cctx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
-	for _, job := range []struct {
-		name string
-		run  func(context.Context) (int64, error)
-	}{
-		{"sessions", q.DeleteExpiredSessions},
-		{"client errors", q.DeleteOldClientErrors},
-		{"used id tokens", q.DeleteExpiredIDTokens},
-		{"idempotency keys", q.DeleteOldIdempotencyKeys},
-	} {
-		if n, err := job.run(cctx); err != nil {
-			log.Error("cleanup "+job.name, slog.String("error", err.Error()))
-		} else if n > 0 {
-			log.Info("cleanup "+job.name, slog.Int64("deleted", n))
-		}
-	}
 }
