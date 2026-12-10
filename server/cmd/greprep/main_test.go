@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -423,5 +424,28 @@ func TestShutdownLetsRequestsFinish(t *testing.T) {
 	}
 	if err := <-served; err != nil {
 		t.Fatalf("serve: %v", err)
+	}
+}
+
+// systemd ждёт остановки дольше, чем сервер дорабатывает запросы и оценки: иначе он убил бы процесс посреди
+// оплаченного вызова модели (deploy/server/tutorless@.service, внешнее ревью).
+func TestSystemdWaitsForShutdown(t *testing.T) {
+	t.Parallel()
+	unit, err := os.ReadFile("../../../deploy/server/tutorless@.service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stop time.Duration
+	for line := range strings.Lines(string(unit)) {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "TimeoutStopSec="); ok {
+			s, err := strconv.Atoi(v)
+			if err != nil {
+				t.Fatalf("TimeoutStopSec=%q: %v", v, err)
+			}
+			stop = time.Duration(s) * time.Second
+		}
+	}
+	if stop < shutdownTimeout+10*time.Second {
+		t.Fatalf("TimeoutStopSec %v, want at least shutdownTimeout %v and 10 s for the exit", stop, shutdownTimeout)
 	}
 }

@@ -16,8 +16,10 @@ EnvironmentFile=/opt/tutorless/%i/current/release.env
 ExecStart=/opt/tutorless/%i/current/greprep serve
 Restart=on-failure
 RestartSec=2
-# Сервер дорабатывает текущие запросы до 20 с (cmd/greprep, serve) — даём ему время.
-TimeoutStopSec=30
+# Сервер дорабатывает текущие запросы и оплаченные оценки эссе (cmd/greprep, shutdownTimeout: самый долгий запрос
+# оценки и 10 с, сейчас 115 с) — даём ему время с запасом, иначе systemd оборвал бы оценку посреди вызова модели.
+# Тест cmd/greprep сверяет срок с кодом. Новый срок ложится на сервер повторным setup.sh.
+TimeoutStopSec=130
 
 # Песочница: серверу нужны только сеть и чтение своей сборки; писать на диск ему некуда и незачем.
 NoNewPrivileges=yes
