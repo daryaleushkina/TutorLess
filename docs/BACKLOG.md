@@ -34,6 +34,22 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#38](https://github.com/daryaleushkina/TutorLess/issues/38) Агенты gp-explorer и gp-click-path: стенд под наш сервер вместо LifeCommit
 - [#48](https://github.com/daryaleushkina/TutorLess/issues/48) Android-гейт возвращает в src/test/snapshots 102 старых снимка удалённых тестов
 
+## Дизайн
+
+- [#84](https://github.com/daryaleushkina/TutorLess/issues/84) Экран входа: кнопки Apple и Google разного размера, шрифта и подписи
+- [#85](https://github.com/daryaleushkina/TutorLess/issues/85) Профиль: «Размер текста» — показать образец вместо «Обычный / Крупнее»
+- [#86](https://github.com/daryaleushkina/TutorLess/issues/86) Профиль: переключатели языка, темы и размера текста разной ширины
+- [#87](https://github.com/daryaleushkina/TutorLess/issues/87) Mac: выбор экзамена вылезает за границы окна
+- [#88](https://github.com/daryaleushkina/TutorLess/issues/88) Mac: серая область в левом верхнем углу развёрнутого окна
+- [#89](https://github.com/daryaleushkina/TutorLess/issues/89) Mac: экраны «Нет сети», «Сбой» и «Нет тренировки» сжаты в левый верхний угол окна
+- [#90](https://github.com/daryaleushkina/TutorLess/issues/90) Mac: системные кнопки, сегменты, чекбоксы и поля не в стиле приложения и не растут с «Крупнее»
+- [#91](https://github.com/daryaleushkina/TutorLess/issues/91) Mac: выбранная вкладка боковой панели — чёрная плашка, в светлой теме не читается; «Профиль» выделен иначе
+- [#93](https://github.com/daryaleushkina/TutorLess/issues/93) Mac: колонки, поля и заголовки соседних экранов разные; главная — телефонная раскладка
+- [#94](https://github.com/daryaleushkina/TutorLess/issues/94) Тренировка на Mac: после «Проверить» раскладка прыгает, разбор в узкой колонке
+- [#97](https://github.com/daryaleushkina/TutorLess/issues/97) Конструктор тренировки: ошибка старта далеко от «Начать» и без вида ошибки
+- [#99](https://github.com/daryaleushkina/TutorLess/issues/99) Эссе и теория на Mac: главная кнопка переезжает между шагами, нижняя полоса разная
+- [#100](https://github.com/daryaleushkina/TutorLess/issues/100) Mac, мелочи вёрстки: штрихи на концах капсул, A/B разной высоты, слово в пропуске не выделено, плитки экзаменов
+
 ## Без метки
 
 - [#20](https://github.com/daryaleushkina/TutorLess/issues/20) Веб: разбить сборку по экранам — один пакет 528 КБ (165 КБ gzip)
@@ -62,3 +78,8 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#80](https://github.com/daryaleushkina/TutorLess/issues/80) Эссе: свой текст ошибки, когда уже идут две оценки других эссе
 - [#81](https://github.com/daryaleushkina/TutorLess/issues/81) Политика конфиденциальности: тексты эссе уходят на оценку в Anthropic
 - [#82](https://github.com/daryaleushkina/TutorLess/issues/82) Apple: essay-topics snapshot shifts 2–3 px under load (multiline claim field height)
+- [#83](https://github.com/daryaleushkina/TutorLess/issues/83) Apple: приложение называется «GrePrepApp», а не «Tutorless»
+- [#92](https://github.com/daryaleushkina/TutorLess/issues/92) Эссе в светлой теме: томатный и горчичный текст ниже 4,5 : 1
+- [#95](https://github.com/daryaleushkina/TutorLess/issues/95) Mac: подсказка клавиш на экране задания обещает не то
+- [#96](https://github.com/daryaleushkina/TutorLess/issues/96) Итоговый разбор: при «Ошибки · 0» пустой экран без выхода
+- [#98](https://github.com/daryaleushkina/TutorLess/issues/98) Тексты тренировки: «скоро» в меню, «Заданий пока нет» при пустом поле, «Не успел»
