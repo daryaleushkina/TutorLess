@@ -598,7 +598,7 @@ WITH seen AS (
   SELECT DISTINCT i.question_id
   FROM trainings tr
   JOIN training_items i ON i.training_id = tr.id
-  WHERE tr.user_id = $10
+  WHERE tr.user_id = $10 AND tr.exam_id = $2 AND tr.section = $3
 ), latest AS (
   SELECT DISTINCT ON (i.question_id) i.question_id, i.correct
   FROM trainings tr JOIN training_items i ON i.training_id = tr.id
@@ -638,7 +638,8 @@ type PickQuestionsParams struct {
 }
 
 // Подбор заданий: только проверенные, сначала те, что человек ещё не видел, внутри — случайно. Виденное —
-// по тренировкам самого человека (индекс по user_id), а не по всем показам задания всем людям.
+// по тренировкам самого человека в этом экзамене и разделе (индекс по user_id, exam_id): задание принадлежит
+// одной теме, поэтому тренировки других экзаменов и разделов его не содержат и читать их незачем.
 func (q *Queries) PickQuestions(ctx context.Context, arg PickQuestionsParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, pickQuestions,
 		arg.MistakesOnly,

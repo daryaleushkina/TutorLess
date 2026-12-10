@@ -20,13 +20,14 @@ SELECT (request || jsonb_build_object('exam', exam_id))::jsonb AS request,
 FROM trainings WHERE user_id = sqlc.arg(user_id) AND exam_id = sqlc.arg(exam_id) ORDER BY started_at DESC, id DESC LIMIT 1;
 
 -- Подбор заданий: только проверенные, сначала те, что человек ещё не видел, внутри — случайно. Виденное —
--- по тренировкам самого человека (индекс по user_id), а не по всем показам задания всем людям.
+-- по тренировкам самого человека в этом экзамене и разделе (индекс по user_id, exam_id): задание принадлежит
+-- одной теме, поэтому тренировки других экзаменов и разделов его не содержат и читать их незачем.
 -- name: PickQuestions :many
 WITH seen AS (
   SELECT DISTINCT i.question_id
   FROM trainings tr
   JOIN training_items i ON i.training_id = tr.id
-  WHERE tr.user_id = sqlc.arg(user_id)
+  WHERE tr.user_id = sqlc.arg(user_id) AND tr.exam_id = sqlc.arg(exam_id) AND tr.section = sqlc.arg(section)
 ), latest AS (
   SELECT DISTINCT ON (i.question_id) i.question_id, i.correct
   FROM trainings tr JOIN training_items i ON i.training_id = tr.id
