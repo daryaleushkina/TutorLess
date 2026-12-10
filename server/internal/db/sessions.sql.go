@@ -37,9 +37,10 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 }
 
 const deleteExpiredSessions = `-- name: DeleteExpiredSessions :execrows
-DELETE FROM sessions WHERE idle_expires_at <= now() OR absolute_expires_at <= now()
+DELETE FROM sessions WHERE idle_expires_at <= now()
 `
 
+// Истёкшие — по простою (индекс sessions_idle_expires_at_idx): абсолютный срок наступает не раньше.
 func (q *Queries) DeleteExpiredSessions(ctx context.Context) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteExpiredSessions)
 	if err != nil {
@@ -78,7 +79,6 @@ FROM sessions s
 JOIN users u ON u.id = s.user_id
 WHERE s.token_hash = $1
   AND s.idle_expires_at > now()
-  AND s.absolute_expires_at > now()
 `
 
 type GetLiveSessionRow struct {
@@ -94,7 +94,7 @@ type GetLiveSessionRow struct {
 	ActiveExam    *string
 }
 
-// Сессия жива, только если не истекли оба срока: простоя и абсолютный.
+// Сессия жива, пока не истёк простой: он не позже абсолютного срока (CHECK sessions_idle_within_absolute).
 func (q *Queries) GetLiveSession(ctx context.Context, tokenHash []byte) (GetLiveSessionRow, error) {
 	row := q.db.QueryRow(ctx, getLiveSession, tokenHash)
 	var i GetLiveSessionRow

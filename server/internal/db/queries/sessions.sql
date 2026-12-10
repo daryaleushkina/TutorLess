@@ -2,14 +2,13 @@
 INSERT INTO sessions (token_hash, user_id, client_kind, idle_expires_at, absolute_expires_at)
 VALUES ($1, $2, $3, $4, $5);
 
--- Сессия жива, только если не истекли оба срока: простоя и абсолютный.
+-- Сессия жива, пока не истёк простой: он не позже абсолютного срока (CHECK sessions_idle_within_absolute).
 -- name: GetLiveSession :one
 SELECT s.token_hash, s.client_kind, s.last_seen_at, s.idle_expires_at, u.*
 FROM sessions s
 JOIN users u ON u.id = s.user_id
 WHERE s.token_hash = $1
-  AND s.idle_expires_at > now()
-  AND s.absolute_expires_at > now();
+  AND s.idle_expires_at > now();
 
 -- Продление простоя — не дальше абсолютного срока. Параллельные запросы одной сессии видят старый last_seen_at
 -- все разом; условие оставляет запись только первому.
@@ -27,5 +26,6 @@ DELETE FROM sessions WHERE token_hash = $1;
 -- name: DeleteOtherSessions :exec
 DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2;
 
+-- Истёкшие — по простою (индекс sessions_idle_expires_at_idx): абсолютный срок наступает не раньше.
 -- name: DeleteExpiredSessions :execrows
-DELETE FROM sessions WHERE idle_expires_at <= now() OR absolute_expires_at <= now();
+DELETE FROM sessions WHERE idle_expires_at <= now();
