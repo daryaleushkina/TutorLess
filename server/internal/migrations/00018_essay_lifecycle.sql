@@ -1,5 +1,5 @@
--- Эссе: цена каждой оценки, общий потолок трат и быстрые счётчики человека (ревью 10.12.2026, s2b пп. 1, 2, 5, 8, 9,
--- 16).
+-- Эссе: цена каждой оценки, общий потолок трат, быстрые счётчики человека, версия текста и вырезанные пометки
+-- пробника (ревью 10.12.2026, s2b пп. 1–5, 8, 9, 16).
 --
 -- - cost_micros — цена оценки в миллионных долях доллара по токенам и прайсу модели (essay.Price). На ней держатся
 --   общий потолок трат на сутки и месяц (решение Даши 10.12.2026: $5 и $50) и дневной потолок неудач человека:
@@ -20,7 +20,11 @@
 ALTER TABLE essay_evaluations
   ADD COLUMN cache_read_tokens integer CHECK (cache_read_tokens >= 0),
   ADD COLUMN cache_write_tokens integer CHECK (cache_write_tokens >= 0),
-  ADD COLUMN cost_micros bigint NOT NULL DEFAULT 0 CHECK (cost_micros >= 0);
+  ADD COLUMN cost_micros bigint NOT NULL DEFAULT 0 CHECK (cost_micros >= 0),
+  -- Служебные пометки, вырезанные из эссе пробника перед оценкой (ревью s2b п. 3, решение Даши 10.12.2026): до пяти,
+  -- каждая до 300 знаков (essay.MaxIgnored, essay.MaxFragment).
+  ADD COLUMN ignored_fragments text[] NOT NULL DEFAULT '{}'
+    CHECK (cardinality(ignored_fragments) <= 5 AND char_length(array_to_string(ignored_fragments, '')) <= 1500);
 
 -- Лимит и нагрузка человека — по полному индексу с нужными столбцами: частичный (без неудач) не годился нагрузке,
 -- и запрос проходил оценки всех людей (723 буфера → 3).
@@ -71,4 +75,5 @@ ALTER TABLE essays DROP COLUMN revision, DROP COLUMN words;
 DROP INDEX essay_evaluations_spend_idx;
 CREATE INDEX essay_evaluations_quota_idx ON essay_evaluations (user_id, created_at) WHERE status <> 'failed';
 DROP INDEX essay_evaluations_user_idx;
-ALTER TABLE essay_evaluations DROP COLUMN cost_micros, DROP COLUMN cache_write_tokens, DROP COLUMN cache_read_tokens;
+ALTER TABLE essay_evaluations DROP COLUMN ignored_fragments, DROP COLUMN cost_micros, DROP COLUMN cache_write_tokens,
+  DROP COLUMN cache_read_tokens;

@@ -793,6 +793,10 @@ type Error struct {
 	// Для журнала и разработчика, не для экрана.
 	Message   string `json:"message"`
 	RequestId string `json:"requestId"`
+	// Только у essay_meta_text — найденная служебная пометка, как
+	// её написал человек: экран показывает, что убрать (ревью
+	// s2b п. 3).
+	Fragment OptString `json:"fragment"`
 }
 
 // GetCode returns the value of Code.
@@ -810,6 +814,11 @@ func (s *Error) GetRequestId() string {
 	return s.RequestId
 }
 
+// GetFragment returns the value of Fragment.
+func (s *Error) GetFragment() OptString {
+	return s.Fragment
+}
+
 // SetCode sets the value of Code.
 func (s *Error) SetCode(val string) {
 	s.Code = val
@@ -823,6 +832,11 @@ func (s *Error) SetMessage(val string) {
 // SetRequestId sets the value of RequestId.
 func (s *Error) SetRequestId(val string) {
 	s.RequestId = val
+}
+
+// SetFragment sets the value of Fragment.
+func (s *Error) SetFragment(val OptString) {
+	s.Fragment = val
 }
 
 // ErrorStatusCodeWithHeaders wraps Error with status code and response headers.
@@ -1505,6 +1519,11 @@ type EssayScore struct {
 	Minutes OptInt     `json:"minutes"`
 	// Писали дольше 30 минут.
 	OverTime bool `json:"overTime"`
+	// Только у эссе пробника — служебные пометки,
+	// вырезанные перед оценкой: «фраза „…“ не учтена»
+	// (решение Даши 10.12.2026). Эссе тренировки с пометкой не
+	// оценивается (422 essay_meta_text).
+	IgnoredFragments []string `json:"ignoredFragments"`
 }
 
 // GetID returns the value of ID.
@@ -1552,6 +1571,11 @@ func (s *EssayScore) GetOverTime() bool {
 	return s.OverTime
 }
 
+// GetIgnoredFragments returns the value of IgnoredFragments.
+func (s *EssayScore) GetIgnoredFragments() []string {
+	return s.IgnoredFragments
+}
+
 // SetID sets the value of ID.
 func (s *EssayScore) SetID(val uuid.UUID) {
 	s.ID = val
@@ -1595,6 +1619,11 @@ func (s *EssayScore) SetMinutes(val OptInt) {
 // SetOverTime sets the value of OverTime.
 func (s *EssayScore) SetOverTime(val bool) {
 	s.OverTime = val
+}
+
+// SetIgnoredFragments sets the value of IgnoredFragments.
+func (s *EssayScore) SetIgnoredFragments(val []string) {
+	s.IgnoredFragments = val
 }
 
 // Ref: #/components/schemas/EssayStart

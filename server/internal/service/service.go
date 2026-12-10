@@ -671,6 +671,9 @@ func (s *Service) NewError(ctx context.Context, err error) *api.ErrorStatusCodeW
 	if e.RetryAfter > 0 {
 		out.RetryAfter = api.NewOptInt(max(1, int(math.Ceil(e.RetryAfter.Seconds()))))
 	}
+	if e.Fragment != "" {
+		out.Response.Fragment = api.NewOptString(e.Fragment)
+	}
 	return out
 }
 

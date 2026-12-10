@@ -116,25 +116,26 @@ func (q *Queries) CreateEssay(ctx context.Context, arg CreateEssayParams) (Essay
 
 const createEssayEvaluation = `-- name: CreateEssayEvaluation :one
 INSERT INTO essay_evaluations (essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, minutes,
-                               paragraph, before_text, after_text, created_at)
+                               paragraph, before_text, after_text, ignored_fragments, created_at)
 VALUES ($1, $2, $3, 'pending', $4, $5, $6, $7, $8,
-        $9, $10, $11, $12)
+        $9, $10, $11, $12, $13)
 RETURNING id, created_at
 `
 
 type CreateEssayEvaluationParams struct {
-	EssayID       uuid.UUID
-	UserID        uuid.UUID
-	Kind          string
-	Model         string
-	PromptVersion string
-	Locale        string
-	EssayBody     string
-	Minutes       *int
-	Paragraph     *int
-	BeforeText    *string
-	AfterText     *string
-	CreatedAt     time.Time
+	EssayID          uuid.UUID
+	UserID           uuid.UUID
+	Kind             string
+	Model            string
+	PromptVersion    string
+	Locale           string
+	EssayBody        string
+	Minutes          *int
+	Paragraph        *int
+	BeforeText       *string
+	AfterText        *string
+	IgnoredFragments []string
+	CreatedAt        time.Time
 }
 
 type CreateEssayEvaluationRow struct {
@@ -155,6 +156,7 @@ func (q *Queries) CreateEssayEvaluation(ctx context.Context, arg CreateEssayEval
 		arg.Paragraph,
 		arg.BeforeText,
 		arg.AfterText,
+		arg.IgnoredFragments,
 		arg.CreatedAt,
 	)
 	var i CreateEssayEvaluationRow
@@ -299,7 +301,7 @@ SET status = 'done', paragraph = $1, comment = $2, applied = $3, input_tokens = 
     cache_read_tokens = $5, cache_write_tokens = $6, output_tokens = $7,
     cost_micros = $8, finished_at = $9
 WHERE id = $10 AND status = 'pending'
-RETURNING id, essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, minutes, calibration_id, expected, raw_score, point, band_low, band_high, details, tips, paragraph, before_text, after_text, comment, applied, input_tokens, output_tokens, error, created_at, finished_at, cache_read_tokens, cache_write_tokens, cost_micros
+RETURNING id, essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, minutes, calibration_id, expected, raw_score, point, band_low, band_high, details, tips, paragraph, before_text, after_text, comment, applied, input_tokens, output_tokens, error, created_at, finished_at, cache_read_tokens, cache_write_tokens, cost_micros, ignored_fragments
 `
 
 type FinishEssayRewriteParams struct {
@@ -361,6 +363,7 @@ func (q *Queries) FinishEssayRewrite(ctx context.Context, arg FinishEssayRewrite
 		&i.CacheReadTokens,
 		&i.CacheWriteTokens,
 		&i.CostMicros,
+		&i.IgnoredFragments,
 	)
 	return i, err
 }
@@ -372,7 +375,7 @@ SET status = 'done', calibration_id = $1, expected = $2, raw_score = $3, point =
     input_tokens = $9, cache_read_tokens = $10, cache_write_tokens = $11,
     output_tokens = $12, cost_micros = $13, finished_at = $14
 WHERE id = $15 AND status = 'pending'
-RETURNING id, essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, minutes, calibration_id, expected, raw_score, point, band_low, band_high, details, tips, paragraph, before_text, after_text, comment, applied, input_tokens, output_tokens, error, created_at, finished_at, cache_read_tokens, cache_write_tokens, cost_micros
+RETURNING id, essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, minutes, calibration_id, expected, raw_score, point, band_low, band_high, details, tips, paragraph, before_text, after_text, comment, applied, input_tokens, output_tokens, error, created_at, finished_at, cache_read_tokens, cache_write_tokens, cost_micros, ignored_fragments
 `
 
 type FinishEssayScoreParams struct {
@@ -444,6 +447,7 @@ func (q *Queries) FinishEssayScore(ctx context.Context, arg FinishEssayScorePara
 		&i.CacheReadTokens,
 		&i.CacheWriteTokens,
 		&i.CostMicros,
+		&i.IgnoredFragments,
 	)
 	return i, err
 }
@@ -621,7 +625,7 @@ func (q *Queries) GetMockEssayForScoring(ctx context.Context, arg GetMockEssayFo
 }
 
 const latestEssayScore = `-- name: LatestEssayScore :one
-SELECT id, essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, minutes, calibration_id, expected, raw_score, point, band_low, band_high, details, tips, paragraph, before_text, after_text, comment, applied, input_tokens, output_tokens, error, created_at, finished_at, cache_read_tokens, cache_write_tokens, cost_micros FROM essay_evaluations
+SELECT id, essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, minutes, calibration_id, expected, raw_score, point, band_low, band_high, details, tips, paragraph, before_text, after_text, comment, applied, input_tokens, output_tokens, error, created_at, finished_at, cache_read_tokens, cache_write_tokens, cost_micros, ignored_fragments FROM essay_evaluations
 WHERE essay_id = $1 AND kind = 'score' AND status = 'done'
 ORDER BY created_at DESC
 LIMIT 1
@@ -662,12 +666,13 @@ func (q *Queries) LatestEssayScore(ctx context.Context, essayID uuid.UUID) (Essa
 		&i.CacheReadTokens,
 		&i.CacheWriteTokens,
 		&i.CostMicros,
+		&i.IgnoredFragments,
 	)
 	return i, err
 }
 
 const listEssayRewritesSince = `-- name: ListEssayRewritesSince :many
-SELECT id, essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, minutes, calibration_id, expected, raw_score, point, band_low, band_high, details, tips, paragraph, before_text, after_text, comment, applied, input_tokens, output_tokens, error, created_at, finished_at, cache_read_tokens, cache_write_tokens, cost_micros FROM essay_evaluations
+SELECT id, essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, minutes, calibration_id, expected, raw_score, point, band_low, band_high, details, tips, paragraph, before_text, after_text, comment, applied, input_tokens, output_tokens, error, created_at, finished_at, cache_read_tokens, cache_write_tokens, cost_micros, ignored_fragments FROM essay_evaluations
 WHERE essay_id = $1 AND kind = 'rewrite' AND status = 'done' AND created_at >= $2
 ORDER BY created_at
 LIMIT 200
@@ -720,6 +725,7 @@ func (q *Queries) ListEssayRewritesSince(ctx context.Context, arg ListEssayRewri
 			&i.CacheReadTokens,
 			&i.CacheWriteTokens,
 			&i.CostMicros,
+			&i.IgnoredFragments,
 		); err != nil {
 			return nil, err
 		}

@@ -131,7 +131,9 @@ type Error struct {
 	Message string
 	// RetryAfter — когда повторить (429, 503): заголовок Retry-After; 0 — без заголовка.
 	RetryAfter time.Duration
-	Err        error
+	// Fragment — только у EssayMetaText: найденная служебная пометка, как её написал человек.
+	Fragment string
+	Err      error
 }
 
 func (e *Error) Error() string {

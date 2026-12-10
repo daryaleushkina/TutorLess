@@ -23,6 +23,8 @@ export interface EssayDict {
   /** Текст разошёлся на двух устройствах (решение Даши 10.12.2026): плашка и выбор версии. */
   conflict: { title: string; text: (there: number, here: number) => string; theirs: string; mine: string };
   loading: string; loadOffline: string; loadFailed: string; missing: string;
+  /** Найденная служебная пометка (ревью s2b п. 3): что убрать из текста; у пробника — что не учтено в оценке. */
+  metaTextOf: (fragment: string) => string; ignored: (fragment: string) => string;
   errors: { tooShort: string; metaText: string; limit: (date: string | undefined) => string; unavailable: string; failed: string; readOnly: string; offline: string; other: string };
   scoreTitle: (words: number, mock: boolean) => string; tipsTitle: (n: number) => string; kinds: Record<EssayTipKind, string>;
   paragraph: (n: number) => string; more: Plural; bandTitle: string; closer: string;
@@ -65,6 +67,8 @@ export const essayRu: EssayDict = {
   scoring: 'Читаем эссе…', scoringText: `Обычно это 10–30${nb}секунд. Экран можно закрыть: оценка появится в «Моих эссе».`,
   loading: 'Загружаем эссе', loadOffline: 'Эссе загрузится, когда сеть вернётся.', loadFailed: 'Не получилось загрузить эссе',
   missing: 'Эссе не найдено',
+  metaTextOf: (fragment) => `Уберите из текста пометку об оценке: «${fragment}»${nb}— при проверке её не учитываем`,
+  ignored: (fragment) => `Фраза «${fragment}» не учтена${nb}— это пометка об оценке, а не часть эссе`,
   errors: {
     tooShort: `Для оценки нужно хотя бы 50${nb}слов`,
     metaText: 'Уберите из текста пометки об оценке\u00a0— при проверке их не учитываем',
@@ -131,6 +135,8 @@ export const essayEn: EssayDict = {
   scoring: 'Reading your essay…', scoringText: `This usually takes 10–30${nb}seconds. You can close this screen: the score will appear in My essays.`,
   loading: 'Loading the essay', loadOffline: 'The essay will load once you’re back online.', loadFailed: 'Couldn’t load the essay',
   missing: 'Essay not found',
+  metaTextOf: (fragment) => `Remove the scoring note from your text: “${fragment}”${nb}— we don’t count it when scoring`,
+  ignored: (fragment) => `“${fragment}” wasn’t counted${nb}— it’s a scoring note, not part of the essay`,
   errors: {
     tooShort: `A score needs at least 50${nb}words`,
     metaText: 'Remove the scoring notes from the text\u00a0— they are not taken into account',

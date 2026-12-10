@@ -28,10 +28,12 @@ export class ApiError extends Error {
   readonly requestId: string | undefined;
   /** Под каким токеном ушёл запрос (configureHttp, getAuthTag): поздний 401 от старого токена — не повод входить заново. */
   readonly authTag: number | undefined;
+  /** Только у essay_meta_text: найденная служебная пометка, как её написал человек (Error.fragment). */
+  readonly fragment: string | undefined;
 
   constructor(
     kind: ApiErrorKind,
-    opts: { status?: number; code?: string; requestId?: string; message: string; cause?: unknown; authTag?: number },
+    opts: { status?: number; code?: string; requestId?: string; message: string; cause?: unknown; authTag?: number; fragment?: string },
   ) {
     super(opts.message, { cause: opts.cause });
     this.name = 'ApiError';
@@ -40,6 +42,7 @@ export class ApiError extends Error {
     this.code = opts.code ?? kind;
     this.requestId = opts.requestId;
     this.authTag = opts.authTag;
+    this.fragment = opts.fragment;
   }
 }
 
@@ -215,6 +218,7 @@ function serverError(status: number, text: string, requestId: string | undefined
     requestId: parsed.data.requestId || requestId,
     message: `${url}: ${status} ${parsed.data.code}: ${parsed.data.message}`,
     authTag,
+    ...(parsed.data.fragment !== undefined && { fragment: parsed.data.fragment }),
   });
 }
 

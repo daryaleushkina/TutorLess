@@ -1672,12 +1672,19 @@ func (s *Error) encodeFields(e *jx.Encoder) {
 		e.FieldStart("requestId")
 		e.Str(s.RequestId)
 	}
+	{
+		if s.Fragment.Set {
+			e.FieldStart("fragment")
+			s.Fragment.Encode(e)
+		}
+	}
 }
 
-var jsonFieldsNameOfError = [3]string{
+var jsonFieldsNameOfError = [4]string{
 	0: "code",
 	1: "message",
 	2: "requestId",
+	3: "fragment",
 }
 
 // Decode decodes Error from json.
@@ -1724,6 +1731,16 @@ func (s *Error) Decode(d *jx.Decoder) error {
 				return nil
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"requestId\"")
+			}
+		case "fragment":
+			if err := func() error {
+				s.Fragment.Reset()
+				if err := s.Fragment.Decode(d); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"fragment\"")
 			}
 		default:
 			return errors.Errorf("unexpected field %q", k)
@@ -3488,9 +3505,19 @@ func (s *EssayScore) encodeFields(e *jx.Encoder) {
 		e.FieldStart("overTime")
 		e.Bool(s.OverTime)
 	}
+	{
+		if s.IgnoredFragments != nil {
+			e.FieldStart("ignoredFragments")
+			e.ArrStart()
+			for _, elem := range s.IgnoredFragments {
+				e.Str(elem)
+			}
+			e.ArrEnd()
+		}
+	}
 }
 
-var jsonFieldsNameOfEssayScore = [9]string{
+var jsonFieldsNameOfEssayScore = [10]string{
 	0: "id",
 	1: "essayId",
 	2: "createdAt",
@@ -3500,6 +3527,7 @@ var jsonFieldsNameOfEssayScore = [9]string{
 	6: "tips",
 	7: "minutes",
 	8: "overTime",
+	9: "ignoredFragments",
 }
 
 // Decode decodes EssayScore from json.
@@ -3620,6 +3648,25 @@ func (s *EssayScore) Decode(d *jx.Decoder) error {
 				return nil
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"overTime\"")
+			}
+		case "ignoredFragments":
+			if err := func() error {
+				s.IgnoredFragments = make([]string, 0)
+				if err := d.Arr(func(d *jx.Decoder) error {
+					var elem string
+					v, err := d.Str()
+					elem = string(v)
+					if err != nil {
+						return err
+					}
+					s.IgnoredFragments = append(s.IgnoredFragments, elem)
+					return nil
+				}); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"ignoredFragments\"")
 			}
 		default:
 			return errors.Errorf("unexpected field %q", k)

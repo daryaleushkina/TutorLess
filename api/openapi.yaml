@@ -1329,6 +1329,12 @@ components:
           description: Для журнала и разработчика, не для экрана
         requestId:
           type: string
+        fragment:
+          type: string
+          maxLength: 300
+          description: >-
+            Только у essay_meta_text — найденная служебная пометка, как её написал человек: экран показывает, что
+            убрать (ревью s2b п. 3)
 
     Health:
       type: object
@@ -3374,6 +3380,13 @@ components:
           items: { $ref: '#/components/schemas/EssayTip' }
         minutes: { type: integer, minimum: 0, maximum: 1440 }
         overTime: { type: boolean, description: Писали дольше 30 минут }
+        ignoredFragments:
+          type: array
+          maxItems: 5
+          description: >-
+            Только у эссе пробника — служебные пометки, вырезанные перед оценкой: «фраза „…“ не учтена» (решение Даши
+            10.12.2026). Эссе тренировки с пометкой не оценивается (422 essay_meta_text)
+          items: { type: string, minLength: 1, maxLength: 300 }
 
     EssayRewriteApplied:
       type: string

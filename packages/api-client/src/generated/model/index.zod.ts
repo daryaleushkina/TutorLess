@@ -7,10 +7,15 @@
  */
 import * as zod from 'zod';
 
+export const errorFragmentMax = 300;
+
+
+
 export const Error = zod.object({
   "code": zod.string(),
   "message": zod.string(),
-  "requestId": zod.string()
+  "requestId": zod.string(),
+  "fragment": zod.string().max(errorFragmentMax).optional()
 });
 
 export type Error = zod.input<typeof Error>;
@@ -1993,6 +1998,10 @@ export const essayScoreTipsMax = 3;
 export const essayScoreMinutesMin = 0;
 export const essayScoreMinutesMax = 1440;
 
+export const essayScoreIgnoredFragmentsItemMax = 300;
+
+export const essayScoreIgnoredFragmentsMax = 5;
+
 
 
 export const EssayScore = zod.object({
@@ -2004,7 +2013,8 @@ export const EssayScore = zod.object({
   "band": EssayBand,
   "tips": zod.array(EssayTip).max(essayScoreTipsMax),
   "minutes": zod.int().min(essayScoreMinutesMin).max(essayScoreMinutesMax).optional(),
-  "overTime": zod.boolean()
+  "overTime": zod.boolean(),
+  "ignoredFragments": zod.array(zod.string().min(1).max(essayScoreIgnoredFragmentsItemMax)).max(essayScoreIgnoredFragmentsMax).optional()
 });
 
 export type EssayScore = zod.input<typeof EssayScore>;

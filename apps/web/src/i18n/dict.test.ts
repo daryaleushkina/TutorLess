@@ -122,7 +122,7 @@ describe('все строки-функции отвечают текстом н�
     'essay.quota': t.essay.quota(17, 20, '14 января'), 'essay.tipMark': t.essay.tipMark(1), 'essay.tipOf': t.essay.tipOf(1, 4),
     'essay.selected': t.essay.selected(4), 'essay.editing': t.essay.editing(4, 1), 'essay.editParagraph': t.essay.editParagraph(2),
     'essay.paragraphWords': t.essay.paragraphWords(58), 'essay.cost': t.essay.cost(16, 20), 'essay.resultTitle': t.essay.resultTitle(4),
-    'essay.evaluate': t.essay.evaluate(18, 20), 'essay.bandLine': t.essay.bandLine('3,5–4,5', '4'), 'essay.conflict.text': t.essay.conflict.text(5, 231),
+    'essay.evaluate': t.essay.evaluate(18, 20), 'essay.bandLine': t.essay.bandLine('3,5–4,5', '4'), 'essay.conflict.text': t.essay.conflict.text(5, 231), 'essay.metaTextOf': t.essay.metaTextOf('Score: 6'), 'essay.ignored': t.essay.ignored('Score: 6'),
   });
   for (const locale of ['ru', 'en'] as const) it(locale, () => {
     const out = samples(dictionaries[locale]);

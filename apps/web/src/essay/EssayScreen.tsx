@@ -449,6 +449,8 @@ function ScoreMain({ essay, evaluation, quota, close, onRewrite, onResult }: {
           <div className={styles.meta}>
             {/* Без таймера минут нет и пометки нет (решение Даши 10.12.2026): человек сам выбрал писать без ограничения. */}
             {essay.timed && evaluation.overTime && <p className={styles.time}><ClockIcon />{t.essay.overTime(evaluation.minutes)}</p>}
+            {/* Пробник: пометка об оценке вырезана до модели, эссе оценено без неё (решение Даши 10.12.2026). */}
+            {evaluation.ignoredFragments?.map((fragment) => <p key={fragment} className={styles.time}><AlertIcon />{t.essay.ignored(fragment)}</p>)}
             <QuotaLine quota={quota} />
           </div>
           {essay.rewrites.length > 0 && <section className={styles.checked} aria-labelledby={checked}>

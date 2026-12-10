@@ -122,9 +122,9 @@ SELECT * FROM essay_calibrations WHERE active;
 
 -- name: CreateEssayEvaluation :one
 INSERT INTO essay_evaluations (essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, minutes,
-                               paragraph, before_text, after_text, created_at)
+                               paragraph, before_text, after_text, ignored_fragments, created_at)
 VALUES (@essay_id, @user_id, @kind, 'pending', @model, @prompt_version, @locale, @essay_body, @minutes,
-        @paragraph, @before_text, @after_text, @created_at)
+        @paragraph, @before_text, @after_text, @ignored_fragments, @created_at)
 RETURNING id, created_at;
 
 -- name: FinishEssayScore :one

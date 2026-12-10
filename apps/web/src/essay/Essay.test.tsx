@@ -346,6 +346,8 @@ describe('X9 — письмо', () => {
   });
   test.each([
     ['пометки об оценке', () => apiError(422, 'essay_meta_text'), 'Уберите из текста пометки об оценке — при проверке их не учитываем'],
+    ['пометка найдена', () => json({ code: 'essay_meta_text', message: 'meta', requestId: 'r', fragment: 'Score: 6' }, 422),
+      'Уберите из текста пометку об оценке: «Score: 6» — при проверке её не учитываем'],
     ['коротко по мнению сервера', () => apiError(422, 'essay_too_short'), 'Для оценки нужно хотя бы 50 слов'],
     ['лимит', () => apiError(403, 'essay_limit_reached'), 'Оценки на этот месяц закончились — новые будут 14 января'],
     ['оценка выключена', () => apiError(503, 'essay_scoring_unavailable'), 'Оценка сейчас недоступна — текст сохранён, попробуйте позже'],
@@ -539,7 +541,12 @@ describe('X10 — оценка', () => {
     await expect.element(screen.getByText('номер в кружке — номер совета')).not.toBeInTheDocument();
     await expect.element(screen.getByText(/^Писали/)).not.toBeInTheDocument();
     await expect.element(screen.getByRole('button', { name: 'Переписать абзац' })).not.toBeInTheDocument();
+    await expect.element(screen.getByText(/не учтена/)).not.toBeInTheDocument();
     await screen.getByRole('button', { name: 'Закрыть оценку' }).click();
+  });
+  test('пробник: вырезанная пометка названа в оценке (ревью s2b п. 3)', async () => {
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, essayServer(scored({ kind: 'mock' }, { ignoredFragments: ['Score: 6'] })).handlers);
+    await expect.element(screen.getByText('Фраза «Score: 6» не учтена — это пометка об оценке, а не часть эссе')).toBeVisible();
   });
   test('дольше 30 минут без минут — словами; полоса из одного числа', async () => {
     const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, essayServer(scored({}, { minutes: undefined, band: { low: 6, high: 6, nearest: 6 } })).handlers);

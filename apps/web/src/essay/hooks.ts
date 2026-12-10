@@ -58,7 +58,7 @@ export function essayErrorText(error: unknown, t: Dict, locale: Locale, resetsAt
   if (error.kind === 'network') return fallback.offline;
   switch (error.code) {
     case 'essay_too_short': return text.tooShort;
-    case 'essay_meta_text': return text.metaText;
+    case 'essay_meta_text': return error.fragment ? t.essay.metaTextOf(error.fragment) : text.metaText;
     case 'essay_limit_reached': return text.limit(resetsAt && day(resetsAt, locale));
     case 'essay_scoring_unavailable': return text.unavailable;
     case 'essay_scoring_failed': return text.failed;

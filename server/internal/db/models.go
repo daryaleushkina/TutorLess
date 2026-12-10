@@ -85,6 +85,7 @@ type EssayEvaluation struct {
 	CacheReadTokens  *int
 	CacheWriteTokens *int
 	CostMicros       int64
+	IgnoredFragments []string
 }
 
 type EssayTopic struct {

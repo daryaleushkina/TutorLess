@@ -135,8 +135,8 @@ func (s *Service) StartEssay(ctx context.Context, req *api.EssayStart, params ap
 		if create.Claim == "" {
 			return nil, apperr.Invalid("empty claim", nil)
 		}
-		if essay.HasMetaText(create.Claim) || essay.HasMetaText(create.Instructions) {
-			return nil, essayMetaText()
+		if err := metaCheck(create.Claim, create.Instructions); err != nil {
+			return nil, err
 		}
 		if create.Instructions == "" {
 			create.Instructions = essay.DefaultInstructions
@@ -411,20 +411,49 @@ func essayTooShort() error {
 		fmt.Sprintf("an essay needs at least %d words to be scored", essay.MinWords), nil)
 }
 
-// essayGate — проверки текста до модели: ни одна не тратит лимит.
-func essayGate(e db.Essay) error {
-	if essay.CountWords(e.Body) < essay.MinWords {
-		return essayTooShort()
-	}
-	// Своя тема тоже уходит модели: пометки об оценке в ней — та же вставка, что в тексте.
-	if essay.HasMetaText(e.Body) || essay.HasMetaText(e.Claim) || essay.HasMetaText(e.Instructions) {
-		return essayMetaText()
-	}
-	return nil
+// essayInput — то, что уходит модели: текст и тема без невидимых и управляющих символов (essay.ModelText) и
+// пометки, вырезанные из эссе пробника.
+type essayInput struct {
+	body, claim, instructions string
+	ignored                   []string
 }
 
-func essayMetaText() error {
-	return apperr.New(apperr.EssayMetaText, "the text contains scoring notes", nil)
+// essayGate — проверки текста до модели: ни одна не тратит лимит. Своя тема тоже уходит модели: пометка в ней — та
+// же вставка, что в тексте. Эссе тренировки с пометкой не оценивается — человек её уберёт; эссе пробника уже не
+// исправить, поэтому пометка вырезается, а эссе оценивается (решение Даши 10.12.2026).
+func essayGate(e db.Essay) (essayInput, error) {
+	in := essayInput{claim: essay.ModelText(e.Claim), instructions: essay.ModelText(e.Instructions), ignored: []string{}}
+	if err := metaCheck(e.Claim, e.Instructions); err != nil {
+		return essayInput{}, err
+	}
+	body := e.Body
+	if e.Kind == "mock" {
+		var cut []string
+		body, cut = essay.CutMetaText(body)
+		in.ignored = append(in.ignored, cut...)
+	} else if err := metaCheck(body); err != nil {
+		return essayInput{}, err
+	}
+	in.body = essay.ModelText(body)
+	if essay.CountWords(in.body) < essay.MinWords {
+		return essayInput{}, essayTooShort()
+	}
+	return in, nil
+}
+
+// essayMetaText — 422 с найденной пометкой: экран показывает, что убрать (ревью s2b п. 3).
+func essayMetaText(fragment string) error {
+	return &apperr.Error{Code: apperr.EssayMetaText, Message: "the text contains scoring notes", Fragment: fragment}
+}
+
+// metaCheck — 422, если в тексте есть служебная пометка.
+func metaCheck(texts ...string) error {
+	for _, t := range texts {
+		if f, ok := essay.MetaFragment(t); ok {
+			return essayMetaText(f)
+		}
+	}
+	return nil
 }
 
 // evaluateEssay — допуск, резерв, балл и советы параллельно, запись итога (essay_eval.go).
@@ -432,7 +461,8 @@ func (s *Service) evaluateEssay(ctx context.Context, u db.User, e db.Essay, minu
 	if err := s.essayAdmit(ctx); err != nil {
 		return nil, err
 	}
-	if err := essayGate(e); err != nil {
+	in, err := essayGate(e)
+	if err != nil {
 		return nil, err
 	}
 	scorer := s.essays.scorer
@@ -451,7 +481,7 @@ func (s *Service) evaluateEssay(ctx context.Context, u db.User, e db.Essay, minu
 	run, existing, err := s.reserveEssay(ctx, essayReservation{user: u, kind: "score", params: db.CreateEssayEvaluationParams{
 		EssayID: e.ID, UserID: u.ID, Kind: "score", Model: scorer.Model(),
 		PromptVersion: essay.ScorePromptVersion + "+" + essay.TipsPromptVersion, Locale: u.Locale,
-		EssayBody: e.Body, Minutes: minutes,
+		EssayBody: in.body, Minutes: minutes, IgnoredFragments: in.ignored,
 	}})
 	if err != nil {
 		return nil, err
@@ -463,10 +493,10 @@ func (s *Service) evaluateEssay(ctx context.Context, u db.User, e db.Essay, minu
 	if err != nil {
 		return nil, err
 	}
-	task := essay.Task{Claim: e.Claim, Instructions: e.Instructions, User: s.essays.caller(u)}
+	task := essay.Task{Claim: in.claim, Instructions: in.instructions, User: s.essays.caller(u)}
 	row, err := runEssayEvaluation(ctx, s, run, release,
 		func(ctx context.Context) (scored, essay.Usage, error) {
-			return scoreAndTips(ctx, scorer, task, e.Body, u.Locale)
+			return scoreAndTips(ctx, scorer, task, in.body, u.Locale)
 		},
 		func(ctx context.Context, v scored, usage essay.Usage) (db.EssayEvaluation, error) {
 			return s.finishScore(ctx, run.id, cal, v.score, v.tips, usage)
@@ -585,8 +615,8 @@ func (s *Service) RewriteEssayParagraph(ctx context.Context, req *api.EssayRewri
 		return nil, apperr.Invalid("no such paragraph, or the new text is not one paragraph", nil)
 	}
 	before := paragraphs[req.Paragraph]
-	if essay.HasMetaText(after) || essay.HasMetaText(before) {
-		return nil, essayMetaText()
+	if err := metaCheck(after, before, e.Claim, e.Instructions); err != nil {
+		return nil, err
 	}
 	// Новый текст эссе должен уложиться в предел: иначе оплаченная проверка не записалась бы (CHECK body ≤ 20000).
 	if next, ok := essay.ReplaceParagraph(e.Body, req.Paragraph, after); !ok || utf8.RuneCountInString(next) > essay.MaxBody {
@@ -608,6 +638,7 @@ func (s *Service) RewriteEssayParagraph(ctx context.Context, req *api.EssayRewri
 	run, _, err := s.reserveEssay(ctx, essayReservation{user: p.user, kind: "rewrite", params: db.CreateEssayEvaluationParams{
 		EssayID: e.ID, UserID: p.user.ID, Kind: "rewrite", Model: scorer.Model(), PromptVersion: essay.RewritePromptVersion,
 		Locale: p.user.Locale, EssayBody: "", Paragraph: &paragraph, BeforeText: &before, AfterText: &after,
+		IgnoredFragments: []string{},
 	}})
 	if err != nil {
 		return nil, err
@@ -616,10 +647,10 @@ func (s *Service) RewriteEssayParagraph(ctx context.Context, req *api.EssayRewri
 	if err != nil {
 		return nil, err
 	}
-	task := essay.Task{Claim: e.Claim, Instructions: e.Instructions, User: s.essays.caller(p.user)}
+	task := essay.Task{Claim: essay.ModelText(e.Claim), Instructions: essay.ModelText(e.Instructions), User: s.essays.caller(p.user)}
 	res, err := runEssayEvaluation(ctx, s, run, release,
 		func(ctx context.Context) (essay.RewriteAnswer, essay.Usage, error) {
-			answer, usage, err := scorer.Rewrite(ctx, task, tip, before, after, p.user.Locale)
+			answer, usage, err := scorer.Rewrite(ctx, task, tip, essay.ModelText(before), essay.ModelText(after), p.user.Locale)
 			if err != nil {
 				return answer, usage, fmt.Errorf("rewrite: %w", err)
 			}
@@ -653,6 +684,8 @@ func tipOfParagraph(last db.EssayEvaluation, paragraph string) (tip essay.Tip, f
 	if err := json.Unmarshal(last.Tips, &tips); err != nil {
 		return essay.Tip{}, false, fmt.Errorf("stored essay tips: %w", err)
 	}
+	// Текст оценки — тот, что видела модель (essay.ModelText): абзац сверяется в том же виде.
+	paragraph = essay.ModelText(paragraph)
 	if at := essay.FindParagraph(last.EssayBody, -1, paragraph); at >= 0 {
 		for _, t := range tips {
 			if t.Paragraph == at {
@@ -759,6 +792,10 @@ func apiEvaluation(r db.EssayEvaluation) (api.EssayScore, error) {
 	out := api.EssayScore{
 		ID: r.ID, EssayId: r.EssayID, CreatedAt: r.CreatedAt, Body: r.EssayBody, Words: essay.CountWords(r.EssayBody),
 		Band: band, Tips: make([]api.EssayTip, 0, len(tips)),
+	}
+	// Поле — только у эссе пробника, из которого что-то вырезано: пустой список ничего не говорит человеку.
+	if len(r.IgnoredFragments) > 0 {
+		out.IgnoredFragments = r.IgnoredFragments
 	}
 	for _, t := range tips {
 		out.Tips = append(out.Tips, api.EssayTip{
