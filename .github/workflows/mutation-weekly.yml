@@ -118,15 +118,14 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Stryker по всему коду веба и клиента API (stryker.config.mjs)
-        env:
-          GATE_STRYKER_REPORT: ${{ runner.temp }}/stryker.json
         run: pnpm exec stryker run stryker.config.mjs
+      # Отчёты из одной папки: у артефакта из разных папок корень — их общий предок, и пути внутри съезжают.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: stryker
           path: |
-            ${{ runner.temp }}/stryker.json
+            .stryker/mutation.json
             .stryker/mutation.html
           if-no-files-found: ignore
           retention-days: 30
@@ -143,11 +142,13 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .node-version
+      # Упавшая машина Go или Stryker — часть отчёта пропадёт, а не весь итог.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: gremlins-*
           merge-multiple: true
           path: ${{ runner.temp }}/reports
+        continue-on-error: true
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: stryker
@@ -155,6 +156,5 @@ jobs:
         continue-on-error: true
       - name: Итог в Job Summary
         run: |
-          # Упавшая машина Go или Stryker — часть отчёта пропадёт, а не весь итог.
           node scripts/hooks/gate-mutations.ts summary --go "$RUNNER_TEMP"/reports/gremlins-*.json \
-            --ts "$RUNNER_TEMP/reports/stryker.json" >> "$GITHUB_STEP_SUMMARY"
+            --ts "$RUNNER_TEMP/reports/mutation.json" >> "$GITHUB_STEP_SUMMARY"
