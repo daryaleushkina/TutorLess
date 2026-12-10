@@ -254,13 +254,17 @@ func TestExpiredSession(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
 	token, _ := e.devSignIn(t, "masha", "")
-	for _, col := range []string{"idle_expires_at", "absolute_expires_at"} {
-		_, err := e.pool.Exec(context.Background(), "UPDATE sessions SET "+col+" = now() - interval '1 second'")
-		if err != nil {
+	// Истёк простой; истёк абсолютный срок — простой не позже него (CHECK sessions_idle_within_absolute).
+	for _, expire := range []string{
+		"idle_expires_at = now() - interval '1 second'",
+		"absolute_expires_at = now() - interval '1 second', idle_expires_at = now() - interval '1 second'",
+	} {
+		if _, err := e.pool.Exec(context.Background(), "UPDATE sessions SET "+expire); err != nil {
 			t.Fatal(err)
 		}
 		wantError(t, e.do(t, call{method: "GET", path: "/api/me", bearer: token}), http.StatusUnauthorized, "unauthorized")
-		if _, err := e.pool.Exec(context.Background(), "UPDATE sessions SET "+col+" = now() + interval '1 day'"); err != nil {
+		restore := "UPDATE sessions SET absolute_expires_at = now() + interval '2 days', idle_expires_at = now() + interval '1 day'"
+		if _, err := e.pool.Exec(context.Background(), restore); err != nil {
 			t.Fatal(err)
 		}
 	}
