@@ -1,8 +1,12 @@
 package app
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -41,5 +45,43 @@ func TestClientErrorWithNULIsStored(t *testing.T) {
 	}
 	if message != "boom�here" || stack != "at x�" || requestID != "req�id" {
 		t.Fatalf("stored: %q %q %q", message, stack, requestID)
+	}
+}
+
+// Тело больше предела — 413 payload_too_large, а не 400 с текстом ogen: и с известной длиной (отказ до чтения), и
+// потоком без длины (предел ловит MaxBytesReader посреди разбора). Самое длинное верное тело — эссе в 20 000
+// четырёхбайтовых символов — в предел входит.
+func TestBodyOverTheLimitIs413(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	huge := strings.Repeat("😀", maxBody/4+1)
+	report := clientError(huge, "")
+	wantError(t, e.do(t, call{method: "POST", path: "/api/client-errors", body: report}), http.StatusRequestEntityTooLarge, "payload_too_large")
+
+	b, err := json.Marshal(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Читатель без Len: клиент шлёт тело потоком (chunked), длины заранее нет.
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, e.srv.URL+"/api/client-errors", io.MultiReader(bytes.NewReader(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := e.srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var body struct{ Code string }
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusRequestEntityTooLarge || body.Code != "payload_too_large" {
+		t.Fatalf("chunked: %d %s", res.StatusCode, body.Code)
+	}
+
+	if essay, _ := json.Marshal(map[string]string{"body": strings.Repeat("😀", 20000)}); len(essay) > maxBody {
+		t.Fatalf("a 20 000-character essay (%d bytes) does not fit maxBody %d", len(essay), maxBody)
 	}
 }

@@ -188,7 +188,7 @@ func TestHealthWhenDatabaseIsDown(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
 	e.pool.Close()
-	wantError(t, e.do(t, call{method: "GET", path: "/api/health"}), http.StatusServiceUnavailable, "internal")
+	wantError(t, e.do(t, call{method: "GET", path: "/api/health"}), http.StatusServiceUnavailable, "unavailable")
 }
 
 func TestBearerSessionLifecycle(t *testing.T) {
@@ -364,7 +364,7 @@ func TestUnknownPathAndMethod(t *testing.T) {
 	e := newEnv(t, nil)
 	wantError(t, e.do(t, call{method: "GET", path: "/api/nope"}), http.StatusNotFound, "not_found")
 	r := e.do(t, call{method: "DELETE", path: "/api/me"})
-	wantError(t, r, http.StatusMethodNotAllowed, "bad_request")
+	wantError(t, r, http.StatusMethodNotAllowed, "method_not_allowed")
 }
 
 func TestDevAuthOff(t *testing.T) {

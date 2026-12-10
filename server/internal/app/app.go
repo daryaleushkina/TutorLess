@@ -19,8 +19,10 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/service"
 )
 
-// maxBody — больше 64 КБ в наш API ничего не шлёт (самое большое — стек ошибки клиента, 16 КБ).
-const maxBody = 64 << 10
+// maxBody — предел тела запроса. Договор меряет строки в символах, а тело — байты: самое длинное поле — текст эссе,
+// 20 000 символов (maxLength), в UTF-8 до 4 байт на символ — до 80 000 байт, плюс JSON вокруг. 128 КиБ пропускают
+// любое тело, верное по договору, и держат память сервера под пределом; больше — 413 payload_too_large.
+const maxBody = 128 << 10
 
 // Handler — весь HTTP-сервер API.
 func Handler(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.Logger, now func() time.Time) (http.Handler, error) {

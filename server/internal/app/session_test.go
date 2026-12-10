@@ -19,7 +19,7 @@ func TestSessionLookupWhenDatabaseIsDown(t *testing.T) {
 	e := newEnv(t, nil)
 	token, _ := e.devSignIn(t, "masha", "")
 	e.pool.Close()
-	wantError(t, e.do(t, call{method: "GET", path: "/api/me", bearer: token}), http.StatusServiceUnavailable, "internal")
+	wantError(t, e.do(t, call{method: "GET", path: "/api/me", bearer: token}), http.StatusServiceUnavailable, "unavailable")
 }
 
 // Продление срока — работа «по возможности»: его сбой не валит запрос с живой сессией.
@@ -70,12 +70,12 @@ func TestBearerWinsOverCookie(t *testing.T) {
 	})
 }
 
-// Тело не JSON — ошибка ввода (400), а не поломка сервера.
+// Тело не JSON — ошибка ввода (415 unsupported_media_type, RFC 9110 §15.5.16), а не поломка сервера.
 func TestUnsupportedContentType(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
 	r := e.do(t, call{method: "POST", path: "/api/auth/dev", rawBody: `{"name":"x","transport":"bearer"}`, header: map[string]string{"Content-Type": "text/plain"}})
-	wantError(t, r, http.StatusBadRequest, "bad_request")
+	wantError(t, r, http.StatusUnsupportedMediaType, "unsupported_media_type")
 }
 
 func idleLeft(t *testing.T, e *env, token string) time.Duration {
