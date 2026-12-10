@@ -73,6 +73,7 @@ describe('все строки-функции отвечают текстом н�
     'training.question_missing_blank': t.training.question_missing_blank('(i)'),
     'training.question_missing_blanks': t.training.question_missing_blanks('(i), (ii)'),
     'training.timer_description': t.training.timer_description(1, 30, 1, 3),
+    'training.timer_less': t.training.timer_less(5),
     'training.overview_summary': t.training.overview_summary(1, 3, 1),
     'training.overview_back': t.training.overview_back(1),
     'training.overview_item': t.training.overview_item(1, 'X'),
