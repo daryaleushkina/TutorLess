@@ -140,10 +140,19 @@ func TestSenses(t *testing.T) {
 		`null`, `{}`, `[] []`, `[{"definition":"a"}]`, `[{"definition":"a","translation":"б","extra":1}]`,
 		`[{"definition":"a","translation":"б","example":null}]`, `[{"definition":"a","translation":"б","example":""}]`,
 		`[{"definition":"a","translation":"б","definitionAudioKey":"` + strings.Repeat("a", 64) + `"}]`,
+		`[{"definition":"a","translation":"б","example":1}]`,
+		`[{"definition":"a","translation":"б","example":"` + strings.Repeat("e", maxText+1) + `"}]`,
+		`[{"definition":"a","translation":"б","partOfSpeech":"` + strings.Repeat("n", maxPartName+1) + `"}]`,
+		"[" + strings.Repeat(`{"definition":"a","translation":"б"},`, maxSenses) + `{"definition":"a","translation":"б"}]`,
 	} {
 		if _, err := ParseCardSenses([]byte(data)); err == nil {
-			t.Fatalf("file accepted %s", data)
+			t.Fatalf("file accepted %.80s", data)
 		}
+	}
+	// На краях — годится.
+	edge := `[{"definition":"a","translation":"б","example":"` + strings.Repeat("e", maxText) + `","partOfSpeech":"` + strings.Repeat("n", maxPartName) + `"}]`
+	if _, err := ParseCardSenses([]byte(edge)); err != nil {
+		t.Fatalf("edge: %v", err)
 	}
 	// В базе — то, что записал сервер: поле новой версии (откат выкладки) не мешает, испорченный смысл — ошибка.
 	got, err := ReadSenses([]byte(`[{"definition":"a","translation":"б","register":"formal"}]`))

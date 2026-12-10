@@ -1,7 +1,6 @@
 package maintenance_test
 
 import (
-	"context"
 	"log/slog"
 	"testing"
 	"time"
@@ -17,7 +16,7 @@ import (
 // закрывается неудачей без текста, идущая моложе срока — нет (ревью s2b пп. 1, 9).
 func TestOnceCleansEssays(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := t.Context()
 	pool := testdb.New(t)
 	const user = "00000000-0000-4000-8000-000000000001"
 	if _, err := pool.Exec(ctx, `INSERT INTO users (id, name) VALUES ($1, 'Ученик')`, user); err != nil {

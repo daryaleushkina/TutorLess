@@ -7,7 +7,10 @@ import (
 	"encoding/json"
 	"log/slog"
 	"reflect"
+	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
 	"github.com/daryaleushkina/greprepapp/server/internal/maintenance"
@@ -118,5 +121,23 @@ func TestOnceTrimsWordSnapshots(t *testing.T) {
 	}
 	if trimmed != 1500 || kept != 2 || summaries != 1501 {
 		t.Fatalf("trimmed %d, kept %d, summaries %d; want 1500, 2, 1501", trimmed, kept, summaries)
+	}
+}
+
+// База недоступна, а срок прохода ещё идёт: и пачечные шаги (снимки слов, число слов эссе) пишут свою ошибку, а не
+// крутятся вхолостую; отменённый контекст Run проверяет run_test.go.
+func TestOnceLogsEveryFailedStep(t *testing.T) {
+	t.Parallel()
+	pool, err := pgxpool.New(t.Context(), "postgres://greprep@127.0.0.1:1/unreachable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.Close()
+	var out bytes.Buffer
+	maintenance.Once(t.Context(), slog.New(slog.NewTextHandler(&out, nil)), db.New(pool))
+	for _, step := range []string{"sessions", "client errors", "used id tokens", "idempotency keys", "word session snapshots", "abandoned essay evaluations", "essay words"} {
+		if !strings.Contains(out.String(), `level=ERROR msg="cleanup `+step+`"`) {
+			t.Errorf("no error logged for %q:\n%s", step, out.String())
+		}
 	}
 }

@@ -60,3 +60,46 @@ func TestWordSnapshotTrimKeepsSummary(t *testing.T) {
 		t.Fatalf("second trim %d: %v", n, err)
 	}
 }
+
+// Занятие, законченное старым кодом (до 00017 итог не хранился): повтор конца считает итог заново по ответам и
+// отдаёт тот же, что первый конец.
+func TestWordFinishOfOldCodeSession(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
+	clock := &testClock{t: start}
+	e := newEnvWithClock(t, nil, clock.now)
+	e.seedWords(t)
+	token, _ := e.devSignIn(t, "old-code-finish", "")
+	id := e.startWords(t, token)["id"].(string)
+	end := start.Add(time.Minute)
+	clock.set(end.Add(time.Second))
+	first := e.finishWords(t, token, id, end)
+	if first.status != http.StatusOK {
+		t.Fatalf("finish: %d %s", first.status, first.raw)
+	}
+	e.exec(t, `UPDATE word_sessions SET summary = NULL WHERE id = $1`, id)
+	if again := e.finishWords(t, token, id, end); again.status != http.StatusOK || again.raw != first.raw {
+		t.Fatalf("finish of an old-code session: %d %s vs %s", again.status, again.raw, first.raw)
+	}
+}
+
+// Зону занятия больше не знает база зон (имя убрали из tzdata): конец занятия не падает, а считает дни в UTC.
+func TestWordFinishWithAnUnknownZone(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
+	clock := &testClock{t: start}
+	e := newEnvWithClock(t, nil, clock.now)
+	e.seedWords(t)
+	token, _ := e.devSignIn(t, "unknown-zone", "")
+	id := e.startWords(t, token)["id"].(string)
+	e.exec(t, `UPDATE word_sessions SET time_zone = 'Mars/Olympus_Mons' WHERE id = $1`, id)
+	end := start.Add(time.Minute)
+	clock.set(end.Add(time.Second))
+	if r := e.finishWords(t, token, id, end); r.status != http.StatusOK {
+		t.Fatalf("finish: %d %s", r.status, r.raw)
+	}
+	var stored bool
+	if err := e.pool.QueryRow(context.Background(), `SELECT summary IS NOT NULL FROM word_sessions WHERE id = $1`, id).Scan(&stored); err != nil || !stored {
+		t.Fatalf("summary stored %v: %v", stored, err)
+	}
+}
