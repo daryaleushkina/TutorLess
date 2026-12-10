@@ -145,9 +145,6 @@ func TestExchangeCode(t *testing.T) {
 	if _, err := o.ExchangeCode(ctx, "telegram", oidctest.GoodCode, verifier, "https://evil.example/cb", ""); !errors.Is(err, ErrRedirectNotAllowed) {
 		t.Fatalf("foreign redirect: err = %v, want ErrRedirectNotAllowed", err)
 	}
-	if _, err := o.ExchangeCode(ctx, "telegram", "bad-code", verifier, "https://app.example/auth/callback", ""); !errors.Is(err, ErrInvalidIDToken) {
-		t.Fatalf("bad code: err = %v, want ErrInvalidIDToken", err)
-	}
 	p.CodeToken.Store("")
 	if _, err := o.ExchangeCode(ctx, "telegram", oidctest.GoodCode, verifier, "https://app.example/auth/callback", ""); !errors.Is(err, ErrInvalidIDToken) {
 		t.Fatalf("no id_token: err = %v, want ErrInvalidIDToken", err)
@@ -215,15 +212,29 @@ func TestDiscoveryWaitHonoursContext(t *testing.T) {
 	}
 }
 
-// Сбой провайдера при обмене кода (5xx) — «недоступен», а не «код отклонён».
-func TestExchangeCodeProviderDown(t *testing.T) {
+// Отказ входа — только invalid_grant (код протух, чужой или уже обменян). Сбой провайдера (5xx) и invalid_client
+// (протухший или неверный секрет) — сбой у нас или у него: 503 и Error в журнале, а не «код отклонён».
+func TestExchangeCodeFailures(t *testing.T) {
 	t.Parallel()
-	p := oidctest.New(t)
-	o := NewOIDC(p.Srv.Client(), p.Config(), config.Provider{}, config.Provider{})
-	p.TokenBroken.Store(true)
-	_, err := o.ExchangeCode(t.Context(), "telegram", oidctest.GoodCode, "pkce-verifier-0123456789-0123456789-0123456789", "https://app.example/auth/callback", "")
-	if !errors.Is(err, ErrProviderUnavailable) {
-		t.Fatalf("err = %v, want ErrProviderUnavailable", err)
+	for _, c := range []struct {
+		name, code string
+		fail       func(*oidctest.Provider)
+		want       error
+	}{
+		{"invalid_grant", "bad-code", func(*oidctest.Provider) {}, ErrInvalidIDToken},
+		{"provider down", oidctest.GoodCode, func(p *oidctest.Provider) { p.TokenBroken.Store(true) }, ErrProviderUnavailable},
+		{"invalid_client", oidctest.GoodCode, func(p *oidctest.Provider) { p.TokenError.Store("invalid_client") }, ErrProviderUnavailable},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			p := oidctest.New(t)
+			o := NewOIDC(p.Srv.Client(), p.Config(), config.Provider{}, config.Provider{})
+			c.fail(p)
+			_, err := o.ExchangeCode(t.Context(), "telegram", c.code, "pkce-verifier-0123456789-0123456789-0123456789", "https://app.example/auth/callback", "")
+			if !errors.Is(err, c.want) {
+				t.Fatalf("err = %v, want %v", err, c.want)
+			}
+		})
 	}
 }
 
@@ -269,18 +280,5 @@ func TestExchangeCodeSignsAppleClientSecret(t *testing.T) {
 	}
 	if again := exchange(); again != secret {
 		t.Fatal("secret re-signed on every sign-in, want it reused until renewal")
-	}
-}
-
-// Отказ входа — только invalid_grant; invalid_client (протухший или неверный секрет) — сбой у нас: 503 и Error в
-// журнале, а не «код отклонён».
-func TestExchangeCodeInvalidClientIsUnavailable(t *testing.T) {
-	t.Parallel()
-	p := oidctest.New(t)
-	o := NewOIDC(p.Srv.Client(), p.Config(), config.Provider{}, config.Provider{})
-	p.TokenError.Store("invalid_client")
-	_, err := o.ExchangeCode(t.Context(), "telegram", oidctest.GoodCode, "pkce-verifier-0123456789-0123456789-0123456789", "https://app.example/auth/callback", "")
-	if !errors.Is(err, ErrProviderUnavailable) {
-		t.Fatalf("err = %v, want ErrProviderUnavailable", err)
 	}
 }
