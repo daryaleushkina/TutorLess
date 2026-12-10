@@ -69,6 +69,14 @@ SELECT EXISTS (
   WHERE essay_id = @essay_id AND kind = @kind AND status = 'pending' AND created_at > @pending_after
 )::boolean;
 
+-- name: CountUserEssayLoad :one
+-- Защита от расходов (проверка безопасности 10.12.2026): идущие оценки человека разом и его неудачные оценки за
+-- сутки — неудача лимит не тратит, но модель за неё оплачена.
+SELECT count(*) FILTER (WHERE status = 'pending' AND created_at > @pending_after)::int AS pending,
+       count(*) FILTER (WHERE status = 'failed' AND created_at > @failed_after)::int AS failed
+FROM essay_evaluations
+WHERE user_id = @user_id AND created_at > LEAST(@pending_after, @failed_after);
+
 -- name: GetActiveEssayCalibration :one
 SELECT * FROM essay_calibrations WHERE active;
 
@@ -95,8 +103,9 @@ WHERE id = @id AND status = 'pending'
 RETURNING *;
 
 -- name: FailEssayEvaluation :exec
+-- Текст у неудачной попытки не храним: оценки нет, а копия эссе — лишние личные данные и рост базы.
 UPDATE essay_evaluations
-SET status = 'failed', error = @error, input_tokens = @input_tokens, output_tokens = @output_tokens,
+SET status = 'failed', essay_body = '', error = @error, input_tokens = @input_tokens, output_tokens = @output_tokens,
     finished_at = @finished_at
 WHERE id = @id AND status = 'pending';
 

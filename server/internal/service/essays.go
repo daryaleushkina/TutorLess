@@ -35,7 +35,16 @@ const (
 	essayExam = "gre"
 	// essaySaveSkew — насколько часы устройства могут расходиться с сервером в отметках сохранения.
 	essaySaveSkew = 24 * time.Hour
+	// Защита расходов (проверка безопасности 10.12.2026). Неудачная оценка лимит не тратит, но модель за неё
+	// оплачена, поэтому неудачи человека за сутки и его одновременные оценки ограничены, а вызовы модели со всего
+	// сервера идут не больше essayModelSlots разом (лимит запросов организации общий для всех).
+	essayFailedPerDay   = 5
+	essayPendingPerUser = 2
+	essayModelSlots     = 16
 )
+
+// essaySlotWait — сколько ждать места для вызова модели; переменная — чтобы тест не ждал 10 с.
+var essaySlotWait = 10 * time.Second
 
 // Ошибки эссе — коды договора (api/openapi.yaml, Error.code).
 func essayUnavailable() error {
@@ -158,6 +167,9 @@ func (s *Service) StartEssay(ctx context.Context, req *api.EssayStart) (*api.Ess
 		params.Instructions = strings.TrimSpace(instructions)
 		if params.Claim == "" {
 			return nil, apperr.Invalid("empty claim", nil)
+		}
+		if essay.HasMetaText(params.Claim) || essay.HasMetaText(params.Instructions) {
+			return nil, essayMetaText()
 		}
 		if params.Instructions == "" {
 			params.Instructions = essay.DefaultInstructions
@@ -375,17 +387,38 @@ func essayTooShort() error {
 }
 
 // essayGate — проверки до модели: ни одна не тратит лимит.
-func (s *Service) essayGate(body string) error {
+func (s *Service) essayGate(e db.Essay) error {
 	if s.scorer == nil {
 		return essayUnavailable()
 	}
-	if essay.CountWords(body) < essay.MinWords {
+	if essay.CountWords(e.Body) < essay.MinWords {
 		return essayTooShort()
 	}
-	if essay.HasMetaText(body) {
-		return apperr.New(http.StatusUnprocessableEntity, "essay_meta_text", "the text contains scoring notes", nil)
+	// Своя тема тоже уходит модели: пометки об оценке в ней — та же вставка, что в тексте.
+	if essay.HasMetaText(e.Body) || essay.HasMetaText(e.Claim) || essay.HasMetaText(e.Instructions) {
+		return essayMetaText()
 	}
 	return nil
+}
+
+func essayMetaText() error {
+	return apperr.New(http.StatusUnprocessableEntity, "essay_meta_text", "the text contains scoring notes", nil)
+}
+
+// essaySlot — место для вызова модели из общих essayModelSlots; release освобождает его. Все места заняты дольше
+// essaySlotWait — оценка недоступна, ничего не записано и не списано.
+func (s *Service) essaySlot(ctx context.Context) (release func(), err error) {
+	t := time.NewTimer(essaySlotWait)
+	defer t.Stop()
+	select {
+	case s.essaySlots <- struct{}{}:
+		return func() { <-s.essaySlots }, nil
+	case <-t.C:
+		s.log.WarnContext(ctx, "essay scoring busy: all model slots taken")
+		return nil, essayUnavailable()
+	case <-ctx.Done():
+		return nil, fmt.Errorf("essay slot: %w", ctx.Err())
+	}
 }
 
 // reserveEssay — проверка лимита и запись идущей оценки под блокировкой человека.
@@ -412,6 +445,20 @@ func (s *Service) reserveEssay(ctx context.Context, u db.User, params db.CreateE
 		}
 		if pending {
 			return apperr.New(http.StatusConflict, "essay_evaluation_pending", "this essay is being evaluated", nil)
+		}
+		now := s.now()
+		load, err := q.CountUserEssayLoad(tctx, db.CountUserEssayLoadParams{
+			PendingAfter: now.Add(-essayPendingTTL), FailedAfter: now.Add(-24 * time.Hour), UserID: u.ID,
+		})
+		if err != nil {
+			return fmt.Errorf("essay load: %w", err)
+		}
+		if load.Pending >= essayPendingPerUser {
+			return apperr.New(http.StatusConflict, "essay_evaluation_pending", "other essays are being evaluated", nil)
+		}
+		if load.Failed >= essayFailedPerDay {
+			s.log.WarnContext(tctx, "essay failures limit", slog.String("user", u.ID.String()), slog.Int("failed", load.Failed))
+			return apperr.New(http.StatusServiceUnavailable, "essay_scoring_unavailable", "too many failed evaluations today", nil)
 		}
 		if quota.Remaining <= 0 {
 			return apperr.New(http.StatusForbidden, "essay_limit_reached", "the essay evaluation limit is used up", nil)
@@ -455,7 +502,7 @@ func detached[T any](ctx context.Context, work func(context.Context) (T, error))
 
 // evaluateEssay — проверки, место в лимите, балл и советы параллельно, запись результата.
 func (s *Service) evaluateEssay(ctx context.Context, u db.User, e db.Essay, minutes *int) (*api.EssayEvaluated, error) {
-	if err := s.essayGate(e.Body); err != nil {
+	if err := s.essayGate(e); err != nil {
 		return nil, err
 	}
 	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
@@ -470,16 +517,22 @@ func (s *Service) evaluateEssay(ctx context.Context, u db.User, e db.Essay, minu
 			slog.String("model", s.scorer.Model()), slog.String("calibration", cal.ID))
 		return nil, essayUnavailable()
 	}
+	release, err := s.essaySlot(ctx)
+	if err != nil {
+		return nil, err
+	}
 	id, err := s.reserveEssay(ctx, u, db.CreateEssayEvaluationParams{
 		EssayID: e.ID, UserID: u.ID, Kind: "score", Model: s.scorer.Model(),
 		PromptVersion: essay.ScorePromptVersion + "+" + essay.TipsPromptVersion, Locale: u.Locale,
 		EssayBody: e.Body, Minutes: minutes,
 	})
 	if err != nil {
+		release()
 		return nil, err
 	}
 	task := essay.Task{Claim: e.Claim, Instructions: e.Instructions}
 	row, err := detached(ctx, func(ctx context.Context) (db.EssayEvaluation, error) {
+		defer release()
 		var (
 			wg         sync.WaitGroup
 			score      essay.ScoreResult
@@ -520,7 +573,8 @@ func (s *Service) failEssay(ctx context.Context, id uuid.UUID, usage essay.Usage
 	}
 	in, out := usage.InputTokens, usage.OutputTokens
 	now := s.now()
-	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	// Запись — и после срока вызова: иначе оплаченная попытка повисла бы идущей.
+	qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dbTimeout)
 	defer cancel()
 	if err := s.q.FailEssayEvaluation(qctx, db.FailEssayEvaluationParams{
 		Error: &msg, InputTokens: &in, OutputTokens: &out, FinishedAt: &now, ID: id,
@@ -548,7 +602,7 @@ func (s *Service) finishScore(ctx context.Context, id uuid.UUID, cal db.EssayCal
 	}
 	in, out := usage.InputTokens, usage.OutputTokens
 	now := s.now()
-	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dbTimeout)
 	defer cancel()
 	row, err := s.q.FinishEssayScore(qctx, db.FinishEssayScoreParams{
 		CalibrationID: &cal.ID, Expected: &score.Expected, RawScore: &score.Score, Point: &band.Point,
@@ -594,10 +648,14 @@ func (s *Service) RewriteEssayParagraph(ctx context.Context, req *api.EssayRewri
 	if req.Paragraph >= len(paragraphs) || after == "" || strings.Contains(after, "\n") {
 		return nil, apperr.Invalid("no such paragraph, or the new text is not one paragraph", nil)
 	}
-	if essay.HasMetaText(after) {
-		return nil, apperr.New(http.StatusUnprocessableEntity, "essay_meta_text", "the text contains scoring notes", nil)
-	}
 	before := paragraphs[req.Paragraph]
+	if essay.HasMetaText(after) || essay.HasMetaText(before) {
+		return nil, essayMetaText()
+	}
+	// Новый текст эссе должен уложиться в предел: иначе оплаченная проверка не записалась бы (CHECK body ≤ 20000).
+	if next, ok := essay.ReplaceParagraph(e.Body, req.Paragraph, after); !ok || utf8.RuneCountInString(next) > essay.MaxBody {
+		return nil, apperr.Invalid("the essay would be longer than 20000 characters", nil)
+	}
 	// Тот же абзац — не правка: случайное нажатие не должно стоить оценки.
 	if strings.Join(strings.Fields(after), " ") == strings.Join(strings.Fields(before), " ") {
 		return nil, apperr.Invalid("the paragraph has not changed", nil)
@@ -614,15 +672,21 @@ func (s *Service) RewriteEssayParagraph(ctx context.Context, req *api.EssayRewri
 		}
 	}
 	paragraph := req.Paragraph
+	release, err := s.essaySlot(ctx)
+	if err != nil {
+		return nil, err
+	}
 	id, err := s.reserveEssay(ctx, p.user, db.CreateEssayEvaluationParams{
 		EssayID: e.ID, UserID: p.user.ID, Kind: "rewrite", Model: s.scorer.Model(), PromptVersion: essay.RewritePromptVersion,
 		Locale: p.user.Locale, EssayBody: e.Body, Paragraph: &paragraph, BeforeText: &before, AfterText: &after,
 	})
 	if err != nil {
+		release()
 		return nil, err
 	}
 	task := essay.Task{Claim: e.Claim, Instructions: e.Instructions}
 	res, err := detached(ctx, func(ctx context.Context) (essayRewritten, error) {
+		defer release()
 		answer, usage, err := s.scorer.Rewrite(ctx, task, tip, before, after, p.user.Locale)
 		if err != nil {
 			return essayRewritten{}, s.failEssay(ctx, id, usage, err)
@@ -655,7 +719,7 @@ type essayRewritten struct {
 // текст не разошлись.
 func (s *Service) finishRewrite(ctx context.Context, id uuid.UUID, e db.Essay, paragraph int, after string, answer essay.RewriteAnswer, usage essay.Usage) (essayRewritten, error) {
 	var out essayRewritten
-	tctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	tctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dbTimeout)
 	defer cancel()
 	err := pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)

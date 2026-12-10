@@ -32,6 +32,33 @@ func (q *Queries) CountEssayEvaluations(ctx context.Context, arg CountEssayEvalu
 	return column_1, err
 }
 
+const countUserEssayLoad = `-- name: CountUserEssayLoad :one
+SELECT count(*) FILTER (WHERE status = 'pending' AND created_at > $1)::int AS pending,
+       count(*) FILTER (WHERE status = 'failed' AND created_at > $2)::int AS failed
+FROM essay_evaluations
+WHERE user_id = $3 AND created_at > LEAST($1, $2)
+`
+
+type CountUserEssayLoadParams struct {
+	PendingAfter time.Time
+	FailedAfter  time.Time
+	UserID       uuid.UUID
+}
+
+type CountUserEssayLoadRow struct {
+	Pending int
+	Failed  int
+}
+
+// Защита от расходов (проверка безопасности 10.12.2026): идущие оценки человека разом и его неудачные оценки за
+// сутки — неудача лимит не тратит, но модель за неё оплачена.
+func (q *Queries) CountUserEssayLoad(ctx context.Context, arg CountUserEssayLoadParams) (CountUserEssayLoadRow, error) {
+	row := q.db.QueryRow(ctx, countUserEssayLoad, arg.PendingAfter, arg.FailedAfter, arg.UserID)
+	var i CountUserEssayLoadRow
+	err := row.Scan(&i.Pending, &i.Failed)
+	return i, err
+}
+
 const createEssay = `-- name: CreateEssay :one
 INSERT INTO essays (user_id, kind, topic_id, mock_attempt_id, claim, instructions, body, timed, started_at, saved_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -153,7 +180,7 @@ func (q *Queries) EssayEvaluationPending(ctx context.Context, arg EssayEvaluatio
 
 const failEssayEvaluation = `-- name: FailEssayEvaluation :exec
 UPDATE essay_evaluations
-SET status = 'failed', error = $1, input_tokens = $2, output_tokens = $3,
+SET status = 'failed', essay_body = '', error = $1, input_tokens = $2, output_tokens = $3,
     finished_at = $4
 WHERE id = $5 AND status = 'pending'
 `
@@ -166,6 +193,7 @@ type FailEssayEvaluationParams struct {
 	ID           uuid.UUID
 }
 
+// Текст у неудачной попытки не храним: оценки нет, а копия эссе — лишние личные данные и рост базы.
 func (q *Queries) FailEssayEvaluation(ctx context.Context, arg FailEssayEvaluationParams) error {
 	_, err := q.db.Exec(ctx, failEssayEvaluation,
 		arg.Error,

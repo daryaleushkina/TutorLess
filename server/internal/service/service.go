@@ -47,6 +47,8 @@ type Service struct {
 	zones locationCache
 	// scorer — оценщик эссе; nil — оценка выключена (config.EssayScoring).
 	scorer essay.Scorer
+	// essaySlots — места для одновременных вызовов модели со всего сервера (essayModelSlots).
+	essaySlots chan struct{}
 }
 
 var (
@@ -59,7 +61,10 @@ func New(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.Logge
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{cfg: cfg, pool: pool, q: db.New(pool), oidc: oidc, log: log, now: now, scorer: newEssayScorer(cfg.Essay)}
+	return &Service{
+		cfg: cfg, pool: pool, q: db.New(pool), oidc: oidc, log: log, now: now,
+		scorer: newEssayScorer(cfg.Essay), essaySlots: make(chan struct{}, essayModelSlots),
+	}
 }
 
 // principal — кто вошёл в этом запросе.
