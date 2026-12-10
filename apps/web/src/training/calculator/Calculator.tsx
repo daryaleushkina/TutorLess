@@ -205,7 +205,8 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
       // Enter на кнопке нажимает её саму (перенос, закрыть, клавиша), а не «=».
       if (event.key === 'Enter' && event.target instanceof HTMLButtonElement) return;
       if (event.key === 'Escape') { event.preventDefault(); onClose(); }
-      else if (/^[0-9.,+−\-*/×÷()]$/.test(event.key) || ['Enter', 'Backspace', 'Delete'].includes(event.key)) {
+      else if (/^[0-9.,+−\-*/×÷()=]$/.test(event.key) || ['Enter', 'Backspace', 'Delete'].includes(event.key)) {
+        // «=» с клавиатуры — то же, что Enter и кнопка «=» (обзор 10.12.2026).
         event.preventDefault(); press(event.key === 'Enter' ? '=' : event.key === 'Backspace' ? 'CE' : event.key === 'Delete' ? 'C' : event.key);
       }
     }}>

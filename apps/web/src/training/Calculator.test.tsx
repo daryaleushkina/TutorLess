@@ -137,6 +137,14 @@ test('Enter на кнопке нажимает её, а не «=»; резуль
   await expect.element(screen.getByTestId('calculator-display')).toHaveTextContent('5');
 });
 
+// Обзор 10.12.2026: «=» с клавиатуры — как на кнопке «=», а не пустое нажатие.
+test('клавиша «=» считает результат, как Enter', async () => {
+  const { screen } = await boot();
+  await screen.getByRole('button', { name: 'Калькулятор', exact: true }).click();
+  await userEvent.keyboard('2+3=');
+  await expect.element(screen.getByTestId('calculator-display')).toHaveTextContent('5');
+});
+
 test('окно выхода из «Проверки» закрывает калькулятор', async () => {
   const { screen } = await boot([number()], true);
   await screen.getByRole('button', { name: 'Калькулятор', exact: true }).click();
