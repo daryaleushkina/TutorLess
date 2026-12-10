@@ -4,7 +4,7 @@ import { apiError, fakeServer, json, QUOTA, renderApp, user, type Handler } from
 import { BODY, CLAIM, essay, ESSAY_ID, essayServer, evaluation, INSTRUCTIONS, less, rewrite, scored, TIPS } from '../test/essay';
 import { SESSION_KEY } from '../session/session';
 import { bindTrainingSession } from '../training/session';
-import { DRAFTS_KEY, EssayDrafts } from './drafts';
+import { draftKey, EssayDrafts } from './drafts';
 
 const TOPICS = { poolUrl: 'https://www.ets.org/gre/test-takers/general-test/prepare/content/analytical-writing/issue-pool.html', quota: QUOTA, topics: [
   { id: 'dev-local-languages', claim: 'Governments should spend more on keeping local languages alive.', instructions: INSTRUCTIONS },
@@ -174,7 +174,7 @@ describe('X9 — письмо', () => {
     await screen.getByRole('textbox', { name: 'Текст эссе' }).fill('Streets are built to be used, monuments to be seen.');
     await expect.element(screen.getByText('10 слов')).toBeVisible();
     await expect.poll(() => server.current().body).toBe('Streets are built to be used, monuments to be seen.');
-    expect(JSON.parse(localStorage.getItem(DRAFTS_KEY)!)).toMatchObject({ owner: user().id, drafts: { [ESSAY_ID]: { body: 'Streets are built to be used, monuments to be seen.', sent: true } } });
+    expect(JSON.parse(localStorage.getItem(draftKey(ESSAY_ID))!)).toMatchObject({ owner: user().id, body: 'Streets are built to be used, monuments to be seen.', sent: true });
   });
   test('без таймера — часов нет', async () => {
     const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, essayServer(essay({ timed: false })).handlers);
@@ -189,7 +189,7 @@ describe('X9 — письмо', () => {
   });
   test('черновик устройства новее сервера — в поле и уходит на сервер сам', async () => {
     const server = essayServer(essay({ body: 'Old server text.' }));
-    localStorage.setItem(DRAFTS_KEY, JSON.stringify({ owner: user().id, drafts: { [ESSAY_ID]: { body: 'Newer device text.', savedAt: new Date().toISOString(), sent: false } } }));
+    localStorage.setItem(draftKey(ESSAY_ID), JSON.stringify({ owner: user().id, body: 'Newer device text.', savedAt: new Date().toISOString(), sent: false }));
     const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, server.handlers);
     await expect.element(screen.getByRole('textbox', { name: 'Текст эссе' })).toHaveValue('Newer device text.');
     await expect.poll(() => server.current().body).toBe('Newer device text.');
@@ -222,7 +222,7 @@ describe('X9 — письмо', () => {
   });
   test('черновик устройства новее сервера, хоть и отмечен отправленным, — в поле он', async () => {
     const server = essayServer(essay({ body: 'Server text.' }));
-    localStorage.setItem(DRAFTS_KEY, JSON.stringify({ owner: user().id, drafts: { [ESSAY_ID]: { body: 'Device text.', savedAt: new Date().toISOString(), sent: true } } }));
+    localStorage.setItem(draftKey(ESSAY_ID), JSON.stringify({ owner: user().id, body: 'Device text.', savedAt: new Date().toISOString(), sent: true }));
     const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, server.handlers);
     await expect.element(screen.getByRole('textbox', { name: 'Текст эссе' })).toHaveValue('Device text.');
   });
@@ -239,7 +239,7 @@ describe('X9 — письмо', () => {
   });
   test('черновик старше сервера или уже отправленный — в поле текст сервера', async () => {
     const server = essayServer(essay({ body: 'Server text.', savedAt: new Date().toISOString() }));
-    localStorage.setItem(DRAFTS_KEY, JSON.stringify({ owner: user().id, drafts: { [ESSAY_ID]: { body: 'Old device text.', savedAt: '2026-01-01T00:00:00.000Z', sent: false } } }));
+    localStorage.setItem(draftKey(ESSAY_ID), JSON.stringify({ owner: user().id, body: 'Old device text.', savedAt: '2026-01-01T00:00:00.000Z', sent: false }));
     const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, server.handlers);
     await expect.element(screen.getByRole('textbox', { name: 'Текст эссе' })).toHaveValue('Server text.');
   });
@@ -254,7 +254,7 @@ describe('X9 — письмо', () => {
     await expect.element(screen.getByText('Нет сети — текст сохранён на устройстве и уйдёт на сервер сам.')).toBeVisible();
     await screen.getByRole('textbox', { name: 'Текст эссе' }).fill('Written on a train.');
     blur(screen.getByRole('textbox', { name: 'Текст эссе' }).element());
-    await expect.poll(() => JSON.parse(localStorage.getItem(DRAFTS_KEY) ?? '{}')?.drafts?.[ESSAY_ID]).toMatchObject({ body: 'Written on a train.', sent: false });
+    await expect.poll(() => JSON.parse(localStorage.getItem(draftKey(ESSAY_ID)) ?? '{}')).toMatchObject({ body: 'Written on a train.', sent: false });
     offline = false;
     onlineManager.setOnline(true);
     await expect.poll(() => server.sent.saves.at(-1)?.body).toBe('Written on a train.');
@@ -316,7 +316,7 @@ describe('X9 — письмо', () => {
     await expect.element(screen.getByRole('heading', { level: 1, name: 'Три совета' })).toBeVisible();
     expect(server.sent.saves.at(-1)?.body).toBe(LONG);
     expect(server.sent.evaluations).toEqual([{ minutes: 1 }]);
-    expect(JSON.parse(localStorage.getItem(DRAFTS_KEY)!).drafts[ESSAY_ID]).toBeUndefined();
+    expect(localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
   });
   test('без таймера минуты не уходят', async () => {
     const server = essayServer(essay({ timed: false, body: LONG }));
@@ -350,7 +350,7 @@ describe('X9 — письмо', () => {
     await screen.getByRole('button', { name: 'Отправить на оценку' }).click();
     await expect.element(screen.getByRole('heading', { level: 1, name: 'Три совета' })).toBeVisible();
     expect(server.sent.evaluations).toHaveLength(1);
-    expect(JSON.parse(localStorage.getItem(DRAFTS_KEY) ?? '{"drafts":{}}').drafts[ESSAY_ID]).toBeUndefined();
+    expect(localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
   });
   test('«оценка уже идёт» — ждём, не отправляя снова; закончилась без оценки — можно отправить ещё раз', async () => {
     const server = essayServer(essay({ body: LONG }));
