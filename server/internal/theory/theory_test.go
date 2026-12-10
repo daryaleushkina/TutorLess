@@ -232,19 +232,9 @@ func TestParseRejects(t *testing.T) {
 		{"check with a passage", func(m func(...any) map[string]any) {
 			m(append(check(0, 6), "body")...)["passage"] = map[string]any{"id": "p", "paragraphs": []any{map[string]any{"sentences": []any{map[string]any{"id": "s1", "text": "A."}}}}}
 		}, "no passage or figure"},
-		{"four options in text completion", func(m func(...any) map[string]any) {
-			g := m(append(check(0, 6), "body", "groups", 0)...)
-			g["options"] = g["options"].([]any)[:4]
-		}, "text completion needs"},
+		// Мини-проверка идёт через training.Validate: одного отказа хватает, чтобы знать, что вызов есть, а сами
+		// правила задания (варианты, разбор, формулы, ключ ввода числа) проверяет пакет training.
 		{"key outside options", func(m func(...any) map[string]any) { m(check(0, 6)...)["answer"] = []any{"Z"} }, `answer "Z" is not a distinct option`},
-		{"wrong option without why", func(m func(...any) map[string]any) {
-			e := m(append(check(1, 6), "explanation")...)
-			e["options"] = e["options"].([]any)[:2]
-		}, "2 of 3 wrong options are explained"},
-		{"broken formula in a check", func(m func(...any) map[string]any) {
-			m(append(check(1, 6), "body")...)["quantityB"] = `\(65^\)`
-		}, "invalid formula"},
-		{"numeric check without a key", func(m func(...any) map[string]any) { delete(m(check(1, 7)...), "numericAnswer") }, "numeric entry needs a numeric key only"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

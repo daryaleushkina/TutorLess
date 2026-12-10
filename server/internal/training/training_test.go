@@ -114,6 +114,8 @@ func TestResumable(t *testing.T) {
 }
 
 func TestValidateRejects(t *testing.T) {
+	// Четыре варианта — с разбором каждого: задание отклоняет правило формы, а не лишнее «Почему не».
+	four := []Group{opts("A", "B", "C", "D")}
 	cases := map[string]func(*Question){
 		"empty prompt":             func(q *Question) { q.Body.Prompt = "" },
 		"long prompt":              func(q *Question) { q.Body.Prompt = strings.Repeat("я", maxPrompt+1) },
@@ -121,7 +123,7 @@ func TestValidateRejects(t *testing.T) {
 		"unknown type":             func(q *Question) { q.Type = "reading_comprehension" },
 		"blank count mismatch":     func(q *Question) { q.Body.Prompt = "No blank here." },
 		"wrong select count":       func(q *Question) { q.Body.SelectCount = 2 },
-		"four options":             func(q *Question) { q.Body.Groups = []Group{opts("A", "B", "C", "D")} },
+		"four options":             func(q *Question) { q.Body.Groups, q.Explanation.Options = four, whyNot(q.Answer, four...) },
 		"empty option id":          func(q *Question) { q.Body.Groups[0].Options[1].ID = "" },
 		"long option id":           func(q *Question) { q.Body.Groups[0].Options[1].ID = strings.Repeat("a", maxOptionID+1) },
 		"empty option text":        func(q *Question) { q.Body.Groups[0].Options[1].Text = "" },
