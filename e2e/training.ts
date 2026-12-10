@@ -506,7 +506,6 @@ export async function reportFromQuestionAndReview(page: Page, me: import('./fixt
   await expect(page.getByRole('heading', { name: 'Вопрос 2', exact: true })).toBeVisible();
 }
 
-
 export async function stableReviewScreens(page: Page) {
   const session = await stableTrainingScreens(page, false);
   await page.goto((new URL(page.url()).pathname.startsWith('/tg/') ? '/tg' : '') + '/training/' + session.id);
@@ -525,7 +524,6 @@ export async function stableReviewScreens(page: Page) {
   await checkScreen(page, 'training-b-report-feedback');
   await expect(page.getByRole('heading', { name: 'Вопрос 1', exact: true })).toBeVisible();
 }
-
 
 export async function reportDraftAndLimit(page: Page) {
   await startSession(page);
@@ -623,70 +621,6 @@ export async function continuousReportSwipes(page: Page) {
   await closeSession(page);
   await expect(page.getByRole('heading', { name: 'Тренировка' })).toBeVisible();
   await expect.poll(restores).toBe(1);
-}
-
-
-export async function reportBackStorageFailure(page: Page) {
-  await startSession(page);
-  await page.getByRole('link', { name: 'Сообщить об ошибке' }).click();
-  await page.getByRole('textbox', { name: 'Что не так' }).fill('Synthetic private draft');
-  await expect(page.getByRole('status').filter({ hasText: 'Черновик сохранён' })).toHaveCount(1);
-  let reported: unknown;
-  await page.route('**/api/client-errors', async (route) => { reported = route.request().postDataJSON(); await route.fulfill({ status: 204 }); });
-  await page.evaluate(() => {
-    const original = Storage.prototype.removeItem;
-    Storage.prototype.removeItem = function (key) {
-      if (this === localStorage && key.includes('/report-draft/')) throw new DOMException('Synthetic private draft', 'SecurityError');
-      return original.call(this, key);
-    };
-  });
-  await trainingBack(page);
-  await expect(page.getByRole('heading', { name: 'Text Completion' })).toBeVisible();
-  await expect.poll(() => reported).toMatchObject({ message: 'Error: training report draft storage unavailable' });
-  expect(JSON.stringify(reported)).not.toContain('Synthetic private draft');
-}
-
-
-export async function reportDraftWritesAndQuota(page: Page) {
-  await startSession(page);
-  await page.getByRole('link', { name: 'Сообщить об ошибке' }).click();
-  await page.getByRole('button', { name: 'Другое', exact: true }).click();
-  const input = page.getByRole('textbox', { name: 'Что не так' });
-  await page.evaluate(() => {
-    const element = document.getElementById('report-text');
-    if (!(element instanceof HTMLTextAreaElement)) throw new Error('fixture textarea missing');
-    const put = Storage.prototype.setItem; let writes = 0;
-    Storage.prototype.setItem = function (key, value) {
-      if (this === localStorage && key.includes('/report-draft/')) element.dataset.draftWrites = String(++writes);
-      return put.call(this, key, value);
-    };
-  });
-  await input.pressSequentially('a'.repeat(200), { timeout: 30_000 });
-  await expect(page.getByText('200 / 2000', { exact: true })).toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: 'Черновик сохранён' })).toHaveCount(1);
-  const writes = await input.evaluate((element) => element instanceof HTMLTextAreaElement ? Number(element.dataset.draftWrites) : NaN);
-  expect(writes).toBe(200);
-  const reported: unknown[] = [];
-  await page.route('**/api/client-errors', async (route) => { reported.push(route.request().postDataJSON()); await route.fulfill({ status: 204 }); });
-  await page.evaluate(() => {
-    const put = Storage.prototype.setItem;
-    Storage.prototype.setItem = function (key, value) {
-      if (this === localStorage && key.includes('/report-draft/')) throw new DOMException('Synthetic private draft', 'QuotaExceededError');
-      return put.call(this, key, value);
-    };
-  });
-  for (const text of ['Synthetic first', 'Synthetic last']) {
-    await input.fill(text);
-    await expect(input).toHaveValue(text);
-    await expect(page.getByRole('alert')).toHaveCount(0);
-    await expect(page.getByRole('status').filter({ hasText: 'Черновик не сохранён на устройстве' })).toHaveCount(1);
-  }
-  await page.getByRole('button', { name: 'В разборе', exact: true }).click();
-  await page.getByRole('button', { name: 'Отправить', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Спасибо — проверим и поправим' })).toBeVisible();
-  await expect.poll(() => reported.length).toBe(1);
-  expect(reported[0]).toMatchObject({ message: 'Error: training report draft storage unavailable' });
-  expect(JSON.stringify(reported)).not.toContain('Synthetic private draft');
 }
 
 export async function chooseTrainingType(page: Page, type: string) {

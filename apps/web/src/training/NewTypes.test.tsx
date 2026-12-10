@@ -2,7 +2,9 @@ import { expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 import { useState } from 'react';
-import type { Question } from '@greprep/api-client';
+import { schemas, type Question } from '@greprep/api-client';
+import { z } from 'zod';
+import conformance from '../../../../api/conformance/question-types.json';
 import { fakeServer, json, OPTIONS, renderApp, user } from '../test/app';
 import { givenAnswer, questionFixture, trainingSession } from '../test/training';
 import { storedTraining, type StoredTraining } from './model';
@@ -81,6 +83,33 @@ test('дробь: целые поля, нулевой знаменатель и 
   await expect.element(screen.getByRole('button', { name: 'Проверить', exact: true })).toBeDisabled();
   await bottom.fill('15'); await userEvent.keyboard('{Enter}');
   await expect.element(screen.getByText('Верно.', { exact: true })).toBeVisible();
+});
+
+// Ввод на тех же примерах, что общая проверка ответа (api/conformance/question-types.json): число — с запятой, дробь —
+// с минусом в любом поле. Сравнение само по себе держит new-types.test.ts; здесь — что поле пропускает каждый пример,
+// а экран выносит тот же вердикт (бывший сквозной numericConformanceUi).
+const numericExamples = z.object({ answers: z.array(z.object({
+  name: z.string(), question: schemas.Question, answer: schemas.GivenAnswer, correct: z.boolean(), badAnswer: z.boolean(),
+})) }).parse(conformance).answers.filter((c) => c.question.questionType === 'numeric_entry' && !c.badAnswer);
+
+test('число и дробь: каждый пример общего договора вводится в поля и получает тот же вердикт', async () => {
+  const { screen } = await boot(numericExamples.map((c) => c.question));
+  for (const [index, c] of numericExamples.entries()) {
+    const value = c.answer.numericAnswer;
+    if (value?.number !== undefined) {
+      const field = screen.getByRole('textbox', { name: 'Ответ', exact: true });
+      await field.fill(value.number.replace('.', ','));
+      await expect.element(field, { message: c.name }).toHaveValue(value.number.replace('.', ','));
+    } else if (value) {
+      const top = screen.getByRole('textbox', { name: 'Числитель', exact: true }), bottom = screen.getByRole('textbox', { name: 'Знаменатель', exact: true });
+      await top.fill(value.numerator!); await bottom.fill(value.denominator!);
+      await expect.element(top, { message: c.name }).toHaveValue(value.numerator!);
+      await expect.element(bottom, { message: c.name }).toHaveValue(value.denominator!);
+    }
+    await screen.getByRole('button', { name: value ? 'Проверить' : 'Не знаю', exact: true }).click();
+    await expect.element(screen.getByText(value ? c.correct ? 'Верно.' : 'Неверно.' : 'Разберём', { exact: true }), { message: c.name }).toBeVisible();
+    await screen.getByRole('button', { name: index === numericExamples.length - 1 ? 'К итогу' : 'Дальше', exact: true }).click();
+  }
 });
 
 test('несколько ответов: хотя бы один разрешает проверку, частичный неверен, верные пропущенные отмечены', async () => {

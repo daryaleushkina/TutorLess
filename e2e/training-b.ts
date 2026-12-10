@@ -3,46 +3,6 @@ import type { Page } from '@playwright/test';
 import { expect, type Me, checkScreen } from './fixtures';
 import { startSession, pick, trainingBack, reportCount } from './training';
 
-export async function practiceBackB(page: Page) {
-  const session = await startSession(page);
-  await page.getByRole('button', { name: 'Не знаю', exact: true }).click();
-  await expect(page.getByText('Разберём', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Дальше', exact: true }).click();
-  const chosen = page.getByRole('radio').first();
-  await chosen.click();
-  await expect(chosen).toHaveAttribute('aria-checked', 'true');
-  await page.getByRole('button', { name: 'Предыдущий вопрос' }).click();
-  await expect(page.getByText(/ответ уже засчитан/)).toBeVisible();
-  await expect(page.getByTestId('explanation')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Показать разбор' }).click();
-  await expect(page.getByTestId('explanation')).toBeVisible();
-  await page.getByRole('button', { name: 'К вопросу 2' }).click();
-  await expect(chosen).toHaveAttribute('aria-checked', 'true');
-  await pick(page, session.items[1]!.question);
-  await page.getByRole('button', { name: 'Проверить', exact: true }).click();
-  await page.getByRole('button', { name: 'Дальше', exact: true }).click();
-  await page.getByRole('button', { name: 'Предыдущий вопрос' }).click();
-  await page.getByRole('button', { name: 'Все варианты', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Свернуть варианты', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Предыдущий вопрос' }).click();
-  await expect(page.getByRole('button', { name: 'Все варианты', exact: true })).toBeVisible();
-}
-
-export async function equivalenceB(page: Page) {
-  await startSession(page, 'practice', 5, 'Verbal', 'sentence_equivalence');
-  const choices = page.getByRole('checkbox');
-  const check = page.getByRole('button', { name: 'Проверить', exact: true });
-  await expect(check).toBeDisabled();
-  await choices.nth(0).click();
-  await expect(check).toBeDisabled();
-  await choices.nth(1).click();
-  await expect(check).toBeEnabled();
-  await choices.nth(2).click();
-  await expect(choices.nth(0)).toHaveAttribute('aria-checked', 'true');
-  await expect(choices.nth(2)).toHaveAttribute('aria-checked', 'false');
-  await expect(page.locator('kbd')).toHaveCount(0);
-}
-
 export async function quantBuilderB(page: Page) {
   const catalogResponse = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/trainings/options' && r.request().method() === 'GET');
   await page.getByRole('link', { name: 'Настроить тренировку' }).click();
@@ -164,18 +124,6 @@ export async function timeoutOverlayB(page: Page, overlay: 'overview' | 'exit') 
     await page.locator('#tg-mock-back').click();
     await expect(page.getByRole('heading', { name: 'Тренировка', exact: true })).toBeVisible();
   } else await page.getByRole('button', { name: 'К итогу', exact: true }).click();
-}
-
-export async function missingReportB(page: Page) {
-  const url = new URL(page.url());
-  const prefix = url.pathname.startsWith('/tg/') ? '/tg' : '';
-  url.pathname = `${prefix}/training/00000000-0000-4000-8000-000000009999/report/0`;
-  url.searchParams.set('language', 'invalid'); url.searchParams.set('filter', 'invalid');
-  await page.goto(url.toString());
-  await expect(page.getByRole('heading', { name: 'Тренировки нет на устройстве', exact: true })).toBeVisible();
-  if (prefix === '/tg') await trainingBack(page);
-  else await page.getByRole('link', { name: 'Назад', exact: true }).click();
-  await expect(page).toHaveURL(/training\/00000000-0000-4000-8000-000000009999(?:\?|$)/);
 }
 
 async function closeCheckB(page: Page) {

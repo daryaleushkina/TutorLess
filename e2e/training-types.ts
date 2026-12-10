@@ -111,30 +111,6 @@ export async function newTypesSession(page: Page, [type, section]: typeof NEW_TY
   expect([...announced].sort()).toEqual(['answers', 'finish', 'home', 'start']);
 }
 
-export async function numericConformanceUi(page: Page) {
-  // UI проверяется на тех же примерах, что общая проверка: своих таблиц ожидаемых ответов здесь нет.
-  const examples = conformance.answers.filter((c) => c.question.questionType === 'numeric_entry' && !c.badAnswer);
-  await page.route('**/api/trainings', async (route) => {
-    const response = await route.fetch(); const session = schemas.TrainingSession.parse(await response.json());
-    await route.fulfill({ response, json: { ...session, items: examples.map((c, position) => ({ position, question: c.question })) } });
-  });
-  await page.route('**/api/trainings/*/answers', (route) => route.fulfill({ status: 204 }));
-  await page.route('**/api/trainings/*/finish', (route) => route.fulfill({ status: 200, json: { correct: 0, total: examples.length, unanswered: 0, durationSeconds: 0, review: [] } }));
-  await startSession(page, 'practice', 50, 'Quant', 'numeric_entry');
-  for (let index = 0; index < examples.length; index++) {
-    const c = examples[index]!, value = c.answer.numericAnswer;
-    if (value?.number !== undefined) await page.getByRole('textbox', { name: 'Ответ', exact: true }).fill(value.number.replace('.', ','));
-    else if (value) {
-      await page.getByRole('textbox', { name: 'Числитель', exact: true }).fill(value.numerator!);
-      await page.getByRole('textbox', { name: 'Знаменатель', exact: true }).fill(value.denominator!);
-    }
-    if (!value) await page.getByRole('button', { name: 'Не знаю', exact: true }).click();
-    else await page.getByRole('button', { name: 'Проверить', exact: true }).click();
-    await expect(page.getByText(value ? c.correct ? 'Верно.' : 'Неверно.' : 'Разберём', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: index === examples.length - 1 ? 'К итогу' : 'Дальше', exact: true }).click();
-  }
-}
-
 // #45 и #47 (решения Даши 04.12.2026): единица у поля и у обоих ответов разбора; без ключа — нейтральный вердикт
 // и нет строки «Верный ответ». Задания — из общих примеров, поменяны только единицы и ключ.
 export async function numericUnitsAndMissingKey(page: Page) {
@@ -330,34 +306,6 @@ export async function newTypeWrongScreen(page: Page, type: NewType) {
   await checkScreen(page, `training-b-${type === 'multiple_choice_multi' ? 'multi' : type === 'select_in_passage' ? 'sentence' : 'number'}-wrong`);
 }
 
-export async function explicitNumericExamples(page: Page) {
-  await page.route('**/api/trainings', async (route) => {
-    const response = await route.fetch(); const session = schemas.TrainingSession.parse(await response.json());
-    const base = session.items[0]!.question;
-    await route.fulfill({ response, json: { ...session, items: [
-      { position: 0, question: { ...base, prompt: 'Synthetic decimal entry fixture.', numericEntry: { format: 'number' }, numericAnswer: { number: '22.50' } } },
-      { position: 1, question: { ...base, prompt: 'Synthetic fraction entry fixture.', numericEntry: { format: 'fraction' }, numericAnswer: { numerator: '3', denominator: '5' } } },
-    ] } });
-  });
-  await page.route('**/api/trainings/*/answers', (route) => route.fulfill({ status: 204 }));
-  await page.route('**/api/trainings/*/finish', (route) => route.fulfill({ status: 200, json: { correct: 2, total: 2, unanswered: 0, durationSeconds: 0, review: [] } }));
-  await startSession(page, 'practice', 50, 'Quant', 'numeric_entry');
-  const number = page.getByRole('textbox', { name: 'Ответ', exact: true });
-  await number.fill('22,5');
-  await expect(page.getByRole('button', { name: 'Проверить', exact: true })).toBeEnabled();
-  await page.reload(); await expect(number).toHaveValue('22,5');
-  await page.getByRole('button', { name: 'Проверить', exact: true }).click();
-  await expect(page.getByText('Верно.', { exact: true })).toBeVisible();
-  await expect(page.getByText('22,5', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Дальше', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Числитель', exact: true }).fill('9');
-  await page.getByRole('textbox', { name: 'Знаменатель', exact: true }).fill('15');
-  await page.getByRole('button', { name: 'Проверить', exact: true }).click();
-  await expect(page.getByText('Верно.', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'К итогу', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '2 из 2 верно', exact: true })).toBeVisible();
-}
-
 export async function flaggedHover(page: Page) {
   await startSession(page, 'check');
   await page.getByRole('button', { name: 'Отметить, чтобы вернуться', exact: true }).click();
@@ -368,35 +316,6 @@ export async function flaggedHover(page: Page) {
   const selectedBackground = await marked.evaluate((button) => getComputedStyle(button).backgroundColor);
   await marked.hover();
   await expect(marked).toHaveCSS('background-color', selectedBackground);
-}
-
-
-export async function readingKeyboard(page: Page, mode: 'practice' | 'check') {
-  await page.route('**/api/trainings', async (route) => {
-    const response = await route.fetch(); const session = schemas.TrainingSession.parse(await response.json());
-    const q = session.items.find((i) => i.question.passage)!.question;
-    await route.fulfill({ response, json: { ...session, items: Array.from({ length: 3 }, (_, position) => ({ position, question: { ...q, id: `00000000-0000-4000-8000-00000000009${position}` } })) } });
-  });
-  await page.route('**/api/trainings/*/answers', (route) => route.fulfill({ status: 204 }));
-  const session = await startSession(page, mode, 50, 'Verbal', 'multiple_choice');
-  await chooseAnswer(page, session.items[0]!.question);
-  if (mode === 'practice') await page.getByRole('button', { name: 'Проверить', exact: true }).click();
-  await page.getByRole('button', { name: 'Дальше', exact: true }).click();
-  await expect(page.getByLabel('Вопрос 2 из 3', { exact: true })).toBeVisible();
-  if (mode === 'practice') {
-    await chooseAnswer(page, session.items[1]!.question);
-    await page.getByRole('button', { name: 'Проверить', exact: true }).click();
-  }
-  if (page.viewportSize()!.width < 900) {
-    const tab = page.getByRole('tab', { name: 'Вопрос', exact: true });
-    await tab.focus(); await page.keyboard.press('ArrowLeft');
-    await expect(page.getByRole('tab', { name: 'Текст', exact: true })).toBeFocused();
-    await expect(page.getByLabel('Вопрос 2 из 3', { exact: true })).toBeVisible();
-    await page.keyboard.press('ArrowRight'); await expect(tab).toBeFocused();
-  }
-  const panel = page.getByRole('tabpanel', { name: page.viewportSize()!.width < 900 ? 'Вопрос' : 'Текст', exact: true });
-  await panel.focus(); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowRight');
-  await expect(page.getByLabel('Вопрос 2 из 3', { exact: true })).toBeVisible();
 }
 
 export async function readingShortcuts(page: Page) {
@@ -423,19 +342,6 @@ export async function readingShortcuts(page: Page) {
   }
   await chooseAnswer(page, q);
   await page.keyboard.press('Enter');
-  await expect(page.getByText('Верно.', { exact: true })).toBeVisible();
-}
-
-export async function longOpenQuestion(page: Page) {
-  await page.route('**/api/trainings/*/answers', (route) => {
-    const answers = schemas.AnswerBatch.parse(route.request().postDataJSON()).answers;
-    expect(answers[0]!.elapsedMs).toBe(86_400_000);
-    return route.fulfill({ status: 204 });
-  });
-  const session = await startSession(page, 'practice', 50, 'Quant', 'numeric_entry');
-  await page.clock.setFixedTime(new Date(Date.now() + 2 * 86_400_000));
-  await chooseAnswer(page, session.items[0]!.question);
-  await page.getByRole('button', { name: 'Проверить', exact: true }).click();
   await expect(page.getByText('Верно.', { exact: true })).toBeVisible();
 }
 

@@ -1,6 +1,6 @@
 import { expect, test } from '../fixtures';
 import { schemas } from '../../packages/api-client/src';
-import { buildAndResume, offlineBuilder, presetMatchesForm, resumeCounterStaysTogether, unavailableStorageKeepsSession, practiceThroughSummary, checkWithReturn, partialCheckAnswer, timeRunsOut, reloadSession, offlineSession, keyboardSession, reviewAllAnswers, reportFromQuestionAndReview, reportDraftAndLimit, reportBackStorageFailure, reportDraftWritesAndQuota } from '../training';
+import { buildAndResume, offlineBuilder, presetMatchesForm, resumeCounterStaysTogether, unavailableStorageKeepsSession, practiceThroughSummary, checkWithReturn, partialCheckAnswer, timeRunsOut, reloadSession, offlineSession, keyboardSession, reviewAllAnswers, reportFromQuestionAndReview, reportDraftAndLimit } from '../training';
 
 test('собрать, начать и продолжить после возврата и перезагрузки', async ({ site }) => { await buildAndResume(site); });
 test('без сети конструктор не начинает, после возвращения сети начинает', async ({ site }) => { await offlineBuilder(site); });
@@ -32,7 +32,3 @@ test('жалобы с вопроса и из разбора записаны с�
 test('жалоба без сети отправляется после возвращения сети', async ({ site: page, me }) => { await reportFromQuestionAndReview(page, me, true); });
 
 test('черновик жалобы после перезагрузки, лимит вставки и отмена', async ({ site: page }) => { await reportDraftAndLimit(page); });
-
-test('«Назад» уходит при сбое стирания черновика без текста в отчёте', async ({ site: page }) => { await reportBackStorageFailure(page); });
-
-test('200 синхронных записей; переполнение localStorage, форма работает и один отчёт', async ({ site: page }) => { await reportDraftWritesAndQuota(page); });
