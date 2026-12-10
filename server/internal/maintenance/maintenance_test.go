@@ -1,7 +1,6 @@
 package maintenance_test
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"log/slog"
@@ -16,7 +15,7 @@ import (
 // свежее остаётся.
 func TestOnce(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := t.Context()
 	pool := testdb.New(t)
 	for _, q := range []string{
 		`INSERT INTO users(id,name) VALUES('00000000-0000-4000-8000-000000000001','Ученик')`,

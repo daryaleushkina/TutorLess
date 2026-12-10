@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -47,7 +46,7 @@ func newMockEnv(t *testing.T) (*env, *mockClock, mockform.Form) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := devseed.ApplyMockForm(context.Background(), e.pool, form); err != nil {
+	if err := devseed.ApplyMockForm(t.Context(), e.pool, form); err != nil {
 		t.Fatal(err)
 	}
 	return e, clock, form
@@ -431,7 +430,7 @@ func TestMockQuestionsStayOutOfTrainings(t *testing.T) {
 		}
 	}
 	set := questionset.Set{Topics: form.Set.Topics, Questions: form.Set.Questions[:1]}
-	if _, err := questionset.Apply(context.Background(), e.pool, set, "approved"); err == nil || !strings.Contains(err.Error(), "belongs to mock") {
+	if _, err := questionset.Apply(t.Context(), e.pool, set, "approved"); err == nil || !strings.Contains(err.Error(), "belongs to mock") {
 		t.Fatalf("moving a mock question into trainings: err = %v", err)
 	}
 }
@@ -479,7 +478,7 @@ func TestMockAttemptKeepsItsLayout(t *testing.T) {
 	changed.Layout.Verbal.S1 = slices.Clone(form.Layout.Verbal.S1)
 	changed.Layout.Verbal.Hard = slices.Clone(form.Layout.Verbal.Hard)
 	changed.Layout.Verbal.S1[0], changed.Layout.Verbal.Hard[0] = form.Layout.Verbal.Hard[0], form.Layout.Verbal.S1[0]
-	if _, err := mockform.Apply(context.Background(), e.pool, changed, "approved"); err != nil {
+	if _, err := mockform.Apply(t.Context(), e.pool, changed, "approved"); err != nil {
 		t.Fatal(err)
 	}
 	a := e.mockPart(t, token, id, "verbal2", "start", nil)
@@ -541,7 +540,7 @@ func TestMockNeedsFollowTheScope(t *testing.T) {
 func TestMockDraftImportKeepsPublishedForm(t *testing.T) {
 	t.Parallel()
 	e, _, form := newMockEnv(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	if _, err := mockform.Apply(ctx, e.pool, form, "draft"); err != nil {
 		t.Fatalf("draft import without changes: %v", err)
 	}
@@ -584,7 +583,7 @@ func TestMockAttemptKeepsItsEssayPrompt(t *testing.T) {
 	e.mockPart(t, token, id, "essay", "start", nil)
 	changed := form
 	changed.Layout.Essay.Claim = "Museums should be free for everyone."
-	if _, err := mockform.Apply(context.Background(), e.pool, changed, "approved"); err != nil {
+	if _, err := mockform.Apply(t.Context(), e.pool, changed, "approved"); err != nil {
 		t.Fatal(err)
 	}
 	got := partOf(t, e.mockCall(t, token, "GET", "/api/mocks/attempts/"+id, nil).body, "essay")["essay"].(map[string]any)
@@ -605,7 +604,7 @@ func TestMockFormWithRetiredQuestionIsClosed(t *testing.T) {
 	e, _, form := newMockEnv(t)
 	token, _ := e.devSignIn(t, "retired", "")
 	id := e.startMock(t, token, "verbal")["id"].(string)
-	if _, err := questionset.RetireByID(context.Background(), e.pool, []uuid.UUID{form.Layout.Quant.Hard[3]}); err != nil {
+	if _, err := questionset.RetireByID(t.Context(), e.pool, []uuid.UUID{form.Layout.Quant.Hard[3]}); err != nil {
 		t.Fatal(err)
 	}
 	list := e.mockCall(t, token, "GET", "/api/mocks?exam=gre", nil)
@@ -661,7 +660,7 @@ func realForm(dev mockform.Form) mockform.Form {
 func TestMockRealFormNextToTheDevForm(t *testing.T) {
 	t.Parallel()
 	e, _, dev := newMockEnv(t)
-	if _, err := mockform.Apply(context.Background(), e.pool, realForm(dev), "approved"); err != nil {
+	if _, err := mockform.Apply(t.Context(), e.pool, realForm(dev), "approved"); err != nil {
 		t.Fatalf("real form next to the dev form: %v", err)
 	}
 	token, _ := e.devSignIn(t, "two-forms", "")
@@ -774,7 +773,7 @@ func TestMockResultEdges(t *testing.T) {
 // Импорт формы и статус формы разработки при сбое базы — ошибка без частичной записи.
 func TestMockFormStorageFailures(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := t.Context()
 	for _, sql := range []string{
 		"ALTER TABLE mock_forms RENAME TO unavailable_forms",
 		failWrites("mock_form_items", "INSERT"),

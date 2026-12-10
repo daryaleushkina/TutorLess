@@ -95,7 +95,7 @@ func (c startCase) count(t *testing.T, e *env, userID string) int {
 	t.Helper()
 	var n int
 	// table — из startCases, не из ввода.
-	if err := e.pool.QueryRow(context.Background(), fmt.Sprintf(`SELECT count(*) FROM %s WHERE user_id = $1`, c.table), userID).Scan(&n); err != nil {
+	if err := e.pool.QueryRow(t.Context(), fmt.Sprintf(`SELECT count(*) FROM %s WHERE user_id = $1`, c.table), userID).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -129,7 +129,7 @@ func TestIdempotentStartRetry(t *testing.T) {
 				t.Fatalf("%s rows = %d, want 1", c.table, n)
 			}
 			var resource string
-			if err := e.pool.QueryRow(context.Background(), `SELECT resource_id::text FROM idempotency_keys WHERE key = $1`, key).Scan(&resource); err != nil || resource != id {
+			if err := e.pool.QueryRow(t.Context(), `SELECT resource_id::text FROM idempotency_keys WHERE key = $1`, key).Scan(&resource); err != nil || resource != id {
 				t.Fatalf("key row resource = %q, %v; want %s", resource, err, id)
 			}
 		})
@@ -202,7 +202,7 @@ func TestIdempotentStartConcurrent(t *testing.T) {
 			c.prepare(t, e)
 			token, userID := e.devSignIn(t, "concurrent", "")
 			key := uuid.NewString()
-			ctx := context.Background()
+			ctx := t.Context()
 			// Замок и наблюдение — своими соединениями, мимо пула сервера: его соединения займут ждущие запросы.
 			holder, watcher := e.conn(t), e.conn(t)
 			hold, err := holder.Begin(ctx)
@@ -293,11 +293,11 @@ func TestStartWithoutIdempotencyKey(t *testing.T) {
 // conn — отдельное соединение с базой теста, вне пула сервера; закрывается после теста.
 func (e *env) conn(t *testing.T) *pgx.Conn {
 	t.Helper()
-	c, err := pgx.ConnectConfig(context.Background(), e.pool.Config().ConnConfig.Copy())
+	c, err := pgx.ConnectConfig(t.Context(), e.pool.Config().ConnConfig.Copy())
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = c.Close(context.Background()) })
+	t.Cleanup(func() { _ = c.Close(context.WithoutCancel(t.Context())) }) // контекст теста к t.Cleanup уже отменён
 	return c
 }
 
@@ -307,7 +307,7 @@ func waitForLockWaiters(t *testing.T, watcher *pgx.Conn, n int) {
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		var waiting int
-		err := watcher.QueryRow(context.Background(), `SELECT count(*) FROM pg_stat_activity
+		err := watcher.QueryRow(t.Context(), `SELECT count(*) FROM pg_stat_activity
 			WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting)
 		if err != nil {
 			t.Fatal(err)

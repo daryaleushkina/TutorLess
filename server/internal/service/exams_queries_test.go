@@ -47,7 +47,7 @@ func (c *queryCounter) total() int {
 
 func TestExamQueriesAndCapabilities(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := t.Context()
 	original := testdb.New(t)
 	q := db.New(original)
 	u, err := q.CreateUser(ctx, db.CreateUserParams{Name: "Fixture", Role: "user", Locale: "ru"})

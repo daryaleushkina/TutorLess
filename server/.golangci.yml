@@ -28,6 +28,7 @@ linters:
     - sqlclosecheck
     - unparam
     - usestdlibvars
+    - usetesting
     - wrapcheck
   settings:
     wrapcheck:
@@ -39,6 +40,12 @@ linters:
       no-global: all
     exhaustive:
       default-signifies-exhaustive: true
+    # Контекст теста — t.Context(): он отменяется в конце теста, и запрос или горутина теста его не переживут.
+    # В t.Cleanup он уже отменён — там context.WithoutCancel(t.Context()). По умолчанию в v2 context.Background()
+    # и context.TODO() не проверяются.
+    usetesting:
+      context-background: true
+      context-todo: true
     nolintlint:
       require-explanation: true
       require-specific: true

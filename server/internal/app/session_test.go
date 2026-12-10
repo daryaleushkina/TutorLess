@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -27,7 +26,7 @@ func TestSessionTouchFailureKeepsRequest(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
 	token, _ := e.devSignIn(t, "masha", "")
-	ctx := context.Background()
+	ctx := t.Context()
 	for _, q := range []string{
 		"UPDATE sessions SET last_seen_at = now() - interval '2 hours'",
 		`CREATE FUNCTION fail_touch() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'touch failed'; END $$`,
@@ -81,7 +80,7 @@ func TestUnsupportedContentType(t *testing.T) {
 func idleLeft(t *testing.T, e *env, token string) time.Duration {
 	t.Helper()
 	var left time.Duration
-	err := e.pool.QueryRow(context.Background(),
+	err := e.pool.QueryRow(t.Context(),
 		"SELECT extract(epoch FROM idle_expires_at - now())::bigint * interval '1 second' FROM sessions WHERE token_hash = sha256(convert_to($1, 'UTF8'))", token).Scan(&left)
 	if err != nil {
 		t.Fatal(err)
@@ -104,7 +103,7 @@ func TestTelegramSessionIdle(t *testing.T) {
 	if left := idleLeft(t, e, token); left < week-time.Minute || left > week+time.Minute {
 		t.Fatalf("telegram session idle = %v, want a week", left)
 	}
-	if _, err := e.pool.Exec(context.Background(), "UPDATE sessions SET last_seen_at = now() - interval '2 hours', idle_expires_at = now() + interval '1 day'"); err != nil {
+	if _, err := e.pool.Exec(t.Context(), "UPDATE sessions SET last_seen_at = now() - interval '2 hours', idle_expires_at = now() + interval '1 day'"); err != nil {
 		t.Fatal(err)
 	}
 	if r := e.do(t, call{method: "GET", path: "/api/me", bearer: token}); r.status != http.StatusOK {
@@ -125,7 +124,7 @@ func TestShortSessionIdleIsExtended(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, func(c *config.Config) { c.SessionIdle = 30 * time.Minute })
 	token, _ := e.devSignIn(t, "masha", "")
-	if _, err := e.pool.Exec(context.Background(), "UPDATE sessions SET last_seen_at = now() - interval '20 minutes', idle_expires_at = now() + interval '10 minutes'"); err != nil {
+	if _, err := e.pool.Exec(t.Context(), "UPDATE sessions SET last_seen_at = now() - interval '20 minutes', idle_expires_at = now() + interval '10 minutes'"); err != nil {
 		t.Fatal(err)
 	}
 	if r := e.do(t, call{method: "GET", path: "/api/me", bearer: token}); r.status != http.StatusOK {
@@ -214,7 +213,7 @@ func TestAnonymousClientErrorsAreCapped(t *testing.T) {
 		}
 	}
 	var rows, longest int
-	if err := e.pool.QueryRow(context.Background(), "SELECT count(*), coalesce(max(char_length(stack)), 0) FROM client_errors").Scan(&rows, &longest); err != nil {
+	if err := e.pool.QueryRow(t.Context(), "SELECT count(*), coalesce(max(char_length(stack)), 0) FROM client_errors").Scan(&rows, &longest); err != nil {
 		t.Fatal(err)
 	}
 	if rows >= 80 {
@@ -230,7 +229,7 @@ func TestTouchSessionWritesOnce(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
 	token, _ := e.devSignIn(t, "masha", "")
-	ctx := context.Background()
+	ctx := t.Context()
 	if _, err := e.pool.Exec(ctx, "UPDATE sessions SET last_seen_at = now() - interval '2 hours'"); err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +267,7 @@ func TestClientErrorsPerUserAndAddressQuota(t *testing.T) {
 		}
 	}
 	var mine, anonymous int
-	if err := e.pool.QueryRow(context.Background(), "SELECT count(*) FILTER (WHERE user_id = $1), count(*) FILTER (WHERE user_id IS NULL) FROM client_errors", userID).Scan(&mine, &anonymous); err != nil {
+	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FILTER (WHERE user_id = $1), count(*) FILTER (WHERE user_id IS NULL) FROM client_errors", userID).Scan(&mine, &anonymous); err != nil {
 		t.Fatal(err)
 	}
 	if mine > 21 {

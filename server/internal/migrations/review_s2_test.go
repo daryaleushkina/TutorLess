@@ -1,7 +1,6 @@
 package migrations_test
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"testing"
@@ -35,7 +34,7 @@ func provider(t *testing.T, pool *pgxpool.Pool) *goose.Provider {
 // и настоящий неверный остаются ошибками. Откат возвращает false.
 func TestEmptyAnswersMigration(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := t.Context()
 	pool := testdb.New(t)
 	p := provider(t, pool)
 	if _, err := p.DownTo(ctx, 13); err != nil {
@@ -85,7 +84,7 @@ func TestEmptyAnswersMigration(t *testing.T) {
 // 00015: простой не позже абсолютного срока — прежние строки выравниваются, новые с нарушением база отвергает.
 func TestSessionExpiryMigration(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := t.Context()
 	pool := testdb.New(t)
 	p := provider(t, pool)
 	if _, err := p.DownTo(ctx, 14); err != nil {

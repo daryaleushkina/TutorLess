@@ -1,7 +1,6 @@
 package migrations_test
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -15,7 +14,7 @@ import (
 func TestWordsContractConstraints(t *testing.T) {
 	t.Parallel()
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	longArray := make([]string, 101)
 	for i := range longArray {
 		longArray[i] = "zorble"

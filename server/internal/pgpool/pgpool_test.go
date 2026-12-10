@@ -18,7 +18,7 @@ func TestStatementTimeoutIsSetOnEveryConnection(t *testing.T) {
 	if url == "" {
 		t.Fatal("TEST_DATABASE_URL is not set: start Postgres (docker compose up -d) and export it, see docs/HANDOFF.md, «Бэкенд»")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	pool, err := pgpool.Open(ctx, url, pgpool.Options{Name: "pgpool test", MaxConns: 2, StatementTimeout: 100 * time.Millisecond})
 	if err != nil {

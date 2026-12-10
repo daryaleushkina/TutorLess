@@ -1,7 +1,6 @@
 package migrations_test
 
 import (
-	"context"
 	"errors"
 	"testing"
 
@@ -18,7 +17,7 @@ import (
 // попытка, лимит не обойти ручным SQL с неверным видом.
 func TestEssaysMigration(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := t.Context()
 	pool := testdb.New(t)
 	sqlDB := stdlib.OpenDBFromPool(pool)
 	t.Cleanup(func() {

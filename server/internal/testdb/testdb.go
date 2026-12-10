@@ -85,7 +85,7 @@ func New(t testing.TB) *pgxpool.Pool {
 	if admin == "" {
 		t.Fatal("TEST_DATABASE_URL is not set: start Postgres (docker compose up -d) and export it, see docs/HANDOFF.md, «Бэкенд»")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
 	templateOnce.Do(func() {

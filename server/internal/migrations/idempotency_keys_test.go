@@ -1,7 +1,6 @@
 package migrations_test
 
 import (
-	"context"
 	"errors"
 	"testing"
 
@@ -14,7 +13,7 @@ import (
 // человека уносит его ключи, чистке есть индекс по created_at. Откат убирает таблицу.
 func TestIdempotencyKeysMigration(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := t.Context()
 	pool := testdb.New(t)
 	p := provider(t, pool)
 	if _, err := p.DownTo(ctx, 15); err != nil {

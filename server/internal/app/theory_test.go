@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -21,7 +20,7 @@ func (e *env) seedTheory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := theory.Apply(context.Background(), e.pool, f, "approved"); err != nil {
+	if _, err := theory.Apply(t.Context(), e.pool, f, "approved"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -325,7 +324,7 @@ func TestTheoryReadingCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := theory.Apply(context.Background(), e.pool, f, "approved"); err != nil {
+	if _, err := theory.Apply(t.Context(), e.pool, f, "approved"); err != nil {
 		t.Fatal(err)
 	}
 	token, _ := e.devSignIn(t, "theory-reading", "")

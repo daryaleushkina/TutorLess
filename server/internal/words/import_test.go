@@ -1,7 +1,6 @@
 package words
 
 import (
-	"context"
 	"os"
 	"slices"
 	"strings"
@@ -25,7 +24,7 @@ func TestImport(t *testing.T) {
 	if len(entries) != 3 || entries[0].Lemma != "zorble" {
 		t.Fatalf("top: %v", entries)
 	}
-	ctx := context.Background()
+	ctx := t.Context()
 	for i, status := range []string{"draft", "approved", "draft", "approved"} {
 		changed, err := Import(ctx, pool, "gre", entries, status)
 		if err != nil {

@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"log/slog"
 	"os"
 	"strings"
@@ -18,7 +17,7 @@ const essayTopicsFile = "../../internal/essaytopics/testdata/topics.json"
 func TestImportEssayTopicsProduction(t *testing.T) {
 	t.Parallel()
 	cfg, pool := testConfig(t, config.EnvProduction)
-	ctx := context.Background()
+	ctx := t.Context()
 	var logs bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&logs, nil))
 	data, err := os.ReadFile(essayTopicsFile)

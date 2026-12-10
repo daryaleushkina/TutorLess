@@ -1,7 +1,6 @@
 package migrations_test
 
 import (
-	"context"
 	"errors"
 	"testing"
 
@@ -15,7 +14,7 @@ import (
 
 func TestQuestionReportsMigrationPreservesLegacyWrites(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := t.Context()
 	pool := testdb.New(t)
 	sqlDB := stdlib.OpenDBFromPool(pool)
 	t.Cleanup(func() {

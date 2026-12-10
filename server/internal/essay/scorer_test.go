@@ -172,7 +172,7 @@ func TestAnthropicScore(t *testing.T) {
 		status(http.StatusServiceUnavailable),
 		message("end_turn", `{"rationale":"Clear.","position":4,"development":4,"organization":4,"language":4,"score":4,"expected":4.3}`))
 	a := NewAnthropic("test-key", api.srv.URL, "claude-sonnet-5-5", api.srv.Client())
-	res, u, err := a.Score(context.Background(), Task{Claim: "C", Instructions: "I"}, sampleBody)
+	res, u, err := a.Score(t.Context(), Task{Claim: "C", Instructions: "I"}, sampleBody)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestAnthropicFailures(t *testing.T) {
 			t.Parallel()
 			api := newFakeAPI(t, reply)
 			a := NewAnthropic("test-key", api.srv.URL, "claude-sonnet-5-5", api.srv.Client())
-			if _, _, err := a.Score(context.Background(), Task{}, sampleBody); err == nil {
+			if _, _, err := a.Score(t.Context(), Task{}, sampleBody); err == nil {
 				t.Fatal("want error")
 			}
 		})
@@ -232,7 +232,7 @@ func TestAnthropicTipsRetry(t *testing.T) {
 	}
 	api := newFakeAPI(t, message("end_turn", string(bad)), message("end_turn", string(good)))
 	a := NewAnthropic("test-key", api.srv.URL, "claude-sonnet-5-5", api.srv.Client())
-	tips, u, err := a.Tips(context.Background(), Task{}, sampleBody, "ru")
+	tips, u, err := a.Tips(t.Context(), Task{}, sampleBody, "ru")
 	if err != nil || len(tips) != 3 {
 		t.Fatalf("tips %v err %v", tips, err)
 	}
@@ -246,7 +246,7 @@ func TestAnthropicTipsRetry(t *testing.T) {
 	// Дважды выдуманная цитата — отказ, а не совет с чужим текстом.
 	api2 := newFakeAPI(t, message("end_turn", string(bad)), message("end_turn", string(bad)))
 	a2 := NewAnthropic("test-key", api2.srv.URL, "claude-sonnet-5-5", api2.srv.Client())
-	if _, _, err := a2.Tips(context.Background(), Task{}, sampleBody, "en"); !errors.Is(err, ErrBadTips) {
+	if _, _, err := a2.Tips(t.Context(), Task{}, sampleBody, "en"); !errors.Is(err, ErrBadTips) {
 		t.Fatalf("err %v, want ErrBadTips", err)
 	}
 }
@@ -256,7 +256,7 @@ func TestAnthropicRewrite(t *testing.T) {
 	api := newFakeAPI(t, message("end_turn", `{"applied":"partly","comment":"Город назван, но результата нет."}`))
 	a := NewAnthropic("test-key", api.srv.URL, "claude-sonnet-5-5", api.srv.Client())
 	tip := &Tip{Title: "Пример общий", Body: "Назовите город."}
-	res, _, err := a.Rewrite(context.Background(), Task{Claim: "C"}, tip, "Before.", "After.", "ru")
+	res, _, err := a.Rewrite(t.Context(), Task{Claim: "C"}, tip, "Before.", "After.", "ru")
 	if err != nil || res.Applied != "partly" {
 		t.Fatalf("res %+v err %v", res, err)
 	}
@@ -274,7 +274,7 @@ func TestAnthropicRewrite(t *testing.T) {
 func TestFake(t *testing.T) {
 	t.Parallel()
 	var f Fake
-	ctx := context.Background()
+	ctx := t.Context()
 	s, _, err := f.Score(ctx, Task{}, strings.Repeat("word ", 300))
 	if err != nil || s.Expected != 4 || s.Score != 4 {
 		t.Fatalf("fake score %+v %v", s, err)

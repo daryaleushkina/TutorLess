@@ -2,7 +2,6 @@ package app
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -42,7 +41,7 @@ func TestClientErrorWithNULIsStored(t *testing.T) {
 		t.Fatalf("client error: %d %s", r.status, r.raw)
 	}
 	var message, stack, requestID string
-	if err := e.pool.QueryRow(context.Background(), "SELECT message, stack, request_id FROM client_errors").Scan(&message, &stack, &requestID); err != nil {
+	if err := e.pool.QueryRow(t.Context(), "SELECT message, stack, request_id FROM client_errors").Scan(&message, &stack, &requestID); err != nil {
 		t.Fatal(err)
 	}
 	if message != "boom�here" || stack != "at x�" || requestID != "req�id" {
@@ -65,7 +64,7 @@ func TestBodyOverTheLimitIs413(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Читатель без Len: клиент шлёт тело потоком (chunked), длины заранее нет.
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, e.srv.URL+"/api/client-errors", io.MultiReader(bytes.NewReader(b)))
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, e.srv.URL+"/api/client-errors", io.MultiReader(bytes.NewReader(b)))
 	if err != nil {
 		t.Fatal(err)
 	}

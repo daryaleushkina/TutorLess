@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"testing"
@@ -95,7 +94,7 @@ func TestTrainingExamIsolation(t *testing.T) {
 		t.Fatalf("TOEFL capabilities: %d %s", toefl.status, toefl.raw)
 	}
 	var count int
-	if err := e.pool.QueryRow(context.Background(), "SELECT count(*) FROM trainings WHERE user_id = $1", userID).Scan(&count); err != nil || count != 2 {
+	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM trainings WHERE user_id = $1", userID).Scan(&count); err != nil || count != 2 {
 		t.Fatalf("rejected requests created trainings: %d, %v", count, err)
 	}
 }
@@ -196,7 +195,7 @@ func TestExamStorageFailures(t *testing.T) {
 			}
 			wantError(t, e.do(t, c), http.StatusInternalServerError, "internal")
 			var exam *string
-			if err := e.pool.QueryRow(context.Background(), "SELECT active_exam FROM users WHERE id = $1", id).Scan(&exam); err != nil || exam != nil {
+			if err := e.pool.QueryRow(t.Context(), "SELECT active_exam FROM users WHERE id = $1", id).Scan(&exam); err != nil || exam != nil {
 				t.Fatalf("failed choice changed the account: %v, %v", exam, err)
 			}
 		})

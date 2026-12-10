@@ -26,7 +26,7 @@ import (
 func TestSeedDevRefusesProduction(t *testing.T) {
 	t.Parallel()
 	cfg := config.Config{Env: config.EnvProduction, DatabaseURL: "postgres://nobody@127.0.0.1:1/none"}
-	err := seedDev(context.Background(), slog.New(slog.DiscardHandler), cfg)
+	err := seedDev(t.Context(), slog.New(slog.DiscardHandler), cfg)
 	if err == nil || !strings.Contains(err.Error(), "not allowed with APP_ENV=production") {
 		t.Fatalf("seed-dev in production: %v", err)
 	}
@@ -50,19 +50,19 @@ func TestImportWordsProduction(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	args := []string{"--exam", "gre", "--file", "../../internal/words/testdata/words.csv", "--limit", "3"}
 	for range 2 {
-		if err := importWords(context.Background(), log, cfg, args); err != nil {
+		if err := importWords(t.Context(), log, cfg, args); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var count int
-	if err := pool.QueryRow(context.Background(), "SELECT count(*) FROM words WHERE status='draft'").Scan(&count); err != nil || count != 3 {
+	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM words WHERE status='draft'").Scan(&count); err != nil || count != 3 {
 		t.Fatalf("default draft: %d %v", count, err)
 	}
-	if err := importWords(context.Background(), log, cfg, append(args, "--status", "approved")); err != nil {
+	if err := importWords(t.Context(), log, cfg, append(args, "--status", "approved")); err != nil {
 		t.Fatal(err)
 	}
 	for _, bad := range [][]string{{"--unknown"}, {}, {"--exam", "gre", "--file", "missing.csv"}, {"--exam", "gre", "--file", "../../internal/words/testdata/words.csv", "--status", "retired"}, {"--exam", "gre", "--file", "../../internal/words/testdata/words.csv", "--limit", "0"}} {
-		if err := importWords(context.Background(), log, cfg, bad); err == nil {
+		if err := importWords(t.Context(), log, cfg, bad); err == nil {
 			t.Fatalf("invalid command: %v", bad)
 		}
 	}
@@ -80,20 +80,20 @@ func TestImportRecallsProduction(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	args := []string{"--exam", "gre", "--file", "../../internal/recalls/testdata/recalls.json"}
 	for range 2 {
-		if err := importRecalls(context.Background(), log, cfg, args); err != nil {
+		if err := importRecalls(t.Context(), log, cfg, args); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var count int
-	if err := pool.QueryRow(context.Background(), "SELECT count(*) FROM exam_recalls WHERE seen_on_exam").Scan(&count); err != nil || count != 2 {
+	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM exam_recalls WHERE seen_on_exam").Scan(&count); err != nil || count != 2 {
 		t.Fatalf("imported recalls seen on exam: %d %v", count, err)
 	}
 	for _, bad := range [][]string{{"--unknown"}, {}, {"--exam", "gre"}, {"--exam", "gre", "--file", "missing.json"}, {"--exam", "toefl", "--file", "../../internal/recalls/testdata/recalls.json"}, append(args, "extra")} {
-		if err := importRecalls(context.Background(), log, cfg, bad); err == nil {
+		if err := importRecalls(t.Context(), log, cfg, bad); err == nil {
 			t.Fatalf("invalid command: %v", bad)
 		}
 	}
-	if err := importRecalls(context.Background(), log, config.Config{DatabaseURL: "::bad"}, args); err == nil {
+	if err := importRecalls(t.Context(), log, config.Config{DatabaseURL: "::bad"}, args); err == nil {
 		t.Fatal("bad database address must fail")
 	}
 }
@@ -102,7 +102,7 @@ func TestImportRecallsProduction(t *testing.T) {
 func read(t *testing.T, pool *pgxpool.Pool, query string) string {
 	t.Helper()
 	var value string
-	if err := pool.QueryRow(context.Background(), query).Scan(&value); err != nil {
+	if err := pool.QueryRow(t.Context(), query).Scan(&value); err != nil {
 		t.Fatal(err)
 	}
 	return value
@@ -114,7 +114,7 @@ const questionStatuses = `SELECT coalesce(string_agg(status, ',' ORDER BY id), '
 func TestImportQuestionsProduction(t *testing.T) {
 	t.Parallel()
 	cfg, pool := testConfig(t, config.EnvProduction)
-	ctx := context.Background()
+	ctx := t.Context()
 	log := slog.New(slog.DiscardHandler)
 	const file = "../../internal/questionset/testdata/set.json"
 	pack, err := os.ReadFile(file)
@@ -218,7 +218,7 @@ func devPack(t *testing.T) []byte {
 func TestImportQuestionsTopics(t *testing.T) {
 	t.Parallel()
 	cfg, pool := testConfig(t, config.EnvStaging)
-	ctx := context.Background()
+	ctx := t.Context()
 	data, err := os.ReadFile("../../internal/questionset/testdata/set.json")
 	if err != nil {
 		t.Fatal(err)
@@ -276,7 +276,7 @@ func TestImportQuestionsTopics(t *testing.T) {
 func TestRetireQuestions(t *testing.T) {
 	t.Parallel()
 	cfg, pool := testConfig(t, config.EnvProduction)
-	ctx := context.Background()
+	ctx := t.Context()
 	log := slog.New(slog.DiscardHandler)
 	const file = "../../internal/questionset/testdata/set.json"
 	if err := importQuestions(ctx, log, cfg, []string{"--status", "approved", "--confirm-reviewed", "--file", file}, nil); err != nil {
@@ -308,12 +308,12 @@ func TestRetireQuestions(t *testing.T) {
 func TestImportQuestionsDatabaseFailure(t *testing.T) {
 	t.Parallel()
 	cfg := config.Config{Env: config.EnvProduction, DatabaseURL: "postgres://nobody@127.0.0.1:1/none?connect_timeout=1"}
-	err := importQuestions(context.Background(), slog.New(slog.DiscardHandler), cfg, []string{"--file", "../../internal/questionset/testdata/set.json"}, nil)
+	err := importQuestions(t.Context(), slog.New(slog.DiscardHandler), cfg, []string{"--file", "../../internal/questionset/testdata/set.json"}, nil)
 	// Пул проверяет соединение сразу: команда падает до разбора пакета в базе, с понятной причиной.
 	if err == nil || !strings.Contains(err.Error(), "import database: ping database") {
 		t.Fatalf("import without a database: %v", err)
 	}
-	err = retireDevSeed(context.Background(), slog.New(slog.DiscardHandler), config.Config{DatabaseURL: "://bad"})
+	err = retireDevSeed(t.Context(), slog.New(slog.DiscardHandler), config.Config{DatabaseURL: "://bad"})
 	if err == nil || !strings.Contains(err.Error(), "import database: parse database url") {
 		t.Fatalf("retire with a bad address: %v", err)
 	}
@@ -323,7 +323,7 @@ func TestImportQuestionsDatabaseFailure(t *testing.T) {
 func TestRetireDevSeed(t *testing.T) {
 	t.Parallel()
 	cfg, pool := testConfig(t, config.EnvStaging)
-	ctx := context.Background()
+	ctx := t.Context()
 	log := slog.New(slog.DiscardHandler)
 	set, err := devseed.Load()
 	if err != nil {
@@ -376,7 +376,7 @@ func TestRetireDevSeed(t *testing.T) {
 func TestImportMockFormRefusesTheDevForm(t *testing.T) {
 	t.Parallel()
 	cfg := config.Config{Env: config.EnvProduction, DatabaseURL: "://bad"}
-	err := importMockForm(context.Background(), slog.New(slog.DiscardHandler), cfg, []string{"--status", "approved", "--confirm-reviewed", "--file", "../../internal/devseed/mock-form.json"}, nil)
+	err := importMockForm(t.Context(), slog.New(slog.DiscardHandler), cfg, []string{"--status", "approved", "--confirm-reviewed", "--file", "../../internal/devseed/mock-form.json"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "reuses dev seed ids") {
 		t.Fatalf("dev form import: %v", err)
 	}
@@ -399,7 +399,7 @@ func TestShutdownLetsRequestsFinish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, stop := context.WithCancel(context.Background())
+	ctx, stop := context.WithCancel(t.Context())
 	served := make(chan error, 1)
 	go func() { served <- serveUntilStopped(ctx, newHTTPServer("", h), ln) }()
 

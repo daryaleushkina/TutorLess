@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"net/http"
 	"testing"
 	"time"
@@ -170,7 +169,7 @@ func TestNewTrainingDatabaseFailureRollsBackCreation(t *testing.T) {
 			start := capableCall(call{method: "POST", path: "/api/trainings", bearer: token, body: practice("quant", 2, "numeric_entry")})
 			wantInternalError(t, e.do(t, start))
 			var sessions, positions int
-			if err := e.pool.QueryRow(context.Background(), "SELECT (SELECT count(*) FROM trainings), (SELECT count(*) FROM training_items)").Scan(&sessions, &positions); err != nil {
+			if err := e.pool.QueryRow(t.Context(), "SELECT (SELECT count(*) FROM trainings), (SELECT count(*) FROM training_items)").Scan(&sessions, &positions); err != nil {
 				t.Fatal(err)
 			}
 			if sessions != 0 || positions != 0 {

@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -19,7 +18,7 @@ import (
 // Файлы выдуманные (тег ID3 и текст): сервер их не декодирует, а отдаёт как есть.
 func (e *env) voiceWords(t *testing.T, skip ...string) map[string][]byte {
 	t.Helper()
-	ctx := context.Background()
+	ctx := t.Context()
 	rows, err := e.pool.Query(ctx, `SELECT lemma, senses FROM words WHERE exam_id = 'gre' AND jsonb_array_length(senses) > 0`)
 	if err != nil {
 		t.Fatal(err)

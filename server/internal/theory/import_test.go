@@ -1,7 +1,6 @@
 package theory
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -19,7 +18,7 @@ func withTopics(t *testing.T) *pgxpool.Pool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := devseed.Apply(context.Background(), pool, set); err != nil {
+	if err := devseed.Apply(t.Context(), pool, set); err != nil {
 		t.Fatal(err)
 	}
 	return pool
@@ -37,7 +36,7 @@ func parse(t *testing.T, data []byte) File {
 func value(t *testing.T, pool *pgxpool.Pool, query string) string {
 	t.Helper()
 	var v string
-	if err := pool.QueryRow(context.Background(), query).Scan(&v); err != nil {
+	if err := pool.QueryRow(t.Context(), query).Scan(&v); err != nil {
 		t.Fatal(err)
 	}
 	return v
@@ -52,7 +51,7 @@ const minutes = `SELECT coalesce(string_agg(topic_id || ':' || minutes, ',' ORDE
 
 func apply(t *testing.T, pool *pgxpool.Pool, f File, status string, want int64) {
 	t.Helper()
-	res, err := Apply(context.Background(), pool, f, status)
+	res, err := Apply(t.Context(), pool, f, status)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +96,7 @@ func TestApplyStatuses(t *testing.T) {
 	// Черновой импорт видимое не меняет: точный повтор проходит, правка одобренной — отказ всего файла.
 	apply(t, pool, edited, "draft", 0)
 	before = value(t, pool, rows)
-	_, err := Apply(context.Background(), pool, f, "draft")
+	_, err := Apply(t.Context(), pool, f, "draft")
 	if err == nil || !strings.Contains(err.Error(), "article contrast-signals is approved and its content changed: review the theory on stage") {
 		t.Fatalf("draft over a changed approved article: %v", err)
 	}
@@ -109,7 +108,7 @@ func TestApplyStatuses(t *testing.T) {
 	}
 
 	// Одобренный импорт правит одобренную; снятая остаётся снятой.
-	if _, err := pool.Exec(context.Background(), `UPDATE theory_articles SET status = 'retired' WHERE topic_id = 'geometry'`); err != nil {
+	if _, err := pool.Exec(t.Context(), `UPDATE theory_articles SET status = 'retired' WHERE topic_id = 'geometry'`); err != nil {
 		t.Fatal(err)
 	}
 	retired := parse(t, edit(t, func(m func(...any) map[string]any) { m("articles", 1)["minutes"] = 4 }))
@@ -120,13 +119,13 @@ func TestApplyStatuses(t *testing.T) {
 	if got := value(t, pool, `SELECT minutes || ',' || (content->>'minutes') || ',' || (updated_at > created_at)::text FROM theory_articles WHERE topic_id = 'geometry'`); got != "4,4,true" {
 		t.Fatalf("retired content: %s", got)
 	}
-	if _, err := Apply(context.Background(), pool, f, "retired"); err == nil {
+	if _, err := Apply(t.Context(), pool, f, "retired"); err == nil {
 		t.Fatal("status retired accepted")
 	}
 
 	// Черновой импорт снятую статью тоже не правит: её вернут на показ только проверенной.
 	before = value(t, pool, rows)
-	_, err = Apply(context.Background(), pool, f, "draft")
+	_, err = Apply(t.Context(), pool, f, "draft")
 	if err == nil || !strings.Contains(err.Error(), "article geometry is retired and its content changed: review the theory on stage") {
 		t.Fatalf("draft over a changed retired article: %v", err)
 	}
@@ -136,10 +135,10 @@ func TestApplyStatuses(t *testing.T) {
 
 	// Минуты, поправленные ручным SQL, — тоже правка видимого: черновой импорт её не перекрывает, одобренный
 	// возвращает минуты из файла.
-	if _, err := pool.Exec(context.Background(), `UPDATE theory_articles SET minutes = 7 WHERE topic_id = 'contrast-signals'`); err != nil {
+	if _, err := pool.Exec(t.Context(), `UPDATE theory_articles SET minutes = 7 WHERE topic_id = 'contrast-signals'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Apply(context.Background(), pool, retired, "draft"); err == nil || !strings.Contains(err.Error(), "article contrast-signals is approved and its content changed") {
+	if _, err := Apply(t.Context(), pool, retired, "draft"); err == nil || !strings.Contains(err.Error(), "article contrast-signals is approved and its content changed") {
 		t.Fatalf("draft over hand-edited minutes: %v", err)
 	}
 	apply(t, pool, retired, "approved", 1)
@@ -170,7 +169,7 @@ func TestApplyRollsBackWrittenArticles(t *testing.T) {
 		m("articles", 1)["minutes"] = 4
 	}))
 	before := value(t, pool, rows)
-	_, err := Apply(context.Background(), pool, both, "draft")
+	_, err := Apply(t.Context(), pool, both, "draft")
 	if err == nil || !strings.Contains(err.Error(), "article geometry is approved and its content changed") {
 		t.Fatalf("draft over a changed approved article after a written draft: %v", err)
 	}
@@ -191,7 +190,7 @@ func TestApplyRollsBackWrittenArticles(t *testing.T) {
 func TestApplyCheckIDs(t *testing.T) {
 	t.Parallel()
 	pool := withTopics(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	// d3f00000-…-0001 — задание набора разработки.
 	question := parse(t, edit(t, func(m func(...any) map[string]any) { m(check(0, 6)...)["id"] = "d3f00000-0000-4000-8000-000000000001" }))
 	if _, err := Apply(ctx, pool, question, "approved"); err == nil || !strings.Contains(err.Error(), "article contrast-signals: check d3f00000-0000-4000-8000-000000000001 has the id of a question") {
@@ -235,7 +234,7 @@ func TestApplyRejectsTopics(t *testing.T) {
 		// Quant-вопросы геометрии в теме Verbal.
 		{"checks of another section", func(m func(...any) map[string]any) { m("articles", 1)["topic"] = "close-synonyms" }, "article close-synonyms: check 7e000000-0000-4000-8000-000000000002 is quantitative_comparison, which is not in gre verbal"},
 	} {
-		_, err := Apply(context.Background(), pool, parse(t, edit(t, c.change)), "approved")
+		_, err := Apply(t.Context(), pool, parse(t, edit(t, c.change)), "approved")
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Fatalf("%s: %v", c.name, err)
 		}
@@ -244,7 +243,7 @@ func TestApplyRejectsTopics(t *testing.T) {
 		t.Fatalf("refused import wrote %s articles", got)
 	}
 	// Файл, собранный в коде, проверяется так же, как прочитанный.
-	if _, err := Apply(context.Background(), pool, File{}, "approved"); err == nil || !strings.Contains(err.Error(), "no articles") {
+	if _, err := Apply(t.Context(), pool, File{}, "approved"); err == nil || !strings.Contains(err.Error(), "no articles") {
 		t.Fatalf("empty file: %v", err)
 	}
 }

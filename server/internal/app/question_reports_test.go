@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"maps"
 	"net/http"
 	"sync"
@@ -30,7 +29,7 @@ func reportFixture(t *testing.T) (*env, string, string, string) {
 func (e *env) reportCount(t *testing.T, want int) {
 	t.Helper()
 	var n int
-	if err := e.pool.QueryRow(context.Background(), "SELECT count(*) FROM question_reports").Scan(&n); err != nil {
+	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM question_reports").Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n != want {
@@ -48,7 +47,7 @@ func TestQuestionReportRetry(t *testing.T) {
 	}
 	var id int64
 	var created time.Time
-	if err := e.pool.QueryRow(context.Background(), "SELECT id, created_at FROM question_reports").Scan(&id, &created); err != nil {
+	if err := e.pool.QueryRow(t.Context(), "SELECT id, created_at FROM question_reports").Scan(&id, &created); err != nil {
 		t.Fatal(err)
 	}
 	// Закрытую в админке жалобу повторная доставка не открывает заново.
@@ -61,7 +60,7 @@ func TestQuestionReportRetry(t *testing.T) {
 	}
 	e.reportCount(t, 1)
 	var same bool
-	if err := e.pool.QueryRow(context.Background(), "SELECT id = $1 AND created_at = $2 AND resolved_at = $2 FROM question_reports", id, created).Scan(&same); err != nil || !same {
+	if err := e.pool.QueryRow(t.Context(), "SELECT id = $1 AND created_at = $2 AND resolved_at = $2 FROM question_reports", id, created).Scan(&same); err != nil || !same {
 		t.Fatalf("retry changed the record: %v %v", same, err)
 	}
 }
@@ -191,7 +190,7 @@ func TestQuestionReportConcurrentConflictingPayloads(t *testing.T) {
 	wg.Wait()
 	e.reportCount(t, 1)
 	var text string
-	if err := e.pool.QueryRow(context.Background(), "SELECT text FROM question_reports").Scan(&text); err != nil {
+	if err := e.pool.QueryRow(t.Context(), "SELECT text FROM question_reports").Scan(&text); err != nil {
 		t.Fatal(err)
 	}
 	for i, r := range results {

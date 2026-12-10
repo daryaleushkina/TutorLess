@@ -1,7 +1,6 @@
 package essaytopics_test
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -42,7 +41,7 @@ func TestParse(t *testing.T) {
 
 func TestApply(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := t.Context()
 	pool := testdb.New(t)
 	f, err := essaytopics.Parse(essaytopics.Sample)
 	if err != nil {

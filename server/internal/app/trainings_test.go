@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"slices"
@@ -21,14 +20,14 @@ func (e *env) seed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := devseed.Apply(context.Background(), e.pool, set); err != nil {
+	if err := devseed.Apply(t.Context(), e.pool, set); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func (e *env) exec(t *testing.T, sql string, args ...any) {
 	t.Helper()
-	if _, err := e.pool.Exec(context.Background(), sql, args...); err != nil {
+	if _, err := e.pool.Exec(t.Context(), sql, args...); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -600,7 +599,7 @@ func TestQuestionReports(t *testing.T) {
 	}
 	var n int
 	var kind, text string
-	err := e.pool.QueryRow(context.Background(), "SELECT count(*) OVER (), kind, coalesce(text, '') FROM question_reports ORDER BY id LIMIT 1").Scan(&n, &kind, &text)
+	err := e.pool.QueryRow(t.Context(), "SELECT count(*) OVER (), kind, coalesce(text, '') FROM question_reports ORDER BY id LIMIT 1").Scan(&n, &kind, &text)
 	if err != nil || n != 2 || kind != "translation" || text != "Опечатка в английском разборе." {
 		t.Fatalf("reports: %d %q %q %v", n, kind, text, err)
 	}

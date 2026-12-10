@@ -1,7 +1,6 @@
 package wordaudio
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
@@ -144,7 +143,7 @@ func TestKeys(t *testing.T) {
 func TestImport(t *testing.T) {
 	t.Parallel()
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	_, err := pool.Exec(ctx, `INSERT INTO words (exam_id, lemma, rank, status, senses) VALUES
 		('gre', 'zorble', 1, 'approved', '[{"definition":"An imaginary fixture.","translation":"выдуманный предмет","example":"A zorble glows."},{"definition":"A second sense.","translation":"второе"}]'),
 		('toefl', 'plindle', 1, 'approved', '[{"definition":"Other exam.","translation":"другое"}]')`)

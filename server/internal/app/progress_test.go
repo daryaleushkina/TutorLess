@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"testing"
@@ -87,7 +86,7 @@ func (e *env) answerTopic(t *testing.T, user, section string, qs []string, when 
 // questionIDs — проверенные задания набора для разработки по теме и типу, в устойчивом порядке.
 func (e *env) questionIDs(t *testing.T, topic, questionType string) []string {
 	t.Helper()
-	rows, err := e.pool.Query(context.Background(), "SELECT id::text FROM questions WHERE topic_id=$1 AND question_type=$2 AND status='approved' ORDER BY id", topic, questionType)
+	rows, err := e.pool.Query(t.Context(), "SELECT id::text FROM questions WHERE topic_id=$1 AND question_type=$2 AND status='approved' ORDER BY id", topic, questionType)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +374,7 @@ func wantWeakTopic(t *testing.T, e *env, r resp, topic, questionType string, tot
 	t.Helper()
 	w := weakTopic(t, r)
 	var ru, en, sectionName string
-	if err := e.pool.QueryRow(context.Background(), "SELECT title_ru, title_en, section FROM topics WHERE id=$1", topic).Scan(&ru, &en, &sectionName); err != nil {
+	if err := e.pool.QueryRow(t.Context(), "SELECT title_ru, title_en, section FROM topics WHERE id=$1", topic).Scan(&ru, &en, &sectionName); err != nil {
 		t.Fatal(err)
 	}
 	title, _ := w["title"].(map[string]any)

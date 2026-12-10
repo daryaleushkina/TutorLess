@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"log/slog"
 	"net/url"
 	"os"
@@ -29,7 +28,7 @@ func commandConfig(t *testing.T, env config.Env) (config.Config, *pgxpool.Pool) 
 func TestImportWordCardsProduction(t *testing.T) {
 	t.Parallel()
 	cfg, pool := commandConfig(t, config.EnvProduction)
-	ctx := context.Background()
+	ctx := t.Context()
 	if _, err := pool.Exec(ctx, `INSERT INTO words (exam_id, lemma, rank) VALUES ('gre', 'zorble', 1)`); err != nil {
 		t.Fatal(err)
 	}
@@ -56,11 +55,11 @@ func TestImportWordCardsProduction(t *testing.T) {
 func TestSeedDevAddsWords(t *testing.T) {
 	t.Parallel()
 	cfg, pool := commandConfig(t, config.EnvTest)
-	if err := seedDev(context.Background(), slog.New(slog.DiscardHandler), cfg); err != nil {
+	if err := seedDev(t.Context(), slog.New(slog.DiscardHandler), cfg); err != nil {
 		t.Fatal(err)
 	}
 	var n int
-	err := pool.QueryRow(context.Background(), `SELECT count(*) FROM words WHERE exam_id = 'gre' AND status = 'approved' AND jsonb_array_length(senses) > 0`).Scan(&n)
+	err := pool.QueryRow(t.Context(), `SELECT count(*) FROM words WHERE exam_id = 'gre' AND status = 'approved' AND jsonb_array_length(senses) > 0`).Scan(&n)
 	if err != nil || n != 30 {
 		t.Fatalf("dev words: %d %v", n, err)
 	}
@@ -71,7 +70,7 @@ func TestSeedDevAddsWords(t *testing.T) {
 func TestSeedDevAddsTheory(t *testing.T) {
 	t.Parallel()
 	cfg, pool := commandConfig(t, config.EnvTest)
-	ctx := context.Background()
+	ctx := t.Context()
 	log := slog.New(slog.DiscardHandler)
 	const articles = `SELECT string_agg(topic_id || ':' || status, ',' ORDER BY topic_id) FROM theory_articles`
 	var before string

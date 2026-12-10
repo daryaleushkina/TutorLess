@@ -1,7 +1,6 @@
 package migrations_test
 
 import (
-	"context"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -16,7 +15,7 @@ import (
 
 func TestExamsRoundTrip(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := t.Context()
 	pool := testdb.New(t)
 	sqlDB := stdlib.OpenDBFromPool(pool)
 	t.Cleanup(func() {
@@ -108,7 +107,7 @@ func TestExamsRoundTrip(t *testing.T) {
 // PostgreSQL временно запрещает его использование (indcheckxmin), пока живы старые транзакции.
 func TestTrainingIndexUserPrefix(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := t.Context()
 	pool := testdb.New(t)
 	for _, query := range []string{
 		`INSERT INTO users (id, name) VALUES ('00000000-0000-4000-8000-000000000001', 'Fixture')`,

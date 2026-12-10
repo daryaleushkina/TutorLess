@@ -1,7 +1,6 @@
 package devseed
 
 import (
-	"context"
 	"encoding/json"
 	"regexp"
 	"testing"
@@ -53,7 +52,7 @@ func TestLoadWords(t *testing.T) {
 func TestApplyWords(t *testing.T) {
 	t.Parallel()
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	// Стенд: список слов уже импортирован без карточек; одна настоящая карточка пришла импортом, одно слово снято.
 	_, err := pool.Exec(ctx, `INSERT INTO words (exam_id, lemma, rank, status, senses) VALUES
 		('gre', 'Laconic', 700, 'draft', '[]'),

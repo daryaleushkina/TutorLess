@@ -2,7 +2,6 @@ package recalls
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -32,7 +31,7 @@ func fixture(t *testing.T) []Recall {
 func TestImport(t *testing.T) {
 	t.Parallel()
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	set := fixture(t)
 	read := func(query string) string {
 		t.Helper()
@@ -110,7 +109,7 @@ func TestImport(t *testing.T) {
 func TestImportKeepsOtherExams(t *testing.T) {
 	t.Parallel()
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	if _, err := pool.Exec(ctx, `INSERT INTO exams (id) VALUES ('gre-plus');
 		INSERT INTO exam_sections (exam_id, section, position) VALUES ('gre-plus', 'verbal', 0)`); err != nil {
 		t.Fatal(err)
@@ -139,7 +138,7 @@ func TestImportKeepsOtherExams(t *testing.T) {
 func TestImportConcurrent(t *testing.T) {
 	t.Parallel()
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	set := fixture(t)
 	for range 10 {
 		errs := make(chan error, 2)
@@ -264,7 +263,7 @@ func (errReader) Read([]byte) (int, error) { return 0, errors.New("disk") }
 func TestTableConstraints(t *testing.T) {
 	t.Parallel()
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	insert := `INSERT INTO exam_recalls (id, exam_id, section, task_type, origin, completeness, body, reports, sources)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
 	ok := []any{"gre-x", "gre", "verbal", "text_completion", "reported", "full", `{}`, 1, `[{"url":"https://e.test"}]`}

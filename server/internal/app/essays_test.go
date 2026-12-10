@@ -40,7 +40,7 @@ func newEssayEnv(t *testing.T, mutate func(*config.Config)) (*env, *mockClock) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := devseed.ApplyMockForm(context.Background(), e.pool, form); err != nil {
+	if err := devseed.ApplyMockForm(t.Context(), e.pool, form); err != nil {
 		t.Fatal(err)
 	}
 	e.exec(t, `INSERT INTO essay_topics (id, exam_id, claim, instructions, position, status) VALUES
@@ -415,7 +415,7 @@ func TestEssayAnthropic(t *testing.T) {
 	api.fail.Store(true)
 	wantError(t, e.essayCall(t, token, "POST", "/api/essays/"+id+"/evaluate", map[string]any{}), http.StatusBadGateway, "essay_scoring_failed")
 	var failed int
-	if err := e.pool.QueryRow(context.Background(), "SELECT count(*) FROM essay_evaluations WHERE user_id = $1 AND status = 'failed' AND error <> ''", userID).Scan(&failed); err != nil || failed != 1 {
+	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM essay_evaluations WHERE user_id = $1 AND status = 'failed' AND error <> ''", userID).Scan(&failed); err != nil || failed != 1 {
 		t.Fatalf("failed rows: %d %v", failed, err)
 	}
 	api.fail.Store(false)
@@ -429,7 +429,7 @@ func TestEssayAnthropic(t *testing.T) {
 	}
 	var model, prompt, calibration string
 	var tokens int
-	if err := e.pool.QueryRow(context.Background(), `SELECT model, prompt_version, calibration_id, input_tokens FROM essay_evaluations
+	if err := e.pool.QueryRow(t.Context(), `SELECT model, prompt_version, calibration_id, input_tokens FROM essay_evaluations
 		WHERE user_id = $1 AND status = 'done'`, userID).Scan(&model, &prompt, &calibration, &tokens); err != nil {
 		t.Fatal(err)
 	}
@@ -462,7 +462,7 @@ func TestEssayEvaluationOutlivesTheRequest(t *testing.T) {
 	id := e.startEssay(t, token, map[string]any{"topicId": "cars", "timed": true})["id"].(string)
 	e.writeEssay(t, token, id, essayText(300), clock.Now())
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.srv.URL+"/api/essays/"+id+"/evaluate", strings.NewReader("{}"))
 	if err != nil {
 		t.Fatal(err)
@@ -622,7 +622,7 @@ func TestEssayFailuresAreCapped(t *testing.T) {
 		t.Fatalf("failures spent the limit: %s", r.raw)
 	}
 	var kept int
-	if err := e.pool.QueryRow(context.Background(), "SELECT count(*) FROM essay_evaluations WHERE user_id = $1 AND essay_body <> ''", userID).Scan(&kept); err != nil || kept != 0 {
+	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM essay_evaluations WHERE user_id = $1 AND essay_body <> ''", userID).Scan(&kept); err != nil || kept != 0 {
 		t.Fatalf("failed attempts keep the text: %d %v", kept, err)
 	}
 	// Через сутки — снова можно.
@@ -786,7 +786,7 @@ func TestEssaySaveMarksAreWholeSeconds(t *testing.T) {
 	at := clock.Now().Add(1900 * time.Millisecond)
 	e.writeEssay(t, token, id, "First text.", at)
 	var stored time.Time
-	if err := e.pool.QueryRow(context.Background(), "SELECT saved_at FROM essays WHERE id = $1", id).Scan(&stored); err != nil {
+	if err := e.pool.QueryRow(t.Context(), "SELECT saved_at FROM essays WHERE id = $1", id).Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
 	if !stored.Equal(at.Truncate(time.Second)) || stored.Nanosecond() != 0 {

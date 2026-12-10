@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"log/slog"
 	"os"
 	"strings"
@@ -21,7 +20,7 @@ const theoryStatuses = `SELECT coalesce(string_agg(status, ',' ORDER BY topic_id
 func TestImportTheoryProduction(t *testing.T) {
 	t.Parallel()
 	cfg, pool := testConfig(t, config.EnvProduction)
-	ctx := context.Background()
+	ctx := t.Context()
 	set, err := devseed.Load()
 	if err != nil {
 		t.Fatal(err)

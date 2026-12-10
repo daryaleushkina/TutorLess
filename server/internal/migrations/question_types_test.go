@@ -1,7 +1,6 @@
 package migrations_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/jackc/pgx/v5/stdlib"
@@ -13,7 +12,7 @@ import (
 
 func TestQuestionTypesMigrationPreservesOldWrites(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := t.Context()
 	pool := testdb.New(t)
 	sqlDB := stdlib.OpenDBFromPool(pool)
 	t.Cleanup(func() {
@@ -58,7 +57,7 @@ func TestQuestionTypesMigrationPreservesOldWrites(t *testing.T) {
 
 func TestQuestionTypesRollbackRefusesToDropUsedMaterials(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := t.Context()
 	pool := testdb.New(t)
 	sqlDB := stdlib.OpenDBFromPool(pool)
 	t.Cleanup(func() {

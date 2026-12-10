@@ -41,7 +41,7 @@ func TestRateGroupsNameContractOperations(t *testing.T) {
 func TestRateLimitPerAccount(t *testing.T) {
 	s := &Service{limits: newUserLimits()}
 	as := func(id uuid.UUID) context.Context {
-		return context.WithValue(context.Background(), principalKey{}, principal{user: db.User{ID: id}})
+		return context.WithValue(t.Context(), principalKey{}, principal{user: db.User{ID: id}})
 	}
 	calls := 0
 	next := func(middleware.Request) (middleware.Response, error) { calls++; return middleware.Response{}, nil }
@@ -68,7 +68,7 @@ func TestRateLimitPerAccount(t *testing.T) {
 		t.Fatalf("getMe under the common ceiling: %v", err)
 	}
 	for range 1000 {
-		if _, err := s.RateLimit(middleware.Request{Context: context.Background(), OperationID: "startTraining"}, next); err != nil {
+		if _, err := s.RateLimit(middleware.Request{Context: t.Context(), OperationID: "startTraining"}, next); err != nil {
 			t.Fatalf("anonymous request limited by account quota: %v", err)
 		}
 	}

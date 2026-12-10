@@ -1,7 +1,6 @@
 package words
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -72,7 +71,7 @@ func TestReadCards(t *testing.T) {
 func TestImportCards(t *testing.T) {
 	t.Parallel()
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	_, err := pool.Exec(ctx, `INSERT INTO words (exam_id, lemma, rank, status) VALUES
 		('gre', 'zorble', 1, 'approved'), ('gre', 'flimble', 2, 'draft'), ('toefl', 'plindle', 1, 'draft')`)
 	if err != nil {

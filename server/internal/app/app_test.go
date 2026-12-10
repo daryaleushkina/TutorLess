@@ -2,7 +2,6 @@ package app
 
 import (
 	"bytes"
-	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -103,7 +102,7 @@ func (e *env) do(t *testing.T, c call) resp {
 		}
 		r = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(context.Background(), c.method, e.srv.URL+c.path, r)
+	req, err := http.NewRequestWithContext(t.Context(), c.method, e.srv.URL+c.path, r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,12 +258,12 @@ func TestExpiredSession(t *testing.T) {
 		"idle_expires_at = now() - interval '1 second'",
 		"absolute_expires_at = now() - interval '1 second', idle_expires_at = now() - interval '1 second'",
 	} {
-		if _, err := e.pool.Exec(context.Background(), "UPDATE sessions SET "+expire); err != nil {
+		if _, err := e.pool.Exec(t.Context(), "UPDATE sessions SET "+expire); err != nil {
 			t.Fatal(err)
 		}
 		wantError(t, e.do(t, call{method: "GET", path: "/api/me", bearer: token}), http.StatusUnauthorized, "unauthorized")
 		restore := "UPDATE sessions SET absolute_expires_at = now() + interval '2 days', idle_expires_at = now() + interval '1 day'"
-		if _, err := e.pool.Exec(context.Background(), restore); err != nil {
+		if _, err := e.pool.Exec(t.Context(), restore); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -277,7 +276,7 @@ func TestSessionIsTouched(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
 	token, _ := e.devSignIn(t, "masha", "")
-	ctx := context.Background()
+	ctx := t.Context()
 	if _, err := e.pool.Exec(ctx, "UPDATE sessions SET last_seen_at = now() - interval '2 hours', idle_expires_at = now() + interval '1 hour'"); err != nil {
 		t.Fatal(err)
 	}
@@ -416,7 +415,7 @@ func TestClientErrors(t *testing.T) {
 		}
 	}
 	var total, withUser int
-	err := e.pool.QueryRow(context.Background(), "SELECT count(*), count(*) FILTER (WHERE user_id = $1) FROM client_errors", userID).Scan(&total, &withUser)
+	err := e.pool.QueryRow(t.Context(), "SELECT count(*), count(*) FILTER (WHERE user_id = $1) FROM client_errors", userID).Scan(&total, &withUser)
 	if err != nil {
 		t.Fatal(err)
 	}

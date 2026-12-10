@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -66,7 +65,7 @@ func TestEssayReferenceCheck(t *testing.T) {
 	out := filepath.Join(dir, "answers.jsonl")
 	cfg := config.Config{Essay: config.EssayScoring{Scorer: config.ScorerAnthropic, APIKey: "k", BaseURL: srv.URL, Model: "claude-sonnet-5-5"}}
 	log := slog.New(slog.DiscardHandler)
-	if err := essayReferenceCheck(context.Background(), log, cfg, []string{"--file", in, "--out", out, "--runs", "2"}, nil); err != nil {
+	if err := essayReferenceCheck(t.Context(), log, cfg, []string{"--file", in, "--out", out, "--runs", "2"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	f, err := os.Open(out)
@@ -97,11 +96,11 @@ func TestEssayReferenceCheck(t *testing.T) {
 	}
 
 	// Ярусы по выбору, stdin, отказы.
-	if err := essayReferenceCheck(context.Background(), log, cfg, []string{"--file", "-", "--out", out, "--tiers", "4", "--runs", "1"}, strings.NewReader(lines)); err != nil {
+	if err := essayReferenceCheck(t.Context(), log, cfg, []string{"--file", "-", "--out", out, "--tiers", "4", "--runs", "1"}, strings.NewReader(lines)); err != nil {
 		t.Fatal(err)
 	}
 	fail.Store(true)
-	if err := essayReferenceCheck(context.Background(), log, cfg, []string{"--file", in, "--out", out, "--runs", "1"}, nil); err == nil || !strings.Contains(err.Error(), "2 calls failed") {
+	if err := essayReferenceCheck(t.Context(), log, cfg, []string{"--file", in, "--out", out, "--runs", "1"}, nil); err == nil || !strings.Contains(err.Error(), "2 calls failed") {
 		t.Fatalf("failures: %v", err)
 	}
 	for _, args := range [][]string{
@@ -114,21 +113,21 @@ func TestEssayReferenceCheck(t *testing.T) {
 		{"--file", in, "--out", out, "extra"},
 		{"--bogus"},
 	} {
-		if err := essayReferenceCheck(context.Background(), log, cfg, args, nil); err == nil {
+		if err := essayReferenceCheck(t.Context(), log, cfg, args, nil); err == nil {
 			t.Errorf("%v: accepted", args)
 		}
 	}
-	if err := essayReferenceCheck(context.Background(), log, config.Config{Essay: config.EssayScoring{Scorer: config.ScorerFake}}, []string{"--file", in, "--out", out}, nil); err == nil {
+	if err := essayReferenceCheck(t.Context(), log, config.Config{Essay: config.EssayScoring{Scorer: config.ScorerFake}}, []string{"--file", in, "--out", out}, nil); err == nil {
 		t.Error("the fake scorer was accepted")
 	}
 	broken := filepath.Join(dir, "broken.jsonl")
 	if err := os.WriteFile(broken, []byte("{not json\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := essayReferenceCheck(context.Background(), log, cfg, []string{"--file", broken, "--out", out}, nil); err == nil {
+	if err := essayReferenceCheck(t.Context(), log, cfg, []string{"--file", broken, "--out", out}, nil); err == nil {
 		t.Error("broken input accepted")
 	}
-	if err := essayReferenceCheck(context.Background(), log, cfg, []string{"--file", in, "--out", filepath.Join(dir, "no", "such", "dir.jsonl")}, nil); err == nil {
+	if err := essayReferenceCheck(t.Context(), log, cfg, []string{"--file", in, "--out", filepath.Join(dir, "no", "such", "dir.jsonl")}, nil); err == nil {
 		t.Error("unwritable output accepted")
 	}
 }

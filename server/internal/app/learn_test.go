@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"slices"
@@ -20,7 +19,7 @@ func (e *env) seedWords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := devseed.ApplyWords(context.Background(), e.pool, cards); err != nil {
+	if err := devseed.ApplyWords(t.Context(), e.pool, cards); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -46,7 +45,7 @@ func (c *testClock) set(t time.Time) {
 func (e *env) wordID(t *testing.T, lemma string) string {
 	t.Helper()
 	var id string
-	if err := e.pool.QueryRow(context.Background(), `SELECT id::text FROM words WHERE exam_id = 'gre' AND lemma = $1`, lemma).Scan(&id); err != nil {
+	if err := e.pool.QueryRow(t.Context(), `SELECT id::text FROM words WHERE exam_id = 'gre' AND lemma = $1`, lemma).Scan(&id); err != nil {
 		t.Fatalf("word %s: %v", lemma, err)
 	}
 	return id
@@ -162,7 +161,7 @@ func (e *env) memory(t *testing.T, user, lemma string) memoryRow {
 	var m memoryRow
 	var stability *float64
 	var due, last *time.Time
-	err := e.pool.QueryRow(context.Background(), `SELECT uw.state, uw.reps, uw.lapses, uw.stability, uw.due_at, uw.last_review_at, uw.queued_at, uw.introduced_at
+	err := e.pool.QueryRow(t.Context(), `SELECT uw.state, uw.reps, uw.lapses, uw.stability, uw.due_at, uw.last_review_at, uw.queued_at, uw.introduced_at
 		FROM user_words uw JOIN words w ON w.id = uw.word_id WHERE uw.user_id = $1 AND w.lemma = $2`, user, lemma).
 		Scan(&m.state, &m.reps, &m.lapses, &stability, &due, &last, &m.queued, &m.introduce)
 	if err != nil {
@@ -437,7 +436,7 @@ func TestLearnWordsComposition(t *testing.T) {
 	var ranks []int
 	for _, w := range objects(t, session["words"]) {
 		var rank int
-		if err := e.pool.QueryRow(context.Background(), `SELECT rank FROM words WHERE id = $1`, w["id"]).Scan(&rank); err != nil {
+		if err := e.pool.QueryRow(t.Context(), `SELECT rank FROM words WHERE id = $1`, w["id"]).Scan(&rank); err != nil {
 			t.Fatal(err)
 		}
 		ranks = append(ranks, rank)
@@ -453,7 +452,7 @@ func TestLearnWordsComposition(t *testing.T) {
 	}
 	// Лишние варианты — из слов той же части речи: у прилагательного в вариантах перевода только прилагательные.
 	adjectives := map[string]bool{}
-	rows, err := e.pool.Query(context.Background(), `SELECT senses->0->>'translation' FROM words WHERE part_of_speech = 'adjective' AND jsonb_array_length(senses) > 0`)
+	rows, err := e.pool.Query(t.Context(), `SELECT senses->0->>'translation' FROM words WHERE part_of_speech = 'adjective' AND jsonb_array_length(senses) > 0`)
 	if err != nil {
 		t.Fatal(err)
 	}

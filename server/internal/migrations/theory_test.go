@@ -1,7 +1,6 @@
 package migrations_test
 
 import (
-	"context"
 	"errors"
 	"testing"
 
@@ -16,7 +15,7 @@ import (
 // Миграция теории — только новая таблица: темы и задания старого сервера она не трогает, откат убирает только своё.
 func TestTheoryMigration(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := t.Context()
 	pool := testdb.New(t)
 	sqlDB := stdlib.OpenDBFromPool(pool)
 	t.Cleanup(func() {

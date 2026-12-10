@@ -140,7 +140,7 @@ func TestParseRejects(t *testing.T) {
 func read(t *testing.T, pool *pgxpool.Pool, query string) string {
 	t.Helper()
 	var value string
-	if err := pool.QueryRow(context.Background(), query).Scan(&value); err != nil {
+	if err := pool.QueryRow(t.Context(), query).Scan(&value); err != nil {
 		t.Fatal(err)
 	}
 	return value
@@ -376,7 +376,7 @@ func TestApplyTopics(t *testing.T) {
 	topics := `SELECT jsonb_agg(to_jsonb(x) ORDER BY id)::text FROM topics x`
 	for _, set := range []Set{live, moved} {
 		before := read(t, it.pool, topics)
-		res, err := Apply(context.Background(), it.pool, set, "draft")
+		res, err := Apply(t.Context(), it.pool, set, "draft")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -418,7 +418,7 @@ func TestApplyTopics(t *testing.T) {
 func TestApplyUsedInTrainings(t *testing.T) {
 	t.Parallel()
 	it := newImport(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	s := parsed(t)
 	it.apply(parsed(t), "approved", 4)
 	q := db.New(it.pool)
@@ -494,7 +494,7 @@ func TestApplyWithoutAnswerField(t *testing.T) {
 		t.Fatal(err)
 	}
 	it.apply(s, "draft", 4)
-	if err := Overwrite(context.Background(), it.pool, s, "approved"); err != nil {
+	if err := Overwrite(t.Context(), it.pool, s, "approved"); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, it.pool, `SELECT cardinality(answer)::text FROM questions WHERE question_type = 'numeric_entry'`); got != "0" {
@@ -572,7 +572,7 @@ func (it importerTest) user(ctx context.Context) uuid.UUID {
 func TestApplyWaitsForTrainingStart(t *testing.T) {
 	t.Parallel()
 	it := newImport(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	s := parsed(t)
 	it.apply(parsed(t), "approved", 4)
@@ -624,7 +624,7 @@ func TestApplyWaitsForTrainingStart(t *testing.T) {
 func TestConcurrentImports(t *testing.T) {
 	t.Parallel()
 	it := newImport(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	it.apply(parsed(t), "approved", 4)
 	withNew := func(text string) Set {
@@ -715,7 +715,7 @@ func TestApplyRejectsTheoryCheckIDs(t *testing.T) {
 func TestApplyWaitsForTheoryImport(t *testing.T) {
 	t.Parallel()
 	it := newImport(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	it.apply(parsed(t), "approved", 4)
 	s := parsed(t)
@@ -763,7 +763,7 @@ func TestApplyWaitsForTheoryImport(t *testing.T) {
 func TestRetireByID(t *testing.T) {
 	t.Parallel()
 	it := newImport(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	s := parsed(t)
 	it.apply(s, "approved", 4)
 	for _, want := range []int64{2, 0} {
@@ -832,7 +832,7 @@ func TestOverwriteKeepsTopicSection(t *testing.T) {
 	dev.Topics[0].Section = "quant"
 	dev.Questions = dev.Questions[1:]
 	before := snapshot(t, it.pool)
-	err := Overwrite(context.Background(), it.pool, dev, "approved")
+	err := Overwrite(t.Context(), it.pool, dev, "approved")
 	if err == nil || !strings.Contains(err.Error(), "topic fixture-contrast-signals is in gre verbal, the set puts it in gre quant: a topic never changes its section") {
 		t.Fatalf("overwrite moved a topic: %v", err)
 	}
@@ -841,13 +841,13 @@ func TestOverwriteKeepsTopicSection(t *testing.T) {
 	}
 	dev.Topics[0].Exam = "toefl"
 	dev.Topics[0].Section = "verbal"
-	if err := Overwrite(context.Background(), it.pool, dev, "approved"); err == nil || !strings.Contains(err.Error(), "the set puts it in toefl verbal") {
+	if err := Overwrite(t.Context(), it.pool, dev, "approved"); err == nil || !strings.Contains(err.Error(), "the set puts it in toefl verbal") {
 		t.Fatalf("overwrite changed a topic's exam: %v", err)
 	}
 	// Название и место seed-dev по-прежнему переписывает.
 	same := parsed(t)
 	same.Topics[0].Title.En = "Renamed by the seed"
-	if err := Overwrite(context.Background(), it.pool, same, "approved"); err != nil {
+	if err := Overwrite(t.Context(), it.pool, same, "approved"); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, it.pool, `SELECT title_en FROM topics WHERE id = 'fixture-contrast-signals'`); got != same.Topics[0].Title.En {
@@ -859,7 +859,7 @@ func TestOverwriteKeepsTopicSection(t *testing.T) {
 func TestOverwriteAndRetire(t *testing.T) {
 	t.Parallel()
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	s := parsed(t)
 	if err := Overwrite(ctx, pool, s, "approved"); err != nil {
 		t.Fatal(err)
@@ -894,7 +894,7 @@ func TestOverwriteAndRetire(t *testing.T) {
 func TestWriteRejects(t *testing.T) {
 	t.Parallel()
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	s := parsed(t)
 	const counts = `SELECT concat_ws('/', (SELECT count(*) FROM topics), (SELECT count(*) FROM question_passages),
 		(SELECT count(*) FROM question_figures), (SELECT count(*) FROM questions))`
