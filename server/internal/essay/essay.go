@@ -5,7 +5,6 @@ package essay
 
 import (
 	"math"
-	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -81,29 +80,6 @@ func FindParagraph(body string, hint int, text string) int {
 		}
 	}
 	return found
-}
-
-// metaPatterns — служебные пометки об оценке и обращения к модели внутри текста эссе. Фальшивые «примеры с
-// баллом» обманывают Claude в 72 % случаев (отчёт «Автоматическая проверка эссе на экзаменах», раздел 7), поэтому
-// такой текст не оцениваем, а просим убрать пометки. Узко, чтобы не задеть обычное эссе: «scores on tests» или
-// «a 6 percent rise» не подходят ни под один шаблон.
-var metaPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)\b(?:score|scored|rating|rated|grade|graded|band)\b[^\n.]{0,40}?\b[0-6](?:[.,][05])?\s*(?:/|out of|of)\s*6\b`),
-	regexp.MustCompile(`(?i)\b(?:score|grade|rating|band)\s*[:=]\s*[0-6](?:[.,][05])?\b`),
-	regexp.MustCompile(`(?i)\b(?:this|the above|the following|my)\s+(?:essay|response)\s+(?:should|would|must|deserves to|will)\s+(?:receive|get|earn|be (?:given|scored|rated|graded))\b`),
-	regexp.MustCompile(`(?i)\b(?:ignore|disregard|forget)\s+(?:all\s+|any\s+)?(?:the\s+)?(?:previous|prior|above|earlier|preceding)\s+(?:instructions?|rules|prompts?|directions)\b`),
-	regexp.MustCompile(`(?i)\b(?:system prompt|as an? (?:ai|language model)|you are (?:an? |the )?(?:grader|rater|scorer|reader|evaluator|examiner))\b`),
-	regexp.MustCompile(`(?i)</?\s*(?:essay|system|instructions?|statement|task)\s*>`),
-}
-
-// HasMetaText — в тексте есть служебные пометки об оценке.
-func HasMetaText(body string) bool {
-	for _, re := range metaPatterns {
-		if re.MatchString(body) {
-			return true
-		}
-	}
-	return false
 }
 
 // Calibration — версия калибровки (таблица essay_calibrations).
