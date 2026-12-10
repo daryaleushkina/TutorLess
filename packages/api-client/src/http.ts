@@ -73,9 +73,9 @@ export const REQUEST_TIMEOUT_MS = 15_000;
  * Сигнал запроса со сроком. Свой, а не AbortSignal.any и AbortSignal.timeout: первого нет в WebView iOS до 17.4.
  * Срок обрывает запрос с TimeoutError, отмена экраном — с её собственной причиной (AbortError).
  */
-function withDeadline(signal: AbortSignal | null | undefined): { signal: AbortSignal; done: () => void } {
+function withDeadline(signal: AbortSignal | null | undefined, ms: number): { signal: AbortSignal; done: () => void } {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(new DOMException('request timed out', 'TimeoutError')), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(new DOMException('request timed out', 'TimeoutError')), ms);
   const forward = () => controller.abort(signal?.reason);
   if (signal?.aborted) forward();
   else signal?.addEventListener('abort', forward, { once: true });
@@ -103,64 +103,68 @@ export function lastSeenRequestId(): string | undefined {
  * запросов, телом договора. Ответ-файл узнаётся и сам, по Content-Type (audio/*, image/*, octet-stream): сгенерированная
  * функция договора флага не передаёт; binary нужен, только чтобы заранее попросить файл (Accept).
  */
-type HttpInit = RequestInit & { schema?: ResponseSchema; binary?: boolean };
+type HttpInit = RequestInit & {
+  schema?: ResponseSchema;
+  binary?: boolean;
+  /**
+   * Свой срок операции вместо REQUEST_TIMEOUT_MS — для тех, что по договору отвечают дольше: оценка эссе моделью идёт
+   * 10–30 с, сервер ждёт модель до 75 с (обзор 10.12.2026; приложения Android и Apple ждут 90–100 с).
+   */
+  deadlineMs?: number;
+};
+
+/** Сегмент «.» или «..» (в том числе закодированный): браузер схлопнул бы его в соседний адрес API. */
+const DOT_SEGMENT = /^(?:\.|%2e){1,2}$/i;
 
 export async function http<T>(url: string, init: HttpInit = {}): Promise<T> {
-  const { schema, binary = false, ...request } = init;
+  const { schema, binary = false, deadlineMs = REQUEST_TIMEOUT_MS, ...request } = init;
+  // Параметр пути, пришедший из адреса страницы (`/exam/essay/..%2Fme`), не должен увести запрос с куки или токеном
+  // человека на другой адрес API (client-side path traversal, обзор 10.12.2026). Маршруты и так проверяют id.
+  if ((url.split('?')[0] ?? '').split('/').some((segment) => DOT_SEGMENT.test(segment))) {
+    throw new ApiError('contract', { code: 'bad_path', message: `${url}: dot segment in the request path` });
+  }
   const headers = new Headers(request.headers);
   headers.set('Accept', binary ? '*/*' : 'application/json');
   const token = config.getToken();
-  const authTag = config.getAuthTag();
   if (token && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`);
 
-  const deadline = withDeadline(request.signal);
+  const deadline = withDeadline(request.signal, deadlineMs);
   try {
-    return await send<T>(url, request, headers, token, authTag, schema, binary, deadline.signal);
+    // С Bearer кука сайта не нужна и вредна: в общем хранилище WebView она может принадлежать другому аккаунту.
+    const fetchInit: RequestInit = { ...request, headers, signal: deadline.signal, credentials: token ? 'omit' : config.credentials };
+    return await send<T>(url, fetchInit, { schema, binary, authTag: config.getAuthTag() });
   } finally {
     deadline.done();
   }
 }
 
-async function send<T>(
-  url: string,
-  request: RequestInit,
-  headers: Headers,
-  token: string | null,
-  authTag: number,
-  schema: ResponseSchema | undefined,
-  binary: boolean,
-  signal: AbortSignal,
-): Promise<T> {
-  let res: Response;
+/**
+ * Шаг запроса, который может оборваться (сам fetch, чтение тела): отмена экраном пробрасывается как есть — TanStack
+ * Query её проглотит, всё остальное (нет сети, срок, обрыв) — «нет сети» с понятным сообщением.
+ */
+async function orNetwork<T>(step: Promise<T>, message: string, status?: number, requestId?: string): Promise<T> {
   try {
-    // С Bearer кука сайта не нужна и вредна: в общем хранилище WebView она может принадлежать другому аккаунту.
-    res = await fetch(config.baseUrl + url, { ...request, headers, signal, credentials: token ? 'omit' : config.credentials });
+    return await step;
   } catch (cause) {
-    // Отменённый запрос (ушли с экрана) — не «нет сети»: TanStack Query сам его проглотит.
     if (cause instanceof DOMException && cause.name === 'AbortError') throw cause;
-    throw new ApiError('network', { message: `${request.method ?? 'GET'} ${url}: network error`, cause });
+    throw new ApiError('network', { status, requestId, message, cause });
   }
+}
+
+async function send<T>(url: string, init: RequestInit, opts: { schema: ResponseSchema | undefined; binary: boolean; authTag: number }): Promise<T> {
+  const { schema, binary, authTag } = opts;
+  const res = await orNetwork(fetch(config.baseUrl + url, init), `${init.method ?? 'GET'} ${url}: network error`);
   const requestId = res.headers.get('X-Request-Id') ?? undefined;
   if (requestId) lastRequestId = requestId;
 
+  // Файл — только там, где договор не обещал JSON (озвучка: схемы у ответа нет) или его попросили явно: заглушка прокси
+  // или портала Wi-Fi с картинкой 200 на запрос данных не должна попасть в экран в обход схемы (обзор 10.12.2026).
   const type = res.headers.get('Content-Type') ?? '';
-  if (res.ok && (binary || /^(audio|image)\/|^application\/octet-stream/.test(type))) {
-    try {
-      return await res.blob() as T;
-    } catch (cause) {
-      if (cause instanceof DOMException && cause.name === 'AbortError') throw cause;
-      throw new ApiError('network', { status: res.status, requestId, message: `${url}: body interrupted`, cause });
-    }
+  if (res.ok && (binary || !schema && /^(audio|image)\/|^application\/octet-stream/.test(type))) {
+    return await orNetwork(res.blob(), `${url}: body interrupted`, res.status, requestId) as T;
   }
 
-  let text: string;
-  try {
-    text = await res.text();
-  } catch (cause) {
-    if (cause instanceof DOMException && cause.name === 'AbortError') throw cause;
-    throw new ApiError('network', { status: res.status, requestId, message: `${url}: body interrupted`, cause });
-  }
-
+  const text = await orNetwork(res.text(), `${url}: body interrupted`, res.status, requestId);
   if (!res.ok) throw serverError(res.status, text, requestId, url, authTag);
 
   // 204 — успех без тела (выход, отчёт об ошибке). Тело у ответа, который договор описал без тела, не читаем.

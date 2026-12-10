@@ -181,6 +181,90 @@ describe('http', () => {
   });
 });
 
+// Обзор 10.12.2026 (порция 3): ветки, которых тесты не видели, и три правки.
+describe('http: срок, тело и путь', () => {
+  // Как настоящий fetch: уже отменённый сигнал отклоняет запрос сразу, иначе — по событию abort.
+  const hanging = () => vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+    if (init?.signal?.aborted) reject(init.signal.reason);
+    init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+  }));
+
+  it('ответ-файл при схеме договора — не Blob: заглушка прокси с картинкой 200 не попадает в экран', async () => {
+    vi.stubGlobal('fetch', respond(200, 'GIF89a', { 'Content-Type': 'image/gif' }));
+    expect(await failure(http('/api/home', { schema: Thing }))).toMatchObject({ kind: 'network', status: 200 });
+    vi.stubGlobal('fetch', respond(200, 'binary', { 'Content-Type': 'application/octet-stream' }));
+    expect(await failure(http('/api/trainings', { schema: Thing, method: 'POST' }))).toMatchObject({ kind: 'network' });
+  });
+
+  it('у долгой операции свой срок: оценка эссе не обрывается на общих 15 с', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('fetch', hanging());
+      let settled = false;
+      const pending = failure(http('/api/essays/x/evaluate', { schema: Thing, method: 'POST', deadlineMs: 100_000 })).finally(() => { settled = true; });
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(100_000 - REQUEST_TIMEOUT_MS);
+      expect(await pending).toMatchObject({ kind: 'network' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('путь с сегментом «.» или «..» не уходит в сеть: параметр из адреса не уводит запрос на чужой адрес API', async () => {
+    const fetch = respond(200, '{"id":"a"}');
+    vi.stubGlobal('fetch', fetch);
+    for (const url of ['/api/essays/../me?', '/api/essays/./x', '/api/essays/%2e%2E/me', '/api/theory/..']) {
+      expect(await failure(http(url, { schema: Thing })), url).toMatchObject({ kind: 'contract', code: 'bad_path' });
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    // Точки внутри сегмента и в строке запроса — обычные значения.
+    await http('/api/words?q=a..b', { schema: Thing });
+    await http('/api/words/v1.2', { schema: Thing });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('срок посреди чтения тела — тоже «нет сети»; таймер и слушатель снимаются после ответа', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => new Response(new ReadableStream({
+        start: (c) => { init?.signal?.addEventListener('abort', () => c.error(init.signal?.reason)); },
+      }), { status: 200 })));
+      const pending = failure(http('/api/thing', { schema: Thing }));
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+      expect(await pending).toMatchObject({ kind: 'network', status: 200 });
+      vi.stubGlobal('fetch', respond(200, '{"id":"a"}'));
+      const controller = new AbortController();
+      const remove = vi.spyOn(controller.signal, 'removeEventListener');
+      await http('/api/thing', { schema: Thing, signal: controller.signal });
+      expect(vi.getTimerCount()).toBe(0);
+      expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('отмена до запроса — AbortError без похода в сеть за ответом', async () => {
+    vi.stubGlobal('fetch', hanging());
+    const controller = new AbortController();
+    controller.abort();
+    await expect(http('/api/thing', { schema: Thing, signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('200 с пустым телом при схеме — обрыв связи, а не пустой успех', async () => {
+    vi.stubGlobal('fetch', respond(200, ''));
+    expect(await failure(http('/api/thing', { schema: Thing }))).toMatchObject({ kind: 'network', status: 200 });
+  });
+
+  it('id запроса: пустой в теле ошибки — из заголовка; ответ без заголовка не стирает прежний', async () => {
+    vi.stubGlobal('fetch', respond(500, '{"code":"internal","message":"x","requestId":""}', { 'X-Request-Id': 'req-h' }));
+    expect(await failure(http('/api/thing', { schema: Thing }))).toMatchObject({ requestId: 'req-h' });
+    vi.stubGlobal('fetch', respond(200, '{"id":"a"}'));
+    await http('/api/thing', { schema: Thing });
+    expect(lastSeenRequestId()).toBe('req-h');
+  });
+});
+
 it('новая строка справочника без обновления договора не читается клиентом', async () => {
   vi.stubGlobal('fetch', respond(200, '{"exams":[{"id":"sat","sections":["quant"]}]}'));
   expect((await failure(http('/api/exams', { schema: ExamList }))).kind).toBe('contract');
