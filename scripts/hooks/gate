@@ -71,6 +71,13 @@ if [ -f server/go.mod ]; then
   fi
   (cd server && "$lint" run ./...)
 
+  # Известные уязвимости Go и зависимостей — только достижимые из нашего кода (govulncheck смотрит вызовы).
+  # Бой два месяца собирался Go 1.27.1 без четырёх патчей безопасности, и ничто этого не показывало (ревью 10.12.2026).
+  # Новая запись в базе уязвимостей покраснит и пуш без правок Go: чинится подъёмом версии, а не обходом.
+  echo "gate: бэкенд — govulncheck (код, генератор ogen, sqlc)" >&2
+  (cd server && go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./... tool)
+  (cd server/tools && go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 tool)
+
   # Интеграционные тесты идут против настоящего Postgres. В Actions его даёт сервис (TEST_DATABASE_URL уже
   # задан), локально — compose.yaml; нет Docker — гейт красный: непроверенное в прод не уходит.
   if [ -z "${TEST_DATABASE_URL:-}" ]; then
