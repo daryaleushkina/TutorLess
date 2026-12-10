@@ -101,3 +101,35 @@ export async function repeatRealMistake(page: Page) {
   expect(schemas.TrainingRequest.parse((await posted).postDataJSON())).toMatchObject({ exam: 'gre', source: 'mistakes', count: 1 });
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Text Completion/);
 }
+
+/**
+ * «Выйти» с неотправленным (4а п. 19, решение Даши 11.12.2026): ответ не дошёл (обрыв связи) — после попытки отправить
+ * шторка «Не всё отправлено»; «Отмена» оставляет всё, «Выйти и сохранить» выходит, а вход того же человека досылает ответ.
+ */
+export async function signOutKeepsUnsent(page: Page, me: import('./fixtures').Me) {
+  const failing = '**/api/trainings/*/answers';
+  await page.route(failing, (route) => route.abort('internetdisconnected'));
+  const { startSession, pick } = await import('./training');
+  const session = await startSession(page);
+  await pick(page, session.items[0]!.question);
+  await page.getByRole('button', { name: 'Проверить', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Дальше$/ })).toBeVisible();
+  await page.goto('/settings');
+  const signOut = page.getByRole('button', { name: 'Выйти', exact: true });
+  await signOut.click();
+  const sheet = page.getByRole('alertdialog', { name: 'Не всё отправлено' });
+  await expect(sheet).toBeVisible();
+  await expect(sheet).toHaveAccessibleDescription(/^1 ответ ещё не дошёл до сервера\./);
+  await sheet.getByRole('button', { name: 'Отмена', exact: true }).click();
+  await expect(sheet).toBeHidden();
+  await expect(signOut).toBeFocused();
+  await signOut.click();
+  await sheet.getByRole('button', { name: 'Выйти и сохранить', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Вход с Apple' })).toBeVisible();
+  // До сих пор ответы обрывались, а после выхода у страницы нет сессии: ответ может дойти только после входа.
+  await page.unroute(failing);
+  await page.getByPlaceholder('Имя тестового пользователя').fill(me.user.name);
+  await page.getByRole('button', { name: 'Войти', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Тренировка' })).toBeVisible();
+  await expect.poll(async () => schemas.TrainingSession.parse(await me.api('GET', `/trainings/${session.id}`)).items[0]!.answer?.optionIds).toEqual(session.items[0]!.question.answer);
+}

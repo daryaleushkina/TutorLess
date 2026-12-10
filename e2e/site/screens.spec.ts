@@ -42,7 +42,7 @@ test('вход', async ({ page, watch }) => {
   await checkScreen(page, 'signin-failed');
 });
 
-test('главная T2, пустые вкладки и настройки', async ({ site: page }) => {
+test('главная T2, пустые вкладки и настройки', async ({ site: page, me }) => {
   await expect(page.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.', { exact: true })).toBeVisible();
   await checkScreenAccessible(page, 'home');
   // Без проверенных форм вкладка «Экзамен» — прежняя строка о том, что здесь будет; у стенда форма есть.
@@ -61,6 +61,13 @@ test('главная T2, пустые вкладки и настройки', asy
   await page.getByRole('button', { name: 'Крупнее', exact: true }).click();
   await checkScreen(page, 'profile-large');
   await page.getByRole('button', { name: 'Обычный', exact: true }).click();
+  // «Выйти» с неотправленным (решение Даши 11.12.2026): черновик эссе вне экрана эссе не отправляется — шторка всегда.
+  await page.evaluate((owner) => localStorage.setItem('greprep.essay-draft.00000000-0000-4000-8000-0000000000e1',
+    JSON.stringify({ owner, body: 'Typed offline.', savedAt: '2026-12-11T09:00:00.000Z', sent: false })), me.user.id);
+  await page.getByRole('button', { name: 'Выйти', exact: true }).click();
+  await expect(page.getByRole('alertdialog', { name: 'Не всё отправлено' })).toBeVisible();
+  await checkScreen(page, 'sign-out-unsent');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Отмена', exact: true }).click();
 
 });
 
