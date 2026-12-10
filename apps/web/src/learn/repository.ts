@@ -8,6 +8,7 @@ import { readPref } from './prefs';
 import { storedWordSession, type StoredWordSession } from './model';
 import { attemptKey, buildPlan, complete, ungraded, type PlanEntry } from './plan';
 import { WordSessionStore } from './store';
+import { startIntents, type StartIntents } from '../startIntents';
 
 // Как у тренировок (training/repository.ts): постоянный отказ записи — в отчёт и из очереди, временный — позже.
 const PERMANENT = new Set([400, 404, 409, 410, 422]);
@@ -93,7 +94,8 @@ export class WordRepository {
   private again = false;
 
   constructor(private training: TrainingRepository = trainingRepository, private api: WordApi = WORD_API, private report = reportError,
-    private now: () => number = () => Date.now(), private locks: LockManager | null | undefined = globalThis.navigator?.locks) {
+    private now: () => number = () => Date.now(), private locks: LockManager | null | undefined = globalThis.navigator?.locks,
+    private intents: StartIntents = startIntents) {
     this.store = new WordSessionStore(training.store, report);
     this.audioStore = new WordAudioStore(training.store);
     // Вход подтверждён (в том числе тем же человеком после 401) — очередь слов уходит, как очередь тренировок.
@@ -127,8 +129,11 @@ export class WordRepository {
     if (waiting) throw new WordQueuePendingError();
     let saving = false;
     try {
+      // Повтор нажатия после обрыва — с тем же Idempotency-Key: сервер отдаст уже начатое занятие (startIntents.ts).
       // Зона — для местного дня: какие знакомые слова «на сегодня», сервер решает по суткам человека (с 04:00).
-      const session = await this.api.start({ exam, ...flags }, { tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+      const request = { exam, ...flags };
+      const params = { tz: Intl.DateTimeFormat().resolvedOptions().timeZone };
+      const session = await this.intents.start(owner.userId, 'words', request, '', (key) => this.api.start(request, params, { headers: { 'Idempotency-Key': key } }));
       if (!this.isCurrent(owner, generation)) throw new WordSessionOwnerChangedError();
       saving = true;
       const now = this.now();

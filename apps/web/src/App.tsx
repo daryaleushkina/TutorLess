@@ -18,6 +18,7 @@ import { bindVisibleViewport } from './layout/visibleViewport';
 import { useMockUpdates } from './mock/hooks';
 import { mockRepository } from './mock/repository';
 import { useEssaySession } from './essay/hooks';
+import { startIntents } from './startIntents';
 
 interface Props {
   queryClient: QueryClient;
@@ -32,6 +33,8 @@ export function App({ queryClient, router, shell, launch }: Props): ReactNode {
   // Пробники хранят свою очередь отдельно от тренировок, а за входом следуют так же.
   useEffect(() => bindTrainingSession(queryClient, shell, mockRepository), [queryClient, shell]);
   useEssaySession(queryClient, shell);
+  // Ключи повтора старта (startIntents.ts): выход стирает их, как черновики эссе.
+  useEffect(() => bindTrainingSession(queryClient, shell, startIntents), [queryClient, shell]);
   useEffect(() => {
     // После первого кадра с содержимым или скелетом: раньше — заглушка Telegram сменится пустым экраном (навык).
     if (shell === 'telegram') telegramRuntime()?.miniApp.ready.ifAvailable();

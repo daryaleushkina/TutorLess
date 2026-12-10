@@ -9,9 +9,12 @@ describe('настройки', () => {
     const { requests } = fakeServer({ ...signedIn, 'POST /api/auth/logout': () => new Response(null, { status: 204 }) });
     const { screen, router } = await renderApp({ path: '/settings' });
     await expect.element(screen.getByText(/^Версия /)).toBeVisible();
+    // Ключ повтора старта, оставшийся после обрыва (startIntents.ts), уходит вместе с человеком.
+    localStorage.setItem('greprep.start-intents', JSON.stringify({ owner: user().id, entries: [{ fingerprint: 'a'.repeat(64), key: '00000000-0000-4000-8000-0000000000aa', at: Date.now() }] }));
     await screen.getByRole('button', { name: 'Выйти' }).click();
     await expect.element(screen.getByRole('button', { name: 'Вход с Apple' })).toBeVisible();
     expect(router.state.location.pathname).toBe('/signin');
+    expect(localStorage.getItem('greprep.start-intents')).toBeNull();
     expect(router.state.location.search).toEqual({});
     expect(requests.some((r) => r.method === 'POST' && r.url.endsWith('/api/auth/logout'))).toBe(true);
   });

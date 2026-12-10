@@ -140,6 +140,20 @@ describe('X8 — выбор темы', () => {
     await expect.element(screen.getByRole('alert')).toHaveTextContent('Не получилось начать эссе. Попробуйте ещё раз.');
     expect(screen.getByRole('alert').element().closest('form')).not.toBeNull();
   });
+  test('ответ старта не дошёл — повтор нажатия идёт с тем же Idempotency-Key, и сервер не тратит второе эссе (HANDOFF «Повтор старта»)', async () => {
+    let lost = true;
+    const { screen, router, server } = await boot('/exam/essay', { ...essayServer().handlers,
+      'POST /api/essays': () => lost ? Promise.reject(new TypeError('connection reset')) : json(essay(), 201) });
+    await screen.getByRole('button', { name: 'Случайная тема' }).click();
+    await expect.element(screen.getByRole('alert')).toHaveTextContent('Нет сети — начать эссе можно, когда она вернётся.');
+    lost = false;
+    await screen.getByRole('button', { name: 'Случайная тема' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe(`/exam/essay/${ESSAY_ID}`);
+    const keys = server.requests.filter((r) => r.method === 'POST' && r.url.endsWith('/api/essays')).map((r) => r.headers.get('Idempotency-Key'));
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(keys[1]).toBe(keys[0]);
+  });
   test('тем пока нет — строка вместо списка, своя тема доступна', async () => {
     const { screen } = await boot('/exam/essay', { 'GET /api/essays/topics': () => json({ ...TOPICS, topics: [] }) });
     await expect.element(screen.getByText('Темы скоро появятся')).toBeVisible();

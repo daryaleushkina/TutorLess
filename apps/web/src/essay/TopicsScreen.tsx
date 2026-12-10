@@ -18,6 +18,7 @@ import { day, ESSAY_KEY, ESSAYS_KEY, useEssayError } from './hooks';
 import styles from './Essay.module.css';
 import { useStillHere } from '../useStillHere';
 import { isOffline } from '../offline';
+import { startIntents } from '../startIntents';
 
 export const TOPICS_KEY = 'essay-topics';
 const CLAIM_MAX = 1000;
@@ -49,7 +50,9 @@ export function TopicsScreen() {
     setBusy(true);
     setError(undefined);
     const here = stillHere();
-    void startEssay({ ...request, timed }).then((essay) => {
+    const body = { ...request, timed };
+    // Повтор нажатия после обрыва — с тем же Idempotency-Key: второе эссе не создаётся и лимит не тратится (startIntents.ts).
+    void startIntents.start(owner, 'essay', body, '', (key) => startEssay(body, { headers: { 'Idempotency-Key': key } })).then((essay) => {
       client.setQueryData([ESSAY_KEY, owner, essay.id], essay);
       void client.invalidateQueries({ queryKey: [ESSAYS_KEY, owner] });
       if (!here()) { setBusy(false); return; }

@@ -1,4 +1,4 @@
-import { ApiError, type GivenAnswer, type QuestionReport, type TrainingSession } from '@greprep/api-client';
+import { ApiError, type GivenAnswer, type QuestionReport, type TrainingRequest, type TrainingSession } from '@greprep/api-client';
 import { deleteDB } from 'idb';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { givenAnswer, savedTraining, trainingOptions, trainingSession } from '../test/training';
@@ -11,7 +11,7 @@ const NOW = Date.parse('2026-10-06T09:00:00Z');
 const request = { exam: 'gre', section: 'verbal', questionTypes: ['text_completion'], count: 3, mode: 'practice' } as const;
 const make = (name = `queue-test-${crypto.randomUUID()}`, locks: LockManager | null = navigator.locks) => {
   const report = vi.fn(); const store = new TrainingStore(name, report); opened.push({ name, store });
-  const api = { options: vi.fn(async () => trainingOptions()), start: vi.fn(async () => trainingSession()), get: vi.fn(async (_id: string) => trainingSession()), answers: vi.fn(async () => {}),
+  const api = { options: vi.fn(async () => trainingOptions()), start: vi.fn(async (_request: TrainingRequest, _options?: RequestInit) => trainingSession()), get: vi.fn(async (_id: string) => trainingSession()), answers: vi.fn(async () => {}),
     finish: vi.fn(async () => ({ correct: 1, total: 3, unanswered: 2, durationSeconds: 90, review: [] })), report: vi.fn(async (_id: string, _body: QuestionReport) => {}) };
   const repo = new TrainingRepository(store, api, report, () => NOW, locks);
   const auto = vi.spyOn(repo, 'requestSync').mockImplementation(() => {});
@@ -380,6 +380,20 @@ test('401 опций и отказ старта доходят до обрабо
   const m = make(); await m.repo.signedIn('a'); const unauthorized = vi.fn(); m.repo.setUnauthorizedHandler(unauthorized);
   m.api.options.mockRejectedValueOnce(fail(401)); await expect(m.repo.options('gre')).rejects.toMatchObject({ status: 401 }); expect(unauthorized).toHaveBeenCalledTimes(1);
   await m.repo.signedIn('a'); m.api.start.mockRejectedValueOnce(fail(500)); await expect(m.repo.start({ ...request, questionTypes: [...request.questionTypes] })).rejects.toMatchObject({ status: 500 });
+});
+
+test('повтор старта после обрыва идёт с тем же Idempotency-Key и тем же телом, ответ сервера освобождает ключ (HANDOFF «Повтор старта»)', async () => {
+  const m = make(); await m.repo.signedIn('a');
+  const body = { ...request, questionTypes: [...request.questionTypes] };
+  m.api.start.mockRejectedValueOnce(fail(0, 'network'));
+  await expect(m.repo.start(body)).rejects.toMatchObject({ kind: 'network' });
+  await m.repo.start(body);
+  await m.repo.start(body);
+  const keys = m.api.start.mock.calls.map(([, options]) => new Headers(options?.headers).get('Idempotency-Key'));
+  expect(keys[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  expect(keys[1]).toBe(keys[0]);
+  expect(keys[2]).not.toBe(keys[0]);
+  expect(m.api.start.mock.calls.map(([sent]) => sent)).toEqual([body, body, body]);
 });
 
 

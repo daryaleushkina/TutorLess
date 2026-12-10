@@ -5,7 +5,8 @@ import { TrainingRules } from './rules';
 import { TrainingStore, TrainingOwnerChangedError, TrainingStorageBlockedError, type TrainingOwner, TrainingMissingError } from './store';
 import { answerFormat } from './answerFormats';
 import { draftStamp, type LeavingDraft } from './leavingDraftStore';
-import { SUPPORTED_TYPES } from './capabilities';
+import { SUPPORTED_TYPES, TRAINING_HEADERS } from './capabilities';
+import { startIntents, type StartIntents } from '../startIntents';
 
 export { SUPPORTED_TYPES } from './capabilities';
 const PERMANENT = new Set([400, 404, 409, 410, 422]);
@@ -120,7 +121,8 @@ export class TrainingRepository {
 
   // Позднее чтение часов сохраняет единое время репозитория и экрана при подмене часов в проверках.
   constructor(readonly store = new TrainingStore(), private api: TrainingApi = TRAINING_API, private report = reportError,
-    private now: () => number = () => Date.now(), private locks: LockManager | null | undefined = globalThis.navigator?.locks) {
+    private now: () => number = () => Date.now(), private locks: LockManager | null | undefined = globalThis.navigator?.locks,
+    private intents: StartIntents = startIntents) {
     store.subscribe((change) => {
       if (change.kind === 'owner' || change.kind === 'training' && change.activeChanged) this.activeKnown = false;
       if (change.remote) this.refreshOwner();
@@ -297,7 +299,9 @@ export class TrainingRepository {
     if (!owner) throw new Error('training start without session');
     let saving = false;
     try {
-      const session = await this.api.start(request);
+      // Повтор нажатия после обрыва — с тем же Idempotency-Key: сервер отдаст уже начатую сессию (startIntents.ts).
+      const session = await this.intents.start(owner.userId, 'training', request, TRAINING_HEADERS['X-Training-Capabilities'],
+        (key) => this.api.start(request, { headers: { 'Idempotency-Key': key } }));
       if (!this.isCurrent(owner, generation)) throw new Error('training session changed during start');
       saving = true;
       if (!await this.store.put(owner, storedTraining(session, this.now()))) throw new Error('training owner changed during start');

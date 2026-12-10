@@ -1,4 +1,4 @@
-import { ApiError, type WordAnswerBatch, type WordSession, type WordSessionSummary } from '@greprep/api-client';
+import { ApiError, type WordAnswerBatch, type WordSession, type WordSessionRequest, type WordSessionSummary } from '@greprep/api-client';
 import { deleteDB, openDB } from 'idb';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { attemptResult, AUDIO, EPHEMERAL, LACONIC, OBDURATE, voicedSession, WORD_SESSION_ID, wordSession } from '../test/learn';
@@ -16,7 +16,7 @@ const make = (name = `words-test-${crypto.randomUUID()}`, locks: LockManager | n
   const trainingApi = { options: vi.fn(), start: vi.fn(), get: vi.fn(), answers: vi.fn(async () => {}), finish: vi.fn(), report: vi.fn() };
   const training = new TrainingRepository(base, trainingApi, report, () => NOW, locks);
   vi.spyOn(training, 'requestSync').mockImplementation(() => {});
-  const api = { start: vi.fn(async () => wordSession()), get: vi.fn(async (_id: string) => wordSession()),
+  const api = { start: vi.fn(async (_request: WordSessionRequest, _options?: RequestInit) => wordSession()), get: vi.fn(async (_id: string) => wordSession()),
     answers: vi.fn(async (_id: string, _batch: WordAnswerBatch) => {}), finish: vi.fn(async () => summary),
     audio: vi.fn(async (key: string, _exam: string) => new TextEncoder().encode(`ID3${key}`).buffer as ArrayBuffer) } satisfies WordApi;
   let now = NOW;
@@ -45,7 +45,7 @@ describe('начало и чтение', () => {
   test('старт сохраняет занятие целиком и возвращает id; занятие экзамена — активное', async () => {
     const m = make(); await signedIn(m);
     expect(await m.repo.start('gre')).toBe(WORD_SESSION_ID);
-    expect(m.api.start).toHaveBeenCalledExactlyOnceWith({ exam: 'gre', sound: false, microphone: false }, { tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    expect(m.api.start).toHaveBeenCalledExactlyOnceWith({ exam: 'gre', sound: false, microphone: false }, { tz: Intl.DateTimeFormat().resolvedOptions().timeZone }, { headers: { 'Idempotency-Key': expect.stringMatching(/^[0-9a-f-]{36}$/) } });
     const saved = await m.repo.get(WORD_SESSION_ID);
     expect(saved).toMatchObject({ startedAtMillis: NOW, touchedAtMillis: NOW, unsent: [], finishSent: false });
     expect((await m.repo.active('gre'))?.session.id).toBe(WORD_SESSION_ID);
@@ -68,6 +68,16 @@ describe('начало и чтение', () => {
     m.api.start.mockRejectedValueOnce(fail(500));
     await expect(m.repo.start('gre')).rejects.toBeInstanceOf(ApiError);
     expect(m.report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'words API failed: 500' }));
+  });
+  test('повтор старта после обрыва идёт с тем же Idempotency-Key, ответ сервера освобождает ключ (HANDOFF «Повтор старта»)', async () => {
+    const m = make(); await signedIn(m);
+    m.api.start.mockRejectedValueOnce(fail(0, 'network'));
+    await expect(m.repo.start('gre', { sound: true, microphone: false })).rejects.toMatchObject({ kind: 'network' });
+    await m.repo.start('gre', { sound: true, microphone: false });
+    await m.repo.start('gre', { sound: true, microphone: false });
+    const keys = m.api.start.mock.calls.map(([, , options]) => new Headers(options?.headers).get('Idempotency-Key'));
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
   });
   test('активное — незаконченное, с которым работали последним', async () => {
     const m = make(); const owner = await signedIn(m);
@@ -681,7 +691,7 @@ describe('звук и голос', () => {
     const m = make(); await signedIn(m);
     m.api.start.mockImplementationOnce(async () => voicedSession());
     await m.repo.start('gre', { sound: true, microphone: true });
-    expect(m.api.start).toHaveBeenCalledExactlyOnceWith({ exam: 'gre', sound: true, microphone: true }, { tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    expect(m.api.start).toHaveBeenCalledExactlyOnceWith({ exam: 'gre', sound: true, microphone: true }, { tz: Intl.DateTimeFormat().resolvedOptions().timeZone }, { headers: { 'Idempotency-Key': expect.any(String) } });
     expect(await m.repo.get(WORD_SESSION_ID)).toMatchObject({ sound: true, microphone: true });
     await m.repo.fetchAudio(WORD_SESSION_ID);
     expect(m.api.audio.mock.calls.map(([key]) => key).sort()).toEqual(Object.values(AUDIO).sort());
