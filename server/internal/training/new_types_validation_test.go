@@ -127,28 +127,21 @@ func TestNewQuestionValidationRejectsInconsistentShapes(t *testing.T) {
 	}
 }
 
+// Испорченный ключ — ошибка контента сервера (ErrInvalid), а не неверный ввод человека; в общих случаях ключи
+// годные, а обратное (неверный ввод — только ErrBadAnswer) держит checkAnswerCases.
 func TestNumericKeyErrorIsDistinctFromResponseError(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name, format string
-		valid, bad   NumericResponse
+		answer, key  NumericResponse
 	}{
 		{"number", "number", NumericResponse{Number: "3.5"}, NumericResponse{Number: "NaN"}},
 		{"fraction", "fraction", NumericResponse{Numerator: "1", Denominator: "2"}, NumericResponse{Numerator: "1", Denominator: "0"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			q := Question{Type: NumericEntry, Body: Body{NumericEntry: &NumericSpec{Format: c.format}}, NumericAnswer: &c.valid}
-			correct, err := CheckResponse(q, Response{Numeric: &c.valid})
-			if !correct || err != nil {
-				t.Fatalf("valid response and key: %v, %v", correct, err)
-			}
-			correct, err = CheckResponse(q, Response{Numeric: &c.bad})
-			if correct || !errors.Is(err, ErrBadAnswer) || errors.Is(err, ErrInvalid) {
-				t.Fatalf("invalid user input: %v, %v", correct, err)
-			}
-			q.NumericAnswer = &c.bad
-			correct, err = CheckResponse(q, Response{Numeric: &c.valid})
+			q := Question{Type: NumericEntry, Body: Body{NumericEntry: &NumericSpec{Format: c.format}}, NumericAnswer: &c.key}
+			correct, err := CheckResponse(q, Response{Numeric: &c.answer})
 			if correct || !errors.Is(err, ErrInvalid) || errors.Is(err, ErrBadAnswer) {
 				t.Fatalf("invalid server key: %v, %v", correct, err)
 			}

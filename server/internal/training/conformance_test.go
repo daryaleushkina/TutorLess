@@ -62,7 +62,8 @@ func loadConformance(t *testing.T, name string) conformanceCases {
 }
 
 // checkAnswerCases — один цикл для файлов training-rules.json и question-types.json: ответ проходит договор
-// (GivenAnswer), задание — правила, и CheckResponse говорит «верно», «неверно» или ErrBadAnswer.
+// (GivenAnswer), задание — правила, и CheckResponse говорит «верно», «неверно» или ErrBadAnswer — ошибку ввода
+// человека, а не повреждённого задания (ErrInvalid).
 func checkAnswerCases(t *testing.T, cases conformanceCases) {
 	t.Helper()
 	for _, c := range cases.Answers {
@@ -72,8 +73,8 @@ func checkAnswerCases(t *testing.T, cases conformanceCases) {
 				t.Fatalf("GivenAnswer: %v", err)
 			}
 			got, err := CheckResponse(q, conformanceResponse(c.Answer))
-			if c.BadAnswer && !errors.Is(err, ErrBadAnswer) {
-				t.Errorf("CheckResponse error = %v, want ErrBadAnswer", err)
+			if c.BadAnswer && (!errors.Is(err, ErrBadAnswer) || errors.Is(err, ErrInvalid)) {
+				t.Errorf("CheckResponse error = %v, want ErrBadAnswer and not ErrInvalid", err)
 			}
 			if !c.BadAnswer && err != nil {
 				t.Fatalf("CheckResponse: %v", err)
