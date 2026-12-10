@@ -998,8 +998,8 @@ paths:
       operationId: rewriteEssayParagraph
       summary: Проверить переписанный абзац — «было — стало» и комментарий, без нового балла; идёт в лимит
       description: >-
-        Только после оценки (иначе 409 essay_not_scored). Абзац — номер в тексте последней оценки (абзацы — непустые
-        строки). Новый абзац заменяет старый в тексте эссе. Отказы лимита и модели — как у evaluateEssay, проверка
+        Только после оценки (иначе 409 essay_not_scored). Абзац — номер в текущем тексте эссе (абзацы — непустые
+        строки); тот же текст, что был, — 400. Новый абзац заменяет старый в тексте эссе. Отказы лимита и модели — как у evaluateEssay, проверка
         этого эссе уже идёт — 409 essay_evaluation_pending.
       tags: [essays]
       parameters:
@@ -3112,7 +3112,7 @@ components:
           type: integer
           minimum: 0
           maximum: 1440
-          description: Минуты письма по таймеру клиента; дольше 30 — пометка overTime
+          description: Минуты письма по таймеру клиента — от начала эссе, как на экзамене; дольше 30 — пометка overTime. У эссе без таймера не учитываются (решение Даши 10.12.2026)
 
     EssayBand:
       type: object
@@ -3143,13 +3143,13 @@ components:
         paragraph:
           type: integer
           minimum: 0
-          description: Номер абзаца с цитатой в тексте оценки (EssayEvaluation.body; абзацы — непустые строки)
+          description: Номер абзаца с цитатой в тексте оценки (EssayScore.body; абзацы — непустые строки)
         more:
           type: integer
           minimum: 0
           description: У совета о языке — сколько ещё мест с той же ошибкой («найдите сами»); у остальных 0
 
-    EssayEvaluation:
+    EssayScore:
       type: object
       additionalProperties: false
       required: [id, essayId, createdAt, body, words, band, tips, overTime]
@@ -3199,7 +3199,8 @@ components:
       properties:
         id: { type: string, format: uuid }
         kind: { $ref: '#/components/schemas/EssayKind' }
-        topicId: { type: string, maxLength: 64 }
+        # Без maxLength: константа Orval essayTopicIdMax совпала бы с той, что у EssayTopic.id.
+        topicId: { type: string }
         claim: { type: string, maxLength: 2000 }
         instructions: { type: string, maxLength: 2000 }
         body: { type: string, maxLength: 20000 }
@@ -3212,7 +3213,7 @@ components:
           description: >-
             Идёт оценка или проверка абзаца (до 3 минут): клиент показывает ожидание и перезапрашивает эссе, а не
             отправляет оценку заново
-        evaluation: { $ref: '#/components/schemas/EssayEvaluation' }
+        evaluation: { $ref: '#/components/schemas/EssayScore' }
         rewrites:
           type: array
           maxItems: 200
@@ -3224,7 +3225,7 @@ components:
       additionalProperties: false
       required: [evaluation, quota]
       properties:
-        evaluation: { $ref: '#/components/schemas/EssayEvaluation' }
+        evaluation: { $ref: '#/components/schemas/EssayScore' }
         quota: { $ref: '#/components/schemas/EssayQuota' }
 
     EssayRewritten:

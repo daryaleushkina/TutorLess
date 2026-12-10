@@ -45,7 +45,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-data class EssayEvaluation (
+data class EssayScore (
 
     @SerialName(value = "id")
     val id: kotlin.String,

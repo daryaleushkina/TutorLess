@@ -13,7 +13,7 @@ SELECT id, claim, instructions FROM essay_topics WHERE id = $1 AND status = 'app
 
 -- name: CreateEssay :one
 INSERT INTO essays (user_id, kind, topic_id, mock_attempt_id, claim, instructions, body, timed, started_at, saved_at)
-VALUES (@user_id, @kind, @topic_id, @mock_attempt_id, @claim, @instructions, @body, @timed, @started_at, @started_at)
+VALUES (@user_id, @kind, @topic_id, @mock_attempt_id, @claim, @instructions, @body, @timed, @started_at, @saved_at)
 RETURNING *;
 
 -- name: GetEssay :one

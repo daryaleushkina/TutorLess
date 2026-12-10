@@ -33,6 +33,8 @@ const (
 	essayPendingTTL = 3 * time.Minute
 	// essayExam — эссе пока только у GRE (Analyze an Issue).
 	essayExam = "gre"
+	// essaySaveSkew — насколько часы устройства могут расходиться с сервером в отметках сохранения.
+	essaySaveSkew = 24 * time.Hour
 )
 
 // Ошибки эссе — коды договора (api/openapi.yaml, Error.code).
@@ -127,7 +129,11 @@ func (s *Service) StartEssay(ctx context.Context, req *api.EssayStart) (*api.Ess
 	}
 	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
-	params := db.CreateEssayParams{UserID: p.user.ID, Kind: "training", Timed: req.Timed, StartedAt: s.now()}
+	// Первое сохранение — по часам устройства (saveEssay): отстающие на минуты часы не должны проиграть началу эссе
+	// по часам сервера, иначе сервер молча отбросил бы первые сохранения. Поэтому начальная отметка — на нижней
+	// границе сохранений.
+	now := s.now()
+	params := db.CreateEssayParams{UserID: p.user.ID, Kind: "training", Timed: req.Timed, StartedAt: now, SavedAt: now.Add(-essaySaveSkew)}
 	switch {
 	case hasTopic:
 		t, err := s.q.GetApprovedEssayTopic(qctx, topicID)
@@ -184,7 +190,7 @@ func (s *Service) SaveEssay(ctx context.Context, req *api.EssayBody, params api.
 	}
 	// Порядок сохранений — по часам устройства как есть: прижатое к началу эссе запоздавшее сохранение сравнялось
 	// бы со свежим и затёрло его. Границы — только от нелепых часов (сутки в обе стороны).
-	savedAt := clampTime(req.SavedAt, e.StartedAt.Add(-24*time.Hour), s.now().Add(24*time.Hour))
+	savedAt := clampTime(req.SavedAt, e.StartedAt.Add(-essaySaveSkew), s.now().Add(essaySaveSkew))
 	if _, err := s.q.SaveEssayBody(qctx, db.SaveEssayBodyParams{Body: req.Body, SavedAt: savedAt, ID: e.ID, UserID: p.user.ID}); err != nil {
 		return fmt.Errorf("save essay: %w", err)
 	}
@@ -281,8 +287,10 @@ func (s *Service) EvaluateEssay(ctx context.Context, req *api.EssayEvaluate, par
 	if e.Kind != "training" {
 		return nil, essayReadOnly()
 	}
+	// Минуты — только с таймером: без него человек сам выбрал писать без ограничения, и пометки «дольше 30» нет
+	// (решение Даши 10.12.2026).
 	var minutes *int
-	if m, ok := req.Minutes.Get(); ok {
+	if m, ok := req.Minutes.Get(); ok && e.Timed {
 		minutes = &m
 	}
 	return s.evaluateEssay(ctx, p.user, e, minutes)
@@ -311,7 +319,7 @@ func (s *Service) EvaluateMockEssay(ctx context.Context, params api.EvaluateMock
 		}
 		e, err = s.q.CreateEssay(qctx, db.CreateEssayParams{
 			UserID: p.user.ID, Kind: "mock", MockAttemptID: &m.ID, Claim: m.EssayClaim,
-			Instructions: m.EssayInstructions, Body: m.Body, Timed: true, StartedAt: *m.EssayStartedAt,
+			Instructions: m.EssayInstructions, Body: m.Body, Timed: true, StartedAt: *m.EssayStartedAt, SavedAt: *m.EssayStartedAt,
 		})
 		var pg *pgconn.PgError
 		if errors.As(err, &pg) && pg.Code == "23505" {
@@ -572,6 +580,10 @@ func (s *Service) RewriteEssayParagraph(ctx context.Context, req *api.EssayRewri
 		return nil, apperr.New(http.StatusUnprocessableEntity, "essay_meta_text", "the text contains scoring notes", nil)
 	}
 	before := paragraphs[req.Paragraph]
+	// Тот же абзац — не правка: случайное нажатие не должно стоить оценки.
+	if strings.Join(strings.Fields(after), " ") == strings.Join(strings.Fields(before), " ") {
+		return nil, apperr.Invalid("the paragraph has not changed", nil)
+	}
 	var tips []essay.Tip
 	if err := json.Unmarshal(last.Tips, &tips); err != nil {
 		return nil, fmt.Errorf("stored essay tips: %w", err)
@@ -670,16 +682,16 @@ func storedBand(low, high, point *float64) (api.EssayBand, bool) {
 	return api.EssayBand{Low: *low, High: *high, Nearest: b.Nearest}, true
 }
 
-func apiEvaluation(r db.EssayEvaluation) (api.EssayEvaluation, error) {
+func apiEvaluation(r db.EssayEvaluation) (api.EssayScore, error) {
 	band, ok := storedBand(r.BandLow, r.BandHigh, r.Point)
 	if !ok || r.FinishedAt == nil {
-		return api.EssayEvaluation{}, fmt.Errorf("essay evaluation %s: not a finished score", r.ID)
+		return api.EssayScore{}, fmt.Errorf("essay evaluation %s: not a finished score", r.ID)
 	}
 	var tips []essay.Tip
 	if err := json.Unmarshal(r.Tips, &tips); err != nil {
-		return api.EssayEvaluation{}, fmt.Errorf("essay evaluation %s tips: %w", r.ID, err)
+		return api.EssayScore{}, fmt.Errorf("essay evaluation %s tips: %w", r.ID, err)
 	}
-	out := api.EssayEvaluation{
+	out := api.EssayScore{
 		ID: r.ID, EssayId: r.EssayID, CreatedAt: r.CreatedAt, Body: r.EssayBody, Words: essay.CountWords(r.EssayBody),
 		Band: band, Tips: make([]api.EssayTip, 0, len(tips)),
 	}
@@ -719,7 +731,7 @@ func apiEssay(e db.Essay, evaluating bool, last *db.EssayEvaluation, rewrites []
 		if err != nil {
 			return nil, err
 		}
-		out.Evaluation = api.NewOptEssayEvaluation(ev)
+		out.Evaluation = api.NewOptEssayScore(ev)
 	}
 	for _, r := range rewrites {
 		rw, err := apiRewrite(r)

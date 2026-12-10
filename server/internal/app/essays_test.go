@@ -558,3 +558,27 @@ func TestEssayMock(t *testing.T) {
 		t.Fatalf("short mock essay listed: %v", items)
 	}
 }
+
+// Часы устройства отстают от сервера: первые сохранения не теряются. Без таймера минуты не учитываются, а
+// неизменённый абзац не тратит оценку.
+func TestEssayDeviceClockUntimedAndUnchangedRewrite(t *testing.T) {
+	t.Parallel()
+	e, clock := newEssayEnv(t, fakeScorer)
+	token, _ := e.devSignIn(t, "essay-skew", "")
+	id := e.startEssay(t, token, map[string]any{"topicId": "cars", "timed": false})["id"].(string)
+	text := essayText(300)
+	e.writeEssay(t, token, id, text, clock.Now().Add(-5*time.Minute))
+	if got := e.essayCall(t, token, "GET", "/api/essays/"+id, nil); got.body["body"] != text {
+		t.Fatalf("a save from a clock 5 minutes behind was dropped: %s", got.raw)
+	}
+	r := e.essayCall(t, token, "POST", "/api/essays/"+id+"/evaluate", map[string]any{"minutes": 300})
+	ev := obj(r.body["evaluation"])
+	if r.status != http.StatusOK || ev["overTime"] != false || ev["minutes"] != nil {
+		t.Fatalf("untimed essay: %d %s", r.status, r.raw)
+	}
+	first := essay.Paragraphs(text)[0]
+	wantError(t, e.essayCall(t, token, "POST", "/api/essays/"+id+"/rewrites", map[string]any{"paragraph": 0, "text": "  " + strings.ReplaceAll(first, " ", "  ") + " "}), http.StatusBadRequest, "bad_request")
+	if r := e.essayCall(t, token, "GET", "/api/essays", nil); quotaUsed(t, r) != 1 {
+		t.Fatalf("unchanged rewrite spent the limit: %s", r.raw)
+	}
+}

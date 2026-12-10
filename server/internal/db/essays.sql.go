@@ -34,7 +34,7 @@ func (q *Queries) CountEssayEvaluations(ctx context.Context, arg CountEssayEvalu
 
 const createEssay = `-- name: CreateEssay :one
 INSERT INTO essays (user_id, kind, topic_id, mock_attempt_id, claim, instructions, body, timed, started_at, saved_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 RETURNING id, user_id, kind, topic_id, mock_attempt_id, claim, instructions, body, timed, started_at, saved_at, created_at
 `
 
@@ -48,6 +48,7 @@ type CreateEssayParams struct {
 	Body          string
 	Timed         bool
 	StartedAt     time.Time
+	SavedAt       time.Time
 }
 
 func (q *Queries) CreateEssay(ctx context.Context, arg CreateEssayParams) (Essay, error) {
@@ -61,6 +62,7 @@ func (q *Queries) CreateEssay(ctx context.Context, arg CreateEssayParams) (Essay
 		arg.Body,
 		arg.Timed,
 		arg.StartedAt,
+		arg.SavedAt,
 	)
 	var i Essay
 	err := row.Scan(
