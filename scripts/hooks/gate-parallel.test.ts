@@ -120,6 +120,23 @@ describe('gate — части после бэкенда параллельно',
     expect(r.stderr).toContain('gate: веб — потоков 5');
   });
 
+  it('перед пушем (GATE_E2E=actions) e2e — в «пропущено», на Маке и с GATE_E2E=local — нет', () => {
+    const parts = { android: barrier('android', ['android', 'web']), web: barrier('web', ['android', 'web']) };
+    const spawnWith = (extra: Record<string, string>) => {
+      const { gate, repo, env } = fixture(parts);
+      return spawnSync('/bin/sh', [gate], { cwd: repo, encoding: 'utf8', env: { ...env, ...extra }, timeout: PROCESS_TIMEOUT_MS });
+    };
+    const actions = spawnWith({ GATE_E2E: 'actions' });
+    expect(actions.status, actions.stderr).toBe(0);
+    expect(actions.stderr).toMatch(/gate: зелёный — .*\(пропущено:.* e2e\)/);
+    const local = spawnWith({ GATE_E2E: 'local' });
+    expect(local.status, local.stderr).toBe(0);
+    expect(local.stderr).not.toContain('e2e');
+    // shards пропускает e2e только в GitHub Actions: на Маке переменная без GITHUB_ACTIONS ничего не меняет.
+    const shardsOnMac = spawnWith({ GATE_E2E: 'shards' });
+    expect(shardsOnMac.stderr).not.toContain('e2e');
+  });
+
   it('журналы частей остаются после гейта — по ним разбирают упавший прогон', () => {
     const { run } = fixture({
       android: `${barrier('android', ['android', 'web'])}\necho "полный вывод gradle" >&2\nexit 5`,
