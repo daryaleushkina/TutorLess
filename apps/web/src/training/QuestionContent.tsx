@@ -84,7 +84,7 @@ function ChoiceAnswer({ question: q, selection, revealed, onSelect, compact = fa
     // Одна остановка Tab на группу переключателей: выбранный вариант, а без выбора — первый (roving tabindex).
     const stop = shown.find((option) => selection.includes(option.id))?.id ?? shown[0]?.id;
     return <div key={index} className={styles.optionGroup} onKeyDown={arrows}
-    role={revealed ? undefined : single ? 'radiogroup' : 'group'} aria-label={many ? `${t.training.question_blank} ${BLANKS[index]}` : t.training.builder_type}>
+    role={revealed ? undefined : single ? 'radiogroup' : 'group'} aria-label={many ? `${t.training.question_blank} ${BLANKS[index]}` : t.training.answer_choices}>
     {many && <p className={styles.note}>{t.training.question_blank} {BLANKS[index]}</p>}
     <div className={styles.options}>
       {shown.map((option) => {

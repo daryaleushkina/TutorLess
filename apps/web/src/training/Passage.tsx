@@ -43,7 +43,7 @@ export function PassageQuestion({ question, first, children }: { question: Quest
   const tabs = ['text', 'question'] as const;
   return <div className={styles.rc} data-tab={tab} data-passage-question>
     <div className={`${styles.segments} ${styles.rcTabs}`} role="tablist" aria-label={t.training.passage_tabs}>
-      {tabs.map((value) => <button key={value} id={`${id}-${value}-tab`} role="tab" type="button" aria-selected={tab === value} aria-pressed={tab === value}
+      {tabs.map((value) => <button key={value} id={`${id}-${value}-tab`} role="tab" type="button" aria-selected={tab === value}
         aria-controls={`${id}-${value}`} tabIndex={tab === value ? 0 : -1} onClick={() => setTab(value)} onKeyDown={(event) => {
           if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'Home' || event.key === 'End') {
             event.preventDefault(); const next = event.key === 'Home' ? 'text' : event.key === 'End' ? 'question' : tab === 'text' ? 'question' : 'text';

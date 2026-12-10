@@ -437,6 +437,31 @@ test('стрелки в группе вариантов меняют выбор,
   await expect.element(screen.getByLabelText('Вопрос 1 из 3')).toBeVisible();
 });
 
+// Обзор 10.12.2026 (доступность): имя группы вариантов, возврат фокуса шторки, язык шторки, объявления таймера.
+test('варианты — группа «Варианты ответа», а не «Тип»', async () => {
+  const { screen } = await boot();
+  await expect.element(screen.getByRole('radiogroup', { name: 'Варианты ответа', exact: true })).toBeVisible();
+});
+
+test('шторка возвращает фокус на кнопку, которой её открыли, и несёт язык интерфейса', async () => {
+  const { screen } = await boot(storedTraining(trainingSession({ mode: 'check', timeLimitSeconds: 270 }), Date.now()));
+  const opener = screen.getByRole('button', { name: 'Закрыть тренировку' });
+  await opener.click();
+  const sheet = screen.getByRole('dialog', { name: 'Выйти из проверки?' });
+  await expect.element(sheet).toBeVisible();
+  expect(sheet.element().getAttribute('lang')).toBe('ru');
+  await userEvent.keyboard('{Escape}');
+  await expect.element(sheet).not.toBeInTheDocument();
+  await expect.element(opener).toHaveFocus();
+});
+
+test('таймер объявляет диктору только пороги, без секунд и номера вопроса', async () => {
+  const { screen } = await boot(storedTraining(trainingSession({ mode: 'check', timeLimitSeconds: 270 }), Date.now()));
+  const status = screen.getByRole('timer').element().parentElement?.querySelector('.visually-hidden[role="status"]');
+  if (!status) throw new Error('Нет объявления таймера');
+  await expect.poll(() => status.textContent).toBe('Осталось меньше 5 минут');
+});
+
 test('последний вопрос проверки ведёт к списку; назад возвращает к выбранному ответу', async () => {
   const { screen } = await boot({ ...storedTraining(trainingSession({ mode: 'check', timeLimitSeconds: 270 }), Date.now()), position: 2 });
   await screen.getByRole('button', { name: 'Предыдущий вопрос', exact: true }).click();

@@ -11,7 +11,8 @@
 .note { font: var(--font-meta); letter-spacing: var(--tracking-meta); color: var(--color-text-3); }
 .segments { background: var(--color-surface-2); border-radius: var(--radius-full); padding: var(--space-4); display: flex; flex: none; max-width: 100%; }
 .segments button { flex: 1; min-height: var(--size-tap-target); padding: 0 var(--space-12); border: 0; border-radius: var(--radius-full); background: none; color: var(--color-text-3); font: var(--font-seg); letter-spacing: var(--tracking-seg); }
-.segments button[aria-pressed='true'] { background: var(--color-text); color: var(--color-bg); }
+/* У вкладок (RC) выбор — aria-selected: «нажата» к роли tab не относится (axe aria-allowed-attr). */
+.segments button[aria-pressed='true'], .segments [role='tab'][aria-selected='true'] { background: var(--color-text); color: var(--color-bg); }
 .typeRow { flex-wrap: wrap; }
 .value { display: inline-flex; align-items: center; gap: var(--space-8); color: var(--color-text-3); font: var(--font-meta); }
 .modeRow { border-bottom: var(--size-hairline) solid var(--color-line); padding-block: var(--space-12); display: grid; gap: var(--space-10); }

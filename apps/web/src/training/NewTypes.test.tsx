@@ -114,6 +114,9 @@ test('RC: первый вопрос открывает текст, второй 
   const { screen } = await boot([rc(), second]);
   const text = screen.getByRole('tab', { name: 'Текст', exact: true }), question = screen.getByRole('tab', { name: 'Вопрос', exact: true });
   await expect.element(text).toHaveAttribute('aria-selected', 'true');
+  // Обзор 10.12.2026 (axe aria-allowed-attr): у вкладки — только aria-selected, «нажата» к ней не относится.
+  expect(text.element().hasAttribute('aria-pressed')).toBe(false);
+  expect(question.element().hasAttribute('aria-pressed')).toBe(false);
   const panel = screen.getByRole('tabpanel', { name: 'Текст', exact: true }).element();
   panel.scrollTop = 190;
   await question.click(); await text.click();

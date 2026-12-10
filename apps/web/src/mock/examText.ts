@@ -25,7 +25,8 @@ export const EXAM_TEXT = {
   failedTitle: 'Couldn’t open the practice test', failedText: 'Please try again in a moment.', retry: 'Try again',
   storageTitle: 'Practice tests are unavailable on this device', storageText: 'The browser didn’t let us save your answers. Free up space or allow site data, then reopen the app.',
   timeLeft: (seconds: number) => `Time left ${Math.floor(seconds / 60)} minutes ${seconds % 60} seconds`,
-  minutesLeft: (minutes: number) => `About ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} left`,
+  // Объявление диктору — только пороги (обзор 10.12.2026): поминутное «About N minutes left» перебивало вопрос.
+  lessThanLeft: (minutes: number) => minutes === 1 ? 'Less than a minute left' : `Less than ${minutes} minutes left`,
   position: (n: number, total: number) => `${n} / ${total}`,
   questionOf: (n: number, total: number) => `Question ${n} of ${total}`,
   mark: 'Mark', review: 'Review', calculator: 'Calculator', back: 'Back', next: 'Next', tools: 'Test tools',

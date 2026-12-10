@@ -7,10 +7,11 @@ import { TrainingSheet } from '../training/TrainingSheet';
 import { EXAM_TEXT } from './examText';
 import { clock, measureOf } from './rules';
 import styles from './Mock.module.css';
+import { timerThreshold } from '../training/SessionHeader';
 
 /**
- * Полоса секции — header внутри main: калькулятор открывается под ней. Таймер объявляется диктору раз в минуту
- * (role="timer" сам не озвучивается), видимое время — каждую секунду.
+ * Полоса секции — header внутри main: калькулятор открывается под ней. Таймер объявляется диктору на порогах — меньше
+ * 10, 5 и 1 минуты (role="timer" сам не озвучивается), видимое время — каждую секунду.
  */
 export function ExamBar({ part, label, remaining, onClose }: { part: MockPartName; label: ReactNode; remaining: number; onClose: () => void }) {
   const { shell } = useShell();
@@ -18,7 +19,7 @@ export function ExamBar({ part, label, remaining, onClose }: { part: MockPartNam
     {shell === 'site' && <button type="button" className={styles.iconButton} aria-label={EXAM_TEXT.close} onClick={onClose}><Cross /></button>}
     <span className={styles.barSection}><span>{label}</span></span>
     <span role="timer" className={styles.time} data-low={remaining <= 60} aria-label={EXAM_TEXT.timeLeft(remaining)}>{clock(remaining)}</span>
-    <span className="visually-hidden" role="status">{EXAM_TEXT.minutesLeft(Math.ceil(remaining / 60))}</span>
+    <span className="visually-hidden" role="status">{timerThreshold(remaining) !== undefined && EXAM_TEXT.lessThanLeft(timerThreshold(remaining)!)}</span>
   </header>;
 }
 

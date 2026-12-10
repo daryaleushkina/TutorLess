@@ -28,6 +28,16 @@ export function SessionHeader({ section, label, position, total, remaining, busy
     {onNext && <button className={styles.iconButton} aria-label={text.next_question} disabled={busy} onClick={onNext}><ChevronRightIcon /></button>}
     {calculator}
     <div className={styles.progressTrack} aria-hidden="true"><span style={{ width: `${(fraction ?? (position + 1) / total) * 100}%` }} /></div>
-    {remaining !== undefined && <span className="visually-hidden" role="status">{text.timer_description(Math.ceil(remaining / 60), 0, position + 1, total)}</span>}
+    {remaining !== undefined && <span className="visually-hidden" role="status">{timerThreshold(remaining) !== undefined && text.timer_less(timerThreshold(remaining)!)}</span>}
   </header>;
 }
+
+/**
+ * Порог, о котором таймер говорит диктору: меньше 10, 5 и 1 минуты. Текст живой области меняется только на пороге —
+ * объявление не перебивает чтение вопроса каждую минуту (обзор 10.12.2026, WCAG 4.1.3). Видимое время — в role="timer".
+ */
+export function timerThreshold(remainingSeconds: number): number | undefined {
+  for (const minutes of [1, 5, 10]) if (remainingSeconds <= minutes * 60) return minutes;
+  return undefined;
+}
+

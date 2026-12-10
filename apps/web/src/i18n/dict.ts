@@ -36,6 +36,7 @@ const trainingRu = {
   numeric_error: 'Так число не записать: одна запятая или точка, минус — только впереди.', numeric_integer_error: 'Введите целое число: минус — только впереди.', numeric_zero: 'Знаменатель не может быть нулём',
   question_return: 'Вернуться', instruction_two: 'Выберите два слова.', instruction_blanks: 'Выберите по одному слову для каждого пропуска.', instruction_one: 'Выберите один ответ.',
   answer_yours: 'Ваш ответ', answer_correct: 'Верный ответ', all_options: 'Все варианты', hide_options: 'Свернуть варианты',
+  answer_choices: 'Варианты ответа',
   explanation_title: 'Разбор', verdict_dont_know: 'Разберём', dont_know_note: 'Задание попадёт в «Повторить мои ошибки»',
   previous_question: 'Предыдущий вопрос', next_question: 'Следующий вопрос', show_explanation: 'Показать разбор',
   previous_notice: (position: number, current: number) => `Это вопрос ${position} — ответ уже засчитан, изменить его нельзя. Вы остановились на вопросе ${current}.`,
@@ -80,6 +81,9 @@ const trainingRu = {
   question_blank: 'пропуск', question_correct_mark: 'верный', question_yours_mark: 'ваш ответ', question_others: 'Остальные варианты',
   type_two_blanks: 'два пропуска', type_three_blanks: 'три пропуска', type_two_answers: 'два ответа',
   timer_description: (minutes: number, seconds: number, position: number, total: number) => `Осталось ${minutes} мин ${seconds} с, вопрос ${position} из ${total}`,
+  // Объявление диктору — только пороги времени (обзор 10.12.2026): поминутное «Осталось 2 мин 0 с, вопрос 1 из 3» перебивало
+  // чтение вопроса и завышало минуты.
+  timer_less: (minutes: number) => minutes === 1 ? 'Осталось меньше минуты' : `Осталось меньше ${minutes} минут`,
   overview_summary: (answered: number, total: number, flagged: number) => `Отвечено ${answered} из ${total} · отмечено ${flagged}`,
   overview_finish: 'Завершить проверку', overview_back: (position: number) => `К вопросу ${position}`,
   overview_answered: 'отвечен', overview_flagged: 'отмечен', overview_empty: 'без ответа', overview_item: (position: number, state: string) => `Вопрос ${position}, ${state}`,
@@ -156,6 +160,7 @@ const trainingEn = {
   numeric_error: 'Use one comma or decimal point, and a minus sign only at the beginning.', numeric_integer_error: 'Enter a whole number, with a minus sign only at the beginning.', numeric_zero: 'The denominator cannot be zero',
   question_return: 'Return', instruction_two: 'Choose two words.', instruction_blanks: 'Choose one word for each blank.', instruction_one: 'Choose one answer.',
   answer_yours: 'Your answer', answer_correct: 'Correct answer', all_options: 'All options', hide_options: 'Hide options',
+  answer_choices: 'Answer choices',
   explanation_title: 'Explanation', verdict_dont_know: 'Let’s work through it', dont_know_note: 'Added to “Repeat my mistakes”',
   previous_question: 'Previous question', next_question: 'Next question', show_explanation: 'Show explanation',
   previous_notice: (position: number, current: number) => `This is question ${position}. Your answer has been recorded and cannot be changed. You stopped at question ${current}.`,
@@ -200,6 +205,7 @@ const trainingEn = {
   question_blank: 'blank', question_correct_mark: 'correct', question_yours_mark: 'your answer', question_others: 'Other options',
   type_two_blanks: 'two blanks', type_three_blanks: 'three blanks', type_two_answers: 'two answers',
   timer_description: (minutes: number, seconds: number, position: number, total: number) => `${minutes} min ${seconds} s left, question ${position} of ${total}`,
+  timer_less: (minutes: number) => minutes === 1 ? 'Less than a minute left' : `Less than ${minutes} minutes left`,
   overview_summary: (answered: number, total: number, flagged: number) => `Answered ${answered} of ${total} · flagged ${flagged}`,
   overview_finish: 'Finish', overview_back: (position: number) => `To question ${position}`,
   overview_answered: 'answered', overview_flagged: 'flagged', overview_empty: 'unanswered', overview_item: (position: number, state: string) => `Question ${position}, ${state}`,
