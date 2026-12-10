@@ -2,6 +2,7 @@ package testdb
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Уборка на своём пространстве имён и своих блокировках: базы и шаблоны других прогонов в общем Postgres этот
@@ -234,5 +236,32 @@ func TestSweepTouchesTemplatesOnlyUnderTheBuildLock(t *testing.T) {
 	exec("SELECT pg_advisory_unlock($1)", n.build)
 	if dropped, err := sweep(ctx, admin, n, now); err != nil || len(dropped) != 0 || state() != "ready" {
 		t.Fatalf("sweep after the rebuild: dropped %v, %v; template %s", dropped, err, state())
+	}
+}
+
+// Медленное удаление под нагрузкой — не ошибка уборки и не провал теста; остальные ошибки DROP — настоящие.
+func TestSlowDropIsSkippedOtherErrorsAreNot(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name       string
+		err        error
+		slow, skip bool
+	}{
+		{"deadline", fmt.Errorf("exec: %w", context.DeadlineExceeded), true, true},
+		{"server cancel 57014", &pgconn.PgError{Code: "57014"}, true, true},
+		{"database in use 55006", &pgconn.PgError{Code: "55006"}, false, true},
+		{"permission 42501", &pgconn.PgError{Code: "42501"}, false, true},
+		{"too many clients 53300", &pgconn.PgError{Code: "53300"}, false, false},
+		{"plain error", errors.New("boom"), false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if got := slowDrop(c.err); got != c.slow {
+				t.Errorf("slowDrop(%v) = %v, want %v", c.err, got, c.slow)
+			}
+			if got := skippable(c.err); got != c.skip {
+				t.Errorf("skippable(%v) = %v, want %v", c.err, got, c.skip)
+			}
+		})
 	}
 }

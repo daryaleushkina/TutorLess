@@ -9,6 +9,17 @@ import { applyEdit, decide, loweredThresholds, thresholds } from './protect-gate
 
 const HOOK = fileURLToPath(new URL('./protect-gates.mjs', import.meta.url));
 const ROOT = '/repo';
+
+/** Файловая система без различия регистра (APFS на Маке). На Linux раннера CI `Vitest.config.ts` — другой файл. */
+const CASE_INSENSITIVE_FS = (() => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'protect-gates-case-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'probe'), '');
+    return fs.existsSync(path.join(dir, 'PROBE'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+})();
 const CONFIG = `export default defineConfig({
   test: {
     coverage: {
@@ -212,8 +223,11 @@ describe('protect-gates как процесс: дыры ревью', SLOW, () =>
 
   it('путь в другом регистре: Scripts/Hooks/gate, Vitest.config.ts', () => {
     expect(hook(editFile(path.join(main, 'Scripts/Hooks/gate'), 'GO_COVERAGE_MIN=94.0', 'GO_COVERAGE_MIN=10')).reason).toContain('git-хук');
-    expect(hook(editFile(path.join(main, 'Vitest.config.ts'), 'lines: 98.9', 'lines: 50')).reason).toMatch(/порог покрытия \(lines\)/);
     expect(hook(editFile(path.join(main, '.GitHub/Workflows/deploy.yml'), 'a', 'b')).reason).toContain('GitHub Actions');
+    // Тот же файл в другом регистре — только там, где ФС регистр не различает (APFS). На Linux раннера CI
+    // Vitest.config.ts — другой, пустой файл, и опускать в нём нечего.
+    const config = hook(editFile(path.join(main, 'Vitest.config.ts'), 'lines: 98.9', 'lines: 50')).reason ?? null;
+    expect(config).toEqual(CASE_INSENSITIVE_FS ? expect.stringMatching(/порог покрытия \(lines\)/) : null);
   });
 
   it.each([

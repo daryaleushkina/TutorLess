@@ -64,8 +64,9 @@ const (
 	staleTest = 6 * time.Hour
 	// Шаблоном неделю не пользовался ни один прогон: ветки с этими миграциями нет или она давно не запускалась.
 	staleTemplate = 7 * 24 * time.Hour
-	// Уборка не держит тесты дольше этого: каждый DROP — контрольная точка Postgres (до секунд), а завал после
-	// долгого перерыва разберут следующие прогоны.
+	// Бюджет уборки: новые DROP начинаются, пока он не вышел, а начатый идёт до statement_timeout (тоже бюджет) — так
+	// что уборка держит тесты до 2·бюджета и sweepSlack. Каждый DROP — контрольная точка Postgres (до секунд), а завал
+	// после долгого перерыва разберут следующие прогоны.
 	sweepBudget = 10 * time.Second
 	// Отметка в комментарии базы: «testdb used <unix>» у шаблона, «testdb seen <unix>» у базы без времени в имени.
 	markUsed = "testdb used "
@@ -84,19 +85,27 @@ func New(t testing.TB) *pgxpool.Pool {
 	if admin == "" {
 		t.Fatal("TEST_DATABASE_URL is not set: start Postgres (docker compose up -d) and export it, see docs/HANDOFF.md, «Бэкенд»")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-	defer cancel()
-
+	// Подготовка (шаблон и уборка) — один раз на пакет и со своим сроком: тесты, ждущие её в Do, не тратят на ожидание
+	// свою минуту на создание базы. Сборка шаблона может ждать соседний процесс, который собирает тот же шаблон.
 	templateOnce.Do(func() {
-		templateName, templateErr = ensureTemplate(ctx, admin, production, time.Now())
-		if templateErr == nil {
-			_, templateErr = sweep(ctx, admin, production, time.Now())
+		pctx, pcancel := context.WithTimeout(context.WithoutCancel(t.Context()), prepareTimeout)
+		defer pcancel()
+		templateName, templateErr = ensureTemplate(pctx, admin, production, time.Now())
+		if templateErr != nil {
+			return
+		}
+		// Уборка — «как получится»: её сбой (медленный Postgres под нагрузкой, оборванное соединение) не роняет
+		// тесты пакета, остатки уберёт следующий прогон. Фатальна только сборка шаблона.
+		if _, err := sweep(pctx, admin, production, time.Now()); err != nil {
+			t.Logf("testdb: sweep left leftovers for a later run: %v", err)
 		}
 	})
 	if templateErr != nil {
 		t.Fatalf("prepare template database: %v", templateErr)
 	}
 
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 	name := production.testName(time.Now())
 	if err := exec(ctx, admin, fmt.Sprintf("CREATE DATABASE %s TEMPLATE %s", pgx.Identifier{name}.Sanitize(), pgx.Identifier{templateName}.Sanitize())); err != nil {
 		t.Fatalf("create test database: %v", err)
@@ -111,14 +120,37 @@ func New(t testing.TB) *pgxpool.Pool {
 	t.Cleanup(func() {
 		pool.Close()
 		// Контекст теста к t.Cleanup уже отменён: удаление идёт без отмены, со своим сроком.
-		dctx, dcancel := context.WithTimeout(context.WithoutCancel(t.Context()), 30*time.Second)
+		dctx, dcancel := context.WithTimeout(context.WithoutCancel(t.Context()), dropTimeout)
 		defer dcancel()
-		if err := exec(dctx, admin, fmt.Sprintf("DROP DATABASE IF EXISTS %s WITH (FORCE)", pgx.Identifier{name}.Sanitize())); err != nil {
-			t.Errorf("drop test database: %v", err)
-		}
+		dropAfterTest(t, dctx, admin, name)
 	})
 	return pool
 }
+
+// dropAfterTest удаляет базу теста. Не успело (под нагрузкой DROP ждёт контрольную точку; гейт краснел на чистом
+// коде, 11.12.2026) — не провал теста: проверки уже прошли, а базу уберёт sweep следующего прогона. Любая другая
+// ошибка — провал.
+func dropAfterTest(t testing.TB, ctx context.Context, admin, name string) {
+	t.Helper()
+	err := exec(ctx, admin, fmt.Sprintf("DROP DATABASE IF EXISTS %s WITH (FORCE)", pgx.Identifier{name}.Sanitize()))
+	switch {
+	case err == nil:
+	case slowDrop(err):
+		t.Logf("drop test database %s: slow under load, the next run's sweep removes it: %v", name, err)
+	default:
+		t.Errorf("drop test database %s: %v", name, err)
+	}
+}
+
+// dropTimeout — срок удаления базы после теста. DROP DATABASE ждёт контрольную точку, и под нагрузкой Мака 30 с
+// не хватало.
+const dropTimeout = 2 * time.Minute
+
+// prepareTimeout — срок подготовки на пакет: сборка шаблона (с ожиданием соседней сборки) и уборка.
+const prepareTimeout = 3 * time.Minute
+
+// sweepSlack — запас сверх двух бюджетов уборки на подключение, блокировки, список баз и отметки.
+const sweepSlack = 15 * time.Second
 
 // NewEmpty — пустая база без миграций для проверки самих миграций с нуля; имя (с временем создания) и удаление
 // после теста — как у New, поэтому прогоны разных деревьев не делят одну базу.
@@ -140,11 +172,9 @@ func NewEmpty(t testing.TB) *pgx.ConnConfig {
 	}
 	t.Cleanup(func() {
 		// Контекст теста к t.Cleanup уже отменён: удаление идёт без отмены, со своим сроком.
-		dctx, dcancel := context.WithTimeout(context.WithoutCancel(t.Context()), 30*time.Second)
+		dctx, dcancel := context.WithTimeout(context.WithoutCancel(t.Context()), dropTimeout)
 		defer dcancel()
-		if err := exec(dctx, admin, fmt.Sprintf("DROP DATABASE IF EXISTS %s WITH (FORCE)", pgx.Identifier{cc.Database}.Sanitize())); err != nil {
-			t.Errorf("drop empty database: %v", err)
-		}
+		dropAfterTest(t, dctx, admin, cc.Database)
 	})
 	return cc
 }
@@ -278,8 +308,15 @@ func (n names) list(ctx context.Context, conn *pgx.Conn) ([]database, error) {
 //     прежнего вида с подключением), шаблоны не трогаются.
 //
 // DROP — без FORCE: появилось подключение — Postgres откажет, и база останется. Уборку делает один процесс
-// (блокировка sweep, без ожидания), не дольше n.budget. Возвращает имена удалённых баз.
+// (блокировка sweep, без ожидания); новые DROP — пока не вышел n.budget, всего — до 2·n.budget и sweepSlack.
+// Возвращает имена удалённых баз.
 func sweep(ctx context.Context, admin string, n names, now time.Time) ([]string, error) {
+	// Свой срок, а не остаток общего: перед уборкой ensureTemplate мог ждать соседнюю сборку шаблона. Уборка — «как
+	// получится»: не успела — остальное уберёт следующий прогон, тесты из-за неё не падают.
+	// Срок: DROP можно начать до конца бюджета, и он идёт до statement_timeout (= бюджет) — значит, два бюджета и запас
+	// на подключение, блокировки, список и отметки.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*n.budget+sweepSlack)
+	defer cancel()
 	conn, err := pgx.Connect(ctx, admin)
 	if err != nil {
 		return nil, fmt.Errorf("sweep: connect: %w", err)
@@ -296,6 +333,11 @@ func sweep(ctx context.Context, admin string, n names, now time.Time) ([]string,
 	// Чужая блокировка базы (идущий DROP или CREATE … TEMPLATE) — пропустить базу, а не ждать.
 	if _, err := conn.Exec(ctx, "SET lock_timeout = '2s'"); err != nil {
 		return nil, fmt.Errorf("sweep: lock timeout: %w", err)
+	}
+	// Один DROP не дольше всего бюджета: под нагрузкой он ждёт контрольную точку, и сервер сам отменит его (57014) —
+	// соединение живо, база останется invalid и уйдёт в следующем прогоне.
+	if _, err := conn.Exec(ctx, fmt.Sprintf("SET statement_timeout = %d", n.budget.Milliseconds())); err != nil {
+		return nil, fmt.Errorf("sweep: statement timeout: %w", err)
 	}
 	all, err := n.list(ctx, conn)
 	if err != nil {
@@ -413,10 +455,20 @@ func dropDatabase(ctx context.Context, conn *pgx.Conn, name string) (gone bool, 
 }
 
 // skippable — отказ, который уборка ждёт от общего Postgres: база занята (55006), чужая блокировка (55P03), базы
-// уже нет (3D000), база чужого владельца (42501).
+// уже нет (3D000), база чужого владельца (42501), DROP не уложился в срок (57014 или срок контекста).
 func skippable(err error) bool {
+	if slowDrop(err) {
+		return true
+	}
 	var pg *pgconn.PgError
-	return errors.As(err, &pg) && slices.Contains([]string{"55006", "55P03", "3D000", "42501"}, pg.Code)
+	return errors.As(err, &pg) && slices.Contains([]string{"55006", "55P03", "3D000", "42501", "57014"}, pg.Code)
+}
+
+// slowDrop — удаление не успело: срок контекста или отмена на сервере. Под нагрузкой Мака это ожидание контрольной
+// точки, а не ошибка; любая другая ошибка удаления — настоящая.
+func slowDrop(err error) bool {
+	var pg *pgconn.PgError
+	return pgconn.Timeout(err) || errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &pg) && pg.Code == "57014")
 }
 
 func migrationsHash() (string, error) {
