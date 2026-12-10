@@ -78,7 +78,7 @@ func TestTraineeAccessBeforeStorage(t *testing.T) {
 		code       apperr.Code
 		status     int
 	}{{"signed out", "", apperr.Unauthorized, 401}, {"editor", "editor", apperr.Forbidden, 403}} {
-		ctx := context.Background()
+		ctx := t.Context()
 		if who.role != "" {
 			ctx = context.WithValue(ctx, principalKey{}, principal{user: db.User{Role: who.role}})
 		}
