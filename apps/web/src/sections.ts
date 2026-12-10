@@ -1,4 +1,4 @@
-import { screenModuleUrls, sectionsModuleUrl } from './sectionModuleUrl';
+import { sectionsModuleUrl } from './sectionModuleUrl';
 
 /** Пакет вне первого экрана (разделы или кусок экранов) не загрузился — нет сети: «Нет сети» с повтором, а не падение. */
 export class SectionLoadError extends Error {
@@ -31,15 +31,15 @@ export function retryableModule<T>(moduleUrl: string): () => Promise<T> {
 export const loadSections = retryableModule<typeof import('./sections.lazy')>(sectionsModuleUrl);
 
 /**
- * Куски экранов тренировки (с теорией), занятия словами, пробника и эссе. Отказ — «Нет сети» с повтором без перезагрузки
- * (SectionUnavailable), а не «Что-то пошло не так»: перезагрузка без сети выгрузила бы приложение (обзор 10.12.2026).
+ * Кусок экрана вне пакета разделов (тренировка с теорией, занятие словами, пробник, эссе) не загрузился — нет сети: маршрут
+ * показывает «Нет сети» с повтором (SectionUnavailable), а не «Что-то пошло не так» с перезагрузкой, которая без сети
+ * выгрузила бы приложение (обзор 10.12.2026). Грузится обычным import() Vite — с его CSS и зависимостями.
  */
-export const loadScreens = {
-  training: retryableModule<typeof import('./training/routes.lazy')>(screenModuleUrls.training),
-  learn: retryableModule<typeof import('./learn/routes.lazy')>(screenModuleUrls.learn),
-  mock: retryableModule<typeof import('./mock/routes.lazy')>(screenModuleUrls.mock),
-  essay: retryableModule<typeof import('./essay/routes.lazy')>(screenModuleUrls.essay),
-};
+export class ScreenChunkError extends SectionLoadError {}
+
+export function screenChunk<T>(load: () => Promise<T>): Promise<T> {
+  return load().catch((error: unknown) => { throw new ScreenChunkError(error); });
+}
 
 /**
  * По одному маршруту на кусок экранов: фоновая догрузка после первого экрана кладёт куски в память страницы, и экран,

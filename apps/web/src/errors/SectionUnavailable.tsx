@@ -3,7 +3,7 @@ import { FullScreenStatus } from '../components/FullScreenStatus';
 import { StatusScreen } from '../components/StatusScreen';
 import { OfflineIcon } from '../components/icons';
 import { useI18n } from '../i18n/i18n';
-import { SectionLoadError } from '../sections';
+import { ScreenChunkError, SectionLoadError } from '../sections';
 // Общие стили разделов приходят с первым экраном: после обрыва достаточно повторить загрузку JS.
 import styles from '../screens/screens.module.css';
 import { Crashed } from './ErrorBoundary';
@@ -15,6 +15,10 @@ export function SectionUnavailable({ error }: ErrorComponentProps) {
   const inTabs = useMatch({ from: '/app/tabs', shouldThrow: false });
   if (!(error instanceof SectionLoadError)) return <Crashed />;
   const Status = inTabs ? StatusScreen : FullScreenStatus;
+  // Пакет разделов повторяется новым адресом (sections.ts). Кусок экрана — тем же адресом Vite, а браузер (WebKit) помнит
+  // отказ import(): при сети повтор — перезагрузка (данные на устройстве, вход восстановится); без сети — только новая
+  // попытка, перезагрузка выгрузила бы приложение.
+  const retry = () => { if (error instanceof ScreenChunkError && navigator.onLine) location.reload(); else void router.invalidate(); };
   return <div className={styles.screen}><Status live icon={<OfflineIcon />} title={t.home.offlineTitle}
-    action={{ label: t.home.retry, onClick: () => void router.invalidate() }} /></div>;
+    action={{ label: t.home.retry, onClick: retry }} /></div>;
 }

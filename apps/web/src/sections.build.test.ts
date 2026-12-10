@@ -30,9 +30,10 @@ it('статические зависимости повторяемого па�
     'Зависимости разделов, которые могут попасть в офлайн и отравить повтор import()').toEqual([]);
 });
 
-// Обзор 10.12.2026: куски экранов грузятся по своим адресам (?attempt=N для повтора). Под общим именем сборщик отдавал
-// всем четырём ссылкам адрес одного файла — занятие словами открывало бы кусок тренировки.
-it('у каждого куска экранов свой адрес, и он ведёт к своему модулю', { timeout: 60_000 }, async () => {
+// Внешнее ревью 10.12.2026: куски экранов, загруженные своим адресом в обход import() Vite, теряли свой CSS — в сборке
+// лежали стили тренировки, слов, пробника и эссе, которые ни одна страница не подключала. Каждый CSS сборки должен быть
+// подключён HTML или загрузчиком Vite в JS.
+it('у каждого CSS сборки есть кто-то, кто его подключает', { timeout: 60_000 }, async () => {
   const result = await build({
     root: resolve(import.meta.dirname, '..'),
     configFile: resolve(import.meta.dirname, '../vite.config.ts'),
@@ -40,17 +41,13 @@ it('у каждого куска экранов свой адрес, и он в�
     build: { write: false, sourcemap: false },
   });
   const outputs = Array.isArray(result) ? result : [result];
-  const chunks = outputs.flatMap((output) => {
+  const files = outputs.flatMap((output) => {
     if (!('output' in output)) throw new Error('Ожидалась сборка, а не watch');
-    return output.output.filter((file) => file.type === 'chunk');
+    return output.output;
   });
-  const urls = chunks.map((chunk) => chunk.code.match(/training:`([^`]+)`,learn:`([^`]+)`,mock:`([^`]+)`,essay:`([^`]+)`/)).find(Boolean);
-  if (!urls) throw new Error('Сборка не содержит адресов кусков экранов');
-  const byName = { training: urls[1], learn: urls[2], mock: urls[3], essay: urls[4] };
-  expect(new Set(Object.values(byName)).size).toBe(4);
-  for (const [name, url] of Object.entries(byName)) {
-    const chunk = chunks.find((candidate) => `/${candidate.fileName}` === url);
-    expect(chunk?.facadeModuleId, name).toMatch(new RegExp(`/src/${name}/routes\\.lazy\\.tsx$`));
-  }
+  const text = files.map((file) => file.type === 'chunk' ? file.code : typeof file.source === 'string' ? file.source : '').join('\n');
+  const css = files.filter((file) => file.type === 'asset' && file.fileName.endsWith('.css')).map((file) => file.fileName);
+  expect(css.length).toBeGreaterThan(3);
+  const orphans = css.filter((name) => !text.includes(name.split('/').pop()!));
+  expect(orphans, 'CSS, который ни HTML, ни JS не подключает').toEqual([]);
 });
-

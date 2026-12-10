@@ -21,20 +21,20 @@ function gitSha(): string {
 }
 
 /**
- * Даём загрузчику URL собранных пакетов — разделов и кусков экранов (тренировка, слова, пробник, эссе): браузер кэширует
- * отказ import() (WebKit — даже после перезагрузки страницы), повтору нужен свежий адрес (src/sections.ts).
+ * Даём загрузчику URL собранного пакета разделов: браузер кэширует отказ import(), повтору нужен свежий адрес. Куски
+ * экранов (тренировка, слова, пробник, эссе) грузятся обычным import() Vite: он подтягивает их CSS и зависимости, а
+ * свой адрес их CSS обошёл бы (внешнее ревью 10.12.2026). Их защита от офлайна — фоновая догрузка (AppLayout).
  */
-const SCREENS = { training: './src/training/routes.lazy.tsx', learn: './src/learn/routes.lazy.tsx', mock: './src/mock/routes.lazy.tsx', essay: './src/essay/routes.lazy.tsx' };
 const retryableSections: Plugin = {
   name: 'retryable-sections',
   apply: 'build',
   transform(_code, id) {
     if (!id.endsWith('/src/sectionModuleUrl.ts')) return;
-    const chunk = (path: string, name: string) => this.emitFile({ type: 'chunk', id: new URL(path, import.meta.url).pathname, name, preserveSignature: 'strict' });
-    const sections = chunk('./src/sections.lazy.tsx', 'sections.lazy');
-    // Имя у каждого куска своё: под общим именем сборщик отдаёт всем ссылкам адрес одного файла.
-    const screens = Object.entries(SCREENS).map(([key, path]) => `${key}: import.meta.ROLLUP_FILE_URL_${chunk(path, `${key}.routes.lazy`)}`);
-    return { code: `export const sectionsModuleUrl = import.meta.ROLLUP_FILE_URL_${sections};\nexport const screenModuleUrls = { ${screens.join(', ')} };`, map: { mappings: '' } };
+    const reference = this.emitFile({
+      type: 'chunk', id: new URL('./src/sections.lazy.tsx', import.meta.url).pathname,
+      name: 'sections.lazy', preserveSignature: 'strict',
+    });
+    return { code: `export const sectionsModuleUrl = import.meta.ROLLUP_FILE_URL_${reference};`, map: { mappings: '' } };
   },
 };
 

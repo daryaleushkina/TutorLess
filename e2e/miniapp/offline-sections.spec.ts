@@ -49,20 +49,20 @@ test('после первого экрана куски экранов загр�
   expect(await page.evaluate(() => document.documentElement.dataset.testDocument)).toBe(documentId);
 });
 
-test('незагруженный кусок экрана — «Нет сети», а не падение; повтор открывает его без перезагрузки', async ({ page, watch, tgUser, tgTheme, tgPlatform, tgInsets, me }) => {
+test('незагруженный кусок экрана — «Нет сети», а не падение; повтор без сети не выгружает приложение', async ({ page, context, watch, tgUser, tgTheme, tgPlatform, tgInsets, me }) => {
   watch(page);
   await me.api('PUT', '/me/exam', { exam: 'gre' });
-  let fail = true;
-  // Куски экранов — training.routes.lazy-…, learn.routes.lazy-… и т. д. (vite.config.ts, retryable-sections).
-  await page.route(/\.routes\.lazy-[^/]+\.js(?:\?.*)?$/, (route) => fail ? route.abort('internetdisconnected') : route.continue());
+  // Имитация потери сети только для кусков экранов: вход и первый экран проходят, фоновая догрузка — нет.
+  await page.route(/\/routes\.lazy-[^/]+\.js(?:\?.*)?$/, (route) => route.abort('internetdisconnected'));
   await page.goto(miniAppUrl(tgUser, { tgTheme, tgPlatform, tgInsets }));
   await expect(page.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.')).toBeVisible();
   const documentId = await page.evaluate(() => document.documentElement.dataset.testDocument = crypto.randomUUID());
   await page.getByRole('link', { name: 'Настроить тренировку' }).click();
   await expect(page.getByRole('heading', { name: 'Нет сети', exact: true })).toBeVisible();
   await expect(page.getByText('Что-то пошло не так')).toHaveCount(0);
-  fail = false;
+  // Без сети повтор — только новая попытка: перезагрузка выгрузила бы мини-апп (при сети повтор перезагружает страницу).
+  await context.setOffline(true);
   await page.getByRole('button', { name: 'Попробовать снова', exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Новая тренировка', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Нет сети', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.dataset.testDocument)).toBe(documentId);
 });

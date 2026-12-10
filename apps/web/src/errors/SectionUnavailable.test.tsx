@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fakeServer, json, renderApp, OPTIONS, user } from '../test/app';
-import { retryableModule, SectionLoadError } from '../sections';
+import { retryableModule, ScreenChunkError, screenChunk, SectionLoadError } from '../sections';
 import { SectionUnavailable } from './SectionUnavailable';
 
 const state = vi.hoisted(() => ({ unavailable: true }));
@@ -48,6 +48,15 @@ describe('недоступный кусок экрана', () => {
     const loaded = present();
     expect(present()).toBe(loaded);
     expect((await loaded).HOME_PATH).toBe('/training');
+  });
+
+  it('отказ загрузки куска экрана — ScreenChunkError, то есть ошибка пакета, а не падение экрана', async () => {
+    const failure = new TypeError('Failed to fetch dynamically imported module');
+    const error = await screenChunk(() => Promise.reject(failure)).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ScreenChunkError);
+    expect(error).toBeInstanceOf(SectionLoadError);
+    expect((error as Error).cause).toBe(failure);
+    await expect(screenChunk(() => Promise.resolve(7))).resolves.toBe(7);
   });
 
   it('у каждого маршрута с куском экрана — «Нет сети», а не экран падения', async () => {
