@@ -1,7 +1,7 @@
 // Одно эссе: письмо (X9), ожидание «Читаем эссе…» и оценка (X10, вариант Б «Пометки на тексте» — выбор Даши
 // 10.12.2026, design/night-studio/essay-x10/b.html): советы с номерами, полоса, текст с теми же номерами; правка абзаца
 // прямо в тексте и «было — стало». Неоценённое эссе — письмо; эссе пробника — только чтение.
-import { evaluateEssay, isApiError, rewriteEssayParagraph, saveEssay, schemas, type Essay, type EssayBand, type EssayScore, type EssayQuota, type EssayRewrite, type EssaySaved, type EssayTip } from '@greprep/api-client';
+import { evaluateEssay, isApiError, rewriteEssayParagraph, type Essay, type EssayBand, type EssayScore, type EssayQuota, type EssayRewrite, type EssaySaved, type EssayTip } from '@greprep/api-client';
 import { useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
@@ -20,6 +20,7 @@ import { SessionFooter } from '../training/SessionFooter';
 import training from '../training/Training.module.css';
 import { useOnline } from '../useOnline';
 import { essayDrafts, openDraft } from './drafts';
+import { saveDraft } from './save';
 import { applyEssay, day, ESSAY_KEY, fetchEssay, uncertainFailure, useEssay, useEssayError, useEssays, useEssayWait } from './hooks';
 import { bandText, countWords, marks, MAX_BODY, MIN_WORDS, minutesSince, nextSavedAt, oneParagraph, paragraphs, sameText, secondsLeft, wordDiff, type Mark, SCORING_DEADLINE_MS } from './rules';
 import styles from './Essay.module.css';
@@ -187,16 +188,14 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
     showConflict(fresh);
     return false;
   };
-  /** Сохранение дошло: версия из ответа — следующему, текст — «дошло» на устройстве и в кэше эссе. */
-  const settle = (text: { body: string; savedAt: string }, saved: EssaySaved | undefined) => {
-    // Откаченный сервер отвечает 204 без тела: версии нет — дальше пишем по-старому, без If-Match.
-    const next = saved?.revision;
+  /** Сохранение дошло: версия из ответа — следующему (её нет у 204 — дальше без If-Match), текст — в кэше эссе. */
+  const settle = (text: { body: string; savedAt: string }, saved: EssaySaved) => {
+    const next = saved.revision;
     revision.current = next;
     uncertain.current = undefined;
-    essayDrafts.sent(owner, essay.id, text, next);
     // Сохранённое — и в кэш эссе: следующее открытие начинается с него, а не с текста первой загрузки.
     client.setQueryData<Essay>([ESSAY_KEY, owner, essay.id], (cached) => cached && (next === undefined || cached.revision === undefined || next >= cached.revision)
-      ? { ...cached, body: text.body, savedAt: saved?.savedAt ?? text.savedAt, revision: next, words: countWords(text.body) } : cached);
+      ? { ...cached, body: text.body, savedAt: saved.savedAt ?? text.savedAt, revision: next, words: countWords(text.body) } : cached);
     if (unsent.current === text) unsent.current = undefined;
     setFailed(false);
   };
@@ -207,34 +206,24 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
     const text = unsent.current;
     // Пока человек выбирает версию, на сервер ничего не уходит: набранное ждёт на устройстве.
     if (!text || conflictRef.current) return undefined;
-    // Версии нет — сервер откатили на выпуск до них: пишем по-старому, без If-Match (порядок по savedAt). Условные
-    // выражения — вне try: внутри него React Compiler их не умеет (reactCompiler.test.ts).
-    const match = revision.current === undefined ? undefined : { 'If-Match': `"${revision.current}"` };
-    let saved: EssaySaved | undefined;
-    essayDrafts.sending(owner, essay.id, text.body);
-    try {
-      // У сохранения два ответа — 200 с версией (с If-Match) и 204 (без него или откаченный сервер): схему ответа
-      // генератор тогда не подставляет, и без неё тело 200 не читалось бы. 204 — undefined (http.ts).
-      saved = await saveEssay(essay.id, text, { keepalive, headers: match, schema: schemas.EssaySaved }) as EssaySaved | undefined;
-    } catch (failure) {
-      onUnauthorized(client, failure, shell === 'telegram');
-      if (isApiError(failure) && failure.code === 'essay_revision_conflict') {
-        // Сверка с сервером не удалась — её ошибка (нет сети и т. п.), а не 412: про «другое устройство» без выбора
-        // версии сказать нечего (обзор интерфейса).
-        const again = await reconcile(text).catch((cause: unknown) => cause);
-        if (again === true && !retried) return sendOnce(keepalive, true);
-        if (again === true || again === false) { setFailed(false); return failure; }
-        setFailed(!isNetworkError(again));
-        return again;
-      }
-      // Ответ мог потеряться после записи: запомним текст, чтобы не принять своё сохранение за чужое.
-      if (isNetworkError(failure)) uncertain.current = text.body;
-      // Без сети текст ждёт на устройстве, а строка «Нет сети» уже на экране; отказ сервера — своя строка.
-      setFailed(!isNetworkError(failure));
-      return failure;
+    const result = await saveDraft(owner, essay.id, text, revision.current, keepalive);
+    if (result.saved) { settle(text, result.saved); return undefined; }
+    const failure = result.failure;
+    onUnauthorized(client, failure, shell === 'telegram');
+    if (isApiError(failure) && failure.code === 'essay_revision_conflict') {
+      // Сверка с сервером не удалась — её ошибка (нет сети и т. п.), а не 412: про «другое устройство» без выбора
+      // версии сказать нечего (обзор интерфейса).
+      const again = await reconcile(text).catch((cause: unknown) => cause);
+      if (again === true && !retried) return sendOnce(keepalive, true);
+      if (again === true || again === false) { setFailed(false); return failure; }
+      setFailed(!isNetworkError(again));
+      return again;
     }
-    settle(text, saved);
-    return undefined;
+    // Ответ мог потеряться после записи: запомним текст, чтобы не принять своё сохранение за чужое.
+    if (isNetworkError(failure)) uncertain.current = text.body;
+    // Без сети текст ждёт на устройстве, а строка «Нет сети» уже на экране; отказ сервера — своя строка.
+    setFailed(!isNetworkError(failure));
+    return failure;
   };
   /**
    * Набор — на сервер (keepalive — при уходе со страницы), после уже идущего сохранения. На устройство — сразу: пока
