@@ -1,5 +1,5 @@
 import { expect, test } from '../fixtures';
-import { firstSelection, profileSettings, switchExam } from '../shellFlows';
+import { firstSelection, profileSettings, switchExam, repeatRealMistake } from '../shellFlows';
 test('профиль: тема, размер, язык с сохранением и откатом, disabled', async ({ miniApp }) => profileSettings(miniApp, 'telegram'));
 test('экзамен: смена через T7 и пустые разделы TOEFL', async ({ miniApp }) => switchExam(miniApp));
 test('первый вход выбирает экзамен через T3', async ({ miniApp }) => firstSelection(miniApp, 'telegram'));
@@ -13,5 +13,4 @@ test('повтор ошибок запускает source mistakes', async ({ mi
   await expect(page.getByRole('alert')).toBeVisible();
 });
 
-import { repeatRealMistake } from '../shellFlows';
 test('повтор реальной ошибки открывает новую тренировку', async ({ miniApp: page }) => repeatRealMistake(page));

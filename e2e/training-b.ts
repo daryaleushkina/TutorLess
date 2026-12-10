@@ -1,8 +1,7 @@
 import { schemas, type QuestionReport } from '../packages/api-client/src';
 import type { Page } from '@playwright/test';
-import { expect, type Me } from './fixtures';
+import { expect, type Me, checkScreen } from './fixtures';
 import { startSession, pick, trainingBack, reportCount } from './training';
-import { checkScreen } from './fixtures';
 
 export async function practiceBackB(page: Page) {
   const session = await startSession(page);

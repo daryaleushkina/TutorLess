@@ -8,7 +8,7 @@
     "build": "pnpm --filter @greprep/web build",
     "generate": "pnpm --filter @greprep/api-client generate",
     "typecheck": "tsc -p packages/api-client && tsc -p apps/web && tsc -p tsconfig.json",
-    "lint": "oxlint apps packages e2e",
+    "lint": "oxlint apps packages e2e scripts .claude/hooks tools/dev",
     "test": "vitest run",
     "coverage": "vitest run --coverage",
     "e2e": "playwright test",

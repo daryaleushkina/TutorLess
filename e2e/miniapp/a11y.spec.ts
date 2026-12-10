@@ -1,6 +1,12 @@
 // Доступность (axe, WCAG 2.2 AA): контраст на стекле, подписи кнопок и ссылок, роли, язык страницы.
 import { expect, expectAccessible, navLink, test } from '../fixtures';
-
+import { startSession, finishForReview } from '../training';
+import { openHistory, openHistoryTraining, openProgress, seedProgress } from '../progress';
+import { startCalculator, calculatorKeys } from '../calculator';
+import { mockAccessibility } from '../mock';
+import { essayAccessibility } from '../essay';
+import { learnScreens, learnSummaryScreen, learnVoiceScreens } from '../learn';
+import { geometryArticle } from '../theory';
 
 test('«Тренировка» и настройки без нарушений', async ({ miniApp: page }) => {
   await expect(page.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.')).toBeVisible();
@@ -10,9 +16,6 @@ test('«Тренировка» и настройки без нарушений',
   await expectAccessible(page);
 });
 
-import { startSession } from '../training';
-import { openHistory, openHistoryTraining, openProgress, seedProgress } from '../progress';
-import { startCalculator, calculatorKeys } from '../calculator';
 test('R13: калькулятор и ошибка без нарушений', async ({ miniApp }) => {
   await startCalculator(miniApp); await expectAccessible(miniApp);
   await calculatorKeys(miniApp, ['1', '÷', '0', '=']); await expectAccessible(miniApp);
@@ -29,7 +32,6 @@ test('вопрос и итог тренировки без нарушений', 
   await expectAccessible(page);
 });
 
-import { finishForReview } from '../training';
 test('список ответов, разбор и жалоба без нарушений', async ({ miniApp: page }) => {
   await finishForReview(page);
   await page.getByRole('link', { name: 'Все ответы и разборы' }).click();
@@ -43,9 +45,8 @@ test('список ответов, разбор и жалоба без нару�
   await expectAccessible(page);
 });
 
-import { navLink as wordsNav } from '../fixtures';
 test('словарь и карточка без нарушений', async ({ miniApp: page }) => {
- await wordsNav(page, 'Слова').click();
+ await navLink(page, 'Слова').click();
  await expect(page.getByRole('link', { name: /^zorble\b/ })).toBeVisible();
  await expectAccessible(page);
  await page.getByRole('link', { name: /^zorble\b/ }).click();
@@ -63,16 +64,13 @@ test('«Прогресс» с данными, вся история и трен�
   await expectAccessible(page);
 });
 
-import { mockAccessibility } from '../mock';
 test('пробник X1–X7 и разбор ошибок без нарушений', async ({ miniApp: page }) => {
   await mockAccessibility(page, async () => { await expectAccessible(page); });
 });
 
-import { essayAccessibility } from '../essay';
 test('эссе X8–X10: «Мои эссе», темы, письмо, оценка, правка и «было — стало» без нарушений', async ({ miniApp: page }) => {
   await essayAccessibility(page, async () => { await expectAccessible(page); });
 });
-import { learnScreens, learnSummaryScreen, learnVoiceScreens } from '../learn';
 test('учить слова: W1, старт, карта и шаги без нарушений', async ({ miniApp: page }) => {
   // Тринадцать проверок axe подряд под нагрузкой всех проектов дольше обычной минуты теста.
   test.slow();
@@ -81,7 +79,6 @@ test('учить слова: W1, старт, карта и шаги без на�
 test('учить слова: итог без нарушений', async ({ miniApp: page }) => learnSummaryScreen(page, async () => { await expectAccessible(page); }));
 test('учить слова: звук и голос без нарушений', async ({ miniApp: page }) => learnVoiceScreens(page, async () => { await expectAccessible(page); }));
 
-import { geometryArticle } from '../theory';
 test('R18: теория со схемой, таблицей и решёнными проверками без нарушений', async ({ miniApp: page }) => {
   await geometryArticle(page);
   await expectAccessible(page);

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceStorage } from '@tma.js/sdk-react';
+import { syncTelegramTheme, startTelegram, telegramThemeStorage } from './sdk';
 
 // SDK Telegram подменён: проверяется наш порядок запуска и три исхода, а не сам @tma.js.
 const sdk = vi.hoisted(() => {
@@ -38,8 +39,6 @@ const sdk = vi.hoisted(() => {
 });
 vi.mock('@tma.js/sdk-react', () => sdk);
 vi.mock('./mockEnv', () => ({ mockTelegramEnvForDev: vi.fn(async () => {}), restoreMockChrome: vi.fn() }));
-
-import { syncTelegramTheme, startTelegram, telegramThemeStorage } from './sdk';
 
 function environment(opts: { hash?: string; storage?: Record<string, string>; storageThrows?: boolean } = {}) {
   vi.stubGlobal('location', { hash: opts.hash ?? '' });
@@ -229,7 +228,6 @@ describe('syncTelegramTheme', () => {
     expect(disconnect).toHaveBeenCalledOnce();
   });
 });
-
 
 describe('telegramThemeStorage', () => {
   it('старый клиент → localStorage, поддерживаемый → SDK с таймаутом', async () => {

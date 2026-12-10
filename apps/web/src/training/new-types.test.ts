@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { gradeTrainingAnswer, trainingNumericSolution } from '@greprep/api-client';
-import { schemas } from '@greprep/api-client';
+import { gradeTrainingAnswer, trainingNumericSolution, schemas } from '@greprep/api-client';
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 import { answerFormat, draftAnswer } from './QuestionContent';

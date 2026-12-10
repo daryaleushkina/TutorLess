@@ -1,12 +1,11 @@
 import { onlineManager } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiError, fakeServer, json, renderApp, OPTIONS, user } from '../../test/app';
+import { telegramRuntime } from '../../telegram/runtime';
 
 const leaveTo = vi.hoisted(() => vi.fn((_url: string) => {}));
 vi.mock('../../leave', () => ({ leaveTo }));
 beforeEach(() => leaveTo.mockClear());
-
-import { telegramRuntime } from '../../telegram/runtime';
 
 const signedOut = { 'GET /api/me': () => apiError(401, 'unauthorized') };
 

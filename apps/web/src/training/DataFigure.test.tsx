@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
 import type { DataFigure as Figure } from '@greprep/api-client';
 import { DataFigure } from './DataFigure';
@@ -8,7 +8,6 @@ import { fakeServer, json, OPTIONS, renderApp, user } from '../test/app';
 import { questionFixture, trainingSession } from '../test/training';
 import { storedTraining } from './model';
 import { trainingRepository } from './repository';
-import { vi } from 'vitest';
 import { useState } from 'react';
 import * as geometry from './figureGeometry';
 vi.mock('./figureGeometry', { spy: true });

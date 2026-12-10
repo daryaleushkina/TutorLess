@@ -4,6 +4,14 @@ import { checkScreen, expect, miniAppUrl, navLink, signInitData, test } from '..
 import { historyMasks, historyTrainingMasks, openHistory, openHistoryTraining, openProgress, progressMasks, progressNumbers, seedProgress } from '../progress';
 import { mockScreens } from '../mock';
 import { essayScreens } from '../essay';
+import { stableTrainingScreens, stableReviewScreens, stableCheckReviewScreens } from '../training';
+import { homeNoNetworkScreen, homeStatsScreens, selectionScreens, homeFirstOfflineScreen } from '../shellScreens';
+import { formulaScreens, NEW_TYPES, newTypeScreens, newTypeWrongScreen, numericUnitsAndMissingKey, WRONG_NEW_TYPES } from '../training-types';
+import { wordsScreens } from '../words';
+import { calculatorScreens } from '../calculator';
+import { figureScreens } from '../figures';
+import { learnScreens, learnSummaryScreen, learnVoiceScreens } from '../learn';
+import { theoryScreens } from '../theory';
 
 test('«Тренировка»', async ({ miniApp: page }) => {
   await expect(page.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.', { exact: true })).toBeVisible();
@@ -126,32 +134,25 @@ test('конструктор и темы тренировки', async ({ miniApp
   await checkScreen(page, 'home-training');
 });
 
-import { stableTrainingScreens, stableReviewScreens, stableCheckReviewScreens } from '../training';
 test('вопросы, разбор, проверка со списком и итог', async ({ miniApp: page }) => { await stableTrainingScreens(page); });
 test('все ответы, отдельный разбор и жалоба', async ({ miniApp: page }) => { await stableReviewScreens(page); });
 
-import { homeNoNetworkScreen, homeStatsScreens, selectionScreens } from '../shellScreens';
 test('T3, T3-busy, T7 и пустой TOEFL', async ({ miniApp }) => selectionScreens(miniApp, 'telegram'));
 test('T1 и T2-offline на загруженных данных', async ({ miniApp }) => homeStatsScreens(miniApp));
 test('T5-offline: загрузить нечего', async ({ miniApp }) => homeNoNetworkScreen(miniApp));
 
-import { homeFirstOfflineScreen } from '../shellScreens';
 test('T2-offline: отказ старта внутри первой карточки', async ({ miniApp: page }) => { await homeFirstOfflineScreen(page); });
 
 test('проверка: все ответы, отмеченные и разбор Quant по фильтру', async ({ miniApp: page }) => { await stableCheckReviewScreens(page); });
 
-import { formulaScreens, NEW_TYPES, newTypeScreens, newTypeWrongScreen, numericUnitsAndMissingKey, WRONG_NEW_TYPES } from '../training-types';
 for (const [type] of NEW_TYPES) test(`B новые: экраны ${type}`, async ({ miniApp }) => { await newTypeScreens(miniApp, type); });
 for (const type of WRONG_NEW_TYPES) test(`B новые: неверный ответ ${type}`, async ({ miniApp }) => { await newTypeWrongScreen(miniApp, type); });
 test('B новые: единицы у числа и разбор без ключа', async ({ miniApp }) => { await numericUnitsAndMissingKey(miniApp); });
 test('формулы Quant: величины, задание, варианты, разбор и ввод числа', async ({ miniApp }) => { await formulaScreens(miniApp); });
 
-import { wordsScreens } from '../words';
-import { calculatorScreens } from '../calculator';
 test('R13: калькулятор, ошибка и крупный текст', async ({ miniApp }) => calculatorScreens(miniApp));
 test('словарь: список, пустой поиск и карточка', async ({ miniApp }) => wordsScreens(miniApp));
 
-import { figureScreens } from '../figures';
 test('R12: bar, line, table и широкая таблица', async ({ miniApp }) => { await figureScreens(miniApp); });
 
 test('«Прогресс» G1 с данными', async ({ miniApp: page, me }) => {
@@ -172,10 +173,8 @@ test('«Вся история» G7 и тренировка из истории G
 
 test('пробник X1–X7: вкладка, старт, эссе, пауза, вопрос, Review и итог', async ({ miniApp }) => { await mockScreens(miniApp); });
 test('эссе X8–X10: «Мои эссе», темы, письмо, ожидание, оценка, правка и «было — стало»', async ({ miniApp }) => { await essayScreens(miniApp); });
-import { learnScreens, learnSummaryScreen, learnVoiceScreens } from '../learn';
 test('учить слова: W1, старт, карта и шаги занятия', async ({ miniApp: page }) => learnScreens(page, (name) => checkScreen(page, name)));
 test('учить слова: итог W17', async ({ miniApp: page }) => learnSummaryScreen(page, (name) => checkScreen(page, name)));
 test('учить слова: звук и голос — знакомство со звуком, диктант, «сказать вслух»', async ({ miniApp: page }) => learnVoiceScreens(page, (name) => checkScreen(page, name)));
 
-import { theoryScreens } from '../theory';
 test('R18: теория — строка темы в разборе, статья с таблицей, схема и решённая проверка', async ({ miniApp: page }) => theoryScreens(page));

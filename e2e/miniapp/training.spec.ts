@@ -1,5 +1,5 @@
 import { expect, test } from '../fixtures';
-import { buildAndResume, offlineBuilder, presetMatchesForm, resumeCounterStaysTogether, unavailableStorageKeepsSession } from '../training';
+import { buildAndResume, offlineBuilder, presetMatchesForm, resumeCounterStaysTogether, unavailableStorageKeepsSession, practiceThroughSummary, checkWithReturn, partialCheckAnswer, timeRunsOut, reloadSession, offlineSession, startSession, actionButtonsFit, reviewAllAnswers, reportFromQuestionAndReview, reportDraftAndLimit, continuousReportSwipes, reportBackStorageFailure, reportDraftWritesAndQuota } from '../training';
 
 test('собрать, начать и продолжить после возврата и перезагрузки', async ({ miniApp }) => { await buildAndResume(miniApp); });
 test('без сети конструктор не начинает, после возвращения сети начинает', async ({ miniApp }) => { await offlineBuilder(miniApp); });
@@ -7,7 +7,6 @@ test('проверка на время показывает в форме пар
 test('«вопрос 1 из 10» переносится целиком', async ({ miniApp }) => { await resumeCounterStaysTogether(miniApp); });
 test('недоступное хранилище отключает тренировки, но сохраняет вход и остальное приложение', async ({ miniApp }) => { await unavailableStorageKeepsSession(miniApp); });
 
-import { practiceThroughSummary, checkWithReturn, partialCheckAnswer, timeRunsOut, reloadSession, offlineSession, startSession, actionButtonsFit } from '../training';
 test('практика целиком: верный, неверный, RU/EN, «Не знаю», итог и повтор', async ({ miniApp: page }) => { await practiceThroughSummary(page); });
 test('проверка: пропустить, отметить, вернуться из списка и закончить', async ({ miniApp: page }) => { await checkWithReturn(page); });
 test('проверка: частичный TC3 не отвечен, выбор сохраняется после перезагрузки', async ({ miniApp: page }) => { await partialCheckAnswer(page); });
@@ -47,19 +46,14 @@ test('итог: пара нижних кнопок помещается', async 
   await expect(page.locator('#tg-mock-bar')).toHaveCount(0);
 });
 
-import { reviewAllAnswers, reportFromQuestionAndReview } from '../training';
 test('все ответы из итога: фильтр, разбор RU/EN и назад', async ({ miniApp: page }) => { await reviewAllAnswers(page); });
 test('жалобы с вопроса и из разбора записаны сервером', async ({ miniApp: page, me }) => { await reportFromQuestionAndReview(page, me); });
 test('жалоба без сети отправляется после возвращения сети', async ({ miniApp: page, me }) => { await reportFromQuestionAndReview(page, me, true); });
 
-import { reportDraftAndLimit } from '../training';
 test('черновик жалобы после перезагрузки, лимит вставки и отмена', async ({ miniApp: page }) => { await reportDraftAndLimit(page); });
 
-import { continuousReportSwipes } from '../training';
 test('вопрос ↔ жалоба: свайп не включается до возврата на «Тренировка»', async ({ miniApp: page }) => { await continuousReportSwipes(page); });
 
-import { reportBackStorageFailure } from '../training';
 test('«Назад» уходит при сбое стирания черновика без текста в отчёте', async ({ miniApp: page }) => { await reportBackStorageFailure(page); });
 
-import { reportDraftWritesAndQuota } from '../training';
 test('200 синхронных записей; переполнение localStorage, форма работает и один отчёт', async ({ miniApp: page }) => { await reportDraftWritesAndQuota(page); });

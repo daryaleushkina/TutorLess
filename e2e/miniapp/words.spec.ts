@@ -1,5 +1,5 @@
 import { test, expect } from '../fixtures';
-import { dictionaryFlow, wordList, wordsRace, wordsRecovery } from '../words';
+import { dictionaryFlow, wordList, wordsRace, wordsRecovery, wordsKeepPreviousList } from '../words';
 
 test('словарь: список по рейтингу, страницы, поиск, карточка и назад', async ({ miniApp }) => dictionaryFlow(miniApp));
 test('ошибка, повтор и отсутствие сети', async ({ miniApp }) => {
@@ -14,5 +14,4 @@ test('API от человека не выдаёт черновики и слов
   expect(foreign.words.map((word) => word.lemma)).toEqual(['foreignling']);
 });
 
-import { wordsKeepPreviousList } from '../words';
 test('R5: новый поиск сохраняет прежний список', async ({ miniApp }) => wordsKeepPreviousList(miniApp));

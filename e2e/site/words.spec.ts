@@ -1,5 +1,5 @@
 import { test } from '../fixtures';
-import { dictionaryFlow, wordsRace, wordsRecovery } from '../words';
+import { dictionaryFlow, wordsRace, wordsRecovery, wordsKeepPreviousList } from '../words';
 
 test('словарь: список по рейтингу, страницы, поиск, карточка и назад', async ({ site }) => dictionaryFlow(site));
 test('ошибка, повтор и отсутствие сети', async ({ site }) => {
@@ -8,5 +8,4 @@ test('ошибка, повтор и отсутствие сети', async ({ sit
 });
 test('запоздавший поиск не заменяет свежий', async ({ site }) => wordsRace(site));
 
-import { wordsKeepPreviousList } from '../words';
 test('R5: новый поиск сохраняет прежний список', async ({ site }) => wordsKeepPreviousList(site));

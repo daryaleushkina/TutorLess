@@ -3,17 +3,40 @@
   // Линтер в гейте (pnpm lint → хук перед пушем и GitHub Actions) — только то, чего не ловит tsc:
   // правила хуков React и потерянные промисы (ошибка действия молча пропадает). Стиль не проверяем.
   // Проверка по типам — oxlint-tsgolint на typescript-go: typescript-eslint (8.71) поддерживает только TypeScript < 6.1, а у нас 7.
-  "plugins": ["react", "typescript"],
+  "plugins": ["react", "typescript", "vitest", "import"],
   "categories": { "correctness": "off" },
   "options": { "typeAware": true },
   "rules": {
     "react/rules-of-hooks": "error",
     "react/exhaustive-deps": "error",
     "typescript/no-floating-promises": "error",
-    "typescript/no-misused-promises": "error"
+    "typescript/no-misused-promises": "error",
+    // Сторожа тестов vitest: забытый .only или .skip, тест без проверки, expect без вызова матчера, проверка вне теста,
+    // одинаковые названия, expect.poll без await. Тесты сценариев Playwright плагин не узнаёт (test — из ../fixtures):
+    // .only там ловит forbidOnly в playwright.config.ts.
+    "vitest/no-focused-tests": "error",
+    "vitest/no-disabled-tests": "error",
+    "vitest/expect-expect": "error",
+    // expect(value, message) — законный API Vitest: без maxArgs: 2 правило считает подпись ошибкой.
+    "vitest/valid-expect": ["error", { "maxArgs": 2 }],
+    "vitest/no-standalone-expect": "error",
+    "vitest/no-identical-title": "error",
+    "vitest/require-awaited-expect-poll": "error",
+    "vitest/valid-describe-callback": "error",
+    "vitest/no-test-return-statement": "error",
+    "vitest/no-commented-out-tests": "error",
+    // Импорты — в начале файла и по одному на модуль: дописанный в конец спеков import прячет, откуда пришёл помощник.
+    "import/first": "error",
+    "import/no-duplicates": "error"
   },
   "overrides": [
     // Сквозные тесты — не React: use(...) в фикстурах Playwright линтер принимает за хук.
-    { "files": ["e2e/**"], "rules": { "react/rules-of-hooks": "off", "react/exhaustive-deps": "off" } }
+    { "files": ["e2e/**"], "rules": { "react/rules-of-hooks": "off", "react/exhaustive-deps": "off" } },
+    // Повторный import в трёх экранах веба: эти экраны сейчас правит соседняя ветка, и слияние импортов здесь столкнулось
+    // бы с её правками. Исключение убрать вместе со слиянием импортов в этих файлах (10.12.2026).
+    {
+      "files": ["apps/web/src/screens/words/WordsScreen.tsx", "apps/web/src/training/BuilderScreen.tsx", "apps/web/src/training/ReviewScreens.tsx"],
+      "rules": { "import/no-duplicates": "off" }
+    }
   ]
 }

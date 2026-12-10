@@ -4,6 +4,14 @@ import { checkScreen, expect, navLink, test } from '../fixtures';
 import { historyMasks, historyTrainingMasks, openHistory, openHistoryTraining, openProgress, progressMasks, progressNumbers, seedProgress } from '../progress';
 import { mockScreens } from '../mock';
 import { essayScreens } from '../essay';
+import { stableTrainingScreens, stableReviewScreens, stableCheckReviewScreens } from '../training';
+import { homeNoNetworkScreen, homeStatsScreens, selectionScreens, homeFirstOfflineScreen } from '../shellScreens';
+import { formulaScreens, NEW_TYPES, newTypeScreens, newTypeWrongScreen, numericUnitsAndMissingKey, WRONG_NEW_TYPES } from '../training-types';
+import { wordsScreens } from '../words';
+import { calculatorScreens } from '../calculator';
+import { figureScreens } from '../figures';
+import { learnScreens, learnSummaryScreen, learnVoiceScreens } from '../learn';
+import { theoryScreens } from '../theory';
 
 // Имя аккаунта стенда уникально для изоляции; на эталонах отображаем одно синтетическое имя.
 test.beforeEach(async ({ page }) => {
@@ -73,10 +81,8 @@ test('конструктор и темы тренировки', async ({ site: p
   await checkScreen(page, 'home-training');
 });
 
-import { stableTrainingScreens, stableReviewScreens, stableCheckReviewScreens } from '../training';
 test('вопросы, разбор, проверка со списком и итог', async ({ site: page }) => { await stableTrainingScreens(page); });
 test('все ответы, отдельный разбор и жалоба', async ({ site: page }) => { await stableReviewScreens(page); });
-
 
 test('главная T5 — загрузка', async ({ site: page }) => {
   const readyCard = await page.locator('article').boundingBox();
@@ -107,28 +113,22 @@ test('ошибка главной и повтор', async ({ site: page }) => {
   await expect(page.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.', { exact: true })).toBeVisible();
 });
 
-import { homeNoNetworkScreen, homeStatsScreens, selectionScreens } from '../shellScreens';
 test('T3, T3-busy, T7 и пустой TOEFL', async ({ site }) => selectionScreens(site, 'site'));
 test('T1 и T2-offline на загруженных данных', async ({ site }) => homeStatsScreens(site));
 test('T5-offline: загрузить нечего', async ({ site }) => homeNoNetworkScreen(site));
 
-import { homeFirstOfflineScreen } from '../shellScreens';
 test('T2-offline: отказ старта внутри первой карточки', async ({ site: page }) => { await homeFirstOfflineScreen(page); });
 
 test('проверка: все ответы, отмеченные и разбор Quant по фильтру', async ({ site: page }) => { await stableCheckReviewScreens(page); });
 
-import { formulaScreens, NEW_TYPES, newTypeScreens, newTypeWrongScreen, numericUnitsAndMissingKey, WRONG_NEW_TYPES } from '../training-types';
 for (const [type] of NEW_TYPES) test(`B новые: экраны ${type}`, async ({ site }) => { await newTypeScreens(site, type); });
 for (const type of WRONG_NEW_TYPES) test(`B новые: неверный ответ ${type}`, async ({ site }) => { await newTypeWrongScreen(site, type); });
 test('B новые: единицы у числа и разбор без ключа', async ({ site }) => { await numericUnitsAndMissingKey(site); });
 test('формулы Quant: величины, задание, варианты, разбор и ввод числа', async ({ site }) => { await formulaScreens(site); });
 
-import { wordsScreens } from '../words';
-import { calculatorScreens } from '../calculator';
 test('R13: калькулятор, ошибка и крупный текст', async ({ site }) => calculatorScreens(site));
 test('словарь: список, пустой поиск и карточка', async ({ site }) => wordsScreens(site));
 
-import { figureScreens } from '../figures';
 test('R12: bar, line, table и широкая таблица', async ({ site }) => { await figureScreens(site); });
 
 test('«Прогресс» G1 с данными', async ({ site: page, me }) => {
@@ -149,10 +149,8 @@ test('«Вся история» G7 и тренировка из истории G
 
 test('пробник X1–X7: вкладка, старт, эссе, пауза, вопрос, Review и итог', async ({ site }) => { await mockScreens(site); });
 test('эссе X8–X10: «Мои эссе», темы, письмо, ожидание, оценка, правка и «было — стало»', async ({ site }) => { await essayScreens(site); });
-import { learnScreens, learnSummaryScreen, learnVoiceScreens } from '../learn';
 test('учить слова: W1, старт, карта и шаги занятия', async ({ site: page }) => learnScreens(page, (name) => checkScreen(page, name)));
 test('учить слова: итог W17', async ({ site: page }) => learnSummaryScreen(page, (name) => checkScreen(page, name)));
 test('учить слова: звук и голос — знакомство со звуком, диктант, «сказать вслух»', async ({ site: page }) => learnVoiceScreens(page, (name) => checkScreen(page, name)));
 
-import { theoryScreens } from '../theory';
 test('R18: теория — строка темы в разборе, статья с таблицей, схема и решённая проверка', async ({ site: page }) => theoryScreens(page));
