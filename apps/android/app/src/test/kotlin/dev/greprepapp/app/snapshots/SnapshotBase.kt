@@ -1,6 +1,8 @@
 package dev.greprepapp.app.snapshots
 
 import android.graphics.Bitmap
+import android.view.View
+import android.view.ViewGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -9,7 +11,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -83,6 +87,7 @@ abstract class SnapshotBase(
                 compose.mainClock.advanceTimeBy(FRAME_TIME)
                 compose.waitForIdle()
             }
+            redrawIfSeveralWindows()
             val frame = compose.onRoot().captureToImage().asAndroidBitmap()
             if (!frame.isSingleColor()) {
                 frame.captureRoboImage("src/test/snapshots/$name-$theme.png")
@@ -161,6 +166,31 @@ abstract class SnapshotBase(
                     ),
             )
         }
+    }
+
+    /**
+     * Кадр из нескольких окон (шторка, диалог) Robolectric 4.17 снимает аппаратно: pixelCopy в режиме hardware,
+     * настоящий HWUI. Нативные объекты прошлых экранов освобождает Cleaner после сборки мусора, когда она случится,
+     * и первый такой кадр в JVM изредка выходил без содержимого окна активности — под шторкой один фон, а программная
+     * отрисовка того же окна была целой. TabletSnapshotTest после снимков правки эссе падал в 6 прогонах из 15; сборка
+     * мусора прямо перед кадром не помогала (падение в 1 прогоне из 5). Перед таким кадром все окна заново пишут
+     * display list — 10 прогонов из 10 зелёные. Однооконные кадры этого не делают.
+     */
+    private fun redrawIfSeveralWindows() {
+        val roots = compose.onAllNodes(isRoot()).fetchSemanticsNodes().mapNotNull { it.root as? ViewRootForTest }
+        if (roots.size < 2) return
+        compose.runOnIdle {
+            roots.forEach { root ->
+                root.invalidateDescendants()
+                invalidateTree(root.view.rootView)
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private fun invalidateTree(view: View) {
+        view.invalidate()
+        if (view is ViewGroup) for (index in 0 until view.childCount) invalidateTree(view.getChildAt(index))
     }
 
     private fun Bitmap.isSingleColor(): Boolean {

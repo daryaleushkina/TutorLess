@@ -177,6 +177,30 @@ class EssayStatesTest {
         assertEquals(listOf("retry"), calls)
     }
 
+    // «Пул тем ETS» открывает адрес из ответа в браузере.
+    @Test fun poolLinkOpensThePoolAddress() {
+        val opened = mutableListOf<String>()
+        val recording =
+            object : UriHandler {
+                override fun openUri(uri: String) {
+                    opened += uri
+                }
+            }
+        compose.setContent {
+            GpTheme {
+                CompositionLocalProvider(LocalUriHandler provides recording) {
+                    EssayTopicsContent(
+                        EssayTopicsViewModel.UiState(topics = EssayFixtures.essayTopics, loading = false),
+                        EssayTopicsActions(),
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("essay.pool").performScrollTo().performClick()
+        assertEquals(listOf(EssayFixtures.essayTopics.poolUrl.toString()), opened)
+        compose.onAllNodesWithTag("essay.error").assertCountEquals(0)
+    }
+
     // Ссылку на пул некому открыть (нет браузера): openUri бросает — экран остаётся и показывает адрес.
     @Test fun poolLinkThatCannotOpenShowsTheAddress() {
         val failing =

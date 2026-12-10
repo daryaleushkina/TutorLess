@@ -143,6 +143,13 @@ class EssayViewModel
         private var ticking: Job? = null
         private var startedAt: Instant? = null
         private var lastSavedAt = 0L
+
+        /**
+         * Отметка сохранения на сервере + 1 с: ogen отдаёт savedAt без долей секунды (12:05:00.900 приходит как 12:05:00),
+         * и правка с отметкой «сервер + 1 мс» при отстающих часах оказалась бы раньше сохранённой — сервер молча (204)
+         * отбросил бы её и оценил старый текст. Как у веба и Apple.
+         */
+        private var serverFloor = 0L
         private var lastSentAt = 0L
         private var dirty = false
 
@@ -201,8 +208,12 @@ class EssayViewModel
                         val serverSaved = parseTime(essay.savedAt)?.toEpochMilli() ?: 0
                         val local = draft != null && draft.savedAtMillis > serverSaved
                         showBody(if (local) draft.body else essay.body)
-                        lastSavedAt = maxOf(serverSaved, draft?.savedAtMillis ?: 0)
+                        serverFloor = serverSaved + SERVER_MARK_STEP_MS
+                        lastSavedAt = draft?.savedAtMillis ?: 0
                         dirty = local && draft.unsent
+                        // Неотправленный черновик уходит с отметкой, которую сервер примет: его старая могла оказаться в
+                        // ту же секунду, что и сохранённое на сервере, и проиграть ему.
+                        if (dirty) repository.keepDraft(essay.id, body, nextMark())
                         startedAt = parseTime(essay.startedAt)?.takeIf { essay.timed }
                         Content.Writing(essay)
                     }
@@ -230,9 +241,8 @@ class EssayViewModel
             val value = text.take(ESSAY_MAX_LENGTH)
             if (value == body) return
             showBody(value)
-            lastSavedAt = maxOf(clock.millis(), lastSavedAt + 1)
             dirty = true
-            repository.keepDraft(essayId, value, lastSavedAt)
+            repository.keepDraft(essayId, value, nextMark())
             if (mutableState.value.problem != null) mutableState.update { it.copy(problem = null) }
         }
 
@@ -438,6 +448,12 @@ class EssayViewModel
                 ?.toSet()
                 .orEmpty()
 
+        /** Отметка новой правки: не раньше часов, отметки сервера + 1 с и прошлой своей + 1 мс. */
+        private fun nextMark(): Long {
+            lastSavedAt = maxOf(clock.millis(), serverFloor, lastSavedAt + 1)
+            return lastSavedAt
+        }
+
         private fun showBody(value: String) {
             body = value
             words = countWords(value)
@@ -612,6 +628,9 @@ class EssayViewModel
 
         private companion object {
             const val SAVE_EVERY_MS = 2_000L
+
+            /** Шаг над отметкой сервера: она приходит с точностью до секунды. */
+            const val SERVER_MARK_STEP_MS = 1_000L
 
             /** Как часто спрашивать эссе, пока сервер оценивает. */
             val POLL_EVERY: Duration = Duration.ofSeconds(3)
