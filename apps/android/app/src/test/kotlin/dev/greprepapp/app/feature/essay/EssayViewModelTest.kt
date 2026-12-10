@@ -515,14 +515,90 @@ class EssayViewModelTest {
             assertEquals(EssayFixtures.REWRITTEN_PARAGRAPH, vm.editText)
         }
 
+    // Ушёл к другому абзацу и вернулся — набранное в каждом на месте, и после смерти процесса тоже (как веб и Apple).
+    @Test fun eachParagraphKeepsItsOwnEditAcrossSwitchesAndProcessDeath() =
+        runTest(main.dispatcher) {
+            setup(Reply.Ok(EssayFixtures.scored))
+            val saved = SavedStateHandle()
+            val vm = model(saved)
+            advanceUntilIdle()
+            vm.selectParagraph(3)
+            vm.editParagraph("Fourth, rewritten.")
+            vm.selectParagraph(1)
+            assertEquals(EssayFixtures.paragraphs[1], vm.editText)
+            vm.editParagraph("Second, rewritten.")
+            vm.selectParagraph(3)
+            assertEquals("Fourth, rewritten.", vm.editText)
+            vm.selectParagraph(1)
+            assertEquals("Second, rewritten.", vm.editText)
+            // Абзац, который не трогали, — текст сервера.
+            vm.selectParagraph(0)
+            assertEquals(EssayFixtures.paragraphs[0], vm.editText)
+            vm.selectParagraph(1)
+            val restored = model(saved)
+            advanceUntilIdle()
+            assertEquals(Stage.Edit(1), restored.state.value.stage)
+            assertEquals("Second, rewritten.", restored.editText)
+            restored.selectParagraph(3)
+            assertEquals("Fourth, rewritten.", restored.editText)
+            // Проверенный абзац уже в тексте сервера: его правка больше не нужна, остальные остаются.
+            graph.essaysApi.rewrite =
+                Reply.Ok(
+                    dev.greprepapp.api.models.EssayRewritten(
+                        EssayFixtures.rewrite,
+                        EssayFixtures.rewritten.body,
+                        EssayFixtures.quota,
+                    ),
+                )
+            restored.check()
+            advanceUntilIdle()
+            assertEquals(
+                "Fourth, rewritten.",
+                graph.essaysApi.rewrites
+                    .single()
+                    .second.text,
+            )
+            restored.startRewrite()
+            assertEquals(EssayFixtures.REWRITTEN_PARAGRAPH, restored.editText)
+            restored.selectParagraph(1)
+            assertEquals("Second, rewritten.", restored.editText)
+        }
+
+    // Пока абзац проверяется, правка не принимается: иначе набранное потом заменилось бы ответом.
+    @Test fun paragraphCannotBeEditedWhileItIsBeingChecked() =
+        runTest(main.dispatcher) {
+            setup(Reply.Ok(EssayFixtures.scored))
+            val vm = model()
+            advanceUntilIdle()
+            vm.startRewrite()
+            vm.editParagraph("Pontevedra closed its center in 1999.")
+            val gate = CompletableDeferred<Unit>()
+            graph.essaysApi.rewriteGate = gate
+            vm.check()
+            advanceUntilIdle()
+            assertTrue(vm.state.value.checking)
+            vm.editParagraph("Typed while checking.")
+            assertEquals("Pontevedra closed its center in 1999.", vm.editText)
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(Stage.Result(EssayFixtures.rewrite.id), vm.state.value.stage)
+        }
+
     @Test fun stageAndParagraphEditSurviveProcessDeath() =
         runTest(main.dispatcher) {
             setup(Reply.Ok(EssayFixtures.rewritten))
-            val saved = SavedStateHandle(mapOf("essay.stage" to "edit:2", "essay.editText" to "Half-typed."))
+            // Правки хранятся по номеру абзаца (essay.paragraphDrafts): у абзаца 2 — своя.
+            val saved = SavedStateHandle(mapOf("essay.stage" to "edit:2", "essay.paragraphDrafts" to """{"2":"Half-typed."}"""))
             val vm = model(saved)
             advanceUntilIdle()
             assertEquals(Stage.Edit(2), vm.state.value.stage)
             assertEquals("Half-typed.", vm.editText)
+            // Правки не было или запись не читается (другая версия приложения) — текст сервера.
+            for (drafts in listOf("""{"1":"Other paragraph."}""", "{broken")) {
+                val fresh = model(SavedStateHandle(mapOf("essay.stage" to "edit:2", "essay.paragraphDrafts" to drafts)))
+                advanceUntilIdle()
+                assertEquals(EssayFixtures.paragraphs[2], fresh.editText)
+            }
             val result = model(SavedStateHandle(mapOf("essay.stage" to "result:${EssayFixtures.rewrite.id}")))
             advanceUntilIdle()
             assertEquals(Stage.Result(EssayFixtures.rewrite.id), result.state.value.stage)

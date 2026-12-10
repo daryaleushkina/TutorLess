@@ -36,6 +36,9 @@ class FakeEssaysApi : EssaysApi {
     /** Держит ответ оценки, пока тест не отпустит. */
     var evaluateGate: CompletableDeferred<Unit>? = null
 
+    /** Держит ответ проверки абзаца, пока тест не отпустит. */
+    var rewriteGate: CompletableDeferred<Unit>? = null
+
     override suspend fun listEssayTopics(): Response<EssayTopics> = topics.toResponse()
 
     override suspend fun listEssays(): Response<EssayList> = list.toResponse()
@@ -72,6 +75,7 @@ class FakeEssaysApi : EssaysApi {
         essayRewriteRequest: EssayRewriteRequest,
     ): Response<EssayRewritten> {
         rewrites += essayId to essayRewriteRequest
+        rewriteGate?.await()
         return rewrite.toResponse()
     }
 

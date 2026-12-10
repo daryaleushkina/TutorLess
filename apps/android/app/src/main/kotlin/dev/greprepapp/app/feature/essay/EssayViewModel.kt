@@ -11,6 +11,7 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.greprepapp.api.ApiJson
 import dev.greprepapp.api.models.Essay
 import dev.greprepapp.api.models.EssayKind
 import dev.greprepapp.api.models.EssayQuota
@@ -26,6 +27,8 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -126,8 +129,14 @@ class EssayViewModel
         var words by mutableIntStateOf(0)
             private set
 
-        /** Текст абзаца в правке. */
-        var editText by mutableStateOf(savedState[EDIT_TEXT] ?: "")
+        /**
+         * Правки абзацев по номеру абзаца: ушёл к другому абзацу и вернулся — набранное на месте, как у веба и Apple. Лежат
+         * и в SavedStateHandle: переживают смерть процесса.
+         */
+        private var paragraphDrafts: Map<Int, String> = restoredDrafts()
+
+        /** Текст абзаца в правке: своя правка этого абзаца или текст сервера. */
+        var editText by mutableStateOf((restoredStage() as? Stage.Edit)?.let { paragraphDrafts[it.paragraph] } ?: "")
             private set
 
         private var loading: Job? = null
@@ -207,6 +216,10 @@ class EssayViewModel
                 )
             }
             if (content is Content.Writing) startTicking() else stopTicking()
+            // Правка абзаца после смерти процесса: своя правка или, если её не было, текст сервера.
+            (mutableState.value.stage as? Stage.Edit)?.let { edit ->
+                editText = paragraphDrafts[edit.paragraph] ?: essayParagraphs(essay.body).getOrNull(edit.paragraph).orEmpty()
+            }
             if (essay.evaluating) await(if (content is Content.Scored) Awaited.Rewrite else Awaited.Score)
         }
 
@@ -407,6 +420,7 @@ class EssayViewModel
                     if (evaluation != null) {
                         mutableState.update { it.copy(content = Content.Scored(essay, evaluation), evaluating = false, checking = false) }
                     }
+                    if (checked != null) keepParagraphDrafts(paragraphDrafts - checked.paragraph)
                     when {
                         checked != null -> setStage(Stage.Result(checked.id))
                         wasChecking -> fail(EssayProblem.ScoringFailed)
@@ -462,14 +476,20 @@ class EssayViewModel
         fun selectParagraph(paragraph: Int) {
             val scored = mutableState.value.content as? Content.Scored ?: return
             val text = essayParagraphs(scored.essay.body).getOrNull(paragraph) ?: return
-            showEditText(text)
+            editText = paragraphDrafts[paragraph] ?: text
             setStage(Stage.Edit(paragraph))
         }
 
-        /** Правка — один абзац: перенос строки стал бы новым абзацем, а сервер принимает ровно один. */
+        /**
+         * Правка — один абзац: перенос строки стал бы новым абзацем, а сервер принимает ровно один. Пока абзац проверяется,
+         * правка не принимается: ответ заменил бы набранное.
+         */
         fun editParagraph(text: String) {
-            if (mutableState.value.stage !is Stage.Edit) return
-            showEditText(text.replace('\n', ' ').replace('\r', ' ').take(PARAGRAPH_MAX_LENGTH))
+            val edit = mutableState.value.stage as? Stage.Edit ?: return
+            if (mutableState.value.checking) return
+            val value = text.replace('\n', ' ').replace('\r', ' ').take(PARAGRAPH_MAX_LENGTH)
+            editText = value
+            keepParagraphDrafts(paragraphDrafts + (edit.paragraph to value))
             if (mutableState.value.problem != null) mutableState.update { it.copy(problem = null) }
         }
 
@@ -495,6 +515,8 @@ class EssayViewModel
                 when (val result = repository.rewrite(essayId, edit.paragraph, editText.trim())) {
                     is EssayResult.Ok -> {
                         val rewritten = result.value
+                        // Проверенный абзац уже в тексте сервера: его правка больше не нужна.
+                        keepParagraphDrafts(paragraphDrafts - edit.paragraph)
                         val essay = scored.essay.copy(body = rewritten.body, rewrites = scored.essay.rewrites + rewritten.rewrite)
                         mutableState.update { it.copy(content = scored.copy(essay = essay), checking = false) }
                         setStage(Stage.Result(rewritten.rewrite.id))
@@ -528,10 +550,22 @@ class EssayViewModel
             saveStage(stage)
         }
 
-        private fun showEditText(text: String) {
-            editText = text
-            savedState[EDIT_TEXT] = text
+        private fun keepParagraphDrafts(drafts: Map<Int, String>) {
+            paragraphDrafts = drafts
+            savedState[EDIT_DRAFTS] = ApiJson.encodeToString(DRAFTS, drafts)
         }
+
+        /** Правки абзацев до смерти процесса; запись не читается (другая версия приложения) — правок нет. */
+        private fun restoredDrafts(): Map<Int, String> =
+            savedState.get<String>(EDIT_DRAFTS)?.let { saved ->
+                try {
+                    ApiJson.decodeFromString(DRAFTS, saved)
+                } catch (_: IllegalArgumentException) {
+                    // SerializationException — его подкласс. Необязательный фон: правка абзаца ещё не ушла на сервер,
+                    // потерять её после обновления приложения — не ошибка для отчёта.
+                    null
+                }
+            } ?: emptyMap()
 
         private fun saveStage(stage: Stage) {
             savedState[STAGE] =
@@ -585,7 +619,8 @@ class EssayViewModel
             /** Сколько ждать: оценка на сервере идёт до трёх минут, с запасом на дорогу. */
             val AWAIT_MAX: Duration = Duration.ofSeconds(200)
             const val STAGE = "essay.stage"
-            const val EDIT_TEXT = "essay.editText"
+            const val EDIT_DRAFTS = "essay.paragraphDrafts"
+            val DRAFTS = MapSerializer(Int.serializer(), String.serializer())
             const val SCORE = "score"
             const val EDIT = "edit:"
             const val RESULT = "result:"
