@@ -92,6 +92,24 @@ func TestMathRejectsInvalidUTF8(t *testing.T) {
 	}
 }
 
+// Ошибка внутри аргумента команды доходит наверх, а не теряется: битая формула в числителе, показателе корня,
+// под корнем или чертой — отказ, как и пустой аргумент и пустой модуль. Буквы π, θ, α, β пишутся и сами, без
+// команды. В общей фикстуре формул таких записей нет, и эти ветки разбора были без теста.
+func TestMathNestedArguments(t *testing.T) {
+	t.Parallel()
+	for _, source := range []string{
+		`||`, `\frac{}{2}`, `\frac{\foo}{2}`, `\sqrt[\foo]{2}`, `\sqrt[3]{\foo}`, `\sqrt{\foo}`, `\overline{\foo}`,
+	} {
+		if _, err := ParseMath(source); !errors.Is(err, ErrMath) {
+			t.Errorf("%s accepted: %v", source, err)
+		}
+	}
+	got, err := ParseMath(`πr^2`)
+	if err != nil || len(got.C) == 0 || got.C[0].K != "id" || got.C[0].T != "π" {
+		t.Fatalf("Unicode letter: %+v, %v", got, err)
+	}
+}
+
 // Задание с битой формулой в любом поле не проходит проверку: в базу оно не попадёт (#23).
 func TestValidateRejectsBrokenFormulasInEveryField(t *testing.T) {
 	t.Parallel()

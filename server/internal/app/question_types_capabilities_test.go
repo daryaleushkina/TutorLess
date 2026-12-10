@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -133,4 +134,19 @@ func TestCapabilitiesNormalizeAndIntersectQueryTypes(t *testing.T) {
 		t.Fatalf("query lost figure capability: %s", r.raw)
 	}
 	wantError(t, e.do(t, call{method: "POST", path: "/api/trainings", bearer: token, header: header, body: practice("quant", 1, "multiple_choice")}), http.StatusBadRequest, "bad_request")
+	// Чтение с одним ответом — multiple_choice в разделе Verbal: в конструкторе он есть только у клиента, который
+	// показывает тексты; без них тип остаётся в Quant.
+	for _, c := range []struct {
+		caps     string
+		sections string
+	}{{"multiple_choice", "[quant]"}, {"multiple_choice,passage", "[quant verbal]"}} {
+		r := e.do(t, call{method: "GET", path: "/api/trainings/options?exam=gre&types=multiple_choice", bearer: token, header: map[string]string{"X-Training-Capabilities": c.caps}})
+		var sections []string
+		for _, ty := range r.body["types"].([]any) {
+			sections = append(sections, ty.(map[string]any)["section"].(string))
+		}
+		if r.status != http.StatusOK || fmt.Sprint(sections) != c.sections {
+			t.Fatalf("capabilities %q: sections %v, want %s: %s", c.caps, sections, c.sections, r.raw)
+		}
+	}
 }
