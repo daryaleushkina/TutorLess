@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { givenAnswer, savedTraining, trainingOptions, trainingSession } from '../test/training';
 import { TrainingOfflineError, TrainingRepository } from './repository';
 import { storedTraining, type StoredTraining } from './model';
-import { TrainingOwnerChangedError, TrainingStore, TrainingStorageBlockedError } from './store';
+import { TrainingMissingError, TrainingOwnerChangedError, TrainingStore, TrainingStorageBlockedError } from './store';
 
 const opened: { name: string; store: TrainingStore }[] = [];
 const NOW = Date.parse('2026-10-06T09:00:00Z');
@@ -232,11 +232,13 @@ test('запись, пока вкладка перечитывает владе�
   expect(m.report).not.toHaveBeenCalled();
 });
 
-test('запись без потерянного владельца, но с исчезнувшей записью — по-прежнему сбой хранилища с отчётом', async () => {
+// Обзор 10.12.2026 (4а, п. 4): исчезнувшую запись чаще всего убрала уборка соседней вкладки — это «тренировки нет на
+// устройстве», а не сбой хранилища, выключающий все тренировки. Отчёт остаётся: так видно и вытеснение данных браузером.
+test('запись в исчезнувшую тренировку — «нет на устройстве» с отчётом, остальные тренировки работают', async () => {
   const m = make(); await seed(m);
-  await expect(m.repo.moveTo('00000000-0000-4000-8000-0000000000ff', 1)).rejects.toThrow('training write not saved');
-  expect(m.repo.storageStatus()).toBe('unavailable');
-  expect(m.report).toHaveBeenCalled();
+  await expect(m.repo.moveTo('00000000-0000-4000-8000-0000000000ff', 1)).rejects.toBeInstanceOf(TrainingMissingError);
+  expect(m.repo.storageStatus()).toBe('ready');
+  expect(m.report).toHaveBeenCalledWith(expect.objectContaining({ message: 'training record missing on write' }));
 });
 
 test('новый вход того же человека ждёт очистки после явного выхода', async () => {
@@ -976,4 +978,24 @@ describe('#50: сверка копии на устройстве с сервер
     expect(m.repo.storageStatus()).toBe('unavailable');
     expect(m.report).toHaveBeenCalledWith(new Error('training storage failed: UnknownError'));
   });
+});
+
+// Обзор 10.12.2026 (4а, п. 4): вкладка Б начала новую тренировку — уборка не стирает ту, что открыта во вкладке А.
+test('открытая на экране тренировка переживает уборку соседней вкладки; запись в стёртую — «нет на устройстве»', async () => {
+  const m = make();
+  await m.repo.signedIn('a'); const owner = await m.store.signIn('a');
+  const open = trainingSession({ id: '00000000-0000-4000-8000-00000000b001' });
+  await m.store.put(owner, storedTraining(open, NOW - 60_000));
+  const release = m.repo.hold(open.id);
+  m.api.start.mockResolvedValueOnce(trainingSession({ id: '00000000-0000-4000-8000-00000000b002' }));
+  await m.repo.start({ exam: 'gre', section: 'verbal', questionTypes: ['text_completion'], count: 3, mode: 'practice' });
+  expect(await m.store.get(owner, open.id)).toBeDefined();
+  release();
+  // Без удержания уборка вправе её стереть; тогда запись — «тренировки нет», а не сбой хранилища для всех тренировок.
+  m.api.start.mockResolvedValueOnce(trainingSession({ id: '00000000-0000-4000-8000-00000000b003' }));
+  await expect.poll(async () => (await navigator.locks.query()).held?.some((lock) => lock.name?.endsWith(open.id)) ?? false).toBe(false);
+  await m.repo.start({ exam: 'gre', section: 'verbal', questionTypes: ['text_completion'], count: 3, mode: 'practice' });
+  expect(await m.store.get(owner, open.id)).toBeUndefined();
+  await expect(m.repo.draft(open.id, 0, ['A'])).rejects.toBeInstanceOf(TrainingMissingError);
+  expect(m.repo.storageStatus()).toBe('ready');
 });

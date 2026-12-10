@@ -281,14 +281,15 @@ export class TrainingStore {
     return result !== undefined;
   }
 
-  async prune(owner: TrainingOwner): Promise<void> {
+  /** keep — тренировки, открытые на экранах (замок hold в репозитории): незаконченную такую уборка не трогает. */
+  async prune(owner: TrainingOwner, keep: ReadonlySet<string> = new Set()): Promise<void> {
     const all = (await this.list(owner)).sort((a, b) => b.startedAtMillis - a.startedAtMillis);
     const finished = all.filter((t) => t.finish && t.finishSent && t.unsent.length === 0).slice(KEEP_FINISHED);
     // Из незаконченных остаётся та, с которой работали последней (взяли с сервера, ответ или черновик), а не
     // начатая последней: старую сессию можно продолжить из истории «Прогресса», а синхронизация с уборкой идёт
     // и при первом выборе варианта, и при возврате в приложение — без этого открытая сессия удалилась бы.
     const activity = (t: StoredTraining) => Math.max(t.startedAtMillis, t.openedAtMillis ?? 0, ...Object.values(t.editedAt ?? {}));
-    const abandoned = all.filter((t) => !t.finish).sort((a, b) => activity(b) - activity(a)).slice(1).filter((t) => t.unsent.length === 0);
+    const abandoned = all.filter((t) => !t.finish).sort((a, b) => activity(b) - activity(a)).slice(1).filter((t) => t.unsent.length === 0 && !keep.has(t.session.id));
     const candidates = [...finished, ...abandoned];
     if (!candidates.length) {
       if (await this.owns(owner)) this.reportDrafts.prune(owner.userId, all.map((t) => t.session.id));

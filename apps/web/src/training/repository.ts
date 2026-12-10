@@ -2,13 +2,15 @@ import { ApiError, getTraining, getTrainingOptions, startTraining, submitTrainin
 import { reportError } from '../errors/report';
 import { type ReportDraft, pendingReportSchema, storedTraining, type StoredTraining } from './model';
 import { TrainingRules } from './rules';
-import { TrainingStore, TrainingOwnerChangedError, TrainingStorageBlockedError, type TrainingOwner } from './store';
+import { TrainingStore, TrainingOwnerChangedError, TrainingStorageBlockedError, type TrainingOwner, TrainingMissingError } from './store';
 import { answerFormat } from './answerFormats';
 import { draftStamp, type LeavingDraft } from './leavingDraftStore';
 import { SUPPORTED_TYPES } from './capabilities';
 
 export { SUPPORTED_TYPES } from './capabilities';
 const PERMANENT = new Set([400, 404, 409, 410, 422]);
+/** Замок «тренировка открыта на экране» — общий у вкладок, уборка его видит (hold, openIds). */
+const OPEN_LOCK_PREFIX = 'greprep-training-open:';
 export const SYNC_LOCK = 'greprep-training-sync';
 /** Тренировки нет на устройстве, а взять её с сервера не дала сеть. */
 export class TrainingOfflineError extends Error {
@@ -299,7 +301,7 @@ export class TrainingRepository {
       if (!this.isCurrent(owner, generation)) throw new Error('training session changed during start');
       saving = true;
       if (!await this.store.put(owner, storedTraining(session, this.now()))) throw new Error('training owner changed during start');
-      await this.store.prune(owner);
+      await this.store.prune(owner, await this.openIds());
       return session.id;
     } catch (error) { if (generation === this.generation) { if (saving) this.storageFailed(error); else this.handle(error); } throw error; }
   }
@@ -450,11 +452,35 @@ export class TrainingRepository {
       // перечитает владельца. Пометка «хранилище недоступно» пережила бы это перечитывание — экран ошибки и пустые
       // чтения до перезагрузки. Сбой хранилища — только запись, не легшая у текущего владельца.
       if (!owner || owner !== this.owner || !await this.store.owns(owner)) throw new TrainingOwnerChangedError();
+      // Записи нет — её убрала уборка (соседняя вкладка, обзор 10.12.2026): это «тренировки нет на устройстве», а не
+      // сбой хранилища, который выключил бы все тренировки до перезагрузки.
+      if (!await this.store.get(owner, id)) { this.report(new Error('training record missing on write')); throw new TrainingMissingError(); }
       throw new Error('training write not saved: owner or record changed');
     } catch (error) {
-      if (!(error instanceof TrainingOwnerChangedError)) this.storageFailed(error);
+      if (!(error instanceof TrainingOwnerChangedError || error instanceof TrainingMissingError)) this.storageFailed(error);
       throw error;
     }
+  }
+
+  /**
+   * Экран держит тренировку открытой (Web Lock на время показа): уборка в этой и соседних вкладках её не стирает
+   * (обзор 10.12.2026: новая тренировка во вкладке Б стирала открытую во вкладке А, ответ А пропадал). Возвращает «отпустить».
+   */
+  hold(id: string): () => void {
+    if (!this.locks) return () => {};
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    // Необязательный фон: без замка уборка просто не узнает об открытом экране — так было и раньше.
+    void this.locks.request(`${OPEN_LOCK_PREFIX}${id}`, { mode: 'shared' }, () => held).catch(() => {});
+    return release;
+  }
+
+  /** Тренировки, открытые на экранах этой и соседних вкладок. */
+  private async openIds(): Promise<ReadonlySet<string>> {
+    if (!this.locks) return new Set();
+    const state = await this.locks.query();
+    return new Set([...state.held ?? [], ...state.pending ?? []].map((lock) => lock.name ?? '')
+      .filter((name) => name.startsWith(OPEN_LOCK_PREFIX)).map((name) => name.slice(OPEN_LOCK_PREFIX.length)));
   }
 
   // Форма помнит ревизию: старое действие после повторного входа не трогает новый черновик.
@@ -564,7 +590,7 @@ export class TrainingRepository {
         () => this.store.removeReport(owner, pending.id), 'training report');
       if (outcome === 'stop') return;
     }
-    await this.store.prune(owner);
+    await this.store.prune(owner, await this.openIds());
   }
 
   private async send(owner: TrainingOwner, generation: number, action: () => Promise<unknown>, done: () => Promise<void>, queue: string, batchSize = 1): Promise<'done' | 'later' | 'stop' | 'split'> {

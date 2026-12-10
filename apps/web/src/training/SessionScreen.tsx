@@ -70,6 +70,8 @@ export function SessionScreen() {
 
 function ActiveSession({ incoming }: { incoming: StoredTraining }) {
   const s = useTrainingSession(incoming);
+  // Пока экран открыт, уборка в соседней вкладке не стирает эту тренировку (обзор 10.12.2026, trainingRepository.hold).
+  useEffect(() => trainingRepository.hold(s.training.session.id), [s.training.session.id]);
   const online = useOnline();
   const { t, locale } = useI18n();
   const { language: chosenLanguage } = useSearch({ from: '/app/training/$trainingId' });
