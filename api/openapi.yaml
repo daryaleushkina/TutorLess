@@ -1125,6 +1125,9 @@ components:
           type: string
           minLength: 1
           maxLength: 8192
+          # Только компактная запись JWT: у одного подписанного токена есть и другие (с пробелами, JSON), и
+          # одноразовость не должна от записи зависеть.
+          pattern: '^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$'
         nonce:
           type: string
           minLength: 32

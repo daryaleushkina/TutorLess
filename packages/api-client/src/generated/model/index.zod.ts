@@ -56,6 +56,8 @@ export type LocaleOutput = zod.output<typeof Locale>;
 
 export const idTokenSignInIdTokenMax = 8192;
 
+
+export const idTokenSignInIdTokenRegExp = new RegExp('^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$');
 export const idTokenSignInNonceMin = 32;
 export const idTokenSignInNonceMax = 128;
 
@@ -64,7 +66,7 @@ export const idTokenSignInDisplayNameMax = 128;
 
 export const IdTokenSignIn = zod.object({
   "provider": zod.enum(['telegram', 'apple', 'google']),
-  "idToken": zod.string().min(1).max(idTokenSignInIdTokenMax),
+  "idToken": zod.string().min(1).max(idTokenSignInIdTokenMax).regex(idTokenSignInIdTokenRegExp),
   "nonce": zod.string().min(idTokenSignInNonceMin).max(idTokenSignInNonceMax).describe('Сырой nonce. Провайдеру клиент отдаёт его SHA-256 в hex, и сервер сверяет хэш с токеном: перехвативший id_token сырого nonce не знает. Каждый id_token принимается один раз.'),
   "displayName": zod.string().max(idTokenSignInDisplayNameMax).optional().describe('Имя, которое Apple отдаёт приложению только при первом входе (в id_token его нет). Берётся только для нового аккаунта.'),
   "transport": zod.enum(['bearer', 'cookie']).describe('bearer — токен в теле (мини-апп, приложения); cookie — токен только в куке __Host-session (сайт, админка), в теле его нет.'),
@@ -4476,6 +4478,8 @@ export type SignInWithTelegramMiniAppBodyOutput = zod.output<typeof SignInWithTe
 
 export const signInWithIdTokenBodyIdTokenMax = 8192;
 
+
+export const signInWithIdTokenBodyIdTokenRegExp = new RegExp('^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$');
 export const signInWithIdTokenBodyNonceMin = 32;
 export const signInWithIdTokenBodyNonceMax = 128;
 
@@ -4484,7 +4488,7 @@ export const signInWithIdTokenBodyDisplayNameMax = 128;
 
 export const SignInWithIdTokenBody = zod.object({
   "provider": zod.enum(['telegram', 'apple', 'google']),
-  "idToken": zod.string().min(1).max(signInWithIdTokenBodyIdTokenMax),
+  "idToken": zod.string().min(1).max(signInWithIdTokenBodyIdTokenMax).regex(signInWithIdTokenBodyIdTokenRegExp),
   "nonce": zod.string().min(signInWithIdTokenBodyNonceMin).max(signInWithIdTokenBodyNonceMax).describe('Сырой nonce. Провайдеру клиент отдаёт его SHA-256 в hex, и сервер сверяет хэш с токеном: перехвативший id_token сырого nonce не знает. Каждый id_token принимается один раз.'),
   "displayName": zod.string().max(signInWithIdTokenBodyDisplayNameMax).optional().describe('Имя, которое Apple отдаёт приложению только при первом входе (в id_token его нет). Берётся только для нового аккаунта.'),
   "transport": zod.enum(['bearer', 'cookie']).describe('bearer — токен в теле (мини-апп, приложения); cookie — токен только в куке __Host-session (сайт, админка), в теле его нет.'),

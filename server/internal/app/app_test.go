@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -498,7 +499,7 @@ func TestProviderUnavailable(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
 	r := e.do(t, call{method: "POST", path: "/api/auth/oidc", body: map[string]any{
-		"provider": "apple", "idToken": "x", "nonce": "nonce-0123456789abcdef-0123456789abcdef", "transport": "bearer",
+		"provider": "apple", "idToken": "x.y.z", "nonce": "nonce-0123456789abcdef-0123456789abcdef", "transport": "bearer",
 	}})
 	wantError(t, r, http.StatusServiceUnavailable, "provider_unavailable")
 }
@@ -535,8 +536,17 @@ func TestOIDCSignIn(t *testing.T) {
 	for i, tc := range []struct {
 		token string
 		want  int
-	}{{used, http.StatusOK}, {used, http.StatusUnauthorized}, {reencoded, http.StatusUnauthorized}} {
-		r := e.do(t, call{method: "POST", path: "/api/auth/oidc", body: map[string]any{"provider": "apple", "idToken": tc.token, "nonce": nonce, "transport": "bearer"}})
+	}{
+		{used, http.StatusOK}, {used, http.StatusUnauthorized}, {reencoded, http.StatusUnauthorized},
+		// Другие записи того же JWS (go-jose их принимает): только компактная запись, иначе — неверный ввод.
+		{strings.Replace(used, ".", ". ", 1), http.StatusBadRequest},
+		{strings.Replace(used, ".", ".\n", 1), http.StatusBadRequest},
+		{jsonJWS(t, used, true), http.StatusBadRequest},
+		{jsonJWS(t, used, false), http.StatusBadRequest},
+	} {
+		// Свой адрес на каждый случай: их много, а квота входа — на адрес.
+		xff := map[string]string{"X-Forwarded-For": fmt.Sprintf("198.51.100.%d", 200+i)}
+		r := e.do(t, call{method: "POST", path: "/api/auth/oidc", body: map[string]any{"provider": "apple", "idToken": tc.token, "nonce": nonce, "transport": "bearer"}, header: xff})
 		want := tc.want
 		if r.status != want {
 			t.Fatalf("presentation %d of one id_token: %d %s, want %d", i+1, r.status, r.raw, want)
@@ -626,4 +636,19 @@ func TestSignInLocale(t *testing.T) {
 	if got := locale(code); got != "en" {
 		t.Fatalf("code sign-in with locale en: %v", got)
 	}
+}
+
+// jsonJWS — тот же подписанный токен в JSON-записи JWS; withDot — с точкой в лишнем поле.
+func jsonJWS(t *testing.T, compact string, withDot bool) string {
+	t.Helper()
+	parts := strings.Split(compact, ".")
+	m := map[string]string{"protected": parts[0], "payload": parts[1], "signature": parts[2]}
+	if withDot {
+		m["x"] = "a.b"
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,11 +37,15 @@ type Identity struct {
 	Provider string
 	Subject  string
 	Name     string
-	// TokenHash и Expiry — SHA-256 подписанной части проверенного id_token и его срок: сервис принимает каждый
-	// токен один раз.
+	// TokenHash и Expiry — SHA-256 проверенного содержимого id_token и его срок: сервис принимает каждый токен
+	// один раз, в какой бы записи его ни прислали.
 	TokenHash []byte
 	Expiry    time.Time
 }
+
+// compactJWT — только компактная запись: go-jose принимает и JSON-запись, и пробелы внутри, а запись не должна
+// влиять ни на что (договор проверяет то же).
+var compactJWT = regexp.MustCompile(`^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$`)
 
 // minNonceLen — сырой nonce не короче 32 знаков (клиенты шлют 43: 32 случайных байта в base64url).
 const minNonceLen = 32
@@ -253,6 +259,9 @@ func (o *OIDC) verify(ctx context.Context, provider, rawIDToken, nonce string) (
 	if err != nil {
 		return Identity{}, err
 	}
+	if !compactJWT.MatchString(rawIDToken) {
+		return Identity{}, fmt.Errorf("%w: %s: not a compact JWT", ErrInvalidIDToken, provider)
+	}
 	vctx, cancel := context.WithTimeout(ctx, outboundTimeout)
 	defer cancel()
 	tok, err := p.verifier.Verify(vctx, rawIDToken)
@@ -295,8 +304,12 @@ func (o *OIDC) verify(ctx context.Context, provider, rawIDToken, nonce string) (
 	if name == "" && claims.PreferredUsername != "" {
 		name = "@" + claims.PreferredUsername
 	}
-	// Ключ одноразовости — подписанная часть «header.payload»: у одной подписи несколько записей base64url
-	// (незначащие биты последнего знака), а подписанное изменить нельзя, не сломав подпись.
-	tokenHash := sha256.Sum256([]byte(rawIDToken[:strings.LastIndexByte(rawIDToken, '.')]))
+	// Ключ одноразовости — проверенное содержимое (раскодированный подписанный payload), а не присланная строка:
+	// у одного токена много записей (незначащие биты base64url, пробелы, JSON-запись JWS), а содержимое одно.
+	var payload json.RawMessage
+	if err := tok.Claims(&payload); err != nil {
+		return Identity{}, fmt.Errorf("%w: %s: payload: %w", ErrInvalidIDToken, provider, err)
+	}
+	tokenHash := sha256.Sum256(payload)
 	return Identity{Provider: provider, Subject: subject, Name: truncate(name, 128), TokenHash: tokenHash[:], Expiry: tok.Expiry}, nil
 }

@@ -12,8 +12,9 @@ import (
 )
 
 var regexMap = map[string]ogenregex.Regexp{
-	"^[0-9]{4}-(0[1-9]|1[0-2])$": ogenregex.MustCompile("^[0-9]{4}-(0[1-9]|1[0-2])$"),
-	"^[0-9a-f]{64}$":             ogenregex.MustCompile("^[0-9a-f]{64}$"),
+	"^[0-9]{4}-(0[1-9]|1[0-2])$":                         ogenregex.MustCompile("^[0-9]{4}-(0[1-9]|1[0-2])$"),
+	"^[0-9a-f]{64}$":                                     ogenregex.MustCompile("^[0-9a-f]{64}$"),
+	"^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$": ogenregex.MustCompile("^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"),
 }
 
 type (
