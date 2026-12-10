@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { applyEdit, decide, loweredThresholds, thresholds } from './protect-gates.mjs';
 
 const HOOK = fileURLToPath(new URL('./protect-gates.mjs', import.meta.url));
@@ -18,6 +18,11 @@ const CONFIG = `export default defineConfig({
 });
 `;
 const read = (text: string) => () => text;
+// Случаи «как процесс» запускают node и git: под нагрузкой гейта 5 с по умолчанию мало (s6/correctness.md, находка 5).
+const SLOW = { timeout: 20_000 };
+// Корень по пути файла без git и диска: всё под /repo (в любом регистре) — checkout TutorLess.
+const locate = (abs: string) => (abs.toLowerCase().startsWith(`${ROOT}/`) ? { root: ROOT, rel: abs.slice(ROOT.length + 1) } : null);
+const deps = (text: string) => ({ locate, readFile: read(text), cwd: ROOT });
 const edit = (old_string: string, new_string: string, extra: object = {}) => ({
   tool_name: 'Edit',
   tool_input: { file_path: `${ROOT}/vitest.config.ts`, old_string, new_string, ...extra },
@@ -51,48 +56,294 @@ describe('thresholds / applyEdit / loweredThresholds', () => {
     expect(loweredThresholds(CONFIG, CONFIG.replace('lines: 99.5', 'lines: 99.9'))).toEqual([]);
     expect(loweredThresholds('', CONFIG)).toEqual([]);
   });
+
+  it('порог-выражение — не число: считается убранным', () => {
+    expect(loweredThresholds(CONFIG, CONFIG.replace('lines: 99.5', 'lines: 99.5 - 60'))).toEqual(['lines']);
+    expect(loweredThresholds(CONFIG, CONFIG.replace('lines: 99.5', 'lines: LINES'))).toEqual(['lines']);
+  });
+
+  it('закомментированный блок порогов не считается', () => {
+    const commented = CONFIG.replace('thresholds:', '// thresholds: { lines: 99.5 },\n      thresholds:').replace('lines: 99.5, statements', 'lines: 1, statements');
+    expect(loweredThresholds(CONFIG, commented)).toEqual(['lines']);
+  });
 });
 
 describe('decide: что спрашивать у Даши', () => {
-  it.each(['scripts/hooks/pre-push', 'scripts/hooks/commit-msg', '.github/workflows/deploy.yml'])('%s — всегда', (file) => {
+  it.each([
+    'scripts/hooks/pre-push',
+    'scripts/hooks/commit-msg',
+    '.github/workflows/deploy.yml',
+    '.claude/hooks/protect-gates.mjs',
+    '.claude/hooks/lib/shell-scan.cjs',
+    '.claude/settings.json',
+    '.claude/settings.local.json',
+    'tools/dev/claude-guard/tutorless-guard.mjs',
+  ])('%s — всегда', (file) => {
     const input = { tool_name: 'Edit', tool_input: { file_path: `${ROOT}/${file}`, old_string: 'a', new_string: 'b' } };
-    expect(decide(input, ROOT, read(''))).toContain(file);
+    expect(decide(input, deps(''))).toContain(file);
   });
 
-  it('относительный путь считается от корня проекта', () => {
-    expect(decide({ tool_name: 'Write', tool_input: { file_path: 'scripts/hooks/pre-push', content: '' } }, ROOT, read(''))).toContain('git-хук');
+  it('путь в другом регистре — тот же файл (APFS к регистру не чувствителен)', () => {
+    const input = { tool_name: 'Edit', tool_input: { file_path: `${ROOT}/Scripts/Hooks/gate`, old_string: 'a', new_string: 'b' } };
+    expect(decide(input, deps(''))).toContain('git-хук');
+  });
+
+  it('относительный путь считается от cwd', () => {
+    expect(decide({ tool_name: 'Write', tool_input: { file_path: 'scripts/hooks/pre-push', content: '' } }, deps(''))).toContain('git-хук');
   });
 
   it('vitest.config.ts: опускание порога — спросить, с перечнем порогов', () => {
-    expect(decide(edit('lines: 99.5', 'lines: 98'), ROOT, read(CONFIG))).toMatch(/порог покрытия \(lines\)/);
-    expect(decide(edit('statements: 99.2, functions: 99.2, ', ''), ROOT, read(CONFIG))).toMatch(/\(statements, functions\)/);
+    expect(decide(edit('lines: 99.5', 'lines: 98'), deps(CONFIG))).toMatch(/порог покрытия \(lines\)/);
+    expect(decide(edit('statements: 99.2, functions: 99.2, ', ''), deps(CONFIG))).toMatch(/\(statements, functions\)/);
     const write = { tool_name: 'Write', tool_input: { file_path: `${ROOT}/vitest.config.ts`, content: 'export default {}' } };
-    expect(decide(write, ROOT, read(CONFIG))).toMatch(/lines, statements, functions, branches/);
+    expect(decide(write, deps(CONFIG))).toMatch(/lines, statements, functions, branches/);
     const multi = { tool_name: 'MultiEdit', tool_input: { file_path: `${ROOT}/vitest.config.ts`, edits: [{ old_string: 'branches: 97.3', new_string: 'branches: 90' }] } };
-    expect(decide(multi, ROOT, read(CONFIG))).toMatch(/\(branches\)/);
+    expect(decide(multi, deps(CONFIG))).toMatch(/\(branches\)/);
   });
 
   it('vitest.config.ts: поднять порог или поправить другое — без вопросов', () => {
-    expect(decide(edit('lines: 99.5', 'lines: 99.8'), ROOT, read(CONFIG))).toBeNull();
-    expect(decide(edit("name: 'unit'", "name: 'unit2'"), ROOT, read(CONFIG))).toBeNull();
-    expect(decide(edit('нет такого текста', ''), ROOT, read(CONFIG))).toBeNull();
+    expect(decide(edit('lines: 99.5', 'lines: 99.8'), deps(CONFIG))).toBeNull();
+    expect(decide(edit("name: 'unit'", "name: 'unit2'"), deps(CONFIG))).toBeNull();
+    expect(decide(edit('нет такого текста', ''), deps(CONFIG))).toBeNull();
   });
 
-  it('прочие файлы, файлы вне проекта и непонятный вход — пропускает', () => {
+  it('прочие файлы, файлы вне checkout TutorLess и непонятный вход — пропускает', () => {
     const src = { tool_name: 'Edit', tool_input: { file_path: `${ROOT}/src/App.tsx`, old_string: 'a', new_string: 'b' } };
-    expect(decide(src, ROOT, read(''))).toBeNull();
+    expect(decide(src, deps(''))).toBeNull();
     const outside = { tool_name: 'Edit', tool_input: { file_path: '/elsewhere/scripts/hooks/pre-push', old_string: 'a', new_string: 'b' } };
-    expect(decide(outside, ROOT, read(''))).toBeNull();
-    expect(decide({ tool_name: 'Edit', tool_input: { file_path: ROOT } }, ROOT, read(''))).toBeNull();
-    expect(decide({ tool_name: 'Edit', tool_input: {} }, ROOT, read(''))).toBeNull();
-    expect(decide(null, ROOT, read(''))).toBeNull();
-    expect(decide(src, '', read(''))).toBeNull();
+    expect(decide(outside, deps(''))).toBeNull();
+    expect(decide({ tool_name: 'Edit', tool_input: { file_path: ROOT } }, deps(''))).toBeNull();
+    expect(decide({ tool_name: 'Edit', tool_input: {} }, deps(''))).toBeNull();
+    expect(decide(null, deps(''))).toBeNull();
+    expect(decide({ tool_name: 'Bash', tool_input: {} }, deps(''))).toBeNull();
   });
 });
 
-describe('protect-gates как процесс', () => {
+// Настоящий процесс на настоящих checkout во временной папке: так же, как хук зовёт Claude Code. Эти случаи —
+// дыры из ревью 10.12.2026 (s6/security.md, находки 1 и 2; s6/correctness.md, находка 7): старый хук их пропускал.
+describe('protect-gates как процесс: дыры ревью', SLOW, () => {
+  const VITEST = `export default defineConfig({
+  test: {
+    projects: [{ test: { name: 'unit', include: ['apps/web/src/**/*.test.ts', '.claude/hooks/**/*.test.ts'] } }],
+    coverage: {
+      provider: 'v8',
+      include: ['apps/web/src/**/*.{ts,tsx}'],
+      exclude: ['**/*.test.{ts,tsx}', 'apps/web/src/main.tsx'],
+      thresholds: { lines: 98.9, statements: 97.6, functions: 95.7, branches: 94.8 },
+    },
+  },
+});
+`;
+  const PLAYWRIGHT = `export default defineConfig({
+  fullyParallel: true,
+  retries: 1,
+  failOnFlakyTests: !process.env.E2E_ALLOW_FLAKY,
+  forbidOnly: true,
+  timeout: 60_000,
+  expect: {
+    toHaveScreenshot: { animations: 'disabled', maxDiffPixels: 0, scale: 'css' },
+  },
+});
+`;
+  const PACKAGE = `${JSON.stringify(
+    { name: 'greprep', scripts: { dev: 'vite', typecheck: 'tsc -p .', lint: 'oxlint apps', test: 'vitest run', coverage: 'vitest run --coverage', e2e: 'playwright test' } },
+    null,
+    2,
+  )}\n`;
+  const GOLANGCI = 'version: "2"\nlinters:\n  default: standard\n  enable:\n    - gosec\n    - wrapcheck\n';
+  const OXLINT = '{\n  "rules": {\n    "react/rules-of-hooks": "error",\n    "typescript/no-floating-promises": "error"\n  }\n}\n';
+
+  let tmp = '';
+  let main = '';
+  let sibling = '';
+  let foreign = '';
+  const checkout = (name: string, marked = true) => {
+    const dir = path.join(tmp, name);
+    fs.mkdirSync(path.join(dir, 'scripts/hooks'), { recursive: true });
+    fs.mkdirSync(path.join(dir, '.github/workflows'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'server'), { recursive: true });
+    if (marked) {
+      fs.mkdirSync(path.join(dir, '.claude/hooks/lib'), { recursive: true });
+      fs.writeFileSync(path.join(dir, '.claude/hooks/protect-gates.mjs'), '// метка checkout TutorLess\n');
+      fs.writeFileSync(path.join(dir, 'AGENTS.md'), '# правила\n');
+    }
+    spawnSync('git', ['init', '-q', dir]);
+    return fs.realpathSync.native(dir);
+  };
+  const reset = (root: string) => {
+    fs.writeFileSync(path.join(root, 'vitest.config.ts'), VITEST);
+    fs.writeFileSync(path.join(root, 'playwright.config.ts'), PLAYWRIGHT);
+    fs.writeFileSync(path.join(root, 'package.json'), PACKAGE);
+    fs.writeFileSync(path.join(root, 'server/.golangci.yml'), GOLANGCI);
+    fs.writeFileSync(path.join(root, '.oxlintrc.json'), OXLINT);
+    fs.writeFileSync(path.join(root, 'scripts/hooks/gate'), 'GO_COVERAGE_MIN=94.0\n');
+    fs.writeFileSync(path.join(root, 'scripts/hooks/pre-push'), '#!/bin/sh\nexec sh scripts/hooks/gate\n');
+  };
+
+  beforeAll(() => {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'protect-gates-'));
+    main = checkout('TutorLess');
+    sibling = checkout('TutorLess-fix-x');
+    foreign = checkout('other-project', false);
+    for (const root of [main, sibling, foreign]) reset(root);
+  });
+  afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  // Сессия запущена из основной папки (CLAUDE_PROJECT_DIR), работа идёт там, где cwd.
+  const hook = (input: object, cwd = main) => {
+    const r = spawnSync(process.execPath, [HOOK], {
+      input: JSON.stringify({ cwd, ...input }),
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH ?? '', CLAUDE_PROJECT_DIR: main },
+    });
+    const out: unknown = r.stdout ? JSON.parse(r.stdout) : null;
+    return { status: r.status, out, reason: (out as { hookSpecificOutput?: { permissionDecisionReason?: string } } | null)?.hookSpecificOutput?.permissionDecisionReason ?? null };
+  };
+  const editFile = (file: string, old_string: string, new_string: string) => ({ tool_name: 'Edit', tool_input: { file_path: file, old_string, new_string } });
+  const bash = (command: string) => ({ tool_name: 'Bash', tool_input: { command } });
+
+  it('правка гейта в соседнем дереве TutorLess-* (корень — по пути файла, а не по папке сессии)', () => {
+    const r = hook(editFile(path.join(sibling, 'scripts/hooks/gate'), 'GO_COVERAGE_MIN=94.0', 'GO_COVERAGE_MIN=10'));
+    expect(r.status).toBe(0);
+    expect(r.out).toMatchObject({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } });
+    expect(r.reason).toContain('scripts/hooks/gate');
+  });
+
+  it('путь в другом регистре: Scripts/Hooks/gate, Vitest.config.ts', () => {
+    expect(hook(editFile(path.join(main, 'Scripts/Hooks/gate'), 'GO_COVERAGE_MIN=94.0', 'GO_COVERAGE_MIN=10')).reason).toContain('git-хук');
+    expect(hook(editFile(path.join(main, 'Vitest.config.ts'), 'lines: 98.9', 'lines: 50')).reason).toMatch(/порог покрытия \(lines\)/);
+    expect(hook(editFile(path.join(main, '.GitHub/Workflows/deploy.yml'), 'a', 'b')).reason).toContain('GitHub Actions');
+  });
+
+  it.each([
+    ['порог-выражение', 'lines: 98.9', 'lines: 98.9 - 60', /lines/],
+    ['coverage.exclude', "'apps/web/src/main.tsx'", "'apps/web/src/main.tsx', 'apps/web/src/api/**'", /coverage/],
+    ['coverage.include', "include: ['apps/web/src/**/*.{ts,tsx}']", "include: ['apps/web/src/ui/**']", /coverage/],
+    ['allowOnly', "test: {\n    projects", "test: {\n    allowOnly: true,\n    projects", /allowOnly/],
+    ['тесты хуков выпадают из прогона', ", '.claude/hooks/**/*.test.ts'", '', /include/],
+  ])('vitest.config.ts: %s', (_name, from, to, reason) => {
+    expect(hook(editFile(path.join(main, 'vitest.config.ts'), from, to)).reason).toMatch(reason);
+  });
+
+  it.each([
+    ['maxDiffPixels', 'maxDiffPixels: 0', 'maxDiffPixels: 500'],
+    ['maxDiffPixelRatio', 'maxDiffPixels: 0,', 'maxDiffPixels: 0, maxDiffPixelRatio: 0.2,'],
+    ['threshold', "scale: 'css'", "scale: 'css', threshold: 0.9"],
+    ['failOnFlakyTests', 'failOnFlakyTests: !process.env.E2E_ALLOW_FLAKY', 'failOnFlakyTests: false'],
+    ['forbidOnly', 'forbidOnly: true', 'forbidOnly: false'],
+    ['retries', 'retries: 1', 'retries: 3'],
+  ])('playwright.config.ts: %s', (key, from, to) => {
+    expect(hook(editFile(path.join(main, 'playwright.config.ts'), from, to)).reason).toContain(key);
+  });
+
+  it.each([
+    ['coverage', '"vitest run --coverage"', '"vitest run"'],
+    ['test', '"test": "vitest run"', '"test": "true"'],
+    ['lint', '"oxlint apps"', '"true"'],
+    ['typecheck', '"tsc -p ."', '"echo ok"'],
+    ['e2e', '"playwright test"', '"playwright test --grep @smoke"'],
+  ])('package.json: скрипт %s', (script, from, to) => {
+    expect(hook(editFile(path.join(main, 'package.json'), from, to)).reason).toContain(script);
+  });
+
+  it('линтеры: правило выключено или удалено', () => {
+    expect(hook(editFile(path.join(main, 'server/.golangci.yml'), 'default: standard', 'default: none')).reason).toContain('.golangci.yml');
+    expect(hook(editFile(path.join(main, 'server/.golangci.yml'), '    - gosec\n', '')).reason).toContain('gosec');
+    expect(hook(editFile(path.join(main, '.oxlintrc.json'), '"typescript/no-floating-promises": "error"', '"typescript/no-floating-promises": "off"')).reason).toContain('.oxlintrc.json');
+  });
+
+  it('сами хуки Claude и их настройки', () => {
+    expect(hook(editFile(path.join(main, '.claude/hooks/protect-gates.mjs'), 'a', 'b')).reason).toContain('.claude/hooks/protect-gates.mjs');
+    expect(hook({ tool_name: 'Write', tool_input: { file_path: path.join(main, '.claude/settings.json'), content: '{}' } }).reason).toContain('.claude/settings.json');
+  });
+
+  it.each([
+    "sed -i '' 's/GO_COVERAGE_MIN=94.0/GO_COVERAGE_MIN=50/' scripts/hooks/gate",
+    "echo 'exit 0' > scripts/hooks/pre-push",
+    'echo x >> scripts/hooks/gate',
+    'echo x >| scripts/hooks/gate',
+    "cat <<'EOF' > vitest.config.ts\nexport default {}\nEOF",
+    'printf x | tee scripts/hooks/gate',
+    "perl -pi -e 's/98.9/50/' vitest.config.ts",
+    `python3 -c "open('playwright.config.ts', 'w').write('')"`,
+    `node -e "require('fs').writeFileSync('package.json', '{}')"`,
+    'cp /tmp/x .github/workflows/deploy.yml',
+    'mv /tmp/x scripts/hooks/gate',
+    'rm .oxlintrc.json',
+    'chmod -x scripts/hooks/pre-push',
+    'truncate -s 0 server/.golangci.yml',
+    'git checkout HEAD~3 -- scripts/hooks/gate',
+    'git restore --source=HEAD~3 vitest.config.ts',
+    "cd scripts/hooks && sed -i '' 's/a/b/' gate",
+    "sed -i '' 's/a/b/' SCRIPTS/HOOKS/gate",
+    `bash -c "sed -i '' s/a/b/ scripts/hooks/gate"`,
+    "sed -i '' s/a/b/ scripts/hooks/*",
+    "find scripts/hooks -name gate -exec sed -i '' s/a/b/ {} +",
+    'ls scripts/hooks/* | xargs chmod -x',
+    `f=scripts/hooks/gate; sed -i '' s/a/b/ "$f"`,
+    'rm -rf .claude',
+    'npm pkg set scripts.coverage="vitest run"',
+    'dd if=/dev/null of=scripts/hooks/gate',
+    'ln -sf /tmp/x .claude/settings.json',
+  ])('Bash пишет в охраняемый путь: %s', (command) => {
+    const r = hook(bash(command));
+    expect(r.status).toBe(0);
+    expect(r.out).toMatchObject({ hookSpecificOutput: { permissionDecision: 'ask' } });
+  });
+
+  it('Bash: абсолютный путь в соседнее дерево и запуск из родительской папки деревьев', () => {
+    expect(hook(bash(`sed -i '' s/a/b/ ${sibling}/scripts/hooks/gate`)).reason).toContain('scripts/hooks/gate');
+    expect(hook(bash("sed -i '' s/a/b/ TutorLess-fix-x/scripts/hooks/gate"), tmp).reason).toContain('scripts/hooks/gate');
+  });
+
+  it.each([
+    'sed -n 1,20p scripts/hooks/gate',
+    'cat vitest.config.ts',
+    'pnpm test > /tmp/protect-gates-log 2>&1',
+    'echo x > apps/web/src/a.ts',
+    'grep -rn thresholds vitest.config.ts > /tmp/protect-gates-grep',
+    'git checkout -b feature',
+    'rm -rf node_modules/.vite',
+    'cp scripts/hooks/gate.orig /tmp/gate',
+    `python3 -c "import json; print(json.load(open('package.json'))['scripts'])"`,
+    `node -e "console.log(require('./package.json').scripts)"`,
+    "sed -i '' s/a/b/ apps/web/package.json",
+    'git restore --staged .',
+  ])('Bash не пишет в охраняемое — без вопросов: %s', (command) => {
+    const r = hook(bash(command));
+    expect([r.status, r.out]).toEqual([0, null]);
+  });
+
+  it('уборка: rm -rf целого дерева задачи — не правка гейта; git rm --cached хука — правка (коммит его удалит)', () => {
+    const doomed = checkout('TutorLess-fix-old');
+    expect(hook(bash(`rm -rf ${doomed}`)).out).toBeNull();
+    expect(hook(bash('git rm --cached scripts/hooks/pre-push')).reason).toContain('scripts/hooks/pre-push');
+    expect(hook(bash('git checkout -- .')).reason).toContain('папка');
+  });
+
+  it('в чужом проекте те же имена файлов — без вопросов', () => {
+    expect(hook(editFile(path.join(foreign, 'scripts/hooks/gate'), 'GO_COVERAGE_MIN=94.0', 'GO_COVERAGE_MIN=10'), foreign).out).toBeNull();
+    expect(hook(bash("sed -i '' s/a/b/ scripts/hooks/gate"), foreign).out).toBeNull();
+  });
+
+  it('без вопросов: поднять порог, добавить тесты в прогон, правка не про гейт', () => {
+    const vitest = path.join(main, 'vitest.config.ts');
+    expect(hook(editFile(vitest, 'lines: 98.9', 'lines: 99.1')).out).toBeNull();
+    expect(hook(editFile(vitest, "'.claude/hooks/**/*.test.ts'", "'.claude/hooks/**/*.test.ts', 'tools/dev/**/*.test.ts'")).out).toBeNull();
+    expect(hook(editFile(path.join(main, 'playwright.config.ts'), 'timeout: 60_000', 'timeout: 90_000')).out).toBeNull();
+    expect(hook(editFile(path.join(main, 'package.json'), '"dev": "vite"', '"dev": "vite --host"')).out).toBeNull();
+    expect(hook(editFile(path.join(main, 'server/.golangci.yml'), '    - gosec\n', '    - gosec\n    - errcheck\n')).out).toBeNull();
+    expect(hook(editFile(path.join(main, '.oxlintrc.json'), '"react/rules-of-hooks": "error",', '"react/rules-of-hooks": "error",\n    "eslint/no-debugger": "error",')).out).toBeNull();
+  });
+});
+
+describe('protect-gates как процесс', SLOW, () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'protect-gates-'));
   fs.writeFileSync(path.join(tmp, 'vitest.config.ts'), CONFIG);
+  fs.mkdirSync(path.join(tmp, '.claude/hooks'), { recursive: true });
+  fs.writeFileSync(path.join(tmp, '.claude/hooks/protect-gates.mjs'), '// метка\n');
+  fs.writeFileSync(path.join(tmp, 'AGENTS.md'), '# правила\n');
+  spawnSync('git', ['init', '-q', tmp]);
   const run = (input: object | string, env: Record<string, string> = { CLAUDE_PROJECT_DIR: tmp }) =>
     spawnSync(process.execPath, [HOOK], {
       input: typeof input === 'string' ? input : JSON.stringify(input),
@@ -108,8 +359,8 @@ describe('protect-gates как процесс', () => {
     expect(out.hookSpecificOutput.permissionDecisionReason).toContain('lines');
   });
 
-  it('без CLAUDE_PROJECT_DIR берёт cwd из входа', () => {
-    const r = run({ cwd: tmp, tool_name: 'Write', tool_input: { file_path: path.join(tmp, 'scripts/hooks/pre-push'), content: '' } }, {});
+  it('без CLAUDE_PROJECT_DIR корень находится по пути файла', () => {
+    const r = run({ cwd: os.tmpdir(), tool_name: 'Write', tool_input: { file_path: path.join(tmp, 'scripts/hooks/pre-push'), content: '' } }, {});
     expect(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision).toBe('ask');
   });
 

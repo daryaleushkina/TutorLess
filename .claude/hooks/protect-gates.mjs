@@ -1,20 +1,302 @@
 #!/usr/bin/env node
-// PreToolUse (Edit | Write | MultiEdit): правку того, что держит гейт перед продом, агент делает только с согласия
-// Даши — хук отвечает permissionDecision "ask", и Claude Code спрашивает её.
-//   • scripts/hooks/* (pre-push, commit-msg, pre-commit) и .github/workflows/* — проверки перед деплоем;
-//   • vitest.config.ts — только если правка опускает или убирает порог покрытия (thresholds). Поднимать — можно.
-//     AGENTS.md: «Порог не опускать; подняли покрытие — поднять и порог».
-// Файлы вне проекта (другие worktree и т. п.) не трогаем. Непонятный вход — пропускаем (хук не должен мешать работе).
+// PreToolUse (Edit | Write | MultiEdit | Bash): правку того, что держит гейт перед продом, агент делает только с
+// согласия Даши — хук отвечает permissionDecision "ask", и Claude Code спрашивает её. AGENTS.md: «Правка хуков, CI и
+// порога — только с согласия Даши». Это защита от ошибки агента, а не замок (решение Даши 10.12.2026).
+//   • всегда: scripts/hooks/**, .github/workflows/**, .claude/hooks/**, .claude/settings*.json, tools/dev/claude-guard/**,
+//     .git/hooks/**, .git/config;
+//   • vitest.config.ts — порог опускается, убирается или становится не числом; меняются coverage (include, exclude…),
+//     тесты выпадают из прогона (include, exclude), включается allowOnly, меняется retry. Поднимать порог — можно;
+//   • playwright.config.ts — сравнение снимков, нестабильные и забытые .only тесты, повторы, пропуск тестов;
+//   • package.json в корне — скрипты, которые зовёт гейт (coverage, test, lint, typecheck, build, generate, e2e*);
+//   • server/.golangci.yml и .oxlintrc.json — правило выключается или удаляется (строки исчезли, появились off,
+//     disable, none, exclude…);
+//   • Bash — команда пишет в охраняемый путь (lib/shell-writes.mjs): >, sed -i, tee, cp, mv, rm, chmod, git checkout --…
+// Корень — checkout TutorLess, в котором лежит файл (git rev-parse от ближайшей папки над ним, в корне есть
+// .claude/hooks/protect-gates.mjs и AGENTS.md), а не папка сессии: соседние деревья TutorLess-* охраняются так же.
+// Пути — без учёта регистра (APFS к нему не чувствителен). Файлы вне checkout TutorLess не трогаем. Непонятный вход —
+// пропускаем; сам хук упал, а вход упоминает охраняемое — спрашиваем.
+// Из сессий вне проекта (~/work/tutorless) хук зовёт диспетчер tools/dev/claude-guard/tutorless-guard.mjs.
 // Тест: .claude/hooks/protect-gates.test.ts.
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { expandBraces, expandGlob, expandTarget, expandTilde, joinText, pathTokens, shellWrites } from './lib/shell-writes.mjs';
 
-/** Пороги покрытия из текста vitest.config.ts: { lines: 99.5, … }. Нет блока — пустой объект. */
-export function thresholds(text) {
-  const block = /thresholds\s*:\s*\{([^}]*)\}/.exec(text)?.[1] ?? '';
-  return Object.fromEntries([...block.matchAll(/(\w+)\s*:\s*(\d+(?:\.\d+)?)/g)].map((m) => [m[1], Number(m[2])]));
+/**
+ * @typedef {{ root: string, rel: string }} Location
+ * @typedef {{ locate?: (abs: string) => Location | null, readFile?: (abs: string) => string, cwd?: string | null, projectDir?: string | null }} Deps
+ */
+
+const ASK = ' Правка только с согласия Даши.';
+/** @type {[string, string][]} */
+const ALWAYS = [
+  ['scripts/hooks', 'git-хук, часть гейта перед продом (typecheck → coverage → e2e → сборка → деплой).'],
+  ['.github/workflows', 'проверка и деплой в GitHub Actions (гейт для пушей из облака).'],
+  ['.claude/hooks', 'хук Claude, который охраняет гейт.'],
+  ['.claude/settings.json', 'настройки Claude в проекте: хуки охраны и запреты.'],
+  ['.claude/settings.local.json', 'настройки Claude в проекте: хуки охраны и запреты.'],
+  ['tools/dev/claude-guard', 'диспетчер охраны гейта для сессий вне проекта.'],
+  ['.git/hooks', 'git-хуки репозитория.'],
+  ['.git/config', 'конфиг git: core.hooksPath и алиасы.'],
+];
+// Папки, внутри которых лежит охраняемое: rm -rf .claude, chmod -R scripts, git checkout -- . задевают его целиком.
+const ANCESTORS = new Set(['', 'scripts', '.github', '.claude', 'tools', 'tools/dev', 'server', '.git']);
+// По тексту — когда путь не известен заранее (подстановка, cd "$X") или сам хук упал.
+const MARKERS = ['scripts/hooks', '.github/workflows', '.claude/hooks', '.claude/settings', 'tools/dev/claude-guard', 'vitest.config', 'playwright.config', 'package.json', '.golangci', '.oxlintrc', '.git/hooks', '.git/config', 'git-common-dir', 'git-dir'];
+const NUMBER = /^\d+(?:\.\d+)?$/;
+
+const lower = (/** @type {string} */ rel) => rel.toLowerCase().replace(/\/+$/, '');
+const under = (/** @type {string} */ rel, /** @type {string} */ prefix) => rel === prefix || rel.startsWith(`${prefix}/`);
+const alwaysReason = (/** @type {string} */ rel) => ALWAYS.find(([prefix]) => under(lower(rel), prefix))?.[1] ?? null;
+
+/** Первый охраняемый признак в тексте (без учёта регистра) или null. */
+export function marker(text) {
+  const value = String(text ?? '').toLowerCase();
+  return MARKERS.find((m) => value.includes(m)) ?? null;
 }
+
+// ─── Текст конфигов: комментарии, значения ключей, скобки ───
+
+// Убирает комментарии (строчные и блочные) вне строк — закомментированный порог не должен считаться настоящим.
+export function stripComments(text) {
+  let out = '';
+  let quote = null;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quote) {
+      out += c;
+      if (c === '\\') out += text[++i] ?? '';
+      else if (c === quote) quote = null;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === '`') quote = c;
+    if (c === '/' && text[i + 1] === '/') {
+      while (i < text.length && text[i] !== '\n') i++;
+      out += '\n';
+      continue;
+    }
+    if (c === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      i = end < 0 ? text.length : end + 1;
+      continue;
+    }
+    out += c;
+  }
+  return out;
+}
+
+/** Значение с позиции from: скобка — до парной, иначе — до запятой, закрывающей скобки или конца строки на глубине 0. */
+function valueAt(text, from) {
+  let i = from;
+  while (i < text.length && /[ \t]/.test(text[i] ?? '')) i++;
+  const begin = i;
+  let depth = 0;
+  let quote = null;
+  for (; i < text.length; i++) {
+    const c = text[i];
+    if (quote) {
+      if (c === '\\') i++;
+      else if (c === quote) quote = null;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === '`') quote = c;
+    else if (c === '{' || c === '[' || c === '(') depth++;
+    else if (c === '}' || c === ']' || c === ')') {
+      if (depth === 0) break;
+      depth--;
+      if (depth === 0 && /[{[(]/.test(text[begin] ?? '')) {
+        i++;
+        break;
+      }
+    } else if (depth === 0 && (c === ',' || c === '\n' || c === ';')) break;
+  }
+  return { value: text.slice(begin, i).trim(), start: begin, end: i };
+}
+
+/** Все значения ключа key: (или key =) в тексте без комментариев; упоминание без значения — сам ключ. */
+function keyValues(text, key) {
+  const values = [];
+  for (const m of text.matchAll(new RegExp(`\\b${key}\\b(\\s*[:=](?!=))?`, 'g'))) {
+    if (!m[1]) {
+      values.push({ value: key, start: m.index, end: m.index + key.length });
+      continue;
+    }
+    values.push(valueAt(text, m.index + m[0].length));
+  }
+  return values;
+}
+
+/** Элементы верхнего уровня внутри скобок {…} или […]: по запятым на глубине 0. */
+function items(block) {
+  const body = block.slice(1, -1);
+  const parts = [];
+  let depth = 0;
+  let quote = null;
+  let start = 0;
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i];
+    if (quote) {
+      if (c === '\\') i++;
+      else if (c === quote) quote = null;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === '`') quote = c;
+    else if (c === '{' || c === '[' || c === '(') depth++;
+    else if (c === '}' || c === ']' || c === ')') depth--;
+    else if (c === ',' && depth === 0) {
+      parts.push(body.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(body.slice(start));
+  return parts.map((s) => s.trim()).filter(Boolean);
+}
+
+const squash = (/** @type {string} */ s) => s.replace(/\s+/g, '');
+
+// ─── vitest.config.ts ───
+
+/** Пороги последнего блока thresholds как текст: { lines: '98.9', … }; нет блока — null. */
+function thresholdEntries(text) {
+  const blocks = keyValues(stripComments(text), 'thresholds').filter((v) => v.value !== 'thresholds');
+  const last = blocks.at(-1);
+  if (!last) return null;
+  if (!last.value.startsWith('{')) return { '…': last.value };
+  /** @type {Record<string, string>} */
+  const entries = {};
+  for (const item of items(last.value)) {
+    const colon = item.indexOf(':');
+    if (colon < 0) entries[item] = item;
+    else entries[item.slice(0, colon).trim().replace(/^['"]|['"]$/g, '')] = item.slice(colon + 1).trim();
+  }
+  return entries;
+}
+
+/** Числовые пороги из текста vitest.config.ts: { lines: 99.5, … }. Нет блока — пустой объект. */
+export function thresholds(text) {
+  const entries = thresholdEntries(text) ?? {};
+  return Object.fromEntries(Object.entries(entries).filter(([, v]) => NUMBER.test(v)).map(([k, v]) => [k, Number(v)]));
+}
+
+/** Какие пороги правка опускает, убирает или делает не числом: ['lines', …]. */
+export function loweredThresholds(before, after) {
+  const was = thresholds(before);
+  const now = thresholdEntries(after) ?? {};
+  return Object.keys(was).filter((k) => {
+    const value = now[k];
+    return value === undefined || !NUMBER.test(value) || Number(value) < (was[k] ?? 0);
+  });
+}
+
+/** coverage без порогов (их сравнивает loweredThresholds) — одной строкой без пробелов. */
+function coverageShape(text) {
+  return keyValues(text, 'coverage')
+    .filter((v) => v.value.startsWith('{'))
+    .map((v) => squash(v.value.replace(/\bthresholds\s*:\s*\{[^]*?\}/, 'thresholds:{}')))
+    .join('|');
+}
+
+/** Текст без блоков coverage: include и exclude, которые остались, — про то, какие тесты идут. */
+function withoutCoverage(text) {
+  let out = text;
+  for (const v of keyValues(text, 'coverage').filter((x) => x.value.startsWith('{')).reverse()) out = out.slice(0, v.start) + out.slice(v.end);
+  return out;
+}
+
+function vitestReasons(before, after) {
+  const b = stripComments(before);
+  const a = stripComments(after);
+  const reasons = [];
+  const lowered = loweredThresholds(before, after);
+  if (lowered.length) reasons.push(`опускает, убирает или делает не числом порог покрытия (${lowered.join(', ')}) — AGENTS.md: «Порог не опускать»`);
+  const wasEntries = thresholdEntries(before) ?? {};
+  const strange = Object.entries(thresholdEntries(after) ?? {}).filter(([k, v]) => !NUMBER.test(v) && !lowered.includes(k) && wasEntries[k] !== v);
+  if (strange.length) reasons.push(`порог не числом (${strange.map(([k, v]) => `${k}: ${v}`).join(', ')})`);
+  if (keyValues(b, 'thresholds').length !== keyValues(a, 'thresholds').length) reasons.push('меняется число блоков thresholds');
+  if (coverageShape(b) !== coverageShape(a)) reasons.push('меняет настройки coverage (include, exclude…): убрать файл из покрытия — то же, что опустить порог');
+  const tests = (t) => keyValues(withoutCoverage(t), 'include').flatMap((v) => (v.value.startsWith('[') ? items(v.value) : [v.value]));
+  const kept = new Set(tests(a));
+  const dropped = tests(b).filter((x) => !kept.has(x));
+  if (dropped.length) reasons.push(`тесты выпадают из прогона (include без ${dropped.join(', ')})`);
+  const excludes = (t) => keyValues(withoutCoverage(t), 'exclude').map((v) => squash(v.value)).join('|');
+  if (excludes(b) !== excludes(a)) reasons.push('меняет exclude тестов');
+  const only = (t) => keyValues(t, 'allowOnly').map((v) => squash(v.value));
+  const wasOnly = new Set(only(b));
+  if (only(a).some((v) => v !== 'false' && !wasOnly.has(v))) reasons.push('включает allowOnly: забытый .only сузит прогон');
+  if (only(b).join('|') !== only(a).join('|') && !reasons.some((r) => r.includes('allowOnly')) && only(a).length < only(b).length) reasons.push('убирает allowOnly: false');
+  const retry = (t) => keyValues(t, 'retry').map((v) => squash(v.value)).join('|');
+  if (retry(b) !== retry(a)) reasons.push('меняет retry: повтор прячет нестабильные тесты');
+  return reasons.length ? `vitest.config.ts: ${reasons.join('; ')}.` : null;
+}
+
+// ─── playwright.config.ts ───
+
+const PLAYWRIGHT_KEYS = ['maxDiffPixels', 'maxDiffPixelRatio', 'threshold', 'failOnFlakyTests', 'forbidOnly', 'retries', 'ignoreSnapshots', 'updateSnapshots', 'testIgnore', 'grepInvert'];
+
+function playwrightReasons(before, after) {
+  const b = stripComments(before);
+  const a = stripComments(after);
+  const shape = (t, key) => keyValues(t, key).map((v) => squash(v.value)).sort().join('|');
+  const changed = PLAYWRIGHT_KEYS.filter((key) => shape(b, key) !== shape(a, key));
+  return changed.length ? `playwright.config.ts: меняются ${changed.join(', ')} — сравнение снимков, нестабильные и забытые .only тесты, повторы, пропуск тестов.` : null;
+}
+
+// ─── package.json ───
+
+const GATE_SCRIPTS = /^(?:pre|post)?(?:coverage|test|lint|typecheck|build|generate|e2e.*)$/;
+
+function packageReasons(before, after) {
+  const parse = (/** @type {string} */ t) => {
+    try {
+      return JSON.parse(t);
+    } catch {
+      return undefined;
+    }
+  };
+  const next = parse(after);
+  if (next === undefined) return 'package.json после правки не разбирается — скрипты гейта не проверить.';
+  const scripts = (/** @type {unknown} */ pkg) => {
+    const s = pkg && typeof pkg === 'object' ? /** @type {{ scripts?: unknown }} */ (pkg).scripts : undefined;
+    return s && typeof s === 'object' ? /** @type {Record<string, unknown>} */ (s) : {};
+  };
+  const was = scripts(parse(before));
+  const now = scripts(next);
+  const changed = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((k) => GATE_SCRIPTS.test(k) && was[k] !== now[k]);
+  return changed.length ? `package.json: меняются скрипты гейта (${changed.join(', ')}) — их зовёт scripts/hooks/gate-web.` : null;
+}
+
+// ─── server/.golangci.yml, .oxlintrc.json ───
+
+const WEAKENING = /\b(?:off|allow|disabled?|disable-all|none|false|exclu\w*|skip\w*|ignore\w*|nolint\w*)\b|"0"|:\s*0\b/i;
+
+function lintReasons(before, after, rel) {
+  const lines = (/** @type {string} */ t) => t.split('\n').map((s) => s.trim()).filter((s) => s && !s.startsWith('#') && !s.startsWith('//'));
+  const left = lines(after);
+  const removed = [];
+  for (const line of lines(before)) {
+    const at = left.indexOf(line);
+    if (at < 0) removed.push(line);
+    else left.splice(at, 1);
+  }
+  const weak = left.filter((line) => WEAKENING.test(line));
+  if (!removed.length && !weak.length) return null;
+  const parts = [];
+  if (removed.length) parts.push(`исчезли строки (${removed.slice(0, 3).join(' | ')})`);
+  if (weak.length) parts.push(`появилось выключение (${weak.slice(0, 3).join(' | ')})`);
+  return `${rel}: ${parts.join('; ')} — так выключают правило линтера.`;
+}
+
+/** @type {Record<string, (before: string, after: string, rel: string) => string | null>} */
+const CONTENT = {
+  'vitest.config.ts': vitestReasons,
+  'playwright.config.ts': playwrightReasons,
+  'package.json': packageReasons,
+  'server/.golangci.yml': lintReasons,
+  '.oxlintrc.json': lintReasons,
+};
+
+// ─── Где лежит файл ───
 
 /** Текст файла после правки: Write — новое содержимое, Edit и MultiEdit — замены по очереди. */
 export function applyEdit(current, toolName, input) {
@@ -28,38 +310,164 @@ export function applyEdit(current, toolName, input) {
   return next;
 }
 
-/** Какие пороги правка опускает или убирает: ['lines', …]. */
-export function loweredThresholds(before, after) {
-  const was = thresholds(before);
-  const now = thresholds(after);
-  return Object.keys(was).filter((k) => !(k in now) || now[k] < was[k]);
+const isDir = (/** @type {string} */ p) => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() ?? false;
+const toplevels = new Map();
+
+/** git rev-parse --show-toplevel; нет git — ближайшая папка выше с .git. */
+function toplevel(dir) {
+  if (toplevels.has(dir)) return toplevels.get(dir);
+  const env = { ...process.env };
+  delete env.GIT_DIR;
+  delete env.GIT_WORK_TREE;
+  const r = spawnSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', env, timeout: 3000 });
+  let top = null;
+  if (r.error) {
+    for (let d = dir; ; d = path.dirname(d)) {
+      if (fs.existsSync(path.join(d, '.git'))) {
+        top = d;
+        break;
+      }
+      if (path.dirname(d) === d) break;
+    }
+  } else if (r.status === 0 && r.stdout.trim()) top = fs.realpathSync.native(r.stdout.trim());
+  toplevels.set(dir, top);
+  return top;
+}
+
+/**
+ * Checkout TutorLess, в котором лежит путь (файл может ещё не существовать), и путь от его корня. Последнее звено не
+ * разыменовывается: ссылка scripts/hooks/gate → /tmp/x — это всё ещё scripts/hooks/gate.
+ * @param {string} abs
+ * @returns {Location | null}
+ */
+export function locate(abs) {
+  const tail = [];
+  let probe = abs;
+  if (!isDir(abs) || fs.lstatSync(abs).isSymbolicLink()) {
+    tail.push(path.basename(abs));
+    probe = path.dirname(abs);
+  }
+  while (!isDir(probe)) {
+    tail.unshift(path.basename(probe));
+    const up = path.dirname(probe);
+    if (up === probe) return null;
+    probe = up;
+  }
+  const real = fs.realpathSync.native(probe);
+  // Внутри .git rev-parse корня не даёт: корень — папка над .git.
+  const inGit = /^(.*?)\/\.git(?:\/|$)/.exec(real);
+  const top = toplevel(inGit ? inGit[1] || '/' : real);
+  if (!top || !fs.existsSync(path.join(top, '.claude/hooks/protect-gates.mjs')) || !fs.existsSync(path.join(top, 'AGENTS.md'))) return null;
+  const rel = path.relative(top, path.join(real, ...tail)).split(path.sep).join('/');
+  if (rel.startsWith('..') || path.isAbsolute(rel)) return null;
+  return { root: top, rel };
+}
+
+const readFileOrEmpty = (/** @type {string} */ p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '');
+
+/** «(дерево TutorLess-fix-x)», если правка не в папке сессии. */
+function treeNote(root, projectDir) {
+  if (!projectDir) return '';
+  try {
+    if (fs.realpathSync.native(projectDir) === root) return '';
+  } catch {
+    // Папки сессии нет на диске — пометим дерево.
+  }
+  return ` (дерево ${path.basename(root)})`;
+}
+
+// ─── Решение ───
+
+function decideEdit(input, deps) {
+  const file = input?.tool_input?.file_path;
+  if (typeof file !== 'string' || !file) return null;
+  const abs = path.resolve(deps.cwd ?? '/', expandTilde(file));
+  const where = deps.locate(abs);
+  if (!where || !where.rel) return null;
+  const note = treeNote(where.root, deps.projectDir);
+  const always = alwaysReason(where.rel);
+  if (always) return `${where.rel}${note} — ${always}${ASK}`;
+  const check = CONTENT[lower(where.rel)];
+  if (!check) return null;
+  const before = deps.readFile(abs);
+  const reason = check(before, applyEdit(before, input.tool_name, input.tool_input), lower(where.rel));
+  return reason ? `${reason.replace(/^([^:]+):/, `$1${note}:`)}${ASK}` : null;
+}
+
+/** Охраняемое для записи из терминала: всё из ALWAYS и CONTENT и папки над ними. */
+function bashReason(rel) {
+  const r = lower(rel);
+  return alwaysReason(r) ?? (CONTENT[r] ? 'часть гейта (порог, скрипты, линтер); что именно меняется, из терминала не видно.' : null) ?? (ANCESTORS.has(r) ? 'папка, в которой лежит часть гейта.' : null);
+}
+
+function decideBash(command, deps) {
+  if (typeof command !== 'string' || !command.trim()) return null;
+  const ask = (/** @type {string} */ op, /** @type {string} */ shown, /** @type {string} */ why) => `Команда пишет в ${shown} (${op}) — ${why}${ASK}`;
+  const check = (/** @type {string} */ abs, /** @type {string} */ op) => {
+    const where = deps.locate(abs);
+    if (!where) return null;
+    // rm -rf всего checkout (уборка дерева задачи) — не правка гейта.
+    if (!where.rel && /^(?:rm|rmdir|trash|find -delete)$/.test(op)) return null;
+    const why = bashReason(where.rel);
+    return why ? ask(op, `${where.rel || '.'}${treeNote(where.root, deps.projectDir)}`, why) : null;
+  };
+  const byText = (/** @type {string} */ text, /** @type {string} */ op) => {
+    const found = marker(text);
+    return found ? ask(op, text, `путь не известен заранее, а в нём ${found}.`) : null;
+  };
+  const scan = shellWrites(command, deps.cwd ?? null);
+  if (scan.tooComplex) return byText(command, 'слишком сложная команда');
+  const opaque = [...scan.opaque];
+  for (const target of scan.targets) {
+    if (target.role === 'read') continue;
+    const paths = expandTarget(target);
+    if (paths === null) {
+      const reason = byText(joinText(target.dirText, target.value), target.op);
+      if (reason) return reason;
+      // Путь из переменной: f=scripts/hooks/gate; sed -i … "$f" — смотрим все пути команды.
+      opaque.push({ text: command, dir: target.dir ?? deps.cwd ?? null });
+      continue;
+    }
+    for (const abs of paths) {
+      if (abs.startsWith('/dev/')) continue;
+      const reason = check(abs, target.op);
+      if (reason) return reason;
+    }
+  }
+  for (const { text, dir } of opaque) {
+    for (const token of pathTokens(text)) {
+      if (/[$`\u0000]/.test(token) || dir === null) {
+        const reason = byText(token, 'запись неизвестно куда');
+        if (reason) return reason;
+        continue;
+      }
+      const abs = path.resolve(dir, expandTilde(token));
+      for (const p of expandBraces(abs).flatMap(expandGlob)) {
+        const reason = check(p, 'запись неизвестно куда: xargs, код интерпретатора, путь из переменной');
+        if (reason) return reason;
+      }
+    }
+  }
+  return null;
 }
 
 /**
  * Решение по входу хука. null — пропустить, строка — причина спросить Дашу.
- * readFile — чтение текущего файла (подменяется в тестах); нет файла — пустая строка.
+ * @param {unknown} input — JSON хука PreToolUse
+ * @param {Deps} [options] — подмены для тестов; по умолчанию git и диск, cwd — из входа
+ * @returns {string | null}
  */
-export function decide(input, root, readFile = (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '')) {
-  const file = input?.tool_input?.file_path;
-  if (typeof file !== 'string' || !file || !root) return null;
-  const abs = path.resolve(root, file);
-  const rel = path.relative(root, abs).split(path.sep).join('/');
-  if (!rel || rel.startsWith('../') || rel === '..' || path.isAbsolute(rel)) return null;
-
-  if (rel.startsWith('scripts/hooks/')) {
-    return `${rel} — git-хук, часть гейта перед продом (typecheck → coverage → e2e → сборка → деплой). Правка только с согласия Даши.`;
-  }
-  if (rel.startsWith('.github/workflows/')) {
-    return `${rel} — проверка и деплой в GitHub Actions (гейт для пушей из облака). Правка только с согласия Даши.`;
-  }
-  if (rel === 'vitest.config.ts') {
-    const before = readFile(abs);
-    const lowered = loweredThresholds(before, applyEdit(before, input.tool_name, input.tool_input));
-    if (lowered.length) {
-      return `Правка опускает или убирает порог покрытия (${lowered.join(', ')}) в vitest.config.ts. AGENTS.md: «Порог не опускать». Только с согласия Даши.`;
-    }
-  }
-  return null;
+export function decide(input, options = {}) {
+  if (!input || typeof input !== 'object') return null;
+  const data = /** @type {{ cwd?: unknown, tool_name?: unknown, tool_input?: { command?: unknown, file_path?: unknown } }} */ (input);
+  const deps = {
+    locate: options.locate ?? locate,
+    readFile: options.readFile ?? readFileOrEmpty,
+    cwd: options.cwd ?? (typeof data.cwd === 'string' ? data.cwd : null),
+    projectDir: options.projectDir ?? null,
+  };
+  if (data.tool_name === 'Bash') return decideBash(data.tool_input?.command, deps);
+  return decideEdit(data, deps);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -73,7 +481,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     } catch {
       process.exit(0);
     }
-    const reason = decide(input, process.env.CLAUDE_PROJECT_DIR || input?.cwd);
+    const projectDir = process.env.CLAUDE_PROJECT_DIR || null;
+    let reason = null;
+    try {
+      reason = decide(input, { cwd: typeof input?.cwd === 'string' ? input.cwd : projectDir, projectDir });
+    } catch (error) {
+      const found = marker(JSON.stringify(input?.tool_input ?? ''));
+      if (found) reason = `Хук protect-gates упал (${error instanceof Error ? error.message : String(error)}), а правка задевает ${found}.${ASK}`;
+    }
     if (reason) {
       process.stdout.write(
         JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: reason } }),
