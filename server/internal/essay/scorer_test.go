@@ -405,10 +405,10 @@ func TestAnthropicCallLimits(t *testing.T) {
 	}
 	api := newFakeAPI(t, message("end_turn", string(good)), message("end_turn", `{"applied":"yes","comment":"Хорошо."}`))
 	a := NewAnthropic("test-key", api.srv.URL, "claude-sonnet-5-5", api.srv.Client())
-	if _, _, err := a.Tips(context.Background(), Task{}, sampleBody, "ru"); err != nil {
+	if _, _, err := a.Tips(t.Context(), Task{}, sampleBody, "ru"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := a.Rewrite(context.Background(), Task{}, nil, "Old paragraph.", "New paragraph.", "ru"); err != nil {
+	if _, _, err := a.Rewrite(t.Context(), Task{}, nil, "Old paragraph.", "New paragraph.", "ru"); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []int{TipsMaxTokens, RewriteMaxTokens} {

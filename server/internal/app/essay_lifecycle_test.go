@@ -33,7 +33,7 @@ type evaluationRow struct {
 func lastEvaluation(t *testing.T, e *env, userID string) evaluationRow {
 	t.Helper()
 	var r evaluationRow
-	if err := e.pool.QueryRow(context.Background(), `SELECT status, coalesce(error, ''), essay_body, cost_micros
+	if err := e.pool.QueryRow(t.Context(), `SELECT status, coalesce(error, ''), essay_body, cost_micros
 		FROM essay_evaluations WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1`, userID).
 		Scan(&r.status, &r.errText, &r.body, &r.cost); err != nil {
 		t.Fatal(err)
@@ -177,7 +177,7 @@ func TestEssayDailySpendCeiling(t *testing.T) {
 		t.Fatalf("second after the first finished: %d %s", r.status, r.raw)
 	}
 	var spent int64
-	if err := e.pool.QueryRow(context.Background(), "SELECT sum(cost_micros) FROM essay_evaluations").Scan(&spent); err != nil {
+	if err := e.pool.QueryRow(t.Context(), "SELECT sum(cost_micros) FROM essay_evaluations").Scan(&spent); err != nil {
 		t.Fatal(err)
 	}
 	if want := 2 * price.Micros(essay.Usage{InputTokens: 2000, OutputTokens: 200}); spent != want {
@@ -224,7 +224,7 @@ func TestEssayDrainWaitsForTheRunningEvaluation(t *testing.T) {
 	done := make(chan resp, 1)
 	go func() { done <- e.essayCall(t, token, "POST", "/api/essays/"+id+"/evaluate", map[string]any{}) }()
 	waitUntil(t, func() bool { return api.calls.Load() >= 1 })
-	short, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	short, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 	if err := e.app.Drain(short); err == nil {
 		t.Fatal("Drain returned while an evaluation was running")
@@ -234,7 +234,7 @@ func TestEssayDrainWaitsForTheRunningEvaluation(t *testing.T) {
 	retryAfter(t, r)
 
 	drained := make(chan error, 1)
-	go func() { drained <- e.app.Drain(context.Background()) }()
+	go func() { drained <- e.app.Drain(t.Context()) }()
 	close(api.release)
 	if r := <-done; r.status != http.StatusOK {
 		t.Fatalf("the running evaluation: %d %s", r.status, r.raw)
@@ -255,7 +255,7 @@ func TestEssayAbandonedEvaluationIsClosed(t *testing.T) {
 	token, userID := e.devSignIn(t, "essay-abandoned", "")
 	id := e.startEssay(t, token, map[string]any{"topicId": "cars", "timed": true})["id"].(string)
 	e.writeEssay(t, token, id, essayText(300), clock.Now())
-	ctx := context.Background()
+	ctx := t.Context()
 	ttl := service.DefaultEssayLimits().PendingTTL
 	insert := `INSERT INTO essay_evaluations (essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, created_at)
 		VALUES ($1, $2, 'score', 'pending', 'claude-sonnet-5-5', 'v', 'ru', 'the text', $3) RETURNING id`
@@ -426,7 +426,7 @@ func TestEssayPendingPerUser(t *testing.T) {
 	r := e.essayCall(t, token, "POST", "/api/essays/"+second+"/evaluate", map[string]any{})
 	wantError(t, r, http.StatusConflict, "essay_evaluation_pending")
 	var n int
-	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM essay_evaluations WHERE user_id = $1`, userID).Scan(&n); err != nil || n != 1 {
+	if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM essay_evaluations WHERE user_id = $1`, userID).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("evaluations: %d, %v; want only the running one", n, err)
 	}
 	close(api.release)

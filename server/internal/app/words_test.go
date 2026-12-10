@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -89,7 +88,7 @@ func TestWordsStorageFailures(t *testing.T) {
 	// Карточка — всегда массив: не-массив отвергает сама база (00017), до сервиса он не доходит.
 	e := newEnv(t, nil)
 	for _, senses := range []string{`null`, `{}`} {
-		_, err := e.pool.Exec(context.Background(), `INSERT INTO words (exam_id, lemma, rank, status, senses) VALUES ('gre','zorble',1,'approved',$1::jsonb)`, senses)
+		_, err := e.pool.Exec(t.Context(), `INSERT INTO words (exam_id, lemma, rank, status, senses) VALUES ('gre','zorble',1,'approved',$1::jsonb)`, senses)
 		if pgErr, ok := errors.AsType[*pgconn.PgError](err); !ok || pgErr.Code != "23514" /* check_violation */ {
 			t.Errorf("senses %s stored: %v", senses, err)
 		}

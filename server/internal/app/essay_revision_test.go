@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -54,7 +53,7 @@ func TestEssayConditionalSave(t *testing.T) {
 	words := func() *int {
 		t.Helper()
 		var n *int
-		if err := e.pool.QueryRow(context.Background(), "SELECT words FROM essays WHERE id = $1", id).Scan(&n); err != nil {
+		if err := e.pool.QueryRow(t.Context(), "SELECT words FROM essays WHERE id = $1", id).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n
@@ -190,7 +189,7 @@ func TestMockEssayIsReadOnlyInTraining(t *testing.T) {
 		t.Fatalf("evaluate mock essay: %d %s", r.status, r.raw)
 	}
 	var id string
-	if err := e.pool.QueryRow(context.Background(), `SELECT id FROM essays WHERE user_id = $1 AND kind = 'mock'`, userID).Scan(&id); err != nil {
+	if err := e.pool.QueryRow(t.Context(), `SELECT id FROM essays WHERE user_id = $1 AND kind = 'mock'`, userID).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	clock.advance(time.Minute)

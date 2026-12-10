@@ -446,7 +446,7 @@ func TestEssayAnthropic(t *testing.T) {
 	wantError(t, e.essayCall(t, token, "POST", "/api/essays/"+id+"/evaluate", map[string]any{}), http.StatusBadGateway, "essay_scoring_failed")
 	api.bad.Store(false)
 	var unpaid, paid int
-	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FILTER (WHERE cost_micros = 0), count(*) FILTER (WHERE cost_micros > 0)
+	if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE cost_micros = 0), count(*) FILTER (WHERE cost_micros > 0)
 		FROM essay_evaluations WHERE user_id = $1 AND status = 'failed' AND error <> ''`, userID).Scan(&unpaid, &paid); err != nil || unpaid != 1 || paid != 1 {
 		t.Fatalf("failed rows: unpaid %d, paid %d, %v", unpaid, paid, err)
 	}

@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"net/http"
 	"testing"
 	"time"
@@ -28,7 +27,7 @@ func TestWordsDueByLocalDay(t *testing.T) {
 	}
 	id := r.body["id"].(string)
 	var zone string
-	if err := e.pool.QueryRow(context.Background(), `SELECT time_zone FROM word_sessions WHERE id = $1`, id).Scan(&zone); err != nil || zone != "Europe/Moscow" {
+	if err := e.pool.QueryRow(t.Context(), `SELECT time_zone FROM word_sessions WHERE id = $1`, id).Scan(&zone); err != nil || zone != "Europe/Moscow" {
 		t.Fatalf("session zone %q: %v", zone, err)
 	}
 	// Все задания — с ошибкой: каждое слово получает Again, срок — следующий местный день.
@@ -53,7 +52,7 @@ func TestWordsDueByLocalDay(t *testing.T) {
 		t.Fatalf("finish: %d %s", r.status, r.raw)
 	}
 	var reviewed int
-	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM user_words WHERE user_id = $1 AND state <> 'new'`, user).Scan(&reviewed); err != nil || reviewed == 0 {
+	if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM user_words WHERE user_id = $1 AND state <> 'new'`, user).Scan(&reviewed); err != nil || reviewed == 0 {
 		t.Fatalf("reviewed words %d: %v", reviewed, err)
 	}
 
@@ -112,7 +111,7 @@ func TestWordsZoneValidation(t *testing.T) {
 		t.Fatalf("start without zone: %d %s", r.status, r.raw)
 	}
 	var zone string
-	if err := e.pool.QueryRow(context.Background(), `SELECT time_zone FROM word_sessions WHERE id = $1`, r.body["id"]).Scan(&zone); err != nil || zone != "UTC" {
+	if err := e.pool.QueryRow(t.Context(), `SELECT time_zone FROM word_sessions WHERE id = $1`, r.body["id"]).Scan(&zone); err != nil || zone != "UTC" {
 		t.Fatalf("zone without tz %q: %v", zone, err)
 	}
 }

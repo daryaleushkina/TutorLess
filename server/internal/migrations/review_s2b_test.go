@@ -1,7 +1,6 @@
 package migrations_test
 
 import (
-	"context"
 	"errors"
 	"testing"
 	"time"
@@ -17,7 +16,7 @@ import (
 // полночь UTC этой даты в due_at) триггер не трогает. Карточка — только массив.
 func TestWordDueDayMigration(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := t.Context()
 	pool := testdb.New(t)
 	p := provider(t, pool)
 	if _, err := p.DownTo(ctx, 16); err != nil {
@@ -112,7 +111,7 @@ func TestContractExamsSeeded(t *testing.T) {
 	pool := testdb.New(t)
 	for _, exam := range api.Exam("").AllValues() {
 		var found bool
-		if err := pool.QueryRow(context.Background(), `SELECT EXISTS (SELECT 1 FROM exams WHERE id = $1)`, string(exam)).Scan(&found); err != nil || !found {
+		if err := pool.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM exams WHERE id = $1)`, string(exam)).Scan(&found); err != nil || !found {
 			t.Errorf("exam %q of the contract is not in exams: %v", exam, err)
 		}
 	}
@@ -123,7 +122,7 @@ func TestContractExamsSeeded(t *testing.T) {
 // число слов остаётся, даже если оно то же, что было. То же у эссе пробника (без числа слов).
 func TestEssayRevisionMigration(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := t.Context()
 	pool := testdb.New(t)
 	p := provider(t, pool)
 	if _, err := p.DownTo(ctx, 17); err != nil {
