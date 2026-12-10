@@ -134,6 +134,10 @@ if [ -f server/go.mod ] && [ -z "$ci_run" ]; then
   fi
   echo "gate: покрытие бэкенда ${total}%" >&2
   cp "$cover.own" "$GATE_REPORTS/go.coverprofile"
+
+  # Мутации по изменённым строкам Go и TypeScript (gate-mutations, решения Даши 10.12.2026) — здесь: Postgres поднят,
+  # профиль покрытия Go только что снят, и gremlins не гоняет все тесты второй раз.
+  GATE_GO_COVER="$cover" sh "$hooks/gate-mutations"
 fi
 
 # Части после бэкенда: какие нужны в этом пуше.

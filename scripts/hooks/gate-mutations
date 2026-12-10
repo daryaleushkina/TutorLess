@@ -1,0 +1,22 @@
+#!/bin/sh
+# Мутации по изменённым строкам — часть гейта (scripts/hooks/gate зовёт её после тестов бэкенда): «сломал строку —
+# упал ли тест» на каждой правке делает гейт, а не ревьюер (решения Даши 10.12.2026,
+# agent-tasks/2026-12-10-code-review/s6/TASK-mutations.md).
+#   Go — gremlins v0.8.0, TypeScript — Stryker 10.1.1 на проекте unit; не больше одного мутанта на строку и 20 на пуш.
+#   Каждый выживший — тест, упрощение кода или пометка с причиной из списка: //nomutant:<оператор> <причина> (Go),
+#   // Stryker disable next-line <оператор>: <причина> (TS); причина — equivalent, time или logging.
+#   До 2026-12-24 включительно выжившие — предупреждение, с 2026-12-25 — красный; GATE_MUTATIONS=warn|block главнее
+#   даты. Пометка без причины из списка — красный всегда.
+#   Тест-дубль (новый тест не добавляет ни убитых мутантов, ни своего покрытия) — предупреждение.
+# База — GATE_MUTATIONS_BASE, иначе в GitHub Actions — коммит до пуша, иначе GATE_BASE (pre-push); без базы — пропуск.
+# Профиль покрытия Go, уже снятый гейтом, — GATE_GO_COVER (без него gremlins снимает свой).
+# Логика — gate-mutations.ts рядом (Node 24 запускает TypeScript сам). Руками:
+#   GATE_MUTATIONS_BASE=origin/main TEST_DATABASE_URL=… sh scripts/hooks/gate-mutations
+#
+# Правка этой папки — только с согласия Даши (.claude/hooks/protect-gates.mjs).
+
+set -eu
+
+hooks="$(cd "$(dirname "$0")" && pwd)"
+cd "$(git rev-parse --show-toplevel)"
+exec node "$hooks/gate-mutations.ts" gate --today "$(date +%Y-%m-%d)"
