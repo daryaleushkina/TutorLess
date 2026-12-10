@@ -826,7 +826,7 @@ pnpm test                # модульные (node) и компоненты (Ch
 docker compose --env-file /dev/null up -d --wait postgres
 pnpm e2e:browsers up      # браузеры своего E2E_SLOT (по умолчанию 0)
 pnpm e2e                 # сквозные: сам поднимает стенд API (8093), подменный OIDC (8094) и Vite (5191)
-pnpm e2e:browsers down    # погасить и удалить только браузеры этого слота
+pnpm e2e:browsers down    # слот 0 — удалить только браузеры; слот N — его проект целиком, с томами и сетью
 ```
 
 - **Вход.** Мини-апп входит сам: `POST /api/auth/telegram-mini-app` с initData, токен — в памяти вкладки
@@ -2113,6 +2113,18 @@ pnpm --dir design/tokens test    # контраст WCAG AA пар «текст 
 - **Postgres 18 в Docker хранит данные в `/var/lib/postgresql/18/docker`** —
   том монтируется на `/var/lib/postgresql`, иначе данные уходят в безымянный
   том и пропадают при пересоздании контейнера.
+- **Брошенное убирается само — `tools/dev/autoclean.mjs`** (решение Даши 11.12.2026). Сессии кончаются раньше, чем
+  доходят до уборки, и деревья, ветки и тома слотов e2e копились гигабайтами. Скрипт убирает только то, что уже
+  ничего не хранит: дерево — влито в `origin/main`, без правок и новых файлов, git в нём не двигался сутки, ни один
+  процесс в нём не стоит (`git worktree remove` без `--force`), вместе с его влитой веткой; влитые ветки без дерева,
+  не менявшиеся сутки, — у себя и на GitHub (`--force-with-lease`); остановленные контейнеры, тома и сети проектов
+  `greprep-e2e-N` старше 10 минут. Слот 0 (`greprep`, общий Postgres) и чужие проекты не трогает. Основную папку
+  подтягивает до `origin/main`, если она на `main` без правок. Запускает его хук SessionStart в настройках
+  пользователя Claude Code (`~/.claude/settings.json`; хуки проекта в сессиях из `~/work/tutorless` не грузятся):
+  `case "$PWD/" in "$HOME/work/tutorless/"*) node "$HOME/work/tutorless/TutorLess/tools/dev/autoclean.mjs" --detach;; esac`.
+  Не чаще раза в час, два разом не идут (метка и замок в `.git`). Что убрано — `agent-tasks/autoclean.log`;
+  посмотреть, что убрал бы, ничего не трогая, — `node tools/dev/autoclean.mjs --dry-run`. Дерево, которое
+  нужно сохранить влитым и нетронутым дольше суток, — `git worktree lock <папка>`.
 
 ### Telegram
 
