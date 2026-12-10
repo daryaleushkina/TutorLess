@@ -6546,7 +6546,7 @@ public enum Operations {
     }
     /// Проверить переписанный абзац — «было — стало» и комментарий, без нового балла; идёт в лимит
     ///
-    /// Только после оценки (иначе 409 essay_not_scored). Абзац — номер в тексте последней оценки (абзацы — непустые строки). Новый абзац заменяет старый в тексте эссе. Отказы лимита и модели — как у evaluateEssay, проверка этого эссе уже идёт — 409 essay_evaluation_pending.
+    /// Только после оценки (иначе 409 essay_not_scored). Абзац — номер в текущем тексте эссе (абзацы — непустые строки); тот же текст, что был, — 400. Новый абзац заменяет старый в тексте эссе. Отказы лимита и модели — как у evaluateEssay, проверка этого эссе уже идёт — 409 essay_evaluation_pending.
     ///
     /// - Remark: HTTP `POST /api/essays/{essayId}/rewrites`.
     /// - Remark: Generated from `#/paths//api/essays/{essayId}/rewrites/post(rewriteEssayParagraph)`.

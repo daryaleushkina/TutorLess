@@ -31,13 +31,13 @@ import kotlinx.serialization.Contextual
 /**
  * 
  *
- * @param minutes Минуты письма по таймеру клиента; дольше 30 — пометка overTime
+ * @param minutes Минуты письма по таймеру клиента — от начала эссе, как на экзамене; дольше 30 — пометка overTime. У эссе без таймера не учитываются (решение Даши 10.12.2026)
  */
 @Serializable
 
 data class EssayEvaluate (
 
-    /* Минуты письма по таймеру клиента; дольше 30 — пометка overTime */
+    /* Минуты письма по таймеру клиента — от начала эссе, как на экзамене; дольше 30 — пометка overTime. У эссе без таймера не учитываются (решение Даши 10.12.2026) */
     @SerialName(value = "minutes")
     val minutes: kotlin.Int? = null
 

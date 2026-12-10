@@ -23,8 +23,8 @@
 
 package dev.greprepapp.api.models
 
-import dev.greprepapp.api.models.EssayEvaluation
 import dev.greprepapp.api.models.EssayQuota
+import dev.greprepapp.api.models.EssayScore
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -41,7 +41,7 @@ import kotlinx.serialization.Contextual
 data class EssayEvaluated (
 
     @SerialName(value = "evaluation")
-    val evaluation: EssayEvaluation,
+    val evaluation: EssayScore,
 
     @SerialName(value = "quota")
     val quota: EssayQuota
