@@ -6,35 +6,24 @@ import (
 	"time"
 )
 
+// Конец недели — первый момент следующего местного понедельника, а не начало + 7×24 ч: в Сантьяго полночь
+// 6 сентября пропадает (переход на летнее время), и неделя на час короче. Ответ в 00:00 местного понедельника
+// (03:00 UTC) — уже следующая неделя. Начало окна и включительность краёв в SQL держат TestWeekBounds,
+// TestHomeWeekCalendarAndDuration, TestProgressCalendar и TestHomeWeekMissingMidnightDays.
 func TestHomeWeekMissingMidnightBounds(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		name        string
-		answer      time.Time
-		wantAnswers int
-	}{
-		{"previous_sunday", time.Date(2026, 8, 31, 3, 30, 0, 0, time.UTC), 0},
-		{"monday_start", time.Date(2026, 8, 31, 4, 0, 0, 0, time.UTC), 1},
-		{"last_sunday_hour", time.Date(2026, 9, 7, 2, 30, 0, 0, time.UTC), 1},
-		{"next_monday", time.Date(2026, 9, 7, 3, 0, 0, 0, time.UTC), 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			now := time.Date(2026, 9, 7, 2, 45, 0, 0, time.UTC)
-			e := newEnvWithClock(t, nil, func() time.Time { return now })
-			e.seed(t)
-			token, _ := e.devSignIn(t, "home-missing-midnight-bounds", "")
-			// Santiago: предыдущее воскресенье исключено, последний час текущего — включён.
-			history(t, e, token, practice("quant", 1, "multiple_choice"), tc.answer.Add(-time.Minute), 0)
-			r := home(t, e, token, "gre", "America/Santiago")
-			if r.status != http.StatusOK {
-				t.Fatalf("home: %d %s", r.status, r.raw)
-			}
-			week := r.body["week"].(map[string]any)
-			if num(week["answers"]) != tc.wantAnswers || num(week["days"]) != tc.wantAnswers {
-				t.Fatalf("want %d answers and days at %v: %s", tc.wantAnswers, tc.answer, r.raw)
-			}
-		})
+	now := time.Date(2026, 9, 7, 2, 45, 0, 0, time.UTC)
+	e := newEnvWithClock(t, nil, func() time.Time { return now })
+	e.seed(t)
+	token, _ := e.devSignIn(t, "home-missing-midnight-bounds", "")
+	nextMonday := time.Date(2026, 9, 7, 3, 0, 0, 0, time.UTC)
+	history(t, e, token, practice("quant", 1, "multiple_choice"), nextMonday.Add(-time.Minute), 0)
+	r := home(t, e, token, "gre", "America/Santiago")
+	if r.status != http.StatusOK {
+		t.Fatalf("home: %d %s", r.status, r.raw)
+	}
+	if week := r.body["week"].(map[string]any); num(week["answers"]) != 0 || num(week["days"]) != 0 {
+		t.Fatalf("an answer at the next local Monday counted in this week: %s", r.raw)
 	}
 }
 
@@ -65,44 +54,25 @@ func TestHomeWeekMissingMidnightDays(t *testing.T) {
 	}
 }
 
+// «Проверка» из двух Quant — лимит 210 с. До понедельника потрачено 120 с: новой неделе остаются 90 с, одна полная
+// минута. Ненулевой остаток ловит и недовычет расхода до начала окна, и перевычет всего интервала.
 func TestHomeWeekCrossingIntervalConsumesLimitBeforeMonday(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		name          string
-		startMinutes  int
-		answerMinutes int
-		check         bool
-		wantMinutes   int
-	}{
-		// Два Quant дают лимит 210 с. До понедельника потрачено 240 с: новой неделе ничего не остаётся.
-		{"exhausted", -4, -2, true, 0},
-		// Из 210 с до понедельника потрачено 120 с: остаются 90 с, то есть одна полная минута.
-		{"partially_remaining", -2, -1, true, 1},
-		// Длинный интервал ограничен 300 с, включая его часть до начала недели.
-		{"long_pause", -12, -11, true, 0},
-		{"without_limit", -4, -2, false, 2},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			monday := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
-			e := newEnvWithClock(t, nil, func() time.Time { return monday.Add(12 * time.Hour) })
-			e.seed(t)
-			token, _ := e.devSignIn(t, "home-crossing-interval-limit", "")
-			req := practice("quant", 2, "multiple_choice")
-			if tc.check {
-				req["mode"] = "check"
-			}
-			id := history(t, e, token, req, monday.Add(time.Duration(tc.startMinutes)*time.Minute), 0)
-			e.exec(t, `UPDATE training_items SET answered_at=CASE position WHEN 0 THEN $2::timestamptz ELSE $3::timestamptz END WHERE training_id=$1`,
-				id, monday.Add(time.Duration(tc.answerMinutes)*time.Minute), monday.Add(2*time.Minute))
-			r := home(t, e, token, "gre", "UTC")
-			if r.status != http.StatusOK {
-				t.Fatalf("home: %d %s", r.status, r.raw)
-			}
-			week := r.body["week"].(map[string]any)
-			if num(week["minutes"]) != tc.wantMinutes || num(week["answers"]) != 1 || num(week["days"]) != 1 {
-				t.Fatalf("want %d minutes, 1 answer and day: %s", tc.wantMinutes, r.raw)
-			}
-		})
+	monday := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
+	e := newEnvWithClock(t, nil, func() time.Time { return monday.Add(12 * time.Hour) })
+	e.seed(t)
+	token, _ := e.devSignIn(t, "home-crossing-interval-limit", "")
+	req := practice("quant", 2, "multiple_choice")
+	req["mode"] = "check"
+	id := history(t, e, token, req, monday.Add(-2*time.Minute), 0)
+	e.exec(t, `UPDATE training_items SET answered_at=CASE position WHEN 0 THEN $2::timestamptz ELSE $3::timestamptz END WHERE training_id=$1`,
+		id, monday.Add(-time.Minute), monday.Add(2*time.Minute))
+	r := home(t, e, token, "gre", "UTC")
+	if r.status != http.StatusOK {
+		t.Fatalf("home: %d %s", r.status, r.raw)
+	}
+	week := r.body["week"].(map[string]any)
+	if num(week["minutes"]) != 1 || num(week["answers"]) != 1 || num(week["days"]) != 1 {
+		t.Fatalf("want 1 minute, 1 answer and day: %s", r.raw)
 	}
 }

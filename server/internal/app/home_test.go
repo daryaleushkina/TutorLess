@@ -161,14 +161,6 @@ func TestHomeWeakSpotThresholds(t *testing.T) {
 	}
 }
 
-func TestHomeStorageFailure(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, nil)
-	token, _ := e.devSignIn(t, "home-broken", "")
-	e.exec(t, "ALTER TABLE training_items RENAME TO training_items_gone")
-	wantError(t, home(t, e, token, "gre", "UTC"), http.StatusInternalServerError, "internal")
-}
-
 func TestHomeWeekCalendarAndDuration(t *testing.T) {
 	t.Parallel()
 	// Неделя с переводом часов в New York: 169 часов, начало 26 октября 04:00 UTC, конец 2 ноября 05:00 UTC.
@@ -246,7 +238,7 @@ func TestHomeStorageFailures(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
 	token, _ := e.devSignIn(t, "home-stores", "")
-	for _, table := range []string{"trainings", "exam_sections", "questions"} {
+	for _, table := range []string{"training_items", "trainings", "exam_sections", "questions"} {
 		// Имена — фиксированные значения теста, не пользовательский ввод.
 		e.exec(t, "ALTER TABLE "+table+" RENAME TO "+table+"_gone")
 		wantError(t, home(t, e, token, "gre", "UTC"), http.StatusInternalServerError, "internal")
