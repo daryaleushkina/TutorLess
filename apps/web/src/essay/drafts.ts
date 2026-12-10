@@ -72,9 +72,15 @@ export class EssayDrafts {
   }
 
   save(owner: string, id: string, draft: Draft): boolean {
-    // Старая вкладка (без сети, то же эссе), закрывшись позже, не затирает черновик новее своего.
+    // Старая вкладка (без сети, то же эссе), закрывшись позже, не затирает черновик новее своего. Отметки — целые секунды,
+    // и у двух вкладок они могут совпасть: тогда другой текст записывается (последняя запись побеждает), а тот же — нет,
+    // чтобы не сбросить «дошло».
     const stored = this.get(owner, id);
-    if (stored && Date.parse(stored.savedAt) >= Date.parse(draft.savedAt)) return true;
+    if (stored) {
+      const storedAt = Date.parse(stored.savedAt);
+      const at = Date.parse(draft.savedAt);
+      if (storedAt > at || (storedAt === at && stored.body === draft.body)) return true;
+    }
     if (!this.write(id, { owner, ...draft })) return false;
     // Чужие черновики — от прошлого аккаунта на устройстве; свои сверх десяти — сначала отправленные, потом старые.
     const own: [string, Stored][] = [];

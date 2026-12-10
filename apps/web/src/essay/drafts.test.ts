@@ -58,6 +58,21 @@ describe('черновики эссе на устройстве', () => {
     new EssayDrafts(() => shared).save('u1', 'e1', draft('Older text from the first tab.', 3));
     expect(new EssayDrafts(() => shared).get('u1', 'e1')?.body).toBe('Newer text from the second tab.');
   });
+  it('две вкладки без сети с одной отметкой (целые секунды) и разным текстом — остаётся текст последней (обзор)', () => {
+    const shared = memory();
+    new EssayDrafts(() => shared).save('u1', 'e1', draft('Text from the first tab.', 5));
+    expect(new EssayDrafts(() => shared).save('u1', 'e1', draft('Different text from the second tab.', 5))).toBe(true);
+    expect(new EssayDrafts(() => shared).get('u1', 'e1')?.body).toBe('Different text from the second tab.');
+  });
+  it('тот же текст с той же отметкой не сбрасывает «дошло»', () => {
+    const shared = memory();
+    const drafts = new EssayDrafts(() => shared);
+    const typed = draft('Same text.', 5);
+    drafts.save('u1', 'e1', typed);
+    drafts.sent('u1', 'e1', typed.savedAt);
+    expect(drafts.save('u1', 'e1', typed)).toBe(true);
+    expect(drafts.get('u1', 'e1')?.sent).toBe(true);
+  });
   it('«дошло» — только для того же времени правки: новее набранное остаётся неотправленным', () => {
     const drafts = new EssayDrafts(memory);
     const storage = memory();
