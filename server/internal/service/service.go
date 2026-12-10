@@ -77,6 +77,8 @@ type Service struct {
 	// Доли одного человека и одного адреса без входа: один клиент не выбирает общий потолок за всех.
 	userClientErrors, addressClientErrors *httpx.Limiter
 	droppedClientErrors                   rate.Sometimes
+	// limits — квоты на аккаунт по группам операций (ratelimit.go).
+	limits *userLimits
 }
 
 var (
@@ -97,6 +99,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.Logge
 		droppedClientErrors:   rate.Sometimes{Interval: time.Minute},
 		userClientErrors:      httpx.NewLimiter(userClientErrorsPerMinute, userClientErrorsBurst),
 		addressClientErrors:   httpx.NewLimiter(addressClientErrorsPerMinute, addressClientErrorsBurst),
+		limits:                newUserLimits(),
 	}
 }
 

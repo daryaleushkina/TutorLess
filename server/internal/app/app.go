@@ -29,6 +29,8 @@ func Handler(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.L
 	svc := service.New(cfg, pool, oidc, log, now)
 	srv, err := api.NewServer(svc, svc,
 		api.WithErrorHandler(svc.ErrorHandler),
+		// Квоты на аккаунт — после проверки входа, по operationId (service/ratelimit.go).
+		api.WithMiddleware(svc.RateLimit),
 		api.WithNotFound(func(w http.ResponseWriter, r *http.Request) {
 			httpx.WriteError(w, r, apperr.NotFound, "not found")
 		}),
