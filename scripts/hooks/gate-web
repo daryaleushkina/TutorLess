@@ -1,0 +1,55 @@
+#!/bin/sh
+# Часть гейта для веба: зависимости по lockfile → клиент API и токены свежие, контраст токенов → typecheck → oxlint →
+# vitest и порог покрытия (vitest.config.ts) → e2e (gate-e2e, браузеры в Docker; в GitHub Actions — отдельными
+# шардами, GATE_E2E=shards; перед пушем на Маке — не гоняются, GATE_E2E=actions из pre-push, их проверяют шарды
+# до выкладки, решение Даши 10.12.2026) → сборка. Зовёт scripts/hooks/gate при каждом пуше (согласие Даши 07.10.2026); Node 24
+# гейт проверяет раньше, до долгих частей. Запуск руками: sh scripts/hooks/gate-web
+#
+# Правка этой папки — только с согласия Даши (.claude/hooks/protect-gates.mjs).
+
+set -eu
+
+hooks="$(cd "$(dirname "$0")" && pwd)"
+cd "$(git rev-parse --show-toplevel)"
+
+echo "gate: веб — зависимости по lockfile" >&2
+pnpm install --frozen-lockfile --silent >&2
+
+echo "gate: веб — клиент API и токены свежие?" >&2
+pnpm --silent generate >/dev/null
+if [ -n "$(git status --porcelain -- packages/api-client)" ]; then
+  git status --porcelain -- packages/api-client >&2
+  echo "gate: клиент веба разошёлся с api/openapi.yaml — pnpm generate и закоммитить результат" >&2
+  exit 1
+fi
+pnpm --silent --filter @greprep/tokens check >&2
+pnpm --silent --filter @greprep/tokens test >/dev/null
+
+echo "gate: веб — typecheck и oxlint" >&2
+pnpm --silent typecheck >&2
+pnpm --silent lint >&2
+
+echo "gate: веб — модульные тесты и компоненты, порог покрытия (vitest.config.ts)" >&2
+# Тесты компонентов идут в настоящем Chromium; есть — ничего не скачивается.
+pnpm --silent exec playwright install chromium >/dev/null
+pnpm --silent coverage >&2
+
+# То же условие — в scripts/hooks/gate, для строки «пропущено» в итоге.
+if [ "${GATE_E2E:-}" = shards ] && [ "${GITHUB_ACTIONS:-}" = true ]; then
+  # В GitHub Actions сквозные тесты идут отдельными заданиями-шардами параллельно с остальным гейтом
+  # (.github/workflows/deploy.yml): на одной машине в два потока они занимали 30–46 минут (решение Даши 08.12.2026).
+  # Выкладка ждёт и этот гейт, и все шарды.
+  echo "gate: веб — сквозные тесты идут отдельными шардами (deploy.yml)" >&2
+elif [ "${GATE_E2E:-}" = actions ]; then
+  # Перед пушем (pre-push) сквозные тесты не гоняются на Маке: те же тесты идут шардами в Actions до выкладки,
+  # и красный шард её не пускает (решение Даши 10.12.2026: локальный гейт шёл 40–60 минут, из них e2e —
+  # 15–20). Новый сквозной тест автор по-прежнему гоняет трижды до коммита (AGENTS.md); весь прогон на Маке —
+  # GATE_E2E=local git push или sh scripts/hooks/gate.
+  echo "gate: веб — сквозные тесты пройдут шардами в Actions до выкладки (deploy.yml)" >&2
+else
+  echo "gate: веб — сквозные тесты (стенд server/cmd/e2estack, браузеры в Docker)" >&2
+  sh "$hooks/gate-e2e"
+fi
+
+echo "gate: веб — сборка" >&2
+pnpm --silent build >/dev/null

@@ -7,10 +7,14 @@
 #   сервер или гейт (apple-touched; база — GATE_BASE, её даёт pre-push; решение Даши 06.10.2026);
 #   приложение Android (apps/android): gate-android — когда пуш задевает приложение, договор, токены или гейт
 #   (android-touched), без эмулятора (решение Даши 06.10.2026);
-#   веб (package.json): Node 24 → зависимости по lockfile → клиент API и токены свежие, контраст токенов → typecheck →
-#   oxlint → vitest и порог покрытия (vitest.config.ts) → e2e (gate-e2e, браузеры в Docker, compose.yaml; в GitHub
-#   Actions — отдельными шардами, GATE_E2E=shards; перед пушем на Маке — не гоняются, GATE_E2E=actions, их
-#   проверяют шарды до выкладки, решение Даши 10.12.2026) → сборка; при каждом пуше (согласие Даши 07.10.2026).
+#   веб (package.json): gate-web — при каждом пуше (согласие Даши 07.10.2026).
+#
+# Порядок: Node 24 (до всего долгого: иначе веб падал на нём после получаса Apple и Android) → бэкенд → Apple,
+# Android и веб параллельно (решение Даши 10.12.2026). Бэкенд идёт первым и один: он быстрый, падает чаще
+# других и делит Postgres с тестами Go, а части после него друг от друга не зависят. По очереди тяжёлый пуш шёл
+# ~50 минут (Apple ~22, e2e ~11, Android ~8), параллельно — примерно время Apple и бэкенда. Журнал каждой части —
+# в своём файле (путь печатается), на экран идут её строки «gate:», упавшая часть — с концом журнала. Части
+# доходят до конца и при чужом падении: одна отметка обзора на пуш — один отчёт обо всём красном.
 #
 # Порог покрытия — здесь, а правка этой папки — только с согласия Даши (.claude/hooks/protect-gates.mjs):
 # AGENTS.md, «Порог не опускать; подняли покрытие — поднять и порог».
@@ -38,6 +42,14 @@ trap 'eval "$cleanup"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+if [ -f package.json ]; then
+  node_major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo нет)"
+  if [ "$node_major" != "24" ]; then
+    echo "gate: веб — нужен Node 24 (.node-version), сейчас: $node_major — fnm install 24 && fnm use 24" >&2
+    exit 1
+  fi
+fi
 
 if [ -f server/go.mod ]; then
   ran="$ran бэкенд"
@@ -84,75 +96,116 @@ if [ -f server/go.mod ]; then
   echo "gate: покрытие бэкенда ${total}%" >&2
 fi
 
+# Части после бэкенда: какие нужны в этом пуше.
+parts=""
 if [ -f apps/apple/project.yml ]; then
   if sh "$hooks/apple-touched" "${GATE_BASE:-}"; then
     ran="$ran Apple"
-    sh "$hooks/gate-apple"
+    parts="$parts apple"
   else
     skipped="$skipped Apple"
     echo "gate: Apple — пропущен: в пуше нет правок приложения, договора, токенов, сервера и гейта" >&2
   fi
 fi
-
 if [ -f apps/android/settings.gradle.kts ]; then
   if sh "$hooks/android-touched" "${GATE_BASE:-}"; then
     ran="$ran Android"
-    sh "$hooks/gate-android"
+    parts="$parts android"
   else
     skipped="$skipped Android"
     echo "gate: Android — пропущен: в пуше нет правок приложения, договора, токенов и гейта" >&2
   fi
 fi
-
 if [ -f package.json ]; then
   ran="$ran веб"
-  node_major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo нет)"
-  if [ "$node_major" != "24" ]; then
-    echo "gate: веб — нужен Node 24 (.node-version), сейчас: $node_major — fnm install 24 && fnm use 24" >&2
+  parts="$parts web"
+  # То же условие решает в gate-web, идут ли e2e.
+  if { [ "${GATE_E2E:-}" = shards ] && [ "${GITHUB_ACTIONS:-}" = true ]; } || [ "${GATE_E2E:-}" = actions ]; then
+    skipped="$skipped e2e"
+  fi
+fi
+
+count=0
+for part in $parts; do count=$((count + 1)); done
+if [ "$count" -eq 1 ]; then
+  # Одна часть (в Actions — только веб, на Маке — пуш без приложений) — как раньше, вывод прямо на экран.
+  sh "$hooks/gate-${parts# }"
+elif [ "$count" -gt 1 ]; then
+  # Журналы — вне рабочей папки (иначе pre-push увидит грязное дерево) и не стираются после гейта: упавший прогон
+  # разбирают по ним. Старше трёх суток — убираются при следующем запуске.
+  logroot="${TMPDIR:-/tmp}"
+  logroot="${logroot%/}/tutorless-gate"
+  mkdir -p "$logroot"
+  find "$logroot" -mindepth 1 -maxdepth 1 -type d -mtime +3 -exec rm -rf {} + 2>/dev/null || true
+  logs="$(mktemp -d "$logroot/$(date +%Y%m%d-%H%M%S).XXXXXX")"
+
+  # Остановить часть со всеми потомками (xcodebuild, gradle, playwright). Сначала родитель: sh части отложит
+  # свою ловушку до конца текущей команды, её добивает следующий шаг, и уборка части (симуляторы, браузеры
+  # слота, сервер сценариев) идёт сразу, а не после шага на 17 минут. Ctrl-C не годится: фоновые команды
+  # неинтерактивной оболочки его не получают.
+  kill_tree() {
+    _kids="$(pgrep -P "$1" 2>/dev/null || true)"
+    kill -TERM "$1" 2>/dev/null || true
+    for _kid in $_kids; do kill_tree "$_kid"; done
+  }
+  pids=""
+  cleanup="$cleanup for _p in \$pids; do kill_tree \"\${_p#*:}\"; done;"
+
+  echo "gate: параллельно —$ran, журналы: $logs" >&2
+  for part in $parts; do
+    # Код выхода, начало и сколько строк уже показано — файлами рядом с журналом. Код — файлом ещё и потому, что
+    # wait по pid, который оболочка уже сама собрала, в dash и bash ведёт себя по-разному; пишется через mv,
+    # чтобы не прочитать пустой.
+    ( if sh "$hooks/gate-$part"; then rc=0; else rc=$?; fi
+      date +%s > "$logs/$part.end"
+      echo "$rc" > "$logs/$part.rc~" && mv "$logs/$part.rc~" "$logs/$part.rc" ) \
+      > "$logs/$part.log" 2>&1 < /dev/null &
+    pids="$pids $part:$!"
+    date +%s > "$logs/$part.start"
+    echo 0 > "$logs/$part.shown"
+  done
+
+  title() { case "$1" in apple) echo Apple ;; android) echo Android ;; *) echo веб ;; esac; }
+  # Новые строки «gate:» части — на экран, с прошлого показа.
+  show() {
+    _from="$(cat "$logs/$1.shown")"
+    _all="$(grep -c '^gate:' "$logs/$1.log" 2>/dev/null || true)"
+    _all="${_all:-0}"
+    if [ "$_all" -gt "$_from" ]; then
+      grep '^gate:' "$logs/$1.log" | sed -n "$((_from + 1)),${_all}p" >&2
+      echo "$_all" > "$logs/$1.shown"
+    fi
+  }
+  failed=""
+  running="$parts"
+  while [ -n "$running" ]; do
+    still=""
+    for part in $running; do
+      show "$part"
+      if [ ! -f "$logs/$part.rc" ]; then still="$still $part"; continue; fi
+      # Закончившуюся часть уборка больше не трогает: её pid система может отдать другому процессу.
+      _left=""
+      for _p in $pids; do [ "${_p%%:*}" = "$part" ] || _left="$_left $_p"; done
+      pids="$_left"
+      _took=$(($(cat "$logs/$part.end") - $(cat "$logs/$part.start")))
+      rc="$(cat "$logs/$part.rc")"
+      if [ "$rc" = 0 ]; then
+        echo "gate: $(title "$part") — готово за $((_took / 60)) мин $((_took % 60)) с" >&2
+      else
+        failed="$failed $part"
+        echo "gate: $(title "$part") — красный (код $rc) через $((_took / 60)) мин $((_took % 60)) с, конец журнала $logs/$part.log:" >&2
+        tail -n 60 "$logs/$part.log" | sed 's/^/  | /' >&2
+      fi
+    done
+    running="$still"
+    # Короткий шаг: на время sleep ловушка самого гейта (Ctrl-C, TERM) откладывается.
+    if [ -n "$running" ]; then sleep 2; fi
+  done
+  wait
+  if [ -n "$failed" ]; then
+    echo "gate: красный —$(for part in $failed; do printf ' %s' "$(title "$part")"; done) (журналы: $logs)" >&2
     exit 1
   fi
-  echo "gate: веб — зависимости по lockfile" >&2
-  pnpm install --frozen-lockfile --silent >&2
-
-  echo "gate: веб — клиент API и токены свежие?" >&2
-  pnpm --silent generate >/dev/null
-  if [ -n "$(git status --porcelain -- packages/api-client)" ]; then
-    git status --porcelain -- packages/api-client >&2
-    echo "gate: клиент веба разошёлся с api/openapi.yaml — pnpm generate и закоммитить результат" >&2
-    exit 1
-  fi
-  pnpm --silent --filter @greprep/tokens check >&2
-  pnpm --silent --filter @greprep/tokens test >/dev/null
-
-  echo "gate: веб — typecheck и oxlint" >&2
-  pnpm --silent typecheck >&2
-  pnpm --silent lint >&2
-
-  echo "gate: веб — модульные тесты и компоненты, порог покрытия (vitest.config.ts)" >&2
-  # Тесты компонентов идут в настоящем Chromium; есть — ничего не скачивается.
-  pnpm --silent exec playwright install chromium >/dev/null
-  pnpm --silent coverage >&2
-
-  if [ "${GATE_E2E:-}" = shards ] && [ "${GITHUB_ACTIONS:-}" = true ]; then
-    # В GitHub Actions сквозные тесты идут отдельными заданиями-шардами параллельно с остальным гейтом
-    # (.github/workflows/deploy.yml): на одной машине они занимали 30–46 минут (решение Даши 08.12.2026). Выкладка
-    # ждёт и этот гейт, и все шарды.
-    skipped="$skipped e2e"
-    echo "gate: веб — сквозные тесты идут отдельными шардами (deploy.yml)" >&2
-  elif [ "${GATE_E2E:-}" = actions ]; then
-    # Перед пушем (pre-push) сквозные тесты не гоняются на Маке: те же тесты идут шардами в Actions до выкладки,
-    # и красный шард её не пускает (решение Даши 10.12.2026: локальный гейт шёл 40–60 минут, из них e2e —
-    # 15–20). Новый сквозной тест автор по-прежнему гоняет трижды до коммита (AGENTS.md); весь прогон на Маке —
-    # GATE_E2E=local git push или sh scripts/hooks/gate.
-    skipped="$skipped e2e"
-    echo "gate: веб — сквозные тесты пройдут шардами в Actions до выкладки (deploy.yml)" >&2
-  else
-    echo "gate: веб — сквозные тесты (стенд server/cmd/e2estack, браузеры в Docker)" >&2
-    sh "$hooks/gate-e2e"
-  fi
-
-  echo "gate: веб — сборка" >&2
-  pnpm --silent build >/dev/null
 fi
 
 if [ -n "$ran" ]; then
