@@ -37,11 +37,11 @@ async function sha256(text: string): Promise<string> {
 
 export class StartIntents {
   /**
-   * Копия вкладки. Хранилище страницы недоступно (Safari без данных сайта) или перестало принимать записи (переполнено) —
-   * дальше ключи читаются отсюда: повтор без перезагрузки всё равно уйдёт с тем же ключом.
+   * Копия вкладки. Хранилище страницы недоступно (Safari без данных сайта), перестало принимать записи (переполнено) или
+   * этой вкладке писать уже нельзя (выход после её входа) — ключ берётся отсюда: повтор без перезагрузки всё равно уйдёт
+   * с тем же ключом. Записи других вкладок по-прежнему читаются из хранилища: уборка их не принимает за мусор.
    */
   private memory = new Map<string, Entry>();
-  private storageBroken = false;
   /** Отметка выхода на момент входа этой вкладки; undefined — вкладка ещё не входила (сверять не с чем). */
   private epoch: string | typeof SIGNED_OUT | undefined;
 
@@ -79,8 +79,8 @@ export class StartIntents {
     const now = this.now();
     const found = this.read(id);
     const key = found && found.owner === owner && now - found.at < START_INTENT_TTL_MS ? found.key : this.uuid();
-    // Выход был после входа этой вкладки (здесь или в соседней) — ключ живёт только в этом запросе.
-    if (!this.writable()) return key;
+    // Выход был после входа этой вкладки (здесь или в соседней) — ключ живёт только в памяти вкладки, на устройстве не остаётся.
+    if (!this.writable()) { this.memory.set(id, { owner, key, at: now }); return key; }
     this.write(id, { owner, key, at: now });
     this.prune(owner, now);
     return key;
@@ -88,6 +88,9 @@ export class StartIntents {
 
   /** Сервер ответил на это нажатие, и созданное на устройстве — ключ больше не нужен. Чужой ключ под тем же именем не трогаем. */
   private release(id: string, key: string): void {
+    // Копия вкладки — отдельно: запись хранилища может принадлежать соседней вкладке, а старый ключ в памяти открыл бы
+    // следующим нажатием уже использованное.
+    if (this.memory.get(id)?.key === key) this.memory.delete(id);
     if (this.read(id)?.key === key) this.remove(id);
   }
 
@@ -100,17 +103,20 @@ export class StartIntents {
     catch { return ''; }
   }
 
-  /** Запись намерения; чужая, испорченная и недоступная — undefined (старту это не мешает: ключ будет новый). */
+  /**
+   * Запись намерения: из хранилища (там и записи соседних вкладок), а нет её там — копия вкладки. Испорченная и
+   * недоступная — undefined (старту это не мешает: ключ будет новый).
+   */
   private read(id: string): Entry | undefined {
-    if (this.storageBroken) return this.memory.get(id);
+    let stored: Entry | undefined;
     try {
       const raw = this.storage().getItem(id);
       const parsed = entrySchema.safeParse(raw === null ? undefined : JSON.parse(raw));
-      return parsed.success ? parsed.data : undefined;
+      stored = parsed.success ? parsed.data : undefined;
     } catch {
       // Хранилище страницы недоступно или запись не разобрать — остаётся копия вкладки.
-      return this.memory.get(id);
     }
+    return stored ?? this.memory.get(id);
   }
 
   private write(id: string, entry: Entry): void {
@@ -118,8 +124,8 @@ export class StartIntents {
     try {
       this.storage().setItem(id, JSON.stringify(entry));
     } catch {
-      // Переполнено или запрещено: дальше — копия вкладки. Прежняя запись под этим именем устарела — убрать, если можно.
-      this.storageBroken = true;
+      // Переполнено или запрещено: ключ — в копии вкладки. Прежняя запись под этим именем устарела и читалась бы первой —
+      // убрать, если можно.
       try { this.storage().removeItem(id); } catch { /* Хранилище недоступно целиком: прежней записи не прочесть и так. */ }
     }
   }

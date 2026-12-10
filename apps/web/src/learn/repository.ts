@@ -141,9 +141,10 @@ export class WordRepository {
         const now = this.now();
         const added = await this.store.add(owner, storedWordSession(session, now, now, flags));
         if (!added) throw new WordSessionOwnerChangedError();
+        // Уборка — до освобождения ключа: её сбой роняет старт, и повтор должен получить это же занятие, а не новое.
+        await this.store.prune(owner);
         return added;
       });
-      await this.store.prune(owner);
       this.confirmed(stored.session.id);
       // Звук занятия — сразу, пока есть сеть: дальше занятие звучит и без неё. Старт его не ждёт.
       void this.fetchAudio(stored.session.id);

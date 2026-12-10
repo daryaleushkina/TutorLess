@@ -399,10 +399,21 @@ test('повтор старта после обрыва идёт с тем же 
 
 test('повтор старта вернул тренировку, которая уже на устройстве (открыли из истории и отвечали), — ответы, очередь и таймер на месте', async () => {
   const m = make();
-  const { t } = await seed(m);
+  const { owner, t } = await seed(m);
+  // Открыли минуту назад: часы репозитория (NOW) дали бы другое начало, если бы старт затёр копию.
+  await m.store.put(owner, { ...t, startedAtMillis: NOW - 60_000 });
   const body = { ...request, questionTypes: [...request.questionTypes] };
   expect(await m.repo.start(body)).toBe(t.session.id);
-  expect(await m.repo.get(t.session.id)).toMatchObject({ unsent: [0], answers: { 0: givenAnswer() }, startedAtMillis: NOW });
+  expect(await m.repo.get(t.session.id)).toMatchObject({ unsent: [0], answers: { 0: givenAnswer() }, startedAtMillis: NOW - 60_000 });
+});
+test('уборка после старта не удалась — ключ остаётся: следующее нажатие получит ту же сессию', async () => {
+  const m = make(); await m.repo.signedIn('a');
+  const body = { ...request, questionTypes: [...request.questionTypes] };
+  vi.spyOn(m.store, 'prune').mockRejectedValueOnce(new DOMException('connection lost', 'UnknownError'));
+  await expect(m.repo.start(body)).rejects.toThrow('connection lost');
+  await m.repo.start(body);
+  const keys = m.api.start.mock.calls.map(([, options]) => new Headers(options?.headers).get('Idempotency-Key'));
+  expect(keys[1]).toBe(keys[0]);
 });
 test('ответ старта пришёл, но не записался на устройство, — следующее нажатие с тем же ключом получит созданное, а не второе', async () => {
   const m = make(); await m.repo.signedIn('a');

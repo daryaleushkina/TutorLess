@@ -188,6 +188,37 @@ describe('StartIntents', () => {
     expect(keys[3]).not.toBe(keys[1]);
   });
 
+  it('переполнение в одной вкладке не стирает записи соседней: её повтор идёт с прежним ключом', async () => {
+    const storage = new MemoryStorage();
+    const a = setup(storage).intents;
+    const b = setup(storage).intents;
+    const keys: string[] = [];
+    await a.start(OWNER, 'training', REQUEST, CAPS, sendWith(keys, offline())).catch(() => {});
+    const setItem = vi.spyOn(storage, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+    await b.start(OWNER, 'essay', { random: true }, '', sendWith([], offline())).catch(() => {});
+    setItem.mockRestore();
+    expect(intentKeys(storage)).toHaveLength(1);
+    await a.start(OWNER, 'training', REQUEST, CAPS, sendWith(keys));
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it('вкладке после выхода в соседней писать нельзя, но свой повтор она помнит в памяти', async () => {
+    const storage = new MemoryStorage();
+    const stale = setup(storage).intents;
+    const fresh = setup(storage).intents;
+    await stale.signedIn(OWNER);
+    await fresh.signedIn(OWNER);
+    await fresh.signOut();
+    await fresh.signedIn(OWNER);
+    const keys: string[] = [];
+    await stale.start(OWNER, 'training', REQUEST, CAPS, sendWith(keys, offline())).catch(() => {});
+    await stale.start(OWNER, 'training', REQUEST, CAPS, sendWith(keys));
+    await stale.start(OWNER, 'training', REQUEST, CAPS, sendWith(keys));
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+    expect(intentKeys(storage)).toEqual([]);
+  });
+
   it('выход посреди старта (пока считается отпечаток) — запись не остаётся на устройстве', async () => {
     const storage = new MemoryStorage();
     const { intents } = setup(storage);

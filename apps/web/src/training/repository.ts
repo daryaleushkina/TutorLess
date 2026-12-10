@@ -308,11 +308,12 @@ export class TrainingRepository {
         saving = true;
         const stored = await this.store.add(owner, storedTraining(session, this.now()));
         if (!stored) throw new Error('training owner changed during start');
+        // Уборка — до освобождения ключа: её сбой роняет старт, и повтор должен получить эту же сессию, а не новую.
+        await this.store.prune(owner, await this.openIds());
         return stored;
       });
       // Сервер принял старт — «последний набор» главной уже другой (внешнее ревью 10.12.2026): то же событие, что у очереди.
       this.store.announce({ kind: 'synced' });
-      await this.store.prune(owner, await this.openIds());
       return training.session.id;
     } catch (error) { if (generation === this.generation) { if (saving) this.storageFailed(error); else this.handle(error); } throw error; }
   }
