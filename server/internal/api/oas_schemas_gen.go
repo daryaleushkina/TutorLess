@@ -865,8 +865,8 @@ type Essay struct {
 	// Идёт оценка или проверка абзаца (до 3 минут): клиент
 	// показывает ожидание и перезапрашивает эссе, а не
 	// отправляет оценку заново.
-	Evaluating bool               `json:"evaluating"`
-	Evaluation OptEssayEvaluation `json:"evaluation"`
+	Evaluating bool          `json:"evaluating"`
+	Evaluation OptEssayScore `json:"evaluation"`
 	// Проверенные абзацы после последней оценки, от старых к
 	// новым.
 	Rewrites []EssayRewrite `json:"rewrites"`
@@ -928,7 +928,7 @@ func (s *Essay) GetEvaluating() bool {
 }
 
 // GetEvaluation returns the value of Evaluation.
-func (s *Essay) GetEvaluation() OptEssayEvaluation {
+func (s *Essay) GetEvaluation() OptEssayScore {
 	return s.Evaluation
 }
 
@@ -993,7 +993,7 @@ func (s *Essay) SetEvaluating(val bool) {
 }
 
 // SetEvaluation sets the value of Evaluation.
-func (s *Essay) SetEvaluation(val OptEssayEvaluation) {
+func (s *Essay) SetEvaluation(val OptEssayScore) {
 	s.Evaluation = val
 }
 
@@ -1070,8 +1070,9 @@ func (s *EssayBody) SetSavedAt(val time.Time) {
 
 // Ref: #/components/schemas/EssayEvaluate
 type EssayEvaluate struct {
-	// Минуты письма по таймеру клиента; дольше 30 — пометка
-	// overTime.
+	// Минуты письма по таймеру клиента — от начала эссе, как
+	// на экзамене; дольше 30 — пометка overTime. У эссе без
+	// таймера не учитываются (решение Даши 10.12.2026).
 	Minutes OptInt `json:"minutes"`
 }
 
@@ -1087,12 +1088,12 @@ func (s *EssayEvaluate) SetMinutes(val OptInt) {
 
 // Ref: #/components/schemas/EssayEvaluated
 type EssayEvaluated struct {
-	Evaluation EssayEvaluation `json:"evaluation"`
-	Quota      EssayQuota      `json:"quota"`
+	Evaluation EssayScore `json:"evaluation"`
+	Quota      EssayQuota `json:"quota"`
 }
 
 // GetEvaluation returns the value of Evaluation.
-func (s *EssayEvaluated) GetEvaluation() EssayEvaluation {
+func (s *EssayEvaluated) GetEvaluation() EssayScore {
 	return s.Evaluation
 }
 
@@ -1102,118 +1103,13 @@ func (s *EssayEvaluated) GetQuota() EssayQuota {
 }
 
 // SetEvaluation sets the value of Evaluation.
-func (s *EssayEvaluated) SetEvaluation(val EssayEvaluation) {
+func (s *EssayEvaluated) SetEvaluation(val EssayScore) {
 	s.Evaluation = val
 }
 
 // SetQuota sets the value of Quota.
 func (s *EssayEvaluated) SetQuota(val EssayQuota) {
 	s.Quota = val
-}
-
-// Ref: #/components/schemas/EssayEvaluation
-type EssayEvaluation struct {
-	ID        uuid.UUID `json:"id"`
-	EssayId   uuid.UUID `json:"essayId"`
-	CreatedAt time.Time `json:"createdAt"`
-	// Текст.
-	Body    string     `json:"body"`
-	Words   int        `json:"words"`
-	Band    EssayBand  `json:"band"`
-	Tips    []EssayTip `json:"tips"`
-	Minutes OptInt     `json:"minutes"`
-	// Писали дольше 30 минут.
-	OverTime bool `json:"overTime"`
-}
-
-// GetID returns the value of ID.
-func (s *EssayEvaluation) GetID() uuid.UUID {
-	return s.ID
-}
-
-// GetEssayId returns the value of EssayId.
-func (s *EssayEvaluation) GetEssayId() uuid.UUID {
-	return s.EssayId
-}
-
-// GetCreatedAt returns the value of CreatedAt.
-func (s *EssayEvaluation) GetCreatedAt() time.Time {
-	return s.CreatedAt
-}
-
-// GetBody returns the value of Body.
-func (s *EssayEvaluation) GetBody() string {
-	return s.Body
-}
-
-// GetWords returns the value of Words.
-func (s *EssayEvaluation) GetWords() int {
-	return s.Words
-}
-
-// GetBand returns the value of Band.
-func (s *EssayEvaluation) GetBand() EssayBand {
-	return s.Band
-}
-
-// GetTips returns the value of Tips.
-func (s *EssayEvaluation) GetTips() []EssayTip {
-	return s.Tips
-}
-
-// GetMinutes returns the value of Minutes.
-func (s *EssayEvaluation) GetMinutes() OptInt {
-	return s.Minutes
-}
-
-// GetOverTime returns the value of OverTime.
-func (s *EssayEvaluation) GetOverTime() bool {
-	return s.OverTime
-}
-
-// SetID sets the value of ID.
-func (s *EssayEvaluation) SetID(val uuid.UUID) {
-	s.ID = val
-}
-
-// SetEssayId sets the value of EssayId.
-func (s *EssayEvaluation) SetEssayId(val uuid.UUID) {
-	s.EssayId = val
-}
-
-// SetCreatedAt sets the value of CreatedAt.
-func (s *EssayEvaluation) SetCreatedAt(val time.Time) {
-	s.CreatedAt = val
-}
-
-// SetBody sets the value of Body.
-func (s *EssayEvaluation) SetBody(val string) {
-	s.Body = val
-}
-
-// SetWords sets the value of Words.
-func (s *EssayEvaluation) SetWords(val int) {
-	s.Words = val
-}
-
-// SetBand sets the value of Band.
-func (s *EssayEvaluation) SetBand(val EssayBand) {
-	s.Band = val
-}
-
-// SetTips sets the value of Tips.
-func (s *EssayEvaluation) SetTips(val []EssayTip) {
-	s.Tips = val
-}
-
-// SetMinutes sets the value of Minutes.
-func (s *EssayEvaluation) SetMinutes(val OptInt) {
-	s.Minutes = val
-}
-
-// SetOverTime sets the value of OverTime.
-func (s *EssayEvaluation) SetOverTime(val bool) {
-	s.OverTime = val
 }
 
 // Ref: #/components/schemas/EssayKind
@@ -1529,6 +1425,111 @@ func (s *EssayRewritten) SetQuota(val EssayQuota) {
 	s.Quota = val
 }
 
+// Ref: #/components/schemas/EssayScore
+type EssayScore struct {
+	ID        uuid.UUID `json:"id"`
+	EssayId   uuid.UUID `json:"essayId"`
+	CreatedAt time.Time `json:"createdAt"`
+	// Текст.
+	Body    string     `json:"body"`
+	Words   int        `json:"words"`
+	Band    EssayBand  `json:"band"`
+	Tips    []EssayTip `json:"tips"`
+	Minutes OptInt     `json:"minutes"`
+	// Писали дольше 30 минут.
+	OverTime bool `json:"overTime"`
+}
+
+// GetID returns the value of ID.
+func (s *EssayScore) GetID() uuid.UUID {
+	return s.ID
+}
+
+// GetEssayId returns the value of EssayId.
+func (s *EssayScore) GetEssayId() uuid.UUID {
+	return s.EssayId
+}
+
+// GetCreatedAt returns the value of CreatedAt.
+func (s *EssayScore) GetCreatedAt() time.Time {
+	return s.CreatedAt
+}
+
+// GetBody returns the value of Body.
+func (s *EssayScore) GetBody() string {
+	return s.Body
+}
+
+// GetWords returns the value of Words.
+func (s *EssayScore) GetWords() int {
+	return s.Words
+}
+
+// GetBand returns the value of Band.
+func (s *EssayScore) GetBand() EssayBand {
+	return s.Band
+}
+
+// GetTips returns the value of Tips.
+func (s *EssayScore) GetTips() []EssayTip {
+	return s.Tips
+}
+
+// GetMinutes returns the value of Minutes.
+func (s *EssayScore) GetMinutes() OptInt {
+	return s.Minutes
+}
+
+// GetOverTime returns the value of OverTime.
+func (s *EssayScore) GetOverTime() bool {
+	return s.OverTime
+}
+
+// SetID sets the value of ID.
+func (s *EssayScore) SetID(val uuid.UUID) {
+	s.ID = val
+}
+
+// SetEssayId sets the value of EssayId.
+func (s *EssayScore) SetEssayId(val uuid.UUID) {
+	s.EssayId = val
+}
+
+// SetCreatedAt sets the value of CreatedAt.
+func (s *EssayScore) SetCreatedAt(val time.Time) {
+	s.CreatedAt = val
+}
+
+// SetBody sets the value of Body.
+func (s *EssayScore) SetBody(val string) {
+	s.Body = val
+}
+
+// SetWords sets the value of Words.
+func (s *EssayScore) SetWords(val int) {
+	s.Words = val
+}
+
+// SetBand sets the value of Band.
+func (s *EssayScore) SetBand(val EssayBand) {
+	s.Band = val
+}
+
+// SetTips sets the value of Tips.
+func (s *EssayScore) SetTips(val []EssayTip) {
+	s.Tips = val
+}
+
+// SetMinutes sets the value of Minutes.
+func (s *EssayScore) SetMinutes(val OptInt) {
+	s.Minutes = val
+}
+
+// SetOverTime sets the value of OverTime.
+func (s *EssayScore) SetOverTime(val bool) {
+	s.OverTime = val
+}
+
 // Ref: #/components/schemas/EssayStart
 type EssayStart struct {
 	TopicId OptString `json:"topicId"`
@@ -1691,7 +1692,7 @@ type EssayTip struct {
 	// Фрагмент текста эссе как есть.
 	Quote string `json:"quote"`
 	Body  string `json:"body"`
-	// Номер абзаца с цитатой в тексте оценки (EssayEvaluation.body;
+	// Номер абзаца с цитатой в тексте оценки (EssayScore.body;
 	// абзацы — непустые строки).
 	Paragraph int `json:"paragraph"`
 	// У совета о языке — сколько ещё мест с той же ошибкой
@@ -4758,38 +4759,38 @@ func (o OptEssayBand) Or(d EssayBand) EssayBand {
 	return d
 }
 
-// NewOptEssayEvaluation returns new OptEssayEvaluation with value set to v.
-func NewOptEssayEvaluation(v EssayEvaluation) OptEssayEvaluation {
-	return OptEssayEvaluation{
+// NewOptEssayScore returns new OptEssayScore with value set to v.
+func NewOptEssayScore(v EssayScore) OptEssayScore {
+	return OptEssayScore{
 		Value: v,
 		Set:   true,
 	}
 }
 
-// OptEssayEvaluation is optional EssayEvaluation.
-type OptEssayEvaluation struct {
-	Value EssayEvaluation
+// OptEssayScore is optional EssayScore.
+type OptEssayScore struct {
+	Value EssayScore
 	Set   bool
 }
 
-// IsSet returns true if OptEssayEvaluation was set.
-func (o OptEssayEvaluation) IsSet() bool { return o.Set }
+// IsSet returns true if OptEssayScore was set.
+func (o OptEssayScore) IsSet() bool { return o.Set }
 
 // Reset unsets value.
-func (o *OptEssayEvaluation) Reset() {
-	var v EssayEvaluation
+func (o *OptEssayScore) Reset() {
+	var v EssayScore
 	o.Value = v
 	o.Set = false
 }
 
 // SetTo sets value to v.
-func (o *OptEssayEvaluation) SetTo(v EssayEvaluation) {
+func (o *OptEssayScore) SetTo(v EssayScore) {
 	o.Set = true
 	o.Value = v
 }
 
 // Get returns value and boolean that denotes whether value was set.
-func (o OptEssayEvaluation) Get() (v EssayEvaluation, ok bool) {
+func (o OptEssayScore) Get() (v EssayScore, ok bool) {
 	if !o.Set {
 		return v, false
 	}
@@ -4797,7 +4798,7 @@ func (o OptEssayEvaluation) Get() (v EssayEvaluation, ok bool) {
 }
 
 // Or returns value if set, or given parameter if does not.
-func (o OptEssayEvaluation) Or(d EssayEvaluation) EssayEvaluation {
+func (o OptEssayScore) Or(d EssayScore) EssayScore {
 	if v, ok := o.Get(); ok {
 		return v
 	}

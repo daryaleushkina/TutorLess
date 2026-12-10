@@ -310,10 +310,10 @@ type Handler interface {
 	// RewriteEssayParagraph implements rewriteEssayParagraph operation.
 	//
 	// Только после оценки (иначе 409 essay_not_scored). Абзац — номер в
-	// тексте последней оценки (абзацы — непустые строки).
-	// Новый абзац заменяет старый в тексте эссе. Отказы
-	// лимита и модели — как у evaluateEssay, проверка этого эссе
-	// уже идёт — 409 essay_evaluation_pending.
+	// текущем тексте эссе (абзацы — непустые строки); тот же
+	// текст, что был, — 400. Новый абзац заменяет старый в
+	// тексте эссе. Отказы лимита и модели — как у evaluateEssay,
+	// проверка этого эссе уже идёт — 409 essay_evaluation_pending.
 	//
 	// POST /api/essays/{essayId}/rewrites
 	RewriteEssayParagraph(ctx context.Context, req *EssayRewriteRequest, params RewriteEssayParagraphParams) (*EssayRewritten, error)

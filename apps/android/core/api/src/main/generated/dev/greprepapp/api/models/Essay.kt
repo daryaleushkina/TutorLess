@@ -23,9 +23,9 @@
 
 package dev.greprepapp.api.models
 
-import dev.greprepapp.api.models.EssayEvaluation
 import dev.greprepapp.api.models.EssayKind
 import dev.greprepapp.api.models.EssayRewrite
+import dev.greprepapp.api.models.EssayScore
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -91,7 +91,7 @@ data class Essay (
     val topicId: kotlin.String? = null,
 
     @SerialName(value = "evaluation")
-    val evaluation: EssayEvaluation? = null
+    val evaluation: EssayScore? = null
 
 ) {
 
