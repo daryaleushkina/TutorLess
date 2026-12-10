@@ -107,9 +107,7 @@ case "$*" in
   'xccov view --report --json '*) echo '{"targets":[{"name":"GrePrep.app","lineCoverage":1}]}' ;;
   'simctl list devices booted') echo '== Devices ==' ;;
   'simctl boot iphone'|'simctl bootstatus iphone -b'|'simctl boot ipad'|'simctl bootstatus ipad -b') ;;
-  # Сбой выключения — только у iPhone: iPad гейт гасит раньше, до шага iPhone, и общий сбой оборвал бы гейт там.
-  'simctl shutdown iphone') exit "$GP_TEST_SHUTDOWN_STATUS" ;;
-  'simctl shutdown ipad') ;;
+  'simctl shutdown iphone'|'simctl shutdown ipad') exit "$GP_TEST_SHUTDOWN_STATUS" ;;
   *) echo "Неожиданный xcrun: $*" >&2; exit 2 ;;
 esac`);
   shared = { bin, tools };
