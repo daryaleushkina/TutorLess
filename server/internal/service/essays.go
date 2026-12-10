@@ -299,24 +299,6 @@ func (s *Service) EvaluateEssay(ctx context.Context, req *api.EssayEvaluate, par
 	if e.Kind != "training" {
 		return nil, essayReadOnly()
 	}
-	// Тот же текст уже оценён — отдаём ту же оценку, не вызывая модель и не тратя лимит: так повтор после
-	// потерянного ответа не спишет вторую оценку ни на одном клиенте. Правка текста — новая оценка в лимит
-	// (решение Даши 08.12.2026).
-	last, err := s.q.LatestEssayScore(qctx, e.ID)
-	switch {
-	case err == nil && last.EssayBody == e.Body:
-		ev, err := apiEvaluation(last)
-		if err != nil {
-			return nil, err
-		}
-		quota, err := s.essayQuota(qctx, s.q, p.user)
-		if err != nil {
-			return nil, err
-		}
-		return &api.EssayEvaluated{Evaluation: ev, Quota: quota}, nil
-	case err != nil && !errors.Is(err, pgx.ErrNoRows):
-		return nil, fmt.Errorf("latest essay score: %w", err)
-	}
 	// Минуты — только с таймером: без него человек сам выбрал писать без ограничения, и пометки «дольше 30» нет
 	// (решение Даши 10.12.2026).
 	var minutes *int
@@ -364,15 +346,7 @@ func (s *Service) EvaluateMockEssay(ctx context.Context, params api.EvaluateMock
 	default:
 		last, err := s.q.LatestEssayScore(qctx, e.ID)
 		if err == nil {
-			ev, err := apiEvaluation(last)
-			if err != nil {
-				return nil, err
-			}
-			quota, err := s.essayQuota(qctx, s.q, p.user)
-			if err != nil {
-				return nil, err
-			}
-			return &api.EssayEvaluated{Evaluation: ev, Quota: quota}, nil
+			return s.essayEvaluated(ctx, p.user, last)
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return nil, fmt.Errorf("latest mock essay score: %w", err)
@@ -421,15 +395,27 @@ func (s *Service) essaySlot(ctx context.Context) (release func(), err error) {
 	}
 }
 
-// reserveEssay — проверка лимита и запись идущей оценки под блокировкой человека.
-func (s *Service) reserveEssay(ctx context.Context, u db.User, params db.CreateEssayEvaluationParams) (uuid.UUID, error) {
+// reserveEssay — проверка лимита и запись идущей оценки под блокировкой человека. У оценки текста, который уже
+// оценён, отдаёт прежнюю оценку (existing) и ничего не записывает: тот же текст — та же оценка, без модели и без
+// списания, так что повтор после потерянного ответа не платит дважды ни на одном клиенте. Проверка — здесь, под
+// блокировкой, а не до неё: запрос, вставший в очередь, пока первая оценка заканчивалась, увидит её готовой.
+func (s *Service) reserveEssay(ctx context.Context, u db.User, params db.CreateEssayEvaluationParams) (id uuid.UUID, existing *db.EssayEvaluation, err error) {
 	tctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
-	var id uuid.UUID
-	err := pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		if err := q.LockUserForEssays(tctx, u.ID); err != nil {
 			return fmt.Errorf("lock user: %w", err)
+		}
+		if params.Kind == "score" {
+			last, err := q.LatestEssayScore(tctx, params.EssayID)
+			switch {
+			case err == nil && last.EssayBody == params.EssayBody:
+				existing = &last
+				return nil
+			case err != nil && !errors.Is(err, pgx.ErrNoRows):
+				return fmt.Errorf("latest essay score: %w", err)
+			}
 		}
 		quota, err := s.essayQuota(tctx, q, u)
 		if err != nil {
@@ -472,9 +458,9 @@ func (s *Service) reserveEssay(ctx context.Context, u db.User, params db.CreateE
 		return nil
 	})
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("reserve essay evaluation: %w", err)
+		return uuid.Nil, nil, fmt.Errorf("reserve essay evaluation: %w", err)
 	}
-	return id, nil
+	return id, existing, nil
 }
 
 // detached — работа с вызовом модели, которая переживает обрыв соединения: оценка оплачена моделью и должна
@@ -521,14 +507,19 @@ func (s *Service) evaluateEssay(ctx context.Context, u db.User, e db.Essay, minu
 	if err != nil {
 		return nil, err
 	}
-	id, err := s.reserveEssay(ctx, u, db.CreateEssayEvaluationParams{
+	id, existing, err := s.reserveEssay(ctx, u, db.CreateEssayEvaluationParams{
 		EssayID: e.ID, UserID: u.ID, Kind: "score", Model: s.scorer.Model(),
 		PromptVersion: essay.ScorePromptVersion + "+" + essay.TipsPromptVersion, Locale: u.Locale,
 		EssayBody: e.Body, Minutes: minutes,
 	})
-	if err != nil {
+	if err != nil || existing != nil {
 		release()
+	}
+	if err != nil {
 		return nil, err
+	}
+	if existing != nil {
+		return s.essayEvaluated(ctx, u, *existing)
 	}
 	task := essay.Task{Claim: e.Claim, Instructions: e.Instructions}
 	row, err := detached(ctx, func(ctx context.Context) (db.EssayEvaluation, error) {
@@ -552,11 +543,16 @@ func (s *Service) evaluateEssay(ctx context.Context, u db.User, e db.Essay, minu
 	if err != nil {
 		return nil, err
 	}
+	return s.essayEvaluated(ctx, u, row)
+}
+
+// essayEvaluated — ответ оценки: сама оценка и остаток лимита на сейчас.
+func (s *Service) essayEvaluated(ctx context.Context, u db.User, row db.EssayEvaluation) (*api.EssayEvaluated, error) {
 	ev, err := apiEvaluation(row)
 	if err != nil {
 		return nil, err
 	}
-	qctx, cancel = context.WithTimeout(ctx, dbTimeout)
+	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
 	quota, err := s.essayQuota(qctx, s.q, u)
 	if err != nil {
@@ -676,7 +672,7 @@ func (s *Service) RewriteEssayParagraph(ctx context.Context, req *api.EssayRewri
 	if err != nil {
 		return nil, err
 	}
-	id, err := s.reserveEssay(ctx, p.user, db.CreateEssayEvaluationParams{
+	id, _, err := s.reserveEssay(ctx, p.user, db.CreateEssayEvaluationParams{
 		EssayID: e.ID, UserID: p.user.ID, Kind: "rewrite", Model: s.scorer.Model(), PromptVersion: essay.RewritePromptVersion,
 		Locale: p.user.Locale, EssayBody: e.Body, Paragraph: &paragraph, BeforeText: &before, AfterText: &after,
 	})
@@ -691,7 +687,7 @@ func (s *Service) RewriteEssayParagraph(ctx context.Context, req *api.EssayRewri
 		if err != nil {
 			return essayRewritten{}, s.failEssay(ctx, id, usage, err)
 		}
-		return s.finishRewrite(ctx, id, e, paragraph, after, answer, usage)
+		return s.finishRewrite(ctx, id, e, paragraph, before, after, answer, usage)
 	})
 	if err != nil {
 		return nil, err
@@ -717,7 +713,7 @@ type essayRewritten struct {
 
 // finishRewrite — проверка записана, абзац заменён в тексте эссе; одной транзакцией, чтобы «было — стало» и
 // текст не разошлись.
-func (s *Service) finishRewrite(ctx context.Context, id uuid.UUID, e db.Essay, paragraph int, after string, answer essay.RewriteAnswer, usage essay.Usage) (essayRewritten, error) {
+func (s *Service) finishRewrite(ctx context.Context, id uuid.UUID, e db.Essay, paragraph int, before, after string, answer essay.RewriteAnswer, usage essay.Usage) (essayRewritten, error) {
 	var out essayRewritten
 	tctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dbTimeout)
 	defer cancel()
@@ -727,10 +723,15 @@ func (s *Service) finishRewrite(ctx context.Context, id uuid.UUID, e db.Essay, p
 		if err != nil {
 			return fmt.Errorf("lock essay: %w", err)
 		}
-		// Текст мог измениться, пока шёл вызов (автосохранение с другого устройства): заменяем абзац в текущем.
-		body, ok := essay.ReplaceParagraph(cur.Body, paragraph, after)
-		if !ok {
-			body = cur.Body
+		// Текст мог измениться, пока шёл вызов (автосохранение с другого устройства): заменяем тот же абзац, а не
+		// абзац с тем же номером — вставленное вступление сдвинуло бы номер и правка затёрла бы чужой абзац. Нет его
+		// больше или он не один — текст не трогаем, «было — стало» всё равно записано.
+		body, ok := cur.Body, false
+		if target := essay.FindParagraph(cur.Body, paragraph, before); target >= 0 {
+			body, ok = essay.ReplaceParagraph(cur.Body, target, after)
+			if !ok {
+				body = cur.Body
+			}
 		}
 		now := s.now()
 		comment, applied := strings.TrimSpace(answer.Comment), answer.Applied
