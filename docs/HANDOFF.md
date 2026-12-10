@@ -1,8 +1,7 @@
 # GrePrepApp — как всё устроено
 
-Идёт каркас (`docs/ROADMAP.md` §2): договор API, сервер на Go, приложение
-Apple (iPhone, iPad, Mac), приложение Android и веб (мини-апп и сайт) готовы;
-дальше — тренировки в вебе и Apple, CI, админка и сервер (порядок — там же).
+Что уже работает и что дальше — `docs/ROADMAP.md`: договор API, сервер на Go в бою и на стенде, веб (мини-апп и
+сайт), приложения Apple (iPhone, iPad, Mac) и Android; открытые мелочи — `docs/BACKLOG.md`.
 Стек и решения — `PRODUCT.md`, «Stack», и ROADMAP §2. Правила работы —
 `AGENTS.md`.
 
@@ -35,8 +34,6 @@ Apple (iPhone, iPad, Mac), приложение Android и веб (мини-ап
 | `.mcp.json`                            | MCP `chrome-devtools` и `lazyweb` (описаны в README скиллов)        |
 | `tools/dev/backlog.{sh,py}`            | сборка `docs/BACKLOG.md` из открытых Issues                         |
 | `docs/RESEARCH.md`                     | исследование: формат GRE, конкуренты, награды дизайна, правила для СДВГ, ограничения Telegram |
-| `design/directions/`                   | копия холста с шестью направлениями дизайна; как продолжить — `README.md` там |
-| `tools/design/lint-dc.py`              | проверка экранов холста (`.dc.html`) без рендера: теги, `data-props`, символы вместо иконок |
 | `design/tokens/`                       | токены стиля B: источник `src/*.json` (W3C DTCG) → `build.mjs` (Style Dictionary) → `generated/` (веб `tokens.css`, Apple `GPTokens.swift` и `GPColors.xcassets`, Android `GpTokens.kt`) и шапка `DESIGN.md`; правится только `src` |
 | `DESIGN.md`                            | дизайн-система: шапка — из токенов (не править руками), текст — правила применения |
 | `package.json`, `pnpm-workspace.yaml`  | рабочее пространство pnpm: `apps/web`, `packages/api-client`, `design/tokens`; команды — ниже, «Веб» |
@@ -1996,9 +1993,9 @@ pnpm --dir design/tokens test    # контраст WCAG AA пар «текст 
   `git push --delete`. Ветки удаляются на сайте.
 - **В облаке нет `gh`.** Задачи — через GitHub MCP, зеркало — подать их JSON в
   `tools/dev/backlog.py` (как — в шапке файла).
-- **Холст дизайна живёт на claude.ai**, копия в `design/directions/` может
-  отстать: Даша правит прямо на холсте. Перед правкой файлов — прочитать
-  артефакт и сверить; публиковать — в тот же адрес, не новым артефактом.
+- **Холст дизайна живёт на claude.ai**, копии в репозитории нет (старая копия раундов «Шагов» удалена
+  11.12.2026, есть в истории git): Даша правит прямо на холсте. Перед правкой — прочитать артефакт;
+  публиковать — в тот же адрес, не новым артефактом.
 - **Генератор направлений `impeccable` (`concept-seed`) в облаке без сети:**
   до `impeccable.style` прокси не пускает, бросок выходит без вариантов со
   стороны — направления только из своего списка.
