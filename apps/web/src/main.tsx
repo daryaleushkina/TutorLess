@@ -12,12 +12,15 @@ import { detectShell } from './shell';
 import { StartFailure } from './components/StartFailure';
 import type { TelegramLaunch } from './telegram/sdk';
 import { restoreTheme } from './styles/theme';
+import { configureHttp } from '@greprep/api-client';
 import { prefetchMiniAppSession } from './session/session';
 
 async function bootstrap(): Promise<void> {
   const container = document.getElementById('root');
   if (!container) throw new Error('#root is missing in index.html');
   const shell = detectShell(location.pathname);
+  // Мини-апп входит только по Bearer: кука сайта из общего хранилища WebView не уходит никогда.
+  if (shell === 'telegram') configureHttp({ credentials: 'omit' });
   configureReporter(shell);
   installGlobalReporter();
 

@@ -168,7 +168,8 @@ func TestDiscoveryFailureIsShared(t *testing.T) {
 	p := oidctest.New(t)
 	o := NewOIDC(p.Srv.Client(), config.Provider{}, p.Config(), config.Provider{})
 	p.Broken.Store(true)
-	p.DiscoveryDelay.Store(int64(200 * time.Millisecond))
+	hold := make(chan struct{})
+	p.HoldDiscovery.Store(&hold)
 	ctx := context.Background()
 
 	var wg sync.WaitGroup
@@ -179,6 +180,10 @@ func TestDiscoveryFailureIsShared(t *testing.T) {
 			}
 		})
 	}
+	for p.Discoveries.Load() == 0 {
+		runtime.Gosched()
+	}
+	close(hold) // провайдер «ответил» 500 — пока он молчал, остальные ждали ту же попытку или пришли после неё
 	wg.Wait()
 	if n := p.Discoveries.Load(); n != 1 {
 		t.Fatalf("discoveries = %d for 8 concurrent sign-ins, want 1", n)
@@ -192,7 +197,9 @@ func TestDiscoveryWaitHonoursContext(t *testing.T) {
 	t.Parallel()
 	p := oidctest.New(t)
 	o := NewOIDC(p.Srv.Client(), config.Provider{}, p.Config(), config.Provider{})
-	p.DiscoveryDelay.Store(int64(2 * time.Second))
+	hold := make(chan struct{})
+	p.HoldDiscovery.Store(&hold)
+	t.Cleanup(func() { close(hold) })                                                     // провайдер молчит до конца теста
 	go func() { _, _ = o.VerifyIDToken(context.Background(), "apple", "x.y.z", nonce) }() // разведка идёт
 	for p.Discoveries.Load() == 0 {
 		runtime.Gosched()
@@ -262,5 +269,18 @@ func TestExchangeCodeSignsAppleClientSecret(t *testing.T) {
 	}
 	if again := exchange(); again != secret {
 		t.Fatal("secret re-signed on every sign-in, want it reused until renewal")
+	}
+}
+
+// Отказ входа — только invalid_grant; invalid_client (протухший или неверный секрет) — сбой у нас: 503 и Error в
+// журнале, а не «код отклонён».
+func TestExchangeCodeInvalidClientIsUnavailable(t *testing.T) {
+	t.Parallel()
+	p := oidctest.New(t)
+	o := NewOIDC(p.Srv.Client(), p.Config(), config.Provider{}, config.Provider{})
+	p.TokenError.Store("invalid_client")
+	_, err := o.ExchangeCode(context.Background(), "telegram", oidctest.GoodCode, "pkce-verifier-0123456789-0123456789-0123456789", "https://app.example/auth/callback", "")
+	if !errors.Is(err, ErrProviderUnavailable) {
+		t.Fatalf("err = %v, want ErrProviderUnavailable", err)
 	}
 }

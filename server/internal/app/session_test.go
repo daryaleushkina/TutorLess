@@ -90,27 +90,28 @@ func idleLeft(t *testing.T, e *env, token string) time.Duration {
 }
 
 // Сессия мини-аппа живёт только в памяти webview: после закрытия её никто не предъявит. Поэтому простой у неё —
-// как срок initData, а не 30 дней сайта, и продление его не растягивает.
+// неделя (свёрнутый мини-апп), а не 30 дней сайта, и продление его не растягивает.
 func TestTelegramSessionIdle(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, nil) // InitDataMaxAge — час
+	e := newEnv(t, nil)
+	const week = 7 * 24 * time.Hour
 	data := signedInitData(t, `{"id":42,"first_name":"Маша"}`, time.Now().Add(-time.Minute))
 	r := e.do(t, call{method: "POST", path: "/api/auth/telegram-mini-app", body: map[string]any{"initData": data}})
 	token, _ := r.body["token"].(string)
 	if r.status != http.StatusOK || token == "" {
 		t.Fatalf("mini-app sign-in: %d %s", r.status, r.raw)
 	}
-	if left := idleLeft(t, e, token); left > time.Hour+time.Minute {
-		t.Fatalf("telegram session idle = %v, want the init data lifetime (1h)", left)
+	if left := idleLeft(t, e, token); left < week-time.Minute || left > week+time.Minute {
+		t.Fatalf("telegram session idle = %v, want a week", left)
 	}
-	if _, err := e.pool.Exec(context.Background(), "UPDATE sessions SET last_seen_at = now() - interval '40 minutes', idle_expires_at = now() + interval '20 minutes'"); err != nil {
+	if _, err := e.pool.Exec(context.Background(), "UPDATE sessions SET last_seen_at = now() - interval '2 hours', idle_expires_at = now() + interval '1 day'"); err != nil {
 		t.Fatal(err)
 	}
 	if r := e.do(t, call{method: "GET", path: "/api/me", bearer: token}); r.status != http.StatusOK {
 		t.Fatalf("me: %d", r.status)
 	}
-	if left := idleLeft(t, e, token); left < 50*time.Minute || left > time.Hour+time.Minute {
-		t.Fatalf("touched telegram session idle = %v, want about 1h", left)
+	if left := idleLeft(t, e, token); left < week-time.Minute || left > week+time.Minute {
+		t.Fatalf("touched telegram session idle = %v, want a week", left)
 	}
 	// Сайт и приложения — прежние 30 дней.
 	dev, _ := e.devSignIn(t, "masha", "")
@@ -246,5 +247,34 @@ func TestTouchSessionWritesOnce(t *testing.T) {
 	}
 	if first != 1 || second != 0 {
 		t.Fatalf("touch rows = %d then %d, want 1 then 0", first, second)
+	}
+}
+
+// Один человек не выбирает общий потолок отчётов за всех: у него своя доля (20 сразу, дальше 60 в час), даже
+// с многих адресов. Без входа — доля адреса (5 сразу).
+func TestClientErrorsPerUserAndAddressQuota(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	token, userID := e.devSignIn(t, "masha", "")
+	for i := range 40 {
+		xff := fmt.Sprintf("203.0.113.%d", i+1)
+		if r := e.do(t, call{method: "POST", path: "/api/client-errors", body: clientError(fmt.Sprint("mine ", i), ""), bearer: token, header: map[string]string{"X-Forwarded-For": xff}}); r.status != http.StatusNoContent {
+			t.Fatalf("report %d: %d %s", i, r.status, r.raw)
+		}
+	}
+	for i := range 15 {
+		if r := e.do(t, call{method: "POST", path: "/api/client-errors", body: clientError(fmt.Sprint("anon ", i), ""), header: map[string]string{"X-Forwarded-For": "2001:db8:9:9::1"}}); r.status != http.StatusNoContent {
+			t.Fatalf("anonymous report %d: %d %s", i, r.status, r.raw)
+		}
+	}
+	var mine, anonymous int
+	if err := e.pool.QueryRow(context.Background(), "SELECT count(*) FILTER (WHERE user_id = $1), count(*) FILTER (WHERE user_id IS NULL) FROM client_errors", userID).Scan(&mine, &anonymous); err != nil {
+		t.Fatal(err)
+	}
+	if mine > 21 {
+		t.Fatalf("one person stored %d reports out of 40, want their share (20)", mine)
+	}
+	if anonymous > 6 {
+		t.Fatalf("one address without sign-in stored %d reports out of 15, want its share (5)", anonymous)
 	}
 }

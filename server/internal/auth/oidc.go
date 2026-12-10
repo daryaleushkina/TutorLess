@@ -232,9 +232,10 @@ func (o *OIDC) ExchangeCode(ctx context.Context, provider, code, codeVerifier, r
 	defer cancel()
 	tok, err := conf.Exchange(ectx, code, oauth2.VerifierOption(codeVerifier))
 	if err != nil {
-		// Провайдер отказал в коде (4xx: invalid_grant — протухший, чужой или уже обменянный код) — отказ входа.
-		// Сеть, срок и 5xx — провайдер недоступен: это не вина человека, и он может повторить вход.
-		if re, ok := errors.AsType[*oauth2.RetrieveError](err); ok && re.Response != nil && re.Response.StatusCode < http.StatusInternalServerError {
+		// Отказ входа — только invalid_grant: код протух, чужой или уже обменян (RFC 6749, 5.2). invalid_client,
+		// unauthorized_client, 429, 5xx, сеть и срок — сбой у нас или у провайдера: 503 и запись Error в журнал,
+		// а не «код отклонён» на уровне Info.
+		if re, ok := errors.AsType[*oauth2.RetrieveError](err); ok && re.ErrorCode == "invalid_grant" {
 			return Identity{}, fmt.Errorf("%w: exchange code with %s: %w", ErrInvalidIDToken, provider, err)
 		}
 		return Identity{}, fmt.Errorf("%w: exchange code with %s: %w", ErrProviderUnavailable, provider, err)

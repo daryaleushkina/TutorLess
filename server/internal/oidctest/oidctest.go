@@ -30,11 +30,14 @@ type Provider struct {
 	Signer jose.Signer
 	// broken — описание отдаёт 500 (провайдер недоступен).
 	Broken atomic.Bool
-	// Discoveries — сколько раз запросили описание; DiscoveryDelay — задержка ответа на него.
-	Discoveries    atomic.Int32
-	DiscoveryDelay atomic.Int64
+	// Discoveries — сколько раз запросили описание; HoldDiscovery — пока канал не закрыт, ответ на описание ждёт
+	// (медленный провайдер без пауз в тестах).
+	Discoveries   atomic.Int32
+	HoldDiscovery atomic.Pointer[chan struct{}]
 	// TokenBroken — обмен кода отдаёт 500 (сбой провайдера, а не отказ в коде).
 	TokenBroken atomic.Bool
+	// TokenError — код ошибки OAuth, которым ответить на обмен кода (400), например invalid_client.
+	TokenError atomic.Value
 	// LastClientSecret — client_secret из последнего обмена кода (заголовок Basic или форма).
 	LastClientSecret atomic.Value
 	// lastVerifier — code_verifier из последнего обмена кода (проверка PKCE).
@@ -57,7 +60,9 @@ func New(t testing.TB) *Provider {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
 		p.Discoveries.Add(1)
-		time.Sleep(time.Duration(p.DiscoveryDelay.Load())) // тестовый сервер: имитация медленного провайдера
+		if hold := p.HoldDiscovery.Load(); hold != nil {
+			<-*hold
+		}
 		if p.Broken.Load() {
 			http.Error(w, "down", http.StatusInternalServerError)
 			return
@@ -78,13 +83,16 @@ func New(t testing.TB) *Provider {
 			http.Error(w, "bad form", http.StatusBadRequest)
 			return
 		}
+		if code, _ := p.TokenError.Load().(string); code != "" {
+			writeJSONStatus(w, http.StatusBadRequest, map[string]string{"error": code})
+			return
+		}
 		if p.TokenBroken.Load() {
 			http.Error(w, "down", http.StatusInternalServerError)
 			return
 		}
 		if r.PostForm.Get("code") != GoodCode {
-			w.WriteHeader(http.StatusBadRequest)
-			writeJSON(w, map[string]string{"error": "invalid_grant"})
+			writeJSONStatus(w, http.StatusBadRequest, map[string]string{"error": "invalid_grant"})
 			return
 		}
 		p.LastVerifier.Store(r.PostForm.Get("code_verifier"))
@@ -99,6 +107,14 @@ func New(t testing.TB) *Provider {
 	p.Srv = httptest.NewServer(mux)
 	t.Cleanup(p.Srv.Close)
 	return p
+}
+
+// writeJSONStatus — заголовок до статуса: после WriteHeader он уже не уходит, и клиент OAuth не разобрал бы
+// код ошибки.
+func writeJSONStatus(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v) // тестовый сервер: клиент ушёл — неважно
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

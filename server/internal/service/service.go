@@ -45,6 +45,11 @@ const (
 	anonymousClientErrorsPerHour = 120
 	anonymousClientErrorsBurst   = 30
 	maxStoredStack               = 4000
+	// Человек — 60 в час (вебу хватает: он шлёт не больше 20 со страницы), адрес без входа — 10 в час.
+	userClientErrorsPerMinute    = 1
+	userClientErrorsBurst        = 20
+	addressClientErrorsPerMinute = 10.0 / 60
+	addressClientErrorsBurst     = 5
 )
 
 // dbTimeout — срок любого запроса к базе из обработчика.
@@ -61,7 +66,9 @@ type Service struct {
 	zones locationCache
 
 	clientErrors, anonymousClientErrors *rate.Limiter
-	droppedClientErrors                 rate.Sometimes
+	// Доли одного человека и одного адреса без входа: один клиент не выбирает общий потолок за всех.
+	userClientErrors, addressClientErrors *httpx.Limiter
+	droppedClientErrors                   rate.Sometimes
 }
 
 var (
@@ -79,6 +86,8 @@ func New(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.Logge
 		clientErrors:          rate.NewLimiter(rate.Every(time.Hour/clientErrorsPerHour), clientErrorsBurst),
 		anonymousClientErrors: rate.NewLimiter(rate.Every(time.Hour/anonymousClientErrorsPerHour), anonymousClientErrorsBurst),
 		droppedClientErrors:   rate.Sometimes{Interval: time.Minute},
+		userClientErrors:      httpx.NewLimiter(userClientErrorsPerMinute, userClientErrorsBurst),
+		addressClientErrors:   httpx.NewLimiter(addressClientErrorsPerMinute, addressClientErrorsBurst),
 	}
 }
 
@@ -147,12 +156,17 @@ func (s *Service) authenticate(ctx context.Context, token string) (context.Conte
 	return context.WithValue(ctx, principalKey{}, principal{user: user, tokenHash: hash}), nil
 }
 
-// sessionIdle — срок простоя сессии. Токен мини-аппа живёт только в памяти webview: после закрытия его никто
-// не предъявит, а новый запуск входит заново по initData. Поэтому простой у неё — как срок initData, а не
-// 30 дней сайта: иначе каждое открытие оставляло бы «живую» строку на месяц.
+// telegramSessionIdle — простой сессии мини-аппа. Токен живёт только в памяти webview: после закрытия его
+// никто не предъявит, а новый запуск входит заново по initData. 30 дней сайта оставляли бы «живую» строку на
+// каждое открытие на месяц. Но и срок initData (сутки) мал: свёрнутый на ночь мини-апп после него не вошёл бы
+// заново — initData к тому времени тоже протухла. Неделя покрывает свёрнутый мини-апп; дольше — экран
+// «откройте заново» (веб, invalid_init_data).
+const telegramSessionIdle = 7 * 24 * time.Hour
+
+// sessionIdle — срок простоя сессии по виду клиента.
 func (s *Service) sessionIdle(clientKind string) time.Duration {
 	if clientKind == string(api.ClientKindTelegram) {
-		return min(s.cfg.SessionIdle, s.cfg.InitDataMaxAge)
+		return min(s.cfg.SessionIdle, telegramSessionIdle)
 	}
 	return s.cfg.SessionIdle
 }
@@ -460,7 +474,7 @@ func (s *Service) SignOut(ctx context.Context) (*api.SignOutNoContent, error) {
 }
 
 // SignOutOtherSessions — «Выйти на других устройствах»: украденная или забытая на чужом компьютере сессия
-// гаснет сразу, текущая остаётся.
+// гаснет сразу, текущая остаётся (решение Даши 10.12.2026).
 func (s *Service) SignOutOtherSessions(ctx context.Context) error {
 	p, err := principalFrom(ctx)
 	if err != nil {
@@ -515,7 +529,13 @@ func (s *Service) ReportClientError(ctx context.Context, req *api.ClientError) e
 	if p, err := principalFrom(ctx); err == nil {
 		userID = &p.user.ID
 	}
-	if userID == nil && !s.anonymousClientErrors.Allow() || !s.clientErrors.Allow() {
+	var allowed bool
+	if userID != nil {
+		allowed = s.userClientErrors.Allow(userID.String()) && s.clientErrors.Allow()
+	} else {
+		allowed = s.addressClientErrors.Allow(httpx.FromContext(ctx).Client) && s.anonymousClientErrors.Allow() && s.clientErrors.Allow()
+	}
+	if !allowed {
 		s.droppedClientErrors.Do(func() {
 			s.log.LogAttrs(ctx, slog.LevelWarn, "client errors over the cap: not stored", slog.Bool("anonymous", userID == nil))
 		})

@@ -54,9 +54,14 @@ interface HttpConfig {
   getAuthTag: () => number;
   /** Адрес API; пусто — тот же сайт (в разработке запросы проксирует Vite, в бою — Caddy). */
   baseUrl: string;
+  /**
+   * Кука сайта: same-origin на сайте; omit в мини-аппе — там вход только по Bearer, а кука из общего хранилища
+   * WebView может принадлежать другому аккаунту сайта (и в окне, пока токена нет: вход заново, сбой входа).
+   */
+  credentials: RequestCredentials;
 }
 
-const config: HttpConfig = { getToken: () => null, getAuthTag: () => 0, baseUrl: '' };
+const config: HttpConfig = { getToken: () => null, getAuthTag: () => 0, baseUrl: '', credentials: 'same-origin' };
 
 /**
  * Срок одного запроса вместе с телом ответа. На мобильной сети соединение часто не рвётся, а замирает (в том
@@ -127,9 +132,8 @@ async function send<T>(
 ): Promise<T> {
   let res: Response;
   try {
-    // С Bearer (мини-апп) кука сайта не нужна и вредна: в общем хранилище WebView она может принадлежать
-    // другому аккаунту. Сайт ходит с кукой.
-    res = await fetch(config.baseUrl + url, { ...request, headers, signal, credentials: token ? 'omit' : 'same-origin' });
+    // С Bearer кука сайта не нужна и вредна: в общем хранилище WebView она может принадлежать другому аккаунту.
+    res = await fetch(config.baseUrl + url, { ...request, headers, signal, credentials: token ? 'omit' : config.credentials });
   } catch (cause) {
     // Отменённый запрос (ушли с экрана) — не «нет сети»: TanStack Query сам его проглотит.
     if (cause instanceof DOMException && cause.name === 'AbortError') throw cause;

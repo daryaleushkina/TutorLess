@@ -299,6 +299,10 @@ export interface Dict {
     notConnected: Record<'apple' | 'google', string>;
     offline: string;
     tooMany: string;
+    /** Мини-апп открыт так давно, что initData протухла: войти заново по ней нельзя — только открыть снова. */
+    reopenTitle: string;
+    reopenText: string;
+    close: string;
     failed: string;
     /** Заголовок экрана, когда войти не вышло совсем (мини-апп): коротко, совет — строкой ниже. */
     failedTitle: string;
@@ -388,6 +392,9 @@ const dictRu: Dict = {
     },
     offline: 'Нет сети — войти получится, когда она появится.',
     tooMany: 'Слишком много попыток подряд — подождите минуту.',
+    reopenTitle: 'Откройте мини-апп заново',
+    reopenText: 'Он был открыт слишком долго, и вход устарел. Закройте его и откройте снова из чата с ботом.',
+    close: 'Закрыть',
     failed: 'Не получилось войти. Попробуйте ещё раз.',
     failedTitle: 'Не получилось войти',
     cancelled: 'Вход отменён — можно попробовать снова.',
@@ -480,6 +487,9 @@ const dictEn: Dict = {
     },
     offline: 'No connection — you can sign in once it’s back.',
     tooMany: 'Too many attempts in a row — please wait a minute.',
+    reopenTitle: 'Reopen the mini app',
+    reopenText: 'It’s been open too long and the sign-in is out of date. Close it and open it again from the bot chat.',
+    close: 'Close',
     failed: 'Couldn’t sign in. Please try again.',
     failedTitle: 'Couldn’t sign in',
     cancelled: 'Sign-in was cancelled — you can try again.',

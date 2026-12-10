@@ -106,12 +106,13 @@ export function SettingsScreen(): ReactNode {
       <li><button className={styles.setting} type="button" onClick={() => void onSignOutOthers()} disabled={othersBusy}>{t.settings.signOutOthers}</button></li>
       {shell === 'site' && <li><button className={styles.setting} type="button" onClick={() => void onSignOut()} disabled={busy}>{t.settings.signOut}</button></li>}
     </ul>
-    <div ref={outcome}>
-      {/* Объявление — постоянной областью: вставленную вместе с текстом читалки объявляют через раз. */}
-      <span className="visually-hidden" role="status" aria-atomic="true">{othersDone ? t.settings.signOutOthersDone : ''}</span>
+    {/* Объявление — постоянной областью: вставленную вместе с текстом читалки объявляют через раз. Она вне потока
+        (visually-hidden — absolute), а обёртка ответа — только вместе с ответом: пустая добавила бы отступ колонки. */}
+    <span className="visually-hidden" role="status" aria-atomic="true">{othersDone ? t.settings.signOutOthersDone : ''}</span>
+    {(othersDone || failed) && <div ref={outcome}>
       {othersDone && <p className={styles.done} aria-hidden="true"><CheckIcon />{t.settings.signOutOthersDone}</p>}
       {failed && <p className={styles.error} role="alert"><AlertIcon />{failed}</p>}
-    </div>
+    </div>}
     <footer className={styles.legal}><p lang="en">{GRE_DISCLAIMER}</p><p>{t.settings.version(APP_VERSION || 'dev')}</p></footer>
   </section>;
 }

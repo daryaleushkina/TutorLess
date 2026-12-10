@@ -87,6 +87,14 @@ describe('настройки', () => {
 });
 
 describe('мини-апп: вход по initData', () => {
+  it('initData протухла — «Откройте мини-апп заново» и «Закрыть», а не «Попробовать снова» по кругу', async () => {
+    fakeServer({ 'POST /api/auth/telegram-mini-app': () => apiError(401, 'invalid_init_data') });
+    const { screen } = await renderApp({ path: '/tg/settings', shell: 'telegram', launch });
+    await expect.element(screen.getByText('Откройте мини-апп заново')).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: 'Закрыть' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Попробовать снова' }).elements()).toHaveLength(0);
+  });
+
   it('initData уходит на сервер, токен — в заголовке следующих запросов', async () => {
     const { requests } = fakeServer({
       'POST /api/auth/telegram-mini-app': () => json({ token: 'tok-1', expiresAt: '2026-11-05T10:00:00Z', user: user() }),
@@ -99,10 +107,11 @@ describe('мини-апп: вход по initData', () => {
     expect(requests.find((r) => new URL(r.url).pathname === '/api/trainings/options')?.headers.get('Authorization')).toBe('Bearer tok-1');
   });
 
-  it('сервер отклонил initData — «Не получилось войти» и «Повторить»', async () => {
+  // Отказ самой initData — экран «Откройте заново» (тест выше): повтор с той же initData не поможет. Повтор — для сбоя.
+  it('сбой сервера при входе — «Не получилось войти» и «Попробовать снова»', async () => {
     let reject = true;
     fakeServer({
-      'POST /api/auth/telegram-mini-app': () => (reject ? apiError(401, 'invalid_init_data') : json({ token: 't', expiresAt: '2026-11-05T10:00:00Z', user: user() })),
+      'POST /api/auth/telegram-mini-app': () => (reject ? apiError(500, 'internal') : json({ token: 't', expiresAt: '2026-11-05T10:00:00Z', user: user() })),
       'GET /api/trainings/options': () => json(OPTIONS),
     });
     const { screen } = await renderApp({ path: '/tg/', shell: 'telegram', launch });
@@ -139,7 +148,7 @@ describe('мини-апп: вход по initData', () => {
       },
     });
     const { screen } = await renderApp({ path: '/tg/', shell: 'telegram', launch });
-    await expect.element(screen.getByRole('heading', { name: 'Не получилось войти' })).toBeVisible();
+    await expect.element(screen.getByRole('heading', { name: 'Откройте мини-апп заново' })).toBeVisible();
     expect(signIns).toBe(2);
     expect(optionsCalls).toBe(1);
   });

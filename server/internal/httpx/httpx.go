@@ -27,6 +27,8 @@ const RequestIDHeader = "X-Request-Id"
 // Info — что известно о запросе по ходу обработки; журнал пишет это одной строкой в конце.
 type Info struct {
 	ID string
+	// Client — ключ адреса клиента для квот (IPv4 или сеть IPv6 /64, limitKey).
+	Client string
 
 	mu     sync.Mutex
 	userID string
@@ -100,7 +102,7 @@ func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 func Log(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		info := &Info{ID: newRequestID()}
+		info := &Info{ID: newRequestID(), Client: limitKey(ClientIP(r))}
 		w.Header().Set(RequestIDHeader, info.ID)
 		rec := &recorder{ResponseWriter: w}
 		next.ServeHTTP(rec, r.WithContext(WithInfo(r.Context(), info)))
@@ -226,6 +228,9 @@ func (l *Limiter) evict() {
 		delete(l.clients, k) // порядок обхода map случаен
 	}
 }
+
+// Allow — квота ключа (человек, адрес) для ограничений внутри обработчиков.
+func (l *Limiter) Allow(key string) bool { return l.allow(key) }
 
 // Limit применяет ограничение к путям с данными префиксами.
 func (l *Limiter) Limit(prefixes []string, next http.Handler) http.Handler {

@@ -18,7 +18,7 @@ async function failure(p: Promise<unknown>): Promise<ApiError> {
   return e;
 }
 
-beforeEach(() => configureHttp({ getToken: () => null, getAuthTag: () => 0, baseUrl: '' }));
+beforeEach(() => configureHttp({ getToken: () => null, getAuthTag: () => 0, baseUrl: '', credentials: 'same-origin' }));
 afterEach(() => vi.unstubAllGlobals());
 
 describe('http', () => {
@@ -36,6 +36,14 @@ describe('http', () => {
 
   it('запрос с Bearer не несёт куку сайта: она не подменяет человека мини-аппа', async () => {
     configureHttp({ getToken: () => 'tok' });
+    const fetch = respond(200, '{"id":"a"}');
+    vi.stubGlobal('fetch', fetch);
+    await http('/api/thing', { schema: Thing });
+    expect(fetch.mock.calls[0]?.[1]?.credentials).toBe('omit');
+  });
+
+  it('мини-апп и без токена (вход заново, сбой входа) не несёт куку сайта', async () => {
+    configureHttp({ credentials: 'omit' });
     const fetch = respond(200, '{"id":"a"}');
     vi.stubGlobal('fetch', fetch);
     await http('/api/thing', { schema: Thing });
