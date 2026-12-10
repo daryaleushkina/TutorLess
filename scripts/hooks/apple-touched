@@ -10,4 +10,4 @@ base="${1:-}"
 [ -z "$base" ] && exit 0
 [ "$base" = "0000000000000000000000000000000000000000" ] && exit 0
 git cat-file -e "$base^{commit}" 2>/dev/null || exit 0
-[ -n "$(git diff --name-only "$base" HEAD -- apps/apple api design/tokens server scripts/hooks compose.yaml)" ]
+[ -n "$(git diff --name-only "$base" HEAD -- apps/apple api design/tokens server scripts/hooks compose.yaml tools/dev/native-contract.py)" ]

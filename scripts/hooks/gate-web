@@ -23,7 +23,7 @@ if [ -n "$(git status --porcelain -- packages/api-client)" ]; then
   exit 1
 fi
 pnpm --silent --filter @greprep/tokens check >&2
-pnpm --silent --filter @greprep/tokens test >/dev/null
+pnpm --silent --filter @greprep/tokens test >&2
 
 echo "gate: веб — typecheck и oxlint" >&2
 pnpm --silent typecheck >&2

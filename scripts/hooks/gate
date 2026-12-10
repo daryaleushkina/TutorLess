@@ -88,7 +88,11 @@ if [ -f server/go.mod ]; then
   cleanup="$cleanup rm -f '$cover' '$cover.own';"
   (cd server && go test -race -count=1 -coverpkg=./internal/... -coverprofile="$cover" ./...)
   grep -v -E '/internal/(api|db|oidctest|testdb)/' "$cover" > "$cover.own"
-  total="$(cd server && go tool cover -func="$cover.own" | awk '/^total:/ { sub("%", "", $3); print $3 }')"
+  # Точный процент, без округления go tool cover до десятых (94,96 печаталось как 95,0 и проходило порог 95).
+  # Профиль с -coverpkg повторяет блок за каждый тестовый бинарник: блок считается один раз и покрыт, если покрыт
+  # хоть в одном — так же считает go tool cover.
+  total="$(awk 'NR > 1 { n[$1] = $2; if ($3 > 0) hit[$1] = 1 }
+    END { for (b in n) { all += n[b]; if (b in hit) got += n[b] }; printf "%.2f", (all ? 100 * got / all : 0) }' "$cover.own")"
   if ! awk -v t="$total" -v m="$GO_COVERAGE_MIN" 'BEGIN { exit !(t + 0 >= m + 0) }'; then
     echo "gate: покрытие бэкенда ${total}% ниже порога ${GO_COVERAGE_MIN}% — дописать тесты, порог не опускать" >&2
     exit 1

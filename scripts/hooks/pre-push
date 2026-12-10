@@ -28,7 +28,11 @@ if [ "$sha" != "$(git rev-parse HEAD)" ]; then
   echo "pre-push: в main уходит не текущий HEAD — переключись на этот коммит (git switch), чтобы гейт проверил именно его" >&2
   exit 1
 fi
-dirty="$(git status --porcelain -- . ':!.claude' ':!.mcp.json' ':!.idea')"
+# .claude, .mcp.json и .idea — локальное окружение сессий, его новые файлы не мешают. Но правка того, что уже в git
+# под .claude, и новые файлы в .claude/hooks — мешают: vitest гоняет .claude/hooks/**/*.test.ts.
+dirty="$(git status --porcelain -- . ':!.claude' ':!.mcp.json' ':!.idea'
+  git status --porcelain --untracked-files=no -- .claude
+  git status --porcelain -- .claude/hooks | grep '^??' || true)"
 if [ -n "$dirty" ]; then
   echo "pre-push: есть незакоммиченные изменения — гейт проверил бы не то, что в коммите:" >&2
   echo "$dirty" >&2
