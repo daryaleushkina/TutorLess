@@ -324,11 +324,14 @@ type fakeClaude struct {
 	calls atomic.Int32
 	fail  atomic.Bool
 	block chan struct{}
+	// hold — держать ответы до release, начиная с любого момента теста.
+	hold    atomic.Bool
+	release chan struct{}
 }
 
 func newFakeClaude(t *testing.T) *fakeClaude {
 	t.Helper()
-	f := &fakeClaude{}
+	f := &fakeClaude{release: make(chan struct{})}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.calls.Add(1)
 		raw, err := io.ReadAll(r.Body)
@@ -337,6 +340,9 @@ func newFakeClaude(t *testing.T) *fakeClaude {
 		}
 		if f.block != nil {
 			<-f.block
+		}
+		if f.hold.Load() {
+			<-f.release
 		}
 		if f.fail.Load() {
 			w.Header().Set("Retry-After-Ms", "1")
@@ -358,7 +364,9 @@ func newFakeClaude(t *testing.T) *fakeClaude {
 			t.Error(err)
 		}
 		answer := `{"rationale":"Adequate.","position":4,"development":4,"organization":4,"language":4,"score":4,"expected":3.5}`
-		if strings.Contains(req.System[0].Text, "writing tutor") {
+		if strings.Contains(req.System[0].Text, "rewrote one paragraph") {
+			answer = `{"applied":"yes","comment":"Теперь пример конкретный."}`
+		} else if strings.Contains(req.System[0].Text, "writing tutor") {
 			tips, _, err := essay.Fake{}.Tips(r.Context(), essay.Task{}, essayText(300), "ru")
 			if err != nil {
 				t.Error(err)
@@ -673,5 +681,38 @@ func TestEssayTopicMetaAndOverlongRewrite(t *testing.T) {
 	wantError(t, e.essayCall(t, token, "POST", "/api/essays/"+id+"/rewrites", map[string]any{"paragraph": 0, "text": strings.Repeat("A longer opening sentence. ", 40)}), http.StatusBadRequest, "bad_request")
 	if r := e.essayCall(t, token, "GET", "/api/essays", nil); quotaUsed(t, r) != 1 {
 		t.Fatalf("overlong rewrite spent the limit: %s", r.raw)
+	}
+}
+
+// Пока модель проверяет абзац, другое устройство вставило новое вступление: правка заменяет тот же абзац, а не
+// абзац с тем же номером.
+func TestEssayRewriteFollowsTheParagraph(t *testing.T) {
+	t.Parallel()
+	api := newFakeClaude(t)
+	e, clock := newEssayEnv(t, api.config("claude-sonnet-5-5"))
+	token, _ := e.devSignIn(t, "essay-moved", "")
+	id := e.startEssay(t, token, map[string]any{"topicId": "cars", "timed": true})["id"].(string)
+	text := essayText(300)
+	e.writeEssay(t, token, id, text, clock.Now())
+	if r := e.essayCall(t, token, "POST", "/api/essays/"+id+"/evaluate", map[string]any{}); r.status != http.StatusOK {
+		t.Fatalf("evaluate: %d %s", r.status, r.raw)
+	}
+	ps := essay.Paragraphs(text)
+	api.hold.Store(true)
+	before := api.calls.Load()
+	done := make(chan resp, 1)
+	go func() {
+		done <- e.essayCall(t, token, "POST", "/api/essays/"+id+"/rewrites", map[string]any{"paragraph": 1, "text": "In Oslo, the car-free center doubled foot traffic."})
+	}()
+	waitUntil(t, func() bool { return api.calls.Load() == before+1 })
+	e.writeEssay(t, token, id, "A new opening written on another device.\n\n"+text, clock.Now().Add(time.Minute))
+	close(api.release)
+	if r := <-done; r.status != http.StatusOK {
+		t.Fatalf("rewrite: %d %s", r.status, r.raw)
+	}
+	got := essay.Paragraphs(e.essayCall(t, token, "GET", "/api/essays/"+id, nil).body["body"].(string))
+	if len(got) != 4 || got[0] != "A new opening written on another device." || got[1] != ps[0] ||
+		got[2] != "In Oslo, the car-free center doubled foot traffic." || got[3] != ps[2] {
+		t.Fatalf("paragraphs after the rewrite: %q", got)
 	}
 }

@@ -767,6 +767,37 @@ struct EssayModelTests {
         #expect(session.phase == .rewritten(EssayFixture.rewrite))
     }
 
+    @Test("набранное в абзаце, пока он проверяется, не пропадает с ответом проверки")
+    func typingDuringCheckSurvives() async {
+        let gate = StubServer.Gate()
+        var after = EssayFixture.paragraphs
+        after[3] = EssayFixture.rewrite.after
+        server.on(
+            "POST /api/essays/\(EssayFixture.id)/rewrites",
+            .gated(
+                gate, 200,
+                ShellFixture.json(
+                    EssayRewritten(
+                        rewrite: EssayFixture.rewrite, body: after.joined(separator: "\n\n"),
+                        quota: EssayFixture.quota(remaining: 15)))))
+        server.on("GET /api/essays", .json(200, EssayFixture.listJSON()))
+        let session = EssaySession(
+            essay: EssayFixture.essay(evaluation: EssayFixture.evaluation()), essays: essayModel(server))
+        session.startRewrite()
+        session.draft = EssayFixture.rewrite.after
+        let check = Task { await session.checkRewrite() }
+        await eventually { session.checking }
+        session.draft = EssayFixture.rewrite.after + " Typed while checking."
+        gate.open()
+        await check.value
+        #expect(session.phase == .rewritten(EssayFixture.rewrite))
+        session.anotherParagraph()
+        #expect(session.draft == EssayFixture.rewrite.after + " Typed while checking.", "дописанное не теряется")
+        // Без правок после отправки черновик — уже новый текст абзаца.
+        session.draft = EssayFixture.rewrite.after
+        #expect(session.draft == session.paragraphs[3])
+    }
+
     // MARK: - Переписать абзац
 
     @Test("переписать: по умолчанию абзац первого совета, можно любой; проверка — «было — стало» без нового балла")

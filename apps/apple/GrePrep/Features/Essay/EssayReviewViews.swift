@@ -491,8 +491,9 @@ struct EssayRewriteView: View {
                 }
             }
             .gpText(\.eyebrow).foregroundStyle(Color(.accent))
+            // Пока абзац проверяется, поле только для чтения: ответ меняет текст абзаца.
             TextField("Текст абзаца", text: $session.draft, axis: .vertical)
-                .gpText(\.explainBody).autocorrectionDisabled()
+                .gpText(\.explainBody).autocorrectionDisabled().disabled(session.checking)
                 .environment(\.locale, Locale(identifier: "en"))
                 .accessibilityLabel(Text("Абзац \(index + 1)")).accessibilityIdentifier("essay.draft")
         }

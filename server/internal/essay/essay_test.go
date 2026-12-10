@@ -144,3 +144,24 @@ func TestPeriod(t *testing.T) {
 		}
 	}
 }
+
+func TestFindParagraph(t *testing.T) {
+	t.Parallel()
+	body := "Intro.\n\nMiddle.\n\nEnd.\n\nMiddle."
+	cases := []struct {
+		hint int
+		text string
+		want int
+	}{
+		{1, "Middle.", 1},  // на прежнем месте
+		{0, "End.", 2},     // сдвинулся — единственный такой
+		{0, "Middle.", -1}, // сдвинулся, но таких два
+		{9, "Gone.", -1},   // нет
+		{-1, "Intro.", 0},  // без подсказки
+	}
+	for _, c := range cases {
+		if got := FindParagraph(body, c.hint, c.text); got != c.want {
+			t.Errorf("FindParagraph(%d, %q) = %d, want %d", c.hint, c.text, got, c.want)
+		}
+	}
+}

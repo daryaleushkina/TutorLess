@@ -61,6 +61,25 @@ func ReplaceParagraph(body string, i int, text string) (string, bool) {
 	return strings.Join(ps, "\n\n"), true
 }
 
+// FindParagraph — номер абзаца с текстом text: сначала прежний номер hint, иначе единственный такой абзац в тексте;
+// нет или не один — −1.
+func FindParagraph(body string, hint int, text string) int {
+	ps := Paragraphs(body)
+	if hint >= 0 && hint < len(ps) && ps[hint] == text {
+		return hint
+	}
+	found := -1
+	for i, p := range ps {
+		if p == text {
+			if found >= 0 {
+				return -1
+			}
+			found = i
+		}
+	}
+	return found
+}
+
 // metaPatterns — служебные пометки об оценке и обращения к модели внутри текста эссе. Фальшивые «примеры с
 // баллом» обманывают Claude в 72 % случаев (отчёт «Автоматическая проверка эссе на экзаменах», раздел 7), поэтому
 // такой текст не оцениваем, а просим убрать пометки. Узко, чтобы не задеть обычное эссе: «scores on tests» или
