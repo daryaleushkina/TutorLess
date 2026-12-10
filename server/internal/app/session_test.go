@@ -52,6 +52,7 @@ func TestBearerWinsOverCookie(t *testing.T) {
 
 	for name, cookie := range map[string]string{"cookie of another account": tokenB, "stale cookie": stale, "malformed cookie": "abc"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			r := e.do(t, call{method: "GET", path: "/api/me", bearer: tokenA, header: map[string]string{"Cookie": "__Host-session=" + cookie}})
 			if r.status != http.StatusOK || r.body["id"] != idA {
 				t.Fatalf("me = %d %s, want account A %s", r.status, r.raw, idA)
@@ -59,9 +60,11 @@ func TestBearerWinsOverCookie(t *testing.T) {
 		})
 	}
 	t.Run("stale cookie alone", func(t *testing.T) {
+		t.Parallel()
 		wantError(t, e.do(t, call{method: "GET", path: "/api/me", header: map[string]string{"Cookie": "__Host-session=" + stale}}), http.StatusUnauthorized, "unauthorized")
 	})
 	t.Run("stale bearer and live cookie", func(t *testing.T) {
+		t.Parallel()
 		r := e.do(t, call{method: "GET", path: "/api/me", bearer: stale, header: map[string]string{"Cookie": "__Host-session=" + tokenA}})
 		if r.status != http.StatusOK || r.body["id"] != idA {
 			t.Fatalf("me = %d %s, want account A from the cookie", r.status, r.raw)

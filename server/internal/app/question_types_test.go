@@ -42,6 +42,7 @@ var wiringCases = map[string]bool{
 }
 
 func TestNewQuestionAnswersHTTP(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("../../../api/conformance/question-types.json")
 	if err != nil {
 		t.Fatal(err)

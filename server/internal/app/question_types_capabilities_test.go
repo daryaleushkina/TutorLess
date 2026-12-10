@@ -25,13 +25,14 @@ func TestInvalidCapabilitiesRejectEveryTrainingEndpoint(t *testing.T) {
 		{method: "POST", path: "/api/trainings/" + id + "/answers", body: map[string]any{"answers": []any{answer(0, nil, time.Now())}}},
 		{method: "POST", path: "/api/trainings/" + id + "/finish", body: map[string]any{"finishedAt": time.Now().UTC().Format(time.RFC3339Nano), "timedOut": false}},
 	}
+	// Отказы — по очереди, без подтестов: проверка сессии ниже идёт после всех.
 	for _, header := range []string{"numeric_entry,unknown", "passage,figure", "numeric_entry,"} {
 		for _, c := range calls {
-			t.Run(header+"/"+c.method+"/"+c.path, func(t *testing.T) {
-				c.bearer = token
-				c.header = map[string]string{"X-Training-Capabilities": header}
-				wantError(t, e.do(t, c), http.StatusBadRequest, "bad_request")
-			})
+			c.bearer = token
+			c.header = map[string]string{"X-Training-Capabilities": header}
+			if r := e.do(t, c); r.status != http.StatusBadRequest || r.body["code"] != "bad_request" {
+				t.Errorf("%s %s with %q: %d %s", c.method, c.path, header, r.status, r.raw)
+			}
 		}
 	}
 	r = rSession(t, e, token, id)
@@ -41,6 +42,7 @@ func TestInvalidCapabilitiesRejectEveryTrainingEndpoint(t *testing.T) {
 }
 
 func TestPartialCapabilitiesRequireBothTypeAndMaterial(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ name, qid, section, typ, material, otherMaterial string }{
 		{"reading multi", "d3f00000-0000-4000-8000-000000000030", "verbal", "multiple_choice_multi", "passage", "figure"},
 		{"numeric figure", "d3f00000-0000-4000-8000-000000000035", "quant", "numeric_entry", "figure", "passage"},

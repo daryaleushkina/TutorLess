@@ -208,6 +208,7 @@ func TestReadJSONRejects(t *testing.T) {
 	}
 	for name, change := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			var set []map[string]any
 			if err := json.Unmarshal(raw, &set); err != nil {
 				t.Fatal(err)

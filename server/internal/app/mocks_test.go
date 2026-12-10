@@ -441,6 +441,7 @@ func TestMockExpiredPartKeepsItsScore(t *testing.T) {
 	t.Parallel()
 	for _, how := range []string{"abandon", "new attempt"} {
 		t.Run(how, func(t *testing.T) {
+			t.Parallel()
 			e, clock, form := newMockEnv(t)
 			token, _ := e.devSignIn(t, "expired-"+strings.ReplaceAll(how, " ", "-"), "")
 			id := e.startMock(t, token, "quant")["id"].(string)

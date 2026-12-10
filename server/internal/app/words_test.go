@@ -112,6 +112,7 @@ func TestWordsRejectControlCharacters(t *testing.T) {
 	token, _ := e.devSignIn(t, "words-control-prefix", "")
 	for _, q := range []string{"\x00", "\x01", "zor\t", "\u0085"} {
 		t.Run(url.QueryEscape(q), func(t *testing.T) {
+			t.Parallel()
 			wantError(t, e.do(t, call{method: "GET", path: "/api/words?exam=gre&q=" + url.QueryEscape(q), bearer: token}), http.StatusBadRequest, "bad_request")
 		})
 	}

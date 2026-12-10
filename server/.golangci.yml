@@ -26,6 +26,7 @@ linters:
     - rowserrcheck
     - sloglint
     - sqlclosecheck
+    - tparallel
     - unparam
     - usestdlibvars
     - usetesting

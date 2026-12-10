@@ -530,9 +530,10 @@ func TestLearnWordsRejections(t *testing.T) {
 		"extra field":      {"position": num(choice["position"]), "attempt": 1, "value": "x", "answeredAt": now.Format(time.RFC3339), "correct": true},
 		"no time":          {"position": num(choice["position"]), "attempt": 1, "value": "x"},
 	} {
-		t.Run(name, func(t *testing.T) {
-			wantError(t, e.submitWords(t, token, id, right, bad), http.StatusBadRequest, "bad_request")
-		})
+		// По очереди, без подтестов: что пачка не сохранилась, проверяется ниже, после всех.
+		if r := e.submitWords(t, token, id, right, bad); r.status != http.StatusBadRequest || r.body["code"] != "bad_request" {
+			t.Errorf("%s: %d %s", name, r.status, r.raw)
+		}
 	}
 	wantError(t, e.submitWords(t, token, id), http.StatusBadRequest, "bad_request")
 	if got := e.do(t, call{method: "GET", path: "/api/words/sessions/" + id, bearer: token}); len(objects(t, got.body["answers"])) != 0 {

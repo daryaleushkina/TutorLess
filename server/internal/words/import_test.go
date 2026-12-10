@@ -114,6 +114,7 @@ func TestReadCSV(t *testing.T) {
 		"columns": "rank,word\n1,zorble,extra\n", "duplicate header": "rank,word,word\n1,zorble,flimble\n",
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			if _, err := ReadCSV(strings.NewReader(data), 1); err == nil {
 				t.Fatal("bad file accepted")
 			}

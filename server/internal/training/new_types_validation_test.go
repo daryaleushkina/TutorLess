@@ -62,6 +62,7 @@ func TestNewQuestionValidationRejectsInconsistentShapes(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			q := c.make()
 			if err := Validate(q); err != nil {
 				t.Fatalf("valid fixture rejected: %v", err)
@@ -84,6 +85,7 @@ func TestNumericKeyErrorIsDistinctFromResponseError(t *testing.T) {
 		{"fraction", "fraction", NumericResponse{Numerator: "1", Denominator: "2"}, NumericResponse{Numerator: "1", Denominator: "0"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			q := Question{Type: NumericEntry, Body: Body{NumericEntry: &NumericSpec{Format: c.format}}, NumericAnswer: &c.valid}
 			correct, err := CheckResponse(q, Response{Numeric: &c.valid})
 			if !correct || err != nil {

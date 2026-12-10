@@ -230,6 +230,7 @@ func TestTrainingHistoryCursorValidation(t *testing.T) {
 		"long cursor":         {"cursor": {encode(string(make([]byte, 200)))}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			params := url.Values{"exam": {"gre"}}
 			maps.Copy(params, query)
 			wantError(t, e.do(t, call{method: "GET", path: "/api/history?" + params.Encode(), bearer: token}), http.StatusBadRequest, "bad_request")

@@ -72,22 +72,23 @@ func TestQuestionReportConflictingPayload(t *testing.T) {
 	if r := e.reportQuestion(t, token, qid, body); r.status != http.StatusNoContent {
 		t.Fatalf("first report: %d %s", r.status, r.raw)
 	}
+	// По очереди, без подтестов: счёт жалоб ниже — после всех конфликтов.
 	for _, field := range []string{"text", "kind", "trainingId", "questionId"} {
-		t.Run(field, func(t *testing.T) {
-			changed := maps.Clone(body)
-			questionID := qid
-			switch field {
-			case "text":
-				changed[field] = "Другой текст."
-			case "kind":
-				changed[field] = "answer"
-			case "trainingId":
-				delete(changed, field)
-			case "questionId":
-				questionID = uuid.NewString()
-			}
-			wantError(t, e.reportQuestion(t, token, questionID, changed), http.StatusConflict, "report_id_conflict")
-		})
+		changed := maps.Clone(body)
+		questionID := qid
+		switch field {
+		case "text":
+			changed[field] = "Другой текст."
+		case "kind":
+			changed[field] = "answer"
+		case "trainingId":
+			delete(changed, field)
+		case "questionId":
+			questionID = uuid.NewString()
+		}
+		if r := e.reportQuestion(t, token, questionID, changed); r.status != http.StatusConflict || r.body["code"] != "report_id_conflict" {
+			t.Errorf("changed %s: %d %s", field, r.status, r.raw)
+		}
 	}
 	e.reportCount(t, 1)
 	// Конфликт не переписывает исходное содержимое.

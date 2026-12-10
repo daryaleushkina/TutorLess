@@ -244,6 +244,7 @@ func TestUnauthorized(t *testing.T) {
 	}
 	for name, token := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			wantError(t, e.do(t, call{method: "GET", path: "/api/me", bearer: token}), http.StatusUnauthorized, "unauthorized")
 		})
 	}
@@ -350,10 +351,12 @@ func TestStrictInput(t *testing.T) {
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			wantError(t, e.do(t, call{method: "POST", path: "/api/auth/dev", rawBody: body}), http.StatusBadRequest, "bad_request")
 		})
 	}
 	t.Run("body over the limit", func(t *testing.T) {
+		t.Parallel()
 		big := `{"name":"x","transport":"bearer","pad":"` + strings.Repeat("x", 70<<10) + `"}`
 		r := e.do(t, call{method: "POST", path: "/api/auth/dev", rawBody: big})
 		if r.status < 400 || r.status >= 500 {

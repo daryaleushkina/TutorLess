@@ -63,6 +63,7 @@ func TestNumericEntryUnitsReachClient(t *testing.T) {
 }
 
 func TestNewQuestionStoredJSONFailures(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, qid, section, typ, corrupt string
 		storedAnswer                     bool
@@ -156,6 +157,7 @@ func TestNewAnswerDatabaseFailureRollsBackBatch(t *testing.T) {
 }
 
 func TestNewTrainingDatabaseFailureRollsBackCreation(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ name, constraint, restore string }{
 		{"training", "ALTER TABLE trainings ADD CONSTRAINT reject_numeric CHECK (NOT ('numeric_entry'=ANY(question_types)))", "ALTER TABLE trainings DROP CONSTRAINT reject_numeric"},
 		{"items", "ALTER TABLE training_items ADD CONSTRAINT reject_second_item CHECK (position <> 1)", "ALTER TABLE training_items DROP CONSTRAINT reject_second_item"},
