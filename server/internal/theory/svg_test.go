@@ -38,7 +38,8 @@ func TestValidateSVGAccepts(t *testing.T) {
 }
 
 // Каждый запрет FORMAT.md — свой отказ: клиент рисует схему из дерева, и чужое в нём он бы молча пропустил или
-// показал не так.
+// показал не так. Сами значения атрибутов — в api/conformance/svg.json (TestSVGConformanceValues); здесь из них —
+// по случаю на атрибут и на каждое сообщение об ошибке грамматики и случаи, которых в общем файле нет.
 func TestValidateSVGRejects(t *testing.T) {
 	t.Parallel()
 	cases := []struct{ name, svg, want string }{
@@ -50,8 +51,6 @@ func TestValidateSVGRejects(t *testing.T) {
 		{"no viewBox", `<svg/>`, "viewBox must be"},
 		{"viewBox not at zero", `<svg viewBox="1 0 10 10"/>`, "viewBox must be"},
 		{"viewBox too wide", `<svg viewBox="0 0 641 100"/>`, "0 < side <= 640"},
-		{"viewBox too tall", `<svg viewBox="0 0 100 700"/>`, "0 < side <= 640"},
-		{"viewBox zero", `<svg viewBox="0 0 0 100"/>`, "0 < side <= 640"},
 		{"width on root", `<svg viewBox="0 0 10 10" width="10"/>`, "attribute width on <svg> is not allowed"},
 		{"height on root", `<svg viewBox="0 0 10 10" height="10"/>`, "attribute height on <svg> is not allowed"},
 		{"foreign xmlns", `<svg viewBox="0 0 10 10" xmlns="http://example.com/ns"/>`, "element http://example.com/ns:svg is not allowed"},
@@ -80,16 +79,12 @@ func TestValidateSVGRejects(t *testing.T) {
 		{"empty transform", wrap(`<g transform=" "/>`), "empty transform"},
 		{"repeated root attribute", `<svg viewBox="0 0 10 10" viewBox="0 0 20 20"/>`, "attribute viewBox repeats on <svg>"},
 		{"scale", wrap(`<g transform="scale(2)"/>`), "only translate(...) and rotate(...)"},
-		{"matrix", wrap(`<g transform="translate(1) matrix(1 0 0 1 0 0)"/>`), "only translate(...) and rotate(...)"},
-		{"skew", wrap(`<g transform="skewX(10)"/>`), "only translate(...) and rotate(...)"},
 		{"rotate with two numbers", wrap(`<g transform="rotate(10 20)"/>`), "rotate with 2 arguments"},
 		{"translate with words", wrap(`<g transform="translate(a)"/>`), `translate: expected a number at "a)"`},
-		{"coordinate with units", wrap(`<circle cx="5px" cy="5" r="1"/>`), `not a single number: "5px"`},
 		{"negative radius", wrap(`<circle cx="5" cy="5" r="-1"/>`), "must not be negative"},
 		{"one point", wrap(`<polyline points="1,2"/>`), "at least two x,y pairs"},
 		{"odd points", wrap(`<polygon points="1,2 3,4 5"/>`), "at least two x,y pairs"},
 		{"path without move", wrap(`<path d="L 1 2"/>`), "path data must start with M"},
-		{"path with url", wrap(`<path d="M 1 2 url(#x)"/>`), `expected a path command at "url(#x)"`},
 		{"bad anchor", wrap(`<text x="1" y="1" text-anchor="left">x</text>`), "must be one of start, middle, end"},
 		{"bad baseline", wrap(`<text x="1" y="1" dominant-baseline="bottom">x</text>`), "must be one of"},
 		{"shape inside text", wrap(`<text x="1" y="1"><line x1="0" y1="0" x2="1" y2="1"/></text>`), "<line> is not allowed inside <text>"},
@@ -116,11 +111,8 @@ func TestValidateSVGRejects(t *testing.T) {
 		{"cdata", wrap(`<text x="1" y="2"><![CDATA[a < b]]></text>`), "CDATA sections are not allowed"},
 		// Грамматика значений — по токенам (обзор 07.12.2026): набор допустимых символов ещё не делает запись числами.
 		{"points with a lone minus", wrap(`<polyline points="1,2 -,3 4"/>`), `expected a number at "-,3 4"`},
-		{"points with two dots", wrap(`<polyline points="1..2,3,4"/>`), "expected a number"},
 		{"points glued by minus", wrap(`<polyline points="1,2-3,4"/>`), "unexpected"},
-		{"points trailing comma", wrap(`<polyline points="1,2 3,4,"/>`), "unexpected"},
 		{"translate with an empty argument", wrap(`<g transform="translate(1,,2)"/>`), `expected ")"`},
-		{"translate without arguments", wrap(`<g transform="translate()"/>`), "expected a number"},
 		{"transform with a trailing comma", wrap(`<g transform="translate(1),"/>`), "ends with a comma"},
 		{"translate without parentheses", wrap(`<g transform="translate 1"/>`), "arguments in parentheses"},
 		{"path of separators", wrap(`<path d="M e+e- , ,"/>`), `M: expected a number at "e+e- , ,"`},
@@ -129,23 +121,12 @@ func TestValidateSVGRejects(t *testing.T) {
 		{"odd move", wrap(`<path d="M 1 2 3"/>`), "M: needs 2 numbers"},
 		{"short curve", wrap(`<path d="M 1 2 C 1 2 3 4 5"/>`), "C: needs 6 numbers"},
 		{"arc flag 2", wrap(`<path d="M 1 2 A 3 3 0 2 0 4 4"/>`), "arc flags must be 0 or 1"},
-		{"close with numbers", wrap(`<path d="M 1 2 L 3 4 Z 5 6"/>`), `expected a path command at "5 6"`},
-		{"unknown command", wrap(`<path d="M 1 2 B 3 4"/>`), "expected a path command"},
 		{"comma before a command", wrap(`<path d="M 1 2, L 3 4"/>`), "expected a path command"},
 		// Числа без экспоненты, по модулю до 10000, не длиннее 16 знаков: иначе вёрстка на устройстве падала (обзор
 		// безопасности 07.12.2026).
-		{"exponent in an arc", wrap(`<path d="M 0 0 A1e-200 1e-200 0 0 0 1 1"/>`), "A: needs 7 numbers"},
 		{"exponent in a coordinate", wrap(`<circle cx="1e3" cy="1" r="1"/>`), "not a single number"},
 		{"400 digits", wrap(`<circle cx="` + strings.Repeat("9", 400) + `" cy="1" r="1"/>`), "longer than 16 characters"},
-		{"long fraction", wrap(`<line x1="0.00000000000000001" y1="0" x2="1" y2="1"/>`), "longer than 16 characters"},
 		{"coordinate over 10000", wrap(`<line x1="10000.5" y1="0" x2="1" y2="1"/>`), "outside ±10000"},
-		{"huge point", wrap(`<polyline points="0,0 99999,1"/>`), "outside ±10000"},
-		{"huge path", wrap(`<path d="M 0 0 L -20000 1"/>`), "outside ±10000"},
-		{"huge rotation", wrap(`<g transform="rotate(36000)"/>`), "outside ±10000"},
-		{"exponent in transform", wrap(`<g transform="translate(1e2)"/>`), `expected ")"`},
-		{"spaces around a coordinate", wrap(`<circle cx=" 5" cy="5" r="1"/>`), "expected a number"},
-		{"viewBox with exponent", `<svg viewBox="0 0 1e2 100"/>`, "viewBox width and height"},
-		{"viewBox with double spaces", `<svg viewBox="0 0  100 100"/>`, "viewBox must be"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
