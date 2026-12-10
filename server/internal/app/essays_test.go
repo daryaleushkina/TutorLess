@@ -752,3 +752,26 @@ func TestEssayRewriteRechecksLengthUnderTheLock(t *testing.T) {
 		t.Fatal("the body was changed past 20000 characters")
 	}
 }
+
+// Часы устройства спешат: после проверки абзаца запоздавшее автосохранение старого текста не затирает новый абзац.
+func TestEssayRewriteKeepsSaveOrder(t *testing.T) {
+	t.Parallel()
+	e, clock := newEssayEnv(t, fakeScorer)
+	token, _ := e.devSignIn(t, "essay-ahead", "")
+	id := e.startEssay(t, token, map[string]any{"topicId": "cars", "timed": true})["id"].(string)
+	text := essayText(300)
+	ahead := clock.Now().Add(10 * time.Minute)
+	e.writeEssay(t, token, id, text, ahead)
+	if r := e.essayCall(t, token, "POST", "/api/essays/"+id+"/evaluate", map[string]any{}); r.status != http.StatusOK {
+		t.Fatalf("evaluate: %d %s", r.status, r.raw)
+	}
+	rw := e.essayCall(t, token, "POST", "/api/essays/"+id+"/rewrites", map[string]any{"paragraph": 0, "text": "A rewritten opening paragraph."})
+	if rw.status != http.StatusOK {
+		t.Fatalf("rewrite: %d %s", rw.status, rw.raw)
+	}
+	// Автосохранение старого текста с теми же спешащими часами, отправленное до ответа проверки.
+	e.writeEssay(t, token, id, text, ahead.Add(time.Millisecond))
+	if got := e.essayCall(t, token, "GET", "/api/essays/"+id, nil); got.body["body"] != rw.body["body"] {
+		t.Fatalf("a stale save overwrote the checked paragraph: %.200s", got.raw)
+	}
+}

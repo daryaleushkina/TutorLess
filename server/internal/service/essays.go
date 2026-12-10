@@ -749,7 +749,13 @@ func (s *Service) finishRewrite(ctx context.Context, id uuid.UUID, e db.Essay, p
 			return fmt.Errorf("finish essay rewrite: %w", err)
 		}
 		if ok {
-			if err := q.SetEssayBody(tctx, db.SetEssayBodyParams{Body: body, SavedAt: now, ID: e.ID}); err != nil {
+			// Отметка только растёт: сохранения идут по часам устройства, и спешащие часы ставят их позже «сейчас»
+			// сервера — с меньшей отметкой запоздавшее автосохранение старого текста затёрло бы проверенный абзац.
+			saved := now
+			if !cur.SavedAt.Before(saved) {
+				saved = cur.SavedAt.Add(time.Second)
+			}
+			if err := q.SetEssayBody(tctx, db.SetEssayBodyParams{Body: body, SavedAt: saved, ID: e.ID}); err != nil {
 				return fmt.Errorf("set essay body: %w", err)
 			}
 		}
