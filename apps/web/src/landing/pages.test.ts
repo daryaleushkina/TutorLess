@@ -193,3 +193,12 @@ describe('плагин Vite', () => {
     expect(transform.handler(shell, { path: '/index.html' })).toBe(shell);
   });
 });
+
+// Обзор 10.12.2026 (Lighthouse): английская страница заранее грузила кириллический шрифт (15,9 КБ), которого на ней
+// почти нет; подписи на русском (переключатель языка) догрузятся по unicode-range, когда понадобятся.
+it('кириллический шрифт — заранее только у русской страницы', () => {
+  expect(landingHead('ru')).toContain('onest-cyrillic-wght-normal.woff2');
+  expect(landingHead('en')).not.toContain('onest-cyrillic-wght-normal.woff2');
+  expect(landingHead('en')).toContain('onest-latin-wght-normal.woff2');
+});
+

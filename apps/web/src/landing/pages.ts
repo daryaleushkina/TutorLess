@@ -93,9 +93,9 @@ export function landingHead(locale: LandingLocale): string {
     <meta property="og:title" content="${attr(t.title)}" />
     <meta property="og:description" content="${attr(t.description)}" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <!-- Onest — сразу, как в index.html приложения: заголовок героя без подмены шрифта на первом кадре. -->
-    <link rel="preload" href="/node_modules/@fontsource-variable/onest/files/onest-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/node_modules/@fontsource-variable/onest/files/onest-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />`;
+    <!-- Onest — сразу, как в index.html приложения: заголовок героя без подмены шрифта на первом кадре. Кириллица — только у
+         русской страницы: на английской её почти нет, а подписи на русском догрузятся по unicode-range (обзор 10.12.2026). -->
+${locale === 'ru' ? '    <link rel="preload" href="/node_modules/@fontsource-variable/onest/files/onest-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin />\n' : ''}    <link rel="preload" href="/node_modules/@fontsource-variable/onest/files/onest-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />`;
 }
 
 /** Страница лендинга целиком: оболочка landing.html или en/index.html с головой и телом на её языке. */
