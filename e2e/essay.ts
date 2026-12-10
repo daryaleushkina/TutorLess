@@ -135,7 +135,7 @@ export async function essayTwoDevices(page: Page, me: Me) {
   await me.api('PUT', `/essays/${id}/body`, { body: 'Written on the laptop meanwhile.', savedAt: new Date(Date.now() + 3_600_000).toISOString() });
   await field(page).fill('Typed on this device first. And more.');
   await expect(page.getByRole('alert')).toHaveText('Эссе изменено на другом устройстве');
-  await expect(page.getByText('Там — 5 слов, здесь — 7 слов. Какой текст оставить?')).toBeVisible();
+  await expect(page.getByText('Там — 5 слов, здесь — 7 слов. Какой текст оставить? Другой не сохранится.')).toBeVisible();
   expect((await essay(me, id)).body).toBe('Written on the laptop meanwhile.');
   await page.getByRole('button', { name: 'Взять ту версию' }).click();
   await expect(field(page)).toHaveValue('Written on the laptop meanwhile.');

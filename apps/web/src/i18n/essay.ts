@@ -21,10 +21,11 @@ export interface EssayDict {
   submit: string; willRemain: (remaining: number, limit: number, date: string) => string;
   offline: string; saveFailed: string; localFailed: string; waitLong: string; evaluating: string; readOnly: string; scoring: string; scoringText: string;
   /** Текст разошёлся на двух устройствах (решение Даши 10.12.2026): плашка и выбор версии. */
-  conflict: { title: string; text: (there: number, here: number) => string; theirs: string; mine: string };
+  conflict: { title: string; text: (there: number, here: number) => string; preview: string; theirs: string; mine: string };
   loading: string; loadOffline: string; loadFailed: string; missing: string;
   /** Найденная служебная пометка (ревью s2b п. 3): что убрать из текста; у пробника — что не учтено в оценке. */
-  metaTextOf: (fragment: string) => string; ignored: (fragment: string) => string;
+  /** ignored — строка вокруг фрагмента: сам фрагмент экран выводит на языке эссе (lang="en"). */
+  metaTextOf: (fragment: string) => string; ignored: { before: string; after: string };
   errors: { tooShort: string; metaText: string; limit: (date: string | undefined) => string; unavailable: string; failed: string; readOnly: string; offline: string; other: string };
   scoreTitle: (words: number, mock: boolean) => string; tipsTitle: (n: number) => string; kinds: Record<EssayTipKind, string>;
   paragraph: (n: number) => string; more: Plural; bandTitle: string; closer: string;
@@ -59,8 +60,8 @@ export const essayRu: EssayDict = {
   localFailed: 'Не получилось сохранить текст на\u00a0устройстве. Не закрывайте экран, пока он не уйдёт на\u00a0сервер.',
   conflict: {
     title: 'Эссе изменено на другом устройстве',
-    text: (there, here) => `Там${nb}— ${wordsRu(there)}, здесь${nb}— ${wordsRu(here)}. Какой текст оставить?`,
-    theirs: 'Взять ту версию', mine: 'Оставить мою',
+    text: (there, here) => `Там${nb}— ${wordsRu(there)}, здесь${nb}— ${wordsRu(here)}. Какой текст оставить? Другой не сохранится.`,
+    preview: 'Та версия:', theirs: 'Взять ту версию', mine: 'Оставить мою',
   },
   waitLong: 'Оценка идёт дольше обычного. Загляните позже\u00a0— она появится в «Моих эссе».', evaluating: 'оценивается',
   readOnly: 'Эссе пробника\u00a0— только для чтения.',
@@ -68,7 +69,7 @@ export const essayRu: EssayDict = {
   loading: 'Загружаем эссе', loadOffline: 'Эссе загрузится, когда сеть вернётся.', loadFailed: 'Не получилось загрузить эссе',
   missing: 'Эссе не найдено',
   metaTextOf: (fragment) => `Уберите из текста пометку об оценке: «${fragment}»${nb}— при проверке её не учитываем`,
-  ignored: (fragment) => `Фраза «${fragment}» не учтена${nb}— это пометка об оценке, а не часть эссе`,
+  ignored: { before: 'Фраза «', after: `» не учтена${nb}— это пометка об оценке, а не часть эссе` },
   errors: {
     tooShort: `Для оценки нужно хотя бы 50${nb}слов`,
     metaText: 'Уберите из текста пометки об оценке\u00a0— при проверке их не учитываем',
@@ -127,7 +128,8 @@ export const essayEn: EssayDict = {
   localFailed: 'Couldn’t save the text on this device. Keep this screen open until it’s sent to the server.',
   conflict: {
     title: 'This essay was changed on another device',
-    text: (there, here) => `There: ${wordsEn(there)}, here: ${wordsEn(here)}. Which text should stay?`,
+    text: (there, here) => `There: ${wordsEn(there)}, here: ${wordsEn(here)}. Which text should stay? The other one won’t be kept.`,
+    preview: 'That version:',
     theirs: 'Use that version', mine: 'Keep mine',
   },
   waitLong: 'Scoring is taking longer than usual. Check back later\u00a0— it will appear in My essays.', evaluating: 'being scored',
@@ -136,7 +138,7 @@ export const essayEn: EssayDict = {
   loading: 'Loading the essay', loadOffline: 'The essay will load once you’re back online.', loadFailed: 'Couldn’t load the essay',
   missing: 'Essay not found',
   metaTextOf: (fragment) => `Remove the scoring note from your text: “${fragment}”${nb}— we don’t count it when scoring`,
-  ignored: (fragment) => `“${fragment}” wasn’t counted${nb}— it’s a scoring note, not part of the essay`,
+  ignored: { before: '“', after: `” wasn’t counted${nb}— it’s a scoring note, not part of the essay` },
   errors: {
     tooShort: `A score needs at least 50${nb}words`,
     metaText: 'Remove the scoring notes from the text\u00a0— they are not taken into account',

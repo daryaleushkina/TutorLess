@@ -825,17 +825,42 @@ describe('X9 — два устройства: условная запись и �
     await expect.element(field(screen)).toHaveValue('Start.');
     server.elsewhere('Written on the laptop meanwhile.');
     await field(screen).fill('Typed on the phone.');
-    await expect.element(screen.getByRole('alert')).toHaveTextContent('Эссе изменено на другом устройстве');
-    await expect.element(screen.getByText('Там — 5 слов, здесь — 4 слова. Какой текст оставить?')).toBeVisible();
+    await expect.element(screen.getByRole('alert').getByText('Эссе изменено на другом устройстве')).toBeVisible();
+    await expect.element(screen.getByText('Там — 5 слов, здесь — 4 слова. Какой текст оставить? Другой не сохранится.')).toBeVisible();
+    await expect.element(screen.getByText('Written on the laptop meanwhile.')).toBeVisible();
+    // Плашка появилась посреди набора: фокус остаётся в поле (обзор интерфейса).
+    await expect.element(field(screen)).toHaveFocus();
     await expect.element(screen.getByRole('button', { name: 'Отправить на оценку' })).not.toBeInTheDocument();
     expect(server.current().body).toBe('Written on the laptop meanwhile.');
     await screen.getByRole('button', { name: 'Взять ту версию' }).click();
     await expect.element(field(screen)).toHaveValue('Written on the laptop meanwhile.');
+    // Кнопка исчезла вместе с плашкой — фокус в поле.
+    await expect.element(field(screen)).toHaveFocus();
     await expect.element(screen.getByRole('alert')).not.toBeInTheDocument();
     expect(localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
     await field(screen).fill('Written on the laptop meanwhile. Continued.');
     await expect.poll(() => server.current().body, { timeout: 6000 }).toBe('Written on the laptop meanwhile. Continued.');
     expect(server.sent.saves.at(-1)?.ifMatch).toBe('"2"');
+  });
+
+  test('сохранение получило 412, а сверка с сервером не дошла — «нет сети», а не плашка без выбора', async () => {
+    // Своё эссе: неотправленный текст этого теста не должен попасть в соседние (уборка экрана пишет черновик).
+    const id = '00000000-0000-4000-8000-0000000000e9';
+    const server = essayServer(essay({ id, body: 'Start.' }));
+    let gets = 0;
+    const get = server.handlers[`GET /api/essays/${id}`]!;
+    const { screen } = await boot(`/exam/essay/${id}`, { ...server.handlers, [`GET /api/essays/${id}`]: (req) => {
+      gets++;
+      if (gets > 1) throw new TypeError('connection reset');
+      return get(req);
+    } });
+    await expect.element(field(screen)).toHaveValue('Start.');
+    server.elsewhere('Laptop text.');
+    await field(screen).fill('Phone text, long enough to send for scoring.');
+    await screen.getByRole('button', { name: 'Отправить на оценку' }).click();
+    await expect.poll(() => gets).toBeGreaterThan(1);
+    await expect.element(screen.getByText('Эссе изменено на другом устройстве')).not.toBeInTheDocument();
+    await expect.element(screen.getByRole('button', { name: 'Оставить мою' })).not.toBeInTheDocument();
   });
 
   test('«Оставить мою» — текст поля уходит поверх той версии', async () => {
@@ -856,7 +881,7 @@ describe('X9 — два устройства: условная запись и �
     localStorage.setItem(draftKey(ESSAY_ID), JSON.stringify({ owner: user().id, body: 'Unsent phone text.', savedAt: new Date().toISOString(), sent: false, base: 2 }));
     const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, server.handlers);
     await expect.element(field(screen)).toHaveValue('Unsent phone text.');
-    await expect.element(screen.getByRole('alert')).toHaveTextContent('Эссе изменено на другом устройстве');
+    await expect.element(screen.getByRole('alert').getByText('Эссе изменено на другом устройстве')).toBeVisible();
     await expect.element(screen.getByRole('alert')).toHaveFocus();
     await field(screen).fill('Unsent phone text, still typing.');
     blur(field(screen).element());

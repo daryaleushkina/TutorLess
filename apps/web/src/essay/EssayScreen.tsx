@@ -25,6 +25,14 @@ import { bandText, countWords, marks, MAX_BODY, MIN_WORDS, minutesSince, nextSav
 import styles from './Essay.module.css';
 import { isNetworkError, isOffline } from '../offline';
 
+/** Начало текста другой версии для плашки: до 160 знаков по границе слова, без переносов строк. */
+function excerpt(text: string, max = 160): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  if (flat.length <= max) return flat;
+  const cut = flat.slice(0, max);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), max / 2)).trimEnd()}…`;
+}
+
 /** Как у эссе пробника: на устройство — почти сразу, на сервер — после паузы в наборе и при уходе. */
 const LOCAL_DELAY_MS = 400;
 const SEND_DELAY_MS = 2000;
@@ -146,6 +154,8 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
   const sendTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const waiting = useRef<HTMLHeadingElement>(null);
   const alert = useRef<HTMLParagraphElement>(null);
+  const conflictBox = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
   const previous = useRef(phase);
   // Ожидание кончилось без оценки — сначала спросить сервер: оценка могла поставиться, а вторая отправка её бы списала.
   const recheck = useRef(false);
@@ -209,9 +219,13 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
     } catch (failure) {
       onUnauthorized(client, failure, shell === 'telegram');
       if (isApiError(failure) && failure.code === 'essay_revision_conflict') {
-        const again = await reconcile(text).catch(() => false);
-        setFailed(false);
-        return again && !retried ? sendOnce(keepalive, true) : failure;
+        // Сверка с сервером не удалась — её ошибка (нет сети и т. п.), а не 412: про «другое устройство» без выбора
+        // версии сказать нечего (обзор интерфейса).
+        const again = await reconcile(text).catch((cause: unknown) => cause);
+        if (again === true && !retried) return sendOnce(keepalive, true);
+        if (again === true || again === false) { setFailed(false); return failure; }
+        setFailed(!isNetworkError(again));
+        return again;
       }
       // Ответ мог потеряться после записи: запомним текст, чтобы не принять своё сохранение за чужое.
       if (isNetworkError(failure)) uncertain.current = text.body;
@@ -244,6 +258,8 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
     essayDrafts.remove(owner, essay.id);
     setBody(theirs.body);
     showConflict(undefined);
+    // Нажатая кнопка исчезла вместе с плашкой: фокус — в поле, не на «Получить оценку» (двойной Enter потратил бы оценку).
+    field.current?.focus({ preventScroll: true });
   };
   /** «Оставить мою»: текст поля уходит поверх той версии. Пока решали, могла появиться ещё одна — тогда плашка снова. */
   const keepMine = () => {
@@ -251,6 +267,7 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
     if (!theirs) return;
     revision.current = theirs.revision;
     showConflict(undefined);
+    field.current?.focus({ preventScroll: true });
     const savedAt = nextSavedAt(Date.now(), theirs.savedAt, lastSavedAt.current);
     lastSavedAt.current = savedAt;
     unsent.current = { body, savedAt };
@@ -284,7 +301,9 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
   }, []);
   useEffect(() => { if (scoring) waiting.current?.focus({ preventScroll: true }); }, [scoring]);
   // Плашка выбора версии — в фокус: диктор читает её сразу, клавиатура начинает с выбора.
-  useEffect(() => { if (conflict) alert.current?.focus({ preventScroll: true }); }, [conflict]);
+  // Плашка — в фокус, если человек не печатает: посреди набора фокус увёл бы буквы и закрыл клавиатуру, а role="alert"
+  // и так её объявит (обзор интерфейса).
+  useEffect(() => { if (conflict && document.activeElement !== field.current) conflictBox.current?.focus({ preventScroll: true }); }, [conflict]);
   // Ожидание сменилось письмом — заголовок в фокусе исчез: фокус на причине, а не на body.
   useEffect(() => {
     if (previous.current !== 'write' && phase === 'write') alert.current?.focus({ preventScroll: true });
@@ -336,8 +355,14 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
   const left = essay.timed && !readOnly ? secondsLeft(essay.startedAt, now) : undefined;
   const footer = !readOnly && !scoring && <SessionFooter>
     {conflict ? <>
-      <p ref={alert} tabIndex={-1} role="alert" className={mock.error}>{t.essay.conflict.title}</p>
-      <p className={training.note}>{t.essay.conflict.text(countWords(conflict.body), countWords(body))}</p>
+      <div ref={conflictBox} tabIndex={-1} role="alert" className={styles.conflict}>
+        <AlertIcon />
+        <div className={styles.conflictBody}>
+          <b>{t.essay.conflict.title}</b>
+          <p>{t.essay.conflict.text(countWords(conflict.body), countWords(body))}</p>
+          {conflict.body.trim() !== '' && <p>{t.essay.conflict.preview} <q lang="en">{excerpt(conflict.body)}</q></p>}
+        </div>
+      </div>
       <TrainingActions secondary={{ text: t.essay.conflict.theirs, disabled: false, onClick: takeTheirs }}
         primary={{ text: t.essay.conflict.mine, disabled: false, onClick: keepMine }} />
     </> : <>
@@ -364,7 +389,7 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
             <p className={mock.instructions} lang="en">{essay.instructions}</p>
           </section>
           <section className={mock.editor}>
-            <textarea className={mock.field} aria-label={t.essay.field} lang="en" value={body} readOnly={readOnly} maxLength={MAX_BODY} spellCheck={false} autoCapitalize="sentences"
+            <textarea ref={field} className={mock.field} aria-label={t.essay.field} lang="en" value={body} readOnly={readOnly} maxLength={MAX_BODY} spellCheck={false} autoCapitalize="sentences"
               onChange={(event) => change(event.target.value)} onBlur={keep} />
             <p className={mock.count}>{t.essay.words(countWords(body))}</p>
           </section>
@@ -467,7 +492,8 @@ function ScoreMain({ essay, evaluation, quota, close, onRewrite, onResult }: {
             {/* Без таймера минут нет и пометки нет (решение Даши 10.12.2026): человек сам выбрал писать без ограничения. */}
             {essay.timed && evaluation.overTime && <p className={styles.time}><ClockIcon />{t.essay.overTime(evaluation.minutes)}</p>}
             {/* Пробник: пометка об оценке вырезана до модели, эссе оценено без неё (решение Даши 10.12.2026). */}
-            {evaluation.ignoredFragments?.map((fragment) => <p key={fragment} className={styles.time}><AlertIcon />{t.essay.ignored(fragment)}</p>)}
+            {evaluation.ignoredFragments?.map((fragment, index) => <p key={`${index}:${fragment}`} className={styles.ignored}><AlertIcon />
+              <span>{t.essay.ignored.before}<span lang="en">{fragment}</span>{t.essay.ignored.after}</span></p>)}
             <QuotaLine quota={quota} />
           </div>
           {essay.rewrites.length > 0 && <section className={styles.checked} aria-labelledby={checked}>
