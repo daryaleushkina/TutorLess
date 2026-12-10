@@ -12,16 +12,25 @@ set -eu
 hooks="$(cd "$(dirname "$0")" && pwd)"
 cd "$(git rev-parse --show-toplevel)"
 
-echo "gate: веб — зависимости по lockfile" >&2
-pnpm install --frozen-lockfile --silent >&2
+# Подготовка дерева — зависимости и клиент API заново из договора. Когда рядом идёт часть мутаций, её делает гейт до
+# всех частей (sh gate-web prepare, потом GATE_WEB_PREPARED=1): мутации TS читают node_modules и клиент API, а
+# pnpm install и orval (clean: true — папка клиента сначала стирается) их переписывают, и рядом прогоны роняли бы друг
+# друга.
+if [ -z "${GATE_WEB_PREPARED:-}" ]; then
+  echo "gate: веб — зависимости по lockfile" >&2
+  pnpm install --frozen-lockfile --silent >&2
 
-echo "gate: веб — клиент API и токены свежие?" >&2
-pnpm --silent generate >/dev/null
-if [ -n "$(git status --porcelain -- packages/api-client)" ]; then
-  git status --porcelain -- packages/api-client >&2
-  echo "gate: клиент веба разошёлся с api/openapi.yaml — pnpm generate и закоммитить результат" >&2
-  exit 1
+  echo "gate: веб — клиент API свежий?" >&2
+  pnpm --silent generate >/dev/null
+  if [ -n "$(git status --porcelain -- packages/api-client)" ]; then
+    git status --porcelain -- packages/api-client >&2
+    echo "gate: клиент веба разошёлся с api/openapi.yaml — pnpm generate и закоммитить результат" >&2
+    exit 1
+  fi
 fi
+if [ "${1:-}" = prepare ]; then exit 0; fi
+
+echo "gate: веб — токены свежие?" >&2
 pnpm --silent --filter @greprep/tokens check >&2
 pnpm --silent --filter @greprep/tokens test >&2
 
