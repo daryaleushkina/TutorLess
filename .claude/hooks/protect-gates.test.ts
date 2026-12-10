@@ -344,6 +344,10 @@ describe('protect-gates как процесс', SLOW, () => {
   fs.writeFileSync(path.join(tmp, '.claude/hooks/protect-gates.mjs'), '// метка\n');
   fs.writeFileSync(path.join(tmp, 'AGENTS.md'), '# правила\n');
   spawnSync('git', ['init', '-q', tmp]);
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'protect-gates-'));
+  afterAll(() => {
+    for (const dir of [tmp, empty]) fs.rmSync(dir, { recursive: true, force: true });
+  });
   const run = (input: object | string, env: Record<string, string> = { CLAUDE_PROJECT_DIR: tmp }) =>
     spawnSync(process.execPath, [HOOK], {
       input: typeof input === 'string' ? input : JSON.stringify(input),
@@ -372,7 +376,6 @@ describe('protect-gates как процесс', SLOW, () => {
   });
 
   it('новый vitest.config.ts (файла ещё нет) — без вопросов', () => {
-    const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'protect-gates-'));
     const r = run({ tool_name: 'Write', tool_input: { file_path: path.join(empty, 'vitest.config.ts'), content: CONFIG } }, { CLAUDE_PROJECT_DIR: empty });
     expect([r.status, r.stdout]).toEqual([0, '']);
   });
