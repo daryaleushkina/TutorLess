@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
 const HOOKS = path.dirname(fileURLToPath(import.meta.url));
 const temporaryDirs: string[] = [];
@@ -14,31 +14,26 @@ afterEach(() => {
   for (const dir of temporaryDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-function fixture() {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gp-gate-failure-')));
-  temporaryDirs.push(dir);
+// Заглушки команд — одни на файл. macOS проверяет каждый новый исполняемый файл при первом запуске (≈ 0,4 с), и
+// двадцать свежих заглушек на тест растягивали файл до 95–130 с. Заглушки зависят только от переменных GP_TEST_*, а у
+// теста своё лишь состояние (журнал вызовов, build, work) и жёсткие ссылки на общие исполняемые: ссылка — тот же файл,
+// второй проверки нет.
+let shared: { bin: string; tools: string } | undefined;
+
+afterAll(() => {
+  if (shared) fs.rmSync(path.dirname(shared.bin), { recursive: true, force: true });
+});
+
+function stubs() {
+  if (shared) return shared;
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gp-gate-failure-stubs-')));
   const bin = path.join(dir, 'bin');
-  const work = path.join(dir, 'work');
+  const tools = path.join(dir, 'tools');
   fs.mkdirSync(bin);
-  fs.mkdirSync(work);
-  fs.mkdirSync(path.join(dir, 'sdk/platforms'), { recursive: true });
-  fs.mkdirSync(path.join(dir, 'server'));
-  const write = (file: string, body: string) => {
-    const destination = path.join(dir, file);
-    fs.mkdirSync(path.dirname(destination), { recursive: true });
-    fs.writeFileSync(destination, body);
-  };
+  fs.mkdirSync(tools);
   const executable = (file: string, body: string) => {
-    write(file, `#!/bin/sh\nset -eu\n${body}\n`);
-    fs.chmodSync(path.join(dir, file), 0o755);
+    fs.writeFileSync(path.join(dir, file), `#!/bin/sh\nset -eu\n${body}\n`, { mode: 0o755 });
   };
-  const appCopies = ['gate/Build/Products/Release/GrePrep.app', 'dd/Build/Products/Debug/GrePrep Copy.app'].map((file) =>
-    path.join(dir, 'apps/apple/build', file),
-  );
-  for (const appCopy of appCopies) fs.mkdirSync(appCopy, { recursive: true });
-  const intermediate = path.join(dir, 'apps/apple/build/gate/Build/Intermediates.noindex/cache.o');
-  write('apps/apple/build/gate/Build/Intermediates.noindex/cache.o', 'cache');
-  write('calls', '');
   // Только эти системные команды доступны: сборки и обращения к настоящим устройствам исключены.
   for (const command of ['awk', 'dirname', 'find', 'grep', 'head', 'tail', 'perl', 'python3', 'sh']) {
     const real = fs.existsSync(`/bin/${command}`) ? `/bin/${command}` : `/usr/bin/${command}`;
@@ -71,20 +66,18 @@ echo "Error: error: подменённый шаг $GP_TEST_FAIL_STEP упал с
 exit "$GP_TEST_STEP_STATUS"`;
   executable('bin/gradle-step', `
 if [ "$2" = "$GP_TEST_FAIL_STEP" ]; then ${failure}; fi`);
-  executable('apps/android/gradlew', 'exec gradle-step "$@"');
-  write('apps/android/app/build/reports/kover/reportDebug.xml', '<report><counter type="LINE" missed="0" covered="100"/></report>');
+  executable('tools/gradlew', 'exec gradle-step "$@"');
   executable('bin/unzip', `
 echo 'unzip:release' >>"$GP_TEST_ROOT/calls"
 mkdir -p "$7"
 echo "$GP_TEST_FORBIDDEN" >"$7/classes.dex"
 echo '' >"$7/resources.arsc"`);
   fs.symlinkSync('/bin/mkdir', path.join(bin, 'mkdir'));
-  write('scripts/hooks/sim-devices', fs.readFileSync(path.join(HOOKS, 'sim-devices'), 'utf8'));
-  write('scripts/hooks/remove-app-copies', fs.readFileSync(path.join(HOOKS, 'remove-app-copies'), 'utf8'));
-  fs.chmodSync(path.join(dir, 'scripts/hooks/remove-app-copies'), 0o755);
-  executable('apps/apple/scripts/generate-api.sh', ':');
-  executable('apps/apple/scripts/generate-project.sh', ':');
-  executable('apps/apple/scripts/simulator.sh', 'echo "$1"');
+  fs.copyFileSync(path.join(HOOKS, 'remove-app-copies'), path.join(tools, 'remove-app-copies'));
+  fs.chmodSync(path.join(tools, 'remove-app-copies'), 0o755);
+  executable('tools/generate-api.sh', ':');
+  executable('tools/generate-project.sh', ':');
+  executable('tools/simulator.sh', 'echo "$1"');
   executable('bin/swift', `if [ "$GP_TEST_FAIL_STEP" = swift ]; then ${failure}; fi`);
   executable('bin/xcodebuild', `
 case " $* " in
@@ -102,13 +95,10 @@ if [ "$step" = "$GP_TEST_FAIL_STEP" ]; then ${failure}; fi`);
   executable('bin/docker', ':');
   executable('bin/lsof', 'exit 1');
   executable('bin/curl', ':');
-  // Подменённый сервер обслуживать запросы не должен: проверку health тоже выполняет заглушка.
-  executable('bin/go', `
-cat >"$3" <<'EOF'
-#!/bin/sh
-exit 0
-EOF
-chmod +x "$3"`);
+  // Подменённый сервер обслуживать запросы не должен: проверку health тоже выполняет заглушка. «Сборка» кладёт в work
+  // ссылку на общий сервер, а не новый файл.
+  executable('tools/server', 'exit 0');
+  executable('bin/go', `/bin/ln -f "${path.join(tools, 'server')}" "$3"`);
   for (const command of ['cat', 'chmod']) fs.symlinkSync(`/bin/${command}`, path.join(bin, command));
   executable('bin/adb', 'echo "List of devices attached"');
   executable('bin/xcrun', `
@@ -120,6 +110,40 @@ case "$*" in
   'simctl shutdown iphone'|'simctl shutdown ipad') exit "$GP_TEST_SHUTDOWN_STATUS" ;;
   *) echo "Неожиданный xcrun: $*" >&2; exit 2 ;;
 esac`);
+  shared = { bin, tools };
+  return shared;
+}
+
+function fixture() {
+  const { bin, tools } = stubs();
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gp-gate-failure-')));
+  temporaryDirs.push(dir);
+  const work = path.join(dir, 'work');
+  fs.mkdirSync(work);
+  fs.mkdirSync(path.join(dir, 'sdk/platforms'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'server'));
+  const write = (file: string, body: string) => {
+    const destination = path.join(dir, file);
+    fs.mkdirSync(path.dirname(destination), { recursive: true });
+    fs.writeFileSync(destination, body);
+  };
+  const link = (tool: string, file: string) => {
+    const destination = path.join(dir, file);
+    fs.mkdirSync(path.dirname(destination), { recursive: true });
+    fs.linkSync(path.join(tools, tool), destination);
+  };
+  const appCopies = ['gate/Build/Products/Release/GrePrep.app', 'dd/Build/Products/Debug/GrePrep Copy.app'].map((file) =>
+    path.join(dir, 'apps/apple/build', file),
+  );
+  for (const appCopy of appCopies) fs.mkdirSync(appCopy, { recursive: true });
+  const intermediate = path.join(dir, 'apps/apple/build/gate/Build/Intermediates.noindex/cache.o');
+  write('apps/apple/build/gate/Build/Intermediates.noindex/cache.o', 'cache');
+  write('calls', '');
+  link('gradlew', 'apps/android/gradlew');
+  write('apps/android/app/build/reports/kover/reportDebug.xml', '<report><counter type="LINE" missed="0" covered="100"/></report>');
+  write('scripts/hooks/sim-devices', fs.readFileSync(path.join(HOOKS, 'sim-devices'), 'utf8'));
+  link('remove-app-copies', 'scripts/hooks/remove-app-copies');
+  for (const script of ['generate-api.sh', 'generate-project.sh', 'simulator.sh']) link(script, `apps/apple/scripts/${script}`);
   const run = (
     gate: string,
     step: string,

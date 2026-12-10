@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
 const HOOKS = path.dirname(fileURLToPath(import.meta.url));
 const temporaryDirs: string[] = [];
@@ -12,32 +12,37 @@ afterEach(() => {
   for (const dir of temporaryDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-function fixture() {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gp-app-copies-')));
-  temporaryDirs.push(dir);
-  const build = path.join(dir, 'apps/apple/build');
+// Скрипт и заглушки — одни на файл. macOS проверяет каждый новый исполняемый файл при первом запуске (≈ 0,4 с): со
+// свежими копиями на каждый тест файл шёл 15–18 с и под нагрузкой упирался в предел теста 5 с. У теста своё только
+// дерево build и журнал вызовов; скрипт в дереве — жёсткая ссылка на общую копию (тот же файл, второй проверки нет), и
+// корень он по-прежнему берёт по своему пути.
+let shared: { bin: string; failingFind: string; script: string } | undefined;
+
+afterAll(() => {
+  if (shared) fs.rmSync(path.dirname(shared.bin), { recursive: true, force: true });
+});
+
+function stubs() {
+  if (shared) return shared;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gp-app-copies-stubs-'));
   const bin = path.join(dir, 'bin');
-  const script = path.join(dir, 'scripts/hooks/remove-app-copies');
-  fs.mkdirSync(build, { recursive: true });
+  const failingFind = path.join(dir, 'failing-find');
+  const script = path.join(dir, 'remove-app-copies');
   fs.mkdirSync(bin);
-  fs.mkdirSync(path.dirname(script), { recursive: true });
+  fs.mkdirSync(failingFind);
   fs.copyFileSync(path.join(HOOKS, 'remove-app-copies'), script);
   fs.chmodSync(script, 0o755);
-  const callsFile = path.join(dir, 'calls');
-  fs.writeFileSync(callsFile, '');
-  const executable = (name: string, body: string) => {
-    const file = path.join(bin, name);
-    fs.writeFileSync(file, `#!/bin/sh\nset -eu\n${body}\n`);
-    fs.chmodSync(file, 0o755);
+  const executable = (file: string, body: string) => {
+    fs.writeFileSync(file, `#!/bin/sh\nset -eu\n${body}\n`, { mode: 0o755 });
   };
   for (const command of ['dirname', 'find', 'sh']) {
     fs.symlinkSync(fs.existsSync(`/bin/${command}`) ? `/bin/${command}` : `/usr/bin/${command}`, path.join(bin, command));
   }
-  executable('lsregister fake', String.raw`
+  executable(path.join(bin, 'lsregister fake'), String.raw`
 [ "$1" = -u ] && [ -e "$2" ]
 printf 'unregister:%s\0' "$2" >>"$GP_TEST_CALLS"
 exit "$GP_TEST_UNREGISTER_STATUS"`);
-  executable('rm', String.raw`
+  executable(path.join(bin, 'rm'), String.raw`
 for file do
   case "$file" in
     *.app) printf 'remove:%s\0' "$file" >>"$GP_TEST_CALLS" ;;
@@ -45,13 +50,30 @@ for file do
 done
 if [ "$GP_TEST_REMOVE_STATUS" -ne 0 ]; then exit "$GP_TEST_REMOVE_STATUS"; fi
 exec /bin/rm "$@"`);
+  // Каталог раньше bin в PATH: find из него перекрывает настоящий.
+  executable(path.join(failingFind, 'find'), 'exit 9');
+  shared = { bin, failingFind, script };
+  return shared;
+}
+
+function fixture() {
+  const { bin, failingFind, script: sharedScript } = stubs();
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gp-app-copies-')));
+  temporaryDirs.push(dir);
+  const build = path.join(dir, 'apps/apple/build');
+  const script = path.join(dir, 'scripts/hooks/remove-app-copies');
+  fs.mkdirSync(build, { recursive: true });
+  fs.mkdirSync(path.dirname(script), { recursive: true });
+  fs.linkSync(sharedScript, script);
+  const callsFile = path.join(dir, 'calls');
+  fs.writeFileSync(callsFile, '');
   const app = (relative: string) => {
     const file = path.join(build, relative);
     fs.mkdirSync(file, { recursive: true });
     fs.writeFileSync(path.join(file, 'binary'), 'app');
     return file;
   };
-  const run = (args: string[] = [], { unregisterStatus = 0, removeStatus = 0 } = {}) => {
+  const run = (args: string[] = [], { unregisterStatus = 0, removeStatus = 0, findFails = false } = {}) => {
     // Запуск из другого cwd: корень берётся по расположению скрипта, а не по текущей папке.
     const r = spawnSync(script, args, {
       cwd: os.tmpdir(),
@@ -59,7 +81,7 @@ exec /bin/rm "$@"`);
       timeout: 10000,
       env: {
         ...process.env,
-        PATH: bin,
+        PATH: findFails ? `${failingFind}:${bin}` : bin,
         LSREGISTER: path.join(bin, 'lsregister fake'),
         GP_TEST_CALLS: callsFile,
         GP_TEST_UNREGISTER_STATUS: `${unregisterStatus}`,
@@ -71,7 +93,7 @@ exec /bin/rm "$@"`);
     const calls = fs.readFileSync(callsFile, 'utf8').split('\0').filter(Boolean);
     return { ...r, calls };
   };
-  return { dir, build, bin, app, run };
+  return { dir, build, app, run };
 }
 
 describe('remove-app-copies', () => {
@@ -197,11 +219,9 @@ describe('remove-app-copies', () => {
   });
 
   it('ошибка find — предупреждение с корнем, ничего не удалено', () => {
-    const { build, bin, app, run } = fixture();
+    const { build, app, run } = fixture();
     const copy = app('GrePrep.app');
-    fs.unlinkSync(path.join(bin, 'find'));
-    fs.writeFileSync(path.join(bin, 'find'), '#!/bin/sh\nexit 9\n', { mode: 0o755 });
-    const r = run();
+    const r = run([], { findFails: true });
     expect(r.status, r.stderr).toBe(1);
     expect(r.stderr).toContain('предупреждение');
     expect(r.stderr).toContain(build);

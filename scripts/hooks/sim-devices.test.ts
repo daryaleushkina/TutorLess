@@ -3,14 +3,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
 const HOOKS = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HOOKS, '../..');
 const TARGET = 'target-sim';
 const temporaryDirs: string[] = [];
-// Даже подменённые команды требуют запуска sh: на общем загруженном Маке это бывает дольше 5 с.
-// Процесс ограничен отдельно; ожидание устройств подменено и проверяется по журналу вызовов sleep.
+// Предел процесса — на случай зависшего скрипта; ожидание устройств подменено и проверяется по журналу вызовов sleep.
+// Медленным файл делал не запуск sh, а проверка macOS каждого нового исполняемого файла при первом запуске (≈ 0,4 с):
+// поэтому заглушки общие на файл (stubs ниже).
 const PROCESS_TIMEOUT_MS = 30000;
 const TEST_TIMEOUT_MS = PROCESS_TIMEOUT_MS + 5000;
 // Проверяем настоящую ловушку гейта отдельно: его сборки, сервер и реальные устройства запускать не нужно.
@@ -33,28 +34,33 @@ fails() {
 }
 `;
 
-function fixture({ adb = true } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gp-sim-devices-'));
-  temporaryDirs.push(dir);
+// Заглушки — одни на файл: у каждого теста свои только состояние и временное дерево. bin-no-adb — тот же набор без adb
+// (жёсткие ссылки на те же файлы).
+let shared: { bin: string; binNoAdb: string; tools: string } | undefined;
+
+afterAll(() => {
+  if (shared) fs.rmSync(path.dirname(shared.bin), { recursive: true, force: true });
+});
+
+function stubs() {
+  if (shared) return shared;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gp-sim-devices-stubs-'));
   const bin = path.join(dir, 'bin');
-  const stateDir = path.join(dir, 'state');
-  fs.mkdirSync(bin);
-  fs.mkdirSync(stateDir);
-  const write = (file: string, value: string) => {
-    const destination = path.join(dir, file);
-    fs.mkdirSync(path.dirname(destination), { recursive: true });
-    fs.writeFileSync(destination, value.endsWith('\n') ? value : `${value}\n`);
-  };
+  const binNoAdb = path.join(dir, 'bin-no-adb');
+  const tools = path.join(dir, 'tools');
+  for (const folder of [bin, binNoAdb, tools]) fs.mkdirSync(folder);
   const executable = (file: string, value: string) => {
-    write(file, `#!/bin/sh\nset -eu\n${value}\n`);
-    fs.chmodSync(path.join(dir, file), 0o755);
+    fs.writeFileSync(path.join(dir, file), `#!/bin/sh\nset -eu\n${value}\n`, { mode: 0o755 });
   };
   // Настоящий cleanup теперь убирает и .app: здесь проверяем устройства, а сборки остаются во временном дереве.
-  executable('scripts/hooks/remove-app-copies', ':');
+  executable('tools/remove-app-copies', ':');
+  executable('tools/simulator.sh', `echo ${TARGET}`);
+  executable('tools/generate-project.sh', ':');
   // PATH изолирован: отсутствие adb не должно случайно найти SDK машины, а xcrun всегда подменён.
   for (const command of ['cat', 'dirname', 'grep', 'mktemp', 'rm', 'sh']) {
     const real = fs.existsSync(`/bin/${command}`) ? `/bin/${command}` : `/usr/bin/${command}`;
     fs.symlinkSync(real, path.join(bin, command));
+    fs.symlinkSync(real, path.join(binNoAdb, command));
   }
   executable('bin/xcrun', `
 printf 'xcrun %s\n' "$*" >>"$GP_TEST_STATE/calls"
@@ -102,8 +108,7 @@ case "$*" in
   *) echo "Неожиданный xcrun: $*" >&2; exit 2 ;;
 esac
 `);
-  if (adb) {
-    executable('bin/adb', `
+  executable('bin/adb', `
 printf 'adb %s\n' "$*" >>"$GP_TEST_STATE/calls"
 ${faults}
 [ "$*" = devices ] || exit 2
@@ -111,8 +116,6 @@ if fails adb; then echo 'adb devices: подменённая ошибка' >&2; 
 echo 'List of devices attached'
 cat "$GP_TEST_STATE/android"
 `);
-  }
-  write('state/android', '');
   executable('bin/sleep', `
 printf 'sleep %s\n' "$*" >>"$GP_TEST_STATE/calls"
 poll=0
@@ -120,6 +123,32 @@ if [ -f "$GP_TEST_STATE/polls" ]; then IFS= read -r poll <"$GP_TEST_STATE/polls"
 echo $((poll + 1)) >"$GP_TEST_STATE/polls"
 if [ -f "$GP_TEST_STATE/on-poll" ]; then . "$GP_TEST_STATE/on-poll"; fi
 `);
+  executable('bin/xcodebuild', ':');
+  for (const command of ['xcrun', 'sleep', 'xcodebuild']) fs.linkSync(path.join(bin, command), path.join(binNoAdb, command));
+  shared = { bin, binNoAdb, tools };
+  return shared;
+}
+
+function fixture({ adb = true } = {}) {
+  const { bin: adbBin, binNoAdb, tools } = stubs();
+  const bin = adb ? adbBin : binNoAdb;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gp-sim-devices-'));
+  temporaryDirs.push(dir);
+  const stateDir = path.join(dir, 'state');
+  fs.mkdirSync(stateDir);
+  const write = (file: string, value: string) => {
+    const destination = path.join(dir, file);
+    fs.mkdirSync(path.dirname(destination), { recursive: true });
+    fs.writeFileSync(destination, value.endsWith('\n') ? value : `${value}\n`);
+  };
+  /** Жёсткая ссылка на общую заглушку из tools или bin: тот же файл, без новой проверки macOS. */
+  const link = (stub: string, file: string) => {
+    const destination = path.join(dir, file);
+    fs.mkdirSync(path.dirname(destination), { recursive: true });
+    fs.linkSync(stub.startsWith('bin/') ? path.join(adbBin, stub.slice(4)) : path.join(tools, stub), destination);
+  };
+  link('remove-app-copies', 'scripts/hooks/remove-app-copies');
+  write('state/android', '');
   const env = {
     ...process.env,
     PATH: bin,
@@ -156,14 +185,13 @@ ${body}
     const scripts = 'apps/apple/scripts';
     write(`${scripts}/run-sim.sh`, fs.readFileSync(path.join(ROOT, scripts, 'run-sim.sh'), 'utf8'));
     write('scripts/hooks/sim-devices', fs.readFileSync(path.join(HOOKS, 'sim-devices'), 'utf8'));
-    executable(`${scripts}/simulator.sh`, `echo ${TARGET}`);
-    executable(`${scripts}/generate-project.sh`, ':');
-    executable('bin/xcodebuild', ':');
+    link('simulator.sh', `${scripts}/simulator.sh`);
+    link('generate-project.sh', `${scripts}/generate-project.sh`);
     return spawnSync('/bin/sh', [path.join(dir, scripts, 'run-sim.sh'), ...args], {
       cwd: dir, encoding: 'utf8', timeout: PROCESS_TIMEOUT_MS, env,
     });
   };
-  return { dir, write, run, calls, booted, fault, onPoll, state, runSim };
+  return { dir, link, write, run, calls, booted, fault, onPoll, state, runSim };
 }
 
 const boot = `sim_boot ${TARGET}`;
@@ -199,9 +227,8 @@ describe('sim-devices — подсчёт и ожидание', { timeout: TEST_T
   });
 
   it('находит adb в ANDROID_HOME, если его нет в PATH', () => {
-    const f = fixture();
-    fs.mkdirSync(path.join(f.dir, 'sdk/platform-tools'), { recursive: true });
-    fs.renameSync(path.join(f.dir, 'bin/adb'), path.join(f.dir, 'sdk/platform-tools/adb'));
+    const f = fixture({ adb: false });
+    f.link('bin/adb', 'sdk/platform-tools/adb');
     f.write('state/android', 'emulator-5554\tdevice\n');
     const r = f.run('devices_on');
     expect(r.status, r.stderr).toBe(0);
