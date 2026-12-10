@@ -21,7 +21,14 @@ export const draftKey = (id: string) => `${PREFIX}${id}`;
 /** Незаконченных эссе больше не бывает; при переполнении уходят отправленные, потом самые старые. */
 const KEEP = 10;
 
-const draftSchema = z.object({ body: z.string().max(MAX_BODY), savedAt: z.iso.datetime(), sent: z.boolean(), base: z.int().nonnegative().optional() });
+/**
+ * sending — текст, ушедший на сервер поверх base и ещё без ответа. Ответ потерялся (закрыли вкладку посреди сохранения) —
+ * при открытии сервер с этим текстом и версией новее base — своё сохранение, а не другое устройство (внешнее ревью).
+ */
+const draftSchema = z.object({
+  body: z.string().max(MAX_BODY), savedAt: z.iso.datetime(), sent: z.boolean(), base: z.int().nonnegative().optional(),
+  sending: z.string().max(MAX_BODY).optional(),
+});
 /** tab — вкладка, которая набрала черновик: версию из ответа на своё сохранение она переносит только на свой набор. */
 const recordSchema = draftSchema.extend({ owner: z.string(), tab: z.string().optional() });
 export type Draft = z.infer<typeof draftSchema>;
@@ -119,7 +126,8 @@ export class EssayDrafts {
       const at = Date.parse(draft.savedAt);
       if (storedAt > at || (storedAt === at && stored.body === draft.body)) return true;
     }
-    if (!this.write(id, { owner, tab: this.tab, ...draft })) return false;
+    // Отметка «в пути» переживает новый набор: ответ на ушедший текст ещё может не прийти.
+    if (!this.write(id, { owner, tab: this.tab, sending: stored?.sending, ...draft })) return false;
     // Чужие черновики — от прошлого аккаунта на устройстве; свои сверх десяти — сначала отправленные, потом старые.
     const own: [string, Stored][] = [];
     for (const key of this.keys()) {
@@ -143,8 +151,17 @@ export class EssayDrafts {
   sent(owner: string, id: string, text: Pick<Draft, 'body' | 'savedAt'>, revision: number | undefined): void {
     const record = this.read(draftKey(id));
     if (record?.owner !== owner || this.signedOut()) return;
-    if (record.savedAt === text.savedAt && record.body === text.body) this.write(id, { ...record, sent: true, base: revision });
-    else if (!record.sent && record.tab === this.tab) this.write(id, { ...record, base: revision });
+    const { sending: _sending, ...rest } = record;
+    if (record.savedAt === text.savedAt && record.body === text.body) this.write(id, { ...rest, sent: true, base: revision });
+    else if (!record.sent && record.tab === this.tab) this.write(id, { ...rest, base: revision });
+    else if (record.sending === text.body) this.write(id, rest);
+  }
+
+  /** Текст уходит на сервер: запомнить его до ответа (sending). Нет черновика или вышли — нечего помечать. */
+  sending(owner: string, id: string, body: string): void {
+    const record = this.read(draftKey(id));
+    if (record?.owner !== owner || this.signedOut()) return;
+    this.write(id, { ...record, sending: body });
   }
 
   remove(owner: string, id: string): void {
@@ -176,15 +193,23 @@ export const essayDrafts = new EssayDrafts();
 /** Текст сервера, с которым сверяется черновик при открытии. Без revision — откаченный сервер (договор, один выпуск). */
 export interface ServerText { body: string; savedAt: string; revision?: number }
 
+/** Что показать при открытии и поверх какой версии сервера писать дальше. */
+export interface Opened { state: 'server' | 'draft' | 'conflict'; base: number | undefined }
+
 /**
  * Что показать при открытии: 'server' — текст сервера (черновика нет, он тот же или сервер его уже принял и ушёл
  * дальше); 'draft' — черновик устройства (сервер его не видел — сеть, закрыли до отправки); 'conflict' — черновик не
  * дошёл, а другое устройство тем временем записало свою версию: человек выбирает сам (решение Даши 10.12.2026).
- * Черновик до версий (без base) и сервер без версий (откаченный) сверяются по времени правки, как раньше.
+ * Сервер новее черновика, но с тем самым текстом, что ушёл с этого устройства без ответа (sending), — это своё
+ * сохранение: черновик набран поверх него. Черновик до версий (без base) и сервер без версий (откаченный) сверяются по
+ * времени правки, как раньше.
  */
-export function openDraft(draft: Draft | undefined, server: ServerText): 'server' | 'draft' | 'conflict' {
-  if (!draft || draft.body === server.body) return 'server';
-  if (draft.base === undefined || server.revision === undefined) return Date.parse(draft.savedAt) > Date.parse(server.savedAt) ? 'draft' : 'server';
-  if (draft.base >= server.revision) return 'draft';
-  return draft.sent ? 'server' : 'conflict';
+export function openDraft(draft: Draft | undefined, server: ServerText): Opened {
+  if (!draft || draft.body === server.body) return { state: 'server', base: server.revision };
+  if (draft.base === undefined || server.revision === undefined) {
+    return Date.parse(draft.savedAt) > Date.parse(server.savedAt) ? { state: 'draft', base: draft.base } : { state: 'server', base: server.revision };
+  }
+  if (draft.base >= server.revision) return { state: 'draft', base: draft.base };
+  if (draft.sending === server.body) return { state: 'draft', base: server.revision };
+  return draft.sent ? { state: 'server', base: server.revision } : { state: 'conflict', base: draft.base };
 }

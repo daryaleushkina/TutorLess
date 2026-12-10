@@ -1,7 +1,7 @@
 // Одно эссе: письмо (X9), ожидание «Читаем эссе…» и оценка (X10, вариант Б «Пометки на тексте» — выбор Даши
 // 10.12.2026, design/night-studio/essay-x10/b.html): советы с номерами, полоса, текст с теми же номерами; правка абзаца
 // прямо в тексте и «было — стало». Неоценённое эссе — письмо; эссе пробника — только чтение.
-import { evaluateEssay, isApiError, rewriteEssayParagraph, saveEssay, type Essay, type EssayBand, type EssayScore, type EssayQuota, type EssayRewrite, type EssaySaved, type EssayTip } from '@greprep/api-client';
+import { evaluateEssay, isApiError, rewriteEssayParagraph, saveEssay, schemas, type Essay, type EssayBand, type EssayScore, type EssayQuota, type EssayRewrite, type EssaySaved, type EssayTip } from '@greprep/api-client';
 import { useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
@@ -119,14 +119,14 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
   // устройстве»).
   const [opened] = useState(() => {
     const local = essayDrafts.get(owner, essay.id);
-    const state = openDraft(local, essay);
-    return { draft: state === 'server' ? undefined : local, conflict: state === 'conflict' };
+    const { state, base } = openDraft(local, essay);
+    return { draft: state === 'server' ? undefined : local, conflict: state === 'conflict', base };
   });
   const draft = opened.draft;
   const [body, setBody] = useState(draft?.body ?? essay.body);
   // Версия текста сервера, поверх которой набран текст поля: с ней уходит If-Match (ревью s2b п. 4). Пока человек
   // выбирает версию, она прежняя — черновик на устройстве так и остаётся «не дошёл поверх старой».
-  const revision = useRef(opened.draft?.base ?? essay.revision);
+  const revision = useRef(opened.base);
   const [conflict, setConflict] = useState<Essay | undefined>(opened.conflict ? essay : undefined);
   const conflictRef = useRef(conflict);
   // Текст, ответ на сохранение которого потерялся: если сервер его всё же записал, 412 на следующем — не чужая правка.
@@ -201,8 +201,11 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
     // выражения — вне try: внутри него React Compiler их не умеет (reactCompiler.test.ts).
     const match = revision.current === undefined ? undefined : { 'If-Match': `"${revision.current}"` };
     let saved: EssaySaved | undefined;
+    essayDrafts.sending(owner, essay.id, text.body);
     try {
-      saved = await saveEssay(essay.id, text, { keepalive, headers: match });
+      // У сохранения два ответа — 200 с версией (с If-Match) и 204 (без него или откаченный сервер): схему ответа
+      // генератор тогда не подставляет, и без неё тело 200 не читалось бы. 204 — undefined (http.ts).
+      saved = await saveEssay(essay.id, text, { keepalive, headers: match, schema: schemas.EssaySaved }) as EssaySaved | undefined;
     } catch (failure) {
       onUnauthorized(client, failure, shell === 'telegram');
       if (isApiError(failure) && failure.code === 'essay_revision_conflict') {

@@ -67,6 +67,8 @@ export function essayServer(initial: Essay = essay(), quota: EssayQuota = QUOTA)
         const savedAt = ifMatch !== null && Date.parse(current.savedAt) > Date.parse(body.savedAt) ? current.savedAt : body.savedAt;
         current = { ...current, body: body.body, savedAt, words: countWords(body.body), revision: current.revision + (changed ? 1 : 0) };
       }
+      // Как сервер: без If-Match — 204 без тела (установленные приложения), с ним — 200 с версией.
+      if (ifMatch === null) return new Response(null, { status: 204 });
       return json(schemas.EssaySaved.parse({ revision: current.revision, savedAt: current.savedAt }));
     },
     [`POST ${base}/evaluate`]: async (req) => {

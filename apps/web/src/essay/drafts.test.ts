@@ -207,13 +207,30 @@ describe('черновики эссе на устройстве', () => {
 });
 
 describe('версия черновика (ревью s2b п. 4)', () => {
+  it('закрыли вкладку посреди сохранения: при открытии сервер с ушедшим текстом — своё сохранение, не другое устройство', () => {
+    const storage = memory();
+    const drafts = new EssayDrafts(() => storage);
+    drafts.save('u1', 'e1', { ...draft('Text A.', 1), base: 4 });
+    drafts.sending('u1', 'e1', 'Text A.');
+    // Допечатали B и ушли со страницы: B на устройстве, ответа на A нет.
+    drafts.save('u1', 'e1', { ...draft('Text A. And B.', 2), base: 4 });
+    const local = drafts.get('u1', 'e1');
+    expect(local).toMatchObject({ body: 'Text A. And B.', base: 4, sending: 'Text A.' });
+    const savedAt = draft('', 1).savedAt;
+    expect(openDraft(local, { body: 'Text A.', savedAt, revision: 5 })).toEqual({ state: 'draft', base: 5 });
+    // На сервере другой текст — это другое устройство.
+    expect(openDraft(local, { body: 'Other device.', savedAt, revision: 5 })).toEqual({ state: 'conflict', base: 4 });
+    // Ответ пришёл — отметка снята.
+    drafts.sent('u1', 'e1', draft('Text A.', 1), 5);
+    expect(drafts.get('u1', 'e1')?.sending).toBeUndefined();
+  });
   it('ответ на сохранение одной вкладки не поднимает версию неотправленного черновика соседней — при открытии будет выбор', () => {
     const storage = memory();
     const tabA = new EssayDrafts(() => storage), tabB = new EssayDrafts(() => storage);
     expect(tabB.save('u1', 'e1', { ...draft('Text of tab B.', 2), base: 1 })).toBe(true);
     tabA.sent('u1', 'e1', draft('Text of tab A.', 1), 2);
     expect(tabB.get('u1', 'e1')).toMatchObject({ body: 'Text of tab B.', sent: false, base: 1 });
-    expect(openDraft(tabB.get('u1', 'e1'), { body: 'Text of tab A.', savedAt: draft('', 1).savedAt, revision: 2 })).toBe('conflict');
+    expect(openDraft(tabB.get('u1', 'e1'), { body: 'Text of tab A.', savedAt: draft('', 1).savedAt, revision: 2 }).state).toBe('conflict');
     // Свой набор вкладка переносит на новую версию: он набран поверх неё.
     tabB.sent('u1', 'e1', draft('Earlier text of tab B.', 1), 2);
     expect(tabB.get('u1', 'e1')).toMatchObject({ body: 'Text of tab B.', sent: false, base: 2 });
@@ -237,6 +254,6 @@ describe('версия черновика (ревью s2b п. 4)', () => {
     ['до версий, новее сервера', draft('Mine.', 30), 'draft'],
     ['до версий, старше сервера', draft('Mine.', 0), 'server'],
   ] as const)('%s', (_, local, want) => {
-    expect(openDraft(local, { body: 'Server.', savedAt: new Date(Date.UTC(2026, 11, 10, 10, 10)).toISOString(), revision: 5 })).toBe(want);
+    expect(openDraft(local, { body: 'Server.', savedAt: new Date(Date.UTC(2026, 11, 10, 10, 10)).toISOString(), revision: 5 }).state).toBe(want);
   });
 });
