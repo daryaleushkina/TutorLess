@@ -318,7 +318,7 @@ func cardText(w db.ListWordsForAudioRow, c Clip) (string, error) {
 	if c.Field == FieldWord {
 		return w.Lemma, nil
 	}
-	senses, err := words.ParseSenses(w.Senses)
+	senses, err := words.ReadSenses(w.Senses)
 	if err != nil {
 		return "", err
 	}
@@ -329,9 +329,8 @@ func cardText(w db.ListWordsForAudioRow, c Clip) (string, error) {
 	if c.Field == FieldDefinition {
 		return s.Definition, nil
 	}
-	example, ok := s.Example.Get()
-	if !ok {
+	if s.Example == "" {
 		return "", fmt.Errorf("sense %d has no example", c.Sense)
 	}
-	return example, nil
+	return s.Example, nil
 }

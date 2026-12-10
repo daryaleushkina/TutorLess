@@ -2298,12 +2298,26 @@ export const GetWordAudioParams = zod.object({
 export type GetWordAudioParams = zod.input<typeof GetWordAudioParams>;
 export type GetWordAudioParamsOutput = zod.output<typeof GetWordAudioParams>;
 
+export const getWordsTodayParamsTzMax = 100;
+
+
 export const GetWordsTodayParams = zod.object({
-  "exam": zod.enum(['gre', 'toefl'])
+  "exam": zod.enum(['gre', 'toefl']),
+  "tz": zod.string().min(1).max(getWordsTodayParamsTzMax).optional()
 })
 
 export type GetWordsTodayParams = zod.input<typeof GetWordsTodayParams>;
 export type GetWordsTodayParamsOutput = zod.output<typeof GetWordsTodayParams>;
+
+export const startWordSessionParamsTzMax = 100;
+
+
+export const StartWordSessionParams = zod.object({
+  "tz": zod.string().min(1).max(startWordSessionParamsTzMax).optional()
+})
+
+export type StartWordSessionParams = zod.input<typeof StartWordSessionParams>;
+export type StartWordSessionParamsOutput = zod.output<typeof StartWordSessionParams>;
 
 export const StartWordSessionHeaders = zod.object({
   "Idempotency-Key": zod.uuid().optional()

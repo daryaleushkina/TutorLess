@@ -100,7 +100,7 @@ func parseCard(raw []byte) (Card, error) {
 	if len(l.Senses) == 0 {
 		return Card{}, errors.New("senses are required")
 	}
-	senses, err := ParseSenses(l.Senses)
+	senses, err := ParseCardSenses(l.Senses)
 	if err != nil {
 		return Card{}, err
 	}
@@ -108,11 +108,11 @@ func parseCard(raw []byte) (Card, error) {
 		return Card{}, errors.New("card must have at least one meaning")
 	}
 	for i, sense := range senses {
-		if p, ok := sense.PartOfSpeech.Get(); ok && !ValidPartOfSpeech(p) {
+		if p := sense.PartOfSpeech; p != "" && !ValidPartOfSpeech(p) {
 			return Card{}, fmt.Errorf("sense %d partOfSpeech %q: want one of %v", i+1, p, partsOfSpeech)
 		}
 	}
-	// Хранится каноническая форма договора, а не байты файла: повтор с другими пробелами — не изменение.
+	// Хранится каноническая форма хранения (Sense), а не байты файла: повтор с другими пробелами — не изменение.
 	canonical, err := json.Marshal(senses)
 	if err != nil {
 		return Card{}, fmt.Errorf("encode senses: %w", err)

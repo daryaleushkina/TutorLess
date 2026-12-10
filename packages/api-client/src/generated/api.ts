@@ -83,6 +83,7 @@ import type {
   MockPartFinish,
   MockStart,
   QuestionReport,
+  StartWordSessionParams,
   TelegramMiniAppSignIn,
   TopicId,
   TrainingFinish,
@@ -1921,7 +1922,7 @@ export const getGetWordsTodayUrl = (params: GetWordsTodayParams,) => {
 }
 
 /**
- * due — «N слов на сегодня»: знакомые слова, срок повторения которых наступил. newAvailable — новые слова, которые можно учить (одобренные, с карточкой, ещё не оценённые). queued — сколько из них добавлено кнопкой «Учить». Режим скрыт, если due и newAvailable — нули. Сроков и дат клиент не получает: расписание человеку не показывается (PRODUCT.md, «Словарь»). Доступ — права тренировок.
+ * due — «N слов на сегодня»: знакомые слова, срок повторения которых наступил по местному дню человека (сутки начинаются в 04:00 по часам в зоне tz, как в Anki; без tz — UTC). newAvailable — новые слова, которые можно учить (одобренные, с карточкой, ещё не оценённые). queued — сколько из них добавлено кнопкой «Учить». Режим скрыт, если due и newAvailable — нули. Сроков и дат клиент не получает: расписание человеку не показывается (PRODUCT.md, «Словарь»). Доступ — права тренировок.
  * @summary Сколько слов ждёт занятия (макет W1)
  */
 export const getWordsToday = async (params: GetWordsTodayParams, options?: Parameters<typeof http>[1]): Promise<WordsToday> => {
@@ -2015,20 +2016,28 @@ export function useGetWordsToday<TData = Awaited<ReturnType<typeof getWordsToday
 
 
 
-export const getStartWordSessionUrl = () => {
+export const getStartWordSessionUrl = (params?: StartWordSessionParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/words/sessions`
+  return stringifiedParams.length > 0 ? `/api/words/sessions?${stringifiedParams}` : `/api/words/sessions`
 }
 
 /**
- * Всё нужное приходит одним ответом, чтобы начатое занятие дожило без сети, как тренировка. Состав — до 5 знакомых слов, срок которых наступил (раньше срок — раньше), и до 5 новых: сначала добавленные кнопкой «Учить», потом по рейтингу. Только одобренные слова с карточкой. Слова чередуются: новое, знакомое, новое… Шаги одного слова идут через шаги других слов. Новое слово: intro → один шаг «узнать» → assemble_letters → write_meaning → один шаг «перевести»; знакомое: «узнать» → write_meaning → «перевести». Шаг, невозможный по карточке (нет примера со словом, синонимов, лишних вариантов), не выдаётся. Нет ни одного слова — 409 no_words. Доступ — права тренировок. Диктант и «сказать вслух» приходят только по флагам запроса (переключатели «Без звука» и «Без микрофона», макет W9), поэтому установленные клиенты их не получат. sound — письменный шаг чередуется по словам: write_meaning или dictation (решение Даши 09.12.2026), диктант — только у слова с озвучкой (WordCard.audioKey). microphone — последним шагом каждого слова speak.
+ * Всё нужное приходит одним ответом, чтобы начатое занятие дожило без сети, как тренировка. Состав — до 5 знакомых слов, срок которых наступил (раньше срок — раньше), и до 5 новых: сначала добавленные кнопкой «Учить», потом по рейтингу. Только одобренные слова с карточкой. Слова чередуются: новое, знакомое, новое… Шаги одного слова идут через шаги других слов. Новое слово: intro → один шаг «узнать» → assemble_letters → write_meaning → один шаг «перевести»; знакомое: «узнать» → write_meaning → «перевести». Шаг, невозможный по карточке (нет примера со словом, синонимов, лишних вариантов), не выдаётся. Нет ни одного слова — 409 no_words. Доступ — права тренировок. Диктант и «сказать вслух» приходят только по флагам запроса (переключатели «Без звука» и «Без микрофона», макет W9), поэтому установленные клиенты их не получат. sound — письменный шаг чередуется по словам: write_meaning или dictation (решение Даши 09.12.2026), диктант — только у слова с озвучкой (WordCard.audioKey). microphone — последним шагом каждого слова speak. Зона tz запоминается в занятии: знакомые слова берутся по местному дню, и оценки конца занятия считают дни и срок в ней же.
  * Повтор после обрыва связи — с тем же Idempotency-Key: слова не подбираются заново и не отмечаются начатыми ещё раз, приходит уже начатое занятие (201, тело — как у getWordSession сейчас, с попытками, которые уже дошли). Тот же ключ с другим запросом — 422 idempotency_key_reused.
  * @summary Начать занятие «Учить слова» — карточки и все шаги с ключами сразу (макеты W9, W21)
  */
-export const startWordSession = async (wordSessionRequest: WordSessionRequest, options?: Parameters<typeof http>[1]): Promise<WordSession> => {
+export const startWordSession = async (wordSessionRequest: WordSessionRequest,
+    params?: StartWordSessionParams, options?: Parameters<typeof http>[1]): Promise<WordSession> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -2044,7 +2053,7 @@ export const startWordSession = async (wordSessionRequest: WordSessionRequest, o
     }
     return headers;
   };
-return http<WordSession>(getStartWordSessionUrl(),
+return http<WordSession>(getStartWordSessionUrl(params),
   {
     ...options,
     method: 'POST',
@@ -2075,9 +2084,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof startWordSession>>, StartWordSessionMutationVariables> = (props) => {
-          const {data} = props ?? {};
+          const {data,params} = props ?? {};
 
-          return  startWordSession(data,requestOptions)
+          return  startWordSession(data,params,requestOptions)
         }
 
 
@@ -2090,7 +2099,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type StartWordSessionMutationResult = NonNullable<Awaited<ReturnType<typeof startWordSession>>>
     export type StartWordSessionMutationBody = WordSessionRequest
     export type StartWordSessionMutationError = ErrorType<Error>
-    export type StartWordSessionMutationVariables = {data: WordSessionRequest}
+    export type StartWordSessionMutationVariables = {data: WordSessionRequest;params?: StartWordSessionParams}
 
     /**
  * @summary Начать занятие «Учить слова» — карточки и все шаги с ключами сразу (макеты W9, W21)

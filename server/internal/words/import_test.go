@@ -128,13 +128,31 @@ func TestReadCSV(t *testing.T) {
 func TestSenses(t *testing.T) {
 	t.Parallel()
 	for _, data := range []string{`[]`, `[{"definition":"A fixture.","translation":"Тест.","example":"A zorble.","exampleTranslation":"Зорбл."}]`} {
-		if _, err := ParseSenses([]byte(data)); err != nil {
+		if _, err := ParseCardSenses([]byte(data)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReadSenses([]byte(data)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, data := range []string{`null`, `{}`, `[] []`, `[{"definition":"a"}]`, `[{"definition":"a","translation":"б","extra":1}]`, `[{"definition":"a","translation":"б","example":null}]`} {
-		if _, err := ParseSenses([]byte(data)); err == nil {
-			t.Fatalf("accepted %s", data)
+	// Файл контента — ввод снаружи: строго.
+	for _, data := range []string{
+		`null`, `{}`, `[] []`, `[{"definition":"a"}]`, `[{"definition":"a","translation":"б","extra":1}]`,
+		`[{"definition":"a","translation":"б","example":null}]`, `[{"definition":"a","translation":"б","example":""}]`,
+		`[{"definition":"a","translation":"б","definitionAudioKey":"` + strings.Repeat("a", 64) + `"}]`,
+	} {
+		if _, err := ParseCardSenses([]byte(data)); err == nil {
+			t.Fatalf("file accepted %s", data)
+		}
+	}
+	// В базе — то, что записал сервер: поле новой версии (откат выкладки) не мешает, испорченный смысл — ошибка.
+	got, err := ReadSenses([]byte(`[{"definition":"a","translation":"б","register":"formal"}]`))
+	if err != nil || len(got) != 1 || got[0].Definition != "a" {
+		t.Fatalf("stored sense with a newer field: %v %v", got, err)
+	}
+	for _, data := range []string{`null`, `{}`, `[{"definition":"a"}]`, `[{"definition":"","translation":"б"}]`} {
+		if _, err := ReadSenses([]byte(data)); err == nil {
+			t.Fatalf("stored accepted %s", data)
 		}
 	}
 }

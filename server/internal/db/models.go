@@ -378,6 +378,7 @@ type UserWord struct {
 	QueuedAt     *time.Time
 	IntroducedAt *time.Time
 	KnownAt      *time.Time
+	DueOn        pgtype.Date
 }
 
 type Word struct {
@@ -413,6 +414,8 @@ type WordSession struct {
 	FinishedAt *time.Time
 	Words      []byte
 	Steps      []byte
+	TimeZone   string
+	Format     int
 }
 
 type WordSessionAnswer struct {

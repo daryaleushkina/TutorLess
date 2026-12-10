@@ -1,10 +1,14 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"reflect"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestWords(t *testing.T) {
@@ -82,7 +86,23 @@ func TestWords(t *testing.T) {
 
 func TestWordsStorageFailures(t *testing.T) {
 	t.Parallel()
-	for _, senses := range []string{`null`, `{}`, `[{"definition":"a","translation":"б","extra":1}]`, `[{"definition":"","translation":"б"}]`} {
+	// Карточка — всегда массив: не-массив отвергает сама база (00017), до сервиса он не доходит.
+	e := newEnv(t, nil)
+	for _, senses := range []string{`null`, `{}`} {
+		_, err := e.pool.Exec(context.Background(), `INSERT INTO words (exam_id, lemma, rank, status, senses) VALUES ('gre','zorble',1,'approved',$1::jsonb)`, senses)
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); !ok || pgErr.Code != "23514" /* check_violation */ {
+			t.Errorf("senses %s stored: %v", senses, err)
+		}
+	}
+	// Поле, которого этот сервер не знает (карточку записал сервер новее, выкладку откатили), не мешает — карточка
+	// читается (ревью s2b п. 23).
+	e.exec(t, `INSERT INTO words (id, exam_id, lemma, rank, status, senses) VALUES ('d3f00000-0000-4000-8000-000000000009','gre','zorble',1,'approved','[{"definition":"a","translation":"б","register":"formal"}]')`)
+	token, _ := e.devSignIn(t, "newer-senses", "")
+	if r := e.do(t, call{method: "GET", path: "/api/words/d3f00000-0000-4000-8000-000000000009?exam=gre", bearer: token}); r.status != http.StatusOK {
+		t.Fatalf("card with a newer field: %d %s", r.status, r.raw)
+	}
+	// Испорченный смысл — ошибка сервера, а не карточка с пустым определением.
+	for _, senses := range []string{`[{"definition":"","translation":"б"}]`, `[{"definition":"a"}]`} {
 		t.Run(senses, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, nil)

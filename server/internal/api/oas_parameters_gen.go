@@ -3432,6 +3432,11 @@ func decodeGetWordsParams(args [0]string, argsEscaped bool, r *http.Request) (pa
 // GetWordsTodayParams is parameters of getWordsToday operation.
 type GetWordsTodayParams struct {
 	Exam Exam
+	// IANA-зона клиента из базы зон сервера, включая UTC, для
+	// местного дня «Учить слова» (сутки с 04:00). Без неё — UTC
+	// (клиенты, выпущенные до зоны). Неизвестная зона или Local
+	// — 400 bad_request.
+	Tz OptString `json:",omitempty,omitzero"`
 }
 
 func unpackGetWordsTodayParams(packed middleware.Parameters) (params GetWordsTodayParams) {
@@ -3441,6 +3446,15 @@ func unpackGetWordsTodayParams(packed middleware.Parameters) (params GetWordsTod
 			In:   "query",
 		}
 		params.Exam = packed[key].(Exam)
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "tz",
+			In:   "query",
+		}
+		if v, ok := packed[key]; ok {
+			params.Tz = v.(OptString)
+		}
 	}
 	return params
 }
@@ -3487,6 +3501,74 @@ func decodeGetWordsTodayParams(args [0]string, argsEscaped bool, r *http.Request
 	}(); err != nil {
 		return params, &ogenerrors.DecodeParamError{
 			Name: "exam",
+			In:   "query",
+			Err:  err,
+		}
+	}
+	// Decode query: tz.
+	if err := func() error {
+		cfg := uri.QueryParameterDecodingConfig{
+			Name:    "tz",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.HasParam(cfg); err == nil {
+			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotTzVal string
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotTzVal = c
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.Tz.SetTo(paramsDotTzVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.Tz.Get(); ok {
+					if err := func() error {
+						if err := (validate.String{
+							MinLength:     1,
+							MinLengthSet:  true,
+							MaxLength:     100,
+							MaxLengthSet:  true,
+							Email:         false,
+							Hostname:      false,
+							Regex:         nil,
+							MinNumeric:    0,
+							MinNumericSet: false,
+							MaxNumeric:    0,
+							MaxNumericSet: false,
+						}).Validate(string(value)); err != nil {
+							return errors.Wrap(err, "string")
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "tz",
 			In:   "query",
 			Err:  err,
 		}
@@ -4519,6 +4601,11 @@ type StartWordSessionParams struct {
 	// Без заголовка каждый запрос создаёт новый ресурс. Не
 	// UUID или нулевой UUID — 400 bad_request.
 	IdempotencyKey OptUUID `json:",omitempty,omitzero"`
+	// IANA-зона клиента из базы зон сервера, включая UTC, для
+	// местного дня «Учить слова» (сутки с 04:00). Без неё — UTC
+	// (клиенты, выпущенные до зоны). Неизвестная зона или Local
+	// — 400 bad_request.
+	Tz OptString `json:",omitempty,omitzero"`
 }
 
 func unpackStartWordSessionParams(packed middleware.Parameters) (params StartWordSessionParams) {
@@ -4531,10 +4618,20 @@ func unpackStartWordSessionParams(packed middleware.Parameters) (params StartWor
 			params.IdempotencyKey = v.(OptUUID)
 		}
 	}
+	{
+		key := middleware.ParameterKey{
+			Name: "tz",
+			In:   "query",
+		}
+		if v, ok := packed[key]; ok {
+			params.Tz = v.(OptString)
+		}
+	}
 	return params
 }
 
 func decodeStartWordSessionParams(args [0]string, argsEscaped bool, r *http.Request) (params StartWordSessionParams, _ error) {
+	q := uri.NewQueryDecoder(r.URL.Query())
 	h := uri.NewHeaderDecoder(r.Header)
 	// Decode header: Idempotency-Key.
 	if err := func() error {
@@ -4572,6 +4669,74 @@ func decodeStartWordSessionParams(args [0]string, argsEscaped bool, r *http.Requ
 		return params, &ogenerrors.DecodeParamError{
 			Name: "Idempotency-Key",
 			In:   "header",
+			Err:  err,
+		}
+	}
+	// Decode query: tz.
+	if err := func() error {
+		cfg := uri.QueryParameterDecodingConfig{
+			Name:    "tz",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.HasParam(cfg); err == nil {
+			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotTzVal string
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotTzVal = c
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.Tz.SetTo(paramsDotTzVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.Tz.Get(); ok {
+					if err := func() error {
+						if err := (validate.String{
+							MinLength:     1,
+							MinLengthSet:  true,
+							MaxLength:     100,
+							MaxLengthSet:  true,
+							Email:         false,
+							Hostname:      false,
+							Regex:         nil,
+							MinNumeric:    0,
+							MinNumericSet: false,
+							MaxNumeric:    0,
+							MaxNumericSet: false,
+						}).Validate(string(value)); err != nil {
+							return errors.Wrap(err, "string")
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "tz",
+			In:   "query",
 			Err:  err,
 		}
 	}

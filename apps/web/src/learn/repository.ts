@@ -127,7 +127,8 @@ export class WordRepository {
     if (waiting) throw new WordQueuePendingError();
     let saving = false;
     try {
-      const session = await this.api.start({ exam, ...flags });
+      // Зона — для местного дня: какие знакомые слова «на сегодня», сервер решает по суткам человека (с 04:00).
+      const session = await this.api.start({ exam, ...flags }, { tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
       if (!this.isCurrent(owner, generation)) throw new WordSessionOwnerChangedError();
       saving = true;
       const now = this.now();

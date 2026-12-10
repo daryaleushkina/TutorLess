@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/devseed"
+	"github.com/daryaleushkina/greprepapp/server/internal/wordlearn"
 )
 
 // seedWords — 30 слов GRE с карточками из набора разработки (как seed-dev).
@@ -161,7 +162,8 @@ func (e *env) memory(t *testing.T, user, lemma string) memoryRow {
 	var m memoryRow
 	var stability *float64
 	var due, last *time.Time
-	err := e.pool.QueryRow(t.Context(), `SELECT uw.state, uw.reps, uw.lapses, uw.stability, uw.due_at, uw.last_review_at, uw.queued_at, uw.introduced_at
+	// Срок — местный день (date), без времени суток (ревью s2b п. 22).
+	err := e.pool.QueryRow(t.Context(), `SELECT uw.state, uw.reps, uw.lapses, uw.stability, uw.due_on::timestamp AT TIME ZONE 'UTC', uw.last_review_at, uw.queued_at, uw.introduced_at
 		FROM user_words uw JOIN words w ON w.id = uw.word_id WHERE uw.user_id = $1 AND w.lemma = $2`, user, lemma).
 		Scan(&m.state, &m.reps, &m.lapses, &stability, &due, &last, &m.queued, &m.introduce)
 	if err != nil {
@@ -346,13 +348,15 @@ func TestLearnWordsFlow(t *testing.T) {
 	}
 	wantError(t, e.submitWords(t, token, id, answers[0]), http.StatusConflict, "word_session_finished")
 
-	// Расписание: Good у нового — 2–4 дня, Again — ровно сутки от конца занятия; prodigal остаётся новым.
+	// Расписание по местным дням (без зоны — UTC, сутки с 04:00): Good у нового — через 3 дня, Again — на следующий
+	// день; prodigal остаётся новым.
+	endDay := wordlearn.DayOf(end, time.UTC)
 	m := e.memory(t, user, "dichotomy")
-	if m.state != "review" || m.reps != 1 || m.lapses != 0 || !m.lastReview.Equal(end) || m.due.Sub(end) < 48*time.Hour || m.due.Sub(end) > 96*time.Hour {
+	if m.state != "review" || m.reps != 1 || m.lapses != 0 || !m.lastReview.Equal(end) || !m.due.Equal(endDay.AddDate(0, 0, 3)) {
 		t.Fatalf("dichotomy memory %+v", m)
 	}
 	for _, lemma := range []string{"laconic", "ephemeral", "obdurate"} {
-		if m := e.memory(t, user, lemma); m.state != "review" || !m.due.Equal(end.Add(24*time.Hour)) || m.lapses != 0 {
+		if m := e.memory(t, user, lemma); m.state != "review" || !m.due.Equal(endDay.AddDate(0, 0, 1)) || m.lapses != 0 {
 			t.Fatalf("%s memory %+v", lemma, m)
 		}
 	}
@@ -397,10 +401,11 @@ func TestLearnWordsFlow(t *testing.T) {
 	if r := e.finishWords(t, token, second["id"].(string), end2); r.status != http.StatusOK || num(r.body["reviewedCount"]) != 3 || num(r.body["newCount"]) != 0 {
 		t.Fatalf("second finish: %d %s", r.status, r.raw)
 	}
-	if m := e.memory(t, user, "laconic"); m.reps != 2 || m.lapses != 0 || m.stability <= before.stability || !m.due.After(end2.Add(24*time.Hour)) {
+	end2Day := wordlearn.DayOf(end2, time.UTC)
+	if m := e.memory(t, user, "laconic"); m.reps != 2 || m.lapses != 0 || m.stability <= before.stability || !m.due.After(end2Day.AddDate(0, 0, 1)) {
 		t.Fatalf("laconic after Good: %+v (before %+v)", m, before)
 	}
-	if m := e.memory(t, user, "obdurate"); m.reps != 2 || m.lapses != 1 || !m.due.Equal(end2.Add(24*time.Hour)) {
+	if m := e.memory(t, user, "obdurate"); m.reps != 2 || m.lapses != 1 || !m.due.Equal(end2Day.AddDate(0, 0, 1)) {
 		t.Fatalf("obdurate after lapse: %+v", m)
 	}
 }
@@ -416,11 +421,12 @@ func TestLearnWordsComposition(t *testing.T) {
 	e.exec(t, `INSERT INTO words (exam_id, lemma, rank, status, part_of_speech, senses) VALUES
 		('gre', 'zdraft', 1, 'draft', 'adjective', $1), ('gre', 'zbare', 1, 'approved', 'adjective', '[]'),
 		('gre', 'zretired', 1, 'retired', 'adjective', $1), ('toefl', 'zforeign', 1, 'approved', 'adjective', $1)`, card)
-	// Знакомые: шесть со сроком в прошлом (у рейтинга 15 — самый ранний), одно — в будущем.
+	// Знакомые: шесть со сроком в прошлые дни (у рейтинга 15 — самый ранний), одно — завтра. Срок — день: старый код
+	// пишет только due_at, триггер 00017 ставит due_on по дате UTC.
 	for rank := 10; rank <= 16; rank++ {
-		due := now.Add(-time.Duration(rank-9) * time.Hour)
+		due := now.AddDate(0, 0, -(rank - 9))
 		if rank == 16 {
-			due = now.Add(time.Hour)
+			due = now.AddDate(0, 0, 1)
 		}
 		e.exec(t, `INSERT INTO user_words (user_id, word_id, exam_id, state, stability, difficulty, due_at, reps, last_review_at)
 			SELECT $1, id, exam_id, 'review', 3, 5, $2::timestamptz, 1, $2::timestamptz - interval '3 days' FROM words WHERE exam_id = 'gre' AND rank = $3`, user, due, rank)

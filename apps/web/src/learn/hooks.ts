@@ -31,11 +31,12 @@ export function useWordUpdates(): void {
   }, []);
 }
 
-/** «N слов на сегодня» (W1) и состав занятия (W9): сроков и дат клиент не получает. */
+/** «N слов на сегодня» (W1) и состав занятия (W9): сроков и дат клиент не получает. «Сегодня» — по суткам человека
+ * (с 04:00 в его зоне), поэтому зона идёт в запрос. */
 export function useWordsToday(exam: Exam) {
   const { session } = useSession();
   return useQuery({ queryKey: ['words-today', session.status === 'signedIn' ? session.user.id : null, exam],
-    queryFn: ({ signal }) => getWordsToday({ exam }, { signal }), enabled: session.status === 'signedIn' });
+    queryFn: ({ signal }) => getWordsToday({ exam, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }, { signal }), enabled: session.status === 'signedIn' });
 }
 
 /** Незаконченное занятие экзамена на этом устройстве: блок W1 продолжает его, а не начинает новое. */

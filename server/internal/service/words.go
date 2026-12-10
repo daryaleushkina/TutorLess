@@ -71,9 +71,6 @@ func (s *Service) GetWords(ctx context.Context, p api.GetWordsParams) (*api.Word
 	}
 	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
-	if err := s.wordExam(qctx, p.Exam); err != nil {
-		return nil, err
-	}
 	rows, err := s.q.ListWords(qctx, db.ListWordsParams{ExamID: string(p.Exam), Prefix: prefix, AfterRank: c.Rank, AfterID: c.ID, PageSize: limit + 1})
 	if err != nil {
 		return nil, fmt.Errorf("list words: %w", err)
@@ -97,17 +94,6 @@ func (s *Service) GetWords(ctx context.Context, p api.GetWordsParams) (*api.Word
 	return res, nil
 }
 
-func (s *Service) wordExam(ctx context.Context, exam api.Exam) error {
-	exists, err := s.q.WordExamExists(ctx, string(exam))
-	if err != nil {
-		return fmt.Errorf("find word exam: %w", err)
-	}
-	if !exists {
-		return apperr.Invalid("unknown exam", nil)
-	}
-	return nil
-}
-
 // GetWord проверяет права до чтения содержимого; id никогда не обходит экзамен и статус.
 func (s *Service) GetWord(ctx context.Context, p api.GetWordParams) (*api.Word, error) {
 	who, err := s.trainee(ctx)
@@ -116,9 +102,6 @@ func (s *Service) GetWord(ctx context.Context, p api.GetWordParams) (*api.Word, 
 	}
 	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
-	if err := s.wordExam(qctx, p.Exam); err != nil {
-		return nil, err
-	}
 	row, err := s.q.GetWord(qctx, db.GetWordParams{ID: p.WordId, ExamID: string(p.Exam)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperr.New(apperr.NotFound, "word not found", err)
@@ -126,7 +109,7 @@ func (s *Service) GetWord(ctx context.Context, p api.GetWordParams) (*api.Word, 
 	if err != nil {
 		return nil, fmt.Errorf("get word: %w", err)
 	}
-	senses, err := words.ParseSenses(row.Senses)
+	stored, err := words.ReadSenses(row.Senses)
 	if err != nil {
 		return nil, err
 	}
@@ -138,9 +121,13 @@ func (s *Service) GetWord(ctx context.Context, p api.GetWordParams) (*api.Word, 
 	if err != nil {
 		return nil, err
 	}
-	for i := range senses {
-		senses[i].DefinitionAudioKey = optAudioKey(keys.For(row.ID, senses[i].Definition))
-		senses[i].ExampleAudioKey = optAudioKey(keys.For(row.ID, senses[i].Example.Or("")))
+	senses := make([]api.WordSense, 0, len(stored))
+	for _, s := range stored {
+		senses = append(senses, api.WordSense{
+			Definition: s.Definition, Translation: s.Translation, Example: optString(s.Example),
+			ExampleTranslation: optString(s.ExampleTranslation), PartOfSpeech: optString(s.PartOfSpeech),
+			DefinitionAudioKey: optAudioKey(keys.For(row.ID, s.Definition)), ExampleAudioKey: optAudioKey(keys.For(row.ID, s.Example)),
+		})
 	}
 	res := &api.Word{ID: row.ID, Lemma: row.Lemma, PartOfSpeech: wordOptional(row.PartOfSpeech), Ipa: wordOptional(row.Ipa), AudioKey: optAudioKey(keys.For(row.ID, row.Lemma)), Senses: senses, Synonyms: row.Synonyms, Antonyms: row.Antonyms, InStudy: study.InStudy, Known: study.Known}
 	if err := res.Validate(); err != nil {
@@ -161,9 +148,6 @@ func (s *Service) GetWordAudio(ctx context.Context, p api.GetWordAudioParams) (a
 	}
 	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
-	if err := s.wordExam(qctx, p.Exam); err != nil {
-		return api.GetWordAudioOK{}, err
-	}
 	data, err := s.q.GetWordAudio(qctx, db.GetWordAudioParams{AudioSha: sha, ExamID: string(p.Exam)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return api.GetWordAudioOK{}, apperr.New(apperr.NotFound, "word audio not found", err)

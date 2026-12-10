@@ -348,13 +348,14 @@ func (UnimplementedHandler) GetWords(ctx context.Context, params GetWordsParams)
 // GetWordsToday implements getWordsToday operation.
 //
 // Due — «N слов на сегодня»: знакомые слова, срок
-// повторения которых наступил. newAvailable — новые слова,
-// которые можно учить (одобренные, с карточкой, ещё не
-// оценённые). queued — сколько из них добавлено кнопкой
-// «Учить». Режим скрыт, если due и newAvailable — нули. Сроков и
-// дат клиент не получает: расписание человеку не
-// показывается (PRODUCT.md, «Словарь»). Доступ — права
-// тренировок.
+// повторения которых наступил по местному дню человека
+// (сутки начинаются в 04:00 по часам в зоне tz, как в Anki; без tz
+// — UTC). newAvailable — новые слова, которые можно учить
+// (одобренные, с карточкой, ещё не оценённые). queued —
+// сколько из них добавлено кнопкой «Учить». Режим скрыт,
+// если due и newAvailable — нули. Сроков и дат клиент не
+// получает: расписание человеку не показывается (PRODUCT.md,
+// «Словарь»). Доступ — права тренировок.
 //
 // GET /api/words/today
 func (UnimplementedHandler) GetWordsToday(ctx context.Context, params GetWordsTodayParams) (r *WordsToday, _ error) {
@@ -642,11 +643,14 @@ func (UnimplementedHandler) StartTraining(ctx context.Context, req *TrainingRequ
 // не получат. sound — письменный шаг чередуется по словам:
 // write_meaning или dictation (решение Даши 09.12.2026), диктант — только
 // у слова с озвучкой (WordCard.audioKey). microphone — последним шагом
-// каждого слова speak. Повтор после обрыва связи — с тем же
-// Idempotency-Key: слова не подбираются заново и не отмечаются
-// начатыми ещё раз, приходит уже начатое занятие (201, тело
-// — как у getWordSession сейчас, с попытками, которые уже дошли).
-// Тот же ключ с другим запросом — 422 idempotency_key_reused.
+// каждого слова speak. Зона tz запоминается в занятии:
+// знакомые слова берутся по местному дню, и оценки конца
+// занятия считают дни и срок в ней же. Повтор после
+// обрыва связи — с тем же Idempotency-Key: слова не подбираются
+// заново и не отмечаются начатыми ещё раз, приходит уже
+// начатое занятие (201, тело — как у getWordSession сейчас, с
+// попытками, которые уже дошли). Тот же ключ с другим
+// запросом — 422 idempotency_key_reused.
 //
 // POST /api/words/sessions
 func (UnimplementedHandler) StartWordSession(ctx context.Context, req *WordSessionRequest, params StartWordSessionParams) (r *WordSession, _ error) {

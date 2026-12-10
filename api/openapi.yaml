@@ -457,13 +457,15 @@ paths:
       operationId: getWordsToday
       summary: Сколько слов ждёт занятия (макет W1)
       description: >-
-        due — «N слов на сегодня»: знакомые слова, срок повторения которых наступил. newAvailable — новые
+        due — «N слов на сегодня»: знакомые слова, срок повторения которых наступил по местному дню человека (сутки
+        начинаются в 04:00 по часам в зоне tz, как в Anki; без tz — UTC). newAvailable — новые
         слова, которые можно учить (одобренные, с карточкой, ещё не оценённые). queued — сколько из них
         добавлено кнопкой «Учить». Режим скрыт, если due и newAvailable — нули. Сроков и дат клиент не
         получает: расписание человеку не показывается (PRODUCT.md, «Словарь»). Доступ — права тренировок.
       tags: [words]
       parameters:
         - { $ref: '#/components/parameters/WordExam' }
+        - $ref: '#/components/parameters/WordZone'
       responses:
         '200':
           description: Счётчики слов
@@ -487,7 +489,8 @@ paths:
         приходят только по флагам запроса (переключатели «Без звука» и «Без микрофона», макет W9), поэтому
         установленные клиенты их не получат. sound — письменный шаг чередуется по словам: write_meaning или
         dictation (решение Даши 09.12.2026), диктант — только у слова с озвучкой (WordCard.audioKey).
-        microphone — последним шагом каждого слова speak.
+        microphone — последним шагом каждого слова speak. Зона tz запоминается в занятии: знакомые слова берутся по
+        местному дню, и оценки конца занятия считают дни и срок в ней же.
 
         Повтор после обрыва связи — с тем же Idempotency-Key: слова не подбираются заново и не отмечаются начатыми ещё
         раз, приходит уже начатое занятие (201, тело — как у getWordSession сейчас, с попытками, которые уже дошли).
@@ -495,6 +498,7 @@ paths:
       tags: [words]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/WordZone'
       requestBody:
         required: true
         content:
@@ -1194,6 +1198,14 @@ components:
       description: Токен сессии — сайт и админка
 
   parameters:
+    WordZone:
+      name: tz
+      in: query
+      required: false
+      description: >-
+        IANA-зона клиента из базы зон сервера, включая UTC, для местного дня «Учить слова» (сутки с 04:00). Без неё —
+        UTC (клиенты, выпущенные до зоны). Неизвестная зона или Local — 400 bad_request.
+      schema: { type: string, minLength: 1, maxLength: 100 }
     WordExam:
       name: exam
       in: query

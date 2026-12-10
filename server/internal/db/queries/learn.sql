@@ -1,46 +1,74 @@
 -- «Учить слова»: счётчики, состав занятия, ответы, расписание FSRS. Слово годится для занятия, только если оно
 -- одобрено и у него есть карточка (хотя бы одно значение).
 
+-- Срок — местный день человека (сутки с 04:00 по его часам): «на сегодня» — due_on не позже сегодняшнего местного
+-- дня, его считает сервер по зоне клиента (ревью 10.12.2026, s2b п. 22). Счётчики — по частичным индексам
+-- (00017): начатые слова человека и карточки словаря читаются без строк таблиц, а «новые» — это карточки словаря
+-- без начатых, а не анти-соединение всего словаря с каждым словом человека (s2b п. 24).
 -- name: GetWordsToday :one
+WITH cards AS (
+  SELECT c.id FROM words c WHERE c.exam_id = sqlc.arg(exam_id) AND c.status = 'approved' AND jsonb_array_length(c.senses) > 0
+)
 SELECT
-  (SELECT count(*) FROM user_words uw JOIN words w ON w.id = uw.word_id
+  (SELECT count(*) FROM user_words uw
    WHERE uw.user_id = sqlc.arg(user_id) AND uw.exam_id = sqlc.arg(exam_id) AND uw.state <> 'new'
-     AND uw.due_at <= sqlc.arg(now)::timestamptz AND w.status = 'approved' AND jsonb_array_length(w.senses) > 0)::integer AS due,
-  (SELECT count(*) FROM words w
-   WHERE w.exam_id = sqlc.arg(exam_id) AND w.status = 'approved' AND jsonb_array_length(w.senses) > 0
-     AND NOT EXISTS (SELECT 1 FROM user_words uw WHERE uw.user_id = sqlc.arg(user_id) AND uw.word_id = w.id
-                     AND (uw.state <> 'new' OR uw.known_at IS NOT NULL)))::integer AS new_available,
-  (SELECT count(*) FROM user_words uw JOIN words w ON w.id = uw.word_id
+     AND uw.due_on <= sqlc.arg(today)::date AND uw.word_id IN (SELECT id FROM cards))::integer AS due,
+  ((SELECT count(*) FROM cards)
+   - (SELECT count(*) FROM user_words uw
+      WHERE uw.user_id = sqlc.arg(user_id) AND uw.exam_id = sqlc.arg(exam_id) AND (uw.state <> 'new' OR uw.known_at IS NOT NULL)
+        AND uw.word_id IN (SELECT id FROM cards)))::integer AS new_available,
+  (SELECT count(*) FROM user_words uw
    WHERE uw.user_id = sqlc.arg(user_id) AND uw.exam_id = sqlc.arg(exam_id) AND uw.state = 'new' AND uw.queued_at IS NOT NULL
-     AND w.status = 'approved' AND jsonb_array_length(w.senses) > 0)::integer AS queued;
+     AND uw.word_id IN (SELECT id FROM cards))::integer AS queued;
 
 -- Знакомые на занятие: срок наступил, раньше срок — первыми.
 -- name: ListDueWords :many
-SELECT w.id, w.lemma, w.part_of_speech, w.ipa, w.audio_key, w.senses, w.synonyms, w.antonyms
+SELECT w.id, w.lemma, w.part_of_speech, w.ipa, w.senses, w.synonyms, w.antonyms
 FROM user_words uw JOIN words w ON w.id = uw.word_id
 WHERE uw.user_id = sqlc.arg(user_id) AND uw.exam_id = sqlc.arg(exam_id) AND uw.state <> 'new'
-  AND uw.due_at <= sqlc.arg(now)::timestamptz AND w.status = 'approved' AND jsonb_array_length(w.senses) > 0
-ORDER BY uw.due_at, w.rank, w.id
+  AND uw.due_on <= sqlc.arg(today)::date AND w.status = 'approved' AND jsonb_array_length(w.senses) > 0
+ORDER BY uw.due_on, w.rank, w.id
 LIMIT sqlc.arg(max_count)::integer;
 
--- Новые на занятие: добавленные кнопкой «Учить» — первыми, по времени добавления; потом по рейтингу. Слово, уже
--- бывшее в брошенном занятии без оценки, остаётся новым; убранное «Уже знаю» не приходит.
--- name: ListNewWords :many
-SELECT w.id, w.lemma, w.part_of_speech, w.ipa, w.audio_key, w.senses, w.synonyms, w.antonyms
-FROM words w
-LEFT JOIN user_words uw ON uw.user_id = sqlc.arg(user_id) AND uw.word_id = w.id
-WHERE w.exam_id = sqlc.arg(exam_id) AND w.status = 'approved' AND jsonb_array_length(w.senses) > 0
-  AND (uw.word_id IS NULL OR (uw.state = 'new' AND uw.known_at IS NULL))
-ORDER BY uw.queued_at ASC NULLS LAST, w.rank, w.id
+-- Новые на занятие, первая часть: добавленные кнопкой «Учить» — по времени добавления. Убранное «Уже знаю» не
+-- приходит (у него очереди нет — CHECK таблицы).
+-- name: ListQueuedWords :many
+SELECT w.id, w.lemma, w.part_of_speech, w.ipa, w.senses, w.synonyms, w.antonyms
+FROM user_words uw JOIN words w ON w.id = uw.word_id
+WHERE uw.user_id = sqlc.arg(user_id) AND uw.exam_id = sqlc.arg(exam_id) AND uw.state = 'new' AND uw.queued_at IS NOT NULL
+  AND w.status = 'approved' AND jsonb_array_length(w.senses) > 0
+ORDER BY uw.queued_at, w.rank, w.id
 LIMIT sqlc.arg(max_count)::integer;
 
--- Другие слова экзамена для лишних вариантов: случайная выборка, чтобы занятия не повторяли одни и те же.
+-- Новые на занятие, вторая часть: не начатые по рейтингу. Слово, бывшее в брошенном занятии без оценки, остаётся
+-- новым. MATERIALIZED — нарочно: без него планировщик проверяет каждое слово рейтинга отдельным поиском, и у
+-- прошедшего весь верх рейтинга это тысячи страниц (ревью s2b п. 24, замер 12 706 буферов против ~100).
+-- name: ListUnstartedWords :many
+WITH started AS MATERIALIZED (
+  SELECT d.word_id FROM user_words d
+  WHERE d.user_id = sqlc.arg(user_id) AND d.exam_id = sqlc.arg(exam_id) AND (d.state <> 'new' OR d.known_at IS NOT NULL)
+), pick AS (
+  SELECT c.id, c.rank FROM words c
+  WHERE c.exam_id = sqlc.arg(exam_id) AND c.status = 'approved' AND jsonb_array_length(c.senses) > 0
+    AND NOT EXISTS (SELECT 1 FROM started s WHERE s.word_id = c.id)
+  ORDER BY c.rank, c.id
+  LIMIT sqlc.arg(max_count)::integer
+)
+SELECT w.id, w.lemma, w.part_of_speech, w.ipa, w.senses, w.synonyms, w.antonyms
+FROM pick p JOIN words w ON w.id = p.id
+ORDER BY p.rank, p.id;
+
+-- Другие слова экзамена для лишних вариантов: случайная выборка, чтобы занятия не повторяли одни и те же. Случайные
+-- id — по индексу карточек без чтения строк, строки — только отобранных.
 -- name: ListWordPool :many
-SELECT id, lemma, part_of_speech, ipa, audio_key, senses, synonyms, antonyms
-FROM words
-WHERE exam_id = sqlc.arg(exam_id) AND status = 'approved' AND jsonb_array_length(senses) > 0
-ORDER BY random()
-LIMIT sqlc.arg(pool_size)::integer;
+SELECT w.id, w.lemma, w.part_of_speech, w.ipa, w.senses, w.synonyms, w.antonyms
+FROM words w
+WHERE w.id IN (
+  SELECT c.id FROM words c
+  WHERE c.exam_id = sqlc.arg(exam_id) AND c.status = 'approved' AND jsonb_array_length(c.senses) > 0
+  ORDER BY random()
+  LIMIT sqlc.arg(pool_size)::integer
+);
 
 -- Новые слова занятия теперь «в изучении»; время первого показа не перезаписывается. Строки берутся по порядку id —
 -- как в завершении занятия и отметках «Уже знаю»: иначе старт и конец двух занятий с общими словами могли бы
@@ -83,8 +111,8 @@ WHERE user_words.state = 'new' AND (user_words.queued_at IS NULL OR user_words.q
 SELECT word_id, marked_at FROM word_session_known WHERE session_id = sqlc.arg(session_id);
 
 -- name: CreateWordSession :one
-INSERT INTO word_sessions (user_id, exam_id, started_at, words, steps)
-VALUES (sqlc.arg(user_id), sqlc.arg(exam_id), sqlc.arg(started_at), sqlc.arg(words), sqlc.arg(steps))
+INSERT INTO word_sessions (user_id, exam_id, started_at, time_zone, format, words, steps)
+VALUES (sqlc.arg(user_id), sqlc.arg(exam_id), sqlc.arg(started_at), sqlc.arg(time_zone), sqlc.arg(format), sqlc.arg(words), sqlc.arg(steps))
 RETURNING *;
 
 -- Своё занятие; чужое не находится, как и несуществующее.
@@ -117,12 +145,15 @@ UPDATE word_sessions SET finished_at = sqlc.arg(finished_at) WHERE id = sqlc.arg
 -- name: LockUserWord :one
 SELECT * FROM user_words WHERE user_id = sqlc.arg(user_id) AND word_id = sqlc.arg(word_id) FOR UPDATE;
 
--- Оценка слова: память FSRS после повторения.
+-- Оценка слова: память FSRS после повторения. due_at — полночь UTC дня срока: его читает только старый код (откат
+-- выкладки), а триггер 00017 получает из него ту же дату и due_on не трогает.
 -- name: SaveUserWordReview :exec
-INSERT INTO user_words (user_id, word_id, exam_id, state, stability, difficulty, due_at, reps, lapses, last_review_at, introduced_at)
+INSERT INTO user_words (user_id, word_id, exam_id, state, stability, difficulty, due_on, due_at, reps, lapses, last_review_at, introduced_at)
 VALUES (sqlc.arg(user_id), sqlc.arg(word_id), sqlc.arg(exam_id), sqlc.arg(state), sqlc.arg(stability), sqlc.arg(difficulty),
-        sqlc.arg(due_at), sqlc.arg(reps), sqlc.arg(lapses), sqlc.arg(last_review_at), sqlc.arg(last_review_at))
+        sqlc.arg(due_on)::date, sqlc.arg(due_on)::date::timestamp AT TIME ZONE 'UTC', sqlc.arg(reps), sqlc.arg(lapses),
+        sqlc.arg(last_review_at), sqlc.arg(last_review_at))
 ON CONFLICT (user_id, word_id) DO UPDATE
-SET state = EXCLUDED.state, stability = EXCLUDED.stability, difficulty = EXCLUDED.difficulty, due_at = EXCLUDED.due_at,
+SET state = EXCLUDED.state, stability = EXCLUDED.stability, difficulty = EXCLUDED.difficulty, due_on = EXCLUDED.due_on,
+    due_at = EXCLUDED.due_at,
     reps = EXCLUDED.reps, lapses = EXCLUDED.lapses, last_review_at = EXCLUDED.last_review_at,
     introduced_at = coalesce(user_words.introduced_at, EXCLUDED.introduced_at);

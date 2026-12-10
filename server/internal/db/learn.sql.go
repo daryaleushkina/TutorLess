@@ -10,18 +10,21 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const createWordSession = `-- name: CreateWordSession :one
-INSERT INTO word_sessions (user_id, exam_id, started_at, words, steps)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, user_id, exam_id, started_at, finished_at, words, steps
+INSERT INTO word_sessions (user_id, exam_id, started_at, time_zone, format, words, steps)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, user_id, exam_id, started_at, finished_at, words, steps, time_zone, format
 `
 
 type CreateWordSessionParams struct {
 	UserID    uuid.UUID
 	ExamID    string
 	StartedAt time.Time
+	TimeZone  string
+	Format    int
 	Words     []byte
 	Steps     []byte
 }
@@ -31,6 +34,8 @@ func (q *Queries) CreateWordSession(ctx context.Context, arg CreateWordSessionPa
 		arg.UserID,
 		arg.ExamID,
 		arg.StartedAt,
+		arg.TimeZone,
+		arg.Format,
 		arg.Words,
 		arg.Steps,
 	)
@@ -43,6 +48,8 @@ func (q *Queries) CreateWordSession(ctx context.Context, arg CreateWordSessionPa
 		&i.FinishedAt,
 		&i.Words,
 		&i.Steps,
+		&i.TimeZone,
+		&i.Format,
 	)
 	return i, err
 }
@@ -62,7 +69,7 @@ func (q *Queries) FinishWordSession(ctx context.Context, arg FinishWordSessionPa
 }
 
 const getWordSession = `-- name: GetWordSession :one
-SELECT id, user_id, exam_id, started_at, finished_at, words, steps FROM word_sessions WHERE id = $1 AND user_id = $2
+SELECT id, user_id, exam_id, started_at, finished_at, words, steps, time_zone, format FROM word_sessions WHERE id = $1 AND user_id = $2
 `
 
 type GetWordSessionParams struct {
@@ -82,29 +89,34 @@ func (q *Queries) GetWordSession(ctx context.Context, arg GetWordSessionParams) 
 		&i.FinishedAt,
 		&i.Words,
 		&i.Steps,
+		&i.TimeZone,
+		&i.Format,
 	)
 	return i, err
 }
 
 const getWordsToday = `-- name: GetWordsToday :one
 
+WITH cards AS (
+  SELECT c.id FROM words c WHERE c.exam_id = $2 AND c.status = 'approved' AND jsonb_array_length(c.senses) > 0
+)
 SELECT
-  (SELECT count(*) FROM user_words uw JOIN words w ON w.id = uw.word_id
+  (SELECT count(*) FROM user_words uw
    WHERE uw.user_id = $1 AND uw.exam_id = $2 AND uw.state <> 'new'
-     AND uw.due_at <= $3::timestamptz AND w.status = 'approved' AND jsonb_array_length(w.senses) > 0)::integer AS due,
-  (SELECT count(*) FROM words w
-   WHERE w.exam_id = $2 AND w.status = 'approved' AND jsonb_array_length(w.senses) > 0
-     AND NOT EXISTS (SELECT 1 FROM user_words uw WHERE uw.user_id = $1 AND uw.word_id = w.id
-                     AND (uw.state <> 'new' OR uw.known_at IS NOT NULL)))::integer AS new_available,
-  (SELECT count(*) FROM user_words uw JOIN words w ON w.id = uw.word_id
+     AND uw.due_on <= $3::date AND uw.word_id IN (SELECT id FROM cards))::integer AS due,
+  ((SELECT count(*) FROM cards)
+   - (SELECT count(*) FROM user_words uw
+      WHERE uw.user_id = $1 AND uw.exam_id = $2 AND (uw.state <> 'new' OR uw.known_at IS NOT NULL)
+        AND uw.word_id IN (SELECT id FROM cards)))::integer AS new_available,
+  (SELECT count(*) FROM user_words uw
    WHERE uw.user_id = $1 AND uw.exam_id = $2 AND uw.state = 'new' AND uw.queued_at IS NOT NULL
-     AND w.status = 'approved' AND jsonb_array_length(w.senses) > 0)::integer AS queued
+     AND uw.word_id IN (SELECT id FROM cards))::integer AS queued
 `
 
 type GetWordsTodayParams struct {
 	UserID uuid.UUID
 	ExamID string
-	Now    time.Time
+	Today  pgtype.Date
 }
 
 type GetWordsTodayRow struct {
@@ -115,8 +127,12 @@ type GetWordsTodayRow struct {
 
 // «Учить слова»: счётчики, состав занятия, ответы, расписание FSRS. Слово годится для занятия, только если оно
 // одобрено и у него есть карточка (хотя бы одно значение).
+// Срок — местный день человека (сутки с 04:00 по его часам): «на сегодня» — due_on не позже сегодняшнего местного
+// дня, его считает сервер по зоне клиента (ревью 10.12.2026, s2b п. 22). Счётчики — по частичным индексам
+// (00017): начатые слова человека и карточки словаря читаются без строк таблиц, а «новые» — это карточки словаря
+// без начатых, а не анти-соединение всего словаря с каждым словом человека (s2b п. 24).
 func (q *Queries) GetWordsToday(ctx context.Context, arg GetWordsTodayParams) (GetWordsTodayRow, error) {
-	row := q.db.QueryRow(ctx, getWordsToday, arg.UserID, arg.ExamID, arg.Now)
+	row := q.db.QueryRow(ctx, getWordsToday, arg.UserID, arg.ExamID, arg.Today)
 	var i GetWordsTodayRow
 	err := row.Scan(&i.Due, &i.NewAvailable, &i.Queued)
 	return i, err
@@ -144,18 +160,18 @@ func (q *Queries) IntroduceWords(ctx context.Context, arg IntroduceWordsParams) 
 }
 
 const listDueWords = `-- name: ListDueWords :many
-SELECT w.id, w.lemma, w.part_of_speech, w.ipa, w.audio_key, w.senses, w.synonyms, w.antonyms
+SELECT w.id, w.lemma, w.part_of_speech, w.ipa, w.senses, w.synonyms, w.antonyms
 FROM user_words uw JOIN words w ON w.id = uw.word_id
 WHERE uw.user_id = $1 AND uw.exam_id = $2 AND uw.state <> 'new'
-  AND uw.due_at <= $3::timestamptz AND w.status = 'approved' AND jsonb_array_length(w.senses) > 0
-ORDER BY uw.due_at, w.rank, w.id
+  AND uw.due_on <= $3::date AND w.status = 'approved' AND jsonb_array_length(w.senses) > 0
+ORDER BY uw.due_on, w.rank, w.id
 LIMIT $4::integer
 `
 
 type ListDueWordsParams struct {
 	UserID   uuid.UUID
 	ExamID   string
-	Now      time.Time
+	Today    pgtype.Date
 	MaxCount int
 }
 
@@ -164,7 +180,6 @@ type ListDueWordsRow struct {
 	Lemma        string
 	PartOfSpeech *string
 	Ipa          *string
-	AudioKey     *string
 	Senses       []byte
 	Synonyms     []string
 	Antonyms     []string
@@ -175,7 +190,7 @@ func (q *Queries) ListDueWords(ctx context.Context, arg ListDueWordsParams) ([]L
 	rows, err := q.db.Query(ctx, listDueWords,
 		arg.UserID,
 		arg.ExamID,
-		arg.Now,
+		arg.Today,
 		arg.MaxCount,
 	)
 	if err != nil {
@@ -190,7 +205,6 @@ func (q *Queries) ListDueWords(ctx context.Context, arg ListDueWordsParams) ([]L
 			&i.Lemma,
 			&i.PartOfSpeech,
 			&i.Ipa,
-			&i.AudioKey,
 			&i.Senses,
 			&i.Synonyms,
 			&i.Antonyms,
@@ -205,50 +219,110 @@ func (q *Queries) ListDueWords(ctx context.Context, arg ListDueWordsParams) ([]L
 	return items, nil
 }
 
-const listNewWords = `-- name: ListNewWords :many
-SELECT w.id, w.lemma, w.part_of_speech, w.ipa, w.audio_key, w.senses, w.synonyms, w.antonyms
-FROM words w
-LEFT JOIN user_words uw ON uw.user_id = $1 AND uw.word_id = w.id
-WHERE w.exam_id = $2 AND w.status = 'approved' AND jsonb_array_length(w.senses) > 0
-  AND (uw.word_id IS NULL OR (uw.state = 'new' AND uw.known_at IS NULL))
-ORDER BY uw.queued_at ASC NULLS LAST, w.rank, w.id
+const listQueuedWords = `-- name: ListQueuedWords :many
+SELECT w.id, w.lemma, w.part_of_speech, w.ipa, w.senses, w.synonyms, w.antonyms
+FROM user_words uw JOIN words w ON w.id = uw.word_id
+WHERE uw.user_id = $1 AND uw.exam_id = $2 AND uw.state = 'new' AND uw.queued_at IS NOT NULL
+  AND w.status = 'approved' AND jsonb_array_length(w.senses) > 0
+ORDER BY uw.queued_at, w.rank, w.id
 LIMIT $3::integer
 `
 
-type ListNewWordsParams struct {
+type ListQueuedWordsParams struct {
 	UserID   uuid.UUID
 	ExamID   string
 	MaxCount int
 }
 
-type ListNewWordsRow struct {
+type ListQueuedWordsRow struct {
 	ID           uuid.UUID
 	Lemma        string
 	PartOfSpeech *string
 	Ipa          *string
-	AudioKey     *string
 	Senses       []byte
 	Synonyms     []string
 	Antonyms     []string
 }
 
-// Новые на занятие: добавленные кнопкой «Учить» — первыми, по времени добавления; потом по рейтингу. Слово, уже
-// бывшее в брошенном занятии без оценки, остаётся новым; убранное «Уже знаю» не приходит.
-func (q *Queries) ListNewWords(ctx context.Context, arg ListNewWordsParams) ([]ListNewWordsRow, error) {
-	rows, err := q.db.Query(ctx, listNewWords, arg.UserID, arg.ExamID, arg.MaxCount)
+// Новые на занятие, первая часть: добавленные кнопкой «Учить» — по времени добавления. Убранное «Уже знаю» не
+// приходит (у него очереди нет — CHECK таблицы).
+func (q *Queries) ListQueuedWords(ctx context.Context, arg ListQueuedWordsParams) ([]ListQueuedWordsRow, error) {
+	rows, err := q.db.Query(ctx, listQueuedWords, arg.UserID, arg.ExamID, arg.MaxCount)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListNewWordsRow{}
+	items := []ListQueuedWordsRow{}
 	for rows.Next() {
-		var i ListNewWordsRow
+		var i ListQueuedWordsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Lemma,
 			&i.PartOfSpeech,
 			&i.Ipa,
-			&i.AudioKey,
+			&i.Senses,
+			&i.Synonyms,
+			&i.Antonyms,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnstartedWords = `-- name: ListUnstartedWords :many
+WITH started AS MATERIALIZED (
+  SELECT d.word_id FROM user_words d
+  WHERE d.user_id = $1 AND d.exam_id = $2 AND (d.state <> 'new' OR d.known_at IS NOT NULL)
+), pick AS (
+  SELECT c.id, c.rank FROM words c
+  WHERE c.exam_id = $2 AND c.status = 'approved' AND jsonb_array_length(c.senses) > 0
+    AND NOT EXISTS (SELECT 1 FROM started s WHERE s.word_id = c.id)
+  ORDER BY c.rank, c.id
+  LIMIT $3::integer
+)
+SELECT w.id, w.lemma, w.part_of_speech, w.ipa, w.senses, w.synonyms, w.antonyms
+FROM pick p JOIN words w ON w.id = p.id
+ORDER BY p.rank, p.id
+`
+
+type ListUnstartedWordsParams struct {
+	UserID   uuid.UUID
+	ExamID   string
+	MaxCount int
+}
+
+type ListUnstartedWordsRow struct {
+	ID           uuid.UUID
+	Lemma        string
+	PartOfSpeech *string
+	Ipa          *string
+	Senses       []byte
+	Synonyms     []string
+	Antonyms     []string
+}
+
+// Новые на занятие, вторая часть: не начатые по рейтингу. Слово, бывшее в брошенном занятии без оценки, остаётся
+// новым. MATERIALIZED — нарочно: без него планировщик проверяет каждое слово рейтинга отдельным поиском, и у
+// прошедшего весь верх рейтинга это тысячи страниц (ревью s2b п. 24, замер 12 706 буферов против ~100).
+func (q *Queries) ListUnstartedWords(ctx context.Context, arg ListUnstartedWordsParams) ([]ListUnstartedWordsRow, error) {
+	rows, err := q.db.Query(ctx, listUnstartedWords, arg.UserID, arg.ExamID, arg.MaxCount)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnstartedWordsRow{}
+	for rows.Next() {
+		var i ListUnstartedWordsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Lemma,
+			&i.PartOfSpeech,
+			&i.Ipa,
 			&i.Senses,
 			&i.Synonyms,
 			&i.Antonyms,
@@ -264,11 +338,14 @@ func (q *Queries) ListNewWords(ctx context.Context, arg ListNewWordsParams) ([]L
 }
 
 const listWordPool = `-- name: ListWordPool :many
-SELECT id, lemma, part_of_speech, ipa, audio_key, senses, synonyms, antonyms
-FROM words
-WHERE exam_id = $1 AND status = 'approved' AND jsonb_array_length(senses) > 0
-ORDER BY random()
-LIMIT $2::integer
+SELECT w.id, w.lemma, w.part_of_speech, w.ipa, w.senses, w.synonyms, w.antonyms
+FROM words w
+WHERE w.id IN (
+  SELECT c.id FROM words c
+  WHERE c.exam_id = $1 AND c.status = 'approved' AND jsonb_array_length(c.senses) > 0
+  ORDER BY random()
+  LIMIT $2::integer
+)
 `
 
 type ListWordPoolParams struct {
@@ -281,13 +358,13 @@ type ListWordPoolRow struct {
 	Lemma        string
 	PartOfSpeech *string
 	Ipa          *string
-	AudioKey     *string
 	Senses       []byte
 	Synonyms     []string
 	Antonyms     []string
 }
 
-// Другие слова экзамена для лишних вариантов: случайная выборка, чтобы занятия не повторяли одни и те же.
+// Другие слова экзамена для лишних вариантов: случайная выборка, чтобы занятия не повторяли одни и те же. Случайные
+// id — по индексу карточек без чтения строк, строки — только отобранных.
 func (q *Queries) ListWordPool(ctx context.Context, arg ListWordPoolParams) ([]ListWordPoolRow, error) {
 	rows, err := q.db.Query(ctx, listWordPool, arg.ExamID, arg.PoolSize)
 	if err != nil {
@@ -302,7 +379,6 @@ func (q *Queries) ListWordPool(ctx context.Context, arg ListWordPoolParams) ([]L
 			&i.Lemma,
 			&i.PartOfSpeech,
 			&i.Ipa,
-			&i.AudioKey,
 			&i.Senses,
 			&i.Synonyms,
 			&i.Antonyms,
@@ -391,7 +467,7 @@ func (q *Queries) ListWordSessionKnown(ctx context.Context, sessionID uuid.UUID)
 }
 
 const lockUserWord = `-- name: LockUserWord :one
-SELECT user_id, word_id, exam_id, state, stability, difficulty, due_at, reps, lapses, last_review_at, queued_at, introduced_at, known_at FROM user_words WHERE user_id = $1 AND word_id = $2 FOR UPDATE
+SELECT user_id, word_id, exam_id, state, stability, difficulty, due_at, reps, lapses, last_review_at, queued_at, introduced_at, known_at, due_on FROM user_words WHERE user_id = $1 AND word_id = $2 FOR UPDATE
 `
 
 type LockUserWordParams struct {
@@ -416,12 +492,13 @@ func (q *Queries) LockUserWord(ctx context.Context, arg LockUserWordParams) (Use
 		&i.QueuedAt,
 		&i.IntroducedAt,
 		&i.KnownAt,
+		&i.DueOn,
 	)
 	return i, err
 }
 
 const lockWordSession = `-- name: LockWordSession :one
-SELECT id, user_id, exam_id, started_at, finished_at, words, steps FROM word_sessions WHERE id = $1 AND user_id = $2 FOR UPDATE
+SELECT id, user_id, exam_id, started_at, finished_at, words, steps, time_zone, format FROM word_sessions WHERE id = $1 AND user_id = $2 FOR UPDATE
 `
 
 type LockWordSessionParams struct {
@@ -442,6 +519,8 @@ func (q *Queries) LockWordSession(ctx context.Context, arg LockWordSessionParams
 		&i.FinishedAt,
 		&i.Words,
 		&i.Steps,
+		&i.TimeZone,
+		&i.Format,
 	)
 	return i, err
 }
@@ -499,11 +578,13 @@ func (q *Queries) QueueWord(ctx context.Context, arg QueueWordParams) error {
 }
 
 const saveUserWordReview = `-- name: SaveUserWordReview :exec
-INSERT INTO user_words (user_id, word_id, exam_id, state, stability, difficulty, due_at, reps, lapses, last_review_at, introduced_at)
+INSERT INTO user_words (user_id, word_id, exam_id, state, stability, difficulty, due_on, due_at, reps, lapses, last_review_at, introduced_at)
 VALUES ($1, $2, $3, $4, $5, $6,
-        $7, $8, $9, $10, $10)
+        $7::date, $7::date::timestamp AT TIME ZONE 'UTC', $8, $9,
+        $10, $10)
 ON CONFLICT (user_id, word_id) DO UPDATE
-SET state = EXCLUDED.state, stability = EXCLUDED.stability, difficulty = EXCLUDED.difficulty, due_at = EXCLUDED.due_at,
+SET state = EXCLUDED.state, stability = EXCLUDED.stability, difficulty = EXCLUDED.difficulty, due_on = EXCLUDED.due_on,
+    due_at = EXCLUDED.due_at,
     reps = EXCLUDED.reps, lapses = EXCLUDED.lapses, last_review_at = EXCLUDED.last_review_at,
     introduced_at = coalesce(user_words.introduced_at, EXCLUDED.introduced_at)
 `
@@ -515,13 +596,14 @@ type SaveUserWordReviewParams struct {
 	State        string
 	Stability    *float64
 	Difficulty   *float64
-	DueAt        *time.Time
+	DueOn        pgtype.Date
 	Reps         int
 	Lapses       int
 	LastReviewAt *time.Time
 }
 
-// Оценка слова: память FSRS после повторения.
+// Оценка слова: память FSRS после повторения. due_at — полночь UTC дня срока: его читает только старый код (откат
+// выкладки), а триггер 00017 получает из него ту же дату и due_on не трогает.
 func (q *Queries) SaveUserWordReview(ctx context.Context, arg SaveUserWordReviewParams) error {
 	_, err := q.db.Exec(ctx, saveUserWordReview,
 		arg.UserID,
@@ -530,7 +612,7 @@ func (q *Queries) SaveUserWordReview(ctx context.Context, arg SaveUserWordReview
 		arg.State,
 		arg.Stability,
 		arg.Difficulty,
-		arg.DueAt,
+		arg.DueOn,
 		arg.Reps,
 		arg.Lapses,
 		arg.LastReviewAt,

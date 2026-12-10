@@ -45,7 +45,7 @@ describe('начало и чтение', () => {
   test('старт сохраняет занятие целиком и возвращает id; занятие экзамена — активное', async () => {
     const m = make(); await signedIn(m);
     expect(await m.repo.start('gre')).toBe(WORD_SESSION_ID);
-    expect(m.api.start).toHaveBeenCalledExactlyOnceWith({ exam: 'gre', sound: false, microphone: false });
+    expect(m.api.start).toHaveBeenCalledExactlyOnceWith({ exam: 'gre', sound: false, microphone: false }, { tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
     const saved = await m.repo.get(WORD_SESSION_ID);
     expect(saved).toMatchObject({ startedAtMillis: NOW, touchedAtMillis: NOW, unsent: [], finishSent: false });
     expect((await m.repo.active('gre'))?.session.id).toBe(WORD_SESSION_ID);
@@ -681,7 +681,7 @@ describe('звук и голос', () => {
     const m = make(); await signedIn(m);
     m.api.start.mockImplementationOnce(async () => voicedSession());
     await m.repo.start('gre', { sound: true, microphone: true });
-    expect(m.api.start).toHaveBeenCalledExactlyOnceWith({ exam: 'gre', sound: true, microphone: true });
+    expect(m.api.start).toHaveBeenCalledExactlyOnceWith({ exam: 'gre', sound: true, microphone: true }, { tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
     expect(await m.repo.get(WORD_SESSION_ID)).toMatchObject({ sound: true, microphone: true });
     await m.repo.fetchAudio(WORD_SESSION_ID);
     expect(m.api.audio.mock.calls.map(([key]) => key).sort()).toEqual(Object.values(AUDIO).sort());
