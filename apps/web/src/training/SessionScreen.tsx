@@ -125,7 +125,12 @@ function ActiveSession({ incoming }: { incoming: StoredTraining }) {
     if (back && !s.overview && (back.summary ? Boolean(s.training.finish) : !s.training.finish && back.position === s.position)) return restoreTheoryReturn(back);
     const returning = !s.overview && !s.training.finish && overviewFrom.current === s.position;
     if (!s.overview) overviewFrom.current = undefined;
-    if (returning && overviewButton.current) { overviewButton.current.focus({ preventScroll: true }); return; }
+    if (returning && overviewButton.current) {
+      overviewButton.current.focus({ preventScroll: true });
+      // У задания с рисунком на узком экране кнопка могла уйти за край — показываем её, не прыгая наверх.
+      overviewButton.current.scrollIntoView({ block: 'nearest' });
+      return;
+    }
     // Точка возврата — только для первого показа: следующий вопрос, обзор или итог открываются сверху.
     theoryReturn.current = undefined;
     document.querySelector('main')?.scrollTo({ top: 0 });
@@ -196,7 +201,9 @@ function ActiveSession({ incoming }: { incoming: StoredTraining }) {
 
     </SessionFooter>
   }>
-    <div className={`${styles.session} ${styles.screen}`} data-shell={shell} data-section={s.training.session.section} data-question-keys>
+    <div className={`${styles.session} ${styles.screen}`} data-shell={shell} data-section={s.training.session.section} data-question-keys
+      // Фокусируемый без Tab: щелчок по тексту задания оставляет фокус в вопросе, и буквы A–F работают (ревью интерфейса).
+      tabIndex={-1}>
       <SessionHeader progressId={progressId} section={s.training.session.section} label={s.checkMode ? text.mode_check : questionTitle(s.question, text)} position={s.position} total={total} remaining={s.remaining} busy={s.busy} onClose={close} onPrevious={!s.checkMode && s.position > 0 ? s.previous : undefined}
         calculator={calculatorAvailable && <CalculatorButton buttonRef={calculatorButton} open={calculatorOpen} onClick={() => calculatorOpen ? closeCalculator() : setCalculatorOpen(true)} />} />
       {calculatorAvailable && <Calculator sessionId={s.training.session.id} questionId={s.question.id} open={calculatorOpen} onClose={closeCalculator}

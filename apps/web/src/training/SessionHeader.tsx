@@ -18,13 +18,13 @@ export function SessionHeader({ section, label, position, total, remaining, busy
   /** Занятие словами: счёт по словам («Слово 3 из 10») и полоса по пройденным шагам, а не по позиции. */
   counter?: string; fraction?: number;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { shell } = useShell();
   const text = t.training;
   return <header className={styles.sessionHeader}>
     {shell === 'site' && <button className={styles.close} aria-label={closeLabel ?? text.question_close} onClick={onClose}><Cross /></button>}
     <span className={styles.sessionLabel}><i aria-hidden="true" />{title ?? <><span lang={sectionLang(section)}>{t.sections[section]}</span> · {label}</>}</span>
-    <div id={progressId} className={styles.progress} aria-label={progressLabel ?? text.question_progress_description(position + 1, total)}>{counter ?? text.question_of(position + 1, total)}</div>
+    <div id={progressId} lang={locale} className={styles.progress} aria-label={progressLabel ?? text.question_progress_description(position + 1, total)}>{counter ?? text.question_of(position + 1, total)}</div>
     {remaining !== undefined && <span role="timer" className={styles.timer} data-low={remaining <= 60} aria-label={text.timer_description(Math.floor(remaining / 60), remaining % 60, position + 1, total)}>{Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</span>}
     {onPrevious && <button className={styles.iconButton} aria-label={text.previous_question} disabled={busy} onClick={onPrevious}><BackIcon /></button>}
     {onNext && <button className={styles.iconButton} aria-label={text.next_question} disabled={busy} onClick={onNext}><ChevronRightIcon /></button>}

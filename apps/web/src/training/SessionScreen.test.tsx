@@ -420,6 +420,17 @@ test('буквы не выбирают вариант, когда фокус н�
   await expect.element(screen.getByRole('radio', { name: 'B', exact: true })).toHaveAttribute('aria-checked', 'true');
 });
 
+// Ревью интерфейса 10.12.2026: щелчок по тексту задания уводил фокус на body, и буквы молчали — фокус остаётся в вопросе.
+test('щелчок по тексту задания оставляет фокус в вопросе: буквы работают', async () => {
+  const { screen } = await boot();
+  const prompt = document.querySelector('[data-question-keys] p[lang="en"]');
+  if (!(prompt instanceof HTMLElement)) throw new Error('Нет текста задания');
+  await userEvent.click(prompt);
+  expect(document.activeElement?.closest('[data-question-keys]')).not.toBeNull();
+  await userEvent.keyboard('b');
+  await expect.element(screen.getByRole('radio', { name: 'B', exact: true })).toHaveAttribute('aria-checked', 'true');
+});
+
 // Варианты с одним ответом — группа переключателей: одна остановка Tab, стрелки переводят выбор, а не вопрос.
 test('стрелки в группе вариантов меняют выбор, вопрос остаётся', async () => {
   const { screen } = await boot();
