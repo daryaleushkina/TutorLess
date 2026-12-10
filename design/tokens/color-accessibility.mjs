@@ -68,12 +68,12 @@ export function asColor(components) {
   return { colorSpace: 'srgb', components: bytes.map((x) => x / 255), hex: '#' + bytes.map((x) => x.toString(16).padStart(2, '0')).join('').toUpperCase() };
 }
 
-export function renderedColor(color, platform) {
+function renderedColor(color, platform) {
   const round = platform === 'android' ? (x) => Math.round(x * 255) / 255 : platform === 'apple' ? (x) => Number(x.toFixed(4)) : (x) => x;
   return { components: color.components.map(round), alpha: round(color.alpha ?? 1) };
 }
 
-export function flatten(layers) {
+function flatten(layers) {
   return layers.slice(1).reduce((background, layer) => layer.components.map((x, i) => x * (layer.alpha ?? 1) + background[i] * (1 - (layer.alpha ?? 1))), layers[0].components);
 }
 
