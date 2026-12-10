@@ -379,8 +379,14 @@ func (q *Queries) InsertPassageIfMissing(ctx context.Context, arg InsertPassageI
 
 const insertQuestionReport = `-- name: InsertQuestionReport :execrows
 INSERT INTO question_reports (user_id, question_id, training_id, kind, text, report_id)
-VALUES ($1::uuid, $2::uuid, $3::uuid, $4::text,
-        $5::text, $6::uuid)
+SELECT $1::uuid, $2::uuid, $3::uuid, $4::text,
+       $5::text, $6::uuid
+WHERE $6::uuid IS NOT NULL OR NOT EXISTS (
+  SELECT 1 FROM question_reports r
+  WHERE r.user_id = $1::uuid AND r.question_id = $2::uuid
+    AND r.kind = $4::text AND coalesce(r.text, '') = coalesce($5::text, '')
+    AND r.report_id IS NULL AND r.resolved_at IS NULL
+)
 ON CONFLICT DO NOTHING
 `
 
@@ -393,9 +399,10 @@ type InsertQuestionReportParams struct {
 	ReportID   *uuid.UUID
 }
 
-// Повтор не даёт второй строки: с report_id — уникальный индекс (user_id, report_id); без ключа (старые клиенты) —
-// уникальный индекс открытых жалоб (человек, задание, вид, текст), другой текст — новая жалоба. Конфликт любого из
-// них — 0 строк; что совпало, решает вызывающий код.
+// С report_id повтор отсекает уникальный индекс (user_id, report_id). Без ключа (старые клиенты) повтор той же
+// открытой жалобы — тот же человек, задание, вид и текст (NULL и пустой — одно и то же) — второй строки не даёт;
+// другой текст — новая жалоба. ON CONFLICT без цели: следующим выпуском одновременные повторы без ключа отсечёт и
+// уникальный индекс открытых жалоб — эта вставка уже готова к нему (миграции идут раньше выкладки кода).
 func (q *Queries) InsertQuestionReport(ctx context.Context, arg InsertQuestionReportParams) (int64, error) {
 	result, err := q.db.Exec(ctx, insertQuestionReport,
 		arg.UserID,

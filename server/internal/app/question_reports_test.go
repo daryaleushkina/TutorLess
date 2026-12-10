@@ -225,24 +225,3 @@ func TestQuestionReportLookupStorageFailure(t *testing.T) {
 		t.Fatalf("storage error leaks details: %s", r.raw)
 	}
 }
-
-// Одновременные одинаковые жалобы без reportId: строку оставляет уникальный индекс открытых жалоб, а не проверка
-// перед вставкой.
-func TestQuestionReportWithoutIDConcurrentDuplicates(t *testing.T) {
-	t.Parallel()
-	e, token, qid, _ := reportFixture(t)
-	results := make([]resp, 12)
-	var wg sync.WaitGroup
-	for i := range results {
-		wg.Go(func() {
-			results[i] = e.reportQuestion(t, token, qid, map[string]any{"kind": "answer", "text": "Ключ неверный."})
-		})
-	}
-	wg.Wait()
-	for _, r := range results {
-		if r.status != http.StatusNoContent {
-			t.Fatalf("concurrent legacy report: %d %s", r.status, r.raw)
-		}
-	}
-	e.reportCount(t, 1)
-}
