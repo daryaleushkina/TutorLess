@@ -8,22 +8,34 @@ import (
 
 // Конец недели — первый момент следующего местного понедельника, а не начало + 7×24 ч: в Сантьяго полночь
 // 6 сентября пропадает (переход на летнее время), и неделя на час короче. Ответ в 00:00 местного понедельника
-// (03:00 UTC) — уже следующая неделя. Начало окна и включительность краёв в SQL держат TestWeekBounds,
+// (03:00 UTC) — уже следующая неделя: и один, и вслед за ответом последней минуты воскресенья. Во втором случае
+// сессия попадает в окно своим первым ответом, и конец окна отсекает второй только сам фильтр ответов
+// (answered_at < window_end в activity.sql). Начало окна и включительность краёв в SQL держат TestWeekBounds,
 // TestHomeWeekCalendarAndDuration, TestProgressCalendar и TestHomeWeekMissingMidnightDays.
 func TestHomeWeekMissingMidnightBounds(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 9, 7, 2, 45, 0, 0, time.UTC)
 	e := newEnvWithClock(t, nil, func() time.Time { return now })
 	e.seed(t)
-	token, _ := e.devSignIn(t, "home-missing-midnight-bounds", "")
 	nextMonday := time.Date(2026, 9, 7, 3, 0, 0, 0, time.UTC)
-	history(t, e, token, practice("quant", 1, "multiple_choice"), nextMonday.Add(-time.Minute), 0)
-	r := home(t, e, token, "gre", "America/Santiago")
-	if r.status != http.StatusOK {
-		t.Fatalf("home: %d %s", r.status, r.raw)
-	}
-	if week := r.body["week"].(map[string]any); num(week["answers"]) != 0 || num(week["days"]) != 0 {
-		t.Fatalf("an answer at the next local Monday counted in this week: %s", r.raw)
+	// history ставит ответы через минуту, две минуты… после начала: первый ответ — в 03:00 или в 02:59 и 03:00.
+	for _, c := range []struct {
+		name        string
+		count       int
+		wantAnswers int
+	}{
+		{"only_next_monday", 1, 0},
+		{"last_minute_and_next_monday", 2, 1},
+	} {
+		token, _ := e.devSignIn(t, "home-week-end-"+c.name, "")
+		history(t, e, token, practice("quant", c.count, "multiple_choice"), nextMonday.Add(-time.Duration(c.count)*time.Minute), 0)
+		r := home(t, e, token, "gre", "America/Santiago")
+		if r.status != http.StatusOK {
+			t.Fatalf("%s: home: %d %s", c.name, r.status, r.raw)
+		}
+		if week := r.body["week"].(map[string]any); num(week["answers"]) != c.wantAnswers || num(week["days"]) != c.wantAnswers {
+			t.Fatalf("%s: want %d answers and days, an answer at the next local Monday is not this week: %s", c.name, c.wantAnswers, r.raw)
+		}
 	}
 }
 
