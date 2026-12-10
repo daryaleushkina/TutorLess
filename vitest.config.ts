@@ -25,6 +25,10 @@ export default defineConfig({
           name: 'dom',
           include: ['apps/web/src/**/*.test.tsx'],
           setupFiles: ['apps/web/src/test/setup.ts'],
+          // Экран рендерится в настоящем Chromium: самый долгий тест в покое ~0,7 с, а под нагрузкой Мака (load
+          // 100–200, параллельные гейты) — в 10–20 раз дольше, и 5 с по умолчанию роняли гейт на чистом коде
+          // (11.12.2026). Зависание это по-прежнему ловит.
+          testTimeout: 15_000,
           expect: { poll: { timeout: 4000 } },
           browser: {
             enabled: true,
