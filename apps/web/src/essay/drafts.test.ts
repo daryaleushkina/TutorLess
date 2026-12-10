@@ -211,11 +211,11 @@ describe('версия черновика (ревью s2b п. 4)', () => {
     const storage = memory();
     const drafts = new EssayDrafts(() => storage);
     drafts.save('u1', 'e1', { ...draft('Text A.', 1), base: 4 });
-    drafts.sending('u1', 'e1', 'Text A.');
+    drafts.sending('u1', 'e1', 'Text A.', 4);
     // Допечатали B и ушли со страницы: B на устройстве, ответа на A нет.
     drafts.save('u1', 'e1', { ...draft('Text A. And B.', 2), base: 4 });
     const local = drafts.get('u1', 'e1');
-    expect(local).toMatchObject({ body: 'Text A. And B.', base: 4, sending: 'Text A.' });
+    expect(local).toMatchObject({ body: 'Text A. And B.', base: 4, sending: { body: 'Text A.', base: 4 } });
     const savedAt = draft('', 1).savedAt;
     expect(openDraft(local, { body: 'Text A.', savedAt, revision: 5 })).toEqual({ state: 'draft', base: 5 });
     // На сервере другой текст — это другое устройство.
@@ -224,6 +224,24 @@ describe('версия черновика (ревью s2b п. 4)', () => {
     drafts.sent('u1', 'e1', draft('Text A.', 1), 5);
     expect(drafts.get('u1', 'e1')?.sending).toBeUndefined();
   });
+  it('отметка «в пути» одной вкладки не переходит к черновику соседней: при открытии — выбор версии (внешнее ревью)', () => {
+    const storage = memory();
+    const tabA = new EssayDrafts(() => storage), tabB = new EssayDrafts(() => storage);
+    tabA.save('u1', 'e1', { ...draft('Text A.', 1), base: 4 });
+    tabA.sending('u1', 'e1', 'Text A.', 4);
+    // Вкладку A закрыли до ответа; вкладка B набрала своё поверх версии 4.
+    tabB.save('u1', 'e1', { ...draft('Text B.', 2), base: 4 });
+    expect(tabB.get('u1', 'e1')?.sending).toBeUndefined();
+    // Отметку соседней вкладки к этому черновику не поставить: черновик набран не ею.
+    tabA.sending('u1', 'e1', 'Text A.', 4);
+    expect(tabB.get('u1', 'e1')?.sending).toBeUndefined();
+    expect(openDraft(tabB.get('u1', 'e1'), { body: 'Text A.', savedAt: draft('', 1).savedAt, revision: 5 }).state).toBe('conflict');
+  });
+
+  it('черновик до версий новее сервера пишется поверх нынешней версии сервера — с If-Match (внешнее ревью)', () => {
+    expect(openDraft(draft('Offline text.', 9), { body: 'Server.', savedAt: draft('', 1).savedAt, revision: 3 })).toEqual({ state: 'draft', base: 3 });
+  });
+
   it('ответ на сохранение одной вкладки не поднимает версию неотправленного черновика соседней — при открытии будет выбор', () => {
     const storage = memory();
     const tabA = new EssayDrafts(() => storage), tabB = new EssayDrafts(() => storage);

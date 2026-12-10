@@ -16,7 +16,7 @@ export type DraftSaveResult = { saved: EssaySaved; failure?: undefined } | { sav
 export async function saveDraft(owner: string, essayId: string, text: { body: string; savedAt: string }, base: number | undefined,
   keepalive = false): Promise<DraftSaveResult> {
   const match = base === undefined ? undefined : { 'If-Match': `"${base}"` };
-  essayDrafts.sending(owner, essayId, text.body);
+  essayDrafts.sending(owner, essayId, text.body, base);
   let saved: EssaySaved | undefined;
   try {
     // У сохранения два ответа — 200 с версией (с If-Match) и 204 (без него или откаченный сервер): схему ответа

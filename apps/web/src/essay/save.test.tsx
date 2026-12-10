@@ -4,7 +4,7 @@ import { essay, ESSAY_ID, essayServer } from '../test/essay';
 import { draftKey, essayDrafts } from './drafts';
 import { saveDraft } from './save';
 
-const stored = () => JSON.parse(localStorage.getItem(draftKey(ESSAY_ID)) ?? '{}') as { sent?: boolean; base?: number; sending?: string };
+const stored = () => JSON.parse(localStorage.getItem(draftKey(ESSAY_ID)) ?? '{}') as { sent?: boolean; base?: number; sending?: { body: string; base?: number } };
 
 describe('saveDraft — одно сохранение по правилам версий (экран и черновики вне экрана)', () => {
   test('с версией — If-Match и новая версия в черновике; без версии — по-старому, 204', async () => {
@@ -33,6 +33,6 @@ describe('saveDraft — одно сохранение по правилам ве
     essayDrafts.save(owner, ESSAY_ID, { ...text, sent: false, base: 4 });
     const result = await saveDraft(owner, ESSAY_ID, text, 4);
     expect(result.failure).toMatchObject({ code: 'essay_revision_conflict' });
-    expect(stored()).toMatchObject({ sent: false, base: 4, sending: 'Mine.' });
+    expect(stored()).toMatchObject({ sent: false, base: 4, sending: { body: 'Mine.', base: 4 } });
   });
 });

@@ -22,12 +22,14 @@ export const draftKey = (id: string) => `${PREFIX}${id}`;
 const KEEP = 10;
 
 /**
- * sending — текст, ушедший на сервер поверх base и ещё без ответа. Ответ потерялся (закрыли вкладку посреди сохранения) —
- * при открытии сервер с этим текстом и версией новее base — своё сохранение, а не другое устройство (внешнее ревью).
+ * sending — текст, ушедший на сервер поверх версии base и ещё без ответа, от той же вкладки, что набрала черновик.
+ * Ответ потерялся (закрыли вкладку посреди сохранения) — при открытии сервер с этим текстом и версией новее base —
+ * своё сохранение, а не другое устройство (внешнее ревью). Отметка соседней вкладки к черновику не относится.
  */
+const sendingSchema = z.object({ body: z.string().max(MAX_BODY), base: z.int().nonnegative().optional() });
 const draftSchema = z.object({
   body: z.string().max(MAX_BODY), savedAt: z.iso.datetime(), sent: z.boolean(), base: z.int().nonnegative().optional(),
-  sending: z.string().max(MAX_BODY).optional(),
+  sending: sendingSchema.optional(),
 });
 /** tab — вкладка, которая набрала черновик: версию из ответа на своё сохранение она переносит только на свой набор. */
 const recordSchema = draftSchema.extend({ owner: z.string(), tab: z.string().optional() });
@@ -126,8 +128,10 @@ export class EssayDrafts {
       const at = Date.parse(draft.savedAt);
       if (storedAt > at || (storedAt === at && stored.body === draft.body)) return true;
     }
-    // Отметка «в пути» переживает новый набор: ответ на ушедший текст ещё может не прийти.
-    if (!this.write(id, { owner, tab: this.tab, sending: stored?.sending, ...draft })) return false;
+    // Отметка «в пути» переживает новый набор той же вкладки: ответ на ушедший текст ещё может не прийти. Набор
+    // соседней вкладки её сбрасывает — к её тексту чужое сохранение не относится.
+    const sending = this.read(draftKey(id))?.tab === this.tab ? stored?.sending : undefined;
+    if (!this.write(id, { owner, tab: this.tab, sending, ...draft })) return false;
     // Чужие черновики — от прошлого аккаунта на устройстве; свои сверх десяти — сначала отправленные, потом старые.
     const own: [string, Stored][] = [];
     for (const key of this.keys()) {
@@ -154,14 +158,17 @@ export class EssayDrafts {
     const { sending: _sending, ...rest } = record;
     if (record.savedAt === text.savedAt && record.body === text.body) this.write(id, { ...rest, sent: true, base: revision });
     else if (!record.sent && record.tab === this.tab) this.write(id, { ...rest, base: revision });
-    else if (record.sending === text.body) this.write(id, rest);
+    else if (record.sending?.body === text.body) this.write(id, rest);
   }
 
-  /** Текст уходит на сервер: запомнить его до ответа (sending). Нет черновика или вышли — нечего помечать. */
-  sending(owner: string, id: string, body: string): void {
+  /**
+   * Текст уходит на сервер поверх версии base: запомнить его до ответа (sending). Только в черновике этой вкладки: в
+   * черновике соседней отметка выдала бы её текст за уже записанный. Нет черновика или вышли — нечего помечать.
+   */
+  sending(owner: string, id: string, body: string, base: number | undefined): void {
     const record = this.read(draftKey(id));
-    if (record?.owner !== owner || this.signedOut()) return;
-    this.write(id, { ...record, sending: body });
+    if (record?.owner !== owner || record.tab !== this.tab || this.signedOut()) return;
+    this.write(id, { ...record, sending: { body, base } });
   }
 
   remove(owner: string, id: string): void {
@@ -206,10 +213,12 @@ export interface Opened { state: 'server' | 'draft' | 'conflict'; base: number |
  */
 export function openDraft(draft: Draft | undefined, server: ServerText): Opened {
   if (!draft || draft.body === server.body) return { state: 'server', base: server.revision };
+  // Черновик до версий новее сервера — пишется поверх нынешней версии сервера: дальше сессия идёт с If-Match, а не
+  // безусловно (внешнее ревью).
   if (draft.base === undefined || server.revision === undefined) {
-    return Date.parse(draft.savedAt) > Date.parse(server.savedAt) ? { state: 'draft', base: draft.base } : { state: 'server', base: server.revision };
+    return Date.parse(draft.savedAt) > Date.parse(server.savedAt) ? { state: 'draft', base: draft.base ?? server.revision } : { state: 'server', base: server.revision };
   }
   if (draft.base >= server.revision) return { state: 'draft', base: draft.base };
-  if (draft.sending === server.body) return { state: 'draft', base: server.revision };
+  if (draft.sending?.body === server.body && draft.sending.base === draft.base) return { state: 'draft', base: server.revision };
   return draft.sent ? { state: 'server', base: server.revision } : { state: 'conflict', base: draft.base };
 }

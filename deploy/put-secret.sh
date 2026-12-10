@@ -87,9 +87,17 @@ else
     printf \"%s=%s\\n\" \"$name\" \"\$v\" >> \"\$tmp\"
     chown root:tutorless \"\$tmp\"
     chmod 640 \"\$tmp\"
+    cp -p \"\$f\" \"\$f.prev\"
     mv \"\$tmp\" \"\$f\"
     # Новый секрет берёт свежая копия сервера: та же сборка выкладывается заново (tutorless-activate) — без паузы.
-    if [ -e /opt/tutorless/$env/current ]; then /usr/local/sbin/tutorless-activate $env \$(basename \$(readlink /opt/tutorless/$env/current)); fi
+    # Не поднялась с ним — прежний файл обратно: люди на прежней копии, а неверный секрет не дожидался бы на диске
+    # следующего перезапуска.
+    if [ -e /opt/tutorless/$env/current ] && ! /usr/local/sbin/tutorless-activate $env \$(basename \$(readlink /opt/tutorless/$env/current)); then
+      mv \"\$f.prev\" \"\$f\"
+      echo \"put-secret: сервер не поднялся с новым значением — прежнее возвращено\" >&2
+      exit 1
+    fi
+    rm -f \"\$f.prev\"
   '"
 fi
 echo "put-secret: $name для $env записан на сервер" >&2

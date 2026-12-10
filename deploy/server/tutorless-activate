@@ -12,6 +12,9 @@
 # С третьим аргументом сначала переносит загруженную папку (deploy/release.sh) на место releases/<коммит>.
 set -euo pipefail
 shopt -s nullglob
+# Оборвался ssh, из которого зовёт release.sh, — выкладка доводится до конца, а не бросается между шагами (Caddy уже
+# на новой копии, а прежняя ещё включена на перезагрузку).
+trap '' HUP
 
 env="${1:-}"
 sha="${2:-}"
@@ -145,11 +148,11 @@ free_slot() {
   return 1
 }
 
-# Не вышло до переключения — гасим новую копию: прежняя так и обслуживает людей.
+# Не вышло до переключения — гасим новую копию и снимаем её с автозапуска: прежняя так и обслуживает людей.
 abort() {
   echo "tutorless-activate: $env stays on the previous release ($1)" >&2
   journalctl -u "$unit" -n 40 --no-pager >&2 || true
-  systemctl stop --no-block "$unit" || true
+  systemctl disable --now --no-block "$unit" >/dev/null 2>&1 || true
   exit 1
 }
 
@@ -163,6 +166,8 @@ install -d -m 755 -o root -g root "$slots"
 ln -sfn "$rel" "$slots/.$env-$target.tmp" && mv -T "$slots/.$env-$target.tmp" "$slots/$env-$target"
 systemctl start "$unit" || abort "start failed"
 healthy "$sha" || abort "no health with $sha on $port"
+# На автозапуск — до переключения: оборвись выкладка после него, перезагрузка подняла бы копию, на которую смотрит Caddy.
+systemctl enable "$unit" >/dev/null 2>&1 || abort "enable failed"
 
 # Переключение: Caddy перечитывает настройку без обрыва идущих запросов; не перечитал — прежний адрес обратно.
 prev_upstream="$(cat "$upstream" 2>/dev/null || true)"
@@ -172,8 +177,8 @@ if ! systemctl reload caddy; then
   systemctl reload caddy || true
   abort "caddy reload failed"
 fi
+# Веб — после API: старый веб с новым API совместим (сервер выкладывается раньше клиентов), наоборот — нет.
 ln -sfn "$rel" "$base/current.tmp" && mv -T "$base/current.tmp" "$base/current"
-systemctl enable "$unit" >/dev/null 2>&1 || true
 
 # Прежняя копия гаснет в фоне: доделывает начатое, новых запросов к ней уже нет. После перезагрузки сервера
 # поднимается только живая.
