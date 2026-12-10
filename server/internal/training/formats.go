@@ -264,6 +264,11 @@ func CheckResponse(q Question, a Response) (bool, error) {
 		if a.Numeric == nil {
 			return false, nil
 		}
+		// Задание без поля или ключа — повреждённый контент сервера (сервис отсекает его в questionOf); функция
+		// правил на нём не падает, а отвечает ошибкой.
+		if q.Body.NumericEntry == nil || q.NumericAnswer == nil {
+			return false, invalid("numeric key missing")
+		}
 		got, err := numericValue(*a.Numeric, q.Body.NumericEntry.Format)
 		if err != nil {
 			return false, err
