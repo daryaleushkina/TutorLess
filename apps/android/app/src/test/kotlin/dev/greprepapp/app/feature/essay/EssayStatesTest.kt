@@ -80,9 +80,13 @@ class EssayStatesTest {
         state = state.copy(quota = EssayFixtures.quota.copy(used = 20, remaining = 0))
         compose.onNodeWithTag("essay.note").assertTextEquals("Оценки на\u00A0этот месяц закончились\u00A0— новые будут 14\u00A0января")
 
-        // Правка: без остатка — общая строка, без оценок — отказ.
+        // Пока абзац проверяется, поле только для чтения.
         texts = EssayTexts(editText = EssayFixtures.paragraphs[1])
+        state = UiState(scored, stage = Stage.Edit(1), checking = true)
+        compose.onNodeWithTag("essay.edit.field").assert(SemanticsMatcher.expectValue(SemanticsProperties.IsEditable, false))
+        // Правка: без остатка — общая строка, без оценок — отказ.
         state = UiState(scored, stage = Stage.Edit(1))
+        compose.onNodeWithTag("essay.edit.field").assert(SemanticsMatcher.expectValue(SemanticsProperties.IsEditable, true))
         compose.onNodeWithTag("essay.note").assertTextEquals("Проверка займёт одну оценку из\u00A0лимита")
         compose.onNodeWithText("Абзац 2 · правите сейчас").assertExists()
         state = state.copy(quota = EssayFixtures.quota.copy(remaining = 0), problem = EssayProblem.NotScored)

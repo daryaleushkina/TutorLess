@@ -511,7 +511,7 @@ internal fun EditStage(
                 ) {
                     paragraphs.forEachIndexed { index, text ->
                         if (index == paragraph) {
-                            EditingParagraph(index, tip?.let { tipIndex + 1 }, texts.editText, actions.onEditParagraph)
+                            EditingParagraph(index, tip?.let { tipIndex + 1 }, texts.editText, state.checking, actions.onEditParagraph)
                         } else {
                             DimParagraph(index, text, onClick = { actions.onSelectParagraph(index) })
                         }
@@ -587,6 +587,7 @@ private fun EditingParagraph(
     index: Int,
     tipNumber: Int?,
     text: String,
+    checking: Boolean,
     onEdit: (String) -> Unit,
 ) {
     val shape = RoundedCornerShape(GpRadius.m)
@@ -613,6 +614,8 @@ private fun EditingParagraph(
         BasicTextField(
             value = text,
             onValueChange = onEdit,
+            // Пока абзац проверяется — только чтение: набранное потом заменилось бы ответом проверки.
+            readOnly = checking,
             textStyle = Gp.type.explainBody.copy(color = Gp.colors.text),
             cursorBrush = SolidColor(Gp.colors.text),
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = label }.testTag("essay.edit.field"),
