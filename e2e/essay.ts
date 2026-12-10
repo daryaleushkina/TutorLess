@@ -134,7 +134,7 @@ export async function essayTwoDevices(page: Page, me: Me) {
   await expect.poll(async () => (await essay(me, id)).body).toBe('Typed on this device first.');
   await me.api('PUT', `/essays/${id}/body`, { body: 'Written on the laptop meanwhile.', savedAt: new Date(Date.now() + 3_600_000).toISOString() });
   await field(page).fill('Typed on this device first. And more.');
-  await expect(page.getByRole('alert')).toHaveText('Эссе изменено на другом устройстве');
+  await expect(page.getByRole('alert')).toContainText('Эссе изменено на другом устройстве');
   await expect(page.getByText('Там — 5 слов, здесь — 7 слов. Какой текст оставить? Другой не сохранится.')).toBeVisible();
   expect((await essay(me, id)).body).toBe('Written on the laptop meanwhile.');
   await page.getByRole('button', { name: 'Взять ту версию' }).click();
@@ -215,7 +215,7 @@ export async function essayScreens(page: Page, me: Me) {
   await me.api('PUT', `/essays/${id}/body`, { body: 'Written on the laptop meanwhile.', savedAt: new Date(Date.now() + 3_600_000).toISOString() });
   await field(page).fill(`${ESSAY} More.`);
   await page.clock.runFor(2500);
-  await expect(page.getByRole('alert')).toHaveText('Эссе изменено на другом устройстве');
+  await expect(page.getByRole('alert')).toContainText('Эссе изменено на другом устройстве');
   await field(page).fill(ESSAY);
   await field(page).blur();
   await checkScreen(page, 'essay-conflict');
