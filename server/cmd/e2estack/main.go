@@ -112,9 +112,10 @@ func run(ctx context.Context, log *slog.Logger) error {
 		Essay: config.EssayScoring{Scorer: config.ScorerFake, Model: "claude-sonnet-5-5"},
 	}
 
-	// Те же настройки пула, что у боя: стенд проверяет ровно то, что работает в бою.
+	// Предел запроса и брошенной транзакции — как у боя. Размер пула — по умолчанию pgx (по числу ядер): стенд
+	// обслуживает параллельные браузеры e2e, а не делит Postgres с другим окружением, как бой.
 	pool, err := pgpool.Open(ctx, dbURL, pgpool.Options{
-		Name: "greprep e2estack", MaxConns: 10, StatementTimeout: pgpool.ServeStatementTimeout,
+		Name: "greprep e2estack", StatementTimeout: pgpool.ServeStatementTimeout,
 	})
 	if err != nil {
 		return fmt.Errorf("%s: %w", dbName, err)
