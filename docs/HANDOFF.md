@@ -22,7 +22,7 @@
 | `.claude/hooks/lib/`                   | разбор shell-команд без исполнения: `shell-scan.cjs` и `no-verify-check.cjs` (порт из ECC), `shell-writes.mjs` (куда команда пишет) |
 | `.claude/settings.json`                | хуки Claude и запреты: деплой руками, чтение `.env`, `core.hooksPath`; окон разрешений нет (пересъёмку эталонов снимков Claude согласует с Дашей кнопкой в чате — решение Даши 13.12.2026) |
 | `tools/dev/claude-guard/`              | диспетчер охраны для настроек пользователя (`~/.claude/settings.json`): те же хуки в сессиях, запущенных вне проекта; ставит `install.sh` (ниже) |
-| `scripts/hooks/`                       | `commit-msg` (автор и подписи ИИ), `pre-push` (пуск в `main`: Deploy в Actions на ветке `ci/<коммит>` и на Маке Apple и Android — ниже, «Пуш в main»), `ci-verified` (прогон Deploy на коммите: найти, запустить, дождаться; его же зовёт задание `verified` в `deploy.yml`), `gate` (сами проверки — общие для хука и Actions, там же порог покрытия), `gate-web` (часть гейта для веба), `gate-e2e` (сквозные тесты веба — из `gate-web`; в Actions шардами; весь прогон на Маке — `GATE_CI=local GATE_E2E=local git push` или `sh scripts/hooks/gate`), `gate-apple` и `gate-android` (части гейта для приложений; после бэкенда Apple, Android и веб идут параллельно, журнал каждой — в своём файле), `apple-touched` (нужна ли часть Apple и в каком режиме: полный или лёгкий) и `android-touched` (нужна ли часть Android) |
+| `scripts/hooks/`                       | `commit-msg` (автор и подписи ИИ), `pre-push` (пуск в `main`: Deploy в Actions на ветке `ci/<коммит>` и на Маке Apple и Android — ниже, «Пуш в main»), `ci-verified` (прогон Deploy на коммите: найти, запустить, дождаться; его же зовёт задание `verified` в `deploy.yml`), `gate` (сами проверки — общие для хука и Actions, там же порог покрытия), `gate-web` (часть гейта для веба), `gate-e2e` (сквозные тесты веба — из `gate-web`; в Actions шардами; весь прогон на Маке — `GATE_CI=local GATE_E2E=local git push` или `sh scripts/hooks/gate`), `gate-apple` и `gate-android` (части гейта для приложений; после бэкенда Apple, Android и веб идут параллельно, журнал каждой — в своём файле), `apple-touched` (нужна ли часть Apple и в каком режиме: полный или лёгкий) и `android-touched` (нужна ли часть Android), `gate-diff-cover` (после всех частей: покрытие изменённых строк и новые копии в тестах против базы; разбор отчётов — `diff-checks.ts`, покрытие Apple в Cobertura — `xccov-cobertura.ts`) |
 | `api/openapi.yaml`                     | договор API — источник правды для сервера и всех клиентов |
 | `server/`                              | бэкенд на Go: `cmd/greprep` (запуск, миграции), `internal/*` (ниже, «Бэкенд») |
 | `compose.yaml`                         | локальный Postgres 18 на порту 55432; браузеры e2e (профиль `e2e`, порт 3556) |
@@ -31,6 +31,7 @@
 | `.github/workflows/deploy.yml`         | автовыкладка: вливание в `main` → гейт → стенд → бой (ниже, «Сервер и выкладка»); включена с 07.12.2026 |
 | `scripts/setup-bot.mjs`, `set-bot-avatar.mjs` | настройка бота Telegram; имя и тексты не заданы (`TEXTS`)    |
 | `.oxlintrc.json`                       | линтер гейта: правила хуков React, висящие промисы                  |
+| `knip.jsonc`, `.knip-suppressions.json` | мёртвый код JS и TS в гейте веба (ниже, «Изменения против базы и мёртвый код»); во втором — находки, которые были до гейта |
 | `.mcp.json`                            | MCP `chrome-devtools` и `lazyweb` (описаны в README скиллов)        |
 | `tools/dev/backlog.{sh,py}`            | сборка `docs/BACKLOG.md` из открытых Issues                         |
 | `docs/RESEARCH.md`                     | исследование: формат GRE, конкуренты, награды дизайна, правила для СДВГ, ограничения Telegram |
@@ -46,6 +47,27 @@
 
 Тесты хуков (`.claude/hooks/*.test.ts`, `scripts/hooks/git-hooks.test.ts`, `tools/dev/**/*.test.ts`) идут
 в `pnpm test` вместе с остальными модульными (проект `unit` в `vitest.config.ts`).
+
+### Изменения против базы и мёртвый код
+
+Решения Даши 10.12.2026. Базу даёт `pre-push` (`GATE_BASE` — что уже лежит в `main` на GitHub); в Actions гейт
+получает базой сам коммит, поэтому `gate-diff-cover` берёт `before` из события push и докачивает его. Нет базы
+(запуск руками) — пропуск с сообщением.
+
+- **Покрытие изменённых строк** (`gate-diff-cover`, diff-cover 12.0.0 через `uvx`, без него `pipx`): если в правке
+  от 5 строк, которые меряет покрытие, покрыто должно быть не меньше 90 %. Части кладут отчёты в общую папку
+  `$GATE_REPORTS`: Go — профиль `go test` (в Cobertura его переводит `gocover-cobertura` из `server/tools/go.mod`),
+  веб — Cobertura vitest, Android — XML Kover, Apple — Cobertura из xcresult. Граница та же, что у порогов частей:
+  сгенерированное и тесты не считаются; файлы частей, пропущенных в пуше, — тоже. Красный — список
+  непокрытых строк; в Actions отчёт ещё и в Job Summary.
+- **Новые копии в тестах** (`*_test.go`, `*.test.ts(x)`, `e2e/`) от 100 токенов — jscpd против тестов базы; старые
+  копии не мешают. Тесты хуков в `.claude` jscpd 5.4 не видит: скрытые папки он не обходит.
+- **Мёртвый код Go** — `deadcode` после golangci-lint. Помощники тестов (`internal/testdb`, `internal/oidctest`) и
+  `migrations.FS` не считаются; функция, нужная только тесту, живёт в `export_test.go` пакета.
+- **Мёртвый код JS и TS** — `knip --check-suppressions` в `gate-web`. Находки, бывшие до гейта (export в
+  `apps/web/src` и `e2e` — их убирает ветка tutorless-ac; `scanExpansions` в `.claude/hooks/lib/shell-scan.cjs`), —
+  в `.knip-suppressions.json`; убранная находка уходит и из списка: `pnpm exec knip --prune-suppressions`, иначе
+  гейт красный.
 
 ### Охрана гейта от агентов
 
