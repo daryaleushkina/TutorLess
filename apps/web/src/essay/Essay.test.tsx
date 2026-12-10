@@ -6,6 +6,7 @@ import { SESSION_KEY } from '../session/session';
 import { bindTrainingSession } from '../training/session';
 import { draftKey, EssayDrafts } from './drafts';
 import { WAIT_LIMIT_MS } from './hooks';
+import { SCORING_DEADLINE_MS } from './rules';
 
 const TOPICS = { poolUrl: 'https://www.ets.org/gre/test-takers/general-test/prepare/content/analytical-writing/issue-pool.html', quota: QUOTA, topics: [
   { id: 'dev-local-languages', claim: 'Governments should spend more on keeping local languages alive.', instructions: INSTRUCTIONS },
@@ -298,6 +299,23 @@ describe('X9 — письмо', () => {
     await expect.poll(() => router.state.location.pathname).toBe('/exam');
     await expect.poll(() => server.sent.saves.at(-1)?.body).toBe('Closing.');
   });
+  // Обзор 10.12.2026: оценка по договору идёт 10–30 с, сервер ждёт модель до 75 с — общий срок запроса 15 с её обрывал.
+  test('оценка эссе ждёт ответа дольше общего срока запроса', async () => {
+    const server = essayServer();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const evaluate = server.handlers[`POST /api/essays/${ESSAY_ID}/evaluate`]!;
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, { ...server.handlers, [`POST /api/essays/${ESSAY_ID}/evaluate`]: async (req) => { await held; return evaluate(req); } });
+    await screen.getByRole('textbox', { name: 'Текст эссе' }).fill(LONG);
+    const timers = vi.spyOn(window, 'setTimeout');
+    await screen.getByRole('button', { name: 'Отправить на оценку' }).click();
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'Читаем эссе…' })).toBeVisible();
+    // Запрос оценки уходит после записи текста: ждём, пока он поставит свой срок.
+    await expect.poll(() => timers.mock.calls.some(([, ms]) => ms === SCORING_DEADLINE_MS)).toBe(true);
+    release();
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'Три совета' })).toBeVisible();
+  });
+
   test('меньше 50 слов — сразу строка, без запроса; затем «Отправить на оценку» → ожидание → оценка', async () => {
     const server = essayServer();
     let release = () => {};

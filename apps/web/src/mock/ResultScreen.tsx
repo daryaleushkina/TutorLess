@@ -30,6 +30,7 @@ import type { StoredMock } from './model';
 import { ExamHead } from './parts';
 import { examQuestion, givenAnswer, hasPending, measureOf, mistakes, PART_NAMES } from './rules';
 import styles from './Mock.module.css';
+import { SCORING_DEADLINE_MS } from '../essay/rules';
 
 const RESULT_KEY = 'mock-result';
 
@@ -142,7 +143,7 @@ function MockEssay({ attemptId, essay }: { attemptId: string; essay: MockEssayRe
     setBusy(true);
     setError(undefined);
     // Оценка пришла и после ухода с итога — в кэш: вернувшись, человек увидит полосу.
-    evaluateMockEssay(attemptId).then((result) => {
+    evaluateMockEssay(attemptId, { deadlineMs: SCORING_DEADLINE_MS }).then((result) => {
       client.setQueryData<MockResult>([RESULT_KEY, owner, attemptId], (data) => data && { ...data, essay: { ...essay, essayId: result.evaluation.essayId, band: result.evaluation.band } });
       client.setQueryData<EssayList>([ESSAYS_KEY, owner], (list) => list && { ...list, quota: result.quota });
       void client.invalidateQueries({ queryKey: [ESSAYS_KEY, owner] });

@@ -21,7 +21,7 @@ import training from '../training/Training.module.css';
 import { useOnline } from '../useOnline';
 import { essayDrafts } from './drafts';
 import { applyEssay, day, ESSAY_KEY, fetchEssay, networkFailure, uncertainFailure, useEssay, useEssayError, useEssays, useEssayWait } from './hooks';
-import { bandText, countWords, marks, MAX_BODY, MIN_WORDS, minutesSince, nextSavedAt, oneParagraph, paragraphs, sameText, secondsLeft, wordDiff, type Mark } from './rules';
+import { bandText, countWords, marks, MAX_BODY, MIN_WORDS, minutesSince, nextSavedAt, oneParagraph, paragraphs, sameText, secondsLeft, wordDiff, type Mark, SCORING_DEADLINE_MS } from './rules';
 import styles from './Essay.module.css';
 
 /** Как у эссе пробника: на устройство — почти сразу, на сервер — после паузы в наборе и при уходе. */
@@ -231,7 +231,7 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
     const minutes = essay.timed ? minutesSince(essay.startedAt, Date.now()) : undefined;
     const timing = minutes === undefined ? {} : { minutes };
     try {
-      const result = await evaluateEssay(essay.id, timing);
+      const result = await evaluateEssay(essay.id, timing, { deadlineMs: SCORING_DEADLINE_MS });
       essayDrafts.remove(owner, essay.id);
       applyEssay(client, owner, { ...essay, body, evaluating: false, evaluation: result.evaluation, rewrites: [] }, result.quota);
     } catch (failure) {
@@ -493,7 +493,7 @@ function EditView({ essay, evaluation, quota, paragraph, edits, setEdits, notice
         if (checked) { setEdits((edits) => withoutParagraph(edits, checked.paragraph)); onResult(checked); return; }
         if (fresh.evaluating) { onWait(paragraph); return; }
       }
-      const result = await rewriteEssayParagraph(essay.id, { paragraph, text: next });
+      const result = await rewriteEssayParagraph(essay.id, { paragraph, text: next }, { deadlineMs: SCORING_DEADLINE_MS });
       applyEssay(client, owner, { ...essay, evaluating: false, body: result.body, rewrites: [...essay.rewrites, result.rewrite] }, result.quota);
       setEdits((edits) => withoutParagraph(edits, paragraph));
       onResult(result.rewrite);
