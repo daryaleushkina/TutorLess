@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -165,5 +166,34 @@ func TestLimiterOverflowKeepsSpentQuota(t *testing.T) {
 	}
 	if len(l.clients) > maxLimiterClients {
 		t.Fatalf("limiter keeps %d clients, want at most %d", len(l.clients), maxLimiterClients)
+	}
+}
+
+// Limit делит квоту по сети IPv6 /64, а не по адресу: провайдер выдаёт клиенту целую /64, и сменой адреса квоту
+// обходили бы. Другая /64 — своя квота; IPv4 — по адресу.
+func TestLimitSharesQuotaWithinIPv6Prefix(t *testing.T) {
+	t.Parallel()
+	l := NewLimiter(1, 2)
+	h := l.Limit([]string{"/api/auth/"}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	from := func(addr string) int {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/auth/dev", nil)
+		r.RemoteAddr = net.JoinHostPort(addr, "443")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	for i, addr := range []string{"2001:db8:1:2::1", "2001:db8:1:2::2"} {
+		if code := from(addr); code != http.StatusNoContent {
+			t.Fatalf("request %d within the burst: %d", i, code)
+		}
+	}
+	if code := from("2001:db8:1:2::ffff"); code != http.StatusTooManyRequests {
+		t.Fatalf("third address of one /64: %d, want 429", code)
+	}
+	if code := from("2001:db8:1:3::1"); code != http.StatusNoContent {
+		t.Fatalf("another /64 shares the quota: %d", code)
+	}
+	if code := from("192.0.2.1"); code != http.StatusNoContent {
+		t.Fatalf("IPv4 address: %d", code)
 	}
 }

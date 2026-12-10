@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/base64"
 	"net/http"
 	"testing"
 	"time"
@@ -87,5 +88,44 @@ func TestHistoryCursorRoundTrip(t *testing.T) {
 	}
 	if _, err := decodeHistoryCursor(raw, "gre", ""); err == nil {
 		t.Fatal("cursor of a section accepted without it")
+	}
+}
+
+// Курсор выдаёт только сервер: всё, что не его каноническая запись для этого запроса, — отказ. Каждое правило
+// разбора проверяется здесь, без базы; HTTP-тест истории проверяет только, что отказ становится 400.
+func TestHistoryCursorRejectsAnythingButItsOwn(t *testing.T) {
+	t.Parallel()
+	id := uuid.MustParse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+	plain, err := encodeHistoryCursor(historyCursor{Exam: "gre", StartedAt: time.Date(2026, 11, 18, 11, 0, 0, 0, time.UTC), ID: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := base64.RawURLEncoding.DecodeString(plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encode := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
+	for name, c := range map[string]struct{ raw, exam, section string }{
+		"not base64":      {"!!!", "gre", ""},
+		"padded base64":   {plain + "=", "gre", ""},
+		"not json":        {encode("cursor"), "gre", ""},
+		"empty object":    {encode("{}"), "gre", ""},
+		"unknown field":   {encode(string(decoded[:len(decoded)-1]) + `,"x":1}`), "gre", ""},
+		"trailing data":   {encode(string(decoded) + "{}"), "gre", ""},
+		"duplicate field": {encode(string(decoded[:len(decoded)-1]) + `,"e":"gre"}`), "gre", ""},
+		"spaces":          {encode(" " + string(decoded)), "gre", ""},
+		"offset time":     {encode(`{"e":"gre","s":"","t":"2026-11-18T18:00:00+07:00","i":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}`), "gre", ""},
+		"nil id":          {encode(`{"e":"gre","s":"","t":"2026-11-18T11:00:00Z","i":"00000000-0000-0000-0000-000000000000"}`), "gre", ""},
+		"zero time":       {encode(`{"e":"gre","s":"","t":"0001-01-01T00:00:00Z","i":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}`), "gre", ""},
+		"other exam":      {plain, "toefl", ""},
+		"other section":   {plain, "gre", "verbal"},
+		"empty":           {"", "gre", ""},
+	} {
+		if _, err := decodeHistoryCursor(c.raw, c.exam, c.section); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if _, err := decodeHistoryCursor(plain, "gre", ""); err != nil {
+		t.Fatalf("own cursor rejected: %v", err)
 	}
 }
