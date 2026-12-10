@@ -94,10 +94,14 @@ export class EssayDrafts {
     return true;
   }
 
-  /** Сервер принял текст с этим временем; новее набранный за это время черновик так и остаётся неотправленным. */
-  sent(owner: string, id: string, savedAt: string): void {
+  /**
+   * Сервер принял этот текст с этим временем. «Дошло» — только если на устройстве лежит он же: новее набранный черновик
+   * и другой текст с той же отметкой (вторая вкладка — отметки целые секунды) остаются неотправленными, иначе чистка
+   * сверх десяти могла бы стереть то, чего на сервере нет (обзор 10.12.2026).
+   */
+  sent(owner: string, id: string, text: Pick<Draft, 'body' | 'savedAt'>): void {
     const draft = this.get(owner, id);
-    if (draft?.savedAt === savedAt) this.write(id, { owner, ...draft, sent: true });
+    if (draft?.savedAt === text.savedAt && draft.body === text.body) this.write(id, { owner, ...draft, sent: true });
   }
 
   remove(owner: string, id: string): void {

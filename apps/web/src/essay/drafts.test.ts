@@ -64,12 +64,20 @@ describe('черновики эссе на устройстве', () => {
     expect(new EssayDrafts(() => shared).save('u1', 'e1', draft('Different text from the second tab.', 5))).toBe(true);
     expect(new EssayDrafts(() => shared).get('u1', 'e1')?.body).toBe('Different text from the second tab.');
   });
+  it('ответ на отправку текста первой вкладки не помечает «дошло» другой текст с той же отметкой (обзор)', () => {
+    const shared = memory();
+    const first = draft('Text from the first tab.', 5);
+    new EssayDrafts(() => shared).save('u1', 'e1', first);
+    new EssayDrafts(() => shared).save('u1', 'e1', draft('Different text from the second tab.', 5));
+    new EssayDrafts(() => shared).sent('u1', 'e1', first);
+    expect(new EssayDrafts(() => shared).get('u1', 'e1')).toMatchObject({ body: 'Different text from the second tab.', sent: false });
+  });
   it('тот же текст с той же отметкой не сбрасывает «дошло»', () => {
     const shared = memory();
     const drafts = new EssayDrafts(() => shared);
     const typed = draft('Same text.', 5);
     drafts.save('u1', 'e1', typed);
-    drafts.sent('u1', 'e1', typed.savedAt);
+    drafts.sent('u1', 'e1', typed);
     expect(drafts.save('u1', 'e1', typed)).toBe(true);
     expect(drafts.get('u1', 'e1')?.sent).toBe(true);
   });
@@ -78,11 +86,11 @@ describe('черновики эссе на устройстве', () => {
     const storage = memory();
     const local = new EssayDrafts(() => storage);
     local.save('u1', 'e1', draft('Newer.', 2));
-    local.sent('u1', 'e1', draft('Older.', 1).savedAt);
+    local.sent('u1', 'e1', draft('Older.', 1));
     expect(local.get('u1', 'e1')?.sent).toBe(false);
-    local.sent('u1', 'e1', draft('Newer.', 2).savedAt);
+    local.sent('u1', 'e1', draft('Newer.', 2));
     expect(local.get('u1', 'e1')?.sent).toBe(true);
-    drafts.sent('u1', 'missing', draft('', 0).savedAt);
+    drafts.sent('u1', 'missing', draft('', 0));
   });
   it('удаление; чужое и несуществующее не трогает', () => {
     const storage = memory();

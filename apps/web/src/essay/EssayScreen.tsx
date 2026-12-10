@@ -153,7 +153,7 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
     if (!text) return undefined;
     try {
       await saveEssay(essay.id, text, { keepalive });
-      essayDrafts.sent(owner, essay.id, text.savedAt);
+      essayDrafts.sent(owner, essay.id, text);
       // Сохранённое — и в кэш эссе: следующее открытие начинается с него, а не с текста первой загрузки.
       client.setQueryData<Essay>([ESSAY_KEY, owner, essay.id], (cached) => cached && Date.parse(text.savedAt) > Date.parse(cached.savedAt)
         ? { ...cached, body: text.body, savedAt: text.savedAt, words: countWords(text.body) } : cached);
