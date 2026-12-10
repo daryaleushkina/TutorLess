@@ -8,23 +8,23 @@
 import * as zod from 'zod';
 
 export const Error = zod.object({
-  "code": zod.string().describe('Машинный код — одно из ErrorCode. Строкой, а не перечислением: новый код сервера не ломает разбор ответа у выпущенных приложений, они показывают общий текст по статусу. Клиент показывает текст по коду, а не message.'),
-  "message": zod.string().describe('Для журнала и разработчика, не для экрана'),
+  "code": zod.string(),
+  "message": zod.string(),
   "requestId": zod.string()
-})
+});
 
 export type Error = zod.input<typeof Error>;
 export type ErrorOutput = zod.output<typeof Error>;
 
 export const Health = zod.object({
   "status": zod.enum(['ok']),
-  "version": zod.string().describe('Коммит сборки — сверка «в бою новое» после выкладки')
-})
+  "version": zod.string()
+});
 
 export type Health = zod.input<typeof Health>;
 export type HealthOutput = zod.output<typeof Health>;
 
-export const SessionTransport = zod.enum(['bearer', 'cookie']).describe('bearer — токен в теле (мини-апп, приложения); cookie — токен только в куке __Host-session (сайт, админка), в теле его нет.')
+export const SessionTransport = zod.enum(['bearer', 'cookie']);
 
 export type SessionTransport = zod.input<typeof SessionTransport>;
 export type SessionTransportOutput = zod.output<typeof SessionTransport>;
@@ -32,24 +32,25 @@ export type SessionTransportOutput = zod.output<typeof SessionTransport>;
 export const telegramMiniAppSignInInitDataMax = 4096;
 
 
+
 export const TelegramMiniAppSignIn = zod.object({
-  "initData": zod.string().min(1).max(telegramMiniAppSignInInitDataMax).describe('Сырая строка initData от Telegram')
-})
+  "initData": zod.string().min(1).max(telegramMiniAppSignInInitDataMax)
+});
 
 export type TelegramMiniAppSignIn = zod.input<typeof TelegramMiniAppSignIn>;
 export type TelegramMiniAppSignInOutput = zod.output<typeof TelegramMiniAppSignIn>;
 
-export const IdentityProvider = zod.enum(['telegram', 'apple', 'google'])
+export const IdentityProvider = zod.enum(['telegram', 'apple', 'google']);
 
 export type IdentityProvider = zod.input<typeof IdentityProvider>;
 export type IdentityProviderOutput = zod.output<typeof IdentityProvider>;
 
-export const ClientKind = zod.enum(['web', 'telegram', 'ios', 'macos', 'android', 'admin'])
+export const ClientKind = zod.enum(['web', 'telegram', 'ios', 'macos', 'android', 'admin']);
 
 export type ClientKind = zod.input<typeof ClientKind>;
 export type ClientKindOutput = zod.output<typeof ClientKind>;
 
-export const Locale = zod.enum(['ru', 'en'])
+export const Locale = zod.enum(['ru', 'en']);
 
 export type Locale = zod.input<typeof Locale>;
 export type LocaleOutput = zod.output<typeof Locale>;
@@ -64,15 +65,16 @@ export const idTokenSignInNonceMax = 128;
 export const idTokenSignInDisplayNameMax = 128;
 
 
+
 export const IdTokenSignIn = zod.object({
-  "provider": zod.enum(['telegram', 'apple', 'google']),
+  "provider": IdentityProvider,
   "idToken": zod.string().min(1).max(idTokenSignInIdTokenMax).regex(idTokenSignInIdTokenRegExp),
-  "nonce": zod.string().min(idTokenSignInNonceMin).max(idTokenSignInNonceMax).describe('Сырой nonce. Провайдеру клиент отдаёт его SHA-256 в hex, и сервер сверяет хэш с токеном: перехвативший id_token сырого nonce не знает. Каждый id_token принимается один раз.'),
-  "displayName": zod.string().max(idTokenSignInDisplayNameMax).optional().describe('Имя, которое Apple отдаёт приложению только при первом входе (в id_token его нет). Берётся только для нового аккаунта.'),
-  "transport": zod.enum(['bearer', 'cookie']).describe('bearer — токен в теле (мини-апп, приложения); cookie — токен только в куке __Host-session (сайт, админка), в теле его нет.'),
-  "clientKind": zod.enum(['web', 'telegram', 'ios', 'macos', 'android', 'admin']).optional(),
-  "locale": zod.enum(['ru', 'en']).optional().describe('Язык интерфейса на устройстве. Берётся только для нового аккаунта: у существующего вход язык не меняет. Нет поля — русский.')
-})
+  "nonce": zod.string().min(idTokenSignInNonceMin).max(idTokenSignInNonceMax),
+  "displayName": zod.string().max(idTokenSignInDisplayNameMax).optional(),
+  "transport": SessionTransport,
+  "clientKind": ClientKind.optional(),
+  "locale": Locale.optional()
+});
 
 export type IdTokenSignIn = zod.input<typeof IdTokenSignIn>;
 export type IdTokenSignInOutput = zod.output<typeof IdTokenSignIn>;
@@ -88,21 +90,22 @@ export const authorizationCodeSignInNonceMin = 16;
 export const authorizationCodeSignInNonceMax = 128;
 
 
+
 export const AuthorizationCodeSignIn = zod.object({
-  "provider": zod.enum(['telegram', 'apple', 'google']),
+  "provider": IdentityProvider,
   "code": zod.string().min(1).max(authorizationCodeSignInCodeMax),
-  "codeVerifier": zod.string().min(authorizationCodeSignInCodeVerifierMin).max(authorizationCodeSignInCodeVerifierMax).describe('PKCE (RFC 7636)'),
-  "redirectUri": zod.string().min(1).max(authorizationCodeSignInRedirectUriMax).describe('Должен совпасть с одним из зарегистрированных у провайдера'),
+  "codeVerifier": zod.string().min(authorizationCodeSignInCodeVerifierMin).max(authorizationCodeSignInCodeVerifierMax),
+  "redirectUri": zod.string().min(1).max(authorizationCodeSignInRedirectUriMax),
   "nonce": zod.string().min(authorizationCodeSignInNonceMin).max(authorizationCodeSignInNonceMax).optional(),
-  "transport": zod.enum(['bearer', 'cookie']).describe('bearer — токен в теле (мини-апп, приложения); cookie — токен только в куке __Host-session (сайт, админка), в теле его нет.'),
-  "clientKind": zod.enum(['web', 'telegram', 'ios', 'macos', 'android', 'admin']).optional(),
-  "locale": zod.enum(['ru', 'en']).optional().describe('Язык интерфейса на устройстве. Берётся только для нового аккаунта: у существующего вход язык не меняет. Нет поля — русский.')
-})
+  "transport": SessionTransport,
+  "clientKind": ClientKind.optional(),
+  "locale": Locale.optional()
+});
 
 export type AuthorizationCodeSignIn = zod.input<typeof AuthorizationCodeSignIn>;
 export type AuthorizationCodeSignInOutput = zod.output<typeof AuthorizationCodeSignIn>;
 
-export const Role = zod.enum(['user', 'admin'])
+export const Role = zod.enum(['user', 'admin']);
 
 export type Role = zod.input<typeof Role>;
 export type RoleOutput = zod.output<typeof Role>;
@@ -110,26 +113,27 @@ export type RoleOutput = zod.output<typeof Role>;
 export const devSignInNameMax = 64;
 
 
+
 export const DevSignIn = zod.object({
-  "name": zod.string().min(1).max(devSignInNameMax).describe('Имя тестового пользователя; один и тот же name — один и тот же пользователь'),
-  "role": zod.enum(['user', 'admin']).optional(),
-  "transport": zod.enum(['bearer', 'cookie']).describe('bearer — токен в теле (мини-апп, приложения); cookie — токен только в куке __Host-session (сайт, админка), в теле его нет.'),
-  "clientKind": zod.enum(['web', 'telegram', 'ios', 'macos', 'android', 'admin']).optional(),
-  "locale": zod.enum(['ru', 'en']).optional().describe('Язык интерфейса на устройстве. Берётся только для нового аккаунта: у существующего вход язык не меняет. Нет поля — русский.')
-})
+  "name": zod.string().min(1).max(devSignInNameMax),
+  "role": Role.optional(),
+  "transport": SessionTransport,
+  "clientKind": ClientKind.optional(),
+  "locale": Locale.optional()
+});
 
 export type DevSignIn = zod.input<typeof DevSignIn>;
 export type DevSignInOutput = zod.output<typeof DevSignIn>;
 
-export const ActiveExam = zod.union([zod.literal('gre'),zod.literal('toefl'),zod.literal(null)]).nullable().describe('Новый аккаунт без экзамена; выбор общий для всех устройств')
+export const ActiveExam = zod.union([zod.literal('gre'),zod.literal('toefl'),zod.literal(null)]).nullable();
 
 export type ActiveExam = zod.input<typeof ActiveExam>;
 export type ActiveExamOutput = zod.output<typeof ActiveExam>;
 
 export const LinkedIdentity = zod.object({
-  "provider": zod.enum(['telegram', 'apple', 'google']),
+  "provider": IdentityProvider,
   "linkedAt": zod.iso.datetime({"offset":true})
-})
+});
 
 export type LinkedIdentity = zod.input<typeof LinkedIdentity>;
 export type LinkedIdentityOutput = zod.output<typeof LinkedIdentity>;
@@ -137,132 +141,103 @@ export type LinkedIdentityOutput = zod.output<typeof LinkedIdentity>;
 export const userIdentitiesMax = 3;
 
 
+
 export const User = zod.object({
   "id": zod.uuid(),
   "name": zod.string(),
-  "role": zod.enum(['user', 'admin']),
-  "locale": zod.enum(['ru', 'en']),
-  "activeExam": zod.union([zod.literal('gre'),zod.literal('toefl'),zod.literal(null)]).nullable().describe('Новый аккаунт без экзамена; выбор общий для всех устройств'),
-  "identities": zod.array(zod.object({
-  "provider": zod.enum(['telegram', 'apple', 'google']),
-  "linkedAt": zod.iso.datetime({"offset":true})
-})).max(userIdentitiesMax)
-})
+  "role": Role,
+  "locale": Locale,
+  "activeExam": ActiveExam,
+  "identities": zod.array(LinkedIdentity).max(userIdentitiesMax)
+});
 
 export type User = zod.input<typeof User>;
 export type UserOutput = zod.output<typeof User>;
 
-export const sessionUserIdentitiesMax = 3;
-
-
 export const Session = zod.object({
-  "token": zod.string().optional().describe('Только при transport=bearer; хранить в Keychain / Keystore, в мини-аппе — в памяти'),
-  "expiresAt": zod.iso.datetime({"offset":true}).describe('Когда сессия истечёт без активности'),
-  "user": zod.object({
-  "id": zod.uuid(),
-  "name": zod.string(),
-  "role": zod.enum(['user', 'admin']),
-  "locale": zod.enum(['ru', 'en']),
-  "activeExam": zod.union([zod.literal('gre'),zod.literal('toefl'),zod.literal(null)]).nullable().describe('Новый аккаунт без экзамена; выбор общий для всех устройств'),
-  "identities": zod.array(zod.object({
-  "provider": zod.enum(['telegram', 'apple', 'google']),
-  "linkedAt": zod.iso.datetime({"offset":true})
-})).max(sessionUserIdentitiesMax)
-})
-})
+  "token": zod.string().optional(),
+  "expiresAt": zod.iso.datetime({"offset":true}),
+  "user": User
+});
 
 export type Session = zod.input<typeof Session>;
 export type SessionOutput = zod.output<typeof Session>;
 
 export const LocaleChoice = zod.object({
-  "locale": zod.enum(['ru', 'en'])
-})
+  "locale": Locale
+});
 
 export type LocaleChoice = zod.input<typeof LocaleChoice>;
 export type LocaleChoiceOutput = zod.output<typeof LocaleChoice>;
 
-export const TrainingSource = zod.enum(['catalog', 'mistakes']).describe('catalog (также при отсутствии поля) — весь каталог; mistakes — только свои последние неверные ответы')
+export const TrainingSource = zod.enum(['catalog', 'mistakes']);
 
 export type TrainingSource = zod.input<typeof TrainingSource>;
 export type TrainingSourceOutput = zod.output<typeof TrainingSource>;
 
-export const Exam = zod.enum(['gre', 'toefl'])
+export const Exam = zod.enum(['gre', 'toefl']);
 
 export type Exam = zod.input<typeof Exam>;
 export type ExamOutput = zod.output<typeof Exam>;
 
-export const Section = zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking'])
+export const Section = zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']);
 
 export type Section = zod.input<typeof Section>;
 export type SectionOutput = zod.output<typeof Section>;
 
-export const QuestionType = zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.')
+export const QuestionType = zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']);
 
 export type QuestionType = zod.input<typeof QuestionType>;
 export type QuestionTypeOutput = zod.output<typeof QuestionType>;
 
 export const TopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 
-export const TopicId = zod.string().regex(TopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе')
+
+export const TopicId = zod.string().regex(TopicIdRegExp);
 
 export type TopicId = zod.input<typeof TopicId>;
 export type TopicIdOutput = zod.output<typeof TopicId>;
 
-export const Difficulty = zod.enum(['easy', 'medium', 'hard'])
+export const Difficulty = zod.enum(['easy', 'medium', 'hard']);
 
 export type Difficulty = zod.input<typeof Difficulty>;
 export type DifficultyOutput = zod.output<typeof Difficulty>;
 
-export const TrainingMode = zod.enum(['practice', 'check']).describe('practice — разбор после каждого вопроса, без таймера, вместо пропуска «Не знаю»; check — разбор в конце, таймер темпа экзамена, пропустить и вернуться можно, время вышло — сессия кончилась.')
+export const TrainingMode = zod.enum(['practice', 'check']);
 
 export type TrainingMode = zod.input<typeof TrainingMode>;
 export type TrainingModeOutput = zod.output<typeof TrainingMode>;
 
 export const trainingRequestQuestionTypesMax = 7;
 
-export const trainingRequestTopicIdsItemRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 export const trainingRequestTopicIdsMax = 50;
 
 export const trainingRequestCountMax = 50;
 
 
+
 export const TrainingRequest = zod.object({
-  "source": zod.enum(['catalog', 'mistakes']).optional().describe('catalog (также при отсутствии поля) — весь каталог; mistakes — только свои последние неверные ответы'),
-  "exam": zod.enum(['gre', 'toefl']),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "questionTypes": zod.array(zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.')).min(1).max(trainingRequestQuestionTypesMax).describe('Конструктор даёт один тип; «Проверка на время» — все типы раздела вперемешку (макет R16)'),
-  "topicIds": zod.array(zod.string().regex(trainingRequestTopicIdsItemRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе')).max(trainingRequestTopicIdsMax).optional().describe('Пусто или нет — все темы'),
-  "difficulty": zod.enum(['easy', 'medium', 'hard']).optional(),
+  "source": TrainingSource.optional(),
+  "exam": Exam,
+  "section": Section,
+  "questionTypes": zod.array(QuestionType).min(1).max(trainingRequestQuestionTypesMax),
+  "topicIds": zod.array(TopicId).max(trainingRequestTopicIdsMax).optional(),
+  "difficulty": Difficulty.optional(),
   "count": zod.int().min(1).max(trainingRequestCountMax),
-  "mode": zod.enum(['practice', 'check']).describe('practice — разбор после каждого вопроса, без таймера, вместо пропуска «Не знаю»; check — разбор в конце, таймер темпа экзамена, пропустить и вернуться можно, время вышло — сессия кончилась.')
-})
+  "mode": TrainingMode
+});
 
 export type TrainingRequest = zod.input<typeof TrainingRequest>;
 export type TrainingRequestOutput = zod.output<typeof TrainingRequest>;
 
-export const lastTrainingRequestQuestionTypesMax = 7;
-
-export const lastTrainingRequestTopicIdsItemRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
-export const lastTrainingRequestTopicIdsMax = 50;
-
-export const lastTrainingRequestCountMax = 50;
-
 export const lastTrainingSizeMax = 50;
 
 
+
 export const LastTraining = zod.object({
-  "request": zod.object({
-  "source": zod.enum(['catalog', 'mistakes']).optional().describe('catalog (также при отсутствии поля) — весь каталог; mistakes — только свои последние неверные ответы'),
-  "exam": zod.enum(['gre', 'toefl']),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "questionTypes": zod.array(zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.')).min(1).max(lastTrainingRequestQuestionTypesMax).describe('Конструктор даёт один тип; «Проверка на время» — все типы раздела вперемешку (макет R16)'),
-  "topicIds": zod.array(zod.string().regex(lastTrainingRequestTopicIdsItemRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе')).max(lastTrainingRequestTopicIdsMax).optional().describe('Пусто или нет — все темы'),
-  "difficulty": zod.enum(['easy', 'medium', 'hard']).optional(),
-  "count": zod.int().min(1).max(lastTrainingRequestCountMax),
-  "mode": zod.enum(['practice', 'check']).describe('practice — разбор после каждого вопроса, без таймера, вместо пропуска «Не знаю»; check — разбор в конце, таймер темпа экзамена, пропустить и вернуться можно, время вышло — сессия кончилась.')
-}),
-  "size": zod.int().min(1).max(lastTrainingSizeMax).describe('Фактическое число заданий сессии; request.count — исходное пожелание, оно может быть больше')
-}).nullable().describe('Последняя начатая тренировка по startedAt (при совпадении — id), даже без ответов. Нет тренировки или её запрос содержит тип вне переданного types — null. Запрос старого сервера без exam дополняется из строки тренировки. Нечитаемый старый запрос — null и запись ошибки в журнал сервера.')
+  "request": TrainingRequest,
+  "size": zod.int().min(1).max(lastTrainingSizeMax)
+}).nullable();
 
 export type LastTraining = zod.input<typeof LastTraining>;
 export type LastTrainingOutput = zod.output<typeof LastTraining>;
@@ -272,11 +247,12 @@ export const sectionStatsTotalMin = 0;
 export const sectionStatsCorrectMin = 0;
 
 
+
 export const SectionStats = zod.object({
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
+  "section": Section,
   "total": zod.int().min(sectionStatsTotalMin),
   "correct": zod.int().min(sectionStatsCorrectMin)
-})
+});
 
 export type SectionStats = zod.input<typeof SectionStats>;
 export type SectionStatsOutput = zod.output<typeof SectionStats>;
@@ -285,11 +261,12 @@ export const weakSpotAccuracyMin = 0;
 export const weakSpotAccuracyMax = 100;
 
 
+
 export const WeakSpot = zod.object({
-  "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "accuracy": zod.number().min(weakSpotAccuracyMin).max(weakSpotAccuracyMax).describe('Процент верных ответов, 100 * correct / total, без округления')
-}).nullable().describe('Тип с наименьшей точностью среди типов с минимум 10 сохранёнными ответами за скользящие последние 30 суток и точностью строго ниже 70 процентов. Интервал [сейчас - 30 суток, сейчас]. При одинаковой точности — тип в лексикографическом порядке. Нет кандидата — null.')
+  "questionType": QuestionType,
+  "section": Section,
+  "accuracy": zod.number().min(weakSpotAccuracyMin).max(weakSpotAccuracyMax)
+}).nullable();
 
 export type WeakSpot = zod.input<typeof WeakSpot>;
 export type WeakSpotOutput = zod.output<typeof WeakSpot>;
@@ -302,72 +279,27 @@ export const weekStatsAnswersMin = 0;
 export const weekStatsMinutesMin = 0;
 
 
+
 export const WeekStats = zod.object({
   "days": zod.int().min(weekStatsDaysMin).max(weekStatsDaysMax),
   "answers": zod.int().min(weekStatsAnswersMin),
   "minutes": zod.int().min(weekStatsMinutesMin)
-}).describe('Текущая календарная неделя в tz: от понедельника 00:00 включительно до следующего понедельника 00:00 исключительно (учитываются переходы летнего времени). Сессия — тренировка или занятие словами (решение Даши 07.12.2026: время слов входит в минуты дня и недели, точность — только по заданиям). days — число местных дат с ответами, answers — число сохранённых ответов в этом интервале: позиций тренировок и попыток занятий словами. Ответы сессии упорядочены по answeredAt, при совпадении — по позиции и попытке. Для каждого ответа интервал начинается с предыдущего answeredAt, для первого — со startedAt. Каждый интервал ограничен 300 секундами: пауза дольше — человек отошёл. Время сессии ограничено timeLimitSeconds, если лимит есть, включая расход до начала недели. Для ответов недели берётся только часть интервала после её начала; первый ответ учитывает время от startedAt только если старт тоже в неделе. minutes = floor(sum(учтённых секунд) / 60). Завершение без ответа и elapsedMs не добавляют времени. Сначала суммируются интервалы всех сессий, затем округляются минуты; лимит сессии не возобновляется с началом новой недели.')
+});
 
 export type WeekStats = zod.input<typeof WeekStats>;
 export type WeekStatsOutput = zod.output<typeof WeekStats>;
 
-export const homeLastTrainingRequestQuestionTypesMax = 7;
-
-export const homeLastTrainingRequestTopicIdsItemRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
-export const homeLastTrainingRequestTopicIdsMax = 50;
-
-export const homeLastTrainingRequestCountMax = 50;
-
-export const homeLastTrainingSizeMax = 50;
-
-export const homeSectionsItemTotalMin = 0;
-
-export const homeSectionsItemCorrectMin = 0;
-
 export const homeMistakesMin = 0;
 
-export const homeWeakSpotAccuracyMin = 0;
-export const homeWeakSpotAccuracyMax = 100;
-
-export const homeWeekDaysMin = 0;
-export const homeWeekDaysMax = 7;
-
-export const homeWeekAnswersMin = 0;
-
-export const homeWeekMinutesMin = 0;
 
 
 export const Home = zod.object({
-  "lastTraining": zod.object({
-  "request": zod.object({
-  "source": zod.enum(['catalog', 'mistakes']).optional().describe('catalog (также при отсутствии поля) — весь каталог; mistakes — только свои последние неверные ответы'),
-  "exam": zod.enum(['gre', 'toefl']),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "questionTypes": zod.array(zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.')).min(1).max(homeLastTrainingRequestQuestionTypesMax).describe('Конструктор даёт один тип; «Проверка на время» — все типы раздела вперемешку (макет R16)'),
-  "topicIds": zod.array(zod.string().regex(homeLastTrainingRequestTopicIdsItemRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе')).max(homeLastTrainingRequestTopicIdsMax).optional().describe('Пусто или нет — все темы'),
-  "difficulty": zod.enum(['easy', 'medium', 'hard']).optional(),
-  "count": zod.int().min(1).max(homeLastTrainingRequestCountMax),
-  "mode": zod.enum(['practice', 'check']).describe('practice — разбор после каждого вопроса, без таймера, вместо пропуска «Не знаю»; check — разбор в конце, таймер темпа экзамена, пропустить и вернуться можно, время вышло — сессия кончилась.')
-}),
-  "size": zod.int().min(1).max(homeLastTrainingSizeMax).describe('Фактическое число заданий сессии; request.count — исходное пожелание, оно может быть больше')
-}).nullable().describe('Последняя начатая тренировка по startedAt (при совпадении — id), даже без ответов. Нет тренировки или её запрос содержит тип вне переданного types — null. Запрос старого сервера без exam дополняется из строки тренировки. Нечитаемый старый запрос — null и запись ошибки в журнал сервера.'),
-  "sections": zod.array(zod.object({
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "total": zod.int().min(homeSectionsItemTotalMin),
-  "correct": zod.int().min(homeSectionsItemCorrectMin)
-})).describe('Все разделы экзамена в порядке справочника; без ответов — нули; точность correct / total'),
-  "mistakes": zod.int().min(homeMistakesMin).describe('Число разных опубликованных заданий (status=approved), последний сохранённый ответ на которые неверный, за всё время. Последний — по answeredAt, при совпадении по началу тренировки и её id. Неотвеченные позиции не заменяют последний ответ; черновики и снятые задания не считаются. Число соответствует source=mistakes без дополнительных фильтров конструктора.'),
-  "weakSpot": zod.object({
-  "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "accuracy": zod.number().min(homeWeakSpotAccuracyMin).max(homeWeakSpotAccuracyMax).describe('Процент верных ответов, 100 * correct / total, без округления')
-}).nullable().describe('Тип с наименьшей точностью среди типов с минимум 10 сохранёнными ответами за скользящие последние 30 суток и точностью строго ниже 70 процентов. Интервал [сейчас - 30 суток, сейчас]. При одинаковой точности — тип в лексикографическом порядке. Нет кандидата — null.'),
-  "week": zod.object({
-  "days": zod.int().min(homeWeekDaysMin).max(homeWeekDaysMax),
-  "answers": zod.int().min(homeWeekAnswersMin),
-  "minutes": zod.int().min(homeWeekMinutesMin)
-}).describe('Текущая календарная неделя в tz: от понедельника 00:00 включительно до следующего понедельника 00:00 исключительно (учитываются переходы летнего времени). Сессия — тренировка или занятие словами (решение Даши 07.12.2026: время слов входит в минуты дня и недели, точность — только по заданиям). days — число местных дат с ответами, answers — число сохранённых ответов в этом интервале: позиций тренировок и попыток занятий словами. Ответы сессии упорядочены по answeredAt, при совпадении — по позиции и попытке. Для каждого ответа интервал начинается с предыдущего answeredAt, для первого — со startedAt. Каждый интервал ограничен 300 секундами: пауза дольше — человек отошёл. Время сессии ограничено timeLimitSeconds, если лимит есть, включая расход до начала недели. Для ответов недели берётся только часть интервала после её начала; первый ответ учитывает время от startedAt только если старт тоже в неделе. minutes = floor(sum(учтённых секунд) / 60). Завершение без ответа и elapsedMs не добавляют времени. Сначала суммируются интервалы всех сессий, затем округляются минуты; лимит сессии не возобновляется с началом новой недели.')
-})
+  "lastTraining": LastTraining,
+  "sections": zod.array(SectionStats),
+  "mistakes": zod.int().min(homeMistakesMin),
+  "weakSpot": WeakSpot,
+  "week": WeekStats
+});
 
 export type Home = zod.input<typeof Home>;
 export type HomeOutput = zod.output<typeof Home>;
@@ -377,10 +309,11 @@ export const answerCountsTotalMin = 0;
 export const answerCountsCorrectMin = 0;
 
 
+
 export const AnswerCounts = zod.object({
   "total": zod.int().min(answerCountsTotalMin),
   "correct": zod.int().min(answerCountsCorrectMin)
-})
+});
 
 export type AnswerCounts = zod.input<typeof AnswerCounts>;
 export type AnswerCountsOutput = zod.output<typeof AnswerCounts>;
@@ -390,11 +323,12 @@ export const progressWeekTotalMin = 0;
 export const progressWeekCorrectMin = 0;
 
 
+
 export const ProgressWeek = zod.object({
-  "start": zod.iso.date().describe('Понедельник недели — местная дата в tz'),
+  "start": zod.iso.date(),
   "total": zod.int().min(progressWeekTotalMin),
   "correct": zod.int().min(progressWeekCorrectMin)
-})
+});
 
 export type ProgressWeek = zod.input<typeof ProgressWeek>;
 export type ProgressWeekOutput = zod.output<typeof ProgressWeek>;
@@ -403,32 +337,18 @@ export const progressSectionTotalMin = 0;
 
 export const progressSectionCorrectMin = 0;
 
-export const progressSectionBeforeTotalMin = 0;
-
-export const progressSectionBeforeCorrectMin = 0;
-
-export const progressSectionWeeksItemTotalMin = 0;
-
-export const progressSectionWeeksItemCorrectMin = 0;
-
 export const progressSectionWeeksMin = 8;
 export const progressSectionWeeksMax = 8;
 
 
+
 export const ProgressSection = zod.object({
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
+  "section": Section,
   "total": zod.int().min(progressSectionTotalMin),
   "correct": zod.int().min(progressSectionCorrectMin),
-  "before": zod.object({
-  "total": zod.int().min(progressSectionBeforeTotalMin),
-  "correct": zod.int().min(progressSectionBeforeCorrectMin)
-}).describe('То же за всё время, но только ответы с answeredAt не позже «сейчас − 14 суток»: изменение «за 2 недели» — точность сейчас минус точность тогда. before.total = 0 — изменения нет.'),
-  "weeks": zod.array(zod.object({
-  "start": zod.iso.date().describe('Понедельник недели — местная дата в tz'),
-  "total": zod.int().min(progressSectionWeeksItemTotalMin),
-  "correct": zod.int().min(progressSectionWeeksItemCorrectMin)
-})).min(progressSectionWeeksMin).max(progressSectionWeeksMax).describe('Точность за всё время на конец каждой из последних восьми календарных недель в tz (понедельник 00:00 — следующий понедельник 00:00, с переходами часов), от старой к текущей; у текущей недели — на «сейчас». Неделя без ответов до её конца — нули.')
-})
+  "before": AnswerCounts,
+  "weeks": zod.array(ProgressWeek).min(progressSectionWeeksMin).max(progressSectionWeeksMax)
+});
 
 export type ProgressSection = zod.input<typeof ProgressSection>;
 export type ProgressSectionOutput = zod.output<typeof ProgressSection>;
@@ -437,12 +357,13 @@ export type ProgressSectionOutput = zod.output<typeof ProgressSection>;
 export const progressTypeCorrectMin = 0;
 
 
+
 export const ProgressType = zod.object({
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
+  "section": Section,
+  "questionType": QuestionType,
   "total": zod.int().min(1),
   "correct": zod.int().min(progressTypeCorrectMin)
-})
+});
 
 export type ProgressType = zod.input<typeof ProgressType>;
 export type ProgressTypeOutput = zod.output<typeof ProgressType>;
@@ -450,102 +371,49 @@ export type ProgressTypeOutput = zod.output<typeof ProgressType>;
 export const LocalizedText = zod.object({
   "ru": zod.string(),
   "en": zod.string()
-})
+});
 
 export type LocalizedText = zod.input<typeof LocalizedText>;
 export type LocalizedTextOutput = zod.output<typeof LocalizedText>;
 
-export const weakTopicTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 export const weakTopicTotalMin = 10;
 
 export const weakTopicAccuracyMin = 0;
 export const weakTopicAccuracyMax = 100;
 
 
+
 export const WeakTopic = zod.object({
-  "topicId": zod.string().regex(weakTopicTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
-  "title": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Тип, по которому в теме больше всего ответов за те же 30 суток (при равенстве — первый в порядке перечисления), — с ним «Потренировать» открывает конструктор.'),
+  "topicId": TopicId,
+  "title": LocalizedText,
+  "section": Section,
+  "questionType": QuestionType,
   "total": zod.int().min(weakTopicTotalMin),
-  "accuracy": zod.number().min(weakTopicAccuracyMin).max(weakTopicAccuracyMax).describe('Процент верных ответов, 100 * correct / total, без округления')
-}).nullable().describe('Тема с наименьшей точностью среди тем с минимум 10 сохранёнными ответами за скользящие последние 30 суток и точностью строго ниже 70 процентов — пороги WeakSpot главной. Учитываются только формы, которые клиент умеет показывать. При одинаковой точности — тема с меньшим id. Нет кандидата — null.')
+  "accuracy": zod.number().min(weakTopicAccuracyMin).max(weakTopicAccuracyMax)
+}).nullable();
 
 export type WeakTopic = zod.input<typeof WeakTopic>;
 export type WeakTopicOutput = zod.output<typeof WeakTopic>;
 
-export const progressSectionsItemTotalMin = 0;
-
-export const progressSectionsItemCorrectMin = 0;
-
-export const progressSectionsItemBeforeTotalMin = 0;
-
-export const progressSectionsItemBeforeCorrectMin = 0;
-
-export const progressSectionsItemWeeksItemTotalMin = 0;
-
-export const progressSectionsItemWeeksItemCorrectMin = 0;
-
-export const progressSectionsItemWeeksMin = 8;
-export const progressSectionsItemWeeksMax = 8;
-
 export const progressSectionsMax = 8;
-
-
-export const progressTypesItemCorrectMin = 0;
 
 export const progressTypesMax = 20;
 
-export const progressWeakTopicTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
-export const progressWeakTopicTotalMin = 10;
-
-export const progressWeakTopicAccuracyMin = 0;
-export const progressWeakTopicAccuracyMax = 100;
 
 
 export const Progress = zod.object({
-  "sections": zod.array(zod.object({
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "total": zod.int().min(progressSectionsItemTotalMin),
-  "correct": zod.int().min(progressSectionsItemCorrectMin),
-  "before": zod.object({
-  "total": zod.int().min(progressSectionsItemBeforeTotalMin),
-  "correct": zod.int().min(progressSectionsItemBeforeCorrectMin)
-}).describe('То же за всё время, но только ответы с answeredAt не позже «сейчас − 14 суток»: изменение «за 2 недели» — точность сейчас минус точность тогда. before.total = 0 — изменения нет.'),
-  "weeks": zod.array(zod.object({
-  "start": zod.iso.date().describe('Понедельник недели — местная дата в tz'),
-  "total": zod.int().min(progressSectionsItemWeeksItemTotalMin),
-  "correct": zod.int().min(progressSectionsItemWeeksItemCorrectMin)
-})).min(progressSectionsItemWeeksMin).max(progressSectionsItemWeeksMax).describe('Точность за всё время на конец каждой из последних восьми календарных недель в tz (понедельник 00:00 — следующий понедельник 00:00, с переходами часов), от старой к текущей; у текущей недели — на «сейчас». Неделя без ответов до её конца — нули.')
-})).max(progressSectionsMax).describe('Все разделы экзамена в порядке справочника, как Home.sections; без ответов — нули. Точность — correct / total за всё время, то же число, что на главной.'),
-  "types": zod.array(zod.object({
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
-  "total": zod.int().min(1),
-  "correct": zod.int().min(progressTypesItemCorrectMin)
-})).max(progressTypesMax).describe('Точность по типам заданий за всё время — только типы с ответами. Порядок — раздел по справочнику, затем тип в порядке перечисления QuestionType.'),
-  "weakTopic": zod.object({
-  "topicId": zod.string().regex(progressWeakTopicTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
-  "title": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Тип, по которому в теме больше всего ответов за те же 30 суток (при равенстве — первый в порядке перечисления), — с ним «Потренировать» открывает конструктор.'),
-  "total": zod.int().min(progressWeakTopicTotalMin),
-  "accuracy": zod.number().min(progressWeakTopicAccuracyMin).max(progressWeakTopicAccuracyMax).describe('Процент верных ответов, 100 * correct / total, без округления')
-}).nullable().describe('Тема с наименьшей точностью среди тем с минимум 10 сохранёнными ответами за скользящие последние 30 суток и точностью строго ниже 70 процентов — пороги WeakSpot главной. Учитываются только формы, которые клиент умеет показывать. При одинаковой точности — тема с меньшим id. Нет кандидата — null.')
-})
+  "sections": zod.array(ProgressSection).max(progressSectionsMax),
+  "types": zod.array(ProgressType).max(progressTypesMax),
+  "weakTopic": WeakTopic
+});
 
 export type Progress = zod.input<typeof Progress>;
 export type ProgressOutput = zod.output<typeof Progress>;
 
 export const MonthRegExp = new RegExp('^[0-9]{4}-(0[1-9]|1[0-2])$');
 
-export const Month = zod.string().regex(MonthRegExp).describe('Календарный месяц ГГГГ-ММ')
+
+export const Month = zod.string().regex(MonthRegExp);
 
 export type Month = zod.input<typeof Month>;
 export type MonthOutput = zod.output<typeof Month>;
@@ -555,18 +423,14 @@ export const calendarDayDayMax = 31;
 export const calendarDayMinutesMin = 0;
 
 
+
 export const CalendarDay = zod.object({
   "day": zod.int().min(1).max(calendarDayDayMax),
   "minutes": zod.int().min(calendarDayMinutesMin)
-}).describe('День календаря с ответами. minutes — по правилам WeekStats.minutes с окном в эти местные сутки: часть интервала до полуночи и время до первого ответа сессии, начатой накануне, в день не входят, поэтому сумма дней может быть меньше ProgressCalendar.minutes. День с ответами может иметь 0 минут. Клиенты красят день тремя оттенками: меньше 15 минут, от 15 до 45 включительно, больше 45 (решение Даши 06.12.2026). Верхнего предела нет: сессии на двух устройствах в одно время считаются каждая, и сумма дня может превысить сутки.')
+});
 
 export type CalendarDay = zod.input<typeof CalendarDay>;
 export type CalendarDayOutput = zod.output<typeof CalendarDay>;
-
-export const progressCalendarMonthRegExp = new RegExp('^[0-9]{4}-(0[1-9]|1[0-2])$');
-export const progressCalendarDaysItemDayMax = 31;
-
-export const progressCalendarDaysItemMinutesMin = 0;
 
 export const progressCalendarDaysMax = 31;
 
@@ -574,15 +438,13 @@ export const progressCalendarMinutesMin = 0;
 
 export const progressCalendarFirstMonthRegExp = new RegExp('^[0-9]{4}-(0[1-9]|1[0-2])$');
 
+
 export const ProgressCalendar = zod.object({
-  "month": zod.string().regex(progressCalendarMonthRegExp).describe('Календарный месяц ГГГГ-ММ'),
-  "days": zod.array(zod.object({
-  "day": zod.int().min(1).max(progressCalendarDaysItemDayMax),
-  "minutes": zod.int().min(progressCalendarDaysItemMinutesMin)
-}).describe('День календаря с ответами. minutes — по правилам WeekStats.minutes с окном в эти местные сутки: часть интервала до полуночи и время до первого ответа сессии, начатой накануне, в день не входят, поэтому сумма дней может быть меньше ProgressCalendar.minutes. День с ответами может иметь 0 минут. Клиенты красят день тремя оттенками: меньше 15 минут, от 15 до 45 включительно, больше 45 (решение Даши 06.12.2026). Верхнего предела нет: сессии на двух устройствах в одно время считаются каждая, и сумма дня может превысить сутки.')).max(progressCalendarDaysMax).describe('Дни месяца с хотя бы одним ответом в tz, по возрастанию числа, каждое число один раз'),
-  "minutes": zod.int().min(progressCalendarMinutesMin).describe('Время занятий за месяц по правилам WeekStats.minutes: интервалы между ответами до 300 секунд, лимит сессии, только часть интервала внутри месяца; floor(секунды / 60).'),
-  "firstMonth": zod.string().regex(progressCalendarFirstMonthRegExp).nullable().describe('Месяц первого ответа (тренировки или занятия словами) в tz — дальше назад листать нечего; ответов нет — null')
-})
+  "month": Month,
+  "days": zod.array(CalendarDay).max(progressCalendarDaysMax),
+  "minutes": zod.int().min(progressCalendarMinutesMin),
+  "firstMonth": zod.string().regex(progressCalendarFirstMonthRegExp).nullable()
+});
 
 export type ProgressCalendar = zod.input<typeof ProgressCalendar>;
 export type ProgressCalendarOutput = zod.output<typeof ProgressCalendar>;
@@ -600,56 +462,34 @@ export const trainingHistoryItemCorrectMin = 0;
 export const trainingHistoryItemCorrectMax = 50;
 
 
+
 export const TrainingHistoryItem = zod.object({
   "id": zod.uuid(),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "questionTypes": zod.array(zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.')).min(1).max(trainingHistoryItemQuestionTypesMax),
-  "mode": zod.enum(['practice', 'check']).describe('practice — разбор после каждого вопроса, без таймера, вместо пропуска «Не знаю»; check — разбор в конце, таймер темпа экзамена, пропустить и вернуться можно, время вышло — сессия кончилась.'),
+  "section": Section,
+  "questionTypes": zod.array(QuestionType).min(1).max(trainingHistoryItemQuestionTypesMax),
+  "mode": TrainingMode,
   "startedAt": zod.iso.datetime({"offset":true}),
-  "finishedAt": zod.iso.datetime({"offset":true}).optional().describe('Нет — тренировка не закончена'),
-  "durationSeconds": zod.int().min(trainingHistoryItemDurationSecondsMin).optional().describe('Только у законченной — как TrainingSummary.durationSeconds'),
+  "finishedAt": zod.iso.datetime({"offset":true}).optional(),
+  "durationSeconds": zod.int().min(trainingHistoryItemDurationSecondsMin).optional(),
   "size": zod.int().min(1).max(trainingHistoryItemSizeMax),
-  "answered": zod.int().min(trainingHistoryItemAnsweredMin).max(trainingHistoryItemAnsweredMax).describe('Позиции с answeredAt'),
+  "answered": zod.int().min(trainingHistoryItemAnsweredMin).max(trainingHistoryItemAnsweredMax),
   "correct": zod.int().min(trainingHistoryItemCorrectMin).max(trainingHistoryItemCorrectMax),
-  "resumable": zod.boolean().describe('Не закончена и её можно продолжить: «Практика» — всегда, «Проверка» — пока не вышел timeLimitSeconds от startedAt')
-})
+  "resumable": zod.boolean()
+});
 
 export type TrainingHistoryItem = zod.input<typeof TrainingHistoryItem>;
 export type TrainingHistoryItemOutput = zod.output<typeof TrainingHistoryItem>;
-
-export const trainingHistoryItemsItemQuestionTypesMax = 7;
-
-export const trainingHistoryItemsItemDurationSecondsMin = 0;
-
-export const trainingHistoryItemsItemSizeMax = 50;
-
-export const trainingHistoryItemsItemAnsweredMin = 0;
-export const trainingHistoryItemsItemAnsweredMax = 50;
-
-export const trainingHistoryItemsItemCorrectMin = 0;
-export const trainingHistoryItemsItemCorrectMax = 50;
 
 export const trainingHistoryItemsMax = 50;
 
 export const trainingHistoryNextMax = 200;
 
 
+
 export const TrainingHistory = zod.object({
-  "items": zod.array(zod.object({
-  "id": zod.uuid(),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "questionTypes": zod.array(zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.')).min(1).max(trainingHistoryItemsItemQuestionTypesMax),
-  "mode": zod.enum(['practice', 'check']).describe('practice — разбор после каждого вопроса, без таймера, вместо пропуска «Не знаю»; check — разбор в конце, таймер темпа экзамена, пропустить и вернуться можно, время вышло — сессия кончилась.'),
-  "startedAt": zod.iso.datetime({"offset":true}),
-  "finishedAt": zod.iso.datetime({"offset":true}).optional().describe('Нет — тренировка не закончена'),
-  "durationSeconds": zod.int().min(trainingHistoryItemsItemDurationSecondsMin).optional().describe('Только у законченной — как TrainingSummary.durationSeconds'),
-  "size": zod.int().min(1).max(trainingHistoryItemsItemSizeMax),
-  "answered": zod.int().min(trainingHistoryItemsItemAnsweredMin).max(trainingHistoryItemsItemAnsweredMax).describe('Позиции с answeredAt'),
-  "correct": zod.int().min(trainingHistoryItemsItemCorrectMin).max(trainingHistoryItemsItemCorrectMax),
-  "resumable": zod.boolean().describe('Не закончена и её можно продолжить: «Практика» — всегда, «Проверка» — пока не вышел timeLimitSeconds от startedAt')
-})).max(trainingHistoryItemsMax),
-  "next": zod.string().max(trainingHistoryNextMax).nullable().describe('Курсор следующей страницы; null — это последняя')
-})
+  "items": zod.array(TrainingHistoryItem).max(trainingHistoryItemsMax),
+  "next": zod.string().max(trainingHistoryNextMax).nullable()
+});
 
 export type TrainingHistory = zod.input<typeof TrainingHistory>;
 export type TrainingHistoryOutput = zod.output<typeof TrainingHistory>;
@@ -659,39 +499,34 @@ export const wordListItemLemmaMax = 128;
 export const wordListItemPartOfSpeechMax = 128;
 
 
+
 export const WordListItem = zod.object({
   "id": zod.uuid(),
   "lemma": zod.string().min(1).max(wordListItemLemmaMax),
   "partOfSpeech": zod.string().min(1).max(wordListItemPartOfSpeechMax).optional()
-})
+});
 
 export type WordListItem = zod.input<typeof WordListItem>;
 export type WordListItemOutput = zod.output<typeof WordListItem>;
-
-export const wordListWordsItemLemmaMax = 128;
-
-export const wordListWordsItemPartOfSpeechMax = 128;
 
 export const wordListWordsMax = 100;
 
 export const wordListNextCursorMax = 512;
 
 
+
 export const WordList = zod.object({
-  "words": zod.array(zod.object({
-  "id": zod.uuid(),
-  "lemma": zod.string().min(1).max(wordListWordsItemLemmaMax),
-  "partOfSpeech": zod.string().min(1).max(wordListWordsItemPartOfSpeechMax).optional()
-})).max(wordListWordsMax),
+  "words": zod.array(WordListItem).max(wordListWordsMax),
   "nextCursor": zod.string().min(1).max(wordListNextCursorMax).optional()
-})
+});
 
 export type WordList = zod.input<typeof WordList>;
 export type WordListOutput = zod.output<typeof WordList>;
 
 export const AudioKeyRegExp = new RegExp('^[0-9a-f]{64}$');
 
-export const AudioKey = zod.string().regex(AudioKeyRegExp).describe('Ключ озвучки — sha256 файла MP3 строчными шестнадцатеричными цифрами')
+
+export const AudioKey = zod.string().regex(AudioKeyRegExp);
 
 export type AudioKey = zod.input<typeof AudioKey>;
 export type AudioKeyOutput = zod.output<typeof AudioKey>;
@@ -704,9 +539,8 @@ export const wordSenseExampleMax = 4096;
 
 export const wordSenseExampleTranslationMax = 4096;
 
-export const wordSenseDefinitionAudioKeyRegExp = new RegExp('^[0-9a-f]{64}$');
-export const wordSenseExampleAudioKeyRegExp = new RegExp('^[0-9a-f]{64}$');
 export const wordSensePartOfSpeechMax = 128;
+
 
 
 export const WordSense = zod.object({
@@ -714,10 +548,10 @@ export const WordSense = zod.object({
   "translation": zod.string().min(1).max(wordSenseTranslationMax),
   "example": zod.string().min(1).max(wordSenseExampleMax).optional(),
   "exampleTranslation": zod.string().min(1).max(wordSenseExampleTranslationMax).optional(),
-  "definitionAudioKey": zod.string().regex(wordSenseDefinitionAudioKeyRegExp).optional().describe('Озвучка определения; нет — не озвучено. В файле карточек контента ключей нет — их ставит сервер'),
-  "exampleAudioKey": zod.string().regex(wordSenseExampleAudioKeyRegExp).optional().describe('Озвучка примера; нет — не озвучено'),
-  "partOfSpeech": zod.string().min(1).max(wordSensePartOfSpeechMax).optional().describe('Часть речи этого значения, когда она не та, что у слова (precipitate — глагол, второе значение — прилагательное «опрометчивый»). Нет поля — как у слова. Строка, а не enum: новая часть речи не должна ломать установленные приложения (#4); импорт карточек пишет noun, verb, adjective или adverb.')
-})
+  "definitionAudioKey": AudioKey.optional(),
+  "exampleAudioKey": AudioKey.optional(),
+  "partOfSpeech": zod.string().min(1).max(wordSensePartOfSpeechMax).optional()
+});
 
 export type WordSense = zod.input<typeof WordSense>;
 export type WordSenseOutput = zod.output<typeof WordSense>;
@@ -727,19 +561,6 @@ export const wordLemmaMax = 128;
 export const wordPartOfSpeechMax = 128;
 
 export const wordIpaMax = 256;
-
-export const wordAudioKeyRegExp = new RegExp('^[0-9a-f]{64}$');
-export const wordSensesItemDefinitionMax = 4096;
-
-export const wordSensesItemTranslationMax = 4096;
-
-export const wordSensesItemExampleMax = 4096;
-
-export const wordSensesItemExampleTranslationMax = 4096;
-
-export const wordSensesItemDefinitionAudioKeyRegExp = new RegExp('^[0-9a-f]{64}$');
-export const wordSensesItemExampleAudioKeyRegExp = new RegExp('^[0-9a-f]{64}$');
-export const wordSensesItemPartOfSpeechMax = 128;
 
 export const wordSensesMax = 100;
 
@@ -752,26 +573,19 @@ export const wordAntonymsItemMax = 128;
 export const wordAntonymsMax = 100;
 
 
+
 export const Word = zod.object({
   "id": zod.uuid(),
   "lemma": zod.string().min(1).max(wordLemmaMax),
   "partOfSpeech": zod.string().min(1).max(wordPartOfSpeechMax).optional(),
-  "ipa": zod.string().min(1).max(wordIpaMax).optional().describe('Американская транскрипция в косых скобках, например /ɪˈkwɪvəkəl/'),
-  "audioKey": zod.string().regex(wordAudioKeyRegExp).optional().describe('Озвучка слова (GET /api/words/audio/{audioKey}); нет — слово ещё не озвучено'),
-  "senses": zod.array(zod.object({
-  "definition": zod.string().min(1).max(wordSensesItemDefinitionMax),
-  "translation": zod.string().min(1).max(wordSensesItemTranslationMax),
-  "example": zod.string().min(1).max(wordSensesItemExampleMax).optional(),
-  "exampleTranslation": zod.string().min(1).max(wordSensesItemExampleTranslationMax).optional(),
-  "definitionAudioKey": zod.string().regex(wordSensesItemDefinitionAudioKeyRegExp).optional().describe('Озвучка определения; нет — не озвучено. В файле карточек контента ключей нет — их ставит сервер'),
-  "exampleAudioKey": zod.string().regex(wordSensesItemExampleAudioKeyRegExp).optional().describe('Озвучка примера; нет — не озвучено'),
-  "partOfSpeech": zod.string().min(1).max(wordSensesItemPartOfSpeechMax).optional().describe('Часть речи этого значения, когда она не та, что у слова (precipitate — глагол, второе значение — прилагательное «опрометчивый»). Нет поля — как у слова. Строка, а не enum: новая часть речи не должна ломать установленные приложения (#4); импорт карточек пишет noun, verb, adjective или adverb.')
-})).max(wordSensesMax),
+  "ipa": zod.string().min(1).max(wordIpaMax).optional(),
+  "audioKey": AudioKey.optional(),
+  "senses": zod.array(WordSense).max(wordSensesMax),
   "synonyms": zod.array(zod.string().min(1).max(wordSynonymsItemMax)).max(wordSynonymsMax),
   "antonyms": zod.array(zod.string().min(1).max(wordAntonymsItemMax)).max(wordAntonymsMax),
-  "inStudy": zod.boolean().describe('Слово уже учится у этого человека — кнопки «Учить» нет'),
-  "known": zod.boolean().describe('Убрано из изучения кнопкой «Уже знаю» — карточка говорит об этом, «Учить» его возвращает')
-})
+  "inStudy": zod.boolean(),
+  "known": zod.boolean()
+});
 
 export type Word = zod.input<typeof Word>;
 export type WordOutput = zod.output<typeof Word>;
@@ -783,22 +597,24 @@ export const wordsTodayNewAvailableMin = 0;
 export const wordsTodayQueuedMin = 0;
 
 
+
 export const WordsToday = zod.object({
-  "due": zod.int().min(wordsTodayDueMin).describe('Знакомые слова, срок повторения которых наступил, — «N слов на сегодня»'),
-  "newAvailable": zod.int().min(wordsTodayNewAvailableMin).describe('Новые слова, которые можно учить, включая queued'),
-  "queued": zod.int().min(wordsTodayQueuedMin).describe('Новые слова, добавленные кнопкой «Учить»; придут первыми')
-})
+  "due": zod.int().min(wordsTodayDueMin),
+  "newAvailable": zod.int().min(wordsTodayNewAvailableMin),
+  "queued": zod.int().min(wordsTodayQueuedMin)
+});
 
 export type WordsToday = zod.input<typeof WordsToday>;
 export type WordsTodayOutput = zod.output<typeof WordsToday>;
 
 export const wordSessionRequestSoundDefault = false;
 export const wordSessionRequestMicrophoneDefault = false;
+
 export const WordSessionRequest = zod.object({
-  "exam": zod.enum(['gre', 'toefl']),
-  "sound": zod.boolean().default(wordSessionRequestSoundDefault).describe('Звук включён (на старте не выбрано «Без звука», W9) — в занятии будет диктант'),
-  "microphone": zod.boolean().default(wordSessionRequestMicrophoneDefault).describe('Микрофон включён и устройство умеет распознавать речь (на старте не выбрано «Без микрофона», W9) — у каждого слова будет шаг speak')
-})
+  "exam": Exam,
+  "sound": zod.boolean().default(wordSessionRequestSoundDefault),
+  "microphone": zod.boolean().default(wordSessionRequestMicrophoneDefault)
+});
 
 export type WordSessionRequest = zod.input<typeof WordSessionRequest>;
 export type WordSessionRequestOutput = zod.output<typeof WordSessionRequest>;
@@ -808,19 +624,6 @@ export const wordCardLemmaMax = 128;
 export const wordCardPartOfSpeechMax = 128;
 
 export const wordCardIpaMax = 256;
-
-export const wordCardAudioKeyRegExp = new RegExp('^[0-9a-f]{64}$');
-export const wordCardSensesItemDefinitionMax = 4096;
-
-export const wordCardSensesItemTranslationMax = 4096;
-
-export const wordCardSensesItemExampleMax = 4096;
-
-export const wordCardSensesItemExampleTranslationMax = 4096;
-
-export const wordCardSensesItemDefinitionAudioKeyRegExp = new RegExp('^[0-9a-f]{64}$');
-export const wordCardSensesItemExampleAudioKeyRegExp = new RegExp('^[0-9a-f]{64}$');
-export const wordCardSensesItemPartOfSpeechMax = 128;
 
 export const wordCardSensesMax = 100;
 
@@ -833,30 +636,23 @@ export const wordCardAntonymsItemMax = 128;
 export const wordCardAntonymsMax = 100;
 
 
+
 export const WordCard = zod.object({
   "id": zod.uuid(),
   "lemma": zod.string().min(1).max(wordCardLemmaMax),
   "partOfSpeech": zod.string().min(1).max(wordCardPartOfSpeechMax).optional(),
-  "ipa": zod.string().min(1).max(wordCardIpaMax).optional().describe('Американская транскрипция в косых скобках, например /ɪˈkwɪvəkəl/'),
-  "audioKey": zod.string().regex(wordCardAudioKeyRegExp).optional().describe('Озвучка слова (GET /api/words/audio/{audioKey}); нет — слово ещё не озвучено'),
-  "senses": zod.array(zod.object({
-  "definition": zod.string().min(1).max(wordCardSensesItemDefinitionMax),
-  "translation": zod.string().min(1).max(wordCardSensesItemTranslationMax),
-  "example": zod.string().min(1).max(wordCardSensesItemExampleMax).optional(),
-  "exampleTranslation": zod.string().min(1).max(wordCardSensesItemExampleTranslationMax).optional(),
-  "definitionAudioKey": zod.string().regex(wordCardSensesItemDefinitionAudioKeyRegExp).optional().describe('Озвучка определения; нет — не озвучено. В файле карточек контента ключей нет — их ставит сервер'),
-  "exampleAudioKey": zod.string().regex(wordCardSensesItemExampleAudioKeyRegExp).optional().describe('Озвучка примера; нет — не озвучено'),
-  "partOfSpeech": zod.string().min(1).max(wordCardSensesItemPartOfSpeechMax).optional().describe('Часть речи этого значения, когда она не та, что у слова (precipitate — глагол, второе значение — прилагательное «опрометчивый»). Нет поля — как у слова. Строка, а не enum: новая часть речи не должна ломать установленные приложения (#4); импорт карточек пишет noun, verb, adjective или adverb.')
-})).min(1).max(wordCardSensesMax),
+  "ipa": zod.string().min(1).max(wordCardIpaMax).optional(),
+  "audioKey": AudioKey.optional(),
+  "senses": zod.array(WordSense).min(1).max(wordCardSensesMax),
   "synonyms": zod.array(zod.string().min(1).max(wordCardSynonymsItemMax)).max(wordCardSynonymsMax),
   "antonyms": zod.array(zod.string().min(1).max(wordCardAntonymsItemMax)).max(wordCardAntonymsMax),
-  "isNew": zod.boolean().describe('Новое слово — со знакомством (макет W10) и сборкой из букв; иначе знакомое на повторении')
-}).describe('Карточка слова занятия — поля как у Word; у каждого слова есть хотя бы одно значение')
+  "isNew": zod.boolean()
+});
 
 export type WordCard = zod.input<typeof WordCard>;
 export type WordCardOutput = zod.output<typeof WordCard>;
 
-export const WordStepKind = zod.enum(['intro', 'choose_translation', 'choose_definition', 'fill_sentence', 'choose_synonym', 'assemble_letters', 'write_meaning', 'dictation', 'translate_to_ru', 'translate_to_en', 'assemble_phrase', 'speak']).describe('intro — знакомство (W10), ответа не принимает. «Узнать» (W3–W6): choose_translation — выбрать перевод слова prompt; choose_definition — выбрать определение; fill_sentence — выбрать слово в пропуск gapSentence; choose_synonym — выбрать синоним слова prompt. assemble_letters — собрать слово из letters по переводу prompt (W11, только новые). write_meaning — написать слово по-английски по переводу prompt и определению значения sense (W12). dictation — написать слово, которое прозвучало (WordCard.audioKey; W14). speak — сказать слово вслух (W15, W16), ответа не принимает: распознаёт устройство, а шаг не оценивается. «Перевести»: translate_to_ru — написать перевод слова prompt, верен любой из accepted (W18); translate_to_en — написать слово по переводу prompt (W19); assemble_phrase — собрать перевод примера prompt из плашек tiles (W20).')
+export const WordStepKind = zod.enum(['intro', 'choose_translation', 'choose_definition', 'fill_sentence', 'choose_synonym', 'assemble_letters', 'write_meaning', 'dictation', 'translate_to_ru', 'translate_to_en', 'assemble_phrase', 'speak']);
 
 export type WordStepKind = zod.input<typeof WordStepKind>;
 export type WordStepKindOutput = zod.output<typeof WordStepKind>;
@@ -900,25 +696,26 @@ export const wordStepTileOrderMin = 2;
 export const wordStepTileOrderMax = 12;
 
 
+
 export const WordStep = zod.object({
   "position": zod.int().min(wordStepPositionMin).max(wordStepPositionMax),
   "wordId": zod.uuid(),
-  "kind": zod.enum(['intro', 'choose_translation', 'choose_definition', 'fill_sentence', 'choose_synonym', 'assemble_letters', 'write_meaning', 'dictation', 'translate_to_ru', 'translate_to_en', 'assemble_phrase', 'speak']).describe('intro — знакомство (W10), ответа не принимает. «Узнать» (W3–W6): choose_translation — выбрать перевод слова prompt; choose_definition — выбрать определение; fill_sentence — выбрать слово в пропуск gapSentence; choose_synonym — выбрать синоним слова prompt. assemble_letters — собрать слово из letters по переводу prompt (W11, только новые). write_meaning — написать слово по-английски по переводу prompt и определению значения sense (W12). dictation — написать слово, которое прозвучало (WordCard.audioKey; W14). speak — сказать слово вслух (W15, W16), ответа не принимает: распознаёт устройство, а шаг не оценивается. «Перевести»: translate_to_ru — написать перевод слова prompt, верен любой из accepted (W18); translate_to_en — написать слово по переводу prompt (W19); assemble_phrase — собрать перевод примера prompt из плашек tiles (W20).'),
-  "sense": zod.int().min(wordStepSenseMin).max(wordStepSenseMax).optional().describe('Индекс значения слова в WordCard.senses, на котором построен шаг; нет — у intro, speak и translate_to_ru'),
-  "prompt": zod.string().min(1).max(wordStepPromptMax).optional().describe('Что показать крупно — слово, перевод значения или пример (по виду шага); у dictation нет — слово звучит'),
-  "gapSentence": zod.string().min(1).max(wordStepGapSentenceMax).optional().describe('Только fill_sentence — пример, где слово заменено ровно одним «___»'),
+  "kind": WordStepKind,
+  "sense": zod.int().min(wordStepSenseMin).max(wordStepSenseMax).optional(),
+  "prompt": zod.string().min(1).max(wordStepPromptMax).optional(),
+  "gapSentence": zod.string().min(1).max(wordStepGapSentenceMax).optional(),
   "options": zod.array(zod.string().min(1).max(wordStepOptionsItemMax)).min(wordStepOptionsMin).max(wordStepOptionsMax).optional(),
   "answerIndex": zod.int().min(wordStepAnswerIndexMin).max(wordStepAnswerIndexMax).optional(),
-  "letters": zod.array(zod.string().min(1).max(wordStepLettersItemMax)).min(wordStepLettersMin).max(wordStepLettersMax).optional().describe('По одной букве; ответ — все буквы подряд'),
+  "letters": zod.array(zod.string().min(1).max(wordStepLettersItemMax)).min(wordStepLettersMin).max(wordStepLettersMax).optional(),
   "accepted": zod.array(zod.string().min(1).max(wordStepAcceptedItemMax)).min(1).max(wordStepAcceptedMax).optional(),
   "tiles": zod.array(zod.string().min(1).max(wordStepTilesItemMax)).min(wordStepTilesMin).max(wordStepTilesMax).optional(),
   "tileOrder": zod.array(zod.int().min(wordStepTileOrderItemMin).max(wordStepTileOrderItemMax)).min(wordStepTileOrderMin).max(wordStepTileOrderMax).optional()
-}).describe('Поля по видам. Выбор (choose_*, fill_sentence): options — ровно 4 разных варианта, answerIndex — верный; ответ — текст варианта как есть. assemble_letters: letters — перемешанные буквы слова, accepted — слово; ответ — все буквы подряд. write_meaning, translate_to_en, translate_to_ru: accepted — верные ответы; ответ — текст с клавиатуры. dictation: accepted — слово; ответ — текст с клавиатуры. assemble_phrase: tiles — плашки фразы и две лишние вперемешку, tileOrder — индексы плашек верной фразы по порядку; ответ — выбранные плашки через один пробел. Пустой ответ — «Не знаю». Проверка (общая с клиентами, api/conformance/word-answers.json): ответы сравниваются в нормальной форме (Unicode NFC, нижний регистр, «ё» как «е», ’ и ‘ как \', неразрывные дефисы как -, пробелы схлопнуты, по краям нет пробелов и знаков .,;:!?…"«»“”„); у write_meaning, dictation, translate_to_en и translate_to_ru ответ на одну правку Дамерау–Левенштейна (вставка, удаление, замена, перестановка соседних букв) от принятого слова длиной от 5 букв — «почти верно», не засчитывается.')
+});
 
 export type WordStep = zod.input<typeof WordStep>;
 export type WordStepOutput = zod.output<typeof WordStep>;
 
-export const WordVerdict = zod.enum(['correct', 'almost', 'wrong']).describe('almost — «почти верно» (W13), не засчитывается')
+export const WordVerdict = zod.enum(['correct', 'almost', 'wrong']);
 
 export type WordVerdict = zod.input<typeof WordVerdict>;
 export type WordVerdictOutput = zod.output<typeof WordVerdict>;
@@ -931,14 +728,15 @@ export const wordAnswerResultAttemptMax = 100;
 export const wordAnswerResultValueMax = 512;
 
 
+
 export const WordAnswerResult = zod.object({
   "position": zod.int().min(wordAnswerResultPositionMin).max(wordAnswerResultPositionMax),
   "attempt": zod.int().min(1).max(wordAnswerResultAttemptMax),
   "value": zod.string().max(wordAnswerResultValueMax),
   "hinted": zod.boolean(),
   "answeredAt": zod.iso.datetime({"offset":true}),
-  "verdict": zod.enum(['correct', 'almost', 'wrong']).describe('almost — «почти верно» (W13), не засчитывается')
-})
+  "verdict": WordVerdict
+});
 
 export type WordAnswerResult = zod.input<typeof WordAnswerResult>;
 export type WordAnswerResultOutput = zod.output<typeof WordAnswerResult>;
@@ -946,145 +744,31 @@ export type WordAnswerResultOutput = zod.output<typeof WordAnswerResult>;
 export const WordKnownMark = zod.object({
   "wordId": zod.uuid(),
   "markedAt": zod.iso.datetime({"offset":true})
-}).describe('«Уже знаю» (решение Даши 07.12.2026): слово убирается из изучения без проверки, шаги его в занятии пропускаются. Вернуть — «Учить» на карточке словаря.')
+});
 
 export type WordKnownMark = zod.input<typeof WordKnownMark>;
 export type WordKnownMarkOutput = zod.output<typeof WordKnownMark>;
 
-export const wordSessionWordsItemLemmaMax = 128;
-
-export const wordSessionWordsItemPartOfSpeechMax = 128;
-
-export const wordSessionWordsItemIpaMax = 256;
-
-export const wordSessionWordsItemAudioKeyRegExp = new RegExp('^[0-9a-f]{64}$');
-export const wordSessionWordsItemSensesItemDefinitionMax = 4096;
-
-export const wordSessionWordsItemSensesItemTranslationMax = 4096;
-
-export const wordSessionWordsItemSensesItemExampleMax = 4096;
-
-export const wordSessionWordsItemSensesItemExampleTranslationMax = 4096;
-
-export const wordSessionWordsItemSensesItemDefinitionAudioKeyRegExp = new RegExp('^[0-9a-f]{64}$');
-export const wordSessionWordsItemSensesItemExampleAudioKeyRegExp = new RegExp('^[0-9a-f]{64}$');
-export const wordSessionWordsItemSensesItemPartOfSpeechMax = 128;
-
-export const wordSessionWordsItemSensesMax = 100;
-
-export const wordSessionWordsItemSynonymsItemMax = 128;
-
-export const wordSessionWordsItemSynonymsMax = 100;
-
-export const wordSessionWordsItemAntonymsItemMax = 128;
-
-export const wordSessionWordsItemAntonymsMax = 100;
-
 export const wordSessionWordsMax = 10;
 
-export const wordSessionStepsItemPositionMin = 0;
-export const wordSessionStepsItemPositionMax = 49;
-
-export const wordSessionStepsItemSenseMin = 0;
-export const wordSessionStepsItemSenseMax = 99;
-
-export const wordSessionStepsItemPromptMax = 4096;
-
-export const wordSessionStepsItemGapSentenceMax = 4096;
-
-export const wordSessionStepsItemOptionsItemMax = 4096;
-
-export const wordSessionStepsItemOptionsMin = 4;
-export const wordSessionStepsItemOptionsMax = 4;
-
-export const wordSessionStepsItemAnswerIndexMin = 0;
-export const wordSessionStepsItemAnswerIndexMax = 3;
-
-export const wordSessionStepsItemLettersItemMax = 1;
-
-export const wordSessionStepsItemLettersMin = 3;
-export const wordSessionStepsItemLettersMax = 20;
-
-export const wordSessionStepsItemAcceptedItemMax = 4096;
-
-export const wordSessionStepsItemAcceptedMax = 400;
-
-export const wordSessionStepsItemTilesItemMax = 4096;
-
-export const wordSessionStepsItemTilesMin = 4;
-export const wordSessionStepsItemTilesMax = 14;
-
-export const wordSessionStepsItemTileOrderItemMin = 0;
-export const wordSessionStepsItemTileOrderItemMax = 13;
-
-export const wordSessionStepsItemTileOrderMin = 2;
-export const wordSessionStepsItemTileOrderMax = 12;
-
 export const wordSessionStepsMax = 50;
-
-export const wordSessionAnswersItemPositionMin = 0;
-export const wordSessionAnswersItemPositionMax = 49;
-
-export const wordSessionAnswersItemAttemptMax = 100;
-
-export const wordSessionAnswersItemValueMax = 512;
 
 export const wordSessionAnswersMax = 5000;
 
 export const wordSessionKnownMax = 10;
 
 
+
 export const WordSession = zod.object({
   "id": zod.uuid(),
-  "exam": zod.enum(['gre', 'toefl']),
+  "exam": Exam,
   "startedAt": zod.iso.datetime({"offset":true}),
-  "finishedAt": zod.iso.datetime({"offset":true}).optional().describe('Нет — занятие не закончено'),
-  "words": zod.array(zod.object({
-  "id": zod.uuid(),
-  "lemma": zod.string().min(1).max(wordSessionWordsItemLemmaMax),
-  "partOfSpeech": zod.string().min(1).max(wordSessionWordsItemPartOfSpeechMax).optional(),
-  "ipa": zod.string().min(1).max(wordSessionWordsItemIpaMax).optional().describe('Американская транскрипция в косых скобках, например /ɪˈkwɪvəkəl/'),
-  "audioKey": zod.string().regex(wordSessionWordsItemAudioKeyRegExp).optional().describe('Озвучка слова (GET /api/words/audio/{audioKey}); нет — слово ещё не озвучено'),
-  "senses": zod.array(zod.object({
-  "definition": zod.string().min(1).max(wordSessionWordsItemSensesItemDefinitionMax),
-  "translation": zod.string().min(1).max(wordSessionWordsItemSensesItemTranslationMax),
-  "example": zod.string().min(1).max(wordSessionWordsItemSensesItemExampleMax).optional(),
-  "exampleTranslation": zod.string().min(1).max(wordSessionWordsItemSensesItemExampleTranslationMax).optional(),
-  "definitionAudioKey": zod.string().regex(wordSessionWordsItemSensesItemDefinitionAudioKeyRegExp).optional().describe('Озвучка определения; нет — не озвучено. В файле карточек контента ключей нет — их ставит сервер'),
-  "exampleAudioKey": zod.string().regex(wordSessionWordsItemSensesItemExampleAudioKeyRegExp).optional().describe('Озвучка примера; нет — не озвучено'),
-  "partOfSpeech": zod.string().min(1).max(wordSessionWordsItemSensesItemPartOfSpeechMax).optional().describe('Часть речи этого значения, когда она не та, что у слова (precipitate — глагол, второе значение — прилагательное «опрометчивый»). Нет поля — как у слова. Строка, а не enum: новая часть речи не должна ломать установленные приложения (#4); импорт карточек пишет noun, verb, adjective или adverb.')
-})).min(1).max(wordSessionWordsItemSensesMax),
-  "synonyms": zod.array(zod.string().min(1).max(wordSessionWordsItemSynonymsItemMax)).max(wordSessionWordsItemSynonymsMax),
-  "antonyms": zod.array(zod.string().min(1).max(wordSessionWordsItemAntonymsItemMax)).max(wordSessionWordsItemAntonymsMax),
-  "isNew": zod.boolean().describe('Новое слово — со знакомством (макет W10) и сборкой из букв; иначе знакомое на повторении')
-}).describe('Карточка слова занятия — поля как у Word; у каждого слова есть хотя бы одно значение')).min(1).max(wordSessionWordsMax).describe('Слова в порядке занятия'),
-  "steps": zod.array(zod.object({
-  "position": zod.int().min(wordSessionStepsItemPositionMin).max(wordSessionStepsItemPositionMax),
-  "wordId": zod.uuid(),
-  "kind": zod.enum(['intro', 'choose_translation', 'choose_definition', 'fill_sentence', 'choose_synonym', 'assemble_letters', 'write_meaning', 'dictation', 'translate_to_ru', 'translate_to_en', 'assemble_phrase', 'speak']).describe('intro — знакомство (W10), ответа не принимает. «Узнать» (W3–W6): choose_translation — выбрать перевод слова prompt; choose_definition — выбрать определение; fill_sentence — выбрать слово в пропуск gapSentence; choose_synonym — выбрать синоним слова prompt. assemble_letters — собрать слово из letters по переводу prompt (W11, только новые). write_meaning — написать слово по-английски по переводу prompt и определению значения sense (W12). dictation — написать слово, которое прозвучало (WordCard.audioKey; W14). speak — сказать слово вслух (W15, W16), ответа не принимает: распознаёт устройство, а шаг не оценивается. «Перевести»: translate_to_ru — написать перевод слова prompt, верен любой из accepted (W18); translate_to_en — написать слово по переводу prompt (W19); assemble_phrase — собрать перевод примера prompt из плашек tiles (W20).'),
-  "sense": zod.int().min(wordSessionStepsItemSenseMin).max(wordSessionStepsItemSenseMax).optional().describe('Индекс значения слова в WordCard.senses, на котором построен шаг; нет — у intro, speak и translate_to_ru'),
-  "prompt": zod.string().min(1).max(wordSessionStepsItemPromptMax).optional().describe('Что показать крупно — слово, перевод значения или пример (по виду шага); у dictation нет — слово звучит'),
-  "gapSentence": zod.string().min(1).max(wordSessionStepsItemGapSentenceMax).optional().describe('Только fill_sentence — пример, где слово заменено ровно одним «___»'),
-  "options": zod.array(zod.string().min(1).max(wordSessionStepsItemOptionsItemMax)).min(wordSessionStepsItemOptionsMin).max(wordSessionStepsItemOptionsMax).optional(),
-  "answerIndex": zod.int().min(wordSessionStepsItemAnswerIndexMin).max(wordSessionStepsItemAnswerIndexMax).optional(),
-  "letters": zod.array(zod.string().min(1).max(wordSessionStepsItemLettersItemMax)).min(wordSessionStepsItemLettersMin).max(wordSessionStepsItemLettersMax).optional().describe('По одной букве; ответ — все буквы подряд'),
-  "accepted": zod.array(zod.string().min(1).max(wordSessionStepsItemAcceptedItemMax)).min(1).max(wordSessionStepsItemAcceptedMax).optional(),
-  "tiles": zod.array(zod.string().min(1).max(wordSessionStepsItemTilesItemMax)).min(wordSessionStepsItemTilesMin).max(wordSessionStepsItemTilesMax).optional(),
-  "tileOrder": zod.array(zod.int().min(wordSessionStepsItemTileOrderItemMin).max(wordSessionStepsItemTileOrderItemMax)).min(wordSessionStepsItemTileOrderMin).max(wordSessionStepsItemTileOrderMax).optional()
-}).describe('Поля по видам. Выбор (choose_*, fill_sentence): options — ровно 4 разных варианта, answerIndex — верный; ответ — текст варианта как есть. assemble_letters: letters — перемешанные буквы слова, accepted — слово; ответ — все буквы подряд. write_meaning, translate_to_en, translate_to_ru: accepted — верные ответы; ответ — текст с клавиатуры. dictation: accepted — слово; ответ — текст с клавиатуры. assemble_phrase: tiles — плашки фразы и две лишние вперемешку, tileOrder — индексы плашек верной фразы по порядку; ответ — выбранные плашки через один пробел. Пустой ответ — «Не знаю». Проверка (общая с клиентами, api/conformance/word-answers.json): ответы сравниваются в нормальной форме (Unicode NFC, нижний регистр, «ё» как «е», ’ и ‘ как \', неразрывные дефисы как -, пробелы схлопнуты, по краям нет пробелов и знаков .,;:!?…"«»“”„); у write_meaning, dictation, translate_to_en и translate_to_ru ответ на одну правку Дамерау–Левенштейна (вставка, удаление, замена, перестановка соседних букв) от принятого слова длиной от 5 букв — «почти верно», не засчитывается.')).min(1).max(wordSessionStepsMax).describe('Шаги по порядку; position — индекс в этом массиве'),
-  "answers": zod.array(zod.object({
-  "position": zod.int().min(wordSessionAnswersItemPositionMin).max(wordSessionAnswersItemPositionMax),
-  "attempt": zod.int().min(1).max(wordSessionAnswersItemAttemptMax),
-  "value": zod.string().max(wordSessionAnswersItemValueMax),
-  "hinted": zod.boolean(),
-  "answeredAt": zod.iso.datetime({"offset":true}),
-  "verdict": zod.enum(['correct', 'almost', 'wrong']).describe('almost — «почти верно» (W13), не засчитывается')
-})).max(wordSessionAnswersMax).describe('Попытки, дошедшие до сервера, по position, затем attempt; у нового занятия — пусто'),
-  "known": zod.array(zod.object({
-  "wordId": zod.uuid(),
-  "markedAt": zod.iso.datetime({"offset":true})
-}).describe('«Уже знаю» (решение Даши 07.12.2026): слово убирается из изучения без проверки, шаги его в занятии пропускаются. Вернуть — «Учить» на карточке словаря.')).max(wordSessionKnownMax).describe('Отметки «Уже знаю», дошедшие до сервера, в порядке слов занятия; у нового занятия — пусто')
-}).describe('Занятие целиком: карточки слов на момент старта (правка словаря начатое занятие не меняет) и шаги с ключами — клиент без сети показывает вердикт сам по тем же правилам, что сервер.')
+  "finishedAt": zod.iso.datetime({"offset":true}).optional(),
+  "words": zod.array(WordCard).min(1).max(wordSessionWordsMax),
+  "steps": zod.array(WordStep).min(1).max(wordSessionStepsMax),
+  "answers": zod.array(WordAnswerResult).max(wordSessionAnswersMax),
+  "known": zod.array(WordKnownMark).max(wordSessionKnownMax)
+});
 
 export type WordSession = zod.input<typeof WordSession>;
 export type WordSessionOutput = zod.output<typeof WordSession>;
@@ -1097,50 +781,35 @@ export const wordAnswerAttemptMax = 100;
 export const wordAnswerValueMax = 512;
 
 export const wordAnswerHintedDefault = false;
+
 export const WordAnswer = zod.object({
   "position": zod.int().min(wordAnswerPositionMin).max(wordAnswerPositionMax),
-  "attempt": zod.int().min(1).max(wordAnswerAttemptMax).describe('1 — первый ответ на шаг; шаг, вернувшийся в конец занятия, — 2, 3…'),
-  "value": zod.string().max(wordAnswerValueMax).describe('Ответ по правилам WordStep; пустая строка — «Не знаю»'),
-  "hinted": zod.boolean().default(wordAnswerHintedDefault).describe('Ответ с подсказкой буквы (W12) — с первой попытки не засчитывается'),
+  "attempt": zod.int().min(1).max(wordAnswerAttemptMax),
+  "value": zod.string().max(wordAnswerValueMax),
+  "hinted": zod.boolean().default(wordAnswerHintedDefault),
   "answeredAt": zod.iso.datetime({"offset":true})
-})
+});
 
 export type WordAnswer = zod.input<typeof WordAnswer>;
 export type WordAnswerOutput = zod.output<typeof WordAnswer>;
 
-export const wordAnswerBatchAnswersItemPositionMin = 0;
-export const wordAnswerBatchAnswersItemPositionMax = 49;
-
-export const wordAnswerBatchAnswersItemAttemptMax = 100;
-
-export const wordAnswerBatchAnswersItemValueMax = 512;
-
-export const wordAnswerBatchAnswersItemHintedDefault = false;
 export const wordAnswerBatchAnswersMax = 100;
 
 export const wordAnswerBatchKnownMax = 10;
 
 
+
 export const WordAnswerBatch = zod.object({
-  "answers": zod.array(zod.object({
-  "position": zod.int().min(wordAnswerBatchAnswersItemPositionMin).max(wordAnswerBatchAnswersItemPositionMax),
-  "attempt": zod.int().min(1).max(wordAnswerBatchAnswersItemAttemptMax).describe('1 — первый ответ на шаг; шаг, вернувшийся в конец занятия, — 2, 3…'),
-  "value": zod.string().max(wordAnswerBatchAnswersItemValueMax).describe('Ответ по правилам WordStep; пустая строка — «Не знаю»'),
-  "hinted": zod.boolean().default(wordAnswerBatchAnswersItemHintedDefault).describe('Ответ с подсказкой буквы (W12) — с первой попытки не засчитывается'),
-  "answeredAt": zod.iso.datetime({"offset":true})
-})).max(wordAnswerBatchAnswersMax),
-  "known": zod.array(zod.object({
-  "wordId": zod.uuid(),
-  "markedAt": zod.iso.datetime({"offset":true})
-}).describe('«Уже знаю» (решение Даши 07.12.2026): слово убирается из изучения без проверки, шаги его в занятии пропускаются. Вернуть — «Учить» на карточке словаря.')).max(wordAnswerBatchKnownMax).optional().describe('Новые слова занятия, отмеченные «Уже знаю» на знакомстве (W10)')
-}).describe('Хотя бы одна попытка или отметка «Уже знаю»')
+  "answers": zod.array(WordAnswer).max(wordAnswerBatchAnswersMax),
+  "known": zod.array(WordKnownMark).max(wordAnswerBatchKnownMax).optional()
+});
 
 export type WordAnswerBatch = zod.input<typeof WordAnswerBatch>;
 export type WordAnswerBatchOutput = zod.output<typeof WordAnswerBatch>;
 
 export const WordSessionFinish = zod.object({
   "finishedAt": zod.iso.datetime({"offset":true})
-})
+});
 
 export type WordSessionFinish = zod.input<typeof WordSessionFinish>;
 export type WordSessionFinishOutput = zod.output<typeof WordSessionFinish>;
@@ -1150,19 +819,16 @@ export const wordResultLemmaMax = 128;
 export const wordResultTranslationMax = 4096;
 
 
+
 export const WordResult = zod.object({
   "wordId": zod.uuid(),
   "lemma": zod.string().min(1).max(wordResultLemmaMax),
-  "translation": zod.string().min(1).max(wordResultTranslationMax).describe('Перевод первого значения'),
-  "result": zod.enum(['learned', 'again', 'unfinished', 'known']).describe('learned — все задания слова верны с первой попытки («в копилке»); again — была ошибка, слово вернётся; unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было; known — «Уже знаю» на знакомстве: без оценки, из изучения убрано')
-})
+  "translation": zod.string().min(1).max(wordResultTranslationMax),
+  "result": zod.enum(['learned', 'again', 'unfinished', 'known'])
+});
 
 export type WordResult = zod.input<typeof WordResult>;
 export type WordResultOutput = zod.output<typeof WordResult>;
-
-export const wordSessionSummaryWordsItemLemmaMax = 128;
-
-export const wordSessionSummaryWordsItemTranslationMax = 4096;
 
 export const wordSessionSummaryWordsMax = 10;
 
@@ -1173,51 +839,43 @@ export const wordSessionSummaryReviewedCountMin = 0;
 export const wordSessionSummaryDurationSecondsMin = 0;
 
 
+
 export const WordSessionSummary = zod.object({
-  "words": zod.array(zod.object({
-  "wordId": zod.uuid(),
-  "lemma": zod.string().min(1).max(wordSessionSummaryWordsItemLemmaMax),
-  "translation": zod.string().min(1).max(wordSessionSummaryWordsItemTranslationMax).describe('Перевод первого значения'),
-  "result": zod.enum(['learned', 'again', 'unfinished', 'known']).describe('learned — все задания слова верны с первой попытки («в копилке»); again — была ошибка, слово вернётся; unfinished — до заданий не дошли или прошли не все, без ошибок: слово без оценки, вернётся как было; known — «Уже знаю» на знакомстве: без оценки, из изучения убрано')
-})).max(wordSessionSummaryWordsMax).describe('Слова в порядке занятия'),
-  "newCount": zod.int().min(wordSessionSummaryNewCountMin).describe('Новые слова занятия, получившие оценку, — теперь они в расписании'),
-  "reviewedCount": zod.int().min(wordSessionSummaryReviewedCountMin).describe('Знакомые слова занятия, получившие оценку'),
-  "durationSeconds": zod.int().min(wordSessionSummaryDurationSecondsMin).describe('Время занятия по правилам WeekStats — промежутки между ответами до 300 секунд, первый — от startedAt')
-})
+  "words": zod.array(WordResult).max(wordSessionSummaryWordsMax),
+  "newCount": zod.int().min(wordSessionSummaryNewCountMin),
+  "reviewedCount": zod.int().min(wordSessionSummaryReviewedCountMin),
+  "durationSeconds": zod.int().min(wordSessionSummaryDurationSecondsMin)
+});
 
 export type WordSessionSummary = zod.input<typeof WordSessionSummary>;
 export type WordSessionSummaryOutput = zod.output<typeof WordSessionSummary>;
 
 export const ExamChoice = zod.object({
-  "exam": zod.enum(['gre', 'toefl'])
-})
+  "exam": Exam
+});
 
 export type ExamChoice = zod.input<typeof ExamChoice>;
 export type ExamChoiceOutput = zod.output<typeof ExamChoice>;
 
 
 
+
 export const ExamInfo = zod.object({
-  "id": zod.enum(['gre', 'toefl']),
-  "sections": zod.array(zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking'])).min(1)
-})
+  "id": Exam,
+  "sections": zod.array(Section).min(1)
+});
 
 export type ExamInfo = zod.input<typeof ExamInfo>;
 export type ExamInfoOutput = zod.output<typeof ExamInfo>;
 
-
-
 export const ExamList = zod.object({
-  "exams": zod.array(zod.object({
-  "id": zod.enum(['gre', 'toefl']),
-  "sections": zod.array(zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking'])).min(1)
-}))
-})
+  "exams": zod.array(ExamInfo)
+});
 
 export type ExamList = zod.input<typeof ExamList>;
 export type ExamListOutput = zod.output<typeof ExamList>;
 
-export const StepState = zod.enum(['done', 'current', 'next'])
+export const StepState = zod.enum(['done', 'current', 'next']);
 
 export type StepState = zod.input<typeof StepState>;
 export type StepStateOutput = zod.output<typeof StepState>;
@@ -1225,32 +883,26 @@ export type StepStateOutput = zod.output<typeof StepState>;
 export const todayStepMinutesMax = 240;
 
 
+
 export const TodayStep = zod.object({
   "id": zod.string(),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "title": zod.string().describe('На языке интерфейса человека'),
+  "section": Section,
+  "title": zod.string(),
   "minutes": zod.int().min(1).max(todayStepMinutesMax),
-  "state": zod.enum(['done', 'current', 'next'])
-})
+  "state": StepState
+});
 
 export type TodayStep = zod.input<typeof TodayStep>;
 export type TodayStepOutput = zod.output<typeof TodayStep>;
 
-export const todayStepsItemMinutesMax = 240;
-
 export const todayStepsMax = 8;
+
 
 
 export const Today = zod.object({
   "date": zod.iso.date(),
-  "steps": zod.array(zod.object({
-  "id": zod.string(),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "title": zod.string().describe('На языке интерфейса человека'),
-  "minutes": zod.int().min(1).max(todayStepsItemMinutesMax),
-  "state": zod.enum(['done', 'current', 'next'])
-})).max(todayStepsMax)
-})
+  "steps": zod.array(TodayStep).max(todayStepsMax)
+});
 
 export type Today = zod.input<typeof Today>;
 export type TodayOutput = zod.output<typeof Today>;
@@ -1266,15 +918,16 @@ export const clientErrorRequestIdMax = 64;
 export const clientErrorAppVersionMax = 64;
 
 
+
 export const ClientError = zod.object({
   "message": zod.string().min(1).max(clientErrorMessageMax),
   "stack": zod.string().max(clientErrorStackMax).optional(),
-  "route": zod.string().max(clientErrorRouteMax).optional().describe('Экран или путь, без параметров с личными данными'),
-  "requestId": zod.string().max(clientErrorRequestIdMax).optional().describe('X-Request-Id запроса, после которого случилась ошибка, если был'),
-  "clientKind": zod.enum(['web', 'telegram', 'ios', 'macos', 'android', 'admin']),
+  "route": zod.string().max(clientErrorRouteMax).optional(),
+  "requestId": zod.string().max(clientErrorRequestIdMax).optional(),
+  "clientKind": ClientKind,
   "appVersion": zod.string().min(1).max(clientErrorAppVersionMax),
   "occurredAt": zod.iso.datetime({"offset":true})
-})
+});
 
 export type ClientError = zod.input<typeof ClientError>;
 export type ClientErrorOutput = zod.output<typeof ClientError>;
@@ -1283,7 +936,7 @@ export const ReviewItem = zod.object({
   "id": zod.uuid(),
   "kind": zod.enum(['question', 'word', 'theory', 'essay_prompt']),
   "title": zod.string()
-})
+});
 
 export type ReviewItem = zod.input<typeof ReviewItem>;
 export type ReviewItemOutput = zod.output<typeof ReviewItem>;
@@ -1291,18 +944,15 @@ export type ReviewItemOutput = zod.output<typeof ReviewItem>;
 export const reviewQueueItemsMax = 200;
 
 
+
 export const ReviewQueue = zod.object({
-  "items": zod.array(zod.object({
-  "id": zod.uuid(),
-  "kind": zod.enum(['question', 'word', 'theory', 'essay_prompt']),
-  "title": zod.string()
-})).max(reviewQueueItemsMax)
-})
+  "items": zod.array(ReviewItem).max(reviewQueueItemsMax)
+});
 
 export type ReviewQueue = zod.input<typeof ReviewQueue>;
 export type ReviewQueueOutput = zod.output<typeof ReviewQueue>;
 
-export const ErrorCode = zod.enum(['bad_request', 'unauthorized', 'forbidden', 'not_found', 'method_not_allowed', 'payload_too_large', 'unsupported_media_type', 'too_many_requests', 'invalid_init_data', 'init_data_expired', 'invalid_id_token', 'provider_unavailable', 'no_questions', 'training_finished', 'unsupported_training', 'report_id_conflict', 'no_words', 'word_session_finished', 'mock_part_order', 'mock_part_finished', 'mock_finished', 'mock_in_progress', 'no_essay_topics', 'essay_read_only', 'essay_too_short', 'essay_meta_text', 'essay_limit_reached', 'essay_not_scored', 'essay_evaluation_pending', 'essay_scoring_unavailable', 'essay_scoring_failed', 'idempotency_key_reused', 'unavailable', 'internal']).describe('Все машинные коды ошибок (Error.code) и их статусы: 400 bad_request; 401 unauthorized, invalid_init_data, init_data_expired, invalid_id_token; 403 forbidden, essay_limit_reached; 404 not_found; 405 method_not_allowed; 409 no_questions, training_finished, unsupported_training, report_id_conflict, no_words, word_session_finished, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_not_scored, essay_evaluation_pending; 413 payload_too_large; 415 unsupported_media_type; 422 essay_too_short, essay_meta_text, idempotency_key_reused; 429 too_many_requests (Retry-After); 500 internal; 502 essay_scoring_failed; 503 unavailable (Retry-After), provider_unavailable, essay_scoring_unavailable. Сервер сверяет список тестом (internal/apperr).')
+export const ErrorCode = zod.enum(['bad_request', 'unauthorized', 'forbidden', 'not_found', 'method_not_allowed', 'payload_too_large', 'unsupported_media_type', 'too_many_requests', 'invalid_init_data', 'init_data_expired', 'invalid_id_token', 'provider_unavailable', 'no_questions', 'training_finished', 'unsupported_training', 'report_id_conflict', 'no_words', 'word_session_finished', 'mock_part_order', 'mock_part_finished', 'mock_finished', 'mock_in_progress', 'no_essay_topics', 'essay_read_only', 'essay_too_short', 'essay_meta_text', 'essay_limit_reached', 'essay_not_scored', 'essay_evaluation_pending', 'essay_scoring_unavailable', 'essay_scoring_failed', 'idempotency_key_reused', 'unavailable', 'internal']);
 
 export type ErrorCode = zod.input<typeof ErrorCode>;
 export type ErrorCodeOutput = zod.output<typeof ErrorCode>;
@@ -1314,159 +964,68 @@ export const difficultyCountsMediumMin = 0;
 export const difficultyCountsHardMin = 0;
 
 
+
 export const DifficultyCounts = zod.object({
   "easy": zod.int().min(difficultyCountsEasyMin),
   "medium": zod.int().min(difficultyCountsMediumMin),
   "hard": zod.int().min(difficultyCountsHardMin)
-}).describe('Сколько проверенных заданий каждой сложности')
+});
 
 export type DifficultyCounts = zod.input<typeof DifficultyCounts>;
 export type DifficultyCountsOutput = zod.output<typeof DifficultyCounts>;
 
 export const trainingTopicIdMax = 64;
 
-export const trainingTopicAvailableEasyMin = 0;
-
-export const trainingTopicAvailableMediumMin = 0;
-
-export const trainingTopicAvailableHardMin = 0;
 
 
 export const TrainingTopic = zod.object({
   "id": zod.string().max(trainingTopicIdMax),
-  "title": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}),
-  "available": zod.object({
-  "easy": zod.int().min(trainingTopicAvailableEasyMin),
-  "medium": zod.int().min(trainingTopicAvailableMediumMin),
-  "hard": zod.int().min(trainingTopicAvailableHardMin)
-}).describe('Сколько проверенных заданий каждой сложности')
-})
+  "title": LocalizedText,
+  "available": DifficultyCounts
+});
 
 export type TrainingTopic = zod.input<typeof TrainingTopic>;
 export type TrainingTopicOutput = zod.output<typeof TrainingTopic>;
 
 
-export const trainingTypeTopicsItemIdMax = 64;
-
-export const trainingTypeTopicsItemAvailableEasyMin = 0;
-
-export const trainingTypeTopicsItemAvailableMediumMin = 0;
-
-export const trainingTypeTopicsItemAvailableHardMin = 0;
-
 export const trainingTypeTopicsMax = 100;
 
 
+
 export const TrainingType = zod.object({
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
-  "paceSeconds": zod.int().min(1).describe('Темп экзамена на вопрос (Verbal — 90 с, Quant — 105 с): время «Проверки» и оценка «~12 мин» на кнопке'),
-  "topics": zod.array(zod.object({
-  "id": zod.string().max(trainingTypeTopicsItemIdMax),
-  "title": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}),
-  "available": zod.object({
-  "easy": zod.int().min(trainingTypeTopicsItemAvailableEasyMin),
-  "medium": zod.int().min(trainingTypeTopicsItemAvailableMediumMin),
-  "hard": zod.int().min(trainingTypeTopicsItemAvailableHardMin)
-}).describe('Сколько проверенных заданий каждой сложности')
-})).max(trainingTypeTopicsMax)
-})
+  "section": Section,
+  "questionType": QuestionType,
+  "paceSeconds": zod.int().min(1),
+  "topics": zod.array(TrainingTopic).max(trainingTypeTopicsMax)
+});
 
 export type TrainingType = zod.input<typeof TrainingType>;
 export type TrainingTypeOutput = zod.output<typeof TrainingType>;
 
 export const trainingPresetKindMax = 32;
 
-export const trainingPresetRequestQuestionTypesMax = 7;
-
-export const trainingPresetRequestTopicIdsItemRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
-export const trainingPresetRequestTopicIdsMax = 50;
-
-export const trainingPresetRequestCountMax = 50;
 
 
 export const TrainingPreset = zod.object({
-  "kind": zod.string().max(trainingPresetKindMax).describe('Открытый список, не enum: новые виды появятся без обновления приложений, а клиент пропускает незнакомые. Сейчас — last («Как в прошлый раз») и timed («Проверка на время»: все доступные типы раздела, 12 вопросов, как секция экзамена); «Мои ошибки» и «Слабая тема» — с фичей «что повторить».'),
-  "request": zod.object({
-  "source": zod.enum(['catalog', 'mistakes']).optional().describe('catalog (также при отсутствии поля) — весь каталог; mistakes — только свои последние неверные ответы'),
-  "exam": zod.enum(['gre', 'toefl']),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "questionTypes": zod.array(zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.')).min(1).max(trainingPresetRequestQuestionTypesMax).describe('Конструктор даёт один тип; «Проверка на время» — все типы раздела вперемешку (макет R16)'),
-  "topicIds": zod.array(zod.string().regex(trainingPresetRequestTopicIdsItemRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе')).max(trainingPresetRequestTopicIdsMax).optional().describe('Пусто или нет — все темы'),
-  "difficulty": zod.enum(['easy', 'medium', 'hard']).optional(),
-  "count": zod.int().min(1).max(trainingPresetRequestCountMax),
-  "mode": zod.enum(['practice', 'check']).describe('practice — разбор после каждого вопроса, без таймера, вместо пропуска «Не знаю»; check — разбор в конце, таймер темпа экзамена, пропустить и вернуться можно, время вышло — сессия кончилась.')
-})
-})
+  "kind": zod.string().max(trainingPresetKindMax),
+  "request": TrainingRequest
+});
 
 export type TrainingPreset = zod.input<typeof TrainingPreset>;
 export type TrainingPresetOutput = zod.output<typeof TrainingPreset>;
 
-
-export const trainingOptionsTypesItemTopicsItemIdMax = 64;
-
-export const trainingOptionsTypesItemTopicsItemAvailableEasyMin = 0;
-
-export const trainingOptionsTypesItemTopicsItemAvailableMediumMin = 0;
-
-export const trainingOptionsTypesItemTopicsItemAvailableHardMin = 0;
-
-export const trainingOptionsTypesItemTopicsMax = 100;
-
 export const trainingOptionsTypesMax = 20;
-
-export const trainingOptionsPresetsItemKindMax = 32;
-
-export const trainingOptionsPresetsItemRequestQuestionTypesMax = 7;
-
-export const trainingOptionsPresetsItemRequestTopicIdsItemRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
-export const trainingOptionsPresetsItemRequestTopicIdsMax = 50;
-
-export const trainingOptionsPresetsItemRequestCountMax = 50;
 
 export const trainingOptionsPresetsMax = 10;
 
 
 
+
 export const TrainingOptions = zod.object({
-  "types": zod.array(zod.object({
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
-  "paceSeconds": zod.int().min(1).describe('Темп экзамена на вопрос (Verbal — 90 с, Quant — 105 с): время «Проверки» и оценка «~12 мин» на кнопке'),
-  "topics": zod.array(zod.object({
-  "id": zod.string().max(trainingOptionsTypesItemTopicsItemIdMax),
-  "title": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}),
-  "available": zod.object({
-  "easy": zod.int().min(trainingOptionsTypesItemTopicsItemAvailableEasyMin),
-  "medium": zod.int().min(trainingOptionsTypesItemTopicsItemAvailableMediumMin),
-  "hard": zod.int().min(trainingOptionsTypesItemTopicsItemAvailableHardMin)
-}).describe('Сколько проверенных заданий каждой сложности')
-})).max(trainingOptionsTypesItemTopicsMax)
-})).max(trainingOptionsTypesMax),
-  "presets": zod.array(zod.object({
-  "kind": zod.string().max(trainingOptionsPresetsItemKindMax).describe('Открытый список, не enum: новые виды появятся без обновления приложений, а клиент пропускает незнакомые. Сейчас — last («Как в прошлый раз») и timed («Проверка на время»: все доступные типы раздела, 12 вопросов, как секция экзамена); «Мои ошибки» и «Слабая тема» — с фичей «что повторить».'),
-  "request": zod.object({
-  "source": zod.enum(['catalog', 'mistakes']).optional().describe('catalog (также при отсутствии поля) — весь каталог; mistakes — только свои последние неверные ответы'),
-  "exam": zod.enum(['gre', 'toefl']),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "questionTypes": zod.array(zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.')).min(1).max(trainingOptionsPresetsItemRequestQuestionTypesMax).describe('Конструктор даёт один тип; «Проверка на время» — все типы раздела вперемешку (макет R16)'),
-  "topicIds": zod.array(zod.string().regex(trainingOptionsPresetsItemRequestTopicIdsItemRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе')).max(trainingOptionsPresetsItemRequestTopicIdsMax).optional().describe('Пусто или нет — все темы'),
-  "difficulty": zod.enum(['easy', 'medium', 'hard']).optional(),
-  "count": zod.int().min(1).max(trainingOptionsPresetsItemRequestCountMax),
-  "mode": zod.enum(['practice', 'check']).describe('practice — разбор после каждого вопроса, без таймера, вместо пропуска «Не знаю»; check — разбор в конце, таймер темпа экзамена, пропустить и вернуться можно, время вышло — сессия кончилась.')
-})
-})).max(trainingOptionsPresetsMax),
-  "maxQuestions": zod.int().min(1).describe('Больше этого числа вопросов в одной тренировке не бывает')
-})
+  "types": zod.array(TrainingType).max(trainingOptionsTypesMax),
+  "presets": zod.array(TrainingPreset).max(trainingOptionsPresetsMax),
+  "maxQuestions": zod.int().min(1)
+});
 
 export type TrainingOptions = zod.input<typeof TrainingOptions>;
 export type TrainingOptionsOutput = zod.output<typeof TrainingOptions>;
@@ -1476,28 +1035,23 @@ export const questionOptionIdMax = 16;
 export const questionOptionTextMax = 500;
 
 
+
 export const QuestionOption = zod.object({
   "id": zod.string().max(questionOptionIdMax),
-  "text": zod.string().max(questionOptionTextMax).describe('Текст варианта; формулы — как в Question.prompt')
-})
+  "text": zod.string().max(questionOptionTextMax)
+});
 
 export type QuestionOption = zod.input<typeof QuestionOption>;
 export type QuestionOptionOutput = zod.output<typeof QuestionOption>;
-
-export const optionGroupOptionsItemIdMax = 16;
-
-export const optionGroupOptionsItemTextMax = 500;
 
 export const optionGroupOptionsMin = 2;
 export const optionGroupOptionsMax = 10;
 
 
+
 export const OptionGroup = zod.object({
-  "options": zod.array(zod.object({
-  "id": zod.string().max(optionGroupOptionsItemIdMax),
-  "text": zod.string().max(optionGroupOptionsItemTextMax).describe('Текст варианта; формулы — как в Question.prompt')
-})).min(optionGroupOptionsMin).max(optionGroupOptionsMax)
-})
+  "options": zod.array(QuestionOption).min(optionGroupOptionsMin).max(optionGroupOptionsMax)
+});
 
 export type OptionGroup = zod.input<typeof OptionGroup>;
 export type OptionGroupOutput = zod.output<typeof OptionGroup>;
@@ -1505,35 +1059,23 @@ export type OptionGroupOutput = zod.output<typeof OptionGroup>;
 export const optionExplanationOptionIdMax = 16;
 
 
+
 export const OptionExplanation = zod.object({
   "optionId": zod.string().max(optionExplanationOptionIdMax),
-  "text": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).describe('Почему соблазняет и чем плох')
-})
+  "text": LocalizedText
+});
 
 export type OptionExplanation = zod.input<typeof OptionExplanation>;
 export type OptionExplanationOutput = zod.output<typeof OptionExplanation>;
 
-export const explanationOptionsItemOptionIdMax = 16;
-
 export const explanationOptionsMax = 18;
 
 
+
 export const Explanation = zod.object({
-  "solution": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).describe('Почему верен ключ — под «Верно / Неверно. Верный ответ — A» (макеты R4, R6)'),
-  "options": zod.array(zod.object({
-  "optionId": zod.string().max(explanationOptionsItemOptionIdMax),
-  "text": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).describe('Почему соблазняет и чем плох')
-})).max(explanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
-}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.')
+  "solution": LocalizedText,
+  "options": zod.array(OptionExplanation).max(explanationOptionsMax)
+});
 
 export type Explanation = zod.input<typeof Explanation>;
 export type ExplanationOutput = zod.output<typeof Explanation>;
@@ -1546,12 +1088,13 @@ export const numericEntryUnitBeforeMax = 16;
 export const numericEntryUnitAfterMax = 16;
 
 
+
 export const NumericEntry = zod.object({
   "format": zod.enum(['number', 'fraction']),
-  "decimalPlaces": zod.int().min(numericEntryDecimalPlacesMin).max(numericEntryDecimalPlacesMax).optional().describe('Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение'),
-  "unitBefore": zod.string().min(1).max(numericEntryUnitBeforeMax).optional().describe('Подпись единицы слева от поля («$»), только у format number. Без пробелов по краям и управляющих символов. Клиент показывает её у поля и рядом с числом в разборе.'),
-  "unitAfter": zod.string().min(1).max(numericEntryUnitAfterMax).optional().describe('Подпись единицы справа от поля («%», «cm»); те же правила, что у unitBefore')
-})
+  "decimalPlaces": zod.int().min(numericEntryDecimalPlacesMin).max(numericEntryDecimalPlacesMax).optional(),
+  "unitBefore": zod.string().min(1).max(numericEntryUnitBeforeMax).optional(),
+  "unitAfter": zod.string().min(1).max(numericEntryUnitAfterMax).optional()
+});
 
 export type NumericEntry = zod.input<typeof NumericEntry>;
 export type NumericEntryOutput = zod.output<typeof NumericEntry>;
@@ -1563,11 +1106,12 @@ export const numericAnswerNumeratorMax = 128;
 export const numericAnswerDenominatorMax = 128;
 
 
+
 export const NumericAnswer = zod.object({
   "number": zod.string().min(1).max(numericAnswerNumberMax).optional(),
   "numerator": zod.string().min(1).max(numericAnswerNumeratorMax).optional(),
   "denominator": zod.string().min(1).max(numericAnswerDenominatorMax).optional()
-}).describe('Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.')
+});
 
 export type NumericAnswer = zod.input<typeof NumericAnswer>;
 export type NumericAnswerOutput = zod.output<typeof NumericAnswer>;
@@ -1577,51 +1121,36 @@ export const passageSentenceIdMax = 16;
 export const passageSentenceTextMax = 4000;
 
 
+
 export const PassageSentence = zod.object({
   "id": zod.string().min(1).max(passageSentenceIdMax),
   "text": zod.string().min(1).max(passageSentenceTextMax)
-})
+});
 
 export type PassageSentence = zod.input<typeof PassageSentence>;
 export type PassageSentenceOutput = zod.output<typeof PassageSentence>;
 
-export const passageParagraphSentencesItemIdMax = 16;
-
-export const passageParagraphSentencesItemTextMax = 4000;
-
 export const passageParagraphSentencesMax = 50;
 
 
+
 export const PassageParagraph = zod.object({
-  "sentences": zod.array(zod.object({
-  "id": zod.string().min(1).max(passageParagraphSentencesItemIdMax),
-  "text": zod.string().min(1).max(passageParagraphSentencesItemTextMax)
-})).min(1).max(passageParagraphSentencesMax)
-})
+  "sentences": zod.array(PassageSentence).min(1).max(passageParagraphSentencesMax)
+});
 
 export type PassageParagraph = zod.input<typeof PassageParagraph>;
 export type PassageParagraphOutput = zod.output<typeof PassageParagraph>;
 
 export const passageIdMax = 64;
 
-export const passageParagraphsItemSentencesItemIdMax = 16;
-
-export const passageParagraphsItemSentencesItemTextMax = 4000;
-
-export const passageParagraphsItemSentencesMax = 50;
-
 export const passageParagraphsMax = 20;
+
 
 
 export const Passage = zod.object({
   "id": zod.string().min(1).max(passageIdMax),
-  "paragraphs": zod.array(zod.object({
-  "sentences": zod.array(zod.object({
-  "id": zod.string().min(1).max(passageParagraphsItemSentencesItemIdMax),
-  "text": zod.string().min(1).max(passageParagraphsItemSentencesItemTextMax)
-})).min(1).max(passageParagraphsItemSentencesMax)
-})).min(1).max(passageParagraphsMax)
-})
+  "paragraphs": zod.array(PassageParagraph).min(1).max(passageParagraphsMax)
+});
 
 export type Passage = zod.input<typeof Passage>;
 export type PassageOutput = zod.output<typeof Passage>;
@@ -1633,11 +1162,12 @@ export const dataSeriesLabelMax = 200;
 export const dataSeriesValuesMax = 100;
 
 
+
 export const DataSeries = zod.object({
   "id": zod.string().min(1).max(dataSeriesIdMax),
   "label": zod.string().min(1).max(dataSeriesLabelMax),
   "values": zod.array(zod.number()).min(1).max(dataSeriesValuesMax)
-})
+});
 
 export type DataSeries = zod.input<typeof DataSeries>;
 export type DataSeriesOutput = zod.output<typeof DataSeries>;
@@ -1656,15 +1186,10 @@ export const dataFigureCategoriesItemMax = 200;
 
 export const dataFigureCategoriesMax = 100;
 
-export const dataFigureSeriesItemIdMax = 16;
-
-export const dataFigureSeriesItemLabelMax = 200;
-
-export const dataFigureSeriesItemValuesMax = 100;
-
 export const dataFigureSeriesMax = 20;
 
 export const dataFigureDescriptionMax = 8000;
+
 
 
 export const DataFigure = zod.object({
@@ -1675,18 +1200,13 @@ export const DataFigure = zod.object({
   "yLabel": zod.string().max(dataFigureYLabelMax),
   "unit": zod.string().max(dataFigureUnitMax),
   "categories": zod.array(zod.string().min(1).max(dataFigureCategoriesItemMax)).min(1).max(dataFigureCategoriesMax),
-  "series": zod.array(zod.object({
-  "id": zod.string().min(1).max(dataFigureSeriesItemIdMax),
-  "label": zod.string().min(1).max(dataFigureSeriesItemLabelMax),
-  "values": zod.array(zod.number()).min(1).max(dataFigureSeriesItemValuesMax)
-})).min(1).max(dataFigureSeriesMax),
+  "series": zod.array(DataSeries).min(1).max(dataFigureSeriesMax),
   "description": zod.string().min(1).max(dataFigureDescriptionMax)
-}).describe('Одна запись на несколько вопросов; клиент рисует в своей теме, description содержит данные для доступности')
+});
 
 export type DataFigure = zod.input<typeof DataFigure>;
 export type DataFigureOutput = zod.output<typeof DataFigure>;
 
-export const questionTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 export const questionPromptMax = 4000;
 
 export const questionConditionMax = 500;
@@ -1694,13 +1214,6 @@ export const questionConditionMax = 500;
 export const questionQuantityAMax = 500;
 
 export const questionQuantityBMax = 500;
-
-export const questionGroupsItemOptionsItemIdMax = 16;
-
-export const questionGroupsItemOptionsItemTextMax = 500;
-
-export const questionGroupsItemOptionsMin = 2;
-export const questionGroupsItemOptionsMax = 10;
 
 export const questionGroupsMin = 0;
 export const questionGroupsMax = 3;
@@ -1713,133 +1226,32 @@ export const questionAnswerItemMax = 16;
 export const questionAnswerMin = 0;
 export const questionAnswerMax = 10;
 
-export const questionNumericEntryDecimalPlacesMin = 0;
-export const questionNumericEntryDecimalPlacesMax = 12;
-
-export const questionNumericEntryUnitBeforeMax = 16;
-
-export const questionNumericEntryUnitAfterMax = 16;
-
-export const questionNumericAnswerNumberMax = 128;
-
-export const questionNumericAnswerNumeratorMax = 128;
-
-export const questionNumericAnswerDenominatorMax = 128;
-
-export const questionPassageIdMax = 64;
-
-export const questionPassageParagraphsItemSentencesItemIdMax = 16;
-
-export const questionPassageParagraphsItemSentencesItemTextMax = 4000;
-
-export const questionPassageParagraphsItemSentencesMax = 50;
-
-export const questionPassageParagraphsMax = 20;
-
-export const questionFigureIdMax = 64;
-
-export const questionFigureTitleMax = 200;
-
-export const questionFigureXLabelMax = 200;
-
-export const questionFigureYLabelMax = 200;
-
-export const questionFigureUnitMax = 100;
-
-export const questionFigureCategoriesItemMax = 200;
-
-export const questionFigureCategoriesMax = 100;
-
-export const questionFigureSeriesItemIdMax = 16;
-
-export const questionFigureSeriesItemLabelMax = 200;
-
-export const questionFigureSeriesItemValuesMax = 100;
-
-export const questionFigureSeriesMax = 20;
-
-export const questionFigureDescriptionMax = 8000;
-
-export const questionExplanationOptionsItemOptionIdMax = 16;
-
-export const questionExplanationOptionsMax = 18;
-
 export const questionTheoryMinutesMax = 8;
+
 
 
 export const Question = zod.object({
   "id": zod.uuid(),
-  "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "topicId": zod.string().regex(questionTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
-  "topicTitle": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}),
-  "difficulty": zod.enum(['easy', 'medium', 'hard']),
-  "prompt": zod.string().max(questionPromptMax).describe('Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \\( … \\) (api/conformance/math.json) здесь, в условии, величинах, вариантах и разборе; сервер не пропускает битую запись, а в подписях графика, единицах поля и тексте RC формулы отклоняет.'),
-  "condition": zod.string().max(questionConditionMax).optional().describe('Условие над величинами Quantitative Comparison (например, «\\(0 < x < 1\\)»)'),
-  "quantityA": zod.string().max(questionQuantityAMax).optional().describe('Величина A Quantitative Comparison; формулы — как в prompt'),
-  "quantityB": zod.string().max(questionQuantityBMax).optional().describe('Величина B Quantitative Comparison; формулы — как в prompt'),
-  "groups": zod.array(zod.object({
-  "options": zod.array(zod.object({
-  "id": zod.string().max(questionGroupsItemOptionsItemIdMax),
-  "text": zod.string().max(questionGroupsItemOptionsItemTextMax).describe('Текст варианта; формулы — как в Question.prompt')
-})).min(questionGroupsItemOptionsMin).max(questionGroupsItemOptionsMax)
-})).min(questionGroupsMin).max(questionGroupsMax).describe('Группа — пропуск TC; одна у выбора вариантов, пусто у числа и выбора предложения'),
-  "selectCount": zod.int().min(questionSelectCountMin).max(questionSelectCountMax).describe('Число требуемых вариантов; 0 — все подходящие (multi), число или предложение'),
-  "answer": zod.array(zod.string().max(questionAnswerItemMax)).min(questionAnswerMin).max(questionAnswerMax).describe('Верные варианты или один id предложения; у numeric_entry пусто. Приходит вместе с заданием: проверка без сети идёт на устройстве; сервер проверяет ответ сам и статистику клиенту не доверяет.'),
-  "numericEntry": zod.object({
-  "format": zod.enum(['number', 'fraction']),
-  "decimalPlaces": zod.int().min(questionNumericEntryDecimalPlacesMin).max(questionNumericEntryDecimalPlacesMax).optional().describe('Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение'),
-  "unitBefore": zod.string().min(1).max(questionNumericEntryUnitBeforeMax).optional().describe('Подпись единицы слева от поля («$»), только у format number. Без пробелов по краям и управляющих символов. Клиент показывает её у поля и рядом с числом в разборе.'),
-  "unitAfter": zod.string().min(1).max(questionNumericEntryUnitAfterMax).optional().describe('Подпись единицы справа от поля («%», «cm»); те же правила, что у unitBefore')
-}).optional(),
-  "numericAnswer": zod.object({
-  "number": zod.string().min(1).max(questionNumericAnswerNumberMax).optional(),
-  "numerator": zod.string().min(1).max(questionNumericAnswerNumeratorMax).optional(),
-  "denominator": zod.string().min(1).max(questionNumericAnswerDenominatorMax).optional()
-}).optional().describe('Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.'),
-  "passage": zod.object({
-  "id": zod.string().min(1).max(questionPassageIdMax),
-  "paragraphs": zod.array(zod.object({
-  "sentences": zod.array(zod.object({
-  "id": zod.string().min(1).max(questionPassageParagraphsItemSentencesItemIdMax),
-  "text": zod.string().min(1).max(questionPassageParagraphsItemSentencesItemTextMax)
-})).min(1).max(questionPassageParagraphsItemSentencesMax)
-})).min(1).max(questionPassageParagraphsMax)
-}).optional(),
-  "figure": zod.object({
-  "id": zod.string().min(1).max(questionFigureIdMax),
-  "kind": zod.enum(['bar', 'line', 'table']),
-  "title": zod.string().min(1).max(questionFigureTitleMax),
-  "xLabel": zod.string().max(questionFigureXLabelMax),
-  "yLabel": zod.string().max(questionFigureYLabelMax),
-  "unit": zod.string().max(questionFigureUnitMax),
-  "categories": zod.array(zod.string().min(1).max(questionFigureCategoriesItemMax)).min(1).max(questionFigureCategoriesMax),
-  "series": zod.array(zod.object({
-  "id": zod.string().min(1).max(questionFigureSeriesItemIdMax),
-  "label": zod.string().min(1).max(questionFigureSeriesItemLabelMax),
-  "values": zod.array(zod.number()).min(1).max(questionFigureSeriesItemValuesMax)
-})).min(1).max(questionFigureSeriesMax),
-  "description": zod.string().min(1).max(questionFigureDescriptionMax)
-}).optional().describe('Одна запись на несколько вопросов; клиент рисует в своей теме, description содержит данные для доступности'),
-  "explanation": zod.object({
-  "solution": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).describe('Почему верен ключ — под «Верно / Неверно. Верный ответ — A» (макеты R4, R6)'),
-  "options": zod.array(zod.object({
-  "optionId": zod.string().max(questionExplanationOptionsItemOptionIdMax),
-  "text": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).describe('Почему соблазняет и чем плох')
-})).max(questionExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
-}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.'),
-  "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.'),
-  "theoryMinutes": zod.int().min(1).max(questionTheoryMinutesMax).optional().describe('Минуты чтения одобренной статьи темы (TheoryArticle.minutes) — для строки «Тема: … · теория N мин» без загрузки статьи. Есть, только когда hasTheory = true.')
-})
+  "questionType": QuestionType,
+  "section": Section,
+  "topicId": TopicId,
+  "topicTitle": LocalizedText,
+  "difficulty": Difficulty,
+  "prompt": zod.string().max(questionPromptMax),
+  "condition": zod.string().max(questionConditionMax).optional(),
+  "quantityA": zod.string().max(questionQuantityAMax).optional(),
+  "quantityB": zod.string().max(questionQuantityBMax).optional(),
+  "groups": zod.array(OptionGroup).min(questionGroupsMin).max(questionGroupsMax),
+  "selectCount": zod.int().min(questionSelectCountMin).max(questionSelectCountMax),
+  "answer": zod.array(zod.string().max(questionAnswerItemMax)).min(questionAnswerMin).max(questionAnswerMax),
+  "numericEntry": NumericEntry.optional(),
+  "numericAnswer": NumericAnswer.optional(),
+  "passage": Passage.optional(),
+  "figure": DataFigure.optional(),
+  "explanation": Explanation,
+  "hasTheory": zod.boolean().optional(),
+  "theoryMinutes": zod.int().min(1).max(questionTheoryMinutesMax).optional()
+});
 
 export type Question = zod.input<typeof Question>;
 export type QuestionOutput = zod.output<typeof Question>;
@@ -1851,32 +1263,23 @@ export const givenAnswerOptionIdsItemMax = 16;
 
 export const givenAnswerOptionIdsMax = 10;
 
-export const givenAnswerNumericAnswerNumberMax = 128;
-
-export const givenAnswerNumericAnswerNumeratorMax = 128;
-
-export const givenAnswerNumericAnswerDenominatorMax = 128;
-
 export const givenAnswerSentenceIdMax = 16;
 
 export const givenAnswerElapsedMsMin = 0;
 export const givenAnswerElapsedMsMax = 86400000;
 
 
+
 export const GivenAnswer = zod.object({
   "position": zod.int().min(givenAnswerPositionMin).max(givenAnswerPositionMax),
-  "optionIds": zod.array(zod.string().max(givenAnswerOptionIdsItemMax)).max(givenAnswerOptionIdsMax).describe('Варианты ответа; пусто у числа, предложения и пропуска'),
-  "numericAnswer": zod.object({
-  "number": zod.string().min(1).max(givenAnswerNumericAnswerNumberMax).optional(),
-  "numerator": zod.string().min(1).max(givenAnswerNumericAnswerNumeratorMax).optional(),
-  "denominator": zod.string().min(1).max(givenAnswerNumericAnswerDenominatorMax).optional()
-}).optional().describe('Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.'),
+  "optionIds": zod.array(zod.string().max(givenAnswerOptionIdsItemMax)).max(givenAnswerOptionIdsMax),
+  "numericAnswer": NumericAnswer.optional(),
   "sentenceId": zod.string().min(1).max(givenAnswerSentenceIdMax).optional(),
-  "dontKnow": zod.boolean().describe('«Не знаю» — ошибка для повторения; только без вариантов, числа и предложения'),
-  "flagged": zod.boolean().describe('Отметка «вернуться» в «Проверке»'),
+  "dontKnow": zod.boolean(),
+  "flagged": zod.boolean(),
   "answeredAt": zod.iso.datetime({"offset":true}),
   "elapsedMs": zod.int().min(givenAnswerElapsedMsMin).max(givenAnswerElapsedMsMax)
-})
+});
 
 export type GivenAnswer = zod.input<typeof GivenAnswer>;
 export type GivenAnswerOutput = zod.output<typeof GivenAnswer>;
@@ -1884,196 +1287,14 @@ export type GivenAnswerOutput = zod.output<typeof GivenAnswer>;
 export const trainingItemPositionMin = 0;
 export const trainingItemPositionMax = 49;
 
-export const trainingItemQuestionTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
-export const trainingItemQuestionPromptMax = 4000;
-
-export const trainingItemQuestionConditionMax = 500;
-
-export const trainingItemQuestionQuantityAMax = 500;
-
-export const trainingItemQuestionQuantityBMax = 500;
-
-export const trainingItemQuestionGroupsItemOptionsItemIdMax = 16;
-
-export const trainingItemQuestionGroupsItemOptionsItemTextMax = 500;
-
-export const trainingItemQuestionGroupsItemOptionsMin = 2;
-export const trainingItemQuestionGroupsItemOptionsMax = 10;
-
-export const trainingItemQuestionGroupsMin = 0;
-export const trainingItemQuestionGroupsMax = 3;
-
-export const trainingItemQuestionSelectCountMin = 0;
-export const trainingItemQuestionSelectCountMax = 10;
-
-export const trainingItemQuestionAnswerItemMax = 16;
-
-export const trainingItemQuestionAnswerMin = 0;
-export const trainingItemQuestionAnswerMax = 10;
-
-export const trainingItemQuestionNumericEntryDecimalPlacesMin = 0;
-export const trainingItemQuestionNumericEntryDecimalPlacesMax = 12;
-
-export const trainingItemQuestionNumericEntryUnitBeforeMax = 16;
-
-export const trainingItemQuestionNumericEntryUnitAfterMax = 16;
-
-export const trainingItemQuestionNumericAnswerNumberMax = 128;
-
-export const trainingItemQuestionNumericAnswerNumeratorMax = 128;
-
-export const trainingItemQuestionNumericAnswerDenominatorMax = 128;
-
-export const trainingItemQuestionPassageIdMax = 64;
-
-export const trainingItemQuestionPassageParagraphsItemSentencesItemIdMax = 16;
-
-export const trainingItemQuestionPassageParagraphsItemSentencesItemTextMax = 4000;
-
-export const trainingItemQuestionPassageParagraphsItemSentencesMax = 50;
-
-export const trainingItemQuestionPassageParagraphsMax = 20;
-
-export const trainingItemQuestionFigureIdMax = 64;
-
-export const trainingItemQuestionFigureTitleMax = 200;
-
-export const trainingItemQuestionFigureXLabelMax = 200;
-
-export const trainingItemQuestionFigureYLabelMax = 200;
-
-export const trainingItemQuestionFigureUnitMax = 100;
-
-export const trainingItemQuestionFigureCategoriesItemMax = 200;
-
-export const trainingItemQuestionFigureCategoriesMax = 100;
-
-export const trainingItemQuestionFigureSeriesItemIdMax = 16;
-
-export const trainingItemQuestionFigureSeriesItemLabelMax = 200;
-
-export const trainingItemQuestionFigureSeriesItemValuesMax = 100;
-
-export const trainingItemQuestionFigureSeriesMax = 20;
-
-export const trainingItemQuestionFigureDescriptionMax = 8000;
-
-export const trainingItemQuestionExplanationOptionsItemOptionIdMax = 16;
-
-export const trainingItemQuestionExplanationOptionsMax = 18;
-
-export const trainingItemQuestionTheoryMinutesMax = 8;
-
-export const trainingItemAnswerPositionMin = 0;
-export const trainingItemAnswerPositionMax = 49;
-
-export const trainingItemAnswerOptionIdsItemMax = 16;
-
-export const trainingItemAnswerOptionIdsMax = 10;
-
-export const trainingItemAnswerNumericAnswerNumberMax = 128;
-
-export const trainingItemAnswerNumericAnswerNumeratorMax = 128;
-
-export const trainingItemAnswerNumericAnswerDenominatorMax = 128;
-
-export const trainingItemAnswerSentenceIdMax = 16;
-
-export const trainingItemAnswerElapsedMsMin = 0;
-export const trainingItemAnswerElapsedMsMax = 86400000;
 
 
 export const TrainingItem = zod.object({
   "position": zod.int().min(trainingItemPositionMin).max(trainingItemPositionMax),
-  "question": zod.object({
-  "id": zod.uuid(),
-  "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "topicId": zod.string().regex(trainingItemQuestionTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
-  "topicTitle": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}),
-  "difficulty": zod.enum(['easy', 'medium', 'hard']),
-  "prompt": zod.string().max(trainingItemQuestionPromptMax).describe('Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \\( … \\) (api/conformance/math.json) здесь, в условии, величинах, вариантах и разборе; сервер не пропускает битую запись, а в подписях графика, единицах поля и тексте RC формулы отклоняет.'),
-  "condition": zod.string().max(trainingItemQuestionConditionMax).optional().describe('Условие над величинами Quantitative Comparison (например, «\\(0 < x < 1\\)»)'),
-  "quantityA": zod.string().max(trainingItemQuestionQuantityAMax).optional().describe('Величина A Quantitative Comparison; формулы — как в prompt'),
-  "quantityB": zod.string().max(trainingItemQuestionQuantityBMax).optional().describe('Величина B Quantitative Comparison; формулы — как в prompt'),
-  "groups": zod.array(zod.object({
-  "options": zod.array(zod.object({
-  "id": zod.string().max(trainingItemQuestionGroupsItemOptionsItemIdMax),
-  "text": zod.string().max(trainingItemQuestionGroupsItemOptionsItemTextMax).describe('Текст варианта; формулы — как в Question.prompt')
-})).min(trainingItemQuestionGroupsItemOptionsMin).max(trainingItemQuestionGroupsItemOptionsMax)
-})).min(trainingItemQuestionGroupsMin).max(trainingItemQuestionGroupsMax).describe('Группа — пропуск TC; одна у выбора вариантов, пусто у числа и выбора предложения'),
-  "selectCount": zod.int().min(trainingItemQuestionSelectCountMin).max(trainingItemQuestionSelectCountMax).describe('Число требуемых вариантов; 0 — все подходящие (multi), число или предложение'),
-  "answer": zod.array(zod.string().max(trainingItemQuestionAnswerItemMax)).min(trainingItemQuestionAnswerMin).max(trainingItemQuestionAnswerMax).describe('Верные варианты или один id предложения; у numeric_entry пусто. Приходит вместе с заданием: проверка без сети идёт на устройстве; сервер проверяет ответ сам и статистику клиенту не доверяет.'),
-  "numericEntry": zod.object({
-  "format": zod.enum(['number', 'fraction']),
-  "decimalPlaces": zod.int().min(trainingItemQuestionNumericEntryDecimalPlacesMin).max(trainingItemQuestionNumericEntryDecimalPlacesMax).optional().describe('Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение'),
-  "unitBefore": zod.string().min(1).max(trainingItemQuestionNumericEntryUnitBeforeMax).optional().describe('Подпись единицы слева от поля («$»), только у format number. Без пробелов по краям и управляющих символов. Клиент показывает её у поля и рядом с числом в разборе.'),
-  "unitAfter": zod.string().min(1).max(trainingItemQuestionNumericEntryUnitAfterMax).optional().describe('Подпись единицы справа от поля («%», «cm»); те же правила, что у unitBefore')
-}).optional(),
-  "numericAnswer": zod.object({
-  "number": zod.string().min(1).max(trainingItemQuestionNumericAnswerNumberMax).optional(),
-  "numerator": zod.string().min(1).max(trainingItemQuestionNumericAnswerNumeratorMax).optional(),
-  "denominator": zod.string().min(1).max(trainingItemQuestionNumericAnswerDenominatorMax).optional()
-}).optional().describe('Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.'),
-  "passage": zod.object({
-  "id": zod.string().min(1).max(trainingItemQuestionPassageIdMax),
-  "paragraphs": zod.array(zod.object({
-  "sentences": zod.array(zod.object({
-  "id": zod.string().min(1).max(trainingItemQuestionPassageParagraphsItemSentencesItemIdMax),
-  "text": zod.string().min(1).max(trainingItemQuestionPassageParagraphsItemSentencesItemTextMax)
-})).min(1).max(trainingItemQuestionPassageParagraphsItemSentencesMax)
-})).min(1).max(trainingItemQuestionPassageParagraphsMax)
-}).optional(),
-  "figure": zod.object({
-  "id": zod.string().min(1).max(trainingItemQuestionFigureIdMax),
-  "kind": zod.enum(['bar', 'line', 'table']),
-  "title": zod.string().min(1).max(trainingItemQuestionFigureTitleMax),
-  "xLabel": zod.string().max(trainingItemQuestionFigureXLabelMax),
-  "yLabel": zod.string().max(trainingItemQuestionFigureYLabelMax),
-  "unit": zod.string().max(trainingItemQuestionFigureUnitMax),
-  "categories": zod.array(zod.string().min(1).max(trainingItemQuestionFigureCategoriesItemMax)).min(1).max(trainingItemQuestionFigureCategoriesMax),
-  "series": zod.array(zod.object({
-  "id": zod.string().min(1).max(trainingItemQuestionFigureSeriesItemIdMax),
-  "label": zod.string().min(1).max(trainingItemQuestionFigureSeriesItemLabelMax),
-  "values": zod.array(zod.number()).min(1).max(trainingItemQuestionFigureSeriesItemValuesMax)
-})).min(1).max(trainingItemQuestionFigureSeriesMax),
-  "description": zod.string().min(1).max(trainingItemQuestionFigureDescriptionMax)
-}).optional().describe('Одна запись на несколько вопросов; клиент рисует в своей теме, description содержит данные для доступности'),
-  "explanation": zod.object({
-  "solution": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).describe('Почему верен ключ — под «Верно / Неверно. Верный ответ — A» (макеты R4, R6)'),
-  "options": zod.array(zod.object({
-  "optionId": zod.string().max(trainingItemQuestionExplanationOptionsItemOptionIdMax),
-  "text": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).describe('Почему соблазняет и чем плох')
-})).max(trainingItemQuestionExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
-}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.'),
-  "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.'),
-  "theoryMinutes": zod.int().min(1).max(trainingItemQuestionTheoryMinutesMax).optional().describe('Минуты чтения одобренной статьи темы (TheoryArticle.minutes) — для строки «Тема: … · теория N мин» без загрузки статьи. Есть, только когда hasTheory = true.')
-}),
-  "answer": zod.object({
-  "position": zod.int().min(trainingItemAnswerPositionMin).max(trainingItemAnswerPositionMax),
-  "optionIds": zod.array(zod.string().max(trainingItemAnswerOptionIdsItemMax)).max(trainingItemAnswerOptionIdsMax).describe('Варианты ответа; пусто у числа, предложения и пропуска'),
-  "numericAnswer": zod.object({
-  "number": zod.string().min(1).max(trainingItemAnswerNumericAnswerNumberMax).optional(),
-  "numerator": zod.string().min(1).max(trainingItemAnswerNumericAnswerNumeratorMax).optional(),
-  "denominator": zod.string().min(1).max(trainingItemAnswerNumericAnswerDenominatorMax).optional()
-}).optional().describe('Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.'),
-  "sentenceId": zod.string().min(1).max(trainingItemAnswerSentenceIdMax).optional(),
-  "dontKnow": zod.boolean().describe('«Не знаю» — ошибка для повторения; только без вариантов, числа и предложения'),
-  "flagged": zod.boolean().describe('Отметка «вернуться» в «Проверке»'),
-  "answeredAt": zod.iso.datetime({"offset":true}),
-  "elapsedMs": zod.int().min(trainingItemAnswerElapsedMsMin).max(trainingItemAnswerElapsedMsMax)
-}).optional(),
-  "correct": zod.boolean().optional().describe('Проверка сервера; нет — ответа нет, он ещё не дошёл или пустой (без выбора и без «Не знаю»)')
-})
+  "question": Question,
+  "answer": GivenAnswer.optional(),
+  "correct": zod.boolean().optional()
+});
 
 export type TrainingItem = zod.input<typeof TrainingItem>;
 export type TrainingItemOutput = zod.output<typeof TrainingItem>;
@@ -2081,266 +1302,45 @@ export type TrainingItemOutput = zod.output<typeof TrainingItem>;
 export const trainingSessionQuestionTypesMax = 7;
 
 
-export const trainingSessionItemsItemPositionMin = 0;
-export const trainingSessionItemsItemPositionMax = 49;
-
-export const trainingSessionItemsItemQuestionTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
-export const trainingSessionItemsItemQuestionPromptMax = 4000;
-
-export const trainingSessionItemsItemQuestionConditionMax = 500;
-
-export const trainingSessionItemsItemQuestionQuantityAMax = 500;
-
-export const trainingSessionItemsItemQuestionQuantityBMax = 500;
-
-export const trainingSessionItemsItemQuestionGroupsItemOptionsItemIdMax = 16;
-
-export const trainingSessionItemsItemQuestionGroupsItemOptionsItemTextMax = 500;
-
-export const trainingSessionItemsItemQuestionGroupsItemOptionsMin = 2;
-export const trainingSessionItemsItemQuestionGroupsItemOptionsMax = 10;
-
-export const trainingSessionItemsItemQuestionGroupsMin = 0;
-export const trainingSessionItemsItemQuestionGroupsMax = 3;
-
-export const trainingSessionItemsItemQuestionSelectCountMin = 0;
-export const trainingSessionItemsItemQuestionSelectCountMax = 10;
-
-export const trainingSessionItemsItemQuestionAnswerItemMax = 16;
-
-export const trainingSessionItemsItemQuestionAnswerMin = 0;
-export const trainingSessionItemsItemQuestionAnswerMax = 10;
-
-export const trainingSessionItemsItemQuestionNumericEntryDecimalPlacesMin = 0;
-export const trainingSessionItemsItemQuestionNumericEntryDecimalPlacesMax = 12;
-
-export const trainingSessionItemsItemQuestionNumericEntryUnitBeforeMax = 16;
-
-export const trainingSessionItemsItemQuestionNumericEntryUnitAfterMax = 16;
-
-export const trainingSessionItemsItemQuestionNumericAnswerNumberMax = 128;
-
-export const trainingSessionItemsItemQuestionNumericAnswerNumeratorMax = 128;
-
-export const trainingSessionItemsItemQuestionNumericAnswerDenominatorMax = 128;
-
-export const trainingSessionItemsItemQuestionPassageIdMax = 64;
-
-export const trainingSessionItemsItemQuestionPassageParagraphsItemSentencesItemIdMax = 16;
-
-export const trainingSessionItemsItemQuestionPassageParagraphsItemSentencesItemTextMax = 4000;
-
-export const trainingSessionItemsItemQuestionPassageParagraphsItemSentencesMax = 50;
-
-export const trainingSessionItemsItemQuestionPassageParagraphsMax = 20;
-
-export const trainingSessionItemsItemQuestionFigureIdMax = 64;
-
-export const trainingSessionItemsItemQuestionFigureTitleMax = 200;
-
-export const trainingSessionItemsItemQuestionFigureXLabelMax = 200;
-
-export const trainingSessionItemsItemQuestionFigureYLabelMax = 200;
-
-export const trainingSessionItemsItemQuestionFigureUnitMax = 100;
-
-export const trainingSessionItemsItemQuestionFigureCategoriesItemMax = 200;
-
-export const trainingSessionItemsItemQuestionFigureCategoriesMax = 100;
-
-export const trainingSessionItemsItemQuestionFigureSeriesItemIdMax = 16;
-
-export const trainingSessionItemsItemQuestionFigureSeriesItemLabelMax = 200;
-
-export const trainingSessionItemsItemQuestionFigureSeriesItemValuesMax = 100;
-
-export const trainingSessionItemsItemQuestionFigureSeriesMax = 20;
-
-export const trainingSessionItemsItemQuestionFigureDescriptionMax = 8000;
-
-export const trainingSessionItemsItemQuestionExplanationOptionsItemOptionIdMax = 16;
-
-export const trainingSessionItemsItemQuestionExplanationOptionsMax = 18;
-
-export const trainingSessionItemsItemQuestionTheoryMinutesMax = 8;
-
-export const trainingSessionItemsItemAnswerPositionMin = 0;
-export const trainingSessionItemsItemAnswerPositionMax = 49;
-
-export const trainingSessionItemsItemAnswerOptionIdsItemMax = 16;
-
-export const trainingSessionItemsItemAnswerOptionIdsMax = 10;
-
-export const trainingSessionItemsItemAnswerNumericAnswerNumberMax = 128;
-
-export const trainingSessionItemsItemAnswerNumericAnswerNumeratorMax = 128;
-
-export const trainingSessionItemsItemAnswerNumericAnswerDenominatorMax = 128;
-
-export const trainingSessionItemsItemAnswerSentenceIdMax = 16;
-
-export const trainingSessionItemsItemAnswerElapsedMsMin = 0;
-export const trainingSessionItemsItemAnswerElapsedMsMax = 86400000;
-
 export const trainingSessionItemsMax = 50;
+
 
 
 export const TrainingSession = zod.object({
   "id": zod.uuid(),
-  "exam": zod.enum(['gre', 'toefl']).optional().describe('Необязательное только для чтения сохранённых сессий старого формата; сервер возвращает всегда'),
-  "mode": zod.enum(['practice', 'check']).describe('practice — разбор после каждого вопроса, без таймера, вместо пропуска «Не знаю»; check — разбор в конце, таймер темпа экзамена, пропустить и вернуться можно, время вышло — сессия кончилась.'),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "questionTypes": zod.array(zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.')).min(1).max(trainingSessionQuestionTypesMax),
+  "exam": Exam.optional(),
+  "mode": TrainingMode,
+  "section": Section,
+  "questionTypes": zod.array(QuestionType).min(1).max(trainingSessionQuestionTypesMax),
   "startedAt": zod.iso.datetime({"offset":true}),
-  "timeLimitSeconds": zod.int().min(1).optional().describe('Только у «Проверки» — темп секции экзамена'),
+  "timeLimitSeconds": zod.int().min(1).optional(),
   "finishedAt": zod.iso.datetime({"offset":true}).optional(),
-  "timedOut": zod.boolean().optional().describe('Только у законченной: время «Проверки» вышло, оставшиеся вопросы — «не успел». Нужно устройству, которое открывает чужую законченную сессию из истории: итог считается так же, как там, где закончили.'),
-  "items": zod.array(zod.object({
-  "position": zod.int().min(trainingSessionItemsItemPositionMin).max(trainingSessionItemsItemPositionMax),
-  "question": zod.object({
-  "id": zod.uuid(),
-  "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "topicId": zod.string().regex(trainingSessionItemsItemQuestionTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
-  "topicTitle": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}),
-  "difficulty": zod.enum(['easy', 'medium', 'hard']),
-  "prompt": zod.string().max(trainingSessionItemsItemQuestionPromptMax).describe('Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \\( … \\) (api/conformance/math.json) здесь, в условии, величинах, вариантах и разборе; сервер не пропускает битую запись, а в подписях графика, единицах поля и тексте RC формулы отклоняет.'),
-  "condition": zod.string().max(trainingSessionItemsItemQuestionConditionMax).optional().describe('Условие над величинами Quantitative Comparison (например, «\\(0 < x < 1\\)»)'),
-  "quantityA": zod.string().max(trainingSessionItemsItemQuestionQuantityAMax).optional().describe('Величина A Quantitative Comparison; формулы — как в prompt'),
-  "quantityB": zod.string().max(trainingSessionItemsItemQuestionQuantityBMax).optional().describe('Величина B Quantitative Comparison; формулы — как в prompt'),
-  "groups": zod.array(zod.object({
-  "options": zod.array(zod.object({
-  "id": zod.string().max(trainingSessionItemsItemQuestionGroupsItemOptionsItemIdMax),
-  "text": zod.string().max(trainingSessionItemsItemQuestionGroupsItemOptionsItemTextMax).describe('Текст варианта; формулы — как в Question.prompt')
-})).min(trainingSessionItemsItemQuestionGroupsItemOptionsMin).max(trainingSessionItemsItemQuestionGroupsItemOptionsMax)
-})).min(trainingSessionItemsItemQuestionGroupsMin).max(trainingSessionItemsItemQuestionGroupsMax).describe('Группа — пропуск TC; одна у выбора вариантов, пусто у числа и выбора предложения'),
-  "selectCount": zod.int().min(trainingSessionItemsItemQuestionSelectCountMin).max(trainingSessionItemsItemQuestionSelectCountMax).describe('Число требуемых вариантов; 0 — все подходящие (multi), число или предложение'),
-  "answer": zod.array(zod.string().max(trainingSessionItemsItemQuestionAnswerItemMax)).min(trainingSessionItemsItemQuestionAnswerMin).max(trainingSessionItemsItemQuestionAnswerMax).describe('Верные варианты или один id предложения; у numeric_entry пусто. Приходит вместе с заданием: проверка без сети идёт на устройстве; сервер проверяет ответ сам и статистику клиенту не доверяет.'),
-  "numericEntry": zod.object({
-  "format": zod.enum(['number', 'fraction']),
-  "decimalPlaces": zod.int().min(trainingSessionItemsItemQuestionNumericEntryDecimalPlacesMin).max(trainingSessionItemsItemQuestionNumericEntryDecimalPlacesMax).optional().describe('Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение'),
-  "unitBefore": zod.string().min(1).max(trainingSessionItemsItemQuestionNumericEntryUnitBeforeMax).optional().describe('Подпись единицы слева от поля («$»), только у format number. Без пробелов по краям и управляющих символов. Клиент показывает её у поля и рядом с числом в разборе.'),
-  "unitAfter": zod.string().min(1).max(trainingSessionItemsItemQuestionNumericEntryUnitAfterMax).optional().describe('Подпись единицы справа от поля («%», «cm»); те же правила, что у unitBefore')
-}).optional(),
-  "numericAnswer": zod.object({
-  "number": zod.string().min(1).max(trainingSessionItemsItemQuestionNumericAnswerNumberMax).optional(),
-  "numerator": zod.string().min(1).max(trainingSessionItemsItemQuestionNumericAnswerNumeratorMax).optional(),
-  "denominator": zod.string().min(1).max(trainingSessionItemsItemQuestionNumericAnswerDenominatorMax).optional()
-}).optional().describe('Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.'),
-  "passage": zod.object({
-  "id": zod.string().min(1).max(trainingSessionItemsItemQuestionPassageIdMax),
-  "paragraphs": zod.array(zod.object({
-  "sentences": zod.array(zod.object({
-  "id": zod.string().min(1).max(trainingSessionItemsItemQuestionPassageParagraphsItemSentencesItemIdMax),
-  "text": zod.string().min(1).max(trainingSessionItemsItemQuestionPassageParagraphsItemSentencesItemTextMax)
-})).min(1).max(trainingSessionItemsItemQuestionPassageParagraphsItemSentencesMax)
-})).min(1).max(trainingSessionItemsItemQuestionPassageParagraphsMax)
-}).optional(),
-  "figure": zod.object({
-  "id": zod.string().min(1).max(trainingSessionItemsItemQuestionFigureIdMax),
-  "kind": zod.enum(['bar', 'line', 'table']),
-  "title": zod.string().min(1).max(trainingSessionItemsItemQuestionFigureTitleMax),
-  "xLabel": zod.string().max(trainingSessionItemsItemQuestionFigureXLabelMax),
-  "yLabel": zod.string().max(trainingSessionItemsItemQuestionFigureYLabelMax),
-  "unit": zod.string().max(trainingSessionItemsItemQuestionFigureUnitMax),
-  "categories": zod.array(zod.string().min(1).max(trainingSessionItemsItemQuestionFigureCategoriesItemMax)).min(1).max(trainingSessionItemsItemQuestionFigureCategoriesMax),
-  "series": zod.array(zod.object({
-  "id": zod.string().min(1).max(trainingSessionItemsItemQuestionFigureSeriesItemIdMax),
-  "label": zod.string().min(1).max(trainingSessionItemsItemQuestionFigureSeriesItemLabelMax),
-  "values": zod.array(zod.number()).min(1).max(trainingSessionItemsItemQuestionFigureSeriesItemValuesMax)
-})).min(1).max(trainingSessionItemsItemQuestionFigureSeriesMax),
-  "description": zod.string().min(1).max(trainingSessionItemsItemQuestionFigureDescriptionMax)
-}).optional().describe('Одна запись на несколько вопросов; клиент рисует в своей теме, description содержит данные для доступности'),
-  "explanation": zod.object({
-  "solution": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).describe('Почему верен ключ — под «Верно / Неверно. Верный ответ — A» (макеты R4, R6)'),
-  "options": zod.array(zod.object({
-  "optionId": zod.string().max(trainingSessionItemsItemQuestionExplanationOptionsItemOptionIdMax),
-  "text": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).describe('Почему соблазняет и чем плох')
-})).max(trainingSessionItemsItemQuestionExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
-}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.'),
-  "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.'),
-  "theoryMinutes": zod.int().min(1).max(trainingSessionItemsItemQuestionTheoryMinutesMax).optional().describe('Минуты чтения одобренной статьи темы (TheoryArticle.minutes) — для строки «Тема: … · теория N мин» без загрузки статьи. Есть, только когда hasTheory = true.')
-}),
-  "answer": zod.object({
-  "position": zod.int().min(trainingSessionItemsItemAnswerPositionMin).max(trainingSessionItemsItemAnswerPositionMax),
-  "optionIds": zod.array(zod.string().max(trainingSessionItemsItemAnswerOptionIdsItemMax)).max(trainingSessionItemsItemAnswerOptionIdsMax).describe('Варианты ответа; пусто у числа, предложения и пропуска'),
-  "numericAnswer": zod.object({
-  "number": zod.string().min(1).max(trainingSessionItemsItemAnswerNumericAnswerNumberMax).optional(),
-  "numerator": zod.string().min(1).max(trainingSessionItemsItemAnswerNumericAnswerNumeratorMax).optional(),
-  "denominator": zod.string().min(1).max(trainingSessionItemsItemAnswerNumericAnswerDenominatorMax).optional()
-}).optional().describe('Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.'),
-  "sentenceId": zod.string().min(1).max(trainingSessionItemsItemAnswerSentenceIdMax).optional(),
-  "dontKnow": zod.boolean().describe('«Не знаю» — ошибка для повторения; только без вариантов, числа и предложения'),
-  "flagged": zod.boolean().describe('Отметка «вернуться» в «Проверке»'),
-  "answeredAt": zod.iso.datetime({"offset":true}),
-  "elapsedMs": zod.int().min(trainingSessionItemsItemAnswerElapsedMsMin).max(trainingSessionItemsItemAnswerElapsedMsMax)
-}).optional(),
-  "correct": zod.boolean().optional().describe('Проверка сервера; нет — ответа нет, он ещё не дошёл или пустой (без выбора и без «Не знаю»)')
-})).min(1).max(trainingSessionItemsMax)
-})
+  "timedOut": zod.boolean().optional(),
+  "items": zod.array(TrainingItem).min(1).max(trainingSessionItemsMax)
+});
 
 export type TrainingSession = zod.input<typeof TrainingSession>;
 export type TrainingSessionOutput = zod.output<typeof TrainingSession>;
 
-export const answerBatchAnswersItemPositionMin = 0;
-export const answerBatchAnswersItemPositionMax = 49;
-
-export const answerBatchAnswersItemOptionIdsItemMax = 16;
-
-export const answerBatchAnswersItemOptionIdsMax = 10;
-
-export const answerBatchAnswersItemNumericAnswerNumberMax = 128;
-
-export const answerBatchAnswersItemNumericAnswerNumeratorMax = 128;
-
-export const answerBatchAnswersItemNumericAnswerDenominatorMax = 128;
-
-export const answerBatchAnswersItemSentenceIdMax = 16;
-
-export const answerBatchAnswersItemElapsedMsMin = 0;
-export const answerBatchAnswersItemElapsedMsMax = 86400000;
-
 export const answerBatchAnswersMax = 50;
 
 
+
 export const AnswerBatch = zod.object({
-  "answers": zod.array(zod.object({
-  "position": zod.int().min(answerBatchAnswersItemPositionMin).max(answerBatchAnswersItemPositionMax),
-  "optionIds": zod.array(zod.string().max(answerBatchAnswersItemOptionIdsItemMax)).max(answerBatchAnswersItemOptionIdsMax).describe('Варианты ответа; пусто у числа, предложения и пропуска'),
-  "numericAnswer": zod.object({
-  "number": zod.string().min(1).max(answerBatchAnswersItemNumericAnswerNumberMax).optional(),
-  "numerator": zod.string().min(1).max(answerBatchAnswersItemNumericAnswerNumeratorMax).optional(),
-  "denominator": zod.string().min(1).max(answerBatchAnswersItemNumericAnswerDenominatorMax).optional()
-}).optional().describe('Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.'),
-  "sentenceId": zod.string().min(1).max(answerBatchAnswersItemSentenceIdMax).optional(),
-  "dontKnow": zod.boolean().describe('«Не знаю» — ошибка для повторения; только без вариантов, числа и предложения'),
-  "flagged": zod.boolean().describe('Отметка «вернуться» в «Проверке»'),
-  "answeredAt": zod.iso.datetime({"offset":true}),
-  "elapsedMs": zod.int().min(answerBatchAnswersItemElapsedMsMin).max(answerBatchAnswersItemElapsedMsMax)
-})).min(1).max(answerBatchAnswersMax)
-})
+  "answers": zod.array(GivenAnswer).min(1).max(answerBatchAnswersMax)
+});
 
 export type AnswerBatch = zod.input<typeof AnswerBatch>;
 export type AnswerBatchOutput = zod.output<typeof AnswerBatch>;
 
 export const TrainingFinish = zod.object({
   "finishedAt": zod.iso.datetime({"offset":true}),
-  "timedOut": zod.boolean().describe('Время «Проверки» вышло — оставшиеся вопросы «не успел»')
-})
+  "timedOut": zod.boolean()
+});
 
 export type TrainingFinish = zod.input<typeof TrainingFinish>;
 export type TrainingFinishOutput = zod.output<typeof TrainingFinish>;
 
-export const topicToReviewTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 
 export const topicToReviewPositionsItemMin = 0;
 
@@ -2349,17 +1349,15 @@ export const topicToReviewPositionsMax = 50;
 export const topicToReviewTheoryMinutesMax = 8;
 
 
+
 export const TopicToReview = zod.object({
-  "topicId": zod.string().regex(topicToReviewTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
-  "title": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}),
+  "topicId": TopicId,
+  "title": LocalizedText,
   "mistakes": zod.int().min(1),
   "positions": zod.array(zod.int().min(topicToReviewPositionsItemMin)).max(topicToReviewPositionsMax),
-  "hasTheory": zod.boolean().optional().describe('У темы есть одобренная статья теории: только тогда тема в «Что повторить» ведёт на неё. Сервер ставит всегда; в схеме необязательно для итогов, сохранённых раньше.'),
-  "theoryMinutes": zod.int().min(1).max(topicToReviewTheoryMinutesMax).optional().describe('Минуты чтения одобренной статьи темы (TheoryArticle.minutes); есть, только когда hasTheory = true')
-})
+  "hasTheory": zod.boolean().optional(),
+  "theoryMinutes": zod.int().min(1).max(topicToReviewTheoryMinutesMax).optional()
+});
 
 export type TopicToReview = zod.input<typeof TopicToReview>;
 export type TopicToReviewOutput = zod.output<typeof TopicToReview>;
@@ -2371,34 +1369,17 @@ export const trainingSummaryUnansweredMin = 0;
 
 export const trainingSummaryDurationSecondsMin = 0;
 
-export const trainingSummaryReviewItemTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
-
-export const trainingSummaryReviewItemPositionsItemMin = 0;
-
-export const trainingSummaryReviewItemPositionsMax = 50;
-
-export const trainingSummaryReviewItemTheoryMinutesMax = 8;
-
 export const trainingSummaryReviewMax = 3;
+
 
 
 export const TrainingSummary = zod.object({
   "correct": zod.int().min(trainingSummaryCorrectMin),
   "total": zod.int().min(1),
-  "unanswered": zod.int().min(trainingSummaryUnansweredMin).describe('Без ответа — «Не знаю», пропущенные и не успел'),
+  "unanswered": zod.int().min(trainingSummaryUnansweredMin),
   "durationSeconds": zod.int().min(trainingSummaryDurationSecondsMin),
-  "review": zod.array(zod.object({
-  "topicId": zod.string().regex(trainingSummaryReviewItemTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
-  "title": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}),
-  "mistakes": zod.int().min(1),
-  "positions": zod.array(zod.int().min(trainingSummaryReviewItemPositionsItemMin)).max(trainingSummaryReviewItemPositionsMax),
-  "hasTheory": zod.boolean().optional().describe('У темы есть одобренная статья теории: только тогда тема в «Что повторить» ведёт на неё. Сервер ставит всегда; в схеме необязательно для итогов, сохранённых раньше.'),
-  "theoryMinutes": zod.int().min(1).max(trainingSummaryReviewItemTheoryMinutesMax).optional().describe('Минуты чтения одобренной статьи темы (TheoryArticle.minutes); есть, только когда hasTheory = true')
-})).max(trainingSummaryReviewMax).describe('1–3 темы, где больше всего ошибок, — «Что повторить»')
-})
+  "review": zod.array(TopicToReview).max(trainingSummaryReviewMax)
+});
 
 export type TrainingSummary = zod.input<typeof TrainingSummary>;
 export type TrainingSummaryOutput = zod.output<typeof TrainingSummary>;
@@ -2406,12 +1387,10 @@ export type TrainingSummaryOutput = zod.output<typeof TrainingSummary>;
 export const theoryTableRowCellsMax = 6;
 
 
+
 export const TheoryTableRow = zod.object({
-  "cells": zod.array(zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-})).min(1).max(theoryTableRowCellsMax)
-})
+  "cells": zod.array(LocalizedText).min(1).max(theoryTableRowCellsMax)
+});
 
 export type TheoryTableRow = zod.input<typeof TheoryTableRow>;
 export type TheoryTableRowOutput = zod.output<typeof TheoryTableRow>;
@@ -2423,203 +1402,27 @@ export const theoryBlockItemsMax = 6;
 
 export const theoryBlockHeadMax = 6;
 
-export const theoryBlockRowsItemCellsMax = 6;
-
 export const theoryBlockRowsMax = 20;
 
 export const theoryBlockPromptMax = 4000;
 
 export const theoryBlockSvgMax = 20000;
 
-export const theoryBlockQuestionTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
-export const theoryBlockQuestionPromptMax = 4000;
-
-export const theoryBlockQuestionConditionMax = 500;
-
-export const theoryBlockQuestionQuantityAMax = 500;
-
-export const theoryBlockQuestionQuantityBMax = 500;
-
-export const theoryBlockQuestionGroupsItemOptionsItemIdMax = 16;
-
-export const theoryBlockQuestionGroupsItemOptionsItemTextMax = 500;
-
-export const theoryBlockQuestionGroupsItemOptionsMin = 2;
-export const theoryBlockQuestionGroupsItemOptionsMax = 10;
-
-export const theoryBlockQuestionGroupsMin = 0;
-export const theoryBlockQuestionGroupsMax = 3;
-
-export const theoryBlockQuestionSelectCountMin = 0;
-export const theoryBlockQuestionSelectCountMax = 10;
-
-export const theoryBlockQuestionAnswerItemMax = 16;
-
-export const theoryBlockQuestionAnswerMin = 0;
-export const theoryBlockQuestionAnswerMax = 10;
-
-export const theoryBlockQuestionNumericEntryDecimalPlacesMin = 0;
-export const theoryBlockQuestionNumericEntryDecimalPlacesMax = 12;
-
-export const theoryBlockQuestionNumericEntryUnitBeforeMax = 16;
-
-export const theoryBlockQuestionNumericEntryUnitAfterMax = 16;
-
-export const theoryBlockQuestionNumericAnswerNumberMax = 128;
-
-export const theoryBlockQuestionNumericAnswerNumeratorMax = 128;
-
-export const theoryBlockQuestionNumericAnswerDenominatorMax = 128;
-
-export const theoryBlockQuestionPassageIdMax = 64;
-
-export const theoryBlockQuestionPassageParagraphsItemSentencesItemIdMax = 16;
-
-export const theoryBlockQuestionPassageParagraphsItemSentencesItemTextMax = 4000;
-
-export const theoryBlockQuestionPassageParagraphsItemSentencesMax = 50;
-
-export const theoryBlockQuestionPassageParagraphsMax = 20;
-
-export const theoryBlockQuestionFigureIdMax = 64;
-
-export const theoryBlockQuestionFigureTitleMax = 200;
-
-export const theoryBlockQuestionFigureXLabelMax = 200;
-
-export const theoryBlockQuestionFigureYLabelMax = 200;
-
-export const theoryBlockQuestionFigureUnitMax = 100;
-
-export const theoryBlockQuestionFigureCategoriesItemMax = 200;
-
-export const theoryBlockQuestionFigureCategoriesMax = 100;
-
-export const theoryBlockQuestionFigureSeriesItemIdMax = 16;
-
-export const theoryBlockQuestionFigureSeriesItemLabelMax = 200;
-
-export const theoryBlockQuestionFigureSeriesItemValuesMax = 100;
-
-export const theoryBlockQuestionFigureSeriesMax = 20;
-
-export const theoryBlockQuestionFigureDescriptionMax = 8000;
-
-export const theoryBlockQuestionExplanationOptionsItemOptionIdMax = 16;
-
-export const theoryBlockQuestionExplanationOptionsMax = 18;
-
-export const theoryBlockQuestionTheoryMinutesMax = 8;
 
 
 export const TheoryBlock = zod.object({
-  "kind": zod.string().min(1).max(theoryBlockKindMax).describe('Вид блока. Открытый список, не enum (как TrainingPreset.kind): новый вид появится без обновления приложений, а незнакомый клиент пропускает — статья остаётся. Сейчас сервер пишет только эти: text — абзац (text); steps — приём по шагам, нумерованный список (items, 2–6); traps — ловушки, список (items, 2–5); table — шпаргалка (head, rows); example — разобранный пример: условие по-английски, как на экзамене (prompt), и разбор (solution); diagram — схема (svg, alt, caption); check — мини-проверка (question).'),
-  "text": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).optional(),
-  "items": zod.array(zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-})).min(theoryBlockItemsMin).max(theoryBlockItemsMax).optional(),
-  "head": zod.array(zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-})).min(1).max(theoryBlockHeadMax).optional().describe('Шапка таблицы; в каждой строке столько же ячеек'),
-  "rows": zod.array(zod.object({
-  "cells": zod.array(zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-})).min(1).max(theoryBlockRowsItemCellsMax)
-})).min(1).max(theoryBlockRowsMax).optional(),
-  "prompt": zod.string().min(1).max(theoryBlockPromptMax).optional().describe('Условие примера по-английски; формулы — как в Question.prompt'),
-  "solution": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).optional().describe('Разбор примера'),
-  "svg": zod.string().min(1).max(theoryBlockSvgMax).optional().describe('Схема — подмножество SVG, которое клиент рисует из разобранного дерева, а не вставкой разметки. Корень — svg с viewBox «0 0 W H» (W, H ≤ 640), без width и height, с необязательным xmlns SVG. Элементы: g, line, polyline, polygon, path, circle, ellipse, rect, text, tspan (фигуры пустые, в text — только tspan). Атрибуты: x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, width, height, dx, dy (одно число), points (пары x,y), d (команды пути, в том числе дуги A), transform (только translate и rotate), text-anchor (start, middle, end), dominant-baseline (auto, middle, central, hanging, alphabetic), class. Классы через пробел — цвета даёт тема приложения: line (линия без заливки), thin, dashed, bold, accent (выделенная линия), area (лёгкая заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Классы группы g действуют на всё внутри неё вместе с классами самого элемента. У каждой фигуры (line, polyline, polygon, path, circle, ellipse, rect) есть штрих (line, accent, muted) или заливка (area, area-accent, point) от своего класса или класса одной из её групп: thin, dashed и bold только меняют линию. Подписи — простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos), без CDATA. Число — необязательный минус, цифры и дробная часть после точки, без экспоненты, по модулю не больше 10000 и не длиннее 16 знаков; числа разделены пробелами и не больше чем одной запятой. points — пары x,y (не меньше двух); d начинается с M или m, у каждой команды (M L H V C S Q T A Z, строчные — относительные) группы ровно из своего числа аргументов, флаги дуги — 0 или 1.'),
-  "alt": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).optional().describe('Полное словесное описание схемы для экранного диктора; простой текст'),
-  "caption": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).optional().describe('Подпись под схемой; формулы — как в тексте'),
-  "question": zod.object({
-  "id": zod.uuid(),
-  "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "topicId": zod.string().regex(theoryBlockQuestionTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
-  "topicTitle": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}),
-  "difficulty": zod.enum(['easy', 'medium', 'hard']),
-  "prompt": zod.string().max(theoryBlockQuestionPromptMax).describe('Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \\( … \\) (api/conformance/math.json) здесь, в условии, величинах, вариантах и разборе; сервер не пропускает битую запись, а в подписях графика, единицах поля и тексте RC формулы отклоняет.'),
-  "condition": zod.string().max(theoryBlockQuestionConditionMax).optional().describe('Условие над величинами Quantitative Comparison (например, «\\(0 < x < 1\\)»)'),
-  "quantityA": zod.string().max(theoryBlockQuestionQuantityAMax).optional().describe('Величина A Quantitative Comparison; формулы — как в prompt'),
-  "quantityB": zod.string().max(theoryBlockQuestionQuantityBMax).optional().describe('Величина B Quantitative Comparison; формулы — как в prompt'),
-  "groups": zod.array(zod.object({
-  "options": zod.array(zod.object({
-  "id": zod.string().max(theoryBlockQuestionGroupsItemOptionsItemIdMax),
-  "text": zod.string().max(theoryBlockQuestionGroupsItemOptionsItemTextMax).describe('Текст варианта; формулы — как в Question.prompt')
-})).min(theoryBlockQuestionGroupsItemOptionsMin).max(theoryBlockQuestionGroupsItemOptionsMax)
-})).min(theoryBlockQuestionGroupsMin).max(theoryBlockQuestionGroupsMax).describe('Группа — пропуск TC; одна у выбора вариантов, пусто у числа и выбора предложения'),
-  "selectCount": zod.int().min(theoryBlockQuestionSelectCountMin).max(theoryBlockQuestionSelectCountMax).describe('Число требуемых вариантов; 0 — все подходящие (multi), число или предложение'),
-  "answer": zod.array(zod.string().max(theoryBlockQuestionAnswerItemMax)).min(theoryBlockQuestionAnswerMin).max(theoryBlockQuestionAnswerMax).describe('Верные варианты или один id предложения; у numeric_entry пусто. Приходит вместе с заданием: проверка без сети идёт на устройстве; сервер проверяет ответ сам и статистику клиенту не доверяет.'),
-  "numericEntry": zod.object({
-  "format": zod.enum(['number', 'fraction']),
-  "decimalPlaces": zod.int().min(theoryBlockQuestionNumericEntryDecimalPlacesMin).max(theoryBlockQuestionNumericEntryDecimalPlacesMax).optional().describe('Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение'),
-  "unitBefore": zod.string().min(1).max(theoryBlockQuestionNumericEntryUnitBeforeMax).optional().describe('Подпись единицы слева от поля («$»), только у format number. Без пробелов по краям и управляющих символов. Клиент показывает её у поля и рядом с числом в разборе.'),
-  "unitAfter": zod.string().min(1).max(theoryBlockQuestionNumericEntryUnitAfterMax).optional().describe('Подпись единицы справа от поля («%», «cm»); те же правила, что у unitBefore')
-}).optional(),
-  "numericAnswer": zod.object({
-  "number": zod.string().min(1).max(theoryBlockQuestionNumericAnswerNumberMax).optional(),
-  "numerator": zod.string().min(1).max(theoryBlockQuestionNumericAnswerNumeratorMax).optional(),
-  "denominator": zod.string().min(1).max(theoryBlockQuestionNumericAnswerDenominatorMax).optional()
-}).optional().describe('Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.'),
-  "passage": zod.object({
-  "id": zod.string().min(1).max(theoryBlockQuestionPassageIdMax),
-  "paragraphs": zod.array(zod.object({
-  "sentences": zod.array(zod.object({
-  "id": zod.string().min(1).max(theoryBlockQuestionPassageParagraphsItemSentencesItemIdMax),
-  "text": zod.string().min(1).max(theoryBlockQuestionPassageParagraphsItemSentencesItemTextMax)
-})).min(1).max(theoryBlockQuestionPassageParagraphsItemSentencesMax)
-})).min(1).max(theoryBlockQuestionPassageParagraphsMax)
-}).optional(),
-  "figure": zod.object({
-  "id": zod.string().min(1).max(theoryBlockQuestionFigureIdMax),
-  "kind": zod.enum(['bar', 'line', 'table']),
-  "title": zod.string().min(1).max(theoryBlockQuestionFigureTitleMax),
-  "xLabel": zod.string().max(theoryBlockQuestionFigureXLabelMax),
-  "yLabel": zod.string().max(theoryBlockQuestionFigureYLabelMax),
-  "unit": zod.string().max(theoryBlockQuestionFigureUnitMax),
-  "categories": zod.array(zod.string().min(1).max(theoryBlockQuestionFigureCategoriesItemMax)).min(1).max(theoryBlockQuestionFigureCategoriesMax),
-  "series": zod.array(zod.object({
-  "id": zod.string().min(1).max(theoryBlockQuestionFigureSeriesItemIdMax),
-  "label": zod.string().min(1).max(theoryBlockQuestionFigureSeriesItemLabelMax),
-  "values": zod.array(zod.number()).min(1).max(theoryBlockQuestionFigureSeriesItemValuesMax)
-})).min(1).max(theoryBlockQuestionFigureSeriesMax),
-  "description": zod.string().min(1).max(theoryBlockQuestionFigureDescriptionMax)
-}).optional().describe('Одна запись на несколько вопросов; клиент рисует в своей теме, description содержит данные для доступности'),
-  "explanation": zod.object({
-  "solution": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).describe('Почему верен ключ — под «Верно / Неверно. Верный ответ — A» (макеты R4, R6)'),
-  "options": zod.array(zod.object({
-  "optionId": zod.string().max(theoryBlockQuestionExplanationOptionsItemOptionIdMax),
-  "text": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).describe('Почему соблазняет и чем плох')
-})).max(theoryBlockQuestionExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
-}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.'),
-  "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.'),
-  "theoryMinutes": zod.int().min(1).max(theoryBlockQuestionTheoryMinutesMax).optional().describe('Минуты чтения одобренной статьи темы (TheoryArticle.minutes) — для строки «Тема: … · теория N мин» без загрузки статьи. Есть, только когда hasTheory = true.')
-}).optional().describe('Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section — темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt. id свой: не совпадает ни с заданием, ни с другой проверкой. Жалоба (POST /api/questions/{questionId}/reports) на мини-проверку не отправляется — это не задание из базы.')
-}).describe('Одна плоская схема на все виды блока; у каждого вида — только его поля (kind).')
+  "kind": zod.string().min(1).max(theoryBlockKindMax),
+  "text": LocalizedText.optional(),
+  "items": zod.array(LocalizedText).min(theoryBlockItemsMin).max(theoryBlockItemsMax).optional(),
+  "head": zod.array(LocalizedText).min(1).max(theoryBlockHeadMax).optional(),
+  "rows": zod.array(TheoryTableRow).min(1).max(theoryBlockRowsMax).optional(),
+  "prompt": zod.string().min(1).max(theoryBlockPromptMax).optional(),
+  "solution": LocalizedText.optional(),
+  "svg": zod.string().min(1).max(theoryBlockSvgMax).optional(),
+  "alt": LocalizedText.optional(),
+  "caption": LocalizedText.optional(),
+  "question": Question.optional()
+});
 
 export type TheoryBlock = zod.input<typeof TheoryBlock>;
 export type TheoryBlockOutput = zod.output<typeof TheoryBlock>;
@@ -2627,453 +1430,32 @@ export type TheoryBlockOutput = zod.output<typeof TheoryBlock>;
 export const theorySectionIdMin = 2;
 export const theorySectionIdMax = 40;
 
-export const theorySectionBlocksItemKindMax = 32;
-
-export const theorySectionBlocksItemItemsMin = 2;
-export const theorySectionBlocksItemItemsMax = 6;
-
-export const theorySectionBlocksItemHeadMax = 6;
-
-export const theorySectionBlocksItemRowsItemCellsMax = 6;
-
-export const theorySectionBlocksItemRowsMax = 20;
-
-export const theorySectionBlocksItemPromptMax = 4000;
-
-export const theorySectionBlocksItemSvgMax = 20000;
-
-export const theorySectionBlocksItemQuestionTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
-export const theorySectionBlocksItemQuestionPromptMax = 4000;
-
-export const theorySectionBlocksItemQuestionConditionMax = 500;
-
-export const theorySectionBlocksItemQuestionQuantityAMax = 500;
-
-export const theorySectionBlocksItemQuestionQuantityBMax = 500;
-
-export const theorySectionBlocksItemQuestionGroupsItemOptionsItemIdMax = 16;
-
-export const theorySectionBlocksItemQuestionGroupsItemOptionsItemTextMax = 500;
-
-export const theorySectionBlocksItemQuestionGroupsItemOptionsMin = 2;
-export const theorySectionBlocksItemQuestionGroupsItemOptionsMax = 10;
-
-export const theorySectionBlocksItemQuestionGroupsMin = 0;
-export const theorySectionBlocksItemQuestionGroupsMax = 3;
-
-export const theorySectionBlocksItemQuestionSelectCountMin = 0;
-export const theorySectionBlocksItemQuestionSelectCountMax = 10;
-
-export const theorySectionBlocksItemQuestionAnswerItemMax = 16;
-
-export const theorySectionBlocksItemQuestionAnswerMin = 0;
-export const theorySectionBlocksItemQuestionAnswerMax = 10;
-
-export const theorySectionBlocksItemQuestionNumericEntryDecimalPlacesMin = 0;
-export const theorySectionBlocksItemQuestionNumericEntryDecimalPlacesMax = 12;
-
-export const theorySectionBlocksItemQuestionNumericEntryUnitBeforeMax = 16;
-
-export const theorySectionBlocksItemQuestionNumericEntryUnitAfterMax = 16;
-
-export const theorySectionBlocksItemQuestionNumericAnswerNumberMax = 128;
-
-export const theorySectionBlocksItemQuestionNumericAnswerNumeratorMax = 128;
-
-export const theorySectionBlocksItemQuestionNumericAnswerDenominatorMax = 128;
-
-export const theorySectionBlocksItemQuestionPassageIdMax = 64;
-
-export const theorySectionBlocksItemQuestionPassageParagraphsItemSentencesItemIdMax = 16;
-
-export const theorySectionBlocksItemQuestionPassageParagraphsItemSentencesItemTextMax = 4000;
-
-export const theorySectionBlocksItemQuestionPassageParagraphsItemSentencesMax = 50;
-
-export const theorySectionBlocksItemQuestionPassageParagraphsMax = 20;
-
-export const theorySectionBlocksItemQuestionFigureIdMax = 64;
-
-export const theorySectionBlocksItemQuestionFigureTitleMax = 200;
-
-export const theorySectionBlocksItemQuestionFigureXLabelMax = 200;
-
-export const theorySectionBlocksItemQuestionFigureYLabelMax = 200;
-
-export const theorySectionBlocksItemQuestionFigureUnitMax = 100;
-
-export const theorySectionBlocksItemQuestionFigureCategoriesItemMax = 200;
-
-export const theorySectionBlocksItemQuestionFigureCategoriesMax = 100;
-
-export const theorySectionBlocksItemQuestionFigureSeriesItemIdMax = 16;
-
-export const theorySectionBlocksItemQuestionFigureSeriesItemLabelMax = 200;
-
-export const theorySectionBlocksItemQuestionFigureSeriesItemValuesMax = 100;
-
-export const theorySectionBlocksItemQuestionFigureSeriesMax = 20;
-
-export const theorySectionBlocksItemQuestionFigureDescriptionMax = 8000;
-
-export const theorySectionBlocksItemQuestionExplanationOptionsItemOptionIdMax = 16;
-
-export const theorySectionBlocksItemQuestionExplanationOptionsMax = 18;
-
-export const theorySectionBlocksItemQuestionTheoryMinutesMax = 8;
-
 export const theorySectionBlocksMax = 40;
 
 
+
 export const TheorySection = zod.object({
-  "id": zod.string().min(theorySectionIdMin).max(theorySectionIdMax).describe('Латинский слаг, уникальный в статье (строчные буквы, цифры, дефис)'),
-  "title": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}),
-  "blocks": zod.array(zod.object({
-  "kind": zod.string().min(1).max(theorySectionBlocksItemKindMax).describe('Вид блока. Открытый список, не enum (как TrainingPreset.kind): новый вид появится без обновления приложений, а незнакомый клиент пропускает — статья остаётся. Сейчас сервер пишет только эти: text — абзац (text); steps — приём по шагам, нумерованный список (items, 2–6); traps — ловушки, список (items, 2–5); table — шпаргалка (head, rows); example — разобранный пример: условие по-английски, как на экзамене (prompt), и разбор (solution); diagram — схема (svg, alt, caption); check — мини-проверка (question).'),
-  "text": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).optional(),
-  "items": zod.array(zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-})).min(theorySectionBlocksItemItemsMin).max(theorySectionBlocksItemItemsMax).optional(),
-  "head": zod.array(zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-})).min(1).max(theorySectionBlocksItemHeadMax).optional().describe('Шапка таблицы; в каждой строке столько же ячеек'),
-  "rows": zod.array(zod.object({
-  "cells": zod.array(zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-})).min(1).max(theorySectionBlocksItemRowsItemCellsMax)
-})).min(1).max(theorySectionBlocksItemRowsMax).optional(),
-  "prompt": zod.string().min(1).max(theorySectionBlocksItemPromptMax).optional().describe('Условие примера по-английски; формулы — как в Question.prompt'),
-  "solution": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).optional().describe('Разбор примера'),
-  "svg": zod.string().min(1).max(theorySectionBlocksItemSvgMax).optional().describe('Схема — подмножество SVG, которое клиент рисует из разобранного дерева, а не вставкой разметки. Корень — svg с viewBox «0 0 W H» (W, H ≤ 640), без width и height, с необязательным xmlns SVG. Элементы: g, line, polyline, polygon, path, circle, ellipse, rect, text, tspan (фигуры пустые, в text — только tspan). Атрибуты: x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, width, height, dx, dy (одно число), points (пары x,y), d (команды пути, в том числе дуги A), transform (только translate и rotate), text-anchor (start, middle, end), dominant-baseline (auto, middle, central, hanging, alphabetic), class. Классы через пробел — цвета даёт тема приложения: line (линия без заливки), thin, dashed, bold, accent (выделенная линия), area (лёгкая заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Классы группы g действуют на всё внутри неё вместе с классами самого элемента. У каждой фигуры (line, polyline, polygon, path, circle, ellipse, rect) есть штрих (line, accent, muted) или заливка (area, area-accent, point) от своего класса или класса одной из её групп: thin, dashed и bold только меняют линию. Подписи — простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos), без CDATA. Число — необязательный минус, цифры и дробная часть после точки, без экспоненты, по модулю не больше 10000 и не длиннее 16 знаков; числа разделены пробелами и не больше чем одной запятой. points — пары x,y (не меньше двух); d начинается с M или m, у каждой команды (M L H V C S Q T A Z, строчные — относительные) группы ровно из своего числа аргументов, флаги дуги — 0 или 1.'),
-  "alt": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).optional().describe('Полное словесное описание схемы для экранного диктора; простой текст'),
-  "caption": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).optional().describe('Подпись под схемой; формулы — как в тексте'),
-  "question": zod.object({
-  "id": zod.uuid(),
-  "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "topicId": zod.string().regex(theorySectionBlocksItemQuestionTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
-  "topicTitle": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}),
-  "difficulty": zod.enum(['easy', 'medium', 'hard']),
-  "prompt": zod.string().max(theorySectionBlocksItemQuestionPromptMax).describe('Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \\( … \\) (api/conformance/math.json) здесь, в условии, величинах, вариантах и разборе; сервер не пропускает битую запись, а в подписях графика, единицах поля и тексте RC формулы отклоняет.'),
-  "condition": zod.string().max(theorySectionBlocksItemQuestionConditionMax).optional().describe('Условие над величинами Quantitative Comparison (например, «\\(0 < x < 1\\)»)'),
-  "quantityA": zod.string().max(theorySectionBlocksItemQuestionQuantityAMax).optional().describe('Величина A Quantitative Comparison; формулы — как в prompt'),
-  "quantityB": zod.string().max(theorySectionBlocksItemQuestionQuantityBMax).optional().describe('Величина B Quantitative Comparison; формулы — как в prompt'),
-  "groups": zod.array(zod.object({
-  "options": zod.array(zod.object({
-  "id": zod.string().max(theorySectionBlocksItemQuestionGroupsItemOptionsItemIdMax),
-  "text": zod.string().max(theorySectionBlocksItemQuestionGroupsItemOptionsItemTextMax).describe('Текст варианта; формулы — как в Question.prompt')
-})).min(theorySectionBlocksItemQuestionGroupsItemOptionsMin).max(theorySectionBlocksItemQuestionGroupsItemOptionsMax)
-})).min(theorySectionBlocksItemQuestionGroupsMin).max(theorySectionBlocksItemQuestionGroupsMax).describe('Группа — пропуск TC; одна у выбора вариантов, пусто у числа и выбора предложения'),
-  "selectCount": zod.int().min(theorySectionBlocksItemQuestionSelectCountMin).max(theorySectionBlocksItemQuestionSelectCountMax).describe('Число требуемых вариантов; 0 — все подходящие (multi), число или предложение'),
-  "answer": zod.array(zod.string().max(theorySectionBlocksItemQuestionAnswerItemMax)).min(theorySectionBlocksItemQuestionAnswerMin).max(theorySectionBlocksItemQuestionAnswerMax).describe('Верные варианты или один id предложения; у numeric_entry пусто. Приходит вместе с заданием: проверка без сети идёт на устройстве; сервер проверяет ответ сам и статистику клиенту не доверяет.'),
-  "numericEntry": zod.object({
-  "format": zod.enum(['number', 'fraction']),
-  "decimalPlaces": zod.int().min(theorySectionBlocksItemQuestionNumericEntryDecimalPlacesMin).max(theorySectionBlocksItemQuestionNumericEntryDecimalPlacesMax).optional().describe('Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение'),
-  "unitBefore": zod.string().min(1).max(theorySectionBlocksItemQuestionNumericEntryUnitBeforeMax).optional().describe('Подпись единицы слева от поля («$»), только у format number. Без пробелов по краям и управляющих символов. Клиент показывает её у поля и рядом с числом в разборе.'),
-  "unitAfter": zod.string().min(1).max(theorySectionBlocksItemQuestionNumericEntryUnitAfterMax).optional().describe('Подпись единицы справа от поля («%», «cm»); те же правила, что у unitBefore')
-}).optional(),
-  "numericAnswer": zod.object({
-  "number": zod.string().min(1).max(theorySectionBlocksItemQuestionNumericAnswerNumberMax).optional(),
-  "numerator": zod.string().min(1).max(theorySectionBlocksItemQuestionNumericAnswerNumeratorMax).optional(),
-  "denominator": zod.string().min(1).max(theorySectionBlocksItemQuestionNumericAnswerDenominatorMax).optional()
-}).optional().describe('Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.'),
-  "passage": zod.object({
-  "id": zod.string().min(1).max(theorySectionBlocksItemQuestionPassageIdMax),
-  "paragraphs": zod.array(zod.object({
-  "sentences": zod.array(zod.object({
-  "id": zod.string().min(1).max(theorySectionBlocksItemQuestionPassageParagraphsItemSentencesItemIdMax),
-  "text": zod.string().min(1).max(theorySectionBlocksItemQuestionPassageParagraphsItemSentencesItemTextMax)
-})).min(1).max(theorySectionBlocksItemQuestionPassageParagraphsItemSentencesMax)
-})).min(1).max(theorySectionBlocksItemQuestionPassageParagraphsMax)
-}).optional(),
-  "figure": zod.object({
-  "id": zod.string().min(1).max(theorySectionBlocksItemQuestionFigureIdMax),
-  "kind": zod.enum(['bar', 'line', 'table']),
-  "title": zod.string().min(1).max(theorySectionBlocksItemQuestionFigureTitleMax),
-  "xLabel": zod.string().max(theorySectionBlocksItemQuestionFigureXLabelMax),
-  "yLabel": zod.string().max(theorySectionBlocksItemQuestionFigureYLabelMax),
-  "unit": zod.string().max(theorySectionBlocksItemQuestionFigureUnitMax),
-  "categories": zod.array(zod.string().min(1).max(theorySectionBlocksItemQuestionFigureCategoriesItemMax)).min(1).max(theorySectionBlocksItemQuestionFigureCategoriesMax),
-  "series": zod.array(zod.object({
-  "id": zod.string().min(1).max(theorySectionBlocksItemQuestionFigureSeriesItemIdMax),
-  "label": zod.string().min(1).max(theorySectionBlocksItemQuestionFigureSeriesItemLabelMax),
-  "values": zod.array(zod.number()).min(1).max(theorySectionBlocksItemQuestionFigureSeriesItemValuesMax)
-})).min(1).max(theorySectionBlocksItemQuestionFigureSeriesMax),
-  "description": zod.string().min(1).max(theorySectionBlocksItemQuestionFigureDescriptionMax)
-}).optional().describe('Одна запись на несколько вопросов; клиент рисует в своей теме, description содержит данные для доступности'),
-  "explanation": zod.object({
-  "solution": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).describe('Почему верен ключ — под «Верно / Неверно. Верный ответ — A» (макеты R4, R6)'),
-  "options": zod.array(zod.object({
-  "optionId": zod.string().max(theorySectionBlocksItemQuestionExplanationOptionsItemOptionIdMax),
-  "text": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).describe('Почему соблазняет и чем плох')
-})).max(theorySectionBlocksItemQuestionExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
-}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.'),
-  "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.'),
-  "theoryMinutes": zod.int().min(1).max(theorySectionBlocksItemQuestionTheoryMinutesMax).optional().describe('Минуты чтения одобренной статьи темы (TheoryArticle.minutes) — для строки «Тема: … · теория N мин» без загрузки статьи. Есть, только когда hasTheory = true.')
-}).optional().describe('Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section — темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt. id свой: не совпадает ни с заданием, ни с другой проверкой. Жалоба (POST /api/questions/{questionId}/reports) на мини-проверку не отправляется — это не задание из базы.')
-}).describe('Одна плоская схема на все виды блока; у каждого вида — только его поля (kind).')).max(theorySectionBlocksMax).describe('По порядку на экране. В разделе есть text, steps, traps и два example; table и diagram — по месту; check (1–2) — в конце, но может не прийти, если клиент не умеет его тип.')
-})
+  "id": zod.string().min(theorySectionIdMin).max(theorySectionIdMax),
+  "title": LocalizedText,
+  "blocks": zod.array(TheoryBlock).max(theorySectionBlocksMax)
+});
 
 export type TheorySection = zod.input<typeof TheorySection>;
 export type TheorySectionOutput = zod.output<typeof TheorySection>;
 
-export const theoryArticleTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 export const theoryArticleMinutesMax = 8;
-
-export const theoryArticleSectionsItemIdMin = 2;
-export const theoryArticleSectionsItemIdMax = 40;
-
-export const theoryArticleSectionsItemBlocksItemKindMax = 32;
-
-export const theoryArticleSectionsItemBlocksItemItemsMin = 2;
-export const theoryArticleSectionsItemBlocksItemItemsMax = 6;
-
-export const theoryArticleSectionsItemBlocksItemHeadMax = 6;
-
-export const theoryArticleSectionsItemBlocksItemRowsItemCellsMax = 6;
-
-export const theoryArticleSectionsItemBlocksItemRowsMax = 20;
-
-export const theoryArticleSectionsItemBlocksItemPromptMax = 4000;
-
-export const theoryArticleSectionsItemBlocksItemSvgMax = 20000;
-
-export const theoryArticleSectionsItemBlocksItemQuestionTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
-export const theoryArticleSectionsItemBlocksItemQuestionPromptMax = 4000;
-
-export const theoryArticleSectionsItemBlocksItemQuestionConditionMax = 500;
-
-export const theoryArticleSectionsItemBlocksItemQuestionQuantityAMax = 500;
-
-export const theoryArticleSectionsItemBlocksItemQuestionQuantityBMax = 500;
-
-export const theoryArticleSectionsItemBlocksItemQuestionGroupsItemOptionsItemIdMax = 16;
-
-export const theoryArticleSectionsItemBlocksItemQuestionGroupsItemOptionsItemTextMax = 500;
-
-export const theoryArticleSectionsItemBlocksItemQuestionGroupsItemOptionsMin = 2;
-export const theoryArticleSectionsItemBlocksItemQuestionGroupsItemOptionsMax = 10;
-
-export const theoryArticleSectionsItemBlocksItemQuestionGroupsMin = 0;
-export const theoryArticleSectionsItemBlocksItemQuestionGroupsMax = 3;
-
-export const theoryArticleSectionsItemBlocksItemQuestionSelectCountMin = 0;
-export const theoryArticleSectionsItemBlocksItemQuestionSelectCountMax = 10;
-
-export const theoryArticleSectionsItemBlocksItemQuestionAnswerItemMax = 16;
-
-export const theoryArticleSectionsItemBlocksItemQuestionAnswerMin = 0;
-export const theoryArticleSectionsItemBlocksItemQuestionAnswerMax = 10;
-
-export const theoryArticleSectionsItemBlocksItemQuestionNumericEntryDecimalPlacesMin = 0;
-export const theoryArticleSectionsItemBlocksItemQuestionNumericEntryDecimalPlacesMax = 12;
-
-export const theoryArticleSectionsItemBlocksItemQuestionNumericEntryUnitBeforeMax = 16;
-
-export const theoryArticleSectionsItemBlocksItemQuestionNumericEntryUnitAfterMax = 16;
-
-export const theoryArticleSectionsItemBlocksItemQuestionNumericAnswerNumberMax = 128;
-
-export const theoryArticleSectionsItemBlocksItemQuestionNumericAnswerNumeratorMax = 128;
-
-export const theoryArticleSectionsItemBlocksItemQuestionNumericAnswerDenominatorMax = 128;
-
-export const theoryArticleSectionsItemBlocksItemQuestionPassageIdMax = 64;
-
-export const theoryArticleSectionsItemBlocksItemQuestionPassageParagraphsItemSentencesItemIdMax = 16;
-
-export const theoryArticleSectionsItemBlocksItemQuestionPassageParagraphsItemSentencesItemTextMax = 4000;
-
-export const theoryArticleSectionsItemBlocksItemQuestionPassageParagraphsItemSentencesMax = 50;
-
-export const theoryArticleSectionsItemBlocksItemQuestionPassageParagraphsMax = 20;
-
-export const theoryArticleSectionsItemBlocksItemQuestionFigureIdMax = 64;
-
-export const theoryArticleSectionsItemBlocksItemQuestionFigureTitleMax = 200;
-
-export const theoryArticleSectionsItemBlocksItemQuestionFigureXLabelMax = 200;
-
-export const theoryArticleSectionsItemBlocksItemQuestionFigureYLabelMax = 200;
-
-export const theoryArticleSectionsItemBlocksItemQuestionFigureUnitMax = 100;
-
-export const theoryArticleSectionsItemBlocksItemQuestionFigureCategoriesItemMax = 200;
-
-export const theoryArticleSectionsItemBlocksItemQuestionFigureCategoriesMax = 100;
-
-export const theoryArticleSectionsItemBlocksItemQuestionFigureSeriesItemIdMax = 16;
-
-export const theoryArticleSectionsItemBlocksItemQuestionFigureSeriesItemLabelMax = 200;
-
-export const theoryArticleSectionsItemBlocksItemQuestionFigureSeriesItemValuesMax = 100;
-
-export const theoryArticleSectionsItemBlocksItemQuestionFigureSeriesMax = 20;
-
-export const theoryArticleSectionsItemBlocksItemQuestionFigureDescriptionMax = 8000;
-
-export const theoryArticleSectionsItemBlocksItemQuestionExplanationOptionsItemOptionIdMax = 16;
-
-export const theoryArticleSectionsItemBlocksItemQuestionExplanationOptionsMax = 18;
-
-export const theoryArticleSectionsItemBlocksItemQuestionTheoryMinutesMax = 8;
-
-export const theoryArticleSectionsItemBlocksMax = 40;
 
 export const theoryArticleSectionsMax = 3;
 
 
+
 export const TheoryArticle = zod.object({
-  "topicId": zod.string().regex(theoryArticleTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
-  "title": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).describe('Название темы — заголовок страницы'),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']).describe('Раздел темы — для «Потренировать»'),
-  "minutes": zod.int().min(1).max(theoryArticleMinutesMax).describe('Время чтения всей страницы, минуты'),
-  "sections": zod.array(zod.object({
-  "id": zod.string().min(theoryArticleSectionsItemIdMin).max(theoryArticleSectionsItemIdMax).describe('Латинский слаг, уникальный в статье (строчные буквы, цифры, дефис)'),
-  "title": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}),
-  "blocks": zod.array(zod.object({
-  "kind": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemKindMax).describe('Вид блока. Открытый список, не enum (как TrainingPreset.kind): новый вид появится без обновления приложений, а незнакомый клиент пропускает — статья остаётся. Сейчас сервер пишет только эти: text — абзац (text); steps — приём по шагам, нумерованный список (items, 2–6); traps — ловушки, список (items, 2–5); table — шпаргалка (head, rows); example — разобранный пример: условие по-английски, как на экзамене (prompt), и разбор (solution); diagram — схема (svg, alt, caption); check — мини-проверка (question).'),
-  "text": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).optional(),
-  "items": zod.array(zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-})).min(theoryArticleSectionsItemBlocksItemItemsMin).max(theoryArticleSectionsItemBlocksItemItemsMax).optional(),
-  "head": zod.array(zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-})).min(1).max(theoryArticleSectionsItemBlocksItemHeadMax).optional().describe('Шапка таблицы; в каждой строке столько же ячеек'),
-  "rows": zod.array(zod.object({
-  "cells": zod.array(zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-})).min(1).max(theoryArticleSectionsItemBlocksItemRowsItemCellsMax)
-})).min(1).max(theoryArticleSectionsItemBlocksItemRowsMax).optional(),
-  "prompt": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemPromptMax).optional().describe('Условие примера по-английски; формулы — как в Question.prompt'),
-  "solution": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).optional().describe('Разбор примера'),
-  "svg": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemSvgMax).optional().describe('Схема — подмножество SVG, которое клиент рисует из разобранного дерева, а не вставкой разметки. Корень — svg с viewBox «0 0 W H» (W, H ≤ 640), без width и height, с необязательным xmlns SVG. Элементы: g, line, polyline, polygon, path, circle, ellipse, rect, text, tspan (фигуры пустые, в text — только tspan). Атрибуты: x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, width, height, dx, dy (одно число), points (пары x,y), d (команды пути, в том числе дуги A), transform (только translate и rotate), text-anchor (start, middle, end), dominant-baseline (auto, middle, central, hanging, alphabetic), class. Классы через пробел — цвета даёт тема приложения: line (линия без заливки), thin, dashed, bold, accent (выделенная линия), area (лёгкая заливка), area-accent, point (залитая точка), label (подпись), label-small, label-accent, muted. Классы группы g действуют на всё внутри неё вместе с классами самого элемента. У каждой фигуры (line, polyline, polygon, path, circle, ellipse, rect) есть штрих (line, accent, muted) или заливка (area, area-accent, point) от своего класса или класса одной из её групп: thin, dashed и bold только меняют линию. Подписи — простой текст, формулы не верстаются. Сущности — только пять встроенных в XML (lt, gt, amp, quot, apos), без CDATA. Число — необязательный минус, цифры и дробная часть после точки, без экспоненты, по модулю не больше 10000 и не длиннее 16 знаков; числа разделены пробелами и не больше чем одной запятой. points — пары x,y (не меньше двух); d начинается с M или m, у каждой команды (M L H V C S Q T A Z, строчные — относительные) группы ровно из своего числа аргументов, флаги дуги — 0 или 1.'),
-  "alt": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).optional().describe('Полное словесное описание схемы для экранного диктора; простой текст'),
-  "caption": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).optional().describe('Подпись под схемой; формулы — как в тексте'),
-  "question": zod.object({
-  "id": zod.uuid(),
-  "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "topicId": zod.string().regex(theoryArticleSectionsItemBlocksItemQuestionTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
-  "topicTitle": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}),
-  "difficulty": zod.enum(['easy', 'medium', 'hard']),
-  "prompt": zod.string().max(theoryArticleSectionsItemBlocksItemQuestionPromptMax).describe('Текст задания на английском. Пропуски Text Completion и Sentence Equivalence — «___» по порядку групп вариантов. Формулы — подмножество TeX внутри \\( … \\) (api/conformance/math.json) здесь, в условии, величинах, вариантах и разборе; сервер не пропускает битую запись, а в подписях графика, единицах поля и тексте RC формулы отклоняет.'),
-  "condition": zod.string().max(theoryArticleSectionsItemBlocksItemQuestionConditionMax).optional().describe('Условие над величинами Quantitative Comparison (например, «\\(0 < x < 1\\)»)'),
-  "quantityA": zod.string().max(theoryArticleSectionsItemBlocksItemQuestionQuantityAMax).optional().describe('Величина A Quantitative Comparison; формулы — как в prompt'),
-  "quantityB": zod.string().max(theoryArticleSectionsItemBlocksItemQuestionQuantityBMax).optional().describe('Величина B Quantitative Comparison; формулы — как в prompt'),
-  "groups": zod.array(zod.object({
-  "options": zod.array(zod.object({
-  "id": zod.string().max(theoryArticleSectionsItemBlocksItemQuestionGroupsItemOptionsItemIdMax),
-  "text": zod.string().max(theoryArticleSectionsItemBlocksItemQuestionGroupsItemOptionsItemTextMax).describe('Текст варианта; формулы — как в Question.prompt')
-})).min(theoryArticleSectionsItemBlocksItemQuestionGroupsItemOptionsMin).max(theoryArticleSectionsItemBlocksItemQuestionGroupsItemOptionsMax)
-})).min(theoryArticleSectionsItemBlocksItemQuestionGroupsMin).max(theoryArticleSectionsItemBlocksItemQuestionGroupsMax).describe('Группа — пропуск TC; одна у выбора вариантов, пусто у числа и выбора предложения'),
-  "selectCount": zod.int().min(theoryArticleSectionsItemBlocksItemQuestionSelectCountMin).max(theoryArticleSectionsItemBlocksItemQuestionSelectCountMax).describe('Число требуемых вариантов; 0 — все подходящие (multi), число или предложение'),
-  "answer": zod.array(zod.string().max(theoryArticleSectionsItemBlocksItemQuestionAnswerItemMax)).min(theoryArticleSectionsItemBlocksItemQuestionAnswerMin).max(theoryArticleSectionsItemBlocksItemQuestionAnswerMax).describe('Верные варианты или один id предложения; у numeric_entry пусто. Приходит вместе с заданием: проверка без сети идёт на устройстве; сервер проверяет ответ сам и статистику клиенту не доверяет.'),
-  "numericEntry": zod.object({
-  "format": zod.enum(['number', 'fraction']),
-  "decimalPlaces": zod.int().min(theoryArticleSectionsItemBlocksItemQuestionNumericEntryDecimalPlacesMin).max(theoryArticleSectionsItemBlocksItemQuestionNumericEntryDecimalPlacesMax).optional().describe('Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение'),
-  "unitBefore": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionNumericEntryUnitBeforeMax).optional().describe('Подпись единицы слева от поля («$»), только у format number. Без пробелов по краям и управляющих символов. Клиент показывает её у поля и рядом с числом в разборе.'),
-  "unitAfter": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionNumericEntryUnitAfterMax).optional().describe('Подпись единицы справа от поля («%», «cm»); те же правила, что у unitBefore')
-}).optional(),
-  "numericAnswer": zod.object({
-  "number": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionNumericAnswerNumberMax).optional(),
-  "numerator": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionNumericAnswerNumeratorMax).optional(),
-  "denominator": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionNumericAnswerDenominatorMax).optional()
-}).optional().describe('Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.'),
-  "passage": zod.object({
-  "id": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionPassageIdMax),
-  "paragraphs": zod.array(zod.object({
-  "sentences": zod.array(zod.object({
-  "id": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionPassageParagraphsItemSentencesItemIdMax),
-  "text": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionPassageParagraphsItemSentencesItemTextMax)
-})).min(1).max(theoryArticleSectionsItemBlocksItemQuestionPassageParagraphsItemSentencesMax)
-})).min(1).max(theoryArticleSectionsItemBlocksItemQuestionPassageParagraphsMax)
-}).optional(),
-  "figure": zod.object({
-  "id": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionFigureIdMax),
-  "kind": zod.enum(['bar', 'line', 'table']),
-  "title": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionFigureTitleMax),
-  "xLabel": zod.string().max(theoryArticleSectionsItemBlocksItemQuestionFigureXLabelMax),
-  "yLabel": zod.string().max(theoryArticleSectionsItemBlocksItemQuestionFigureYLabelMax),
-  "unit": zod.string().max(theoryArticleSectionsItemBlocksItemQuestionFigureUnitMax),
-  "categories": zod.array(zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionFigureCategoriesItemMax)).min(1).max(theoryArticleSectionsItemBlocksItemQuestionFigureCategoriesMax),
-  "series": zod.array(zod.object({
-  "id": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionFigureSeriesItemIdMax),
-  "label": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionFigureSeriesItemLabelMax),
-  "values": zod.array(zod.number()).min(1).max(theoryArticleSectionsItemBlocksItemQuestionFigureSeriesItemValuesMax)
-})).min(1).max(theoryArticleSectionsItemBlocksItemQuestionFigureSeriesMax),
-  "description": zod.string().min(1).max(theoryArticleSectionsItemBlocksItemQuestionFigureDescriptionMax)
-}).optional().describe('Одна запись на несколько вопросов; клиент рисует в своей теме, description содержит данные для доступности'),
-  "explanation": zod.object({
-  "solution": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).describe('Почему верен ключ — под «Верно / Неверно. Верный ответ — A» (макеты R4, R6)'),
-  "options": zod.array(zod.object({
-  "optionId": zod.string().max(theoryArticleSectionsItemBlocksItemQuestionExplanationOptionsItemOptionIdMax),
-  "text": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).describe('Почему соблазняет и чем плох')
-})).max(theoryArticleSectionsItemBlocksItemQuestionExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
-}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.'),
-  "hasTheory": zod.boolean().optional().describe('У темы задания есть одобренная статья теории (GET /api/theory/{topicId}): только тогда клиент делает «Тема: …» в разборе ссылкой. Сервер ставит всегда; в схеме необязательно для сессий, сохранённых раньше.'),
-  "theoryMinutes": zod.int().min(1).max(theoryArticleSectionsItemBlocksItemQuestionTheoryMinutesMax).optional().describe('Минуты чтения одобренной статьи темы (TheoryArticle.minutes) — для строки «Тема: … · теория N мин» без загрузки статьи. Есть, только когда hasTheory = true.')
-}).optional().describe('Мини-проверка в том же виде, что задание тренировки, с ключом и разбором. topicId, topicTitle и section — темы статьи, difficulty — easy, hasTheory — true. Без passage и figure: отрывок Reading — прямо в prompt. id свой: не совпадает ни с заданием, ни с другой проверкой. Жалоба (POST /api/questions/{questionId}/reports) на мини-проверку не отправляется — это не задание из базы.')
-}).describe('Одна плоская схема на все виды блока; у каждого вида — только его поля (kind).')).max(theoryArticleSectionsItemBlocksMax).describe('По порядку на экране. В разделе есть text, steps, traps и два example; table и diagram — по месту; check (1–2) — в конце, но может не прийти, если клиент не умеет его тип.')
-})).min(1).max(theoryArticleSectionsMax)
-}).describe('Статья теории по теме заданий (макет R18, решения Даши 07.12.2026). Текст во всех LocalizedText и в prompt примера — разметка разбора: *выделение* и формулы \\( … \\) (api/conformance/math.json); переводы строк в prompt сохраняются. Исключения — alt схемы и подписи внутри svg: простой текст.')
+  "topicId": TopicId,
+  "title": LocalizedText,
+  "section": Section,
+  "minutes": zod.int().min(1).max(theoryArticleMinutesMax),
+  "sections": zod.array(TheorySection).min(1).max(theoryArticleSectionsMax)
+});
 
 export type TheoryArticle = zod.input<typeof TheoryArticle>;
 export type TheoryArticleOutput = zod.output<typeof TheoryArticle>;
@@ -3081,32 +1463,33 @@ export type TheoryArticleOutput = zod.output<typeof TheoryArticle>;
 export const questionReportTextMax = 2000;
 
 
+
 export const QuestionReport = zod.object({
-  "kind": zod.enum(['question', 'answer', 'explanation', 'translation', 'other']).describe('Где ошибка — в задании, в ответе, в разборе, в переводе, другое (макет R17)'),
+  "kind": zod.enum(['question', 'answer', 'explanation', 'translation', 'other']),
   "text": zod.string().max(questionReportTextMax).optional(),
   "trainingId": zod.uuid().optional(),
-  "reportId": zod.uuid().optional().describe('Необязательный UUID жалобы, созданный устройством и сохраняемый для всех повторных отправок. Уникален в пределах пользователя. null недопустим; отсутствие поля сохраняет прежнее поведение.')
-})
+  "reportId": zod.uuid().optional()
+});
 
 export type QuestionReport = zod.input<typeof QuestionReport>;
 export type QuestionReportOutput = zod.output<typeof QuestionReport>;
 
-export const MockScope = zod.enum(['full', 'essay', 'verbal', 'quant']).describe('full — все пять частей; essay — только эссе; verbal, quant — одна мера целиком (обе секции, с баллом). Одна секция из 12 вопросов балла не даёт и не предлагается (сводка Даше 07.12.2026).')
+export const MockScope = zod.enum(['full', 'essay', 'verbal', 'quant']);
 
 export type MockScope = zod.input<typeof MockScope>;
 export type MockScopeOutput = zod.output<typeof MockScope>;
 
-export const MockPartName = zod.enum(['essay', 'verbal1', 'verbal2', 'quant1', 'quant2'])
+export const MockPartName = zod.enum(['essay', 'verbal1', 'verbal2', 'quant1', 'quant2']);
 
 export type MockPartName = zod.input<typeof MockPartName>;
 export type MockPartNameOutput = zod.output<typeof MockPartName>;
 
-export const MockPartStatus = zod.enum(['pending', 'active', 'finished'])
+export const MockPartStatus = zod.enum(['pending', 'active', 'finished']);
 
 export type MockPartStatus = zod.input<typeof MockPartStatus>;
 export type MockPartStatusOutput = zod.output<typeof MockPartStatus>;
 
-export const MockStage = zod.enum(['s1', 'easy', 'medium', 'hard']).describe('s1 — первая секция меры; easy, medium, hard — вариант второй по итогу первой')
+export const MockStage = zod.enum(['s1', 'easy', 'medium', 'hard']);
 
 export type MockStage = zod.input<typeof MockStage>;
 export type MockStageOutput = zod.output<typeof MockStage>;
@@ -3116,11 +1499,12 @@ export const mockPartInfoQuestionsMax = 15;
 
 
 
+
 export const MockPartInfo = zod.object({
-  "part": zod.enum(['essay', 'verbal1', 'verbal2', 'quant1', 'quant2']),
-  "questions": zod.int().min(mockPartInfoQuestionsMin).max(mockPartInfoQuestionsMax).describe('0 — у эссе'),
+  "part": MockPartName,
+  "questions": zod.int().min(mockPartInfoQuestionsMin).max(mockPartInfoQuestionsMax),
   "timeLimitSeconds": zod.int().min(1)
-})
+});
 
 export type MockPartInfo = zod.input<typeof MockPartInfo>;
 export type MockPartInfoOutput = zod.output<typeof MockPartInfo>;
@@ -3129,23 +1513,16 @@ export const mockFormIdMax = 64;
 
 export const mockFormTitleMax = 100;
 
-export const mockFormPartsItemQuestionsMin = 0;
-export const mockFormPartsItemQuestionsMax = 15;
-
-
 export const mockFormPartsMin = 5;
 export const mockFormPartsMax = 5;
 
 
+
 export const MockForm = zod.object({
   "id": zod.string().max(mockFormIdMax),
-  "title": zod.string().max(mockFormTitleMax).describe('Как на экзамене — «Practice Test 1»'),
-  "parts": zod.array(zod.object({
-  "part": zod.enum(['essay', 'verbal1', 'verbal2', 'quant1', 'quant2']),
-  "questions": zod.int().min(mockFormPartsItemQuestionsMin).max(mockFormPartsItemQuestionsMax).describe('0 — у эссе'),
-  "timeLimitSeconds": zod.int().min(1)
-})).min(mockFormPartsMin).max(mockFormPartsMax)
-})
+  "title": zod.string().max(mockFormTitleMax),
+  "parts": zod.array(MockPartInfo).min(mockFormPartsMin).max(mockFormPartsMax)
+});
 
 export type MockForm = zod.input<typeof MockForm>;
 export type MockFormOutput = zod.output<typeof MockForm>;
@@ -3166,13 +1543,14 @@ export const mockScoreRangePercentileHighMin = 0;
 export const mockScoreRangePercentileHighMax = 100;
 
 
+
 export const MockScoreRange = zod.object({
-  "point": zod.int().min(mockScoreRangePointMin).max(mockScoreRangePointMax).describe('Наиболее вероятный балл — мелко'),
+  "point": zod.int().min(mockScoreRangePointMin).max(mockScoreRangePointMax),
   "low": zod.int().min(mockScoreRangeLowMin).max(mockScoreRangeLowMax),
   "high": zod.int().min(mockScoreRangeHighMin).max(mockScoreRangeHighMax),
-  "percentileLow": zod.int().min(mockScoreRangePercentileLowMin).max(mockScoreRangePercentileLowMax).optional().describe('Перцентиль ETS нижнего края; 0 — меньше 1 (пустая ячейка ETS); нет — балла нет в таблице'),
+  "percentileLow": zod.int().min(mockScoreRangePercentileLowMin).max(mockScoreRangePercentileLowMax).optional(),
   "percentileHigh": zod.int().min(mockScoreRangePercentileHighMin).max(mockScoreRangePercentileHighMax).optional()
-})
+});
 
 export type MockScoreRange = zod.input<typeof MockScoreRange>;
 export type MockScoreRangeOutput = zod.output<typeof MockScoreRange>;
@@ -3181,208 +1559,35 @@ export const mockAttemptBriefFormIdMax = 64;
 
 export const mockAttemptBriefTitleMax = 100;
 
-export const mockAttemptBriefVerbalPointMin = 130;
-export const mockAttemptBriefVerbalPointMax = 170;
-
-export const mockAttemptBriefVerbalLowMin = 130;
-export const mockAttemptBriefVerbalLowMax = 170;
-
-export const mockAttemptBriefVerbalHighMin = 130;
-export const mockAttemptBriefVerbalHighMax = 170;
-
-export const mockAttemptBriefVerbalPercentileLowMin = 0;
-export const mockAttemptBriefVerbalPercentileLowMax = 100;
-
-export const mockAttemptBriefVerbalPercentileHighMin = 0;
-export const mockAttemptBriefVerbalPercentileHighMax = 100;
-
-export const mockAttemptBriefQuantPointMin = 130;
-export const mockAttemptBriefQuantPointMax = 170;
-
-export const mockAttemptBriefQuantLowMin = 130;
-export const mockAttemptBriefQuantLowMax = 170;
-
-export const mockAttemptBriefQuantHighMin = 130;
-export const mockAttemptBriefQuantHighMax = 170;
-
-export const mockAttemptBriefQuantPercentileLowMin = 0;
-export const mockAttemptBriefQuantPercentileLowMax = 100;
-
-export const mockAttemptBriefQuantPercentileHighMin = 0;
-export const mockAttemptBriefQuantPercentileHighMax = 100;
 
 
 export const MockAttemptBrief = zod.object({
   "id": zod.uuid(),
   "formId": zod.string().max(mockAttemptBriefFormIdMax),
   "title": zod.string().max(mockAttemptBriefTitleMax),
-  "scope": zod.enum(['full', 'essay', 'verbal', 'quant']).describe('full — все пять частей; essay — только эссе; verbal, quant — одна мера целиком (обе секции, с баллом). Одна секция из 12 вопросов балла не даёт и не предлагается (сводка Даше 07.12.2026).'),
+  "scope": MockScope,
   "startedAt": zod.iso.datetime({"offset":true}),
   "finishedAt": zod.iso.datetime({"offset":true}).optional(),
   "abandoned": zod.boolean(),
-  "nextPart": zod.enum(['essay', 'verbal1', 'verbal2', 'quant1', 'quant2']).optional().describe('Только у незаконченной — с какой части продолжить'),
-  "verbal": zod.object({
-  "point": zod.int().min(mockAttemptBriefVerbalPointMin).max(mockAttemptBriefVerbalPointMax).describe('Наиболее вероятный балл — мелко'),
-  "low": zod.int().min(mockAttemptBriefVerbalLowMin).max(mockAttemptBriefVerbalLowMax),
-  "high": zod.int().min(mockAttemptBriefVerbalHighMin).max(mockAttemptBriefVerbalHighMax),
-  "percentileLow": zod.int().min(mockAttemptBriefVerbalPercentileLowMin).max(mockAttemptBriefVerbalPercentileLowMax).optional().describe('Перцентиль ETS нижнего края; 0 — меньше 1 (пустая ячейка ETS); нет — балла нет в таблице'),
-  "percentileHigh": zod.int().min(mockAttemptBriefVerbalPercentileHighMin).max(mockAttemptBriefVerbalPercentileHighMax).optional()
-}).optional(),
-  "quant": zod.object({
-  "point": zod.int().min(mockAttemptBriefQuantPointMin).max(mockAttemptBriefQuantPointMax).describe('Наиболее вероятный балл — мелко'),
-  "low": zod.int().min(mockAttemptBriefQuantLowMin).max(mockAttemptBriefQuantLowMax),
-  "high": zod.int().min(mockAttemptBriefQuantHighMin).max(mockAttemptBriefQuantHighMax),
-  "percentileLow": zod.int().min(mockAttemptBriefQuantPercentileLowMin).max(mockAttemptBriefQuantPercentileLowMax).optional().describe('Перцентиль ETS нижнего края; 0 — меньше 1 (пустая ячейка ETS); нет — балла нет в таблице'),
-  "percentileHigh": zod.int().min(mockAttemptBriefQuantPercentileHighMin).max(mockAttemptBriefQuantPercentileHighMax).optional()
-}).optional()
-})
+  "nextPart": MockPartName.optional(),
+  "verbal": MockScoreRange.optional(),
+  "quant": MockScoreRange.optional()
+});
 
 export type MockAttemptBrief = zod.input<typeof MockAttemptBrief>;
 export type MockAttemptBriefOutput = zod.output<typeof MockAttemptBrief>;
 
-export const mockCatalogFormsItemIdMax = 64;
-
-export const mockCatalogFormsItemTitleMax = 100;
-
-export const mockCatalogFormsItemPartsItemQuestionsMin = 0;
-export const mockCatalogFormsItemPartsItemQuestionsMax = 15;
-
-
-export const mockCatalogFormsItemPartsMin = 5;
-export const mockCatalogFormsItemPartsMax = 5;
-
 export const mockCatalogFormsMax = 20;
-
-export const mockCatalogAttemptsItemFormIdMax = 64;
-
-export const mockCatalogAttemptsItemTitleMax = 100;
-
-export const mockCatalogAttemptsItemVerbalPointMin = 130;
-export const mockCatalogAttemptsItemVerbalPointMax = 170;
-
-export const mockCatalogAttemptsItemVerbalLowMin = 130;
-export const mockCatalogAttemptsItemVerbalLowMax = 170;
-
-export const mockCatalogAttemptsItemVerbalHighMin = 130;
-export const mockCatalogAttemptsItemVerbalHighMax = 170;
-
-export const mockCatalogAttemptsItemVerbalPercentileLowMin = 0;
-export const mockCatalogAttemptsItemVerbalPercentileLowMax = 100;
-
-export const mockCatalogAttemptsItemVerbalPercentileHighMin = 0;
-export const mockCatalogAttemptsItemVerbalPercentileHighMax = 100;
-
-export const mockCatalogAttemptsItemQuantPointMin = 130;
-export const mockCatalogAttemptsItemQuantPointMax = 170;
-
-export const mockCatalogAttemptsItemQuantLowMin = 130;
-export const mockCatalogAttemptsItemQuantLowMax = 170;
-
-export const mockCatalogAttemptsItemQuantHighMin = 130;
-export const mockCatalogAttemptsItemQuantHighMax = 170;
-
-export const mockCatalogAttemptsItemQuantPercentileLowMin = 0;
-export const mockCatalogAttemptsItemQuantPercentileLowMax = 100;
-
-export const mockCatalogAttemptsItemQuantPercentileHighMin = 0;
-export const mockCatalogAttemptsItemQuantPercentileHighMax = 100;
 
 export const mockCatalogAttemptsMax = 50;
 
-export const mockCatalogOpenAttemptFormIdMax = 64;
-
-export const mockCatalogOpenAttemptTitleMax = 100;
-
-export const mockCatalogOpenAttemptVerbalPointMin = 130;
-export const mockCatalogOpenAttemptVerbalPointMax = 170;
-
-export const mockCatalogOpenAttemptVerbalLowMin = 130;
-export const mockCatalogOpenAttemptVerbalLowMax = 170;
-
-export const mockCatalogOpenAttemptVerbalHighMin = 130;
-export const mockCatalogOpenAttemptVerbalHighMax = 170;
-
-export const mockCatalogOpenAttemptVerbalPercentileLowMin = 0;
-export const mockCatalogOpenAttemptVerbalPercentileLowMax = 100;
-
-export const mockCatalogOpenAttemptVerbalPercentileHighMin = 0;
-export const mockCatalogOpenAttemptVerbalPercentileHighMax = 100;
-
-export const mockCatalogOpenAttemptQuantPointMin = 130;
-export const mockCatalogOpenAttemptQuantPointMax = 170;
-
-export const mockCatalogOpenAttemptQuantLowMin = 130;
-export const mockCatalogOpenAttemptQuantLowMax = 170;
-
-export const mockCatalogOpenAttemptQuantHighMin = 130;
-export const mockCatalogOpenAttemptQuantHighMax = 170;
-
-export const mockCatalogOpenAttemptQuantPercentileLowMin = 0;
-export const mockCatalogOpenAttemptQuantPercentileLowMax = 100;
-
-export const mockCatalogOpenAttemptQuantPercentileHighMin = 0;
-export const mockCatalogOpenAttemptQuantPercentileHighMax = 100;
 
 
 export const MockCatalog = zod.object({
-  "forms": zod.array(zod.object({
-  "id": zod.string().max(mockCatalogFormsItemIdMax),
-  "title": zod.string().max(mockCatalogFormsItemTitleMax).describe('Как на экзамене — «Practice Test 1»'),
-  "parts": zod.array(zod.object({
-  "part": zod.enum(['essay', 'verbal1', 'verbal2', 'quant1', 'quant2']),
-  "questions": zod.int().min(mockCatalogFormsItemPartsItemQuestionsMin).max(mockCatalogFormsItemPartsItemQuestionsMax).describe('0 — у эссе'),
-  "timeLimitSeconds": zod.int().min(1)
-})).min(mockCatalogFormsItemPartsMin).max(mockCatalogFormsItemPartsMax)
-})).max(mockCatalogFormsMax),
-  "attempts": zod.array(zod.object({
-  "id": zod.uuid(),
-  "formId": zod.string().max(mockCatalogAttemptsItemFormIdMax),
-  "title": zod.string().max(mockCatalogAttemptsItemTitleMax),
-  "scope": zod.enum(['full', 'essay', 'verbal', 'quant']).describe('full — все пять частей; essay — только эссе; verbal, quant — одна мера целиком (обе секции, с баллом). Одна секция из 12 вопросов балла не даёт и не предлагается (сводка Даше 07.12.2026).'),
-  "startedAt": zod.iso.datetime({"offset":true}),
-  "finishedAt": zod.iso.datetime({"offset":true}).optional(),
-  "abandoned": zod.boolean(),
-  "nextPart": zod.enum(['essay', 'verbal1', 'verbal2', 'quant1', 'quant2']).optional().describe('Только у незаконченной — с какой части продолжить'),
-  "verbal": zod.object({
-  "point": zod.int().min(mockCatalogAttemptsItemVerbalPointMin).max(mockCatalogAttemptsItemVerbalPointMax).describe('Наиболее вероятный балл — мелко'),
-  "low": zod.int().min(mockCatalogAttemptsItemVerbalLowMin).max(mockCatalogAttemptsItemVerbalLowMax),
-  "high": zod.int().min(mockCatalogAttemptsItemVerbalHighMin).max(mockCatalogAttemptsItemVerbalHighMax),
-  "percentileLow": zod.int().min(mockCatalogAttemptsItemVerbalPercentileLowMin).max(mockCatalogAttemptsItemVerbalPercentileLowMax).optional().describe('Перцентиль ETS нижнего края; 0 — меньше 1 (пустая ячейка ETS); нет — балла нет в таблице'),
-  "percentileHigh": zod.int().min(mockCatalogAttemptsItemVerbalPercentileHighMin).max(mockCatalogAttemptsItemVerbalPercentileHighMax).optional()
-}).optional(),
-  "quant": zod.object({
-  "point": zod.int().min(mockCatalogAttemptsItemQuantPointMin).max(mockCatalogAttemptsItemQuantPointMax).describe('Наиболее вероятный балл — мелко'),
-  "low": zod.int().min(mockCatalogAttemptsItemQuantLowMin).max(mockCatalogAttemptsItemQuantLowMax),
-  "high": zod.int().min(mockCatalogAttemptsItemQuantHighMin).max(mockCatalogAttemptsItemQuantHighMax),
-  "percentileLow": zod.int().min(mockCatalogAttemptsItemQuantPercentileLowMin).max(mockCatalogAttemptsItemQuantPercentileLowMax).optional().describe('Перцентиль ETS нижнего края; 0 — меньше 1 (пустая ячейка ETS); нет — балла нет в таблице'),
-  "percentileHigh": zod.int().min(mockCatalogAttemptsItemQuantPercentileHighMin).max(mockCatalogAttemptsItemQuantPercentileHighMax).optional()
-}).optional()
-})).max(mockCatalogAttemptsMax).describe('Свои попытки, новые сверху; незаконченная — первая'),
-  "openAttempt": zod.object({
-  "id": zod.uuid(),
-  "formId": zod.string().max(mockCatalogOpenAttemptFormIdMax),
-  "title": zod.string().max(mockCatalogOpenAttemptTitleMax),
-  "scope": zod.enum(['full', 'essay', 'verbal', 'quant']).describe('full — все пять частей; essay — только эссе; verbal, quant — одна мера целиком (обе секции, с баллом). Одна секция из 12 вопросов балла не даёт и не предлагается (сводка Даше 07.12.2026).'),
-  "startedAt": zod.iso.datetime({"offset":true}),
-  "finishedAt": zod.iso.datetime({"offset":true}).optional(),
-  "abandoned": zod.boolean(),
-  "nextPart": zod.enum(['essay', 'verbal1', 'verbal2', 'quant1', 'quant2']).optional().describe('Только у незаконченной — с какой части продолжить'),
-  "verbal": zod.object({
-  "point": zod.int().min(mockCatalogOpenAttemptVerbalPointMin).max(mockCatalogOpenAttemptVerbalPointMax).describe('Наиболее вероятный балл — мелко'),
-  "low": zod.int().min(mockCatalogOpenAttemptVerbalLowMin).max(mockCatalogOpenAttemptVerbalLowMax),
-  "high": zod.int().min(mockCatalogOpenAttemptVerbalHighMin).max(mockCatalogOpenAttemptVerbalHighMax),
-  "percentileLow": zod.int().min(mockCatalogOpenAttemptVerbalPercentileLowMin).max(mockCatalogOpenAttemptVerbalPercentileLowMax).optional().describe('Перцентиль ETS нижнего края; 0 — меньше 1 (пустая ячейка ETS); нет — балла нет в таблице'),
-  "percentileHigh": zod.int().min(mockCatalogOpenAttemptVerbalPercentileHighMin).max(mockCatalogOpenAttemptVerbalPercentileHighMax).optional()
-}).optional(),
-  "quant": zod.object({
-  "point": zod.int().min(mockCatalogOpenAttemptQuantPointMin).max(mockCatalogOpenAttemptQuantPointMax).describe('Наиболее вероятный балл — мелко'),
-  "low": zod.int().min(mockCatalogOpenAttemptQuantLowMin).max(mockCatalogOpenAttemptQuantLowMax),
-  "high": zod.int().min(mockCatalogOpenAttemptQuantHighMin).max(mockCatalogOpenAttemptQuantHighMax),
-  "percentileLow": zod.int().min(mockCatalogOpenAttemptQuantPercentileLowMin).max(mockCatalogOpenAttemptQuantPercentileLowMax).optional().describe('Перцентиль ETS нижнего края; 0 — меньше 1 (пустая ячейка ETS); нет — балла нет в таблице'),
-  "percentileHigh": zod.int().min(mockCatalogOpenAttemptQuantPercentileHighMin).max(mockCatalogOpenAttemptQuantPercentileHighMax).optional()
-}).optional()
-}).optional()
-})
+  "forms": zod.array(MockForm).max(mockCatalogFormsMax),
+  "attempts": zod.array(MockAttemptBrief).max(mockCatalogAttemptsMax),
+  "openAttempt": MockAttemptBrief.optional()
+});
 
 export type MockCatalog = zod.input<typeof MockCatalog>;
 export type MockCatalogOutput = zod.output<typeof MockCatalog>;
@@ -3390,10 +1595,11 @@ export type MockCatalogOutput = zod.output<typeof MockCatalog>;
 export const mockStartFormIdMax = 64;
 
 
+
 export const MockStart = zod.object({
   "formId": zod.string().min(1).max(mockStartFormIdMax),
-  "scope": zod.enum(['full', 'essay', 'verbal', 'quant']).describe('full — все пять частей; essay — только эссе; verbal, quant — одна мера целиком (обе секции, с баллом). Одна секция из 12 вопросов балла не даёт и не предлагается (сводка Даше 07.12.2026).')
-})
+  "scope": MockScope
+});
 
 export type MockStart = zod.input<typeof MockStart>;
 export type MockStartOutput = zod.output<typeof MockStart>;
@@ -3406,107 +1612,28 @@ export const examQuestionQuantityAMax = 500;
 
 export const examQuestionQuantityBMax = 500;
 
-export const examQuestionGroupsItemOptionsItemIdMax = 16;
-
-export const examQuestionGroupsItemOptionsItemTextMax = 500;
-
-export const examQuestionGroupsItemOptionsMin = 2;
-export const examQuestionGroupsItemOptionsMax = 10;
-
 export const examQuestionGroupsMin = 0;
 export const examQuestionGroupsMax = 3;
 
 export const examQuestionSelectCountMin = 0;
 export const examQuestionSelectCountMax = 10;
 
-export const examQuestionNumericEntryDecimalPlacesMin = 0;
-export const examQuestionNumericEntryDecimalPlacesMax = 12;
-
-export const examQuestionNumericEntryUnitBeforeMax = 16;
-
-export const examQuestionNumericEntryUnitAfterMax = 16;
-
-export const examQuestionPassageIdMax = 64;
-
-export const examQuestionPassageParagraphsItemSentencesItemIdMax = 16;
-
-export const examQuestionPassageParagraphsItemSentencesItemTextMax = 4000;
-
-export const examQuestionPassageParagraphsItemSentencesMax = 50;
-
-export const examQuestionPassageParagraphsMax = 20;
-
-export const examQuestionFigureIdMax = 64;
-
-export const examQuestionFigureTitleMax = 200;
-
-export const examQuestionFigureXLabelMax = 200;
-
-export const examQuestionFigureYLabelMax = 200;
-
-export const examQuestionFigureUnitMax = 100;
-
-export const examQuestionFigureCategoriesItemMax = 200;
-
-export const examQuestionFigureCategoriesMax = 100;
-
-export const examQuestionFigureSeriesItemIdMax = 16;
-
-export const examQuestionFigureSeriesItemLabelMax = 200;
-
-export const examQuestionFigureSeriesItemValuesMax = 100;
-
-export const examQuestionFigureSeriesMax = 20;
-
-export const examQuestionFigureDescriptionMax = 8000;
 
 
 export const ExamQuestion = zod.object({
   "id": zod.uuid(),
-  "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
+  "questionType": QuestionType,
+  "section": Section,
   "prompt": zod.string().max(examQuestionPromptMax),
   "condition": zod.string().max(examQuestionConditionMax).optional(),
   "quantityA": zod.string().max(examQuestionQuantityAMax).optional(),
   "quantityB": zod.string().max(examQuestionQuantityBMax).optional(),
-  "groups": zod.array(zod.object({
-  "options": zod.array(zod.object({
-  "id": zod.string().max(examQuestionGroupsItemOptionsItemIdMax),
-  "text": zod.string().max(examQuestionGroupsItemOptionsItemTextMax).describe('Текст варианта; формулы — как в Question.prompt')
-})).min(examQuestionGroupsItemOptionsMin).max(examQuestionGroupsItemOptionsMax)
-})).min(examQuestionGroupsMin).max(examQuestionGroupsMax),
+  "groups": zod.array(OptionGroup).min(examQuestionGroupsMin).max(examQuestionGroupsMax),
   "selectCount": zod.int().min(examQuestionSelectCountMin).max(examQuestionSelectCountMax),
-  "numericEntry": zod.object({
-  "format": zod.enum(['number', 'fraction']),
-  "decimalPlaces": zod.int().min(examQuestionNumericEntryDecimalPlacesMin).max(examQuestionNumericEntryDecimalPlacesMax).optional().describe('Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение'),
-  "unitBefore": zod.string().min(1).max(examQuestionNumericEntryUnitBeforeMax).optional().describe('Подпись единицы слева от поля («$»), только у format number. Без пробелов по краям и управляющих символов. Клиент показывает её у поля и рядом с числом в разборе.'),
-  "unitAfter": zod.string().min(1).max(examQuestionNumericEntryUnitAfterMax).optional().describe('Подпись единицы справа от поля («%», «cm»); те же правила, что у unitBefore')
-}).optional(),
-  "passage": zod.object({
-  "id": zod.string().min(1).max(examQuestionPassageIdMax),
-  "paragraphs": zod.array(zod.object({
-  "sentences": zod.array(zod.object({
-  "id": zod.string().min(1).max(examQuestionPassageParagraphsItemSentencesItemIdMax),
-  "text": zod.string().min(1).max(examQuestionPassageParagraphsItemSentencesItemTextMax)
-})).min(1).max(examQuestionPassageParagraphsItemSentencesMax)
-})).min(1).max(examQuestionPassageParagraphsMax)
-}).optional(),
-  "figure": zod.object({
-  "id": zod.string().min(1).max(examQuestionFigureIdMax),
-  "kind": zod.enum(['bar', 'line', 'table']),
-  "title": zod.string().min(1).max(examQuestionFigureTitleMax),
-  "xLabel": zod.string().max(examQuestionFigureXLabelMax),
-  "yLabel": zod.string().max(examQuestionFigureYLabelMax),
-  "unit": zod.string().max(examQuestionFigureUnitMax),
-  "categories": zod.array(zod.string().min(1).max(examQuestionFigureCategoriesItemMax)).min(1).max(examQuestionFigureCategoriesMax),
-  "series": zod.array(zod.object({
-  "id": zod.string().min(1).max(examQuestionFigureSeriesItemIdMax),
-  "label": zod.string().min(1).max(examQuestionFigureSeriesItemLabelMax),
-  "values": zod.array(zod.number()).min(1).max(examQuestionFigureSeriesItemValuesMax)
-})).min(1).max(examQuestionFigureSeriesMax),
-  "description": zod.string().min(1).max(examQuestionFigureDescriptionMax)
-}).optional().describe('Одна запись на несколько вопросов; клиент рисует в своей теме, description содержит данные для доступности')
-}).describe('Задание пробника во время секции — Question без ключа, разбора, темы и сложности: проверяет сервер, а на экзамене тему и сложность не показывают. Ключ и разбор — в MockReview после конца секции.')
+  "numericEntry": NumericEntry.optional(),
+  "passage": Passage.optional(),
+  "figure": DataFigure.optional()
+});
 
 export type ExamQuestion = zod.input<typeof ExamQuestion>;
 export type ExamQuestionOutput = zod.output<typeof ExamQuestion>;
@@ -3518,79 +1645,41 @@ export const mockGivenAnswerOptionIdsItemMax = 16;
 
 export const mockGivenAnswerOptionIdsMax = 10;
 
-export const mockGivenAnswerNumericAnswerNumberMax = 128;
-
-export const mockGivenAnswerNumericAnswerNumeratorMax = 128;
-
-export const mockGivenAnswerNumericAnswerDenominatorMax = 128;
-
 export const mockGivenAnswerSentenceIdMax = 16;
 
 export const mockGivenAnswerElapsedMsMin = 0;
 export const mockGivenAnswerElapsedMsMax = 86400000;
 
 
+
 export const MockGivenAnswer = zod.object({
   "position": zod.int().min(mockGivenAnswerPositionMin).max(mockGivenAnswerPositionMax),
-  "optionIds": zod.array(zod.string().max(mockGivenAnswerOptionIdsItemMax)).max(mockGivenAnswerOptionIdsMax).describe('Варианты ответа; пусто у числа, предложения и снятого ответа'),
-  "numericAnswer": zod.object({
-  "number": zod.string().min(1).max(mockGivenAnswerNumericAnswerNumberMax).optional(),
-  "numerator": zod.string().min(1).max(mockGivenAnswerNumericAnswerNumeratorMax).optional(),
-  "denominator": zod.string().min(1).max(mockGivenAnswerNumericAnswerDenominatorMax).optional()
-}).optional().describe('Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.'),
+  "optionIds": zod.array(zod.string().max(mockGivenAnswerOptionIdsItemMax)).max(mockGivenAnswerOptionIdsMax),
+  "numericAnswer": NumericAnswer.optional(),
   "sentenceId": zod.string().min(1).max(mockGivenAnswerSentenceIdMax).optional(),
-  "flagged": zod.boolean().describe('Отметка «Mark» — вернуться к вопросу'),
+  "flagged": zod.boolean(),
   "answeredAt": zod.iso.datetime({"offset":true}),
-  "elapsedMs": zod.int().min(mockGivenAnswerElapsedMsMin).max(mockGivenAnswerElapsedMsMax).describe('Сколько всего времени человек провёл на вопросе')
-})
+  "elapsedMs": zod.int().min(mockGivenAnswerElapsedMsMin).max(mockGivenAnswerElapsedMsMax)
+});
 
 export type MockGivenAnswer = zod.input<typeof MockGivenAnswer>;
 export type MockGivenAnswerOutput = zod.output<typeof MockGivenAnswer>;
 
-export const mockReviewTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
 export const mockReviewAnswerItemMax = 16;
 
 export const mockReviewAnswerMax = 10;
 
-export const mockReviewNumericAnswerNumberMax = 128;
-
-export const mockReviewNumericAnswerNumeratorMax = 128;
-
-export const mockReviewNumericAnswerDenominatorMax = 128;
-
-export const mockReviewExplanationOptionsItemOptionIdMax = 16;
-
-export const mockReviewExplanationOptionsMax = 18;
 
 
 export const MockReview = zod.object({
-  "topicId": zod.string().regex(mockReviewTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
-  "topicTitle": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}),
-  "difficulty": zod.enum(['easy', 'medium', 'hard']),
+  "topicId": TopicId,
+  "topicTitle": LocalizedText,
+  "difficulty": Difficulty,
   "answer": zod.array(zod.string().max(mockReviewAnswerItemMax)).max(mockReviewAnswerMax),
-  "numericAnswer": zod.object({
-  "number": zod.string().min(1).max(mockReviewNumericAnswerNumberMax).optional(),
-  "numerator": zod.string().min(1).max(mockReviewNumericAnswerNumeratorMax).optional(),
-  "denominator": zod.string().min(1).max(mockReviewNumericAnswerDenominatorMax).optional()
-}).optional().describe('Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.'),
-  "explanation": zod.object({
-  "solution": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).describe('Почему верен ключ — под «Верно / Неверно. Верный ответ — A» (макеты R4, R6)'),
-  "options": zod.array(zod.object({
-  "optionId": zod.string().max(mockReviewExplanationOptionsItemOptionIdMax),
-  "text": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).describe('Почему соблазняет и чем плох')
-})).max(mockReviewExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
-}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.'),
-  "correct": zod.boolean().describe('Пропуск и «не успел» — неверно')
-}).describe('Ключ, разбор и проверка — только у закрытой секции')
+  "numericAnswer": NumericAnswer.optional(),
+  "explanation": Explanation,
+  "correct": zod.boolean()
+});
 
 export type MockReview = zod.input<typeof MockReview>;
 export type MockReviewOutput = zod.output<typeof MockReview>;
@@ -3598,192 +1687,14 @@ export type MockReviewOutput = zod.output<typeof MockReview>;
 export const mockItemPositionMin = 0;
 export const mockItemPositionMax = 14;
 
-export const mockItemQuestionPromptMax = 4000;
-
-export const mockItemQuestionConditionMax = 500;
-
-export const mockItemQuestionQuantityAMax = 500;
-
-export const mockItemQuestionQuantityBMax = 500;
-
-export const mockItemQuestionGroupsItemOptionsItemIdMax = 16;
-
-export const mockItemQuestionGroupsItemOptionsItemTextMax = 500;
-
-export const mockItemQuestionGroupsItemOptionsMin = 2;
-export const mockItemQuestionGroupsItemOptionsMax = 10;
-
-export const mockItemQuestionGroupsMin = 0;
-export const mockItemQuestionGroupsMax = 3;
-
-export const mockItemQuestionSelectCountMin = 0;
-export const mockItemQuestionSelectCountMax = 10;
-
-export const mockItemQuestionNumericEntryDecimalPlacesMin = 0;
-export const mockItemQuestionNumericEntryDecimalPlacesMax = 12;
-
-export const mockItemQuestionNumericEntryUnitBeforeMax = 16;
-
-export const mockItemQuestionNumericEntryUnitAfterMax = 16;
-
-export const mockItemQuestionPassageIdMax = 64;
-
-export const mockItemQuestionPassageParagraphsItemSentencesItemIdMax = 16;
-
-export const mockItemQuestionPassageParagraphsItemSentencesItemTextMax = 4000;
-
-export const mockItemQuestionPassageParagraphsItemSentencesMax = 50;
-
-export const mockItemQuestionPassageParagraphsMax = 20;
-
-export const mockItemQuestionFigureIdMax = 64;
-
-export const mockItemQuestionFigureTitleMax = 200;
-
-export const mockItemQuestionFigureXLabelMax = 200;
-
-export const mockItemQuestionFigureYLabelMax = 200;
-
-export const mockItemQuestionFigureUnitMax = 100;
-
-export const mockItemQuestionFigureCategoriesItemMax = 200;
-
-export const mockItemQuestionFigureCategoriesMax = 100;
-
-export const mockItemQuestionFigureSeriesItemIdMax = 16;
-
-export const mockItemQuestionFigureSeriesItemLabelMax = 200;
-
-export const mockItemQuestionFigureSeriesItemValuesMax = 100;
-
-export const mockItemQuestionFigureSeriesMax = 20;
-
-export const mockItemQuestionFigureDescriptionMax = 8000;
-
-export const mockItemAnswerPositionMin = 0;
-export const mockItemAnswerPositionMax = 14;
-
-export const mockItemAnswerOptionIdsItemMax = 16;
-
-export const mockItemAnswerOptionIdsMax = 10;
-
-export const mockItemAnswerNumericAnswerNumberMax = 128;
-
-export const mockItemAnswerNumericAnswerNumeratorMax = 128;
-
-export const mockItemAnswerNumericAnswerDenominatorMax = 128;
-
-export const mockItemAnswerSentenceIdMax = 16;
-
-export const mockItemAnswerElapsedMsMin = 0;
-export const mockItemAnswerElapsedMsMax = 86400000;
-
-export const mockItemReviewTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
-export const mockItemReviewAnswerItemMax = 16;
-
-export const mockItemReviewAnswerMax = 10;
-
-export const mockItemReviewNumericAnswerNumberMax = 128;
-
-export const mockItemReviewNumericAnswerNumeratorMax = 128;
-
-export const mockItemReviewNumericAnswerDenominatorMax = 128;
-
-export const mockItemReviewExplanationOptionsItemOptionIdMax = 16;
-
-export const mockItemReviewExplanationOptionsMax = 18;
 
 
 export const MockItem = zod.object({
   "position": zod.int().min(mockItemPositionMin).max(mockItemPositionMax),
-  "question": zod.object({
-  "id": zod.uuid(),
-  "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "prompt": zod.string().max(mockItemQuestionPromptMax),
-  "condition": zod.string().max(mockItemQuestionConditionMax).optional(),
-  "quantityA": zod.string().max(mockItemQuestionQuantityAMax).optional(),
-  "quantityB": zod.string().max(mockItemQuestionQuantityBMax).optional(),
-  "groups": zod.array(zod.object({
-  "options": zod.array(zod.object({
-  "id": zod.string().max(mockItemQuestionGroupsItemOptionsItemIdMax),
-  "text": zod.string().max(mockItemQuestionGroupsItemOptionsItemTextMax).describe('Текст варианта; формулы — как в Question.prompt')
-})).min(mockItemQuestionGroupsItemOptionsMin).max(mockItemQuestionGroupsItemOptionsMax)
-})).min(mockItemQuestionGroupsMin).max(mockItemQuestionGroupsMax),
-  "selectCount": zod.int().min(mockItemQuestionSelectCountMin).max(mockItemQuestionSelectCountMax),
-  "numericEntry": zod.object({
-  "format": zod.enum(['number', 'fraction']),
-  "decimalPlaces": zod.int().min(mockItemQuestionNumericEntryDecimalPlacesMin).max(mockItemQuestionNumericEntryDecimalPlacesMax).optional().describe('Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение'),
-  "unitBefore": zod.string().min(1).max(mockItemQuestionNumericEntryUnitBeforeMax).optional().describe('Подпись единицы слева от поля («$»), только у format number. Без пробелов по краям и управляющих символов. Клиент показывает её у поля и рядом с числом в разборе.'),
-  "unitAfter": zod.string().min(1).max(mockItemQuestionNumericEntryUnitAfterMax).optional().describe('Подпись единицы справа от поля («%», «cm»); те же правила, что у unitBefore')
-}).optional(),
-  "passage": zod.object({
-  "id": zod.string().min(1).max(mockItemQuestionPassageIdMax),
-  "paragraphs": zod.array(zod.object({
-  "sentences": zod.array(zod.object({
-  "id": zod.string().min(1).max(mockItemQuestionPassageParagraphsItemSentencesItemIdMax),
-  "text": zod.string().min(1).max(mockItemQuestionPassageParagraphsItemSentencesItemTextMax)
-})).min(1).max(mockItemQuestionPassageParagraphsItemSentencesMax)
-})).min(1).max(mockItemQuestionPassageParagraphsMax)
-}).optional(),
-  "figure": zod.object({
-  "id": zod.string().min(1).max(mockItemQuestionFigureIdMax),
-  "kind": zod.enum(['bar', 'line', 'table']),
-  "title": zod.string().min(1).max(mockItemQuestionFigureTitleMax),
-  "xLabel": zod.string().max(mockItemQuestionFigureXLabelMax),
-  "yLabel": zod.string().max(mockItemQuestionFigureYLabelMax),
-  "unit": zod.string().max(mockItemQuestionFigureUnitMax),
-  "categories": zod.array(zod.string().min(1).max(mockItemQuestionFigureCategoriesItemMax)).min(1).max(mockItemQuestionFigureCategoriesMax),
-  "series": zod.array(zod.object({
-  "id": zod.string().min(1).max(mockItemQuestionFigureSeriesItemIdMax),
-  "label": zod.string().min(1).max(mockItemQuestionFigureSeriesItemLabelMax),
-  "values": zod.array(zod.number()).min(1).max(mockItemQuestionFigureSeriesItemValuesMax)
-})).min(1).max(mockItemQuestionFigureSeriesMax),
-  "description": zod.string().min(1).max(mockItemQuestionFigureDescriptionMax)
-}).optional().describe('Одна запись на несколько вопросов; клиент рисует в своей теме, description содержит данные для доступности')
-}).describe('Задание пробника во время секции — Question без ключа, разбора, темы и сложности: проверяет сервер, а на экзамене тему и сложность не показывают. Ключ и разбор — в MockReview после конца секции.'),
-  "answer": zod.object({
-  "position": zod.int().min(mockItemAnswerPositionMin).max(mockItemAnswerPositionMax),
-  "optionIds": zod.array(zod.string().max(mockItemAnswerOptionIdsItemMax)).max(mockItemAnswerOptionIdsMax).describe('Варианты ответа; пусто у числа, предложения и снятого ответа'),
-  "numericAnswer": zod.object({
-  "number": zod.string().min(1).max(mockItemAnswerNumericAnswerNumberMax).optional(),
-  "numerator": zod.string().min(1).max(mockItemAnswerNumericAnswerNumeratorMax).optional(),
-  "denominator": zod.string().min(1).max(mockItemAnswerNumericAnswerDenominatorMax).optional()
-}).optional().describe('Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.'),
-  "sentenceId": zod.string().min(1).max(mockItemAnswerSentenceIdMax).optional(),
-  "flagged": zod.boolean().describe('Отметка «Mark» — вернуться к вопросу'),
-  "answeredAt": zod.iso.datetime({"offset":true}),
-  "elapsedMs": zod.int().min(mockItemAnswerElapsedMsMin).max(mockItemAnswerElapsedMsMax).describe('Сколько всего времени человек провёл на вопросе')
-}).optional(),
-  "review": zod.object({
-  "topicId": zod.string().regex(mockItemReviewTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
-  "topicTitle": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}),
-  "difficulty": zod.enum(['easy', 'medium', 'hard']),
-  "answer": zod.array(zod.string().max(mockItemReviewAnswerItemMax)).max(mockItemReviewAnswerMax),
-  "numericAnswer": zod.object({
-  "number": zod.string().min(1).max(mockItemReviewNumericAnswerNumberMax).optional(),
-  "numerator": zod.string().min(1).max(mockItemReviewNumericAnswerNumeratorMax).optional(),
-  "denominator": zod.string().min(1).max(mockItemReviewNumericAnswerDenominatorMax).optional()
-}).optional().describe('Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.'),
-  "explanation": zod.object({
-  "solution": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).describe('Почему верен ключ — под «Верно / Неверно. Верный ответ — A» (макеты R4, R6)'),
-  "options": zod.array(zod.object({
-  "optionId": zod.string().max(mockItemReviewExplanationOptionsItemOptionIdMax),
-  "text": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).describe('Почему соблазняет и чем плох')
-})).max(mockItemReviewExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
-}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.'),
-  "correct": zod.boolean().describe('Пропуск и «не успел» — неверно')
-}).optional().describe('Ключ, разбор и проверка — только у закрытой секции')
-})
+  "question": ExamQuestion,
+  "answer": MockGivenAnswer.optional(),
+  "review": MockReview.optional()
+});
 
 export type MockItem = zod.input<typeof MockItem>;
 export type MockItemOutput = zod.output<typeof MockItem>;
@@ -3795,12 +1706,13 @@ export const mockEssayPartInstructionsMax = 2000;
 export const mockEssayPartBodyMax = 20000;
 
 
+
 export const MockEssayPart = zod.object({
-  "claim": zod.string().max(mockEssayPartClaimMax).describe('Утверждение темы Analyze an Issue'),
+  "claim": zod.string().max(mockEssayPartClaimMax),
   "instructions": zod.string().max(mockEssayPartInstructionsMax),
-  "body": zod.string().max(mockEssayPartBodyMax).describe('Сохранённый текст; пусто — ещё не писал'),
+  "body": zod.string().max(mockEssayPartBodyMax),
   "savedAt": zod.iso.datetime({"offset":true}).optional()
-})
+});
 
 export type MockEssayPart = zod.input<typeof MockEssayPart>;
 export type MockEssayPartOutput = zod.output<typeof MockEssayPart>;
@@ -3809,220 +1721,23 @@ export type MockEssayPartOutput = zod.output<typeof MockEssayPart>;
 export const mockPartQuestionsMin = 0;
 export const mockPartQuestionsMax = 15;
 
-export const mockPartItemsItemPositionMin = 0;
-export const mockPartItemsItemPositionMax = 14;
-
-export const mockPartItemsItemQuestionPromptMax = 4000;
-
-export const mockPartItemsItemQuestionConditionMax = 500;
-
-export const mockPartItemsItemQuestionQuantityAMax = 500;
-
-export const mockPartItemsItemQuestionQuantityBMax = 500;
-
-export const mockPartItemsItemQuestionGroupsItemOptionsItemIdMax = 16;
-
-export const mockPartItemsItemQuestionGroupsItemOptionsItemTextMax = 500;
-
-export const mockPartItemsItemQuestionGroupsItemOptionsMin = 2;
-export const mockPartItemsItemQuestionGroupsItemOptionsMax = 10;
-
-export const mockPartItemsItemQuestionGroupsMin = 0;
-export const mockPartItemsItemQuestionGroupsMax = 3;
-
-export const mockPartItemsItemQuestionSelectCountMin = 0;
-export const mockPartItemsItemQuestionSelectCountMax = 10;
-
-export const mockPartItemsItemQuestionNumericEntryDecimalPlacesMin = 0;
-export const mockPartItemsItemQuestionNumericEntryDecimalPlacesMax = 12;
-
-export const mockPartItemsItemQuestionNumericEntryUnitBeforeMax = 16;
-
-export const mockPartItemsItemQuestionNumericEntryUnitAfterMax = 16;
-
-export const mockPartItemsItemQuestionPassageIdMax = 64;
-
-export const mockPartItemsItemQuestionPassageParagraphsItemSentencesItemIdMax = 16;
-
-export const mockPartItemsItemQuestionPassageParagraphsItemSentencesItemTextMax = 4000;
-
-export const mockPartItemsItemQuestionPassageParagraphsItemSentencesMax = 50;
-
-export const mockPartItemsItemQuestionPassageParagraphsMax = 20;
-
-export const mockPartItemsItemQuestionFigureIdMax = 64;
-
-export const mockPartItemsItemQuestionFigureTitleMax = 200;
-
-export const mockPartItemsItemQuestionFigureXLabelMax = 200;
-
-export const mockPartItemsItemQuestionFigureYLabelMax = 200;
-
-export const mockPartItemsItemQuestionFigureUnitMax = 100;
-
-export const mockPartItemsItemQuestionFigureCategoriesItemMax = 200;
-
-export const mockPartItemsItemQuestionFigureCategoriesMax = 100;
-
-export const mockPartItemsItemQuestionFigureSeriesItemIdMax = 16;
-
-export const mockPartItemsItemQuestionFigureSeriesItemLabelMax = 200;
-
-export const mockPartItemsItemQuestionFigureSeriesItemValuesMax = 100;
-
-export const mockPartItemsItemQuestionFigureSeriesMax = 20;
-
-export const mockPartItemsItemQuestionFigureDescriptionMax = 8000;
-
-export const mockPartItemsItemAnswerPositionMin = 0;
-export const mockPartItemsItemAnswerPositionMax = 14;
-
-export const mockPartItemsItemAnswerOptionIdsItemMax = 16;
-
-export const mockPartItemsItemAnswerOptionIdsMax = 10;
-
-export const mockPartItemsItemAnswerNumericAnswerNumberMax = 128;
-
-export const mockPartItemsItemAnswerNumericAnswerNumeratorMax = 128;
-
-export const mockPartItemsItemAnswerNumericAnswerDenominatorMax = 128;
-
-export const mockPartItemsItemAnswerSentenceIdMax = 16;
-
-export const mockPartItemsItemAnswerElapsedMsMin = 0;
-export const mockPartItemsItemAnswerElapsedMsMax = 86400000;
-
-export const mockPartItemsItemReviewTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
-export const mockPartItemsItemReviewAnswerItemMax = 16;
-
-export const mockPartItemsItemReviewAnswerMax = 10;
-
-export const mockPartItemsItemReviewNumericAnswerNumberMax = 128;
-
-export const mockPartItemsItemReviewNumericAnswerNumeratorMax = 128;
-
-export const mockPartItemsItemReviewNumericAnswerDenominatorMax = 128;
-
-export const mockPartItemsItemReviewExplanationOptionsItemOptionIdMax = 16;
-
-export const mockPartItemsItemReviewExplanationOptionsMax = 18;
-
 export const mockPartItemsMax = 15;
 
-export const mockPartEssayClaimMax = 2000;
-
-export const mockPartEssayInstructionsMax = 2000;
-
-export const mockPartEssayBodyMax = 20000;
 
 
 export const MockPart = zod.object({
-  "part": zod.enum(['essay', 'verbal1', 'verbal2', 'quant1', 'quant2']),
-  "status": zod.enum(['pending', 'active', 'finished']),
-  "stage": zod.enum(['s1', 'easy', 'medium', 'hard']).optional().describe('У секции меры; у второй — после закрытия первой'),
+  "part": MockPartName,
+  "status": MockPartStatus,
+  "stage": MockStage.optional(),
   "timeLimitSeconds": zod.int().min(1),
   "questions": zod.int().min(mockPartQuestionsMin).max(mockPartQuestionsMax),
   "startedAt": zod.iso.datetime({"offset":true}).optional(),
-  "deadline": zod.iso.datetime({"offset":true}).optional().describe('Время сервера'),
+  "deadline": zod.iso.datetime({"offset":true}).optional(),
   "finishedAt": zod.iso.datetime({"offset":true}).optional(),
-  "timedOut": zod.boolean().describe('Закрыта по таймеру'),
-  "items": zod.array(zod.object({
-  "position": zod.int().min(mockPartItemsItemPositionMin).max(mockPartItemsItemPositionMax),
-  "question": zod.object({
-  "id": zod.uuid(),
-  "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "prompt": zod.string().max(mockPartItemsItemQuestionPromptMax),
-  "condition": zod.string().max(mockPartItemsItemQuestionConditionMax).optional(),
-  "quantityA": zod.string().max(mockPartItemsItemQuestionQuantityAMax).optional(),
-  "quantityB": zod.string().max(mockPartItemsItemQuestionQuantityBMax).optional(),
-  "groups": zod.array(zod.object({
-  "options": zod.array(zod.object({
-  "id": zod.string().max(mockPartItemsItemQuestionGroupsItemOptionsItemIdMax),
-  "text": zod.string().max(mockPartItemsItemQuestionGroupsItemOptionsItemTextMax).describe('Текст варианта; формулы — как в Question.prompt')
-})).min(mockPartItemsItemQuestionGroupsItemOptionsMin).max(mockPartItemsItemQuestionGroupsItemOptionsMax)
-})).min(mockPartItemsItemQuestionGroupsMin).max(mockPartItemsItemQuestionGroupsMax),
-  "selectCount": zod.int().min(mockPartItemsItemQuestionSelectCountMin).max(mockPartItemsItemQuestionSelectCountMax),
-  "numericEntry": zod.object({
-  "format": zod.enum(['number', 'fraction']),
-  "decimalPlaces": zod.int().min(mockPartItemsItemQuestionNumericEntryDecimalPlacesMin).max(mockPartItemsItemQuestionNumericEntryDecimalPlacesMax).optional().describe('Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение'),
-  "unitBefore": zod.string().min(1).max(mockPartItemsItemQuestionNumericEntryUnitBeforeMax).optional().describe('Подпись единицы слева от поля («$»), только у format number. Без пробелов по краям и управляющих символов. Клиент показывает её у поля и рядом с числом в разборе.'),
-  "unitAfter": zod.string().min(1).max(mockPartItemsItemQuestionNumericEntryUnitAfterMax).optional().describe('Подпись единицы справа от поля («%», «cm»); те же правила, что у unitBefore')
-}).optional(),
-  "passage": zod.object({
-  "id": zod.string().min(1).max(mockPartItemsItemQuestionPassageIdMax),
-  "paragraphs": zod.array(zod.object({
-  "sentences": zod.array(zod.object({
-  "id": zod.string().min(1).max(mockPartItemsItemQuestionPassageParagraphsItemSentencesItemIdMax),
-  "text": zod.string().min(1).max(mockPartItemsItemQuestionPassageParagraphsItemSentencesItemTextMax)
-})).min(1).max(mockPartItemsItemQuestionPassageParagraphsItemSentencesMax)
-})).min(1).max(mockPartItemsItemQuestionPassageParagraphsMax)
-}).optional(),
-  "figure": zod.object({
-  "id": zod.string().min(1).max(mockPartItemsItemQuestionFigureIdMax),
-  "kind": zod.enum(['bar', 'line', 'table']),
-  "title": zod.string().min(1).max(mockPartItemsItemQuestionFigureTitleMax),
-  "xLabel": zod.string().max(mockPartItemsItemQuestionFigureXLabelMax),
-  "yLabel": zod.string().max(mockPartItemsItemQuestionFigureYLabelMax),
-  "unit": zod.string().max(mockPartItemsItemQuestionFigureUnitMax),
-  "categories": zod.array(zod.string().min(1).max(mockPartItemsItemQuestionFigureCategoriesItemMax)).min(1).max(mockPartItemsItemQuestionFigureCategoriesMax),
-  "series": zod.array(zod.object({
-  "id": zod.string().min(1).max(mockPartItemsItemQuestionFigureSeriesItemIdMax),
-  "label": zod.string().min(1).max(mockPartItemsItemQuestionFigureSeriesItemLabelMax),
-  "values": zod.array(zod.number()).min(1).max(mockPartItemsItemQuestionFigureSeriesItemValuesMax)
-})).min(1).max(mockPartItemsItemQuestionFigureSeriesMax),
-  "description": zod.string().min(1).max(mockPartItemsItemQuestionFigureDescriptionMax)
-}).optional().describe('Одна запись на несколько вопросов; клиент рисует в своей теме, description содержит данные для доступности')
-}).describe('Задание пробника во время секции — Question без ключа, разбора, темы и сложности: проверяет сервер, а на экзамене тему и сложность не показывают. Ключ и разбор — в MockReview после конца секции.'),
-  "answer": zod.object({
-  "position": zod.int().min(mockPartItemsItemAnswerPositionMin).max(mockPartItemsItemAnswerPositionMax),
-  "optionIds": zod.array(zod.string().max(mockPartItemsItemAnswerOptionIdsItemMax)).max(mockPartItemsItemAnswerOptionIdsMax).describe('Варианты ответа; пусто у числа, предложения и снятого ответа'),
-  "numericAnswer": zod.object({
-  "number": zod.string().min(1).max(mockPartItemsItemAnswerNumericAnswerNumberMax).optional(),
-  "numerator": zod.string().min(1).max(mockPartItemsItemAnswerNumericAnswerNumeratorMax).optional(),
-  "denominator": zod.string().min(1).max(mockPartItemsItemAnswerNumericAnswerDenominatorMax).optional()
-}).optional().describe('Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.'),
-  "sentenceId": zod.string().min(1).max(mockPartItemsItemAnswerSentenceIdMax).optional(),
-  "flagged": zod.boolean().describe('Отметка «Mark» — вернуться к вопросу'),
-  "answeredAt": zod.iso.datetime({"offset":true}),
-  "elapsedMs": zod.int().min(mockPartItemsItemAnswerElapsedMsMin).max(mockPartItemsItemAnswerElapsedMsMax).describe('Сколько всего времени человек провёл на вопросе')
-}).optional(),
-  "review": zod.object({
-  "topicId": zod.string().regex(mockPartItemsItemReviewTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
-  "topicTitle": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}),
-  "difficulty": zod.enum(['easy', 'medium', 'hard']),
-  "answer": zod.array(zod.string().max(mockPartItemsItemReviewAnswerItemMax)).max(mockPartItemsItemReviewAnswerMax),
-  "numericAnswer": zod.object({
-  "number": zod.string().min(1).max(mockPartItemsItemReviewNumericAnswerNumberMax).optional(),
-  "numerator": zod.string().min(1).max(mockPartItemsItemReviewNumericAnswerNumeratorMax).optional(),
-  "denominator": zod.string().min(1).max(mockPartItemsItemReviewNumericAnswerDenominatorMax).optional()
-}).optional().describe('Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.'),
-  "explanation": zod.object({
-  "solution": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).describe('Почему верен ключ — под «Верно / Неверно. Верный ответ — A» (макеты R4, R6)'),
-  "options": zod.array(zod.object({
-  "optionId": zod.string().max(mockPartItemsItemReviewExplanationOptionsItemOptionIdMax),
-  "text": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).describe('Почему соблазняет и чем плох')
-})).max(mockPartItemsItemReviewExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
-}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.'),
-  "correct": zod.boolean().describe('Пропуск и «не успел» — неверно')
-}).optional().describe('Ключ, разбор и проверка — только у закрытой секции')
-})).max(mockPartItemsMax).optional().describe('Вопросы идущей и закрытых секций; у ожидающей — нет (форма не раскрывается заранее)'),
-  "essay": zod.object({
-  "claim": zod.string().max(mockPartEssayClaimMax).describe('Утверждение темы Analyze an Issue'),
-  "instructions": zod.string().max(mockPartEssayInstructionsMax),
-  "body": zod.string().max(mockPartEssayBodyMax).describe('Сохранённый текст; пусто — ещё не писал'),
-  "savedAt": zod.iso.datetime({"offset":true}).optional()
-}).optional()
-})
+  "timedOut": zod.boolean(),
+  "items": zod.array(MockItem).max(mockPartItemsMax).optional(),
+  "essay": MockEssayPart.optional()
+});
 
 export type MockPart = zod.input<typeof MockPart>;
 export type MockPartOutput = zod.output<typeof MockPart>;
@@ -4031,276 +1746,32 @@ export const mockAttemptFormIdMax = 64;
 
 export const mockAttemptTitleMax = 100;
 
-
-export const mockAttemptPartsItemQuestionsMin = 0;
-export const mockAttemptPartsItemQuestionsMax = 15;
-
-export const mockAttemptPartsItemItemsItemPositionMin = 0;
-export const mockAttemptPartsItemItemsItemPositionMax = 14;
-
-export const mockAttemptPartsItemItemsItemQuestionPromptMax = 4000;
-
-export const mockAttemptPartsItemItemsItemQuestionConditionMax = 500;
-
-export const mockAttemptPartsItemItemsItemQuestionQuantityAMax = 500;
-
-export const mockAttemptPartsItemItemsItemQuestionQuantityBMax = 500;
-
-export const mockAttemptPartsItemItemsItemQuestionGroupsItemOptionsItemIdMax = 16;
-
-export const mockAttemptPartsItemItemsItemQuestionGroupsItemOptionsItemTextMax = 500;
-
-export const mockAttemptPartsItemItemsItemQuestionGroupsItemOptionsMin = 2;
-export const mockAttemptPartsItemItemsItemQuestionGroupsItemOptionsMax = 10;
-
-export const mockAttemptPartsItemItemsItemQuestionGroupsMin = 0;
-export const mockAttemptPartsItemItemsItemQuestionGroupsMax = 3;
-
-export const mockAttemptPartsItemItemsItemQuestionSelectCountMin = 0;
-export const mockAttemptPartsItemItemsItemQuestionSelectCountMax = 10;
-
-export const mockAttemptPartsItemItemsItemQuestionNumericEntryDecimalPlacesMin = 0;
-export const mockAttemptPartsItemItemsItemQuestionNumericEntryDecimalPlacesMax = 12;
-
-export const mockAttemptPartsItemItemsItemQuestionNumericEntryUnitBeforeMax = 16;
-
-export const mockAttemptPartsItemItemsItemQuestionNumericEntryUnitAfterMax = 16;
-
-export const mockAttemptPartsItemItemsItemQuestionPassageIdMax = 64;
-
-export const mockAttemptPartsItemItemsItemQuestionPassageParagraphsItemSentencesItemIdMax = 16;
-
-export const mockAttemptPartsItemItemsItemQuestionPassageParagraphsItemSentencesItemTextMax = 4000;
-
-export const mockAttemptPartsItemItemsItemQuestionPassageParagraphsItemSentencesMax = 50;
-
-export const mockAttemptPartsItemItemsItemQuestionPassageParagraphsMax = 20;
-
-export const mockAttemptPartsItemItemsItemQuestionFigureIdMax = 64;
-
-export const mockAttemptPartsItemItemsItemQuestionFigureTitleMax = 200;
-
-export const mockAttemptPartsItemItemsItemQuestionFigureXLabelMax = 200;
-
-export const mockAttemptPartsItemItemsItemQuestionFigureYLabelMax = 200;
-
-export const mockAttemptPartsItemItemsItemQuestionFigureUnitMax = 100;
-
-export const mockAttemptPartsItemItemsItemQuestionFigureCategoriesItemMax = 200;
-
-export const mockAttemptPartsItemItemsItemQuestionFigureCategoriesMax = 100;
-
-export const mockAttemptPartsItemItemsItemQuestionFigureSeriesItemIdMax = 16;
-
-export const mockAttemptPartsItemItemsItemQuestionFigureSeriesItemLabelMax = 200;
-
-export const mockAttemptPartsItemItemsItemQuestionFigureSeriesItemValuesMax = 100;
-
-export const mockAttemptPartsItemItemsItemQuestionFigureSeriesMax = 20;
-
-export const mockAttemptPartsItemItemsItemQuestionFigureDescriptionMax = 8000;
-
-export const mockAttemptPartsItemItemsItemAnswerPositionMin = 0;
-export const mockAttemptPartsItemItemsItemAnswerPositionMax = 14;
-
-export const mockAttemptPartsItemItemsItemAnswerOptionIdsItemMax = 16;
-
-export const mockAttemptPartsItemItemsItemAnswerOptionIdsMax = 10;
-
-export const mockAttemptPartsItemItemsItemAnswerNumericAnswerNumberMax = 128;
-
-export const mockAttemptPartsItemItemsItemAnswerNumericAnswerNumeratorMax = 128;
-
-export const mockAttemptPartsItemItemsItemAnswerNumericAnswerDenominatorMax = 128;
-
-export const mockAttemptPartsItemItemsItemAnswerSentenceIdMax = 16;
-
-export const mockAttemptPartsItemItemsItemAnswerElapsedMsMin = 0;
-export const mockAttemptPartsItemItemsItemAnswerElapsedMsMax = 86400000;
-
-export const mockAttemptPartsItemItemsItemReviewTopicIdRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
-export const mockAttemptPartsItemItemsItemReviewAnswerItemMax = 16;
-
-export const mockAttemptPartsItemItemsItemReviewAnswerMax = 10;
-
-export const mockAttemptPartsItemItemsItemReviewNumericAnswerNumberMax = 128;
-
-export const mockAttemptPartsItemItemsItemReviewNumericAnswerNumeratorMax = 128;
-
-export const mockAttemptPartsItemItemsItemReviewNumericAnswerDenominatorMax = 128;
-
-export const mockAttemptPartsItemItemsItemReviewExplanationOptionsItemOptionIdMax = 16;
-
-export const mockAttemptPartsItemItemsItemReviewExplanationOptionsMax = 18;
-
-export const mockAttemptPartsItemItemsMax = 15;
-
-export const mockAttemptPartsItemEssayClaimMax = 2000;
-
-export const mockAttemptPartsItemEssayInstructionsMax = 2000;
-
-export const mockAttemptPartsItemEssayBodyMax = 20000;
-
 export const mockAttemptPartsMax = 5;
+
 
 
 export const MockAttempt = zod.object({
   "id": zod.uuid(),
   "formId": zod.string().max(mockAttemptFormIdMax),
   "title": zod.string().max(mockAttemptTitleMax),
-  "scope": zod.enum(['full', 'essay', 'verbal', 'quant']).describe('full — все пять частей; essay — только эссе; verbal, quant — одна мера целиком (обе секции, с баллом). Одна секция из 12 вопросов балла не даёт и не предлагается (сводка Даше 07.12.2026).'),
+  "scope": MockScope,
   "startedAt": zod.iso.datetime({"offset":true}),
   "finishedAt": zod.iso.datetime({"offset":true}).optional(),
   "abandoned": zod.boolean(),
-  "serverNow": zod.iso.datetime({"offset":true}).describe('Часы сервера в момент ответа — клиент считает остаток таймера по ним, а не по своим часам'),
-  "parts": zod.array(zod.object({
-  "part": zod.enum(['essay', 'verbal1', 'verbal2', 'quant1', 'quant2']),
-  "status": zod.enum(['pending', 'active', 'finished']),
-  "stage": zod.enum(['s1', 'easy', 'medium', 'hard']).optional().describe('У секции меры; у второй — после закрытия первой'),
-  "timeLimitSeconds": zod.int().min(1),
-  "questions": zod.int().min(mockAttemptPartsItemQuestionsMin).max(mockAttemptPartsItemQuestionsMax),
-  "startedAt": zod.iso.datetime({"offset":true}).optional(),
-  "deadline": zod.iso.datetime({"offset":true}).optional().describe('Время сервера'),
-  "finishedAt": zod.iso.datetime({"offset":true}).optional(),
-  "timedOut": zod.boolean().describe('Закрыта по таймеру'),
-  "items": zod.array(zod.object({
-  "position": zod.int().min(mockAttemptPartsItemItemsItemPositionMin).max(mockAttemptPartsItemItemsItemPositionMax),
-  "question": zod.object({
-  "id": zod.uuid(),
-  "questionType": zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.'),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "prompt": zod.string().max(mockAttemptPartsItemItemsItemQuestionPromptMax),
-  "condition": zod.string().max(mockAttemptPartsItemItemsItemQuestionConditionMax).optional(),
-  "quantityA": zod.string().max(mockAttemptPartsItemItemsItemQuestionQuantityAMax).optional(),
-  "quantityB": zod.string().max(mockAttemptPartsItemItemsItemQuestionQuantityBMax).optional(),
-  "groups": zod.array(zod.object({
-  "options": zod.array(zod.object({
-  "id": zod.string().max(mockAttemptPartsItemItemsItemQuestionGroupsItemOptionsItemIdMax),
-  "text": zod.string().max(mockAttemptPartsItemItemsItemQuestionGroupsItemOptionsItemTextMax).describe('Текст варианта; формулы — как в Question.prompt')
-})).min(mockAttemptPartsItemItemsItemQuestionGroupsItemOptionsMin).max(mockAttemptPartsItemItemsItemQuestionGroupsItemOptionsMax)
-})).min(mockAttemptPartsItemItemsItemQuestionGroupsMin).max(mockAttemptPartsItemItemsItemQuestionGroupsMax),
-  "selectCount": zod.int().min(mockAttemptPartsItemItemsItemQuestionSelectCountMin).max(mockAttemptPartsItemItemsItemQuestionSelectCountMax),
-  "numericEntry": zod.object({
-  "format": zod.enum(['number', 'fraction']),
-  "decimalPlaces": zod.int().min(mockAttemptPartsItemItemsItemQuestionNumericEntryDecimalPlacesMin).max(mockAttemptPartsItemItemsItemQuestionNumericEntryDecimalPlacesMax).optional().describe('Округлить итог до этого числа знаков, половину от нуля; ключ хранит исходное точное значение'),
-  "unitBefore": zod.string().min(1).max(mockAttemptPartsItemItemsItemQuestionNumericEntryUnitBeforeMax).optional().describe('Подпись единицы слева от поля («$»), только у format number. Без пробелов по краям и управляющих символов. Клиент показывает её у поля и рядом с числом в разборе.'),
-  "unitAfter": zod.string().min(1).max(mockAttemptPartsItemItemsItemQuestionNumericEntryUnitAfterMax).optional().describe('Подпись единицы справа от поля («%», «cm»); те же правила, что у unitBefore')
-}).optional(),
-  "passage": zod.object({
-  "id": zod.string().min(1).max(mockAttemptPartsItemItemsItemQuestionPassageIdMax),
-  "paragraphs": zod.array(zod.object({
-  "sentences": zod.array(zod.object({
-  "id": zod.string().min(1).max(mockAttemptPartsItemItemsItemQuestionPassageParagraphsItemSentencesItemIdMax),
-  "text": zod.string().min(1).max(mockAttemptPartsItemItemsItemQuestionPassageParagraphsItemSentencesItemTextMax)
-})).min(1).max(mockAttemptPartsItemItemsItemQuestionPassageParagraphsItemSentencesMax)
-})).min(1).max(mockAttemptPartsItemItemsItemQuestionPassageParagraphsMax)
-}).optional(),
-  "figure": zod.object({
-  "id": zod.string().min(1).max(mockAttemptPartsItemItemsItemQuestionFigureIdMax),
-  "kind": zod.enum(['bar', 'line', 'table']),
-  "title": zod.string().min(1).max(mockAttemptPartsItemItemsItemQuestionFigureTitleMax),
-  "xLabel": zod.string().max(mockAttemptPartsItemItemsItemQuestionFigureXLabelMax),
-  "yLabel": zod.string().max(mockAttemptPartsItemItemsItemQuestionFigureYLabelMax),
-  "unit": zod.string().max(mockAttemptPartsItemItemsItemQuestionFigureUnitMax),
-  "categories": zod.array(zod.string().min(1).max(mockAttemptPartsItemItemsItemQuestionFigureCategoriesItemMax)).min(1).max(mockAttemptPartsItemItemsItemQuestionFigureCategoriesMax),
-  "series": zod.array(zod.object({
-  "id": zod.string().min(1).max(mockAttemptPartsItemItemsItemQuestionFigureSeriesItemIdMax),
-  "label": zod.string().min(1).max(mockAttemptPartsItemItemsItemQuestionFigureSeriesItemLabelMax),
-  "values": zod.array(zod.number()).min(1).max(mockAttemptPartsItemItemsItemQuestionFigureSeriesItemValuesMax)
-})).min(1).max(mockAttemptPartsItemItemsItemQuestionFigureSeriesMax),
-  "description": zod.string().min(1).max(mockAttemptPartsItemItemsItemQuestionFigureDescriptionMax)
-}).optional().describe('Одна запись на несколько вопросов; клиент рисует в своей теме, description содержит данные для доступности')
-}).describe('Задание пробника во время секции — Question без ключа, разбора, темы и сложности: проверяет сервер, а на экзамене тему и сложность не показывают. Ключ и разбор — в MockReview после конца секции.'),
-  "answer": zod.object({
-  "position": zod.int().min(mockAttemptPartsItemItemsItemAnswerPositionMin).max(mockAttemptPartsItemItemsItemAnswerPositionMax),
-  "optionIds": zod.array(zod.string().max(mockAttemptPartsItemItemsItemAnswerOptionIdsItemMax)).max(mockAttemptPartsItemItemsItemAnswerOptionIdsMax).describe('Варианты ответа; пусто у числа, предложения и снятого ответа'),
-  "numericAnswer": zod.object({
-  "number": zod.string().min(1).max(mockAttemptPartsItemItemsItemAnswerNumericAnswerNumberMax).optional(),
-  "numerator": zod.string().min(1).max(mockAttemptPartsItemItemsItemAnswerNumericAnswerNumeratorMax).optional(),
-  "denominator": zod.string().min(1).max(mockAttemptPartsItemItemsItemAnswerNumericAnswerDenominatorMax).optional()
-}).optional().describe('Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.'),
-  "sentenceId": zod.string().min(1).max(mockAttemptPartsItemItemsItemAnswerSentenceIdMax).optional(),
-  "flagged": zod.boolean().describe('Отметка «Mark» — вернуться к вопросу'),
-  "answeredAt": zod.iso.datetime({"offset":true}),
-  "elapsedMs": zod.int().min(mockAttemptPartsItemItemsItemAnswerElapsedMsMin).max(mockAttemptPartsItemItemsItemAnswerElapsedMsMax).describe('Сколько всего времени человек провёл на вопросе')
-}).optional(),
-  "review": zod.object({
-  "topicId": zod.string().regex(mockAttemptPartsItemItemsItemReviewTopicIdRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе'),
-  "topicTitle": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}),
-  "difficulty": zod.enum(['easy', 'medium', 'hard']),
-  "answer": zod.array(zod.string().max(mockAttemptPartsItemItemsItemReviewAnswerItemMax)).max(mockAttemptPartsItemItemsItemReviewAnswerMax),
-  "numericAnswer": zod.object({
-  "number": zod.string().min(1).max(mockAttemptPartsItemItemsItemReviewNumericAnswerNumberMax).optional(),
-  "numerator": zod.string().min(1).max(mockAttemptPartsItemItemsItemReviewNumericAnswerNumeratorMax).optional(),
-  "denominator": zod.string().min(1).max(mockAttemptPartsItemItemsItemReviewNumericAnswerDenominatorMax).optional()
-}).optional().describe('Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.'),
-  "explanation": zod.object({
-  "solution": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).describe('Почему верен ключ — под «Верно / Неверно. Верный ответ — A» (макеты R4, R6)'),
-  "options": zod.array(zod.object({
-  "optionId": zod.string().max(mockAttemptPartsItemItemsItemReviewExplanationOptionsItemOptionIdMax),
-  "text": zod.object({
-  "ru": zod.string(),
-  "en": zod.string()
-}).describe('Почему соблазняет и чем плох')
-})).max(mockAttemptPartsItemItemsItemReviewExplanationOptionsMax).describe('«Почему не …?» — по неверным вариантам')
-}).describe('Разбор пишется заранее (PRODUCT.md, «Разбор ошибок»): почему верен ключ и почему соблазняет и не подходит каждый неверный вариант. Текст простой; *слово* — выделение (английские слова в русском тексте), формулы — как в Question.prompt, озвучиваются на языке текста.'),
-  "correct": zod.boolean().describe('Пропуск и «не успел» — неверно')
-}).optional().describe('Ключ, разбор и проверка — только у закрытой секции')
-})).max(mockAttemptPartsItemItemsMax).optional().describe('Вопросы идущей и закрытых секций; у ожидающей — нет (форма не раскрывается заранее)'),
-  "essay": zod.object({
-  "claim": zod.string().max(mockAttemptPartsItemEssayClaimMax).describe('Утверждение темы Analyze an Issue'),
-  "instructions": zod.string().max(mockAttemptPartsItemEssayInstructionsMax),
-  "body": zod.string().max(mockAttemptPartsItemEssayBodyMax).describe('Сохранённый текст; пусто — ещё не писал'),
-  "savedAt": zod.iso.datetime({"offset":true}).optional()
-}).optional()
-})).min(1).max(mockAttemptPartsMax)
-})
+  "serverNow": zod.iso.datetime({"offset":true}),
+  "parts": zod.array(MockPart).min(1).max(mockAttemptPartsMax)
+});
 
 export type MockAttempt = zod.input<typeof MockAttempt>;
 export type MockAttemptOutput = zod.output<typeof MockAttempt>;
 
-export const mockAnswerBatchAnswersItemPositionMin = 0;
-export const mockAnswerBatchAnswersItemPositionMax = 14;
-
-export const mockAnswerBatchAnswersItemOptionIdsItemMax = 16;
-
-export const mockAnswerBatchAnswersItemOptionIdsMax = 10;
-
-export const mockAnswerBatchAnswersItemNumericAnswerNumberMax = 128;
-
-export const mockAnswerBatchAnswersItemNumericAnswerNumeratorMax = 128;
-
-export const mockAnswerBatchAnswersItemNumericAnswerDenominatorMax = 128;
-
-export const mockAnswerBatchAnswersItemSentenceIdMax = 16;
-
-export const mockAnswerBatchAnswersItemElapsedMsMin = 0;
-export const mockAnswerBatchAnswersItemElapsedMsMax = 86400000;
-
 export const mockAnswerBatchAnswersMax = 15;
 
 
+
 export const MockAnswerBatch = zod.object({
-  "answers": zod.array(zod.object({
-  "position": zod.int().min(mockAnswerBatchAnswersItemPositionMin).max(mockAnswerBatchAnswersItemPositionMax),
-  "optionIds": zod.array(zod.string().max(mockAnswerBatchAnswersItemOptionIdsItemMax)).max(mockAnswerBatchAnswersItemOptionIdsMax).describe('Варианты ответа; пусто у числа, предложения и снятого ответа'),
-  "numericAnswer": zod.object({
-  "number": zod.string().min(1).max(mockAnswerBatchAnswersItemNumericAnswerNumberMax).optional(),
-  "numerator": zod.string().min(1).max(mockAnswerBatchAnswersItemNumericAnswerNumeratorMax).optional(),
-  "denominator": zod.string().min(1).max(mockAnswerBatchAnswersItemNumericAnswerDenominatorMax).optional()
-}).optional().describe('Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.'),
-  "sentenceId": zod.string().min(1).max(mockAnswerBatchAnswersItemSentenceIdMax).optional(),
-  "flagged": zod.boolean().describe('Отметка «Mark» — вернуться к вопросу'),
-  "answeredAt": zod.iso.datetime({"offset":true}),
-  "elapsedMs": zod.int().min(mockAnswerBatchAnswersItemElapsedMsMin).max(mockAnswerBatchAnswersItemElapsedMsMax).describe('Сколько всего времени человек провёл на вопросе')
-})).min(1).max(mockAnswerBatchAnswersMax)
-})
+  "answers": zod.array(MockGivenAnswer).min(1).max(mockAnswerBatchAnswersMax)
+});
 
 export type MockAnswerBatch = zod.input<typeof MockAnswerBatch>;
 export type MockAnswerBatchOutput = zod.output<typeof MockAnswerBatch>;
@@ -4308,23 +1779,24 @@ export type MockAnswerBatchOutput = zod.output<typeof MockAnswerBatch>;
 export const mockEssayBodyMax = 20000;
 
 
+
 export const MockEssay = zod.object({
   "body": zod.string().max(mockEssayBodyMax),
   "savedAt": zod.iso.datetime({"offset":true})
-})
+});
 
 export type MockEssay = zod.input<typeof MockEssay>;
 export type MockEssayOutput = zod.output<typeof MockEssay>;
 
 export const MockPartFinish = zod.object({
-  "finishedAt": zod.iso.datetime({"offset":true}).describe('Время сервера по поправке клиента'),
-  "timedOut": zod.boolean().describe('Закрыта по таймеру на устройстве')
-})
+  "finishedAt": zod.iso.datetime({"offset":true}),
+  "timedOut": zod.boolean()
+});
 
 export type MockPartFinish = zod.input<typeof MockPartFinish>;
 export type MockPartFinishOutput = zod.output<typeof MockPartFinish>;
 
-export const MockWithheld = zod.enum(['both_sections_needed', 'no_answers']).describe('Почему балла нет (docs/SCORING.md, §6): both_sections_needed — пройдена одна секция меры или пробник закончен раньше; no_answers — в мере нет ни одного ответа.')
+export const MockWithheld = zod.enum(['both_sections_needed', 'no_answers']);
 
 export type MockWithheld = zod.input<typeof MockWithheld>;
 export type MockWithheldOutput = zod.output<typeof MockWithheld>;
@@ -4333,37 +1805,17 @@ export const mockMeasureResultCorrectMin = 0;
 
 export const mockMeasureResultTotalMin = 0;
 
-export const mockMeasureResultScorePointMin = 130;
-export const mockMeasureResultScorePointMax = 170;
-
-export const mockMeasureResultScoreLowMin = 130;
-export const mockMeasureResultScoreLowMax = 170;
-
-export const mockMeasureResultScoreHighMin = 130;
-export const mockMeasureResultScoreHighMax = 170;
-
-export const mockMeasureResultScorePercentileLowMin = 0;
-export const mockMeasureResultScorePercentileLowMax = 100;
-
-export const mockMeasureResultScorePercentileHighMin = 0;
-export const mockMeasureResultScorePercentileHighMax = 100;
 
 
 export const MockMeasureResult = zod.object({
-  "measure": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
+  "measure": Section,
   "correct": zod.int().min(mockMeasureResultCorrectMin),
   "total": zod.int().min(mockMeasureResultTotalMin),
-  "score": zod.object({
-  "point": zod.int().min(mockMeasureResultScorePointMin).max(mockMeasureResultScorePointMax).describe('Наиболее вероятный балл — мелко'),
-  "low": zod.int().min(mockMeasureResultScoreLowMin).max(mockMeasureResultScoreLowMax),
-  "high": zod.int().min(mockMeasureResultScoreHighMin).max(mockMeasureResultScoreHighMax),
-  "percentileLow": zod.int().min(mockMeasureResultScorePercentileLowMin).max(mockMeasureResultScorePercentileLowMax).optional().describe('Перцентиль ETS нижнего края; 0 — меньше 1 (пустая ячейка ETS); нет — балла нет в таблице'),
-  "percentileHigh": zod.int().min(mockMeasureResultScorePercentileHighMin).max(mockMeasureResultScorePercentileHighMax).optional()
-}).optional(),
-  "withheld": zod.enum(['both_sections_needed', 'no_answers']).optional().describe('Почему балла нет (docs/SCORING.md, §6): both_sections_needed — пройдена одна секция меры или пробник закончен раньше; no_answers — в мере нет ни одного ответа.'),
-  "careless": zod.boolean().describe('Признаки небрежности — экран прячет балл за «всё равно показать»'),
-  "repeat": zod.boolean().describe('Эта мера этой формы у человека уже была — вопросы знакомы, оценка завышена')
-})
+  "score": MockScoreRange.optional(),
+  "withheld": MockWithheld.optional(),
+  "careless": zod.boolean(),
+  "repeat": zod.boolean()
+});
 
 export type MockMeasureResult = zod.input<typeof MockMeasureResult>;
 export type MockMeasureResultOutput = zod.output<typeof MockMeasureResult>;
@@ -4378,36 +1830,25 @@ export const essayBandNearestMin = 0;
 export const essayBandNearestMax = 6;
 
 
+
 export const EssayBand = zod.object({
   "low": zod.number().min(essayBandLowMin).max(essayBandLowMax),
   "high": zod.number().min(essayBandHighMin).max(essayBandHighMax),
   "nearest": zod.number().min(essayBandNearestMin).max(essayBandNearestMax)
-}).describe('Примерная оценка 0–6 шагом 0,5: полоса low–high и ближайший балл (решение Даши 08.12.2026: «примерно 3,5–4,5 · ближе к 4»). Тренировочная оценка, не балл ETS.')
+});
 
 export type EssayBand = zod.input<typeof EssayBand>;
 export type EssayBandOutput = zod.output<typeof EssayBand>;
 
 export const mockEssayResultWordsMin = 0;
 
-export const mockEssayResultBandLowMin = 0;
-export const mockEssayResultBandLowMax = 6;
-
-export const mockEssayResultBandHighMin = 0;
-export const mockEssayResultBandHighMax = 6;
-
-export const mockEssayResultBandNearestMin = 0;
-export const mockEssayResultBandNearestMax = 6;
 
 
 export const MockEssayResult = zod.object({
   "words": zod.int().min(mockEssayResultWordsMin),
-  "essayId": zod.uuid().optional().describe('Эссе в «Моих эссе» — есть, когда эссе пробника оценено (evaluateMockEssay)'),
-  "band": zod.object({
-  "low": zod.number().min(mockEssayResultBandLowMin).max(mockEssayResultBandLowMax),
-  "high": zod.number().min(mockEssayResultBandHighMin).max(mockEssayResultBandHighMax),
-  "nearest": zod.number().min(mockEssayResultBandNearestMin).max(mockEssayResultBandNearestMax)
-}).optional().describe('Примерная оценка 0–6 шагом 0,5: полоса low–high и ближайший балл (решение Даши 08.12.2026: «примерно 3,5–4,5 · ближе к 4»). Тренировочная оценка, не балл ETS.')
-})
+  "essayId": zod.uuid().optional(),
+  "band": EssayBand.optional()
+});
 
 export type MockEssayResult = zod.input<typeof MockEssayResult>;
 export type MockEssayResultOutput = zod.output<typeof MockEssayResult>;
@@ -4419,12 +1860,13 @@ export const essayQuotaUsedMin = 0;
 export const essayQuotaRemainingMin = 0;
 
 
+
 export const EssayQuota = zod.object({
   "limit": zod.int().min(essayQuotaLimitMin),
   "used": zod.int().min(essayQuotaUsedMin),
   "remaining": zod.int().min(essayQuotaRemainingMin),
   "resetsAt": zod.iso.datetime({"offset":true})
-}).describe('Лимит оценок за период от даты подписки, до оплаты — от даты регистрации (решение Даши 09.12.2026). В лимит идут оценка эссе, проверка абзаца и оценка эссе пробника.')
+});
 
 export type EssayQuota = zod.input<typeof EssayQuota>;
 export type EssayQuotaOutput = zod.output<typeof EssayQuota>;
@@ -4436,49 +1878,30 @@ export const essayTopicClaimMax = 1000;
 export const essayTopicInstructionsMax = 1000;
 
 
+
 export const EssayTopic = zod.object({
   "id": zod.string().max(essayTopicIdMax),
   "claim": zod.string().max(essayTopicClaimMax),
   "instructions": zod.string().max(essayTopicInstructionsMax)
-})
+});
 
 export type EssayTopic = zod.input<typeof EssayTopic>;
 export type EssayTopicOutput = zod.output<typeof EssayTopic>;
 
-export const essayTopicsTopicsItemIdMax = 64;
-
-export const essayTopicsTopicsItemClaimMax = 1000;
-
-export const essayTopicsTopicsItemInstructionsMax = 1000;
-
 export const essayTopicsTopicsMax = 3;
 
-export const essayTopicsQuotaLimitMin = 0;
-
-export const essayTopicsQuotaUsedMin = 0;
-
-export const essayTopicsQuotaRemainingMin = 0;
 
 
 export const EssayTopics = zod.object({
-  "topics": zod.array(zod.object({
-  "id": zod.string().max(essayTopicsTopicsItemIdMax),
-  "claim": zod.string().max(essayTopicsTopicsItemClaimMax),
-  "instructions": zod.string().max(essayTopicsTopicsItemInstructionsMax)
-})).max(essayTopicsTopicsMax),
-  "poolUrl": zod.url().describe('Пул тем Issue на сайте ETS — для «Вставить свою тему»'),
-  "quota": zod.object({
-  "limit": zod.int().min(essayTopicsQuotaLimitMin),
-  "used": zod.int().min(essayTopicsQuotaUsedMin),
-  "remaining": zod.int().min(essayTopicsQuotaRemainingMin),
-  "resetsAt": zod.iso.datetime({"offset":true})
-}).describe('Лимит оценок за период от даты подписки, до оплаты — от даты регистрации (решение Даши 09.12.2026). В лимит идут оценка эссе, проверка абзаца и оценка эссе пробника.')
-})
+  "topics": zod.array(EssayTopic).max(essayTopicsTopicsMax),
+  "poolUrl": zod.url(),
+  "quota": EssayQuota
+});
 
 export type EssayTopics = zod.input<typeof EssayTopics>;
 export type EssayTopicsOutput = zod.output<typeof EssayTopics>;
 
-export const EssayKind = zod.enum(['training', 'mock'])
+export const EssayKind = zod.enum(['training', 'mock']);
 
 export type EssayKind = zod.input<typeof EssayKind>;
 export type EssayKindOutput = zod.output<typeof EssayKind>;
@@ -4490,13 +1913,14 @@ export const essayStartClaimMax = 1000;
 export const essayStartInstructionsMax = 1000;
 
 
+
 export const EssayStart = zod.object({
   "topicId": zod.string().max(essayStartTopicIdMax).optional(),
   "random": zod.boolean().optional(),
-  "claim": zod.string().min(1).max(essayStartClaimMax).optional().describe('Своя тема — утверждение'),
-  "instructions": zod.string().max(essayStartInstructionsMax).optional().describe('Своя тема — инструкция ETS к утверждению'),
-  "timed": zod.boolean().describe('Таймер 30 минут (по желанию')
-})
+  "claim": zod.string().min(1).max(essayStartClaimMax).optional(),
+  "instructions": zod.string().max(essayStartInstructionsMax).optional(),
+  "timed": zod.boolean()
+});
 
 export type EssayStart = zod.input<typeof EssayStart>;
 export type EssayStartOutput = zod.output<typeof EssayStart>;
@@ -4504,10 +1928,11 @@ export type EssayStartOutput = zod.output<typeof EssayStart>;
 export const essayBodyBodyMax = 20000;
 
 
+
 export const EssayBody = zod.object({
   "body": zod.string().max(essayBodyBodyMax),
   "savedAt": zod.iso.datetime({"offset":true})
-})
+});
 
 export type EssayBody = zod.input<typeof EssayBody>;
 export type EssayBodyOutput = zod.output<typeof EssayBody>;
@@ -4516,14 +1941,15 @@ export const essayEvaluateMinutesMin = 0;
 export const essayEvaluateMinutesMax = 1440;
 
 
+
 export const EssayEvaluate = zod.object({
-  "minutes": zod.int().min(essayEvaluateMinutesMin).max(essayEvaluateMinutesMax).optional().describe('Минуты письма по таймеру клиента — от начала эссе, как на экзамене; дольше 30 — пометка overTime. У эссе без таймера не учитываются (решение Даши 10.12.2026)')
-})
+  "minutes": zod.int().min(essayEvaluateMinutesMin).max(essayEvaluateMinutesMax).optional()
+});
 
 export type EssayEvaluate = zod.input<typeof EssayEvaluate>;
 export type EssayEvaluateOutput = zod.output<typeof EssayEvaluate>;
 
-export const EssayTipKind = zod.enum(['argument', 'coherence', 'language']).describe('Совет о мысли и доводах, о связности или о повторяющейся ошибке языка — в этом порядке')
+export const EssayTipKind = zod.enum(['argument', 'coherence', 'language']);
 
 export type EssayTipKind = zod.input<typeof EssayTipKind>;
 export type EssayTipKindOutput = zod.output<typeof EssayTipKind>;
@@ -4539,14 +1965,15 @@ export const essayTipParagraphMin = 0;
 export const essayTipMoreMin = 0;
 
 
+
 export const EssayTip = zod.object({
-  "kind": zod.enum(['argument', 'coherence', 'language']).describe('Совет о мысли и доводах, о связности или о повторяющейся ошибке языка — в этом порядке'),
+  "kind": EssayTipKind,
   "title": zod.string().max(essayTipTitleMax),
-  "quote": zod.string().max(essayTipQuoteMax).describe('Фрагмент текста эссе как есть'),
+  "quote": zod.string().max(essayTipQuoteMax),
   "body": zod.string().max(essayTipBodyMax),
-  "paragraph": zod.int().min(essayTipParagraphMin).describe('Номер абзаца с цитатой в тексте оценки (EssayScore.body; абзацы — непустые строки)'),
-  "more": zod.int().min(essayTipMoreMin).describe('У совета о языке — сколько ещё мест с той же ошибкой («найдите сами»); у остальных 0')
-})
+  "paragraph": zod.int().min(essayTipParagraphMin),
+  "more": zod.int().min(essayTipMoreMin)
+});
 
 export type EssayTip = zod.input<typeof EssayTip>;
 export type EssayTipOutput = zod.output<typeof EssayTip>;
@@ -4555,58 +1982,29 @@ export const essayScoreBodyMax = 20000;
 
 export const essayScoreWordsMin = 0;
 
-export const essayScoreBandLowMin = 0;
-export const essayScoreBandLowMax = 6;
-
-export const essayScoreBandHighMin = 0;
-export const essayScoreBandHighMax = 6;
-
-export const essayScoreBandNearestMin = 0;
-export const essayScoreBandNearestMax = 6;
-
-export const essayScoreTipsItemTitleMax = 120;
-
-export const essayScoreTipsItemQuoteMax = 1000;
-
-export const essayScoreTipsItemBodyMax = 1000;
-
-export const essayScoreTipsItemParagraphMin = 0;
-
-export const essayScoreTipsItemMoreMin = 0;
-
 export const essayScoreTipsMax = 3;
 
 export const essayScoreMinutesMin = 0;
 export const essayScoreMinutesMax = 1440;
 
 
+
 export const EssayScore = zod.object({
   "id": zod.uuid(),
   "essayId": zod.uuid(),
   "createdAt": zod.iso.datetime({"offset":true}),
-  "body": zod.string().max(essayScoreBodyMax).describe('Текст'),
+  "body": zod.string().max(essayScoreBodyMax),
   "words": zod.int().min(essayScoreWordsMin),
-  "band": zod.object({
-  "low": zod.number().min(essayScoreBandLowMin).max(essayScoreBandLowMax),
-  "high": zod.number().min(essayScoreBandHighMin).max(essayScoreBandHighMax),
-  "nearest": zod.number().min(essayScoreBandNearestMin).max(essayScoreBandNearestMax)
-}).describe('Примерная оценка 0–6 шагом 0,5: полоса low–high и ближайший балл (решение Даши 08.12.2026: «примерно 3,5–4,5 · ближе к 4»). Тренировочная оценка, не балл ETS.'),
-  "tips": zod.array(zod.object({
-  "kind": zod.enum(['argument', 'coherence', 'language']).describe('Совет о мысли и доводах, о связности или о повторяющейся ошибке языка — в этом порядке'),
-  "title": zod.string().max(essayScoreTipsItemTitleMax),
-  "quote": zod.string().max(essayScoreTipsItemQuoteMax).describe('Фрагмент текста эссе как есть'),
-  "body": zod.string().max(essayScoreTipsItemBodyMax),
-  "paragraph": zod.int().min(essayScoreTipsItemParagraphMin).describe('Номер абзаца с цитатой в тексте оценки (EssayScore.body; абзацы — непустые строки)'),
-  "more": zod.int().min(essayScoreTipsItemMoreMin).describe('У совета о языке — сколько ещё мест с той же ошибкой («найдите сами»); у остальных 0')
-})).max(essayScoreTipsMax),
+  "band": EssayBand,
+  "tips": zod.array(EssayTip).max(essayScoreTipsMax),
   "minutes": zod.int().min(essayScoreMinutesMin).max(essayScoreMinutesMax).optional(),
-  "overTime": zod.boolean().describe('Писали дольше 30 минут')
-})
+  "overTime": zod.boolean()
+});
 
 export type EssayScore = zod.input<typeof EssayScore>;
 export type EssayScoreOutput = zod.output<typeof EssayScore>;
 
-export const EssayRewriteApplied = zod.enum(['yes', 'partly', 'no'])
+export const EssayRewriteApplied = zod.enum(['yes', 'partly', 'no']);
 
 export type EssayRewriteApplied = zod.input<typeof EssayRewriteApplied>;
 export type EssayRewriteAppliedOutput = zod.output<typeof EssayRewriteApplied>;
@@ -4620,15 +2018,16 @@ export const essayRewriteAfterMax = 20000;
 export const essayRewriteCommentMax = 4000;
 
 
+
 export const EssayRewrite = zod.object({
   "id": zod.uuid(),
   "paragraph": zod.int().min(essayRewriteParagraphMin),
   "before": zod.string().max(essayRewriteBeforeMax),
   "after": zod.string().max(essayRewriteAfterMax),
   "comment": zod.string().max(essayRewriteCommentMax),
-  "applied": zod.enum(['yes', 'partly', 'no']),
+  "applied": EssayRewriteApplied,
   "createdAt": zod.iso.datetime({"offset":true})
-})
+});
 
 export type EssayRewrite = zod.input<typeof EssayRewrite>;
 export type EssayRewriteOutput = zod.output<typeof EssayRewrite>;
@@ -4639,10 +2038,11 @@ export const essayRewriteRequestParagraphMax = 199;
 export const essayRewriteRequestTextMax = 5000;
 
 
+
 export const EssayRewriteRequest = zod.object({
   "paragraph": zod.int().min(essayRewriteRequestParagraphMin).max(essayRewriteRequestParagraphMax),
   "text": zod.string().min(1).max(essayRewriteRequestTextMax)
-})
+});
 
 export type EssayRewriteRequest = zod.input<typeof EssayRewriteRequest>;
 export type EssayRewriteRequestOutput = zod.output<typeof EssayRewriteRequest>;
@@ -4655,48 +2055,13 @@ export const essayBodyMax = 20000;
 
 export const essayWordsMin = 0;
 
-export const essayEvaluationBodyMax = 20000;
-
-export const essayEvaluationWordsMin = 0;
-
-export const essayEvaluationBandLowMin = 0;
-export const essayEvaluationBandLowMax = 6;
-
-export const essayEvaluationBandHighMin = 0;
-export const essayEvaluationBandHighMax = 6;
-
-export const essayEvaluationBandNearestMin = 0;
-export const essayEvaluationBandNearestMax = 6;
-
-export const essayEvaluationTipsItemTitleMax = 120;
-
-export const essayEvaluationTipsItemQuoteMax = 1000;
-
-export const essayEvaluationTipsItemBodyMax = 1000;
-
-export const essayEvaluationTipsItemParagraphMin = 0;
-
-export const essayEvaluationTipsItemMoreMin = 0;
-
-export const essayEvaluationTipsMax = 3;
-
-export const essayEvaluationMinutesMin = 0;
-export const essayEvaluationMinutesMax = 1440;
-
-export const essayRewritesItemParagraphMin = 0;
-
-export const essayRewritesItemBeforeMax = 20000;
-
-export const essayRewritesItemAfterMax = 20000;
-
-export const essayRewritesItemCommentMax = 4000;
-
 export const essayRewritesMax = 200;
+
 
 
 export const Essay = zod.object({
   "id": zod.uuid(),
-  "kind": zod.enum(['training', 'mock']),
+  "kind": EssayKind,
   "topicId": zod.string().optional(),
   "claim": zod.string().max(essayClaimMax),
   "instructions": zod.string().max(essayInstructionsMax),
@@ -4705,147 +2070,31 @@ export const Essay = zod.object({
   "startedAt": zod.iso.datetime({"offset":true}),
   "savedAt": zod.iso.datetime({"offset":true}),
   "words": zod.int().min(essayWordsMin),
-  "evaluating": zod.boolean().describe('Идёт оценка или проверка абзаца (до 3 минут): клиент показывает ожидание и перезапрашивает эссе, а не отправляет оценку заново'),
-  "evaluation": zod.object({
-  "id": zod.uuid(),
-  "essayId": zod.uuid(),
-  "createdAt": zod.iso.datetime({"offset":true}),
-  "body": zod.string().max(essayEvaluationBodyMax).describe('Текст'),
-  "words": zod.int().min(essayEvaluationWordsMin),
-  "band": zod.object({
-  "low": zod.number().min(essayEvaluationBandLowMin).max(essayEvaluationBandLowMax),
-  "high": zod.number().min(essayEvaluationBandHighMin).max(essayEvaluationBandHighMax),
-  "nearest": zod.number().min(essayEvaluationBandNearestMin).max(essayEvaluationBandNearestMax)
-}).describe('Примерная оценка 0–6 шагом 0,5: полоса low–high и ближайший балл (решение Даши 08.12.2026: «примерно 3,5–4,5 · ближе к 4»). Тренировочная оценка, не балл ETS.'),
-  "tips": zod.array(zod.object({
-  "kind": zod.enum(['argument', 'coherence', 'language']).describe('Совет о мысли и доводах, о связности или о повторяющейся ошибке языка — в этом порядке'),
-  "title": zod.string().max(essayEvaluationTipsItemTitleMax),
-  "quote": zod.string().max(essayEvaluationTipsItemQuoteMax).describe('Фрагмент текста эссе как есть'),
-  "body": zod.string().max(essayEvaluationTipsItemBodyMax),
-  "paragraph": zod.int().min(essayEvaluationTipsItemParagraphMin).describe('Номер абзаца с цитатой в тексте оценки (EssayScore.body; абзацы — непустые строки)'),
-  "more": zod.int().min(essayEvaluationTipsItemMoreMin).describe('У совета о языке — сколько ещё мест с той же ошибкой («найдите сами»); у остальных 0')
-})).max(essayEvaluationTipsMax),
-  "minutes": zod.int().min(essayEvaluationMinutesMin).max(essayEvaluationMinutesMax).optional(),
-  "overTime": zod.boolean().describe('Писали дольше 30 минут')
-}).optional(),
-  "rewrites": zod.array(zod.object({
-  "id": zod.uuid(),
-  "paragraph": zod.int().min(essayRewritesItemParagraphMin),
-  "before": zod.string().max(essayRewritesItemBeforeMax),
-  "after": zod.string().max(essayRewritesItemAfterMax),
-  "comment": zod.string().max(essayRewritesItemCommentMax),
-  "applied": zod.enum(['yes', 'partly', 'no']),
-  "createdAt": zod.iso.datetime({"offset":true})
-})).max(essayRewritesMax).describe('Проверенные абзацы после последней оценки, от старых к новым')
-})
+  "evaluating": zod.boolean(),
+  "evaluation": EssayScore.optional(),
+  "rewrites": zod.array(EssayRewrite).max(essayRewritesMax)
+});
 
 export type Essay = zod.input<typeof Essay>;
 export type EssayOutput = zod.output<typeof Essay>;
 
-export const essayEvaluatedEvaluationBodyMax = 20000;
-
-export const essayEvaluatedEvaluationWordsMin = 0;
-
-export const essayEvaluatedEvaluationBandLowMin = 0;
-export const essayEvaluatedEvaluationBandLowMax = 6;
-
-export const essayEvaluatedEvaluationBandHighMin = 0;
-export const essayEvaluatedEvaluationBandHighMax = 6;
-
-export const essayEvaluatedEvaluationBandNearestMin = 0;
-export const essayEvaluatedEvaluationBandNearestMax = 6;
-
-export const essayEvaluatedEvaluationTipsItemTitleMax = 120;
-
-export const essayEvaluatedEvaluationTipsItemQuoteMax = 1000;
-
-export const essayEvaluatedEvaluationTipsItemBodyMax = 1000;
-
-export const essayEvaluatedEvaluationTipsItemParagraphMin = 0;
-
-export const essayEvaluatedEvaluationTipsItemMoreMin = 0;
-
-export const essayEvaluatedEvaluationTipsMax = 3;
-
-export const essayEvaluatedEvaluationMinutesMin = 0;
-export const essayEvaluatedEvaluationMinutesMax = 1440;
-
-export const essayEvaluatedQuotaLimitMin = 0;
-
-export const essayEvaluatedQuotaUsedMin = 0;
-
-export const essayEvaluatedQuotaRemainingMin = 0;
-
-
 export const EssayEvaluated = zod.object({
-  "evaluation": zod.object({
-  "id": zod.uuid(),
-  "essayId": zod.uuid(),
-  "createdAt": zod.iso.datetime({"offset":true}),
-  "body": zod.string().max(essayEvaluatedEvaluationBodyMax).describe('Текст'),
-  "words": zod.int().min(essayEvaluatedEvaluationWordsMin),
-  "band": zod.object({
-  "low": zod.number().min(essayEvaluatedEvaluationBandLowMin).max(essayEvaluatedEvaluationBandLowMax),
-  "high": zod.number().min(essayEvaluatedEvaluationBandHighMin).max(essayEvaluatedEvaluationBandHighMax),
-  "nearest": zod.number().min(essayEvaluatedEvaluationBandNearestMin).max(essayEvaluatedEvaluationBandNearestMax)
-}).describe('Примерная оценка 0–6 шагом 0,5: полоса low–high и ближайший балл (решение Даши 08.12.2026: «примерно 3,5–4,5 · ближе к 4»). Тренировочная оценка, не балл ETS.'),
-  "tips": zod.array(zod.object({
-  "kind": zod.enum(['argument', 'coherence', 'language']).describe('Совет о мысли и доводах, о связности или о повторяющейся ошибке языка — в этом порядке'),
-  "title": zod.string().max(essayEvaluatedEvaluationTipsItemTitleMax),
-  "quote": zod.string().max(essayEvaluatedEvaluationTipsItemQuoteMax).describe('Фрагмент текста эссе как есть'),
-  "body": zod.string().max(essayEvaluatedEvaluationTipsItemBodyMax),
-  "paragraph": zod.int().min(essayEvaluatedEvaluationTipsItemParagraphMin).describe('Номер абзаца с цитатой в тексте оценки (EssayScore.body; абзацы — непустые строки)'),
-  "more": zod.int().min(essayEvaluatedEvaluationTipsItemMoreMin).describe('У совета о языке — сколько ещё мест с той же ошибкой («найдите сами»); у остальных 0')
-})).max(essayEvaluatedEvaluationTipsMax),
-  "minutes": zod.int().min(essayEvaluatedEvaluationMinutesMin).max(essayEvaluatedEvaluationMinutesMax).optional(),
-  "overTime": zod.boolean().describe('Писали дольше 30 минут')
-}),
-  "quota": zod.object({
-  "limit": zod.int().min(essayEvaluatedQuotaLimitMin),
-  "used": zod.int().min(essayEvaluatedQuotaUsedMin),
-  "remaining": zod.int().min(essayEvaluatedQuotaRemainingMin),
-  "resetsAt": zod.iso.datetime({"offset":true})
-}).describe('Лимит оценок за период от даты подписки, до оплаты — от даты регистрации (решение Даши 09.12.2026). В лимит идут оценка эссе, проверка абзаца и оценка эссе пробника.')
-})
+  "evaluation": EssayScore,
+  "quota": EssayQuota
+});
 
 export type EssayEvaluated = zod.input<typeof EssayEvaluated>;
 export type EssayEvaluatedOutput = zod.output<typeof EssayEvaluated>;
 
-export const essayRewrittenRewriteParagraphMin = 0;
-
-export const essayRewrittenRewriteBeforeMax = 20000;
-
-export const essayRewrittenRewriteAfterMax = 20000;
-
-export const essayRewrittenRewriteCommentMax = 4000;
-
 export const essayRewrittenBodyMax = 20000;
 
-export const essayRewrittenQuotaLimitMin = 0;
-
-export const essayRewrittenQuotaUsedMin = 0;
-
-export const essayRewrittenQuotaRemainingMin = 0;
 
 
 export const EssayRewritten = zod.object({
-  "rewrite": zod.object({
-  "id": zod.uuid(),
-  "paragraph": zod.int().min(essayRewrittenRewriteParagraphMin),
-  "before": zod.string().max(essayRewrittenRewriteBeforeMax),
-  "after": zod.string().max(essayRewrittenRewriteAfterMax),
-  "comment": zod.string().max(essayRewrittenRewriteCommentMax),
-  "applied": zod.enum(['yes', 'partly', 'no']),
-  "createdAt": zod.iso.datetime({"offset":true})
-}),
-  "body": zod.string().max(essayRewrittenBodyMax).describe('Текст эссе с новым абзацем'),
-  "quota": zod.object({
-  "limit": zod.int().min(essayRewrittenQuotaLimitMin),
-  "used": zod.int().min(essayRewrittenQuotaUsedMin),
-  "remaining": zod.int().min(essayRewrittenQuotaRemainingMin),
-  "resetsAt": zod.iso.datetime({"offset":true})
-}).describe('Лимит оценок за период от даты подписки, до оплаты — от даты регистрации (решение Даши 09.12.2026). В лимит идут оценка эссе, проверка абзаца и оценка эссе пробника.')
-})
+  "rewrite": EssayRewrite,
+  "body": zod.string().max(essayRewrittenBodyMax),
+  "quota": EssayQuota
+});
 
 export type EssayRewritten = zod.input<typeof EssayRewritten>;
 export type EssayRewrittenOutput = zod.output<typeof EssayRewritten>;
@@ -4854,78 +2103,30 @@ export const essaySummaryClaimMax = 2000;
 
 export const essaySummaryWordsMin = 0;
 
-export const essaySummaryBandLowMin = 0;
-export const essaySummaryBandLowMax = 6;
-
-export const essaySummaryBandHighMin = 0;
-export const essaySummaryBandHighMax = 6;
-
-export const essaySummaryBandNearestMin = 0;
-export const essaySummaryBandNearestMax = 6;
 
 
 export const EssaySummary = zod.object({
   "id": zod.uuid(),
-  "kind": zod.enum(['training', 'mock']),
+  "kind": EssayKind,
   "claim": zod.string().max(essaySummaryClaimMax),
   "createdAt": zod.iso.datetime({"offset":true}),
   "words": zod.int().min(essaySummaryWordsMin),
-  "evaluating": zod.boolean().describe('Идёт оценка — в списке «оценивается»'),
-  "band": zod.object({
-  "low": zod.number().min(essaySummaryBandLowMin).max(essaySummaryBandLowMax),
-  "high": zod.number().min(essaySummaryBandHighMin).max(essaySummaryBandHighMax),
-  "nearest": zod.number().min(essaySummaryBandNearestMin).max(essaySummaryBandNearestMax)
-}).optional().describe('Примерная оценка 0–6 шагом 0,5: полоса low–high и ближайший балл (решение Даши 08.12.2026: «примерно 3,5–4,5 · ближе к 4»). Тренировочная оценка, не балл ETS.'),
+  "evaluating": zod.boolean(),
+  "band": EssayBand.optional(),
   "evaluatedAt": zod.iso.datetime({"offset":true}).optional()
-})
+});
 
 export type EssaySummary = zod.input<typeof EssaySummary>;
 export type EssaySummaryOutput = zod.output<typeof EssaySummary>;
 
-export const essayListItemsItemClaimMax = 2000;
-
-export const essayListItemsItemWordsMin = 0;
-
-export const essayListItemsItemBandLowMin = 0;
-export const essayListItemsItemBandLowMax = 6;
-
-export const essayListItemsItemBandHighMin = 0;
-export const essayListItemsItemBandHighMax = 6;
-
-export const essayListItemsItemBandNearestMin = 0;
-export const essayListItemsItemBandNearestMax = 6;
-
 export const essayListItemsMax = 200;
 
-export const essayListQuotaLimitMin = 0;
-
-export const essayListQuotaUsedMin = 0;
-
-export const essayListQuotaRemainingMin = 0;
 
 
 export const EssayList = zod.object({
-  "items": zod.array(zod.object({
-  "id": zod.uuid(),
-  "kind": zod.enum(['training', 'mock']),
-  "claim": zod.string().max(essayListItemsItemClaimMax),
-  "createdAt": zod.iso.datetime({"offset":true}),
-  "words": zod.int().min(essayListItemsItemWordsMin),
-  "evaluating": zod.boolean().describe('Идёт оценка — в списке «оценивается»'),
-  "band": zod.object({
-  "low": zod.number().min(essayListItemsItemBandLowMin).max(essayListItemsItemBandLowMax),
-  "high": zod.number().min(essayListItemsItemBandHighMin).max(essayListItemsItemBandHighMax),
-  "nearest": zod.number().min(essayListItemsItemBandNearestMin).max(essayListItemsItemBandNearestMax)
-}).optional().describe('Примерная оценка 0–6 шагом 0,5: полоса low–high и ближайший балл (решение Даши 08.12.2026: «примерно 3,5–4,5 · ближе к 4»). Тренировочная оценка, не балл ETS.'),
-  "evaluatedAt": zod.iso.datetime({"offset":true}).optional()
-})).max(essayListItemsMax),
-  "quota": zod.object({
-  "limit": zod.int().min(essayListQuotaLimitMin),
-  "used": zod.int().min(essayListQuotaUsedMin),
-  "remaining": zod.int().min(essayListQuotaRemainingMin),
-  "resetsAt": zod.iso.datetime({"offset":true})
-}).describe('Лимит оценок за период от даты подписки, до оплаты — от даты регистрации (решение Даши 09.12.2026). В лимит идут оценка эссе, проверка абзаца и оценка эссе пробника.')
-})
+  "items": zod.array(EssaySummary).max(essayListItemsMax),
+  "quota": EssayQuota
+});
 
 export type EssayList = zod.input<typeof EssayList>;
 export type EssayListOutput = zod.output<typeof EssayList>;
@@ -4933,11 +2134,12 @@ export type EssayListOutput = zod.output<typeof EssayList>;
 export const mockPercentileEditionIdMax = 64;
 
 
+
 export const MockPercentileEdition = zod.object({
   "id": zod.string().max(mockPercentileEditionIdMax),
   "windowStart": zod.iso.date(),
   "windowEnd": zod.iso.date()
-})
+});
 
 export type MockPercentileEdition = zod.input<typeof MockPercentileEdition>;
 export type MockPercentileEditionOutput = zod.output<typeof MockPercentileEdition>;
@@ -4948,171 +2150,35 @@ export const mockResultTitleMax = 100;
 
 export const mockResultDurationSecondsMin = 0;
 
-export const mockResultPercentilesIdMax = 64;
-
-export const mockResultMeasuresItemCorrectMin = 0;
-
-export const mockResultMeasuresItemTotalMin = 0;
-
-export const mockResultMeasuresItemScorePointMin = 130;
-export const mockResultMeasuresItemScorePointMax = 170;
-
-export const mockResultMeasuresItemScoreLowMin = 130;
-export const mockResultMeasuresItemScoreLowMax = 170;
-
-export const mockResultMeasuresItemScoreHighMin = 130;
-export const mockResultMeasuresItemScoreHighMax = 170;
-
-export const mockResultMeasuresItemScorePercentileLowMin = 0;
-export const mockResultMeasuresItemScorePercentileLowMax = 100;
-
-export const mockResultMeasuresItemScorePercentileHighMin = 0;
-export const mockResultMeasuresItemScorePercentileHighMax = 100;
-
 export const mockResultMeasuresMax = 2;
 
-export const mockResultEssayWordsMin = 0;
-
-export const mockResultEssayBandLowMin = 0;
-export const mockResultEssayBandLowMax = 6;
-
-export const mockResultEssayBandHighMin = 0;
-export const mockResultEssayBandHighMax = 6;
-
-export const mockResultEssayBandNearestMin = 0;
-export const mockResultEssayBandNearestMax = 6;
 
 
 export const MockResult = zod.object({
   "attemptId": zod.uuid(),
   "formId": zod.string().max(mockResultFormIdMax),
   "title": zod.string().max(mockResultTitleMax),
-  "scope": zod.enum(['full', 'essay', 'verbal', 'quant']).describe('full — все пять частей; essay — только эссе; verbal, quant — одна мера целиком (обе секции, с баллом). Одна секция из 12 вопросов балла не даёт и не предлагается (сводка Даше 07.12.2026).'),
+  "scope": MockScope,
   "startedAt": zod.iso.datetime({"offset":true}),
   "finishedAt": zod.iso.datetime({"offset":true}),
-  "durationSeconds": zod.int().min(mockResultDurationSecondsMin).describe('Время в частях'),
+  "durationSeconds": zod.int().min(mockResultDurationSecondsMin),
   "abandoned": zod.boolean(),
-  "percentiles": zod.object({
-  "id": zod.string().max(mockResultPercentilesIdMax),
-  "windowStart": zod.iso.date(),
-  "windowEnd": zod.iso.date()
-}),
-  "measures": zod.array(zod.object({
-  "measure": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "correct": zod.int().min(mockResultMeasuresItemCorrectMin),
-  "total": zod.int().min(mockResultMeasuresItemTotalMin),
-  "score": zod.object({
-  "point": zod.int().min(mockResultMeasuresItemScorePointMin).max(mockResultMeasuresItemScorePointMax).describe('Наиболее вероятный балл — мелко'),
-  "low": zod.int().min(mockResultMeasuresItemScoreLowMin).max(mockResultMeasuresItemScoreLowMax),
-  "high": zod.int().min(mockResultMeasuresItemScoreHighMin).max(mockResultMeasuresItemScoreHighMax),
-  "percentileLow": zod.int().min(mockResultMeasuresItemScorePercentileLowMin).max(mockResultMeasuresItemScorePercentileLowMax).optional().describe('Перцентиль ETS нижнего края; 0 — меньше 1 (пустая ячейка ETS); нет — балла нет в таблице'),
-  "percentileHigh": zod.int().min(mockResultMeasuresItemScorePercentileHighMin).max(mockResultMeasuresItemScorePercentileHighMax).optional()
-}).optional(),
-  "withheld": zod.enum(['both_sections_needed', 'no_answers']).optional().describe('Почему балла нет (docs/SCORING.md, §6): both_sections_needed — пройдена одна секция меры или пробник закончен раньше; no_answers — в мере нет ни одного ответа.'),
-  "careless": zod.boolean().describe('Признаки небрежности — экран прячет балл за «всё равно показать»'),
-  "repeat": zod.boolean().describe('Эта мера этой формы у человека уже была — вопросы знакомы, оценка завышена')
-})).max(mockResultMeasuresMax).describe('Меры охвата — Verbal, потом Quant'),
-  "essay": zod.object({
-  "words": zod.int().min(mockResultEssayWordsMin),
-  "essayId": zod.uuid().optional().describe('Эссе в «Моих эссе» — есть, когда эссе пробника оценено (evaluateMockEssay)'),
-  "band": zod.object({
-  "low": zod.number().min(mockResultEssayBandLowMin).max(mockResultEssayBandLowMax),
-  "high": zod.number().min(mockResultEssayBandHighMin).max(mockResultEssayBandHighMax),
-  "nearest": zod.number().min(mockResultEssayBandNearestMin).max(mockResultEssayBandNearestMax)
-}).optional().describe('Примерная оценка 0–6 шагом 0,5: полоса low–high и ближайший балл (решение Даши 08.12.2026: «примерно 3,5–4,5 · ближе к 4»). Тренировочная оценка, не балл ETS.')
-}).optional().describe('Только если в охвате было эссе; оценка моделью — позже')
-})
+  "percentiles": MockPercentileEdition,
+  "measures": zod.array(MockMeasureResult).max(mockResultMeasuresMax),
+  "essay": MockEssayResult.optional()
+});
 
 export type MockResult = zod.input<typeof MockResult>;
 export type MockResultOutput = zod.output<typeof MockResult>;
-export const signInWithTelegramMiniAppBodyInitDataMax = 4096;
-
-
-export const SignInWithTelegramMiniAppBody = zod.object({
-  "initData": zod.string().min(1).max(signInWithTelegramMiniAppBodyInitDataMax).describe('Сырая строка initData от Telegram')
-})
-
-export type SignInWithTelegramMiniAppBody = zod.input<typeof SignInWithTelegramMiniAppBody>;
-export type SignInWithTelegramMiniAppBodyOutput = zod.output<typeof SignInWithTelegramMiniAppBody>;
-
-export const signInWithIdTokenBodyIdTokenMax = 8192;
-
-
-export const signInWithIdTokenBodyIdTokenRegExp = new RegExp('^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$');
-export const signInWithIdTokenBodyNonceMin = 32;
-export const signInWithIdTokenBodyNonceMax = 128;
-
-export const signInWithIdTokenBodyDisplayNameMax = 128;
-
-
-export const SignInWithIdTokenBody = zod.object({
-  "provider": zod.enum(['telegram', 'apple', 'google']),
-  "idToken": zod.string().min(1).max(signInWithIdTokenBodyIdTokenMax).regex(signInWithIdTokenBodyIdTokenRegExp),
-  "nonce": zod.string().min(signInWithIdTokenBodyNonceMin).max(signInWithIdTokenBodyNonceMax).describe('Сырой nonce. Провайдеру клиент отдаёт его SHA-256 в hex, и сервер сверяет хэш с токеном: перехвативший id_token сырого nonce не знает. Каждый id_token принимается один раз.'),
-  "displayName": zod.string().max(signInWithIdTokenBodyDisplayNameMax).optional().describe('Имя, которое Apple отдаёт приложению только при первом входе (в id_token его нет). Берётся только для нового аккаунта.'),
-  "transport": zod.enum(['bearer', 'cookie']).describe('bearer — токен в теле (мини-апп, приложения); cookie — токен только в куке __Host-session (сайт, админка), в теле его нет.'),
-  "clientKind": zod.enum(['web', 'telegram', 'ios', 'macos', 'android', 'admin']).optional(),
-  "locale": zod.enum(['ru', 'en']).optional().describe('Язык интерфейса на устройстве. Берётся только для нового аккаунта: у существующего вход язык не меняет. Нет поля — русский.')
-})
-
-export type SignInWithIdTokenBody = zod.input<typeof SignInWithIdTokenBody>;
-export type SignInWithIdTokenBodyOutput = zod.output<typeof SignInWithIdTokenBody>;
-
-export const signInWithAuthorizationCodeBodyCodeMax = 2048;
-
-export const signInWithAuthorizationCodeBodyCodeVerifierMin = 43;
-export const signInWithAuthorizationCodeBodyCodeVerifierMax = 128;
-
-export const signInWithAuthorizationCodeBodyRedirectUriMax = 512;
-
-export const signInWithAuthorizationCodeBodyNonceMin = 16;
-export const signInWithAuthorizationCodeBodyNonceMax = 128;
-
-
-export const SignInWithAuthorizationCodeBody = zod.object({
-  "provider": zod.enum(['telegram', 'apple', 'google']),
-  "code": zod.string().min(1).max(signInWithAuthorizationCodeBodyCodeMax),
-  "codeVerifier": zod.string().min(signInWithAuthorizationCodeBodyCodeVerifierMin).max(signInWithAuthorizationCodeBodyCodeVerifierMax).describe('PKCE (RFC 7636)'),
-  "redirectUri": zod.string().min(1).max(signInWithAuthorizationCodeBodyRedirectUriMax).describe('Должен совпасть с одним из зарегистрированных у провайдера'),
-  "nonce": zod.string().min(signInWithAuthorizationCodeBodyNonceMin).max(signInWithAuthorizationCodeBodyNonceMax).optional(),
-  "transport": zod.enum(['bearer', 'cookie']).describe('bearer — токен в теле (мини-апп, приложения); cookie — токен только в куке __Host-session (сайт, админка), в теле его нет.'),
-  "clientKind": zod.enum(['web', 'telegram', 'ios', 'macos', 'android', 'admin']).optional(),
-  "locale": zod.enum(['ru', 'en']).optional().describe('Язык интерфейса на устройстве. Берётся только для нового аккаунта: у существующего вход язык не меняет. Нет поля — русский.')
-})
-
-export type SignInWithAuthorizationCodeBody = zod.input<typeof SignInWithAuthorizationCodeBody>;
-export type SignInWithAuthorizationCodeBodyOutput = zod.output<typeof SignInWithAuthorizationCodeBody>;
-
-export const signInForDevelopmentBodyNameMax = 64;
-
-
-export const SignInForDevelopmentBody = zod.object({
-  "name": zod.string().min(1).max(signInForDevelopmentBodyNameMax).describe('Имя тестового пользователя; один и тот же name — один и тот же пользователь'),
-  "role": zod.enum(['user', 'admin']).optional(),
-  "transport": zod.enum(['bearer', 'cookie']).describe('bearer — токен в теле (мини-апп, приложения); cookie — токен только в куке __Host-session (сайт, админка), в теле его нет.'),
-  "clientKind": zod.enum(['web', 'telegram', 'ios', 'macos', 'android', 'admin']).optional(),
-  "locale": zod.enum(['ru', 'en']).optional().describe('Язык интерфейса на устройстве. Берётся только для нового аккаунта: у существующего вход язык не меняет. Нет поля — русский.')
-})
-
-export type SignInForDevelopmentBody = zod.input<typeof SignInForDevelopmentBody>;
-export type SignInForDevelopmentBodyOutput = zod.output<typeof SignInForDevelopmentBody>;
-
-export const SetLocaleBody = zod.object({
-  "locale": zod.enum(['ru', 'en'])
-})
-
-export type SetLocaleBody = zod.input<typeof SetLocaleBody>;
-export type SetLocaleBodyOutput = zod.output<typeof SetLocaleBody>;
-
 export const getHomeParamsTzMax = 100;
 
 export const getHomeParamsTypesMax = 20;
 
 
 export const GetHomeParams = zod.object({
-  "exam": zod.enum(['gre', 'toefl']),
+  "exam": Exam,
   "tz": zod.string().min(1).max(getHomeParamsTzMax),
-  "types": zod.array(zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.')).min(1).max(getHomeParamsTypesMax).optional()
+  "types": zod.array(QuestionType).min(1).max(getHomeParamsTypesMax).optional()
 })
 
 export type GetHomeParams = zod.input<typeof GetHomeParams>;
@@ -5134,9 +2200,9 @@ export const getProgressParamsTypesMax = 20;
 
 
 export const GetProgressParams = zod.object({
-  "exam": zod.enum(['gre', 'toefl']),
+  "exam": Exam,
   "tz": zod.string().min(1).max(getProgressParamsTzMax),
-  "types": zod.array(zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.')).min(1).max(getProgressParamsTypesMax).optional()
+  "types": zod.array(QuestionType).min(1).max(getProgressParamsTypesMax).optional()
 })
 
 export type GetProgressParams = zod.input<typeof GetProgressParams>;
@@ -5154,12 +2220,11 @@ export type GetProgressHeadersOutput = zod.output<typeof GetProgressHeaders>;
 
 export const getProgressCalendarParamsTzMax = 100;
 
-export const getProgressCalendarParamsMonthRegExp = new RegExp('^[0-9]{4}-(0[1-9]|1[0-2])$');
 
 export const GetProgressCalendarParams = zod.object({
-  "exam": zod.enum(['gre', 'toefl']),
+  "exam": Exam,
   "tz": zod.string().min(1).max(getProgressCalendarParamsTzMax),
-  "month": zod.string().regex(getProgressCalendarParamsMonthRegExp).describe('Календарный месяц ГГГГ-ММ')
+  "month": Month
 })
 
 export type GetProgressCalendarParams = zod.input<typeof GetProgressCalendarParams>;
@@ -5172,8 +2237,8 @@ export const getTrainingHistoryParamsCursorMax = 200;
 
 
 export const GetTrainingHistoryParams = zod.object({
-  "exam": zod.enum(['gre', 'toefl']),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']).optional(),
+  "exam": Exam,
+  "section": Section.optional(),
   "limit": zod.int().min(1).max(getTrainingHistoryParamsLimitMax).default(getTrainingHistoryParamsLimitDefault),
   "cursor": zod.string().min(1).max(getTrainingHistoryParamsCursorMax).optional()
 })
@@ -5227,17 +2292,6 @@ export const GetWordsTodayParams = zod.object({
 export type GetWordsTodayParams = zod.input<typeof GetWordsTodayParams>;
 export type GetWordsTodayParamsOutput = zod.output<typeof GetWordsTodayParams>;
 
-export const startWordSessionBodySoundDefault = false;
-export const startWordSessionBodyMicrophoneDefault = false;
-export const StartWordSessionBody = zod.object({
-  "exam": zod.enum(['gre', 'toefl']),
-  "sound": zod.boolean().default(startWordSessionBodySoundDefault).describe('Звук включён (на старте не выбрано «Без звука», W9) — в занятии будет диктант'),
-  "microphone": zod.boolean().default(startWordSessionBodyMicrophoneDefault).describe('Микрофон включён и устройство умеет распознавать речь (на старте не выбрано «Без микрофона», W9) — у каждого слова будет шаг speak')
-})
-
-export type StartWordSessionBody = zod.input<typeof StartWordSessionBody>;
-export type StartWordSessionBodyOutput = zod.output<typeof StartWordSessionBody>;
-
 export const StartWordSessionHeaders = zod.object({
   "Idempotency-Key": zod.uuid().optional()
 })
@@ -5245,56 +2299,12 @@ export const StartWordSessionHeaders = zod.object({
 export type StartWordSessionHeaders = zod.input<typeof StartWordSessionHeaders>;
 export type StartWordSessionHeadersOutput = zod.output<typeof StartWordSessionHeaders>;
 
-export const submitWordAnswersBodyAnswersItemPositionMin = 0;
-export const submitWordAnswersBodyAnswersItemPositionMax = 49;
-
-export const submitWordAnswersBodyAnswersItemAttemptMax = 100;
-
-export const submitWordAnswersBodyAnswersItemValueMax = 512;
-
-export const submitWordAnswersBodyAnswersItemHintedDefault = false;
-export const submitWordAnswersBodyAnswersMax = 100;
-
-export const submitWordAnswersBodyKnownMax = 10;
-
-
-export const SubmitWordAnswersBody = zod.object({
-  "answers": zod.array(zod.object({
-  "position": zod.int().min(submitWordAnswersBodyAnswersItemPositionMin).max(submitWordAnswersBodyAnswersItemPositionMax),
-  "attempt": zod.int().min(1).max(submitWordAnswersBodyAnswersItemAttemptMax).describe('1 — первый ответ на шаг; шаг, вернувшийся в конец занятия, — 2, 3…'),
-  "value": zod.string().max(submitWordAnswersBodyAnswersItemValueMax).describe('Ответ по правилам WordStep; пустая строка — «Не знаю»'),
-  "hinted": zod.boolean().default(submitWordAnswersBodyAnswersItemHintedDefault).describe('Ответ с подсказкой буквы (W12) — с первой попытки не засчитывается'),
-  "answeredAt": zod.iso.datetime({"offset":true})
-})).max(submitWordAnswersBodyAnswersMax),
-  "known": zod.array(zod.object({
-  "wordId": zod.uuid(),
-  "markedAt": zod.iso.datetime({"offset":true})
-}).describe('«Уже знаю» (решение Даши 07.12.2026): слово убирается из изучения без проверки, шаги его в занятии пропускаются. Вернуть — «Учить» на карточке словаря.')).max(submitWordAnswersBodyKnownMax).optional().describe('Новые слова занятия, отмеченные «Уже знаю» на знакомстве (W10)')
-}).describe('Хотя бы одна попытка или отметка «Уже знаю»')
-
-export type SubmitWordAnswersBody = zod.input<typeof SubmitWordAnswersBody>;
-export type SubmitWordAnswersBodyOutput = zod.output<typeof SubmitWordAnswersBody>;
-
-export const FinishWordSessionBody = zod.object({
-  "finishedAt": zod.iso.datetime({"offset":true})
-})
-
-export type FinishWordSessionBody = zod.input<typeof FinishWordSessionBody>;
-export type FinishWordSessionBodyOutput = zod.output<typeof FinishWordSessionBody>;
-
-export const SetActiveExamBody = zod.object({
-  "exam": zod.enum(['gre', 'toefl'])
-})
-
-export type SetActiveExamBody = zod.input<typeof SetActiveExamBody>;
-export type SetActiveExamBodyOutput = zod.output<typeof SetActiveExamBody>;
-
 export const getTrainingOptionsParamsTypesMax = 20;
 
 
 export const GetTrainingOptionsParams = zod.object({
-  "exam": zod.enum(['gre', 'toefl']),
-  "types": zod.array(zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.')).min(1).max(getTrainingOptionsParamsTypesMax).optional()
+  "exam": Exam,
+  "types": zod.array(QuestionType).min(1).max(getTrainingOptionsParamsTypesMax).optional()
 })
 
 export type GetTrainingOptionsParams = zod.input<typeof GetTrainingOptionsParams>;
@@ -5309,28 +2319,6 @@ export const GetTrainingOptionsHeaders = zod.object({
 
 export type GetTrainingOptionsHeaders = zod.input<typeof GetTrainingOptionsHeaders>;
 export type GetTrainingOptionsHeadersOutput = zod.output<typeof GetTrainingOptionsHeaders>;
-
-export const startTrainingBodyQuestionTypesMax = 7;
-
-export const startTrainingBodyTopicIdsItemRegExp = new RegExp('^[a-z0-9][a-z0-9-]{0,63}$');
-export const startTrainingBodyTopicIdsMax = 50;
-
-export const startTrainingBodyCountMax = 50;
-
-
-export const StartTrainingBody = zod.object({
-  "source": zod.enum(['catalog', 'mistakes']).optional().describe('catalog (также при отсутствии поля) — весь каталог; mistakes — только свои последние неверные ответы'),
-  "exam": zod.enum(['gre', 'toefl']),
-  "section": zod.enum(['verbal', 'quant', 'words', 'essay', 'reading', 'listening', 'writing', 'speaking']),
-  "questionTypes": zod.array(zod.enum(['text_completion', 'sentence_equivalence', 'quantitative_comparison', 'multiple_choice', 'multiple_choice_multi', 'numeric_entry', 'select_in_passage']).describe('Типы GRE (решение Даши 12.10.2026). multiple_choice и multiple_choice_multi бывают в Quant и Reading Comprehension; select_in_passage — в Verbal, numeric_entry — в Quant.')).min(1).max(startTrainingBodyQuestionTypesMax).describe('Конструктор даёт один тип; «Проверка на время» — все типы раздела вперемешку (макет R16)'),
-  "topicIds": zod.array(zod.string().regex(startTrainingBodyTopicIdsItemRegExp).describe('Как CHECK topics.id в базе; неверный id — 400 до обращения к базе')).max(startTrainingBodyTopicIdsMax).optional().describe('Пусто или нет — все темы'),
-  "difficulty": zod.enum(['easy', 'medium', 'hard']).optional(),
-  "count": zod.int().min(1).max(startTrainingBodyCountMax),
-  "mode": zod.enum(['practice', 'check']).describe('practice — разбор после каждого вопроса, без таймера, вместо пропуска «Не знаю»; check — разбор в конце, таймер темпа экзамена, пропустить и вернуться можно, время вышло — сессия кончилась.')
-})
-
-export type StartTrainingBody = zod.input<typeof StartTrainingBody>;
-export type StartTrainingBodyOutput = zod.output<typeof StartTrainingBody>;
 
 export const startTrainingHeadersXTrainingCapabilitiesMax = 512;
 
@@ -5353,47 +2341,6 @@ export const GetTrainingHeaders = zod.object({
 export type GetTrainingHeaders = zod.input<typeof GetTrainingHeaders>;
 export type GetTrainingHeadersOutput = zod.output<typeof GetTrainingHeaders>;
 
-export const submitTrainingAnswersBodyAnswersItemPositionMin = 0;
-export const submitTrainingAnswersBodyAnswersItemPositionMax = 49;
-
-export const submitTrainingAnswersBodyAnswersItemOptionIdsItemMax = 16;
-
-export const submitTrainingAnswersBodyAnswersItemOptionIdsMax = 10;
-
-export const submitTrainingAnswersBodyAnswersItemNumericAnswerNumberMax = 128;
-
-export const submitTrainingAnswersBodyAnswersItemNumericAnswerNumeratorMax = 128;
-
-export const submitTrainingAnswersBodyAnswersItemNumericAnswerDenominatorMax = 128;
-
-export const submitTrainingAnswersBodyAnswersItemSentenceIdMax = 16;
-
-export const submitTrainingAnswersBodyAnswersItemElapsedMsMin = 0;
-export const submitTrainingAnswersBodyAnswersItemElapsedMsMax = 86400000;
-
-export const submitTrainingAnswersBodyAnswersMax = 50;
-
-
-export const SubmitTrainingAnswersBody = zod.object({
-  "answers": zod.array(zod.object({
-  "position": zod.int().min(submitTrainingAnswersBodyAnswersItemPositionMin).max(submitTrainingAnswersBodyAnswersItemPositionMax),
-  "optionIds": zod.array(zod.string().max(submitTrainingAnswersBodyAnswersItemOptionIdsItemMax)).max(submitTrainingAnswersBodyAnswersItemOptionIdsMax).describe('Варианты ответа; пусто у числа, предложения и пропуска'),
-  "numericAnswer": zod.object({
-  "number": zod.string().min(1).max(submitTrainingAnswersBodyAnswersItemNumericAnswerNumberMax).optional(),
-  "numerator": zod.string().min(1).max(submitTrainingAnswersBodyAnswersItemNumericAnswerNumeratorMax).optional(),
-  "denominator": zod.string().min(1).max(submitTrainingAnswersBodyAnswersItemNumericAnswerDenominatorMax).optional()
-}).optional().describe('Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.'),
-  "sentenceId": zod.string().min(1).max(submitTrainingAnswersBodyAnswersItemSentenceIdMax).optional(),
-  "dontKnow": zod.boolean().describe('«Не знаю» — ошибка для повторения; только без вариантов, числа и предложения'),
-  "flagged": zod.boolean().describe('Отметка «вернуться» в «Проверке»'),
-  "answeredAt": zod.iso.datetime({"offset":true}),
-  "elapsedMs": zod.int().min(submitTrainingAnswersBodyAnswersItemElapsedMsMin).max(submitTrainingAnswersBodyAnswersItemElapsedMsMax)
-})).min(1).max(submitTrainingAnswersBodyAnswersMax)
-})
-
-export type SubmitTrainingAnswersBody = zod.input<typeof SubmitTrainingAnswersBody>;
-export type SubmitTrainingAnswersBodyOutput = zod.output<typeof SubmitTrainingAnswersBody>;
-
 export const submitTrainingAnswersHeadersXTrainingCapabilitiesMax = 512;
 
 
@@ -5403,14 +2350,6 @@ export const SubmitTrainingAnswersHeaders = zod.object({
 
 export type SubmitTrainingAnswersHeaders = zod.input<typeof SubmitTrainingAnswersHeaders>;
 export type SubmitTrainingAnswersHeadersOutput = zod.output<typeof SubmitTrainingAnswersHeaders>;
-
-export const FinishTrainingBody = zod.object({
-  "finishedAt": zod.iso.datetime({"offset":true}),
-  "timedOut": zod.boolean().describe('Время «Проверки» вышло — оставшиеся вопросы «не успел»')
-})
-
-export type FinishTrainingBody = zod.input<typeof FinishTrainingBody>;
-export type FinishTrainingBodyOutput = zod.output<typeof FinishTrainingBody>;
 
 export const finishTrainingHeadersXTrainingCapabilitiesMax = 512;
 
@@ -5428,17 +2367,6 @@ export const ListMocksParams = zod.object({
 
 export type ListMocksParams = zod.input<typeof ListMocksParams>;
 export type ListMocksParamsOutput = zod.output<typeof ListMocksParams>;
-
-export const startMockAttemptBodyFormIdMax = 64;
-
-
-export const StartMockAttemptBody = zod.object({
-  "formId": zod.string().min(1).max(startMockAttemptBodyFormIdMax),
-  "scope": zod.enum(['full', 'essay', 'verbal', 'quant']).describe('full — все пять частей; essay — только эссе; verbal, quant — одна мера целиком (обе секции, с баллом). Одна секция из 12 вопросов балла не даёт и не предлагается (сводка Даше 07.12.2026).')
-})
-
-export type StartMockAttemptBody = zod.input<typeof StartMockAttemptBody>;
-export type StartMockAttemptBodyOutput = zod.output<typeof StartMockAttemptBody>;
 
 export const startMockAttemptHeadersXTrainingCapabilitiesMax = 512;
 
@@ -5470,46 +2398,6 @@ export const StartMockPartHeaders = zod.object({
 export type StartMockPartHeaders = zod.input<typeof StartMockPartHeaders>;
 export type StartMockPartHeadersOutput = zod.output<typeof StartMockPartHeaders>;
 
-export const submitMockAnswersBodyAnswersItemPositionMin = 0;
-export const submitMockAnswersBodyAnswersItemPositionMax = 14;
-
-export const submitMockAnswersBodyAnswersItemOptionIdsItemMax = 16;
-
-export const submitMockAnswersBodyAnswersItemOptionIdsMax = 10;
-
-export const submitMockAnswersBodyAnswersItemNumericAnswerNumberMax = 128;
-
-export const submitMockAnswersBodyAnswersItemNumericAnswerNumeratorMax = 128;
-
-export const submitMockAnswersBodyAnswersItemNumericAnswerDenominatorMax = 128;
-
-export const submitMockAnswersBodyAnswersItemSentenceIdMax = 16;
-
-export const submitMockAnswersBodyAnswersItemElapsedMsMin = 0;
-export const submitMockAnswersBodyAnswersItemElapsedMsMax = 86400000;
-
-export const submitMockAnswersBodyAnswersMax = 15;
-
-
-export const SubmitMockAnswersBody = zod.object({
-  "answers": zod.array(zod.object({
-  "position": zod.int().min(submitMockAnswersBodyAnswersItemPositionMin).max(submitMockAnswersBodyAnswersItemPositionMax),
-  "optionIds": zod.array(zod.string().max(submitMockAnswersBodyAnswersItemOptionIdsItemMax)).max(submitMockAnswersBodyAnswersItemOptionIdsMax).describe('Варианты ответа; пусто у числа, предложения и снятого ответа'),
-  "numericAnswer": zod.object({
-  "number": zod.string().min(1).max(submitMockAnswersBodyAnswersItemNumericAnswerNumberMax).optional(),
-  "numerator": zod.string().min(1).max(submitMockAnswersBodyAnswersItemNumericAnswerNumeratorMax).optional(),
-  "denominator": zod.string().min(1).max(submitMockAnswersBodyAnswersItemNumericAnswerDenominatorMax).optional()
-}).optional().describe('Ровно number либо numerator вместе с denominator, согласно NumericEntry.format. Десятичная точка, необязательный минус; экспонента, пробелы, NaN и бесконечность запрещены. Компоненты дроби — целые, знаменатель ненулевой. Проверка по точному рациональному значению.'),
-  "sentenceId": zod.string().min(1).max(submitMockAnswersBodyAnswersItemSentenceIdMax).optional(),
-  "flagged": zod.boolean().describe('Отметка «Mark» — вернуться к вопросу'),
-  "answeredAt": zod.iso.datetime({"offset":true}),
-  "elapsedMs": zod.int().min(submitMockAnswersBodyAnswersItemElapsedMsMin).max(submitMockAnswersBodyAnswersItemElapsedMsMax).describe('Сколько всего времени человек провёл на вопросе')
-})).min(1).max(submitMockAnswersBodyAnswersMax)
-})
-
-export type SubmitMockAnswersBody = zod.input<typeof SubmitMockAnswersBody>;
-export type SubmitMockAnswersBodyOutput = zod.output<typeof SubmitMockAnswersBody>;
-
 export const submitMockAnswersHeadersXTrainingCapabilitiesMax = 512;
 
 
@@ -5519,25 +2407,6 @@ export const SubmitMockAnswersHeaders = zod.object({
 
 export type SubmitMockAnswersHeaders = zod.input<typeof SubmitMockAnswersHeaders>;
 export type SubmitMockAnswersHeadersOutput = zod.output<typeof SubmitMockAnswersHeaders>;
-
-export const saveMockEssayBodyBodyMax = 20000;
-
-
-export const SaveMockEssayBody = zod.object({
-  "body": zod.string().max(saveMockEssayBodyBodyMax),
-  "savedAt": zod.iso.datetime({"offset":true})
-})
-
-export type SaveMockEssayBody = zod.input<typeof SaveMockEssayBody>;
-export type SaveMockEssayBodyOutput = zod.output<typeof SaveMockEssayBody>;
-
-export const FinishMockPartBody = zod.object({
-  "finishedAt": zod.iso.datetime({"offset":true}).describe('Время сервера по поправке клиента'),
-  "timedOut": zod.boolean().describe('Закрыта по таймеру на устройстве')
-})
-
-export type FinishMockPartBody = zod.input<typeof FinishMockPartBody>;
-export type FinishMockPartBodyOutput = zod.output<typeof FinishMockPartBody>;
 
 export const finishMockPartHeadersXTrainingCapabilitiesMax = 512;
 
@@ -5559,79 +2428,12 @@ export const AbandonMockAttemptHeaders = zod.object({
 export type AbandonMockAttemptHeaders = zod.input<typeof AbandonMockAttemptHeaders>;
 export type AbandonMockAttemptHeadersOutput = zod.output<typeof AbandonMockAttemptHeaders>;
 
-export const startEssayBodyTopicIdMax = 64;
-
-export const startEssayBodyClaimMax = 1000;
-
-export const startEssayBodyInstructionsMax = 1000;
-
-
-export const StartEssayBody = zod.object({
-  "topicId": zod.string().max(startEssayBodyTopicIdMax).optional(),
-  "random": zod.boolean().optional(),
-  "claim": zod.string().min(1).max(startEssayBodyClaimMax).optional().describe('Своя тема — утверждение'),
-  "instructions": zod.string().max(startEssayBodyInstructionsMax).optional().describe('Своя тема — инструкция ETS к утверждению'),
-  "timed": zod.boolean().describe('Таймер 30 минут (по желанию')
-})
-
-export type StartEssayBody = zod.input<typeof StartEssayBody>;
-export type StartEssayBodyOutput = zod.output<typeof StartEssayBody>;
-
 export const StartEssayHeaders = zod.object({
   "Idempotency-Key": zod.uuid().optional()
 })
 
 export type StartEssayHeaders = zod.input<typeof StartEssayHeaders>;
 export type StartEssayHeadersOutput = zod.output<typeof StartEssayHeaders>;
-
-export const saveEssayBodyBodyMax = 20000;
-
-
-export const SaveEssayBody = zod.object({
-  "body": zod.string().max(saveEssayBodyBodyMax),
-  "savedAt": zod.iso.datetime({"offset":true})
-})
-
-export type SaveEssayBody = zod.input<typeof SaveEssayBody>;
-export type SaveEssayBodyOutput = zod.output<typeof SaveEssayBody>;
-
-export const evaluateEssayBodyMinutesMin = 0;
-export const evaluateEssayBodyMinutesMax = 1440;
-
-
-export const EvaluateEssayBody = zod.object({
-  "minutes": zod.int().min(evaluateEssayBodyMinutesMin).max(evaluateEssayBodyMinutesMax).optional().describe('Минуты письма по таймеру клиента — от начала эссе, как на экзамене; дольше 30 — пометка overTime. У эссе без таймера не учитываются (решение Даши 10.12.2026)')
-})
-
-export type EvaluateEssayBody = zod.input<typeof EvaluateEssayBody>;
-export type EvaluateEssayBodyOutput = zod.output<typeof EvaluateEssayBody>;
-
-export const rewriteEssayParagraphBodyParagraphMin = 0;
-export const rewriteEssayParagraphBodyParagraphMax = 199;
-
-export const rewriteEssayParagraphBodyTextMax = 5000;
-
-
-export const RewriteEssayParagraphBody = zod.object({
-  "paragraph": zod.int().min(rewriteEssayParagraphBodyParagraphMin).max(rewriteEssayParagraphBodyParagraphMax),
-  "text": zod.string().min(1).max(rewriteEssayParagraphBodyTextMax)
-})
-
-export type RewriteEssayParagraphBody = zod.input<typeof RewriteEssayParagraphBody>;
-export type RewriteEssayParagraphBodyOutput = zod.output<typeof RewriteEssayParagraphBody>;
-
-export const reportQuestionBodyTextMax = 2000;
-
-
-export const ReportQuestionBody = zod.object({
-  "kind": zod.enum(['question', 'answer', 'explanation', 'translation', 'other']).describe('Где ошибка — в задании, в ответе, в разборе, в переводе, другое (макет R17)'),
-  "text": zod.string().max(reportQuestionBodyTextMax).optional(),
-  "trainingId": zod.uuid().optional(),
-  "reportId": zod.uuid().optional().describe('Необязательный UUID жалобы, созданный устройством и сохраняемый для всех повторных отправок. Уникален в пределах пользователя. null недопустим; отсутствие поля сохраняет прежнее поведение.')
-})
-
-export type ReportQuestionBody = zod.input<typeof ReportQuestionBody>;
-export type ReportQuestionBodyOutput = zod.output<typeof ReportQuestionBody>;
 
 export const getTheoryHeadersXTrainingCapabilitiesMax = 512;
 
@@ -5642,27 +2444,3 @@ export const GetTheoryHeaders = zod.object({
 
 export type GetTheoryHeaders = zod.input<typeof GetTheoryHeaders>;
 export type GetTheoryHeadersOutput = zod.output<typeof GetTheoryHeaders>;
-
-export const reportClientErrorBodyMessageMax = 2000;
-
-export const reportClientErrorBodyStackMax = 16000;
-
-export const reportClientErrorBodyRouteMax = 512;
-
-export const reportClientErrorBodyRequestIdMax = 64;
-
-export const reportClientErrorBodyAppVersionMax = 64;
-
-
-export const ReportClientErrorBody = zod.object({
-  "message": zod.string().min(1).max(reportClientErrorBodyMessageMax),
-  "stack": zod.string().max(reportClientErrorBodyStackMax).optional(),
-  "route": zod.string().max(reportClientErrorBodyRouteMax).optional().describe('Экран или путь, без параметров с личными данными'),
-  "requestId": zod.string().max(reportClientErrorBodyRequestIdMax).optional().describe('X-Request-Id запроса, после которого случилась ошибка, если был'),
-  "clientKind": zod.enum(['web', 'telegram', 'ios', 'macos', 'android', 'admin']),
-  "appVersion": zod.string().min(1).max(reportClientErrorBodyAppVersionMax),
-  "occurredAt": zod.iso.datetime({"offset":true})
-})
-
-export type ReportClientErrorBody = zod.input<typeof ReportClientErrorBody>;
-export type ReportClientErrorBodyOutput = zod.output<typeof ReportClientErrorBody>;
