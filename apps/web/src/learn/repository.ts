@@ -163,9 +163,9 @@ export class WordRepository {
    * как у тренировок, и после сбоя хранилища; не прочиталось — ошибка, а не ноль.
    */
   async unsent(): Promise<Unsent> {
-    const owner = await this.training.deviceOwner();
-    if (!owner) return NOTHING_UNSENT;
-    const sessions = await this.store.list(owner);
+    const device = await this.training.deviceOwner();
+    if (!device) return NOTHING_UNSENT;
+    const sessions = await this.store.list(device.owner, device.kept);
     return { ...NOTHING_UNSENT, results: sessions.filter((s) => s.finish && !s.finishSent).length,
       answers: sessions.reduce((sum, s) => sum + s.unsent.length + s.unsentKnown.length + s.heldKnown.length + Object.keys(s.lateKnown).length, 0) };
   }

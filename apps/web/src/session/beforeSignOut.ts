@@ -16,12 +16,17 @@ export const SEND_BEFORE_SIGN_OUT_MS = 5_000;
  */
 export async function unsentOnDevice(owner: string): Promise<Unsent | undefined> {
   let counts: Unsent[];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // Подсчёт — с тем же сроком, что и отправка: IndexedDB, которая не отвечает (WebKit), не должна навсегда занять «Выйти».
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new DOMException('unsent count timed out', 'TimeoutError')), SEND_BEFORE_SIGN_OUT_MS); });
   try {
-    counts = await Promise.all([trainingRepository.unsent(), wordRepository.unsent(), mockRepository.unsent()]);
+    counts = await Promise.race([Promise.all([trainingRepository.unsent(), wordRepository.unsent(), mockRepository.unsent()]), late]);
   } catch (error) {
     // Только имя ошибки: сообщение IndexedDB может процитировать запись (как у хранилищ тренировок и эссе).
     reportError(new Error(`unsent count failed: ${error instanceof Error ? error.name : typeof error}`));
     return undefined;
+  } finally {
+    clearTimeout(timer);
   }
   return counts.reduce(addUnsent, { ...NOTHING_UNSENT, essays: essayDrafts.unsent(owner).length });
 }

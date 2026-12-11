@@ -44,11 +44,12 @@ export class WordSessionStore {
     return undefined;
   }
 
-  async list(owner: TrainingOwner): Promise<StoredWordSession[]> {
+  /** kept — и сохранённое «Выйти и сохранить» (подсчёт из другой вкладки, training/store.ts). */
+  async list(owner: TrainingOwner, kept = false): Promise<StoredWordSession[]> {
     const read = await this.base.readWords(owner, async (tx) => {
       const store = tx.objectStore('wordSessions');
       return Promise.all([store.getAllKeys(), store.getAll()]);
-    });
+    }, kept);
     if (!read) return [];
     const [keys, records] = read;
     const all: StoredWordSession[] = [], invalid: string[] = [];

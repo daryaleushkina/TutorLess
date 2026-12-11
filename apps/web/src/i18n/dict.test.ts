@@ -183,3 +183,10 @@ it('«Выйти» с неотправленным: перечень с числ
   expect(sentence('en', { essays: 1 })).toBe('An essay draft hasn’t reached the server yet.');
   expect(sentence('en', { answers: 3, results: 2, essays: 1 })).toBe('3 answers, 2 results, and an essay draft haven’t reached the server yet.');
 });
+
+it('таймер: меньше минуты — словом, остальные пороги — числом (пороги 1, 5 и 10 минут)', () => {
+  expect(dictionaries.ru.training.timer_less(1)).toBe('Осталось меньше минуты');
+  expect(dictionaries.ru.training.timer_less(5)).toBe('Осталось меньше 5 минут');
+  expect(dictionaries.en.training.timer_less(1)).toBe('Less than a minute left');
+  expect(dictionaries.en.training.timer_less(10)).toBe('Less than 10 minutes left');
+});

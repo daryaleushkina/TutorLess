@@ -110,6 +110,8 @@ export class TrainingStore {
       // Тот же человек после «Выйти и сохранить» — пометка снимается, сохранённое снова его (ревизия прежняя).
       if (old.signedOut) await tx.objectStore('meta').put({ userId, revision: old.revision }, 'owner');
       await tx.done;
+      // Соседние вкладки того же человека ждут владельца с выхода — им сигнал, что он снова здесь.
+      if (old.signedOut) this.changed({ kind: 'owner' });
       return { userId, revision: old.revision };
     }
     const lost = (await tx.objectStore('trainings').getAll()).reduce<number>((sum, record) => {
@@ -140,6 +142,14 @@ export class TrainingStore {
     return owner;
   }
 
+  /** Владелец записей этого человека, и помеченный «Выйти и сохранить» (signedOut) — его видят подсчёт и стирание. */
+  async ownerOf(userId: string): Promise<{ owner: TrainingOwner; signedOut: boolean } | undefined> {
+    const tx = (await this.open()).transaction('meta', 'readonly');
+    const parsed = ownerSchema.safeParse(await tx.store.get('owner'));
+    await tx.done;
+    return parsed.success && parsed.data.userId === userId ? { owner: { userId, revision: parsed.data.revision }, signedOut: parsed.data.signedOut === true } : undefined;
+  }
+
   async currentOwner(): Promise<TrainingOwner | undefined> {
     const tx = (await this.open()).transaction('meta', 'readonly');
     const parsed = ownerSchema.safeParse(await tx.store.get('owner'));
@@ -150,13 +160,14 @@ export class TrainingStore {
     const current = await this.currentOwner();
     return current?.userId === owner.userId && current.revision === owner.revision;
   }
-  private matches(raw: unknown, owner: TrainingOwner) {
+  /** kept — пустить и к сохранённому при «Выйти и сохранить» (пометка signedOut): подсчёт и стирание из другой вкладки. */
+  private matches(raw: unknown, owner: TrainingOwner, kept = false) {
     const current = ownerSchema.safeParse(raw);
-    return current.success && current.data.userId === owner.userId && current.data.revision === owner.revision && !current.data.signedOut;
+    return current.success && current.data.userId === owner.userId && current.data.revision === owner.revision && (kept || !current.data.signedOut);
   }
-  private async edit<T>(owner: TrainingOwner, action: (tx: Edit) => Promise<T>): Promise<T | undefined> {
+  private async edit<T>(owner: TrainingOwner, action: (tx: Edit) => Promise<T>, kept = false): Promise<T | undefined> {
     const tx = (await this.open()).transaction(stores, 'readwrite');
-    if (!this.matches(await tx.objectStore('meta').get('owner'), owner)) { await tx.done; return undefined; }
+    if (!this.matches(await tx.objectStore('meta').get('owner'), owner, kept)) { await tx.done; return undefined; }
     let result: T;
     try { result = await action(tx); }
     catch (error) {
@@ -172,9 +183,9 @@ export class TrainingStore {
   /** Запись занятий словами (learn/store.ts): та же транзакция с проверкой владельца, что у тренировок. */
   write<T>(owner: TrainingOwner, action: (tx: StoreEdit) => Promise<T>): Promise<T | undefined> { return this.edit(owner, action); }
   /** Чтение занятий словами без блокировки соседних вкладок; другой владелец — undefined. */
-  async readWords<T>(owner: TrainingOwner, action: (tx: IDBPTransaction<TrainingDB, ['wordSessions', 'meta'], 'readonly'>) => Promise<T>): Promise<T | undefined> {
+  async readWords<T>(owner: TrainingOwner, action: (tx: IDBPTransaction<TrainingDB, ['wordSessions', 'meta'], 'readonly'>) => Promise<T>, kept = false): Promise<T | undefined> {
     const tx = (await this.open()).transaction(['wordSessions', 'meta'], 'readonly');
-    if (!this.matches(await tx.objectStore('meta').get('owner'), owner)) { await tx.done; return undefined; }
+    if (!this.matches(await tx.objectStore('meta').get('owner'), owner, kept)) { await tx.done; return undefined; }
     const result = await action(tx);
     await tx.done;
     return result;
@@ -200,7 +211,7 @@ export class TrainingStore {
       await tx.objectStore('wordAudio').clear();
       await tx.objectStore('meta').put({ userId: null, revision: owner.revision + 1 }, 'owner');
       return true;
-    });
+    }, true);
     if (cleared) this.changed({ kind: 'owner' });
   }
 
@@ -266,9 +277,9 @@ export class TrainingStore {
     return undefined;
   }
 
-  async list(owner: TrainingOwner): Promise<StoredTraining[]> {
+  async list(owner: TrainingOwner, kept = false): Promise<StoredTraining[]> {
     const tx = (await this.open()).transaction(['trainings', 'meta'], 'readonly');
-    if (!this.matches(await tx.objectStore('meta').get('owner'), owner)) { await tx.done; return []; }
+    if (!this.matches(await tx.objectStore('meta').get('owner'), owner, kept)) { await tx.done; return []; }
     const [keys, records] = await Promise.all([tx.objectStore('trainings').getAllKeys(), tx.objectStore('trainings').getAll()]);
     await tx.done;
     const all: StoredTraining[] = [], invalid: string[] = [];
@@ -366,9 +377,9 @@ export class TrainingStore {
     return saved ?? false;
   }
 
-  async reports(owner: TrainingOwner): Promise<PendingReport[]> {
+  async reports(owner: TrainingOwner, kept = false): Promise<PendingReport[]> {
     const tx = (await this.open()).transaction(['reports', 'meta'], 'readonly');
-    if (!this.matches(await tx.objectStore('meta').get('owner'), owner)) { await tx.done; return []; }
+    if (!this.matches(await tx.objectStore('meta').get('owner'), owner, kept)) { await tx.done; return []; }
     const [keys, records] = await Promise.all([tx.objectStore('reports').getAllKeys(), tx.objectStore('reports').getAll()]);
     await tx.done;
     const valid: PendingReport[] = [], invalid: string[] = [];

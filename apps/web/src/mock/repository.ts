@@ -145,8 +145,9 @@ export class MockRepository {
     this.userId = undefined; this.owner = undefined;
     const cleared = this.authChanges.then(async () => {
       try {
-        const owner = userId ? await this.store.currentOwner() : undefined;
-        if (owner && owner.userId === userId) await (keepUnsent ? this.store.keepUnsent(owner) : this.store.signOut(owner));
+        // И сохранённое другой вкладкой: «удалить» стирает его, «сохранить» для него — пустая операция.
+        const found = userId ? await this.store.ownerOf(userId) : undefined;
+        if (found) await (keepUnsent ? this.store.keepUnsent(found.owner) : this.store.signOut(found.owner));
       } catch (error) { this.reportStorage(error); }
     });
     this.authChanges = cleared;
@@ -193,10 +194,11 @@ export class MockRepository {
    */
   async unsent(): Promise<Unsent> {
     if (this.status === 'loading') await this.initializing;
-    const current = this.owner ?? (this.userId ? await this.store.currentOwner() : undefined);
-    const owner = current && current.userId === this.userId ? current : undefined;
-    if (!owner) return NOTHING_UNSENT;
-    const attempts = await this.store.list(owner);
+    // Из базы, а не из памяти вкладки: «Выйти и сохранить» в соседней вкладке могло пометить владельца раньше, чем дошёл
+    // сигнал; сохранённое тоже этого человека, и «удалить» здесь должно его видеть.
+    const found = this.userId ? await this.store.ownerOf(this.userId) : undefined;
+    if (!found) return NOTHING_UNSENT;
+    const attempts = await this.store.list(found.owner, found.signedOut);
     return { ...NOTHING_UNSENT, answers: attempts.reduce((sum, m) => sum + m.unsent.length, 0),
       results: attempts.reduce((sum, m) => sum + Object.values(m.finishes).filter((finish) => !finish.sent).length, 0),
       essays: attempts.filter((m) => m.essay?.unsent).length };

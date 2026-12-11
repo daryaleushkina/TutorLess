@@ -62,6 +62,16 @@ test('«Выйти и сохранить»: остаётся попытка с �
   expect(m.api.answers).toHaveBeenCalledTimes(1);
 });
 
+test('«сохранить» в одной вкладке, «удалить» в другой: вторая видит сохранённую попытку и стирает её', async () => {
+  const m = await seeded();
+  await m.store.upsert(m.owner, ATTEMPT_ID, (existing) => ({ ...existing!, answers: { [answerKey('verbal1', 0)]: answer(0) }, unsent: [answerKey('verbal1', 0)] }));
+  const other = make(m.name); await other.repo.signedIn('a');
+  await m.repo.signOut({ keepUnsent: true });
+  expect((await other.repo.unsent()).answers).toBe(1);
+  await other.repo.signOut();
+  expect(await other.store.ownerOf('a')).toBeUndefined();
+});
+
 describe('хранилище', () => {
   test('владелец и попытка переживают перезапуск; другой человек стирает всё с отчётом без содержимого', async () => {
     const { store, report, name } = make();
@@ -493,7 +503,7 @@ describe('отказы хранилища и сервера', () => {
     expect(await n.repo.get(ATTEMPT_ID)).toBeUndefined();
     expect(n.repo.storageStatus()).toBe('unavailable');
     const o = make(); await o.repo.signedIn('a');
-    vi.spyOn(o.store, 'currentOwner').mockRejectedValueOnce(new Error('broken'));
+    vi.spyOn(o.store, 'ownerOf').mockRejectedValueOnce(new Error('broken'));
     await o.repo.signOut();
     expect(o.report).toHaveBeenCalledWith(expect.objectContaining({ message: 'mock storage failed: Error' }));
   });

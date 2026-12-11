@@ -120,7 +120,9 @@ describe('http', () => {
         throw new TypeError('Failed to fetch');
       }),
     );
-    expect(await failure(http('/api/today', { schema: Thing }))).toMatchObject({ kind: 'network', code: 'network' });
+    // Метод — в тексте ошибки: без него — GET, как у fetch.
+    expect(await failure(http('/api/today', { schema: Thing }))).toMatchObject({ kind: 'network', code: 'network', message: 'GET /api/today: network error' });
+    expect(await failure(http('/api/today', { method: 'POST', schema: Thing }))).toMatchObject({ message: 'POST /api/today: network error' });
     vi.stubGlobal('fetch', respond(200, '{"id":'));
     expect(await failure(http('/api/today', { schema: Thing }))).toMatchObject({ kind: 'network', status: 200 });
     // Соединение оборвалось посреди тела.

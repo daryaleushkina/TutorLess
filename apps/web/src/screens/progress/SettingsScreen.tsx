@@ -83,7 +83,8 @@ export function SettingsScreen(): ReactNode {
     if (busy) return;
     // Без сети выйти нельзя (сессию гасит сервер) — не спрашиваем о том, что всё равно не случится (обзор 11.12.2026).
     if (!online) { setFailed(t.settings.signOutOffline); return; }
-    setBusy(true); setFailed(null);
+    // Прежнее «Вы вышли на других устройствах» не должно прозвучать снова, когда кончится «Отправляем ответы…».
+    setBusy(true); setFailed(null); setOthersDone(false);
     let left = await unsentOnDevice(account.id);
     if (left && unsentTotal(left) > 0) { setSending(true); await sendUnsent(); setSending(false); left = await unsentOnDevice(account.id); }
     // Не посчиталось (IndexedDB не читается) — выход без стирания: уничтожить то, чего не видно, хуже, чем оставить его этому

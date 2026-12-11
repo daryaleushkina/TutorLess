@@ -61,6 +61,8 @@ export class MockStore {
       // Тот же человек после «Выйти и сохранить» — пометка снимается, сохранённое снова его (ревизия прежняя).
       if (old.signedOut) await tx.objectStore('meta').put({ userId, revision: old.revision }, 'owner');
       await tx.done;
+      // Соседние вкладки того же человека ждут владельца с выхода — им сигнал, что он снова здесь.
+      if (old.signedOut) this.changed({ kind: 'owner' });
       return { userId, revision: old.revision };
     }
     const lost = (await tx.objectStore('attempts').getAll()).filter((raw) => { const stored = storedMockSchema.safeParse(raw); return stored.success && hasPending(stored.data); }).length;
@@ -76,6 +78,14 @@ export class MockStore {
     return owner;
   }
 
+  /** Владелец попыток этого человека, и помеченный «Выйти и сохранить» (signedOut) — его видят подсчёт и стирание. */
+  async ownerOf(userId: string): Promise<{ owner: MockOwner; signedOut: boolean } | undefined> {
+    const tx = (await this.open()).transaction('meta', 'readonly');
+    const parsed = ownerSchema.safeParse(await tx.store.get('owner'));
+    await tx.done;
+    return parsed.success && parsed.data.userId === userId ? { owner: { userId, revision: parsed.data.revision }, signedOut: parsed.data.signedOut === true } : undefined;
+  }
+
   async currentOwner(): Promise<MockOwner | undefined> {
     const tx = (await this.open()).transaction('meta', 'readonly');
     const parsed = ownerSchema.safeParse(await tx.store.get('owner'));
@@ -86,13 +96,14 @@ export class MockStore {
     const current = await this.currentOwner();
     return current?.userId === owner.userId && current.revision === owner.revision;
   }
-  private matches(raw: unknown, owner: MockOwner) {
+  /** kept — пустить и к сохранённому при «Выйти и сохранить» (пометка signedOut): подсчёт и стирание из другой вкладки. */
+  private matches(raw: unknown, owner: MockOwner, kept = false) {
     const current = ownerSchema.safeParse(raw);
-    return current.success && current.data.userId === owner.userId && current.data.revision === owner.revision && !current.data.signedOut;
+    return current.success && current.data.userId === owner.userId && current.data.revision === owner.revision && (kept || !current.data.signedOut);
   }
-  private async edit<T>(owner: MockOwner, action: (tx: Edit) => Promise<T>): Promise<T | undefined> {
+  private async edit<T>(owner: MockOwner, action: (tx: Edit) => Promise<T>, kept = false): Promise<T | undefined> {
     const tx = (await this.open()).transaction(stores, 'readwrite');
-    if (!this.matches(await tx.objectStore('meta').get('owner'), owner)) { await tx.done; return undefined; }
+    if (!this.matches(await tx.objectStore('meta').get('owner'), owner, kept)) { await tx.done; return undefined; }
     let result: T;
     try { result = await action(tx); }
     catch (error) {
@@ -111,7 +122,7 @@ export class MockStore {
       await tx.objectStore('quarantine').clear();
       await tx.objectStore('meta').put({ userId: null, revision: owner.revision + 1 }, 'owner');
       return true;
-    });
+    }, true);
     if (cleared) this.changed({ kind: 'owner' });
   }
 
@@ -166,9 +177,9 @@ export class MockStore {
     return undefined;
   }
 
-  async list(owner: MockOwner): Promise<StoredMock[]> {
+  async list(owner: MockOwner, kept = false): Promise<StoredMock[]> {
     const tx = (await this.open()).transaction(['attempts', 'meta'], 'readonly');
-    if (!this.matches(await tx.objectStore('meta').get('owner'), owner)) { await tx.done; return []; }
+    if (!this.matches(await tx.objectStore('meta').get('owner'), owner, kept)) { await tx.done; return []; }
     const [keys, records] = await Promise.all([tx.objectStore('attempts').getAllKeys(), tx.objectStore('attempts').getAll()]);
     await tx.done;
     const all: StoredMock[] = [], invalid: string[] = [];

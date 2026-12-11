@@ -206,6 +206,41 @@ describe('черновики эссе на устройстве', () => {
     expect(tabA.get('u1', 'e1')).toEqual(draft('Again.'));
   });
 
+  it('отметка прошлого выхода уже лежит — выход в соседней вкладке всё равно останавливает запись этой', async () => {
+    const storage = memory();
+    storage.setItem('greprep.essay-drafts.epoch', 'earlier-sign-out');
+    const tabA = new EssayDrafts(() => storage), tabB = new EssayDrafts(() => storage);
+    await tabA.signedIn('u1'); await tabB.signedIn('u1');
+    expect(tabB.save('u1', 'e1', draft('Before.'))).toBe(true);
+    await tabA.signOut();
+    expect(tabB.save('u1', 'e1', draft('Mine, after sign-out.'))).toBe(false);
+  });
+
+  it('сбой чтения отметки выхода, списка черновиков и удаления — в отчёт только имя ошибки', async () => {
+    const report = vi.fn();
+    // Разные ошибки у отметки выхода (getItem) и у списка (length): видно, что в отчёт уходят обе.
+    const broken: Storage = { ...memory(), get length(): number { throw new DOMException('denied', 'SecurityError'); },
+      getItem: () => { throw new DOMException('closed', 'InvalidStateError'); }, removeItem: () => { throw new DOMException('denied', 'NotAllowedError'); } };
+    const drafts = new EssayDrafts(() => broken, report);
+    await drafts.signedIn('u1');
+    expect(report).toHaveBeenCalledWith(new Error('essay draft storage failed: InvalidStateError'));
+    expect(report).toHaveBeenCalledWith(new Error('essay draft storage failed: SecurityError'));
+    report.mockClear();
+    // Отметку выхода не записать — тоже в отчёт.
+    await new EssayDrafts(() => memory(true), report).signOut();
+    expect(report).toHaveBeenCalledWith(new Error('essay draft storage failed: QuotaExceededError'));
+    report.mockClear();
+    expect(drafts.unsent('u1')).toEqual([]);
+    expect(report).toHaveBeenCalledWith(new Error('essay draft storage failed: SecurityError'));
+    const removable = memory();
+    removable.setItem(draftKey('e1'), JSON.stringify({ owner: 'u1', ...draft('Text.') }));
+    const failingRemove = new EssayDrafts(() => ({ ...removable, get length() { return removable.length; }, getItem: (key) => removable.getItem(key), key: (index) => removable.key(index),
+      removeItem: () => { throw new DOMException('denied', 'NotAllowedError'); } }), report);
+    report.mockClear();
+    failingRemove.remove('u1', 'e1');
+    expect(report).toHaveBeenCalledWith(new Error('essay draft storage failed: NotAllowedError'));
+  });
+
   it('в отчёт уходит только имя ошибки хранилища, а не кусок текста эссе', () => {
     const report = vi.fn();
     const storage = memory();

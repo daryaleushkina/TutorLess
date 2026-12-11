@@ -487,6 +487,28 @@ test('ответ «Проверки», оставшийся только в жу
   expect((await m.repo.get(session.id))?.unsent).toEqual([0]);
 });
 
+test('«сохранить» в одной вкладке, «удалить» в другой: вторая видит сохранённое в подсчёте и стирает его', async () => {
+  const a = make();
+  await seed(a);
+  const b = make(a.name); await b.repo.signedIn('a');
+  await a.repo.signOut({ keepUnsent: true });
+  expect((await b.repo.unsent()).answers).toBe(1);
+  await b.repo.signOut();
+  expect(await b.store.ownerOf('a')).toBeUndefined();
+  const again = make(a.name); await again.repo.signedIn('a');
+  expect(await again.repo.unsent()).toEqual({ answers: 0, results: 0, reports: 0, essays: 0 });
+});
+test('вход того же человека после «сохранить» будит соседнюю вкладку: она снова видит и пишет его данные', async () => {
+  const a = make();
+  await seed(a);
+  const b = make(a.name); await b.repo.signedIn('a');
+  await a.repo.signOut({ keepUnsent: true });
+  await expect.poll(() => b.repo.storageStatus()).toBe('loading');
+  await a.repo.signedIn('a');
+  await expect.poll(() => b.repo.storageStatus()).toBe('ready');
+  expect((await b.repo.get(trainingSession().id))?.unsent).toEqual([0]);
+});
+
 test('без Web Locks очередь остаётся на устройстве и сообщает причину', async () => {
   const m = make(undefined, null); await seed(m); await m.repo.sync();
   expect(m.api.answers).not.toHaveBeenCalled(); expect(m.report).toHaveBeenCalledWith(expect.objectContaining({ message: 'training sync unavailable: Web Locks missing' }));

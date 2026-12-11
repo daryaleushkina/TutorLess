@@ -265,8 +265,9 @@ export class TrainingRepository {
     this.userId = undefined; this.owner = undefined; this.activeKnown = false;
     const cleared = this.authChanges.then(async () => {
       try {
-        const owner = userId ? await this.store.currentOwner() : undefined;
-        if (owner && owner.userId === userId) await (keepUnsent ? this.store.keepUnsent(owner) : this.store.signOut(owner));
+        // И сохранённое другой вкладкой: «удалить» стирает его, «сохранить» для него — пустая операция.
+        const found = userId ? await this.store.ownerOf(userId) : undefined;
+        if (found) await (keepUnsent ? this.store.keepUnsent(found.owner) : this.store.signOut(found.owner));
       } catch (error) { this.reportStorage(error); }
     });
     this.authChanges = cleared;
@@ -325,11 +326,12 @@ export class TrainingRepository {
    * Владелец данных этого человека на устройстве — и пока вход читает IndexedDB, и после сбоя хранилища (статус
    * «недоступно»): подсчёт неотправленного не должен ответить «ничего», не заглянув в базу (обзор 11.12.2026).
    */
-  async deviceOwner(): Promise<TrainingOwner | undefined> {
+  async deviceOwner(): Promise<{ owner: TrainingOwner; kept: boolean } | undefined> {
     if (this.status === 'loading') await this.initializing;
-    if (this.owner) return this.owner;
-    const current = this.userId ? await this.store.currentOwner() : undefined;
-    return current && current.userId === this.userId ? current : undefined;
+    // Каждый раз из базы, а не из памяти вкладки: «Выйти и сохранить» в соседней вкладке могло пометить владельца, а сигнал
+    // об этом ещё не дошёл. kept — сохранённое тоже этого человека, и «удалить» здесь должно его видеть.
+    const found = this.userId ? await this.store.ownerOf(this.userId) : undefined;
+    return found && { owner: found.owner, kept: found.signedOut };
   }
 
   /**
@@ -337,11 +339,13 @@ export class TrainingRepository {
    * прочиталось — ошибка, а не ноль: молчаливый выход стёр бы то, чего не видно.
    */
   async unsent(): Promise<Unsent> {
-    const owner = await this.deviceOwner();
-    if (!owner) return NOTHING_UNSENT;
+    const device = await this.deviceOwner();
+    if (!device) return NOTHING_UNSENT;
+    const { owner, kept } = device;
     // Журнал ухода — ответ, который IndexedDB ещё не приняла: сначала в базу, иначе его не видят ни подсчёт, ни «сохранить».
-    await this.restoreLeavingDrafts(owner);
-    const [trainings, reports] = await Promise.all([this.store.list(owner), this.store.reports(owner)]);
+    // У сохранённого журнал ждёт входа (ревизия та же), писать в помеченную базу нельзя.
+    if (!kept) await this.restoreLeavingDrafts(owner);
+    const [trainings, reports] = await Promise.all([this.store.list(owner, kept), this.store.reports(owner, kept)]);
     return { ...NOTHING_UNSENT, answers: trainings.reduce((sum, t) => sum + t.unsent.length, 0),
       results: trainings.filter((t) => t.finish && !t.finishSent).length, reports: reports.length };
   }
