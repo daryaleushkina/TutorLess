@@ -2,6 +2,8 @@ package migrations_test
 
 import (
 	"testing"
+
+	"github.com/jackc/pgerrcode"
 )
 
 // Миграция «Учить слова» — только новые таблицы: данные и запись старого сервера она не трогает, откат
@@ -35,21 +37,21 @@ func TestLearnWordsMigration(t *testing.T) {
 	const user, word = "'00000000-0000-4000-8000-000000000001'", "'00000000-0000-4000-8000-000000000002'"
 	// Новое слово — без памяти FSRS; оценённое — с полной памятью; половинчатое отклоняется.
 	exec(`INSERT INTO user_words (user_id, word_id, exam_id, queued_at) VALUES (` + user + `, ` + word + `, 'gre', now())`)
-	fails("23505", `INSERT INTO user_words (user_id, word_id, exam_id) VALUES (`+user+`, `+word+`, 'gre')`)
-	fails("23514", `UPDATE user_words SET stability = 2.3`)
-	fails("23514", `UPDATE user_words SET state = 'review', stability = 2.3, difficulty = 2.1, reps = 1, last_review_at = now()`)
-	fails("23514", `UPDATE user_words SET state = 'mastered'`)
+	fails(pgerrcode.UniqueViolation, `INSERT INTO user_words (user_id, word_id, exam_id) VALUES (`+user+`, `+word+`, 'gre')`)
+	fails(pgerrcode.CheckViolation, `UPDATE user_words SET stability = 2.3`)
+	fails(pgerrcode.CheckViolation, `UPDATE user_words SET state = 'review', stability = 2.3, difficulty = 2.1, reps = 1, last_review_at = now()`)
+	fails(pgerrcode.CheckViolation, `UPDATE user_words SET state = 'mastered'`)
 	exec(`UPDATE user_words SET state = 'review', stability = 2.3, difficulty = 2.1, reps = 1, last_review_at = now(), due_at = now() + interval '3 days'`)
-	fails("23514", `UPDATE user_words SET difficulty = 11`)
-	fails("23503", `INSERT INTO user_words (user_id, word_id, exam_id) VALUES (`+user+`, '00000000-0000-4000-8000-000000000099', 'gre')`)
+	fails(pgerrcode.CheckViolation, `UPDATE user_words SET difficulty = 11`)
+	fails(pgerrcode.ForeignKeyViolation, `INSERT INTO user_words (user_id, word_id, exam_id) VALUES (`+user+`, '00000000-0000-4000-8000-000000000099', 'gre')`)
 
 	exec(`INSERT INTO word_sessions (id, user_id, exam_id, words, steps) VALUES ('00000000-0000-4000-8000-000000000004', ` + user + `, 'gre', '[{}]', '[{}]')`)
-	fails("23514", `INSERT INTO word_sessions (user_id, exam_id, words, steps) VALUES (`+user+`, 'gre', '[]', '[{}]')`)
-	fails("23514", `INSERT INTO word_sessions (user_id, exam_id, words, steps) VALUES (`+user+`, 'gre', '[{}]', '{}')`)
-	fails("23514", `UPDATE word_sessions SET finished_at = started_at - interval '1 second'`)
+	fails(pgerrcode.CheckViolation, `INSERT INTO word_sessions (user_id, exam_id, words, steps) VALUES (`+user+`, 'gre', '[]', '[{}]')`)
+	fails(pgerrcode.CheckViolation, `INSERT INTO word_sessions (user_id, exam_id, words, steps) VALUES (`+user+`, 'gre', '[{}]', '{}')`)
+	fails(pgerrcode.CheckViolation, `UPDATE word_sessions SET finished_at = started_at - interval '1 second'`)
 	const session = "'00000000-0000-4000-8000-000000000004'"
 	exec(`INSERT INTO word_session_answers (session_id, position, attempt, value, correct, answered_at) VALUES (` + session + `, 0, 1, 'laconic', true, now())`)
-	fails("23505", `INSERT INTO word_session_answers (session_id, position, attempt, value, correct, answered_at) VALUES (`+session+`, 0, 1, 'x', false, now())`)
+	fails(pgerrcode.UniqueViolation, `INSERT INTO word_session_answers (session_id, position, attempt, value, correct, answered_at) VALUES (`+session+`, 0, 1, 'x', false, now())`)
 	for _, bad := range []string{
 		`(` + session + `, 50, 1, 'x', false, false, now())`,
 		`(` + session + `, 0, 0, 'x', false, false, now())`,
@@ -57,7 +59,7 @@ func TestLearnWordsMigration(t *testing.T) {
 		`(` + session + `, 1, 1, repeat('x', 513), false, false, now())`,
 		`(` + session + `, 1, 1, 'x', true, true, now())`,
 	} {
-		fails("23514", `INSERT INTO word_session_answers (session_id, position, attempt, value, correct, almost, answered_at) VALUES `+bad)
+		fails(pgerrcode.CheckViolation, `INSERT INTO word_session_answers (session_id, position, attempt, value, correct, almost, answered_at) VALUES `+bad)
 	}
 
 	// Удаление человека уносит его занятия и слова; словарь остаётся.

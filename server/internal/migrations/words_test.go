@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/testdb"
@@ -59,7 +60,7 @@ func TestWordsContractConstraints(t *testing.T) {
 			t.Parallel()
 			_, err := pool.Exec(t.Context(), fmt.Sprintf("INSERT INTO words (exam_id,lemma,rank,%s) VALUES ('gre',$1,1,$2)", c.column), fmt.Sprintf("fixture-%d", i), c.value)
 			var pg *pgconn.PgError
-			if !errors.As(err, &pg) || pg.Code != "23514" {
+			if !errors.As(err, &pg) || pg.Code != pgerrcode.CheckViolation {
 				t.Fatalf("out-of-contract %s must fail CHECK: %v", c.name, err)
 			}
 		})

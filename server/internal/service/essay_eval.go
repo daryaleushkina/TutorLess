@@ -12,7 +12,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -22,6 +21,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/config"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
 	"github.com/daryaleushkina/greprepapp/server/internal/essay"
+	"github.com/daryaleushkina/greprepapp/server/internal/truncate"
 )
 
 // Жизненный цикл оценки эссе (ревью 10.12.2026, s2b пп. 1, 2, 5, 6, 18): допуск → резерв в базе → место модели →
@@ -373,10 +373,7 @@ func runEssayEvaluation[T, R any](
 // closeEssay — оценка не удалась: она не тратит лимит, человек пробует ещё раз. Возвращает ошибку для клиента:
 // провайдер недоступен — 503, ответ модели не годится или не записан — 502.
 func (s *Service) closeEssay(ctx context.Context, run essayRun, usage essay.Usage, cause error) error {
-	msg := cause.Error()
-	if utf8.RuneCountInString(msg) > 1000 {
-		msg = string([]rune(msg)[:1000])
-	}
+	msg := truncate.Runes(cause.Error(), 1000)
 	cost := s.essays.price.Micros(usage)
 	// Сорванный по сроку вызов провайдер мог выполнить и выставить к оплате, а его токенов мы не знаем (известны
 	// только у вызовов, которые успели ответить): записываем худшую цену этого запроса (резерв), чтобы потолок трат не
