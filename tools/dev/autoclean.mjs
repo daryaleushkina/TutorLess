@@ -12,17 +12,19 @@
 //     из веток или тегов. `git worktree remove` без --force. Вместе с деревом — его влитая ветка.
 //   • Влитая ветка без дерева — если её не двигали сутки (по журналу ветки; журнала нет — оставить) и в её журнале
 //     нет коммитов, до которых больше ничем не дойти.
-//   • Влитая ветка на GitHub — если сами мы видим её без изменений сутки (журнал origin/<ветка>), к ней нет открытого
-//     PR и на GitHub она та же, что при fetch (--force-with-lease). Нет `gh` или он упал — GitHub не трогаем.
+//   • Влитая ветка на GitHub — если сами мы видим её без изменений сутки (журнал origin/<ветка>), в этом журнале нет
+//     коммитов, до которых больше не дойти (их мог затереть force-push), к ней нет открытого PR и на GitHub она та же,
+//     что при fetch (--force-with-lease). Нет `gh` или он упал — GitHub не трогаем.
 //   • Docker — только проекты compose `greprep-e2e-N` (слоты e2e), по метке проекта: остановленные контейнеры, а тома
 //     и сети — только у проекта, где не осталось ни одного контейнера, и старше 10 минут (слот может подниматься).
 //     Слот 0 (проект `greprep` с общим Postgres) и чужие проекты не трогаются никогда.
-// И подтягивает основную папку до origin/main, если она на main без правок и без своих коммитов.
+// И подтягивает основную папку до origin/main, если она на main без правок и без своих коммитов и в ней не стоит ни
+// один процесс (сборка или тесты в ней не должны увидеть, как файлы меняются под ними).
 //
 // Запуск: хук SessionStart в настройках пользователя Claude Code (docs/HANDOFF.md, «Машина и аккаунты») —
 // `node tools/dev/autoclean.mjs --detach` из основной папки: отцепляется и не держит старт сессии. Не чаще раза в час
-// (метка в .git), два разом не идут (замок с pid в .git). Руками: `--dry-run` — что убрал бы, ничего не трогая;
-// `--force` — без часового ограничения. Журнал — agent-tasks/autoclean.log рядом с основной папкой (нет такой
+// (метка в .git), два разом не идут (замок с pid в .git). Руками: `--dry-run` — что убрал бы, ничего не трогая (и без
+// git fetch: сверяет с origin по последнему fetch); `--force` — без часового ограничения. Журнал — agent-tasks/autoclean.log рядом с основной папкой (нет такой
 // папки — .git/autoclean.log), туда же — сбой самой уборки. Тест — autoclean.test.ts рядом.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -36,13 +38,17 @@ const LOCK_STALE_MS = 30 * 60_000;
 const LOCK_MAX_MS = 3 * 3600_000;
 const SLOT_PROJECT = /^greprep-e2e-\d+$/;
 
-// Игнорируемое, которое пересобирается само и потому не держит дерево. Остальное игнорируемое — держит.
+// Игнорируемое, которое пересобирается само и потому не держит дерево. Остальное игнорируемое — держит. Чего нет в
+// списке, держит дерево вечно — ошибка в безопасную сторону. Не сюда: `captures/` Android Studio — снятые руками
+// профили, их заново не получить.
 const REBUILDABLE_DIRS = new Set([
-  'node_modules', 'build', '.build', '.gradle', '.kotlin', 'coverage', '.vitest', '__pycache__', '.stryker-tmp',
-  'DerivedData', '.playwright-mcp', 'dist', 'GrePrep.xcodeproj',
+  'node_modules', 'build', '.build', '.gradle', '.kotlin', 'coverage', 'coverage-e2e', 'coverage-e2e-raw', '.vitest',
+  '__pycache__', '.stryker', '.stryker-tmp', 'DerivedData', '.playwright-mcp', 'dist', 'GrePrep.xcodeproj',
 ]);
-const REBUILDABLE_PREFIX = /^(dist-e2e|test-results|playwright-report)(-\d+)?$/;
+// Папки отчётов с номером слота и пакеты результатов xcodebuild (`*.xcresult` — тоже папка).
+const REBUILDABLE_DIR_NAME = /^(dist-e2e|test-results|playwright-report)(-\d+)?$|\.xcresult$/;
 const REBUILDABLE_FILE = /(^\.DS_Store$|\.tsbuildinfo$)/;
+const rebuildableDir = (/** @type {string} */ name) => REBUILDABLE_DIRS.has(name) || REBUILDABLE_DIR_NAME.test(name);
 
 /**
  * Запуск без оболочки. GIT_OPTIONAL_LOCKS=0 — git status не переписывает индекс: иначе сама уборка «оживляла» бы каждое
@@ -84,7 +90,7 @@ export function parseWorktrees(text) {
  */
 export function isRebuildable(p) {
   const name = p.replace(/\/$/, '').split('/').pop() ?? '';
-  return p.endsWith('/') ? REBUILDABLE_DIRS.has(name) || REBUILDABLE_PREFIX.test(name) : REBUILDABLE_FILE.test(name);
+  return p.endsWith('/') ? rebuildableDir(name) : REBUILDABLE_FILE.test(name);
 }
 
 /**
@@ -149,11 +155,26 @@ export function reflogTime(out) {
   return m ? Number(m[1]) * 1000 : null;
 }
 
-/** Рабочие папки всех процессов (macOS и Linux — lsof). Не ответил — null: тогда деревья не трогаем вовсе. */
+/**
+ * Рабочие папки всех процессов, кроме самой уборки (macOS и Linux — lsof). Не ответил — null: тогда деревья не трогаем
+ * вовсе. Себя не считаем: отцепленная уборка стоит в основной папке и иначе всегда видела бы её занятой; сам lsof
+ * запускаем из корня диска по той же причине.
+ */
 function processCwds() {
-  const r = run('lsof', ['-a', '-d', 'cwd', '-F', 'n'], { timeout: 60_000 });
-  if (r.failed || !r.out) return null;
-  return r.out.split('\n').filter((l) => l.startsWith('n/')).map((l) => l.slice(1));
+  const r = run('lsof', ['-a', '-d', 'cwd', '-F', 'pn'], { cwd: '/', timeout: 60_000 });
+  return r.failed || !r.out ? null : parseLsofCwds(r.out, process.pid);
+}
+
+/** @param {string} out вывод `lsof -F pn`: строка p<pid>, за ней n<папка> @param {number} self pid, который не считаем */
+export function parseLsofCwds(out, self) {
+  /** @type {string[]} */
+  const cwds = [];
+  let pid = 0;
+  for (const l of out.split('\n')) {
+    if (l.startsWith('p')) pid = Number(l.slice(1));
+    else if (l.startsWith('n/') && pid !== self) cwds.push(l.slice(1));
+  }
+  return cwds;
 }
 
 /**
@@ -177,7 +198,7 @@ export function touchedSince(dir, since) {
       const p = path.join(d, e.name);
       if (e.isDirectory()) {
         if (e.name === '.git') continue;
-        if (REBUILDABLE_DIRS.has(e.name) || REBUILDABLE_PREFIX.test(e.name)) {
+        if (rebuildableDir(e.name)) {
           try {
             if (fs.statSync(p).mtimeMs > since) return true;
           } catch {
@@ -230,8 +251,10 @@ export function clean(o) {
     return r.ok;
   };
 
-  const fetched = git(['fetch', '--prune', '--quiet', remote], o.root, 180_000).ok;
-  if (!fetched) log.push(`git fetch ${remote} не прошёл — ветки на GitHub сегодня не трогаю`);
+  // Пробный прогон ничего не трогает и здесь: fetch --prune двигает и удаляет refs/remotes вместе с их журналами.
+  const fetched = o.dryRun ? true : git(['fetch', '--prune', '--quiet', remote], o.root, 180_000).ok;
+  if (o.dryRun) log.push(`пробный прогон без git fetch: сверяю с ${remote} по последнему fetch`);
+  else if (!fetched) log.push(`git fetch ${remote} не прошёл — ветки на GitHub сегодня не трогаю`);
   const base = `refs/remotes/${remote}/main`;
   if (!git(['rev-parse', '--verify', '--quiet', base]).ok) return [...log, `нет ${remote}/main — уборка пропущена`];
   const merged = (/** @type {string} */ rev) => git(['merge-base', '--is-ancestor', rev, base]).ok;
@@ -262,14 +285,16 @@ export function clean(o) {
     return null;
   };
 
-  // Основная папка: на main, без правок в отслеживаемых файлах и без своих коммитов — подтянуть до origin/main.
+  const cwds = o.cwds === undefined ? processCwds() : o.cwds;
+
+  // Основная папка: на main, без правок в отслеживаемых файлах и без своих коммитов, и в ней не стоит ни один процесс
+  // (сборка или тесты увидели бы, как файлы меняются под ними) — подтянуть до origin/main.
   const mainStatus = git(['status', '--porcelain', '--untracked-files=no']);
-  if (git(['symbolic-ref', '--quiet', '--short', 'HEAD']).out === 'main' && mainStatus.ok && !mainStatus.out
-    && merged('HEAD') && git(['rev-parse', 'HEAD']).out !== git(['rev-parse', base]).out) {
+  if (cwds !== null && !isBusy(cwds, o.root) && git(['symbolic-ref', '--quiet', '--short', 'HEAD']).out === 'main'
+    && mainStatus.ok && !mainStatus.out && merged('HEAD') && git(['rev-parse', 'HEAD']).out !== git(['rev-parse', base]).out) {
     act(`отставание основной папки (подтянула до ${remote}/main)`, () => git(['merge', '--ff-only', '--quiet', base]));
   }
 
-  const cwds = o.cwds === undefined ? processCwds() : o.cwds;
   const listed = git(['worktree', 'list', '--porcelain']);
   const trees = listed.ok ? parseWorktrees(listed.out) : [];
   const checkedOut = new Set(trees.map((t) => t.branch).filter(Boolean));
@@ -279,7 +304,8 @@ export function clean(o) {
     for (const t of trees.slice(1)) {
       if (t.bare || t.prunable || !fs.existsSync(t.path)) continue;
       const gitDir = git(['rev-parse', '--absolute-git-dir'], t.path);
-      const status = git(['status', '--porcelain'], t.path);
+      // Явно: при status.showUntrackedFiles=no в настройках git новые файлы не видны ни нам, ни `git worktree remove`.
+      const status = git(['status', '--porcelain', '--untracked-files=all'], t.path);
       const ignored = git(['ls-files', '--others', '--ignored', '--exclude-standard', '--directory'], t.path);
       const keptIgnored = ignored.ok ? ignored.out.split('\n').filter(Boolean).find((p) => !isRebuildable(p)) ?? null : 'git ls-files не ответил';
       const name = path.basename(t.path);
@@ -312,7 +338,10 @@ export function clean(o) {
         checkedOut.delete(t.branch);
       }
     }
-    if (!o.dryRun) git(['worktree', 'prune']);
+    // `git worktree prune` здесь не зовём: `worktree remove` убирает свои служебные данные сам, а prune без срока
+    // стёр бы и запись дерева, чью папку перенесли (`mv`) или чей диск отключён, — вместе с журналом его HEAD, где
+    // могут быть единственные следы коммитов. git сам уберёт такие записи через 3 месяца (gc.worktreePruneExpire),
+    // а до того связь возвращает `git worktree repair`.
   }
 
   // Влитые ветки без дерева. Возраст — по журналу ветки (когда её двигали): ветка, только что созданная на старом
@@ -337,7 +366,9 @@ export function clean(o) {
       // Сколько ветка стоит на GitHub без изменений, видно только по нашему журналу origin/<ветка>: дата коммита
       // ничего не говорит — ветку могли запушить сегодня на старый коммит.
       const seen = reflogTime(git(['log', '-g', '-1', '--date=unix', '--format=%gd', ref]).out);
-      if (seen === null || now - seen < IDLE_MS || !merged(sha)) continue;
+      // Удаление ветки на GitHub стирает и origin/<ветка> с её журналом: там могут быть единственные следы коммитов,
+      // которые затёр force-push.
+      if (seen === null || now - seen < IDLE_MS || !merged(sha) || losesCommits([ref], o.root)) continue;
       lease.push({ name, sha });
     }
     if (lease.length) {

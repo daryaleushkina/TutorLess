@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
-  clean, dockerPlan, IDLE_MS, isBusy, isRebuildable, parseTime, parseWorktrees, reflogTime, takeLock, touchedSince, worktreeVerdict,
+  clean, dockerPlan, IDLE_MS, isBusy, isRebuildable, parseLsofCwds, parseTime, parseWorktrees, reflogTime, takeLock, touchedSince,
+  worktreeVerdict,
 } from './autoclean.mjs';
 
 const HOUR = 3600_000;
@@ -51,6 +52,8 @@ describe('решения без git', () => {
     ['node_modules/', true], ['apps/apple/build/', true], ['apps/android/app/build/', true], ['apps/android/.gradle/', true],
     ['apps/web/dist-e2e-7/', true], ['test-results-3/', true], ['coverage/', true], ['apps/apple/GrePrep.xcodeproj/', true],
     ['.DS_Store', true], ['design/.DS_Store', true], ['node_modules/.tmp/x.tsbuildinfo', true], ['.playwright-mcp/', true],
+    ['.stryker/', true], ['coverage-e2e/', true], ['coverage-e2e-raw/', true], ['apps/apple/iphone.xcresult/', true],
+    ['apps/android/captures/', false], ['notes.xcresult', false],
     ['research_notes/', false], ['reports/', false], ['e2e/_explore/', false], ['server/.env', false],
     ['.claude/worktrees/', false], ['screenshots/', false], ['notes.md', false], ['tools/build/.env', false], ['build/notes.md', false],
   ])('игнорируемое %s пересобирается: %s', (p, expected) => {
@@ -61,6 +64,11 @@ describe('решения без git', () => {
     expect(isBusy(['/w/TutorLess-fix'], '/w/TutorLess-fix/')).toBe(true);
     expect(isBusy(['/w/TutorLess-fix/apps/apple'], '/w/TutorLess-fix')).toBe(true);
     expect(isBusy(['/w/TutorLess-fix-2', '/w'], '/w/TutorLess-fix')).toBe(false);
+  });
+
+  it('рабочие папки из lsof — все, кроме самой уборки', () => {
+    const out = ['p10', 'n/w/TutorLess-fix', 'p42', 'n/w/TutorLess', 'p77', 'n/w/TutorLess-review', 'p78', 'ncwd (stat: Permission denied)'];
+    expect(parseLsofCwds(out.join('\n'), 42)).toEqual(['/w/TutorLess-fix', '/w/TutorLess-review']);
   });
 
   it('время Docker: наносекунды и смещение пояса; мусор — null', () => {
@@ -305,5 +313,61 @@ describe('уборка на настоящих репозиториях', () => 
     expect(log).toContain('lsof не ответил — деревья не трогаю');
     expect(log).toContain('gh не ответил — ветки на GitHub сегодня не трогаю');
     expect(log.some((l) => l.includes('дерево') || l.includes('GitHub (влиты)'))).toBe(false);
+  });
+
+  it('держат дерево: коммит только в журнале HEAD, вложенное дерево в пересобираемой папке, новый файл, скрытый настройкой', SLOW, () => {
+    // Отвязанное дерево: коммит, потом reset — коммит k остался только в журнале HEAD этого дерева.
+    const lost = tree('TutorLess-lost', '--detach');
+    commit(lost, 'k');
+    sh(lost, 'reset', '-q', '--hard', 'HEAD~1');
+    // node_modules пересобирается и дерево не держит — держит только вложенное в него дерево.
+    const outer = tree('TutorLess-outer2', '--detach');
+    fs.mkdirSync(path.join(outer, 'node_modules'));
+    sh(main, 'worktree', 'add', '-q', '--detach', path.join(outer, 'node_modules', 'wt'));
+    // status.showUntrackedFiles=no прячет новые файлы и от git status, и от git worktree remove.
+    const hidden = tree('TutorLess-hidden', '--detach');
+    fs.writeFileSync(path.join(hidden, 'notes.md'), 'черновик');
+    sh(main, 'config', 'status.showUntrackedFiles', 'no');
+    // Папку дерева перенесли: запись о нём и журнал HEAD с коммитом m должны дожить до `git worktree repair`.
+    const moved = tree('TutorLess-moved', '--detach');
+    commit(moved, 'm');
+    fs.renameSync(moved, `${moved}-elsewhere`);
+    try {
+      const dry = clean({ root: main, now: later(), cwds: [], docker: false, dryRun: true, openPullHeads: [] });
+      expect(dry).toEqual(expect.arrayContaining([
+        'оставила дерево TutorLess-lost: в журнале HEAD есть коммиты, до которых больше не дойти',
+        'оставила дерево TutorLess-outer2: внутри другое дерево',
+        'оставила дерево TutorLess-hidden: есть правки или новые файлы (или git status не ответил)',
+      ]));
+      clean({ root: main, now: later(), cwds: [], docker: false, openPullHeads: [] });
+      for (const kept of [lost, outer, hidden]) expect(fs.existsSync(kept)).toBe(true);
+      expect(fs.readFileSync(path.join(hidden, 'notes.md'), 'utf8')).toBe('черновик');
+      expect(fs.existsSync(path.join(main, '.git', 'worktrees', 'TutorLess-moved', 'logs', 'HEAD'))).toBe(true);
+    } finally {
+      sh(main, 'config', '--unset', 'status.showUntrackedFiles');
+    }
+  });
+
+  it('ветка на GitHub, где force-push затёр коммит, остаётся; основная папка с процессом внутри не подтягивается', SLOW, () => {
+    const other = path.join(tmp, 'other');
+    sh(other, 'fetch', '-q', 'origin');
+    sh(other, 'checkout', '-q', '-b', 'forced', 'origin/main');
+    commit(other, 'x');
+    sh(other, 'push', '-q', 'origin', 'forced');
+    sh(main, 'fetch', '-q', 'origin');
+    sh(other, 'push', '-q', '-f', 'origin', 'origin/main:refs/heads/forced');
+    sh(main, 'fetch', '-q', 'origin'); // x остался только в журнале origin/forced
+    sh(other, 'checkout', '-q', 'main');
+    sh(other, 'merge', '-q', '--ff-only', 'origin/main');
+    const tip = commit(other, 'y');
+    sh(other, 'push', '-q', 'origin', 'main');
+    const before = sh(main, 'rev-parse', 'HEAD');
+
+    const log = clean({ root: main, now: later(), cwds: [path.join(main, 'apps')], docker: false, openPullHeads: [] });
+
+    expect(branches(origin, 'refs/heads')).toContain('forced');
+    expect(log.some((l) => l.includes('GitHub') && l.includes('forced'))).toBe(false);
+    expect(sh(main, 'rev-parse', 'HEAD')).toBe(before);
+    expect(sh(main, 'rev-parse', 'origin/main')).toBe(tip);
   });
 });

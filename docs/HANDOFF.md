@@ -2117,15 +2117,15 @@ pnpm --dir design/tokens test    # контраст WCAG AA пар «текст 
   вложенные деревья агентов держат дерево), ни один файл вне сборки и git не менялись сутки, ни один процесс в нём
   не стоит, коммиты из журнала его HEAD достижимы из веток (`git worktree remove` без `--force`). Ветка — влита и
   не двигалась сутки по своему журналу (не по дате коммита), без коммитов, до которых больше не дойти; на GitHub —
-  ещё и без открытого PR, через `--force-with-lease`. Docker — только проекты `greprep-e2e-N` по метке compose:
+  то же по журналу `origin/<ветка>`, без открытого PR и через `--force-with-lease`. Docker — только проекты `greprep-e2e-N` по метке compose:
   остановленные контейнеры, а тома и сети — у проекта без контейнеров и старше 10 минут. Слот 0 (`greprep`,
   общий Postgres) и чужие проекты не трогает. Основную папку подтягивает до `origin/main`, если она на `main` без
-  правок. Кэш npm браузеров e2e — внешний том `greprep_npmcache`, общий для слотов: `down -v` слота его не трогает.
+  правок и в ней не стоит ни один процесс. Кэш npm браузеров e2e — внешний том `greprep_npmcache`, общий для слотов: `down -v` слота его не трогает.
   Запускает уборку хук SessionStart в настройках пользователя Claude Code (`~/.claude/settings.json`; хуки проекта
   в сессиях из `~/work/tutorless` не грузятся):
   `case "$PWD/" in "$HOME/work/tutorless/"*) node "$HOME/work/tutorless/TutorLess/tools/dev/autoclean.mjs" --detach;; esac`.
   Не чаще раза в час, два разом не идут (метка и замок в `.git`). Что убрано — `agent-tasks/autoclean.log`;
-  посмотреть, что убрал бы, ничего не трогая, — `node tools/dev/autoclean.mjs --dry-run`. Дерево, которое
+  посмотреть, что убрал бы, ничего не трогая (и без `git fetch`), — `node tools/dev/autoclean.mjs --dry-run`. Дерево, которое
   нужно сохранить влитым и нетронутым дольше суток, — `git worktree lock <папка>`.
 
 ### Telegram
