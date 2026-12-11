@@ -187,16 +187,19 @@ export class MockRepository {
     catch (error) { this.storageFailed(error); return undefined; }
   }
 
-  /** Ответы, концы частей и эссе пробника, которых сервер ещё не получил (unsent.ts). */
+  /**
+   * Ответы, концы частей и эссе пробника, которых сервер ещё не получил (unsent.ts). Владелец — и пока вход читает
+   * IndexedDB, и после сбоя хранилища; не прочиталось — ошибка, а не ноль.
+   */
   async unsent(): Promise<Unsent> {
-    const owner = this.owner;
-    if (!owner || this.status === 'unavailable') return NOTHING_UNSENT;
-    try {
-      const attempts = await this.store.list(owner);
-      return { ...NOTHING_UNSENT, answers: attempts.reduce((sum, m) => sum + m.unsent.length, 0),
-        results: attempts.reduce((sum, m) => sum + Object.values(m.finishes).filter((finish) => !finish.sent).length, 0),
-        essays: attempts.filter((m) => m.essay?.unsent).length };
-    } catch (error) { this.storageFailed(error); return NOTHING_UNSENT; }
+    if (this.status === 'loading') await this.initializing;
+    const current = this.owner ?? (this.userId ? await this.store.currentOwner() : undefined);
+    const owner = current && current.userId === this.userId ? current : undefined;
+    if (!owner) return NOTHING_UNSENT;
+    const attempts = await this.store.list(owner);
+    return { ...NOTHING_UNSENT, answers: attempts.reduce((sum, m) => sum + m.unsent.length, 0),
+      results: attempts.reduce((sum, m) => sum + Object.values(m.finishes).filter((finish) => !finish.sent).length, 0),
+      essays: attempts.filter((m) => m.essay?.unsent).length };
   }
 
   /** Самая свежая незаконченная попытка на устройстве — «Продолжить» без сети. */

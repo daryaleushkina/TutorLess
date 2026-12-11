@@ -145,7 +145,12 @@ describe('начало и чтение', () => {
     const { owner } = await seed(m, { attempts: { '1/1': attemptResult() }, unsent: ['1/1'] });
     await m.repo.store.put(owner, { ...storedWordSession(wordSession({ id: '00000000-0000-4000-8000-00000000b002' }), NOW, NOW), finish: { finishedAt: '2026-12-07T09:04:00Z' }, finishSent: true });
     await m.training.signOut({ keepUnsent: true });
+    expect(await m.repo.store.list(owner)).toEqual([]);
+    await signedIn(m);
     expect((await m.repo.store.list(owner)).map((s) => s.session.id)).toEqual([WORD_SESSION_ID]);
+    // Вход того же человека досылает очередь.
+    await m.repo.sync();
+    expect(m.api.answers.mock.calls.map(([id, batch]) => [id, batch])).toEqual([[WORD_SESSION_ID, expect.objectContaining({ answers: [expect.objectContaining({ position: 1 })] })]]);
   });
   test('«Ещё занятие» ждёт очередь прошлого: ответы, отметки (окно отмены закрывается) и конец уходят до старта', async () => {
     const m = make();

@@ -5,7 +5,8 @@ import { pendingReportSchema, storedTrainingSchema, type PendingReport, type Sto
 import { LeavingDraftStore } from './leavingDraftStore';
 import { ReportDraftStore } from './reportDraftStore';
 
-const ownerSchema = z.object({ userId: z.string().nullable(), revision: z.number().int().nonnegative() });
+// signedOut — «Выйти и сохранить»: данные человека ещё здесь, но вкладки их больше не читают и не пишут, пока он не войдёт.
+const ownerSchema = z.object({ userId: z.string().nullable(), revision: z.number().int().nonnegative(), signedOut: z.literal(true).optional() });
 const changeSchema = z.discriminatedUnion('kind', [z.object({ kind: z.literal('owner') }),
   z.object({ kind: z.literal('training'), ids: z.array(z.string()), activeChanged: z.boolean() }), z.object({ kind: z.literal('reports') }),
   // Занятия «Учить слова» живут в той же базе и у того же владельца (learn/store.ts). confirmed — сервер принял то, что
@@ -105,7 +106,12 @@ export class TrainingStore {
     const raw = await tx.objectStore('meta').get('owner');
     const parsed = ownerSchema.optional().safeParse(raw);
     const old = parsed.success ? parsed.data : undefined;
-    if (old?.userId === userId) { await tx.done; return { userId, revision: old.revision }; }
+    if (old?.userId === userId) {
+      // Тот же человек после «Выйти и сохранить» — пометка снимается, сохранённое снова его (ревизия прежняя).
+      if (old.signedOut) await tx.objectStore('meta').put({ userId, revision: old.revision }, 'owner');
+      await tx.done;
+      return { userId, revision: old.revision };
+    }
     const lost = (await tx.objectStore('trainings').getAll()).reduce<number>((sum, record) => {
       const pending = z.object({ unsent: z.array(z.number()) }).safeParse(record);
       return sum + (pending.success ? pending.data.unsent.length : 0);
@@ -138,7 +144,7 @@ export class TrainingStore {
     const tx = (await this.open()).transaction('meta', 'readonly');
     const parsed = ownerSchema.safeParse(await tx.store.get('owner'));
     await tx.done;
-    return parsed.success && parsed.data.userId !== null ? { userId: parsed.data.userId, revision: parsed.data.revision } : undefined;
+    return parsed.success && parsed.data.userId !== null && !parsed.data.signedOut ? { userId: parsed.data.userId, revision: parsed.data.revision } : undefined;
   }
   async owns(owner: TrainingOwner): Promise<boolean> {
     const current = await this.currentOwner();
@@ -146,7 +152,7 @@ export class TrainingStore {
   }
   private matches(raw: unknown, owner: TrainingOwner) {
     const current = ownerSchema.safeParse(raw);
-    return current.success && current.data.userId === owner.userId && current.data.revision === owner.revision;
+    return current.success && current.data.userId === owner.userId && current.data.revision === owner.revision && !current.data.signedOut;
   }
   private async edit<T>(owner: TrainingOwner, action: (tx: Edit) => Promise<T>): Promise<T | undefined> {
     const tx = (await this.open()).transaction(stores, 'readwrite');
@@ -220,6 +226,8 @@ export class TrainingStore {
       }
       await tx.objectStore('quarantine').clear();
       await tx.objectStore('wordAudio').clear();
+      // Соседние вкладки того же человека больше не читают и не пишут сохранённое: их сессия кончилась вместе с этой.
+      await tx.objectStore('meta').put({ userId: owner.userId, revision: owner.revision, signedOut: true }, 'owner');
       return true;
     });
     if (kept) this.changed({ kind: 'owner' });

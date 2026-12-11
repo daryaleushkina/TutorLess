@@ -5,7 +5,8 @@ import { storedMockSchema, type StoredMock } from './model';
 import { hasPending } from './rules';
 
 // Своя база, а не greprep-trainings: у тренировок свои версии и миграции (решение спецификации 07.12.2026).
-const ownerSchema = z.object({ userId: z.string().nullable(), revision: z.number().int().nonnegative() });
+// signedOut — «Выйти и сохранить»: данные человека ещё здесь, но вкладки их больше не читают и не пишут, пока он не войдёт.
+const ownerSchema = z.object({ userId: z.string().nullable(), revision: z.number().int().nonnegative(), signedOut: z.literal(true).optional() });
 const changeSchema = z.discriminatedUnion('kind', [z.object({ kind: z.literal('owner') }), z.object({ kind: z.literal('attempt'), ids: z.array(z.string()) })]);
 export type MockChange = z.infer<typeof changeSchema> & { remote?: boolean };
 export interface MockOwner { userId: string; revision: number }
@@ -56,7 +57,12 @@ export class MockStore {
     const tx = (await this.open()).transaction(stores, 'readwrite');
     const parsed = ownerSchema.optional().safeParse(await tx.objectStore('meta').get('owner'));
     const old = parsed.success ? parsed.data : undefined;
-    if (old?.userId === userId) { await tx.done; return { userId, revision: old.revision }; }
+    if (old?.userId === userId) {
+      // Тот же человек после «Выйти и сохранить» — пометка снимается, сохранённое снова его (ревизия прежняя).
+      if (old.signedOut) await tx.objectStore('meta').put({ userId, revision: old.revision }, 'owner');
+      await tx.done;
+      return { userId, revision: old.revision };
+    }
     const lost = (await tx.objectStore('attempts').getAll()).filter((raw) => { const stored = storedMockSchema.safeParse(raw); return stored.success && hasPending(stored.data); }).length;
     await tx.objectStore('attempts').clear();
     await tx.objectStore('quarantine').clear();
@@ -74,7 +80,7 @@ export class MockStore {
     const tx = (await this.open()).transaction('meta', 'readonly');
     const parsed = ownerSchema.safeParse(await tx.store.get('owner'));
     await tx.done;
-    return parsed.success && parsed.data.userId !== null ? { userId: parsed.data.userId, revision: parsed.data.revision } : undefined;
+    return parsed.success && parsed.data.userId !== null && !parsed.data.signedOut ? { userId: parsed.data.userId, revision: parsed.data.revision } : undefined;
   }
   async owns(owner: MockOwner): Promise<boolean> {
     const current = await this.currentOwner();
@@ -82,7 +88,7 @@ export class MockStore {
   }
   private matches(raw: unknown, owner: MockOwner) {
     const current = ownerSchema.safeParse(raw);
-    return current.success && current.data.userId === owner.userId && current.data.revision === owner.revision;
+    return current.success && current.data.userId === owner.userId && current.data.revision === owner.revision && !current.data.signedOut;
   }
   private async edit<T>(owner: MockOwner, action: (tx: Edit) => Promise<T>): Promise<T | undefined> {
     const tx = (await this.open()).transaction(stores, 'readwrite');
@@ -121,6 +127,8 @@ export class MockStore {
         if (!record.success || !hasPending(record.data)) await attempts.delete(key);
       }
       await tx.objectStore('quarantine').clear();
+      // Соседние вкладки того же человека больше не читают и не пишут сохранённое: их сессия кончилась вместе с этой.
+      await tx.objectStore('meta').put({ userId: owner.userId, revision: owner.revision, signedOut: true }, 'owner');
       return true;
     });
     if (kept) this.changed({ kind: 'owner' });

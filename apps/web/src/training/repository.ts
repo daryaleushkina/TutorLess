@@ -321,15 +321,29 @@ export class TrainingRepository {
     } catch (error) { if (generation === this.generation) { if (saving) this.storageFailed(error); else this.handle(error); } throw error; }
   }
 
-  /** Ответы, концы и сообщения об ошибке, которых сервер ещё не получил: «Выйти» сначала отправляет их (unsent.ts). */
+  /**
+   * Владелец данных этого человека на устройстве — и пока вход читает IndexedDB, и после сбоя хранилища (статус
+   * «недоступно»): подсчёт неотправленного не должен ответить «ничего», не заглянув в базу (обзор 11.12.2026).
+   */
+  async deviceOwner(): Promise<TrainingOwner | undefined> {
+    if (this.status === 'loading') await this.initializing;
+    if (this.owner) return this.owner;
+    const current = this.userId ? await this.store.currentOwner() : undefined;
+    return current && current.userId === this.userId ? current : undefined;
+  }
+
+  /**
+   * Ответы, концы и сообщения об ошибке, которых сервер ещё не получил: «Выйти» сначала отправляет их (unsent.ts). Не
+   * прочиталось — ошибка, а не ноль: молчаливый выход стёр бы то, чего не видно.
+   */
   async unsent(): Promise<Unsent> {
-    const owner = this.owner;
-    if (!owner || this.status === 'unavailable') return NOTHING_UNSENT;
-    try {
-      const [trainings, reports] = await Promise.all([this.store.list(owner), this.store.reports(owner)]);
-      return { ...NOTHING_UNSENT, answers: trainings.reduce((sum, t) => sum + t.unsent.length, 0),
-        results: trainings.filter((t) => t.finish && !t.finishSent).length, reports: reports.length };
-    } catch (error) { this.storageFailed(error); return NOTHING_UNSENT; }
+    const owner = await this.deviceOwner();
+    if (!owner) return NOTHING_UNSENT;
+    // Журнал ухода — ответ, который IndexedDB ещё не приняла: сначала в базу, иначе его не видят ни подсчёт, ни «сохранить».
+    await this.restoreLeavingDrafts(owner);
+    const [trainings, reports] = await Promise.all([this.store.list(owner), this.store.reports(owner)]);
+    return { ...NOTHING_UNSENT, answers: trainings.reduce((sum, t) => sum + t.unsent.length, 0),
+      results: trainings.filter((t) => t.finish && !t.finishSent).length, reports: reports.length };
   }
 
   async list(): Promise<StoredTraining[]> {

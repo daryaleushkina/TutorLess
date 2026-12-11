@@ -18,6 +18,7 @@ import { useShell } from '../../shellContext';
 import { applyTheme, readTheme, saveTheme, type Theme } from '../../styles/theme';
 import { useBackButton } from '../../telegram/hooks';
 import { telegramRuntime } from '../../telegram/runtime';
+import { useOnline } from '../../useOnline';
 import { unsentTotal, type SignOutOptions, type Unsent } from '../../unsent';
 import styles from '../screens.module.css';
 
@@ -58,6 +59,7 @@ export function SettingsScreen(): ReactNode {
   useBackButton(shell === 'telegram' ? () => void router.navigate({ href: history.profileBack }) : null);
   // Неотправленное, которое не ушло и перед выходом: «Выйти и сохранить» / «Выйти и удалить» / «Отмена» (решение Даши
   // 11.12.2026, как Figma и Apple: выход не стирает прогресс молча, удаление — явный выбор для чужого компьютера).
+  const online = useOnline();
   const [unsent, setUnsent] = useState<Unsent>();
   const signOutButton = useRef<HTMLButtonElement>(null);
   const asked = useRef(false);
@@ -66,19 +68,28 @@ export function SettingsScreen(): ReactNode {
     if (unsent) asked.current = true;
     else if (asked.current) { asked.current = false; signOutButton.current?.focus(); }
   }, [unsent]);
+  // Пока уходит неотправленное (до 5 с) — объявление читалке: кнопка занята, но не выключена, фокус остаётся на ней.
+  const [sending, setSending] = useState(false);
   const finishSignOut = async (options: SignOutOptions = {}) => {
     setUnsent(undefined); setBusy(true); setFailed(null);
     try { await signOut(options); }
-    catch (error) { setFailed(isApiError(error) && error.kind === 'network' ? t.settings.signOutOffline : t.settings.signOutFailed); setBusy(false); }
+    catch (error) {
+      setFailed(isApiError(error) && error.kind === 'network' ? t.settings.signOutOffline : t.settings.signOutFailed); setBusy(false);
+      signOutButton.current?.focus();
+    }
   };
   // Выход стирает устройство, поэтому сначала уходит то, чего сервер ещё не получил; осталось — решает человек.
   const onSignOut = async () => {
+    if (busy) return;
+    // Без сети выйти нельзя (сессию гасит сервер) — не спрашиваем о том, что всё равно не случится (обзор 11.12.2026).
+    if (!online) { setFailed(t.settings.signOutOffline); return; }
     setBusy(true); setFailed(null);
-    if (unsentTotal(await unsentOnDevice(account.id)) > 0) {
-      await sendUnsent();
-      const left = await unsentOnDevice(account.id);
-      if (unsentTotal(left) > 0) { setUnsent(left); setBusy(false); return; }
-    }
+    let left = await unsentOnDevice(account.id);
+    if (left && unsentTotal(left) > 0) { setSending(true); await sendUnsent(); setSending(false); left = await unsentOnDevice(account.id); }
+    // Не посчиталось (IndexedDB не читается) — выход без стирания: уничтожить то, чего не видно, хуже, чем оставить его этому
+    // человеку до следующего входа; вход другого его сотрёт.
+    if (!left) { await finishSignOut({ keepUnsent: true }); return; }
+    if (unsentTotal(left) > 0) { setUnsent(left); setBusy(false); return; }
     await finishSignOut();
   };
   // Украденная или забытая на чужом компьютере сессия гаснет сразу; эта остаётся. Без окна подтверждения
@@ -142,7 +153,7 @@ export function SettingsScreen(): ReactNode {
     <ul className={styles.profileList}>{[{ text: t.settings.subscription, Icon: CardIcon }, { text: t.settings.identities, Icon: KeyIcon }, { text: t.settings.contact, Icon: MailIcon }].map(({ text, Icon }) => <li key={text}><button className={styles.setting} type="button" disabled><span className={styles.rowIcon}><Icon /></span><span>{text}</span></button></li>)}</ul>
     <ul className={styles.profileList}>
       <li><button className={styles.setting} type="button" onClick={() => void onSignOutOthers()} disabled={othersBusy}>{t.settings.signOutOthers}</button></li>
-      {shell === 'site' && <li><button ref={signOutButton} className={styles.setting} type="button" onClick={() => void onSignOut()} disabled={busy} aria-busy={busy}>{t.settings.signOut}</button></li>}
+      {shell === 'site' && <li><button ref={signOutButton} className={styles.setting} type="button" onClick={() => void onSignOut()} aria-disabled={busy || undefined}>{t.settings.signOut}</button></li>}
     </ul>
     {unsent && <ConfirmSheet title={t.settings.signOutUnsentTitle} text={t.settings.signOutUnsentText(unsent)} onCancel={() => setUnsent(undefined)} actions={[
       { text: t.settings.signOutKeep, tone: 'primary', onClick: () => void finishSignOut({ keepUnsent: true }) },
@@ -151,7 +162,7 @@ export function SettingsScreen(): ReactNode {
     ]} />}
     {/* Объявление — постоянной областью: вставленную вместе с текстом читалки объявляют через раз. Она вне потока
         (visually-hidden — absolute), а обёртка ответа — только вместе с ответом: пустая добавила бы отступ колонки. */}
-    <span className="visually-hidden" role="status" aria-atomic="true">{othersDone ? t.settings.signOutOthersDone : ''}</span>
+    <span className="visually-hidden" role="status" aria-atomic="true">{sending ? t.mock.sending : othersDone ? t.settings.signOutOthersDone : ''}</span>
     {(othersDone || failed) && <div ref={outcome}>
       {othersDone && <p className={styles.done} aria-hidden="true"><CheckIcon />{t.settings.signOutOthersDone}</p>}
       {failed && <p className={styles.error} role="alert"><AlertIcon />{failed}</p>}

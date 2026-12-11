@@ -52,8 +52,14 @@ test('«Выйти и сохранить»: остаётся попытка с �
   await m.store.upsert(m.owner, other.id, () => storedMock(other, Date.now()));
   await m.store.upsert(m.owner, ATTEMPT_ID, (existing) => ({ ...existing!, answers: { [answerKey('verbal1', 0)]: answer(0) }, unsent: [answerKey('verbal1', 0)] }));
   await m.repo.signOut({ keepUnsent: true });
+  expect(await m.store.currentOwner()).toBeUndefined();
+  expect(await m.store.list(m.owner)).toEqual([]);
+  await m.repo.signedIn('a');
   expect(await m.store.currentOwner()).toEqual(m.owner);
   expect((await m.store.list(m.owner)).map((a) => a.attempt.id)).toEqual([ATTEMPT_ID]);
+  // Вход того же человека досылает ответ.
+  await m.repo.sync();
+  expect(m.api.answers).toHaveBeenCalledTimes(1);
 });
 
 describe('хранилище', () => {

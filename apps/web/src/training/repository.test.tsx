@@ -11,7 +11,7 @@ const NOW = Date.parse('2026-10-06T09:00:00Z');
 const request = { exam: 'gre', section: 'verbal', questionTypes: ['text_completion'], count: 3, mode: 'practice' } as const;
 const make = (name = `queue-test-${crypto.randomUUID()}`, locks: LockManager | null = navigator.locks) => {
   const report = vi.fn(); const store = new TrainingStore(name, report); opened.push({ name, store });
-  const api = { options: vi.fn(async () => trainingOptions()), start: vi.fn(async (_request: TrainingRequest, _options?: RequestInit) => trainingSession()), get: vi.fn(async (_id: string) => trainingSession()), answers: vi.fn(async () => {}),
+  const api = { options: vi.fn(async () => trainingOptions()), start: vi.fn(async (_request: TrainingRequest, _options?: RequestInit) => trainingSession()), get: vi.fn(async (_id: string) => trainingSession()), answers: vi.fn(async (_id: string, _body: unknown, _options?: RequestInit) => {}),
     finish: vi.fn(async () => ({ correct: 1, total: 3, unanswered: 2, durationSeconds: 90, review: [] })), report: vi.fn(async (_id: string, _body: QuestionReport) => {}) };
   const repo = new TrainingRepository(store, api, report, () => NOW, locks);
   const auto = vi.spyOn(repo, 'requestSync').mockImplementation(() => {});
@@ -444,14 +444,47 @@ test('«Выйти и сохранить»: остаётся только нео
   await m.store.put(owner, { ...savedTraining(done, NOW), finish: { finishedAt: '2026-10-06T09:01:00Z', timedOut: false }, finishSent: true });
   await m.repo.recordReport(questionId, complaint);
   await m.repo.signOut({ keepUnsent: true });
+  // До входа сохранённое не читает и не пишет ни одна вкладка (пометка signedOut у владельца).
+  expect(await m.store.currentOwner()).toBeUndefined();
+  expect(await m.store.list(owner)).toEqual([]);
+  await m.repo.signedIn('a');
   expect(await m.store.currentOwner()).toEqual(owner);
   expect((await m.store.list(owner)).map((t) => t.session.id)).toEqual([trainingSession().id]);
-  expect(await m.store.reports(owner)).toHaveLength(1);
-  await m.repo.signedIn('a');
   expect(await m.repo.unsent()).toEqual({ answers: 1, results: 0, reports: 1, essays: 0 });
+  await m.repo.sync();
+  expect(m.api.answers.mock.calls.map(([id, body]) => [id, body])).toEqual([[trainingSession().id, expect.objectContaining({ answers: [expect.objectContaining({ position: 0 })] })]]);
+  expect(m.api.report).toHaveBeenCalledTimes(1);
+  expect(await m.repo.unsent()).toEqual({ answers: 0, results: 0, reports: 0, essays: 0 });
+  await m.store.put(owner, { ...savedTraining(done, NOW), answers: { 0: givenAnswer() }, unsent: [0] });
+  await m.repo.signOut({ keepUnsent: true });
   await m.repo.signedIn('b');
   expect(await m.repo.unsent()).toEqual({ answers: 0, results: 0, reports: 0, essays: 0 });
   expect(m.report).toHaveBeenCalledWith(expect.objectContaining({ message: 'training account changed: 1 unsent answers lost' }));
+});
+
+test('подсчёт неотправленного видит базу и после сбоя хранилища, и пока вход её читает; не прочиталась — ошибка, а не ноль', async () => {
+  const m = make();
+  await seed(m);
+  vi.spyOn(m.store, 'list').mockRejectedValueOnce(new DOMException('connection lost', 'UnknownError'));
+  expect(await m.repo.list()).toEqual([]);
+  expect(m.repo.storageStatus()).toBe('unavailable');
+  expect((await m.repo.unsent()).answers).toBe(1);
+  const loading = m.repo.signedIn('a');
+  expect((await m.repo.unsent()).answers).toBe(1);
+  await loading;
+  vi.spyOn(m.store, 'list').mockRejectedValueOnce(new DOMException('connection lost', 'UnknownError'));
+  await expect(m.repo.unsent()).rejects.toThrow('connection lost');
+});
+test('ответ «Проверки», оставшийся только в журнале ухода, считается неотправленным и переживает «Выйти и сохранить»', async () => {
+  const m = make(); await m.repo.signedIn('a');
+  const owner = m.repo.reportOwner()!, session = trainingSession({ mode: 'check' });
+  await m.store.put(owner, storedTraining(session, NOW));
+  const ids = [session.items[0]!.question.groups[0]!.options[0]!.id];
+  m.repo.checkpointDraft(session.id, { savedAt: NOW, position: 0, ids, answer: givenAnswer({ optionIds: ids }) });
+  expect((await m.repo.unsent()).answers).toBe(1);
+  await m.repo.signOut({ keepUnsent: true });
+  await m.repo.signedIn('a');
+  expect((await m.repo.get(session.id))?.unsent).toEqual([0]);
 });
 
 test('без Web Locks очередь остаётся на устройстве и сообщает причину', async () => {

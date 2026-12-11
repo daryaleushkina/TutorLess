@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { essayDrafts } from '../../essay/drafts';
 import { apiError, fakeServer, json, renderApp, OPTIONS, user, type Handler } from '../../test/app';
@@ -135,10 +136,8 @@ describe('настройки', () => {
       'POST /api/auth/dev': () => json({ expiresAt: '2026-11-05T10:00:00Z', user: user() }) });
     await dialog.getByRole('button', { name: 'Выйти и сохранить' }).click();
     await expect.element(screen.getByPlaceholder('Имя тестового пользователя')).toBeVisible();
-    // Сессии на устройстве нет, а ответ и черновик — за тем же человеком.
-    const owner = (await trainingRepository.store.currentOwner())!;
-    expect(owner.userId).toBe(user().id);
-    expect((await trainingRepository.store.list(owner)).map((t) => t.unsent)).toEqual([[0]]);
+    // Сессии нет: сохранённое скрыто пометкой выхода до входа того же человека; черновик эссе — за ним же.
+    await expect.poll(() => trainingRepository.store.currentOwner()).toBeUndefined();
     expect(essayDrafts.unsent(user().id)).toHaveLength(1);
     up = true;
     vi.mocked(trainingRepository.requestSync).mockRestore();
@@ -146,6 +145,51 @@ describe('настройки', () => {
     await screen.getByRole('button', { name: 'Войти', exact: true }).click();
     await expect.poll(() => sent).toEqual(['answer']);
     await expect.poll(async () => (await trainingRepository.unsent()).answers).toBe(0);
+  });
+
+  it('сайт: без сети «Выйти» сразу говорит, что выйти не получится, — без окна о неотправленном', async () => {
+    const { requests } = fakeServer({ ...signedIn });
+    const { screen } = await renderApp({ path: '/settings' });
+    await expect.element(screen.getByText(/^Версия /)).toBeVisible();
+    await unsentAnswer();
+    onlineManager.setOnline(false);
+    await screen.getByRole('button', { name: 'Выйти', exact: true }).click();
+    await expect.element(screen.getByRole('alert')).toHaveTextContent('Нет сети — выйти получится, когда она появится.');
+    expect(screen.getByRole('alertdialog').query()).toBeNull();
+    expect(requests.some((r) => r.url.endsWith('/api/auth/logout') || r.url.endsWith('/answers'))).toBe(false);
+    onlineManager.setOnline(true);
+  });
+
+  it('сайт: пока уходит неотправленное — «Отправляем ответы…» читалке, кнопка занята, фокус на ней', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    fakeServer({ ...signedIn, 'POST /api/auth/logout': () => new Response(null, { status: 204 }),
+      [`POST ${answersPath}`]: async () => { await held; return new Response(null, { status: 204 }); } });
+    const { screen } = await renderApp({ path: '/settings' });
+    await expect.element(screen.getByText(/^Версия /)).toBeVisible();
+    await unsentAnswer();
+    const signOut = screen.getByRole('button', { name: 'Выйти', exact: true });
+    await signOut.click();
+    await expect.element(screen.getByRole('status')).toHaveTextContent('Отправляем ответы…');
+    await expect.element(signOut).toHaveFocus();
+    await expect.element(signOut).toHaveAttribute('aria-disabled', 'true');
+    release();
+    await expect.element(screen.getByRole('button', { name: 'Вход с Apple' })).toBeVisible();
+  });
+
+  it('сайт: неотправленное не посчиталось (IndexedDB не читается) — выход без вопроса и без стирания', async () => {
+    fakeServer({ ...signedIn, 'POST /api/auth/logout': () => new Response(null, { status: 204 }), [`POST ${answersPath}`]: () => apiError(503, 'unavailable') });
+    const { screen } = await renderApp({ path: '/settings' });
+    await expect.element(screen.getByText(/^Версия /)).toBeVisible();
+    await unsentAnswer();
+    vi.spyOn(trainingRepository, 'unsent').mockRejectedValueOnce(new DOMException('connection lost', 'UnknownError'));
+    await screen.getByRole('button', { name: 'Выйти', exact: true }).click();
+    await expect.element(screen.getByRole('button', { name: 'Вход с Apple' })).toBeVisible();
+    expect(screen.getByRole('alertdialog').query()).toBeNull();
+    // Сохранено за тем же человеком: его вход видит ответ.
+    await expect.poll(() => trainingRepository.store.currentOwner()).toBeUndefined();
+    const owner = await trainingRepository.store.signIn(user().id);
+    expect((await trainingRepository.store.list(owner)).map((t) => t.unsent)).toEqual([[0]]);
   });
 
   it('«Выйти на других устройствах»: успех объявляется постоянной областью и виден', async () => {
