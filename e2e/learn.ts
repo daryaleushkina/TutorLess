@@ -264,7 +264,9 @@ const shotSummary: WordSessionSummary = { newCount: 1, reviewedCount: 1, duratio
 
 async function routeSession(page: Page, session: WordSession, today = { due: 12, newAvailable: 30, queued: 0 }) {
   await page.route('**/api/words/today?**', (route) => route.fulfill({ json: today }));
-  await page.route(`**${sessionsPath}`, (route) => route.request().method() === 'POST' ? route.fulfill({ status: 201, json: session }) : route.continue());
+  // По пути, а не по строке адреса: старт уходит с часовым поясом (?tz=…, местный день — ревью s2b), и шаблон без
+  // запроса пропускал его к настоящему серверу — занятие было не то.
+  await page.route((url) => url.pathname === sessionsPath, (route) => route.request().method() === 'POST' ? route.fulfill({ status: 201, json: session }) : route.continue());
   await page.route(`**${sessionsPath}/${session.id}**`, (route: Route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/answers')) return route.fulfill({ status: 204 });
