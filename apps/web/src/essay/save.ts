@@ -1,7 +1,9 @@
 // Одно сохранение текста эссе по правилам условной записи (ревью s2b п. 4). Им пользуются экран эссе и отправка
 // черновиков вне экрана (выход из аккаунта, вход того же человека), чтобы правила версий были в одном месте.
-import { saveEssay, schemas, type EssaySaved } from '@greprep/api-client';
-import { essayDrafts } from './drafts';
+import { getEssay, isApiError, saveEssay, schemas, type Essay, type EssaySaved } from '@greprep/api-client';
+import { reportError } from '../errors/report';
+import { isNetworkError } from '../offline';
+import { essayDrafts, openDraft, type Draft } from './drafts';
 
 /** Итог: saved — дошло (версия есть только у записи с If-Match), failure — отказ или сеть; 412 essay_revision_conflict — на сервере уже другая версия. */
 export type DraftSaveResult = { saved: EssaySaved; failure?: undefined } | { saved?: undefined; failure: unknown };
@@ -27,4 +29,60 @@ export async function saveDraft(owner: string, essayId: string, text: { body: st
   }
   essayDrafts.sent(owner, essayId, text, saved?.revision);
   return { saved: saved ?? {} };
+}
+
+/** Что стало с черновиком вне экрана: дошёл, стёрт как безнадёжный или остался на устройстве. */
+export type Delivery = 'sent' | 'dropped' | 'kept';
+
+/**
+ * Неотправленный черновик вне экрана эссе («Выйти», вход того же человека): сначала свежий текст сервера, потом те же
+ * правила, что у экрана при открытии (openDraft). Эссе нет (404) или уже оценено, на сервере тот же текст или новее —
+ * черновик не уйдёт никогда, и его место в уборке, а не в «не отправлено» при каждом выходе. Другое устройство записало
+ * свою версию — черновик остаётся: версию человек выбирает на экране эссе (решение Даши 10.12.2026). Иначе — сохранение
+ * поверх той версии сервера, с которой черновик сверился. Сеть или отказ сервера — черновик как был.
+ */
+export async function deliverDraft(owner: string, essayId: string, draft: Draft, keepalive = false): Promise<Delivery> {
+  let server: Essay;
+  try {
+    server = await getEssay(essayId);
+  } catch (error) {
+    if (isApiError(error) && error.code === 'not_found') return drop(owner, essayId, draft);
+    unexpected(error);
+    return 'kept';
+  }
+  if (server.evaluation) return drop(owner, essayId, draft);
+  const { state, base } = openDraft(draft, server);
+  if (state === 'server') return drop(owner, essayId, draft);
+  if (state === 'conflict') return 'kept';
+  const result = await saveDraft(owner, essayId, { body: draft.body, savedAt: draft.savedAt }, base, keepalive);
+  if (result.saved) return 'sent';
+  // 412 — другое устройство успело между чтением и записью: выбор версии — на экране эссе.
+  if (!(isApiError(result.failure) && result.failure.code === 'essay_revision_conflict')) unexpected(result.failure);
+  return 'kept';
+}
+
+/**
+ * Все неотправленные черновики человека — по одному: у эссе не больше одного сохранения разом (saveDraft), а keepalive
+ * браузер ограничивает 64 КБ на все запросы в пути — эссе до 20 000 знаков по очереди в них укладываются, разом — нет.
+ */
+export async function deliverDrafts(owner: string, keepalive = false): Promise<Delivery[]> {
+  const done: Delivery[] = [];
+  for (const { id, draft } of essayDrafts.unsent(owner)) done.push(await deliverDraft(owner, id, draft, keepalive));
+  return done;
+}
+
+/** Стирается только тот же черновик: новее набранный в соседней вкладке, пока шёл запрос, остаётся. */
+function drop(owner: string, essayId: string, draft: Draft): Delivery {
+  essayDrafts.discard(owner, essayId, draft);
+  return 'dropped';
+}
+
+/**
+ * Черновик, который сервер отвергает не из-за сети и не из-за версии, так и висел бы «не отправлено» молча — в отчёт,
+ * только статус и код: текст эссе в отчёт не попадает. 401 — сессия кончилась, вход разберётся сам.
+ */
+function unexpected(failure: unknown): void {
+  if (isNetworkError(failure) || isApiError(failure) && failure.status === 401) return;
+  const what = isApiError(failure) ? `${failure.status} ${failure.code}` : failure instanceof Error ? failure.name : typeof failure;
+  reportError(new Error(`essay draft delivery failed: ${what}`));
 }

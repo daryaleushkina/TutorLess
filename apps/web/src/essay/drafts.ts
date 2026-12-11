@@ -172,7 +172,7 @@ export class EssayDrafts {
     this.write(id, { ...record, sending: { body, base } });
   }
 
-  /** Неотправленные черновики этого человека: «Выйти» отправляет их сам, без экрана эссе (unsent.ts). */
+  /** Неотправленные черновики этого человека: «Выйти» и вход отправляют их сами, без экрана эссе (save.ts, deliverDrafts). */
   unsent(owner: string): { id: string; draft: Draft }[] {
     return this.keys().flatMap((key) => {
       const record = this.read(key);
@@ -184,6 +184,15 @@ export class EssayDrafts {
 
   remove(owner: string, id: string): void {
     if (this.get(owner, id)) this.drop(draftKey(id));
+  }
+
+  /**
+   * Стереть черновик, только если на устройстве всё тот же текст с той же отметкой: отправка вне экрана читает черновик
+   * до запроса, а соседняя вкладка за это время могла набрать новее — его стирать нельзя.
+   */
+  discard(owner: string, id: string, draft: Pick<Draft, 'body' | 'savedAt'>): void {
+    const stored = this.get(owner, id);
+    if (stored?.body === draft.body && stored.savedAt === draft.savedAt) this.drop(draftKey(id));
   }
 
   // Связь со входом — тот же договор, что у хранилищ тренировок и пробников (training/session.ts).

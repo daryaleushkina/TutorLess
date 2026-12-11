@@ -58,6 +58,16 @@ test('неотправленные черновики переживают 401 �
   unbind();
 });
 
+test('приложение того же человека открылось — черновик, оставленный «Выйти и сохранить», уходит сам, без экрана эссе', async () => {
+  const server = essayServer(essay({ body: 'Start.', revision: 4 }));
+  const draft = { body: 'Start. Kept at sign-out.', savedAt: new Date().toISOString(), sent: false, base: 4 };
+  localStorage.setItem(draftKey(ESSAY_ID), JSON.stringify({ owner: user().id, ...draft }));
+  await boot('/training', server.handlers);
+  await expect.poll(() => server.current().body).toBe(draft.body);
+  expect(server.sent.saves).toEqual([{ body: draft.body, savedAt: draft.savedAt, keepalive: false, ifMatch: '"4"' }]);
+  await expect.poll(() => JSON.parse(localStorage.getItem(draftKey(ESSAY_ID)) ?? '{}')).toMatchObject({ sent: true, base: 5 });
+});
+
 describe('X1 — карточка эссе и «Мои эссе»', () => {
   test('карточка с остатком ведёт к темам; «Мои эссе»: полоса, пробник без оценки, черновик', async () => {
     const items = [

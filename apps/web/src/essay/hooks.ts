@@ -9,8 +9,9 @@ import type { Locale } from '../i18n/locale';
 import { onUnauthorized, useAccount } from '../session/session';
 import type { Shell } from '../shell';
 import { useShell } from '../shellContext';
-import { bindTrainingSession } from '../training/session';
+import { bindTrainingSession, type DeviceRepository } from '../training/session';
 import { essayDrafts } from './drafts';
+import { deliverDrafts } from './save';
 
 export const ESSAYS_KEY = 'essays';
 export const ESSAY_KEY = 'essay';
@@ -21,7 +22,36 @@ export const ESSAY_KEY = 'essay';
  * отдельный кусок (sections.build.test.ts).
  */
 export function useEssaySession(queryClient: QueryClient, shell: Shell): void {
-  useEffect(() => bindTrainingSession(queryClient, shell, essayDrafts), [queryClient, shell]);
+  useEffect(() => bindTrainingSession(queryClient, shell, essayDraftSession(queryClient)), [queryClient, shell]);
+}
+
+/** Досылку черновиков ведёт одна вкладка: вход будит и соседние, а слать одно и то же из каждой незачем. */
+export const ESSAY_DELIVERY_LOCK = 'greprep-essay-drafts-delivery';
+
+/**
+ * Хранилище черновиков для связи со входом, плюс досылка: вход того же человека (и открытие приложения с живой сессией)
+ * отправляет черновики, оставленные «Выйти и сохранить» или не дошедшие с экрана эссе, — обещание окна выхода
+ * «отправим, когда вы снова войдёте» верно и для эссе. Безнадёжные стираются, разошедшиеся ждут выбора версии на экране.
+ */
+export function essayDraftSession(client: QueryClient, locks: LockManager | null | undefined = globalThis.navigator?.locks): DeviceRepository {
+  return {
+    setUnauthorizedHandler: () => essayDrafts.setUnauthorizedHandler(),
+    pause: () => essayDrafts.pause(),
+    signOut: (options) => essayDrafts.signOut(options),
+    signedIn: async (userId) => {
+      await essayDrafts.signedIn(userId);
+      // Нечего слать — ни блокировки, ни запросов: так открывается почти каждое приложение.
+      if (essayDrafts.unsent(userId).length === 0) return;
+      const deliver = async () => {
+        if (!(await deliverDrafts(userId)).includes('sent')) return;
+        // Открытые «Мои эссе» и эссе — с дошедшим текстом, а не с прочитанным до досылки.
+        await Promise.all([client.invalidateQueries({ queryKey: [ESSAYS_KEY, userId] }), client.invalidateQueries({ queryKey: [ESSAY_KEY, userId] })]);
+      };
+      // ifAvailable: досылку уже ведёт соседняя вкладка — эта не ждёт и не повторяет её запросы.
+      if (locks) await locks.request(ESSAY_DELIVERY_LOCK, { ifAvailable: true }, async (lock) => { if (lock) await deliver(); });
+      else await deliver();
+    },
+  };
 }
 
 /** enabled — у TOEFL эссе Issue нет, список не нужен. */

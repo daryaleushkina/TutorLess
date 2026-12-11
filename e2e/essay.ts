@@ -144,6 +144,37 @@ export async function essayTwoDevices(page: Page, me: Me) {
 }
 
 /**
+ * «Выйти» с черновиком эссе, не дошедшим до сервера (4а п. 19, решение Даши 11.12.2026; правила версий — ревью s2b п. 4):
+ * шторка считает черновик, «Выйти и сохранить» оставляет его на устройстве, а вход того же человека досылает его сам,
+ * без экрана эссе.
+ */
+export async function essaySignOutKeepsDraft(page: Page, me: Me) {
+  await openTopics(page);
+  await page.getByRole('button', { name: 'Случайная тема' }).click();
+  await field(page).fill('Saved before the connection dropped.');
+  const id = essayId(page);
+  await expect.poll(async () => (await essay(me, id)).body).toBe('Saved before the connection dropped.');
+  const failing = `**/api/essays/${id}/body`;
+  await page.route(failing, (route) => route.abort('internetdisconnected'));
+  const kept = 'Saved before the connection dropped. Typed while the connection was down.';
+  await field(page).fill(kept);
+  await page.goto('/settings');
+  const signOut = page.getByRole('button', { name: 'Выйти', exact: true });
+  await signOut.click();
+  const sheet = page.getByRole('alertdialog', { name: 'Не всё отправлено' });
+  await expect(sheet).toHaveAccessibleDescription(/^черновик эссе ещё не дошёл до сервера\./i);
+  await sheet.getByRole('button', { name: 'Выйти и сохранить', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Вход с Apple' })).toBeVisible();
+  // После выхода у страницы нет сессии: черновик может дойти только после входа того же человека.
+  expect((await essay(me, id)).body).toBe('Saved before the connection dropped.');
+  await page.unroute(failing);
+  await page.getByPlaceholder('Имя тестового пользователя').fill(me.user.name);
+  await page.getByRole('button', { name: 'Войти', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Тренировка' })).toBeVisible();
+  await expect.poll(async () => (await essay(me, id)).body).toBe(kept);
+}
+
+/**
  * Эссе пробника: «Оценить эссе» на итоге X7 → полоса → советы на X10 только для чтения; в «Моих эссе» — «Пробник».
  * Служебная пометка в эссе пробника (ревью s2b п. 3, решение Даши 10.12.2026) вырезается перед оценкой, и разбор
  * называет её строкой «не учтена».

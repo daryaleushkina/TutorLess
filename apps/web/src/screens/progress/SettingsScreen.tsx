@@ -87,7 +87,7 @@ export function SettingsScreen(): ReactNode {
     setBusy(true); setFailed(null); setOthersDone(false);
     const here = stillHere();
     let left = await unsentOnDevice(account.id);
-    if (left && unsentTotal(left) > 0) { setSending(true); await sendUnsent(); setSending(false); left = await unsentOnDevice(account.id); }
+    if (left && unsentTotal(left) > 0) { setSending(true); await sendUnsent(account.id); setSending(false); left = await unsentOnDevice(account.id); }
     // Ушли с настроек, пока шла отправка, — выход не случается молча на другом экране.
     if (!here()) return;
     if (!left || unsentTotal(left) > 0) { setAsking(left ?? 'unknown'); setBusy(false); return; }
