@@ -1,9 +1,12 @@
 package maintenance_test
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"log/slog"
+	"reflect"
 	"testing"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
@@ -34,7 +37,19 @@ func TestOnce(t *testing.T) {
 		}
 	}
 
-	maintenance.Once(ctx, slog.New(slog.DiscardHandler), db.New(pool))
+	var logged bytes.Buffer
+	maintenance.Once(ctx, slog.New(slog.NewJSONHandler(&logged, nil)), db.New(pool))
+	// Каждая таблица, где что-то ушло, пишет в журнал число; второй проход ничего не удаляет и молчит.
+	if got := deletedLog(t, logged.Bytes()); !reflect.DeepEqual(got, map[string]float64{
+		"cleanup idempotency keys": 1, "cleanup sessions": 1, "cleanup used id tokens": 1, "cleanup client errors": 1,
+	}) {
+		t.Errorf("first pass logged %v", got)
+	}
+	logged.Reset()
+	maintenance.Once(ctx, slog.New(slog.NewJSONHandler(&logged, nil)), db.New(pool))
+	if got := deletedLog(t, logged.Bytes()); len(got) != 0 {
+		t.Errorf("an empty pass logged %v", got)
+	}
 
 	// Осталась только свежая строка каждой таблицы.
 	for query, want := range map[string]string{
@@ -53,4 +68,23 @@ func TestOnce(t *testing.T) {
 func sha256Hex(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
+}
+
+// deletedLog — записи журнала уборки «сколько удалено», по сообщению.
+func deletedLog(t *testing.T, raw []byte) map[string]float64 {
+	t.Helper()
+	out := map[string]float64{}
+	for line := range bytes.Lines(raw) {
+		var rec struct {
+			Msg     string   `json:"msg"`
+			Deleted *float64 `json:"deleted"`
+		}
+		if err := json.Unmarshal(line, &rec); err != nil {
+			t.Fatalf("log line %q: %v", line, err)
+		}
+		if rec.Deleted != nil {
+			out[rec.Msg] = *rec.Deleted
+		}
+	}
+	return out
 }
