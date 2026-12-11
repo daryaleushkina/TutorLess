@@ -54,13 +54,13 @@ export async function deliverDraft(owner: string, essayId: string, draft: Draft,
   const now = essayDrafts.get(owner, essayId);
   if (now?.body !== draft.body || now.savedAt !== draft.savedAt) return 'kept';
   if (!server) {
-    if (isApiError(failure) && failure.code === 'not_found') return drop(owner, essayId);
+    if (isApiError(failure) && failure.code === 'not_found') return drop(owner, essayId, draft);
     unexpected(failure);
     return 'kept';
   }
-  if (server.evaluation) return drop(owner, essayId);
+  if (server.evaluation) return drop(owner, essayId, draft);
   const { state, base } = openDraft(draft, server);
-  if (state === 'server') return drop(owner, essayId);
+  if (state === 'server') return drop(owner, essayId, draft);
   if (state === 'conflict') return 'kept';
   const result = await saveDraft(owner, essayId, { body: draft.body, savedAt: draft.savedAt }, base, keepalive);
   if (result.saved) return 'sent';
@@ -98,9 +98,9 @@ export function holdEditorLock(essayId: string, locks: LockManager | null | unde
   return release;
 }
 
-/** Безнадёжный черновик — в уборку. Что это всё тот же черновик, deliverDraft сверил сразу после ответа сервера. */
-function drop(owner: string, essayId: string): Delivery {
-  essayDrafts.remove(owner, essayId);
+/** Безнадёжный черновик — в уборку, и только он сам: сверка с записью — ещё раз, в момент удаления (discard). */
+function drop(owner: string, essayId: string, draft: Draft): Delivery {
+  essayDrafts.discard(owner, essayId, draft);
   return 'dropped';
 }
 

@@ -241,6 +241,20 @@ describe('черновики эссе на устройстве', () => {
     expect(report).toHaveBeenCalledWith(new Error('essay draft storage failed: NotAllowedError'));
   });
 
+  it('discard стирает только тот же черновик: записанный новее (соседняя вкладка) и чужой остаются', async () => {
+    const storage = memory();
+    const drafts = new EssayDrafts(() => storage);
+    await drafts.signedIn('u1');
+    expect(drafts.save('u1', 'e1', draft('Read before the request.'))).toBe(true);
+    expect(drafts.save('u1', 'e1', draft('Typed in another tab meanwhile.', 1))).toBe(true);
+    drafts.discard('u1', 'e1', draft('Read before the request.'));
+    expect(drafts.get('u1', 'e1')).toEqual(draft('Typed in another tab meanwhile.', 1));
+    drafts.discard('u2', 'e1', draft('Typed in another tab meanwhile.', 1));
+    expect(drafts.get('u1', 'e1')).toEqual(draft('Typed in another tab meanwhile.', 1));
+    drafts.discard('u1', 'e1', draft('Typed in another tab meanwhile.', 1));
+    expect(drafts.get('u1', 'e1')).toBeUndefined();
+  });
+
   it('в отчёт уходит только имя ошибки хранилища, а не кусок текста эссе', () => {
     const report = vi.fn();
     const storage = memory();
