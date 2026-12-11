@@ -56,7 +56,7 @@ export function EssayScreen() {
   // оценка), и следующий набор затёр бы на сервере всё эссе. Без сети — копия кэша, текст новее — в черновике устройства.
   const data = essay.isFetchedAfterMount || !online || essay.fetchStatus === 'paused' ? essay.data : undefined;
   if (data?.evaluation) return <ScoreView key={data.id} essay={data} evaluation={data.evaluation} close={close} />;
-  if (data) return <WriteView key={data.id} essay={data} close={close} />;
+  if (data) return <WriteView key={data.id} essay={data} fresh={essay.isFetchedAfterMount} close={close} />;
   return <EssayState query={essay} close={close} />;
 }
 
@@ -120,7 +120,7 @@ const quotaNote = (quota: EssayQuota, text: (remaining: number) => string, limit
 
 // ---------- X9 — письмо ----------
 
-function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
+function WriteView({ essay, fresh, close }: { essay: Essay; fresh: boolean; close: () => void }) {
   const { t, locale } = useI18n();
   const { shell } = useShell();
   const owner = useAccount().id;
@@ -139,7 +139,8 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
     // никогда, и его место — в уборке, а не в «не дошёл до сервера» при выходе.
     return { draft: state === 'server' ? undefined : local, conflict: state === 'conflict', base, stale: state === 'server' && local !== undefined && !local.sent };
   });
-  useEffect(() => { if (opened.stale) essayDrafts.remove(owner, essay.id); }, [opened.stale, owner, essay.id]);
+  // Только по свежему ответу сервера: копия кэша без сети могла устареть, а удаление не вернуть (внешнее ревью).
+  useEffect(() => { if (opened.stale && fresh) essayDrafts.remove(owner, essay.id); }, [opened.stale, fresh, owner, essay.id]);
   const draft = opened.draft;
   const [body, setBody] = useState(draft?.body ?? essay.body);
   // Версия текста сервера, поверх которой набран текст поля: с ней уходит If-Match (ревью s2b п. 4). Пока человек

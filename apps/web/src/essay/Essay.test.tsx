@@ -247,6 +247,19 @@ describe('X9 — письмо', () => {
     // Такой черновик не уйдёт никогда — уборка, а не «не дошёл до сервера» при каждом выходе (обзор ветки «Выйти»).
     await expect.poll(() => localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
   });
+  test('без сети по копии кэша черновик не убирается: копия могла устареть, а удаление не вернуть', async () => {
+    const server = essayServer(essay({ body: 'Cached text.', revision: 5 }));
+    const { screen, router } = await boot(`/exam/essay/${ESSAY_ID}`, server.handlers);
+    await expect.element(screen.getByRole('textbox', { name: 'Текст эссе' })).toHaveValue('Cached text.');
+    await router.navigate({ to: '/exam' });
+    onlineManager.setOnline(false);
+    const unsent = JSON.stringify({ owner: user().id, body: 'Cached text.', savedAt: new Date().toISOString(), sent: false, base: 5 });
+    localStorage.setItem(draftKey(ESSAY_ID), unsent);
+    await router.navigate({ to: '/exam/essay/$essayId', params: { essayId: ESSAY_ID } });
+    await expect.element(screen.getByRole('textbox', { name: 'Текст эссе' })).toHaveValue('Cached text.');
+    expect(localStorage.getItem(draftKey(ESSAY_ID))).toBe(unsent);
+  });
+
   test('эссе уже оценено или удалено — неотправленный черновик на устройстве убирается', async () => {
     const unsent = JSON.stringify({ owner: user().id, body: 'Typed on the laptop offline.', savedAt: new Date().toISOString(), sent: false });
     localStorage.setItem(draftKey(ESSAY_ID), unsent);
