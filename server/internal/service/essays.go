@@ -15,7 +15,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/api"
@@ -375,8 +374,7 @@ func (s *Service) EvaluateMockEssay(ctx context.Context, params api.EvaluateMock
 			Instructions: m.EssayInstructions, Body: m.Body, Words: new(essay.CountWords(m.Body)), Timed: true,
 			StartedAt: *m.EssayStartedAt, SavedAt: *m.EssayStartedAt,
 		})
-		var pg *pgconn.PgError
-		if errors.As(err, &pg) && pg.Code == "23505" {
+		if isUniqueViolation(err) {
 			// Две вкладки разом: эссе пробника уже снято соседним запросом.
 			e, err = s.q.GetEssayByMockAttempt(qctx, db.GetEssayByMockAttemptParams{MockAttemptID: &m.ID, UserID: p.user.ID})
 		}
