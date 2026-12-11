@@ -31,7 +31,7 @@ func TestValidateSVGAccepts(t *testing.T) {
 		wrap(`<polygon points="0,0 1,0 1,1" class="bold muted"/><ellipse cx="5" cy="5" rx="3" ry="2" class="area-accent"/>`),
 		wrap(`<g class="thin"><text x="1" y="1">A</text></g><text x="1" y="2" class="dashed">B<tspan>C</tspan></text>`),
 	} {
-		if err := ValidateSVG(svg); err != nil {
+		if err := validateSVG(svg); err != nil {
 			t.Errorf("%s: %v", svg, err)
 		}
 	}
@@ -44,7 +44,7 @@ func TestValidateSVGRejects(t *testing.T) {
 	t.Parallel()
 	cases := []struct{ name, svg, want string }{
 		{"empty", ``, "svg must be"},
-		{"too long", wrap(strings.Repeat(" ", MaxSVG)), "svg must be"},
+		{"too long", wrap(strings.Repeat(" ", maxSVG)), "svg must be"},
 		{"not xml", `<svg viewBox="0 0 10 10">`, "does not parse"},
 		{"not svg root", `<g/>`, "the root must be <svg>"},
 		{"two roots", `<svg viewBox="0 0 10 10"/><svg viewBox="0 0 10 10"/>`, "one root element only"},
@@ -131,7 +131,7 @@ func TestValidateSVGRejects(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			err := ValidateSVG(c.svg)
+			err := validateSVG(c.svg)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("got %v, want an error with %q", err, c.want)
 			}

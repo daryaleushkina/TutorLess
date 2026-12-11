@@ -1,12 +1,12 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -45,7 +45,7 @@ func decodeHistoryCursor(raw, exam, section string) (historyCursor, error) {
 		return historyCursor{}, fmt.Errorf("decode history cursor: %w", err)
 	}
 	var c historyCursor
-	d := json.NewDecoder(strings.NewReader(string(data)))
+	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&c); err != nil {
 		return historyCursor{}, fmt.Errorf("parse history cursor: %w", err)

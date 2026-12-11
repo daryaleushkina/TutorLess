@@ -263,14 +263,14 @@ func TestFitsTopic(t *testing.T) {
 	}
 	tc := *f.Articles[0].Sections[0].Blocks[6].Question
 	qc := *f.Articles[1].Sections[0].Blocks[6].Question
-	if !FitsTopic(tc, "gre", "verbal") || FitsTopic(tc, "gre", "quant") || FitsTopic(tc, "toefl", "verbal") {
+	if !fitsTopic(tc, "gre", "verbal") || fitsTopic(tc, "gre", "quant") || fitsTopic(tc, "toefl", "verbal") {
 		t.Fatal("text completion fits only GRE Verbal")
 	}
-	if !FitsTopic(qc, "gre", "quant") || FitsTopic(qc, "gre", "verbal") {
+	if !fitsTopic(qc, "gre", "quant") || fitsTopic(qc, "gre", "verbal") {
 		t.Fatal("quantitative comparison fits only GRE Quant")
 	}
 	qc.Type = "multiple_choice"
-	if !FitsTopic(qc, "gre", "verbal") || !FitsTopic(qc, "gre", "quant") {
+	if !fitsTopic(qc, "gre", "verbal") || !fitsTopic(qc, "gre", "quant") {
 		t.Fatal("multiple choice fits both GRE sections (Reading with a passage in the prompt)")
 	}
 }

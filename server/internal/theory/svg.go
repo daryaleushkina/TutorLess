@@ -14,8 +14,8 @@ import (
 // дерева, а не вставкой разметки, поэтому здесь — белый список: элемент, атрибут, класс или значение не из списка
 // — отказ импорта. Цветов в схеме нет: их задаёт тема приложения через классы.
 
-// MaxSVG — предел разметки схемы, как TheoryBlock.svg в договоре.
-const MaxSVG = 20000
+// maxSVG — предел разметки схемы, как TheoryBlock.svg в договоре.
+const maxSVG = 20000
 
 const (
 	svgNamespace = "http://www.w3.org/2000/svg"
@@ -67,13 +67,13 @@ var svgAttr = map[string]func(string) error{
 	"class":             classes,
 }
 
-// ValidateSVG проверяет схему по белому списку: корень <svg viewBox="0 0 W H"> (W, H ≤ 640) без width и height,
+// validateSVG проверяет схему по белому списку: корень <svg viewBox="0 0 W H"> (W, H ≤ 640) без width и height,
 // разрешённые элементы, атрибуты, классы и значения (грамматика значений — svgvalues.go), transform — только translate
 // и rotate; у каждой фигуры — штрих или заливка от своего класса или класса группы (svgPaint). Из сущностей — только
 // пять встроенных в XML (&lt; &gt; &amp; &quot; &apos;): числовые ссылки прятали бы невидимые символы; CDATA нет.
-func ValidateSVG(svg string) error {
-	if strings.TrimSpace(svg) == "" || utf8.RuneCountInString(svg) > MaxSVG {
-		return fmt.Errorf("svg must be 1..%d characters", MaxSVG)
+func validateSVG(svg string) error {
+	if strings.TrimSpace(svg) == "" || utf8.RuneCountInString(svg) > maxSVG {
+		return fmt.Errorf("svg must be 1..%d characters", maxSVG)
 	}
 	if strings.Contains(svg, "&#") {
 		return errors.New("svg: character references are not allowed, write the character itself")
@@ -142,7 +142,7 @@ func svgElement(t xml.StartElement, stack []svgFrame) error {
 	if t.Name.Space != "" && t.Name.Space != svgNamespace {
 		return fmt.Errorf("svg: element %s:%s is not allowed", t.Name.Space, name)
 	}
-	if _, ok := svgChildren[name]; !ok && name != "svg" {
+	if _, ok := svgChildren[name]; !ok {
 		return fmt.Errorf("svg: element <%s> is not allowed", name)
 	}
 	if len(stack) >= maxDepth {

@@ -20,7 +20,7 @@ func clientCapabilities(header api.OptString) (trainingCapabilities, error) {
 	c := trainingCapabilities{}
 	raw, present := header.Get()
 	if !present {
-		for _, t := range training.LegacyTypes {
+		for t := range training.LegacyTypes() {
 			c.Types = append(c.Types, api.QuestionType(t))
 		}
 		return c, nil
@@ -33,7 +33,7 @@ func clientCapabilities(header api.OptString) (trainingCapabilities, error) {
 		case "figure":
 			c.Figure = true
 		default:
-			if !slices.Contains(training.Types, training.Type(token)) {
+			if !training.Supported(training.Type(token)) {
 				return c, apperr.Invalid("unknown training capability", nil)
 			}
 			if !slices.Contains(c.Types, api.QuestionType(token)) {

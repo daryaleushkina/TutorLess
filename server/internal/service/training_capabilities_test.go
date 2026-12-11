@@ -131,7 +131,7 @@ func TestNativeQuestionTypesAreContractTypes(t *testing.T) {
 			seen[typ] = true
 		}
 		// Без заголовка сервер отдаёт четыре прежних типа: профиль, где их нет, получил бы незнакомые значения.
-		for _, legacy := range training.LegacyTypes {
+		for legacy := range training.LegacyTypes() {
 			if !seen[string(legacy)] {
 				t.Errorf("%s: legacy type %s is missing", platform, legacy)
 			}

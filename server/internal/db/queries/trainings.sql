@@ -237,9 +237,6 @@ SELECT u.id::uuid AS id FROM unnest(sqlc.arg(ids)::uuid[]) AS u(id)
 WHERE NOT EXISTS (SELECT 1 FROM questions q WHERE q.id = u.id)
 ORDER BY u.id;
 
--- name: GetTopicSection :one
-SELECT section FROM topics WHERE id = $1;
-
 -- Весь выбор проверяется до подбора заданий: чужая или неизвестная тема — 400, а не пустая тренировка.
 -- name: TrainingSelectionValid :one
 SELECT (COALESCE(EXISTS (

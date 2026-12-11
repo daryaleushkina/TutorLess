@@ -86,7 +86,7 @@ func checkTopics(ctx context.Context, q *db.Queries, f File) error {
 		}
 		for _, s := range a.Sections {
 			for _, b := range s.Blocks {
-				if b.Kind == KindCheck && !FitsTopic(*b.Question, t.ExamID, t.Section) {
+				if b.Kind == KindCheck && !fitsTopic(*b.Question, t.ExamID, t.Section) {
 					return fmt.Errorf("article %s: check %s is %s, which is not in %s %s", a.Topic, b.Question.ID, b.Question.Type, t.ExamID, t.Section)
 				}
 			}

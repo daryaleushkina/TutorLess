@@ -77,7 +77,7 @@ func TestSVGConformanceValues(t *testing.T) {
 func TestSVGConformanceDocuments(t *testing.T) {
 	t.Parallel()
 	for _, d := range loadSVGFixture(t).Documents {
-		if err := ValidateSVG(d.SVG); (err == nil) != d.Server {
+		if err := validateSVG(d.SVG); (err == nil) != d.Server {
 			t.Errorf("%s: server %v, got error %v", d.Name, d.Server, err)
 		}
 		// Схема, которую клиент не рисует, не может пройти импорт: иначе статья показала бы вместо схемы описание.

@@ -101,13 +101,13 @@ func supportsAll(supported, types []api.QuestionType) bool {
 
 // trainingTypes — все поддержанные клиентом типы, даже пустые: конструктор показывает их с пометкой «скоро».
 func trainingTypes(rows []db.CountApprovedQuestionsRow, exam api.Exam, supported []api.QuestionType) []api.TrainingType {
-	types := make([]api.TrainingType, 0, len(training.Types))
+	types := []api.TrainingType{}
 	type typeSection struct {
 		typ     training.Type
 		section api.Section
 	}
 	index := map[typeSection]int{}
-	for _, t := range training.Types {
+	for t := range training.Types() {
 		if training.ExamOf(t) != string(exam) || !slices.Contains(supported, api.QuestionType(t)) {
 			continue
 		}
@@ -127,7 +127,7 @@ func trainingTypes(rows []db.CountApprovedQuestionsRow, exam api.Exam, supported
 	}
 	for _, r := range rows {
 		i, ok := index[typeSection{training.Type(r.QuestionType), api.Section(r.Section)}]
-		if !ok || types[i].Section != api.Section(r.Section) {
+		if !ok {
 			continue
 		}
 		topics := types[i].Topics
@@ -478,7 +478,7 @@ func (s *Service) FinishTraining(ctx context.Context, req *api.TrainingFinish, p
 			end := clampTime(req.FinishedAt, tr.StartedAt, s.now())
 			timedOut := training.TimedOut(training.Mode(tr.Mode), req.TimedOut)
 			if err := q.FinishTraining(tctx, db.FinishTrainingParams{ID: tr.ID, FinishedAt: &end, TimedOut: timedOut}); err != nil {
-				return fmt.Errorf("finish training: %w", err)
+				return fmt.Errorf("save training end: %w", err)
 			}
 			tr.FinishedAt, tr.TimedOut = &end, timedOut
 		}

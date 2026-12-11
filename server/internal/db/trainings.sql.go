@@ -247,17 +247,6 @@ func (q *Queries) GetTopic(ctx context.Context, id string) (Topic, error) {
 	return i, err
 }
 
-const getTopicSection = `-- name: GetTopicSection :one
-SELECT section FROM topics WHERE id = $1
-`
-
-func (q *Queries) GetTopicSection(ctx context.Context, id string) (string, error) {
-	row := q.db.QueryRow(ctx, getTopicSection, id)
-	var section string
-	err := row.Scan(&section)
-	return section, err
-}
-
 const getTraining = `-- name: GetTraining :one
 SELECT id, user_id, mode, section, question_types, request, time_limit_seconds, started_at, finished_at, timed_out, exam_id FROM trainings WHERE id = $1 AND user_id = $2
 `

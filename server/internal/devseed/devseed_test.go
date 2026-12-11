@@ -16,7 +16,7 @@ func TestLoad(t *testing.T) {
 	for _, q := range s.Questions {
 		perType[q.Type]++
 	}
-	for _, typ := range training.Types {
+	for typ := range training.Types() {
 		want := 5
 		if typ == training.MultipleChoiceMulti || typ == training.NumericEntry || typ == training.SelectInPassage {
 			want = 3

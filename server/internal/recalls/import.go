@@ -26,8 +26,8 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
 )
 
-// MaxFileBytes ограничивает файл набора: весь TOEFL 2026 вместе с GRE занимает единицы мегабайт.
-const MaxFileBytes = 256 << 20
+// maxFileBytes ограничивает файл набора: весь TOEFL 2026 вместе с GRE занимает единицы мегабайт.
+const maxFileBytes = 256 << 20
 
 // maxBodyBytes — предел задания в компактном JSON. Таблица держит запас (262144 байта нормализованного jsonb):
 // jsonb::text добавляет пробелы после «:» и «,».
@@ -125,8 +125,8 @@ func validateSource(s Source) error {
 	return nil
 }
 
-// Validate проверяет запись под ограничения таблицы, чтобы ошибка называла запись, а не строку SQL.
-func Validate(r Recall, exam string) error {
+// validate проверяет запись под ограничения таблицы, чтобы ошибка называла запись, а не строку SQL.
+func validate(r Recall, exam string) error {
 	if !idPattern.MatchString(r.ID) || !strings.HasPrefix(r.ID, exam+"-") {
 		return fmt.Errorf("id %q must match %s and start with %q", r.ID, idPattern, exam+"-")
 	}
@@ -242,12 +242,12 @@ func checkKeys(raw json.RawMessage) error {
 
 // ReadJSON читает и проверяет весь файл; одна ошибка — и ничего не импортируется.
 func ReadJSON(reader io.Reader, exam string) ([]Recall, error) {
-	data, err := io.ReadAll(io.LimitReader(reader, MaxFileBytes+1))
+	data, err := io.ReadAll(io.LimitReader(reader, maxFileBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("read recalls: %w", err)
 	}
-	if len(data) > MaxFileBytes {
-		return nil, fmt.Errorf("recalls file is larger than %d bytes", MaxFileBytes)
+	if len(data) > maxFileBytes {
+		return nil, fmt.Errorf("recalls file is larger than %d bytes", maxFileBytes)
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	var raws []json.RawMessage
@@ -273,7 +273,7 @@ func ReadJSON(reader io.Reader, exam string) ([]Recall, error) {
 			return nil, fmt.Errorf("recall %d: %w", i+1, err)
 		}
 		r := recalls[i]
-		if err := Validate(r, exam); err != nil {
+		if err := validate(r, exam); err != nil {
 			return nil, fmt.Errorf("recall %d (%s): %w", i+1, r.ID, err)
 		}
 		if seen[r.ID] {
@@ -295,7 +295,7 @@ func Import(ctx context.Context, pool *pgxpool.Pool, exam string, recalls []Reca
 	rows := make([]Recall, 0, len(recalls))
 	seen := map[string]bool{}
 	for i, r := range recalls {
-		if err := Validate(r, exam); err != nil {
+		if err := validate(r, exam); err != nil {
 			return Result{}, fmt.Errorf("recall %d (%s): %w", i+1, r.ID, err)
 		}
 		if seen[r.ID] {

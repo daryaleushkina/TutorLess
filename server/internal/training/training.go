@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"iter"
 	"slices"
 	"strings"
 	"time"
@@ -42,16 +43,25 @@ const (
 	Check    Mode = "check"
 )
 
-// LegacyTypes — формы без текста и рисунка для клиента без объявления возможностей.
-var LegacyTypes = []Type{TextCompletion, SentenceEquivalence, QuantitativeComparison, MultipleChoice}
+var (
+	legacyTypes = []Type{TextCompletion, SentenceEquivalence, QuantitativeComparison, MultipleChoice}
+	types       = append(slices.Clone(legacyTypes), MultipleChoiceMulti, NumericEntry, SelectInPassage)
+)
 
-// Types — поддержанные типы GRE в порядке конструктора.
-var Types = append(slices.Clone(LegacyTypes), MultipleChoiceMulti, NumericEntry, SelectInPassage)
+// Types — поддержанные типы GRE в порядке конструктора. Списки отдаются на чтение (итератором, без копии):
+// общий срез другой пакет мог бы испортить.
+func Types() iter.Seq[Type] { return slices.Values(types) }
+
+// LegacyTypes — формы без текста и рисунка для клиента без объявления возможностей.
+func LegacyTypes() iter.Seq[Type] { return slices.Values(legacyTypes) }
+
+// Supported — тип из поддержанных (Types).
+func Supported(t Type) bool { return slices.Contains(types, t) }
 
 // ExamOf — эти форматы относятся к GRE. Конвейер добавит типы других экзаменов явно, вместе
 // с проверкой тела и ответа; одинаковое название формата ещё не делает его типом другого экзамена.
 func ExamOf(t Type) string {
-	if slices.Contains(Types, t) {
+	if Supported(t) {
 		return "gre"
 	}
 	return ""
@@ -112,8 +122,8 @@ const MaxQuestions = 50
 // TimedCount — вопросов в «Проверке на время»: как в первой секции экзамена.
 const TimedCount = 12
 
-// Blank — пропуск в тексте Text Completion и Sentence Equivalence.
-const Blank = "___"
+// blank — пропуск в тексте Text Completion и Sentence Equivalence.
+const blank = "___"
 
 // Text — строка на двух языках интерфейса.
 type Text struct {
@@ -163,7 +173,7 @@ type Question struct {
 	Body          Body
 	Answer        []string
 	Explanation   Explanation
-	NumericAnswer *NumericResponse `json:"numericAnswer,omitempty"`
+	NumericAnswer *NumericResponse
 }
 
 // Пределы — те же, что в договоре (api/openapi.yaml, Question): задание, которое договор не пропустит, не
@@ -277,7 +287,7 @@ func validateFormulas(q Question) error {
 // validateShape — число пропусков, групп, вариантов и ответов по типу, как в GRE.
 func validateShape(q Question) error {
 	b := q.Body
-	blanks := strings.Count(b.Prompt, Blank)
+	blanks := strings.Count(b.Prompt, blank)
 	sizes := make([]int, len(b.Groups))
 	for i, g := range b.Groups {
 		sizes[i] = len(g.Options)
@@ -454,8 +464,8 @@ type Summary struct {
 	Review     []TopicToReview
 }
 
-// MaxReview — сколько тем в «Что повторить» (PRODUCT.md: 1–3 темы).
-const MaxReview = 3
+// maxReview — сколько тем в «Что повторить» (PRODUCT.md: 1–3 темы).
+const maxReview = 3
 
 // Summarize считает итог. Ошибка для «Что повторить» — неверный ответ, «Не знаю» и пропуск. Когда время
 // «Проверки» вышло, неотвеченное — «не успел»: это не ошибка темы (решение Даши 06.10.2026).
@@ -490,7 +500,7 @@ func Summarize(results []Result, timedOut bool) Summary {
 		}
 		return cmp.Compare(a.Positions[0], b.Positions[0])
 	})
-	for _, t := range order[:min(len(order), MaxReview)] {
+	for _, t := range order[:min(len(order), maxReview)] {
 		s.Review = append(s.Review, *t)
 	}
 	return s

@@ -10,13 +10,17 @@ import (
 
 func TestExamOf(t *testing.T) {
 	t.Parallel()
-	for _, typ := range Types {
-		if got := ExamOf(typ); got != "gre" {
-			t.Errorf("ExamOf(%s) = %q", typ, got)
+	for typ := range Types() {
+		if got := ExamOf(typ); got != "gre" || !Supported(typ) {
+			t.Errorf("ExamOf(%s) = %q, supported %v", typ, got, Supported(typ))
 		}
 	}
-	if got := ExamOf(Type("unknown")); got != "" {
-		t.Errorf("unknown type exam = %q", got)
+	if got := ExamOf(Type("unknown")); got != "" || Supported("unknown") {
+		t.Errorf("unknown type exam = %q, supported %v", got, Supported("unknown"))
+	}
+	// Прежние формы — часть поддержанных и идут в их начале: клиент без заголовка возможностей видит их первыми.
+	if all, legacy := slices.Collect(Types()), slices.Collect(LegacyTypes()); len(legacy) == 0 || !slices.Equal(all[:len(legacy)], legacy) {
+		t.Errorf("legacy types %v are not the head of %v", legacy, all)
 	}
 }
 

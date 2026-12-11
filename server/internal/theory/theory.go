@@ -88,10 +88,10 @@ func (c Check) Question() training.Question {
 // Пределы — те же, что в договоре (api/openapi.yaml, TheoryArticle и соседние схемы): статья, которую договор не
 // пропустит, не должна попасть в базу.
 const (
-	MinMinutes      = 1
-	MaxMinutes      = 8
-	MaxSections     = 3
-	MaxBlocks       = 40
+	minMinutes      = 1
+	maxMinutes      = 8
+	maxSections     = 3
+	maxBlocks       = 40
 	maxTopicID      = 64
 	maxText         = 4000
 	maxPrompt       = 4000
@@ -168,11 +168,11 @@ func Validate(f File) error {
 }
 
 func validateArticle(a Article, checks map[uuid.UUID]string) error {
-	if a.Minutes < MinMinutes || a.Minutes > MaxMinutes {
-		return fmt.Errorf("minutes must be %d..%d", MinMinutes, MaxMinutes)
+	if a.Minutes < minMinutes || a.Minutes > maxMinutes {
+		return fmt.Errorf("minutes must be %d..%d", minMinutes, maxMinutes)
 	}
-	if len(a.Sections) == 0 || len(a.Sections) > MaxSections {
-		return fmt.Errorf("an article needs 1..%d sections", MaxSections)
+	if len(a.Sections) == 0 || len(a.Sections) > maxSections {
+		return fmt.Errorf("an article needs 1..%d sections", maxSections)
 	}
 	ids := map[string]bool{}
 	for _, s := range a.Sections {
@@ -194,8 +194,8 @@ func validateSection(topic string, s Section, checks map[uuid.UUID]string) error
 	if err := text("title", s.Title, true); err != nil {
 		return err
 	}
-	if len(s.Blocks) > MaxBlocks {
-		return fmt.Errorf("at most %d blocks", MaxBlocks)
+	if len(s.Blocks) > maxBlocks {
+		return fmt.Errorf("at most %d blocks", maxBlocks)
 	}
 	count := map[Kind]int{}
 	for i, b := range s.Blocks {
@@ -283,7 +283,7 @@ func validateBlock(b Block, checks map[uuid.UUID]string) error {
 		}
 		return text("solution", *b.Solution, true)
 	case KindDiagram:
-		if err := ValidateSVG(b.SVG); err != nil {
+		if err := validateSVG(b.SVG); err != nil {
 			return err
 		}
 		if b.Alt == nil {
@@ -326,9 +326,9 @@ func validateCheck(c Check, checks map[uuid.UUID]string) error {
 	return nil
 }
 
-// FitsTopic — мини-проверка того же экзамена и раздела, что тема статьи: Quant-вопрос в теме Verbal клиент
+// fitsTopic — мини-проверка того же экзамена и раздела, что тема статьи: Quant-вопрос в теме Verbal клиент
 // показал бы не тем экраном.
-func FitsTopic(c Check, exam, section string) bool {
+func fitsTopic(c Check, exam, section string) bool {
 	return training.ExamOf(c.Type) == exam && training.FitsSection(c.Type, training.Section(section))
 }
 
