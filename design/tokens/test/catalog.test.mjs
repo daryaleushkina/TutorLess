@@ -77,7 +77,7 @@ test('Весь договор и роли текста присутствуют 
   const swift = files['apple/GPTokens.swift'];
   const kotlin = files['android/GpTokens.kt'];
   const generatedCss = files['web/tokens.css'];
-  const roles = ['bg', 'surface', 'surface-2', 'surface-3', 'highlight', 'text', 'text-2', 'text-3', 'line', 'line-strong', 'accent', 'on-accent', 'accent-soft', 'focus', 'right', 'right-soft', 'wrong', 'wrong-soft', 'nav-bg',
+  const roles = ['bg', 'surface', 'surface-2', 'surface-3', 'highlight', 'text', 'text-2', 'text-3', 'line', 'line-strong', 'accent', 'on-accent', 'accent-soft', 'focus', 'right', 'right-soft', 'wrong', 'wrong-soft', 'destructive', 'nav-bg',
     ...['verbal', 'quant', 'essay', 'words', 'exam', 'reading', 'listening', 'writing', 'speaking', 'exam-gre', 'exam-toefl', 'exam-sat', 'exam-gmat'].flatMap((role) => [role, `${role}-soft`, `${role}-ink`])];
   for (const mode of ['light', 'dark']) {
     assert.deepEqual(modes[mode].filter((token) => token.path[0] === 'color').map((token) => token.path[1]).sort(), roles.toSorted());
