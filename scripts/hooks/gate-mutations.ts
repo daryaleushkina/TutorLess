@@ -818,12 +818,15 @@ function stepSummary(env: NodeJS.ProcessEnv, lines: string[]) {
 
 // ─── Гейт ───
 
-/** Что изменено в пуше против базы — или почему мутациям нечего делать (нет базы, нет кода). */
-function pushChanges(env: NodeJS.ProcessEnv): { root: string; base: string; why: string; changes: Changes } | { skip: string } {
+/**
+ * Что изменено в пуше против базы — или почему мутациям нечего делать (нет базы, нет кода). unreachable — база есть,
+ * но её коммит не докачался: это не «нечего делать», решает gate() (общее правило с gate-diff-cover).
+ */
+function pushChanges(env: NodeJS.ProcessEnv): { root: string; base: string; why: string; changes: Changes } | { skip: string; unreachable?: boolean } {
   const root = git(process.cwd(), 'rev-parse', '--show-toplevel').stdout.trim();
   const { base, why } = chooseBase(env);
   if (!base) return { skip: why };
-  if (!reachable(root, base, env)) return { skip: `база ${base} (${why}) не найдена в истории` };
+  if (!reachable(root, base, env)) return { skip: `база ${base.slice(0, 12)} (${why}) не найдена в истории`, unreachable: true };
   const changes = collectChanges(root, base);
   if (![...changes.keys()].some((f) => isGoSource(f) || isGoTest(f) || isTsSource(f) || isTsTest(f))) {
     return { skip: 'в пуше нет правок кода Go и TypeScript, который мутируется' };
@@ -845,7 +848,8 @@ export function touched(env: NodeJS.ProcessEnv): number {
     process.stderr.write(`mutations-touched: ${error instanceof Error ? error.message : String(error)}\n`);
     return 0;
   }
-  if (!('skip' in found)) return 0;
+  // База не докачалась — часть идёт и решает сама: в Actions предупреждение, на Маке красный.
+  if (!('skip' in found) || found.unreachable) return 0;
   process.stdout.write(`${found.skip}\n`);
   return TOUCHED_SKIP;
 }
@@ -861,6 +865,20 @@ export async function gate(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
     return 1;
   }
   const found = pushChanges(env);
+  if ('skip' in found && found.unreachable) {
+    // Общее правило с gate-diff-cover (s6/FIXLOG-coverage.md, «Итоговый обзор», п. 10). В Actions базы нет после
+    // принудительного пуша: повтор дал бы тот же красный, а правкой кода он не чинится — предупреждение, правку уже
+    // проверил pre-push на Маке. На Маке это поломка окружения — красный с подсказкой.
+    if (env.GITHUB_ACTIONS === 'true') {
+      const why = `${found.skip} (принудительный пуш?) — мутации правки не проверены`;
+      process.stdout.write(`::warning title=Мутации::${why}\n`);
+      stepSummary(env, [`**Мутации:** ${why}.`]);
+      say(`пропуск: ${why}`);
+      return 0;
+    }
+    say(`красный: ${found.skip} и не докачалась — git fetch origin и повторить`);
+    return 1;
+  }
   if ('skip' in found) {
     say(`пропуск: ${found.skip}`);
     return 0;

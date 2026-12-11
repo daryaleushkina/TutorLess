@@ -354,6 +354,22 @@ describe('gate-mutations — вход целиком', { timeout: PROCESS_TIMEOU
     expect(fixture({ 'apps/web/src/calc/min.test.ts': 'x\n' }, { 'apps/web/src/calc/min.test.ts': 'y\n' }).touched().status).toBe(0);
   });
 
+  it('база есть, но не докачалась: часть идёт; на Маке красный с подсказкой, в Actions — предупреждение и пропуск', () => {
+    const fx = fixture({ 'server/internal/calc/calc.go': goFile('') }, { 'server/internal/calc/calc.go': goFile('\tif a < b {\n\t\treturn a\n\t}\n') });
+    const gone = { GATE_MUTATIONS_BASE: 'f'.repeat(40) };
+    expect(fx.touched(gone).status).toBe(0);
+    const mac = fx.run(gone);
+    expect(mac.status).toBe(1);
+    expect(mac.stderr).toContain('git fetch origin');
+    expect(mac.calls).toBe('');
+    const summary = path.join(path.dirname(fx.repo), 'summary.md');
+    const ci = fx.run({ ...gone, GITHUB_ACTIONS: 'true', GITHUB_STEP_SUMMARY: summary });
+    expect(ci.status, ci.stderr).toBe(0);
+    expect(ci.stdout).toMatch(/^::warning title=Мутации::база ffffffffffff .* мутации правки не проверены$/m);
+    expect(fs.readFileSync(summary, 'utf8')).toContain('**Мутации:** база ffffffffffff');
+    expect(ci.calls).toBe('');
+  });
+
   it('без базы (запуск руками) — пропуск с подсказкой', () => {
     const { run } = fixture({ 'server/internal/calc/calc.go': goFile('') }, { 'server/internal/calc/calc.go': goFile('\tif a < b {\n\t\treturn a\n\t}\n') });
     const r = run({ GATE_MUTATIONS_BASE: '' });
