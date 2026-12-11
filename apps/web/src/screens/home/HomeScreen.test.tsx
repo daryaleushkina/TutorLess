@@ -4,6 +4,7 @@ import { apiError, claimTrainingStorage, fakeServer, json, renderApp, HOME, user
 import { trainingRepository } from '../../training/repository';
 import { givenAnswer, trainingOptions, trainingSession } from '../../test/training';
 import { storedTraining } from '../../training/model';
+import { EARLY_TTL_MS, startEarlyHome, takeEarlyHome } from './earlyHome';
 
 const signedIn = { 'GET /api/me': () => json(user({ activeExam: 'gre' })) };
 
@@ -16,6 +17,38 @@ test('главная: первая тренировка и только разд
   await expect.element(screen.getByRole('link', { name: /^Quant/ })).toBeVisible();
   expect(screen.getByRole('link', { name: /^Эссе/ }).elements()).toHaveLength(0);
   expect(screen.getByText('Повторить мои ошибки').elements()).toHaveLength(0);
+});
+
+test('главная сайта спрашивается вместе с /api/me, а не после него; ответы запуска не повторяются (earlyHome)', async () => {
+  let releaseMe!: () => void;
+  const me = new Promise<void>((resolve) => { releaseMe = resolve; });
+  const server = fakeServer({ 'GET /api/me': async () => { await me; return json(user({ activeExam: 'gre' })); },
+    'GET /api/trainings/options': () => json({ ...trainingOptions(), exam: 'gre' }) });
+  const path = (r: Request) => new URL(r.url).pathname;
+  // Хранилище уже за этим человеком: смена владельца при входе перезапросила бы статистику и спутала счёт запросов.
+  await claimTrainingStorage();
+  startEarlyHome();
+  const app = renderApp({ path: '/training' });
+  await expect.poll(() => server.requests.map(path)).toEqual(expect.arrayContaining(['/api/home', '/api/trainings/options']));
+  expect(server.requests.find((r) => path(r) === '/api/home')!.url).not.toContain('exam=');
+  releaseMe();
+  const { screen } = await app;
+  await expect.element(screen.getByRole('link', { name: /^Verbal/ })).toBeVisible();
+  expect(server.requests.filter((r) => path(r) === '/api/home')).toHaveLength(1);
+  expect(server.requests.filter((r) => path(r) === '/api/trainings/options')).toHaveLength(1);
+});
+
+test('ответ запуска другого экзамена, поздний или уже взятый — экран спрашивает сам', async () => {
+  const server = fakeServer({ ...signedIn, 'GET /api/home': () => json({ ...HOME, exam: 'toefl' }), 'GET /api/trainings/options': () => json(trainingOptions()) });
+  const started = Date.now();
+  startEarlyHome(started);
+  expect(await takeEarlyHome('gre', started)).toBeUndefined();
+  startEarlyHome(started);
+  expect(await takeEarlyHome('toefl', started + EARLY_TTL_MS)).toBeUndefined();
+  startEarlyHome(started);
+  expect((await takeEarlyHome('toefl', started))?.exam).toBe('toefl');
+  expect(await takeEarlyHome('toefl', started)).toBeUndefined();
+  expect(server.requests.filter((r) => new URL(r.url).pathname === '/api/home')).toHaveLength(3);
 });
 
 // Решение Даши 09.12.2026: / сайта — лендинг и для вошедших, главная приложения — /training. Переход на / внутри

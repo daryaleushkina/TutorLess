@@ -14,6 +14,8 @@ import type { TelegramLaunch } from './telegram/sdk';
 import { restoreTheme } from './styles/theme';
 import { configureHttp } from '@greprep/api-client';
 import { prefetchMiniAppSession } from './session/session';
+import { HOME_PATH } from './homePath';
+import { startEarlyHome } from './screens/home/earlyHome';
 import { z } from 'zod';
 
 // zod 4 при первом разборе пробует Function('') ради быстрого пути: под CSP без unsafe-eval это нарушение в каждой
@@ -30,6 +32,8 @@ async function bootstrap(): Promise<void> {
   installGlobalReporter();
 
   const queryClient = makeQueryClient(shell);
+  // Главная сайта — вместе с /api/me, а не после него (screens/home/earlyHome.ts).
+  if (shell === 'site' && location.pathname === HOME_PATH) startEarlyHome();
   let launch: TelegramLaunch | null = null;
   if (shell === 'telegram') {
     const { syncTelegramTheme, startTelegram, telegramThemeStorage } = await import('./telegram/sdk');
