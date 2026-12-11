@@ -133,7 +133,7 @@ func TestDisplayName(t *testing.T) {
 		{TelegramUser{FirstName: "Маша"}, "Маша"},
 		{TelegramUser{Username: "masha"}, "@masha"},
 		{TelegramUser{}, "Telegram"},
-		{TelegramUser{FirstName: strings.Repeat("я", 200)}, strings.Repeat("я", 128)},
+		{TelegramUser{FirstName: strings.Repeat("я", 200)}, strings.Repeat("я", maxNameRunes)},
 	}
 	for _, c := range cases {
 		if got := c.u.DisplayName(); got != c.want {

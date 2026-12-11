@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -29,6 +28,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/essay"
 	"github.com/daryaleushkina/greprepapp/server/internal/httpx"
 	"github.com/daryaleushkina/greprepapp/server/internal/today"
+	"github.com/daryaleushkina/greprepapp/server/internal/truncate"
 )
 
 // CookieName — кука сессии сайта и админки. Приставка __Host- требует Secure, Path=/ и запрещает Domain:
@@ -577,7 +577,7 @@ func (s *Service) ReportClientError(ctx context.Context, req *api.ClientError) e
 		return nil
 	}
 	if stack, ok := req.Stack.Get(); ok {
-		req.Stack.SetTo(truncateRunes(stack, maxStoredStack))
+		req.Stack.SetTo(truncate.Runes(stack, maxStoredStack))
 	}
 	// Отчёт о сбое не теряется из-за NUL в тексте (база его не хранит): символ заменяется знаком замены.
 	req.Message = storableText(req.Message)
@@ -690,12 +690,4 @@ func (s *Service) ErrorHandler(ctx context.Context, w http.ResponseWriter, r *ht
 // storableText — текст без NUL, которого не хранит Postgres: NUL заменяется на U+FFFD.
 func storableText(v string) string {
 	return strings.ReplaceAll(v, "\x00", "\uFFFD")
-}
-
-// truncateRunes — не больше n символов, не разрезая UTF-8.
-func truncateRunes(v string, n int) string {
-	if utf8.RuneCountInString(v) <= n {
-		return v
-	}
-	return string([]rune(v)[:n])
 }

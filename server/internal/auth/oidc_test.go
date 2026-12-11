@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -45,6 +46,13 @@ func TestVerifyIDToken(t *testing.T) {
 		t.Parallel()
 		id, err := o.VerifyIDToken(ctx, "apple", apple.Token(t, "app.bundle", "s", hashedNonce, map[string]any{"given_name": "Маша", "family_name": "Иванова"}), nonce)
 		if err != nil || id.Name != "Маша Иванова" {
+			t.Fatalf("identity = %+v, err = %v", id, err)
+		}
+	})
+	t.Run("long name is cut to the users CHECK", func(t *testing.T) {
+		t.Parallel()
+		id, err := o.VerifyIDToken(ctx, "apple", apple.Token(t, "app.bundle", "s", hashedNonce, map[string]any{"name": strings.Repeat("я", maxNameRunes+1)}), nonce)
+		if err != nil || id.Name != strings.Repeat("я", maxNameRunes) {
 			t.Fatalf("identity = %+v, err = %v", id, err)
 		}
 	})

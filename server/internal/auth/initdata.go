@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/daryaleushkina/greprepapp/server/internal/truncate"
 )
 
 // ErrInvalidInitData — initData не прошла проверку. Подробность — в обёртке для журнала, человеку и
@@ -140,9 +142,9 @@ func (u TelegramUser) DisplayName() string {
 	name := strings.TrimSpace(strings.TrimSpace(u.FirstName) + " " + strings.TrimSpace(u.LastName))
 	switch {
 	case name != "":
-		return truncate(name, 128)
+		return truncate.Runes(name, maxNameRunes)
 	case u.Username != "":
-		return truncate("@"+u.Username, 128)
+		return truncate.Runes("@"+u.Username, maxNameRunes)
 	default:
 		return "Telegram"
 	}
@@ -159,12 +161,4 @@ func Locale(languageCode string) string {
 	default:
 		return "en"
 	}
-}
-
-func truncate(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n])
 }

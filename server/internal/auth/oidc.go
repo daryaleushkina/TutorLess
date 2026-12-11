@@ -21,6 +21,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/config"
+	"github.com/daryaleushkina/greprepapp/server/internal/truncate"
 )
 
 var (
@@ -31,6 +32,11 @@ var (
 	// ErrRedirectNotAllowed — адрес возврата не из зарегистрированных у провайдера.
 	ErrRedirectNotAllowed = errors.New("redirect uri not allowed")
 )
+
+// maxNameRunes — предел имени аккаунта в символах: CHECK (length(name) BETWEEN 1 AND 128) у users
+// (migrations/00001_accounts.sql) и maxLength displayName в договоре. Имя от провайдера длиннее обрезается, а не
+// валит вход.
+const maxNameRunes = 128
 
 // Identity — проверенный способ входа: провайдер и неизменный id человека у него.
 type Identity struct {
@@ -311,5 +317,5 @@ func (o *OIDC) verify(ctx context.Context, provider, rawIDToken, nonce string) (
 		return Identity{}, fmt.Errorf("%w: %s: payload: %w", ErrInvalidIDToken, provider, err)
 	}
 	tokenHash := sha256.Sum256(payload)
-	return Identity{Provider: provider, Subject: subject, Name: truncate(name, 128), TokenHash: tokenHash[:], Expiry: tok.Expiry}, nil
+	return Identity{Provider: provider, Subject: subject, Name: truncate.Runes(name, maxNameRunes), TokenHash: tokenHash[:], Expiry: tok.Expiry}, nil
 }
