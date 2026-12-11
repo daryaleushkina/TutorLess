@@ -1,6 +1,7 @@
 package migrations_test
 
 import (
+	"context"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -722,5 +723,111 @@ func (w *rollupWalk) step() string {
 	default:
 		r.exec([]string{`TRUNCATE training_items`, `TRUNCATE word_session_answers`}[w.rnd.IntN(2)])
 		return "truncate"
+	}
+}
+
+// waitForAdvisoryWaiter опрашивает pg_locks, пока в базе теста не появится сеанс, ждущий замок сводок; канал done —
+// того, кто обязан ждать: вернувшийся раньше значит, что замка нет.
+func waitForAdvisoryWaiter(t *testing.T, pool *pgxpool.Pool, who string, done <-chan error) {
+	t.Helper()
+	for waiting := false; !waiting; {
+		select {
+		case err := <-done:
+			t.Fatalf("%s did not wait for the rollup lock: %v", who, err)
+		default:
+		}
+		err := pool.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+			WHERE NOT l.granted AND l.locktype = 'advisory' AND a.datname = current_database())`).Scan(&waiting)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Два устройства одного человека пишут ответы двух тренировок по одному в транзакции (так пишет прежний сервер), типы
+// — в обратном порядке. Без замка человека они захватывали бы строки счётчиков навстречу друг другу (взаимная
+// блокировка), а первая вставка счётчика одной транзакцией терялась бы для другой. С замком вторая ждёт первую, обе
+// проходят, счётчики — по два ответа на тип.
+func TestAnswerRollupsSerializeOnePerson(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	r, s := newRollupsDB(t)
+	u := r.user()
+	v := s[0]
+	x := r.training(u, v, "check", rollupAt(0), v.questions[0], v.questions[1])
+	y := r.training(u, v, "check", rollupAt(1), v.questions[0], v.questions[1])
+	answer := `UPDATE training_items SET answered_at = $3, correct = true WHERE training_id = $1 AND position = $2`
+
+	first, err := r.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = first.Rollback(context.WithoutCancel(ctx)) }() // после Commit — ничего
+	if _, err := first.Exec(ctx, answer, x, 0, rollupAt(2)); err != nil {
+		t.Fatal(err)
+	}
+	second, err := r.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = second.Rollback(context.WithoutCancel(ctx)) }()
+	done := make(chan error, 1)
+	go func() {
+		_, err := second.Exec(ctx, answer, y, 1, rollupAt(3))
+		done <- err
+	}()
+	waitForAdvisoryWaiter(t, r.pool, "the second writer", done)
+	if _, err := first.Exec(ctx, answer, x, 1, rollupAt(4)); err != nil {
+		t.Fatalf("the first writer's second answer: %v", err)
+	}
+	if err := first.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("the second writer after the first: %v", err)
+	}
+	if _, err := second.Exec(ctx, answer, y, 0, rollupAt(5)); err != nil {
+		t.Fatal(err)
+	}
+	if err := second.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.matches("two writers of one person")
+	if got := r.text(`SELECT question_type, total FROM user_answer_stats WHERE user_id = $1 ORDER BY question_type`, u); got != "sentence_equivalence|2; text_completion|2" {
+		t.Fatalf("both writers counted: %s", got)
+	}
+}
+
+// Пересборка ждёт запись, которая уже поменяла сводки, и не ловит с ней взаимную блокировку (замки таблиц брались бы
+// навстречу пути ответа); после её фиксации сводки сходятся.
+func TestRebuildWaitsForOpenWriter(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	r, s := newRollupsDB(t)
+	u := r.user()
+	tr := r.training(u, s[0], "check", rollupAt(0), s[0].questions[0])
+	writer, err := r.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writer.Rollback(context.WithoutCancel(ctx)) }()
+	if _, err := writer.Exec(ctx, `UPDATE training_items SET answered_at = $2, correct = false WHERE training_id = $1`, tr, rollupAt(1)); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	var diverged string
+	go func() {
+		rows, err := r.pool.Query(ctx, `SELECT string_agg(diverged::text, ',') FROM rebuild_answer_rollups(true)`)
+		if err == nil {
+			diverged, err = pgx.CollectExactlyOneRow(rows, pgx.RowTo[string])
+		}
+		done <- err
+	}()
+	waitForAdvisoryWaiter(t, r.pool, "the rebuild", done)
+	if err := writer.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil || diverged != "0,0,0,0" {
+		t.Fatalf("rebuild after the writer: %q %v", diverged, err)
 	}
 }

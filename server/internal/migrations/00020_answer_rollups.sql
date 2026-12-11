@@ -14,9 +14,9 @@
 --
 -- Сводки держат триггеры Postgres, а не код обработчика: так они верны при любом пути записи — ответы, импорт,
 -- seed-dev, правка руками и прежний сервер между этой миграцией и выкладкой (миграции идут до нового кода). Триггеры
--- позиций — на оператор (FOR EACH STATEMENT с таблицами переходов): один запрос даёт одну пачку дельт, строки сводок
--- захватываются в порядке ключа, поэтому два устройства одного человека не ловят взаимную блокировку, а массовые
--- записи не платят построчно. Пересчёт с нуля — одна функция rebuild_answer_rollups: её зовут заполнение ниже, команда
+-- позиций — на оператор (FOR EACH STATEMENT с таблицами переходов): один запрос даёт одну пачку дельт, и массовые
+-- записи не платят построчно. Записи одного человека идут по очереди под его замком (lock_answer_rollups): два
+-- устройства не ловят взаимную блокировку и не теряют дельту. Пересчёт с нуля — одна функция rebuild_answer_rollups: её зовут заполнение ниже, команда
 -- `greprep rebuild-stats` и тест «сводка = пересчёт».
 -- Функции триггера позиций — с plan_cache_mode = force_generic_plan: их запросы берут пачку массивами, и с
 -- параметрами-массивами кэш планов выбирал план заново на каждом ответе (2,4 мс против 1,2 мс на синтетике). Общие
@@ -24,6 +24,13 @@
 -- триггерами и rebuild_answer_rollups(true) в той же транзакции (docs/HANDOFF.md, «Сводки статистики»).
 
 -- +goose Up
+
+-- Таблицы — сразу и в порядке, в каком их берёт прежний сервер (ревью): темы и задания (запись — импорт; чтение не
+-- ждёт), затем родители раньше детей — тренировка (LockTraining) раньше позиций, занятие раньше попыток. Иначе
+-- ALTER позиций, взятый раньше тренировок, ловил взаимную блокировку с ответом прежнего сервера. Заполнение ниже идёт
+-- под этими же замками, поэтому ни один ответ не проскочит между ним и триггерами.
+LOCK TABLE topics, questions IN SHARE ROW EXCLUSIVE MODE;
+LOCK TABLE trainings, training_items, word_sessions, word_session_answers IN ACCESS EXCLUSIVE MODE;
 
 -- Проверки без момента ответа не бывает: «отвечено» (correct не NULL) влечёт answered_at. Раньше разные подсчёты
 -- брали то count(correct), то count(answered_at); с ограничением это одно число.
@@ -72,14 +79,36 @@ CREATE TABLE user_question_state (
 -- Версия позиции тренировки для дельт: то, от чего зависят сводки.
 CREATE TYPE training_item_version AS (training_id uuid, question_id uuid, answered_at timestamptz, correct boolean);
 
+-- Замки сводок (ревью: взаимные блокировки и потерянные дельты). Пара int4 — своё пространство ключей, не пересекается
+-- с bigint-ключом импорта заданий.
+--   (73001, 0) — общий: запись сводок берёт его разделяемо, пересборка — исключительно. Пересборка не берёт замки
+--     таблиц: путь ответа берёт позиции раньше тренировок, путь старта — наоборот, и любой порядок таблиц ловил бы
+--     взаимную блокировку с одним из них. Получив общий замок, пересборка знает, что все, кто уже менял сводки,
+--     зафиксированы, а остальные подождут её и наложат свои дельты на пересобранное.
+--   (73002, hashtext(человек)) — по человеку, исключительно: две записи одного человека (два устройства, прежний
+--     сервер с ответами по одному в транзакции) идут по очереди. Все строки сводок принадлежат одному человеку, поэтому
+--     захват строк не перехлёстывается, а следующие операторы видят зафиксированное другой транзакцией: «нет строки —
+--     вставлю» не теряет дельту, а пересчёт не читает устаревший снимок. Людей — по возрастанию id.
+-- +goose StatementBegin
+CREATE FUNCTION lock_answer_rollups(users uuid[]) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+  u uuid;
+BEGIN
+  PERFORM pg_advisory_xact_lock_shared(73001, 0);
+  FOR u IN SELECT DISTINCT x FROM unnest(users) x ORDER BY 1 LOOP
+    PERFORM pg_advisory_xact_lock(73002, hashtext(u::text));
+  END LOOP;
+END $$;
+-- +goose StatementEnd
+
 -- Пересчёт с нуля. apply = false — только считает расхождения (тест «сводка = пересчёт»), true — ещё и правит их.
--- Одна транзакция под SHARE ROW EXCLUSIVE: запись ответов и занятий ждёт конца пересборки, чтение идёт; две
--- пересборки разом не бегут. Порядок «последнего ответа» — как в CountHomeMistakes и PickQuestions main.
+-- Одна транзакция под общим замком сводок: запись ответов ждёт конца пересборки, чтение идёт; две пересборки разом
+-- не бегут. Порядок «последнего ответа» — как в CountHomeMistakes и PickQuestions main.
 -- +goose StatementBegin
 CREATE FUNCTION rebuild_answer_rollups(apply boolean) RETURNS TABLE (rollup text, diverged bigint)
 LANGUAGE plpgsql AS $$
 BEGIN
-  LOCK TABLE trainings, training_items, word_sessions, word_session_answers IN SHARE ROW EXCLUSIVE MODE;
+  PERFORM pg_advisory_xact_lock(73001, 0);
 
   rollup := 'trainings';
   WITH expected AS (
@@ -188,8 +217,11 @@ BEGIN
 END $$;
 -- +goose StatementEnd
 
--- Прибавить дельты счётчиков. Есть строка — прибавить (строки захватываются в порядке ключа); нет — вставить; ноль —
--- удалить. Одним INSERT … ON CONFLICT нельзя: CHECK проверяет предложенную строку до конфликта, и вычитание падало бы.
+-- Прибавить дельты счётчиков (люди дельт уже под своими замками — lock_answer_rollups). Есть строка — прибавить; нет —
+-- вставить; ноль — удалить. Одним INSERT … ON CONFLICT нельзя: CHECK проверяет предложенную строку до конфликта, и
+-- вычитание падало бы. Вставка берёт ключи, которых не нашёл UPDATE того же оператора (один снимок), а не «строки
+-- нет» отдельным запросом: строка, вставленная другой транзакцией между ними, дошла бы до NOT EXISTS, а не до
+-- ON CONFLICT, и дельта пропала бы.
 -- +goose StatementBegin
 CREATE FUNCTION apply_answer_stat_deltas(deltas user_answer_stats[]) RETURNS void LANGUAGE plpgsql
 SET plan_cache_mode = force_generic_plan AS $$
@@ -197,19 +229,18 @@ BEGIN
   IF cardinality(deltas) = 0 THEN
     RETURN;
   END IF;
-  PERFORM 1 FROM user_answer_stats s
-  WHERE (s.user_id, s.exam_id, s.section, s.question_type)
-    IN (SELECT d.user_id, d.exam_id, d.section, d.question_type FROM unnest(deltas) d)
-  ORDER BY s.user_id, s.exam_id, s.section, s.question_type FOR UPDATE;
-  UPDATE user_answer_stats s SET total = s.total + d.total, correct = s.correct + d.correct
-  FROM unnest(deltas) d
-  WHERE (s.user_id, s.exam_id, s.section, s.question_type) = (d.user_id, d.exam_id, d.section, d.question_type);
   -- Вычитание из строки, которой нет, — разошедшаяся сводка: CHECK (total >= 0) остановит запись.
+  WITH changed AS (
+    UPDATE user_answer_stats s SET total = s.total + d.total, correct = s.correct + d.correct
+    FROM unnest(deltas) d
+    WHERE (s.user_id, s.exam_id, s.section, s.question_type) = (d.user_id, d.exam_id, d.section, d.question_type)
+    RETURNING s.user_id, s.exam_id, s.section, s.question_type
+  )
   INSERT INTO user_answer_stats AS s (user_id, exam_id, section, question_type, total, correct)
   SELECT d.user_id, d.exam_id, d.section, d.question_type, d.total, d.correct FROM unnest(deltas) d
   WHERE NOT EXISTS (
-    SELECT 1 FROM user_answer_stats x
-    WHERE (x.user_id, x.exam_id, x.section, x.question_type) = (d.user_id, d.exam_id, d.section, d.question_type))
+    SELECT 1 FROM changed c
+    WHERE (c.user_id, c.exam_id, c.section, c.question_type) = (d.user_id, d.exam_id, d.section, d.question_type))
   ORDER BY d.user_id, d.exam_id, d.section, d.question_type
   ON CONFLICT (user_id, exam_id, section, question_type) DO UPDATE
     SET total = s.total + excluded.total, correct = s.correct + excluded.correct;
@@ -273,12 +304,12 @@ RETURNS void LANGUAGE plpgsql SET plan_cache_mode = force_generic_plan AS $$
 DECLARE
   deltas user_answer_stats[];
 BEGIN
-  -- Первый и последний ответ — пересчётом по позициям тренировки (их не больше 50, по первичному ключу).
-  -- Строки тренировок — в порядке id; строка, где ничего не поменялось, не переписывается.
-  PERFORM 1 FROM trainings tr
-  WHERE tr.id IN (SELECT v.training_id FROM unnest(gone || came) v WHERE v.answered_at IS NOT NULL)
-    AND tr.id IS DISTINCT FROM leaving
-  ORDER BY tr.id FOR NO KEY UPDATE;
+  -- Сначала замки людей пачки — отдельным оператором: всё ниже идёт в снимках, взятых уже после них.
+  PERFORM lock_answer_rollups(ARRAY(
+    SELECT DISTINCT tr.user_id FROM unnest(gone || came) v JOIN trainings tr ON tr.id = v.training_id));
+
+  -- Первый и последний ответ — пересчётом по позициям тренировки (их не больше 50, по первичному ключу); строка, где
+  -- ничего не поменялось, не переписывается.
   UPDATE trainings tr SET first_answered_at = a.first_at, last_answered_at = a.last_at
   FROM (
     SELECT x.training_id, min(i.answered_at) AS first_at, max(i.answered_at) AS last_at
@@ -487,6 +518,9 @@ CREATE FUNCTION questions_rollups_type() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   deltas user_answer_stats[];
 BEGIN
+  PERFORM lock_answer_rollups(ARRAY(
+    SELECT DISTINCT tr.user_id FROM training_items i JOIN trainings tr ON tr.id = i.training_id
+    WHERE i.question_id = NEW.id));
   SELECT coalesce(array_agg(ROW(d.user_id, d.exam_id, d.section, d.question_type, d.total, d.correct)::user_answer_stats
                             ORDER BY d.user_id, d.exam_id, d.section, d.question_type), '{}')
   INTO deltas
@@ -517,6 +551,8 @@ CREATE FUNCTION word_session_answers_rollups() RETURNS trigger LANGUAGE plpgsql 
 DECLARE
   touched uuid[];
 BEGIN
+  -- Только общий замок: строка занятия принадлежит одному занятию, его ответы и так идут по очереди (LockWordSession).
+  PERFORM pg_advisory_xact_lock_shared(73001, 0);
   IF TG_OP = 'INSERT' THEN
     UPDATE word_sessions ws
     SET first_answered_at = least(ws.first_answered_at, n.first_at),
@@ -622,6 +658,7 @@ DROP FUNCTION answer_newer(timestamptz, timestamptz, uuid, timestamptz, timestam
 DROP FUNCTION training_item_states(training_item_version[], training_item_version[], uuid);
 DROP FUNCTION apply_answer_stat_deltas(user_answer_stats[]);
 DROP FUNCTION rebuild_answer_rollups(boolean);
+DROP FUNCTION lock_answer_rollups(uuid[]);
 DROP TYPE training_item_version;
 DROP TABLE user_question_state;
 DROP TABLE user_answer_stats;

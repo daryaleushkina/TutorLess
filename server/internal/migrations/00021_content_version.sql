@@ -5,6 +5,8 @@
 -- пишутся редко (импорт пакета), так что строка номера не становится узким местом.
 
 -- +goose Up
+-- Темы раньше заданий — в том же порядке, в каком их пишет импорт: триггеры ниже не встанут поперёк импорта.
+LOCK TABLE topics, questions IN SHARE ROW EXCLUSIVE MODE;
 CREATE TABLE content_version (
   id      boolean PRIMARY KEY DEFAULT true CHECK (id),
   version bigint  NOT NULL
