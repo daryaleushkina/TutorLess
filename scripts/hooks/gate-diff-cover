@@ -88,7 +88,11 @@ if [ -n "${GATE_REPORTS:-}" ]; then
     exit 1
   fi
   if [ -f "$GATE_REPORTS/go.coverprofile" ]; then
-    (cd server && go tool -modfile=tools/go.mod gocover-cobertura <"$GATE_REPORTS/go.coverprofile" >"$GATE_REPORTS/go.xml")
+    # Строки кода — только те, где начинается узел синтаксиса: комментарий и «}» внутри блока не считаются (иначе
+    # комментарий в непокрытой ветке — тоже «непокрытая строка»). Пакет из профиля, которого нет, — ошибка, а не
+    # тихий пропуск его строк.
+    (cd server && go tool -modfile=tools/go.mod gocover-cobertura -ignore-non-code-lines -strict \
+      <"$GATE_REPORTS/go.coverprofile" >"$GATE_REPORTS/go.xml")
   fi
   # Корни исходников Kotlin для отчёта Kover: в нём только пакет и имя файла. Отладочная сборка — main и debug.
   roots=""

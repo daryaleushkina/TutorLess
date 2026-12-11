@@ -20,7 +20,7 @@ afterEach(() => {
 // Заглушки — одни на файл: macOS проверяет каждый новый исполняемый файл при первом запуске (≈ 0,4 с). Системные команды
 // — ссылками, заглушки — жёсткими ссылками на один файл: второй проверки нет. PATH теста — только эти папки, поэтому
 // настоящие uvx и pipx машины в прогон не попадают.
-let shared: { withUv: string; withPipx: string; bare: string } | undefined;
+let shared: { withUv: string; withPipx: string; bare: string; realGo: string } | undefined;
 
 afterAll(() => {
   if (shared) fs.rmSync(path.dirname(shared.bare), { recursive: true, force: true });
@@ -49,17 +49,19 @@ printf '%s' "$GP_TEST_DIFF_COVER" >"\${json%%,*}"
 echo "## Diff Coverage" >"\${formats##*markdown:}"`);
   executable('go', `
 echo "go $*" >>"$GP_TEST_DIR/calls"
-[ "$*" = "tool -modfile=tools/go.mod gocover-cobertura" ]
+[ "$*" = "tool -modfile=tools/go.mod gocover-cobertura -ignore-non-code-lines -strict" ]
 echo "<coverage from=\\"$(wc -l)\\"/>"`);
-  const bins = { withUv: path.join(dir, 'uv'), withPipx: path.join(dir, 'pipx'), bare: path.join(dir, 'bare') };
+  const bins = { withUv: path.join(dir, 'uv'), withPipx: path.join(dir, 'pipx'), bare: path.join(dir, 'bare'), realGo: path.join(dir, 'real-go') };
   const system = ['cat', 'dirname', 'git', 'mkdir', 'mktemp', 'rm', 'sh', 'tar', 'wc'].map((c) => [c, which(c)] as const);
   for (const bin of Object.values(bins)) {
     fs.mkdirSync(bin);
     for (const [name, real] of system) fs.symlinkSync(real, path.join(bin, name));
     fs.symlinkSync(process.execPath, path.join(bin, 'node'));
-    fs.linkSync(path.join(dir, 'go'), path.join(bin, 'go'));
+    if (bin === bins.realGo) fs.symlinkSync(which('go'), path.join(bin, 'go'));
+    else fs.linkSync(path.join(dir, 'go'), path.join(bin, 'go'));
   }
   fs.linkSync(path.join(dir, 'diff-cover'), path.join(bins.withUv, 'uvx'));
+  fs.linkSync(path.join(dir, 'diff-cover'), path.join(bins.realGo, 'uvx'));
   fs.linkSync(path.join(dir, 'diff-cover'), path.join(bins.withPipx, 'pipx'));
   shared = bins;
   return shared;
@@ -181,7 +183,7 @@ describe('gate-diff-cover', { timeout: PROCESS_TIMEOUT_MS + 5000 }, () => {
     commit('backend and android');
     const r = run({ base, reports: { 'go.coverprofile': 'mode: atomic\nx/a.go:1.1,2.2 1 1\n', 'web.xml': '<coverage/>' }, parts: ['web'] });
     expect(r.status, r.stderr).toBe(0);
-    expect(r.calls).toMatch(/^go tool -modfile=tools\/go.mod gocover-cobertura$/m);
+    expect(r.calls).toMatch(/^go tool -modfile=tools\/go.mod gocover-cobertura -ignore-non-code-lines -strict$/m);
     expect(r.calls).toMatch(/^uvx --quiet diff-cover==12\.0\.0 \S+\/go\.xml \S+\/web\.xml --src-roots apps\/android\/app\/src\/main\/kotlin --compare-branch=/m);
     const missingBackend = run({ base, reports: { 'web.xml': '<coverage/>' }, parts: ['web'] });
     expect(missingBackend.status).toBe(1);
@@ -232,6 +234,46 @@ describe('gate-diff-cover', { timeout: PROCESS_TIMEOUT_MS + 5000 }, () => {
     const r = run({ base });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stderr).toContain('копии в тестах: нет package.json');
+  });
+
+  // Настоящий gocover-cobertura из server/tools/go.mod: какие строки Go он считает строками кода и что делает с
+  // профилем пакета, которого нет. Кэш модулей и сборки — настоящие, иначе go скачивал бы всё заново.
+  describe('Go: профиль → Cobertura (настоящий gocover-cobertura)', () => {
+    const goEnv = () => {
+      const out = spawnSync('go', ['env', 'GOPATH', 'GOMODCACHE', 'GOCACHE'], { encoding: 'utf8' }).stdout.trim().split('\n');
+      return { GOPATH: out[0] ?? '', GOMODCACHE: out[1] ?? '', GOCACHE: out[2] ?? '', GOFLAGS: '', GOWORK: 'off' };
+    };
+    const SOURCE = ['package p', '', '// Sign — знак числа.', 'func Sign(x int) int {', '\t// комментарий — не код', '\tif x > 0 {', '\t\treturn 1', '\t}', '\treturn 0', '}', ''].join('\n');
+    const goFixture = () => {
+      const f = fixture();
+      // Та же версия Go, что у сервера: по ней go выбирает сборку и для tools/go.mod.
+      const goLine = /^go .+$/m.exec(fs.readFileSync(path.join(ROOT, 'server/go.mod'), 'utf8'))?.[0] ?? 'go 1.27';
+      f.write('server/go.mod', `module example.com/server\n\n${goLine}\n`);
+      f.write('server/p/p.go', SOURCE);
+      for (const file of ['go.mod', 'go.sum']) f.write(`server/tools/${file}`, fs.readFileSync(path.join(ROOT, 'server/tools', file), 'utf8'));
+      f.commit('go module');
+      return f;
+    };
+    const profile = (...blocks: string[]) => `mode: atomic\n${blocks.map((b) => `example.com/server/${b}\n`).join('')}`;
+
+    it('комментарий и закрывающая скобка внутри функции — не строки кода', () => {
+      const { run, base } = goFixture();
+      const reports = { 'go.coverprofile': profile('p/p.go:4.22,6.12 1 1', 'p/p.go:6.12,8.3 1 0', 'p/p.go:9.2,9.10 1 1') };
+      const r = run({ base, reports, bin: 'realGo', env: goEnv() });
+      expect(r.status, r.stderr).toBe(0);
+      const go = /(\S+\/go\.xml)/.exec(r.calls)?.[1];
+      expect(go, r.calls).toBeDefined();
+      const lines = [...fs.readFileSync(go!, 'utf8').matchAll(/<line number="(\d+)" hits="(\d+)"/g)].map((m) => Number(m[1]));
+      expect([...new Set(lines)].sort((a, b) => a - b)).toEqual([4, 6, 7, 9]);
+    });
+
+    it('профиль пакета, которого нет в модуле, — красный, а не тихий пропуск', () => {
+      const { run, base } = goFixture();
+      const r = run({ base, reports: { 'go.coverprofile': profile('p/p.go:9.2,9.10 1 1', 'gone/gone.go:3.1,4.2 1 1') }, bin: 'realGo', env: goEnv() });
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toMatch(/skipped/);
+      expect(r.calls).not.toContain('uvx');
+    });
   });
 
   describe('копии в тестах (настоящий jscpd)', () => {
