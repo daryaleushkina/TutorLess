@@ -351,7 +351,7 @@ func trainingView(ctx context.Context, q *db.Queries, userID, id uuid.UUID, caps
 	if err != nil {
 		return nil, fmt.Errorf("list training items: %w", err)
 	}
-	if err := caps.checkSession(tr, rows); err != nil {
+	if err := caps.checkSession(tr, formsOfItems(rows)); err != nil {
 		return nil, err
 	}
 	return sessionOf(tr, rows, now)
@@ -386,18 +386,25 @@ func (s *Service) SubmitTrainingAnswers(ctx context.Context, req *api.AnswerBatc
 		if tr.FinishedAt != nil {
 			return apperr.New(apperr.TrainingFinished, "training is finished", nil)
 		}
-		rows, err := q.ListTrainingItems(tctx, tr.ID)
-		if err != nil {
-			return fmt.Errorf("list training items: %w", err)
+		positions := make([]int, 0, len(req.Answers))
+		for _, a := range req.Answers {
+			positions = append(positions, a.Position)
 		}
-		if err := caps.checkSession(tr, rows); err != nil {
+		keys, err := q.ListAnswerKeys(tctx, db.ListAnswerKeysParams{TrainingID: tr.ID, Positions: positions})
+		if err != nil {
+			return fmt.Errorf("list answer keys: %w", err)
+		}
+		if err := caps.checkSession(tr, formsOfKeys(keys)); err != nil {
 			return err
 		}
+		practice := tr.Mode == string(api.TrainingModePractice)
+		saved := make([]savedAnswer, 0, len(req.Answers))
+		slot := make(map[int]int, len(req.Answers)) // позиция → её ответ в saved
 		for _, a := range req.Answers {
-			if a.Position >= len(rows) {
+			if a.Position >= len(keys) {
 				return apperr.Invalid(fmt.Sprintf("position %d is outside the training", a.Position), nil)
 			}
-			question, err := questionOf(rows[a.Position])
+			question, err := answerKeyOf(keys[a.Position])
 			if err != nil {
 				return err
 			}
@@ -412,7 +419,7 @@ func (s *Service) SubmitTrainingAnswers(ctx context.Context, req *api.AnswerBatc
 			// Пустой ответ без «Не знаю» (отметка «вернуться» без выбора, снятый выбор) — не ответ: верность не
 			// ставится, и подсчёты (главная, прогресс, история, source=mistakes) не считают его ни ответом, ни
 			// ошибкой — «без ответа» отдельное состояние, как в итоге. answered_at остаётся: по нему
-			// SaveTrainingAnswer держит порядок ответов, пришедших не по порядку, и по нему считается активность.
+			// SaveTrainingAnswers держит порядок ответов, пришедших не по порядку, и по нему считается активность.
 			verdict := &correct
 			if !response.DontKnow && !response.Answered() {
 				verdict = nil
@@ -423,7 +430,7 @@ func (s *Service) SubmitTrainingAnswers(ctx context.Context, req *api.AnswerBatc
 			}
 			// Время ответа — по часам устройства (отвечали без сети), но не раньше начала и не позже, чем ответ
 			// дошёл: иначе ответ из «будущего» навсегда закрыл бы вопрос для следующих ответов «Проверки».
-			var numeric []byte
+			var numeric json.RawMessage
 			if n, ok := a.NumericAnswer.Get(); ok {
 				numeric, err = n.MarshalJSON()
 				if err != nil {
@@ -433,17 +440,30 @@ func (s *Service) SubmitTrainingAnswers(ctx context.Context, req *api.AnswerBatc
 			// Срок «Проверки» здесь не проверяется: таймер и answeredAt — часы устройства, отсчёт идёт с получения
 			// сессии, а не со startedAt сервера, поэтому задержка старта и сдвиг часов отбросили бы честные ответы
 			// последних секунд. Ввод закрывает таймер клиента; подделанный клиент подделал бы и answeredAt (ревью
-			// 10.12.2026, находка отклонена после обзора).
-			answeredAt := clampTime(a.AnsweredAt, tr.StartedAt, s.now())
-			_, err = q.SaveTrainingAnswer(tctx, db.SaveTrainingAnswerParams{
-				NumericAnswer: numeric, SentenceID: optPtr(a.SentenceId),
-				OptionIds: ids, DontKnow: a.DontKnow, Flagged: a.Flagged, AnsweredAt: &answeredAt,
-				ElapsedMs: &a.ElapsedMs, Correct: verdict, TrainingID: tr.ID, Position: a.Position,
-				KeepFirst: tr.Mode == string(api.TrainingModePractice),
-			})
-			if err != nil {
-				return fmt.Errorf("save answer: %w", err)
+			// 10.12.2026, находка отклонена после обзора). Точность — микросекунды базы: ответы сравниваются так же,
+			// как их сравнит UPDATE.
+			answer := savedAnswer{
+				Position: a.Position, OptionIDs: ids, NumericAnswer: numeric, SentenceID: optPtr(a.SentenceId),
+				DontKnow: a.DontKnow, Flagged: a.Flagged, ElapsedMs: a.ElapsedMs, Correct: verdict,
+				AnsweredAt: clampTime(a.AnsweredAt, tr.StartedAt, s.now()).Truncate(time.Microsecond),
 			}
+			// На позицию — один ответ, тот, что остался бы при записи по очереди: в «Практике» первый, в «Проверке» —
+			// последний из самых поздних (более ранний не записался бы поверх, равный — записался бы).
+			if i, ok := slot[a.Position]; ok {
+				if !practice && !answer.AnsweredAt.Before(saved[i].AnsweredAt) {
+					saved[i] = answer
+				}
+				continue
+			}
+			slot[a.Position] = len(saved)
+			saved = append(saved, answer)
+		}
+		answers, err := json.Marshal(saved)
+		if err != nil {
+			return fmt.Errorf("encode answers: %w", err)
+		}
+		if err := q.SaveTrainingAnswers(tctx, db.SaveTrainingAnswersParams{TrainingID: tr.ID, KeepFirst: practice, Answers: answers}); err != nil {
+			return fmt.Errorf("save answers: %w", err)
 		}
 		return nil
 	})
@@ -486,7 +506,7 @@ func (s *Service) FinishTraining(ctx context.Context, req *api.TrainingFinish, p
 		if err != nil {
 			return fmt.Errorf("list training items: %w", err)
 		}
-		if err := caps.checkSession(tr, rows); err != nil {
+		if err := caps.checkSession(tr, formsOfItems(rows)); err != nil {
 			return err
 		}
 		summary = summaryOf(tr, rows)
@@ -619,25 +639,53 @@ func sameOptional[T comparable](a, b *T) bool {
 	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
 }
 
-// questionOf — задание из строки базы в виде правил training.
-func questionOf(r db.ListTrainingItemsRow) (training.Question, error) {
-	q := training.Question{Type: training.Type(r.QuestionType), Answer: r.Answer}
-	if err := json.Unmarshal(r.Body, &q.Body); err != nil {
-		return training.Question{}, fmt.Errorf("decode question %s body: %w", r.QuestionID, err)
-	}
+// savedAnswer — ответ пачки для SaveTrainingAnswers (jsonb_to_recordset: имена полей — столбцы).
+type savedAnswer struct {
+	Position      int             `json:"position"`
+	OptionIDs     []string        `json:"option_ids"`
+	NumericAnswer json.RawMessage `json:"numeric_answer"`
+	SentenceID    *string         `json:"sentence_id"`
+	DontKnow      bool            `json:"dont_know"`
+	Flagged       bool            `json:"flagged"`
+	AnsweredAt    time.Time       `json:"answered_at"`
+	ElapsedMs     int             `json:"elapsed_ms"`
+	Correct       *bool           `json:"correct"`
+}
 
-	if len(r.QuestionNumericAnswer) > 0 {
-		n, err := decodeStoredNumeric(r.QuestionNumericAnswer)
+// questionKey — то, чем проверяется ответ: тип, условие, ключ и (у «выделить предложение») текст отрывка.
+func questionKey(id uuid.UUID, questionType string, body []byte, answer []string, numeric, passage []byte) (training.Question, error) {
+	q := training.Question{Type: training.Type(questionType), Answer: answer}
+	if err := json.Unmarshal(body, &q.Body); err != nil {
+		return training.Question{}, fmt.Errorf("decode question %s body: %w", id, err)
+	}
+	if len(numeric) > 0 {
+		n, err := decodeStoredNumeric(numeric)
 		if err != nil {
 			return training.Question{}, err
 		}
 		q.NumericAnswer = &n
 	}
-
-	if len(r.Passage) > 0 {
-		if err := json.Unmarshal(r.Passage, &q.Body.Passage); err != nil {
+	if len(passage) > 0 {
+		if err := json.Unmarshal(passage, &q.Body.Passage); err != nil {
 			return training.Question{}, fmt.Errorf("decode passage: %w", err)
 		}
+	}
+	if err := training.ValidateNumericKey(q); err != nil {
+		return training.Question{}, fmt.Errorf("question %s: %w", id, err)
+	}
+	return q, nil
+}
+
+// answerKeyOf — задание для проверки ответа: без рисунка и разбора, которые проверка не читает.
+func answerKeyOf(r db.ListAnswerKeysRow) (training.Question, error) {
+	return questionKey(r.QuestionID, r.QuestionType, r.Body, r.Answer, r.QuestionNumericAnswer, r.Passage)
+}
+
+// questionOf — задание из строки базы в виде правил training, целиком: показ сессии и итога.
+func questionOf(r db.ListTrainingItemsRow) (training.Question, error) {
+	q, err := questionKey(r.QuestionID, r.QuestionType, r.Body, r.Answer, r.QuestionNumericAnswer, r.Passage)
+	if err != nil {
+		return training.Question{}, err
 	}
 	if len(r.Figure) > 0 {
 		if err := json.Unmarshal(r.Figure, &q.Body.Figure); err != nil {
@@ -646,9 +694,6 @@ func questionOf(r db.ListTrainingItemsRow) (training.Question, error) {
 	}
 	if err := json.Unmarshal(r.Explanation, &q.Explanation); err != nil {
 		return training.Question{}, fmt.Errorf("decode question %s explanation: %w", r.QuestionID, err)
-	}
-	if err := training.ValidateNumericKey(q); err != nil {
-		return training.Question{}, fmt.Errorf("question %s: %w", r.QuestionID, err)
 	}
 	return q, nil
 }

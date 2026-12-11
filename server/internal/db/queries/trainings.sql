@@ -96,21 +96,34 @@ LEFT JOIN theory_articles a ON a.topic_id = t.id AND a.status = 'approved'
 WHERE i.training_id = $1
 ORDER BY i.position;
 
--- Ответ на позицию. keep_first — «Практика»: разбор уже показан, первый ответ не заменяется. Иначе
--- остаётся самый поздний по answered_at: очередь без сети может прийти не по порядку.
--- name: SaveTrainingAnswer :execrows
-UPDATE training_items
-SET option_ids = sqlc.arg(option_ids),
-    numeric_answer = sqlc.narg(numeric_answer),
-    sentence_id = sqlc.narg(sentence_id),
-    dont_know = sqlc.arg(dont_know),
-    flagged = sqlc.arg(flagged),
-    answered_at = sqlc.arg(answered_at),
-    elapsed_ms = sqlc.arg(elapsed_ms),
-    correct = sqlc.arg(correct)
-WHERE training_id = sqlc.arg(training_id)
-  AND position = sqlc.arg(position)
-  AND (answered_at IS NULL OR (NOT sqlc.arg(keep_first)::boolean AND answered_at <= sqlc.arg(answered_at)));
+-- Ключи позиций для проверки пачки ответов (ревью s2, скорость п. 7): без разборов, рисунков и тем — ответ их не
+-- читает, а ListTrainingItems отдавал их на каждую отправку (до 200 КБ). Текст отрывка нужен только «выделить
+-- предложение» и только на отвечаемых позициях; есть ли текст и рисунок — для правила checkSession.
+-- name: ListAnswerKeys :many
+SELECT i.position, i.question_id, q.question_type, q.body, q.answer, q.numeric_answer AS question_numeric_answer,
+       p.body AS passage, (q.passage_id IS NOT NULL)::boolean AS has_passage,
+       (q.figure_id IS NOT NULL)::boolean AS has_figure
+FROM training_items i
+JOIN questions q ON q.id = i.question_id
+LEFT JOIN question_passages p ON p.id = q.passage_id AND q.question_type = 'select_in_passage'
+  AND i.position = ANY (sqlc.arg(positions)::smallint[])
+WHERE i.training_id = sqlc.arg(training_id)
+ORDER BY i.position;
+
+-- Пачка ответов одним запросом (ревью s2, скорость п. 7): триггер сводок (миграция 00020) срабатывает один раз и
+-- захватывает строки сводок в порядке ключа. На позицию — один ответ (выбирает Go, так же, как шли бы ответы по
+-- очереди). keep_first — «Практика»: разбор уже показан, первый ответ не заменяется. Иначе остаётся самый поздний по
+-- answered_at: очередь без сети может прийти не по порядку.
+-- name: SaveTrainingAnswers :exec
+UPDATE training_items i
+SET option_ids = a.option_ids, numeric_answer = a.numeric_answer, sentence_id = a.sentence_id,
+    dont_know = a.dont_know, flagged = a.flagged, answered_at = a.answered_at, elapsed_ms = a.elapsed_ms,
+    correct = a.correct
+FROM jsonb_to_recordset(sqlc.arg(answers)::jsonb) AS a (
+  position smallint, option_ids text[], numeric_answer jsonb, sentence_id text, dont_know boolean, flagged boolean,
+  answered_at timestamptz, elapsed_ms integer, correct boolean)
+WHERE i.training_id = sqlc.arg(training_id) AND i.position = a.position
+  AND (i.answered_at IS NULL OR (NOT sqlc.arg(keep_first)::boolean AND i.answered_at <= a.answered_at));
 
 -- name: FinishTraining :exec
 UPDATE trainings SET finished_at = $2, timed_out = $3 WHERE id = $1 AND finished_at IS NULL;

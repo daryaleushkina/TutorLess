@@ -82,14 +82,36 @@ func (c trainingCapabilities) narrowed(types []api.QuestionType) trainingCapabil
 	return out
 }
 
-func (c trainingCapabilities) checkSession(tr db.Training, rows []db.ListTrainingItemsRow) error {
+// sessionForm — то, по чему checkSession решает, покажет ли клиент позицию: тип задания, есть ли общий текст и рисунок.
+type sessionForm struct {
+	questionType    string
+	passage, figure bool
+}
+
+func formsOfItems(rows []db.ListTrainingItemsRow) []sessionForm {
+	forms := make([]sessionForm, len(rows))
+	for i, r := range rows {
+		forms[i] = sessionForm{questionType: r.QuestionType, passage: len(r.Passage) > 0, figure: len(r.Figure) > 0}
+	}
+	return forms
+}
+
+func formsOfKeys(rows []db.ListAnswerKeysRow) []sessionForm {
+	forms := make([]sessionForm, len(rows))
+	for i, r := range rows {
+		forms[i] = sessionForm{questionType: r.QuestionType, passage: r.HasPassage, figure: r.HasFigure}
+	}
+	return forms
+}
+
+func (c trainingCapabilities) checkSession(tr db.Training, forms []sessionForm) error {
 	for _, t := range tr.QuestionTypes {
 		if !slices.Contains(c.Types, api.QuestionType(t)) {
 			return unsupportedTraining()
 		}
 	}
-	for _, r := range rows {
-		if !slices.Contains(c.Types, api.QuestionType(r.QuestionType)) || (!c.Passage && len(r.Passage) > 0) || (!c.Figure && len(r.Figure) > 0) {
+	for _, f := range forms {
+		if !slices.Contains(c.Types, api.QuestionType(f.questionType)) || (!c.Passage && f.passage) || (!c.Figure && f.figure) {
 			return unsupportedTraining()
 		}
 	}

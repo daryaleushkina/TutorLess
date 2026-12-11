@@ -428,6 +428,44 @@ func TestTrainingAnswersAndSummary(t *testing.T) {
 	}
 }
 
+// Пачка пишется одним запросом, а позиция в ней может повториться (очередь без сети): остаётся тот же ответ, что при
+// записи по очереди. «Практика» — первый; «Проверка» — последний из самых поздних, более ранний поверх не ложится.
+func TestAnswerBatchRepeatsPosition(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	e.seed(t)
+	token, _ := e.devSignIn(t, "batch-repeats", "")
+	now := time.Now()
+	for _, c := range []struct {
+		mode string
+		want bool
+		at   []time.Duration
+		key  []bool // ответ — ключ (верно) или неверный вариант
+	}{
+		{mode: "practice", want: false, at: []time.Duration{0, time.Minute}, key: []bool{false, true}},
+		{mode: "check", want: false, at: []time.Duration{time.Minute, 0, time.Minute}, key: []bool{true, true, false}},
+		{mode: "check", want: true, at: []time.Duration{0, time.Minute, 0}, key: []bool{false, true, false}},
+	} {
+		s := e.start(t, token, map[string]any{"exam": "gre", "section": "quant", "questionTypes": []string{"multiple_choice"}, "count": 1, "mode": c.mode})
+		id, _ := s["id"].(string)
+		q := question(t, items(t, s)[0])
+		batch := make([]map[string]any, len(c.at))
+		for i, at := range c.at {
+			ids := []string{wrongOption(t, q)}
+			if c.key[i] {
+				ids = strs(q["answer"])
+			}
+			batch[i] = answer(0, ids, now.Add(at))
+		}
+		if r := e.submit(t, token, id, batch...); r.status != http.StatusNoContent {
+			t.Fatalf("%s submit: %s", c.mode, r.raw)
+		}
+		if got := items(t, rSession(t, e, token, id).body)[0]["correct"]; got != c.want {
+			t.Fatalf("%s %v %v: correct %v, want %v", c.mode, c.at, c.key, got, c.want)
+		}
+	}
+}
+
 func TestCheckTrainingTimesOut(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)

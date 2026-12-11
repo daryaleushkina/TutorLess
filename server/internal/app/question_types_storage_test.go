@@ -67,14 +67,17 @@ func TestNewQuestionStoredJSONFailures(t *testing.T) {
 	for _, c := range []struct {
 		name, qid, section, typ, corrupt string
 		storedAnswer                     bool
+		// notInKey — повреждено то, что проверка ответа не читает (ревью s2, скорость п. 7: ответ читает только
+		// ключи): ответ принимается, а само задание по-прежнему не уходит клиенту.
+		notInKey bool
 	}{
-		{"numeric key", "d3f00000-0000-4000-8000-000000000033", "quant", "numeric_entry", `UPDATE questions SET numeric_answer='[]' WHERE id=$1`, false},
+		{"numeric key", "d3f00000-0000-4000-8000-000000000033", "quant", "numeric_entry", `UPDATE questions SET numeric_answer='[]' WHERE id=$1`, false, false},
 		// #47: без годного ключа ответ не проверить — задание не уходит клиенту, как и битый текст или рисунок.
-		{"missing numeric key", "d3f00000-0000-4000-8000-000000000033", "quant", "numeric_entry", `UPDATE questions SET numeric_answer=NULL WHERE id=$1`, false},
-		{"numeric key of another shape", "d3f00000-0000-4000-8000-000000000033", "quant", "numeric_entry", `UPDATE questions SET numeric_answer='{"numerator":"1","denominator":"2"}' WHERE id=$1`, false},
-		{"passage", "d3f00000-0000-4000-8000-000000000039", "verbal", "select_in_passage", `UPDATE question_passages SET body='[]' WHERE id=(SELECT passage_id FROM questions WHERE id=$1)`, false},
-		{"figure", "d3f00000-0000-4000-8000-000000000043", "quant", "multiple_choice", `UPDATE question_figures SET body='[]' WHERE id=(SELECT figure_id FROM questions WHERE id=$1)`, false},
-		{"saved numeric answer", "d3f00000-0000-4000-8000-000000000033", "quant", "numeric_entry", `UPDATE training_items SET numeric_answer='[]', answered_at=now() WHERE question_id=$1`, true},
+		{"missing numeric key", "d3f00000-0000-4000-8000-000000000033", "quant", "numeric_entry", `UPDATE questions SET numeric_answer=NULL WHERE id=$1`, false, false},
+		{"numeric key of another shape", "d3f00000-0000-4000-8000-000000000033", "quant", "numeric_entry", `UPDATE questions SET numeric_answer='{"numerator":"1","denominator":"2"}' WHERE id=$1`, false, false},
+		{"passage", "d3f00000-0000-4000-8000-000000000039", "verbal", "select_in_passage", `UPDATE question_passages SET body='[]' WHERE id=(SELECT passage_id FROM questions WHERE id=$1)`, false, false},
+		{"figure", "d3f00000-0000-4000-8000-000000000043", "quant", "multiple_choice", `UPDATE question_figures SET body='[]' WHERE id=(SELECT figure_id FROM questions WHERE id=$1)`, false, true},
+		{"saved numeric answer", "d3f00000-0000-4000-8000-000000000033", "quant", "numeric_entry", `UPDATE training_items SET numeric_answer='[]', answered_at=now() WHERE question_id=$1`, true, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -94,7 +97,14 @@ func TestNewQuestionStoredJSONFailures(t *testing.T) {
 			wantInternalError(t, e.do(t, capableCall(get)))
 			if !c.storedAnswer {
 				wantInternalError(t, e.do(t, capableCall(call{method: "POST", path: "/api/trainings", bearer: token, body: req})))
-				wantInternalError(t, e.do(t, capableCall(call{method: "POST", path: get.path + "/answers", bearer: token, body: map[string]any{"answers": []any{answer(0, nil, time.Now())}}})))
+				submit := e.do(t, capableCall(call{method: "POST", path: get.path + "/answers", bearer: token, body: map[string]any{"answers": []any{answer(0, nil, time.Now())}}}))
+				if c.notInKey {
+					if submit.status != http.StatusNoContent {
+						t.Fatalf("an answer does not read the figure: %s", submit.raw)
+					}
+				} else {
+					wantInternalError(t, submit)
+				}
 			}
 			// Вход и владелец проверяются раньше чтения повреждённого материала.
 			get.bearer = other

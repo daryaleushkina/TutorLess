@@ -411,6 +411,68 @@ func (q *Queries) InsertQuestionReport(ctx context.Context, arg InsertQuestionRe
 	return result.RowsAffected(), nil
 }
 
+const listAnswerKeys = `-- name: ListAnswerKeys :many
+SELECT i.position, i.question_id, q.question_type, q.body, q.answer, q.numeric_answer AS question_numeric_answer,
+       p.body AS passage, (q.passage_id IS NOT NULL)::boolean AS has_passage,
+       (q.figure_id IS NOT NULL)::boolean AS has_figure
+FROM training_items i
+JOIN questions q ON q.id = i.question_id
+LEFT JOIN question_passages p ON p.id = q.passage_id AND q.question_type = 'select_in_passage'
+  AND i.position = ANY ($1::smallint[])
+WHERE i.training_id = $2
+ORDER BY i.position
+`
+
+type ListAnswerKeysParams struct {
+	Positions  []int
+	TrainingID uuid.UUID
+}
+
+type ListAnswerKeysRow struct {
+	Position              int
+	QuestionID            uuid.UUID
+	QuestionType          string
+	Body                  []byte
+	Answer                []string
+	QuestionNumericAnswer []byte
+	Passage               []byte
+	HasPassage            bool
+	HasFigure             bool
+}
+
+// Ключи позиций для проверки пачки ответов (ревью s2, скорость п. 7): без разборов, рисунков и тем — ответ их не
+// читает, а ListTrainingItems отдавал их на каждую отправку (до 200 КБ). Текст отрывка нужен только «выделить
+// предложение» и только на отвечаемых позициях; есть ли текст и рисунок — для правила checkSession.
+func (q *Queries) ListAnswerKeys(ctx context.Context, arg ListAnswerKeysParams) ([]ListAnswerKeysRow, error) {
+	rows, err := q.db.Query(ctx, listAnswerKeys, arg.Positions, arg.TrainingID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAnswerKeysRow{}
+	for rows.Next() {
+		var i ListAnswerKeysRow
+		if err := rows.Scan(
+			&i.Position,
+			&i.QuestionID,
+			&i.QuestionType,
+			&i.Body,
+			&i.Answer,
+			&i.QuestionNumericAnswer,
+			&i.Passage,
+			&i.HasPassage,
+			&i.HasFigure,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTrainingItems = `-- name: ListTrainingItems :many
 SELECT i.position, i.question_id, i.option_ids, i.dont_know, i.flagged, i.answered_at, i.elapsed_ms, i.correct,
        q.question_type, q.difficulty, q.body, q.answer, q.explanation, q.numeric_answer AS question_numeric_answer,
@@ -780,55 +842,31 @@ func (q *Queries) RetireQuestions(ctx context.Context, ids []uuid.UUID) (int64, 
 	return result.RowsAffected(), nil
 }
 
-const saveTrainingAnswer = `-- name: SaveTrainingAnswer :execrows
-UPDATE training_items
-SET option_ids = $1,
-    numeric_answer = $2,
-    sentence_id = $3,
-    dont_know = $4,
-    flagged = $5,
-    answered_at = $6,
-    elapsed_ms = $7,
-    correct = $8
-WHERE training_id = $9
-  AND position = $10
-  AND (answered_at IS NULL OR (NOT $11::boolean AND answered_at <= $6))
+const saveTrainingAnswers = `-- name: SaveTrainingAnswers :exec
+UPDATE training_items i
+SET option_ids = a.option_ids, numeric_answer = a.numeric_answer, sentence_id = a.sentence_id,
+    dont_know = a.dont_know, flagged = a.flagged, answered_at = a.answered_at, elapsed_ms = a.elapsed_ms,
+    correct = a.correct
+FROM jsonb_to_recordset($3::jsonb) AS a (
+  position smallint, option_ids text[], numeric_answer jsonb, sentence_id text, dont_know boolean, flagged boolean,
+  answered_at timestamptz, elapsed_ms integer, correct boolean)
+WHERE i.training_id = $1 AND i.position = a.position
+  AND (i.answered_at IS NULL OR (NOT $2::boolean AND i.answered_at <= a.answered_at))
 `
 
-type SaveTrainingAnswerParams struct {
-	OptionIds     []string
-	NumericAnswer []byte
-	SentenceID    *string
-	DontKnow      bool
-	Flagged       bool
-	AnsweredAt    *time.Time
-	ElapsedMs     *int
-	Correct       *bool
-	TrainingID    uuid.UUID
-	Position      int
-	KeepFirst     bool
+type SaveTrainingAnswersParams struct {
+	TrainingID uuid.UUID
+	KeepFirst  bool
+	Answers    []byte
 }
 
-// Ответ на позицию. keep_first — «Практика»: разбор уже показан, первый ответ не заменяется. Иначе
-// остаётся самый поздний по answered_at: очередь без сети может прийти не по порядку.
-func (q *Queries) SaveTrainingAnswer(ctx context.Context, arg SaveTrainingAnswerParams) (int64, error) {
-	result, err := q.db.Exec(ctx, saveTrainingAnswer,
-		arg.OptionIds,
-		arg.NumericAnswer,
-		arg.SentenceID,
-		arg.DontKnow,
-		arg.Flagged,
-		arg.AnsweredAt,
-		arg.ElapsedMs,
-		arg.Correct,
-		arg.TrainingID,
-		arg.Position,
-		arg.KeepFirst,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+// Пачка ответов одним запросом (ревью s2, скорость п. 7): триггер сводок (миграция 00020) срабатывает один раз и
+// захватывает строки сводок в порядке ключа. На позицию — один ответ (выбирает Go, так же, как шли бы ответы по
+// очереди). keep_first — «Практика»: разбор уже показан, первый ответ не заменяется. Иначе остаётся самый поздний по
+// answered_at: очередь без сети может прийти не по порядку.
+func (q *Queries) SaveTrainingAnswers(ctx context.Context, arg SaveTrainingAnswersParams) error {
+	_, err := q.db.Exec(ctx, saveTrainingAnswers, arg.TrainingID, arg.KeepFirst, arg.Answers)
+	return err
 }
 
 const shareQuestionContent = `-- name: ShareQuestionContent :exec
