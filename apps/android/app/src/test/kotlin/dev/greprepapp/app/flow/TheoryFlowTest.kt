@@ -99,7 +99,8 @@ class TheoryFlowTest {
         waitFor("signin.dev.name")
         compose.onNodeWithTag("signin.dev.name").performTextInput("theory")
         click("signin.dev.submit")
-        waitFor("training.home")
+        // training.home есть уже при загрузке; прокручивать можно, когда главная пришла и кнопка в дереве.
+        waitFor("home.configure")
         compose.onNodeWithTag("shell.scroll").performScrollToNode(hasTestTag("home.configure"))
         click("home.configure")
         click("builder.start")
