@@ -681,59 +681,57 @@ func (q *Queries) MissingQuestions(ctx context.Context, ids []uuid.UUID) ([]uuid
 }
 
 const pickQuestions = `-- name: PickQuestions :many
+WITH mine AS MATERIALIZED (
+  SELECT s.question_id, s.sections, s.last_correct FROM user_question_state s
+  WHERE s.user_id = $10 AND s.exam_id = $2
+)
 SELECT q.id
 FROM questions q
 JOIN topics t ON t.id = q.topic_id
-LEFT JOIN user_question_state s ON s.user_id = $1 AND s.question_id = q.id
-  AND s.exam_id = $2 AND s.section = $3
-LEFT JOIN LATERAL (
-  SELECT x.last_correct FROM user_question_state x
-  WHERE $4::boolean AND x.user_id = $1 AND x.question_id = q.id
-    AND x.exam_id = $2 AND x.last_correct IS NOT NULL
-  ORDER BY x.last_answered_at DESC, x.last_started_at DESC, x.last_training_id DESC
-  LIMIT 1
-) l ON true
+LEFT JOIN mine s ON s.question_id = q.id
 WHERE q.status = 'approved' AND q.usage = 'training'
-  AND (NOT $4::boolean OR l.last_correct = false)
+  AND (NOT $1::boolean OR s.last_correct = false)
   AND t.exam_id = $2
   AND t.section = $3
-  AND q.question_type = ANY ($5::text[])
-  AND ($6::boolean OR q.passage_id IS NULL)
-  AND ($7::boolean OR q.figure_id IS NULL)
-  AND (cardinality($8::text[]) = 0 OR q.topic_id = ANY ($8::text[]))
-  AND ($9::text IS NULL OR q.difficulty = $9::text)
-ORDER BY s.question_id IS NOT NULL, random()
-LIMIT $10::integer
+  AND q.question_type = ANY ($4::text[])
+  AND ($5::boolean OR q.passage_id IS NULL)
+  AND ($6::boolean OR q.figure_id IS NULL)
+  AND (cardinality($7::text[]) = 0 OR q.topic_id = ANY ($7::text[]))
+  AND ($8::text IS NULL OR q.difficulty = $8::text)
+ORDER BY coalesce($3::text = ANY (s.sections), false), random()
+LIMIT $9::integer
 `
 
 type PickQuestionsParams struct {
-	UserID        uuid.UUID
+	MistakesOnly  bool
 	ExamID        string
 	Section       string
-	MistakesOnly  bool
 	QuestionTypes []string
 	WithPassage   bool
 	WithFigure    bool
 	TopicIds      []string
 	Difficulty    *string
 	MaxCount      int
+	UserID        uuid.UUID
 }
 
-// Подбор заданий: только проверенные, сначала те, что человек ещё не видел, внутри — случайно. Виденное — строка
-// состояния задания в тренировках этого экзамена и раздела (user_question_state, миграция 00020), source=mistakes —
-// последний проверенный ответ на него в тренировках экзамена неверный; оба — по первичному ключу, а не по истории.
+// Подбор заданий: только проверенные, сначала те, что человек ещё не видел, внутри — случайно. Виденное — раздел
+// среди разделов строки состояния задания (user_question_state, миграция 00020), source=mistakes — последний
+// проверенный ответ в экзамене неверный. Строки человека по экзамену читаются один раз из первичного ключа (в нём
+// sections и last_correct) и соединяются хешем, а не ищутся на каждое задание банка; задания — из узкого
+// questions_approved_forms_idx.
 func (q *Queries) PickQuestions(ctx context.Context, arg PickQuestionsParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, pickQuestions,
-		arg.UserID,
+		arg.MistakesOnly,
 		arg.ExamID,
 		arg.Section,
-		arg.MistakesOnly,
 		arg.QuestionTypes,
 		arg.WithPassage,
 		arg.WithFigure,
 		arg.TopicIds,
 		arg.Difficulty,
 		arg.MaxCount,
+		arg.UserID,
 	)
 	if err != nil {
 		return nil, err

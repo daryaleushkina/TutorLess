@@ -391,13 +391,13 @@ type UserAnswerStat struct {
 
 type UserQuestionState struct {
 	UserID         uuid.UUID
+	ExamID         string
 	QuestionID     uuid.UUID
 	LastTrainingID *uuid.UUID
 	LastAnsweredAt *time.Time
 	LastStartedAt  *time.Time
 	LastCorrect    *bool
-	ExamID         string
-	Section        string
+	Sections       []string
 }
 
 type UserWord struct {

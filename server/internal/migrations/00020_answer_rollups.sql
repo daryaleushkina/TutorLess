@@ -8,9 +8,9 @@
 --     только сессии, задетые окном, а календарь берёт первый ответ без прохода по истории;
 --   user_answer_stats — проверенные ответы (correct не NULL) и верные за всё время по человеку, экзамену, разделу
 --     тренировки и типу задания;
---   user_question_state — задание в тренировках человека одного экзамена и раздела: строка есть, если оно туда
---     попадало («видел»), и последний проверенный ответ на него там в порядке main (answered_at, затем started_at и id
---     тренировки). Экзамен и раздел — тренировки, как в PickQuestions и CountHomeMistakes main.
+--   user_question_state — задание в тренировках человека одного экзамена: в каких разделах оно было («видел» для
+--     подбора раздела) и последний проверенный ответ на него в порядке main (answered_at, затем started_at и id
+--     тренировки) — как читают PickQuestions и CountHomeMistakes main.
 --
 -- Сводки держат триггеры Postgres, а не код обработчика: так они верны при любом пути записи — ответы, импорт,
 -- seed-dev, правка руками и прежний сервер между этой миграцией и выкладкой (миграции идут до нового кода). Триггеры
@@ -18,6 +18,10 @@
 -- захватываются в порядке ключа, поэтому два устройства одного человека не ловят взаимную блокировку, а массовые
 -- записи не платят построчно. Пересчёт с нуля — одна функция rebuild_answer_rollups: её зовут заполнение ниже, команда
 -- `greprep rebuild-stats` и тест «сводка = пересчёт».
+-- Функции триггера позиций — с plan_cache_mode = force_generic_plan: их запросы берут пачку массивами, и с
+-- параметрами-массивами кэш планов выбирал план заново на каждом ответе (2,4 мс против 1,2 мс на синтетике). Общие
+-- планы рассчитаны на малые пачки — ответы человека; массовую правку позиций (миграцию данных) делать с выключенными
+-- триггерами и rebuild_answer_rollups(true) в той же транзакции (docs/HANDOFF.md, «Сводки статистики»).
 
 -- +goose Up
 
@@ -46,22 +50,22 @@ CREATE TABLE user_answer_stats (
   FOREIGN KEY (exam_id, section) REFERENCES exam_sections (exam_id, section)
 );
 
--- last_* — все четыре или ни одного: без проверенного ответа строка значит только «видел». last_started_at и
--- last_training_id — продолжение ключа порядка: ничья по answered_at решается, как в main, без чтения истории.
--- Через API задание бывает только в тренировках экзамена и раздела своей темы, и строка у задания одна; несколько —
--- только у данных, положенных мимо API (тесты кладут задание GRE в тренировку TOEFL), и запросы читают их так же,
--- как main.
+-- Строка — задание в тренировках человека одного экзамена, как читает main: «видел» — по разделу (sections —
+-- разделы тех тренировок, по возрастанию, без повторов), последний проверенный ответ — по всему экзамену.
+-- Через API раздел у задания один — раздел его темы; несколько бывает только у данных мимо API. last_* — все четыре
+-- или ни одного: без проверенного ответа строка значит только «видел». last_started_at и last_training_id —
+-- продолжение ключа порядка: ничья по answered_at решается, как в main, без чтения истории. sections и
+-- last_correct — в первичном ключе (INCLUDE): подбор читает строки человека только из индекса.
 CREATE TABLE user_question_state (
   user_id          uuid        NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  exam_id          text        NOT NULL REFERENCES exams (id),
   question_id      uuid        NOT NULL REFERENCES questions (id),
   last_training_id uuid,
   last_answered_at timestamptz,
   last_started_at  timestamptz,
   last_correct     boolean,
-  exam_id          text        NOT NULL,
-  section          text        NOT NULL,
-  PRIMARY KEY (user_id, question_id, exam_id, section),
-  FOREIGN KEY (exam_id, section) REFERENCES exam_sections (exam_id, section),
+  sections         text[]      NOT NULL CHECK (cardinality(sections) > 0),
+  PRIMARY KEY (user_id, exam_id, question_id) INCLUDE (sections, last_correct),
   CHECK (num_nulls(last_training_id, last_answered_at, last_started_at, last_correct) IN (0, 4))
 );
 
@@ -142,41 +146,40 @@ BEGIN
 
   rollup := 'user_question_state';
   WITH expected AS (
-    SELECT DISTINCT ON (tr.user_id, i.question_id, tr.exam_id, tr.section)
-           tr.user_id, i.question_id, tr.exam_id, tr.section,
-           CASE WHEN i.correct IS NOT NULL THEN tr.id END AS last_training_id,
-           CASE WHEN i.correct IS NOT NULL THEN i.answered_at END AS last_answered_at,
-           CASE WHEN i.correct IS NOT NULL THEN tr.started_at END AS last_started_at,
-           i.correct AS last_correct
+    SELECT tr.user_id, tr.exam_id, i.question_id,
+           array_agg(DISTINCT tr.section ORDER BY tr.section) AS sections,
+           (array_agg(tr.id ORDER BY i.answered_at DESC, tr.started_at DESC, tr.id DESC)
+              FILTER (WHERE i.correct IS NOT NULL))[1] AS last_training_id,
+           (array_agg(i.answered_at ORDER BY i.answered_at DESC, tr.started_at DESC, tr.id DESC)
+              FILTER (WHERE i.correct IS NOT NULL))[1] AS last_answered_at,
+           (array_agg(tr.started_at ORDER BY i.answered_at DESC, tr.started_at DESC, tr.id DESC)
+              FILTER (WHERE i.correct IS NOT NULL))[1] AS last_started_at,
+           (array_agg(i.correct ORDER BY i.answered_at DESC, tr.started_at DESC, tr.id DESC)
+              FILTER (WHERE i.correct IS NOT NULL))[1] AS last_correct
     FROM trainings tr JOIN training_items i ON i.training_id = tr.id
-    ORDER BY tr.user_id, i.question_id, tr.exam_id, tr.section, i.correct IS NOT NULL DESC,
-             i.answered_at DESC NULLS LAST, tr.started_at DESC, tr.id DESC
+    GROUP BY tr.user_id, tr.exam_id, i.question_id
   ), diff AS (
-    SELECT coalesce(e.user_id, s.user_id) AS user_id, coalesce(e.question_id, s.question_id) AS question_id,
-           coalesce(e.exam_id, s.exam_id) AS exam_id, coalesce(e.section, s.section) AS section,
+    SELECT coalesce(e.user_id, s.user_id) AS user_id, coalesce(e.exam_id, s.exam_id) AS exam_id,
+           coalesce(e.question_id, s.question_id) AS question_id, e.sections,
            e.last_training_id, e.last_answered_at, e.last_started_at, e.last_correct,
            e.user_id IS NOT NULL AS wanted, s.user_id IS NOT NULL AS present
     FROM expected e
-    FULL JOIN user_question_state s
-      ON s.user_id = e.user_id AND s.question_id = e.question_id AND s.exam_id = e.exam_id AND s.section = e.section
-    WHERE e.user_id IS NULL OR s.user_id IS NULL
-       OR (e.last_training_id, e.last_answered_at, e.last_started_at, e.last_correct)
-          IS DISTINCT FROM (s.last_training_id, s.last_answered_at, s.last_started_at, s.last_correct)
+    FULL JOIN user_question_state s ON s.user_id = e.user_id AND s.exam_id = e.exam_id AND s.question_id = e.question_id
+    WHERE (e.sections, e.last_training_id, e.last_answered_at, e.last_started_at, e.last_correct)
+      IS DISTINCT FROM (s.sections, s.last_training_id, s.last_answered_at, s.last_started_at, s.last_correct)
   ), removed AS (
     DELETE FROM user_question_state s USING diff d
-    WHERE apply AND NOT d.wanted
-      AND (s.user_id, s.question_id, s.exam_id, s.section) = (d.user_id, d.question_id, d.exam_id, d.section)
+    WHERE apply AND NOT d.wanted AND (s.user_id, s.exam_id, s.question_id) = (d.user_id, d.exam_id, d.question_id)
   ), changed AS (
     UPDATE user_question_state s
-    SET last_training_id = d.last_training_id, last_answered_at = d.last_answered_at,
+    SET sections = d.sections, last_training_id = d.last_training_id, last_answered_at = d.last_answered_at,
         last_started_at = d.last_started_at, last_correct = d.last_correct
     FROM diff d
-    WHERE apply AND d.wanted AND d.present
-      AND (s.user_id, s.question_id, s.exam_id, s.section) = (d.user_id, d.question_id, d.exam_id, d.section)
+    WHERE apply AND d.wanted AND d.present AND (s.user_id, s.exam_id, s.question_id) = (d.user_id, d.exam_id, d.question_id)
   ), added AS (
-    INSERT INTO user_question_state (user_id, question_id, exam_id, section, last_training_id, last_answered_at,
+    INSERT INTO user_question_state (user_id, exam_id, question_id, sections, last_training_id, last_answered_at,
                                      last_started_at, last_correct)
-    SELECT d.user_id, d.question_id, d.exam_id, d.section, d.last_training_id, d.last_answered_at, d.last_started_at,
+    SELECT d.user_id, d.exam_id, d.question_id, d.sections, d.last_training_id, d.last_answered_at, d.last_started_at,
            d.last_correct
     FROM diff d WHERE apply AND d.wanted AND NOT d.present
   )
@@ -188,7 +191,8 @@ END $$;
 -- Прибавить дельты счётчиков. Есть строка — прибавить (строки захватываются в порядке ключа); нет — вставить; ноль —
 -- удалить. Одним INSERT … ON CONFLICT нельзя: CHECK проверяет предложенную строку до конфликта, и вычитание падало бы.
 -- +goose StatementBegin
-CREATE FUNCTION apply_answer_stat_deltas(deltas user_answer_stats[]) RETURNS void LANGUAGE plpgsql AS $$
+CREATE FUNCTION apply_answer_stat_deltas(deltas user_answer_stats[]) RETURNS void LANGUAGE plpgsql
+SET plan_cache_mode = force_generic_plan AS $$
 BEGIN
   IF cardinality(deltas) = 0 THEN
     RETURN;
@@ -215,12 +219,12 @@ BEGIN
 END $$;
 -- +goose StatementEnd
 
--- Строки состояния, которых касается пачка версий позиций: лучший новый проверенный ответ (в порядке main), ушло ли
--- вхождение задания из тренировки и какие тренировки потеряли проверенную версию. leaving — тренировка, которая
--- уходит целиком (удаление или смена человека, экзамена, раздела, начала): её позиции ещё в таблице.
+-- Строки состояния, которых касается пачка версий позиций: разделы новых версий, лучший новый проверенный ответ (в
+-- порядке main), ушло ли вхождение задания из тренировки и какие тренировки потеряли проверенную версию. leaving —
+-- тренировка, которая уходит целиком (удаление или смена человека, экзамена, раздела, начала): её позиции ещё в таблице.
 -- +goose StatementBegin
 CREATE FUNCTION training_item_states(gone training_item_version[], came training_item_version[], leaving uuid)
-RETURNS TABLE (user_id uuid, question_id uuid, exam_id text, section text, has_came boolean,
+RETURNS TABLE (user_id uuid, exam_id text, question_id uuid, came_sections text[], has_came boolean,
                best_training_id uuid, best_answered_at timestamptz, best_started_at timestamptz, best_correct boolean,
                occurrence_removed boolean, gone_checked uuid[])
 LANGUAGE sql STABLE AS $$
@@ -234,7 +238,8 @@ LANGUAGE sql STABLE AS $$
       SELECT g.training_id, g.question_id, g.answered_at, g.correct, false FROM unnest(gone) g
     ) x
   )
-  SELECT tr.user_id, v.question_id, tr.exam_id, tr.section, bool_or(v.added),
+  SELECT tr.user_id, tr.exam_id, v.question_id,
+    array_agg(DISTINCT tr.section ORDER BY tr.section) FILTER (WHERE v.added), bool_or(v.added),
     (array_agg(tr.id ORDER BY v.answered_at DESC, tr.started_at DESC, tr.id DESC)
        FILTER (WHERE v.added AND v.correct IS NOT NULL))[1],
     (array_agg(v.answered_at ORDER BY v.answered_at DESC, tr.started_at DESC, tr.id DESC)
@@ -246,7 +251,16 @@ LANGUAGE sql STABLE AS $$
     coalesce(bool_or(NOT v.added AND (v.training_id = leaving OR NOT v.still_there)), false),
     coalesce(array_agg(tr.id) FILTER (WHERE NOT v.added AND v.correct IS NOT NULL), '{}')
   FROM v JOIN trainings tr ON tr.id = v.training_id
-  GROUP BY tr.user_id, v.question_id, tr.exam_id, tr.section
+  GROUP BY tr.user_id, tr.exam_id, v.question_id
+$$;
+-- +goose StatementEnd
+
+-- Ответ a позже ответа b в порядке main (answered_at, started_at, id тренировки); NULL — нет ответа, он раньше любого.
+-- +goose StatementBegin
+CREATE FUNCTION answer_newer(a_at timestamptz, a_started timestamptz, a_training uuid,
+                             b_at timestamptz, b_started timestamptz, b_training uuid)
+RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+  SELECT a_training IS NOT NULL AND (b_training IS NULL OR (a_at, a_started, a_training) > (b_at, b_started, b_training))
 $$;
 -- +goose StatementEnd
 
@@ -255,7 +269,7 @@ $$;
 -- уходят каскадом.
 -- +goose StatementBegin
 CREATE FUNCTION apply_training_item_changes(gone training_item_version[], came training_item_version[], leaving uuid)
-RETURNS void LANGUAGE plpgsql AS $$
+RETURNS void LANGUAGE plpgsql SET plan_cache_mode = force_generic_plan AS $$
 DECLARE
   deltas user_answer_stats[];
 BEGIN
@@ -294,31 +308,36 @@ BEGIN
   ) d;
   PERFORM apply_answer_stat_deltas(deltas);
 
-  -- Состояние заданий, строки которых уже есть: захват в порядке ключа, затем — новый последний ответ или пересчёт.
-  -- Пересчёт по истории нужен, только если ушло вхождение задания или ушёл сам последний ответ, а новый его не
-  -- перекрыл (пустой ответ «Проверки» поверх последнего, удаление позиции, уход тренировки).
+  -- Состояние заданий, строки которых уже есть: захват в порядке ключа (только тех, что меняются: старт тренировки с
+  -- уже виденным заданием строку не трогает), затем — новый раздел и последний ответ или пересчёт. Пересчёт по истории
+  -- нужен, только если ушло вхождение задания или ушёл сам последний ответ, а новый его не перекрыл (пустой ответ
+  -- «Проверки» поверх последнего, удаление позиции, уход тренировки).
   WITH p AS (
-    SELECT * FROM training_item_states(gone, came, leaving) p
-    WHERE p.best_training_id IS NOT NULL OR p.occurrence_removed OR cardinality(p.gone_checked) > 0
+    SELECT * FROM training_item_states(gone, came, leaving)
   ), cur AS (
-    SELECT s.user_id, s.question_id, s.exam_id, s.section, s.last_training_id, s.last_answered_at, s.last_started_at,
+    SELECT s.user_id, s.exam_id, s.question_id, s.sections, s.last_training_id, s.last_answered_at, s.last_started_at,
            s.last_correct
-    FROM user_question_state s
-    WHERE (s.user_id, s.question_id, s.exam_id, s.section) IN (SELECT p.user_id, p.question_id, p.exam_id, p.section FROM p)
-    ORDER BY s.user_id, s.question_id, s.exam_id, s.section
-    FOR UPDATE
+    FROM user_question_state s JOIN p ON p.user_id = s.user_id AND p.exam_id = s.exam_id AND p.question_id = s.question_id
+    WHERE p.best_training_id IS NOT NULL OR p.occurrence_removed OR cardinality(p.gone_checked) > 0
+       OR NOT s.sections @> p.came_sections
+    ORDER BY s.user_id, s.exam_id, s.question_id
+    FOR UPDATE OF s
   ), decided AS (
-    SELECT p.user_id, p.question_id, p.exam_id, p.section, p.best_training_id, p.best_answered_at, p.best_started_at,
-      p.best_correct, c.last_training_id, c.last_answered_at, c.last_started_at, c.last_correct,
+    SELECT p.user_id, p.exam_id, p.question_id, p.came_sections, p.best_training_id, p.best_answered_at,
+      p.best_started_at, p.best_correct, c.sections, c.last_training_id, c.last_answered_at, c.last_started_at,
+      c.last_correct,
       p.occurrence_removed OR coalesce(c.last_training_id = ANY (p.gone_checked) AND (p.best_training_id IS NULL
         OR (p.best_answered_at, p.best_started_at, p.best_training_id)
            < (c.last_answered_at, c.last_started_at, c.last_training_id)), false) AS recompute,
       p.best_training_id IS NOT NULL AND (c.last_training_id IS NULL
         OR (p.best_answered_at, p.best_started_at, p.best_training_id)
            >= (c.last_answered_at, c.last_started_at, c.last_training_id)) AS takes_best
-    FROM p JOIN cur c USING (user_id, question_id, exam_id, section)
+    FROM p JOIN cur c USING (user_id, exam_id, question_id)
   ), final AS (
-    SELECT d.user_id, d.question_id, d.exam_id, d.section, d.recompute, r.found,
+    SELECT d.user_id, d.exam_id, d.question_id, d.recompute, r.sections IS NOT NULL AS found,
+      CASE WHEN d.recompute THEN r.sections
+           ELSE ARRAY(SELECT DISTINCT x FROM unnest(d.sections || coalesce(d.came_sections, '{}')) x ORDER BY x) END
+        AS sections,
       CASE WHEN d.recompute THEN r.training_id WHEN d.takes_best THEN d.best_training_id ELSE d.last_training_id END
         AS last_training_id,
       CASE WHEN d.recompute THEN r.answered_at WHEN d.takes_best THEN d.best_answered_at ELSE d.last_answered_at END
@@ -329,55 +348,57 @@ BEGIN
         AS last_correct
     FROM decided d
     LEFT JOIN LATERAL (
-      SELECT true AS found,
-             CASE WHEN i.correct IS NOT NULL THEN tr.id END AS training_id,
-             CASE WHEN i.correct IS NOT NULL THEN i.answered_at END AS answered_at,
-             CASE WHEN i.correct IS NOT NULL THEN tr.started_at END AS started_at,
-             i.correct
+      SELECT array_agg(DISTINCT tr.section ORDER BY tr.section) AS sections,
+             (array_agg(tr.id ORDER BY i.answered_at DESC, tr.started_at DESC, tr.id DESC)
+                FILTER (WHERE i.correct IS NOT NULL))[1] AS training_id,
+             (array_agg(i.answered_at ORDER BY i.answered_at DESC, tr.started_at DESC, tr.id DESC)
+                FILTER (WHERE i.correct IS NOT NULL))[1] AS answered_at,
+             (array_agg(tr.started_at ORDER BY i.answered_at DESC, tr.started_at DESC, tr.id DESC)
+                FILTER (WHERE i.correct IS NOT NULL))[1] AS started_at,
+             (array_agg(i.correct ORDER BY i.answered_at DESC, tr.started_at DESC, tr.id DESC)
+                FILTER (WHERE i.correct IS NOT NULL))[1] AS correct
       FROM trainings tr JOIN training_items i ON i.training_id = tr.id AND i.question_id = d.question_id
-      WHERE d.recompute AND tr.user_id = d.user_id AND tr.exam_id = d.exam_id AND tr.section = d.section
-        AND tr.id IS DISTINCT FROM leaving
-      ORDER BY i.correct IS NOT NULL DESC, i.answered_at DESC NULLS LAST, tr.started_at DESC, tr.id DESC
-      LIMIT 1
+      WHERE d.recompute AND tr.user_id = d.user_id AND tr.exam_id = d.exam_id AND tr.id IS DISTINCT FROM leaving
     ) r ON true
   ), removed AS (
     DELETE FROM user_question_state s USING final f
-    WHERE f.recompute AND f.found IS NULL
-      AND (s.user_id, s.question_id, s.exam_id, s.section) = (f.user_id, f.question_id, f.exam_id, f.section)
+    WHERE f.recompute AND NOT f.found
+      AND (s.user_id, s.exam_id, s.question_id) = (f.user_id, f.exam_id, f.question_id)
   )
   UPDATE user_question_state s
-  SET last_training_id = f.last_training_id, last_answered_at = f.last_answered_at,
+  SET sections = f.sections, last_training_id = f.last_training_id, last_answered_at = f.last_answered_at,
       last_started_at = f.last_started_at, last_correct = f.last_correct
   FROM final f
-  WHERE (s.user_id, s.question_id, s.exam_id, s.section) = (f.user_id, f.question_id, f.exam_id, f.section)
+  WHERE (s.user_id, s.exam_id, s.question_id) = (f.user_id, f.exam_id, f.question_id)
     AND (NOT f.recompute OR f.found)
-    AND (s.last_training_id, s.last_answered_at, s.last_started_at, s.last_correct)
-      IS DISTINCT FROM (f.last_training_id, f.last_answered_at, f.last_started_at, f.last_correct);
+    AND (s.sections, s.last_training_id, s.last_answered_at, s.last_started_at, s.last_correct)
+      IS DISTINCT FROM (f.sections, f.last_training_id, f.last_answered_at, f.last_started_at, f.last_correct);
 
-  -- Задания, которых в этом экзамене и разделе у человека ещё не было: строка «видел» и, если есть, проверенный
-  -- ответ. Одновременную вставку той же строки другой транзакцией разрешает условие: остаётся более поздний ответ.
-  INSERT INTO user_question_state AS s (user_id, question_id, exam_id, section, last_training_id, last_answered_at,
+  -- Задания, которых в этом экзамене у человека ещё не было: строка «видел» и, если есть, проверенный ответ.
+  -- Одновременную вставку той же строки другой транзакцией разрешает слияние: разделы — вместе, ответ — более поздний.
+  INSERT INTO user_question_state AS s (user_id, exam_id, question_id, sections, last_training_id, last_answered_at,
                                         last_started_at, last_correct)
-  SELECT p.user_id, p.question_id, p.exam_id, p.section, p.best_training_id, p.best_answered_at, p.best_started_at,
-         p.best_correct
+  SELECT p.user_id, p.exam_id, p.question_id, p.came_sections, p.best_training_id, p.best_answered_at,
+         p.best_started_at, p.best_correct
   FROM training_item_states(gone, came, leaving) p
   WHERE p.has_came AND NOT EXISTS (
     SELECT 1 FROM user_question_state x
-    WHERE (x.user_id, x.question_id, x.exam_id, x.section) = (p.user_id, p.question_id, p.exam_id, p.section))
-  ORDER BY p.user_id, p.question_id, p.exam_id, p.section
-  ON CONFLICT (user_id, question_id, exam_id, section) DO UPDATE
-    SET last_training_id = excluded.last_training_id, last_answered_at = excluded.last_answered_at,
-        last_started_at = excluded.last_started_at, last_correct = excluded.last_correct
-  WHERE excluded.last_training_id IS NOT NULL AND (s.last_training_id IS NULL
-    OR (excluded.last_answered_at, excluded.last_started_at, excluded.last_training_id)
-       > (s.last_answered_at, s.last_started_at, s.last_training_id));
+    WHERE (x.user_id, x.exam_id, x.question_id) = (p.user_id, p.exam_id, p.question_id))
+  ORDER BY p.user_id, p.exam_id, p.question_id
+  ON CONFLICT (user_id, exam_id, question_id) DO UPDATE
+    SET sections = ARRAY(SELECT DISTINCT x FROM unnest(s.sections || excluded.sections) x ORDER BY x),
+        last_training_id = CASE WHEN answer_newer(excluded.last_answered_at, excluded.last_started_at, excluded.last_training_id, s.last_answered_at, s.last_started_at, s.last_training_id) THEN excluded.last_training_id ELSE s.last_training_id END,
+        last_answered_at = CASE WHEN answer_newer(excluded.last_answered_at, excluded.last_started_at, excluded.last_training_id, s.last_answered_at, s.last_started_at, s.last_training_id) THEN excluded.last_answered_at ELSE s.last_answered_at END,
+        last_started_at = CASE WHEN answer_newer(excluded.last_answered_at, excluded.last_started_at, excluded.last_training_id, s.last_answered_at, s.last_started_at, s.last_training_id) THEN excluded.last_started_at ELSE s.last_started_at END,
+        last_correct = CASE WHEN answer_newer(excluded.last_answered_at, excluded.last_started_at, excluded.last_training_id, s.last_answered_at, s.last_started_at, s.last_training_id) THEN excluded.last_correct ELSE s.last_correct END;
 END $$;
 -- +goose StatementEnd
 
 -- Триггеры позиций: одна функция на три события (таблица переходов допускает только одно событие на триггер).
 -- В UPDATE версии, где ничего значимого не поменялось (флажок, выбор без смены верности и времени), взаимно гасятся.
 -- +goose StatementBegin
-CREATE FUNCTION training_items_rollups() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION training_items_rollups() RETURNS trigger LANGUAGE plpgsql
+SET plan_cache_mode = force_generic_plan AS $$
 DECLARE
   gone training_item_version[] := '{}';
   came training_item_version[] := '{}';
@@ -565,9 +586,18 @@ CREATE INDEX word_sessions_user_exam_answered_idx ON word_sessions (user_id, exa
 -- «Ошибки» главной: последний проверенный ответ неверный.
 CREATE INDEX user_question_state_mistakes_idx ON user_question_state (user_id, exam_id)
   INCLUDE (question_id) WHERE last_correct = false;
+-- Узкие копии одобренных заданий: строки questions широкие (условие и разбор), и любой проход по ним читал всю
+-- таблицу (771 страница на синтетике). По теме — подбор и счёт конструктора; по id — «ошибки» ищут формы своих
+-- заданий точечно (у обычного ученика 0,15 мс против 1,7 мс хешем по всему банку).
+CREATE INDEX questions_approved_forms_idx ON questions (topic_id, question_type)
+  INCLUDE (id, difficulty, passage_id, figure_id, usage) WHERE status = 'approved';
+CREATE INDEX questions_approved_id_forms_idx ON questions (id)
+  INCLUDE (question_type, passage_id, figure_id) WHERE status = 'approved';
 ANALYZE trainings, word_sessions, user_answer_stats, user_question_state;
 
 -- +goose Down
+DROP INDEX questions_approved_id_forms_idx;
+DROP INDEX questions_approved_forms_idx;
 DROP TRIGGER word_session_answers_rollups_truncate ON word_session_answers;
 DROP TRIGGER training_items_rollups_truncate ON training_items;
 DROP TRIGGER trainings_rollups_truncate ON trainings;
@@ -588,6 +618,7 @@ DROP TRIGGER training_items_rollups_update ON training_items;
 DROP TRIGGER training_items_rollups_insert ON training_items;
 DROP FUNCTION training_items_rollups();
 DROP FUNCTION apply_training_item_changes(training_item_version[], training_item_version[], uuid);
+DROP FUNCTION answer_newer(timestamptz, timestamptz, uuid, timestamptz, timestamptz, uuid);
 DROP FUNCTION training_item_states(training_item_version[], training_item_version[], uuid);
 DROP FUNCTION apply_answer_stat_deltas(user_answer_stats[]);
 DROP FUNCTION rebuild_answer_rollups(boolean);

@@ -20,12 +20,6 @@ WHERE s.user_id = $1 AND s.exam_id = $2 AND s.last_correct = false
   AND q.question_type = ANY ($3::text[])
   AND ($4::boolean OR q.passage_id IS NULL)
   AND ($5::boolean OR q.figure_id IS NULL)
-  AND NOT EXISTS (
-    SELECT 1 FROM user_question_state o
-    WHERE o.user_id = s.user_id AND o.question_id = s.question_id AND o.exam_id = s.exam_id AND o.section <> s.section
-      AND (o.last_answered_at, o.last_started_at, o.last_training_id)
-        > (s.last_answered_at, s.last_started_at, s.last_training_id)
-  )
 `
 
 type CountHomeMistakesParams struct {
@@ -37,9 +31,8 @@ type CountHomeMistakesParams struct {
 }
 
 // Ошибки — задания, последний проверенный ответ на которые в тренировках экзамена неверный: строки состояния
-// заданий по частичному индексу user_question_state_mistakes_idx, а не сортировка всей истории. Строка состояния —
-// на экзамен и раздел тренировки; задание, положенное мимо API в тренировки двух разделов, считается по самому
-// позднему ответу из обоих, как в main (NOT EXISTS по первичному ключу).
+// заданий по частичному индексу user_question_state_mistakes_idx, а не сортировка всей истории; формы заданий — из
+// узкого questions_approved_forms_idx.
 func (q *Queries) CountHomeMistakes(ctx context.Context, arg CountHomeMistakesParams) (int, error) {
 	row := q.db.QueryRow(ctx, countHomeMistakes,
 		arg.UserID,

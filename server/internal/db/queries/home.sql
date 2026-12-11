@@ -9,9 +9,8 @@ WHERE s.exam_id = sqlc.arg(exam_id)
 GROUP BY s.section, s.position ORDER BY s.position;
 
 -- Ошибки — задания, последний проверенный ответ на которые в тренировках экзамена неверный: строки состояния
--- заданий по частичному индексу user_question_state_mistakes_idx, а не сортировка всей истории. Строка состояния —
--- на экзамен и раздел тренировки; задание, положенное мимо API в тренировки двух разделов, считается по самому
--- позднему ответу из обоих, как в main (NOT EXISTS по первичному ключу).
+-- заданий по частичному индексу user_question_state_mistakes_idx, а не сортировка всей истории; формы заданий — из
+-- узкого questions_approved_forms_idx.
 -- name: CountHomeMistakes :one
 SELECT count(*)::integer AS mistakes
 FROM user_question_state s
@@ -19,13 +18,7 @@ JOIN questions q ON q.id = s.question_id AND q.status = 'approved'
 WHERE s.user_id = sqlc.arg(user_id) AND s.exam_id = sqlc.arg(exam_id) AND s.last_correct = false
   AND q.question_type = ANY (sqlc.arg(supported_types)::text[])
   AND (sqlc.arg(with_passage)::boolean OR q.passage_id IS NULL)
-  AND (sqlc.arg(with_figure)::boolean OR q.figure_id IS NULL)
-  AND NOT EXISTS (
-    SELECT 1 FROM user_question_state o
-    WHERE o.user_id = s.user_id AND o.question_id = s.question_id AND o.exam_id = s.exam_id AND o.section <> s.section
-      AND (o.last_answered_at, o.last_started_at, o.last_training_id)
-        > (s.last_answered_at, s.last_started_at, s.last_training_id)
-  );
+  AND (sqlc.arg(with_figure)::boolean OR q.figure_id IS NULL);
 
 -- Окно читает только тренировки с последним ответом в окне (индекс trainings_user_exam_answered_idx).
 -- name: GetHomeWeakSpot :one

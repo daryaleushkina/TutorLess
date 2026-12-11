@@ -38,24 +38,22 @@ CROSS JOIN LATERAL (
   WHERE i.training_id = last.id
 ) items;
 
--- Подбор заданий: только проверенные, сначала те, что человек ещё не видел, внутри — случайно. Виденное — строка
--- состояния задания в тренировках этого экзамена и раздела (user_question_state, миграция 00020), source=mistakes —
--- последний проверенный ответ на него в тренировках экзамена неверный; оба — по первичному ключу, а не по истории.
+-- Подбор заданий: только проверенные, сначала те, что человек ещё не видел, внутри — случайно. Виденное — раздел
+-- среди разделов строки состояния задания (user_question_state, миграция 00020), source=mistakes — последний
+-- проверенный ответ в экзамене неверный. Строки человека по экзамену читаются один раз из первичного ключа (в нём
+-- sections и last_correct) и соединяются хешем, а не ищутся на каждое задание банка; задания — из узкого
+-- questions_approved_forms_idx.
 -- name: PickQuestions :many
+WITH mine AS MATERIALIZED (
+  SELECT s.question_id, s.sections, s.last_correct FROM user_question_state s
+  WHERE s.user_id = sqlc.arg(user_id) AND s.exam_id = sqlc.arg(exam_id)
+)
 SELECT q.id
 FROM questions q
 JOIN topics t ON t.id = q.topic_id
-LEFT JOIN user_question_state s ON s.user_id = sqlc.arg(user_id) AND s.question_id = q.id
-  AND s.exam_id = sqlc.arg(exam_id) AND s.section = sqlc.arg(section)
-LEFT JOIN LATERAL (
-  SELECT x.last_correct FROM user_question_state x
-  WHERE sqlc.arg(mistakes_only)::boolean AND x.user_id = sqlc.arg(user_id) AND x.question_id = q.id
-    AND x.exam_id = sqlc.arg(exam_id) AND x.last_correct IS NOT NULL
-  ORDER BY x.last_answered_at DESC, x.last_started_at DESC, x.last_training_id DESC
-  LIMIT 1
-) l ON true
+LEFT JOIN mine s ON s.question_id = q.id
 WHERE q.status = 'approved' AND q.usage = 'training'
-  AND (NOT sqlc.arg(mistakes_only)::boolean OR l.last_correct = false)
+  AND (NOT sqlc.arg(mistakes_only)::boolean OR s.last_correct = false)
   AND t.exam_id = sqlc.arg(exam_id)
   AND t.section = sqlc.arg(section)
   AND q.question_type = ANY (sqlc.arg(question_types)::text[])
@@ -63,7 +61,7 @@ WHERE q.status = 'approved' AND q.usage = 'training'
   AND (sqlc.arg(with_figure)::boolean OR q.figure_id IS NULL)
   AND (cardinality(sqlc.arg(topic_ids)::text[]) = 0 OR q.topic_id = ANY (sqlc.arg(topic_ids)::text[]))
   AND (sqlc.narg(difficulty)::text IS NULL OR q.difficulty = sqlc.narg(difficulty)::text)
-ORDER BY s.question_id IS NOT NULL, random()
+ORDER BY coalesce(sqlc.arg(section)::text = ANY (s.sections), false), random()
 LIMIT sqlc.arg(max_count)::integer;
 
 -- name: CreateTraining :one

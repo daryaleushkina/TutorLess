@@ -285,6 +285,32 @@ func TestAnswerRollupDeltas(t *testing.T) {
 		}
 	})
 
+	t.Run("one question in two sections of an exam", func(t *testing.T) {
+		t.Parallel()
+		r, s := newRollupsDB(t)
+		u := r.user()
+		v, qn := s[0], s[1]
+		q := v.questions[0] // мимо API: задание «Вербального» и в тренировке «Математики»
+		sections := `SELECT array_to_string(sections, ','), last_correct FROM user_question_state WHERE user_id = $1`
+		verbal := r.training(u, v, "check", rollupAt(0), q)
+		r.answer(verbal, 0, rollupAt(1), no, false)
+		quant := r.training(u, qn, "check", rollupAt(5), q)
+		r.matches("second section")
+		if got := r.text(sections, u); got != "quant,verbal|false" {
+			t.Fatalf("seen in both sections, the latest answer is the exam's: %s", got)
+		}
+		r.answer(quant, 0, rollupAt(6), yes, false)
+		r.matches("answer in the second section")
+		if got := r.text(sections, u); got != "quant,verbal|true" {
+			t.Fatalf("the latest answer of the exam wins across sections: %s", got)
+		}
+		r.exec(`DELETE FROM trainings WHERE id = $1`, quant)
+		r.matches("second section gone")
+		if got := r.text(sections, u); got != "verbal|false" {
+			t.Fatalf("the section and its answer go with the training: %s", got)
+		}
+	})
+
 	t.Run("deletes", func(t *testing.T) {
 		t.Parallel()
 		r, s := newRollupsDB(t)
@@ -335,7 +361,7 @@ func TestAnswerRollupDeltas(t *testing.T) {
 		}
 		r.exec(`UPDATE trainings SET exam_id = 'toefl', section = 'reading' WHERE id = $1`, tr)
 		r.matches("section changed")
-		if got := r.text(`SELECT exam_id, section, last_correct FROM user_question_state WHERE user_id = $1`, other); got != "toefl|reading|false" {
+		if got := r.text(`SELECT exam_id, array_to_string(sections, ','), last_correct FROM user_question_state WHERE user_id = $1`, other); got != "toefl|reading|false" {
 			t.Fatalf("the state follows the training's exam and section: %s", got)
 		}
 		r.exec(`UPDATE questions SET question_type = 'sentence_equivalence' WHERE id = $1`, v.questions[0])
@@ -487,7 +513,7 @@ func TestRebuildAnswerRollupsRepairs(t *testing.T) {
 		VALUES ($1, 'gre', 'quant', 'numeric_entry', 3, 1)`, u)
 	r.exec(`DELETE FROM user_question_state WHERE question_id = $1`, v.questions[0])
 	r.exec(`UPDATE user_question_state SET last_correct = true WHERE question_id = $1`, v.questions[1])
-	r.exec(`INSERT INTO user_question_state (user_id, question_id, exam_id, section) VALUES ($1, $2, 'gre', 'quant')`,
+	r.exec(`INSERT INTO user_question_state (user_id, exam_id, question_id, sections) VALUES ($1, 'gre', $2, '{quant}')`,
 		u, s[1].questions[0])
 
 	want := "trainings|1; word_sessions|1; user_answer_stats|3; user_question_state|3"
