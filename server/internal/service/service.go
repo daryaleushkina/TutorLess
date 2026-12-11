@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ogen-go/ogen/ogenerrors"
 	"golang.org/x/time/rate"
@@ -27,6 +27,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
 	"github.com/daryaleushkina/greprepapp/server/internal/essay"
 	"github.com/daryaleushkina/greprepapp/server/internal/httpx"
+	"github.com/daryaleushkina/greprepapp/server/internal/pgerr"
 	"github.com/daryaleushkina/greprepapp/server/internal/today"
 	"github.com/daryaleushkina/greprepapp/server/internal/truncate"
 )
@@ -431,17 +432,16 @@ func providerTitle(provider string) string {
 	}
 }
 
+// isUniqueViolation — запись нарушила уникальный индекс: строку с тем же ключом успели вставить раньше.
 func isUniqueViolation(err error) bool {
-	var pg *pgconn.PgError
-	return errors.As(err, &pg) && pg.Code == "23505"
+	return pgerr.Is(err, pgerrcode.UniqueViolation)
 }
 
-// isUnstorableText — база не принимает символ текста: NUL (22021 character_not_in_repertoire; в JSON — «\u0000»)
-// или символ, которого нет в кодировке базы (22P05). Это неверный ввод любого текстового поля, а не поломка
-// сервера: 400, а не 500 с записью Error.
+// isUnstorableText — база не принимает символ текста: NUL или неверный UTF-8 (22021; NUL в JSON — «\u0000») или
+// символ, которого нет в кодировке базы (22P05). Это неверный ввод любого текстового поля, а не поломка сервера:
+// 400, а не 500 с записью Error.
 func isUnstorableText(err error) bool {
-	var pg *pgconn.PgError
-	return errors.As(err, &pg) && (pg.Code == "22021" || pg.Code == "22P05")
+	return pgerr.Is(err, pgerrcode.CharacterNotInRepertoire, pgerrcode.UntranslatableCharacter)
 }
 
 func sessionCookie(token string, maxAge time.Duration) *http.Cookie {

@@ -2,13 +2,13 @@ package pgpool_test
 
 import (
 	"context"
-	"errors"
 	"os"
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgerrcode"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/pgerr"
 	"github.com/daryaleushkina/greprepapp/server/internal/pgpool"
 )
 
@@ -26,8 +26,7 @@ func TestStatementTimeoutIsSetOnEveryConnection(t *testing.T) {
 	}
 	defer pool.Close()
 	_, err = pool.Exec(ctx, "SELECT pg_sleep(1)")
-	var pg *pgconn.PgError
-	if !errors.As(err, &pg) || pg.Code != "57014" {
+	if pgerr.Code(err) != pgerrcode.QueryCanceled {
 		t.Fatalf("pg_sleep(1) under a 100 ms statement timeout: %v", err)
 	}
 	var name, idle string

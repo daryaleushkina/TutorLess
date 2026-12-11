@@ -5,12 +5,13 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/migrations"
+	"github.com/daryaleushkina/greprepapp/server/internal/pgerr"
 	"github.com/daryaleushkina/greprepapp/server/internal/testdb"
 )
 
@@ -110,8 +111,7 @@ func TestSessionExpiryMigration(t *testing.T) {
 	}
 	err := exec(`INSERT INTO sessions(token_hash,user_id,client_kind,idle_expires_at,absolute_expires_at)
  VALUES(decode(repeat('cd',32),'hex'),'00000000-0000-4000-8000-000000000001','web',now()+interval '2 days',now()+interval '1 day')`)
-	var pg *pgconn.PgError
-	if !errors.As(err, &pg) || pg.Code != "23514" {
+	if pgerr.Code(err) != pgerrcode.CheckViolation {
 		t.Fatalf("idle after absolute accepted: %v", err)
 	}
 	if _, err := p.DownTo(ctx, 14); err != nil {

@@ -1,11 +1,11 @@
 package migrations_test
 
 import (
-	"errors"
 	"testing"
 
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgerrcode"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/pgerr"
 	"github.com/daryaleushkina/greprepapp/server/internal/testdb"
 )
 
@@ -39,8 +39,7 @@ func TestIdempotencyKeysMigration(t *testing.T) {
 	}
 	wantCode := func(err error, code, what string) {
 		t.Helper()
-		var pg *pgconn.PgError
-		if !errors.As(err, &pg) || pg.Code != code {
+		if pgerr.Code(err) != code {
 			t.Fatalf("%s: %v, want SQLSTATE %s", what, err, code)
 		}
 	}
@@ -58,13 +57,13 @@ func TestIdempotencyKeysMigration(t *testing.T) {
 		}
 	}
 	wantCode(exec(`INSERT INTO idempotency_keys(user_id,operation,key,request_hash)
- VALUES('00000000-0000-4000-8000-000000000001','startTraining','00000000-0000-4000-8000-0000000000a1',sha256('b'))`), "23505", "same user, operation and key")
+ VALUES('00000000-0000-4000-8000-000000000001','startTraining','00000000-0000-4000-8000-0000000000a1',sha256('b'))`), pgerrcode.UniqueViolation, "same user, operation and key")
 	wantCode(exec(`INSERT INTO idempotency_keys(user_id,operation,key,request_hash)
- VALUES('00000000-0000-4000-8000-000000000001','submitTrainingAnswers','00000000-0000-4000-8000-0000000000a2',sha256('a'))`), "23514", "unknown operation")
+ VALUES('00000000-0000-4000-8000-000000000001','submitTrainingAnswers','00000000-0000-4000-8000-0000000000a2',sha256('a'))`), pgerrcode.CheckViolation, "unknown operation")
 	wantCode(exec(`INSERT INTO idempotency_keys(user_id,operation,key,request_hash)
- VALUES('00000000-0000-4000-8000-000000000001','startEssay','00000000-0000-4000-8000-0000000000a3','\x00')`), "23514", "hash is not SHA-256")
+ VALUES('00000000-0000-4000-8000-000000000001','startEssay','00000000-0000-4000-8000-0000000000a3','\x00')`), pgerrcode.CheckViolation, "hash is not SHA-256")
 	wantCode(exec(`INSERT INTO idempotency_keys(user_id,operation,key,request_hash)
- VALUES('00000000-0000-4000-8000-000000000009','startEssay','00000000-0000-4000-8000-0000000000a4',sha256('a'))`), "23503", "unknown user")
+ VALUES('00000000-0000-4000-8000-000000000009','startEssay','00000000-0000-4000-8000-0000000000a4',sha256('a'))`), pgerrcode.ForeignKeyViolation, "unknown user")
 
 	if err := exec(`DELETE FROM users WHERE id = '00000000-0000-4000-8000-000000000001'`); err != nil {
 		t.Fatal(err)

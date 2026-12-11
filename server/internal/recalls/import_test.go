@@ -9,8 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgerrcode"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/pgerr"
 	"github.com/daryaleushkina/greprepapp/server/internal/testdb"
 )
 
@@ -273,20 +274,19 @@ func TestTableConstraints(t *testing.T) {
 		value any
 		code  string
 	}{
-		"id of another exam": {0, "toefl-x", "23514"},
-		"section of another": {2, "writing", "23503"},
-		"origin":             {4, "rumour", "23514"},
-		"completeness":       {5, "most", "23514"},
-		"body array":         {6, `[]`, "23514"},
-		"reports":            {7, 0, "23514"},
-		"sources empty":      {8, `[]`, "23514"},
-		"sources object":     {8, `{}`, "23514"},
+		"id of another exam": {0, "toefl-x", pgerrcode.CheckViolation},
+		"section of another": {2, "writing", pgerrcode.ForeignKeyViolation},
+		"origin":             {4, "rumour", pgerrcode.CheckViolation},
+		"completeness":       {5, "most", pgerrcode.CheckViolation},
+		"body array":         {6, `[]`, pgerrcode.CheckViolation},
+		"reports":            {7, 0, pgerrcode.CheckViolation},
+		"sources empty":      {8, `[]`, pgerrcode.CheckViolation},
+		"sources object":     {8, `{}`, pgerrcode.CheckViolation},
 	} {
 		args := append([]any{}, ok...)
 		args[c.at] = c.value
 		_, err := pool.Exec(ctx, insert, args...)
-		var pg *pgconn.PgError
-		if !errors.As(err, &pg) || pg.Code != c.code {
+		if pgerr.Code(err) != c.code {
 			t.Fatalf("%s: want %s, got %v", name, c.code, err)
 		}
 	}

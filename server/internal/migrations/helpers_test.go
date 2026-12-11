@@ -1,13 +1,12 @@
 package migrations_test
 
 import (
-	"errors"
 	"testing"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pressly/goose/v3"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/pgerr"
 	"github.com/daryaleushkina/greprepapp/server/internal/testdb"
 )
 
@@ -23,7 +22,7 @@ func migrateTo(t *testing.T, version int64) (*pgxpool.Pool, *goose.Provider) {
 	return pool, p
 }
 
-// sqlChecks — запросы теста к своей базе: exec обязан пройти, fails — получить отказ с этим SQLSTATE.
+// sqlChecks — запросы теста к своей базе: exec обязан пройти, fails — получить отказ с этим SQLSTATE (pgerrcode).
 func sqlChecks(t *testing.T, pool *pgxpool.Pool) (exec func(query string), fails func(code, query string)) {
 	exec = func(query string) {
 		t.Helper()
@@ -34,8 +33,7 @@ func sqlChecks(t *testing.T, pool *pgxpool.Pool) (exec func(query string), fails
 	fails = func(code, query string) {
 		t.Helper()
 		_, err := pool.Exec(t.Context(), query)
-		var pg *pgconn.PgError
-		if !errors.As(err, &pg) || pg.Code != code {
+		if pgerr.Code(err) != code {
 			t.Fatalf("%s: want %s, got %v", query, code, err)
 		}
 	}

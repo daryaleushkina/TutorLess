@@ -19,7 +19,6 @@ import (
 	"io/fs"
 	"os"
 	"regexp"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,12 +26,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/migrations"
+	"github.com/daryaleushkina/greprepapp/server/internal/pgerr"
 	"github.com/daryaleushkina/greprepapp/server/internal/pgpool"
 )
 
@@ -454,21 +455,17 @@ func dropDatabase(ctx context.Context, conn *pgx.Conn, name string) (gone bool, 
 	return true, nil
 }
 
-// skippable — отказ, который уборка ждёт от общего Postgres: база занята (55006), чужая блокировка (55P03), базы
-// уже нет (3D000), база чужого владельца (42501), DROP не уложился в срок (57014 или срок контекста).
+// skippable — отказ, который уборка ждёт от общего Postgres: база занята, чужая блокировка, базы уже нет, база
+// чужого владельца, DROP не уложился в срок (slowDrop).
 func skippable(err error) bool {
-	if slowDrop(err) {
-		return true
-	}
-	var pg *pgconn.PgError
-	return errors.As(err, &pg) && slices.Contains([]string{"55006", "55P03", "3D000", "42501", "57014"}, pg.Code)
+	return slowDrop(err) || pgerr.Is(err, pgerrcode.ObjectInUse, pgerrcode.LockNotAvailable, pgerrcode.InvalidCatalogName,
+		pgerrcode.InsufficientPrivilege)
 }
 
 // slowDrop — удаление не успело: срок контекста или отмена на сервере. Под нагрузкой Мака это ожидание контрольной
 // точки, а не ошибка; любая другая ошибка удаления — настоящая.
 func slowDrop(err error) bool {
-	var pg *pgconn.PgError
-	return pgconn.Timeout(err) || errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &pg) && pg.Code == "57014")
+	return pgconn.Timeout(err) || errors.Is(err, context.DeadlineExceeded) || pgerr.Is(err, pgerrcode.QueryCanceled)
 }
 
 func migrationsHash() (string, error) {

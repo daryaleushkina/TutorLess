@@ -2,14 +2,14 @@ package service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgerrcode"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/api"
 	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/pgerr"
 )
 
 // GetExams — справочник для выбора до входа; порядок разделов задаёт база.
@@ -45,8 +45,7 @@ func (s *Service) SetActiveExam(ctx context.Context, req *api.ExamChoice) (*api.
 		return nil, err
 	}
 	if err := s.q.SetActiveExam(qctx, db.SetActiveExamParams{UserID: p.user.ID, ExamID: string(req.Exam)}); err != nil {
-		var pg *pgconn.PgError
-		if errors.As(err, &pg) && pg.Code == "23503" {
+		if pgerr.Is(err, pgerrcode.ForeignKeyViolation) {
 			return nil, apperr.Invalid("unknown exam", err)
 		}
 		return nil, fmt.Errorf("set active exam: %w", err)

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -248,10 +249,12 @@ func TestSlowDropIsSkippedOtherErrorsAreNot(t *testing.T) {
 		slow, skip bool
 	}{
 		{"deadline", fmt.Errorf("exec: %w", context.DeadlineExceeded), true, true},
-		{"server cancel 57014", &pgconn.PgError{Code: "57014"}, true, true},
-		{"database in use 55006", &pgconn.PgError{Code: "55006"}, false, true},
-		{"permission 42501", &pgconn.PgError{Code: "42501"}, false, true},
-		{"too many clients 53300", &pgconn.PgError{Code: "53300"}, false, false},
+		{"server cancel", &pgconn.PgError{Code: pgerrcode.QueryCanceled}, true, true},
+		{"database in use", &pgconn.PgError{Code: pgerrcode.ObjectInUse}, false, true},
+		{"lock held by another", &pgconn.PgError{Code: pgerrcode.LockNotAvailable}, false, true},
+		{"database already gone", fmt.Errorf("drop: %w", &pgconn.PgError{Code: pgerrcode.InvalidCatalogName}), false, true},
+		{"permission", &pgconn.PgError{Code: pgerrcode.InsufficientPrivilege}, false, true},
+		{"too many clients", &pgconn.PgError{Code: pgerrcode.TooManyConnections}, false, false},
 		{"plain error", errors.New("boom"), false, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -270,6 +270,7 @@ sh ../scripts/hooks/gate                          # всё, что провер�
 | `internal/api` | сгенерировано ogen из договора — руками не править |
 | `internal/db` | сгенерировано sqlc из `internal/db/queries/*.sql` по схеме из миграций — руками не править |
 | `internal/migrations` | схема файлами SQL (goose), встроены в бинарник; `greprep migrate up` |
+| `internal/pgerr` | ошибка Postgres по коду SQLSTATE: `pgerr.Is(err, pgerrcode.UniqueViolation)` — коды константами `jackc/pgerrcode`, не строками |
 | `internal/service` | обработчики договора и проверка сессии |
 | `internal/training` | правила тренировок без базы: как собрано задание каждого типа, проверка ответа, время «Проверки», итог и «Что повторить» |
 | `internal/words` | проверка формы значений карточки, транзакционный CSV-импорт приватного словаря и импорт карточек JSONL |

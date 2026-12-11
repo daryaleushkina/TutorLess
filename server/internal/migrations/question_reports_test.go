@@ -2,6 +2,8 @@ package migrations_test
 
 import (
 	"testing"
+
+	"github.com/jackc/pgerrcode"
 )
 
 func TestQuestionReportsMigrationPreservesLegacyWrites(t *testing.T) {
@@ -31,7 +33,7 @@ func TestQuestionReportsMigrationPreservesLegacyWrites(t *testing.T) {
 	const identified = `INSERT INTO question_reports(user_id,question_id,kind,report_id)
  VALUES('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','other','00000000-0000-4000-8000-000000000003')`
 	exec(identified)
-	fails("23505", identified) // повтор нарушает уникальный индекс
+	fails(pgerrcode.UniqueViolation, identified) // повтор нарушает уникальный индекс
 	if _, err := provider.DownTo(ctx, 4); err != nil {
 		t.Fatal(err)
 	}
