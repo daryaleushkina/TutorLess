@@ -9,7 +9,8 @@
 #
 # База — GATE_BASE: pre-push даёт коммит, который уже лежит в main на GitHub. В Actions гейт получает базой сам коммит
 # (deploy.yml: так apple-touched и android-touched пропускают Apple и Android), поэтому здесь база — before из события
-# push. Нет базы (ручной запуск, первый пуш, запуск workflow руками) — пропуск с сообщением.
+# push. Нет базы (ручной запуск, первый пуш, запуск workflow руками) — пропуск с сообщением. База есть, а коммита нет и
+# он не докачивается: в Actions (принудительный пуш) — пропуск с предупреждением, на Маке — красный.
 #   sh scripts/hooks/gate-diff-cover [часть…] — части, которые прошли в этом гейте (apple android web) и обязаны
 #   оставить отчёт; бэкенд оставляет его всегда, когда есть server/go.mod.
 #
@@ -48,6 +49,16 @@ if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
   # общий предок не нужен.
   git fetch --quiet --no-tags --depth=1 origin "$base" >&2 || true
   if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+    if [ "${GITHUB_ACTIONS:-}" = true ]; then
+      # Принудительный пуш: прежней вершины main на GitHub больше нет, и повтор прогона дал бы тот же красный — правкой
+      # кода он не чинится. Эту разницу уже проверил pre-push на Маке; мутации поступают так же (общее правило —
+      # agent-tasks/2026-12-10-code-review/s6/FIXLOG-coverage.md, «Итоговый обзор», п. 10).
+      why="прежней вершины ${base%"${base#????????????}"} нет на GitHub (принудительный пуш?) — покрытие правки и копии в тестах не проверены"
+      echo "::warning title=Изменения против базы::$why"
+      echo "gate: изменения — пропуск: $why" >&2
+      if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "**Изменения против базы:** $why." >>"$GITHUB_STEP_SUMMARY"; fi
+      exit 0
+    fi
     echo "gate: изменения — нет коммита базы $base и он не докачался: git fetch origin и повторить" >&2
     exit 1
   fi

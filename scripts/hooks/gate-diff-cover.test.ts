@@ -220,10 +220,24 @@ describe('gate-diff-cover', { timeout: PROCESS_TIMEOUT_MS + 5000 }, () => {
     expect(manual.stderr).toContain('пропуск: нет базы');
   });
 
-  it('коммита базы нет и он не докачивается — красный', () => {
+  it('на Маке коммита базы нет и он не докачивается — красный: pre-push только что сравнивал с этой вершиной', () => {
     const r = fixture().run({ base: 'f'.repeat(40) });
     expect(r.status).toBe(1);
     expect(r.stderr).toContain(`нет коммита базы ${'f'.repeat(40)} и он не докачался`);
+  });
+
+  it('в Actions прежней вершины нет на GitHub (принудительный пуш) — пропуск с предупреждением, как у мутаций', () => {
+    const { run, dir, git } = fixture();
+    const head = git('rev-parse', 'HEAD');
+    const event = path.join(dir, 'event.json');
+    fs.writeFileSync(event, JSON.stringify({ before: 'f'.repeat(40), after: head, forced: true }));
+    const summary = path.join(dir, 'summary.md');
+    const r = run({ base: head, env: { GITHUB_ACTIONS: 'true', GITHUB_EVENT_PATH: event, GITHUB_STEP_SUMMARY: summary } });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/^::warning title=Изменения против базы::прежней вершины ffffffffffff нет на GitHub/m);
+    expect(r.stderr).toContain('gate: изменения — пропуск: прежней вершины');
+    expect(fs.readFileSync(summary, 'utf8')).toContain('не проверены');
+    expect(r.calls).toBe('');
   });
 
   it('каркас без веба (нет package.json) — копии не ищутся: jscpd ставит часть веба', () => {
