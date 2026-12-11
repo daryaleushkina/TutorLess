@@ -4,7 +4,10 @@ import { trainingOptions, trainingSession } from '../test/training';
 import { trainingRepository } from './repository';
 import { TrainingStorageBlockedError } from './store';
 
-const sdk = await vi.hoisted(async () => (await import('../test/telegramSdk')).telegramSdk());
+const sdk = await vi.hoisted(async () => {
+  const t = await import('../test/telegramSdk');
+  return { ...t.telegramSdk(), ...t.telegramButtons(), ...t.telegramClosing() };
+});
 vi.mock('@tma.js/sdk-react', () => sdk);
 const signedIn = { 'POST /api/auth/telegram-mini-app': () => json({ token: 'fixture', expiresAt: '2026-11-06T00:00:00Z', user: user() }), 'GET /api/trainings/options': () => json(OPTIONS) };
 const launch = { initDataRaw: 'fixture', languageCode: 'ru' };

@@ -3,7 +3,10 @@ import { claimTrainingStorage, fakeServer, json, renderApp, user } from '../test
 import { WORD_SESSION_ID, wordCard, wordSession, wordsToday } from '../test/learn';
 import { wordRepository } from './repository';
 
-const sdk = await vi.hoisted(async () => (await import('../test/telegramSdk')).telegramSdk());
+const sdk = await vi.hoisted(async () => {
+  const t = await import('../test/telegramSdk');
+  return { ...t.telegramSdk(), ...t.telegramHaptics() };
+});
 vi.mock('@tma.js/sdk-react', () => sdk);
 // Раскрытие вердикта мгновенное: «Дальше» сразу принимает нажатие (защиту от двойного касания проверяет Learn.test.tsx).
 beforeEach(() => document.documentElement.style.setProperty('--motion-duration-reveal', '0ms'));

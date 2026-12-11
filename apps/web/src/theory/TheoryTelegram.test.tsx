@@ -3,7 +3,10 @@ import { schemas } from '@greprep/api-client';
 import { expect, test, vi } from 'vitest';
 import { fakeServer, json, OPTIONS, renderApp, user } from '../test/app';
 
-const sdk = await vi.hoisted(async () => (await import('../test/telegramSdk')).telegramSdk());
+const sdk = await vi.hoisted(async () => {
+  const t = await import('../test/telegramSdk');
+  return { ...t.telegramSdk(), ...t.telegramButtons(), ...t.telegramClosing() };
+});
 vi.mock('@tma.js/sdk-react', () => sdk);
 const launch = { initDataRaw: 'fixture', languageCode: 'ru' };
 
