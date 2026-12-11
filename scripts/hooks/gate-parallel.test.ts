@@ -26,8 +26,16 @@ afterAll(() => {
 function sharedStubs() {
   if (shared) return shared;
   shared = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gp-gate-parallel-stubs-')));
-  fs.writeFileSync(path.join(shared, 'mutations-touched'),
-    '[ "${GP_TEST_MUTATIONS:-}" = run ] && exit 0\necho "в пуше нет кода Go и TypeScript (заглушка)"\nexit 1\n', { mode: 0o755 });
+  // run — нужны (0); crash — проверка упала (1, как падает node); иначе — не нужны (3, с причиной). Что пришло из окружения
+  // гейта — в файл: переменные мутаций гейт обязан сбросить.
+  fs.writeFileSync(path.join(shared, 'mutations-touched'), [
+    'echo "base=${GATE_MUTATIONS_BASE:-} cover=${GATE_GO_COVER:-}" >"$GP_TEST_DIR/touched-env"',
+    '[ "${GP_TEST_MUTATIONS:-}" = run ] && exit 0',
+    'if [ "${GP_TEST_MUTATIONS:-}" = crash ]; then echo "node: ERR_MODULE_NOT_FOUND" >&2; exit 1; fi',
+    'echo "в пуше нет кода Go и TypeScript (заглушка)"',
+    'exit 3',
+    '',
+  ].join('\n'), { mode: 0o755 });
   return shared;
 }
 
@@ -265,6 +273,42 @@ describe('gate — части после бэкенда параллельно',
     expect(r.stderr).toMatch(/gate: мутации — красный \(код 1\) через \d+ мин \d+ с, конец журнала .*\/mutations\.log:/);
     expect(fs.existsSync(path.join(dir, 'web-done'))).toBe(true);
     expect(r.stderr).toMatch(/gate: красный — мутации \(журналы: /);
+  });
+
+  it('проверка «нужны ли мутации» упала (код не 0 и не 3) — часть идёт и покажет ошибку, а не пропускается молча', () => {
+    const { gate, repo, env, dir } = fixture({
+      web: barrier('web', ['web', 'mutations']),
+      mutations: `${barrier('mutations', ['web', 'mutations'])}\ntouch "$GP_TEST_DIR/mutations-ran"`,
+    });
+    const r = spawnSync('/bin/sh', [gate], { cwd: repo, encoding: 'utf8', env: { ...env, GP_TEST_MUTATIONS: 'crash' }, timeout: PROCESS_TIMEOUT_MS });
+    expect(r.status, r.stderr).toBe(0);
+    expect(fs.existsSync(path.join(dir, 'mutations-ran'))).toBe(true);
+    expect(r.stderr).toContain('gate: мутации — проверка «нужны ли» упала (код 1): часть идёт');
+  });
+
+  it('GATE_WEB_PREPARED, GATE_GO_COVER и GATE_MUTATIONS_BASE из окружения не обходят проверки гейта', () => {
+    const { gate, repo, env, dir } = fixture({
+      android: barrier('android', ['android', 'web']),
+      web: `${barrier('web', ['android', 'web'])}\necho "gate: веб — подготовлено заранее: \${GATE_WEB_PREPARED:-нет}" >&2`,
+    });
+    const r = spawnSync('/bin/sh', [gate], {
+      cwd: repo, encoding: 'utf8', timeout: PROCESS_TIMEOUT_MS,
+      env: { ...env, GATE_WEB_PREPARED: '1', GATE_GO_COVER: '/tmp/чужой.out', GATE_MUTATIONS_BASE: 'HEAD~100' },
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain('gate: веб — подготовлено заранее: нет');
+    expect(fs.readFileSync(path.join(dir, 'touched-env'), 'utf8').trim()).toBe('base= cover=');
+  });
+
+  it('команды GitHub из журнала части (::warning, ::error) — на экран: так аннотации мутаций доходят до Actions', () => {
+    const { run } = fixture({
+      android: `${barrier('android', ['android', 'web'])}\necho "::warning file=server/a.go,line=3,title=Мутант выжил::\\\`<\\\` → \\\`<=\\\`"\necho "подробности" `,
+      web: barrier('web', ['android', 'web']),
+    });
+    const r = run();
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain('::warning file=server/a.go,line=3,title=Мутант выжил::');
+    expect(r.stdout).not.toContain('подробности');
   });
 
   it('TERM гейту — части останавливаются со всеми потомками, их уборка идёт сразу', async () => {

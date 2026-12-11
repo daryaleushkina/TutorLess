@@ -5,7 +5,7 @@
 #   Go — gremlins v0.8.0, TypeScript — Stryker 10.1.1 на проекте unit; не больше одного мутанта на строку и 20 на пуш.
 #   Каждый выживший — тест, упрощение кода или пометка с причиной из списка: //nomutant:<оператор> <причина> (Go),
 #   // Stryker disable next-line <оператор>: <причина> (TS); причина — equivalent, time или logging.
-#   До 2026-12-24 включительно выжившие — предупреждение, с 2026-12-25 — красный; GATE_MUTATIONS=warn|block главнее
+#   До 2026-12-24 включительно (по Москве) выжившие — предупреждение, с 2026-12-25 — красный; GATE_MUTATIONS=warn|block главнее
 #   даты. Пометка без причины из списка — красный всегда.
 #   Тест-дубль (новый тест не добавляет ни убитых мутантов, ни своего покрытия) — предупреждение.
 # База — GATE_MUTATIONS_BASE, иначе в GitHub Actions — коммит до пуша, иначе GATE_BASE (pre-push); без базы — пропуск.
@@ -19,4 +19,5 @@ set -eu
 
 hooks="$(cd "$(dirname "$0")" && pwd)"
 cd "$(git rev-parse --show-toplevel)"
-exec node "$hooks/gate-mutations.ts" gate --today "$(date +%Y-%m-%d)"
+# Дата перехода — по Москве, в одном поясе на Маке (UTC+7) и в CI (UTC): решение Даши про 24.12 — по её времени.
+exec node "$hooks/gate-mutations.ts" gate --today "$(TZ=Europe/Moscow date +%Y-%m-%d)"

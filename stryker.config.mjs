@@ -1,5 +1,6 @@
 // Мутационное тестирование TypeScript (Stryker 10.1.1, версия закреплена в package.json). Гейт зовёт его только по
-// изменённым строкам (scripts/hooks/gate-mutations, --mutate файл:строки --incremental), раз в неделю — целиком
+// изменённым строкам (scripts/hooks/gate-mutations, --mutate файл:строки, без --incremental — вердикты прошлых пушей
+// устаревают от правок помощников тестов, конфигов и зависимостей, которых Stryker не видит), раз в неделю — целиком
 // (.github/workflows/mutation-weekly.yml). Решения Даши 10.12.2026 и замеры —
 // agent-tasks/2026-12-10-code-review/s6/TASK-mutations.md и tools-research.md, раздел 9.
 // Руками: pnpm exec stryker run (весь код веба и клиента API, минут десять).
@@ -60,9 +61,8 @@ export default {
     '/playwright-report*',
     '/test-results*',
   ],
-  // Всё своё — в .stryker (.gitignore): песочница, файл инкрементального режима, отчёты.
+  // Всё своё — в .stryker (.gitignore): песочница и отчёты.
   tempDirName: '.stryker/tmp',
-  incrementalFile: '.stryker/incremental.json',
   reporters: ['json', 'html', 'progress-append-only'],
   jsonReporter: { fileName: process.env.GATE_STRYKER_REPORT || '.stryker/mutation.json' },
   htmlReporter: { fileName: '.stryker/mutation.html' },

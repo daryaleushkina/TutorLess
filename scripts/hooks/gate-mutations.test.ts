@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import {
-  BLOCK_FROM, changedGoTests, checkGoMark, checkTsMark, chooseBase, coveredBlocks, describeGo, findMarks, goOperatorAt, goSubsets, hash, isGoSource,
+  BLOCK_FROM, changedGoTests, checkGoMark, checkTsMark, chooseBase, coveredBlocks, describeGo, findMarks, goOperatorAt, goSubsets, hash, isGoSource, run as runCommand,
   isTsSource, isTsTest, parseDiff, pick, plan, resolveMode, summarize, tsDuplicates, tsSurvivors,
   type Changes, type GremlinsReport, type StrykerReport,
 } from './gate-mutations.ts';
@@ -92,6 +92,14 @@ describe('gate-mutations — правила', () => {
     expect(checkGoMark('\treturn a + b //nomutant:arithmetic-base flaky')).toContain('а здесь «flaky»');
     expect(checkGoMark('\treturn a + b // nomutant:arithmetic-base time')).toContain('gremlins такую пометку не видит');
     expect(checkGoMark('\treturn a + b //nomutant time')).toContain('gremlins такую пометку не видит');
+    // Своя строка глушит весь следующий узел (функцию целиком), пометка у package — весь файл, all — все операторы:
+    // только в конце строки с кодом и с названным оператором.
+    expect(checkGoMark('\t//nomutant:arithmetic-base equivalent: b всегда 0')).toContain('только в конце строки с кодом');
+    expect(checkGoMark('//nomutant:conditionals-boundary time')).toContain('только в конце строки с кодом');
+    expect(checkGoMark('package calc //nomutant:arithmetic-base logging')).toContain('глушит весь файл');
+    expect(checkGoMark('\treturn a + b //nomutant:all equivalent: x')).toContain('без all');
+    expect(checkGoMark('\treturn a + b //nomutant:arithmetic-base,all equivalent: x')).toContain('без all');
+    expect(checkGoMark('\t} //nomutant:conditionals-negation equivalent: x')).toContain('после закрывающей скобки');
     expect(checkTsMark('  // Stryker disable next-line EqualityOperator: equivalent — за границей массива undefined')).toBeUndefined();
     expect(checkTsMark('  // Stryker disable next-line all: logging')).toBeUndefined();
     expect(checkTsMark('  // Stryker disable next-line EqualityOperator')).toContain('только «// Stryker disable next-line');
@@ -213,6 +221,16 @@ describe('gate-mutations — правила', () => {
   });
 });
 
+describe('gate-mutations — запуск команд', () => {
+  it('у каждой команды есть срок: зависший процесс останавливается, а не держит гейт', () => {
+    const started = Date.now();
+    const r = runCommand('/bin/sleep', ['5'], { cwd: os.tmpdir(), timeoutMs: 300 });
+    expect(Date.now() - started).toBeLessThan(3000);
+    expect(r.timedOut).toBe(true);
+    expect(r.status).toBeNull();
+  });
+});
+
 // ─── Вход целиком ───
 
 // Заглушки — одни на файл: macOS проверяет каждый новый исполняемый файл при первом запуске (≈ 0,4 с).
@@ -226,7 +244,8 @@ function stubs() {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gp-gate-mutations-stubs-')));
   fs.mkdirSync(path.join(dir, 'bin'));
   const executable = (file: string, body: string) => fs.writeFileSync(path.join(dir, file), body, { mode: 0o755 });
-  executable('bin/date', '#!/bin/sh\nif [ "$*" = "+%Y-%m-%d" ]; then echo "$GP_TEST_TODAY"; else exec /bin/date "$@"; fi\n');
+  // Дата перехода считается по Москве: с TZ=Europe/Moscow — GP_TEST_TODAY, иначе — местная дата Мака (GP_TEST_TODAY_LOCAL).
+  executable('bin/date', '#!/bin/sh\nif [ "$*" = "+%Y-%m-%d" ]; then if [ "${TZ:-}" = Europe/Moscow ]; then echo "$GP_TEST_TODAY"; else echo "${GP_TEST_TODAY_LOCAL:-$GP_TEST_TODAY}"; fi; else exec /bin/date "$@"; fi\n');
   // go: только установка gremlins (ссылка на общую заглушку), остальное — ошибка теста.
   executable('bin/go', `#!/bin/sh
 echo "go $*" >>"$GP_TEST_CALLS"
@@ -245,8 +264,10 @@ const dry = JSON.parse(process.env.GP_TEST_DRY);
 let report = dry;
 if (args.includes('--mutant')) {
   const ids = value('--mutant').split(',');
-  const verdicts = JSON.parse(process.env.GP_TEST_VERDICTS)[value('--workers')] ?? {};
-  report = { files: dry.files.map((f) => ({ ...f, mutations: f.mutations.filter((m) => ids.includes(m.id)).map((m) => ({ ...m, status: verdicts[m.id] ?? verdicts['*'] })) })) };
+  // Вердикты — по числу воркеров, а со сроком «воркеры:срок» — для прогона с этим сроком; MISSING — мутанта нет в отчёте.
+  const all = JSON.parse(process.env.GP_TEST_VERDICTS);
+  const verdicts = all[value('--workers') + ':' + value('--timeout-min')] ?? all[value('--workers')] ?? {};
+  report = { files: dry.files.map((f) => ({ ...f, mutations: f.mutations.filter((m) => ids.includes(m.id)).map((m) => ({ ...m, status: verdicts[m.id] ?? verdicts['*'] })).filter((m) => m.status !== 'MISSING') })) };
 }
 fs.writeFileSync(value('--output'), JSON.stringify(report));
 `);
@@ -324,10 +345,11 @@ describe('gate-mutations — вход целиком', { timeout: PROCESS_TIMEOU
     const goChange = fixture({ 'server/internal/calc/calc.go': goFile('') }, { 'server/internal/calc/calc.go': goFile('\tif a < b {\n\t\treturn a\n\t}\n') });
     expect(goChange.touched().status).toBe(0);
     const noBase = goChange.touched({ GATE_MUTATIONS_BASE: '' });
-    expect(noBase.status).toBe(1);
+    // «Пропустить» — свой код 3: код 1 у node — это и падение процесса (нет модуля, синтаксис), его не спутать с пропуском.
+    expect(noBase.status).toBe(3);
     expect(noBase.stdout).toContain('базы нет');
     const docs = fixture({ 'server/internal/calc/calc.go': goFile('') }, { 'README.md': 'другое\n' }).touched();
-    expect(docs.status).toBe(1);
+    expect(docs.status).toBe(3);
     expect(docs.stdout).toContain('в пуше нет правок кода Go и TypeScript');
     expect(fixture({ 'apps/web/src/calc/min.test.ts': 'x\n' }, { 'apps/web/src/calc/min.test.ts': 'y\n' }).touched().status).toBe(0);
   });
@@ -447,10 +469,64 @@ describe('gate-mutations — вход целиком', { timeout: PROCESS_TIMEOU
     const r = run({ GP_TEST_STRYKER: JSON.stringify(report) });
     expect(r.status, r.stderr).toBe(0);
     expect(r.calls).toContain('pnpm install --frozen-lockfile --silent');
-    expect(r.calls).toMatch(/pnpm exec stryker run stryker\.config\.mjs --mutate apps\/web\/src\/calc\/min\.ts --incremental --reporters json/);
+    // Без --incremental: вердикты прошлых пушей устаревают от правок помощников тестов, конфигов и зависимостей.
+    expect(r.calls).toMatch(/pnpm exec stryker run stryker\.config\.mjs --mutate apps\/web\/src\/calc\/min\.ts --reporters json\n/);
     expect(r.stderr).toContain('apps/web/src/calc/min.ts:2  `a < b` → `a <= b`  (EqualityOperator)');
     expect(r.stderr).toContain('// Stryker disable next-line EqualityOperator: equivalent|time|logging — почему');
     expect(r.stderr).toContain('похоже на дубль (предупреждение, пуш не останавливает) — 1:');
     expect(r.stderr).toContain('apps/web/src/calc/min.test.ts:2  дубль — убитых им мутантов — 1, и каждого убивает ещё другой тест');
+  });
+  it('дата перехода — по Москве: на Маке уже 25-е, в Москве ещё 24-е — предупреждение', () => {
+    const { run } = fixture({ 'server/internal/calc/calc.go': goFile('') }, { 'server/internal/calc/calc.go': goFile('\tif a < b {\n\t\treturn a\n\t}\n') });
+    const lived = { GP_TEST_DRY: dryWith([boundary]), GP_TEST_VERDICTS: JSON.stringify({ 1: { '*': 'LIVED' } }) };
+    const r = run({ ...lived, GP_TEST_TODAY: '2026-12-24', GP_TEST_TODAY_LOCAL: '2026-12-25' });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain('режим: предупреждение');
+    expect(run({ ...lived, GP_TEST_TODAY: '2026-12-25', GP_TEST_TODAY_LOCAL: '2026-12-24' }).status).toBe(1);
+  });
+
+  it('мутанты без вердикта (ERRORED, нет в отчёте) считаются отдельно; большинство без вердикта — красный в режиме блока', () => {
+    const body = Array.from({ length: 3 }, (_, i) => `\tif a < b+${i} {\n\t\treturn a\n\t}\n`).join('');
+    const mutants = Array.from({ length: 3 }, (_, i) => ({ id: `internal/calc/calc.go:Min:CONDITIONALS_BOUNDARY#${i + 1}`, line: 4 + 3 * i, column: 7, type: 'CONDITIONALS_BOUNDARY' }));
+    const { run } = fixture({ 'server/internal/calc/calc.go': goFile('') }, { 'server/internal/calc/calc.go': goFile(body) });
+    // Первый — ERRORED, второго в отчёте нет вовсе, третий убит.
+    const verdicts = JSON.stringify({ 1: { [mutants[0]?.id ?? '']: 'ERRORED', [mutants[1]?.id ?? '']: 'MISSING', [mutants[2]?.id ?? '']: 'KILLED' } });
+    const block = run({ GP_TEST_DRY: dryWith(mutants), GP_TEST_VERDICTS: verdicts, GATE_MUTATIONS: 'block' });
+    expect(block.status, block.stderr).toBe(1);
+    expect(block.stderr).toContain('без вердикта — 2 из 3');
+    expect(block.stderr).not.toContain('выживших нет');
+    const warn = run({ GP_TEST_DRY: dryWith(mutants), GP_TEST_VERDICTS: verdicts, GATE_MUTATIONS: 'warn' });
+    expect(warn.status, warn.stderr).toBe(0);
+    expect(warn.stderr).toContain('без вердикта — 2 из 3');
+  });
+
+  it('TIMED OUT перепроверяется в одиночку с двойным сроком: под нагрузкой «завис» бывает просто медленным прогоном', () => {
+    const { run } = fixture({ 'server/internal/calc/calc.go': goFile('') }, { 'server/internal/calc/calc.go': goFile('\tif a < b {\n\t\treturn a\n\t}\n') });
+    const r = run({ GP_TEST_DRY: dryWith([boundary]), GP_TEST_VERDICTS: JSON.stringify({ 1: { '*': 'TIMED OUT' }, '1:4m': { '*': 'LIVED' } }) });
+    const runs = r.calls.split('\n').filter((line) => line.includes('--mutant'));
+    expect(runs).toHaveLength(2);
+    expect(runs[1]).toContain('--timeout-min 4m');
+    expect(r.stderr).toContain('server/internal/calc/calc.go:4  `<` → `<=`  (conditionals-boundary)');
+  });
+
+  it('TS: в прогон Stryker идут не больше 20 изменённых строк и не больше 3 файлов из импортов изменённых тестов', () => {
+    const lines = Array.from({ length: 30 }, (_, i) => `export const f${i} = (a: number) => a > ${i};`).join('\n\n');
+    const modules = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`apps/web/src/calc/m${i}.ts`, `export const m${i} = 1;\n`]));
+    const imports = Array.from({ length: 5 }, (_, i) => `import { m${i} } from './m${i}';`).join('\n');
+    const { run } = fixture(
+      { 'apps/web/src/calc/big.ts': '', ...modules, 'apps/web/src/calc/m.test.ts': `${imports}\n` },
+      { 'apps/web/src/calc/big.ts': `${lines}\n`, 'apps/web/src/calc/m.test.ts': `${imports}\nit('x', () => {});\n` },
+    );
+    const r = run();
+    const mutate = /--mutate (\S+)/.exec(r.calls)?.[1]?.split(',') ?? [];
+    const ranges = mutate.filter((m) => m.startsWith('apps/web/src/calc/big.ts:'));
+    const covered = ranges.flatMap((m) => {
+      const [a, b] = (m.split(':')[1] ?? '').split('-').map(Number);
+      return Array.from({ length: (b ?? 0) - (a ?? 0) + 1 }, (_, k) => (a ?? 0) + k);
+    }).filter((line) => line % 2 === 1);
+    expect(covered.length).toBeGreaterThan(0);
+    expect(covered.length).toBeLessThanOrEqual(20);
+    expect(mutate.filter((m) => /\/m\d\.ts$/.test(m)).length).toBe(3);
+    expect(r.stderr).toContain('не больше 3 файлов');
   });
 });

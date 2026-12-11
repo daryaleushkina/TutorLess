@@ -42,6 +42,9 @@ cd "$root"
 # (cd apps/apple && git status -- Packages/…) считает подпапку корнем: свежий клиент выглядел «новым файлом».
 # Дальше git сам находит репозиторий по текущей папке.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+# Эти переменные гейт задаёт своим частям сам. Пришедшие снаружи обходили бы проверки: «веб уже подготовлен»,
+# чужой профиль покрытия Go, своя база мутаций вместо той, что дал pre-push.
+unset GATE_WEB_PREPARED GATE_GO_COVER GATE_MUTATIONS_BASE
 ran=""
 skipped=""
 ci_run="${GATE_CI_RUN:-}"
@@ -173,13 +176,17 @@ if [ -f package.json ] && [ -z "$ci_run" ]; then
   fi
 fi
 # Мутации идут после бэкенда (им нужны Postgres и его профиль покрытия) и рядом с остальными частями.
+# mutations-touched: 0 — нужны, 3 — не нужны (причина в stdout); любой другой код — сама проверка упала (node
+# без модуля, синтаксис), и тогда часть идёт и покажет ошибку, а не пропускается молча.
 if [ -f server/go.mod ] || [ -f package.json ]; then
-  if why="$(sh "$hooks/mutations-touched")"; then
-    ran="$ran мутации"
-    parts="$parts mutations"
-  else
+  if why="$(sh "$hooks/mutations-touched")"; then touched=0; else touched=$?; fi
+  if [ "$touched" -eq 3 ]; then
     skipped="$skipped мутации"
     echo "gate: мутации — пропущены: ${why:-в пуше нет кода Go и TypeScript, который мутируется}" >&2
+  else
+    if [ "$touched" -ne 0 ]; then echo "gate: мутации — проверка «нужны ли» упала (код $touched): часть идёт" >&2; fi
+    ran="$ran мутации"
+    parts="$parts mutations"
   fi
 fi
 # Мутации TS читают node_modules и клиент API, а веб первым делом их переписывает (pnpm install, orval с clean):
@@ -239,12 +246,16 @@ elif [ "$count" -gt 1 ]; then
   done
 
   # Новые строки «gate:» части — на экран, с прошлого показа.
+  # Команды GitHub (::warning, ::error — аннотации мутаций на строках кода) — в stdout: из журнала части их иначе
+  # не увидит никто.
   show() {
     _from="$(cat "$logs/$1.shown")"
-    _all="$(grep -c '^gate:' "$logs/$1.log" 2>/dev/null || true)"
+    _all="$(grep -c -E '^(gate:|::)' "$logs/$1.log" 2>/dev/null || true)"
     _all="${_all:-0}"
     if [ "$_all" -gt "$_from" ]; then
-      grep '^gate:' "$logs/$1.log" | sed -n "$((_from + 1)),${_all}p" >&2
+      grep -E '^(gate:|::)' "$logs/$1.log" | sed -n "$((_from + 1)),${_all}p" | while IFS= read -r _line; do
+        case "$_line" in ::*) printf '%s\n' "$_line" ;; *) printf '%s\n' "$_line" >&2 ;; esac
+      done
       echo "$_all" > "$logs/$1.shown"
     fi
   }

@@ -6,7 +6,8 @@
 //        даёт покрытых мутантов, из них — не больше одного на строку и 20 на пуш; прогон --cross-package по одному
 //        (параллельные прогоны тестов с базой дают ложное «убит», tools-research.md 9.2; с GATE_MUTATIONS_GO_WORKERS
 //        — не больше 4 воркеров, и каждое «убит» перепроверяется одним, см. goWorkers).
-//   TS — Stryker 10.1.1 на проекте unit (stryker.config.mjs) по изменённым строкам, инкрементально (.stryker/).
+//   TS — Stryker 10.1.1 на проекте unit (stryker.config.mjs) по изменённым строкам (не больше 20) и коду из импортов
+//        изменённых тестов (не больше 3 файлов), каждый раз заново.
 //   Пометки //nomutant:<оператор> <причина> и // Stryker disable next-line <оператор>: <причина> — причина только
 //        из списка (equivalent, time, logging), новые показываются списком; без причины — красный.
 //   Дубль при написании теста — предупреждение: новый или изменённый тест TS не убивает ни одного мутанта, которого
@@ -22,7 +23,8 @@ import { fileURLToPath } from 'node:url';
 import strykerConfig from '../../stryker.config.mjs';
 
 /** Первый день, когда выжившие мутанты останавливают пуш. До него — только предупреждение: решение Даши 10.12.2026
- *  «две недели только показываем, потом пуш останавливается». GATE_MUTATIONS=warn|block главнее даты. */
+ *  «две недели только показываем, потом пуш останавливается». День — по Москве (вход gate-mutations передаёт дату с
+ *  TZ=Europe/Moscow): на Маке и в CI один и тот же. GATE_MUTATIONS=warn|block главнее даты. */
 export const BLOCK_FROM = '2026-12-25';
 export const GREMLINS = 'github.com/go-gremlins/gremlins/cmd/gremlins@v0.8.0';
 export const STRYKER_VERSION = '10.1.1';
@@ -47,6 +49,12 @@ export const GO_EXCLUDE = 'internal/(api|db|oidctest|testdb)/';
 /** Срок прогона одного мутанта: в режиме --mutant у gremlins нет прогона покрытия, от которого считать. Пакеты, которые
  *  зависят от изменённого, идут за 10–40 с (замер 11.12.2026 под нагрузкой). */
 const GO_MUTANT_TIMEOUT = '2m';
+const GO_MUTANT_TIMEOUT_MS = 2 * 60_000;
+/** Срок повторного прогона мутанта, который не уложился в GO_MUTANT_TIMEOUT. */
+const GO_RECHECK_TIMEOUT = '4m';
+/** Файлы кода из импортов изменённых тестов (их мутанты нужны проверке на дубль) — не больше стольких на пуш: файл
+ *  целиком — сотни мутантов, а время прогона Stryker растёт с ними. */
+const TS_IMPORT_FILES = 3;
 /** Проверка тестов Go на дубль — одиночный прогон на тест и один прогон пакета без них; больше этого на пуш не
  *  проверяется. */
 const GO_DUP_LIMIT = 20;
@@ -147,14 +155,22 @@ function splitGoDirective(rest: string): [string, string] {
   return [rest.trim(), ''];
 }
 
+/** Пометка Go — только в конце строки с кодом и с названным оператором. Где она стоит, решает, что gremlins глушит
+ *  (engine/directives.go): на своей строке — весь следующий узел (функцию целиком), до package и на его строке — весь
+ *  файл, после закрывающей скобки — всю инструкцию, которую та закрывает; all — все операторы. */
 export function checkGoMark(text: string): string | undefined {
   const at = text.search(/\/\/\s*nomutant\b/);
+  const code = text.slice(0, at).trim();
   const comment = text.slice(at).trim();
   if (!comment.startsWith('//nomutant:')) {
     return 'gremlins такую пометку не видит — нужно //nomutant:<оператор> <причина>, без пробела после //';
   }
+  if (!code) return 'только в конце строки с кодом: на своей строке пометка глушит весь следующий узел (функцию целиком), а до package — весь файл';
+  if (/^package\s/.test(code)) return 'у package пометка глушит весь файл — только в конце строки с кодом, который она касается';
+  if (/^[)}\],;\s]+$/.test(code)) return 'после закрывающей скобки пометка глушит всю инструкцию, которую та закрывает, — ставь её на строку с оператором';
   const [types, reason] = splitGoDirective(comment.slice('//nomutant:'.length));
   if (!types) return 'нет оператора: //nomutant:<оператор> <причина>, оператор — как в выводе гейта (conditionals-boundary…)';
+  if (types.split(',').some((type) => type.trim() === 'all')) return 'без all: назови оператор из вывода гейта (conditionals-boundary…)';
   return reasonProblem(reason);
 }
 
@@ -417,21 +433,34 @@ export function coveredBlocks(profile: string): Set<string> {
 
 // ─── Запуск ───
 
-type Run = { status: number | null; stdout: string; stderr: string };
+type Run = { status: number | null; stdout: string; stderr: string; timedOut: boolean };
 
-function run(command: string, args: string[], options: { cwd: string; env?: NodeJS.ProcessEnv; log?: string }): Run {
-  const result = spawnSync(command, args, { cwd: options.cwd, env: options.env ?? process.env, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
-  if (options.log) fs.appendFileSync(options.log, `$ ${command} ${args.join(' ')}\n${result.stdout ?? ''}${result.stderr ?? ''}\n`);
-  if (result.error) return { status: null, stdout: '', stderr: String(result.error) };
-  return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
+const MINUTE = 60_000;
+/** Срок команды по умолчанию: зависший git или pnpm не должен держать гейт часами. */
+const COMMAND_TIMEOUT_MS = 10 * MINUTE;
+
+/** Команда со сроком. По сроку — SIGTERM: gremlins и Stryker на него гасят своих потомков (go test, vitest). */
+export function run(command: string, args: string[], options: { cwd: string; env?: NodeJS.ProcessEnv; log?: string; timeoutMs?: number }): Run {
+  const result = spawnSync(command, args, {
+    cwd: options.cwd, env: options.env ?? process.env, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024,
+    timeout: options.timeoutMs ?? COMMAND_TIMEOUT_MS, killSignal: 'SIGTERM',
+  });
+  const timedOut = (result.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT';
+  if (options.log) {
+    fs.appendFileSync(options.log, `$ ${command} ${args.join(' ')}\n${result.stdout ?? ''}${result.stderr ?? ''}${timedOut ? '\n(остановлено по сроку)' : ''}\n`);
+  }
+  if (result.error) return { status: null, stdout: result.stdout ?? '', stderr: String(result.error), timedOut };
+  return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '', timedOut };
 }
 
-function runAsync(command: string, args: string[], options: { cwd: string; log: string }): Promise<number | null> {
+function runAsync(command: string, args: string[], options: { cwd: string; log: string; timeoutMs: number }): Promise<number | null> {
   return new Promise((resolve) => {
     const out = fs.openSync(options.log, 'a');
     const child = spawn(command, args, { cwd: options.cwd, stdio: ['ignore', out, out] });
+    const timer = setTimeout(() => child.kill('SIGTERM'), options.timeoutMs);
     child.on('error', () => resolve(null));
     child.on('close', (code) => {
+      clearTimeout(timer);
       fs.closeSync(out);
       resolve(code);
     });
@@ -459,7 +488,11 @@ const tail = (file: string, lines = 40) => fs.existsSync(file) ? fs.readFileSync
 type Context = { root: string; base: string; changes: Changes; work: string; env: NodeJS.ProcessEnv };
 /** errors — прогон не дошёл до конца (в режиме блока — красный); notes — отдельный мутант без вердикта (сбой процесса,
  *  нехватка памяти): показывается, но пуш не держит — это сбой машины, а не дыра в тестах. */
-type PartResult = { survivors: Survivor[]; duplicates: Duplicate[]; checked: number; errors: string[]; notes: string[]; took: string };
+type PartResult = {
+  survivors: Survivor[]; duplicates: Duplicate[]; errors: string[]; notes: string[]; took: string;
+  /** Строки, чьи мутанты прогнаны, и из них — без вердикта (сбой прогона, мутанта нет в отчёте). */
+  checked: number; unjudged: number;
+};
 
 // ─── База ───
 
@@ -518,7 +551,7 @@ async function goPart(ctx: Context): Promise<PartResult | undefined> {
   const server = path.join(ctx.root, 'server');
   const log = path.join(ctx.work, 'go.log');
   const errors: string[] = [];
-  const result: PartResult = { survivors: [], duplicates: [], checked: 0, errors, notes: [], took: '' };
+  const result: PartResult = { survivors: [], duplicates: [], checked: 0, unjudged: 0, errors, notes: [], took: '' };
   let maxWorkers: number;
   try {
     maxWorkers = goWorkers(ctx.env.GATE_MUTATIONS_GO_WORKERS);
@@ -539,55 +572,65 @@ async function goPart(ctx: Context): Promise<PartResult | undefined> {
       errors.push(`Go: gremlins не поставился (${GREMLINS}), журнал ${log}:\n${tail(log)}`);
       return { ...result, took: elapsed(started) };
     }
-    const unleash = (args: string[], out: string): GoMutant[] | undefined => {
+    const unleash = (args: string[], out: string, timeoutMs: number): GoMutant[] | undefined => {
       fs.rmSync(out, { force: true });
-      run(gremlins, ['unleash', ...args, '--output', out], { cwd: server, env: ctx.env, log });
-      if (!fs.existsSync(out)) return undefined;
+      const done = run(gremlins, ['unleash', ...args, '--output', out], { cwd: server, env: ctx.env, log, timeoutMs });
+      if (done.timedOut) errors.push(`Go: gremlins не уложился в ${Math.round(timeoutMs / MINUTE)} мин, журнал ${log}`);
+      if (done.timedOut || !fs.existsSync(out)) return undefined;
       return goMutants(JSON.parse(fs.readFileSync(out, 'utf8')) as GremlinsReport);
     };
+    // Срок прогона gremlins — срок мутанта на каждого и запас на сборку.
+    const budget = (count: number, perMutant: number) => count * (perMutant + MINUTE / 2) + 5 * MINUTE;
 
     // Сухой прогон по модулю целиком: по пакету покрытие service дало бы только сам service, а его покрывает app.
     // Профиль покрытия, который гейт уже снял (бэкенд кладёт его в общую папку $GATE_REPORTS); без него gremlins снимет свой.
     const cover = ctx.env.GATE_GO_COVER || (ctx.env.GATE_REPORTS ? path.join(ctx.env.GATE_REPORTS, 'go.coverprofile') : undefined);
     const dry = unleash(['--dry-run', '--diff', ctx.base, '--coverpkg', './internal/...', '--exclude-files', GO_EXCLUDE,
-      ...(cover && fs.existsSync(cover) ? ['--coverage-profile', cover, '--coverage-elapsed', '1m'] : [])], path.join(ctx.work, 'go-dry.json'));
+      ...(cover && fs.existsSync(cover) ? ['--coverage-profile', cover, '--coverage-elapsed', '1m'] : [])], path.join(ctx.work, 'go-dry.json'), 15 * MINUTE);
     if (!dry) {
       errors.push(`Go: сухой прогон gremlins не дал отчёта, журнал ${log}:\n${tail(log)}`);
       return { ...result, took: elapsed(started) };
     }
     const lines = pickLines(dry.filter((m) => m.status === 'RUNNABLE' && ctx.changes.get(m.file)?.has(m.line)));
-    result.checked = lines.length;
     const status = new Map<string, string>();
     const parallelOnly = new Set<string>();
-    const common = ['--cross-package', '--timeout-min', GO_MUTANT_TIMEOUT];
+    const mutants = (round: GoMutant[], workers: number, timeout: string, out: string) =>
+      unleash(['--mutant', round.map((m) => m.id).join(','), '--workers', String(workers), '--cross-package', '--timeout-min', timeout],
+        path.join(ctx.work, out), budget(round.length, timeout === GO_RECHECK_TIMEOUT ? 2 * GO_MUTANT_TIMEOUT_MS : GO_MUTANT_TIMEOUT_MS));
     // Строку проверяет первый мутант; не собрался (NOT VIABLE: «+» у строк и т. п.) — следующий мутант той же строки.
     const current = (line: GoMutant[]) => line.find((m) => status.get(m.id) !== 'NOT VIABLE');
     const pending = () => lines.map(current).filter((m): m is GoMutant => m !== undefined && !status.has(m.id));
     for (let round = pending(); round.length > 0; round = pending()) {
       const workers = Math.min(maxWorkers, round.length);
-      const first = unleash(['--mutant', round.map((m) => m.id).join(','), '--workers', String(workers), ...common], path.join(ctx.work, 'go-run.json'));
+      const first = mutants(round, workers, GO_MUTANT_TIMEOUT, 'go-run.json');
+      // Мутант, которого нет в отчёте, вердикта не получил.
+      for (const m of round) status.set(m.id, first?.find((r) => r.id === m.id)?.status ?? 'MISSING');
       if (!first) {
         errors.push(`Go: прогон мутантов gremlins не дал отчёта, журнал ${log}:\n${tail(log)}`);
-        return { ...result, took: elapsed(started) };
+        break;
       }
-      for (const m of first) status.set(m.id, m.status);
-      for (const m of round) if (!status.has(m.id)) status.set(m.id, 'ERRORED');
       // «Убит» при параллельных воркерах бывает ложным: посторонний сбой теста с базой засчитывается как убийство.
       // Ложное «убит» прячет дыру, поэтому всё, что не «выжил» и не «не собрался», перепроверяется одним воркером.
       const recheck = workers > 1 ? round.filter((m) => ['KILLED', 'TIMED OUT', 'ERRORED'].includes(status.get(m.id) ?? '')) : [];
       if (recheck.length > 0) {
-        const again = unleash(['--mutant', recheck.map((m) => m.id).join(','), '--workers', '1', ...common], path.join(ctx.work, 'go-recheck.json'));
-        if (!again) errors.push(`Go: перепроверка «убит» одним воркером не дала отчёта, журнал ${log}:\n${tail(log)}`);
-        for (const m of again ?? []) {
+        for (const m of mutants(recheck, 1, GO_MUTANT_TIMEOUT, 'go-recheck.json') ?? []) {
           if (m.status === 'LIVED') parallelOnly.add(m.id);
           status.set(m.id, m.status);
         }
       }
     }
+    // TIMED OUT засчитывается как «убит» (мутант зациклил код), но под нагрузкой соседних частей «завис» бывает и просто
+    // медленным прогоном: такие — ещё раз, по одному и с двойным сроком.
+    const slow = lines.map(current).filter((m): m is GoMutant => m !== undefined && status.get(m.id) === 'TIMED OUT');
+    if (slow.length > 0) for (const m of mutants(slow, 1, GO_RECHECK_TIMEOUT, 'go-slow.json') ?? []) status.set(m.id, m.status);
     for (const m of lines.map(current)) {
       if (!m) continue;
-      const verdict = status.get(m.id);
-      if (verdict === 'ERRORED') result.notes.push(`Go: ${m.file}:${m.line} — мутант без вердикта (ERRORED: сбой прогона), журнал ${log}`);
+      const verdict = status.get(m.id) ?? 'MISSING';
+      result.checked++;
+      if (!['LIVED', 'KILLED', 'TIMED OUT'].includes(verdict)) {
+        result.unjudged++;
+        result.notes.push(`Go: ${m.file}:${m.line} — мутант без вердикта (${verdict}), журнал ${log}`);
+      }
       if (verdict !== 'LIVED') continue;
       const source = (fs.readFileSync(path.join(ctx.root, m.file), 'utf8').split('\n')[m.line - 1] ?? '');
       result.survivors.push({
@@ -639,7 +682,8 @@ async function goDuplicates(ctx: Context, files: string[], log: string): Promise
   const passed = new Set<string>();
   await pool(runs, 4, async ({ dir, name, args }) => {
     const [bin, ...rest] = args;
-    if (bin && (await runAsync(bin, rest, { cwd: path.join(ctx.root, dir), log })) === 0 && fs.existsSync(profile(dir, name))) passed.add(`${dir}:${name}`);
+    // Срок прогона теста или пакета — как у самого мутанта: дольше app не идёт и под нагрузкой.
+    if (bin && (await runAsync(bin, rest, { cwd: path.join(ctx.root, dir), log, timeoutMs: GO_MUTANT_TIMEOUT_MS })) === 0 && fs.existsSync(profile(dir, name))) passed.add(`${dir}:${name}`);
   });
   const found: Duplicate[] = [];
   for (const [dir, tests] of packages) {
@@ -688,13 +732,28 @@ async function tsPart(ctx: Context): Promise<PartResult | undefined> {
   const started = Date.now();
   const log = path.join(ctx.work, 'stryker.log');
   const errors: string[] = [];
-  const result: PartResult = { survivors: [], duplicates: [], checked: 0, errors, notes: [], took: '' };
+  const result: PartResult = { survivors: [], duplicates: [], checked: 0, unjudged: 0, errors, notes: [], took: '' };
 
+  // Что мутировать — с пределом до прогона, а не только на показ: изменённые строки — не больше LIMIT (по хешу, как в
+  // Go), файлы из импортов изменённых тестов (их мутанты нужны проверке на дубль) — не больше TS_IMPORT_FILES.
   const targets = new Map<string, Set<number> | 'all'>();
-  for (const file of sources) targets.set(file, new Set(ctx.changes.get(file)?.keys()));
-  for (const test of tests) for (const file of testImports(ctx.root, test)) targets.set(file, 'all');
+  for (const [line] of pickLines(sources.flatMap((file) => [...(ctx.changes.get(file)?.keys() ?? [])].map((n) => ({ file, line: n, key: `${file}:${n}` }))))) {
+    if (line) targets.set(line.file, (targets.get(line.file) as Set<number> | undefined ?? new Set<number>()).add(line.line));
+  }
+  const imported = [...new Set(tests.flatMap((test) => testImports(ctx.root, test)))];
+  const chosen = pick(imported.map((file) => ({ file, line: 0, key: file })), TS_IMPORT_FILES).map(({ file }) => file);
+  if (chosen.length < imported.length) {
+    say(`проверка тестов TS на дубль — код ${chosen.length} из ${imported.length} файлов, которые импортируют изменённые тесты (не больше ${TS_IMPORT_FILES} файлов на пуш)`);
+  }
+  for (const file of chosen) targets.set(file, 'all');
   if (targets.size === 0) return { ...result, took: elapsed(started) };
   const mutate = [...targets].flatMap(([file, lines]) => (lines === 'all' ? [file] : ranges(lines).map(([a, b]) => `${file}:${a}-${b}`)));
+  // Выжившие и счёт — только по тем изменённым строкам, что попали в прогон.
+  const checkedLines: Changes = new Map([...targets].flatMap(([file, lines]) => {
+    const changed = ctx.changes.get(file);
+    if (!changed) return [];
+    return [[file, new Map([...changed].filter(([n]) => lines === 'all' || lines.has(n)))] as const];
+  }));
 
   // В Actions гейт идёт раньше части веба, которая ставит зависимости: Stryker ставим сами. На Маке — уже стоит.
   const installed = path.join(ctx.root, 'node_modules/@stryker-mutator/core/package.json');
@@ -704,16 +763,31 @@ async function tsPart(ctx: Context): Promise<PartResult | undefined> {
     return { ...result, took: elapsed(started) };
   }
   const report = path.join(ctx.work, 'stryker.json');
-  const stryker = run('pnpm', ['exec', 'stryker', 'run', 'stryker.config.mjs', '--mutate', mutate.join(','), '--incremental', '--reporters', 'json'],
-    { cwd: ctx.root, env: { ...ctx.env, GATE_STRYKER_REPORT: report }, log });
+  // Без --incremental: вердикты прошлого пуша Stryker берёт, пока не менялись сам файл и его тесты, а правку помощника
+  // тестов, конфига, зависимости или модуля, который файл импортирует, он не видит — вердикт устаревает молча.
+  const stryker = run('pnpm', ['exec', 'stryker', 'run', 'stryker.config.mjs', '--mutate', mutate.join(','), '--reporters', 'json'],
+    { cwd: ctx.root, env: { ...ctx.env, GATE_STRYKER_REPORT: report }, log, timeoutMs: 20 * MINUTE });
   if (stryker.status !== 0 || !fs.existsSync(report)) {
-    errors.push(`TS: Stryker упал (код ${stryker.status}), журнал ${log}:\n${tail(log)}`);
+    errors.push(`TS: Stryker ${stryker.timedOut ? 'не уложился в 20 мин' : `упал (код ${stryker.status})`}, журнал ${log}:\n${tail(log)}`);
     return { ...result, took: elapsed(started) };
   }
   const parsed = JSON.parse(fs.readFileSync(report, 'utf8')) as StrykerReport;
-  const candidates = tsSurvivors(parsed, ctx.changes);
-  result.checked = new Set(Object.entries(parsed.files).flatMap(([file, { mutants }]) =>
-    mutants.filter((m) => ctx.changes.get(file)?.has(m.location.start.line) && !['Ignored', 'NoCoverage', 'CompileError'].includes(m.status)).map((m) => `${file}:${m.location.start.line}`))).size;
+  const candidates = tsSurvivors(parsed, checkedLines);
+  // По строкам: проверена — есть мутант с исходом; без вердикта — у всех её мутантов сбой прогона (RuntimeError и т. п.).
+  const byLine = new Map<string, string[]>();
+  for (const [file, { mutants }] of Object.entries(parsed.files)) {
+    for (const m of mutants) {
+      if (!checkedLines.get(file)?.has(m.location.start.line) || ['Ignored', 'NoCoverage'].includes(m.status)) continue;
+      const where = `${file}:${m.location.start.line}`;
+      byLine.set(where, [...(byLine.get(where) ?? []), m.status]);
+    }
+  }
+  result.checked = byLine.size;
+  for (const [where, statuses] of byLine) {
+    if (statuses.some((st) => ['Killed', 'Survived', 'Timeout'].includes(st))) continue;
+    result.unjudged++;
+    result.notes.push(`TS: ${where} — мутанты без вердикта (${[...new Set(statuses)].join(', ')}), журнал ${log}`);
+  }
   result.survivors = pick(candidates);
   result.duplicates = tsDuplicates(parsed, ctx.changes, targets);
   return { ...result, took: elapsed(started) };
@@ -757,7 +831,11 @@ function pushChanges(env: NodeJS.ProcessEnv): { root: string; base: string; why:
   return { root, base, why, changes };
 }
 
-/** Нужна ли гейту часть мутаций (scripts/hooks/mutations-touched): код 0 — да, 1 — нет; почему нет — одной строкой. */
+/** Код выхода mutations-touched «мутации не нужны». Не 1: с кодом 1 падает сам node (нет модуля, синтаксис), и такое
+ *  падение гейт должен отличить от пропуска. */
+export const TOUCHED_SKIP = 3;
+
+/** Нужна ли гейту часть мутаций (scripts/hooks/mutations-touched): код 0 — да, TOUCHED_SKIP — нет; почему нет — строкой. */
 export function touched(env: NodeJS.ProcessEnv): number {
   let found: ReturnType<typeof pushChanges>;
   try {
@@ -769,7 +847,7 @@ export function touched(env: NodeJS.ProcessEnv): number {
   }
   if (!('skip' in found)) return 0;
   process.stdout.write(`${found.skip}\n`);
-  return 1;
+  return TOUCHED_SKIP;
 }
 
 export async function gate(argv: string[], env: NodeJS.ProcessEnv): Promise<number> {
@@ -803,6 +881,10 @@ export async function gate(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
   const duplicates = parts.flatMap((p) => p.duplicates);
   const errors = parts.flatMap((p) => p.errors);
   const notes = parts.flatMap((p) => p.notes);
+  const checked = parts.reduce((n, p) => n + p.checked, 0);
+  const unjudged = parts.reduce((n, p) => n + p.unjudged, 0);
+  // Прогон, где большинство мутантов осталось без вердикта, ничего не проверил: это не «выживших нет», а сбой.
+  if (unjudged > 0 && unjudged * 2 > checked) errors.push(`мутанты без вердикта — ${unjudged} из ${checked} строк: прогон ничего не проверил`);
   const summary: string[] = ['### Мутации по изменённым строкам', '', `База \`${base.slice(0, 12)}\`, режим: ${modeText}.`, ''];
 
   if (marks.length > 0) {
@@ -811,17 +893,17 @@ export async function gate(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
     summary.push(`Новые пометки (${marks.length}):`, '', ...marks.map((m) => `- \`${m.file}:${m.line}\` ${oneLine(m.text, 110)}${m.problem ? ` — **${m.problem}**` : ''}`), '');
   }
   const took = [ts && `TS ${ts.took}`, go && `Go ${go.took}`].filter(Boolean).join(', ');
-  const checked = parts.reduce((n, p) => n + p.checked, 0);
+  const verdictless = unjudged > 0 ? `, без вердикта — ${unjudged} из ${checked}` : '';
   if (survivors.length > 0) {
-    say(`выжили ${survivors.length}${hidden > 0 ? ` (ещё ${hidden} не показаны: не больше ${LIMIT} на пуш)` : ''} из ${checked} проверенных строк (${took}):`);
+    say(`выжили ${survivors.length}${hidden > 0 ? ` (ещё ${hidden} не показаны: не больше ${LIMIT} на пуш)` : ''} из ${checked} проверенных строк${verdictless} (${took}):`);
     for (const s of survivors) detail(formatSurvivor(s));
     summary.push(`Выжили (${survivors.length}):`, '', ...survivors.map((s) => `- \`${s.file}:${s.line}\` \`${s.from}\` → \`${s.to}\` (${s.mutator}) — ${s.hint}`), '');
   } else if (errors.length === 0 && checked === 0) {
     say(`в изменённых строках нет покрытых мутантов (${took})`);
     summary.push('В изменённых строках нет покрытых мутантов.', '');
   } else if (errors.length === 0) {
-    say(`выживших нет: проверено строк — ${checked} (${took})`);
-    summary.push(`Выживших нет: проверено строк — ${checked}.`, '');
+    say(`выживших нет: проверено строк — ${checked}${verdictless} (${took})`);
+    summary.push(`Выживших нет: проверено строк — ${checked}${verdictless}.`, '');
   }
   if (duplicates.length > 0) {
     say(`похоже на дубль (предупреждение, пуш не останавливает) — ${duplicates.length}:`);
