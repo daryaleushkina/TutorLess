@@ -1,7 +1,7 @@
 import { onlineManager } from '@tanstack/react-query';
 import { describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { apiError, fakeServer, json, OPTIONS, QUOTA, renderApp, user, type Handler } from '../test/app';
+import { apiError, clickRecovering, fakeServer, json, OPTIONS, QUOTA, renderApp, user, type Handler } from '../test/app';
 import { ESSAY_ID, evaluation, less } from '../test/essay';
 import { activePart, answer, ATTEMPT_ID, examQuestion, finishedPart, FORM_ID, items, mockAttempt, mockCatalog, mockResult, mockServer, pendingPart, review } from '../test/mock';
 import { storedMock, type StoredMock } from './model';
@@ -488,11 +488,11 @@ describe('X6 — между частями', () => {
   test('попытки нет на устройстве и нет сети — повтор; нет на сервере — «нет»', async () => {
     let offline = true;
     const server = mockServer(mockAttempt({ parts: [finishedPart('essay'), pendingPart('verbal1')] }));
-    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, handlers: { ...server.handlers,
+    const { screen, queryClient } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, handlers: { ...server.handlers,
       [`GET /api/mocks/attempts/${ATTEMPT_ID}`]: (req) => offline ? Promise.reject(new TypeError('offline')) : server.handlers[`GET /api/mocks/attempts/${ATTEMPT_ID}`]!(req) } });
     await expect.element(screen.getByRole('heading', { name: 'No connection' })).toBeVisible();
-    offline = false;
-    await screen.getByRole('button', { name: 'Try again' }).click();
+    // #105: сеть «возвращается» в момент нажатия, а не раньше — фоновый повтор иначе успевал первым, и кнопка пропадала.
+    await clickRecovering(queryClient, screen.getByRole('button', { name: 'Try again' }), () => { offline = false; });
     await expect.element(screen.getByRole('heading', { name: 'Ready to begin' })).not.toBeInTheDocument();
     await expect.element(screen.getByRole('heading', { name: 'Analytical Writing complete' })).toBeVisible();
   });

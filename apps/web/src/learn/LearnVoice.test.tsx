@@ -242,6 +242,8 @@ describe('звук: отказы и докачка (обзор)', () => {
 
 describe('звук: гонки нажатий (обзор)', () => {
   /** Ответы на файл по очереди: тест сам решает, когда и чем ответить на каждый запрос. */
+  /** Запросы файла шага до «послушать»: свой запрос шага и фоновая докачка занятия. */
+  const BOTH_LOADING = 2;
   function queued() {
     const pending: { resolve: (r: Response) => void; reject: (e: unknown) => void }[] = [];
     const handler = () => new Promise<Response>((resolve, reject) => { pending.push({ resolve, reject }); });
@@ -254,8 +256,9 @@ describe('звук: гонки нажатий (обзор)', () => {
     server(session, { [`GET /api/words/audio/${AUDIO.ephemeral}`]: q.handler });
     const loads = vi.spyOn(wordRepository, 'audio');
     const { screen } = await openAt(session, dictation.position, { sound: true, microphone: false });
-    // Свой запрос шага (и фоновая докачка занятия) ещё грузятся.
-    await expect.poll(() => q.pending.length).toBeGreaterThan(0);
+    // Свой запрос шага и фоновая докачка занятия ещё грузятся — оба (#105: на медленном раннере вторая приходила уже после
+    // подсчёта, и «послушать» давал третий запрос вместо второго). Общей карты запросов в полёте пока нет (4а п. 20).
+    await expect.poll(() => q.pending.length).toBe(BOTH_LOADING);
     const before = q.pending.length;
     await screen.getByRole('button', { name: 'Послушать слово', exact: true }).click();
     await expect.poll(() => q.pending.length).toBe(before + 1);
@@ -275,7 +278,7 @@ describe('звук: гонки нажатий (обзор)', () => {
     const q = queued();
     server(session, { [`GET /api/words/audio/${AUDIO.ephemeral}`]: q.handler });
     const { screen } = await openAt(session, dictation.position, { sound: true, microphone: false });
-    await expect.poll(() => q.pending.length).toBeGreaterThan(0);
+    await expect.poll(() => q.pending.length).toBe(BOTH_LOADING);
     const before = q.pending.length;
     await screen.getByRole('button', { name: 'Послушать слово', exact: true }).click();
     await expect.poll(() => q.pending.length).toBe(before + 1);

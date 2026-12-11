@@ -193,13 +193,13 @@ describe('G7 «Вся история»', () => {
     const held = new Promise<Response>((resolve) => { release = resolve; });
     let mode: 'held' | 'down' | 'ok' = 'held';
     fakeServer(handlers({ 'GET /api/history': (req) => mode === 'held' ? held : mode === 'down' ? apiError(500, 'internal') : pages(req) }));
-    const { screen } = await renderApp({ path: '/progress/history' });
+    const { screen, queryClient } = await renderApp({ path: '/progress/history' });
     await expect.element(screen.getByRole('status').filter({ hasText: 'Загружаем историю' })).toBeInTheDocument();
     expect(document.querySelector('section[aria-busy="true"]')).not.toBeNull();
     mode = 'down'; release(apiError(500, 'internal'));
     await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить историю' })).toBeVisible();
-    mode = 'ok';
-    await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+    // #105: сервер «чинится» в момент нажатия, а не раньше — фоновый повтор иначе успевал первым, и кнопка пропадала.
+    await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { mode = 'ok'; });
     await expect.element(screen.getByRole('list', { name: 'Сегодня' })).toBeVisible();
     expect(document.querySelector('section[aria-busy="true"]')).toBeNull();
   });

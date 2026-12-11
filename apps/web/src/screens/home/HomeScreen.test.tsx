@@ -1,6 +1,6 @@
 import { onlineManager } from '@tanstack/react-query';
 import { expect, test, vi } from 'vitest';
-import { apiError, fakeServer, json, renderApp, HOME, user } from '../../test/app';
+import { apiError, claimTrainingStorage, fakeServer, json, renderApp, HOME, user } from '../../test/app';
 import { trainingRepository } from '../../training/repository';
 import { givenAnswer, trainingOptions, trainingSession } from '../../test/training';
 import { storedTraining } from '../../training/model';
@@ -98,6 +98,9 @@ test('возврат на главную через секунду не пере
   const server = fakeServer({ ...signedIn, 'GET /api/trainings/options': () => json(trainingOptions()),
     'GET /api/progress': () => json({ sections: [], types: [], weakTopic: null }) });
   const count = (path: string) => server.requests.filter((r) => r.method === 'GET' && new URL(r.url).pathname === path).length;
+  // #105: хранилище — заранее за этим человеком. Иначе запись владельца при входе (событие «owner» перезапрашивает
+  // статистику) на медленном раннере приходит уже после подсчёта «до» и даёт второй GET /api/home.
+  await claimTrainingStorage();
   const { screen } = await renderApp({ path: '/training' });
   await expect.element(screen.getByRole('link', { name: /^Verbal/ })).toBeVisible();
   const before = { home: count('/api/home'), options: count('/api/trainings/options') };
