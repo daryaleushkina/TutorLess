@@ -186,7 +186,8 @@ Unicode-знаки ² и √ внутри формулы запрещены, п�
   проверяется тестами клиентов и интеграционными Go. `User.activeExam` возвращается всегда, у нового
   аккаунта — `null`.
 - Ошибка — всегда `Error {code, message, requestId}`; клиент показывает текст по `code`, `message` — для
-  журнала. Тот же id — в заголовке `X-Request-Id` каждого ответа и в строке журнала сервера.
+  журнала. Тот же id — в заголовке `X-Request-Id` каждого ответа и в каждой записи журнала сервера внутри запроса:
+  поле `request_id` дописывает сам журнал (`httpx.Logger`, ставит `app.Handler`), в вызовах его не пишут.
 - Вход: сайт и админка — кука `__Host-session` (HttpOnly, Secure, SameSite=Strict), мини-апп и
   приложения — `Authorization: Bearer`. Поменять договор → `cd server && go generate ./...`, `pnpm generate`,
   `sh apps/apple/scripts/generate-api.sh` и `cd apps/android && ./gradlew :core:api:generateApi`.

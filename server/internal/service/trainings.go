@@ -15,7 +15,6 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/api"
 	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
-	"github.com/daryaleushkina/greprepapp/server/internal/httpx"
 	"github.com/daryaleushkina/greprepapp/server/internal/questionset"
 	"github.com/daryaleushkina/greprepapp/server/internal/training"
 )
@@ -186,8 +185,7 @@ func (s *Service) lastTraining(ctx context.Context, q *db.Queries, userID uuid.U
 	}
 	var request api.TrainingRequest
 	if err := request.UnmarshalJSON(row.Request); err != nil {
-		s.log.LogAttrs(ctx, slog.LevelError, "last training request",
-			slog.String("request_id", httpx.FromContext(ctx).ID), slog.String("error", err.Error()))
+		s.log.LogAttrs(ctx, slog.LevelError, "last training request", slog.String("error", err.Error()))
 		return api.LastTraining{}, false, nil
 	}
 	if !supportsAll(caps.Types, request.QuestionTypes) {

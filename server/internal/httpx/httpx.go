@@ -103,13 +103,16 @@ func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 // Log — id запроса и одна строка журнала на запрос: метод, путь без строки запроса (в ней могут быть
 // личные данные), статус, размер, длительность, пользователь. Токены, куки и initData не пишутся никогда.
+// id в строку дописывает журнал (Logger) — тот же, что в остальных записях запроса.
 func Log(logger *slog.Logger, next http.Handler) http.Handler {
+	logger = Logger(logger)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		info := &Info{ID: newRequestID(), Client: limitKey(ClientIP(r))}
 		w.Header().Set(RequestIDHeader, info.ID)
 		rec := &recorder{ResponseWriter: w}
-		next.ServeHTTP(rec, r.WithContext(WithInfo(r.Context(), info)))
+		ctx := WithInfo(r.Context(), info)
+		next.ServeHTTP(rec, r.WithContext(ctx))
 		status := rec.status
 		if status == 0 {
 			status = http.StatusOK
@@ -118,8 +121,7 @@ func Log(logger *slog.Logger, next http.Handler) http.Handler {
 		if status >= http.StatusInternalServerError {
 			level = slog.LevelError
 		}
-		logger.LogAttrs(r.Context(), level, "request",
-			slog.String("request_id", info.ID),
+		logger.LogAttrs(ctx, level, "request",
 			slog.String("method", r.Method),
 			slog.String("path", r.URL.Path),
 			slog.Int("status", status),
@@ -132,6 +134,7 @@ func Log(logger *slog.Logger, next http.Handler) http.Handler {
 
 // Recover превращает панику в ответ 500 и строку журнала со стеком, а не в оборванное соединение.
 func Recover(logger *slog.Logger, next http.Handler) http.Handler {
+	logger = Logger(logger)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func(ctx context.Context) {
 			if v := recover(); v != nil {
@@ -140,7 +143,6 @@ func Recover(logger *slog.Logger, next http.Handler) http.Handler {
 					panic(v)
 				}
 				logger.LogAttrs(ctx, slog.LevelError, "panic",
-					slog.String("request_id", FromContext(ctx).ID),
 					slog.Any("panic", v),
 					slog.String("stack", string(debug.Stack())),
 				)

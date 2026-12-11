@@ -17,7 +17,8 @@ import (
 
 func TestRecoverWritesContractError(t *testing.T) {
 	t.Parallel()
-	log := slog.New(slog.DiscardHandler)
+	var logs strings.Builder
+	log := slog.New(slog.NewJSONHandler(&logs, nil))
 	h := Log(log, Recover(log, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("boom") })))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/x", nil))
@@ -28,11 +29,22 @@ func TestRecoverWritesContractError(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body["code"] != "internal" || body["requestId"] == "" || body["requestId"] != rec.Header().Get(RequestIDHeader) {
-		t.Fatalf("body = %v, header id = %q", body, rec.Header().Get(RequestIDHeader))
+	id := rec.Header().Get(RequestIDHeader)
+	if body["code"] != "internal" || body["requestId"] == "" || body["requestId"] != id {
+		t.Fatalf("body = %v, header id = %q", body, id)
 	}
 	if strings.Contains(rec.Body.String(), "boom") {
 		t.Fatal("panic value leaked to the client")
+	}
+	// И паника, и строка запроса — с id ответа: по нему ошибку клиента находят в журнале.
+	lines := logLines(t, logs.String())
+	if len(lines) != 2 || lines[0]["msg"] != "panic" || lines[1]["msg"] != "request" {
+		t.Fatalf("log = %s", logs.String())
+	}
+	for _, line := range lines {
+		if line["request_id"] != id {
+			t.Fatalf("log line %v, want request_id %q", line, id)
+		}
 	}
 }
 
@@ -57,13 +69,15 @@ func TestLogLine(t *testing.T) {
 		w.WriteHeader(http.StatusTeapot)
 		_, _ = io.WriteString(w, "hi")
 	}))
-	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/me?token=secret", nil))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/me?token=secret", nil))
 	var line map[string]any
 	if err := json.Unmarshal([]byte(buf.String()), &line); err != nil {
 		t.Fatalf("log line is not JSON: %v\n%s", err, buf.String())
 	}
-	if line["status"] != float64(418) || line["bytes"] != float64(2) || line["user_id"] != "user-1" || line["path"] != "/api/me" || line["request_id"] == "" {
-		t.Fatalf("log line = %v", line)
+	id := rec.Header().Get(RequestIDHeader)
+	if line["status"] != float64(418) || line["bytes"] != float64(2) || line["user_id"] != "user-1" || line["path"] != "/api/me" || id == "" || line["request_id"] != id {
+		t.Fatalf("log line = %v, header id = %q", line, id)
 	}
 	if strings.Contains(buf.String(), "secret") {
 		t.Fatal("query string leaked into the log")

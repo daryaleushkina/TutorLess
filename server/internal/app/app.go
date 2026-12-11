@@ -26,6 +26,8 @@ const maxBody = 128 << 10
 
 // Handler — весь HTTP-сервер API.
 func Handler(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.Logger, now func() time.Time) (http.Handler, error) {
+	// Один журнал на обработчики и обвязку: id запроса в каждую его запись дописывает сам журнал.
+	log = httpx.Logger(log)
 	svc := service.New(cfg, pool, oidc, log, now)
 	srv, err := api.NewServer(svc, svc,
 		api.WithErrorHandler(svc.ErrorHandler),

@@ -160,7 +160,7 @@ func (s *Service) authenticate(ctx context.Context, token string) (context.Conte
 		// Продление — по возможности: его сбой не валит запрос с живой сессией, до конца срока ещё далеко.
 		_, err := s.q.TouchSession(qctx, db.TouchSessionParams{IdleExpiresAt: now.Add(idle), TokenHash: hash, SeenBefore: now.Add(-every)})
 		if err != nil {
-			s.log.LogAttrs(ctx, slog.LevelWarn, "touch session failed", slog.String("request_id", httpx.FromContext(ctx).ID), slog.String("error", err.Error()))
+			s.log.LogAttrs(ctx, slog.LevelWarn, "touch session failed", slog.String("error", err.Error()))
 		}
 	}
 	user := db.User{ID: row.ID, Name: row.Name, Role: row.Role, Locale: row.Locale, CreatedAt: row.CreatedAt, ActiveExam: row.ActiveExam}
@@ -627,21 +627,20 @@ func (s *Service) GetReviewQueue(ctx context.Context) (*api.ReviewQueue, error) 
 // NewError — тело, статус и Retry-After для любой ошибки обработчика или проверки входа.
 func (s *Service) NewError(ctx context.Context, err error) *api.ErrorStatusCodeWithHeaders {
 	e := classify(err)
-	reqID := httpx.FromContext(ctx).ID
 	status := e.Status()
 	if status >= http.StatusInternalServerError && e.Code != apperr.Unavailable && e.Code != apperr.ProviderUnavailable {
-		s.log.LogAttrs(ctx, slog.LevelError, "handler error", slog.String("request_id", reqID), slog.String("error", err.Error()))
+		s.log.LogAttrs(ctx, slog.LevelError, "handler error", slog.String("error", err.Error()))
 	} else {
 		level := slog.LevelInfo
 		if status >= http.StatusInternalServerError {
 			// Временная недоступность (база, провайдер входа) — не поломка кода, но её видно в журнале.
 			level = slog.LevelWarn
 		}
-		s.log.LogAttrs(ctx, level, "client error", slog.String("request_id", reqID), slog.String("code", string(e.Code)), slog.String("error", err.Error()))
+		s.log.LogAttrs(ctx, level, "client error", slog.String("code", string(e.Code)), slog.String("error", err.Error()))
 	}
 	out := &api.ErrorStatusCodeWithHeaders{
 		StatusCode: status,
-		Response:   api.Error{Code: string(e.Code), Message: e.Message, RequestId: reqID},
+		Response:   api.Error{Code: string(e.Code), Message: e.Message, RequestId: httpx.FromContext(ctx).ID},
 	}
 	if e.RetryAfter > 0 {
 		out.RetryAfter = api.NewOptInt(max(1, int(math.Ceil(e.RetryAfter.Seconds()))))
