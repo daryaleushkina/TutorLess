@@ -63,11 +63,11 @@ func (s *Service) GetTrainingOptions(ctx context.Context, params api.GetTraining
 	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
 	caps = caps.narrowed(params.Types)
-	rows, err := s.q.CountApprovedQuestions(qctx, db.CountApprovedQuestionsParams{ExamID: string(exam), SupportedTypes: caps.strings(), WithPassage: caps.Passage, WithFigure: caps.Figure})
+	all, err := s.approvedCounts(qctx, exam)
 	if err != nil {
-		return nil, fmt.Errorf("count questions: %w", err)
+		return nil, err
 	}
-	types := trainingTypes(rows, exam, caps.Types)
+	types := trainingTypes(caps.approvedRows(all), exam, caps.Types)
 	availableTypes := make([]api.QuestionType, 0, len(types))
 	for _, t := range types {
 		availableTypes = append(availableTypes, t.QuestionType)
@@ -134,14 +134,15 @@ func trainingTypes(rows []db.CountApprovedQuestionsRow, exam api.Exam, supported
 		if n := len(topics); n == 0 || topics[n-1].ID != r.TopicID {
 			topics = append(topics, api.TrainingTopic{ID: r.TopicID, Title: api.LocalizedText{Ru: r.TitleRu, En: r.TitleEn}})
 		}
+		// Сложность темы приходит несколькими строками (с текстом и рисунком и без) — числа складываются.
 		counts := &topics[len(topics)-1].Available
 		switch r.Difficulty {
 		case "easy":
-			counts.Easy = r.Available
+			counts.Easy += r.Available
 		case "medium":
-			counts.Medium = r.Available
+			counts.Medium += r.Available
 		case "hard":
-			counts.Hard = r.Available
+			counts.Hard += r.Available
 		}
 		types[i].Topics = topics
 	}

@@ -133,9 +133,7 @@ func TestImportQuestionsProduction(t *testing.T) {
 	}
 	offered := func() int {
 		t.Helper()
-		options, err := db.New(pool).CountApprovedQuestions(ctx, db.CountApprovedQuestionsParams{
-			ExamID: "gre", SupportedTypes: []string{"text_completion", "select_in_passage", "numeric_entry"}, WithPassage: true, WithFigure: true,
-		})
+		options, err := db.New(pool).CountApprovedQuestions(ctx, "gre")
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -1,14 +1,21 @@
--- Сколько проверенных заданий в каждой теме по типу и сложности — для конструктора (макеты R1, R2).
+-- Сколько проверенных заданий в каждой теме по типу и сложности — для конструктора (макеты R1, R2). Счёт — на весь
+-- экзамен, с признаками общего текста и рисунка: возможности клиента отбирает Go, поэтому один счёт экзамена
+-- служит всем клиентам и держится в памяти, пока не сменится номер версии контента (ревью s2, скорость п. 6).
+-- Строки темы идут подряд (ORDER BY t.position, t.id) — на этом стоит сборка списка тем в trainingTypes.
 -- name: CountApprovedQuestions :many
-SELECT t.section, q.question_type, t.id AS topic_id, t.title_ru, t.title_en, q.difficulty, count(*)::integer AS available
+SELECT t.section, q.question_type, t.id AS topic_id, t.title_ru, t.title_en, q.difficulty,
+       (q.passage_id IS NOT NULL)::boolean AS has_passage, (q.figure_id IS NOT NULL)::boolean AS has_figure,
+       count(*)::integer AS available
 FROM questions q
 JOIN topics t ON t.id = q.topic_id
 -- Задания пробника в тренировки не попадают (решение Даши 07.12.2026).
-WHERE q.status = 'approved' AND q.usage = 'training' AND t.exam_id = sqlc.arg(exam_id) AND q.question_type = ANY (sqlc.arg(supported_types)::text[])
-  AND (sqlc.arg(with_passage)::boolean OR q.passage_id IS NULL)
-  AND (sqlc.arg(with_figure)::boolean OR q.figure_id IS NULL)
-GROUP BY t.section, q.question_type, t.id, t.title_ru, t.title_en, t.position, q.difficulty
+WHERE q.status = 'approved' AND q.usage = 'training' AND t.exam_id = sqlc.arg(exam_id)
+GROUP BY t.section, q.question_type, t.id, t.title_ru, t.title_en, t.position, q.difficulty, has_passage, has_figure
 ORDER BY t.position, t.id;
+
+-- Номер версии контента (миграция 00021): меняется в той же транзакции, что и любая запись заданий и тем.
+-- name: GetContentVersion :one
+SELECT version FROM content_version;
 
 -- Последняя начатая тренировка для «Как в прошлый раз» (главная и конструктор): запрос, фактический размер (в том
 -- числе до первого ответа) и может ли клиент её показать. Сначала одна строка по индексу (user_id, exam_id,

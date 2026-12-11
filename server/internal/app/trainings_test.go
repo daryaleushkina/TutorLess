@@ -125,6 +125,44 @@ func num(v any) int {
 	return int(f)
 }
 
+// Счёт конструктора держится в памяти, пока не сменился номер версии контента: правка заданий мимо номера (триггер
+// выключен) не видна, правка с номером — видна сразу.
+func TestTrainingOptionsCacheFollowsContentVersion(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	e.seed(t)
+	token, _ := e.devSignIn(t, "options-cache", "")
+	topics := func() int {
+		t.Helper()
+		r := e.do(t, call{method: "GET", path: optionsPath, bearer: token})
+		if r.status != http.StatusOK {
+			t.Fatalf("options: %s", r.raw)
+		}
+		n := 0
+		types, _ := r.body["types"].([]any)
+		for _, raw := range types {
+			ty, _ := raw.(map[string]any)
+			list, _ := ty["topics"].([]any)
+			n += len(list)
+		}
+		return n
+	}
+	before := topics()
+	if before == 0 {
+		t.Fatal("seed gives no topics")
+	}
+	e.exec(t, "ALTER TABLE questions DISABLE TRIGGER questions_content_version")
+	e.exec(t, "UPDATE questions SET status = 'draft'")
+	if got := topics(); got != before {
+		t.Fatalf("a change without a new content version is served from memory: %d topics, want %d", got, before)
+	}
+	e.exec(t, "ALTER TABLE questions ENABLE TRIGGER questions_content_version")
+	e.exec(t, "UPDATE content_version SET version = version + 1")
+	if got := topics(); got != 0 {
+		t.Fatalf("a new content version recounts: %d topics, want 0", got)
+	}
+}
+
 func TestTrainingOptions(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)

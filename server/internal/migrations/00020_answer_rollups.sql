@@ -224,10 +224,15 @@ RETURNS TABLE (user_id uuid, question_id uuid, exam_id text, section text, has_c
                best_training_id uuid, best_answered_at timestamptz, best_started_at timestamptz, best_correct boolean,
                occurrence_removed boolean, gone_checked uuid[])
 LANGUAGE sql STABLE AS $$
+  -- still_there — у позиции (тренировка, задание) есть новая версия; окно, а не NOT EXISTS по массиву: пачка
+  -- миграции данных на миллион позиций не должна стать квадратичной.
   WITH v AS (
-    SELECT c.training_id, c.question_id, c.answered_at, c.correct, true AS added FROM unnest(came) c
-    UNION ALL
-    SELECT g.training_id, g.question_id, g.answered_at, g.correct, false FROM unnest(gone) g
+    SELECT x.*, bool_or(x.added) OVER (PARTITION BY x.training_id, x.question_id) AS still_there
+    FROM (
+      SELECT c.training_id, c.question_id, c.answered_at, c.correct, true AS added FROM unnest(came) c
+      UNION ALL
+      SELECT g.training_id, g.question_id, g.answered_at, g.correct, false FROM unnest(gone) g
+    ) x
   )
   SELECT tr.user_id, v.question_id, tr.exam_id, tr.section, bool_or(v.added),
     (array_agg(tr.id ORDER BY v.answered_at DESC, tr.started_at DESC, tr.id DESC)
@@ -238,8 +243,7 @@ LANGUAGE sql STABLE AS $$
        FILTER (WHERE v.added AND v.correct IS NOT NULL))[1],
     (array_agg(v.correct ORDER BY v.answered_at DESC, tr.started_at DESC, tr.id DESC)
        FILTER (WHERE v.added AND v.correct IS NOT NULL))[1],
-    coalesce(bool_or(NOT v.added AND (v.training_id = leaving OR NOT EXISTS (
-      SELECT 1 FROM unnest(came) c WHERE c.training_id = v.training_id AND c.question_id = v.question_id))), false),
+    coalesce(bool_or(NOT v.added AND (v.training_id = leaving OR NOT v.still_there)), false),
     coalesce(array_agg(tr.id) FILTER (WHERE NOT v.added AND v.correct IS NOT NULL), '{}')
   FROM v JOIN trainings tr ON tr.id = v.training_id
   GROUP BY tr.user_id, v.question_id, tr.exam_id, tr.section

@@ -71,6 +71,8 @@ type Service struct {
 	zones locationCache
 	// essays — оценка эссе: оценщик, пределы, потолок трат, предохранитель, идущие оценки (essay_eval.go).
 	essays *essayRuntime
+	// approved — счёт заданий конструктора по экзамену до смены версии контента (approved_cache.go).
+	approved approvedCache
 
 	clientErrors, anonymousClientErrors *rate.Limiter
 	// Доли одного человека и одного адреса без входа: один клиент не выбирает общий потолок за всех.

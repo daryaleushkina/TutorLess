@@ -24,6 +24,11 @@ type ClientError struct {
 	ReceivedAt time.Time
 }
 
+type ContentVersion struct {
+	ID      bool
+	Version int64
+}
+
 type Essay struct {
 	ID            uuid.UUID
 	UserID        uuid.UUID

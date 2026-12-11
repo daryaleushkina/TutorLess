@@ -13,22 +13,15 @@ import (
 )
 
 const countApprovedQuestions = `-- name: CountApprovedQuestions :many
-SELECT t.section, q.question_type, t.id AS topic_id, t.title_ru, t.title_en, q.difficulty, count(*)::integer AS available
+SELECT t.section, q.question_type, t.id AS topic_id, t.title_ru, t.title_en, q.difficulty,
+       (q.passage_id IS NOT NULL)::boolean AS has_passage, (q.figure_id IS NOT NULL)::boolean AS has_figure,
+       count(*)::integer AS available
 FROM questions q
 JOIN topics t ON t.id = q.topic_id
-WHERE q.status = 'approved' AND q.usage = 'training' AND t.exam_id = $1 AND q.question_type = ANY ($2::text[])
-  AND ($3::boolean OR q.passage_id IS NULL)
-  AND ($4::boolean OR q.figure_id IS NULL)
-GROUP BY t.section, q.question_type, t.id, t.title_ru, t.title_en, t.position, q.difficulty
+WHERE q.status = 'approved' AND q.usage = 'training' AND t.exam_id = $1
+GROUP BY t.section, q.question_type, t.id, t.title_ru, t.title_en, t.position, q.difficulty, has_passage, has_figure
 ORDER BY t.position, t.id
 `
-
-type CountApprovedQuestionsParams struct {
-	ExamID         string
-	SupportedTypes []string
-	WithPassage    bool
-	WithFigure     bool
-}
 
 type CountApprovedQuestionsRow struct {
 	Section      string
@@ -37,18 +30,18 @@ type CountApprovedQuestionsRow struct {
 	TitleRu      string
 	TitleEn      string
 	Difficulty   string
+	HasPassage   bool
+	HasFigure    bool
 	Available    int
 }
 
-// Сколько проверенных заданий в каждой теме по типу и сложности — для конструктора (макеты R1, R2).
+// Сколько проверенных заданий в каждой теме по типу и сложности — для конструктора (макеты R1, R2). Счёт — на весь
+// экзамен, с признаками общего текста и рисунка: возможности клиента отбирает Go, поэтому один счёт экзамена
+// служит всем клиентам и держится в памяти, пока не сменится номер версии контента (ревью s2, скорость п. 6).
+// Строки темы идут подряд (ORDER BY t.position, t.id) — на этом стоит сборка списка тем в trainingTypes.
 // Задания пробника в тренировки не попадают (решение Даши 07.12.2026).
-func (q *Queries) CountApprovedQuestions(ctx context.Context, arg CountApprovedQuestionsParams) ([]CountApprovedQuestionsRow, error) {
-	rows, err := q.db.Query(ctx, countApprovedQuestions,
-		arg.ExamID,
-		arg.SupportedTypes,
-		arg.WithPassage,
-		arg.WithFigure,
-	)
+func (q *Queries) CountApprovedQuestions(ctx context.Context, examID string) ([]CountApprovedQuestionsRow, error) {
+	rows, err := q.db.Query(ctx, countApprovedQuestions, examID)
 	if err != nil {
 		return nil, err
 	}
@@ -63,6 +56,8 @@ func (q *Queries) CountApprovedQuestions(ctx context.Context, arg CountApprovedQ
 			&i.TitleRu,
 			&i.TitleEn,
 			&i.Difficulty,
+			&i.HasPassage,
+			&i.HasFigure,
 			&i.Available,
 		); err != nil {
 			return nil, err
@@ -151,6 +146,18 @@ type FinishTrainingParams struct {
 func (q *Queries) FinishTraining(ctx context.Context, arg FinishTrainingParams) error {
 	_, err := q.db.Exec(ctx, finishTraining, arg.ID, arg.FinishedAt, arg.TimedOut)
 	return err
+}
+
+const getContentVersion = `-- name: GetContentVersion :one
+SELECT version FROM content_version
+`
+
+// Номер версии контента (миграция 00021): меняется в той же транзакции, что и любая запись заданий и тем.
+func (q *Queries) GetContentVersion(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, getContentVersion)
+	var version int64
+	err := row.Scan(&version)
+	return version, err
 }
 
 const getLastTraining = `-- name: GetLastTraining :one
