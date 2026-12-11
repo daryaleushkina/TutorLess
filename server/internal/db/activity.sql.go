@@ -18,21 +18,25 @@ WITH answers AS (
          0 AS attempt, i.answered_at, i.correct IS NOT NULL AS answer
   FROM trainings tr JOIN training_items i ON i.training_id = tr.id
   WHERE tr.user_id = $1 AND tr.exam_id = $2
-    AND i.answered_at < $3::timestamptz
+    AND tr.last_answered_at >= $3::timestamptz
+    AND tr.first_answered_at < $4::timestamptz
+    AND i.answered_at < $4::timestamptz
     AND EXISTS (
       SELECT 1 FROM training_items recent WHERE recent.training_id = tr.id
-        AND recent.answered_at >= $4::timestamptz
-        AND recent.answered_at < $3::timestamptz
+        AND recent.answered_at >= $3::timestamptz
+        AND recent.answered_at < $4::timestamptz
     )
   UNION ALL
   SELECT 'words'::text, ws.id, ws.started_at, NULL::integer, a.position::integer, a.attempt::integer, a.answered_at, TRUE
   FROM word_sessions ws JOIN word_session_answers a ON a.session_id = ws.id
   WHERE ws.user_id = $1 AND ws.exam_id = $2
-    AND a.answered_at < $3::timestamptz
+    AND ws.last_answered_at >= $3::timestamptz
+    AND ws.first_answered_at < $4::timestamptz
+    AND a.answered_at < $4::timestamptz
     AND EXISTS (
       SELECT 1 FROM word_session_answers recent WHERE recent.session_id = ws.id
-        AND recent.answered_at >= $4::timestamptz
-        AND recent.answered_at < $3::timestamptz
+        AND recent.answered_at >= $3::timestamptz
+        AND recent.answered_at < $4::timestamptz
     )
 ), intervals AS (
   SELECT source, id, started_at, time_limit_seconds, position, attempt, answered_at, answer, lag(answered_at) OVER (PARTITION BY source, id ORDER BY answered_at, position, attempt) AS previous_answer
@@ -40,9 +44,9 @@ WITH answers AS (
 ), activity AS (
   SELECT source, id, started_at, time_limit_seconds, position, attempt, answered_at, answer, previous_answer, greatest(0, least($5::integer,
       extract(epoch FROM answered_at - coalesce(previous_answer, started_at)))) AS active_seconds,
-    CASE WHEN previous_answer IS NULL AND started_at < $4::timestamptz THEN 0
+    CASE WHEN previous_answer IS NULL AND started_at < $3::timestamptz THEN 0
       ELSE greatest(0, least($5::integer,
-        extract(epoch FROM answered_at - greatest(coalesce(previous_answer, started_at), $4::timestamptz))))
+        extract(epoch FROM answered_at - greatest(coalesce(previous_answer, started_at), $3::timestamptz))))
     END AS window_seconds
   FROM intervals
 ), consumption AS (
@@ -56,7 +60,7 @@ WITH answers AS (
   SELECT source, id, started_at, time_limit_seconds, position, attempt, answered_at, answer, previous_answer, active_seconds, window_seconds, spent_before, ($6::timestamptz[])[width_bucket(answered_at, $6::timestamptz[])] AS day_start,
     width_bucket(answered_at, $6::timestamptz[]) AS day
   FROM consumption
-  WHERE answered_at >= $4::timestamptz
+  WHERE answered_at >= $3::timestamptz
 ), daily AS (
   SELECT source, id, started_at, time_limit_seconds, position, attempt, answered_at, answer, previous_answer, active_seconds, window_seconds, spent_before, day_start, day, CASE WHEN previous_answer IS NULL AND started_at < day_start THEN 0
       ELSE greatest(0, least($5::integer,
@@ -83,8 +87,8 @@ SELECT coalesce((SELECT array_agg(day ORDER BY day) FROM per_day), '{}')::intege
 type GetActivityParams struct {
 	UserID        uuid.UUID
 	ExamID        string
-	WindowEnd     time.Time
 	WindowStart   time.Time
+	WindowEnd     time.Time
 	MaxGapSeconds int
 	DayStarts     []time.Time
 }
@@ -105,12 +109,15 @@ type GetActivityRow struct {
 // Предыдущий ответ и израсходованный лимит читаются до фильтра окна: иначе начало окна обнуляет сессию.
 // Время считается по каждому сохранению (и пустому ответу «Проверки» — человек занимался), а answers —
 // только настоящие ответы (correct не NULL), как на главной.
+// Сессии с ответом в окне ищутся по отрезку [first_answered_at, last_answered_at] (миграция 00020, индекс
+// *_user_exam_answered_idx): последний ответ не раньше начала окна, первый — раньше конца. EXISTS остаётся —
+// отрезок может накрыть окно, ни одним ответом в него не попав.
 func (q *Queries) GetActivity(ctx context.Context, arg GetActivityParams) (GetActivityRow, error) {
 	row := q.db.QueryRow(ctx, getActivity,
 		arg.UserID,
 		arg.ExamID,
-		arg.WindowEnd,
 		arg.WindowStart,
+		arg.WindowEnd,
 		arg.MaxGapSeconds,
 		arg.DayStarts,
 	)

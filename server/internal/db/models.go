@@ -343,6 +343,8 @@ type Training struct {
 	FinishedAt       *time.Time
 	TimedOut         bool
 	ExamID           string
+	FirstAnsweredAt  *time.Time
+	LastAnsweredAt   *time.Time
 }
 
 type TrainingItem struct {
@@ -371,6 +373,26 @@ type User struct {
 	Locale     string
 	CreatedAt  time.Time
 	ActiveExam *string
+}
+
+type UserAnswerStat struct {
+	UserID       uuid.UUID
+	ExamID       string
+	Section      string
+	QuestionType string
+	Total        int
+	Correct      int
+}
+
+type UserQuestionState struct {
+	UserID         uuid.UUID
+	QuestionID     uuid.UUID
+	LastTrainingID *uuid.UUID
+	LastAnsweredAt *time.Time
+	LastStartedAt  *time.Time
+	LastCorrect    *bool
+	ExamID         string
+	Section        string
 }
 
 type UserWord struct {
@@ -416,16 +438,18 @@ type WordAudio struct {
 }
 
 type WordSession struct {
-	ID         uuid.UUID
-	UserID     uuid.UUID
-	ExamID     string
-	StartedAt  time.Time
-	FinishedAt *time.Time
-	Words      []byte
-	Steps      []byte
-	TimeZone   string
-	Format     int
-	Summary    []byte
+	ID              uuid.UUID
+	UserID          uuid.UUID
+	ExamID          string
+	StartedAt       time.Time
+	FinishedAt      *time.Time
+	Words           []byte
+	Steps           []byte
+	TimeZone        string
+	Format          int
+	Summary         []byte
+	FirstAnsweredAt *time.Time
+	LastAnsweredAt  *time.Time
 }
 
 type WordSessionAnswer struct {

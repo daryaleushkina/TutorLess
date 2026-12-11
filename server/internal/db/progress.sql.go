@@ -14,15 +14,11 @@ import (
 
 const getFirstAnswerAt = `-- name: GetFirstAnswerAt :one
 SELECT first.answered_at::timestamptz AS first_answer_at FROM (
-  (SELECT i.answered_at
-   FROM trainings tr JOIN training_items i ON i.training_id = tr.id
-   WHERE tr.user_id = $1 AND tr.exam_id = $2 AND i.answered_at IS NOT NULL
-   ORDER BY i.answered_at LIMIT 1)
+  SELECT tr.first_answered_at AS answered_at FROM trainings tr
+  WHERE tr.user_id = $1 AND tr.exam_id = $2 AND tr.last_answered_at IS NOT NULL
   UNION ALL
-  (SELECT a.answered_at
-   FROM word_sessions ws JOIN word_session_answers a ON a.session_id = ws.id
-   WHERE ws.user_id = $1 AND ws.exam_id = $2
-   ORDER BY a.answered_at LIMIT 1)
+  SELECT ws.first_answered_at FROM word_sessions ws
+  WHERE ws.user_id = $1 AND ws.exam_id = $2 AND ws.last_answered_at IS NOT NULL
 ) first
 ORDER BY first.answered_at LIMIT 1
 `
@@ -33,7 +29,8 @@ type GetFirstAnswerAtParams struct {
 }
 
 // Самый ранний сохранённый ответ по экзамену — в тренировке или занятии словами: до какого месяца календарь
-// листается назад; ответов нет — pgx.ErrNoRows.
+// листается назад; ответов нет — pgx.ErrNoRows. Первый ответ каждой сессии — столбец first_answered_at (миграция
+// 00020); строки читаются только из индексов *_user_exam_answered_idx, где он лежит рядом с ключом.
 func (q *Queries) GetFirstAnswerAt(ctx context.Context, arg GetFirstAnswerAtParams) (time.Time, error) {
 	row := q.db.QueryRow(ctx, getFirstAnswerAt, arg.UserID, arg.ExamID)
 	var first_answer_at time.Time
@@ -42,33 +39,59 @@ func (q *Queries) GetFirstAnswerAt(ctx context.Context, arg GetFirstAnswerAtPara
 }
 
 const getProgressSections = `-- name: GetProgressSections :many
-SELECT s.section,
-       coalesce(width_bucket(i.answered_at, $1::timestamptz[]), 0)::integer AS week,
-       count(i.answered_at)::integer AS total,
-       count(*) FILTER (WHERE i.correct)::integer AS correct,
-       count(*) FILTER (WHERE i.answered_at <= $2::timestamptz)::integer AS before_total,
-       count(*) FILTER (WHERE i.answered_at <= $2::timestamptz AND i.correct)::integer AS before_correct,
-       count(*) FILTER (WHERE i.answered_at <= $3::timestamptz)::integer AS until_total,
-       count(*) FILTER (WHERE i.answered_at <= $3::timestamptz AND i.correct)::integer AS until_correct
-FROM exam_sections s
-LEFT JOIN trainings tr ON tr.user_id = $4 AND tr.exam_id = s.exam_id AND tr.section = s.section
-LEFT JOIN training_items i ON i.training_id = tr.id AND i.correct IS NOT NULL
-WHERE s.exam_id = $5
-GROUP BY s.section, s.position, week
-ORDER BY s.position, week
+WITH recent AS (
+  SELECT tr.section,
+         width_bucket(i.answered_at, $2::timestamptz[])::integer AS week,
+         count(*)::integer AS total,
+         count(*) FILTER (WHERE i.correct)::integer AS correct,
+         count(*) FILTER (WHERE i.answered_at <= $3::timestamptz)::integer AS before_total,
+         count(*) FILTER (WHERE i.answered_at <= $3::timestamptz AND i.correct)::integer AS before_correct,
+         count(*) FILTER (WHERE i.answered_at <= $4::timestamptz)::integer AS until_total,
+         count(*) FILTER (WHERE i.answered_at <= $4::timestamptz AND i.correct)::integer AS until_correct
+  FROM trainings tr JOIN training_items i ON i.training_id = tr.id
+  WHERE tr.user_id = $5 AND tr.exam_id = $1
+    AND tr.last_answered_at >= least(($2::timestamptz[])[1], $3::timestamptz)
+    AND i.answered_at >= least(($2::timestamptz[])[1], $3::timestamptz)
+    AND i.correct IS NOT NULL
+  GROUP BY tr.section, week
+), earlier AS (
+  SELECT s.section, s.position,
+         (coalesce(a.total, 0) - coalesce(r.total, 0))::integer AS total,
+         (coalesce(a.correct, 0) - coalesce(r.correct, 0))::integer AS correct
+  FROM exam_sections s
+  LEFT JOIN (
+    SELECT u.section, sum(u.total) AS total, sum(u.correct) AS correct FROM user_answer_stats u
+    WHERE u.user_id = $5 AND u.exam_id = $1
+    GROUP BY u.section
+  ) a ON a.section = s.section
+  LEFT JOIN (SELECT section, sum(total) AS total, sum(correct) AS correct FROM recent GROUP BY section) r
+    ON r.section = s.section
+  WHERE s.exam_id = $1
+)
+SELECT x.section, x.week, x.total, x.correct, x.before_total, x.before_correct, x.until_total, x.until_correct
+FROM (
+  SELECT e.section, e.position, 0 AS week, e.total, e.correct, e.total AS before_total, e.correct AS before_correct,
+         e.total AS until_total, e.correct AS until_correct
+  FROM earlier e
+  UNION ALL
+  SELECT r.section, s.position, r.week, r.total, r.correct, r.before_total, r.before_correct, r.until_total,
+         r.until_correct
+  FROM recent r JOIN exam_sections s ON s.exam_id = $1 AND s.section = r.section
+) x
+ORDER BY x.position, x.week
 `
 
 type GetProgressSectionsParams struct {
+	ExamID     string
 	WeekStarts []time.Time
 	Before     time.Time
 	Until      time.Time
 	UserID     uuid.UUID
-	ExamID     string
 }
 
 type GetProgressSectionsRow struct {
 	Section       string
-	Week          int
+	Week          int32
 	Total         int
 	Correct       int
 	BeforeTotal   int
@@ -77,18 +100,22 @@ type GetProgressSectionsRow struct {
 	UntilCorrect  int
 }
 
-// Разделы «Прогресса» за один проход по ответам. Каждый ответ ложится в корзину своей недели:
-// week_starts — начала второй…восьмой из восьми недель, поэтому корзина 0 — всё до второй недели, k — k-я
-// неделя. Нарастающий итог по корзинам считает Go: «на конец недели k» — корзины 0…k. Текущая неделя
-// кончается «сейчас» включительно, поэтому её точка — отдельные счётчики until_*. Нули справочника
-// остаются в ответе, как в GetHomeSections; total и correct — то же число, что на главной.
+// Разделы «Прогресса». Каждый проверенный ответ ложится в корзину своей недели: week_starts — начала второй…восьмой
+// из восьми недель, поэтому корзина 0 — всё до второй недели, k — k-я неделя. Нарастающий итог по корзинам считает
+// Go: «на конец недели k» — корзины 0…k. Текущая неделя кончается «сейчас» включительно, поэтому её точка —
+// отдельные счётчики until_*. Нули справочника остаются в ответе, как в GetHomeSections; total и correct — то же
+// число, что на главной.
+// История читается только с начала окна recent_from = least(начало второй недели, before) — по тренировкам с
+// последним ответом в окне (индекс trainings_user_exam_answered_idx). Всё, что раньше, — одна строка корзины 0 на
+// раздел: сводка user_answer_stats за всё время минус окно. Эти ответы раньше recent_from, а значит раньше и before,
+// и until, поэтому входят во все три счётчика. Строк корзины 0 у раздела может быть две — Go их складывает.
 func (q *Queries) GetProgressSections(ctx context.Context, arg GetProgressSectionsParams) ([]GetProgressSectionsRow, error) {
 	rows, err := q.db.Query(ctx, getProgressSections,
+		arg.ExamID,
 		arg.WeekStarts,
 		arg.Before,
 		arg.Until,
 		arg.UserID,
-		arg.ExamID,
 	)
 	if err != nil {
 		return nil, err
@@ -118,15 +145,12 @@ func (q *Queries) GetProgressSections(ctx context.Context, arg GetProgressSectio
 }
 
 const getProgressTypes = `-- name: GetProgressTypes :many
-SELECT tr.section, q.question_type, count(*)::integer AS total, count(*) FILTER (WHERE i.correct)::integer AS correct
-FROM trainings tr
-JOIN exam_sections s ON s.exam_id = tr.exam_id AND s.section = tr.section
-JOIN training_items i ON i.training_id = tr.id
-JOIN questions q ON q.id = i.question_id
-WHERE tr.user_id = $1 AND tr.exam_id = $2 AND i.correct IS NOT NULL
-  AND q.question_type = ANY ($3::text[])
-GROUP BY s.position, tr.section, q.question_type
-ORDER BY s.position, array_position($4::text[], q.question_type)
+SELECT u.section, u.question_type, u.total, u.correct
+FROM user_answer_stats u
+JOIN exam_sections s ON s.exam_id = u.exam_id AND s.section = u.section
+WHERE u.user_id = $1 AND u.exam_id = $2
+  AND u.question_type = ANY ($3::text[])
+ORDER BY s.position, array_position($4::text[], u.question_type)
 `
 
 type GetProgressTypesParams struct {
@@ -143,8 +167,9 @@ type GetProgressTypesRow struct {
 	Correct      int
 }
 
-// Точность по типам за всё время; порядок перечисления QuestionType передаёт Go из договора. Только типы, которые
-// клиент знает (X-Training-Capabilities): незнакомое значение перечисления сломало бы ему разбор всего ответа.
+// Точность по типам за всё время — из сводки user_answer_stats; порядок перечисления QuestionType передаёт Go из
+// договора. Только типы, которые клиент знает (X-Training-Capabilities): незнакомое значение перечисления сломало бы
+// ему разбор всего ответа. Строк с нулём в сводке нет — тип без проверенных ответов не попадает в ответ, как раньше.
 func (q *Queries) GetProgressTypes(ctx context.Context, arg GetProgressTypesParams) ([]GetProgressTypesRow, error) {
 	rows, err := q.db.Query(ctx, getProgressTypes,
 		arg.UserID,
@@ -182,10 +207,11 @@ WITH answers AS (
   JOIN training_items i ON i.training_id = tr.id
   JOIN questions q ON q.id = i.question_id
   WHERE tr.user_id = $2 AND tr.exam_id = $3
-    AND q.question_type = ANY ($4::text[])
-    AND ($5::boolean OR q.passage_id IS NULL)
-    AND ($6::boolean OR q.figure_id IS NULL)
-    AND i.answered_at >= $7::timestamptz AND i.answered_at <= $8::timestamptz
+    AND tr.last_answered_at >= $4::timestamptz
+    AND q.question_type = ANY ($5::text[])
+    AND ($6::boolean OR q.passage_id IS NULL)
+    AND ($7::boolean OR q.figure_id IS NULL)
+    AND i.answered_at >= $4::timestamptz AND i.answered_at <= $8::timestamptz
     AND i.correct IS NOT NULL
 ), weakest AS (
   SELECT topic_id, count(*)::integer AS total, count(*) FILTER (WHERE correct)::integer AS correct
@@ -208,10 +234,10 @@ type GetProgressWeakTopicParams struct {
 	TypeOrder      []string
 	UserID         uuid.UUID
 	ExamID         string
+	Since          time.Time
 	SupportedTypes []string
 	WithPassage    bool
 	WithFigure     bool
-	Since          time.Time
 	Until          time.Time
 	MinAnswers     int
 	BelowPercent   int
@@ -230,16 +256,16 @@ type GetProgressWeakTopicRow struct {
 // Самая слабая тема за окно — те же пороги и фильтры форм, что у GetHomeWeakSpot, но по теме.
 // Доля верных сравнивается в double precision: деление округляется корректно, поэтому равные дроби
 // (3/10 и 6/20) дают равные значения, и ничью решает topic_id. COLLATE "C" — побайтовый порядок id,
-// не зависящий от локали базы.
+// не зависящий от локали базы. Окно читает только тренировки с последним ответом в окне.
 func (q *Queries) GetProgressWeakTopic(ctx context.Context, arg GetProgressWeakTopicParams) (GetProgressWeakTopicRow, error) {
 	row := q.db.QueryRow(ctx, getProgressWeakTopic,
 		arg.TypeOrder,
 		arg.UserID,
 		arg.ExamID,
+		arg.Since,
 		arg.SupportedTypes,
 		arg.WithPassage,
 		arg.WithFigure,
-		arg.Since,
 		arg.Until,
 		arg.MinAnswers,
 		arg.BelowPercent,

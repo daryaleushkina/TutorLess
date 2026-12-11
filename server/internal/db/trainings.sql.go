@@ -78,7 +78,7 @@ func (q *Queries) CountApprovedQuestions(ctx context.Context, arg CountApprovedQ
 const createTraining = `-- name: CreateTraining :one
 INSERT INTO trainings (user_id, mode, section, question_types, request, time_limit_seconds, started_at, exam_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, user_id, mode, section, question_types, request, time_limit_seconds, started_at, finished_at, timed_out, exam_id
+RETURNING id, user_id, mode, section, question_types, request, time_limit_seconds, started_at, finished_at, timed_out, exam_id, first_answered_at, last_answered_at
 `
 
 type CreateTrainingParams struct {
@@ -116,6 +116,8 @@ func (q *Queries) CreateTraining(ctx context.Context, arg CreateTrainingParams) 
 		&i.FinishedAt,
 		&i.TimedOut,
 		&i.ExamID,
+		&i.FirstAnsweredAt,
+		&i.LastAnsweredAt,
 	)
 	return i, err
 }
@@ -248,7 +250,7 @@ func (q *Queries) GetTopic(ctx context.Context, id string) (Topic, error) {
 }
 
 const getTraining = `-- name: GetTraining :one
-SELECT id, user_id, mode, section, question_types, request, time_limit_seconds, started_at, finished_at, timed_out, exam_id FROM trainings WHERE id = $1 AND user_id = $2
+SELECT id, user_id, mode, section, question_types, request, time_limit_seconds, started_at, finished_at, timed_out, exam_id, first_answered_at, last_answered_at FROM trainings WHERE id = $1 AND user_id = $2
 `
 
 type GetTrainingParams struct {
@@ -272,6 +274,8 @@ func (q *Queries) GetTraining(ctx context.Context, arg GetTrainingParams) (Train
 		&i.FinishedAt,
 		&i.TimedOut,
 		&i.ExamID,
+		&i.FirstAnsweredAt,
+		&i.LastAnsweredAt,
 	)
 	return i, err
 }
@@ -509,7 +513,7 @@ func (q *Queries) LockQuestionContent(ctx context.Context, key int64) error {
 }
 
 const lockTraining = `-- name: LockTraining :one
-SELECT id, user_id, mode, section, question_types, request, time_limit_seconds, started_at, finished_at, timed_out, exam_id FROM trainings WHERE id = $1 AND user_id = $2 FOR UPDATE
+SELECT id, user_id, mode, section, question_types, request, time_limit_seconds, started_at, finished_at, timed_out, exam_id, first_answered_at, last_answered_at FROM trainings WHERE id = $1 AND user_id = $2 FOR UPDATE
 `
 
 type LockTrainingParams struct {
@@ -533,6 +537,8 @@ func (q *Queries) LockTraining(ctx context.Context, arg LockTrainingParams) (Tra
 		&i.FinishedAt,
 		&i.TimedOut,
 		&i.ExamID,
+		&i.FirstAnsweredAt,
+		&i.LastAnsweredAt,
 	)
 	return i, err
 }
@@ -606,64 +612,59 @@ func (q *Queries) MissingQuestions(ctx context.Context, ids []uuid.UUID) ([]uuid
 }
 
 const pickQuestions = `-- name: PickQuestions :many
-WITH seen AS (
-  SELECT DISTINCT i.question_id
-  FROM trainings tr
-  JOIN training_items i ON i.training_id = tr.id
-  WHERE tr.user_id = $10 AND tr.exam_id = $2 AND tr.section = $3
-), latest AS (
-  SELECT DISTINCT ON (i.question_id) i.question_id, i.correct
-  FROM trainings tr JOIN training_items i ON i.training_id = tr.id
-  WHERE $1::boolean
-    AND tr.user_id = $10 AND tr.exam_id = $2 AND i.correct IS NOT NULL
-  ORDER BY i.question_id, i.answered_at DESC, tr.started_at DESC, tr.id DESC
-)
 SELECT q.id
 FROM questions q
 JOIN topics t ON t.id = q.topic_id
-LEFT JOIN seen s ON s.question_id = q.id
-LEFT JOIN latest l ON l.question_id = q.id
+LEFT JOIN user_question_state s ON s.user_id = $1 AND s.question_id = q.id
+  AND s.exam_id = $2 AND s.section = $3
+LEFT JOIN LATERAL (
+  SELECT x.last_correct FROM user_question_state x
+  WHERE $4::boolean AND x.user_id = $1 AND x.question_id = q.id
+    AND x.exam_id = $2 AND x.last_correct IS NOT NULL
+  ORDER BY x.last_answered_at DESC, x.last_started_at DESC, x.last_training_id DESC
+  LIMIT 1
+) l ON true
 WHERE q.status = 'approved' AND q.usage = 'training'
-  AND (NOT $1::boolean OR l.correct = false)
+  AND (NOT $4::boolean OR l.last_correct = false)
   AND t.exam_id = $2
   AND t.section = $3
-  AND q.question_type = ANY ($4::text[])
-  AND ($5::boolean OR q.passage_id IS NULL)
-  AND ($6::boolean OR q.figure_id IS NULL)
-  AND (cardinality($7::text[]) = 0 OR q.topic_id = ANY ($7::text[]))
-  AND ($8::text IS NULL OR q.difficulty = $8::text)
+  AND q.question_type = ANY ($5::text[])
+  AND ($6::boolean OR q.passage_id IS NULL)
+  AND ($7::boolean OR q.figure_id IS NULL)
+  AND (cardinality($8::text[]) = 0 OR q.topic_id = ANY ($8::text[]))
+  AND ($9::text IS NULL OR q.difficulty = $9::text)
 ORDER BY s.question_id IS NOT NULL, random()
-LIMIT $9::integer
+LIMIT $10::integer
 `
 
 type PickQuestionsParams struct {
-	MistakesOnly  bool
+	UserID        uuid.UUID
 	ExamID        string
 	Section       string
+	MistakesOnly  bool
 	QuestionTypes []string
 	WithPassage   bool
 	WithFigure    bool
 	TopicIds      []string
 	Difficulty    *string
 	MaxCount      int
-	UserID        uuid.UUID
 }
 
-// Подбор заданий: только проверенные, сначала те, что человек ещё не видел, внутри — случайно. Виденное —
-// по тренировкам самого человека в этом экзамене и разделе (индекс по user_id, exam_id): задание принадлежит
-// одной теме, поэтому тренировки других экзаменов и разделов его не содержат и читать их незачем.
+// Подбор заданий: только проверенные, сначала те, что человек ещё не видел, внутри — случайно. Виденное — строка
+// состояния задания в тренировках этого экзамена и раздела (user_question_state, миграция 00020), source=mistakes —
+// последний проверенный ответ на него в тренировках экзамена неверный; оба — по первичному ключу, а не по истории.
 func (q *Queries) PickQuestions(ctx context.Context, arg PickQuestionsParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, pickQuestions,
-		arg.MistakesOnly,
+		arg.UserID,
 		arg.ExamID,
 		arg.Section,
+		arg.MistakesOnly,
 		arg.QuestionTypes,
 		arg.WithPassage,
 		arg.WithFigure,
 		arg.TopicIds,
 		arg.Difficulty,
 		arg.MaxCount,
-		arg.UserID,
 	)
 	if err != nil {
 		return nil, err

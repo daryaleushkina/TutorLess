@@ -16,7 +16,7 @@ import (
 const createWordSession = `-- name: CreateWordSession :one
 INSERT INTO word_sessions (user_id, exam_id, started_at, time_zone, format, words, steps)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, user_id, exam_id, started_at, finished_at, words, steps, time_zone, format, summary
+RETURNING id, user_id, exam_id, started_at, finished_at, words, steps, time_zone, format, summary, first_answered_at, last_answered_at
 `
 
 type CreateWordSessionParams struct {
@@ -51,6 +51,8 @@ func (q *Queries) CreateWordSession(ctx context.Context, arg CreateWordSessionPa
 		&i.TimeZone,
 		&i.Format,
 		&i.Summary,
+		&i.FirstAnsweredAt,
+		&i.LastAnsweredAt,
 	)
 	return i, err
 }
@@ -72,7 +74,7 @@ func (q *Queries) FinishWordSession(ctx context.Context, arg FinishWordSessionPa
 }
 
 const getWordSession = `-- name: GetWordSession :one
-SELECT id, user_id, exam_id, started_at, finished_at, words, steps, time_zone, format, summary FROM word_sessions WHERE id = $1 AND user_id = $2
+SELECT id, user_id, exam_id, started_at, finished_at, words, steps, time_zone, format, summary, first_answered_at, last_answered_at FROM word_sessions WHERE id = $1 AND user_id = $2
 `
 
 type GetWordSessionParams struct {
@@ -95,6 +97,8 @@ func (q *Queries) GetWordSession(ctx context.Context, arg GetWordSessionParams) 
 		&i.TimeZone,
 		&i.Format,
 		&i.Summary,
+		&i.FirstAnsweredAt,
+		&i.LastAnsweredAt,
 	)
 	return i, err
 }
@@ -519,7 +523,7 @@ func (q *Queries) LockUserWords(ctx context.Context, arg LockUserWordsParams) ([
 }
 
 const lockWordSession = `-- name: LockWordSession :one
-SELECT id, user_id, exam_id, started_at, finished_at, words, steps, time_zone, format, summary FROM word_sessions WHERE id = $1 AND user_id = $2 FOR UPDATE
+SELECT id, user_id, exam_id, started_at, finished_at, words, steps, time_zone, format, summary, first_answered_at, last_answered_at FROM word_sessions WHERE id = $1 AND user_id = $2 FOR UPDATE
 `
 
 type LockWordSessionParams struct {
@@ -543,6 +547,8 @@ func (q *Queries) LockWordSession(ctx context.Context, arg LockWordSessionParams
 		&i.TimeZone,
 		&i.Format,
 		&i.Summary,
+		&i.FirstAnsweredAt,
+		&i.LastAnsweredAt,
 	)
 	return i, err
 }

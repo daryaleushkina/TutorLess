@@ -31,29 +31,24 @@ CROSS JOIN LATERAL (
   WHERE i.training_id = last.id
 ) items;
 
--- Подбор заданий: только проверенные, сначала те, что человек ещё не видел, внутри — случайно. Виденное —
--- по тренировкам самого человека в этом экзамене и разделе (индекс по user_id, exam_id): задание принадлежит
--- одной теме, поэтому тренировки других экзаменов и разделов его не содержат и читать их незачем.
+-- Подбор заданий: только проверенные, сначала те, что человек ещё не видел, внутри — случайно. Виденное — строка
+-- состояния задания в тренировках этого экзамена и раздела (user_question_state, миграция 00020), source=mistakes —
+-- последний проверенный ответ на него в тренировках экзамена неверный; оба — по первичному ключу, а не по истории.
 -- name: PickQuestions :many
-WITH seen AS (
-  SELECT DISTINCT i.question_id
-  FROM trainings tr
-  JOIN training_items i ON i.training_id = tr.id
-  WHERE tr.user_id = sqlc.arg(user_id) AND tr.exam_id = sqlc.arg(exam_id) AND tr.section = sqlc.arg(section)
-), latest AS (
-  SELECT DISTINCT ON (i.question_id) i.question_id, i.correct
-  FROM trainings tr JOIN training_items i ON i.training_id = tr.id
-  WHERE sqlc.arg(mistakes_only)::boolean
-    AND tr.user_id = sqlc.arg(user_id) AND tr.exam_id = sqlc.arg(exam_id) AND i.correct IS NOT NULL
-  ORDER BY i.question_id, i.answered_at DESC, tr.started_at DESC, tr.id DESC
-)
 SELECT q.id
 FROM questions q
 JOIN topics t ON t.id = q.topic_id
-LEFT JOIN seen s ON s.question_id = q.id
-LEFT JOIN latest l ON l.question_id = q.id
+LEFT JOIN user_question_state s ON s.user_id = sqlc.arg(user_id) AND s.question_id = q.id
+  AND s.exam_id = sqlc.arg(exam_id) AND s.section = sqlc.arg(section)
+LEFT JOIN LATERAL (
+  SELECT x.last_correct FROM user_question_state x
+  WHERE sqlc.arg(mistakes_only)::boolean AND x.user_id = sqlc.arg(user_id) AND x.question_id = q.id
+    AND x.exam_id = sqlc.arg(exam_id) AND x.last_correct IS NOT NULL
+  ORDER BY x.last_answered_at DESC, x.last_started_at DESC, x.last_training_id DESC
+  LIMIT 1
+) l ON true
 WHERE q.status = 'approved' AND q.usage = 'training'
-  AND (NOT sqlc.arg(mistakes_only)::boolean OR l.correct = false)
+  AND (NOT sqlc.arg(mistakes_only)::boolean OR l.last_correct = false)
   AND t.exam_id = sqlc.arg(exam_id)
   AND t.section = sqlc.arg(section)
   AND q.question_type = ANY (sqlc.arg(question_types)::text[])

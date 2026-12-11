@@ -7,12 +7,17 @@
 -- Предыдущий ответ и израсходованный лимит читаются до фильтра окна: иначе начало окна обнуляет сессию.
 -- Время считается по каждому сохранению (и пустому ответу «Проверки» — человек занимался), а answers —
 -- только настоящие ответы (correct не NULL), как на главной.
+-- Сессии с ответом в окне ищутся по отрезку [first_answered_at, last_answered_at] (миграция 00020, индекс
+-- *_user_exam_answered_idx): последний ответ не раньше начала окна, первый — раньше конца. EXISTS остаётся —
+-- отрезок может накрыть окно, ни одним ответом в него не попав.
 -- name: GetActivity :one
 WITH answers AS (
   SELECT 'training'::text AS source, tr.id, tr.started_at, tr.time_limit_seconds, i.position::integer AS position,
          0 AS attempt, i.answered_at, i.correct IS NOT NULL AS answer
   FROM trainings tr JOIN training_items i ON i.training_id = tr.id
   WHERE tr.user_id = sqlc.arg(user_id) AND tr.exam_id = sqlc.arg(exam_id)
+    AND tr.last_answered_at >= sqlc.arg(window_start)::timestamptz
+    AND tr.first_answered_at < sqlc.arg(window_end)::timestamptz
     AND i.answered_at < sqlc.arg(window_end)::timestamptz
     AND EXISTS (
       SELECT 1 FROM training_items recent WHERE recent.training_id = tr.id
@@ -23,6 +28,8 @@ WITH answers AS (
   SELECT 'words'::text, ws.id, ws.started_at, NULL::integer, a.position::integer, a.attempt::integer, a.answered_at, TRUE
   FROM word_sessions ws JOIN word_session_answers a ON a.session_id = ws.id
   WHERE ws.user_id = sqlc.arg(user_id) AND ws.exam_id = sqlc.arg(exam_id)
+    AND ws.last_answered_at >= sqlc.arg(window_start)::timestamptz
+    AND ws.first_answered_at < sqlc.arg(window_end)::timestamptz
     AND a.answered_at < sqlc.arg(window_end)::timestamptz
     AND EXISTS (
       SELECT 1 FROM word_session_answers recent WHERE recent.session_id = ws.id

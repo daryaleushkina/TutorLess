@@ -1,41 +1,69 @@
--- Разделы «Прогресса» за один проход по ответам. Каждый ответ ложится в корзину своей недели:
--- week_starts — начала второй…восьмой из восьми недель, поэтому корзина 0 — всё до второй недели, k — k-я
--- неделя. Нарастающий итог по корзинам считает Go: «на конец недели k» — корзины 0…k. Текущая неделя
--- кончается «сейчас» включительно, поэтому её точка — отдельные счётчики until_*. Нули справочника
--- остаются в ответе, как в GetHomeSections; total и correct — то же число, что на главной.
+-- Разделы «Прогресса». Каждый проверенный ответ ложится в корзину своей недели: week_starts — начала второй…восьмой
+-- из восьми недель, поэтому корзина 0 — всё до второй недели, k — k-я неделя. Нарастающий итог по корзинам считает
+-- Go: «на конец недели k» — корзины 0…k. Текущая неделя кончается «сейчас» включительно, поэтому её точка —
+-- отдельные счётчики until_*. Нули справочника остаются в ответе, как в GetHomeSections; total и correct — то же
+-- число, что на главной.
+-- История читается только с начала окна recent_from = least(начало второй недели, before) — по тренировкам с
+-- последним ответом в окне (индекс trainings_user_exam_answered_idx). Всё, что раньше, — одна строка корзины 0 на
+-- раздел: сводка user_answer_stats за всё время минус окно. Эти ответы раньше recent_from, а значит раньше и before,
+-- и until, поэтому входят во все три счётчика. Строк корзины 0 у раздела может быть две — Go их складывает.
 -- name: GetProgressSections :many
-SELECT s.section,
-       coalesce(width_bucket(i.answered_at, sqlc.arg(week_starts)::timestamptz[]), 0)::integer AS week,
-       count(i.answered_at)::integer AS total,
-       count(*) FILTER (WHERE i.correct)::integer AS correct,
-       count(*) FILTER (WHERE i.answered_at <= sqlc.arg(before)::timestamptz)::integer AS before_total,
-       count(*) FILTER (WHERE i.answered_at <= sqlc.arg(before)::timestamptz AND i.correct)::integer AS before_correct,
-       count(*) FILTER (WHERE i.answered_at <= sqlc.arg(until)::timestamptz)::integer AS until_total,
-       count(*) FILTER (WHERE i.answered_at <= sqlc.arg(until)::timestamptz AND i.correct)::integer AS until_correct
-FROM exam_sections s
-LEFT JOIN trainings tr ON tr.user_id = sqlc.arg(user_id) AND tr.exam_id = s.exam_id AND tr.section = s.section
-LEFT JOIN training_items i ON i.training_id = tr.id AND i.correct IS NOT NULL
-WHERE s.exam_id = sqlc.arg(exam_id)
-GROUP BY s.section, s.position, week
-ORDER BY s.position, week;
+WITH recent AS (
+  SELECT tr.section,
+         width_bucket(i.answered_at, sqlc.arg(week_starts)::timestamptz[])::integer AS week,
+         count(*)::integer AS total,
+         count(*) FILTER (WHERE i.correct)::integer AS correct,
+         count(*) FILTER (WHERE i.answered_at <= sqlc.arg(before)::timestamptz)::integer AS before_total,
+         count(*) FILTER (WHERE i.answered_at <= sqlc.arg(before)::timestamptz AND i.correct)::integer AS before_correct,
+         count(*) FILTER (WHERE i.answered_at <= sqlc.arg(until)::timestamptz)::integer AS until_total,
+         count(*) FILTER (WHERE i.answered_at <= sqlc.arg(until)::timestamptz AND i.correct)::integer AS until_correct
+  FROM trainings tr JOIN training_items i ON i.training_id = tr.id
+  WHERE tr.user_id = sqlc.arg(user_id) AND tr.exam_id = sqlc.arg(exam_id)
+    AND tr.last_answered_at >= least((sqlc.arg(week_starts)::timestamptz[])[1], sqlc.arg(before)::timestamptz)
+    AND i.answered_at >= least((sqlc.arg(week_starts)::timestamptz[])[1], sqlc.arg(before)::timestamptz)
+    AND i.correct IS NOT NULL
+  GROUP BY tr.section, week
+), earlier AS (
+  SELECT s.section, s.position,
+         (coalesce(a.total, 0) - coalesce(r.total, 0))::integer AS total,
+         (coalesce(a.correct, 0) - coalesce(r.correct, 0))::integer AS correct
+  FROM exam_sections s
+  LEFT JOIN (
+    SELECT u.section, sum(u.total) AS total, sum(u.correct) AS correct FROM user_answer_stats u
+    WHERE u.user_id = sqlc.arg(user_id) AND u.exam_id = sqlc.arg(exam_id)
+    GROUP BY u.section
+  ) a ON a.section = s.section
+  LEFT JOIN (SELECT section, sum(total) AS total, sum(correct) AS correct FROM recent GROUP BY section) r
+    ON r.section = s.section
+  WHERE s.exam_id = sqlc.arg(exam_id)
+)
+SELECT x.section, x.week, x.total, x.correct, x.before_total, x.before_correct, x.until_total, x.until_correct
+FROM (
+  SELECT e.section, e.position, 0 AS week, e.total, e.correct, e.total AS before_total, e.correct AS before_correct,
+         e.total AS until_total, e.correct AS until_correct
+  FROM earlier e
+  UNION ALL
+  SELECT r.section, s.position, r.week, r.total, r.correct, r.before_total, r.before_correct, r.until_total,
+         r.until_correct
+  FROM recent r JOIN exam_sections s ON s.exam_id = sqlc.arg(exam_id) AND s.section = r.section
+) x
+ORDER BY x.position, x.week;
 
--- Точность по типам за всё время; порядок перечисления QuestionType передаёт Go из договора. Только типы, которые
--- клиент знает (X-Training-Capabilities): незнакомое значение перечисления сломало бы ему разбор всего ответа.
+-- Точность по типам за всё время — из сводки user_answer_stats; порядок перечисления QuestionType передаёт Go из
+-- договора. Только типы, которые клиент знает (X-Training-Capabilities): незнакомое значение перечисления сломало бы
+-- ему разбор всего ответа. Строк с нулём в сводке нет — тип без проверенных ответов не попадает в ответ, как раньше.
 -- name: GetProgressTypes :many
-SELECT tr.section, q.question_type, count(*)::integer AS total, count(*) FILTER (WHERE i.correct)::integer AS correct
-FROM trainings tr
-JOIN exam_sections s ON s.exam_id = tr.exam_id AND s.section = tr.section
-JOIN training_items i ON i.training_id = tr.id
-JOIN questions q ON q.id = i.question_id
-WHERE tr.user_id = sqlc.arg(user_id) AND tr.exam_id = sqlc.arg(exam_id) AND i.correct IS NOT NULL
-  AND q.question_type = ANY (sqlc.arg(known_types)::text[])
-GROUP BY s.position, tr.section, q.question_type
-ORDER BY s.position, array_position(sqlc.arg(type_order)::text[], q.question_type);
+SELECT u.section, u.question_type, u.total, u.correct
+FROM user_answer_stats u
+JOIN exam_sections s ON s.exam_id = u.exam_id AND s.section = u.section
+WHERE u.user_id = sqlc.arg(user_id) AND u.exam_id = sqlc.arg(exam_id)
+  AND u.question_type = ANY (sqlc.arg(known_types)::text[])
+ORDER BY s.position, array_position(sqlc.arg(type_order)::text[], u.question_type);
 
 -- Самая слабая тема за окно — те же пороги и фильтры форм, что у GetHomeWeakSpot, но по теме.
 -- Доля верных сравнивается в double precision: деление округляется корректно, поэтому равные дроби
 -- (3/10 и 6/20) дают равные значения, и ничью решает topic_id. COLLATE "C" — побайтовый порядок id,
--- не зависящий от локали базы.
+-- не зависящий от локали базы. Окно читает только тренировки с последним ответом в окне.
 -- name: GetProgressWeakTopic :one
 WITH answers AS (
   SELECT q.topic_id, q.question_type, i.correct
@@ -43,6 +71,7 @@ WITH answers AS (
   JOIN training_items i ON i.training_id = tr.id
   JOIN questions q ON q.id = i.question_id
   WHERE tr.user_id = sqlc.arg(user_id) AND tr.exam_id = sqlc.arg(exam_id)
+    AND tr.last_answered_at >= sqlc.arg(since)::timestamptz
     AND q.question_type = ANY (sqlc.arg(supported_types)::text[])
     AND (sqlc.arg(with_passage)::boolean OR q.passage_id IS NULL)
     AND (sqlc.arg(with_figure)::boolean OR q.figure_id IS NULL)
@@ -65,18 +94,15 @@ SELECT w.topic_id, t.section, t.title_ru, t.title_en, w.total, w.correct,
 FROM weakest w JOIN topics t ON t.id = w.topic_id;
 
 -- Самый ранний сохранённый ответ по экзамену — в тренировке или занятии словами: до какого месяца календарь
--- листается назад; ответов нет — pgx.ErrNoRows.
+-- листается назад; ответов нет — pgx.ErrNoRows. Первый ответ каждой сессии — столбец first_answered_at (миграция
+-- 00020); строки читаются только из индексов *_user_exam_answered_idx, где он лежит рядом с ключом.
 -- name: GetFirstAnswerAt :one
 SELECT first.answered_at::timestamptz AS first_answer_at FROM (
-  (SELECT i.answered_at
-   FROM trainings tr JOIN training_items i ON i.training_id = tr.id
-   WHERE tr.user_id = sqlc.arg(user_id) AND tr.exam_id = sqlc.arg(exam_id) AND i.answered_at IS NOT NULL
-   ORDER BY i.answered_at LIMIT 1)
+  SELECT tr.first_answered_at AS answered_at FROM trainings tr
+  WHERE tr.user_id = sqlc.arg(user_id) AND tr.exam_id = sqlc.arg(exam_id) AND tr.last_answered_at IS NOT NULL
   UNION ALL
-  (SELECT a.answered_at
-   FROM word_sessions ws JOIN word_session_answers a ON a.session_id = ws.id
-   WHERE ws.user_id = sqlc.arg(user_id) AND ws.exam_id = sqlc.arg(exam_id)
-   ORDER BY a.answered_at LIMIT 1)
+  SELECT ws.first_answered_at FROM word_sessions ws
+  WHERE ws.user_id = sqlc.arg(user_id) AND ws.exam_id = sqlc.arg(exam_id) AND ws.last_answered_at IS NOT NULL
 ) first
 ORDER BY first.answered_at LIMIT 1;
 
