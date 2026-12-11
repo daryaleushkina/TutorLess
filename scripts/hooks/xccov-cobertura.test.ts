@@ -1,6 +1,13 @@
 // Покрытие Apple из xccov — в Cobertura для diff-cover: только файлы приложения из репозитория, по строкам.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { asEntryWithoutMain } from './run-as-entry.ts';
 import { toCobertura, type XccovArchive, type XccovReport } from './xccov-cobertura.ts';
+
+const HOOKS = path.dirname(fileURLToPath(import.meta.url));
 
 const ROOT = '/repo';
 const app = (name: string) => `${ROOT}/apps/apple/GrePrep/${name}`;
@@ -50,5 +57,22 @@ describe('toCobertura', () => {
     expect(xml).toContain('filename="apps/apple/GrePrep/A &amp; B.swift"');
     expect(xml).toContain('<coverage lines-valid="3" lines-covered="2" version="xccov">');
     expect(xml).toContain('<source>/repo</source>');
+  });
+});
+
+describe('запуск из командной строки', () => {
+  it('без import.meta.main (Node 24.0–24.1) отчёт всё равно пишется', () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gp-xccov-')));
+    try {
+      const reportFile = path.join(dir, 'report.json');
+      const archiveFile = path.join(dir, 'archive.json');
+      fs.writeFileSync(reportFile, JSON.stringify({ targets: [{ name: 'GrePrep.app', files: [{ path: `${dir}/A.swift` }] }] }));
+      fs.writeFileSync(archiveFile, JSON.stringify({ [`${dir}/A.swift`]: [{ line: 4, isExecutable: true, executionCount: 0 }] }));
+      const r = asEntryWithoutMain(path.join(HOOKS, 'xccov-cobertura.ts'), [reportFile, archiveFile, dir]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toContain('<class name="A.swift" filename="A.swift">');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

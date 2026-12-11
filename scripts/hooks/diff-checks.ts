@@ -5,6 +5,7 @@
 //   node scripts/hooks/diff-checks.ts clones <отчёт jscpd>
 // Код выхода 1 — красный, 0 — зелёный; строки «gate:» — на stderr, как у остальных частей гейта.
 import fs from 'node:fs';
+import { isEntry } from './entry.ts';
 
 export interface DiffCoverReport {
   src_stats: Record<string, { violation_lines: number[]; covered_lines: number[] }>;
@@ -125,4 +126,4 @@ function main(args: string[]): number {
   return 2;
 }
 
-if (import.meta.main) process.exitCode = main(process.argv.slice(2));
+if (isEntry(import.meta.url)) process.exitCode = main(process.argv.slice(2));

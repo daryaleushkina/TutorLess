@@ -6,6 +6,7 @@
 // Почему Cobertura, а не LCOV: diff-cover 12 не принимает LCOV и XML в одном прогоне, а Go, веб и Android — XML.
 import fs from 'node:fs';
 import path from 'node:path';
+import { isEntry } from './entry.ts';
 
 const TARGET = 'GrePrep.app';
 
@@ -60,7 +61,7 @@ function isReport(value: unknown): value is XccovReport {
   return value.targets.every((t: unknown) => typeof t === 'object' && t !== null && 'files' in t && Array.isArray(t.files));
 }
 
-if (import.meta.main) {
+if (isEntry(import.meta.url)) {
   const [reportFile, archiveFile, root] = process.argv.slice(2);
   if (!reportFile || !archiveFile || !root) {
     console.error('использование: node scripts/hooks/xccov-cobertura.ts <report.json> <archive.json> <корень>');

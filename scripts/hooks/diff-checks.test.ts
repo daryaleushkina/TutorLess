@@ -1,6 +1,13 @@
 // Разбор отчётов для gate-diff-cover: порог покрытия изменённых строк и список новых копий в тестах.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { coverageVerdict, lineRanges, newClones, type DiffCoverReport, type JscpdReport } from './diff-checks.ts';
+import { asEntryWithoutMain } from './run-as-entry.ts';
+
+const HOOKS = path.dirname(fileURLToPath(import.meta.url));
 
 /** Отчёт diff-cover с одним файлом: сколько строк покрыто и какие нет. */
 const oneFile = (covered: number, uncovered: number[]): DiffCoverReport => ({
@@ -72,5 +79,22 @@ describe('newClones', () => {
       ],
     };
     expect(newClones(report)).toEqual(['apps/web/src/b.test.tsx:3-8 ↔ apps/web/src/a.test.tsx:40-45 (101 токенов, 6 строк)']);
+  });
+});
+
+// engines разрешает Node 24.0, а import.meta.main появился только в 24.2: там его нет, и проверка молча проходила бы
+// зелёной. Модуль, загруженный не как точка входа, а с argv[1] на себя, — та же картина на любом Node.
+describe('запуск из командной строки', () => {
+  it('без import.meta.main CLI всё равно работает: красный отчёт — код 1', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gp-diff-checks-'));
+    try {
+      const report = path.join(dir, 'report.json');
+      fs.writeFileSync(report, JSON.stringify({ src_stats: { 'a.go': { covered_lines: [], violation_lines: [1, 2, 3, 4, 5] } } }));
+      const r = asEntryWithoutMain(path.join(HOOKS, 'diff-checks.ts'), ['coverage', report]);
+      expect(r.status, r.stderr).toBe(1);
+      expect(r.stderr).toContain('покрыто 0.00% изменённых строк (0 из 5)');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
