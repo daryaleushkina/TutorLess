@@ -227,6 +227,8 @@ func TestParseRejects(t *testing.T) {
 		{"diagram without alt", func(m func(...any) map[string]any) { delete(m(block(1, 3)...), "alt") }, "alt is required"},
 		{"bad svg", func(m func(...any) map[string]any) { m(block(1, 3)...)["svg"] = `<svg viewBox="0 0 10 10" style="x"/>` }, "attribute style on <svg> is not allowed"},
 		{"check without id", func(m func(...any) map[string]any) { delete(m(check(0, 6)...), "id") }, "check without id"},
+		{"check id of no RFC 9562 version", func(m func(...any) map[string]any) { m(check(0, 6)...)["id"] = "00000000-0000-0000-0000-000000000042" }, "is not an RFC 9562 UUID"},
+		{"check id of the Microsoft variant", func(m func(...any) map[string]any) { m(check(0, 6)...)["id"] = "7e000000-0000-4000-c000-000000000001" }, "is not an RFC 9562 UUID"},
 		{"check id repeats", func(m func(...any) map[string]any) { m(check(1, 6)...)["id"] = "7e000000-0000-4000-8000-000000000001" }, "repeats (first in contrast-signals)"},
 		{"select in passage", func(m func(...any) map[string]any) { m(check(0, 6)...)["type"] = "select_in_passage" }, `type "select_in_passage" is not allowed`},
 		{"check with a passage", func(m func(...any) map[string]any) {

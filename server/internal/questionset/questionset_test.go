@@ -92,6 +92,13 @@ func TestParseRejects(t *testing.T) {
 		"question without id": {mutate(func(_ map[string]any, q func(int) map[string]any) {
 			delete(q(0), "id")
 		}), "question without id"},
+		// Веб проверяет format: uuid по RFC 9562 — такое задание сломало бы весь ответ с ним (s3 п. 3).
+		"question id of no RFC 9562 version": {mutate(func(_ map[string]any, q func(int) map[string]any) {
+			q(0)["id"] = "00000000-0000-0000-0000-000000000042"
+		}), "is not an RFC 9562 UUID"},
+		"question id of the NCS variant": {mutate(func(_ map[string]any, q func(int) map[string]any) {
+			q(0)["id"] = "7e000000-0000-4000-0000-000000000001"
+		}), "is not an RFC 9562 UUID"},
 		"duplicate question": {mutate(func(_ map[string]any, q func(int) map[string]any) { q(1)["id"] = q(0)["id"] }), "duplicate question"},
 		"duplicate topic":    {mutate(func(set map[string]any, _ func(int) map[string]any) { appendFirst(set, "topics") }), "duplicate topic"},
 		"duplicate passage":  {mutate(func(set map[string]any, _ func(int) map[string]any) { appendFirst(set, "passages") }), "duplicate passage"},

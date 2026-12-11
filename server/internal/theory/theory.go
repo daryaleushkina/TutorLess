@@ -307,8 +307,8 @@ func validateBlock(b Block, checks map[uuid.UUID]string) error {
 
 func validateCheck(c Check, checks map[uuid.UUID]string) error {
 	// id нужен клиенту, чтобы держать ответ на проверку; повтор в файле — две проверки с одним состоянием.
-	if c.ID == uuid.Nil {
-		return errors.New("check without id")
+	if err := training.ContentID("check", c.ID); err != nil {
+		return err
 	}
 	if topic, dup := checks[c.ID]; dup {
 		return fmt.Errorf("check %s repeats (first in %s)", c.ID, topic)

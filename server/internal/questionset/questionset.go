@@ -115,8 +115,8 @@ func Validate(s Set) error {
 	// «id» в файле: оба — ошибка составителя.
 	ids := map[uuid.UUID]bool{}
 	for _, q := range s.Questions {
-		if q.ID == uuid.Nil {
-			return errors.New("question without id")
+		if err := training.ContentID("question", q.ID); err != nil {
+			return err
 		}
 		if ids[q.ID] {
 			return fmt.Errorf("duplicate question %s", q.ID)
