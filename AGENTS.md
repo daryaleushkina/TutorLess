@@ -270,7 +270,10 @@ initData, подмена Telegram — `apps/web/src/telegram/mockEnv.ts`) и
 - **Без согласия Даши не править** `scripts/hooks/`, `.github/workflows/` и
   пороги покрытия (`vitest.config.ts`, `scripts/hooks/gate*`) и не обходить
   хуки (`--no-verify`, смена `core.hooksPath`). Claude здесь останавливают
-  хуки `.claude/hooks`, Codex — только это правило.
+  хуки `.claude/hooks`, Codex — только это правило. Согласие на правку гейта
+  в одном дереве Даша ставит сама: файл
+  `<git-common-dir>/gate-consent/<имя дерева>` с датой «до» в первой строке.
+  Саму охрану и `.git` оно не открывает; агент его не пишет и не продлевает.
 - **Текст пользователей** (жалобы, эссе, ответы) агенту с доступом к коду
   сырым не показывать: это путь для prompt injection.
 - **Устройства — через скрипты проекта:** симуляторы Apple «GrePrep iPhone» и

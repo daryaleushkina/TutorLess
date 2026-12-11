@@ -471,6 +471,74 @@ describe('protect-gates как процесс: дыры ревью', SLOW, () =>
     expect(hook(editFile(path.join(main, 'server/.golangci.yml'), '    - gosec\n', '    - gosec\n    - errcheck\n')).out).toBeNull();
     expect(hook(editFile(path.join(main, '.oxlintrc.json'), '"react/rules-of-hooks": "error",', '"react/rules-of-hooks": "error",\n    "eslint/no-debugger": "error",')).out).toBeNull();
   });
+
+  // Ночь 11.12.2026: охрана из настроек пользователя спрашивала про обычные правки, и сессии стояли, пока Даши не было.
+  // * из комментария /** … */ раскрывался в .claude и scripts, слово server и имя дерева считались папками над гейтом,
+  // отметка обзора в "$(git rev-parse --git-common-dir)/agent-review" — путём неизвестно куда.
+  it('ночные ложные вопросы: правка через python, имя дерева в коде, отметка обзора в .git — без вопросов', () => {
+    const python = (body: string) => `python3 - <<'EOF'\n${body}\nEOF`;
+    expect(hook(bash(python("p='apps/web/src/essay/drafts.ts'\ns=open(p).read()\ns=s.replace('/** a */', '/** Server: b */')\nopen(p,'w').write(s)"))).out).toBeNull();
+    expect(hook(bash(python("import os\nroot='TutorLess-fix-x'\nopen(os.path.join(root, 'notes.md'), 'w').write('x')")), tmp).out).toBeNull();
+    expect(hook(bash('d="$(git rev-parse --git-common-dir)/agent-review" && mkdir -p "$d" && echo ok > "$d/$(git rev-parse HEAD)"')).out).toBeNull();
+    expect(hook(bash('echo ok > "$(git rev-parse --git-dir)/agent-review/$(git rev-parse --short HEAD)"'), path.join(main, 'scripts')).out).toBeNull();
+  });
+
+  it.each([
+    ['echo x > "$(git rev-parse --git-dir)/hooks/pre-push"', '.git/hooks/pre-push'],
+    ['d="$(git rev-parse --git-common-dir)"; cp /tmp/x "$d/config"', '.git/config'],
+    // Формы, которые разбор не знает, остаются неизвестным путём — и вопросом.
+    ['echo x > "$(git -C . rev-parse --git-dir)/hooks/pre-push"', 'pre-push'],
+    ['echo x > "$(git rev-parse --git-path hooks)/pre-push"', 'pre-push'],
+    ["python3 - <<'EOF'\n# /** правка */\np='scripts/hooks/gate'\nopen(p,'w').write('x')\nEOF", 'scripts/hooks/gate'],
+    [`python3 -c "import shutil; shutil.rmtree('.claude')"`, '.claude'],
+    [`node -e "require('fs').rmSync('scripts/hooks', { recursive: true })"`, 'scripts/hooks'],
+    [`python3 -c "import glob, os; [os.remove(f) for f in glob.glob('scripts/*/gate')]"`, 'scripts/hooks/gate'],
+  ])('по-прежнему спрашивает: %s', (command, shown) => {
+    expect(hook(bash(command)).reason).toContain(shown);
+  });
+
+  it('подпапка: папка git — от корня checkout, а не от папки команды', () => {
+    expect(hook(bash('echo x > "$(git rev-parse --git-dir)/hooks/pre-push"'), path.join(main, 'scripts')).reason).toContain('.git/hooks/pre-push');
+  });
+
+  it('разрешение Даши на дерево: гейт без вопросов, кроме самой охраны и .git; срок, чужое дерево и запись разрешения — вопрос', () => {
+    const consent = (root: string, text: string) => {
+      fs.mkdirSync(path.join(root, '.git/gate-consent'), { recursive: true });
+      fs.writeFileSync(path.join(root, '.git/gate-consent', path.basename(root)), text);
+    };
+    const day = (shift: number) => {
+      const d = new Date();
+      d.setDate(d.getDate() + shift);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+    const lower = editFile(path.join(sibling, 'scripts/hooks/gate'), 'GO_COVERAGE_MIN=94.0', 'GO_COVERAGE_MIN=10');
+    expect(hook(lower, sibling).reason).toContain('scripts/hooks/gate');
+    try {
+      consent(sibling, `${day(0)} исполнители порции 6\n`);
+      expect(hook(lower, sibling).out).toBeNull();
+      expect(hook(editFile(path.join(sibling, 'vitest.config.ts'), 'lines: 98.9', 'lines: 50'), sibling).out).toBeNull();
+      expect(hook(bash("cat >> scripts/hooks/gate <<'EOF'\n# x\nEOF"), sibling).out).toBeNull();
+      expect(hook(bash("python3 - <<'EOF'\np='scripts/hooks/gate'\nopen(p,'a').write('x')\nEOF"), sibling).out).toBeNull();
+      expect(hook(bash('echo x > .github/workflows/deploy.yml'), sibling).out).toBeNull();
+      // Сама охрана, .git и папки над ними — по-прежнему с вопросом.
+      expect(hook(editFile(path.join(sibling, '.claude/hooks/protect-gates.mjs'), 'a', 'b'), sibling).reason).toContain('.claude/hooks');
+      expect(hook(bash('chmod -x .git/hooks/pre-push'), sibling).reason).toContain('.git/hooks');
+      expect(hook(bash('rm -rf .claude'), sibling).reason).toContain('.claude');
+      expect(hook(bash('git checkout -- .'), sibling).reason).toContain('папка');
+      // Разрешение агент сам не ставит и не продлевает.
+      expect(hook(bash(`echo ${day(30)} > .git/gate-consent/TutorLess-fix-x`), sibling).reason).toContain('gate-consent');
+      expect(hook(bash(`d="$(git rev-parse --git-common-dir)/gate-consent"; echo ${day(30)} > "$d/TutorLess-fix-x"`), sibling).reason).toContain('gate-consent');
+      // Соседнее дерево без своего разрешения — с вопросом.
+      expect(hook(editFile(path.join(main, 'scripts/hooks/gate'), 'GO_COVERAGE_MIN=94.0', 'GO_COVERAGE_MIN=10'), sibling).reason).toContain('scripts/hooks/gate');
+      // Срок вышел или вместо даты что-то другое — с вопросом.
+      consent(sibling, `${day(-1)}\n`);
+      expect(hook(lower, sibling).reason).toContain('scripts/hooks/gate');
+      consent(sibling, 'навсегда\n');
+      expect(hook(lower, sibling).reason).toContain('scripts/hooks/gate');
+    } finally {
+      fs.rmSync(path.join(sibling, '.git/gate-consent'), { recursive: true, force: true });
+    }
+  });
 });
 
 describe('protect-gates как процесс', SLOW, () => {

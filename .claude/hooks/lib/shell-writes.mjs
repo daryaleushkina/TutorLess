@@ -29,7 +29,8 @@ const { createBudget, scanShell } = require('./shell-scan.cjs');
  * @property {boolean} [under] — цель — папка и всё под ней (найденное find, шаблон xargs -I папка/{})
  * @property {boolean} [unknown] — путь не известен совсем (пути со входа xargs)
  * @property {string} [suffix] — у пути с неизвестной подстановкой: литеральный хвост после неё ($X/out.log → out.log)
- * @typedef {{ text: string, dir: string | null }} OpaqueWrite
+ * @typedef {{ text: string, dir: string | null, code?: boolean }} OpaqueWrite — code: текст — код интерпретатора
+ *   (python, node…), а не команды оболочки: * в нём не маска файлов, слова — не обязательно пути
  * @typedef {{ targets: WriteTarget[], opaque: OpaqueWrite[], tooComplex: boolean }} WriteScan
  */
 
@@ -149,13 +150,43 @@ export function shellWrites(command, cwd) {
 /** Литеральные значения переменных, заданных в этой же команде: f=scripts/hooks/gate; tmp=$(mktemp) — временный файл. */
 let assigned = new Map();
 const TEMP = path.join(os.tmpdir(), 'mktemp');
+/**
+ * Папка git того checkout, где идёт команда: $(git rev-parse --git-common-dir), --git-dir, --absolute-git-dir. Метка
+ * в начале значения; в add() она становится путём «<корень>/.git» для каждого варианта папки. Так запись отметки
+ * обзора в "$(git rev-parse --git-common-dir)/agent-review/…" — это .git, а не гейт (ложные вопросы ночи 11.12.2026),
+ * а "$(git rev-parse --git-dir)/hooks/pre-push" — по-прежнему .git/hooks.
+ */
+const GIT_DIR_MARK = '\u0001';
+const GIT_DIR = /^\s*git\s+rev-parse\s+--(?:git-common-dir|git-dir|absolute-git-dir)\s*$/;
+// $(git rev-parse HEAD), --short, --verify: вывод — шестнадцатеричный хеш, простое имя без косой черты.
+const GIT_SHA = /^\s*git\s+rev-parse\s+(?:(?:--short(?:=\d+)?|--verify|-q|--quiet)\s+)*[A-Za-z0-9_@][\w.^~@{}:/-]*\s*$/;
+const SHA = '0'.repeat(40);
+
+/** Значение подстановки $(…), которое известно без запуска: mktemp, папка git, хеш коммита; иначе null. */
+function knownSubstitution(code) {
+  if (/^\s*mktemp\b/.test(code)) return TEMP;
+  if (GIT_DIR.test(code)) return GIT_DIR_MARK;
+  if (GIT_SHA.test(code)) return SHA;
+  return null;
+}
+
 function literalAssignments(text) {
   const values = new Map();
-  for (const m of text.matchAll(/(?:^|[\s;&|({])(?:export\s+|local\s+|declare\s+(?:-\w+\s+)*)?([A-Za-z_][A-Za-z0-9_]*)=("?\$\(\s*mktemp\b[^()$`]*\)"?|"[^"$`\\]*"|'[^']*'|[^\s;&|()$`'"\\]+)/g)) {
-    const name = m[1] ?? '';
+  const set = (/** @type {string} */ name, /** @type {string} */ value) => values.set(name, [...new Set([...(values.get(name) ?? []), value])].slice(0, 4));
+  const head = String.raw`(?:^|[\s;&|({])(?:export\s+|local\s+|declare\s+(?:-\w+\s+)*)?([A-Za-z_][A-Za-z0-9_]*)=`;
+  for (const m of text.matchAll(new RegExp(`${head}("?\\$\\(\\s*mktemp\\b[^()$\`]*\\)"?|"[^"$\`\\\\]*"|'[^']*'|[^\\s;&|()$\`'"\\\\]+)`, 'g'))) {
     const raw = m[2] ?? '';
-    const value = /mktemp/.test(raw) && raw.includes('$(') ? TEMP : raw.replace(/^(['"])(.*)\1$/, '$2');
-    values.set(name, [...(values.get(name) ?? []), value].slice(0, 4));
+    set(m[1] ?? '', /mktemp/.test(raw) && raw.includes('$(') ? TEMP : raw.replace(/^(['"])(.*)\1$/, '$2'));
+  }
+  // d="$(git rev-parse --git-common-dir)/agent-review": все подстановки известны — значение известно.
+  for (const m of text.matchAll(new RegExp(`${head}("[^"\`\\\\]*\\$\\([^()]*\\)[^"\`\\\\]*"|\\$\\([^()]*\\)[^\\s;&|()$\`'"\\\\]*)`, 'g'))) {
+    let unknown = false;
+    const value = (m[2] ?? '').replace(/^"(.*)"$/, '$1').replace(/\$\(([^()]*)\)/g, (_all, code) => {
+      const known = knownSubstitution(code);
+      if (known === null) unknown = true;
+      return known ?? '';
+    });
+    if (!unknown && !/[$`]/.test(value)) set(m[1] ?? '', value);
   }
   return values;
 }
@@ -183,7 +214,8 @@ function resolveWord(word) {
     const name = m[1] ?? m[2];
     const code = m[3] ?? m[4];
     let known = name ? (assigned.get(name) ?? (ENV_NAMES.has(name) && process.env[name] ? [process.env[name]] : null)) : null;
-    if (code !== undefined && /^\s*mktemp\b/.test(code)) known = [TEMP];
+    const substituted = code === undefined ? null : knownSubstitution(code);
+    if (substituted !== null) known = [substituted];
     if (!known) {
       suffix = '';
       continue;
@@ -207,8 +239,28 @@ function add(out, op, word, places, role, extra = {}) {
   const flags = { ...(word.under ? { under: true } : {}), ...(word.unknown ? { unknown: true } : {}) };
   for (const place of places) {
     const base = { op, dir: place.dir, dirText: place.dirText, role, recursive: false, ...flags, ...extra };
-    if ('values' in resolved) for (const value of resolved.values) out.targets.push({ ...base, value, dynamic: false });
-    else out.targets.push({ ...base, value: word.value, dynamic: true, suffix: resolved.suffix });
+    if (!('values' in resolved)) {
+      out.targets.push({ ...base, value: word.value, dynamic: true, suffix: resolved.suffix });
+      continue;
+    }
+    for (const value of resolved.values) {
+      if (!value.includes(GIT_DIR_MARK)) {
+        out.targets.push({ ...base, value, dynamic: false });
+        continue;
+      }
+      // Папка git — от корня checkout над папкой команды; метка не в начале или корня нет — путь не известен.
+      const root = value.startsWith(GIT_DIR_MARK) && place.dir ? gitRoot(place.dir) : null;
+      if (root) out.targets.push({ ...base, value: path.join(root, '.git') + value.slice(GIT_DIR_MARK.length), dynamic: false });
+      else out.targets.push({ ...base, value: word.value, dynamic: true, suffix: '' });
+    }
+  }
+}
+
+/** Ближайшая папка над dir, где есть .git (папка у основного checkout, файл у рабочего дерева), или null. */
+function gitRoot(dir) {
+  for (let d = path.resolve(dir); ; d = path.dirname(d)) {
+    if (fs.existsSync(path.join(d, '.git'))) return d;
+    if (path.dirname(d) === d) return null;
   }
 }
 
@@ -651,7 +703,7 @@ function interpreterWrites(name, args, command, places, out) {
   }
   if (!code.some((text) => WRITE_API.test(text))) return false;
   const words = [name, ...args.map((w) => w.value), ...code].join('\n');
-  for (const place of places) out.opaque.push({ text: words, dir: place.dir });
+  for (const place of places) out.opaque.push({ text: words, dir: place.dir, code: true });
   return true;
 }
 

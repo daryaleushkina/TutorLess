@@ -11,6 +11,12 @@
 //   • server/.golangci.yml и .oxlintrc.json — правило выключается или удаляется (строки исчезли, появились off,
 //     disable, none, exclude…);
 //   • Bash — команда пишет в охраняемый путь (lib/shell-writes.mjs): >, sed -i, tee, cp, mv, rm, chmod, git checkout --…
+//     Код интерпретатора (python3 - <<EOF, node -e) спрашивает, только если в нём назван путь гейта: * в нём не маска
+//     файлов, а слово server или имя дерева — не папка над гейтом (ложные вопросы ночи 11.12.2026, решение Даши).
+// Разрешение Даши на дерево: файл <git-common-dir>/gate-consent/<имя дерева>, в первой строке — дата «до»
+// (ГГГГ-ММ-ДД включительно, по часам Мака). Пока оно действует, правка гейта в этом дереве идёт без вопросов — кроме
+// самой охраны (.claude/hooks, .claude/settings*, tools/dev/claude-guard) и .git. Ставит его только Даша командой `!`;
+// запись туда агентом — вопрос (решение Даши 11.12.2026: исполнители правят гейт по её списку, пока её нет).
 // Корень — checkout TutorLess, в котором лежит файл (git rev-parse от ближайшей папки над ним, в корне есть
 // .claude/hooks/protect-gates.mjs и AGENTS.md), а не папка сессии: соседние деревья TutorLess-* охраняются так же.
 // Пути — без учёта регистра (APFS к нему не чувствителен). Файлы вне checkout TutorLess не трогаем. Непонятный вход —
@@ -25,7 +31,7 @@ import { dirsBelow, expandBraces, expandGlob, expandTarget, expandTilde, joinTex
 
 /**
  * @typedef {{ root: string, rel: string }} Location
- * @typedef {{ locate?: (abs: string) => Location | null, readFile?: (abs: string) => string, cwd?: string | null, projectDir?: string | null }} Deps
+ * @typedef {{ locate?: (abs: string) => Location | null, readFile?: (abs: string) => string, cwd?: string | null, projectDir?: string | null, consent?: (root: string) => string | null, now?: () => Date }} Deps
  */
 
 const ASK = ' Правка только с согласия Даши.';
@@ -39,14 +45,19 @@ const ALWAYS = [
   ['tools/dev/claude-guard', 'диспетчер охраны гейта для сессий вне проекта.'],
   ['.git/hooks', 'git-хуки репозитория.'],
   ['.git/config', 'конфиг git: core.hooksPath и алиасы.'],
+  ['.git/gate-consent', 'разрешение Даши на правку гейта в дереве: ставит его только она.'],
 ];
 // Папки, внутри которых лежит охраняемое: rm -rf .claude, chmod -R scripts, git checkout -- . задевают его целиком.
 const ANCESTORS = new Set(['', 'scripts', '.github', '.claude', 'tools', 'tools/dev', 'server', '.git']);
+// Для кода интерпретатора — только папки с точкой: «server», «scripts», «tools» и имя дерева там обычные слова.
+const CODE_ANCESTORS = new Set(['.github', '.claude', '.git']);
 // Что может найти find под своей папкой: охраняемое и папки над ним; у папок с хуками и CI — ещё и содержимое.
-const FIND_CANDIDATES = ['scripts', 'scripts/hooks', '.github', '.github/workflows', '.claude', '.claude/hooks', '.claude/hooks/lib', '.claude/settings.json', '.claude/settings.local.json', 'tools', 'tools/dev', 'tools/dev/claude-guard', 'server', 'server/.golangci.yml', '.git', '.git/hooks', '.git/config', 'vitest.config.ts', 'playwright.config.ts', 'package.json', '.oxlintrc.json'];
-const FIND_LISTED = new Set(['scripts/hooks', '.github/workflows', '.claude/hooks', '.claude/hooks/lib', 'tools/dev/claude-guard', '.git/hooks']);
+const FIND_CANDIDATES = ['scripts', 'scripts/hooks', '.github', '.github/workflows', '.claude', '.claude/hooks', '.claude/hooks/lib', '.claude/settings.json', '.claude/settings.local.json', 'tools', 'tools/dev', 'tools/dev/claude-guard', 'server', 'server/.golangci.yml', '.git', '.git/hooks', '.git/config', '.git/gate-consent', 'vitest.config.ts', 'playwright.config.ts', 'package.json', '.oxlintrc.json'];
+const FIND_LISTED = new Set(['scripts/hooks', '.github/workflows', '.claude/hooks', '.claude/hooks/lib', 'tools/dev/claude-guard', '.git/hooks', '.git/gate-consent']);
 // По тексту — когда путь не известен заранее (подстановка, cd "$X") или сам хук упал.
-const MARKERS = ['scripts/hooks', '.github/workflows', '.claude/hooks', '.claude/settings', 'tools/dev/claude-guard', 'vitest.config', 'playwright.config', 'package.json', '.golangci', '.oxlintrc', '.git/hooks', '.git/config', 'git-common-dir', 'git-dir'];
+const MARKERS = ['scripts/hooks', '.github/workflows', '.claude/hooks', '.claude/settings', 'tools/dev/claude-guard', 'vitest.config', 'playwright.config', 'package.json', '.golangci', '.oxlintrc', '.git/hooks', '.git/config', 'gate-consent', 'git-common-dir', 'git-dir'];
+// Сама охрана и .git: разрешение на дерево их не открывает.
+const SELF = ['.claude/hooks', '.claude/settings.json', '.claude/settings.local.json', 'tools/dev/claude-guard', '.git'];
 const NUMBER = /^\d+(?:\.\d+)?$/;
 
 const lower = (/** @type {string} */ rel) => rel.toLowerCase().replace(/\/+$/, '');
@@ -368,6 +379,48 @@ export function locate(abs) {
 
 const readFileOrEmpty = (/** @type {string} */ p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '');
 
+// ─── Разрешение Даши на дерево ───
+
+const consents = new Map();
+
+/**
+ * Дата «до» из <git-common-dir>/gate-consent/<имя дерева> или null: файла нет, первая строка не начинается с ГГГГ-ММ-ДД.
+ * @param {string} root — корень checkout
+ * @returns {string | null}
+ */
+export function consentUntil(root) {
+  if (consents.has(root)) return consents.get(root);
+  const env = { ...process.env };
+  delete env.GIT_DIR;
+  delete env.GIT_WORK_TREE;
+  delete env.GIT_COMMON_DIR;
+  const r = spawnSync('git', ['-C', root, 'rev-parse', '--git-common-dir'], { encoding: 'utf8', env, timeout: 3000 });
+  let until = null;
+  if (r.status === 0 && r.stdout.trim()) {
+    const file = path.join(path.resolve(root, r.stdout.trim()), 'gate-consent', path.basename(root));
+    // Первая строка: дата, после неё через пробел — пометка (за что разрешение).
+    until = /^\s*(\d{4}-\d{2}-\d{2})(?:\s|$)/.exec(readFileOrEmpty(file))?.[1] ?? null;
+  }
+  consents.set(root, until);
+  return until;
+}
+
+/** Сегодня по часам Мака: ГГГГ-ММ-ДД. */
+const localDate = (/** @type {Date} */ now) =>
+  `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+/**
+ * Действует ли разрешение Даши на этот путь: дата не прошла, а путь — не сама охрана, не .git и не папка над ними
+ * (rm -rf .claude, git checkout -- . задевают и охрану).
+ * @param {Location} where @param {Required<Deps>} deps
+ */
+function consented(where, deps) {
+  const rel = lower(where.rel);
+  if (!rel || SELF.some((p) => under(rel, p) || under(p, rel))) return false;
+  const until = deps.consent(where.root);
+  return until !== null && until >= localDate(deps.now());
+}
+
 /** «(дерево TutorLess-fix-x)», если правка не в папке сессии. */
 function treeNote(root, projectDir) {
   if (!projectDir) return '';
@@ -386,7 +439,7 @@ function decideEdit(input, deps) {
   if (typeof file !== 'string' || !file) return null;
   const abs = path.resolve(deps.cwd ?? '/', expandTilde(file));
   const where = deps.locate(abs);
-  if (!where || !where.rel) return null;
+  if (!where || !where.rel || consented(where, deps)) return null;
   const note = treeNote(where.root, deps.projectDir);
   const always = alwaysReason(where.rel);
   if (always) return `${where.rel}${note} — ${always}${ASK}`;
@@ -397,22 +450,29 @@ function decideEdit(input, deps) {
   return reason ? `${reason.replace(/^([^:]+):/, `$1${note}:`)}${ASK}` : null;
 }
 
-/** Охраняемое для записи из терминала: всё из ALWAYS и CONTENT и папки над ними. */
-function bashReason(rel) {
+/**
+ * Охраняемое для записи из терминала: всё из ALWAYS и CONTENT и папки над ними. ancestors — какие папки над охраняемым
+ * считать: для кода интерпретатора только папки с точкой.
+ */
+function bashReason(rel, ancestors = ANCESTORS) {
   const r = lower(rel);
-  return alwaysReason(r) ?? (CONTENT[r] ? 'часть гейта (порог, скрипты, линтер); что именно меняется, из терминала не видно.' : null) ?? (ANCESTORS.has(r) ? 'папка, в которой лежит часть гейта.' : null);
+  return alwaysReason(r) ?? (CONTENT[r] ? 'часть гейта (порог, скрипты, линтер); что именно меняется, из терминала не видно.' : null) ?? (ancestors.has(r) ? 'папка, в которой лежит часть гейта.' : null);
 }
+
+/** Слово кода похоже на маску пути: есть косая черта и хотя бы одна часть без * ? [ (scripts/*\/gate, а не * или *\/). */
+const codeGlob = (/** @type {string} */ token) => token.includes('/') && token.split('/').some((part) => part && !/[*?[]/.test(part));
 
 function decideBash(command, deps) {
   if (typeof command !== 'string' || !command.trim()) return null;
   const ask = (/** @type {string} */ op, /** @type {string} */ shown, /** @type {string} */ why) => `Команда пишет в ${shown} (${op}) — ${why}${ASK}`;
-  const check = (/** @type {string} */ abs, /** @type {string} */ op) => {
+  const check = (/** @type {string} */ abs, /** @type {string} */ op, ancestors = ANCESTORS) => {
     const where = deps.locate(abs);
     if (!where) return null;
     // rm -rf всего checkout (уборка дерева задачи) — не правка гейта.
     if (!where.rel && /^(?:rm|rmdir|trash)$/.test(op)) return null;
-    const why = bashReason(where.rel);
-    return why ? ask(op, `${where.rel || '.'}${treeNote(where.root, deps.projectDir)}`, why) : null;
+    const why = bashReason(where.rel, ancestors);
+    if (!why || consented(where, deps)) return null;
+    return ask(op, `${where.rel || '.'}${treeNote(where.root, deps.projectDir)}`, why);
   };
   const byText = (/** @type {string} */ text, /** @type {string} */ op) => {
     const found = marker(text);
@@ -498,7 +558,7 @@ function decideBash(command, deps) {
       if (reason) return reason;
     }
   }
-  for (const { text, dir } of opaque) {
+  for (const { text, dir, code } of opaque) {
     for (const token of pathTokens(text)) {
       if (/[$`\u0000]/.test(token) || dir === null) {
         const reason = byText(token, 'запись неизвестно куда') ?? (dir === null && !/[$`\u0000]/.test(token) ? byName(token, 'запись неизвестно куда') : null);
@@ -506,8 +566,12 @@ function decideBash(command, deps) {
         continue;
       }
       const abs = path.resolve(dir, expandTilde(token));
-      for (const p of expandBraces(abs).flatMap(expandGlob)) {
-        const reason = check(p, 'запись неизвестно куда: xargs, код интерпретатора, путь из переменной');
+      // Код интерпретатора — не оболочка: {a,b} и * там не раскрываются (/** … *\/ в комментарии — не маска).
+      const paths = code ? (codeGlob(token) ? expandGlob(abs) : [abs]) : expandBraces(abs).flatMap(expandGlob);
+      for (const p of paths) {
+        const reason = code
+          ? check(p, 'код интерпретатора', CODE_ANCESTORS)
+          : check(p, 'запись неизвестно куда: xargs, конвейер в оболочку');
         if (reason) return reason;
       }
     }
@@ -529,6 +593,8 @@ export function decide(input, options = {}) {
     readFile: options.readFile ?? readFileOrEmpty,
     cwd: options.cwd ?? (typeof data.cwd === 'string' ? data.cwd : null),
     projectDir: options.projectDir ?? null,
+    consent: options.consent ?? consentUntil,
+    now: options.now ?? (() => new Date()),
   };
   if (data.tool_name === 'Bash') return decideBash(data.tool_input?.command, deps);
   return decideEdit(data, deps);
