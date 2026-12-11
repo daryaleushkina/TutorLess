@@ -2,7 +2,7 @@
 // (JSON jscpd). Решения Даши 10.12.2026: изменённых покрываемых строк от 5 — покрыто не меньше 90 %; новая копия в
 // тестах от 100 токенов — красный.
 //   node scripts/hooks/diff-checks.ts coverage <отчёт diff-cover> [порог %] [строк не меньше]
-//   node scripts/hooks/diff-checks.ts clones <отчёт jscpd>
+//   node scripts/hooks/diff-checks.ts clones <jscpd базы> <jscpd HEAD> <git diff -M -U0 база HEAD>
 // Код выхода 1 — красный, 0 — зелёный; строки «gate:» — на stderr, как у остальных частей гейта.
 import fs from 'node:fs';
 import { isEntry } from './entry.ts';
@@ -61,17 +61,110 @@ interface JscpdFragment {
   end: number;
 }
 
-export interface JscpdReport {
-  duplicates: { format: string; lines: number; tokens: number; isNew?: boolean; firstFile: JscpdFragment; secondFile: JscpdFragment }[];
+export interface JscpdClone {
+  format: string;
+  lines: number;
+  tokens: number;
+  fragment?: string;
+  firstFile: JscpdFragment;
+  secondFile: JscpdFragment;
 }
 
-/** Новые копии (их не было на базе), по строке на копию: «файл:строки ↔ файл:строки (N токенов)». */
-export function newClones(report: JscpdReport): string[] {
-  const where = (f: JscpdFragment) => `${f.name}:${f.start}-${f.end}`;
-  return report.duplicates
-    .filter((clone) => clone.isNew === true)
-    .map((clone) => `${where(clone.firstFile)} ↔ ${where(clone.secondFile)} (${clone.tokens} токенов, ${clone.lines} строк)`)
-    .sort();
+export interface JscpdReport {
+  duplicates: JscpdClone[];
+}
+
+interface Hunk {
+  oldStart: number;
+  oldLines: number;
+  newStart: number;
+  newLines: number;
+}
+
+/** Файл в разнице git: прежний путь → новый (null — удалён) и куски `@@ -a,b +c,d @@`. */
+export type DiffFiles = Map<string, { newPath: string | null; hunks: Hunk[] }>;
+
+/** Разница `git diff -M --unified=0` по прежним путям. Файла нет в разнице — он не менялся. */
+export function parseDiff(text: string): DiffFiles {
+  const files: DiffFiles = new Map();
+  let current: { newPath: string | null; hunks: Hunk[] } | undefined;
+  let oldPath: string | null = null;
+  for (const line of text.split('\n')) {
+    if (line.startsWith('diff --git ')) {
+      current = undefined;
+      oldPath = null;
+    } else if (line.startsWith('--- ')) {
+      oldPath = line === '--- /dev/null' ? null : line.slice(6);
+    } else if (line.startsWith('+++ ')) {
+      current = { newPath: line === '+++ /dev/null' ? null : line.slice(6), hunks: [] };
+      if (oldPath !== null) files.set(oldPath, current);
+    } else if (line.startsWith('rename from ')) {
+      oldPath = line.slice('rename from '.length);
+    } else if (line.startsWith('rename to ')) {
+      // Переименование без правки: кусков нет, но путь новый.
+      if (oldPath !== null) files.set(oldPath, (current = { newPath: line.slice('rename to '.length), hunks: [] }));
+    } else if (current && line.startsWith('@@ ')) {
+      const m = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+      if (m) current.hunks.push({ oldStart: Number(m[1]), oldLines: Number(m[2] ?? 1), newStart: Number(m[3]), newLines: Number(m[4] ?? 1) });
+    }
+  }
+  return files;
+}
+
+/** Где строки [start, end] прежнего файла стоят в новом: сдвиг кусками выше, а строка внутри правки — на всю правку. */
+export function mapRange(files: DiffFiles, file: string, start: number, end: number): JscpdFragment | null {
+  const entry = files.get(file);
+  if (!entry) return { name: file, start, end };
+  if (entry.newPath === null) return null;
+  const at = (line: number): [number, number] => {
+    let delta = 0;
+    for (const h of entry.hunks) {
+      if (h.oldLines === 0) {
+        // Вставка после строки oldStart: двигает только то, что ниже.
+        if (line <= h.oldStart) break;
+        delta += h.newLines;
+        continue;
+      }
+      if (line < h.oldStart) break;
+      if (line < h.oldStart + h.oldLines) return [h.newStart, h.newStart + Math.max(h.newLines, 1) - 1];
+      delta += h.newLines - h.oldLines;
+    }
+    return [line + delta, line + delta];
+  };
+  const from = at(start)[0];
+  const to = at(end)[1];
+  return { name: entry.newPath, start: Math.min(from, to), end: Math.max(from, to) };
+}
+
+const overlaps = (a: JscpdFragment, b: JscpdFragment) => a.name === b.name && a.start <= b.end && b.start <= a.end;
+const where = (f: JscpdFragment) => `${f.name}:${f.start}-${f.end}`;
+
+/**
+ * Новые копии против базы, по строке на копию: «файл:строки ↔ файл:строки (N токенов)». Копия старая, если обе её
+ * части стоят там же, где части копии на базе (пути и строки — через разницу git): правка внутри старой пары меняет
+ * содержимое, но не делает её новой. Иначе — старая, если такой же текст был копией на базе и его там не меньше:
+ * так узнаётся старая копия, переехавшая в другое место; третий экземпляр старого куска — новый.
+ */
+export function newClonesSince(base: JscpdReport, head: JscpdReport, diff: DiffFiles): string[] {
+  const moved = base.duplicates
+    .map((clone) => [mapRange(diff, clone.firstFile.name, clone.firstFile.start, clone.firstFile.end), mapRange(diff, clone.secondFile.name, clone.secondFile.start, clone.secondFile.end)] as const)
+    .filter((pair): pair is readonly [JscpdFragment, JscpdFragment] => pair[0] !== null && pair[1] !== null);
+  const inPlace = (clone: JscpdClone) =>
+    moved.some(([a, b]) => (overlaps(clone.firstFile, a) && overlaps(clone.secondFile, b)) || (overlaps(clone.firstFile, b) && overlaps(clone.secondFile, a)));
+  const budget = new Map<string, number>();
+  for (const clone of base.duplicates) if (clone.fragment !== undefined) budget.set(clone.fragment, (budget.get(clone.fragment) ?? 0) + 1);
+  const pending: JscpdClone[] = [];
+  for (const clone of head.duplicates) {
+    if (!inPlace(clone)) pending.push(clone);
+    else if (clone.fragment !== undefined) budget.set(clone.fragment, (budget.get(clone.fragment) ?? 0) - 1);
+  }
+  const fresh: JscpdClone[] = [];
+  for (const clone of pending) {
+    const left = clone.fragment === undefined ? 0 : (budget.get(clone.fragment) ?? 0);
+    if (left > 0) budget.set(clone.fragment!, left - 1);
+    else fresh.push(clone);
+  }
+  return fresh.map((clone) => `${where(clone.firstFile)} ↔ ${where(clone.secondFile)} (${clone.tokens} токенов, ${clone.lines} строк)`).sort();
 }
 
 function readJson(file: string): unknown {
@@ -115,14 +208,15 @@ function main(args: string[]): number {
     for (const [path, lines] of v.uncovered) console.error(`  ${path}: ${lines}`);
     return 1;
   }
-  if (command === 'clones' && file) {
-    const clones = newClones(asJscpd(readJson(file)));
+  const [, , headFile, diffFile] = args;
+  if (command === 'clones' && file && headFile && diffFile) {
+    const clones = newClonesSince(asJscpd(readJson(file)), asJscpd(readJson(headFile)), parseDiff(fs.readFileSync(diffFile, 'utf8')));
     if (clones.length === 0) return 0;
     console.error(`gate: изменения — новые копии в тестах (${clones.length}): общую подготовку — в помощник, случаи — в таблицу`);
     for (const clone of clones) console.error(`  ${clone}`);
     return 1;
   }
-  console.error('использование: node scripts/hooks/diff-checks.ts coverage <json> [порог] [строк] | clones <json>');
+  console.error('использование: node scripts/hooks/diff-checks.ts coverage <json> [порог] [строк] | clones <база.json> <HEAD.json> <diff>');
   return 2;
 }
 

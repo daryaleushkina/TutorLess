@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { coverageVerdict, lineRanges, newClones, type DiffCoverReport, type JscpdReport } from './diff-checks.ts';
+import { coverageVerdict, lineRanges, mapRange, newClonesSince, parseDiff, type DiffCoverReport, type JscpdClone, type JscpdReport } from './diff-checks.ts';
 import { asEntryWithoutMain } from './run-as-entry.ts';
 
 const HOOKS = path.dirname(fileURLToPath(import.meta.url));
@@ -68,17 +68,77 @@ describe('coverageVerdict — порог 90 % от 5 строк (решение 
   });
 });
 
-describe('newClones', () => {
-  const fragment = (name: string, start: number) => ({ name, start, end: start + 5 });
-  it('только копии, которых не было на базе, — строкой «где ↔ где»', () => {
-    const report: JscpdReport = {
-      duplicates: [
-        { format: 'go', lines: 6, tokens: 120, isNew: false, firstFile: fragment('server/a_test.go', 1), secondFile: fragment('server/b_test.go', 9) },
-        { format: 'tsx', lines: 6, tokens: 101, isNew: true, firstFile: fragment('apps/web/src/b.test.tsx', 3), secondFile: fragment('apps/web/src/a.test.tsx', 40) },
-        { format: 'typescript', lines: 6, tokens: 150, firstFile: fragment('e2e/x.ts', 1), secondFile: fragment('e2e/y.ts', 1) },
-      ],
-    };
-    expect(newClones(report)).toEqual(['apps/web/src/b.test.tsx:3-8 ↔ apps/web/src/a.test.tsx:40-45 (101 токенов, 6 строк)']);
+// Разница git для сопоставления копий по месту: правка в середине файла, вставка сверху, переименование, удаление.
+const DIFF = [
+  'diff --git a/a.test.ts b/a.test.ts',
+  '--- a/a.test.ts',
+  '+++ b/a.test.ts',
+  '@@ -0,0 +1,2 @@',
+  '+// две',
+  '+// строки сверху',
+  '@@ -10,2 +12,3 @@',
+  '-old',
+  '-old',
+  '+new',
+  '+new',
+  '+new',
+  'diff --git a/old.test.ts b/new.test.ts',
+  'similarity index 100%',
+  'rename from old.test.ts',
+  'rename to new.test.ts',
+  'diff --git a/gone.test.ts b/gone.test.ts',
+  '--- a/gone.test.ts',
+  '+++ /dev/null',
+  '@@ -1,30 +0,0 @@',
+  '',
+].join('\n');
+
+describe('mapRange: строки прежнего файла в новом', () => {
+  const files = parseDiff(DIFF);
+  it.each([
+    ['выше правки — сдвиг на вставку сверху', 'a.test.ts', 3, 5, { name: 'a.test.ts', start: 5, end: 7 }],
+    ['внутри правки — на всю правку', 'a.test.ts', 10, 11, { name: 'a.test.ts', start: 12, end: 14 }],
+    ['ниже правки — сдвиг на обе', 'a.test.ts', 20, 21, { name: 'a.test.ts', start: 23, end: 24 }],
+    ['переименован без правки — новый путь, те же строки', 'old.test.ts', 4, 9, { name: 'new.test.ts', start: 4, end: 9 }],
+    ['не менялся — как есть', 'same.test.ts', 4, 9, { name: 'same.test.ts', start: 4, end: 9 }],
+  ])('%s', (_, file, start, end, want) => {
+    expect(mapRange(files, file, start, end)).toEqual(want);
+  });
+  it('удалённый файл — места нет', () => {
+    expect(mapRange(files, 'gone.test.ts', 1, 5)).toBeNull();
+  });
+});
+
+describe('newClonesSince: новая копия — та, которой не было на том же месте', () => {
+  const clone = (a: [string, number, number], b: [string, number, number], fragment = 'текст'): JscpdClone => ({
+    format: 'typescript', lines: a[2] - a[1] + 1, tokens: 120, fragment,
+    firstFile: { name: a[0], start: a[1], end: a[2] }, secondFile: { name: b[0], start: b[1], end: b[2] },
+  });
+  const report = (...duplicates: JscpdClone[]): JscpdReport => ({ duplicates });
+  const files = parseDiff(DIFF);
+
+  it('старая пара, правленая внутри и сдвинутая, — не новая; отпечаток содержимого у неё уже другой', () => {
+    const base = report(clone(['a.test.ts', 8, 12], ['b.test.ts', 1, 5], 'было'));
+    const head = report(clone(['b.test.ts', 1, 5], ['a.test.ts', 10, 15], 'стало'));
+    expect(newClonesSince(base, head, files)).toEqual([]);
+  });
+
+  it('третий экземпляр старого куска — новая копия, хотя текст тот же', () => {
+    const base = report(clone(['b.test.ts', 1, 5], ['c.test.ts', 1, 5]));
+    const head = report(clone(['b.test.ts', 1, 5], ['c.test.ts', 1, 5]), clone(['b.test.ts', 1, 5], ['d.test.ts', 7, 11]));
+    expect(newClonesSince(base, head, files)).toEqual(['b.test.ts:1-5 ↔ d.test.ts:7-11 (120 токенов, 5 строк)']);
+  });
+
+  it('старая копия, переехавшая в переименованный файл или на другое место, — не новая', () => {
+    const base = report(clone(['old.test.ts', 4, 9], ['c.test.ts', 1, 6], 'кусок'), clone(['c.test.ts', 30, 35], ['e.test.ts', 1, 6], 'другой'));
+    const head = report(clone(['new.test.ts', 4, 9], ['c.test.ts', 1, 6], 'кусок'), clone(['c.test.ts', 50, 55], ['e.test.ts', 1, 6], 'другой'));
+    expect(newClonesSince(base, head, files)).toEqual([]);
+  });
+
+  it('пара, одна сторона которой была в удалённом файле, — новая', () => {
+    const base = report(clone(['gone.test.ts', 1, 5], ['c.test.ts', 1, 5], 'из удалённого'));
+    const head = report(clone(['f.test.ts', 1, 5], ['c.test.ts', 1, 5], 'другой текст'));
+    expect(newClonesSince(base, head, files)).toEqual(['f.test.ts:1-5 ↔ c.test.ts:1-5 (120 токенов, 5 строк)']);
   });
 });
 

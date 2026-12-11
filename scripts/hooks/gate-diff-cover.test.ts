@@ -303,6 +303,20 @@ describe('gate-diff-cover', { timeout: PROCESS_TIMEOUT_MS + 5000 }, () => {
       expect(r.stderr).toContain('gate: изменения — красный: копии');
     });
 
+    // Отпечаток jscpd — хеш содержимого: правка внутри старой пары копий меняла его, и старая пара выглядела новой.
+    // Старая копия узнаётся по месту — те же файлы, строки пересекаются с её местом на базе (через разницу git).
+    it('правка внутри старой пары копий (обе стороны, одна переименована) — не новая копия', () => {
+      const { run, base, git, write, commit } = fixture();
+      const edited = block('a').replace('minutes: 25', 'minutes: 30').replace('toBe(75)', 'toBe(90)');
+      git('mv', 'apps/web/src/a.test.ts', 'apps/web/src/renamed.test.ts');
+      write('apps/web/src/renamed.test.ts', `// сверху добавлена строка\n${edited}`);
+      write('apps/web/src/b.test.ts', edited);
+      commit('edit inside the old copy');
+      const r = run({ base });
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stderr).not.toMatch(/новые копии в тестах \(\d/);
+    });
+
     it('копия, которая была на базе, и копия вне тестов — не мешают', () => {
       const { run, base, write, commit } = fixture();
       write('apps/web/src/a.test.ts', `${block('a')}\n// правка рядом со старой копией\n`);
