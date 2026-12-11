@@ -45,7 +45,13 @@ export function EssayScreen() {
   const navigate = useNavigate();
   const essay = useEssay(essayId);
   const online = useOnline();
+  const owner = useAccount().id;
   const close = () => void navigate({ to: '/exam' });
+  // Эссе удалено или уже оценено (оценили с другого устройства): черновик на устройстве больше никуда не уйдёт, а
+  // висел бы «не дошёл до сервера» при каждом выходе (обзор ветки tutorless-ac).
+  const gone = isApiError(essay.error) && essay.error.code === 'not_found';
+  const evaluated = essay.data?.evaluation !== undefined;
+  useEffect(() => { if (gone || evaluated) essayDrafts.remove(owner, essayId); }, [gone, evaluated, owner, essayId]);
   // Письмо и оценка — по ответу сервера после открытия: копия из кэша прошлого открытия могла устареть (текст, идущая
   // оценка), и следующий набор затёр бы на сервере всё эссе. Без сети — копия кэша, текст новее — в черновике устройства.
   const data = essay.isFetchedAfterMount || !online || essay.fetchStatus === 'paused' ? essay.data : undefined;
@@ -129,8 +135,11 @@ function WriteView({ essay, close }: { essay: Essay; close: () => void }) {
   const [opened] = useState(() => {
     const local = essayDrafts.get(owner, essay.id);
     const { state, base } = openDraft(local, essay);
-    return { draft: state === 'server' ? undefined : local, conflict: state === 'conflict', base };
+    // Сервер взят, а черновик не отмечен «дошло»: на сервере тот же текст или новее (черновик до версий) — он не уйдёт
+    // никогда, и его место — в уборке, а не в «не дошёл до сервера» при выходе.
+    return { draft: state === 'server' ? undefined : local, conflict: state === 'conflict', base, stale: state === 'server' && local !== undefined && !local.sent };
   });
+  useEffect(() => { if (opened.stale) essayDrafts.remove(owner, essay.id); }, [opened.stale, owner, essay.id]);
   const draft = opened.draft;
   const [body, setBody] = useState(draft?.body ?? essay.body);
   // Версия текста сервера, поверх которой набран текст поля: с ней уходит If-Match (ревью s2b п. 4). Пока человек

@@ -244,6 +244,20 @@ describe('X9 — письмо', () => {
     localStorage.setItem(draftKey(ESSAY_ID), JSON.stringify({ owner: user().id, body: 'Old device text.', savedAt: '2026-01-01T00:00:00.000Z', sent: false }));
     const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, server.handlers);
     await expect.element(screen.getByRole('textbox', { name: 'Текст эссе' })).toHaveValue('Server text.');
+    // Такой черновик не уйдёт никогда — уборка, а не «не дошёл до сервера» при каждом выходе (обзор ветки «Выйти»).
+    await expect.poll(() => localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
+  });
+  test('эссе уже оценено или удалено — неотправленный черновик на устройстве убирается', async () => {
+    const unsent = JSON.stringify({ owner: user().id, body: 'Typed on the laptop offline.', savedAt: new Date().toISOString(), sent: false });
+    localStorage.setItem(draftKey(ESSAY_ID), unsent);
+    const { screen, router } = await boot(`/exam/essay/${ESSAY_ID}`, essayServer(scored()).handlers);
+    await expect.element(screen.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect.poll(() => localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
+    await router.navigate({ to: '/exam' });
+    const gone = '00000000-0000-4000-8000-0000000000e8';
+    localStorage.setItem(draftKey(gone), unsent);
+    await boot(`/exam/essay/${gone}`, { [`GET /api/essays/${gone}`]: () => apiError(404, 'not_found') });
+    await expect.poll(() => localStorage.getItem(draftKey(gone))).toBeNull();
   });
   test('без сети — строка «Нет сети», текст на устройстве; сеть вернулась — уходит на сервер', async () => {
     let offline = false;
