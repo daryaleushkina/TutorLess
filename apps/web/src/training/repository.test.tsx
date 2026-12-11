@@ -813,6 +813,16 @@ test('тренировки нет на устройстве: история от
   expect(await m.repo.get(id)).toEqual(loaded);
 });
 
+test('незаконченная с сервера: начало — по часам устройства с поправкой serverNow, без неё — startedAt как есть', async () => {
+  const m = make(); await m.repo.signedIn('a');
+  // Часы устройства (NOW = 09:00) отстают от сервера на 5 минут: сессии на сервере уже 15 минут.
+  const late = trainingSession({ id: '00000000-0000-4000-8000-000000000778', startedAt: '2026-10-06T08:50:00Z', serverNow: '2026-10-06T09:05:00Z' });
+  m.api.get.mockResolvedValueOnce(late);
+  expect((await m.repo.load(late.id))?.startedAtMillis).toBe(NOW - 15 * 60_000);
+  const old = trainingSession({ id: '00000000-0000-4000-8000-000000000779', startedAt: '2026-10-06T08:50:00Z' });
+  m.api.get.mockResolvedValueOnce(old);
+  expect((await m.repo.load(old.id))?.startedAtMillis).toBe(Date.parse('2026-10-06T08:50:00Z'));
+});
 test('загрузка с сервера: своя запись, появившаяся во время запроса, главнее', async () => {
   const m = make(); const { t } = await seed(m);
   m.api.get.mockResolvedValueOnce(trainingSession());

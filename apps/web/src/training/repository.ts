@@ -1,6 +1,6 @@
 import { ApiError, getTraining, getTrainingOptions, startTraining, submitTrainingAnswers, finishTraining, reportQuestion, schemas, type Exam, type GivenAnswer, type QuestionReport, type TrainingRequest, type TrainingSession } from '@greprep/api-client';
 import { reportError } from '../errors/report';
-import { type ReportDraft, pendingReportSchema, storedTraining, type StoredTraining } from './model';
+import { deviceStartedAt, type ReportDraft, pendingReportSchema, storedTraining, type StoredTraining } from './model';
 import { TrainingRules } from './rules';
 import { TrainingStore, TrainingOwnerChangedError, TrainingStorageBlockedError, type TrainingOwner, TrainingMissingError } from './store';
 import { answerFormat } from './answerFormats';
@@ -310,6 +310,8 @@ export class TrainingRepository {
         const session = await this.api.start(request, { headers: { 'Idempotency-Key': key } });
         if (!this.isCurrent(owner, generation)) throw new Error('training session changed during start');
         saving = true;
+        // Начало — с получения ответа, а не по serverNow: вопросов человек ещё не видел, и повтор старта, отдавший созданное
+        // минуту назад, не съедает время «Проверки».
         const stored = await this.store.add(owner, storedTraining(session, this.now()));
         if (!stored) throw new Error('training owner changed during start');
         // Уборка — до освобождения ключа: её сбой роняет старт, и повтор должен получить эту же сессию, а не новую.
@@ -371,8 +373,9 @@ export class TrainingRepository {
     const fetched = await this.fetchSession(id);
     if (!fetched) return undefined;
     const { owner, session } = fetched;
-    // Начало — по часам сервера: другого общего отсчёта с устройством, где тренировку начали, нет.
-    const loaded = storedTraining(session, Date.parse(session.startedAt));
+    // Незаконченная — начало по часам этого устройства (поправка serverNow): по нему идёт таймер «Проверки». Законченная —
+    // по часам сервера, как и её конец: иначе длительность смешала бы двое часов.
+    const loaded = storedTraining(session, session.finishedAt ? Date.parse(session.startedAt) : deviceStartedAt(session, this.now()));
     // Продолжение — с первого вопроса без ответа, как на устройстве, где на них отвечали.
     const next = session.items.findIndex((item) => !item.answer);
     const stored = { ...loaded, position: next === -1 ? session.items.length - 1 : next, openedAtMillis: this.now() };

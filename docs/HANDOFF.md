@@ -977,7 +977,10 @@ pnpm e2e:browsers down    # слот 0 — удалить только брау�
   автоматического бюджета размера основного пакета нет.
 - **Ошибки клиента** — `/api/client-errors` (`errors/report.ts`): падение экрана, необработанные ошибки и промисы,
   ответы не по договору; та же ошибка — не чаще раза в 10 с, не больше 20 со страницы.
-- **Тренировки** (`src/training`): `rules.ts` сверяется с общим `api/conformance/training-rules.json`.
+- **Тренировки** (`src/training`): `rules.ts` сверяется с общим `api/conformance/training-rules.json`. Таймер «Проверки»
+  считает устройство от `startedAtMillis`: у начатой здесь — время получения ответа старта, у незаконченной, открытой с
+  сервера (история), — `startedAt` с поправкой `serverNow` (`model.ts`, `deviceStartedAt`, как у пробника), у законченной —
+  часы сервера, как её конец.
   Конструктор `/training/new`, сессия и итог `/training/$trainingId`, список ответов
   `/training/$trainingId/review`, отдельный разбор `/training/$trainingId/review/$position` и жалоба
   `/training/$trainingId/report/$position` — один ленивый кусок сборки (`routes.lazy.tsx`), он не

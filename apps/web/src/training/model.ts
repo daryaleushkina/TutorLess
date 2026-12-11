@@ -37,6 +37,15 @@ export const storedTrainingSchema = z.object({
 
 export type StoredTraining = z.infer<typeof storedTrainingSchema>;
 
+/**
+ * Начало сессии по часам устройства: startedAt сервера с поправкой serverNow − время получения ответа (api/openapi.yaml,
+ * TrainingSession.serverNow; так же у пробника, MockAttempt.serverNow). Таймер «Проверки» считает устройство, и часы,
+ * которые спешат или отстают, иначе съели бы или добавили время. Без serverNow (ответ старого сервера) — startedAt как есть.
+ */
+export function deviceStartedAt(session: Pick<StoredTraining['session'], 'startedAt' | 'serverNow'>, receivedAtMillis: number): number {
+  return Date.parse(session.startedAt) - (session.serverNow ? Date.parse(session.serverNow) - receivedAtMillis : 0);
+}
+
 export function storedTraining(session: StoredTraining['session'], startedAtMillis: number): StoredTraining {
   return storedTrainingSchema.parse({ session, startedAtMillis,
     answers: Object.fromEntries(session.items.flatMap((item) => item.answer ? [[String(item.position), item.answer]] : [])),
