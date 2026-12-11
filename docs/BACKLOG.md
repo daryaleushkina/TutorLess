@@ -51,6 +51,7 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#97](https://github.com/daryaleushkina/TutorLess/issues/97) Конструктор тренировки: ошибка старта далеко от «Начать» и без вида ошибки
 - [#99](https://github.com/daryaleushkina/TutorLess/issues/99) Эссе и теория на Mac: главная кнопка переезжает между шагами, нижняя полоса разная
 - [#100](https://github.com/daryaleushkina/TutorLess/issues/100) Mac, мелочи вёрстки: штрихи на концах капсул, A/B разной высоты, слово в пропуске не выделено, плитки экзаменов
+- [#104](https://github.com/daryaleushkina/TutorLess/issues/104) Mac: выход из тренировки и эссе — справа вверху в системной полосе окна, неочевидно
 
 ## Без метки
 
