@@ -12,7 +12,9 @@
       // (vitest.configFile) — по имени файла knip его не узнаёт.
       "entry": ["scripts/*.mjs", "vitest.stryker.config.ts"],
       // jscpd зовёт scripts/hooks/gate-diff-cover: вызовы из shell knip не видит.
-      "ignoreDependencies": ["jscpd"]
+      "ignoreDependencies": ["jscpd"],
+      // Go — системный инструмент, как git: тест gate-diff-cover гоняет настоящий gocover-cobertura.
+      "ignoreBinaries": ["go"]
     },
     "apps/web": {
       // Шрифты подключены через url() в src/styles/fonts.css и index.html — эти файлы knip не разбирает.
