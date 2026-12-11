@@ -1,4 +1,4 @@
-import { ApiError, type WordAnswerBatch, type WordSession, type WordSessionRequest, type WordSessionSummary } from '@greprep/api-client';
+import { ApiError, type WordAnswerBatch, type WordSession, type StartWordSessionParams, type WordSessionRequest, type WordSessionSummary } from '@greprep/api-client';
 import { deleteDB, openDB } from 'idb';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { attemptResult, AUDIO, EPHEMERAL, LACONIC, OBDURATE, voicedSession, WORD_SESSION_ID, wordSession } from '../test/learn';
@@ -16,7 +16,7 @@ const make = (name = `words-test-${crypto.randomUUID()}`, locks: LockManager | n
   const trainingApi = { options: vi.fn(), start: vi.fn(), get: vi.fn(), answers: vi.fn(async () => {}), finish: vi.fn(), report: vi.fn() };
   const training = new TrainingRepository(base, trainingApi, report, () => NOW, locks);
   vi.spyOn(training, 'requestSync').mockImplementation(() => {});
-  const api = { start: vi.fn(async (_request: WordSessionRequest, _options?: RequestInit) => wordSession()), get: vi.fn(async (_id: string) => wordSession()),
+  const api = { start: vi.fn(async (_request: WordSessionRequest, _params?: StartWordSessionParams, _options?: RequestInit) => wordSession()), get: vi.fn(async (_id: string) => wordSession()),
     answers: vi.fn(async (_id: string, _batch: WordAnswerBatch) => {}), finish: vi.fn(async () => summary),
     audio: vi.fn(async (key: string, _exam: string) => new TextEncoder().encode(`ID3${key}`).buffer as ArrayBuffer) } satisfies WordApi;
   let now = NOW;
@@ -90,7 +90,7 @@ describe('начало и чтение', () => {
     await expect(m.repo.start('toefl')).rejects.toThrow('connection lost');
     await signedIn(m);
     await m.repo.start('toefl');
-    const keys = m.api.start.mock.calls.slice(1).map(([, options]) => new Headers(options?.headers).get('Idempotency-Key'));
+    const keys = m.api.start.mock.calls.slice(1).map(([, , options]) => new Headers(options?.headers).get('Idempotency-Key'));
     expect(keys).toHaveLength(2);
     expect(keys[1]).toBe(keys[0]);
   });

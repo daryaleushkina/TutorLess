@@ -177,7 +177,7 @@ export class EssayDrafts {
     return this.keys().flatMap((key) => {
       const record = this.read(key);
       if (record?.owner !== owner || record.sent) return [];
-      const { owner: _owner, ...draft } = record;
+      const { owner: _owner, tab: _tab, ...draft } = record;
       return [{ id: key.slice(PREFIX.length), draft }];
     });
   }
