@@ -35,8 +35,9 @@ func TestHandlerLogsRequestID(t *testing.T) {
 		if err := json.Unmarshal([]byte(line), &m); err != nil {
 			t.Fatalf("log line is not JSON: %v\n%s", err, line)
 		}
-		if m["request_id"] != id {
-			t.Fatalf("log line %v, want request_id %q", m, id)
+		// Ровно один request_id: JSON с двумя одинаковыми ключами разобрался бы в один, и повтор прошёл бы незамеченным.
+		if m["request_id"] != id || strings.Count(line, `"request_id"`) != 1 {
+			t.Fatalf("log line %s, want one request_id %q", line, id)
 		}
 		msgs = append(msgs, m["msg"])
 	}

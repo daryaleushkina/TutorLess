@@ -93,7 +93,9 @@ func New(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.Logge
 		now = time.Now
 	}
 	return &Service{
-		cfg: cfg, pool: pool, q: db.New(pool), oidc: oidc, log: log, now: now,
+		cfg: cfg, pool: pool, q: db.New(pool), oidc: oidc, now: now,
+		// Обёртка идемпотентна: request_id из контекста в каждой записи сервиса, кто бы ни собрал журнал.
+		log:    httpx.Logger(log),
 		scorer: newEssayScorer(cfg.Essay), essaySlots: make(chan struct{}, essayModelSlots),
 		clientErrors:          rate.NewLimiter(rate.Every(time.Hour/clientErrorsPerHour), clientErrorsBurst),
 		anonymousClientErrors: rate.NewLimiter(rate.Every(time.Hour/anonymousClientErrorsPerHour), anonymousClientErrorsBurst),

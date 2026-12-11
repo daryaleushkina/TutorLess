@@ -47,8 +47,8 @@ func TestOnce(t *testing.T) {
 	}
 	logged.Reset()
 	maintenance.Once(ctx, slog.New(slog.NewJSONHandler(&logged, nil)), db.New(pool))
-	if got := deletedLog(t, logged.Bytes()); len(got) != 0 {
-		t.Errorf("an empty pass logged %v", got)
+	if logged.Len() != 0 {
+		t.Errorf("an empty pass logged %s", logged.String())
 	}
 
 	// Осталась только свежая строка каждой таблицы.
