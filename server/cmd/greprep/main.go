@@ -15,6 +15,7 @@
 //	greprep seed-dev          — набор заданий, слов, форма пробника и статьи-образцы теории для разработки (локально и на стенде; в бою запрещено)
 //	greprep retire-dev-seed   — снять задания и форму пробника набора для разработки с показа (слова набора остаются); вернуть — seed-dev
 //	greprep retire-questions  — снять с показа названные задания (старую версию исправленного)
+//	greprep rebuild-stats     — пересобрать сводки статистики ответов с нуля и сказать, сколько строк расходилось (в бою можно)
 //
 // Настройки — переменные окружения (server/.env.example).
 package main
@@ -70,7 +71,7 @@ func main() {
 
 func run(ctx context.Context, log *slog.Logger, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: greprep serve | migrate up | migrate status | seed-dev | retire-dev-seed | import-words --exam gre --file <csv> --limit 1000 [--status draft|approved] | import-word-cards --exam gre --file <jsonl> | import-word-audio --exam gre --dir <dir> | import-recalls --exam gre --file <json> | import-questions --file <json|-> [--status draft|approved [--confirm-reviewed]] | import-mock-form --file <json|-> [--status draft|approved [--confirm-reviewed]] | import-theory --file <json|-> [--status draft|approved [--confirm-reviewed]] | import-essay-topics --file <json|-> [--status draft|approved [--confirm-reviewed]] | essay-reference-check --file <essays.jsonl|-> --out <answers.jsonl> [--runs 3] [--jobs 4] [--tiers 1] | retire-questions <uuid> [<uuid> ...]")
+		return errors.New("usage: greprep serve | migrate up | migrate status | seed-dev | retire-dev-seed | import-words --exam gre --file <csv> --limit 1000 [--status draft|approved] | import-word-cards --exam gre --file <jsonl> | import-word-audio --exam gre --dir <dir> | import-recalls --exam gre --file <json> | import-questions --file <json|-> [--status draft|approved [--confirm-reviewed]] | import-mock-form --file <json|-> [--status draft|approved [--confirm-reviewed]] | import-theory --file <json|-> [--status draft|approved [--confirm-reviewed]] | import-essay-topics --file <json|-> [--status draft|approved [--confirm-reviewed]] | essay-reference-check --file <essays.jsonl|-> --out <answers.jsonl> [--runs 3] [--jobs 4] [--tiers 1] | retire-questions <uuid> [<uuid> ...] | rebuild-stats")
 	}
 	cfg, err := config.Load()
 	if err != nil {
@@ -107,6 +108,8 @@ func run(ctx context.Context, log *slog.Logger, args []string) error {
 		return retireDevSeed(ctx, log, cfg)
 	case args[0] == "retire-questions":
 		return retireQuestions(ctx, log, cfg, args[1:])
+	case args[0] == "rebuild-stats" && len(args) == 1:
+		return rebuildStats(ctx, log, cfg)
 	default:
 		return fmt.Errorf("unknown command %q", args)
 	}
@@ -495,6 +498,33 @@ func retireQuestions(ctx context.Context, log *slog.Logger, cfg config.Config, a
 		return err
 	}
 	log.Info("questions retired", slog.Int("named", len(ids)), slog.Int64("retired", retired))
+	return nil
+}
+
+// rebuildStatsTimeout — предел пересборки сводок: на 10 тыс. учеников с 10 млн позиций она идёт минуты, а запись
+// ответов всё это время ждёт.
+const rebuildStatsTimeout = 30 * time.Minute
+
+// rebuildStats пересобирает сводки статистики ответов с нуля (миграция 00020) на случай, если какая-то разошлась с
+// историей, и пишет, сколько строк каждой сводки расходилось. Разрешена в бою: одна транзакция, запись ответов и
+// занятий ждёт её конца, чтение идёт; повтор даёт нули.
+func rebuildStats(ctx context.Context, log *slog.Logger, cfg config.Config) error {
+	rctx, cancel := context.WithTimeout(ctx, rebuildStatsTimeout)
+	defer cancel()
+	pool, err := importPool(rctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	rows, err := db.New(pool).RebuildAnswerRollups(rctx)
+	if err != nil {
+		return fmt.Errorf("rebuild answer rollups: %w", err)
+	}
+	attrs := make([]slog.Attr, 0, len(rows))
+	for _, r := range rows {
+		attrs = append(attrs, slog.Int64(r.Rollup, r.Diverged))
+	}
+	log.LogAttrs(rctx, slog.LevelInfo, "answer rollups rebuilt, rows that diverged", attrs...)
 	return nil
 }
 

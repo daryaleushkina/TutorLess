@@ -305,6 +305,45 @@ func TestRetireQuestions(t *testing.T) {
 	}
 }
 
+// rebuild-stats в бою: разошедшиеся сводки исправлены и посчитаны в журнале, повтор — нули; база недоступна — отказ.
+func TestRebuildStats(t *testing.T) {
+	t.Parallel()
+	cfg, pool := testConfig(t, config.EnvProduction)
+	ctx := t.Context()
+	for _, query := range []string{
+		`INSERT INTO users (id, name) VALUES ('00000000-0000-4000-8000-0000000000e1', 'Ученик')`,
+		`INSERT INTO topics (id, exam_id, section, title_ru, title_en) VALUES ('rebuild', 'gre', 'verbal', 'Т', 'T')`,
+		`INSERT INTO questions (id, question_type, topic_id, difficulty, status, body, answer, explanation)
+		 VALUES ('00000000-0000-4000-8000-0000000000a1', 'text_completion', 'rebuild', 'easy', 'approved', '{}', ARRAY['A'], '{}')`,
+		`INSERT INTO trainings (id, user_id, mode, section, question_types, request, exam_id)
+		 VALUES ('00000000-0000-4000-8000-0000000000f1', '00000000-0000-4000-8000-0000000000e1', 'check', 'verbal',
+		         ARRAY['text_completion'], '{}', 'gre')`,
+		`INSERT INTO training_items (training_id, position, question_id, answered_at, correct)
+		 VALUES ('00000000-0000-4000-8000-0000000000f1', 0, '00000000-0000-4000-8000-0000000000a1', now(), true)`,
+		`UPDATE user_answer_stats SET total = 5, correct = 2`,
+	} {
+		if _, err := pool.Exec(ctx, query); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	for _, want := range []string{"user_answer_stats=1", "user_answer_stats=0"} {
+		var out bytes.Buffer
+		if err := rebuildStats(ctx, slog.New(slog.NewTextHandler(&out, nil)), cfg); err != nil {
+			t.Fatal(err)
+		}
+		if line := out.String(); !strings.Contains(line, "trainings=0 word_sessions=0 "+want+" user_question_state=0") {
+			t.Fatalf("rebuild log %q, want %s", line, want)
+		}
+	}
+	if got := read(t, pool, `SELECT total || '/' || correct FROM user_answer_stats`); got != "1/1" {
+		t.Fatalf("rebuilt counts %s, want 1/1", got)
+	}
+	err := rebuildStats(ctx, slog.New(slog.DiscardHandler), config.Config{DatabaseURL: "://bad"})
+	if err == nil || !strings.Contains(err.Error(), "import database: parse database url") {
+		t.Fatalf("rebuild with a bad address: %v", err)
+	}
+}
+
 // Ошибка базы после разбора — тоже отказ команды, без частичной записи.
 func TestImportQuestionsDatabaseFailure(t *testing.T) {
 	t.Parallel()
