@@ -186,15 +186,6 @@ export class EssayDrafts {
     if (this.get(owner, id)) this.drop(draftKey(id));
   }
 
-  /**
-   * Стереть черновик, только если на устройстве всё тот же текст с той же отметкой: отправка вне экрана читает черновик
-   * до запроса, а соседняя вкладка за это время могла набрать новее — его стирать нельзя.
-   */
-  discard(owner: string, id: string, draft: Pick<Draft, 'body' | 'savedAt'>): void {
-    const stored = this.get(owner, id);
-    if (stored?.body === draft.body && stored.savedAt === draft.savedAt) this.drop(draftKey(id));
-  }
-
   // Связь со входом — тот же договор, что у хранилищ тренировок и пробников (training/session.ts).
   setUnauthorizedHandler(): void {}
   pause(): void {}

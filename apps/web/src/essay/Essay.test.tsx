@@ -6,6 +6,7 @@ import { SESSION_KEY } from '../session/session';
 import { bindTrainingSession } from '../training/session';
 import { draftKey, EssayDrafts } from './drafts';
 import { WAIT_LIMIT_MS } from './hooks';
+import { deliverDrafts, ESSAY_EDITOR_LOCK_PREFIX } from './save';
 import { SCORING_DEADLINE_MS } from './rules';
 
 const TOPICS = { poolUrl: 'https://www.ets.org/gre/test-takers/general-test/prepare/content/analytical-writing/issue-pool.html', quota: QUOTA, topics: [
@@ -863,6 +864,19 @@ describe('X9 — два устройства: условная запись и �
     expect(stored()).toMatchObject({ body: 'Start. One. Two.', sent: true });
     expect(stored().base).toBeUndefined();
     await expect.element(screen.getByText('Эссе изменено на другом устройстве')).not.toBeInTheDocument();
+  });
+
+  test('экран письма держит замок эссе, пока открыт: досылка вне экрана не поднимает версию под набором', async () => {
+    const server = essayServer(essay({ body: 'Start.' }));
+    const { screen, router } = await boot(`/exam/essay/${ESSAY_ID}`, server.handlers);
+    await expect.element(field(screen)).toHaveValue('Start.');
+    const held = async () => (await navigator.locks.query()).held?.filter((lock) => lock.name === `${ESSAY_EDITOR_LOCK_PREFIX}${ESSAY_ID}`).map((lock) => lock.mode);
+    await expect.poll(held).toEqual(['shared']);
+    await field(screen).fill('Start. Typing here.');
+    blur(field(screen).element());
+    expect(await deliverDrafts(user().id)).toEqual(['kept']);
+    await router.navigate({ to: '/exam' });
+    await expect.poll(held).toEqual([]);
   });
 
   test('другое устройство записало своё — плашка; «Взять ту версию» — в поле его текст, дальше пишется поверх него', async () => {

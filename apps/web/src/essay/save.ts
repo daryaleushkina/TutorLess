@@ -42,17 +42,25 @@ export type Delivery = 'sent' | 'dropped' | 'kept';
  * поверх той версии сервера, с которой черновик сверился. Сеть или отказ сервера — черновик как был.
  */
 export async function deliverDraft(owner: string, essayId: string, draft: Draft, keepalive = false): Promise<Delivery> {
-  let server: Essay;
+  let server: Essay | undefined;
+  let failure: unknown;
   try {
     server = await getEssay(essayId);
   } catch (error) {
-    if (isApiError(error) && error.code === 'not_found') return drop(owner, essayId, draft);
-    unexpected(error);
+    failure = error;
+  }
+  // Пока шёл запрос, черновик могли стереть («Выйти и удалить» — и даже войти снова) или набрать новее в соседней
+  // вкладке: прочитанный уже не тот, и ни слать его, ни стирать нельзя (внешнее ревью).
+  const now = essayDrafts.get(owner, essayId);
+  if (now?.body !== draft.body || now.savedAt !== draft.savedAt) return 'kept';
+  if (!server) {
+    if (isApiError(failure) && failure.code === 'not_found') return drop(owner, essayId);
+    unexpected(failure);
     return 'kept';
   }
-  if (server.evaluation) return drop(owner, essayId, draft);
+  if (server.evaluation) return drop(owner, essayId);
   const { state, base } = openDraft(draft, server);
-  if (state === 'server') return drop(owner, essayId, draft);
+  if (state === 'server') return drop(owner, essayId);
   if (state === 'conflict') return 'kept';
   const result = await saveDraft(owner, essayId, { body: draft.body, savedAt: draft.savedAt }, base, keepalive);
   if (result.saved) return 'sent';
@@ -61,19 +69,38 @@ export async function deliverDraft(owner: string, essayId: string, draft: Draft,
   return 'kept';
 }
 
+/** Экран письма держит этот замок (shared), пока открыт: свой черновик он шлёт сам, а досылка такое эссе пропускает. */
+export const ESSAY_EDITOR_LOCK_PREFIX = 'greprep-essay-editor-';
+
 /**
  * Все неотправленные черновики человека — по одному: у эссе не больше одного сохранения разом (saveDraft), а keepalive
  * браузер ограничивает 64 КБ на все запросы в пути — эссе до 20 000 знаков по очереди в них укладываются, разом — нет.
+ * Эссе, открытое на экране письма (здесь или в соседней вкладке), пропускается: черновик — его набор, и шлёт его экран
+ * со своей версией. Фон поднял бы версию под ним, и следующее сохранение экрана получило бы 412 — ложную плашку
+ * «изменено на другом устройстве» (внешнее ревью). Без Web Locks — как раньше, без этой проверки.
  */
-export async function deliverDrafts(owner: string, keepalive = false): Promise<Delivery[]> {
+export async function deliverDrafts(owner: string, keepalive = false, locks: LockManager | null | undefined = globalThis.navigator?.locks): Promise<Delivery[]> {
   const done: Delivery[] = [];
-  for (const { id, draft } of essayDrafts.unsent(owner)) done.push(await deliverDraft(owner, id, draft, keepalive));
+  for (const { id, draft } of essayDrafts.unsent(owner)) {
+    const deliver = () => deliverDraft(owner, id, draft, keepalive);
+    done.push(locks ? await locks.request(`${ESSAY_EDITOR_LOCK_PREFIX}${id}`, { ifAvailable: true }, (lock) => lock ? deliver() : 'kept' as const) : await deliver());
+  }
   return done;
 }
 
-/** Стирается только тот же черновик: новее набранный в соседней вкладке, пока шёл запрос, остаётся. */
-function drop(owner: string, essayId: string, draft: Draft): Delivery {
-  essayDrafts.discard(owner, essayId, draft);
+/** Держать замок экрана письма, пока он открыт; вернуть — отпустить. Без Web Locks — ничего (как в deliverDrafts). */
+export function holdEditorLock(essayId: string, locks: LockManager | null | undefined = globalThis.navigator?.locks): () => void {
+  if (!locks) return () => {};
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  // Фон: замок не взялся — досылка просто не узнает об открытом экране, как без Web Locks.
+  locks.request(`${ESSAY_EDITOR_LOCK_PREFIX}${essayId}`, { mode: 'shared' }, () => held).catch(() => {});
+  return release;
+}
+
+/** Безнадёжный черновик — в уборку. Что это всё тот же черновик, deliverDraft сверил сразу после ответа сервера. */
+function drop(owner: string, essayId: string): Delivery {
+  essayDrafts.remove(owner, essayId);
   return 'dropped';
 }
 

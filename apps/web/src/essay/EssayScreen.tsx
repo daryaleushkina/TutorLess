@@ -20,7 +20,7 @@ import { SessionFooter } from '../training/SessionFooter';
 import training from '../training/Training.module.css';
 import { useOnline } from '../useOnline';
 import { essayDrafts, openDraft } from './drafts';
-import { saveDraft } from './save';
+import { holdEditorLock, saveDraft } from './save';
 import { applyEssay, day, ESSAY_KEY, fetchEssay, uncertainFailure, useEssay, useEssayError, useEssays, useEssayWait } from './hooks';
 import { bandText, countWords, marks, MAX_BODY, MIN_WORDS, minutesSince, nextSavedAt, oneParagraph, paragraphs, sameText, secondsLeft, wordDiff, type Mark, SCORING_DEADLINE_MS } from './rules';
 import styles from './Essay.module.css';
@@ -141,6 +141,9 @@ function WriteView({ essay, fresh, close }: { essay: Essay; fresh: boolean; clos
   });
   // Только по свежему ответу сервера: копия кэша без сети могла устареть, а удаление не вернуть (внешнее ревью).
   useEffect(() => { if (opened.stale && fresh) essayDrafts.remove(owner, essay.id); }, [opened.stale, fresh, owner, essay.id]);
+  // Пока экран письма открыт, черновик этого эссе шлёт он сам: досылка вне экрана (вход, «Выйти», соседняя вкладка) его
+  // пропускает и не поднимает версию под набором (save.ts, deliverDrafts).
+  useEffect(() => holdEditorLock(essay.id), [essay.id]);
   const draft = opened.draft;
   const [body, setBody] = useState(draft?.body ?? essay.body);
   // Версия текста сервера, поверх которой набран текст поля: с ней уходит If-Match (ревью s2b п. 4). Пока человек

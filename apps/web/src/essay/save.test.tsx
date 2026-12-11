@@ -1,8 +1,8 @@
-import { describe, expect, test, vi } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { apiError, fakeServer, json, user, type Handler } from '../test/app';
 import { essay, ESSAY_ID, essayServer, scored } from '../test/essay';
 import { draftKey, essayDrafts, type Draft } from './drafts';
-import { deliverDraft, deliverDrafts, saveDraft } from './save';
+import { deliverDraft, deliverDrafts, ESSAY_EDITOR_LOCK_PREFIX, holdEditorLock, saveDraft } from './save';
 
 const stored = () => JSON.parse(localStorage.getItem(draftKey(ESSAY_ID)) ?? '{}') as { sent?: boolean; base?: number; sending?: { body: string; base?: number } };
 
@@ -39,6 +39,8 @@ describe('saveDraft — одно сохранение по правилам ве
 
 describe('deliverDraft — черновик вне экрана эссе («Выйти», вход того же человека)', () => {
   const owner = user().id;
+  // Хранилище черновиков — одно на страницу: выход в одном тесте не должен закрывать запись в следующих.
+  beforeEach(() => essayDrafts.signedIn(owner));
   const at = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
   /** Неотправленный черновик на устройстве поверх версии base. */
   const keepDraft = (body: string, base: number | undefined, savedAt = at(0)): Draft => {
@@ -121,15 +123,48 @@ describe('deliverDraft — черновик вне экрана эссе («Вы
     expect(essayDrafts.unsent(owner)).toEqual([{ id: ESSAY_ID, draft: { ...draft, sending: { body: draft.body, base: 4 } } }]);
   });
 
-  test('пока шёл запрос, соседняя вкладка набрала новее — безнадёжным стирается только прочитанный черновик', async () => {
-    const draft = keepDraft('Old text.', undefined, at(-60_000));
-    const newer: Draft = { body: 'Typed in another tab meanwhile.', savedAt: at(0), sent: false };
-    fakeServer({ [`GET /api/essays/${ESSAY_ID}`]: () => {
+  test('пока шёл запрос, соседняя вкладка набрала новее — прочитанный черновик не шлётся и не стирается', async () => {
+    const draft = keepDraft('Old text.', 3, at(-60_000));
+    const newer: Draft = { body: 'Typed in another tab meanwhile.', savedAt: at(0), sent: false, base: 3 };
+    const { requests } = fakeServer({ [`GET /api/essays/${ESSAY_ID}`]: () => {
       localStorage.setItem(draftKey(ESSAY_ID), JSON.stringify({ owner, ...newer }));
-      return json(essay({ body: 'Old text.', revision: 3 }));
+      return json(essay({ body: 'Start.', revision: 3 }));
     } });
-    expect(await deliverDraft(owner, ESSAY_ID, draft)).toBe('dropped');
+    expect(await deliverDraft(owner, ESSAY_ID, draft)).toBe('kept');
+    expect(puts(requests)).toEqual([]);
     expect(essayDrafts.get(owner, ESSAY_ID)).toEqual(newer);
+  });
+
+  test('пока шёл запрос, черновик стёрли («Выйти и удалить», потом снова вошли) — удалённый текст на сервер не уходит', async () => {
+    const draft = keepDraft('Deleted at sign-out.', 3);
+    const server = essayServer(essay({ body: 'Start.', revision: 3 }));
+    const get = server.handlers[`GET /api/essays/${ESSAY_ID}`]!;
+    fakeServer({ ...server.handlers, [`GET /api/essays/${ESSAY_ID}`]: async (request) => {
+      await essayDrafts.signOut();
+      await essayDrafts.signedIn(owner);
+      return get(request);
+    } });
+    expect(await deliverDraft(owner, ESSAY_ID, draft)).toBe('kept');
+    expect(server.sent.saves).toEqual([]);
+    expect(server.current().body).toBe('Start.');
+  });
+
+  test('эссе открыто на экране письма (здесь или в соседней вкладке) — досылка его пропускает, остальные шлёт', async () => {
+    const second = '00000000-0000-4000-8000-0000000000e2';
+    const open = essayServer(essay({ body: 'A.', revision: 1 }));
+    const other = essayServer(essay({ id: second, body: 'B.', revision: 1 }));
+    fakeServer({ ...open.handlers, ...other.handlers });
+    expect(essayDrafts.save(owner, ESSAY_ID, { body: 'A. Typing.', savedAt: at(0), sent: false, base: 1 })).toBe(true);
+    expect(essayDrafts.save(owner, second, { body: 'B. Kept.', savedAt: at(0), sent: false, base: 1 })).toBe(true);
+    const release = holdEditorLock(ESSAY_ID);
+    await expect.poll(async () => (await navigator.locks.query()).held?.map((lock) => [lock.name, lock.mode])).toContainEqual([`${ESSAY_EDITOR_LOCK_PREFIX}${ESSAY_ID}`, 'shared']);
+    expect((await deliverDrafts(owner)).sort()).toEqual(['kept', 'sent']);
+    expect(open.sent.saves).toEqual([]);
+    expect(other.sent.saves.map((save) => save.body)).toEqual(['B. Kept.']);
+    release();
+    await expect.poll(async () => (await navigator.locks.query()).held?.map((lock) => lock.name)).not.toContain(`${ESSAY_EDITOR_LOCK_PREFIX}${ESSAY_ID}`);
+    expect(await deliverDrafts(owner)).toEqual(['sent']);
+    expect(open.sent.saves.map((save) => save.body)).toEqual(['A. Typing.']);
   });
 
   test('deliverDrafts шлёт черновики по одному: следующий — после ответа на предыдущий (keepalive — 64 КБ на все в пути)', async () => {
