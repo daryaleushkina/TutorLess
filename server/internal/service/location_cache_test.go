@@ -103,19 +103,19 @@ func TestLocationCacheLoadsIANAWithZeroValue(t *testing.T) {
 	}
 }
 
+// locationListSize — длина списка LRU; каждое имя в нём — запись карты, которая указывает на этот же элемент.
 func locationListSize(t *testing.T, c *locationCache) int {
 	t.Helper()
 	count := 0
-	var previous *locationEntry
-	for entry := c.first; entry != nil; entry = entry.next {
+	for e := c.order.Front(); e != nil; e = e.Next() {
 		count++
-		if count > locationCacheCapacity || entry.previous != previous {
+		name, ok := e.Value.(string)
+		if entry, found := c.entries[name]; !ok || !found || entry.used != e || count > locationCacheCapacity {
 			t.Fatal("invalid or unbounded LRU list")
 		}
-		previous = entry
 	}
-	if previous != c.last {
-		t.Fatal("LRU tail does not match list")
+	if count != c.order.Len() || count != len(c.entries) {
+		t.Fatalf("LRU list of %d (Len %d) does not match %d entries", count, c.order.Len(), len(c.entries))
 	}
 	return count
 }

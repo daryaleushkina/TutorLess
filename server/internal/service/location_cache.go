@@ -1,6 +1,7 @@
 package service
 
 import (
+	"container/list"
 	"fmt"
 	"sync"
 	"time"
@@ -9,28 +10,25 @@ import (
 const locationCacheCapacity = 256
 
 type locationEntry struct {
-	name           string
-	zone           *time.Location
-	previous, next *locationEntry
+	zone *time.Location
+	used *list.Element // имя зоны в locationCache.order
 }
 
-// Кэш принадлежит серверу, а не процессу: число зон ограничено, незнакомые имена не сохраняются.
-// Нулевое значение готово к работе, в том числе у Service из тестов без конструктора.
+// Кэш принадлежит серверу, а не процессу: число зон ограничено, незнакомые имена не сохраняются. При переполнении
+// вытесняется зона, которую дольше всех не спрашивали (LRU): order — имена от недавних к давним.
+// Нулевое значение готово к работе, в том числе у Service из тестов без конструктора: у list.List тоже.
 type locationCache struct {
-	mu          sync.Mutex
-	entries     map[string]*locationEntry
-	first, last *locationEntry
-	load        func(string) (*time.Location, error)
+	mu      sync.Mutex
+	entries map[string]locationEntry
+	order   list.List
+	load    func(string) (*time.Location, error)
 }
 
 func (c *locationCache) get(name string) (*time.Location, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if entry, ok := c.entries[name]; ok {
-		if entry != c.first {
-			c.remove(entry)
-			c.prepend(entry)
-		}
+		c.order.MoveToFront(entry.used)
 		return entry.zone, nil
 	}
 	load := c.load
@@ -43,39 +41,14 @@ func (c *locationCache) get(name string) (*time.Location, error) {
 		return nil, fmt.Errorf("load time zone: %w", err)
 	}
 	if c.entries == nil {
-		c.entries = make(map[string]*locationEntry)
+		c.entries = make(map[string]locationEntry, locationCacheCapacity)
 	}
 	if len(c.entries) == locationCacheCapacity {
-		delete(c.entries, c.last.name)
-		c.remove(c.last)
+		// В order только имена (string): кладёт их одна эта функция.
+		if oldest, ok := c.order.Remove(c.order.Back()).(string); ok {
+			delete(c.entries, oldest)
+		}
 	}
-	entry := &locationEntry{name: name, zone: zone}
-	c.entries[name] = entry
-	c.prepend(entry)
+	c.entries[name] = locationEntry{zone: zone, used: c.order.PushFront(name)}
 	return zone, nil
-}
-
-func (c *locationCache) remove(entry *locationEntry) {
-	if entry.previous != nil {
-		entry.previous.next = entry.next
-	} else {
-		c.first = entry.next
-	}
-	if entry.next != nil {
-		entry.next.previous = entry.previous
-	} else {
-		c.last = entry.previous
-	}
-	entry.previous = nil
-	entry.next = nil
-}
-
-func (c *locationCache) prepend(entry *locationEntry) {
-	entry.next = c.first
-	if c.first != nil {
-		c.first.previous = entry
-	} else {
-		c.last = entry
-	}
-	c.first = entry
 }
