@@ -70,6 +70,8 @@ describe('настройки', () => {
     await expect.element(screen.getByRole('button', { name: 'Выйти' })).toBeEnabled();
   });
 
+  /** Видимая строка «Отправляем…» под списком (aria-hidden: читалке её говорит постоянная область status). */
+  const sendingShown = () => [...document.querySelectorAll('p[aria-hidden="true"]')].some((p) => p.textContent === 'Отправляем…');
   /** Ответ тренировки на устройстве, которого сервер ещё не получил; фоновая очередь не шлёт его сама до нажатия. */
   const unsentAnswer = async () => {
     vi.spyOn(trainingRepository, 'requestSync').mockImplementation(() => {});
@@ -153,14 +155,36 @@ describe('настройки', () => {
     await expect.element(screen.getByText(/^Версия /)).toBeVisible();
     await unsentAnswer();
     onlineManager.setOnline(false);
-    await screen.getByRole('button', { name: 'Выйти', exact: true }).click();
+    const signOut = screen.getByRole('button', { name: 'Выйти', exact: true });
+    await signOut.click();
     await expect.element(screen.getByRole('alert')).toHaveTextContent('Нет сети — выйти получится, когда она появится.');
     expect(screen.getByRole('alertdialog').query()).toBeNull();
+    // Повторное нажатие — новый элемент с role="alert": тот же текст в прежнем читалка второй раз не произнесёт.
+    const first = screen.getByRole('alert').element();
+    await signOut.click();
+    await expect.poll(() => screen.getByRole('alert').element()).not.toBe(first);
     expect(requests.some((r) => r.url.endsWith('/api/auth/logout') || r.url.endsWith('/answers'))).toBe(false);
     onlineManager.setOnline(true);
   });
 
-  it('сайт: пока уходит неотправленное — «Отправляем ответы…» читалке, кнопка занята, фокус на ней', async () => {
+  it('сайт: ушли с настроек, пока уходило неотправленное, — выход не случается на другом экране', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const { requests } = fakeServer({ ...signedIn, 'POST /api/auth/logout': () => new Response(null, { status: 204 }),
+      [`POST ${answersPath}`]: async () => { await held; return new Response(null, { status: 204 }); } });
+    const { screen, router } = await renderApp({ path: '/settings' });
+    await expect.element(screen.getByText(/^Версия /)).toBeVisible();
+    await unsentAnswer();
+    await screen.getByRole('button', { name: 'Выйти', exact: true }).click();
+    await expect.poll(sendingShown).toBe(true);
+    await router.navigate({ to: '/training' });
+    release();
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'Тренировка' })).toBeVisible();
+    await expect.poll(async () => (await trainingRepository.unsent()).answers).toBe(0);
+    expect(requests.some((r) => r.url.endsWith('/api/auth/logout'))).toBe(false);
+  });
+
+  it('сайт: пока уходит неотправленное — «Отправляем…» на экране и читалке, кнопка занята, фокус на ней', async () => {
     let release!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
     fakeServer({ ...signedIn, 'POST /api/auth/logout': () => new Response(null, { status: 204 }),
@@ -170,22 +194,25 @@ describe('настройки', () => {
     await unsentAnswer();
     const signOut = screen.getByRole('button', { name: 'Выйти', exact: true });
     await signOut.click();
-    await expect.element(screen.getByRole('status')).toHaveTextContent('Отправляем ответы…');
+    await expect.element(screen.getByRole('status')).toHaveTextContent('Отправляем…');
+    await expect.poll(sendingShown).toBe(true);
     await expect.element(signOut).toHaveFocus();
     await expect.element(signOut).toHaveAttribute('aria-disabled', 'true');
     release();
     await expect.element(screen.getByRole('button', { name: 'Вход с Apple' })).toBeVisible();
   });
 
-  it('сайт: неотправленное не посчиталось (IndexedDB не читается) — выход без вопроса и без стирания', async () => {
+  it('сайт: неотправленное не посчиталось (IndexedDB не читается) — то же окно «Не удалось проверить…»; «сохранить» не стирает (решение Даши 11.12.2026)', async () => {
     fakeServer({ ...signedIn, 'POST /api/auth/logout': () => new Response(null, { status: 204 }), [`POST ${answersPath}`]: () => apiError(503, 'unavailable') });
     const { screen } = await renderApp({ path: '/settings' });
     await expect.element(screen.getByText(/^Версия /)).toBeVisible();
     await unsentAnswer();
     vi.spyOn(trainingRepository, 'unsent').mockRejectedValueOnce(new DOMException('connection lost', 'UnknownError'));
     await screen.getByRole('button', { name: 'Выйти', exact: true }).click();
+    const dialog = screen.getByRole('alertdialog', { name: 'Не удалось проверить, всё ли отправлено' });
+    await expect.element(dialog).toHaveAccessibleDescription('Сохраним на этом устройстве и отправим, когда вы снова войдёте. На чужом компьютере лучше удалить.');
+    await dialog.getByRole('button', { name: 'Выйти и сохранить' }).click();
     await expect.element(screen.getByRole('button', { name: 'Вход с Apple' })).toBeVisible();
-    expect(screen.getByRole('alertdialog').query()).toBeNull();
     // Сохранено за тем же человеком: его вход видит ответ.
     await expect.poll(() => trainingRepository.store.currentOwner()).toBeUndefined();
     const owner = await trainingRepository.store.signIn(user().id);

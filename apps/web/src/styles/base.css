@@ -106,7 +106,8 @@ a {
   -webkit-touch-callout: none;
 }
 
-button:active:not(:disabled),
+/* Занятая кнопка (aria-disabled: фокус остаётся на ней, а нажатие ничего не делает) не «проминается». */
+button:active:not(:disabled, [aria-disabled='true']),
 a:active {
   transform: scale(var(--motion-press-scale));
 }
@@ -133,7 +134,7 @@ a:active {
     transition: none;
   }
 
-  button:active:not(:disabled),
+  button:active:not(:disabled, [aria-disabled='true']),
   a:active {
     transform: none;
   }

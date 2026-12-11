@@ -17,6 +17,8 @@ const topicCountRu = ru({ one: '# тема', few: '# темы', many: '# тем'
  * не дошли», «черновик эссе ещё не дошёл», «сообщение об ошибке ещё не дошло».
  */
 const UNSENT_KINDS = ['answers', 'results', 'reports', 'essays'] as const;
+const KEEP_RU = 'Сохраним на этом устройстве и отправим, когда вы снова войдёте. На чужом компьютере лучше удалить.';
+const KEEP_EN = 'We’ll keep it all on this device and send it when you sign in again. On someone else’s computer, it’s better to delete it.';
 function unsentList(unsent: Unsent, locale: Locale, forms: Record<keyof Unsent, Plural>, single: Record<Exclude<keyof Unsent, 'answers'>, string>): { list: string; one: keyof Unsent | undefined } {
   const kinds = UNSENT_KINDS.filter((kind) => unsent[kind] > 0);
   const parts = kinds.map((kind) => kind !== 'answers' && unsent[kind] === 1 ? single[kind] : forms[kind](unsent[kind]));
@@ -326,7 +328,7 @@ export interface Dict {
     historyEmpty: string; historyEmptySection: { before: string; after: string }; moreLoading: string; moreOffline: string; moreFailed: string;
     questions: string; topicScore: (correct: number, total: number) => string; repeatMistakes: (count: string) => string;
   };
-  settings: { signOut: string; signOutFailed: string; signOutOffline: string; signOutUnsentTitle: string; signOutUnsentText: (unsent: Unsent) => string; signOutKeep: string; signOutDelete: string; signOutCancel: string; signOutOthers: string; signOutOthersDone: string; version: (v: string) => string; language: string; theme: string; textSize: string; light: string; dark: string; normal: string; large: string; subscription: string; identities: string; contact: string; saveFailed: string; localeFailed: string; telegram: string };
+  settings: { signOut: string; signOutFailed: string; signOutOffline: string; signOutUnsentTitle: string; signOutUnsentText: (unsent: Unsent) => string; signOutUnknownTitle: string; signOutKeepText: string; signOutSending: string; signOutKeep: string; signOutDelete: string; signOutCancel: string; signOutOthers: string; signOutOthersDone: string; version: (v: string) => string; language: string; theme: string; textSize: string; light: string; dark: string; normal: string; large: string; subscription: string; identities: string; contact: string; saveFailed: string; localeFailed: string; telegram: string };
   exams: { title: string; lead: string; gre: string; toefl: string; chooseFailed: string; changeFailed: string; offline: string; note: string };
   signIn: {
     tagline: string; title: string;
@@ -416,7 +418,10 @@ const dictRu: Dict = {
     signOutOffline: 'Нет сети — выйти получится, когда она появится.',
     // Неотправленное после попытки отправить (4а п. 19; решение Даши 11.12.2026 — «Сохранить или удалить», как Figma и Apple).
     signOutUnsentTitle: 'Не всё отправлено',
-    signOutUnsentText: (unsent) => `${unsentRu(unsent)} Сохраним на этом устройстве и отправим, когда вы снова войдёте. На чужом компьютере лучше удалить.`,
+    signOutUnsentText: (unsent) => `${unsentRu(unsent)} ${KEEP_RU}`,
+    // Хранилище устройства не прочиталось — то же окно (решение Даши 11.12.2026): уничтожить то, чего не видно, нельзя молча.
+    signOutUnknownTitle: 'Не удалось проверить, всё ли отправлено', signOutKeepText: KEEP_RU,
+    signOutSending: 'Отправляем…',
     signOutKeep: 'Выйти и сохранить', signOutDelete: 'Выйти и удалить', signOutCancel: 'Отмена',
     signOutOthers: 'Выйти на других устройствах',
     signOutOthersDone: 'Вы вышли на всех других устройствах.',
@@ -514,8 +519,10 @@ const dictEn: Dict = {
     signOut: 'Sign out',
     signOutFailed: 'Couldn’t sign out. Please try again.',
     signOutOffline: 'No connection — you can sign out once it’s back.',
-    signOutUnsentTitle: 'Not everything is sent',
-    signOutUnsentText: (unsent) => `${unsentEn(unsent)} We’ll keep it all on this device and send it when you sign in again. On someone else’s computer, it’s better to delete it.`,
+    signOutUnsentTitle: 'Not everything has been sent',
+    signOutUnsentText: (unsent) => `${unsentEn(unsent)} ${KEEP_EN}`,
+    signOutUnknownTitle: 'Couldn’t check whether everything has been sent', signOutKeepText: KEEP_EN,
+    signOutSending: 'Sending…',
     signOutKeep: 'Sign out and keep', signOutDelete: 'Sign out and delete', signOutCancel: 'Cancel',
     signOutOthers: 'Sign out on other devices',
     signOutOthersDone: 'You’re signed out on all other devices.',

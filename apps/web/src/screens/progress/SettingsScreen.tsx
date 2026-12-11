@@ -19,6 +19,7 @@ import { applyTheme, readTheme, saveTheme, type Theme } from '../../styles/theme
 import { useBackButton } from '../../telegram/hooks';
 import { telegramRuntime } from '../../telegram/runtime';
 import { useOnline } from '../../useOnline';
+import { useStillHere } from '../../useStillHere';
 import { unsentTotal, type SignOutOptions, type Unsent } from '../../unsent';
 import styles from '../screens.module.css';
 
@@ -53,28 +54,27 @@ export function SettingsScreen(): ReactNode {
   const [othersDone, setOthersDone] = useState(false);
   // Ответ на нажатие под списками: на низком телефоне он ниже края экрана — прокрутить к нему.
   const outcome = useRef<HTMLDivElement>(null);
+  // Пока уходит неотправленное (до 5 с) — «Отправляем…» под списком и читалке: кнопка занята, но не выключена.
+  const [sending, setSending] = useState(false);
   useEffect(() => {
-    if (othersDone || failed) outcome.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [othersDone, failed]);
+    if (othersDone || failed || sending) outcome.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [othersDone, failed, sending]);
   useBackButton(shell === 'telegram' ? () => void router.navigate({ href: history.profileBack }) : null);
   // Неотправленное, которое не ушло и перед выходом: «Выйти и сохранить» / «Выйти и удалить» / «Отмена» (решение Даши
   // 11.12.2026, как Figma и Apple: выход не стирает прогресс молча, удаление — явный выбор для чужого компьютера).
+  // 'unknown' — хранилище устройства не прочиталось: то же окно с «Не удалось проверить, всё ли отправлено».
   const online = useOnline();
-  const [unsent, setUnsent] = useState<Unsent>();
+  const stillHere = useStillHere();
+  const [asking, setAsking] = useState<Unsent | 'unknown'>();
   const signOutButton = useRef<HTMLButtonElement>(null);
-  const asked = useRef(false);
-  // «Отмена» — фокус обратно на «Выйти»: пока шла отправка, кнопка была выключена, и окно вернуло бы его в начало страницы.
-  useEffect(() => {
-    if (unsent) asked.current = true;
-    else if (asked.current) { asked.current = false; signOutButton.current?.focus(); }
-  }, [unsent]);
-  // Пока уходит неотправленное (до 5 с) — объявление читалке: кнопка занята, но не выключена, фокус остаётся на ней.
-  const [sending, setSending] = useState(false);
+  // Отказ — новым элементом на каждое нажатие: тот же текст в прежнем role="alert" читалка второй раз не произнесёт.
+  const [failedAt, setFailedAt] = useState(0);
+  const fail = (text: string) => { setFailed(text); setFailedAt((count) => count + 1); };
   const finishSignOut = async (options: SignOutOptions = {}) => {
-    setUnsent(undefined); setBusy(true); setFailed(null);
+    setAsking(undefined); setBusy(true); setFailed(null);
     try { await signOut(options); }
     catch (error) {
-      setFailed(isApiError(error) && error.kind === 'network' ? t.settings.signOutOffline : t.settings.signOutFailed); setBusy(false);
+      fail(isApiError(error) && error.kind === 'network' ? t.settings.signOutOffline : t.settings.signOutFailed); setBusy(false);
       signOutButton.current?.focus();
     }
   };
@@ -82,15 +82,15 @@ export function SettingsScreen(): ReactNode {
   const onSignOut = async () => {
     if (busy) return;
     // Без сети выйти нельзя (сессию гасит сервер) — не спрашиваем о том, что всё равно не случится (обзор 11.12.2026).
-    if (!online) { setFailed(t.settings.signOutOffline); return; }
-    // Прежнее «Вы вышли на других устройствах» не должно прозвучать снова, когда кончится «Отправляем ответы…».
+    if (!online) { fail(t.settings.signOutOffline); return; }
+    // Прежнее «Вы вышли на других устройствах» не должно прозвучать снова, когда кончится «Отправляем…».
     setBusy(true); setFailed(null); setOthersDone(false);
+    const here = stillHere();
     let left = await unsentOnDevice(account.id);
     if (left && unsentTotal(left) > 0) { setSending(true); await sendUnsent(); setSending(false); left = await unsentOnDevice(account.id); }
-    // Не посчиталось (IndexedDB не читается) — выход без стирания: уничтожить то, чего не видно, хуже, чем оставить его этому
-    // человеку до следующего входа; вход другого его сотрёт.
-    if (!left) { await finishSignOut({ keepUnsent: true }); return; }
-    if (unsentTotal(left) > 0) { setUnsent(left); setBusy(false); return; }
+    // Ушли с настроек, пока шла отправка, — выход не случается молча на другом экране.
+    if (!here()) return;
+    if (!left || unsentTotal(left) > 0) { setAsking(left ?? 'unknown'); setBusy(false); return; }
     await finishSignOut();
   };
   // Украденная или забытая на чужом компьютере сессия гаснет сразу; эта остаётся. Без окна подтверждения
@@ -156,17 +156,19 @@ export function SettingsScreen(): ReactNode {
       <li><button className={styles.setting} type="button" onClick={() => void onSignOutOthers()} disabled={othersBusy}>{t.settings.signOutOthers}</button></li>
       {shell === 'site' && <li><button ref={signOutButton} className={styles.setting} type="button" onClick={() => void onSignOut()} aria-disabled={busy || undefined}>{t.settings.signOut}</button></li>}
     </ul>
-    {unsent && <ConfirmSheet title={t.settings.signOutUnsentTitle} text={t.settings.signOutUnsentText(unsent)} onCancel={() => setUnsent(undefined)} actions={[
-      { text: t.settings.signOutKeep, tone: 'primary', onClick: () => void finishSignOut({ keepUnsent: true }) },
-      { text: t.settings.signOutDelete, tone: 'destructive', onClick: () => void finishSignOut() },
-      { text: t.settings.signOutCancel, tone: 'secondary', onClick: () => setUnsent(undefined) },
-    ]} />}
+    {asking && <ConfirmSheet title={asking === 'unknown' ? t.settings.signOutUnknownTitle : t.settings.signOutUnsentTitle}
+      text={asking === 'unknown' ? t.settings.signOutKeepText : t.settings.signOutUnsentText(asking)} onCancel={() => setAsking(undefined)} actions={[
+        { text: t.settings.signOutKeep, tone: 'primary', onClick: () => void finishSignOut({ keepUnsent: true }) },
+        { text: t.settings.signOutDelete, tone: 'destructive', onClick: () => void finishSignOut() },
+        { text: t.settings.signOutCancel, tone: 'secondary', onClick: () => setAsking(undefined) },
+      ]} />}
     {/* Объявление — постоянной областью: вставленную вместе с текстом читалки объявляют через раз. Она вне потока
         (visually-hidden — absolute), а обёртка ответа — только вместе с ответом: пустая добавила бы отступ колонки. */}
-    <span className="visually-hidden" role="status" aria-atomic="true">{sending ? t.mock.sending : othersDone ? t.settings.signOutOthersDone : ''}</span>
-    {(othersDone || failed) && <div ref={outcome}>
+    <span className="visually-hidden" role="status" aria-atomic="true">{sending ? t.settings.signOutSending : othersDone ? t.settings.signOutOthersDone : ''}</span>
+    {(othersDone || failed || sending) && <div ref={outcome}>
+      {sending && <p className={styles.done} aria-hidden="true">{t.settings.signOutSending}</p>}
       {othersDone && <p className={styles.done} aria-hidden="true"><CheckIcon />{t.settings.signOutOthersDone}</p>}
-      {failed && <p className={styles.error} role="alert"><AlertIcon />{failed}</p>}
+      {failed && <p key={failedAt} className={styles.error} role="alert"><AlertIcon />{failed}</p>}
     </div>}
     <footer className={styles.legal}><p lang="en">{GRE_DISCLAIMER}</p><p>{t.settings.version(APP_VERSION || 'dev')}</p></footer>
   </section>;

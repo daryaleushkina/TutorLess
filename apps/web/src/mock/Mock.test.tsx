@@ -71,9 +71,12 @@ describe('X1 — вкладка «Экзамен»', () => {
     await expect.element(dialog).toHaveAccessibleDescription(/^Незаконченная попытка закончится/);
     await dialog.getByRole('button', { name: 'Отмена' }).click();
     await expect.element(dialog).not.toBeInTheDocument();
+    // Фокус — туда, откуда окно открыли, а не в начало страницы (ConfirmSheet закрывает dialog до его удаления).
+    await expect.element(screen.getByRole('button', { name: 'Одна секция' }).first()).toHaveFocus();
     await screen.getByRole('button', { name: 'Начать весь' }).first().click();
     await userEvent.keyboard('{Escape}');
     await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument();
+    await expect.element(screen.getByRole('button', { name: 'Начать весь' }).first()).toHaveFocus();
     await screen.getByRole('button', { name: 'Одна секция' }).first().click();
     await screen.getByRole('button', { name: 'Начать заново' }).click();
     await expect.poll(() => router.state.location.href).toBe('/exam/start/dev-practice-1?scope=one');

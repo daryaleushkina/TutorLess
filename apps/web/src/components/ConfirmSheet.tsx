@@ -2,7 +2,7 @@
 // dialog держит фокус внутри (первым — первое действие) и закрывает фон для клавиатуры и диктора; alertdialog — роль
 // окна, которое требует ответа (WAI-ARIA APG, «Alert and Message Dialogs»). Esc, щелчок мимо окна и «Назад» Telegram —
 // отмена. Два действия — в строку, больше — столбцом, отмена последней (Apple HIG, «Alerts»).
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useShell } from '../shellContext';
 import { useBackButton } from '../telegram/hooks';
@@ -33,7 +33,9 @@ export function ConfirmSheet({ title, text, actions, onCancel }: Props): ReactNo
   const titleId = useId();
   const textId = useId();
   useBackButton(shell === 'telegram' ? onCancel : null);
-  useEffect(() => {
+  // Закрыть — до того, как React уберёт окно из документа (layout, а не обычный эффект): тогда браузер сам вернёт фокус
+  // туда, откуда окно открыли, а не в начало страницы (HTML, «dialog focusing steps»).
+  useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
     return () => element.close();

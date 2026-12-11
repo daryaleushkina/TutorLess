@@ -17,6 +17,7 @@
     <color name="gp_right">#FF5FE3AE</color>
     <color name="gp_right_soft">#2443D6A3</color>
     <color name="gp_wrong">#FFFF8D75</color>
+    <color name="gp_destructive">#FFFF8D75</color>
     <color name="gp_wrong_soft">#24FF6B4A</color>
     <color name="gp_highlight">#4D43D6A3</color>
     <color name="gp_verbal">#FFB9A6FF</color>
