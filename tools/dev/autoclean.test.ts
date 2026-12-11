@@ -363,6 +363,9 @@ describe('уборка на настоящих репозиториях', () => 
     sh(other, 'push', '-q', 'origin', 'main');
     const before = sh(main, 'rev-parse', 'HEAD');
 
+    sh(main, 'fetch', '-q', 'origin'); // пробный прогон сам не тянет
+    const dry = clean({ root: main, now: later(), cwds: [path.join(main, 'apps')], docker: false, dryRun: true, openPullHeads: [] });
+    expect(dry).toContain('оставила основную папку позади origin/main: в ней работает процесс');
     const log = clean({ root: main, now: later(), cwds: [path.join(main, 'apps')], docker: false, openPullHeads: [] });
 
     expect(branches(origin, 'refs/heads')).toContain('forced');

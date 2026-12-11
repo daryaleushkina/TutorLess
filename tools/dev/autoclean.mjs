@@ -290,9 +290,14 @@ export function clean(o) {
   // Основная папка: на main, без правок в отслеживаемых файлах и без своих коммитов, и в ней не стоит ни один процесс
   // (сборка или тесты увидели бы, как файлы меняются под ними) — подтянуть до origin/main.
   const mainStatus = git(['status', '--porcelain', '--untracked-files=no']);
-  if (cwds !== null && !isBusy(cwds, o.root) && git(['symbolic-ref', '--quiet', '--short', 'HEAD']).out === 'main'
-    && mainStatus.ok && !mainStatus.out && merged('HEAD') && git(['rev-parse', 'HEAD']).out !== git(['rev-parse', base]).out) {
-    act(`отставание основной папки (подтянула до ${remote}/main)`, () => git(['merge', '--ff-only', '--quiet', base]));
+  if (git(['symbolic-ref', '--quiet', '--short', 'HEAD']).out === 'main' && mainStatus.ok && !mainStatus.out
+    && merged('HEAD') && git(['rev-parse', 'HEAD']).out !== git(['rev-parse', base]).out) {
+    if (cwds !== null && !isBusy(cwds, o.root)) {
+      act(`отставание основной папки (подтянула до ${remote}/main)`, () => git(['merge', '--ff-only', '--quiet', base]));
+    } else if (o.dryRun) {
+      // Пробный прогон из основной папки видит в ней свою же оболочку — пусть скажет, почему не подтянул бы.
+      log.push(`оставила основную папку позади ${remote}/main: ${cwds === null ? 'lsof не ответил' : 'в ней работает процесс'}`);
+    }
   }
 
   const listed = git(['worktree', 'list', '--porcelain']);
