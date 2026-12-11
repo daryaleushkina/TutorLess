@@ -2,7 +2,7 @@ import { onlineManager } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { essayDrafts } from '../../essay/drafts';
 import { apiError, fakeServer, json, renderApp, OPTIONS, user, type Handler } from '../../test/app';
-import { ESSAY_ID } from '../../test/essay';
+import { essay, ESSAY_ID, essayServer } from '../../test/essay';
 import { givenAnswer, trainingSession } from '../../test/training';
 import { storedTraining } from '../../training/model';
 import { trainingRepository } from '../../training/repository';
@@ -94,9 +94,10 @@ describe('настройки', () => {
     expect(order.indexOf(`POST ${answersPath}`)).toBeLessThan(order.indexOf('POST /api/auth/logout'));
   });
 
-  /** Экран настроек с ответом (сервер отвечает 503) и черновиком эссе (вне экрана эссе он пока не отправляется) на устройстве. */
+  /** Экран настроек с ответом (сервер отвечает 503) и черновиком эссе (до эссе сеть не доходит) на устройстве. */
   const stuck = async (handlers: Record<string, Handler> = {}) => {
-    const server = fakeServer({ ...signedIn, 'POST /api/auth/logout': () => new Response(null, { status: 204 }), [`POST ${answersPath}`]: () => apiError(503, 'unavailable'), ...handlers });
+    const server = fakeServer({ ...signedIn, 'POST /api/auth/logout': () => new Response(null, { status: 204 }), [`POST ${answersPath}`]: () => apiError(503, 'unavailable'),
+      [`GET /api/essays/${ESSAY_ID}`]: () => { throw new TypeError('connection reset'); }, ...handlers });
     const app = await renderApp({ path: '/settings' });
     await expect.element(app.screen.getByText(/^Версия /)).toBeVisible();
     await unsentAnswer();
@@ -133,8 +134,11 @@ describe('настройки', () => {
   it('сайт: «Выйти и сохранить» — неотправленное ждёт на устройстве и уходит, когда тот же человек снова вошёл', async () => {
     let up = false;
     const sent: string[] = [];
+    const essays = essayServer(essay({ body: 'Start.' }));
     const { screen, dialog } = await stuck({
       [`POST ${answersPath}`]: () => { if (!up) return apiError(503, 'unavailable'); sent.push('answer'); return new Response(null, { status: 204 }); },
+      [`GET /api/essays/${ESSAY_ID}`]: (request) => { if (!up) throw new TypeError('connection reset'); return essays.handlers[`GET /api/essays/${ESSAY_ID}`]!(request); },
+      [`PUT /api/essays/${ESSAY_ID}/body`]: essays.handlers[`PUT /api/essays/${ESSAY_ID}/body`]!,
       'POST /api/auth/dev': () => json({ expiresAt: '2026-11-05T10:00:00Z', user: user() }) });
     await dialog.getByRole('button', { name: 'Выйти и сохранить' }).click();
     await expect.element(screen.getByPlaceholder('Имя тестового пользователя')).toBeVisible();
@@ -147,6 +151,9 @@ describe('настройки', () => {
     await screen.getByRole('button', { name: 'Войти', exact: true }).click();
     await expect.poll(() => sent).toEqual(['answer']);
     await expect.poll(async () => (await trainingRepository.unsent()).answers).toBe(0);
+    // Черновик эссе — тоже: вход досылает его без экрана эссе (essay/hooks.ts, essayDraftSession).
+    await expect.poll(() => essays.current().body).toBe('Typed offline and never sent.');
+    expect(essayDrafts.unsent(user().id)).toEqual([]);
   });
 
   it('сайт: без сети «Выйти» сразу говорит, что выйти не получится, — без окна о неотправленном', async () => {

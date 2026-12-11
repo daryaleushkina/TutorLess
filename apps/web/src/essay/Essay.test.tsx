@@ -369,7 +369,6 @@ describe('X9 — письмо', () => {
     const { screen, router } = await boot(`/exam/essay/${ESSAY_ID}`, server.handlers);
     await screen.getByRole('textbox', { name: 'Текст эссе' }).fill('Leaving now.');
     window.dispatchEvent(new Event('pagehide'));
-    // Ищем своё сохранение: закрытие экрана прошлого теста тоже отправляет свой текст.
     await expect.poll(() => server.sent.saves.find((save) => save.body === 'Leaving now.')).toMatchObject({ keepalive: true });
     await screen.getByRole('textbox', { name: 'Текст эссе' }).fill('Leaving again.');
     Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
