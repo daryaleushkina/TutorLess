@@ -466,6 +466,49 @@ func TestTrainingAnswersAndSummary(t *testing.T) {
 	}
 }
 
+// Отправка ответов берёт замок сводок (миграция 00020) раньше строки тренировки: пока пересборка держит замок, запрос
+// ждёт его, не захватив строку. Иначе пересборка, правя границы этой тренировки, ждала бы строку, а запрос в триггере —
+// замок: взаимная блокировка (ревью).
+func TestSubmitAnswersTakesRollupLockFirst(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	e.seed(t)
+	token, _ := e.devSignIn(t, "rollup-lock-first", "")
+	s := e.start(t, token, practice("verbal", 1, "text_completion"))
+	id, _ := s["id"].(string)
+	q := question(t, items(t, s)[0])
+	ctx := t.Context()
+	holder, watcher, probe := e.conn(t), e.conn(t), e.conn(t)
+	rebuild, err := holder.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rebuild.Exec(ctx, `SELECT pg_advisory_xact_lock(73001, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	var submitted resp
+	var wg sync.WaitGroup
+	wg.Go(func() { submitted = e.submit(t, token, id, answer(0, strs(q["answer"]), time.Now())) })
+	waitForLockWaiters(t, watcher, 1)
+	tx, err := probe.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM trainings WHERE id = $1 FOR UPDATE NOWAIT`, id); err != nil {
+		t.Fatalf("the waiting request already holds the training row: %v", err)
+	}
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := rebuild.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wg.Wait()
+	if submitted.status != http.StatusNoContent {
+		t.Fatalf("submit after the rebuild: %s", submitted.raw)
+	}
+}
+
 // Пачка пишется одним запросом, а позиция в ней может повториться (очередь без сети): остаётся тот же ответ, что при
 // записи по очереди. «Практика» — первый; «Проверка» — последний из самых поздних, более ранний поверх не ложится.
 func TestAnswerBatchRepeatsPosition(t *testing.T) {

@@ -295,6 +295,10 @@ func (s *Service) SubmitWordAnswers(ctx context.Context, req *api.WordAnswerBatc
 	defer cancel()
 	err = pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
+		// Замок сводок — раньше строки занятия, как у ответов тренировки (ShareAnswerRollups).
+		if err := q.ShareAnswerRollups(tctx); err != nil {
+			return fmt.Errorf("share answer rollups: %w", err)
+		}
 		ws, err := q.LockWordSession(tctx, db.LockWordSessionParams{ID: params.SessionId, UserID: p.user.ID})
 		if err != nil {
 			return wordSessionLookupError(err)

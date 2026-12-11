@@ -934,3 +934,53 @@ func TestLearnWordsKnownAfterFinishAndCardless(t *testing.T) {
 		t.Fatalf("learn a word without a card: %d %s", r.status, r.raw)
 	}
 }
+
+// Ответы занятия словами тоже берут замок сводок (миграция 00020) раньше строки занятия, как ответы тренировки
+// (TestSubmitAnswersTakesRollupLockFirst): пересборка, правя границы занятия, не ждёт его строку.
+func TestSubmitWordAnswersTakesRollupLockFirst(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	e.seedWords(t)
+	token, _ := e.devSignIn(t, "word-rollup-lock", "")
+	session := e.startWords(t, token)
+	id, _ := session["id"].(string)
+	var step map[string]any
+	for _, s := range objects(t, session["steps"]) {
+		if s["kind"] != "intro" { // знакомство со словом ответа не ждёт
+			step = s
+			break
+		}
+	}
+	ctx := t.Context()
+	holder, watcher, probe := e.conn(t), e.conn(t), e.conn(t)
+	rebuild, err := holder.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rebuild.Exec(ctx, `SELECT pg_advisory_xact_lock(73001, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	var submitted resp
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		submitted = e.submitWords(t, token, id, wordAnswer(num(step["position"]), 1, rightAnswer(t, step), time.Now()))
+	})
+	waitForLockWaiters(t, watcher, 1)
+	tx, err := probe.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM word_sessions WHERE id = $1 FOR UPDATE NOWAIT`, id); err != nil {
+		t.Fatalf("the waiting request already holds the word session row: %v", err)
+	}
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := rebuild.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wg.Wait()
+	if submitted.status != http.StatusNoContent {
+		t.Fatalf("word answers after the rebuild: %s", submitted.raw)
+	}
+}

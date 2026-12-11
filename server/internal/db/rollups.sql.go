@@ -39,3 +39,15 @@ func (q *Queries) RebuildAnswerRollups(ctx context.Context) ([]RebuildAnswerRoll
 	}
 	return items, nil
 }
+
+const shareAnswerRollups = `-- name: ShareAnswerRollups :exec
+SELECT pg_advisory_xact_lock_shared(73001, 0)
+`
+
+// Разделяемый замок сводок (миграция 00020, lock_answer_rollups) — первым оператором транзакции, которая захватывает
+// строку тренировки или занятия, а потом пишет ответы: иначе она держала бы строку и ждала замок в триггере, а
+// пересборка — держала замок и ждала строку (взаимная блокировка, ревью).
+func (q *Queries) ShareAnswerRollups(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, shareAnswerRollups)
+	return err
+}

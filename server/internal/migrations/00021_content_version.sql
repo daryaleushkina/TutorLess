@@ -5,7 +5,9 @@
 -- пишутся редко (импорт пакета), так что строка номера не становится узким местом.
 
 -- +goose Up
--- Темы раньше заданий — в том же порядке, в каком их пишет импорт: триггеры ниже не встанут поперёк импорта.
+-- Сначала дождаться идущего импорта (замок содержимого questionset.contentLockKey, 0x7475746f72), затем темы раньше
+-- заданий — в том же порядке, в каком их пишет импорт: триггеры ниже не встанут поперёк импорта.
+SELECT pg_advisory_xact_lock(500186771314);
 LOCK TABLE topics, questions IN SHARE ROW EXCLUSIVE MODE;
 CREATE TABLE content_version (
   id      boolean PRIMARY KEY DEFAULT true CHECK (id),

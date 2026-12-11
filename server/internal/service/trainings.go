@@ -380,6 +380,11 @@ func (s *Service) SubmitTrainingAnswers(ctx context.Context, req *api.AnswerBatc
 	defer cancel()
 	err = pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
+		// Замок сводок — раньше строки тренировки: триггер ответа берёт его, держа строку, а пересборка сводок,
+		// держа его, правит границы тренировки (ShareAnswerRollups).
+		if err := q.ShareAnswerRollups(tctx); err != nil {
+			return fmt.Errorf("share answer rollups: %w", err)
+		}
 		tr, err := q.LockTraining(tctx, db.LockTrainingParams{ID: params.TrainingId, UserID: p.user.ID})
 		if err != nil {
 			return trainingLookupError(err)

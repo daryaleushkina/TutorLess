@@ -798,14 +798,19 @@ func TestAnswerRollupsSerializeOnePerson(t *testing.T) {
 	}
 }
 
-// Пересборка ждёт запись, которая уже поменяла сводки, и не ловит с ней взаимную блокировку (замки таблиц брались бы
-// навстречу пути ответа); после её фиксации сводки сходятся.
+// Пересборка ждёт запись, которая уже поменяла сводки, и не ловит с ней взаимную блокировку: замки таблиц брались бы
+// навстречу пути ответа. Вторая запись — как обработчик ответа: замок сводок, строка тренировки (LockTraining), и
+// только потом ответ; её границы разошлись, пересборке нужна её строка — она ждёт замок, а не строку. После обеих
+// фиксаций сводки сходятся.
 func TestRebuildWaitsForOpenWriter(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	r, s := newRollupsDB(t)
 	u := r.user()
 	tr := r.training(u, s[0], "check", rollupAt(0), s[0].questions[0])
+	held := r.training(u, s[0], "check", rollupAt(0), s[0].questions[1])
+	r.answer(held, 0, rollupAt(1), yes, false)
+	r.exec(`UPDATE trainings SET first_answered_at = NULL, last_answered_at = NULL WHERE id = $1`, held)
 	writer, err := r.pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -813,6 +818,16 @@ func TestRebuildWaitsForOpenWriter(t *testing.T) {
 	defer func() { _ = writer.Rollback(context.WithoutCancel(ctx)) }()
 	if _, err := writer.Exec(ctx, `UPDATE training_items SET answered_at = $2, correct = false WHERE training_id = $1`, tr, rollupAt(1)); err != nil {
 		t.Fatal(err)
+	}
+	handler, err := r.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = handler.Rollback(context.WithoutCancel(ctx)) }()
+	for _, q := range []string{`SELECT pg_advisory_xact_lock_shared(73001, 0)`, `SELECT 1 FROM trainings WHERE id = '` + held.String() + `' FOR UPDATE`} {
+		if _, err := handler.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
 	}
 	done := make(chan error, 1)
 	var diverged string
@@ -827,7 +842,15 @@ func TestRebuildWaitsForOpenWriter(t *testing.T) {
 	if err := writer.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-done; err != nil || diverged != "0,0,0,0" {
-		t.Fatalf("rebuild after the writer: %q %v", diverged, err)
+	if _, err := handler.Exec(ctx, `UPDATE training_items SET answered_at = $2 WHERE training_id = $1`, held, rollupAt(2)); err != nil {
+		t.Fatalf("the handler's answer: %v", err)
 	}
+	if err := handler.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Границы второй тренировки поправил её же триггер (ответ пересчитал их) — пересборке чинить нечего.
+	if err := <-done; err != nil || diverged != "0,0,0,0" {
+		t.Fatalf("rebuild after the writers: %q %v", diverged, err)
+	}
+	r.matches("rebuild after the writers")
 }
