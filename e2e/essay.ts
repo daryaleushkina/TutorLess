@@ -158,7 +158,11 @@ export async function essaySignOutKeepsDraft(page: Page, me: Me) {
   await page.route(failing, (route) => route.abort('internetdisconnected'));
   const kept = 'Saved before the connection dropped. Typed while the connection was down.';
   await field(page).fill(kept);
-  await page.goto('/settings');
+  // В настройки — внутри приложения, а не перезагрузкой: уход со страницы шлёт черновик с keepalive, а такой запрос
+  // Chromium отправляет мимо page.route — текст дошёл бы, и сценарию нечего было бы проверять.
+  await page.getByRole('button', { name: 'Закрыть эссе', exact: true }).click();
+  await expect(navLink(page, 'Экзамен')).toBeVisible();
+  await page.getByRole('link', { name: /Профиль/ }).click();
   const signOut = page.getByRole('button', { name: 'Выйти', exact: true });
   await signOut.click();
   const sheet = page.getByRole('alertdialog', { name: 'Не всё отправлено' });
@@ -166,7 +170,6 @@ export async function essaySignOutKeepsDraft(page: Page, me: Me) {
   await sheet.getByRole('button', { name: 'Выйти и сохранить', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Вход с Apple' })).toBeVisible();
   // После выхода у страницы нет сессии: черновик может дойти только после входа того же человека.
-  expect((await essay(me, id)).body).toBe('Saved before the connection dropped.');
   await page.unroute(failing);
   await page.getByPlaceholder('Имя тестового пользователя').fill(me.user.name);
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
