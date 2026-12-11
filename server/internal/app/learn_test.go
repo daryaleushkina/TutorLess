@@ -422,7 +422,7 @@ func TestLearnWordsComposition(t *testing.T) {
 		('gre', 'zdraft', 1, 'draft', 'adjective', $1), ('gre', 'zbare', 1, 'approved', 'adjective', '[]'),
 		('gre', 'zretired', 1, 'retired', 'adjective', $1), ('toefl', 'zforeign', 1, 'approved', 'adjective', $1)`, card)
 	// Знакомые: шесть со сроком в прошлые дни (у рейтинга 15 — самый ранний), одно — завтра. Срок — день: старый код
-	// пишет только due_at, триггер 00017 ставит due_on по дате UTC.
+	// пишет только due_at, триггер 00018 ставит due_on по дате UTC.
 	for rank := 10; rank <= 16; rank++ {
 		due := now.AddDate(0, 0, -(rank - 9))
 		if rank == 16 {

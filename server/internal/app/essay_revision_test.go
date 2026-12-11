@@ -81,7 +81,7 @@ func TestEssayConditionalSave(t *testing.T) {
 	if rev := savedRevision(t, e.saveIf(t, token, path, `"3"`, "Text from the second device.", clock.Now())); rev != 3 {
 		t.Fatalf("same text: revision %d, want 3", rev)
 	}
-	// Новый текст с тем же числом слов: число слов хранится, а не сбрасывается (временный триггер 00018 — только для
+	// Новый текст с тем же числом слов: число слов хранится, а не сбрасывается (временный триггер 00019 — только для
 	// записей старого кода).
 	if rev := savedRevision(t, e.saveIf(t, token, path, `"3"`, "Text from the third device.", clock.Now())); rev != 4 {
 		t.Fatalf("same word count: revision %d, want 4", rev)

@@ -11,7 +11,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/testdb"
 )
 
-// 00017: срок слова — местный день. Прежние сроки переносятся датой UTC; записи старого кода (между миграцией и
+// 00018: срок слова — местный день. Прежние сроки переносятся датой UTC; записи старого кода (между миграцией и
 // перезапуском, после отката), знающего только due_at, получают due_on триггером; запись нового кода (due_on и
 // полночь UTC этой даты в due_at) триггер не трогает. Карточка — только массив.
 func TestWordDueDayMigration(t *testing.T) {
@@ -19,7 +19,7 @@ func TestWordDueDayMigration(t *testing.T) {
 	ctx := t.Context()
 	pool := testdb.New(t)
 	p := provider(t, pool)
-	if _, err := p.DownTo(ctx, 16); err != nil {
+	if _, err := p.DownTo(ctx, 17); err != nil {
 		t.Fatal(err)
 	}
 	exec := func(query string, args ...any) {
@@ -53,7 +53,7 @@ func TestWordDueDayMigration(t *testing.T) {
 		VALUES ($1, $2, 'gre', 'review', 3, 5, '2026-12-09 21:30+00', 1, '2026-12-06 21:30+00')`, user, w1)
 	exec(`INSERT INTO user_words (user_id, word_id, exam_id) VALUES ($1, $2, 'gre')`, user, w2)
 
-	if _, err := p.UpTo(ctx, 17); err != nil {
+	if _, err := p.UpTo(ctx, 18); err != nil {
 		t.Fatal(err)
 	}
 	if got := dueOn(w1); got != "2026-12-09" {
@@ -99,7 +99,7 @@ func TestWordDueDayMigration(t *testing.T) {
 	fails("23514", `UPDATE word_sessions SET words = NULL, steps = NULL`)
 	fails("23514", `UPDATE word_sessions SET words = NULL, finished_at = now(), summary = '{}'`)
 	exec(`UPDATE word_sessions SET words = NULL, steps = NULL, finished_at = now(), summary = '{}'`)
-	if _, err := p.DownTo(ctx, 16); err != nil {
+	if _, err := p.DownTo(ctx, 17); err != nil {
 		t.Fatalf("down: %v", err)
 	}
 }
@@ -117,7 +117,7 @@ func TestContractExamsSeeded(t *testing.T) {
 	}
 }
 
-// 00018: версия текста эссе и число слов. Запись старого кода (откат выкладки) меняет текст, не трогая версию, —
+// 00019: версия текста эссе и число слов. Запись старого кода (откат выкладки) меняет текст, не трогая версию, —
 // триггер поднимает версию и сбрасывает число слов (его пересчитает уборщик). Запись нового кода поднимает версию сама —
 // число слов остаётся, даже если оно то же, что было. То же у эссе пробника (без числа слов).
 func TestEssayRevisionMigration(t *testing.T) {
@@ -125,7 +125,7 @@ func TestEssayRevisionMigration(t *testing.T) {
 	ctx := t.Context()
 	pool := testdb.New(t)
 	p := provider(t, pool)
-	if _, err := p.DownTo(ctx, 17); err != nil {
+	if _, err := p.DownTo(ctx, 18); err != nil {
 		t.Fatal(err)
 	}
 	exec := func(query string, args ...any) {
@@ -147,7 +147,7 @@ func TestEssayRevisionMigration(t *testing.T) {
 	exec(`INSERT INTO mock_attempts (id, user_id, form_id, scope, scale, percentile_edition, essay_claim, essay_instructions, started_at)
 		VALUES ($1, $2, 'form', 'essay', 'pp1-community', 'ets-2026-27', 'Claim.', 'Write.', now())`, attempt, user)
 	exec(`INSERT INTO mock_essays (attempt_id, body, saved_at) VALUES ($1, 'Mock before.', now())`, attempt)
-	if _, err := p.UpTo(ctx, 18); err != nil {
+	if _, err := p.UpTo(ctx, 19); err != nil {
 		t.Fatal(err)
 	}
 	state := func() (revision int64, words *int) {
@@ -194,7 +194,7 @@ func TestEssayRevisionMigration(t *testing.T) {
 	if rev := mockRevision(); rev != 3 {
 		t.Fatalf("new-code mock write: revision %d, want 3", rev)
 	}
-	if _, err := p.DownTo(ctx, 17); err != nil {
+	if _, err := p.DownTo(ctx, 18); err != nil {
 		t.Fatalf("down: %v", err)
 	}
 }

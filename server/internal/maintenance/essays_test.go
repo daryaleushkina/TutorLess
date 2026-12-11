@@ -23,7 +23,7 @@ func TestOnceCleansEssays(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO users (id, name) VALUES ($1, 'Ученик')`, user); err != nil {
 		t.Fatal(err)
 	}
-	// 1200 строк без числа слов (как до 00018): пачка уборщика — 500.
+	// 1200 строк без числа слов (как до 00019): пачка уборщика — 500.
 	if _, err := pool.Exec(ctx, `INSERT INTO essays (user_id, kind, claim, instructions, body, timed, started_at, saved_at)
 		SELECT $1, 'training', 'Claim.', 'Write.', 'One two three ' || i, true, now(), now() FROM generate_series(1, 1200) i`, user); err != nil {
 		t.Fatal(err)

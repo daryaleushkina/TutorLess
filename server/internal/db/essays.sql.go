@@ -822,7 +822,7 @@ type ListEssaysRow struct {
 
 // «Мои эссе»: с последней оценкой, все эссе человека — и с пустым текстом на сервере: его текст может лежать
 // только на устройстве (писал без сети), и без строки в списке эссе не открыть (обзор 10.12.2026).
-// Текст читается только у строки без числа слов (до 00018): число слов — столбец (ревью s2b п. 9).
+// Текст читается только у строки без числа слов (до 00019): число слов — столбец (ревью s2b п. 9).
 func (q *Queries) ListEssays(ctx context.Context, arg ListEssaysParams) ([]ListEssaysRow, error) {
 	rows, err := q.db.Query(ctx, listEssays, arg.PendingAfter, arg.UserID)
 	if err != nil {
@@ -864,7 +864,7 @@ type ListEssaysWithoutWordsRow struct {
 	Body string
 }
 
-// Уборщик: строки без числа слов (до 00018 или после правки старым кодом); считает их сервер тем же правилом, что
+// Уборщик: строки без числа слов (до 00019 или после правки старым кодом); считает их сервер тем же правилом, что
 // клиенты (essay.CountWords).
 func (q *Queries) ListEssaysWithoutWords(ctx context.Context) ([]ListEssaysWithoutWordsRow, error) {
 	rows, err := q.db.Query(ctx, listEssaysWithoutWords)

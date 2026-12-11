@@ -51,7 +51,7 @@ type SaveUserWordReviewParams struct {
 }
 
 // Оценка слова: память FSRS после повторения. due_at — полночь UTC дня срока: его читает только старый код (откат
-// выкладки), а триггер 00017 получает из него ту же дату и due_on не трогает.
+// выкладки), а триггер 00018 получает из него ту же дату и due_on не трогает.
 // Пакетом (pgx.Batch): оценки всех слов занятия — один круг к базе.
 func (q *Queries) SaveUserWordReview(ctx context.Context, arg []SaveUserWordReviewParams) *SaveUserWordReviewBatchResults {
 	batch := &pgx.Batch{}

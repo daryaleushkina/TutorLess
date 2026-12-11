@@ -86,7 +86,7 @@ func closeAbandonedEssays(ctx context.Context, log *slog.Logger, q *db.Queries) 
 	}
 }
 
-// countEssayWords ставит число слов эссе, у которых его нет (до 00018 или после правки старым кодом), тем же
+// countEssayWords ставит число слов эссе, у которых его нет (до 00019 или после правки старым кодом), тем же
 // правилом, что клиенты (essay.CountWords): в SQL его не повторить. Пачками, пока есть что считать и не вышел срок
 // уборки; пачка без единой записи (все строки правятся прямо сейчас) — до следующего раза, а не круг вхолостую.
 func countEssayWords(ctx context.Context, log *slog.Logger, q *db.Queries) {

@@ -412,7 +412,7 @@ func (s *Service) FinishWordSession(ctx context.Context, req *api.WordSessionFin
 		}
 		results := wordlearn.Results(cards, steps, answers, known)
 		if ws.FinishedAt != nil {
-			// Закончено до 00017, итога в базе нет: считается заново, как раньше.
+			// Закончено до 00018, итога в базе нет: считается заново, как раньше.
 			summary = wordSummaryOf(ws, cards, results, answers)
 			return nil
 		}

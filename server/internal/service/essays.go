@@ -397,7 +397,7 @@ func (s *Service) EvaluateMockEssay(ctx context.Context, params api.EvaluateMock
 	return s.evaluateEssay(ctx, p.user, e, nil)
 }
 
-// essayWords — число слов строки «Моих эссе»: из столбца, а у строки без него (до 00018) — по тексту.
+// essayWords — число слов строки «Моих эссе»: из столбца, а у строки без него (до 00019) — по тексту.
 func essayWords(words *int, legacyBody string) int {
 	if words != nil {
 		return *words

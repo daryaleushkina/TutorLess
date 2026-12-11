@@ -85,7 +85,7 @@ func TestWords(t *testing.T) {
 
 func TestWordsStorageFailures(t *testing.T) {
 	t.Parallel()
-	// Карточка — всегда массив: не-массив отвергает сама база (00017), до сервиса он не доходит.
+	// Карточка — всегда массив: не-массив отвергает сама база (00018), до сервиса он не доходит.
 	e := newEnv(t, nil)
 	for _, senses := range []string{`null`, `{}`} {
 		_, err := e.pool.Exec(t.Context(), `INSERT INTO words (exam_id, lemma, rank, status, senses) VALUES ('gre','zorble',1,'approved',$1::jsonb)`, senses)
