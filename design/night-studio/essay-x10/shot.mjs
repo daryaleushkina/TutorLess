@@ -1,5 +1,6 @@
-// Снимки вариантов X10 без сервера (страницы открываются из файла):
-//   node design/night-studio/essay-x10/shot.mjs [a b c]
+// Снимки варианта X10 без сервера (страница открывается из файла). Остался выбранный Б (b.html): отклонённые А и В
+// удалены вместе со снимками.
+//   node design/night-studio/essay-x10/shot.mjs [b]
 // Кладёт в shots/: каждую рамку отдельно (<вариант>-<состояние>-<устройство>-<тема>[-end].png,
 // компьютер в натуральную величину) и ряд состояния целиком (<вариант>-<n>-<состояние>-sheet.png).
 import { chromium } from 'playwright';
@@ -9,7 +10,7 @@ import { mkdirSync } from 'node:fs';
 
 // X10_DIR — если скрипт запущен копией из папки, где установлен playwright.
 const here = process.env.X10_DIR || dirname(fileURLToPath(import.meta.url));
-const variants = process.argv.slice(2).length ? process.argv.slice(2) : ['a', 'b', 'c'];
+const variants = process.argv.slice(2).length ? process.argv.slice(2) : ['b'];
 const out = join(here, 'shots');
 mkdirSync(out, { recursive: true });
 
