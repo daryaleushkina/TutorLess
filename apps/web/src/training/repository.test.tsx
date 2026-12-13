@@ -9,11 +9,14 @@ import { TrainingMissingError, TrainingOwnerChangedError, TrainingStore, Trainin
 const opened: { name: string; store: TrainingStore }[] = [];
 const NOW = Date.parse('2026-10-06T09:00:00Z');
 const request = { exam: 'gre', section: 'verbal', questionTypes: ['text_completion'], count: 3, mode: 'practice' } as const;
-const make = (name = `queue-test-${crypto.randomUUID()}`, locks: LockManager | null = navigator.locks) => {
+type Later = (run: () => void, ms: number) => () => void;
+// Повтор после сбоя сервера в тестах не ставит настоящий таймер; свой планировщик — в тесте повтора.
+const NO_LATER: Later = () => () => {};
+const make = (name = `queue-test-${crypto.randomUUID()}`, locks: LockManager | null = navigator.locks, later: Later = NO_LATER) => {
   const report = vi.fn(); const store = new TrainingStore(name, report); opened.push({ name, store });
   const api = { options: vi.fn(async () => trainingOptions()), start: vi.fn(async (_request: TrainingRequest, _options?: RequestInit) => trainingSession()), get: vi.fn(async (_id: string) => trainingSession()), answers: vi.fn(async (_id: string, _body: unknown, _options?: RequestInit) => {}),
     finish: vi.fn(async () => ({ correct: 1, total: 3, unanswered: 2, durationSeconds: 90, review: [] })), report: vi.fn(async (_id: string, _body: QuestionReport) => {}) };
-  const repo = new TrainingRepository(store, api, report, () => NOW, locks);
+  const repo = new TrainingRepository(store, api, report, () => NOW, locks, undefined, later);
   const auto = vi.spyOn(repo, 'requestSync').mockImplementation(() => {});
   return { repo, store, api, report, auto, name };
 };
@@ -265,6 +268,50 @@ test('до входа и после выхода нет тренировок и 
   // Без владельца несохранённое действие тоже отклоняется, а очередь ничего не отправляет.
   await expect(m.repo.moveTo('none', 0)).rejects.toThrow();
   await m.repo.sync(); await m.repo.signOut(); expect(m.api.answers).not.toHaveBeenCalled();
+});
+test('сбой сервера — повтор с нарастающей задержкой до потолка; успех сбрасывает; без сети и после выхода — нет', async () => {
+  // Иначе после 502/503 итог показывал бы «Отправляем…», пока человек не переключит вкладку (#67).
+  const planned: number[] = [], cancelled: number[] = [];
+  let retry: (() => void) | undefined;
+  const m = make(undefined, undefined, (run, ms) => { planned.push(ms); retry = run; return () => { cancelled.push(ms); }; });
+  const { owner } = await seed(m);
+  m.api.answers.mockRejectedValue(fail(503));
+  await m.repo.sync();
+  expect(planned).toEqual([2_000]);
+  const syncs = m.auto.mock.calls.length;
+  retry!();
+  expect(m.auto).toHaveBeenCalledTimes(syncs + 1);
+  for (let round = 0; round < 6; round++) await m.repo.sync();
+  expect(planned).toEqual([2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000]);
+  // Новый круг до срока отменяет прежний повтор.
+  expect(cancelled).toEqual([4_000, 8_000, 16_000, 32_000, 60_000]);
+  m.api.answers.mockResolvedValue(undefined);
+  await m.repo.sync();
+  expect((await m.store.get(owner, trainingSession().id))!.unsent).toEqual([]);
+  expect(planned).toHaveLength(7);
+  expect(cancelled).toHaveLength(6);
+  // Конец и жалоба после сбоя сервера тоже повторяются сами.
+  await m.store.update(owner, trainingSession().id, (t) => ({ ...t, finish: { finishedAt: '2026-10-06T09:01:00Z', timedOut: false } }));
+  m.api.finish.mockRejectedValueOnce(fail(502));
+  await m.repo.sync();
+  expect(planned.at(-1)).toBe(2_000);
+  await m.repo.sync();
+  expect((await m.store.get(owner, trainingSession().id))!.finishSent).toBe(true);
+  await m.repo.recordReport(questionId, complaint);
+  m.api.report.mockRejectedValueOnce(fail(500));
+  await m.repo.sync();
+  expect(planned).toEqual([2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000, 2_000, 2_000]);
+  // Без сети повтора по таймеру нет — круг запустит событие online.
+  m.api.report.mockRejectedValueOnce(fail(0, 'network'));
+  await m.repo.sync();
+  expect(planned).toHaveLength(9);
+  // Выход отменяет запланированный повтор.
+  m.api.report.mockRejectedValueOnce(fail(503));
+  await m.repo.sync();
+  expect(planned).toHaveLength(10);
+  const before = cancelled.length;
+  await m.repo.signOut();
+  expect(cancelled).toHaveLength(before + 1);
 });
 test('ответы отправляются перед концом, подтверждённое не повторяется', async () => {
   const m = make(); const { owner, t } = await seed(m, undefined, true);

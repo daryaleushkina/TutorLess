@@ -11,6 +11,15 @@ import { NOTHING_UNSENT, type SignOutOptions, type Unsent } from '../unsent';
 
 export { SUPPORTED_TYPES } from './capabilities';
 const PERMANENT = new Set([400, 404, 409, 410, 422]);
+// Повтор очереди после сбоя сервера (5xx, ответ не по договору): 2 с, 4 с, 8 с… не реже раза в минуту, как у пробника.
+// Без сети таймера нет — круг запускают событие online и возврат на вкладку.
+const RETRY_FIRST_MS = 2_000;
+const RETRY_MAX_MS = 60_000;
+/** Запланировать run через ms; возвращает отмену. */
+export type TrainingLater = (run: () => void, ms: number) => () => void;
+const LATER: TrainingLater = (run, ms) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer); };
+/** Итог круга отправки: всё дошло; что-то отложено сбоем сервера; круг прерван (нет сети, 401, смена владельца). */
+type Round = 'done' | 'later' | 'stop';
 /** Замок «тренировка открыта на экране» — общий у вкладок, уборка его видит (hold, openIds). */
 const OPEN_LOCK_PREFIX = 'greprep-training-open:';
 export const SYNC_LOCK = 'greprep-training-sync';
@@ -114,6 +123,8 @@ export class TrainingRepository {
   private generation = 0;
   private running: Promise<void> | undefined;
   private again = false;
+  private retry: (() => void) | undefined;
+  private failures = 0;
   private refreshing = false;
   private refreshAgain = false;
   /** Обработчик сессии: false — 401 оказался поздним ответом старого входа или повтором, паузы не нужно. */
@@ -123,7 +134,7 @@ export class TrainingRepository {
   // Позднее чтение часов сохраняет единое время репозитория и экрана при подмене часов в проверках.
   constructor(readonly store = new TrainingStore(), private api: TrainingApi = TRAINING_API, private report = reportError,
     private now: () => number = () => Date.now(), private locks: LockManager | null | undefined = globalThis.navigator?.locks,
-    private intents: StartIntents = startIntents) {
+    private intents: StartIntents = startIntents, private later: TrainingLater = LATER) {
     store.subscribe((change) => {
       if (change.kind === 'owner' || change.kind === 'training' && change.activeChanged) this.activeKnown = false;
       if (change.remote) this.refreshOwner();
@@ -254,7 +265,7 @@ export class TrainingRepository {
   }
 
   /** 401 оставляет владельца и его очередь на диске до следующего входа. */
-  pause(): void { this.generation++; this.authenticated = false; this.setStatus('loading'); }
+  pause(): void { this.generation++; this.authenticated = false; this.setStatus('loading'); this.planRetry('stop'); }
 
   /** Выход стирает устройство; «Выйти и сохранить» оставляет неотправленное до следующего входа того же человека. */
   async signOut({ keepUnsent = false }: SignOutOptions = {}): Promise<void> {
@@ -575,25 +586,42 @@ export class TrainingRepository {
   private async runSync() {
     if (!this.current()) return;
     if (!this.locks) { this.report(new Error('training sync unavailable: Web Locks missing')); return; }
+    let round: Round = 'done';
     await this.locks.request(SYNC_LOCK, async () => {
-      do { this.again = false; await this.syncOnce(); } while (this.again);
+      do { this.again = false; round = await this.syncOnce(); } while (this.again);
     });
+    this.planRetry(round);
   }
 
-  private async syncOnce() {
+  /**
+   * Сбой сервера откладывает очередь — следующий круг сам, с нарастающей задержкой: иначе ответы ждали бы события
+   * online или возврата на вкладку, а итог показывал бы «Отправляем…». Новый круг отменяет прежний повтор; всё
+   * дошло, нет сети, 401 или выход — повтора нет, а задержка снова с начала.
+   */
+  private planRetry(round: Round) {
+    this.retry?.();
+    this.retry = undefined;
+    if (round !== 'later') { this.failures = 0; return; }
+    const delay = Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** this.failures);
+    this.failures++;
+    this.retry = this.later(() => { this.retry = undefined; this.requestSync(); }, delay);
+  }
+
+  private async syncOnce(): Promise<Round> {
     const owner = this.current();
     const generation = this.generation;
-    if (!owner) return;
+    if (!owner) return 'stop';
     // Сервер принял хоть что-то за круг — одно событие «synced» в конце, даже если круг прервался (stop, смена владельца).
     let accepted = false;
-    try { await this.syncRound(owner, generation, () => { accepted = true; }); }
+    try { return await this.syncRound(owner, generation, () => { accepted = true; }); }
     finally { if (accepted && this.isCurrent(owner, generation)) this.store.announce({ kind: 'synced' }); }
   }
 
-  private async syncRound(owner: TrainingOwner, generation: number, accept: () => void) {
+  private async syncRound(owner: TrainingOwner, generation: number, accept: () => void): Promise<Round> {
+    let round: Round = 'done';
     const all = (await this.store.list(owner)).sort((a, b) => a.startedAtMillis - b.startedAtMillis);
     for (let training of all) {
-      if (!this.isCurrent(owner, generation)) return;
+      if (!this.isCurrent(owner, generation)) return 'stop';
       if (this.edits.has(training.session.id)) continue;
       if (!training.finish && TrainingRules.remainingSeconds(training, this.now()) === 0) {
         const end = training.startedAtMillis + (training.session.timeLimitSeconds ?? 0) * 1000;
@@ -619,8 +647,8 @@ export class TrainingRepository {
             if (outcome === 'stop' || outcome === 'later') break;
           }
         }
-        if (outcome === 'stop') return;
-        if (outcome === 'later') continue;
+        if (outcome === 'stop') return 'stop';
+        if (outcome === 'later') { round = 'later'; continue; }
       }
       const fresh = await this.store.get(owner, id);
       if (fresh?.finish && !fresh.finishSent && fresh.unsent.length === 0 && !this.edits.has(id)) {
@@ -629,15 +657,18 @@ export class TrainingRepository {
           accept();
           await this.store.update(owner, id, (t) => ({ ...t, finishSent: true }));
         }, 'training sync');
-        if (outcome === 'stop') return;
+        if (outcome === 'stop') return 'stop';
+        if (outcome === 'later') round = 'later';
       }
     }
     for (const pending of await this.store.reports(owner)) {
       const outcome = await this.send(owner, generation, () => this.api.report(pending.questionId, { ...pending.report, reportId: pending.id }),
         () => this.store.removeReport(owner, pending.id), 'training report');
-      if (outcome === 'stop') return;
+      if (outcome === 'stop') return 'stop';
+      if (outcome === 'later') round = 'later';
     }
     await this.store.prune(owner, await this.openIds());
+    return round;
   }
 
   private async send(owner: TrainingOwner, generation: number, action: () => Promise<unknown>, done: () => Promise<void>, queue: string, batchSize = 1): Promise<'done' | 'later' | 'stop' | 'split'> {

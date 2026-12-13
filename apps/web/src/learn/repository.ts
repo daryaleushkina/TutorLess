@@ -1,6 +1,6 @@
 import { ApiError, finishWordSession, getWordAudio, getWordSession, startWordSession, submitWordAnswers, type Exam, type WordAnswer, type WordKnownMark, type WordSession, type WordSessionSummary } from '@greprep/api-client';
 import { reportError } from '../errors/report';
-import { trainingRepository, type TrainingRepository } from '../training/repository';
+import { trainingRepository, type TrainingLater, type TrainingRepository } from '../training/repository';
 import type { TrainingOwner } from '../training/store';
 import { checkWordAnswer } from './answer';
 import { audioKeys, WordAudioStore } from './audio';
@@ -65,6 +65,12 @@ const WORD_API: WordApi = {
 };
 
 type Outcome = 'done' | 'later' | 'stop' | 'split' | 'gone';
+/** Итог круга отправки: всё дошло; что-то отложено сбоем сервера; круг прерван (нет сети, 401, смена владельца). */
+type Round = 'done' | 'later' | 'stop';
+// Повтор очереди после сбоя сервера — как у тренировок и пробника: 2 с, 4 с, 8 с… не реже раза в минуту.
+const RETRY_FIRST_MS = 2_000;
+const RETRY_MAX_MS = 60_000;
+const LATER: TrainingLater = (run, ms) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer); };
 
 /**
  * Занятия «Учить слова» на устройстве и их очередь — по образцу тренировок: занятие с ключами целиком в IndexedDB,
@@ -93,14 +99,17 @@ export class WordRepository {
     return data;
   }
   private again = false;
+  private retry: (() => void) | undefined;
+  private failures = 0;
 
   constructor(private training: TrainingRepository = trainingRepository, private api: WordApi = WORD_API, private report = reportError,
     private now: () => number = () => Date.now(), private locks: LockManager | null | undefined = globalThis.navigator?.locks,
-    private intents: StartIntents = startIntents) {
+    private intents: StartIntents = startIntents, private later: TrainingLater = LATER) {
     this.store = new WordSessionStore(training.store, report);
     this.audioStore = new WordAudioStore(training.store);
-    // Вход подтверждён (в том числе тем же человеком после 401) — очередь слов уходит, как очередь тренировок.
-    training.subscribe(() => { if (training.storageStatus() === 'ready') this.requestSync(); });
+    // Вход подтверждён (в том числе тем же человеком после 401) — очередь слов уходит, как очередь тренировок; выход и
+    // 401 отменяют запланированный повтор.
+    training.subscribe(() => { if (training.storageStatus() === 'ready') this.requestSync(); else this.planRetry('stop'); });
   }
 
   storageStatus = () => this.training.storageStatus();
@@ -465,16 +474,33 @@ export class WordRepository {
   private async runSync() {
     if (!this.training.activeOwner()) return;
     if (!this.locks) { this.report(new Error('words sync unavailable: Web Locks missing')); return; }
+    let round: Round = 'done';
     await this.locks.request(WORDS_SYNC_LOCK, async () => {
-      do { this.again = false; await this.syncOnce(); } while (this.again);
+      do { this.again = false; round = await this.syncOnce(); } while (this.again);
     });
+    this.planRetry(round);
+  }
+
+  /**
+   * Сбой сервера откладывает очередь — следующий круг сам, с нарастающей задержкой: иначе попытки и конец занятия
+   * ждали бы события online или возврата на вкладку. Новый круг отменяет прежний повтор; всё дошло, нет сети, 401
+   * или выход — повтора нет, а задержка снова с начала.
+   */
+  private planRetry(round: Round) {
+    this.retry?.();
+    this.retry = undefined;
+    if (round !== 'later') { this.failures = 0; return; }
+    const delay = Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** this.failures);
+    this.failures++;
+    this.retry = this.later(() => { this.retry = undefined; this.requestSync(); }, delay);
   }
 
   /** Под замком данные перечитываются из IndexedDB, поэтому вторая вкладка не повторяет то, что уже подтверждено. */
-  private async syncOnce() {
+  private async syncOnce(): Promise<Round> {
     const owner = this.training.activeOwner();
     const generation = this.training.ownerGeneration();
-    if (!owner) return;
+    if (!owner) return 'stop';
+    let round: Round = 'done';
     const all = (await this.store.list(owner)).sort((a, b) => a.startedAtMillis - b.startedAtMillis);
     const now = this.now();
     for (const listed of all) {
@@ -486,8 +512,8 @@ export class WordRepository {
       if (!record) continue;
       if (record.unsent.length || record.unsentKnown.length || Object.keys(record.lateKnown).length) {
         const outcome = await this.sendQueue(owner, generation, record);
-        if (outcome === 'stop') return;
-        if (outcome === 'later') continue;
+        if (outcome === 'stop') return 'stop';
+        if (outcome === 'later') { round = 'later'; continue; }
       }
       const fresh = await this.store.get(owner, id);
       // Конец — после всех отметок: пока «Уже знаю» можно вернуть, занятие на сервере не закрывается.
@@ -497,7 +523,8 @@ export class WordRepository {
           await this.store.update(owner, id, (s) => ({ ...s, finishSent: true, ...(summary && { summary }) }));
           this.confirmed(id);
         });
-        if (outcome === 'stop') return;
+        if (outcome === 'stop') return 'stop';
+        if (outcome === 'later') round = 'later';
       }
     }
     // Окно отмены ещё открыто, а таймера отметки нет (страницу перезагрузили) — проверим снова, когда оно закроется.
@@ -507,6 +534,7 @@ export class WordRepository {
       this.holdTimer = setTimeout(this.requestSync, Math.min(...closing) - now);
     }
     await this.store.prune(owner);
+    return round;
   }
 
   /**

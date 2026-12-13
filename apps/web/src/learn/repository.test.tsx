@@ -11,16 +11,19 @@ import { KNOWN_UNDO_MS, WORD_BATCH_BYTES, WordQueuePendingError, WordRepository,
 const NOW = Date.parse('2026-12-07T09:05:00Z');
 const opened: { name: string; store: TrainingStore }[] = [];
 const summary: WordSessionSummary = { words: [], newCount: 0, reviewedCount: 0, durationSeconds: 60 };
-const make = (name = `words-test-${crypto.randomUUID()}`, locks: LockManager | null = navigator.locks) => {
+type Later = (run: () => void, ms: number) => () => void;
+// Повтор после сбоя сервера в тестах не ставит настоящий таймер; свой планировщик — в тесте повтора.
+const NO_LATER: Later = () => () => {};
+const make = (name = `words-test-${crypto.randomUUID()}`, locks: LockManager | null = navigator.locks, later: Later = NO_LATER) => {
   const report = vi.fn(); const base = new TrainingStore(name, report); opened.push({ name, store: base });
   const trainingApi = { options: vi.fn(), start: vi.fn(), get: vi.fn(), answers: vi.fn(async () => {}), finish: vi.fn(), report: vi.fn() };
-  const training = new TrainingRepository(base, trainingApi, report, () => NOW, locks);
+  const training = new TrainingRepository(base, trainingApi, report, () => NOW, locks, undefined, NO_LATER);
   vi.spyOn(training, 'requestSync').mockImplementation(() => {});
   const api = { start: vi.fn(async (_request: WordSessionRequest, _params?: StartWordSessionParams, _options?: RequestInit) => wordSession()), get: vi.fn(async (_id: string) => wordSession()),
     answers: vi.fn(async (_id: string, _batch: WordAnswerBatch) => {}), finish: vi.fn(async () => summary),
     audio: vi.fn(async (key: string, _exam: string) => new TextEncoder().encode(`ID3${key}`).buffer as ArrayBuffer) } satisfies WordApi;
   let now = NOW;
-  const repo = new WordRepository(training, api, report, () => now, locks);
+  const repo = new WordRepository(training, api, report, () => now, locks, undefined, later);
   const auto = vi.spyOn(repo, 'requestSync').mockImplementation(() => {});
   return { repo, training, base, api, report, auto, name, tick: (ms: number) => { now += ms; } };
 };
@@ -176,6 +179,39 @@ describe('начало и чтение', () => {
     m.api.start.mockResolvedValueOnce(wordSession({ id: '00000000-0000-4000-8000-00000000b002' }));
     expect(await m.repo.start('gre')).toBe('00000000-0000-4000-8000-00000000b002');
     expect(await m.repo.get(WORD_SESSION_ID)).toMatchObject({ finishSent: true, unsentKnown: [] });
+  });
+  test('сбой сервера — очередь слов повторяется сама с нарастающей задержкой; успех сбрасывает; без сети и после выхода — нет', async () => {
+    // Иначе попытки и конец занятия ждали бы события online или возврата на вкладку (#67).
+    const planned: number[] = [], cancelled: number[] = [];
+    let retry: (() => void) | undefined;
+    const m = make(undefined, undefined, (run, ms) => { planned.push(ms); retry = run; return () => { cancelled.push(ms); }; });
+    const { owner } = await seed(m, { finish: { finishedAt: '2026-12-07T09:04:00Z' } });
+    m.api.finish.mockRejectedValue(fail(503));
+    await m.repo.sync();
+    expect(planned).toEqual([2_000]);
+    const syncs = m.auto.mock.calls.length;
+    retry!();
+    expect(m.auto).toHaveBeenCalledTimes(syncs + 1);
+    for (let round = 0; round < 6; round++) await m.repo.sync();
+    expect(planned).toEqual([2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000]);
+    expect(cancelled).toEqual([4_000, 8_000, 16_000, 32_000, 60_000]);
+    m.api.finish.mockResolvedValue(summary);
+    await m.repo.sync();
+    expect(await m.repo.store.get(owner, WORD_SESSION_ID)).toMatchObject({ finishSent: true });
+    expect(planned).toHaveLength(7);
+    expect(cancelled).toHaveLength(6);
+    // Без сети повтора по таймеру нет; после успеха задержка снова с начала.
+    await m.repo.store.update(owner, WORD_SESSION_ID, (s) => ({ ...s, known: { [LACONIC]: new Date(NOW).toISOString() }, unsentKnown: [LACONIC] }));
+    m.api.answers.mockRejectedValueOnce(fail(0, 'network'));
+    await m.repo.sync();
+    expect(planned).toHaveLength(7);
+    m.api.answers.mockRejectedValueOnce(fail(502));
+    await m.repo.sync();
+    expect(planned.at(-1)).toBe(2_000);
+    // Выход отменяет запланированный повтор.
+    const before = cancelled.length;
+    await m.training.signOut();
+    expect(cancelled).toHaveLength(before + 1);
   });
   test('несданный конец занятия другого экзамена старт не держит', async () => {
     const m = make();
