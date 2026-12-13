@@ -98,7 +98,10 @@ function ciRepo(files: string[] = ['README.md']) {
   fs.writeFileSync(path.join(gh, 'bin/gh'), GH_STUB, { mode: 0o755 });
   fs.writeFileSync(path.join(gh, 'calls'), '');
   const json = (file: string, value: unknown) => fs.writeFileSync(path.join(gh, file), JSON.stringify(value));
-  const env = { ...ENV, PATH: `${path.join(gh, 'bin')}:${process.env.PATH ?? ''}`, GP_GH: gh, GP_GH_REMOTE: remote, CI_VERIFIED_POLL: '0' };
+  // Гейт, внутри которого идут эти тесты, может сам идти с GATE_CI=local, GATE_CI_RUN или GATE_APPLE_MODE: здесь они
+  // не должны решать, по какому пути идёт pre-push (внешнее ревью).
+  const { GATE_CI: _ci, GATE_CI_RUN: _run, GATE_APPLE_MODE: _apple, GATE_BASE: _base, GATE_E2E: _e2e, ...outer } = ENV;
+  const env = { ...outer, GATE_CI: 'actions', PATH: `${path.join(gh, 'bin')}:${process.env.PATH ?? ''}`, GP_GH: gh, GP_GH_REMOTE: remote, CI_VERIFIED_POLL: '0' };
   const prePush = (extra: Record<string, string> = {}, base = '0000000000000000000000000000000000000000') =>
     spawnSync(path.join(HOOKS, 'pre-push'), ['origin', remote], {
       cwd: r.dir, encoding: 'utf8', env: { ...env, ...extra }, input: `refs/heads/main ${sha} refs/heads/main ${base}\n`,
@@ -343,14 +346,16 @@ describe('apple-touched — нужна ли в гейте часть Apple', () 
     spawnSync('sh', [path.join(HOOKS, 'apple-touched'), ...base], { cwd: dir, encoding: 'utf8', env: ENV }).status;
 
   // База — то, что уже лежит в main на GitHub; дальше — коммит, который уходит.
+  // project.yml берёт к себе файл сервера ресурсом тестов — как настоящий (набор разработки для снимков).
+  const PROJECT = 'targets:\n  GrePrepTests:\n    sources:\n      - path: ../../server/internal/devseed/questions.json\n        buildPhase: resources\n';
   const history = (file: string) => {
     const { dir, git, write } = repo();
-    write('apps/apple/project.yml');
+    write('apps/apple/project.yml', PROJECT);
     write('docs/HANDOFF.md');
     git('add', '.');
     git('commit', '-q', '-m', 'База');
     const base = git('rev-parse', 'HEAD').stdout.trim();
-    write(file, 'новое');
+    write(file, file === 'apps/apple/project.yml' ? `${PROJECT}# новое\n` : 'новое');
     git('add', '.');
     git('commit', '-q', '-m', 'Правка');
     return { dir, git, write, base };
@@ -362,7 +367,7 @@ describe('apple-touched — нужна ли в гейте часть Apple', () 
     return `${r.status}:${r.stdout.trim()}`;
   };
 
-  it.each(['docs/HANDOFF.md', 'server/main.go', 'compose.yaml'])('задет только %s — часть Apple можно пропустить', (file) => {
+  it.each(['docs/HANDOFF.md', 'server/main.go', 'server/internal/devseed/seed.go', 'compose.yaml'])('задет только %s — часть Apple можно пропустить', (file) => {
     const { dir, base } = history(file);
     expect(touched(dir, base)).toBe(1);
     expect(mode(dir, base)).toBe('1:');
@@ -378,8 +383,9 @@ describe('apple-touched — нужна ли в гейте часть Apple', () 
     },
   );
 
+  // Внешнее ревью: ресурс тестов Apple из server/ (набор разработки) меняет снимки — лёгкий режим, а не пропуск.
   it.each(['api/openapi.yaml', 'apps/apple/Packages/GPAPI/Sources/GPAPI/Generated/Client.swift', 'design/tokens/src/x.json',
-    'scripts/hooks/gate', 'tools/dev/native-contract.py'])(
+    'scripts/hooks/gate', 'tools/dev/native-contract.py', 'server/internal/devseed/questions.json'])(
     'задет только %s — лёгкий режим',
     (file) => {
       const { dir, base } = history(file);

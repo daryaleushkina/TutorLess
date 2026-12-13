@@ -4,10 +4,12 @@
 #   full  — задето само приложение (apps/apple, кроме клиента, сгенерированного из договора) или части гейта Apple:
 #           сборки, юнит-тесты, снимки, сценарии UI против своего сервера и порог покрытия (~28 минут);
 #   light — задеты только договор API (и сгенерированный из него клиент Swift), токены дизайна, native-contract.py или
-#           общий гейт: сборки, юнит-тесты и снимки, без сценариев UI и порога покрытия (~8 минут).
+#           общий гейт, а также файлы сервера, которые проект Apple берёт к себе ресурсами тестов (project.yml: набор
+#           разработки, теория — от них зависят снимки): сборки, юнит-тесты и снимки, без сценариев UI и порога
+#           покрытия (~8 минут).
 # Решения Даши: 06.10.2026 — пуш только с документами Apple пропускает; 13.12.2026 — два режима, сценарии UI только при
-# правке приложения. Сервер (server/, compose.yaml) часть Apple больше не включает: он нужен лишь сценариям UI, а его
-# поведение держат тесты Go и e2e веба. Нет базы (первый пуш, запуск руками, Actions без неё) — full.
+# правке приложения. Остальной сервер (server/, compose.yaml) часть Apple больше не включает: он нужен лишь сценариям
+# UI, а его поведение держат тесты Go и e2e веба. Нет базы (первый пуш, запуск руками, Actions без неё) — full.
 #   sh scripts/hooks/apple-touched [база]
 
 set -eu
@@ -26,7 +28,11 @@ generated=apps/apple/Packages/GPAPI/Sources/GPAPI/Generated
 if changed apps/apple ":(exclude)$generated" scripts/hooks/gate-apple scripts/hooks/sim-devices scripts/hooks/remove-app-copies; then
   full
 fi
-if changed api "$generated" design/tokens scripts/hooks tools/dev/native-contract.py; then
+# Файлы сервера из project.yml («- path: ../../server/…») — по списку самого проекта: новый ресурс подхватится без
+# правки гейта. Пути без пробелов, поэтому без кавычек.
+shared="$(sed -n 's|^ *- path: \.\./\.\./\(server/[^ ]*\) *$|\1|p' apps/apple/project.yml 2>/dev/null || true)"
+# shellcheck disable=SC2086
+if changed api "$generated" design/tokens scripts/hooks tools/dev/native-contract.py $shared; then
   echo light
   exit 0
 fi

@@ -689,8 +689,9 @@ sh ../scripts/hooks/gate                          # весь гейт на Ма�
 - **Apple — два режима** (`apple-touched`): полный (сценарии UI против своего сервера и порог покрытия, ~28 мин) —
   когда задето само приложение (`apps/apple`, кроме сгенерированного `Packages/GPAPI/Sources/GPAPI/Generated`) или
   `gate-apple`, `sim-devices`, `remove-app-copies`; лёгкий (сборки, юнит-тесты и снимки на Mac, iPad и iPhone, ~8 мин) —
-  когда задеты только договор, токены, `native-contract.py` или общий гейт. Правка `server/` и `compose.yaml` Apple
-  не включает: сервер нужен лишь сценариям UI, его поведение держат тесты Go и e2e. Руками — `sh
+  когда задеты только договор, токены, `native-contract.py`, общий гейт или файлы сервера, которые `project.yml` берёт
+  ресурсами тестов (набор разработки, теория — от них зависят снимки; список читается из `project.yml`). Остальной
+  `server/` и `compose.yaml` Apple не включают: сервер нужен лишь сценариям UI, его поведение держат тесты Go и e2e. Руками — `sh
   scripts/hooks/gate-apple` (полный) или `GATE_APPLE_MODE=light sh scripts/hooks/gate-apple`.
 - После пуша Deploy на `main` находит тот же зелёный прогон (задание `verified`) и сразу выкладывает, ~3 мин.
 - **Без Actions** (GitHub лежит, нет `gh`) — `GATE_CI=local git push`: бэкенд, веб, Apple и Android на Маке, e2e — шардами
