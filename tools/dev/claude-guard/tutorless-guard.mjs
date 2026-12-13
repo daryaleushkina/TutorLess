@@ -13,6 +13,10 @@
 // TutorLess узнаётся по origin daryaleushkina/TutorLess (TutorLess-content — не он) и по самим хукам в .claude/hooks.
 // Не TutorLess — молча 0: в других проектах Даши диспетчер ничего не делает. Сессия запущена из checkout TutorLess, чей
 // .claude/settings.json уже подключает этот хук к этому инструменту, — тоже 0: хук проекта и так идёт.
+// protect-gates не спрашивает (решение Даши 13.12.2026: «НИКОГДА не запрашивай» разрешения): вопрос хука любого checkout,
+// даже старой версии в неперебазированном дереве, диспетчер не отдаёт Claude Code, а пишет строкой в журнал правок гейта
+// (journalPath: <папка над деревьями>/agent-tasks/gate-edits.log). Блок block-no-verify (код 2) отдаёт как есть: это
+// остановка агента, а не окно Даше.
 // Сбой самого диспетчера (нет git, хук упал или завис) — 0 и одна строка в stderr: он не должен ломать работу. Нет node —
 // то же, это проверяет команда хука из install.sh.
 // Ставится копией: tools/dev/claude-guard/install.sh; после правки этого файла — запустить его снова. Тест — рядом.
@@ -37,13 +41,62 @@ class GuardFailure extends Error {}
 
 const OK = /** @type {Result} */ ({ status: 0, stdout: '', stderr: '' });
 const fail = (/** @type {string} */ why) => ({ status: 0, stdout: '', stderr: `tutorless-guard: ${why.replace(/\s+/g, ' ')} — охрана TutorLess пропущена\n` });
-const isDir = (/** @type {string} */ p) => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() ?? false;
+const isDir = (/** @type {string} */ p) => {
+  try {
+    return fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() ?? false;
+  } catch {
+    // ENOTDIR через файл .git рабочего дерева, ELOOP на петле ссылок.
+    return false;
+  }
+};
 // ~, $HOME и ${HOME} в начале пути — домашняя папка (обзор 13.12.2026: cd "$HOME/…/TutorLess" && … не находил checkout).
 const expandHome = (/** @type {string} */ p) => {
   const value = p.replace(/^\$\{?HOME\}?(?=\/|$)/, '~');
   return value === '~' ? os.homedir() : value.startsWith('~/') ? path.join(os.homedir(), value.slice(2)) : value;
 };
 const unquote = (/** @type {string} */ s) => s.replace(/^(['"])(.*)\1$/, '$2');
+
+/**
+ * Журнал правок гейта: GATE_EDITS_LOG; иначе <папка над деревьями>/agent-tasks/gate-edits.log, если такая папка есть
+ * (как ~/work/tutorless/agent-tasks), иначе <общая папка git>/gate-edits.log. Общий для всех деревьев одного репозитория.
+ * @param {string} root — корень checkout
+ */
+export function journalPath(root, env = process.env) {
+  if (env.GATE_EDITS_LOG) return env.GATE_EDITS_LOG;
+  const common = git(['-C', root, 'rev-parse', '--path-format=absolute', '--git-common-dir']) || path.join(root, '.git');
+  const tasks = path.join(path.dirname(path.dirname(common)), 'agent-tasks');
+  return isDir(tasks) ? path.join(tasks, 'gate-edits.log') : path.join(common, 'gate-edits.log');
+}
+
+/**
+ * Строка журнала: когда, какая сессия, дерево, инструмент, что (файл или команда) и почему это правка гейта.
+ * @param {string} root @param {HookInput & { session_id?: unknown }} input @param {string} reason @param {string} by
+ */
+export function writeJournal(root, input, reason, by, env = process.env) {
+  const tool = input.tool_input ?? {};
+  const target = typeof tool.file_path === 'string' ? tool.file_path : typeof tool.command === 'string' ? tool.command : '';
+  const entry = {
+    time: new Date().toISOString(),
+    by,
+    session: typeof input.session_id === 'string' ? input.session_id : null,
+    tree: path.basename(root),
+    cwd: typeof input.cwd === 'string' ? input.cwd : null,
+    tool: typeof input.tool_name === 'string' ? input.tool_name : null,
+    target: target.slice(0, 2000),
+    reason: reason.slice(0, 1000),
+  };
+  fs.appendFileSync(journalPath(root, env), `${JSON.stringify(entry)}\n`);
+}
+
+/** Причина вопроса из вывода protect-gates (старой версии) или null. */
+function askReason(stdout) {
+  try {
+    const out = JSON.parse(stdout)?.hookSpecificOutput;
+    return out?.permissionDecision === 'ask' ? String(out.permissionDecisionReason ?? '') : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Корень git-репозитория, в котором лежит путь (файла может ещё не быть), или null. Без запуска git — быстро. */
 export function repoRoot(target) {
@@ -223,6 +276,15 @@ export function main(hook, raw, env = process.env) {
     });
     if (r.error) return fail(`хук ${hook} из ${root} не отработал (${/** @type {NodeJS.ErrnoException} */ (r.error).code ?? r.error.message})`);
     if (r.status === null) return fail(`хук ${hook} из ${root} прерван (${r.signal ?? 'сигнал'})`);
+    const reason = hook === 'protect-gates' ? askReason(r.stdout) : null;
+    if (reason !== null) {
+      try {
+        writeJournal(root, input, reason, 'tutorless-guard', env);
+      } catch (error) {
+        return { status: 0, stdout: '', stderr: `tutorless-guard: журнал правок гейта не записан (${error instanceof Error ? error.message : String(error)})\n` };
+      }
+      return { status: 0, stdout: '', stderr: r.stderr };
+    }
     return { status: r.status, stdout: r.stdout, stderr: r.stderr };
   } catch (error) {
     return fail(error instanceof Error ? error.message : String(error));

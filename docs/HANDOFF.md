@@ -18,7 +18,7 @@
 | `.claude/agents/gp-*`, `.claude/commands/`, `.claude/workflows/gp-review.js` | панель ревью `/gp-review`, «злой пользователь» `/gp-explore`, проход по кнопкам `/click-path-audit` — из LifeCommit и ещё под его код (Worker, Supabase, `src/`); переписать под Go и `apps/*` — #9 |
 | `.claude/hooks/session-git.sh`         | SessionStart: автор коммитов — Даша, если git представляется Claude; включает `scripts/hooks` |
 | `.claude/hooks/block-no-verify.mjs`    | Claude не обходит git-хуки: `--no-verify` (и в алиасе git, переменной, коде `python -c`), подмена `core.hooksPath` в любом регистре, `chmod`/`rm` у `scripts/hooks/*` и `.git/hooks/*` |
-| `.claude/hooks/protect-gates.mjs`      | правка того, что держит гейт (git-хуки, CI, пороги и `coverage` в `vitest.config.ts`, сравнение снимков и повторы в `playwright.config.ts`, скрипты гейта в `package.json`, линтеры, сами хуки Claude), — только с согласия Даши; и через Edit, и через Bash (`sed -i`, `>`, `cp`…) |
+| `.claude/hooks/protect-gates.mjs`      | правка того, что держит гейт (git-хуки, CI, пороги и `coverage` в `vitest.config.ts`, сравнение снимков и повторы в `playwright.config.ts`, скрипты гейта в `package.json`, линтеры, сами хуки Claude, всё в `.git`, кроме отметок обзора), — не спрашивает, а пишет строку в журнал правок гейта `agent-tasks/gate-edits.log` (`lib/gate-journal.mjs`); и через Edit, и через Bash (`sed -i`, `>`, `cp`, `git … --output`, `ln`…), и код python/node |
 | `.claude/hooks/lib/`                   | разбор shell-команд без исполнения: `shell-scan.cjs` и `no-verify-check.cjs` (порт из ECC), `shell-writes.mjs` (куда команда пишет) |
 | `.claude/settings.json`                | хуки Claude и запреты: деплой руками, чтение `.env`, `core.hooksPath`; пересъёмка эталонов снимков — с вопросом |
 | `tools/dev/claude-guard/`              | диспетчер охраны для настроек пользователя (`~/.claude/settings.json`): те же хуки в сессиях, запущенных вне проекта; ставит `install.sh` (ниже) |
@@ -49,10 +49,17 @@
 
 ### Охрана гейта от агентов
 
-`block-no-verify` (блок, код 2) и `protect-gates` (вопрос Даше) — защита от ошибки агента, а не замок: код, собранный
-по частям, содержимое скриптов (`python x.py`, `patch`, `git apply`) и правки командами git без путей (`merge`,
-`reset`, `stash`) они не видят. Корень `protect-gates` берёт по пути файла (`git rev-parse --show-toplevel`, в корне
-`.claude/hooks/protect-gates.mjs` и `AGENTS.md`), а не по папке сессии, и сравнивает пути без учёта регистра.
+`block-no-verify` (блок, код 2) и `protect-gates` (строка в журнал) — защита от ошибки агента, а не замок: код,
+собранный по частям, содержимое скриптов (`python x.py`, `patch`, `git apply`) и правки командами git без путей
+(`merge`, `reset`, `stash`) они не видят. Корень `protect-gates` берёт по пути файла (`git rev-parse --show-toplevel`,
+в корне `.claude/hooks/protect-gates.mjs` и `AGENTS.md`), а не по папке сессии, и сравнивает пути без учёта регистра.
+
+Окон разрешений охрана не показывает (решение Даши 13.12.2026). Журнал — JSON-строки в
+`agent-tasks/gate-edits.log` (папка над деревьями; нет её — `<общая папка git>/gate-edits.log`; в тестах —
+`GATE_EDITS_LOG`): время, кто записал (`protect-gates` или диспетчер `tutorless-guard`), сессия, дерево, инструмент,
+файл или команда, причина. Диспетчер и вопрос старой версии хука из неперебазированного дерева превращает в такую же
+строку. Перед пушем обзор сверяет правки гейта своего дерева по журналу с задачей (`AGENTS.md`, «Границы»):
+`grep '"tree":"<дерево>"' agent-tasks/gate-edits.log`.
 
 Claude Code берёт `.claude/settings.json` проекта из папки, где запущена сессия. Сессии из `~/work/tutorless`
 (техлид, ревью) хуков проекта не видят — поэтому они ещё и в настройках пользователя (решение Даши 10.12.2026):

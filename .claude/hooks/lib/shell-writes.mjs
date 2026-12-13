@@ -40,7 +40,7 @@ const { createBudget, scanShell } = require('./shell-scan.cjs');
  */
 
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish']);
-const INTERPRETER = /^(?:python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|node|nodejs|ruby[0-9.]*|deno|bun|php[0-9.]*|osascript|lua[0-9.]*|tclsh|pwsh|powershell|rscript|julia|awk|gawk|mawk|nawk)$/;
+const INTERPRETER = /^(?:python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|node|nodejs|ruby[0-9.]*|deno|bun|php[0-9.]*|osascript|lua[0-9.]*|tclsh|pwsh|powershell|rscript|julia|awk|gawk|mawk|nawk|tsx|ts-node|esno)$/;
 const DELETE = new Set(['rm', 'rmdir', 'unlink', 'shred', 'srm', 'trash']);
 const COPY = new Set(['cp', 'gcp', 'install', 'ginstall', 'ln', 'gln', 'link', 'rsync', 'ditto', 'scp']);
 const MOVE = new Set(['mv', 'gmv']);
@@ -102,6 +102,7 @@ const WRAPPERS = {
   'npm exec': { long: ['--yes', '--no', '--package', '--call'], withValue: ['--package'] },
   'uv run': { long: ['--with', '--python', '--project', '--directory', '--no-project', '--frozen', '--locked', '--isolated'], withValue: ['--with', '--python', '--project', '--directory'], chdir: ['--directory'] },
   'poetry run': {},
+  npx: { values: ['-p'], flags: /^-[yq]+$/, long: ['--yes', '--no', '--package', '--quiet', '--call'], withValue: ['--package'] },
   'bundle exec': {},
 };
 // Код интерпретатора, который пишет в файлы или зовёт другие программы (тогда возможно всё).
@@ -150,7 +151,8 @@ export function shellWrites(command, cwd) {
   const start = cwd ? { dir: path.resolve(cwd), dirText: cwd } : UNKNOWN;
   const budget = createBudget(command.length);
   // GIT_DIR, GIT_COMMON_DIR, GIT_WORK_TREE в самой команде меняют то, что печатает git rev-parse, — хук этого не видит.
-  gitEnvOverride = /\bGIT_(?:DIR|COMMON_DIR|WORK_TREE)\s*=/.test(command);
+  // Любое упоминание: read -r GIT_DIR; export GIT_DIR — тоже (обзор 13.12.2026).
+  gitEnvOverride = /\bGIT_(?:DIR|COMMON_DIR|WORK_TREE)\b/.test(command);
   assigned = literalAssignments(command);
   try {
     scanText(command, [start], out, budget, 0, command);
@@ -177,6 +179,14 @@ export function shellWrites(command, cwd) {
  */
 let assigned = new Map();
 let gitEnvOverride = false;
+// Сколько вариантов значения хук держит. Больше — значение не известно: обрезанный список выглядел бы полным, и девятое
+// слово for f in a b c d e f g h scripts/hooks/gate пропадало (обзор 13.12.2026).
+const MAX_VARIANTS = 32;
+/** Варианты без повторов; переполнение — null (не известно). */
+const capped = (/** @type {string[]} */ list) => {
+  const unique = [...new Set(list)];
+  return unique.length > MAX_VARIANTS ? null : unique;
+};
 const TEMP = path.join(os.tmpdir(), 'mktemp');
 // $(git rev-parse --git-common-dir) и т. п. — путь, который git печатает в папке, где идёт подстановка: так запись
 // отметки обзора в "$(git rev-parse --git-common-dir)/agent-review/…" — это .git, а не гейт (ложные вопросы ночи
@@ -259,7 +269,11 @@ function wordValue(text, from, dir) {
         const known = knownSubstitution(code, dir);
         if (known === null && dir === null && !gitEnvOverride && GIT_LOCATION.test(code)) deferred = true;
         else if (known === null) unknown = true;
-        else variants = variants.flatMap((v) => known.map((value) => v + value)).slice(0, 8);
+        else {
+          const next = capped(variants.flatMap((v) => known.map((value) => v + value)));
+          if (next === null) unknown = true;
+          else variants = next;
+        }
         return k + 1;
       }
     }
@@ -337,7 +351,7 @@ function literalAssignments(text) {
     return found;
   };
   const merge = (/** @type {Assigned} */ e, /** @type {string[] | null} */ more) => {
-    e.values = e.values === null || more === null ? null : [...new Set([...e.values, ...more])].slice(0, 8);
+    e.values = e.values === null || more === null ? null : capped([...e.values, ...more]);
   };
   for (const m of text.matchAll(ASSIGNMENT)) {
     const name = m[1] ?? '';
@@ -362,6 +376,12 @@ function literalAssignments(text) {
     e.values = null;
   };
   for (const re of OTHER_ASSIGNMENTS) for (const m of text.matchAll(re)) poison(m[1] ?? '', m.index ?? 0);
+  // for, который FOR_LOOP не разобрал (for f (…), кавычки с ; в списке), foreach, присваивание внутри eval и элемент
+  // массива f[0]=… — значение не известно (обзор 13.12.2026).
+  const parsed = new Set([...text.matchAll(FOR_LOOP)].map((m) => m.index));
+  for (const m of text.matchAll(new RegExp(String.raw`\b(?:for|foreach)\s+(${NAME})\b`, 'g'))) if (!parsed.has(m.index)) poison(m[1] ?? '', m.index ?? 0);
+  for (const m of text.matchAll(new RegExp(String.raw`\beval\b[^;&|\n]*?\b(${NAME})\+?=`, 'g'))) poison(m[1] ?? '', m.index ?? 0);
+  for (const m of text.matchAll(new RegExp(String.raw`(?:^|[\s;&|({])(${NAME})\[[^\]\n]*\]\+?=`, 'g'))) poison(m[1] ?? '', m.index ?? 0);
   for (const m of text.matchAll(READERS)) for (const n of (m[1] ?? '').matchAll(new RegExp(String.raw`(?:^|\s)(${NAME})(?=\s|$)`, 'g'))) poison(n[1] ?? '', m.index ?? 0);
   // Читается раньше присваивания — там значение из окружения, хук его не знает.
   const firstUse = new Map();
@@ -379,7 +399,7 @@ function assignedValues(e) {
   if (e.values === null) return null;
   if (!e.deferred) return e.values;
   if (e.scanned === null || e.seen < e.deferred) return null;
-  return [...new Set([...e.values, ...e.scanned])].slice(0, 8);
+  return capped([...e.values, ...e.scanned]);
 }
 
 const ASSIGNMENT_WORD = new RegExp(String.raw`^(${NAME})(\+?)=`);
@@ -391,7 +411,8 @@ function scanAssignments(words, places) {
     const raw = word.raw ?? word.value;
     const m = ASSIGNMENT_WORD.exec(raw);
     if (!m) {
-      if (!word.quoted && (KEYWORDS.has(word.value) || DECLARE.test(word.value))) continue;
+      // time d=… cmd, nohup, command, env — присваивание после них тоже стоит в начале команды.
+      if (!word.quoted && (KEYWORDS.has(word.value) || DECLARE.test(word.value) || /^(?:time|nohup|command|builtin|env)$/.test(word.value))) continue;
       break;
     }
     const e = assigned.get(m[1] ?? '');
@@ -400,7 +421,7 @@ function scanAssignments(words, places) {
     for (const place of places) {
       const { variants } = wordValue(raw, m[0].length, place.dir);
       if (variants === null) e.scanned = null;
-      else if (e.scanned) e.scanned = [...new Set([...e.scanned, ...variants])].slice(0, 16);
+      else if (e.scanned) e.scanned = capped([...e.scanned, ...variants]);
     }
   }
 }
@@ -444,7 +465,13 @@ function resolveWord(word, dir) {
       continue;
     }
     const list = known;
-    variants = variants.flatMap((v) => list.map((k) => v + k)).slice(0, 8);
+    const next = capped(variants.flatMap((v) => list.map((k) => v + k)));
+    if (next === null) {
+      if (name) hints.push(...(assigned.get(name)?.texts ?? []));
+      suffix = '';
+      continue;
+    }
+    variants = next;
     if (suffix !== null) suffix = '';
   }
   const tail = literal(raw.slice(last));
@@ -579,11 +606,36 @@ function unwrap(words) {
       continue;
     }
     const name = basename(word.value);
-    const pair = `${name} ${words[i + 1]?.value ?? ''}`;
+    // yarn node -e … — это node.
+    if (name === 'yarn' && words[i + 1]?.value === 'node') {
+      i++;
+      continue;
+    }
+    // pnpm --filter web exec …, pnpm -C apps/web exec … (-C ещё и меняет папку): общие опции до exec (обзор 13.12.2026).
+    let at = i + 1;
+    if ((name === 'pnpm' || name === 'npm' || name === 'yarn') && words[at] && isOption(words[at])) {
+      /** @type {Word[]} */
+      const dirs = [];
+      while (at < words.length && isOption(/** @type {Word} */ (words[at]))) {
+        const option = words[at]?.value ?? '';
+        if (/^(?:-C|--dir|--prefix|--cwd)$/.test(option) && words[at + 1]) {
+          dirs.push(/** @type {Word} */ (words[at + 1]));
+          at += 2;
+        } else if (/^(?:--dir|--prefix|--cwd)=/.test(option)) {
+          dirs.push({ ...(/** @type {Word} */ (words[at])), value: option.slice(option.indexOf('=') + 1) });
+          at++;
+        } else if (/^(?:--filter|-F|--workspace)$/.test(option) && words[at + 1]) at += 2;
+        else at++;
+      }
+      if (words[at]?.value === 'exec') chdirs.push(...dirs);
+      else at = i + 1;
+    }
+    // Обёртка из двух слов: второе слово (exec, run) — сразу или после общих опций.
+    const pair = `${name} ${words[at]?.value ?? ''}`;
     const key = Object.hasOwn(WRAPPERS, name) ? name : Object.hasOwn(WRAPPERS, pair) ? pair : null;
     const spec = key ? WRAPPERS[/** @type {keyof typeof WRAPPERS} */ (key)] : null;
     if (!spec) break;
-    i += key === pair ? 2 : 1;
+    i = key === pair ? at + 1 : i + 1;
     // Внутри одной обёртки побеждает последний -C (env -C /tmp -C hooks — это ./hooks); между вложенными — по очереди.
     /** @type {Word | null} */
     let ownChdir = null;
@@ -693,8 +745,18 @@ function classify(name, words, command, places, out, budget, depth, top) {
   // Запись на месте: sed -i (GNU и BSD), BSD sed -I, yq -i. Без -e и -f первое слово — само выражение, а не файл:
   // sed -i '' "$expr" файл спрашивал про «путь из подстановки» (повтор вопросов ночи 11.12.2026). '' — расширение BSD.
   if (name === 'sed' || name === 'gsed' || name === 'yq') {
+    // sed 's/a/b/w файл' и 'w файл' пишут файл и без -i (обзор 13.12.2026).
+    let wrote = false;
+    if (name !== 'yq') {
+      for (const word of args) {
+        for (const m of word.value.matchAll(/(?:^|[;\n}]|\/[gpIiMme0-9]*)\s*w\s+([^;\n}]+)/g)) {
+          add(out, `${name} w`, { value: (m[1] ?? '').trim() }, places, 'target');
+          wrote = true;
+        }
+      }
+    }
     const inPlace = name === 'yq' ? /^-[A-Za-z]*i/ : /^-[A-Za-z]*[iI]/;
-    if (!args.some((word) => inPlace.test(word.value) || /^--in-?place/.test(word.value))) return false;
+    if (!args.some((word) => inPlace.test(word.value) || /^--in-?place/.test(word.value))) return wrote;
     // Пути со входа xargs (unknown) не выбрасываем никогда: xargs sed -i "" — первым придёт что угодно.
     const files = operands(args).filter((word) => word.value !== '' || word.dynamic || word.unknown);
     // -e/-f в связке или слитно (-es/94/1/, -ffile, -ie у GNU — тоже может быть так): выражение дано опцией.
@@ -1128,7 +1190,7 @@ export function pathTokens(text) {
   for (const token of text.split(/[\s'"`;|&<>(){}[\],:=]+/)) {
     if (!token || token.startsWith('-') || token === '.' || token === '..') continue;
     tokens.add(token);
-    if (tokens.size >= 400) break;
+    if (tokens.size >= 2000) break;
   }
   return [...tokens];
 }

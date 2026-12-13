@@ -222,10 +222,35 @@ describe('tutorless-guard с настоящими хуками проекта (�
     expect(r.stderr).toContain('Обход git-хуков запрещён');
   });
 
-  it('правка гейта соседнего дерева из сессии в папке-родителе — вопрос Даше', () => {
-    const r = guard('protect-gates', edit(home, path.join(realSibling, 'scripts/hooks/gate')), { CLAUDE_PROJECT_DIR: home });
-    expect(r.status).toBe(0);
-    expect(JSON.parse(r.stdout)).toMatchObject({ hookSpecificOutput: { permissionDecision: 'ask' } });
+  // Решение Даши 13.12.2026: охрана не спрашивает, а записывает правку гейта в журнал agent-tasks/gate-edits.log.
+  it('правка гейта соседнего дерева из сессии в папке-родителе — окна нет, строка в журнале рядом с деревьями', () => {
+    fs.mkdirSync(path.join(home, 'agent-tasks'), { recursive: true });
+    const journal = path.join(home, 'agent-tasks/gate-edits.log');
+    fs.rmSync(journal, { force: true });
+    const r = guard('protect-gates', { ...edit(home, path.join(realSibling, 'scripts/hooks/gate')), session_id: 's-1' }, { CLAUDE_PROJECT_DIR: home });
+    expect(r).toMatchObject({ status: 0, stdout: '' });
+    const entries = fs.readFileSync(journal, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as Record<string, string>);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ session: 's-1', tree: 'TutorLess-fix-y', tool: 'Edit', target: path.join(realSibling, 'scripts/hooks/gate') });
+    expect(entries[0]?.reason).toContain('scripts/hooks/gate');
+  });
+});
+
+describe('tutorless-guard: вопрос protect-gates старой версии — не окно, а запись в журнал', SLOW, () => {
+  it('старый хук отвечает ask — диспетчер отдаёт пустой ответ и пишет причину в GATE_EDITS_LOG', () => {
+    const dir = path.join(tmp, 'old-ask', 'TutorLess');
+    const root = checkout(dir, ORIGIN, 'none');
+    fs.writeFileSync(path.join(root, '.claude/hooks/block-no-verify.mjs'), FAKE_HOOK('block-no-verify'));
+    fs.writeFileSync(
+      path.join(root, '.claude/hooks/protect-gates.mjs'),
+      `process.stdin.resume(); process.stdin.on('end', () => process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'scripts/hooks/gate — git-хук. Правка только с согласия Даши.' } })));\n`,
+    );
+    const journal = path.join(tmp, 'old-ask', 'journal.log');
+    const r = guard('protect-gates', edit(root, path.join(root, 'scripts/hooks/gate')), { GATE_EDITS_LOG: journal });
+    expect(r).toMatchObject({ status: 0, stdout: '' });
+    expect(JSON.parse(fs.readFileSync(journal, 'utf8').trim())).toMatchObject({ by: 'tutorless-guard', tree: 'TutorLess', reason: expect.stringContaining('scripts/hooks/gate') });
+    // Блок block-no-verify остаётся блоком.
+    expect(guard('block-no-verify', bash(root, 'git push --no-verify', 2)).status).toBe(2);
   });
 });
 
