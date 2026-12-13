@@ -108,12 +108,17 @@ struct BuilderModelTests {
         #expect(model.request?.count == 30)
         model.setSection(.verbal)
         model.setType(.textCompletion)
+        #expect(!model.countMissing)
         model.setCount("")
-        #expect(model.request == nil)
+        // Пустое поле — «Укажите число вопросов», а не «Заданий пока нет»: задания есть (#98).
+        #expect(model.request == nil && model.countMissing)
         model.setCount("0")
-        #expect(model.request == nil)
+        #expect(model.request == nil && model.countMissing)
         model.setCount("4")
-        #expect(model.request?.count == 4)
+        #expect(model.request?.count == 4 && !model.countMissing)
+        for topic in model.topics { model.toggleTopic(topic.id) }
+        #expect(model.request == nil && !model.countMissing, "темы сняты — заданий нет, число ни при чём")
+        #expect(!self.model().countMissing, "каталог ещё не пришёл")
     }
 
     @Test func topicsAllSomeEmptyAndDifficultyCounts() {

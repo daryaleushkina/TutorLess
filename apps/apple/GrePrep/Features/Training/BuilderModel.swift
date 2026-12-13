@@ -85,6 +85,9 @@ final class BuilderModel {
             difficulty: form.difficulty, count: questions, mode: form.mode)
     }
 
+    /// Тренировку не начать, потому что поле «Вопросов» пусто (или 0), а не потому, что заданий нет (#98).
+    var countMissing: Bool { options != nil && preset == nil && form.count == nil }
+
     func minutes(_ request: TrainingRequest) -> Int {
         let pace = options?.types.first { request.questionTypes.contains($0.questionType) }?.paceSeconds ?? 0
         return Int(ceil(Double(request.count * pace) / 60))

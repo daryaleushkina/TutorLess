@@ -40,7 +40,9 @@ struct QuestionReportDraft: Codable, Sendable, Equatable {
     // Договор считает кодовые точки, а не графемы или байты UTF-8.
     static let maxLength = 2000
     var length: Int { text.unicodeScalars.count }
-    var canSend: Bool { kind != nil && length <= Self.maxLength }
+    /// У «Другое» без текста не понять, что не так: нужен текст, как на вебе и Android (#98).
+    var needsText: Bool { kind == .other && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var canSend: Bool { kind != nil && !needsText && length <= Self.maxLength }
     var isEmpty: Bool { kind == nil && text.isEmpty }
 }
 

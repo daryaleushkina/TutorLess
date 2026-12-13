@@ -194,14 +194,7 @@ struct TrainingBuilderView: View {
                             if !model.presets.isEmpty { presets }
                             custom
                         }
-                        if let problem = model.problem {
-                            problemText(problem).gpText(\.meta)
-                                .foregroundStyle(Color(.text2)).accessibilityIdentifier("builder.problem")
-                        }
-                        if wide {
-                            startButton.fixedSize(horizontal: true, vertical: false).frame(
-                                maxWidth: .infinity, alignment: .trailing)
-                        }
+                        if wide { wideStart }
                     }
                     .frame(maxWidth: wide ? GPLayout.sessionMax : GPLayout.contentMax)
                     .padding(GPLayout.gutter)
@@ -209,9 +202,14 @@ struct TrainingBuilderView: View {
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 if !wide {
-                    startButton.padding(.horizontal, GPLayout.gutter).padding(.vertical, GPSpace.s12)
-                        .frame(maxWidth: GPLayout.contentMax + GPLayout.gutter * 2).frame(maxWidth: .infinity)
-                        .background(Color(.bg))
+                    // Кнопка закреплена снизу: ошибка старта встаёт над ней и растит полосу вверх — кнопка на месте.
+                    VStack(alignment: .leading, spacing: GPSpace.s8) {
+                        if let problem = model.problem { startProblem(problem) }
+                        startButton
+                    }
+                    .padding(.horizontal, GPLayout.gutter).padding(.vertical, GPSpace.s12)
+                    .frame(maxWidth: GPLayout.contentMax + GPLayout.gutter * 2).frame(maxWidth: .infinity)
+                    .background(Color(.bg))
                 }
             }
             #if os(iOS)
@@ -289,13 +287,9 @@ struct TrainingBuilderView: View {
                 Text("Тип")
                 Spacer()
                 Picker("Тип", selection: Binding(get: { model.form.type }, set: model.setType)) {
+                    // Тип без заданий — неактивный пункт без приписки: «скоро» DESIGN.md запрещает (#98).
                     ForEach(model.types, id: \.questionType) { type in
-                        Text(
-                            verbatim: type.questionType.label
-                                + (type.topics.isEmpty ? " · " + String(interface: "скоро") : "")
-                        )
-                        .tag(type.questionType)
-                        .disabled(type.topics.isEmpty)
+                        Text(verbatim: type.questionType.label).tag(type.questionType).disabled(type.topics.isEmpty)
                     }
                 }.labelsHidden().pickerStyle(.menu).fixedSize(horizontal: true, vertical: false)
                     .accessibilityIdentifier("builder.type")
@@ -304,11 +298,20 @@ struct TrainingBuilderView: View {
             field {
                 Text("Вопросов")
                 Spacer()
-                // В каталоге подпись рядом; внутри очищенного числового поля подсказки нет.
+                // Подпись — слева в строке; в очищенном поле — число по умолчанию серым (#98): оно помещается в
+                // кружок, в отличие от прежней подписи, которую поле обрезало. Своим слоем, а не prompt: подсказку
+                // NSTextField Mac ставит к левому краю, мимо центра кружка. Диктору она не нужна — пустоту и что
+                // делать говорит кнопка «Укажите число вопросов».
                 TextField("", text: $countText)
                     .focused($countFocused)
                     .textFieldStyle(.plain).multilineTextAlignment(.center).monospacedDigit()
                     .frame(width: countSize * textScale, height: countSize * textScale)
+                    .overlay {
+                        if countText.isEmpty {
+                            Text(verbatim: "10").monospacedDigit().foregroundStyle(Color(.text3))
+                                .allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
                     .background(Color(.surface2), in: Capsule()).accessibilityIdentifier("builder.count")
                     .accessibilityLabel("Вопросов")
                     #if os(iOS)
@@ -377,6 +380,9 @@ struct TrainingBuilderView: View {
             Group {
                 if let r = model.request {
                     Text("Начать · \(TrainingCopy.questions(r.count)) · ~\(model.minutes(r)) мин")
+                } else if model.countMissing {
+                    // Пустое поле «Вопросов»: задания есть, не хватает числа (#98).
+                    Text("Укажите число вопросов")
                 } else {
                     Text("Заданий пока нет")
                 }
@@ -386,12 +392,40 @@ struct TrainingBuilderView: View {
         .disabled(model.starting || model.request == nil).keyboardShortcut(.defaultAction)
         .accessibilityIdentifier("builder.start")
     }
-    @ViewBuilder private func problemText(_ problem: BuilderModel.Problem) -> some View {
-        switch problem {
-        case .noQuestions: Text("Под этот выбор заданий пока нет — попробуйте другие темы или сложность.")
-        case .offline: Text("Нет сети — тренировку не начать. Попробуйте, когда она появится.")
-        case .failed: Text("Не получилось начать тренировку. Попробуйте ещё раз.")
+    /// Широкое окно: «Начать» у правого края, ошибка старта — прямо над ней, по тому же краю (#97). Место под одну
+    /// строку ошибки держится всегда, а сама строка лежит поверх него и растёт вверх, в отступ над кнопкой: когда она
+    /// появляется, кнопка не уезжает из-под указателя.
+    private var wideStart: some View {
+        VStack(alignment: .trailing, spacing: GPSpace.s8) {
+            startProblem(.failed).hidden().accessibilityHidden(true).frame(maxWidth: .infinity)
+                .overlay(alignment: .bottomTrailing) {
+                    if let problem = model.problem {
+                        startProblem(problem).fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: GPLayout.contentMax, alignment: .trailing)
+                    }
+                }
+            startButton.fixedSize(horizontal: true, vertical: false)
         }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    /// Ошибка старта — тем же видом, что остальные плашки приложения: значок и текст (#97).
+    private func startProblem(_ problem: BuilderModel.Problem) -> some View {
+        Group {
+            switch problem {
+            case .noQuestions:
+                ShellNotice(
+                    symbol: "exclamationmark.circle",
+                    message: "Под этот выбор заданий пока нет — попробуйте другие темы или сложность.")
+            case .offline:
+                ShellNotice(
+                    symbol: "wifi.slash", message: "Нет сети — тренировку не начать. Попробуйте, когда она появится.")
+            case .failed:
+                ShellNotice(
+                    symbol: "exclamationmark.circle", message: "Не получилось начать тренировку. Попробуйте ещё раз.")
+            }
+        }
+        .accessibilityIdentifier("builder.problem")
     }
 }
 

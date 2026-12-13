@@ -130,8 +130,15 @@ struct SessionQuestion: View {
         VStack(alignment: .leading, spacing: GPSpace.s20) {
             if showsHeading {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: GPSpace.s12) { heading }
-                    VStack(alignment: .leading, spacing: GPSpace.s4) { heading }
+                    HStack(spacing: GPSpace.s12) {
+                        typeLabel
+                        Spacer(minLength: GPSpace.s12)
+                        reportButton
+                    }
+                    VStack(alignment: .leading, spacing: GPSpace.s4) {
+                        typeLabel
+                        reportButton
+                    }
                 }
             }
             if question.questionType == .quantitativeComparison {
@@ -178,13 +185,23 @@ struct SessionQuestion: View {
         }.foregroundStyle(Color(.text)).frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    @ViewBuilder private var heading: some View {
+    private var typeLabel: some View {
         Text(verbatim: TrainingText.typeLabel(question)).gpText(\.meta)
             .foregroundStyle(section.ink).accessibilityAddTraits(.isHeader)
+    }
+
+    /// «Сообщить об ошибке» — действие с флажком у края строки, как ссылка жалобы на вебе, а не серая подпись вплотную
+    /// к типу задания (#98).
+    @ViewBuilder private var reportButton: some View {
         if let onReport {
-            Button("Сообщить об ошибке", action: onReport).gpText(\.caption)
-                .buttonStyle(.plain).foregroundStyle(Color(.text3))
-                .frame(minHeight: GPSize.tapTarget).accessibilityIdentifier("question.report")
+            Button(action: onReport) {
+                Label {
+                    Text("Сообщить об ошибке")
+                } icon: {
+                    Image(systemName: "flag").frame(width: GPSize.iconSm).accessibilityHidden(true)
+                }
+            }
+            .buttonStyle(TextActionStyle()).accessibilityIdentifier("question.report")
         }
     }
 

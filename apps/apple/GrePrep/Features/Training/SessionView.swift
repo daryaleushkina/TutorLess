@@ -428,7 +428,8 @@ struct SessionSummary: View {
                 Label("Время вышло — неотвеченные не считаются ошибками темы.", systemImage: "timer").gpText(
                     \.meta)
                 if result.unanswered > 0 {
-                    Text("Не успел · \(TrainingCopy.questions(result.unanswered))").gpText(\.body)
+                    // Как «не успели» ниже и «без ответа» в разборе, а не «не успел» в мужском роде (#98).
+                    Text("Без ответа · \(TrainingCopy.questions(result.unanswered))").gpText(\.body)
                         .accessibilityIdentifier("summary.unanswered")
                 }
             }

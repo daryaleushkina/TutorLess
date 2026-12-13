@@ -1501,16 +1501,6 @@
         }
       }
     },
-    "Не успел · %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ran out of time · %@"
-          }
-        }
-      }
-    },
     "Нет сети": {
       "localizations": {
         "en": {
@@ -2885,16 +2875,6 @@
         }
       }
     },
-    "скоро": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "soon"
-          }
-        }
-      }
-    },
     "Нет сети — ответы сохранятся и уйдут сами.": {
       "localizations": {
         "en": {
@@ -4243,6 +4223,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "Couldn’t delete it. Please try again."
+          }
+        }
+      }
+    },
+    "Показать все": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show all"
+          }
+        }
+      }
+    },
+    "Выберите, где ошибка, — тогда сообщение можно отправить": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose where the mistake is, then you can send it"
+          }
+        }
+      }
+    },
+    "Напишите, что не так, — тогда сообщение можно отправить": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Describe what’s wrong, then you can send it"
+          }
+        }
+      }
+    },
+    "Укажите число вопросов": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter the number of questions"
+          }
+        }
+      }
+    },
+    "Без ответа · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unanswered · %@"
           }
         }
       }

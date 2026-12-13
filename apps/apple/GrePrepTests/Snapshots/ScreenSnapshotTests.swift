@@ -151,7 +151,7 @@ struct ScreenSnapshotTests {
             named: "training-builder")
     }
 
-    @Test("конструктор: очищенное количество без обрезанной подсказки")
+    @Test("конструктор: очищенное количество — «10» серым в поле и «Укажите число вопросов» на кнопке")
     func trainingBuilderEmptyCount() async throws {
         let app = try signedInApp()
         let model = BuilderModel(trainings: app.trainings, loadsOnInit: false)
@@ -555,6 +555,9 @@ struct ScreenSnapshotTests {
         let session = try await sessionModel(TrainingFixture.sample(.textCompletion), store: store)
         let model = QuestionReportModel(id: session.id, position: 0, trainings: session.trainings)
         await assertScreens(QuestionReportView(model: model), named: "training-report-empty")
+        // «Другое» без текста: недоступная «Отправить» говорит, что нужен текст (#98).
+        model.setKind(.other)
+        await assertScreens(QuestionReportView(model: model), named: "training-report-other", themes: [.light])
         model.setKind(.explanation)
         await assertScreens(QuestionReportView(model: model), named: "training-report")
         await assertScreens(
@@ -609,7 +612,7 @@ struct ScreenSnapshotTests {
         private func reportEscape(sending: Bool) async throws {
             let session = try await sessionModel(TrainingFixture.sample(.textCompletion))
             let form = QuestionReportModel(id: session.id, position: 0, trainings: session.trainings)
-            form.setKind(.other)
+            form.setKind(.question)
             let state = ReportSheetState()
             let root = Color.clear.sheet(
                 isPresented: Binding(

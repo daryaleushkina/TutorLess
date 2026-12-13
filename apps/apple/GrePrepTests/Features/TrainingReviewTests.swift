@@ -172,7 +172,7 @@ struct TrainingReviewTests {
     @Test func cancelDoesNotCloseWhileSendIsPending() async throws {
         let (trainings, id) = try await ready()
         let form = QuestionReportModel(id: id, position: 0, trainings: trainings)
-        form.setKind(.other)
+        form.setKind(.question)
         form.send()
         var closed = false
         form.cancel { closed = true }
@@ -265,7 +265,7 @@ struct TrainingReviewTests {
     @Test func sendStopsSavingAfterEpochChange() async throws {
         let (trainings, id) = try await ready()
         let form = QuestionReportModel(id: id, position: 0, trainings: trainings)
-        form.setKind(.other)
+        form.setKind(.question)
         form.send()
         trainings.disconnect(clear: false)
         await eventually { !form.saving }
@@ -326,14 +326,14 @@ struct TrainingReviewTests {
     @Test func formStorageFailureIsVisibleAndRetrySucceeds() async throws {
         let (trainings, id) = try await ready()
         let form = QuestionReportModel(id: id, position: 0, trainings: trainings)
-        form.setKind(.other)
-        await eventually { trainings.reportDraft(id, position: 0).kind == .other }
+        form.setKind(.question)
+        await eventually { trainings.reportDraft(id, position: 0).kind == .question }
         let backup = store.directory.appendingPathExtension("backup")
         try FileManager.default.moveItem(at: store.directory, to: backup)
         try Data().write(to: store.directory)
         form.send()
         await eventually { form.problem && !form.saving }
-        #expect(!form.sent && form.draft.kind == .other)
+        #expect(!form.sent && form.draft.kind == .question)
         form.setText("private-test-marker")
         var closed = false
         form.cancel { closed = true }
@@ -343,8 +343,63 @@ struct TrainingReviewTests {
         #expect(reports.messages.contains { $0.contains("draft storage failed") })
         #expect(reports.messages.allSatisfy { !$0.contains("private-test-marker") })
         let reopened = QuestionReportModel(id: id, position: 0, trainings: trainings)
-        reopened.setKind(.other)
+        reopened.setKind(.question)
         reopened.send()
         await eventually { reopened.sent }
+    }
+
+    @Test("недоступная «Отправить» объясняет себя: где ошибка; у «Другое» — текст (#98)")
+    func reportExplainsMissingInput() async throws {
+        let (trainings, id) = try await ready()
+        let form = QuestionReportModel(id: id, position: 0, trainings: trainings)
+        #expect(!form.canSend)
+        #expect(form.missing.map { String(localized: $0) } == "Выберите, где ошибка, — тогда сообщение можно отправить")
+        form.setKind(.other)
+        #expect(!form.canSend, "у «Другое» без текста не понять, что не так — как на вебе и Android")
+        #expect(form.missing.map { String(localized: $0) } == "Напишите, что не так, — тогда сообщение можно отправить")
+        form.setText("  \n ")
+        #expect(!form.canSend && form.draft.needsText, "пробелы — не текст")
+        form.setText("The key is B")
+        #expect(form.canSend && form.missing == nil)
+        form.setText("")
+        form.setKind(.explanation)
+        #expect(form.canSend && form.missing == nil, "у остальных мест ошибки текст необязателен")
+        form.send()
+        #expect(form.saving && form.missing == nil, "пока жалоба записывается, объяснять нечего")
+        await eventually { form.sent }
+        #expect(form.missing == nil)
+        trainings.disconnect(clear: true)
+        #expect(QuestionReportModel(id: id, position: 0, trainings: trainings).missing == nil)
+    }
+
+    @Test("«Ошибки · 0»: фильтр пуст, «Показать все» возвращает полный список (#96)")
+    func emptyMistakesFilterShowsAll() async throws {
+        // Вторая законченная тренировка — без ошибок: оба ответа верные.
+        let q = TrainingFixture.sample(.textCompletion)
+        var perfect = TrainingFixture.stored(
+            id: "00000000-0000-4000-8000-000000000101", start: 1_799_999_000_000, finished: true)
+        perfect.session.items = (0..<2).map { .init(position: $0, question: q) }
+        perfect.finishSent = true
+        for position in 0..<2 {
+            perfect.answers[position] = .init(
+                position: position, optionIds: q.answer, dontKnow: false, flagged: false, answeredAt: Date(),
+                elapsedMs: 0)
+        }
+        try store.saveOwner("person")
+        try store.save(perfect)
+        let (trainings, id) = try await ready()
+        await eventually { trainings.trainings[perfect.id] != nil }
+        let review = ReviewModel(id: id, trainings: trainings)
+        #expect(!review.filterIsEmpty)
+        review.onlyMistakes = true
+        #expect(!review.filterIsEmpty, "ошибки есть — фильтр не пуст")
+        let clean = ReviewModel(id: perfect.id, trainings: trainings)
+        clean.onlyMistakes = true
+        #expect(clean.filterIsEmpty && clean.selectedPosition == nil)
+        clean.showAll()
+        #expect(!clean.onlyMistakes && !clean.filterIsEmpty && clean.selectedPosition == 0)
+        trainings.disconnect(clear: false)
+        clean.onlyMistakes = true
+        #expect(!clean.filterIsEmpty, "тренировки нет — показывать «Ошибок нет» не о чем")
     }
 }

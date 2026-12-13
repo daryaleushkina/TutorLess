@@ -52,6 +52,10 @@ final class ReviewModel {
         guard training != nil, let snapshot, snapshot.outcomes.indices.contains(position) else { return nil }
         return snapshot.outcomes[position]
     }
+    /// Фильтр пуст — «Ошибки · 0» у тренировки без ошибок: показать нечего, а выход — к полному списку (#96).
+    var filterIsEmpty: Bool { training != nil && positions.isEmpty }
+    /// «Показать все» пустого фильтра.
+    func showAll() { onlyMistakes = false }
     var selectedPosition: Int? {
         if let selected, positions.contains(selected) { return selected }
         return positions.first
@@ -93,6 +97,13 @@ final class QuestionReportModel {
         return t.session.items[position].question
     }
     var canSend: Bool { draft.canSend && question != nil && !saving && !sent }
+    /// Почему «Отправить» недоступна: не выбрано, где ошибка, или у «Другое» нет текста (#98). Пока жалоба
+    /// записывается или уже отправлена, объяснять нечего.
+    var missing: LocalizedStringResource? {
+        guard question != nil, !saving, !sent else { return nil }
+        if draft.kind == nil { return "Выберите, где ошибка, — тогда сообщение можно отправить" }
+        return draft.needsText ? "Напишите, что не так, — тогда сообщение можно отправить" : nil
+    }
     func setKind(_ kind: ReportKind) { edit(.init(kind: kind, text: draft.text)) }
     func setText(_ text: String) { edit(.init(kind: draft.kind, text: text)) }
     private func edit(_ value: QuestionReportDraft) {

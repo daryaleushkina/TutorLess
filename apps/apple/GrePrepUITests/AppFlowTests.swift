@@ -112,7 +112,9 @@ final class AppFlowTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [fits], timeout: 5), .completed)
     }
 
-    func testBuilderEmptyCountHasNoClippedPlaceholder() throws {
+    /// Очищенное поле «Вопросов»: внутри — «10» серым (помещается в кружок, а прежняя подпись обрезалась), на кнопке —
+    /// чего не хватает, а не «Заданий пока нет» (#98).
+    func testBuilderEmptyCountShowsDefaultAndAsksForCount() throws {
         let app = launch(reset: true)
         signIn(app)
         app.swipeUp()
@@ -121,11 +123,12 @@ final class AppFlowTests: XCTestCase {
         XCTAssertTrue(count.waitForExistence(timeout: 10))
         count.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         count.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue)
-        // Пустой UITextField сообщает nil либо пустую строку; placeholder был непустым value.
+        // Пустой UITextField сообщает nil либо пустую строку: «10» — свой слой поверх поля, а не его value.
         let empty = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in (count.value as? String ?? "").isEmpty }, object: count)
         XCTAssertEqual(
             XCTWaiter.wait(for: [empty], timeout: 5), .completed, "Очищенное поле: \(String(describing: count.value))")
+        expectValue(app.buttons["builder.start"], label: "Укажите число вопросов")
         XCTAssertEqual(count.label, "Вопросов")
         try capture("builder-empty")
     }

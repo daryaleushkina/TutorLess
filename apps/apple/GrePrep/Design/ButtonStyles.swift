@@ -50,3 +50,19 @@ struct SecondaryCapsuleStyle: ButtonStyle {
             .animation(reduceMotion ? nil : GPMotion.easeOut(duration: GPMotion.press), value: configuration.isPressed)
     }
 }
+
+/// Тихое текстовое действие рядом с содержимым («Показать все», «Сообщить об ошибке»): шрифт `action`, цвет второго
+/// текста и высота касания, как `.textButton` и `.reportLink` веба, — видно, что это действие, а не подпись.
+struct TextActionStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .gpText(\.action)
+            .foregroundStyle(Color(.text2))
+            .frame(minHeight: GPSize.tapTarget)
+            .contentShape(Rectangle())
+            .scaleEffect(configuration.isPressed && !reduceMotion ? GPMotion.pressScale : 1)
+            .animation(reduceMotion ? nil : GPMotion.easeOut(duration: GPMotion.press), value: configuration.isPressed)
+    }
+}

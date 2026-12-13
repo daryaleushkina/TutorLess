@@ -57,6 +57,9 @@ private struct TrainingReviewContent: View {
                                             screen: screen, trainings: model.trainings, onReport: { reportPosition = p }
                                         )
                                         .id(p).frame(maxWidth: GPLayout.contentMax)
+                                    } else if model.filterIsEmpty {
+                                        // Справа, где был бы вопрос, — причина и выход, а не пустые две трети окна.
+                                        emptyFilter.frame(maxWidth: GPLayout.contentMax, alignment: .leading)
                                     }
                                 }.frame(maxWidth: GPLayout.sessionMax, alignment: .leading)
                             } else {
@@ -127,6 +130,16 @@ private struct TrainingReviewContent: View {
         .accessibilityElement(children: .contain).accessibilityIdentifier("review")
     }
 
+    /// «Ошибки · 0»: причина и выход к полному списку, как на вебе (#96).
+    private var emptyFilter: some View {
+        VStack(alignment: .leading, spacing: GPSpace.s4) {
+            Text("Ошибок нет.").gpText(\.body).foregroundStyle(Color(.text)).accessibilityIdentifier(
+                "review.noMistakes")
+            Button("Показать все", action: model.showAll).buttonStyle(TextActionStyle())
+                .accessibilityIdentifier("review.showAll")
+        }
+    }
+
     private func list(_ t: StoredTraining, wide: Bool) -> some View {
         VStack(alignment: .leading, spacing: GPSpace.s16) {
             let selectedPosition = model.selectedPosition
@@ -136,9 +149,8 @@ private struct TrainingReviewContent: View {
                 Text("Все · \(t.total)").tag(false).accessibilityIdentifier("review.filter.all")
                 Text("Ошибки · \(model.mistakes.count)").tag(true).accessibilityIdentifier("review.filter.mistakes")
             }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("review.filter")
-            if model.positions.isEmpty {
-                Text("Ошибок нет.").gpText(\.body).accessibilityIdentifier("review.noMistakes")
-            }
+            // В двух колонках пустой фильтр объясняет правая — слева повторять нечего.
+            if model.filterIsEmpty, !wide { emptyFilter }
             LazyVStack(spacing: GPSpace.s4) {
                 ForEach(model.positions, id: \.self) { p in
                     let q = t.session.items[p].question
@@ -322,9 +334,11 @@ struct QuestionReportView: View {
                             }
                         }
                         Text("Что не так").gpText(\.h3)
+                        // Подпись — заголовок над полем; подсказка внутри её не повторяет (#98), а без prompt система
+                        // показала бы там заголовок поля. Диктор читает поле по заголовку.
                         TextField(
                             "Что не так", text: Binding(get: { model.draft.text }, set: model.setText),
-                            prompt: Text("Что не так").foregroundStyle(Color(.text2)), axis: .vertical
+                            prompt: Text(verbatim: ""), axis: .vertical
                         )
                         .lineLimit(4...8).gpText(\.body).textFieldStyle(.plain)
                         .padding(GPSpace.s14).frame(maxWidth: .infinity, alignment: .topLeading)
@@ -370,15 +384,22 @@ struct QuestionReportView: View {
                         )
                         .frame(maxWidth: .infinity).background(Color(.bg))
                     } else {
-                        Button(action: model.send) {
-                            Text("Отправить").opacity(model.saving ? 0 : 1).overlay {
-                                if model.saving { BusyIndicator() }
+                        VStack(alignment: .leading, spacing: GPSpace.s8) {
+                            // Недоступная «Отправить» говорит, чего не хватает, — рядом с ней, а не молча (#98).
+                            if let missing = model.missing {
+                                Text(missing).gpText(\.meta).foregroundStyle(Color(.text2))
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .accessibilityIdentifier("report.missing")
                             }
-                        }.buttonStyle(PrimaryCapsuleStyle(isBusy: model.saving)).disabled(!model.canSend)
-                            .accessibilityIdentifier("report.send").frame(maxWidth: GPLayout.contentMax).padding(
-                                GPLayout.gutter
-                            )
-                            .frame(maxWidth: .infinity).background(Color(.bg))
+                            Button(action: model.send) {
+                                Text("Отправить").opacity(model.saving ? 0 : 1).overlay {
+                                    if model.saving { BusyIndicator() }
+                                }
+                            }.buttonStyle(PrimaryCapsuleStyle(isBusy: model.saving)).disabled(!model.canSend)
+                                .accessibilityIdentifier("report.send")
+                        }
+                        .frame(maxWidth: GPLayout.contentMax).padding(GPLayout.gutter)
+                        .frame(maxWidth: .infinity).background(Color(.bg))
                     }
                 }
                 .navigationTitle(Text("Сообщить об ошибке"))
