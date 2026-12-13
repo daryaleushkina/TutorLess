@@ -5,7 +5,8 @@ import { evaluateEssay, isApiError, rewriteEssayParagraph, type Essay, type Essa
 import { useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
-import { AlertIcon, CheckIcon, ChevronLeftIcon, ClockIcon, MinusIcon, OfflineIcon, SearchIcon } from '../components/icons';
+import { AlertIcon, CheckIcon, ChevronLeftIcon, ClockIcon, MinusIcon, OfflineIcon, SearchIcon, TrashIcon } from '../components/icons';
+import { ConfirmSheet } from '../components/ConfirmSheet';
 import { StatusScreen } from '../components/StatusScreen';
 import { useI18n } from '../i18n/i18n';
 import { FocusLayout } from '../layout/AppLayout';
@@ -21,7 +22,7 @@ import training from '../training/Training.module.css';
 import { useOnline } from '../useOnline';
 import { essayDrafts, openDraft } from './drafts';
 import { holdEditorLock, saveDraft } from './save';
-import { applyEssay, day, ESSAY_KEY, fetchEssay, uncertainFailure, useEssay, useEssayError, useEssays, useEssayWait } from './hooks';
+import { applyEssay, day, ESSAY_KEY, fetchEssay, removeEssay, uncertainFailure, useEssay, useEssayError, useEssays, useEssayWait } from './hooks';
 import { bandText, countWords, marks, MAX_BODY, MIN_WORDS, minutesSince, nextSavedAt, oneParagraph, paragraphs, sameText, secondsLeft, wordDiff, type Mark, SCORING_DEADLINE_MS } from './rules';
 import styles from './Essay.module.css';
 import { isNetworkError, isOffline } from '../offline';
@@ -85,6 +86,40 @@ function Head({ title, onClose, closeLabel, back = false, heading, children }: {
     {heading ? <h1 ref={heading} tabIndex={-1} className={mock.headTitle}>{title}</h1> : <span className={mock.headTitle}>{title}</span>}
     {children}
   </header>;
+}
+
+/**
+ * «Удалить эссе» в шапке эссе тренировки (#78, решение Даши 14.12.2026): окно подтверждения, у пустого черновика без
+ * оценки — сразу. Удалено — на вкладку «Экзамен». Не удалось — причина в окне рядом с кнопками, повтор тем же «Удалить».
+ */
+function DeleteEssay({ essay, empty, onDeleted }: { essay: Essay; empty: boolean; onDeleted: () => void }) {
+  const { t } = useI18n();
+  const { shell } = useShell();
+  const client = useQueryClient();
+  const owner = useAccount().id;
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const text = t.essay.remove;
+  const remove = () => {
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+    removeEssay(client, owner, essay.id).then(onDeleted, (failure: unknown) => {
+      setBusy(false);
+      onUnauthorized(client, failure, shell === 'telegram');
+      setError(isNetworkError(failure) ? text.offline
+        : isApiError(failure) && failure.code === 'essay_evaluation_pending' ? text.evaluating : text.failed);
+      setAsking(true);
+    });
+  };
+  return <>
+    <button type="button" className={`${mock.iconButton} ${styles.deleteButton}`} aria-label={text.label} disabled={busy}
+      onClick={() => { if (empty) remove(); else { setError(undefined); setAsking(true); } }}><TrashIcon /></button>
+    {asking && <ConfirmSheet title={text.title} text={essay.evaluation ? text.textScored : text.text} error={error}
+      onCancel={() => { if (!busy) setAsking(false); }}
+      actions={[{ text: text.confirm, tone: 'destructive', onClick: remove }, { text: text.cancel, tone: 'secondary', onClick: () => { if (!busy) setAsking(false); } }]} />}
+  </>;
 }
 
 /** Заголовок нового состояния экрана получает фокус: диктор читает, где человек, клавиатура начинает отсюда. */
@@ -379,6 +414,7 @@ function WriteView({ essay, fresh, close }: { essay: Essay; fresh: boolean; clos
         {left !== undefined && (left > 0
           ? <span role="timer" className={mock.time} data-low={left <= 60} aria-label={t.essay.timeLeft(Math.ceil(left / 60))}>{clock(left)}</span>
           : <span className={styles.timeUp}>{t.essay.timeUp}</span>)}
+        {!readOnly && !scoring && <DeleteEssay essay={essay} empty={body.trim() === '' && essay.body.trim() === ''} onDeleted={close} />}
       </Head>
       {scoring ? <Reading heading={waiting} /> : <>
         {readOnly ? <p className={mock.notice}>{t.essay.readOnly}</p>
@@ -484,7 +520,9 @@ function ScoreMain({ essay, evaluation, quota, close, onRewrite, onResult }: {
     <TrainingActions {...mockEssay ? { primary: done } : { secondary: done, primary: { text: t.essay.rewrite, disabled: false, onClick: onRewrite } }} />
   </SessionFooter>}>
     <div className={mock.screen} data-section="essay">
-      <Head title={t.essay.scoreTitle(evaluation.words, mockEssay)} onClose={close} closeLabel={t.essay.closeScore} />
+      <Head title={t.essay.scoreTitle(evaluation.words, mockEssay)} onClose={close} closeLabel={t.essay.closeScore}>
+        {!mockEssay && <DeleteEssay essay={essay} empty={false} onDeleted={close} />}
+      </Head>
       <div className={styles.layout}>
         <div className={styles.side}>
           <h1 ref={heading} tabIndex={-1} className={styles.h}>{t.essay.tipsTitle(tips.length)}</h1>

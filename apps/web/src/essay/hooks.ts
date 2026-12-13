@@ -1,6 +1,6 @@
 // Данные эссе с сервера: «Мои эссе» с остатком лимита (вкладка «Экзамен», письмо, оценка, итог пробника), одно эссе
 // (письмо и оценка) и темы X8. Ключи начинаются с 'essays' и 'essay': после оценки и правки абзаца их перечитывают.
-import { getEssay, isApiError, listEssays, type Essay, type EssayList, type EssayQuota } from '@greprep/api-client';
+import { deleteEssay, getEssay, isApiError, listEssays, type Essay, type EssayList, type EssayQuota } from '@greprep/api-client';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { Dict } from '../i18n/dict';
@@ -111,6 +111,23 @@ export function useEssayError() {
     onUnauthorized(client, error, shell === 'telegram');
     return essayErrorText(error, t, locale, client.getQueryData<EssayList>([ESSAYS_KEY, owner])?.quota.resetsAt, fallback);
   };
+}
+
+/**
+ * Удалить эссе тренировки насовсем (#78): на сервере, затем черновик устройства и кэш. Эссе, которого на сервере уже нет
+ * (404 — удалено с другого устройства), считается удалённым. Отказ (нет сети, идёт оценка) — исключение, черновик и кэш
+ * на месте.
+ */
+export async function removeEssay(client: QueryClient, owner: string, id: string): Promise<void> {
+  try {
+    await deleteEssay(id);
+  } catch (error) {
+    if (!(isApiError(error) && error.code === 'not_found')) throw error;
+  }
+  essayDrafts.remove(owner, id);
+  client.removeQueries({ queryKey: [ESSAY_KEY, owner, id], exact: true });
+  client.setQueryData<EssayList>([ESSAYS_KEY, owner], (list) => list && { ...list, items: list.items.filter((item) => item.id !== id) });
+  void client.invalidateQueries({ queryKey: [ESSAYS_KEY, owner] });
 }
 
 /** Оценка и проверка абзаца на сервере идут до 3 минут; эссе во время них перезапрашиваем раз в 3 с. */

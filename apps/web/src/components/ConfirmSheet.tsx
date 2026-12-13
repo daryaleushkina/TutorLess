@@ -25,9 +25,11 @@ interface Props {
   text: string;
   actions: ConfirmAction[];
   onCancel: () => void;
+  /** Действие не удалось (нет сети, сервер отказал): причина — в том же окне, рядом с кнопками, и диктор её читает. */
+  error?: string | undefined;
 }
 
-export function ConfirmSheet({ title, text, actions, onCancel }: Props): ReactNode {
+export function ConfirmSheet({ title, text, actions, onCancel, error }: Props): ReactNode {
   const { shell } = useShell();
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -45,6 +47,7 @@ export function ConfirmSheet({ title, text, actions, onCancel }: Props): ReactNo
     <div className={styles.confirmSheet}>
       <h2 id={titleId}>{title}</h2>
       <p id={textId}>{text}</p>
+      {error && <p role="alert" className={styles.confirmError}>{error}</p>}
       <div className={`${home.actions} ${styles.confirmActions}`} data-stacked={actions.length > 2 || undefined}>
         {actions.map((action) => <button key={action.text} type="button" className={TONES[action.tone]} onClick={action.onClick}>{action.text}</button>)}
       </div>

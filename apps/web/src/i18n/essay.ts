@@ -18,6 +18,8 @@ export interface EssayDict {
   timer: string; timerHint: string; random: string; own: string; ownClaim: string; ownInstructions: string; pool: string; ownStart: string;
   noTopics: string; topicsLoading: string; topicsOffline: string; topicsFailed: string; startFailed: string; startOffline: string;
   close: string; field: string; words: Plural; timeLeft: (minutes: number) => string; timeUp: string;
+  /** Удаление эссе тренировки (#78, решение Даши 14.12.2026): окно подтверждения, у пустого черновика — без окна. */
+  remove: { label: string; title: string; text: string; textScored: string; confirm: string; cancel: string; evaluating: string; offline: string; failed: string };
   submit: string; willRemain: (remaining: number, limit: number, date: string) => string;
   offline: string; saveFailed: string; localFailed: string; waitLong: string; evaluating: string; readOnly: string; scoring: string; scoringText: string;
   /** Текст разошёлся на двух устройствах (решение Даши 10.12.2026): плашка и выбор версии. */
@@ -52,6 +54,12 @@ export const essayRu: EssayDict = {
   noTopics: 'Темы скоро появятся', topicsLoading: 'Загружаем темы', topicsOffline: 'Темы загрузятся, когда сеть вернётся.',
   topicsFailed: 'Не получилось загрузить темы',
   startFailed: 'Не получилось начать эссе. Попробуйте ещё раз.', startOffline: 'Нет сети\u00a0— начать эссе можно, когда она вернётся.',
+  remove: {
+    label: 'Удалить эссе', title: 'Удалить эссе?', text: 'Текст эссе удалится насовсем.',
+    textScored: 'Эссе, его оценка и советы удалятся насовсем. Потраченная оценка не вернётся.', confirm: 'Удалить', cancel: 'Отмена',
+    evaluating: 'Эссе сейчас оценивается\u00a0— удалить его можно после оценки', offline: 'Нет сети\u00a0— удалить эссе можно, когда сеть вернётся',
+    failed: 'Не получилось удалить. Попробуйте ещё раз.',
+  },
   close: 'Закрыть эссе', field: 'Текст эссе', words: wordsRu, timeLeft: (minutes) => `Осталось ${minutes}${nb}мин`, timeUp: 'Время вышло',
   submit: 'Отправить на оценку',
   willRemain: (remaining, limit, date) => `Останется ${remaining}${nb}из${nb}${limit} оценок до${nb}${date}`,
@@ -121,6 +129,12 @@ export const essayEn: EssayDict = {
   noTopics: 'Topics are coming soon', topicsLoading: 'Loading topics', topicsOffline: 'Topics will load once you’re back online.',
   topicsFailed: 'Couldn’t load topics',
   startFailed: 'Couldn’t start the essay. Please try again.', startOffline: 'No connection\u00a0— you can start once it’s back.',
+  remove: {
+    label: 'Delete essay', title: 'Delete this essay?', text: 'The essay text will be deleted for good.',
+    textScored: 'The essay, its score and tips will be deleted for good. The score you used won’t come back.', confirm: 'Delete', cancel: 'Cancel',
+    evaluating: 'This essay is being scored\u00a0— you can delete it once that’s done', offline: 'No connection\u00a0— you can delete the essay once you’re back online',
+    failed: 'Couldn’t delete it. Please try again.',
+  },
   close: 'Close essay', field: 'Essay text', words: wordsEn, timeLeft: (minutes) => `${minutes}${nb}min left`, timeUp: 'Time’s up',
   submit: 'Get a score',
   willRemain: (remaining, limit, date) => `${remaining}${nb}of${nb}${limit} scores will be left until ${date}`,

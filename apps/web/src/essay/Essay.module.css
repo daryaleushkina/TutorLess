@@ -161,3 +161,8 @@
   .editing { margin-inline: calc(var(--space-20) * -1); padding: var(--space-16) var(--space-20) var(--space-20); }
   .editing > .pn { left: calc(var(--space-14) * -1); top: var(--space-16); }
 }
+
+/* «Удалить эссе» (#78): в шапке справа, тихой иконкой цвета второго текста — потеря данных подтверждается окном. Отступ
+   справа — зеркало отступа «Закрыть» слева: круг касания выходит за край колонки, а иконка стоит по её краю. */
+.deleteButton { margin-left: 0; margin-right: calc(var(--space-12) * -1); color: var(--color-text-2); }
+.deleteButton:disabled { opacity: var(--opacity-disabled); }

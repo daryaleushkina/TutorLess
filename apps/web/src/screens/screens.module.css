@@ -309,6 +309,7 @@ li + li .wordsRow { border-top: var(--size-hairline) solid var(--color-line); }
 .confirmActions[data-stacked] { flex-direction: column; }
 /* Потеря данных — словом и цветом текста, без красной заливки: главная кнопка одна, ошибка — спокойно (DESIGN.md). */
 .confirmDestructive { color: var(--color-destructive); }
+.confirmSheet .confirmError { color: var(--color-destructive); }
 @media (min-width: 900px) {
   .examGrid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: var(--space-28); align-items: start; }
   .confirmDialog { inset: 0; margin: auto; width: var(--layout-auth-column-max); max-width: calc(100% - var(--space-48)); height: fit-content; border-radius: var(--radius-l); }

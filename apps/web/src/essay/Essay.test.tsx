@@ -976,3 +976,62 @@ describe('X9 — два устройства: условная запись и �
     expect(server.sent.saves.map((s) => s.ifMatch)).toEqual(['"1"', '"1"', '"2"']);
   });
 });
+
+describe('#78 — удалить эссе тренировки', () => {
+  const deleting = () => {
+    const calls: string[] = [];
+    const handler: Handler = (req) => { calls.push(new URL(req.url).pathname); return new Response(null, { status: 204 }); };
+    return { calls, handler };
+  };
+  test('черновик с текстом: окно «Удалить эссе?», «Отмена» ничего не удаляет; «Удалить» — на сервере, на устройстве и в «Моих эссе»', async () => {
+    const del = deleting();
+    const server = essayServer(essay({ body: LONG }));
+    const { screen, router } = await boot(`/exam/essay/${ESSAY_ID}`, { ...server.handlers, [`DELETE /api/essays/${ESSAY_ID}`]: del.handler });
+    localStorage.setItem(draftKey(ESSAY_ID), JSON.stringify({ owner: user().id, body: LONG, savedAt: new Date().toISOString(), sent: true }));
+    await screen.getByRole('button', { name: 'Удалить эссе' }).click();
+    const dialog = screen.getByRole('alertdialog', { name: 'Удалить эссе?' });
+    await expect.element(dialog).toHaveAccessibleDescription('Текст эссе удалится насовсем.');
+    await dialog.getByRole('button', { name: 'Отмена' }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(del.calls).toEqual([]);
+    await screen.getByRole('button', { name: 'Удалить эссе' }).click();
+    await screen.getByRole('alertdialog').getByRole('button', { name: 'Удалить' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe('/exam');
+    expect(del.calls).toEqual([`/api/essays/${ESSAY_ID}`]);
+    expect(localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
+  });
+  test('пустой черновик — без окна', async () => {
+    const del = deleting();
+    const server = essayServer(essay());
+    const { screen, router } = await boot(`/exam/essay/${ESSAY_ID}`, { ...server.handlers, [`DELETE /api/essays/${ESSAY_ID}`]: del.handler });
+    await screen.getByRole('button', { name: 'Удалить эссе' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe('/exam');
+    expect(del.calls).toHaveLength(1);
+  });
+  test('оценённое: окно говорит, что оценка не вернётся; идёт оценка — причина в окне, повтор удаляет; уже удалено (404) — тоже удалено', async () => {
+    let reply: () => Response = () => apiError(409, 'essay_evaluation_pending');
+    const server = essayServer(scored());
+    const { screen, router } = await boot(`/exam/essay/${ESSAY_ID}`, { ...server.handlers, [`DELETE /api/essays/${ESSAY_ID}`]: () => reply() });
+    await screen.getByRole('button', { name: 'Удалить эссе' }).click();
+    const dialog = screen.getByRole('alertdialog', { name: 'Удалить эссе?' });
+    await expect.element(dialog).toHaveAccessibleDescription('Эссе, его оценка и советы удалятся насовсем. Потраченная оценка не вернётся.');
+    await dialog.getByRole('button', { name: 'Удалить' }).click();
+    await expect.element(dialog.getByRole('alert')).toHaveTextContent('Эссе сейчас оценивается — удалить его можно после оценки');
+    reply = () => apiError(404, 'not_found');
+    await dialog.getByRole('button', { name: 'Удалить' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe('/exam');
+  });
+  test('нет сети — причина в окне, эссе на месте', async () => {
+    const server = essayServer(essay({ body: LONG }));
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, { ...server.handlers, [`DELETE /api/essays/${ESSAY_ID}`]: () => { throw new TypeError('offline'); } });
+    await screen.getByRole('button', { name: 'Удалить эссе' }).click();
+    await screen.getByRole('alertdialog').getByRole('button', { name: 'Удалить' }).click();
+    await expect.element(screen.getByRole('alertdialog').getByRole('alert')).toHaveTextContent('Нет сети — удалить эссе можно, когда сеть вернётся');
+    await expect.element(screen.getByRole('textbox', { name: 'Текст эссе' })).toHaveValue(LONG);
+  });
+  test('эссе пробника не удаляется: кнопки нет', async () => {
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, essayServer(scored({ kind: 'mock' })).handlers);
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'Три совета' })).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: 'Удалить эссе' })).not.toBeInTheDocument();
+  });
+});
