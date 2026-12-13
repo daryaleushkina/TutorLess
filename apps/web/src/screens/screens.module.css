@@ -291,8 +291,11 @@ li + li .wordsRow { border-top: var(--size-hairline) solid var(--color-line); }
 .mockActions > button { flex: 1 1 auto; min-width: 0; }
 .examScore b { white-space: nowrap; }
 /* Эссе (X8–X10): строка-карточка в главной колонке и «Мои эссе» в боковой. Значок — квадратик цвета эссе (правило метки). */
-.essayCard { border: var(--size-hairline) solid var(--color-line); border-radius: var(--radius-l); }
-.essayIcon { background: var(--color-essay-soft); color: var(--color-essay-ink); }
+/* Карточка эссе — строка главной (Home.module.css, .row и .rowIcon) со своей рамкой и значком цвета раздела. Правила
+   вдвое конкретнее строки: иначе исход решал бы порядок, в котором загрузились пакеты CSS, и общий .row (border: 0) с
+   серым .rowIcon то перекрывал бы их, то нет — так снимок «Экзамена» поймал серый значок без рамки. */
+.essayCard.essayCard { border: var(--size-hairline) solid var(--color-line); border-radius: var(--radius-l); }
+.essayIcon.essayIcon { background: var(--color-essay-soft); color: var(--color-essay-ink); }
 .essayCard .essayMeta { white-space: normal; }
 .essayQuota b, .essayQuota small { white-space: nowrap; }
 .essays { display: flex; flex-direction: column; gap: var(--space-10); }
