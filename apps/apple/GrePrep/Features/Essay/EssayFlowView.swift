@@ -18,6 +18,7 @@ struct EssayFlowView: View {
     let onClose: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
+    @State private var confirmingDelete = false
 
     var body: some View {
         NavigationStack {
@@ -30,7 +31,23 @@ struct EssayFlowView: View {
             #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
             #endif
-            .toolbar { ToolbarItem(placement: .cancellationAction) { leading } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { leading }
+                if session.canDelete {
+                    ToolbarItem(placement: .primaryAction) { deleteButton }
+                }
+            }
+            // Окно — у содержимого, а не у кнопки в панели: показ из панели SwiftUI не везде доводит до конца.
+            .alert("Удалить эссе?", isPresented: $confirmingDelete) {
+                Button("Удалить", role: .destructive, action: delete)
+                Button("Отмена", role: .cancel) {}
+            } message: {
+                if session.evaluation == nil {
+                    Text("Текст эссе удалится насовсем.")
+                } else {
+                    Text("Эссе, его оценка и советы удалятся насовсем. Потраченная оценка не вернётся.")
+                }
+            }
         }
         .tint(Color(.text))
         .task { await session.load() }
@@ -43,7 +60,28 @@ struct EssayFlowView: View {
         .onChange(of: app.network.isOnline) { _, online in
             if online { Task { await session.flush() } }
         }
+        // Отказ удаления появляется под шапкой, когда окно уже закрыто: диктор объявляет его, а не молчит.
+        .onChange(of: session.deleteProblem) { _, problem in
+            if let problem { AccessibilityNotification.Announcement(String(interface: problem.message)).post() }
+        }
         .accessibilityIdentifier("essay.flow")
+    }
+
+    /// «Удалить эссе» (#78, решение Даши 14.12.2026): тихая иконка в шапке, потеря данных подтверждается окном;
+    /// пустой черновик без оценки удаляется сразу.
+    private var deleteButton: some View {
+        Button {
+            if session.deletesWithoutAsking { delete() } else { confirmingDelete = true }
+        } label: {
+            Label("Удалить эссе", systemImage: "trash")
+        }
+        .disabled(session.deleting).accessibilityIdentifier("essay.delete")
+    }
+
+    /// Удалено — назад, к «Моим эссе»: закрытие сверяет список с сервером. Набранное не сохраняется — его больше нет.
+    private func delete() {
+        let session = session
+        Task { if await session.delete() { onClose() } }
     }
 
     private var title: Text {
@@ -110,7 +148,8 @@ private struct EssayWritingView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Group {
+            VStack(alignment: .leading, spacing: GPSpace.s12) {
+                if let problem = session.deleteProblem { EssayDeleteNotice(problem: problem) }
                 if wide {
                     HStack(alignment: .top, spacing: GPSpace.s48) {
                         prompt.frame(maxWidth: GPLayout.sessionMax * 2 / 5)
@@ -299,5 +338,25 @@ private struct EssayWaitingView: View {
         .frame(maxWidth: GPLayout.authColumnMax).padding(GPLayout.gutter)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .combine).accessibilityIdentifier("essay.evaluating")
+    }
+}
+
+/// Отказ удаления (#78) — сразу под шапкой, рядом с кнопкой в ней; удалить можно снова той же кнопкой.
+struct EssayDeleteNotice: View {
+    let problem: EssayDeleteProblem
+
+    var body: some View {
+        ShellNotice(symbol: problem == .offline ? "wifi.slash" : "exclamationmark.circle", resource: problem.message)
+            .frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("essay.deleteProblem")
+    }
+}
+
+extension EssayDeleteProblem {
+    var message: LocalizedStringResource {
+        switch self {
+        case .offline: "Нет сети\u{00A0}— удалить эссе можно, когда сеть вернётся"
+        case .evaluating: "Эссе сейчас оценивается\u{00A0}— удалить его можно после оценки"
+        case .failed: "Не получилось удалить. Попробуйте ещё раз."
+        }
     }
 }

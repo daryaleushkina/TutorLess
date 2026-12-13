@@ -70,6 +70,19 @@ enum EssayText {
         min(maximumMinutes, max(0, Int((now.timeIntervalSince(start) / 60).rounded(.up))))
     }
 
+    /// Эссе по часам устройства (#79): `startedAt` сервера с поправкой `serverNow` − время получения ответа, как у веба
+    /// (`essayOnDevice`). Таймер 30 минут и минуты письма считает устройство, и спешащие или отстающие часы иначе съели
+    /// бы или добавили время. Приводится каждый ответ сервера с эссе в момент получения; без `serverNow` (старый сервер
+    /// или уже приведённое эссе) — как есть, поэтому повторное приведение ничего не меняет. `savedAt` не трогается: это
+    /// отметка правки по часам устройства, с ней сервер сравнивает тексты.
+    static func onDevice(_ essay: Essay, receivedAt: Date) -> Essay {
+        guard let serverNow = essay.serverNow else { return essay }
+        var device = essay
+        device.startedAt = essay.startedAt.addingTimeInterval(receivedAt.timeIntervalSince(serverNow))
+        device.serverNow = nil
+        return device
+    }
+
     /// Секунды до конца 30 минут; 0 — время вышло (писать можно дальше).
     static func remainingSeconds(from start: Date, to now: Date) -> Int {
         max(0, timedMinutes * 60 - Int(now.timeIntervalSince(start).rounded(.down)))

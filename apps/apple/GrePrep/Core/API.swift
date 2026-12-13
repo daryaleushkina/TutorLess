@@ -294,6 +294,18 @@ struct API: Sendable {
         }
     }
 
+    /// Удалить эссе тренировки насовсем — с текстом, оценкой и советами (#78); потраченные оценки остаются в лимите.
+    /// Уже удалённое (404) экран считает удалённым сам: так отвечает и удаление с другого устройства.
+    func deleteEssay(_ id: String) async throws(APIFailure) {
+        let output = try await call { try await client.deleteEssay(path: .init(essayId: id)) }
+        switch output {
+        case .noContent:
+            await connection.succeeded()
+            return
+        case let .default(status, error): throw failure(status, error)
+        }
+    }
+
     /// Оценка идёт в лимит; `minutes` — по таймеру клиента, только у эссе с таймером.
     func evaluateEssay(_ id: String, minutes: Int?) async throws(APIFailure) -> EssayEvaluated {
         let output = try await call {

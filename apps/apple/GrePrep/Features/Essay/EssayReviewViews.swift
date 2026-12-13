@@ -10,6 +10,12 @@ struct EssayReviewView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let problem = session.deleteProblem {
+                // Отказ удаления — под шапкой, по краю колонок ниже.
+                EssayDeleteNotice(problem: problem).padding(.top, GPSpace.s8)
+                    .padding(.horizontal, wide ? GPLayout.gutterWide : GPLayout.gutter)
+                    .frame(maxWidth: wide ? .infinity : GPLayout.contentMax).frame(maxWidth: .infinity)
+            }
             if let evaluation = session.evaluation {
                 EssayColumns(wide: wide) {
                     tips(evaluation)

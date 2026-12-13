@@ -15,6 +15,9 @@ enum EssayProblem: Equatable, Sendable {
     case unavailable
     /// `essay_scoring_failed` — модель не ответила; оценка не потрачена.
     case scoringFailed
+    /// `essay_evaluations_busy` — у человека уже идут две оценки других эссе (#80): оценка этого не начата, ждать
+    /// нечего — окончательный отказ, а не ожидание, как у `essay_evaluation_pending`.
+    case busy
     /// `no_essay_topics` — одобренных тем ещё нет.
     case noTopics
     /// `essay_read_only` — эссе пробника не правится.
@@ -98,6 +101,19 @@ final class EssayModel {
         self.quota = quota
     }
 
+    /// Эссе с сервера — по часам устройства в момент получения ответа (#79, `EssayText.onDevice`).
+    func received(_ essay: Essay) -> Essay { EssayText.onDevice(essay, receivedAt: now()) }
+
+    /// Эссе удалено (#78): строка «Моих эссе» уходит сразу, не дожидаясь списка с сервера (его сверяет закрытие эссе,
+    /// `MainView.refreshEssays`), копия текста на устройстве — тоже. Сбой удаления копии — в отчёт без текста: она
+    /// стирается вместе с тренировками при выходе, а открыть её больше нечем.
+    func forget(_ id: String) async {
+        items?.removeAll { $0.id == id }
+        do { try await drafts.remove(id) } catch {
+            report("essay draft remove failed: \(TrainingStore.reason(error))")
+        }
+    }
+
     func retire(keepingDrafts: Bool = false) {
         retired = true
         draftsWritable = keepingDrafts
@@ -131,6 +147,7 @@ final class EssayModel {
                 return .limit(quota?.resetsAt)
             case "essay_scoring_unavailable": return .unavailable
             case "essay_scoring_failed": return .scoringFailed
+            case "essay_evaluations_busy": return .busy
             case "no_essay_topics": return .noTopics
             case "essay_read_only": return .readOnly
             default:
@@ -212,7 +229,7 @@ final class EssayTopicsModel {
             request.instructions = instructions.isEmpty ? nil : instructions
         }
         do {
-            return try await essays.api.startEssay(request)
+            return essays.received(try await essays.api.startEssay(request))
         } catch {
             startProblem = essays.handle(error, route: "essay-start")
             return nil

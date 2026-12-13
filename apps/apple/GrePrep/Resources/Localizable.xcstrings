@@ -4156,6 +4156,96 @@
           }
         }
       }
+    },
+    "Уже оцениваются два эссе — дождитесь их, оценка не потрачена": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Two essays are already being scored — wait for them, no score was used"
+          }
+        }
+      }
+    },
+    "Удалить эссе": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete essay"
+          }
+        }
+      }
+    },
+    "Удалить эссе?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete this essay?"
+          }
+        }
+      }
+    },
+    "Текст эссе удалится насовсем.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The essay text will be deleted for good."
+          }
+        }
+      }
+    },
+    "Эссе, его оценка и советы удалятся насовсем. Потраченная оценка не вернётся.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The essay, its score and tips will be deleted for good. The score you used won’t come back."
+          }
+        }
+      }
+    },
+    "Удалить": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete"
+          }
+        }
+      }
+    },
+    "Нет сети — удалить эссе можно, когда сеть вернётся": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No connection — you can delete the essay once you’re back online"
+          }
+        }
+      }
+    },
+    "Эссе сейчас оценивается — удалить его можно после оценки": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This essay is being scored — you can delete it once that’s done"
+          }
+        }
+      }
+    },
+    "Не получилось удалить. Попробуйте ещё раз.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t delete it. Please try again."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

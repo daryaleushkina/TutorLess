@@ -34,6 +34,12 @@ final class EssaySession {
     /// Выбранный для правки абзац — индекс в тексте эссе (`essay.body`, абзацы — непустые строки).
     private(set) var paragraph = 0
     private(set) var checking = false
+    /// «Удалить эссе» (#78): запрос в пути — кнопка недоступна.
+    private(set) var deleting = false
+    /// Эссе удалено: экран закрывается, набранное больше никуда не пишется — ни на устройство, ни на сервер.
+    private(set) var deleted = false
+    /// Удалить не получилось: причина — сразу под шапкой, удалить можно снова.
+    private(set) var deleteProblem: EssayDeleteProblem?
     private var text = ""
     private var edits: [Int: String] = [:]
     @ObservationIgnored private var serverBody = ""
@@ -98,7 +104,7 @@ final class EssaySession {
     var words: Int { EssayText.words(text) }
     /// Эссе пробника — только чтение: его текст и оценку не правят.
     var readOnly: Bool { essay?.kind == .mock }
-    private var editable: Bool { phase == .writing && !readOnly }
+    private var editable: Bool { phase == .writing && !readOnly && !deleted }
 
     /// Секунды до конца 30 минут; nil — эссе без таймера.
     var remainingSeconds: Int? {
@@ -112,7 +118,7 @@ final class EssaySession {
         guard essay == nil else { return }
         phase = .loading
         do {
-            let essay = try await essays.api.essay(id)
+            let essay = essays.received(try await essays.api.essay(id))
             guard !essays.retired else { return }
             open(essay)
             // Оценку этого эссе ещё доводит сервер (закрыли экран посреди «Читаем эссе…»): ждём её, а не даём
@@ -181,7 +187,7 @@ final class EssaySession {
     /// На устройство пишется и после 401: текст ждёт входа того же человека. Не пишется после выхода и входа другого
     /// — их данные стираются вместе с тренировками (`EssayModel.draftsWritable`).
     private func saveLocal() async {
-        guard essays.draftsWritable, !readOnly, text != localBody else { return }
+        guard essays.draftsWritable, !readOnly, !deleted, text != localBody else { return }
         let body = text
         do {
             try await essays.drafts.save(id, .init(body: body, savedAt: editedAt))
@@ -205,7 +211,7 @@ final class EssaySession {
     }
 
     private func sendLatest() async -> Bool {
-        guard !essays.retired, !readOnly else { return false }
+        guard !essays.retired, !readOnly, !deleted else { return false }
         let body = text
         guard body != serverBody else {
             saveProblem = nil
@@ -223,6 +229,60 @@ final class EssaySession {
             guard !essays.retired else { return false }
             saveProblem = essays.handle(error, route: "essay-save")
             return false
+        }
+    }
+
+    // MARK: - Удаление (#78)
+
+    /// Кнопка «Удалить эссе» — у эссе тренировки, на письме и на оценке; во время отправки на оценку (`evaluating`) её
+    /// нет: оценка уже ушла на сервер, и он ответил бы 409 (решение Даши 14.12.2026).
+    var canDelete: Bool {
+        guard essay?.kind == .training, !deleted else { return false }
+        return phase == .writing || phase == .review
+    }
+
+    /// Пустой черновик без оценки — пусто и на сервере, и на устройстве: удаляется сразу, без окна подтверждения.
+    var deletesWithoutAsking: Bool {
+        evaluation == nil && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && serverBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Удалить эссе на сервере, затем его строку в «Моих эссе» и копию текста на устройстве. Эссе, которого на сервере
+    /// уже нет (404 — удалено с другого устройства), считается удалённым. true — удалено, экран закрывается. Отказ
+    /// оставляет эссе как было: отложенные сохранения идут своим чередом, а набранное не теряется.
+    func delete() async -> Bool {
+        guard canDelete, !deleting else { return false }
+        deleting = true
+        deleteProblem = nil
+        defer { deleting = false }
+        do {
+            try await essays.api.deleteEssay(id)
+        } catch {
+            guard !essays.retired else { return false }
+            // Уже удалено (404) — то же, что удалено сейчас.
+            guard case .server(404, _, _) = error else {
+                deleteProblem = deleteFailure(error)
+                return false
+            }
+        }
+        guard !essays.retired else { return false }
+        // Сначала — отметка: сохранение, что ещё ждёт паузы, или уход с экрана (flush) не вернут текст на устройство.
+        deleted = true
+        localTask?.cancel()
+        localTask = nil
+        serverTask?.cancel()
+        serverTask = nil
+        await essays.forget(id)
+        return true
+    }
+
+    private func deleteFailure(_ error: APIFailure) -> EssayDeleteProblem? {
+        switch error {
+        case .offline: return .offline
+        case let .server(_, code, _) where code == "essay_evaluation_pending": return .evaluating
+        default:
+            // 401 — на вход, отмена — ничего; сбой сервера уходит в client_errors.
+            return essays.handle(error, route: "essay-delete") == nil ? nil : .failed
         }
     }
 
@@ -314,7 +374,7 @@ final class EssaySession {
             let remaining = deadline.timeIntervalSince(essays.now())
             guard remaining > 0 else { break }
             do {
-                let fresh = try await Self.essay(essays.api, id, within: remaining)
+                let fresh = essays.received(try await Self.essay(essays.api, id, within: remaining))
                 guard !essays.retired else { return }
                 if fresh.evaluating { continue }
                 settle(fresh, after: before, origin: origin, failure: failure)
@@ -462,7 +522,7 @@ final class EssaySession {
         problem = nil
         defer { checking = false }
         do {
-            let fresh = try await essays.api.essay(id)
+            let fresh = essays.received(try await essays.api.essay(id))
             guard !essays.retired else { return false }
             if fresh.evaluating {
                 checking = false
@@ -499,4 +559,14 @@ final class EssaySession {
     func show(_ rewrite: EssayRewrite) {
         phase = .rewritten(rewrite)
     }
+}
+
+/// Почему эссе не удалилось (#78) — свои тексты, а не общие отказы эссе.
+enum EssayDeleteProblem: Equatable, Sendable {
+    /// «Нет сети — удалить эссе можно, когда сеть вернётся».
+    case offline
+    /// 409 `essay_evaluation_pending`: идёт оценка или проверка абзаца — удалить после неё.
+    case evaluating
+    /// «Не получилось удалить. Попробуйте ещё раз.»
+    case failed
 }

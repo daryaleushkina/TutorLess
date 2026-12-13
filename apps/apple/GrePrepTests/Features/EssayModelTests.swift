@@ -93,7 +93,8 @@ struct EssayModelTests {
             ("essay_too_short", 422, EssayProblem.tooShort), ("essay_meta_text", 422, .metaText),
             ("essay_limit_reached", 403, .limit(EssayFixture.resets)),
             ("essay_scoring_unavailable", 503, .unavailable), ("essay_scoring_failed", 502, .scoringFailed),
-            ("no_essay_topics", 409, .noTopics), ("essay_read_only", 409, .readOnly),
+            ("essay_evaluations_busy", 409, .busy), ("no_essay_topics", 409, .noTopics),
+            ("essay_read_only", 409, .readOnly),
             ("essay_not_scored", 409, .failed),
         ])
     func problems(code: String, status: Int, problem: EssayProblem) async {
@@ -483,6 +484,8 @@ struct EssayModelTests {
             (422, "essay_too_short", EssayProblem.tooShort), (422, "essay_meta_text", .metaText),
             (403, "essay_limit_reached", .limit(nil)), (503, "essay_scoring_unavailable", .unavailable),
             (502, "essay_scoring_failed", .scoringFailed),
+            // Две оценки других эссе (#80): эту сервер не начинал — окончательный отказ, без «Читаем эссе…».
+            (409, "essay_evaluations_busy", .busy),
         ])
     func evaluateFailures(status: Int, code: String, problem: EssayProblem) async {
         server.on("POST /api/essays/\(EssayFixture.id)/evaluate", .json(status, Fixture.error(code)))
@@ -1118,5 +1121,198 @@ struct EssayModelTests {
             essay: EssayFixture.essay(body: "", evaluation: evaluation), essays: essayModel(server))
         empty.startRewrite()
         #expect(empty.draft == "")
+    }
+
+    // MARK: - Часы сервера (#79)
+
+    @Test("таймер — по часам сервера: часы устройства спешат на 10 минут, а осталось всё равно 29 минут")
+    func timerFollowsServerClock() async throws {
+        // Сервер начал эссе минуту назад по своим часам; устройство считает, что сейчас на 10 минут позже.
+        var fromServer = EssayFixture.essay()
+        fromServer.serverNow = EssayFixture.started.addingTimeInterval(60)
+        let deviceNow = EssayFixture.started.addingTimeInterval(11 * 60)
+        EssayFixture.stub(server, essay: fromServer)
+        let opened = EssaySession(id: EssayFixture.id, essays: essayModel(server, now: deviceNow))
+        await opened.load()
+        #expect(opened.remainingSeconds == 29 * 60, "по часам устройства вышло бы 19 минут")
+        #expect(opened.essay?.serverNow == nil)
+
+        server.on("POST /api/essays", .json(201, ShellFixture.json(fromServer)))
+        let topics = EssayTopicsModel(essays: essayModel(server, now: deviceNow))
+        let started = try #require(await topics.start(.random))
+        #expect(started.startedAt == deviceNow.addingTimeInterval(-60))
+        #expect(EssaySession(essay: started, essays: topics.essays).remainingSeconds == 29 * 60)
+
+        // Оценка уходит с минутами по тому же таймеру: одна минута, а не одиннадцать.
+        server.on(evaluatePath, .json(200, evaluated()))
+        await opened.submit()
+        let body = try #require(try server.requests(evaluatePath).first?.json())
+        #expect(body["minutes"] as? Int == 1)
+    }
+
+    @Test("ожидание оценки: свежее эссе с сервера тоже приводится к часам устройства")
+    func waitConvertsFreshEssay() async {
+        let deviceNow = EssayFixture.started.addingTimeInterval(11 * 60)
+        var pending = EssayFixture.essay(evaluating: true)
+        pending.serverNow = EssayFixture.started.addingTimeInterval(60)
+        // Через 3 с ожидания: оценка готова, часы сервера ушли на те же 3 с.
+        var settled = EssayFixture.essay(evaluation: EssayFixture.evaluation())
+        settled.serverNow = EssayFixture.started.addingTimeInterval(63)
+        server.on(essayPath, .json(200, ShellFixture.json(pending)), .json(200, ShellFixture.json(settled)))
+        server.on("GET /api/essays", .json(200, EssayFixture.listJSON()))
+        let session = EssaySession(id: EssayFixture.id, essays: essayModel(server, now: deviceNow))
+        await session.load()
+        #expect(session.phase == .review)
+        #expect(session.essay?.serverNow == nil)
+        #expect(session.remainingSeconds == 29 * 60 - 3, "по часам устройства вышло бы меньше 19 минут")
+    }
+
+    // MARK: - Удаление (#78)
+
+    private var deletePath: String { "DELETE /api/essays/\(EssayFixture.id)" }
+
+    @Test("удалить: на сервере, затем строка «Моих эссе» и текст на устройстве; набранное после — никуда")
+    func deleteEssay() async throws {
+        let drafts = temporaryEssayDrafts()
+        let essays = essayModel(server, drafts: drafts, sleep: { _ in try await Task.sleep(for: .seconds(60)) })
+        server.on("GET /api/essays", .json(200, EssayFixture.listJSON()))
+        await essays.load()
+        try await drafts.save(EssayFixture.id, .init(body: "Device text", savedAt: EssayFixture.started))
+        server.on(deletePath, .status(204))
+        let session = EssaySession(essay: EssayFixture.essay(body: "Server text"), essays: essays)
+        #expect(session.canDelete)
+        #expect(!session.deletesWithoutAsking, "текст есть — сначала окно подтверждения")
+        // Правка ждёт паузы автосохранения: удаление отменяет её, текст не возвращается ни на устройство, ни на сервер.
+        session.body = "Typed before delete"
+        #expect(await session.delete())
+        #expect(session.deleted)
+        #expect(!session.canDelete)
+        #expect(server.requests(deletePath).count == 1)
+        #expect(!essayDraftExists(drafts))
+        #expect(essays.items?.contains { $0.id == EssayFixture.id } == false)
+        #expect(essays.items?.count == EssayFixture.summaries.count - 1)
+        session.body = "Typed after delete"
+        #expect(session.body == "Typed before delete")
+        #expect(!(await session.flush()))
+        #expect(server.requests("PUT /api/essays/\(EssayFixture.id)/body").isEmpty)
+        #expect(!essayDraftExists(drafts))
+        #expect(!(await session.delete()), "второй раз удалять нечего")
+        #expect(server.requests(deletePath).count == 1)
+    }
+
+    @Test("удалить: эссе уже нет на сервере (404) — тоже удалено; оценённое эссе — с окном")
+    func deleteMissing() async {
+        server.on(deletePath, .json(404, Fixture.error("not_found")))
+        let session = EssaySession(
+            essay: EssayFixture.essay(evaluation: EssayFixture.evaluation()), essays: essayModel(server))
+        #expect(session.canDelete)
+        #expect(!session.deletesWithoutAsking)
+        #expect(await session.delete())
+        #expect(session.deleted)
+        #expect(session.deleteProblem == nil)
+    }
+
+    @Test(
+        "удалить не вышло — причина своя, эссе и текст на месте, повтор удаляет",
+        arguments: [
+            (StubServer.Reply.failure(.notConnectedToInternet), EssayDeleteProblem.offline, false),
+            (.json(409, Fixture.error("essay_evaluation_pending")), .evaluating, false),
+            (.json(409, Fixture.error("essay_read_only")), .failed, false),
+            (.json(500, Fixture.error("internal")), .failed, true),
+        ])
+    func deleteFailures(reply: StubServer.Reply, problem: EssayDeleteProblem, reported: Bool) async throws {
+        let drafts = temporaryEssayDrafts()
+        let reports = Reports()
+        let essays = essayModel(server, drafts: drafts, reports: reports)
+        server.on("GET /api/essays", .json(200, EssayFixture.listJSON()))
+        await essays.load()
+        server.on("PUT /api/essays/\(EssayFixture.id)/body", .status(204))
+        server.on(deletePath, reply)
+        let session = EssaySession(essay: EssayFixture.essay(body: "Server text"), essays: essays)
+        session.body = "Device text"
+        await eventually { essayDraftExists(drafts) }
+        #expect(!(await session.delete()))
+        #expect(session.deleteProblem == problem)
+        #expect(!session.deleted && !session.deleting)
+        #expect(session.phase == .writing)
+        #expect(essays.items == EssayFixture.summaries)
+        #expect(try await drafts.load(EssayFixture.id)?.body == "Device text")
+        #expect(reports.messages.contains { $0.hasPrefix("essay-delete failed") } == reported)
+        // Отказ не мешает писать дальше: правка уходит на устройство и на сервер, как раньше.
+        session.body = "Device text, still here"
+        #expect(await session.flush())
+        server.on(deletePath, .status(204))
+        #expect(await session.delete())
+        #expect(session.deleteProblem == nil)
+        #expect(!essayDraftExists(drafts))
+    }
+
+    @Test("удалить: сессия кончилась (401) — на вход, без строки отказа; после выхода ответ ничего не трогает")
+    func deleteUnauthorizedAndRetired() async throws {
+        var signedOut = 0
+        let drafts = temporaryEssayDrafts()
+        server.on(deletePath, .json(401, Fixture.error("unauthorized")))
+        let essays = essayModel(server, drafts: drafts, unauthorized: { signedOut += 1 })
+        let session = EssaySession(essay: EssayFixture.essay(), essays: essays)
+        #expect(!(await session.delete()))
+        #expect(signedOut == 1)
+        #expect(session.deleteProblem == nil)
+
+        let gate = StubServer.Gate()
+        server.on(deletePath, .gated(gate, 204, ""))
+        try await drafts.save(EssayFixture.id, .init(body: "Kept", savedAt: EssayFixture.started))
+        let deleting = Task { await session.delete() }
+        await eventually { session.deleting }
+        essays.retire(keepingDrafts: true)
+        gate.open()
+        #expect(!(await deleting.value))
+        #expect(!session.deleted)
+        #expect(essayDraftExists(drafts), "выход сам решает, что стереть")
+
+        let failing = EssaySession(essay: EssayFixture.essay(), essays: essayModel(server))
+        let failGate = StubServer.Gate()
+        server.on(deletePath, .gated(failGate, 500, Fixture.error("internal")))
+        let failed = Task { await failing.delete() }
+        await eventually { failing.deleting }
+        failing.essays.retire()
+        failGate.open()
+        #expect(!(await failed.value))
+        #expect(failing.deleteProblem == nil)
+    }
+
+    @Test("кнопка «Удалить эссе» — только у эссе тренировки на письме и оценке; пустой черновик — без окна")
+    func deleteAvailability() async {
+        let empty = EssaySession(essay: EssayFixture.essay(body: ""), essays: essayModel(server))
+        #expect(empty.canDelete)
+        #expect(empty.deletesWithoutAsking, "пусто и на сервере, и на устройстве")
+        empty.body = "  \n "
+        #expect(empty.deletesWithoutAsking, "пробелы — не текст")
+        empty.body = "A word"
+        #expect(!empty.deletesWithoutAsking)
+
+        let mock = EssaySession(essay: EssayFixture.essay(kind: .mock), essays: essayModel(server))
+        #expect(!mock.canDelete, "эссе пробника принадлежит попытке")
+        #expect(!(await mock.delete()))
+
+        let loading = EssaySession(id: EssayFixture.id, essays: essayModel(server))
+        #expect(!loading.canDelete)
+
+        let review = EssaySession(
+            essay: EssayFixture.essay(evaluation: EssayFixture.evaluation()), essays: essayModel(server))
+        #expect(review.canDelete)
+        review.startRewrite()
+        #expect(!review.canDelete, "на правке абзаца кнопки нет")
+
+        let gate = StubServer.Gate()
+        server.on(evaluatePath, .gated(gate, 200, evaluated()))
+        server.on("GET /api/essays", .json(200, EssayFixture.listJSON()))
+        let sending = EssaySession(essay: EssayFixture.essay(), essays: essayModel(server))
+        let submit = Task { await sending.submit() }
+        await eventually { sending.phase == .evaluating }
+        #expect(!sending.canDelete, "во время отправки на оценку удалять нельзя")
+        #expect(!(await sending.delete()))
+        gate.open()
+        await submit.value
+        #expect(server.requests(deletePath).isEmpty)
     }
 }

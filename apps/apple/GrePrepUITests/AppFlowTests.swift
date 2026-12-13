@@ -1191,7 +1191,15 @@ final class AppFlowTests: XCTestCase {
         try capture("essay-topics")
         topic.tap()
 
+        // Пустой черновик удаляется сразу, без окна (#78): «Мои эссе» снова пусты.
         let editor = app.textViews["essay.editor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        app.buttons["essay.delete"].tap()
+        XCTAssertTrue(app.staticTexts["essay.home.empty"].waitForExistence(timeout: 10), "черновик удалён")
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        start.tap()
+        XCTAssertTrue(topic.waitForExistence(timeout: 10))
+        topic.tap()
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["essay.timer.value"].exists, "таймер 30 минут идёт")
         editor.tap()
@@ -1236,6 +1244,25 @@ final class AppFlowTests: XCTestCase {
         app.buttons["essay.back"].tap()
         app.buttons["essay.close"].tap()
         XCTAssertTrue(item.waitForExistence(timeout: 5))
+
+        // Оценённое эссе — через окно: «Отмена» ничего не удаляет, «Удалить» — насовсем (#78).
+        item.tap()
+        XCTAssertTrue(review.waitForExistence(timeout: 10))
+        let delete = app.buttons["essay.delete"]
+        delete.tap()
+        let confirm = app.alerts["Удалить эссе?"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            confirm.staticTexts["Эссе, его оценка и советы удалятся насовсем. Потраченная оценка не вернётся."].exists)
+        try capture("essay-delete-confirm")
+        confirm.buttons["Отмена"].tap()
+        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: confirm)
+        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 5), .completed)
+        XCTAssertTrue(review.exists, "отмена оставляет эссе открытым")
+        delete.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.buttons["Удалить"].tap()
+        XCTAssertTrue(app.staticTexts["essay.home.empty"].waitForExistence(timeout: 10), "эссе удалено насовсем")
     }
 
     private func expectValue(_ element: XCUIElement, label: String) {

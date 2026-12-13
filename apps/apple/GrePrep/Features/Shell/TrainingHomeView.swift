@@ -251,11 +251,24 @@ struct TrainingHomeView: View {
 
 struct ShellNotice: View {
     let symbol: String
-    let message: LocalizedStringKey
+    private let text: Text
+
+    init(symbol: String, message: LocalizedStringKey) {
+        self.symbol = symbol
+        text = Text(message)
+    }
+
+    /// Текст, который нужен и строке, и диктору (объявление отказа): `LocalizedStringResource` берут оба. Метка своя:
+    /// литерал строки подходит и ключу, и ресурсу, и с той же меткой вызов был бы двусмысленным.
+    init(symbol: String, resource: LocalizedStringResource) {
+        self.symbol = symbol
+        text = Text(resource)
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: GPSpace.s8) {
             Image(systemName: symbol).frame(width: GPSize.iconSm).foregroundStyle(Color(.text3))
-            Text(message).gpText(\.meta).foregroundStyle(Color(.text2)).fixedSize(horizontal: false, vertical: true)
+            text.gpText(\.meta).foregroundStyle(Color(.text2)).fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }

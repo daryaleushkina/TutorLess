@@ -63,6 +63,26 @@ struct EssayTextTests {
         #expect(EssayText.clock(5) == "0:05")
     }
 
+    @Test("начало — по часам устройства с поправкой serverNow (#79); без serverNow и повторно — как есть")
+    func essayOnDevice() {
+        // Часы устройства спешат на 5 минут: сервер начал эссе в 12:00 по своим часам и ответил в 12:01, устройство
+        // получило ответ в 12:06 по своим — начало по часам устройства 12:05, и таймер показывает 29 минут, а не 24.
+        var server = EssayFixture.essay(body: "")
+        server.serverNow = EssayFixture.started.addingTimeInterval(60)
+        let received = EssayFixture.started.addingTimeInterval(6 * 60)
+        let device = EssayText.onDevice(server, receivedAt: received)
+        #expect(device.startedAt == EssayFixture.started.addingTimeInterval(5 * 60))
+        #expect(device.serverNow == nil)
+        #expect(device.savedAt == server.savedAt, "отметка правки — часы устройства, её сервер сравнивает сам")
+        #expect(EssayText.remainingSeconds(from: device.startedAt, to: received) == 29 * 60)
+        #expect(EssayText.onDevice(device, receivedAt: received.addingTimeInterval(3600)) == device)
+        // Часы отстают на 3 минуты — время не прибавляется.
+        let late = EssayText.onDevice(server, receivedAt: EssayFixture.started.addingTimeInterval(-2 * 60))
+        #expect(late.startedAt == EssayFixture.started.addingTimeInterval(-3 * 60))
+        let old = EssayFixture.essay(body: "")
+        #expect(EssayText.onDevice(old, receivedAt: received) == old, "старый сервер без serverNow — как есть")
+    }
+
     @Test("абзац для проверки — одна строка; цитата ищется в абзаце")
     func paragraphHelpers() {
         #expect(EssayText.oneParagraph("  First line \n\n second  line\r\n") == "First line second  line")

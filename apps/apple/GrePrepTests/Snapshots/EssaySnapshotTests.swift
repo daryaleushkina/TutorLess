@@ -126,6 +126,23 @@ extension ScreenSnapshotTests {
         await assertScreens(flow(spent, app: app), named: "essay-writing-limit", devices: [.phone], themes: [.dark])
     }
 
+    @Test("удалить эссе не вышло (#78): причина под шапкой — на письме и на оценке")
+    func essayDeleteProblems() async throws {
+        let app = try signedInApp()
+        server.on("DELETE /api/essays/\(EssayFixture.id)", .failure(.notConnectedToInternet))
+        let body = EssayFixture.paragraphs.prefix(2).joined(separator: "\n\n")
+        let writing = EssaySession(essay: EssayFixture.essay(body: body), essays: essays())
+        #expect(!(await writing.delete()))
+        #expect(writing.deleteProblem == .offline)
+        await assertScreens(flow(writing, app: app), named: "essay-delete-offline")
+        server.on("DELETE /api/essays/\(EssayFixture.id)", .json(409, Fixture.error("essay_evaluation_pending")))
+        let review = EssaySession(
+            essay: EssayFixture.essay(evaluation: EssayFixture.evaluation()), essays: essays())
+        #expect(!(await review.delete()))
+        #expect(review.deleteProblem == .evaluating)
+        await assertScreens(flow(review, app: app), named: "essay-delete-evaluating", themes: [.dark])
+    }
+
     @Test("эссе пробника — только чтение; загрузка не удалась")
     func essayReadOnlyAndUnavailable() async throws {
         let app = try signedInApp()
