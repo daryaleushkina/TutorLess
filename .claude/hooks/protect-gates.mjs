@@ -532,11 +532,13 @@ function editReason(abs, input, deps) {
   if (!where || !where.rel) return null;
   const note = treeNote(where.root, deps.projectDir);
   const always = alwaysReason(where.rel);
+  deps.found = where.root;
   if (always) return `${where.rel}${note} — ${always}`;
   const check = CONTENT[lower(where.rel)];
   if (!check) return null;
   const before = deps.readFile(abs);
   const found = check(before, applyEdit(before, input.tool_name, input.tool_input), lower(where.rel));
+  if (!found) deps.found = null;
   return found ? found.replace(/^([^:]+):/, `$1${note}:`) : null;
 }
 
@@ -565,6 +567,24 @@ function joinedLiterals(text) {
   for (const m of text.matchAll(/(?:\bjoin|\bresolve|\bjoinpath|\bPath)\(\s*((['"])[^'"\n]*\2(?:\s*\)?\s*(?:,|\/|\+|\.joinpath\()\s*(?:Path\(\s*)?(['"])[^'"\n]*\3)*)/g)) take(m[1] ?? '');
   for (const m of text.matchAll(/(['"])[^'"\n]*\1(?:\s*\)?\s*(?:\/|\+)\s*(?:Path\(\s*)?(['"])[^'"\n]*\2)+/g)) take(m[0]);
   return runs.slice(0, 200);
+}
+
+/**
+ * Пути гейта известных checkout (и сами корни), с которыми совпадает абсолютная маска; не совпала ни с одним — сама
+ * маска как путь. * и ? — внутри одного сегмента, как в оболочке.
+ * @param {string} pattern @param {Required<Deps> & { found: string | null }} deps
+ */
+function globAgainstKnown(pattern, deps) {
+  const segment = (/** @type {string} */ part) => part.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*+/g, '[^/]*').replace(/\?/g, '[^/]').replace(/\[!/g, '[^');
+  let re;
+  try {
+    re = new RegExp(`^${pattern.split('/').map(segment).join('/')}$`, 'i');
+  } catch {
+    return [pattern];
+  }
+  const candidates = knownRoots(deps).flatMap((root) => [root, ...protectedUnder(root, '')]);
+  const hits = candidates.filter((candidate) => re.test(candidate));
+  return hits.length ? hits : [pattern];
 }
 
 /** Код без строковых литералов и комментариев (# и //): чтобы искать в нём вызовы, а не слова текста. */
@@ -604,6 +624,7 @@ function decideBash(command, deps) {
       const why = bashReason(where.rel, ancestors);
       if (!why) continue;
       const shown = `${where.rel || '.'}${treeNote(where.root, deps.projectDir)}`;
+      deps.found = where.root;
       return link ? `Команда ставит ссылку на ${shown} (${op}) — ${why} Через ссылку его можно править мимо охраны.` : ask(op, shown, why);
     }
     return null;
@@ -728,8 +749,11 @@ function decideBash(command, deps) {
       // папок (glob, os.walk) и оболочкой — раскрываются.
       // Абсолютные маски вне известных checkout не раскрываем: /*/*/*/* из комментария обходил диск по 10 с, и хук не
       // успевал (обзор 13.12.2026). Под ними гейта нет — его ищет check() по самим путям checkout.
+      // Абсолютные маски вне известных checkout по диску не раскрываем: /*/*/*/* из комментария обходил диск по 10 с
+      // (обзор 13.12.2026). Их сверяем с путями гейта известных checkout: /Users/*/work/tutorless/TutorLess*/scripts/*/gate
+      // — это гейт (обзор 13.12.2026, третий круг).
       const outside = /[*?[]/.test(token) && (path.isAbsolute(expandTilde(token)) || token.startsWith('~')) && !knownRoots(deps).some((root) => abs.startsWith(`${root}/`));
-      const paths = outside ? [abs] : code && !broad ? (codeGlob(token) ? expandGlob(abs) : [abs]) : expandBraces(abs).flatMap(expandGlob);
+      const paths = outside ? globAgainstKnown(abs, deps) : code && !broad ? (codeGlob(token) ? expandGlob(abs) : [abs]) : expandBraces(abs).flatMap(expandGlob);
       // root + '/scripts/hooks/gate', f"{root}/vitest.config.ts": слово с / в начале — ещё и хвост пути от папки команды.
       if (code && token.startsWith('/')) paths.push(path.join(dir, token));
       for (const p of paths) {
@@ -748,16 +772,28 @@ function decideBash(command, deps) {
  * @returns {string | null}
  */
 export function decide(input, options = {}) {
-  if (!input || typeof input !== 'object') return null;
+  return decideEntry(input, options).reason;
+}
+
+/**
+ * Решение и корень checkout, где найдена правка гейта (для журнала: строка должна быть у дерева изменённого файла, а не
+ * у дерева сессии — обзор 13.12.2026); root null — правка найдена по тексту, без пути.
+ * @param {unknown} input @param {Deps} [options]
+ * @returns {{ reason: string | null, root: string | null }}
+ */
+export function decideEntry(input, options = {}) {
+  if (!input || typeof input !== 'object') return { reason: null, root: null };
   const data = /** @type {{ cwd?: unknown, tool_name?: unknown, tool_input?: { command?: unknown, file_path?: unknown } }} */ (input);
   const deps = {
     locate: options.locate ?? locate,
     readFile: options.readFile ?? readFileOrEmpty,
     cwd: options.cwd ?? (typeof data.cwd === 'string' ? data.cwd : null),
     projectDir: options.projectDir ?? null,
+    /** @type {string | null} */
+    found: null,
   };
-  if (data.tool_name === 'Bash') return decideBash(data.tool_input?.command, deps);
-  return decideEdit(data, deps);
+  const reason = data.tool_name === 'Bash' ? decideBash(data.tool_input?.command, deps) : decideEdit(data, deps);
+  return { reason, root: reason ? deps.found : null };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -773,8 +809,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
     const projectDir = process.env.CLAUDE_PROJECT_DIR || null;
     let reason = null;
+    /** @type {string | null} */
+    let found = null;
     try {
-      reason = decide(input, { cwd: typeof input?.cwd === 'string' ? input.cwd : projectDir, projectDir });
+      ({ reason, root: found } = decideEntry(input, { cwd: typeof input?.cwd === 'string' ? input.cwd : projectDir, projectDir }));
     } catch (error) {
       const found = marker(JSON.stringify(input?.tool_input ?? ''));
       if (found) reason = `Хук protect-gates упал (${error instanceof Error ? error.message : String(error)}), а правка задевает ${found}.`;
@@ -785,7 +823,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       try {
         const file = typeof input?.tool_input?.file_path === 'string' ? input.tool_input.file_path : null;
         const own = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-        const where = [projectDir, typeof input?.cwd === 'string' ? input.cwd : null, file, own].map((dir) => (dir ? locate(path.resolve(dir)) : null)).find(Boolean);
+        // Дерево изменённого файла; правка найдена по тексту — файл правки, папка команды, папка сессии, сам хук.
+        const where = found ? { root: found } : [file, typeof input?.cwd === 'string' ? input.cwd : null, projectDir, own].map((dir) => (dir ? locate(path.resolve(dir)) : null)).find(Boolean);
         if (where) writeJournal(where.root, input, reason, 'protect-gates');
         else process.stderr.write('protect-gates: checkout не найден — правка гейта не записана в журнал\n');
       } catch (error) {

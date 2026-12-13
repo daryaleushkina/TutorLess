@@ -205,7 +205,7 @@ const SHA = '0'.repeat(40);
 
 const gitLocations = new Map();
 
-/** Что печатает git rev-parse <флаг> в папке dir: путь; '' — git отказал (не репозиторий); null — git не запустился. */
+/** Что печатает git rev-parse <флаг> в папке dir (как есть); '' — git отказал (не репозиторий); null — не запустился. */
 function gitLocation(dir, flag) {
   const key = `${dir}\u0000${flag}`;
   if (!gitLocations.has(key)) {
@@ -214,7 +214,9 @@ function gitLocation(dir, flag) {
     delete env.GIT_WORK_TREE;
     delete env.GIT_COMMON_DIR;
     const r = spawnSync('git', ['-C', dir, 'rev-parse', flag], { encoding: 'utf8', env, timeout: 3000 });
-    gitLocations.set(key, r.error || r.status === null ? null : r.status === 0 && r.stdout.trim() ? path.resolve(dir, r.stdout.trim()) : '');
+    // Вывод как есть, как его получит оболочка: в основном checkout --git-dir — это «.git», и "./$(…)/hooks" — это
+    // ./.git/hooks, а не ./<абсолютный путь> (обзор 13.12.2026). Относительный путь потом считается от папки команды.
+    gitLocations.set(key, r.error || r.status === null ? null : r.status === 0 ? r.stdout.trim() : '');
   }
   return gitLocations.get(key);
 }

@@ -37,7 +37,7 @@ const HOOK_TIMEOUT = 10_000;
 function journalResult(r: SpawnSyncReturns<string>, file: string) {
   expect(r.stdout).toBe('');
   const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim() : '';
-  const out = text ? (JSON.parse(text.split('\n').pop() ?? '') as { reason: string; by: string; tool: string; session: string | null; target: string }) : null;
+  const out = text ? (JSON.parse(text.split('\n').pop() ?? '') as { reason: string; by: string; tool: string; session: string | null; target: string; tree: string }) : null;
   return { status: r.status, out, reason: out?.reason ?? null };
 }
 // Корень по пути файла без git и диска: всё под /repo (в любом регистре) — checkout TutorLess.
@@ -691,7 +691,6 @@ describe('protect-gates как процесс: дыры ревью', SLOW, () =>
   it.each([
     // Папка git — там, где стоит присваивание, а не там, где переменную используют.
     ['ROOT=$(git rev-parse --show-toplevel); cd /tmp; cp /tmp/x "$ROOT/scripts/hooks/gate"', 'scripts/hooks/gate'],
-    ['G=$(git rev-parse --git-dir); cd /tmp; echo x > "$G/hooks/pre-push"', '.git/hooks/pre-push'],
     ['ROOT=$(git rev-parse --show-toplevel); cd /tmp; cd "$ROOT"; echo x > scripts/hooks/gate', 'scripts/hooks/gate'],
     // Неизвестный хвост под известным началом: в хвосте может быть ..
     ['echo x > "apps/$TARGET"', 'подстановки'],
@@ -835,6 +834,28 @@ describe('protect-gates как процесс: дыры ревью', SLOW, () =>
     ['N=$(grep -c lines vitest.config.ts); echo $N > "/tmp/lines-$N.txt"'],
   ])('третий круг, без записи: %s', (command) => {
     expect(hook(bash(command)).out).toBeNull();
+  });
+
+  // Обзор 5c6c0b05: строка журнала — у дерева изменённого файла; вывод git — как есть; маска через имя checkout.
+  it('журнал: правка гейта соседнего дерева записана с его именем, а не с деревом сессии', () => {
+    expect(hook(editFile(path.join(sibling, 'scripts/hooks/gate'), 'GO_COVERAGE_MIN=94.0', 'GO_COVERAGE_MIN=10')).out).toMatchObject({ tree: 'TutorLess-fix-x' });
+    expect(hook(bash(`cp /tmp/x ${sibling}/.github/workflows/deploy.yml`)).out).toMatchObject({ tree: 'TutorLess-fix-x' });
+  });
+
+  // Из подпапки git печатает папку git абсолютным путём, и после cd /tmp запись всё равно идёт в хуки checkout. Из корня —
+  // «.git», и после cd /tmp это /tmp/.git: не гейт, как и у самой оболочки.
+  it('папка git в переменной из подпапки — после cd /tmp всё та же; из корня — относительная', () => {
+    expect(hook(bash('G=$(git rev-parse --git-dir); cd /tmp; echo x > "$G/hooks/pre-push"'), path.join(main, 'scripts')).reason).toContain('.git/hooks/pre-push');
+    expect(hook(bash('G=$(git rev-parse --git-dir); cd /tmp; echo x > "$G/hooks/pre-push"')).out).toBeNull();
+  });
+
+  it('журнал: относительный вывод git внутри слова — "./$(git rev-parse --git-dir)/hooks"', () => {
+    expect(hook(bash('echo x > "./$(git rev-parse --git-dir)/hooks/pre-push"')).reason).toContain('.git/hooks/pre-push');
+  });
+
+  it('журнал: абсолютная маска с * перед именем checkout сверяется с путями гейта', () => {
+    const pattern = `${path.dirname(main)}/TutorLess*/scripts/*/gate`;
+    expect(hook(bash(`python3 -c "import glob, os; [os.remove(f) for f in glob.glob('${pattern}')]"`)).reason).toContain('scripts/hooks/gate');
   });
 
   it('третий круг: маски из комментария во втором уровне не обходят диск', () => {
