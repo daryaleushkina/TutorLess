@@ -35,6 +35,7 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#38](https://github.com/daryaleushkina/TutorLess/issues/38) Агенты gp-explorer и gp-click-path: стенд под наш сервер вместо LifeCommit
 - [#48](https://github.com/daryaleushkina/TutorLess/issues/48) Android-гейт возвращает в src/test/snapshots 102 старых снимка удалённых тестов
 - [#102](https://github.com/daryaleushkina/TutorLess/issues/102) Убрать рудименты: архив дизайна, холст «Шагов», мёртвый код и устаревшие документы
+- [#105](https://github.com/daryaleushkina/TutorLess/issues/105) Нестабильные веб-тесты в CI: X6 «Try again» и возврат на главную без перезапроса
 
 ## Дизайн
 
