@@ -58,7 +58,7 @@ export function ExamScreen() {
       <h2>{offline ? t.home.offlineTitle : t.mock.failedTitle}</h2>
       <p>{offline ? t.mock.offlineText : t.home.failedText}</p>
       <button className={home.retry} type="button" onClick={() => void catalog.refetch()}>{t.home.retry}</button>
-    </div> : <p role="status" className={styles.lead}>{t.mock.loading}</p>;
+    </div> : <FormSkeleton />;
   return <section className={`${styles.screen} ${styles.exam}`} aria-busy={!data && !offline && !catalog.isError}>
     <h1 className={styles.title}>{t.tabs.exam}</h1>
     {open && <ContinueCard title={formTitle(open.formId, open.title)} next={open.nextPart && PART_NAMES[open.nextPart]} onContinue={() => void navigate({ to: '/exam/mock/$attemptId', params: { attemptId: open.id } })} />}
@@ -101,6 +101,23 @@ function MyEssays({ items }: { items: EssaySummary[] }) {
       </Link>
     </li>)}</ul>
   </section>;
+}
+
+/**
+ * Каталог пробников ещё грузится: заготовка размером с карточку формы, как на главной, — иначе карточка эссе под ней
+ * съезжала бы вниз, когда приходят формы (#77). Текст «Загружаем» — для диктора.
+ */
+function FormSkeleton() {
+  const { t } = useI18n();
+  return <>
+    <p role="status" className="visually-hidden">{t.mock.loading}</p>
+    <article className={`${home.startCard} ${home.skeletonCard} ${styles.mockCard}`} aria-hidden="true">
+      <span className={`${home.sk} ${home.skTitle}`} />
+      <span className={`${home.sk} ${home.skMeta}`} />
+      <span className={`${home.sk} ${styles.mockStripSkeleton}`} />
+      <div className={`${home.actions} ${styles.mockActions}`}><span className={`${home.sk} ${home.skButton}`} /><span className={`${home.sk} ${home.skButton}`} /></div>
+    </article>
+  </>;
 }
 
 function ContinueCard({ title, next, onContinue }: { title: string; next?: string; onContinue: () => void }) {
