@@ -2,7 +2,7 @@ import { isApiError, schemas, type TrainingOptions } from '@greprep/api-client';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
-import { BackIcon, CheckIcon, ChevronRightIcon } from '../components/icons';
+import { AlertIcon, BackIcon, CheckIcon, ChevronRightIcon, OfflineIcon } from '../components/icons';
 import { StatusScreen } from '../components/StatusScreen';
 import { useI18n } from '../i18n/i18n';
 import { FocusFooter, FocusLayout } from '../layout/AppLayout';
@@ -137,7 +137,9 @@ function ReadyBuilder({ options }: { options: TrainingOptions }) {
         </div></div><p className={styles.note}>{form.mode === 'check' && request ? text.check_hint(countLabel, minutes(options, displayRequest!)) : text.mode_practice_hint}</p></div>
         <button type="button" className={styles.row} disabled={busy || selectedTopics.length === 0 || multipleTypes} onClick={() => setTopics(true)}><span>{text.builder_topics}</span><span className={styles.value}><span className={styles.note}>{form.topicIds === undefined ? text.builder_topics_all : text.builder_topics_some(topicCount, selectedTopics.length)} · {form.difficulty ? text[`difficulty_${form.difficulty}`].toLocaleLowerCase(locale) : text.difficulty_any.toLocaleLowerCase(locale)}</span><ChevronRightIcon /></span></button>
       </div></div>
-      {(!online || problem) && <p role="alert" className={styles.note}>{!online || problem === 'offline' ? text.builder_start_offline : problem === 'noQuestions' ? text.builder_no_questions : text.builder_start_failed}</p>}
+      {/* Ошибка старта — значком и словом прямо над «Начать», как остальные плашки приложения (#97), а не серой строкой. */}
+      {(!online || problem) && <p role="alert" className={styles.startProblem}>{!online || problem === 'offline' ? <><OfflineIcon />{text.builder_start_offline}</>
+        : <><AlertIcon />{problem === 'noQuestions' ? text.builder_no_questions : text.builder_start_failed}</>}</p>}
       {storage === 'blocked' && <TrainingStorageBlocked heading="h2" />}
       {storage === 'unavailable' && <p role="alert" className={styles.note}>{text.training_storage_title}</p>}
       {!request && <p role="status" className={styles.note}>{text.builder_nothing}</p>}

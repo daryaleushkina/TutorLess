@@ -170,6 +170,10 @@ test('B: отмеченных нет; развёрнутые варианты TC
   await screen.getByRole('link', { name: 'Все ответы и разборы' }).click();
   await screen.getByRole('button', { name: 'Отмеченные · 0' }).click();
   await expect.element(screen.getByText('Отмеченных вопросов нет.')).toBeVisible();
+  // Пустой фильтр — с выходом к полному списку (#96).
+  await screen.getByRole('button', { name: 'Показать все' }).click();
+  await expect.element(screen.getByRole('button', { name: 'Все · 3' })).toHaveAttribute('aria-pressed', 'true');
+  await expect.element(screen.getByRole('link', { name: /^Вопрос 3,/ })).toBeVisible();
   await screen.getByRole('button', { name: 'Ошибки · 2' }).click();
   await screen.getByRole('link', { name: /^Вопрос 2,/ }).click();
   await screen.getByRole('button', { name: 'Все варианты' }).click();

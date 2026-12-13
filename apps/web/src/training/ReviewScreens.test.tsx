@@ -46,7 +46,12 @@ test('жалоба с вопроса требует категорию, сохр
   const { screen } = await boot(storedTraining(trainingSession(), Date.now()));
   await screen.getByRole('link', { name: 'Сообщить об ошибке' }).click();
   await expect.element(screen.getByRole('button', { name: 'Отправить', exact: true })).toBeDisabled();
+  // Недоступная кнопка объясняет себя (#98): сначала — где ошибка, у «Другое» без текста — что не так.
+  await expect.element(screen.getByText('Выберите, где ошибка, — тогда сообщение можно отправить')).toBeVisible();
+  await screen.getByRole('button', { name: 'Другое', exact: true }).click();
+  await expect.element(screen.getByText('Напишите, что не так, — тогда сообщение можно отправить')).toBeVisible();
   await screen.getByRole('button', { name: 'В разборе', exact: true }).click();
+  await expect.element(screen.getByText(/тогда сообщение можно отправить/)).not.toBeInTheDocument();
   await screen.getByRole('textbox', { name: 'Что не так' }).fill('  Synthetic complaint  ');
   await screen.getByRole('button', { name: 'Отправить', exact: true }).click();
   await expect.element(screen.getByRole('status').filter({ hasText: 'Спасибо — проверим и поправим' })).toBeVisible();

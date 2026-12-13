@@ -286,3 +286,9 @@ a.reviewTopic svg { width: var(--size-icon-sm); height: var(--size-icon-sm); fle
 @media (min-width: 900px) {
   .session[data-shell='site'] [data-figure-question] .questionLayout, .readTraining[data-shell='site'] [data-figure-question] .reviewQuestionLayout { grid-template-columns: minmax(0, 1fr); max-width: none; }
 }
+
+/* Ошибка старта тренировки (#97): значок и текст над «Начать», как плашки «Нет сети» в эссе и пробнике. */
+.startProblem { display: flex; align-items: flex-start; gap: var(--space-8); font: var(--font-meta); color: var(--color-text-2); }
+.startProblem svg { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); margin-top: var(--space-2); }
+/* Пустой фильтр разбора (#96): причина и «Показать все» под ней. */
+.reviewEmpty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-8); }

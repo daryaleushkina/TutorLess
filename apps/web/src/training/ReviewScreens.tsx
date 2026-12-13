@@ -58,7 +58,9 @@ function ReviewList({ training }: { training: StoredTraining }) {
       <button aria-pressed={filter === 'mistakes'} onClick={() => setFilter('mistakes')}>{text.review_mistakes(mistakes.length)}</button>
       <button aria-pressed={filter === 'flagged'} onClick={() => setFilter('flagged')}>{text.review_flagged(flagged.length)}</button>
     </div>
-    {shown.length === 0 ? <p>{filter === 'flagged' ? text.review_no_flagged : text.review_no_mistakes}</p> : <ul className={styles.reviewList}>{shown.map(({ position, question }) => {
+    {/* Пустой фильтр — причина и выход к полному списку, а не пустое место (#96). */}
+    {shown.length === 0 ? <div className={styles.reviewEmpty}><p>{filter === 'flagged' ? text.review_no_flagged : text.review_no_mistakes}</p>
+      {filter !== 'all' && <button type="button" className={styles.textButton} onClick={() => setFilter('all')}>{text.review_show_all}</button>}</div> : <ul className={styles.reviewList}>{shown.map(({ position, question }) => {
       const state = outcome(position);
       const description = state === 'correct' ? text.review_correct : state === 'wrong' ? text.review_wrong : text.review_unanswered;
       return <li key={position}>{question.figure && <div className={styles.reviewMaterial}><DataFigure figure={question.figure} /></div>}<Link to="/training/$trainingId/review/$position" params={{ trainingId: training.session.id, position }} search={{ filter, language: selectedLanguage }} className={styles.reviewRow} aria-label={`${text.review_question(position + 1)}, ${description}, ${questionTitle(question, text)}, ${question.topicTitle[locale]}`}>

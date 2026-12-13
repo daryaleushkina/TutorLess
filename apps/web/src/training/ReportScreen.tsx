@@ -152,6 +152,8 @@ function ReportFields({ training, index, onBack, cancelRef, draft }: {
       {truncated && <p id="report-truncated" role="status" className={styles.note}>{copy.report_truncated(REPORT_TEXT_MAX)}</p>}
       <p className={styles.note}>{copy.report_note}</p>
       {failed && <p role="alert">{failed === 'quota' ? copy.report_failed : failed === 'owner' ? copy.report_session_changed : failed === 'missing' ? copy.report_training_missing : copy.report_storage_failed}</p>}
+      {/* Кнопка недоступна — рядом сказано почему, а не молча (#98): выбрать, где ошибка; у «Другое» — написать, что не так. */}
+      {!busy && (!kind || kind === 'other' && !text.trim()) && <p className={styles.note}>{!kind ? copy.report_need_kind : copy.report_need_text}</p>}
       <SessionFooter><TrainingAction text={copy.report_send} onClick={() => void send()} disabled={!kind || busy || kind === 'other' && !text.trim()} busy={busy} /></SessionFooter>
     </form>
   </>;
