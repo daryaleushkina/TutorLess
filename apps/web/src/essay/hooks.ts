@@ -92,6 +92,8 @@ export function essayErrorText(error: unknown, t: Dict, locale: Locale, resetsAt
     case 'essay_limit_reached': return text.limit(resetsAt && day(resetsAt, locale));
     case 'essay_scoring_unavailable': return text.unavailable;
     case 'essay_scoring_failed': return text.failed;
+    // У человека уже идут две оценки других эссе (#80): оценка этого не начата — ждать нечего, а «не удалось» неправда.
+    case 'essay_evaluations_busy': return text.busy;
     case 'essay_read_only': return text.readOnly;
     case 'no_essay_topics': return t.essay.noTopics;
     default: return fallback.other;

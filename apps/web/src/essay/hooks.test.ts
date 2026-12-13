@@ -11,6 +11,7 @@ it('отказ — текст по коду; без кода и не ApiError �
   expect(essayErrorText(server('essay_limit_reached'), t, 'ru', '2027-01-14T09:00:00Z')).toMatch(/новые будут 14 января$/);
   expect(essayErrorText(server('essay_limit_reached'), t, 'ru', undefined)).toBe('Оценки на этот месяц закончились');
   expect(essayErrorText(server('no_essay_topics'), t, 'ru', undefined)).toBe('Темы скоро появятся');
+  expect(essayErrorText(server('essay_evaluations_busy'), t, 'ru', undefined)).toBe(t.essay.errors.busy);
   expect(essayErrorText(new Error('boom'), t, 'ru', undefined)).toBe(t.essay.errors.other);
   expect(essayErrorText(new ApiError('network', { message: 'offline' }), t, 'ru', undefined, { offline: 'offline', other: 'other' })).toBe('offline');
   expect(essayErrorText(server('unknown'), t, 'ru', undefined, { offline: 'offline', other: 'other' })).toBe('other');
@@ -22,6 +23,8 @@ it('после каких отказов оценка, может быть, ид
   expect(uncertainFailure(new ApiError('network', { message: 'offline' }))).toBe(true);
   expect(uncertainFailure(new ApiError('contract', { status: 200, message: 'bad body' }))).toBe(true);
   expect(uncertainFailure(status('essay_evaluation_pending', 409))).toBe(true);
+  // Две оценки других эссе (#80) — окончательный отказ: эту оценку сервер не начинал, ждать её нечего.
+  expect(uncertainFailure(status('essay_evaluations_busy', 409))).toBe(false);
   expect(uncertainFailure(status('internal', 500))).toBe(true);
   expect(uncertainFailure(status('essay_scoring_failed', 502))).toBe(false);
   expect(uncertainFailure(status('essay_scoring_unavailable', 503))).toBe(false);

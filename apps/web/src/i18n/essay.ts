@@ -26,7 +26,7 @@ export interface EssayDict {
   /** Найденная служебная пометка (ревью s2b п. 3): что убрать из текста; у пробника — что не учтено в оценке. */
   /** ignored — строка вокруг фрагмента: сам фрагмент экран выводит на языке эссе (lang="en"). */
   metaTextOf: (fragment: string) => string; ignored: { before: string; after: string };
-  errors: { tooShort: string; metaText: string; limit: (date: string | undefined) => string; unavailable: string; failed: string; readOnly: string; offline: string; other: string };
+  errors: { tooShort: string; metaText: string; limit: (date: string | undefined) => string; unavailable: string; failed: string; busy: string; readOnly: string; offline: string; other: string };
   scoreTitle: (words: number, mock: boolean) => string; tipsTitle: (n: number) => string; kinds: Record<EssayTipKind, string>;
   paragraph: (n: number) => string; more: Plural; bandTitle: string; closer: string;
   bandLabel: (low: string, high: string, nearest: string) => string; practice: string;
@@ -76,6 +76,7 @@ export const essayRu: EssayDict = {
     limit: (date) => date === undefined ? 'Оценки на этот месяц закончились' : `Оценки на этот месяц закончились\u00a0— новые будут ${date}`,
     unavailable: 'Оценка сейчас недоступна\u00a0— текст сохранён, попробуйте позже',
     failed: 'Не удалось оценить\u00a0— оценка не потрачена, попробуйте ещё раз',
+    busy: 'Уже оцениваются два эссе\u00a0— дождитесь их, оценка не потрачена',
     readOnly: 'Эссе пробника не правится',
     offline: 'Нет сети\u00a0— текст сохранён, отправьте его, когда сеть вернётся',
     other: 'Не получилось. Попробуйте ещё раз.',
@@ -145,6 +146,7 @@ export const essayEn: EssayDict = {
     limit: (date) => date === undefined ? 'You’ve used this month’s scores' : `You’ve used this month’s scores\u00a0— new ones arrive on ${date}`,
     unavailable: 'Scoring isn’t available right now\u00a0— your text is saved, try again later',
     failed: 'Couldn’t score it\u00a0— no score was used, please try again',
+    busy: 'Two essays are already being scored\u00a0— wait for them, no score was used',
     readOnly: 'A practice test essay can’t be edited',
     offline: 'No connection\u00a0— your text is saved, send it once you’re back online',
     other: 'Something went wrong. Please try again.',
