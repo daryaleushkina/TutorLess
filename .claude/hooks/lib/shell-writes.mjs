@@ -31,8 +31,9 @@ const { createBudget, scanShell } = require('./shell-scan.cjs');
  * @property {boolean} [under] — цель — папка и всё под ней (найденное find, шаблон xargs -I папка/{})
  * @property {boolean} [unknown] — путь не известен совсем (пути со входа xargs)
  * @property {string} [suffix] — у пути с неизвестной подстановкой: литеральный хвост после неё ($X/out.log → out.log)
- * @property {string[]} [prefixes] — у пути с неизвестной подстановкой: известное начало до неё ($S/$f, где S известна →
- *   «<S>/»); путь — где-то под этой папкой
+ * @property {string} [raw] — у пути с подстановкой: слово как в команде, с $(…) — чтобы показать его Даше
+ * @property {string} [hint] — у пути с неизвестной подстановкой: тексты неизвестного (присваивания переменных, код
+ *   подстановок) — для разбора по тексту: d=$(git -C x rev-parse --git-common-dir)/gate-consent; echo > "$d/…"
  * @typedef {{ text: string, dir: string | null, code?: boolean }} OpaqueWrite — code: текст — код интерпретатора
  *   (python, node…), а не команды оболочки: * в нём не маска файлов, слова — не обязательно пути
  * @typedef {{ targets: WriteTarget[], opaque: OpaqueWrite[], tooComplex: boolean }} WriteScan
@@ -41,7 +42,7 @@ const { createBudget, scanShell } = require('./shell-scan.cjs');
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish']);
 const INTERPRETER = /^(?:python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|node|nodejs|ruby[0-9.]*|deno|bun|php[0-9.]*|osascript|lua[0-9.]*|tclsh|pwsh|powershell|rscript|julia|awk|gawk|mawk|nawk)$/;
 const DELETE = new Set(['rm', 'rmdir', 'unlink', 'shred', 'srm', 'trash']);
-const COPY = new Set(['cp', 'gcp', 'install', 'ginstall', 'ln', 'gln', 'rsync', 'ditto', 'scp']);
+const COPY = new Set(['cp', 'gcp', 'install', 'ginstall', 'ln', 'gln', 'link', 'rsync', 'ditto', 'scp']);
 const MOVE = new Set(['mv', 'gmv']);
 const EDITORS = new Set(['ed', 'ex', 'vi', 'vim', 'nvim', 'nano', 'emacs', 'pico', 'mg']);
 // Служебные слова оболочки перед командой (вне кавычек): if true; then chmod …; fi — команда здесь chmod.
@@ -91,6 +92,17 @@ const WRAPPERS = {
   },
   unbuffer: { flags: /^-p$/ },
   chronic: { flags: /^-[ev]+$/ },
+  noglob: {},
+  nocorrect: {},
+  // Обёртки из двух слов: fnm exec --using=24 — обычный префикс команд этого проекта (обзор 13.12.2026: cp и node за
+  // ним разбор не видел). Незнакомая опция — как у остальных: разбор не уверен и ищет команду дальше по словам.
+  'fnm exec': { long: ['--using'], withValue: ['--using'] },
+  'pnpm exec': { flags: /^-[rc]+$/, long: ['--recursive', '--parallel', '--no-bail', '--filter', '--workspace-root', '--shell-mode'], withValue: ['--filter'] },
+  'yarn exec': {},
+  'npm exec': { long: ['--yes', '--no', '--package', '--call'], withValue: ['--package'] },
+  'uv run': { long: ['--with', '--python', '--project', '--directory', '--no-project', '--frozen', '--locked', '--isolated'], withValue: ['--with', '--python', '--project', '--directory'], chdir: ['--directory'] },
+  'poetry run': {},
+  'bundle exec': {},
 };
 // Код интерпретатора, который пишет в файлы или зовёт другие программы (тогда возможно всё).
 const WRITE_API = new RegExp(
@@ -99,6 +111,7 @@ const WRITE_API = new RegExp(
     String.raw`\bopen\b[^;\n]*?['"]\s*(?:>|\+<|\|)`, // perl open(F, '>', p), open(F, ">p")
     String.raw`\b(?:write|append)\w*\s*\(`, // writeFileSync, write_text, appendFile, f.write(
     String.raw`\b(?:copy|cp|rename|move|unlink|remove|rm|rmdir|rmtree|truncate|chmod|chown|symlink|link|utime)\w*\s*\(`,
+    String.raw`\bos\.replace\s*\(`, // os.replace('/tmp/g', 'scripts/hooks/gate') — перенос поверх
     String.raw`\b(?:system|exec\w*|spawn\w*|popen\w*)\s*\(`,
     String.raw`\bshutil\.|\bsubprocess\b|\bchild_process\b|\bcreateWriteStream\b|\bsysopen\b|\bFile\.(?:write|open)|\bIO\.write`,
     String.raw`\bprint[^;\n]*>`, // awk: print > "file"
@@ -106,7 +119,7 @@ const WRITE_API = new RegExp(
 );
 
 // Команды, которые classify разбирает: после незнакомой опции обёртки ищем их дальше по словам.
-const KNOWN = new Set(['sed', 'gsed', 'yq', 'perl', 'ruby', 'tee', 'sponge', ...COPY, ...MOVE, ...DELETE, 'truncate', 'dd', 'chmod', 'chown', 'chgrp', 'chflags', 'curl', 'wget', ...EDITORS, 'git', 'npm', 'pnpm', 'yarn', 'find', ...SHELLS, 'eval']);
+const KNOWN = new Set(['sed', 'gsed', 'yq', 'perl', 'ruby', 'tee', 'sponge', ...COPY, ...MOVE, ...DELETE, 'truncate', 'dd', 'sort', 'base64', 'tar', 'unzip', 'chmod', 'chown', 'chgrp', 'chflags', 'curl', 'wget', ...EDITORS, 'git', 'npm', 'pnpm', 'yarn', 'find', ...SHELLS, 'eval']);
 
 const basename = (/** @type {string} */ value) => value.replace(/\\/g, '/').split('/').pop()?.toLowerCase() ?? '';
 const isOption = (/** @type {Word} */ word) => word.value.startsWith('-') && word.value !== '-';
@@ -136,6 +149,8 @@ export function shellWrites(command, cwd) {
   if (typeof command !== 'string' || !command) return out;
   const start = cwd ? { dir: path.resolve(cwd), dirText: cwd } : UNKNOWN;
   const budget = createBudget(command.length);
+  // GIT_DIR, GIT_COMMON_DIR, GIT_WORK_TREE в самой команде меняют то, что печатает git rev-parse, — хук этого не видит.
+  gitEnvOverride = /\bGIT_(?:DIR|COMMON_DIR|WORK_TREE)\s*=/.test(command);
   assigned = literalAssignments(command);
   try {
     scanText(command, [start], out, budget, 0, command);
@@ -143,51 +158,73 @@ export function shellWrites(command, cwd) {
     if (!(error instanceof RangeError)) throw error;
     out.tooComplex = true;
   }
-  // `>| файл`: сканер принимает | за конвейер и теряет цель перенаправления.
-  for (const m of command.matchAll(/>\|\s*([^\s;&|<>()]+)/g)) {
-    const raw = m[1] ?? '';
-    add(out, '>|', { value: raw.replace(/^['"]|['"]$/g, ''), dynamic: /[$`]/.test(raw) }, [start], 'target');
+  // `>| файл` (bash) и `>! файл`, `>>! файл` (zsh — оболочка Claude на Маке): сканер их не знает.
+  for (const m of command.matchAll(/(>\||>>?!)\s*([^\s;&|<>()]+)/g)) {
+    const raw = m[2] ?? '';
+    add(out, m[1] ?? '>|', { value: raw.replace(/^['"]|['"]$/g, ''), raw, dynamic: /[$`]/.test(raw) }, [start], 'target');
   }
   return out;
 }
 
 /**
- * Значения переменных, заданных в этой же команде: f=scripts/hooks/gate; tmp=$(mktemp) — временный файл. Имя → список
- * вариантов значения или null — значение не известно (там подстановка, которую хук не знает, или имя задаётся ещё и
- * через read, for, +=…). У каждой переменной есть и вариант «пусто»: присваивание могло не выполниться (if, &&).
- * @type {Map<string, string[] | null>}
+ * Переменные, заданные в этой же команде: имя → варианты значения (null — не известно) и тексты присваиваний. Текст
+ * нужен, когда значение не известно: gate-consent или scripts/hooks в нём всё равно дают вопрос. У каждой переменной
+ * есть и вариант «присваивание не выполнилось» (if, &&) — значение из окружения или пусто. Присваивания с папкой git
+ * ($(git rev-parse --git-common-dir)…) считаются по ходу разбора, в той папке, где команда в этот момент: deferred —
+ * сколько их в тексте, seen — сколько из них разбор прошёл, scanned — их значения (null — папка не известна).
+ * @typedef {{ values: string[] | null, texts: string[], deferred: number, seen: number, scanned: string[] | null }} Assigned
+ * @type {Map<string, Assigned>}
  */
 let assigned = new Map();
+let gitEnvOverride = false;
 const TEMP = path.join(os.tmpdir(), 'mktemp');
-/**
- * Папки git, которые печатает $(git rev-parse …): метка в значении, а в add() и changeDir() — настоящий путь, который
- * git даёт из папки команды. Так запись отметки обзора в "$(git rev-parse --git-common-dir)/agent-review/…" — это
- * .git, а не гейт (ложные вопросы ночи 11.12.2026), "$(git rev-parse --git-dir)/hooks/pre-push" — по-прежнему
- * .git/hooks, а в рабочем дереве --git-dir — это <основной>/.git/worktrees/<имя>, и "…/../../hooks" — хуки основного
- * checkout (обзор 11.12.2026, находка 2: подставлять «<дерево>/.git» было нельзя).
- */
-const GIT_MARKS = { '\u0001': '--git-dir', '\u0002': '--git-common-dir', '\u0003': '--show-toplevel' };
-const GIT_MARK = /[\u0001-\u0003]/;
-const GIT_LOCATION = /^\s*git\s+rev-parse\s+(--git-dir|--absolute-git-dir|--git-common-dir|--show-toplevel)\s*$/;
-const LOCATION_MARK = { '--git-dir': '\u0001', '--absolute-git-dir': '\u0001', '--git-common-dir': '\u0002', '--show-toplevel': '\u0003' };
-// $(git rev-parse HEAD) — хеш, только если ревизия — HEAD, @, FETCH_HEAD… или сам хеш (с ^ и ~). Любое другое слово
-// без --verify и --short git печатает как есть, и $(git rev-parse scripts/hooks/gate) — это путь (находка 6).
+// $(git rev-parse --git-common-dir) и т. п. — путь, который git печатает в папке, где идёт подстановка: так запись
+// отметки обзора в "$(git rev-parse --git-common-dir)/agent-review/…" — это .git, а не гейт (ложные вопросы ночи
+// 11.12.2026), а в рабочем дереве --git-dir — это <основной>/.git/worktrees/<имя>, и "…/../../hooks" — хуки основного
+// checkout (обзор 11.12.2026, находка 2). --path-format и git -C <папка> — как в require-codex-review.sh.
+const GIT_LOCATION = /^\s*git\s+(?:-C\s+("[^"$`]*"|'[^']*'|[^\s"'$`;&|()]+)\s+)?rev-parse\s+(?:--path-format=(?:absolute|relative)\s+)?(--git-dir|--absolute-git-dir|--git-common-dir|--show-toplevel)\s*$/;
+// $(git rev-parse HEAD) — хеш, только если ревизия — HEAD, @, FETCH_HEAD… или сам хеш (с ^ и ~), либо есть --verify или
+// --short и ревизия — не опция. Иначе git печатает слово как есть: $(git rev-parse scripts/hooks/gate) — путь, а
+// $(git rev-parse --verify --git-common-dir) — папка git (находка 6 и обзор 13.12.2026).
 const REV_NAMED = String.raw`(?:HEAD|@|FETCH_HEAD|ORIG_HEAD|MERGE_HEAD|[0-9a-fA-F]{4,40})(?:[~^]\d*)*`;
 const GIT_SHA = new RegExp(String.raw`^\s*git\s+rev-parse\s+(?:(?:-q|--quiet)\s+)*${REV_NAMED}\s*$`);
-const GIT_SHA_VERIFIED = /^\s*git\s+rev-parse\s+(?:(?:--short(?:=\d+)?|--verify|-q|--quiet)\s+)*[\w.^~@{}:/+-]+\s*$/;
+const GIT_SHA_VERIFIED = /^\s*git\s+rev-parse\s+(?:(?:--short(?:=\d+)?|--verify|-q|--quiet)\s+)*(?!-)[\w.^~@{}:/+-]+\s*$/;
 // mktemp без шаблона или с -t префикс — файл во временной папке. С шаблоном (mktemp scripts/hooks/xXXXX) — где угодно.
 const MKTEMP = /^\s*mktemp(?:\s+-[dqu]+)*(?:\s+-t\s+[\w.-]+)?(?:\s+-[dqu]+)*\s*$/;
 const SHA = '0'.repeat(40);
 
+const gitLocations = new Map();
+
+/** Что печатает git rev-parse <флаг> в папке dir: путь; '' — git отказал (не репозиторий); null — git не запустился. */
+function gitLocation(dir, flag) {
+  const key = `${dir}\u0000${flag}`;
+  if (!gitLocations.has(key)) {
+    const env = { ...process.env };
+    delete env.GIT_DIR;
+    delete env.GIT_WORK_TREE;
+    delete env.GIT_COMMON_DIR;
+    const r = spawnSync('git', ['-C', dir, 'rev-parse', flag], { encoding: 'utf8', env, timeout: 3000 });
+    gitLocations.set(key, r.error || r.status === null ? null : r.status === 0 && r.stdout.trim() ? path.resolve(dir, r.stdout.trim()) : '');
+  }
+  return gitLocations.get(key);
+}
+
 /**
- * Варианты вывода подстановки $(…), который известен без запуска: mktemp, папка git, хеш коммита; иначе null. Пустой
- * вывод — тоже вариант: команда может упасть, и "$(…)scripts/hooks/gate" станет путём гейта.
+ * Варианты вывода подстановки $(…), который известен без запуска: mktemp, папка git (из папки dir, где подстановка
+ * выполняется), хеш коммита; иначе null. Пустой вывод — тоже вариант: команда может упасть, и "$(…)scripts/hooks/gate"
+ * станет путём гейта.
+ * @param {string} code @param {string | null} dir
  * @returns {string[] | null}
  */
-function knownSubstitution(code) {
+function knownSubstitution(code, dir) {
   if (MKTEMP.test(code)) return [TEMP, ''];
-  const location = GIT_LOCATION.exec(code)?.[1];
-  if (location) return [LOCATION_MARK[location] ?? '', ''];
+  const location = GIT_LOCATION.exec(code);
+  if (location) {
+    if (gitEnvOverride || dir === null) return null;
+    const at = location[1] ? path.resolve(dir, expandTilde(location[1].replace(/^(['"])(.*)\1$/, '$2'))) : dir;
+    const found = gitLocation(at, location[2] === '--absolute-git-dir' ? '--git-dir' : (location[2] ?? ''));
+    return found === null ? null : [found, ''];
+  }
   if (GIT_SHA.test(code) || (GIT_SHA_VERIFIED.test(code) && /\s--(?:verify|short)\b/.test(code))) return [SHA, ''];
   return null;
 }
@@ -195,11 +232,16 @@ function knownSubstitution(code) {
 /**
  * Значение слова с позиции from, как его соберёт оболочка: 'a'"b"c и $(…) подряд — одно слово (обзор 11.12.2026,
  * находка 1: d="$(git rev-parse --git-dir)"/hooks обрезалось на кавычке, и запись в "$d/pre-push" шла мимо охраны).
- * @returns {string[] | null} варианты значения; null — в слове подстановка, которую хук не знает
+ * dir — папка, где стоит присваивание: в ней выполняются подстановки; null — не известна, и подстановка папки git
+ * откладывается (deferred) до разбора по ходу команды.
+ * @param {string} text @param {number} from @param {string | null} dir
+ * @returns {{ variants: string[] | null, end: number, deferred: boolean }} variants null — в слове подстановка, которую
+ *   хук не знает или отложил
  */
-function wordValue(text, from) {
+function wordValue(text, from, dir) {
   let variants = [''];
   let unknown = false;
+  let deferred = false;
   const append = (/** @type {string} */ s) => (variants = variants.map((v) => v + s));
   // $( … ) с позиции j: до парной скобки, мимо кавычек внутри.
   const substitution = (/** @type {number} */ j) => {
@@ -213,8 +255,10 @@ function wordValue(text, from) {
       } else if (c === "'" || c === '"') quote = c;
       else if (c === '(') depth++;
       else if (c === ')' && --depth === 0) {
-        const known = knownSubstitution(text.slice(j + 2, k));
-        if (known === null) unknown = true;
+        const code = text.slice(j + 2, k);
+        const known = knownSubstitution(code, dir);
+        if (known === null && dir === null && !gitEnvOverride && GIT_LOCATION.test(code)) deferred = true;
+        else if (known === null) unknown = true;
         else variants = variants.flatMap((v) => known.map((value) => v + value)).slice(0, 8);
         return k + 1;
       }
@@ -227,7 +271,7 @@ function wordValue(text, from) {
     const c = text[i];
     if (c === "'") {
       const end = text.indexOf("'", i + 1);
-      if (end < 0) return null;
+      if (end < 0) return { variants: null, end: text.length };
       append(text.slice(i + 1, end));
       i = end + 1;
     } else if (c === '"') {
@@ -247,65 +291,137 @@ function wordValue(text, from) {
       i += 2;
     } else if (c === '$' && text[i + 1] === '(') i = substitution(i);
     else if (c === '$' || c === '`') {
-      // $x, ${x}, `…` — значение не известно; дальше слово можно не разбирать.
-      return null;
+      // $x, ${x}, `…` — значение не известно; конец слова ищем дальше.
+      unknown = true;
+      i++;
     } else {
       append(c ?? '');
       i++;
     }
   }
-  return unknown ? null : variants;
+  return { variants: unknown || deferred ? null : variants, end: i, deferred: deferred && !unknown };
 }
 
+const NAME = String.raw`[A-Za-z_][A-Za-z0-9_]*`;
+const ASSIGNMENT = new RegExp(String.raw`(?:^|[\s;&|({])(?:(?:export|local|readonly)\s+|(?:declare|typeset)\s+(?:-\w+\s+)*)?(${NAME})(\+?)=`, 'g');
+// for x in слова; do — значения x — сами слова, если это литералы без подстановок и масок.
+const FOR_LOOP = new RegExp(String.raw`\bfor\s+(${NAME})(?:\s+in\s+([^;\n]*?))?\s*(?:;|\n)\s*do\b`, 'g');
+const LITERAL_WORD = /^(?:[\w./@%+,:=~-]+|'[^']*'|"[^"$`\\]*")$/;
 // Как ещё оболочка задаёт переменную, кроме имя=значение: значение таких имён хук не знает.
 const OTHER_ASSIGNMENTS = [
-  (/** @type {string} */ name) => new RegExp(String.raw`\b(?:for|select)\s+${name}\b`),
-  (/** @type {string} */ name) => new RegExp(String.raw`\b(?:read|mapfile|readarray|getopts)\b[^;&|\n]*\s${name}\b`),
-  (/** @type {string} */ name) => new RegExp(String.raw`\bprintf\s+(?:-\S+\s+)*-v\s*${name}\b`),
-  (/** @type {string} */ name) => new RegExp(String.raw`\$\{${name}:?=`),
-  (/** @type {string} */ name) => new RegExp(String.raw`\blet\b[^;&|\n]*\b${name}\s*[-+*/%&|^]?=`),
-  (/** @type {string} */ name) => new RegExp(String.raw`\(\([^)]*\b${name}\s*(?:[-+*/%&|^]?=|\+\+|--)`),
+  new RegExp(String.raw`\bselect\s+(${NAME})`, 'g'),
+  new RegExp(String.raw`\bprintf\s+(?:-\S+\s+)*-v\s*(${NAME})`, 'g'),
+  new RegExp(String.raw`\$\{(${NAME}):?=`, 'g'),
+  new RegExp(String.raw`(?:\blet\b[^;&|\n]*?|\(\([^)]*?)\b(${NAME})\s*(?:[-+*/%&|^]?=(?!=)|\+\+|--)`, 'g'),
 ];
-const ASSIGNMENT = /(?:^|[\s;&|({])(?:(?:export|local|readonly)\s+|(?:declare|typeset)\s+(?:-\w+\s+)*)?([A-Za-z_][A-Za-z0-9_]*)(\+?)=/g;
+// read, mapfile, readarray, getopts: имена — слова этой простой команды.
+const READERS = /\b(?:read|mapfile|readarray|getopts)\b([^;&|\n]*)/g;
 
+/**
+ * Один проход по тексту команды (обзор 13.12.2026: по регулярке на имя выходило квадратично, heredoc на 5000 строк
+ * шёл секунду). Присваивания с папкой git откладываются: их считает scanText в папке, где команда в этот момент
+ * (обзор 13.12.2026: d=$(git rev-parse --show-toplevel); cd /tmp; echo x > "$d/scripts/hooks/gate" раскрывалось из
+ * /tmp, а cd <дерево> && d=$(git rev-parse --git-common-dir)/agent-review — самая частая форма отметки обзора).
+ * @param {string} text
+ * @returns {Map<string, Assigned>}
+ */
 function literalAssignments(text) {
-  /** @type {Map<string, string[] | null>} */
-  const values = new Map();
-  const first = new Map();
+  /** @type {Map<string, Assigned & { first: number }>} */
+  const entries = new Map();
+  const entry = (/** @type {string} */ name, /** @type {number} */ at, initial = true) => {
+    let found = entries.get(name);
+    if (!found) {
+      found = { values: initial ? [process.env[name] ?? ''] : [], texts: [], deferred: 0, seen: 0, scanned: [], first: at };
+      entries.set(name, found);
+    }
+    return found;
+  };
+  const merge = (/** @type {Assigned} */ e, /** @type {string[] | null} */ more) => {
+    e.values = e.values === null || more === null ? null : [...new Set([...e.values, ...more])].slice(0, 8);
+  };
   for (const m of text.matchAll(ASSIGNMENT)) {
     const name = m[1] ?? '';
-    if (!first.has(name)) first.set(name, m.index);
-    const start = m.index + m[0].length;
+    const start = (m.index ?? 0) + m[0].length;
+    const { variants, end, deferred } = wordValue(text, start, null);
+    const e = entry(name, m.index ?? 0);
     // имя+=…, массив имя=( … ) — значение не известно (массив хук не разбирает: rm $files — любые файлы).
-    const value = m[2] === '+' || text[start] === '(' ? null : wordValue(text, start);
-    const before = values.has(name) ? values.get(name) : [''];
-    values.set(name, value === null || before === null || before === undefined ? null : [...new Set([...before, ...value])].slice(0, 8));
+    if (m[2] === '+' || text[start] === '(') merge(e, null);
+    else if (deferred) e.deferred++;
+    else merge(e, variants);
+    e.texts.push(text.slice(start, Math.max(end, start + 1)).slice(0, 400));
   }
-  // Имя задано ещё и по-другому или читается раньше присваивания (там значение из окружения) — не известно.
-  for (const [name, list] of values) {
-    if (list === null) continue;
-    const use = new RegExp(String.raw`\$\{?${name}\b`).exec(text);
-    if ((use && use.index < (first.get(name) ?? 0)) || OTHER_ASSIGNMENTS.some((re) => re(name).test(text))) values.set(name, null);
+  for (const m of text.matchAll(FOR_LOOP)) {
+    const words = m[2] === undefined ? null : m[2].trim().split(/\s+/).filter(Boolean);
+    const literal = words && words.every((w) => LITERAL_WORD.test(w)) ? words.map((w) => w.replace(/^(['"])(.*)\1$/, '$2')) : null;
+    const e = entry(m[1] ?? '', m.index ?? 0, false);
+    merge(e, literal);
+    e.texts.push((m[2] ?? '').slice(0, 400));
   }
-  return values;
+  const poison = (/** @type {string} */ name, /** @type {number} */ at) => {
+    const e = entry(name, at);
+    e.values = null;
+  };
+  for (const re of OTHER_ASSIGNMENTS) for (const m of text.matchAll(re)) poison(m[1] ?? '', m.index ?? 0);
+  for (const m of text.matchAll(READERS)) for (const n of (m[1] ?? '').matchAll(new RegExp(String.raw`(?:^|\s)(${NAME})(?=\s|$)`, 'g'))) poison(n[1] ?? '', m.index ?? 0);
+  // Читается раньше присваивания — там значение из окружения, хук его не знает.
+  const firstUse = new Map();
+  for (const m of text.matchAll(new RegExp(String.raw`\$\{?(${NAME})`, 'g'))) if (!firstUse.has(m[1])) firstUse.set(m[1], m.index ?? 0);
+  for (const [name, e] of entries) if ((firstUse.get(name) ?? Infinity) < e.first) e.values = null;
+  return new Map([...entries].map(([name, { first: _first, ...rest }]) => [name, rest]));
+}
+
+/**
+ * Значения переменной для подстановки: null — не известно. Отложенные присваивания (папка git) засчитываются, только
+ * если разбор прошёл каждое из них и папка в каждом была известна.
+ * @param {Assigned} e
+ */
+function assignedValues(e) {
+  if (e.values === null) return null;
+  if (!e.deferred) return e.values;
+  if (e.scanned === null || e.seen < e.deferred) return null;
+  return [...new Set([...e.values, ...e.scanned])].slice(0, 8);
+}
+
+const ASSIGNMENT_WORD = new RegExp(String.raw`^(${NAME})(\+?)=`);
+const DECLARE = /^(?:export|local|readonly|declare|typeset|-\w+)$/;
+
+/** Присваивания в начале простой команды (d=… cmd, export d=…): отложенные — в папках places, где команда сейчас. */
+function scanAssignments(words, places) {
+  for (const word of words) {
+    const raw = word.raw ?? word.value;
+    const m = ASSIGNMENT_WORD.exec(raw);
+    if (!m) {
+      if (!word.quoted && (KEYWORDS.has(word.value) || DECLARE.test(word.value))) continue;
+      break;
+    }
+    const e = assigned.get(m[1] ?? '');
+    if (!e || !e.deferred) continue;
+    e.seen++;
+    for (const place of places) {
+      const { variants } = wordValue(raw, m[0].length, place.dir);
+      if (variants === null) e.scanned = null;
+      else if (e.scanned) e.scanned = [...new Set([...e.scanned, ...variants])].slice(0, 16);
+    }
+  }
 }
 
 // Переменные окружения, значение которых хук видит так же, как оболочка Claude.
 const ENV_NAMES = new Set(['HOME', 'TMPDIR', 'TMP', 'TEMP']);
 
 /**
- * Значения слова с подстановками: $имя из этой же команды, $(mktemp), $(git rev-parse …), $HOME и $TMPDIR — известны;
- * остальное не известно — тогда хвост после последней неизвестной подстановки (по нему хук иногда может доказать
- * «не охраняемое»). Папки git в значениях — метками: их раскрывает resolveMarks.
- * @returns {{ values: string[] } | { suffix: string, prefixes: string[] }}
+ * Значения слова с подстановками в папке dir: $имя из этой же команды, $(mktemp), $(git rev-parse …), $HOME и $TMPDIR
+ * — известны; остальное не известно — тогда хвост после последней неизвестной подстановки (по нему хук иногда может
+ * доказать «не охраняемое») и тексты неизвестного (присваивания переменных, код подстановок) — для разбора по тексту.
+ * @param {Word} word @param {string | null} dir
+ * @returns {{ values: string[] } | { suffix: string, hints: string[] }}
  */
-function resolveWord(word) {
+function resolveWord(word, dir) {
   const raw = word.raw ?? word.value;
   const token = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)|\$\(([^()]*)\)|`([^`]*)`|\$\{[^}]*\}|\$\([^]*\)|\$./g;
   let variants = [''];
   let suffix = null;
-  /** @type {string[] | null} */
-  let prefixes = null;
+  /** @type {string[]} */
+  const hints = [];
   let last = 0;
   const literal = (/** @type {string} */ text) => text.replace(/["']/g, '');
   for (const m of raw.matchAll(token)) {
@@ -315,11 +431,15 @@ function resolveWord(word) {
     last = (m.index ?? 0) + m[0].length;
     const name = m[1] ?? m[2];
     const code = m[3] ?? m[4];
+    /** @type {string[] | null} */
     let known = null;
-    if (name) known = assigned.has(name) ? (assigned.get(name) ?? null) : ENV_NAMES.has(name) && process.env[name] ? [process.env[name]] : null;
-    if (code !== undefined) known = knownSubstitution(code);
+    if (name) {
+      const e = assigned.get(name);
+      known = e ? assignedValues(e) : ENV_NAMES.has(name) && process.env[name] ? [process.env[name] ?? ''] : null;
+      if (!known && e) hints.push(...e.texts);
+    } else if (code !== undefined) known = knownSubstitution(code, dir);
     if (!known) {
-      prefixes ??= variants;
+      if (!name) hints.push(m[0]);
       suffix = '';
       continue;
     }
@@ -328,64 +448,35 @@ function resolveWord(word) {
     if (suffix !== null) suffix = '';
   }
   const tail = literal(raw.slice(last));
-  if (suffix !== null) return { suffix: (suffix + tail).replace(/^\/+/, ''), prefixes: prefixes ?? [] };
+  if (suffix !== null) return { suffix: (suffix + tail).replace(/^\/+/, ''), hints };
   return { values: variants.map((v) => v + tail) };
 }
 
-const gitLocations = new Map();
-
-/** Что печатает git rev-parse <флаг> в папке dir: путь; '' — git отказал (не репозиторий); null — git не запустился. */
-function gitLocation(dir, flag) {
-  const key = `${dir}\u0000${flag}`;
-  if (!gitLocations.has(key)) {
-    const env = { ...process.env };
-    delete env.GIT_DIR;
-    delete env.GIT_WORK_TREE;
-    delete env.GIT_COMMON_DIR;
-    const r = spawnSync('git', ['-C', dir, 'rev-parse', flag], { encoding: 'utf8', env, timeout: 3000 });
-    gitLocations.set(key, r.error || r.status === null ? null : r.status === 0 && r.stdout.trim() ? path.resolve(dir, r.stdout.trim()) : '');
-  }
-  return gitLocations.get(key);
-}
-
-/** Метки папок git в значении — настоящими путями из папки dir; null — папка не известна или git не запустился. */
-function resolveMarks(value, dir) {
-  if (!GIT_MARK.test(value)) return value;
-  if (dir === null) return null;
-  let failed = false;
-  const real = value.replace(/[\u0001-\u0003]/g, (mark) => {
-    const location = gitLocation(dir, GIT_MARKS[/** @type {keyof typeof GIT_MARKS} */ (mark)]);
-    if (location === null) failed = true;
-    return location ?? '';
-  });
-  return failed ? null : real;
-}
-
-/** Литеральный хвост значения после последней метки папки git: по нему сверяют путь, когда папка не известна. */
-const afterMark = (/** @type {string} */ value) => value.slice(value.search(/[\u0001-\u0003][^\u0001-\u0003]*$/) + 1).replace(/^\/+/, '');
-
 /**
- * Цель записи — для каждого варианта текущей папки. Слово с подстановкой — её известные значения, иначе цель
- * «не известна» с литеральным хвостом.
+ * Цель записи — для каждого варианта текущей папки. Слово с подстановкой — её известные значения в этой папке, иначе
+ * цель «не известна» с литеральным хвостом и текстами неизвестного.
  * @param {WriteScan} out @param {string} op @param {Word} word @param {Place[]} places @param {WriteTarget['role']} role
  */
 function add(out, op, word, places, role, extra = {}) {
   const dynamic = Boolean(word.dynamic) || word.value.includes('\u0000');
-  const resolved = dynamic ? resolveWord(word) : { values: [word.value] };
   const flags = { ...(word.under ? { under: true } : {}), ...(word.unknown ? { unknown: true } : {}) };
   for (const place of places) {
     const base = { op, dir: place.dir, dirText: place.dirText, role, recursive: false, ...flags, ...extra };
+    const resolved = dynamic ? resolveWord(word, place.dir) : { values: [word.value] };
     if (!('values' in resolved)) {
-      const prefixes = resolved.prefixes.map((prefix) => resolveMarks(prefix, place.dir));
-      const known = prefixes.every((prefix) => prefix !== null) ? { prefixes: /** @type {string[]} */ (prefixes) } : {};
-      out.targets.push({ ...base, value: word.value, dynamic: true, suffix: resolved.suffix, ...known });
+      out.targets.push({ ...base, value: word.value, ...(word.raw ? { raw: word.raw } : {}), dynamic: true, suffix: resolved.suffix, ...(resolved.hints.length ? { hint: resolved.hints.join(' ') } : {}) });
       continue;
     }
-    for (const value of resolved.values) {
-      const real = resolveMarks(value, place.dir);
-      if (real === null) out.targets.push({ ...base, value: word.value, dynamic: true, suffix: afterMark(value) });
-      else out.targets.push({ ...base, value: real, dynamic: false });
-    }
+    for (const value of resolved.values) out.targets.push({ ...base, value, dynamic: false });
+  }
+}
+
+/** Настоящий путь папки (ссылки по пути раскрыты); нет её на диске — как есть. */
+export function realDir(dir) {
+  try {
+    return fs.realpathSync.native(dir);
+  } catch {
+    return dir;
   }
 }
 
@@ -420,6 +511,7 @@ function scanText(text, places, out, budget, depth, top) {
     if (command.scopeExit) continue;
     const holder = holderOf(command.scope);
     const here = holder.places;
+    scanAssignments(command.words, here);
     for (const nested of command.nested) scanText(nested, here, out, budget, depth + 1, top);
     for (const redirect of command.redirects) {
       const op = redirect.operator;
@@ -487,9 +579,11 @@ function unwrap(words) {
       continue;
     }
     const name = basename(word.value);
-    const spec = Object.hasOwn(WRAPPERS, name) ? WRAPPERS[name] : null;
+    const pair = `${name} ${words[i + 1]?.value ?? ''}`;
+    const key = Object.hasOwn(WRAPPERS, name) ? name : Object.hasOwn(WRAPPERS, pair) ? pair : null;
+    const spec = key ? WRAPPERS[/** @type {keyof typeof WRAPPERS} */ (key)] : null;
     if (!spec) break;
-    i++;
+    i += key === pair ? 2 : 1;
     // Внутри одной обёртки побеждает последний -C (env -C /tmp -C hooks — это ./hooks); между вложенными — по очереди.
     /** @type {Word | null} */
     let ownChdir = null;
@@ -577,14 +671,9 @@ function changeDir(place, args) {
     return { dir: place.dir === null ? null : path.resolve(place.dir, value), dirText };
   };
   if (!dynamic) return [into(arg.value)];
-  const resolved = resolveWord(arg);
-  const unknown = { dir: null, dirText: joinText(place.dirText, expandTilde(arg.value)) };
-  if (!('values' in resolved)) return [unknown];
-  return resolved.values.flatMap((value) => {
-    const real = resolveMarks(value, place.dir);
-    if (real === null) return [unknown];
-    return real === '' ? [place, home] : [into(real)];
-  });
+  const resolved = resolveWord(arg, place.dir);
+  if (!('values' in resolved)) return [{ dir: null, dirText: joinText(place.dirText, expandTilde(arg.value)) }];
+  return resolved.values.flatMap((value) => (value === '' ? [place, home] : [into(value)]));
 }
 
 /** Пути команды: всё, что не опция. */
@@ -608,13 +697,14 @@ function classify(name, words, command, places, out, budget, depth, top) {
     if (!args.some((word) => inPlace.test(word.value) || /^--in-?place/.test(word.value))) return false;
     // Пути со входа xargs (unknown) не выбрасываем никогда: xargs sed -i "" — первым придёт что угодно.
     const files = operands(args).filter((word) => word.value !== '' || word.dynamic || word.unknown);
-    const scripted = args.some((word) => /^-[A-Za-z]*[ef]$/.test(word.value) || /^--(?:expression|file)(?:=|$)/.test(word.value));
+    // -e/-f в связке или слитно (-es/94/1/, -ffile, -ie у GNU — тоже может быть так): выражение дано опцией.
+    const scripted = args.some((word) => /^-[A-Za-z]*[ef]/.test(word.value) || /^--(?:expression|file)(?:=|$)/.test(word.value));
     const script = scripted ? -1 : files.findIndex((word) => !word.unknown);
     return targets(`${name} -i`, files.filter((_word, i) => i !== script));
   }
   // Без -i код perl и ruby смотрит interpreterWrites ниже (open(F, '>…') и т. п.).
   if (name === 'perl' || name === 'ruby') {
-    const run = perlSwitches(args);
+    const run = perlSwitches(name, args);
     if (run.inPlace) return targets(`${name} -i`, run.files);
   }
   if (name === 'tee' || name === 'sponge') return targets(name, operands(args));
@@ -626,7 +716,7 @@ function classify(name, words, command, places, out, budget, depth, top) {
     // ln и cp -l/-s: ссылка на файл гейта — путь его правки мимо охраны (обзор 11.12.2026, находка 10). Ссылки ещё нет,
     // когда хук смотрит команду (ln -s … /tmp/g && echo x > /tmp/g), поэтому спрашиваем на самой ссылке.
     const shortFlags = args.filter((w) => /^-[A-Za-z]+$/.test(w.value)).map((w) => w.value).join('');
-    const linking = name === 'ln' || name === 'gln' || ((name === 'cp' || name === 'gcp') && (/[ls]/.test(shortFlags) || args.some((w) => w.value === '--link' || w.value === '--symbolic-link')));
+    const linking = name === 'ln' || name === 'gln' || name === 'link' || ((name === 'cp' || name === 'gcp') && (/[ls]/.test(shortFlags) || args.some((w) => w.value === '--link' || w.value === '--symbolic-link')));
     const symbolic = linking && (/s/.test(shortFlags) || args.some((w) => w.value === '--symbolic' || w.value === '--symbolic-link'));
     const role = linking ? 'link' : MOVE.has(name) ? 'source' : 'read';
     for (const word of sources) add(out, name, word, places, role);
@@ -634,8 +724,9 @@ function classify(name, words, command, places, out, budget, depth, top) {
     if (symbolic) {
       const linkDirs = dest.flatMap((d) => (d.dynamic ? [] : places.flatMap((place) => {
         if (place.dir === null && !path.isAbsolute(d.value)) return [];
-        const at = path.resolve(place.dir ?? '/', expandTilde(d.value));
-        return [{ dir: at, dirText: at }, { dir: path.dirname(at), dirText: path.dirname(at) }];
+        const at = realDir(path.resolve(place.dir ?? '/', expandTilde(d.value)));
+        const parent = realDir(path.dirname(at));
+        return [{ dir: at, dirText: at }, { dir: parent, dirText: parent }];
       })));
       for (const word of sources) if (!path.isAbsolute(word.value)) add(out, name, word, linkDirs, 'link');
     }
@@ -644,6 +735,22 @@ function classify(name, words, command, places, out, budget, depth, top) {
   }
   if (DELETE.has(name)) return targets(name, operands(args), { recursive: args.some((w) => /^-[A-Za-z]*[rR]/.test(w.value) || w.value === '--recursive') });
   if (name === 'truncate') return targets(name, operands(args));
+  // Пишут в файл по опции или распаковывают в папку (обзор 13.12.2026): sort -o, base64 -o, tar -x -C, unzip -d.
+  if (name === 'sort' || name === 'gsort' || name === 'base64' || name === 'gbase64') {
+    const attached = args.filter((w) => /^(?:-o.|--output=)/.test(w.value)).map((w) => ({ ...w, value: w.value.replace(/^(?:-o|--output=)/, '') }));
+    const outputs = [...optionValues(/^(?:-o|--output)$/), ...attached];
+    return outputs.length ? targets(name, outputs) : false;
+  }
+  // tar: режим x первым словом (xzf, -xzf) или опцией (-x…, --extract, --get).
+  const extracting = /^-?[A-Za-z]*x[A-Za-z]*$/.test(args[0]?.value ?? '') || args.some((w) => /^-[A-Za-z]*x[A-Za-z]*$/.test(w.value) || w.value === '--extract' || w.value === '--get');
+  if ((name === 'tar' || name === 'gtar' || name === 'bsdtar') && extracting) {
+    const into = [...optionValues(/^(?:-C|--directory)$/), ...args.filter((w) => w.value.startsWith('--directory=')).map((w) => ({ ...w, value: w.value.slice(12) }))];
+    return targets(name, (into.length ? into : [{ value: '.' }]).map((w) => ({ ...w, under: true })));
+  }
+  if (name === 'unzip' && !args.some((w) => /^-[A-Za-z]*[lvtZ]/.test(w.value))) {
+    const into = optionValues(/^-d$/);
+    return targets(name, (into.length ? into : [{ value: '.' }]).map((w) => ({ ...w, under: true })));
+  }
   if (name === 'dd') return targets(name, args.filter((w) => w.value.startsWith('of=')).map((w) => ({ ...w, value: w.value.slice(3) })));
   if (name === 'chmod' || name === 'chown' || name === 'chgrp' || name === 'chflags') {
     let i = 0;
@@ -669,18 +776,23 @@ function classify(name, words, command, places, out, budget, depth, top) {
     scanText(args.map((w) => w.value).join(' '), places, out, budget, depth + 1, top);
     return false;
   }
-  if (INTERPRETER.test(name)) return interpreterWrites(name, args, command, places, out);
+  if (INTERPRETER.test(name)) return interpreterWrites(name, args, command, places, out, top);
   return false;
 }
 
 /**
- * Ключи perl и ruby до программы: -i (на месте; всё после i в связке — расширение копии), -e/-E (дальше в связке или
- * следующим словом — код). Ключи разбираются только до первого слова-не-ключа: perl -e '…' xcodebuild
- * -disableAutomaticPackageResolution — это не perl -i (повтор вопросов ночи 11.12.2026). Без -e первое слово — файл
+ * Ключи perl и ruby до программы: -i (на месте; всё после i в связке — расширение копии), -e (perl -E тоже; дальше в
+ * связке или следующим словом — код). Ключи разбираются только до первого слова-не-ключа: perl -e '…' xcodebuild
+ * -disableAutomaticPackageResolution — это не perl -i (повтор вопросов ночи 11.12.2026). Ключи со значением (-I папка,
+ * ruby -r json) съедают своё значение — иначе perl -I . -pi … терял -i (обзор 13.12.2026). Без -e первое слово — файл
  * программы, остальное — файлы для -i.
+ * @param {'perl' | 'ruby'} lang
  * @returns {{ inPlace: boolean, files: Word[] }}
  */
-function perlSwitches(args) {
+function perlSwitches(lang, args) {
+  // Код: у perl -e и -E, у ruby только -e (-E — кодировка). Значение в связке или следующим словом.
+  const codeSwitch = lang === 'perl' ? /[eE]/ : /e/;
+  const valued = lang === 'perl' ? /[IMm]/ : /[rICEFKTW]/;
   let inPlace = false;
   let code = false;
   let i = 0;
@@ -690,14 +802,17 @@ function perlSwitches(args) {
       i++;
       break;
     }
-    if (!/^-./.test(value)) break;
+    if (!/^-./.test(value) || value.startsWith('--')) {
+      if (value.startsWith('--')) continue;
+      break;
+    }
     for (let k = 1; k < value.length; k++) {
-      const c = value[k];
+      const c = value[k] ?? '';
       if (c === 'i') {
         inPlace = true;
         break;
       }
-      if (c === 'e' || c === 'E') {
+      if (codeSwitch.test(c)) {
         code = true;
         if (k === value.length - 1) i++;
         break;
@@ -707,8 +822,13 @@ function perlSwitches(args) {
         while (/[0-7]/.test(value[k + 1] ?? '')) k++;
         continue;
       }
-      // Ключи со значением в связке: -Mмодуль, -Iпапка, -xпапка, -C, -d, -F… — остаток связки не ключи.
-      if (/[MmIxCdDFV]/.test(c ?? '')) break;
+      // Ключи со значением: остаток связки — значение; нет остатка — значение следующим словом.
+      if (valued.test(c)) {
+        if (k === value.length - 1) i++;
+        break;
+      }
+      // perl -x, -d, -D, -F, -V, -C: значение только в связке.
+      if (/[xdDFVC]/.test(c)) break;
     }
   }
   const rest = args.slice(i);
@@ -758,7 +878,8 @@ function gitOutputs(sub, rest, places, out) {
     wrote = true;
   };
   const tail = (/** @type {Word} */ word, /** @type {string} */ prefix) => ({ ...word, value: word.value.slice(prefix.length), ...(word.raw ? { raw: word.raw.replace(/^[^=]*=/, '') } : {}) });
-  const configRead = sub === 'config' && rest.some((w) => /^(?:--get(?:-all|-regexp|-urlmatch|-color(?:bool)?)?|--list|-l|--show-origin|--show-scope|get|list)$/.test(w.value));
+  // Чтение: опции --get…, --list или подкоманда get/list первым словом (значение «get» у ключа — не чтение).
+  const configRead = sub === 'config' && (rest.some((w) => /^(?:--get(?:-all|-regexp|-urlmatch|-color(?:bool)?)?|--list|-l)$/.test(w.value)) || /^(?:get|list)$/.test(rest.find((w) => !isOption(w))?.value ?? ''));
   for (let k = 0; k < rest.length; k++) {
     const word = rest[k];
     if (!word) continue;
@@ -774,7 +895,39 @@ function gitOutputs(sub, rest, places, out) {
     else if (sub === 'config' && !configRead && v.startsWith('--file=')) target(tail(word, '--file='));
   }
   if (sub === 'bundle' && rest[0]?.value === 'create') target(operands(rest.slice(1))[0]);
+  if (sub === 'config' && !configRead && configWrites(rest)) {
+    // git config ключ значение без -f пишет в конфиг репозитория: <общая папка git>/config, с --worktree —
+    // <папка git>/config.worktree. alias и core.fsmonitor там запускают код (обзор 13.12.2026). --global и --system —
+    // вне репозитория (смену папки хуков там ловит block-no-verify).
+    const worktree = rest.some((w) => w.value === '--worktree');
+    for (const place of places) {
+      const at = place.dir === null ? null : gitLocation(place.dir, worktree ? '--git-dir' : '--git-common-dir');
+      if (at === '') continue;
+      const file = at === null ? { value: '$(git config)', dynamic: true, hint: '.git/config' } : { value: path.join(at, worktree ? 'config.worktree' : 'config') };
+      add(out, 'git config', file, [place], 'target');
+      wrote = true;
+    }
+  }
   return wrote;
+}
+
+/** Пишет ли git config (без -f): set, unset…, --add, --unset…, или ключ со значением; --global и --system — не сюда. */
+function configWrites(rest) {
+  if (rest.some((w) => /^(?:--global|--system|-f|--file|--file=.*|--blob(?:=.*)?)$/.test(w.value))) return false;
+  if (/^(?:set|unset|rename-section|remove-section|edit|replace-all)$/.test(rest.find((w) => !isOption(w))?.value ?? '')) return true;
+  if (rest.some((w) => /^(?:--add|--unset(?:-all)?|--replace-all|--rename-section|--remove-section|-e|--edit)$/.test(w.value))) return true;
+  const positionals = [];
+  for (let k = 0; k < rest.length; k++) {
+    const word = rest[k];
+    if (!word) continue;
+    if (word.value === '--') {
+      positionals.push(...rest.slice(k + 1));
+      break;
+    }
+    if (/^(?:--type|--default|--comment|-t)$/.test(word.value)) k++;
+    else if (!isOption(word)) positionals.push(word);
+  }
+  return positionals.length >= 2;
 }
 
 const FIND_ACTION = /^-(?:delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)$/;
@@ -880,7 +1033,7 @@ export function dirsBelow(start, depth, test, limit = 2000) {
       for (const child of listDir(dir)) {
         if (++seen > limit) return { found, truncated: true };
         const name = path.basename(child);
-        if (name === 'node_modules' || !fs.statSync(child, { throwIfNoEntry: false })?.isDirectory()) continue;
+        if (name === 'node_modules' || !isDirectory(child)) continue;
         if (test(child)) found.push(child);
         if (name !== '.git') next.push(child);
       }
@@ -888,6 +1041,18 @@ export function dirsBelow(start, depth, test, limit = 2000) {
     level = next;
   }
   return { found, truncated: false };
+}
+
+/**
+ * Папка ли это. stat бросает не только ENOENT: через файл .git рабочего дерева — ENOTDIR, на петле ссылок — ELOOP
+ * (обзор 13.12.2026); хук от этого уходил в разбор по тексту и пропускал правку.
+ */
+export function isDirectory(p) {
+  try {
+    return fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() ?? false;
+  } catch {
+    return false;
+  }
 }
 
 /** Содержимое папки (на один уровень) полными путями; нет папки — пусто. */
@@ -929,10 +1094,12 @@ function shellCodeWrites(args, command, places, out, budget, depth, top) {
   return false;
 }
 
-function interpreterWrites(name, args, command, places, out) {
+function interpreterWrites(name, args, command, places, out, top) {
   const code = [];
   for (let i = 0; i < args.length; i++) {
     if (/^(?:-[A-Za-z]*[ceEr]|--eval|--print|-p)$/.test(args[i].value) && args[i + 1]) code.push(args[i + 1].value);
+    // node --eval=код, --print=код
+    else if (/^--(?:eval|print)=/.test(args[i].value)) code.push(args[i].value.slice(args[i].value.indexOf('=') + 1));
   }
   if (/awk$/.test(name)) {
     const program = args.find((w) => !isOption(w));
@@ -947,6 +1114,8 @@ function interpreterWrites(name, args, command, places, out) {
     if (redirect.operator === '<<<') code.push(redirect.word.value);
     else if (redirect.operator === '<<' || redirect.operator === '<<-') code.push(redirect.body);
   }
+  // cat <<'EOF' | python3, echo '…' | node: код приходит из конвейера — смотрим весь текст команды (обзор 13.12.2026).
+  if (!code.length && command.pipeFrom && !operands(args).some((w) => w.value !== '-')) code.push(top);
   if (!code.some((text) => WRITE_API.test(text))) return false;
   const words = [name, ...args.map((w) => w.value), ...code].join('\n');
   for (const place of places) out.opaque.push({ text: words, dir: place.dir, code: true });

@@ -128,6 +128,9 @@ describe('tutorless-guard: находит checkout TutorLess и запускае
       expect(fake(guard('protect-gates', bash(other, `echo x > ${links}/soft`))).dir).toBe(sibling);
       expect(fake(guard('protect-gates', edit(parent, path.join(links, 'hard')))).dir).toBe(main);
       expect(fake(guard('protect-gates', edit(sibling, path.join(links, 'hard')))).dir).toBe(sibling);
+      // $HOME в начальном cd и в пути — домашняя папка (в тестах HOME — временная папка).
+      expect(fake(guard('protect-gates', bash(other, 'cd "$HOME/tutorless/TutorLess-fix-x" && echo x > scripts/hooks/gate'))).dir).toBe(sibling);
+      expect(fake(guard('protect-gates', bash(other, 'cp /tmp/x ${HOME}/tutorless/TutorLess-fix-x/scripts/hooks/gate'))).dir).toBe(sibling);
       // Обычный файл вне TutorLess — как раньше, хук не запускается.
       expect(guard('protect-gates', edit(parent, path.join(links, 'plain')))).toEqual({ status: 0, stdout: '', stderr: '' });
     } finally {

@@ -38,7 +38,11 @@ class GuardFailure extends Error {}
 const OK = /** @type {Result} */ ({ status: 0, stdout: '', stderr: '' });
 const fail = (/** @type {string} */ why) => ({ status: 0, stdout: '', stderr: `tutorless-guard: ${why.replace(/\s+/g, ' ')} — охрана TutorLess пропущена\n` });
 const isDir = (/** @type {string} */ p) => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() ?? false;
-const expandHome = (/** @type {string} */ p) => (p === '~' ? os.homedir() : p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p);
+// ~, $HOME и ${HOME} в начале пути — домашняя папка (обзор 13.12.2026: cd "$HOME/…/TutorLess" && … не находил checkout).
+const expandHome = (/** @type {string} */ p) => {
+  const value = p.replace(/^\$\{?HOME\}?(?=\/|$)/, '~');
+  return value === '~' ? os.homedir() : value.startsWith('~/') ? path.join(os.homedir(), value.slice(2)) : value;
+};
 const unquote = (/** @type {string} */ s) => s.replace(/^(['"])(.*)\1$/, '$2');
 
 /** Корень git-репозитория, в котором лежит путь (файла может ещё не быть), или null. Без запуска git — быстро. */
@@ -154,7 +158,7 @@ function targets(input, cwd) {
   for (const m of command.matchAll(/\bgit\s+(?:-[^\sC]\S*\s+)*-C\s+("[^"]*"|'[^']*'|[^\s;&|]+)/g)) paths.push(path.resolve(base, expandHome(unquote(m[1] ?? ''))));
   for (const token of command.split(/[\s"'`;|&<>()=:]+/)) {
     if (paths.length >= MAX_PATHS) break;
-    if (!token || token.includes('$') || !(token.includes('/') || token.startsWith('~'))) continue;
+    if (!token || token.replace(/^\$\{?HOME\}?(?=\/|$)/, '').includes('$') || !(token.includes('/') || token.startsWith('~'))) continue;
     paths.push(...withLink(path.resolve(base, expandHome(token))));
   }
   return { paths, lead, bash: true, shared: false };
