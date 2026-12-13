@@ -5,6 +5,7 @@ import type { Page, Route } from '@playwright/test';
 import { schemas, type Essay, type EssayList, type EssayQuota } from '../packages/api-client/src';
 import { checkScreen, expect, navLink, type Me } from './fixtures';
 import { startMock } from './mock';
+import { e2eSlot } from '../tools/dev/e2e-slot';
 
 /** Своё эссе-образец: пять абзацев, 231 слово — подмена ставит полосу около 3,5–4,5. */
 export const ESSAY = [
@@ -22,6 +23,18 @@ const QUOTA: EssayQuota = { limit: 20, used: 1, remaining: 19, resetsAt: '2027-0
 
 const essayId = (page: Page) => /\/exam\/essay\/([0-9a-f-]{36})/.exec(page.url())![1]!;
 async function essay(me: Me, id: string): Promise<Essay> { return schemas.Essay.parse(await me.api('GET', `/essays/${id}`)); }
+
+/**
+ * Эссе начато раньше на столько же, на сколько тест перевёл часы страницы. Часы сервера e2e идут сами: без этого первый
+ * же свежий ответ с эссе (serverNow) выровнял бы начало по часам устройства (#79) — как у человека, чьи часы вдруг ушли
+ * вперёд, — и минуты письма обнулились бы. Своя база слота e2e, как reportCount в training.ts.
+ */
+async function startEarlier(id: string, seconds: number) {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const query = `UPDATE essays SET started_at = started_at - make_interval(secs => ${Math.trunc(seconds)}) WHERE id = '${schemas.Essay.shape.id.parse(id)}'`;
+  await promisify(execFile)('docker', ['compose', '--env-file', '/dev/null', '-p', 'greprep', 'exec', '-T', 'postgres', 'psql', '-U', 'greprep', '-d', e2eSlot().database, '-v', 'ON_ERROR_STOP=1', '-Atc', query]);
+}
 const field = (page: Page) => page.getByRole('textbox', { name: 'Текст эссе' });
 
 /**
@@ -244,8 +257,9 @@ export async function essayScreens(page: Page, me: Me) {
   await field(page).fill(ESSAY);
   await field(page).blur();
   // Полчаса с лишним спустя: таймер — «Время вышло», писать можно дальше; оценка отметит «дольше 30». Запас в полминуты
-  // покрывает время теста и расхождение часов браузера и сервера: минуты письма — всегда 35.
+  // покрывает время теста: минуты письма — всегда 35. На сервере эссе начато на те же 34:30 раньше (startEarlier).
   await page.clock.fastForward('34:30');
+  await startEarlier(essayId(page), 34 * 60 + 30);
   await expect(page.getByText('Время вышло', { exact: true })).toBeVisible();
   await checkScreen(page, 'essay-write');
   // Другое устройство записало своё (час вперёд: часы страницы уже ушли на 34 минуты, а сохранение без If-Match идёт по
