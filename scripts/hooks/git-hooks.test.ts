@@ -22,6 +22,79 @@ function repo(email = 't@example.com') {
   return { dir, git, write };
 }
 
+// gh в тестах — заглушка, а выражения --jq считает настоящий jq: так проверяются и сами выражения ci-verified. Ответы
+// GitHub — JSON-файлы в папке GP_GH: runs-<коммит>.json — прогоны коммита; очередь runs-<коммит>.json.1, .2… — по
+// файлу на каждый опрос состояния (последний остаётся); after-start-<коммит>.json — прогоны после gh workflow run;
+// jobs-<номер>.json — задания прогона; файл broken — gh не отвечает. Вызовы — в calls.
+const GH_STUB = `#!/bin/sh
+echo "gh $*" >>"$GP_GH/calls"
+[ -f "$GP_GH/broken" ] && exit 1
+sub="$1 $2"
+id="\${3:-}"
+expr=""
+sha=""
+ref=""
+fields=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --jq) expr="$2"; shift ;;
+    --commit) sha="$2"; shift ;;
+    --ref) ref="$2"; shift ;;
+    --json) fields="$2"; shift ;;
+  esac
+  shift
+done
+case "$sub" in
+  'run list')
+    file="$GP_GH/runs-$sha.json"
+    case "$fields" in *databaseId*)
+      next="$(ls "$file".* 2>/dev/null | sort | head -1)"
+      if [ -n "$next" ]; then mv "$next" "$file"; fi ;;
+    esac
+    [ -f "$file" ] || echo '[]' >"$file"
+    exec jq -r "$expr" "$file" ;;
+  'run view') exec jq -r "$expr" "$GP_GH/jobs-$id.json" ;;
+  'workflow run')
+    echo "remote:$ref:$(git --git-dir="$GP_GH_REMOTE" rev-parse -q --verify "refs/heads/$ref" || echo none)" >>"$GP_GH/calls"
+    for f in "$GP_GH"/after-start-*.json; do
+      if [ -f "$f" ]; then mv "$f" "$GP_GH/runs-\${f##*after-start-}"; fi
+    done ;;
+  *) echo "Неожиданный gh: $sub" >&2; exit 2 ;;
+esac`;
+
+type Run = { databaseId: number; status: string; conclusion: string; headBranch: string; url: string; updatedAt: string };
+const ghRun = (id: number, status: 'completed' | 'in_progress' | 'queued', conclusion = '', headBranch = 'ci/x', updatedAt = new Date().toISOString()): Run => ({
+  databaseId: id, status, conclusion, headBranch, url: `https://github.com/o/r/actions/runs/${id}`, updatedAt,
+});
+const ghJobs = (gate = 'success', e2e = gate) => ({
+  jobs: [{ name: 'gate', conclusion: gate }, { name: 'e2e 1/2', conclusion: e2e }, { name: 'e2e 2/2', conclusion: e2e }, { name: 'release', conclusion: 'skipped' }],
+});
+
+/** Репозиторий с удалённым (голым) origin и заглушкой gh. */
+function ciRepo(files: string[] = ['README.md']) {
+  const r = repo();
+  const remote = `${r.dir}.remote.git`;
+  spawnSync('git', ['init', '-q', '--bare', remote], { env: ENV });
+  r.git('remote', 'add', 'origin', remote);
+  for (const file of files) r.write(file);
+  r.git('add', '.');
+  r.git('commit', '-q', '-m', 'Начало');
+  const sha = r.git('rev-parse', 'HEAD').stdout.trim();
+  const gh = fs.mkdtempSync(path.join(os.tmpdir(), 'gp-gh-'));
+  fs.mkdirSync(path.join(gh, 'bin'));
+  fs.writeFileSync(path.join(gh, 'bin/gh'), GH_STUB, { mode: 0o755 });
+  fs.writeFileSync(path.join(gh, 'calls'), '');
+  const json = (file: string, value: unknown) => fs.writeFileSync(path.join(gh, file), JSON.stringify(value));
+  const env = { ...ENV, PATH: `${path.join(gh, 'bin')}:${process.env.PATH ?? ''}`, GP_GH: gh, GP_GH_REMOTE: remote, CI_VERIFIED_POLL: '0' };
+  const prePush = (extra: Record<string, string> = {}, base = '0000000000000000000000000000000000000000') =>
+    spawnSync(path.join(HOOKS, 'pre-push'), ['origin', remote], {
+      cwd: r.dir, encoding: 'utf8', env: { ...env, ...extra }, input: `refs/heads/main ${sha} refs/heads/main ${base}\n`,
+    });
+  const calls = () => fs.readFileSync(path.join(gh, 'calls'), 'utf8');
+  const remoteRef = (ref: string) => spawnSync('git', ['--git-dir', remote, 'rev-parse', '-q', '--verify', `refs/heads/${ref}`], { encoding: 'utf8', env: ENV }).stdout.trim();
+  return { ...r, remote, sha, gh, json, env, prePush, calls, remoteRef, ciBranch: `ci/${sha.slice(0, 12)}` };
+}
+
 describe('commit-msg', () => {
   // Автор передаётся так же, как его передаёт хуку git commit, — иначе хук возьмёт глобальный конфиг машины
   // (в облаке это «Claude») и тест будет зависеть от того, где его запустили.
@@ -118,14 +191,100 @@ describe('pre-push', () => {
       input: `refs/heads/main ${sha} refs/heads/main 0000000000000000000000000000000000000000\n`,
     });
 
-  it('без каркаса (ни server/go.mod, ни package.json) — гейт проверять нечего, пуш в main проходит', () => {
-    const { dir, git, write } = repo();
-    write('README.md');
-    git('add', '.');
-    git('commit', '-q', '-m', 'Начало');
-    const r = push(dir, git('rev-parse', 'HEAD').stdout.trim());
+  it('GATE_CI=local без каркаса (ни server/go.mod, ни package.json) — гейт проверять нечего, Actions не спрашивается', () => {
+    const c = ciRepo();
+    const r = c.prePush({ GATE_CI: 'local' });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stderr).toContain('каркаса нет');
+    expect(c.calls()).toBe('');
+  });
+
+  // Бэкенд и веб в репозитории есть: пойди они на Маке — гейт упал бы (нет Go-модуля и зависимостей веба).
+  it('Actions зелёный на этом коммите — бэкенд и веб на Маке не идут, пуск, ветки ci/* не появляется', () => {
+    const c = ciRepo(['server/go.mod', 'package.json']);
+    c.json(`runs-${c.sha}.json`, [ghRun(7, 'completed', 'success')]);
+    c.json('jobs-7.json', ghJobs());
+    const r = c.prePush();
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain('бэкенд, веб и e2e — в Actions на этом коммите (https://github.com/o/r/actions/runs/7)');
+    expect(r.stderr).toContain('pre-push: Actions зелёный — https://github.com/o/r/actions/runs/7');
+    expect(c.calls()).not.toContain('workflow run');
+    expect(c.remoteRef(c.ciBranch)).toBe('');
+  });
+
+  it('прогона нет — хук отправляет коммит веткой ci/<коммит>, запускает на ней Deploy, ждёт зелёного и убирает ветку', () => {
+    const c = ciRepo(['server/go.mod', 'package.json']);
+    c.json(`after-start-${c.sha}.json`, [ghRun(8, 'completed', 'success', c.ciBranch)]);
+    c.json('jobs-8.json', ghJobs());
+    const r = c.prePush();
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain(`ветка ${c.ciBranch}`);
+    // Ветка уже на GitHub, когда Deploy запускается: иначе ему нечего было бы проверять.
+    expect(c.calls()).toContain(`gh workflow run deploy.yml --ref ${c.ciBranch}`);
+    expect(c.calls()).toContain(`remote:${c.ciBranch}:${c.sha}`);
+    expect(r.stderr).toContain('Actions зелёный — https://github.com/o/r/actions/runs/8');
+    expect(c.remoteRef(c.ciBranch)).toBe('');
+  });
+
+  it('Actions на этом коммите красный — отказ сразу, гейт на Маке не идёт', () => {
+    const c = ciRepo();
+    c.json(`runs-${c.sha}.json`, [ghRun(9, 'completed', 'failure')]);
+    const r = c.prePush();
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('Actions на этом коммите красный — https://github.com/o/r/actions/runs/9');
+    expect(r.stderr).not.toContain('pre-push: гейт для');
+  });
+
+  it('Actions ещё идёт — гейт на Маке, потом ожидание; зелёный итог — пуск', () => {
+    const c = ciRepo();
+    c.json(`runs-${c.sha}.json.1`, [ghRun(10, 'in_progress')]);
+    c.json(`runs-${c.sha}.json.2`, [ghRun(10, 'in_progress')]);
+    c.json(`runs-${c.sha}.json.3`, [ghRun(10, 'completed', 'success')]);
+    c.json('jobs-10.json', ghJobs());
+    const r = c.prePush();
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr.indexOf('pre-push: гейт для')).toBeLessThan(r.stderr.indexOf('ci-verified: жду Actions'));
+    expect(r.stderr).toContain('Actions зелёный — https://github.com/o/r/actions/runs/10');
+  });
+
+  it('Actions краснеет, пока шёл гейт на Маке — отказ с адресом прогона, ветка ci/* остаётся для перезапуска', () => {
+    const c = ciRepo();
+    c.json(`after-start-${c.sha}.json`, [ghRun(11, 'completed', 'success', c.ciBranch)]);
+    c.json('jobs-11.json', ghJobs('success', 'failure'));
+    const r = c.prePush();
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('Actions не зелёный — https://github.com/o/r/actions/runs/11');
+    expect(c.remoteRef(c.ciBranch)).toBe(c.sha);
+  });
+
+  it('Deploy так и не появился — отказ, а не вечное ожидание', () => {
+    const c = ciRepo();
+    const r = c.prePush();
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(`прогона Deploy на коммите ${c.sha} нет`);
+  });
+
+  it('gh не отвечает — отказ с подсказкой GATE_CI=local', () => {
+    const c = ciRepo();
+    fs.writeFileSync(path.join(c.gh, 'broken'), '');
+    const r = c.prePush();
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('gh не ответил');
+    expect(r.stderr).toContain('GATE_CI=local git push');
+  });
+
+  it('нет gh — отказ с подсказкой GATE_CI=local', () => {
+    const c = ciRepo();
+    // Только то, что нужно самому хуку до вопроса к Actions: gh нет нигде, и в Actions (/usr/bin/gh) тоже.
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'gp-no-gh-'));
+    for (const tool of ['git', 'sh', 'dirname', 'grep']) {
+      const real = ['/usr/bin', '/bin', '/opt/homebrew/bin', '/usr/local/bin'].map((dir) => path.join(dir, tool)).find((file) => fs.existsSync(file));
+      if (real) fs.symlinkSync(real, path.join(bin, tool));
+    }
+    const r = c.prePush({ PATH: bin });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('нет gh');
+    expect(r.stderr).toContain('GATE_CI=local git push');
   });
 
   it('в main уходит не текущий HEAD — отказ: гейт проверил бы другой коммит', () => {
@@ -181,27 +340,53 @@ describe('apple-touched — нужна ли в гейте часть Apple', () 
     write(file, 'новое');
     git('add', '.');
     git('commit', '-q', '-m', 'Правка');
-    return { dir, git, base };
+    return { dir, git, write, base };
   };
 
-  it('пуш только с документами — часть Apple можно пропустить', () => {
-    const { dir, base } = history('docs/HANDOFF.md');
+  // Код выхода и режим, который печатает apple-touched.
+  const mode = (dir: string, ...base: string[]) => {
+    const r = spawnSync('sh', [path.join(HOOKS, 'apple-touched'), ...base], { cwd: dir, encoding: 'utf8', env: ENV });
+    return `${r.status}:${r.stdout.trim()}`;
+  };
+
+  it.each(['docs/HANDOFF.md', 'server/main.go', 'compose.yaml'])('задет только %s — часть Apple можно пропустить', (file) => {
+    const { dir, base } = history(file);
     expect(touched(dir, base)).toBe(1);
+    expect(mode(dir, base)).toBe('1:');
   });
 
-  it.each(['apps/apple/GrePrep/App.swift', 'api/openapi.yaml', 'design/tokens/src/x.json', 'server/main.go', 'scripts/hooks/gate', 'compose.yaml'])(
-    'задет %s — проверять',
+  // Решение Даши 13.12.2026: сценарии UI — только при правке самого приложения.
+  it.each(['apps/apple/GrePrep/App.swift', 'apps/apple/GrePrepUITests/AppFlowTests.swift', 'apps/apple/project.yml',
+    'apps/apple/Packages/GPAPI/Sources/GPAPI/Support/GPAPIClient.swift', 'scripts/hooks/gate-apple', 'scripts/hooks/sim-devices'])(
+    'задет %s — полный режим',
     (file) => {
       const { dir, base } = history(file);
-      expect(touched(dir, base)).toBe(0);
+      expect(mode(dir, base)).toBe('0:full');
     },
   );
 
-  it('нет базы, нулевая или незнакомая база — проверять всё', () => {
+  it.each(['api/openapi.yaml', 'apps/apple/Packages/GPAPI/Sources/GPAPI/Generated/Client.swift', 'design/tokens/src/x.json',
+    'scripts/hooks/gate', 'tools/dev/native-contract.py'])(
+    'задет только %s — лёгкий режим',
+    (file) => {
+      const { dir, base } = history(file);
+      expect(mode(dir, base)).toBe('0:light');
+    },
+  );
+
+  it('договор вместе с приложением — полный режим', () => {
+    const { dir, git, write, base } = history('api/openapi.yaml');
+    write('apps/apple/GrePrep/App.swift', 'новое');
+    git('add', '.');
+    git('commit', '-q', '-m', 'Ещё правка');
+    expect(mode(dir, base)).toBe('0:full');
+  });
+
+  it('нет базы, нулевая или незнакомая база — полный режим', () => {
     const { dir } = history('docs/HANDOFF.md');
-    expect(touched(dir)).toBe(0);
-    expect(touched(dir, '0000000000000000000000000000000000000000')).toBe(0);
-    expect(touched(dir, 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef')).toBe(0);
+    expect(mode(dir)).toBe('0:full');
+    expect(mode(dir, '0000000000000000000000000000000000000000')).toBe('0:full');
+    expect(mode(dir, 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef')).toBe('0:full');
   });
 
   it('pre-push с одними документами — гейт пропускает часть Apple и говорит об этом', () => {
@@ -210,7 +395,7 @@ describe('apple-touched — нужна ли в гейте часть Apple', () 
     const r = spawnSync(path.join(HOOKS, 'pre-push'), ['origin', 'x'], {
       cwd: dir,
       encoding: 'utf8',
-      env: ENV,
+      env: { ...ENV, GATE_CI: 'local' },
       input: `refs/heads/main ${head} refs/heads/main ${base}\n`,
     });
     expect(r.status, r.stderr).toBe(0);
@@ -264,10 +449,64 @@ describe('android-touched — нужна ли в гейте часть Android',
     const r = spawnSync(path.join(HOOKS, 'pre-push'), ['origin', 'x'], {
       cwd: dir,
       encoding: 'utf8',
-      env: ENV,
+      env: { ...ENV, GATE_CI: 'local' },
       input: `refs/heads/main ${head} refs/heads/main ${base}\n`,
     });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stderr).toContain('Android — пропущен');
+  });
+});
+
+describe('ci-verified — прогон Deploy на коммите', () => {
+  const state = (c: ReturnType<typeof ciRepo>) =>
+    spawnSync('sh', [path.join(HOOKS, 'ci-verified'), 'state', c.sha], { cwd: c.dir, encoding: 'utf8', env: c.env }).stdout.trim();
+
+  it('зелёный прогон main не в счёт: на main Deploy проверенного коммита сам ничего не проверяет', () => {
+    const c = ciRepo();
+    c.json(`runs-${c.sha}.json`, [ghRun(1, 'completed', 'success', 'main')]);
+    c.json('jobs-1.json', ghJobs());
+    expect(state(c)).toBe('none');
+  });
+
+  it.each([
+    ['пропущены', ghJobs('skipped')],
+    ['отменён шард', ghJobs('success', 'cancelled')],
+    ['без e2e', { jobs: [{ name: 'gate', conclusion: 'success' }] }],
+    ['без gate', { jobs: [{ name: 'e2e 1/1', conclusion: 'success' }] }],
+  ])('прогон «success», но gate и e2e не все зелёные (%s) — не проверка', (_name, jobs) => {
+    const c = ciRepo();
+    c.json(`runs-${c.sha}.json`, [ghRun(2, 'completed', 'success')]);
+    c.json('jobs-2.json', jobs);
+    expect(state(c)).toBe('red https://github.com/o/r/actions/runs/2');
+  });
+
+  it('зелёный главнее идущего, идущий — красного', () => {
+    const c = ciRepo();
+    c.json(`runs-${c.sha}.json`, [ghRun(3, 'completed', 'failure'), ghRun(4, 'in_progress'), ghRun(5, 'completed', 'success')]);
+    c.json('jobs-5.json', ghJobs());
+    expect(state(c)).toBe('green https://github.com/o/r/actions/runs/5');
+    c.json(`runs-${c.sha}.json`, [ghRun(3, 'completed', 'failure'), ghRun(4, 'queued')]);
+    expect(state(c)).toBe('pending https://github.com/o/r/actions/runs/4');
+  });
+
+  it('gc убирает ветки ci/* с законченными прогонами суточной давности — и только их', () => {
+    const c = ciRepo();
+    const day = new Date(Date.now() - 25 * 3600 * 1000).toISOString();
+    const commits: Record<string, string> = {};
+    for (const name of ['old', 'fresh', 'running', 'norun', 'current']) {
+      c.write(`${name}.txt`);
+      c.git('add', '.');
+      c.git('commit', '-q', '-m', name);
+      commits[name] = c.git('rev-parse', 'HEAD').stdout.trim();
+      c.git('push', '-q', 'origin', `HEAD:refs/heads/ci/${name}`);
+    }
+    c.json(`runs-${commits.old}.json`, [ghRun(1, 'completed', 'failure', 'ci/old', day)]);
+    c.json(`runs-${commits.fresh}.json`, [ghRun(2, 'completed', 'failure', 'ci/fresh')]);
+    c.json(`runs-${commits.running}.json`, [ghRun(3, 'in_progress', '', 'ci/running', day)]);
+    c.json(`runs-${commits.current}.json`, [ghRun(4, 'completed', 'failure', 'ci/current', day)]);
+    const r = spawnSync('sh', [path.join(HOOKS, 'ci-verified'), 'gc', 'origin', commits.current!], { cwd: c.dir, encoding: 'utf8', env: c.env });
+    expect(r.status, r.stderr).toBe(0);
+    expect(c.remoteRef('ci/old')).toBe('');
+    for (const name of ['fresh', 'running', 'norun', 'current']) expect(c.remoteRef(`ci/${name}`), name).toBe(commits[name]);
   });
 });

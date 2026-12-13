@@ -1,10 +1,15 @@
 #!/bin/sh
 # Гейт приложения Apple (iPhone, iPad, Mac). Его зовёт scripts/hooks/gate, когда в пуше задеты приложение,
-# договор, токены, сервер или сам гейт (apple-touched; решение Даши 06.10.2026); руками — sh scripts/hooks/gate-apple.
+# договор, токены или сам гейт (apple-touched; решения Даши 06.10.2026 и 13.12.2026); руками — sh scripts/hooks/gate-apple.
 #
 #   клиент API свежий → swift format → проект из project.yml → релизная сборка iOS и Mac →
 #   юнит-тесты и снимки на Mac → снимки на iPad → на iPhone: юнит-тесты, снимки, сценарии UI против своего
 #   сервера и порог покрытия (короткое — до долгого iPhone, чтобы красное приходило раньше).
+#
+# Режим — GATE_APPLE_MODE (его печатает apple-touched): full — всё перечисленное (~28 минут, из них ~19 — сценарии UI);
+# light — правка только договора, токенов или общего гейта: на iPhone лишь юнит-тесты и снимки, без сценариев UI,
+# своего сервера и порога покрытия (без сценариев покрытие ниже, порог меряется в полном режиме), ~8 минут.
+# Без переменной (запуск руками) — full.
 #
 # Симуляторы гейт загружает по одному, только на время их шагов, и гасит сам — и при ошибке тоже. Состояние
 # после ожидания проверяет снова: уже включённый человеком или соседним прогоном не трогает. Своё не погасло
@@ -21,6 +26,15 @@ APPLE_COVERAGE_MIN=96.0
 # Свой порт и своя база для сценариев UI: сервер разработки на 8090 и его данные гейт не трогает.
 UI_PORT=8091
 UI_DB=greprep_apple_ui
+
+mode="${GATE_APPLE_MODE:-full}"
+case "$mode" in
+  full | light) ;;
+  *)
+    echo "gate: Apple — неизвестный режим GATE_APPLE_MODE=$mode (full или light)" >&2
+    exit 2
+    ;;
+esac
 
 root="$(git rev-parse --show-toplevel)"
 . "$root/scripts/hooks/sim-devices"
@@ -55,8 +69,10 @@ need() {
 }
 need xcodebuild "Xcode 27"
 need xcodegen "brew install xcodegen"
-need go "Go — для сервера сценариев UI"
-need docker "Docker — Postgres для сервера сценариев UI"
+if [ "$mode" = full ]; then
+  need go "Go — для сервера сценариев UI"
+  need docker "Docker — Postgres для сервера сценариев UI"
+fi
 
 # xcodebuild с потолком по времени (на Маке нет timeout — perl alarm): зависший прогон — красный гейт, а не
 # вечный пуш. -collect-test-diagnostics never — со сбором диагностики xcodebuild зависает после упавшего
@@ -115,31 +131,34 @@ echo "gate: Apple — релизная сборка iOS и Mac (предупре
 build_step release-ios -scheme GrePrep -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
 build_step release-mac -scheme GrePrep -configuration Release -destination 'generic/platform=macOS' build
 
-echo "gate: Apple — сервер для сценариев UI (127.0.0.1:$UI_PORT, база $UI_DB)" >&2
-if lsof -nP -iTCP:"$UI_PORT" -sTCP:LISTEN >/dev/null 2>&1; then
-  echo "gate: порт $UI_PORT занят — сценарии UI пошли бы не на тот сервер" >&2
-  exit 1
-fi
-(cd "$root" && docker compose up -d --wait postgres >&2)
-(cd "$root" && docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -q -U greprep -d greprep \
-  -c "drop database if exists $UI_DB with (force)" -c "create database $UI_DB") >/dev/null
-db="postgres://greprep:greprep@127.0.0.1:55432/$UI_DB?sslmode=disable"
-(cd "$root/server" && go build -o "$work/greprep" ./cmd/greprep)
-DATABASE_URL="$db" APP_ENV=test "$work/greprep" migrate up >"$work/migrate.log" 2>&1
-# Задания для сценариев тренировок — набор для разработки (в бою команда отказывается; согласие Даши 08.10.2026).
-DATABASE_URL="$db" APP_ENV=test "$work/greprep" seed-dev >"$work/seed.log" 2>&1
-DATABASE_URL="$db" APP_ENV=test HTTP_ADDR="127.0.0.1:$UI_PORT" DEV_AUTH=1 "$work/greprep" serve >"$work/server.log" 2>&1 &
-server_pid=$!
-tries=0
-until curl -sf "http://127.0.0.1:$UI_PORT/api/health" >/dev/null 2>&1; do
-  tries=$((tries + 1))
-  if [ "$tries" -gt 100 ] || ! kill -0 "$server_pid" 2>/dev/null; then
-    tail -20 "$work/server.log" >&2
-    echo "gate: сервер для сценариев UI не поднялся" >&2
+# Свой сервер нужен только сценариям UI — в полном режиме.
+if [ "$mode" = full ]; then
+  echo "gate: Apple — сервер для сценариев UI (127.0.0.1:$UI_PORT, база $UI_DB)" >&2
+  if lsof -nP -iTCP:"$UI_PORT" -sTCP:LISTEN >/dev/null 2>&1; then
+    echo "gate: порт $UI_PORT занят — сценарии UI пошли бы не на тот сервер" >&2
     exit 1
   fi
-  sleep 0.2
-done
+  (cd "$root" && docker compose up -d --wait postgres >&2)
+  (cd "$root" && docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -q -U greprep -d greprep \
+    -c "drop database if exists $UI_DB with (force)" -c "create database $UI_DB") >/dev/null
+  db="postgres://greprep:greprep@127.0.0.1:55432/$UI_DB?sslmode=disable"
+  (cd "$root/server" && go build -o "$work/greprep" ./cmd/greprep)
+  DATABASE_URL="$db" APP_ENV=test "$work/greprep" migrate up >"$work/migrate.log" 2>&1
+  # Задания для сценариев тренировок — набор для разработки (в бою команда отказывается; согласие Даши 08.10.2026).
+  DATABASE_URL="$db" APP_ENV=test "$work/greprep" seed-dev >"$work/seed.log" 2>&1
+  DATABASE_URL="$db" APP_ENV=test HTTP_ADDR="127.0.0.1:$UI_PORT" DEV_AUTH=1 "$work/greprep" serve >"$work/server.log" 2>&1 &
+  server_pid=$!
+  tries=0
+  until curl -sf "http://127.0.0.1:$UI_PORT/api/health" >/dev/null 2>&1; do
+    tries=$((tries + 1))
+    if [ "$tries" -gt 100 ] || ! kill -0 "$server_pid" 2>/dev/null; then
+      tail -20 "$work/server.log" >&2
+      echo "gate: сервер для сценариев UI не поднялся" >&2
+      exit 1
+    fi
+    sleep 0.2
+  done
+fi
 
 # Свои симуляторы GrePrep (scripts/simulator.sh создаёт их, если нет). Загружаются по одному и заранее, перед
 # прогоном тестов на них, а не все в начале: сборке для тестов симулятор не нужен, iPad нужен только снимкам —
@@ -149,7 +168,7 @@ ipad="$(sh scripts/simulator.sh ipad)"
 
 # Эталоны снимков гейт не записывает: нет эталона — тест красный.
 export TEST_RUNNER_SNAPSHOT_TESTING_RECORD=never
-export TEST_RUNNER_GP_UI_SERVER="http://127.0.0.1:$UI_PORT"
+if [ "$mode" = full ]; then export TEST_RUNNER_GP_UI_SERVER="http://127.0.0.1:$UI_PORT"; fi
 
 # Короткие шаги — до долгого iPhone (~21 мин): красный снимок Mac или iPad приходил на 29-й минуте, а сами шаги
 # идут около минуты (замер 10.12.2026). Сборка для тестов общая: iPad гоняет тот же продукт, что и iPhone.
@@ -162,6 +181,14 @@ echo "gate: Apple — iPad: снимки" >&2
 sim_boot "$ipad"
 run_tests ipad -scheme GrePrep -destination "id=$ipad" -only-testing:GrePrepTests/ScreenSnapshotTests test-without-building
 sim_release "$ipad"
+
+if [ "$mode" = light ]; then
+  echo "gate: Apple — iPhone: юнит-тесты и снимки (лёгкий режим: сценарии UI и порог покрытия — при правке приложения)" >&2
+  sim_boot "$iphone"
+  run_tests iphone -scheme GrePrep -destination "id=$iphone" -only-testing:GrePrepTests test-without-building
+  sim_release "$iphone"
+  exit 0
+fi
 
 echo "gate: Apple — iPhone: юнит-тесты, снимки, сценарии UI, покрытие ≥ ${APPLE_COVERAGE_MIN}%" >&2
 sim_boot "$iphone"

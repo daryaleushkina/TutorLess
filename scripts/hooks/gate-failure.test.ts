@@ -89,6 +89,7 @@ case " $* " in
   *' platform=macOS '*) step=mac-tests ;;
   *) echo "Неожиданный xcodebuild: $*" >&2; exit 2 ;;
 esac
+echo "xcodebuild:$step:$*" >>"$GP_TEST_ROOT/calls"
 if [ "$step" = "$GP_TEST_SIGNAL_STEP" ]; then kill -TERM "$PPID"; exit 0; fi
 if [ "$step" = "$GP_TEST_FAIL_STEP" ]; then ${failure}; fi`);
   executable('bin/xcodegen', ':');
@@ -98,7 +99,7 @@ if [ "$step" = "$GP_TEST_FAIL_STEP" ]; then ${failure}; fi`);
   // Подменённый сервер обслуживать запросы не должен: проверку health тоже выполняет заглушка. «Сборка» кладёт в work
   // ссылку на общий сервер, а не новый файл.
   executable('tools/server', 'exit 0');
-  executable('bin/go', `/bin/ln -f "${path.join(tools, 'server')}" "$3"`);
+  executable('bin/go', `echo "go:$*" >>"$GP_TEST_ROOT/calls"\n/bin/ln -f "${path.join(tools, 'server')}" "$3"`);
   for (const command of ['cat', 'chmod']) fs.symlinkSync(`/bin/${command}`, path.join(bin, command));
   executable('bin/adb', 'echo "List of devices attached"');
   executable('bin/xcrun', `
@@ -148,7 +149,16 @@ function fixture() {
     gate: string,
     step: string,
     status: number,
-    { cleanupStatus = 0, shutdownStatus = 0, forbidden = '', unregisterStatus = 0, appRemovalStatus = 0, signalStep = '' } = {},
+    {
+      cleanupStatus = 0,
+      shutdownStatus = 0,
+      forbidden = '',
+      unregisterStatus = 0,
+      appRemovalStatus = 0,
+      signalStep = '',
+      // Режим задаётся всегда: гейт, внутри которого идут эти тесты, экспортирует свой GATE_APPLE_MODE.
+      appleMode = 'full',
+    } = {},
   ) => {
     const r = spawnSync('/bin/sh', [path.join(HOOKS, gate)], {
       cwd: dir,
@@ -168,6 +178,7 @@ function fixture() {
         LSREGISTER: path.join(bin, 'lsregister'),
         GP_TEST_SHUTDOWN_STATUS: `${shutdownStatus}`,
         GP_TEST_FORBIDDEN: forbidden,
+        GATE_APPLE_MODE: appleMode,
       },
     });
     expect(r.error).toBeUndefined();
@@ -284,5 +295,54 @@ describe('гейты — код упавшего шага и cleanup под set 
     expect(r.stderr).toContain('Погасить своё вручную: xcrun simctl shutdown ipad');
     expect(r.stderr).not.toContain('unbound variable');
     expect(r.status, r.stderr).toBe(1);
+  });
+});
+
+// Режим печатает apple-touched (решение Даши 13.12.2026): полный — при правке приложения, лёгкий — договора, токенов
+// или гейта.
+describe('Apple: полный и лёгкий режим', { timeout: TEST_TIMEOUT_MS }, () => {
+  const step = (calls: string[], name: string) => calls.filter((call) => call.startsWith(`xcodebuild:${name}:`));
+
+  it('полный — свой сервер, на iPhone всё со сценариями UI, порог покрытия', () => {
+    const r = fixture().run('gate-apple', '', 0);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.calls.some((call) => call.startsWith('go:build'))).toBe(true);
+    const [iphone] = step(r.calls, 'iphone-tests');
+    expect(iphone).toContain('-enableCodeCoverage YES');
+    expect(iphone).not.toContain('-only-testing');
+    expect(r.calls.some((call) => call.startsWith('xcrun:xccov'))).toBe(true);
+    expect(r.stderr).toContain('покрытие приложения Apple 100.00%');
+  });
+
+  it('лёгкий — без своего сервера и порога покрытия, на iPhone только юнит-тесты и снимки, Mac и iPad как в полном', () => {
+    const r = fixture().run('gate-apple', '', 0, { appleMode: 'light' });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain('лёгкий режим');
+    expect(r.calls.filter((call) => call.startsWith('go:'))).toEqual([]);
+    expect(r.stderr).not.toContain('сервер для сценариев UI');
+    const [iphone] = step(r.calls, 'iphone-tests');
+    expect(iphone).toContain('-only-testing:GrePrepTests ');
+    expect(iphone).not.toContain('-enableCodeCoverage');
+    expect(r.calls.some((call) => call.startsWith('xcrun:xccov'))).toBe(false);
+    expect(r.stderr).not.toContain('покрытие приложения Apple');
+    for (const name of ['release-ios', 'release-mac', 'build-for-testing', 'mac-tests', 'ipad-tests']) expect(step(r.calls, name)).toHaveLength(1);
+    expect(r.calls).toContain('xcrun:simctl shutdown iphone');
+  });
+
+  it('лёгкий — упавший iPhone красный с кодом шага, свой симулятор гаснет', () => {
+    const r = fixture().run('gate-apple', 'iphone-tests', 7, { appleMode: 'light' });
+    expect(r.stderr).toContain('подменённый шаг iphone-tests упал с кодом 7');
+    expect(r.calls).toContain('xcrun:simctl shutdown iphone');
+    expect(r.status, r.stderr).toBe(7);
+  });
+
+  it('неизвестный режим — отказ до любых шагов, код 2', () => {
+    const r = spawnSync('/bin/sh', [path.join(HOOKS, 'gate-apple')], {
+      encoding: 'utf8',
+      timeout: PROCESS_TIMEOUT_MS,
+      env: { ...process.env, PATH: stubs().bin, GATE_APPLE_MODE: 'fast' },
+    });
+    expect(r.stderr).toContain('неизвестный режим GATE_APPLE_MODE=fast');
+    expect(r.status).toBe(2);
   });
 });

@@ -1,13 +1,33 @@
 #!/bin/sh
-# Нужна ли в гейте часть Apple: да, если между базой (что уже лежит в main на GitHub) и HEAD задеты приложение,
-# договор API, токены дизайна, сервер или сам гейт. Пуш только с документами её пропускает — она идёт минуты
-# (решение Даши 06.10.2026). Нет базы (первый пуш, запуск руками, Actions без неё) — проверять всё.
-#   sh scripts/hooks/apple-touched [база] — код 0: проверять, 1: можно пропустить.
+# Нужна ли в гейте часть Apple и в каком режиме — по разнице между базой (что уже лежит в main на GitHub) и HEAD.
+# Печатает режим и выходит с кодом 0 или выходит с кодом 1 — часть можно пропустить:
+#   full  — задето само приложение (apps/apple, кроме клиента, сгенерированного из договора) или части гейта Apple:
+#           сборки, юнит-тесты, снимки, сценарии UI против своего сервера и порог покрытия (~28 минут);
+#   light — задеты только договор API (и сгенерированный из него клиент Swift), токены дизайна, native-contract.py или
+#           общий гейт: сборки, юнит-тесты и снимки, без сценариев UI и порога покрытия (~8 минут).
+# Решения Даши: 06.10.2026 — пуш только с документами Apple пропускает; 13.12.2026 — два режима, сценарии UI только при
+# правке приложения. Сервер (server/, compose.yaml) часть Apple больше не включает: он нужен лишь сценариям UI, а его
+# поведение держат тесты Go и e2e веба. Нет базы (первый пуш, запуск руками, Actions без неё) — full.
+#   sh scripts/hooks/apple-touched [база]
 
 set -eu
 
 base="${1:-}"
-[ -z "$base" ] && exit 0
-[ "$base" = "0000000000000000000000000000000000000000" ] && exit 0
-git cat-file -e "$base^{commit}" 2>/dev/null || exit 0
-[ -n "$(git diff --name-only "$base" HEAD -- apps/apple api design/tokens server scripts/hooks compose.yaml tools/dev/native-contract.py)" ]
+full() {
+  echo full
+  exit 0
+}
+[ -z "$base" ] && full
+[ "$base" = "0000000000000000000000000000000000000000" ] && full
+git cat-file -e "$base^{commit}" 2>/dev/null || full
+
+changed() { [ -n "$(git diff --name-only "$base" HEAD -- "$@")" ]; }
+generated=apps/apple/Packages/GPAPI/Sources/GPAPI/Generated
+if changed apps/apple ":(exclude)$generated" scripts/hooks/gate-apple scripts/hooks/sim-devices scripts/hooks/remove-app-copies; then
+  full
+fi
+if changed api "$generated" design/tokens scripts/hooks tools/dev/native-contract.py; then
+  echo light
+  exit 0
+fi
+exit 1

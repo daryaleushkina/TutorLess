@@ -1,14 +1,23 @@
 #!/bin/sh
-# Пуш в main с этой машины: гейт (scripts/hooks/gate — те же проверки, что в GitHub Actions) на том коммите,
-# который уходит. Хуки включает .claude/hooks/session-git.sh в начале сессии Claude Code
-# (или руками: git config core.hooksPath scripts/hooks).
+# Пуш в main с этой машины. Хуки включает .claude/hooks/session-git.sh в начале сессии Claude Code (или руками:
+# git config core.hooksPath scripts/hooks). Вливание в main выкладывает на стенд, после проверки на нём — в бой
+# (.github/workflows/deploy.yml).
 #
-# Деплоя отсюда пока нет: сервера ещё нет (docs/ROADMAP.md §2, «сервер, стенд…»). Когда появится — вливание в
-# main выкладывает сначала на стенд, после зелёных автотестов на нём — в бой (PRODUCT.md, «Stack»).
+# Коммит проверяется дважды и одновременно (решение Даши 13.12.2026):
+#   • в GitHub Actions — Deploy на ветке ci/<коммит>: гейт без Apple и Android и e2e шардами (~8 минут). Прогона на
+#     этом коммите ещё нет — хук сам отправляет ветку и запускает его (scripts/hooks/ci-verified);
+#   • на Маке — гейт (scripts/hooks/gate) только с Apple и Android, если пуш их задевает: в Actions их нет.
+# Пуск в main — когда обе проверки зелёные. Тогда Deploy на main этот коммит второй раз не проверяет, а сразу
+# выкладывает, и красный e2e в main не попадает. Раньше бэкенд и веб шли на Маке, а e2e — только после пуша:
+# красный шард останавливал выкладку уже из main (12.12.2026 — на полтора дня).
 #
-# База гейта (GATE_BASE) — коммит, который уже лежит в main на GitHub: по разнице с ней гейт решает, нужна ли
-# долгая часть Apple (scripts/hooks/apple-touched).
+# Без Actions (GitHub лежит, нет gh) — GATE_CI=local git push: весь гейт на Маке, как раньше, e2e — шардами после пуша,
+# и Deploy на main проверяет коммит сам.
+#
+# База гейта (GATE_BASE) — коммит, который уже лежит в main на GitHub: по разнице с ней гейт решает, нужны ли
+# Apple (и в каком режиме) и Android (scripts/hooks/apple-touched, android-touched).
 
+remote="${1:-origin}"
 sha=""
 base=""
 while read -r _local_ref local_sha remote_ref remote_sha; do
@@ -21,6 +30,7 @@ done
 # Удаление ветки — проверять нечего.
 [ "$sha" = "0000000000000000000000000000000000000000" ] && exit 0
 
+hooks="$(cd "$(dirname "$0")" && pwd)"
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
 # Гейт проверяет рабочую папку, поэтому она должна совпадать с тем, что пушим.
@@ -40,11 +50,52 @@ if [ -n "$dirty" ]; then
   exit 1
 fi
 
-echo "pre-push: гейт для $sha…" >&2
-# Сквозные тесты — шардами в Actions до выкладки, а не на Маке (решение Даши 10.12.2026); весь прогон здесь —
-# GATE_E2E=local git push.
-if ! GATE_BASE="$base" GATE_E2E="${GATE_E2E:-actions}" sh "$(dirname "$0")/gate"; then
+if [ "${GATE_CI:-actions}" = local ]; then
+  echo "pre-push: гейт для $sha целиком на Маке (GATE_CI=local)…" >&2
+  # Сквозные тесты — шардами в Actions после пуша (решение Даши 10.12.2026); весь прогон здесь — ещё GATE_E2E=local.
+  if ! GATE_BASE="$base" GATE_E2E="${GATE_E2E:-actions}" sh "$hooks/gate"; then
+    echo "pre-push: гейт красный — пуш отменён. Чинить код, а не обходить (--no-verify)." >&2
+    exit 1
+  fi
+  exit 0
+fi
+
+no_actions() {
+  echo "pre-push: $1" >&2
+  echo "          Без Actions — GATE_CI=local git push (бэкенд и веб на Маке, e2e — после пуша)." >&2
+  exit 1
+}
+if ! command -v gh >/dev/null 2>&1; then no_actions "нет gh — проверку в Actions не спросить (brew install gh, gh auth login)."; fi
+
+if ! ci="$(sh "$hooks/ci-verified" state "$sha")"; then no_actions "gh не ответил (gh auth status)."; fi
+case "$ci" in
+  none)
+    echo "pre-push: Actions проверяет $sha — ветка $(printf 'ci/%.12s' "$sha"), гейт и e2e шардами, ~8 мин…" >&2
+    if ! sh "$hooks/ci-verified" start "$sha" "$remote"; then no_actions "не удалось отправить ветку ci/* или запустить Deploy."; fi
+    ci_note="запущен сейчас"
+    ;;
+  red\ *)
+    echo "pre-push: Actions на этом коммите красный — ${ci#red }" >&2
+    echo "          Чинить и новый коммит; нестабильный тест — gh run rerun <номер> --failed и пуш снова." >&2
+    exit 1
+    ;;
+  *) ci_note="${ci#* }" ;;
+esac
+
+echo "pre-push: гейт для $sha — на Маке Apple и Android, если задеты…" >&2
+if ! GATE_BASE="$base" GATE_CI_RUN="$ci_note" sh "$hooks/gate"; then
   echo "pre-push: гейт красный — пуш отменён. Чинить код, а не обходить (--no-verify)." >&2
   exit 1
 fi
+
+if ! url="$(sh "$hooks/ci-verified" wait "$sha")"; then
+  echo "pre-push: Actions не зелёный${url:+ — $url} — пуш отменён." >&2
+  echo "          Упавшее: gh run view <номер> --log-failed | grep -E '✘|Error'; нестабильный тест — gh run rerun <номер> --failed и пуш снова." >&2
+  exit 1
+fi
+echo "pre-push: Actions зелёный — $url" >&2
+# Зелёному прогону ветка больше не нужна: Deploy на main находит его по коммиту. Старые ветки ci/* (красные прогоны
+# суточной давности) — фоном и молча: их уборка пуск не задерживает.
+sh "$hooks/ci-verified" drop "$sha" "$remote" >/dev/null 2>&1 || true
+(sh "$hooks/ci-verified" gc "$remote" "$sha" >/dev/null 2>&1 &)
 exit 0

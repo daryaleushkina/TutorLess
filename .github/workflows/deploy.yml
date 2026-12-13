@@ -8,26 +8,63 @@ name: Deploy
 # DEPLOY_SSH_KEY (закрытый ключ пользователя deploy), DEPLOY_KNOWN_HOSTS (ключ сервера) и STAGE_DEV_AUTH
 # (stage:<пароль> входа подменой на стенде — им smoke проверяет вход).
 #
-# Ручной запуск на ветке (gh workflow run deploy.yml --ref <ветка>) проверяет её тем же гейтом и шардами, но ничего
-# не выкладывает: выкладка — только с main.
+# Запуск на ветке (gh workflow run deploy.yml --ref <ветка>) проверяет её тем же гейтом и шардами, но ничего не
+# выкладывает: выкладка — только с main. Так pre-push проверяет коммит до пуша в main — на ветке ci/<коммит>
+# (scripts/hooks/ci-verified, решение Даши 13.12.2026), и Deploy на main такой коммит второй раз не проверяет
+# (задание verified), а сразу выкладывает: ~3 минуты вместо ~11.
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
 # Выкладки main идут по очереди (группа deploy — та же, что до шардов: прогон старого вида и первый новый не
-# выкладывают разом); проверка ветки — в своей очереди и не вытесняет ждущую выкладку.
+# выкладывают разом); проверка ветки — в своей очереди и не вытесняет ждущую выкладку. Новый прогон той же ветки
+# отменяет старый: проверять имеет смысл только последний коммит.
 concurrency:
   group: ${{ github.ref == 'refs/heads/main' && 'deploy' || format('deploy-{0}', github.ref) }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # Коммит уже прошёл гейт и все шарды Deploy на ветке — pre-push пускает в main только такой. Коммит тот же, значит,
+  # и проверка та же: gate и e2e пропускаются, выкладка — сразу. Не нашлось (пуш с GATE_CI=local, из облака) или gh
+  # не ответил — проверка, как раньше. Зелёный — только прогон, где gate и все e2e закончились успехом.
+  verified:
+    if: vars.DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/hooks/ci-verified
+          sparse-checkout-cone-mode: false
+      - name: Прогон Deploy на ветке с этим же коммитом
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          state="$(sh scripts/hooks/ci-verified state "$GITHUB_SHA")" || state="gh не ответил"
+          echo "$state"
+          case "$state" in
+            green\ *)
+              echo "run=${state#green }" >> "$GITHUB_OUTPUT"
+              echo "Коммит проверен прогоном ${state#green } — gate и e2e пропущены." >> "$GITHUB_STEP_SUMMARY" ;;
+            *) echo "Проверенного прогона нет ($state) — gate и e2e идут здесь." >> "$GITHUB_STEP_SUMMARY" ;;
+          esac
+
   # Тот же гейт, что pre-push на Маке: пуш из облачной сессии не должен попасть в бой непроверенным.
   # Apple и Android здесь не проверяются (нет macOS-раннера и эмулятора): их часть гейта проходит pre-push на
   # Маке, поэтому база гейта — сам коммит, и apple-touched/android-touched видят пустую разницу.
   # Сквозные тесты веба идут не здесь, а заданием e2e ниже — шардами параллельно с этим (решение Даши 08.12.2026).
+  # На ветке verified пропущен — !cancelled(), иначе пропуск задания в needs пропустил бы и это.
   gate:
-    if: vars.DEPLOY_ENABLED == 'true'
+    needs: verified
+    if: ${{ !cancelled() && vars.DEPLOY_ENABLED == 'true' && needs.verified.outputs.run == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -54,7 +91,8 @@ jobs:
   # Число шардов — длина списка shard; Playwright делит тесты поровну по числу, в порядке проектов
   # (playwright.config.ts). Все шарды доходят до конца и при чужом падении: отчёт — по каждому.
   e2e:
-    if: vars.DEPLOY_ENABLED == 'true'
+    needs: verified
+    if: ${{ !cancelled() && vars.DEPLOY_ENABLED == 'true' && needs.verified.outputs.run == '' }}
     name: e2e ${{ matrix.shard }}/${{ strategy.job-total }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -87,9 +125,12 @@ jobs:
             playwright-report/
           retention-days: 7
 
+  # Выкладка — после зелёных gate и e2e здесь или по проверенному прогону ветки (verified).
   release:
-    needs: [gate, e2e]
-    if: github.ref == 'refs/heads/main'
+    needs: [verified, gate, e2e]
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.verified.outputs.run != ''
+      || (needs.gate.result == 'success' && needs.e2e.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

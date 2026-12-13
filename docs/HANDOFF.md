@@ -22,7 +22,7 @@
 | `.claude/hooks/lib/`                   | разбор shell-команд без исполнения: `shell-scan.cjs` и `no-verify-check.cjs` (порт из ECC), `shell-writes.mjs` (куда команда пишет) |
 | `.claude/settings.json`                | хуки Claude и запреты: деплой руками, чтение `.env`, `core.hooksPath`; пересъёмка эталонов снимков — с вопросом |
 | `tools/dev/claude-guard/`              | диспетчер охраны для настроек пользователя (`~/.claude/settings.json`): те же хуки в сессиях, запущенных вне проекта; ставит `install.sh` (ниже) |
-| `scripts/hooks/`                       | `commit-msg` (автор и подписи ИИ), `pre-push` (гейт на уходящем в `main` коммите), `gate` (сами проверки — общие для хука и Actions, там же порог покрытия), `gate-web` (часть гейта для веба), `gate-e2e` (сквозные тесты веба — из `gate-web`; в Actions шардами до выкладки; перед пушем на Маке не идут, `GATE_E2E=actions` из `pre-push`, весь прогон — `GATE_E2E=local git push` или `sh scripts/hooks/gate`), `gate-apple` и `gate-android` (части гейта для приложений; после бэкенда Apple, Android и веб идут параллельно, журнал каждой — в своём файле), `apple-touched` и `android-touched` (нужна ли часть в этом пуше) |
+| `scripts/hooks/`                       | `commit-msg` (автор и подписи ИИ), `pre-push` (пуск в `main`: Deploy в Actions на ветке `ci/<коммит>` и на Маке Apple и Android — ниже, «Пуш в main»), `ci-verified` (прогон Deploy на коммите: найти, запустить, дождаться; его же зовёт задание `verified` в `deploy.yml`), `gate` (сами проверки — общие для хука и Actions, там же порог покрытия), `gate-web` (часть гейта для веба), `gate-e2e` (сквозные тесты веба — из `gate-web`; в Actions шардами; весь прогон на Маке — `GATE_CI=local GATE_E2E=local git push` или `sh scripts/hooks/gate`), `gate-apple` и `gate-android` (части гейта для приложений; после бэкенда Apple, Android и веб идут параллельно, журнал каждой — в своём файле), `apple-touched` (нужна ли часть Apple и в каком режиме: полный или лёгкий) и `android-touched` (нужна ли часть Android) |
 | `api/openapi.yaml`                     | договор API — источник правды для сервера и всех клиентов |
 | `server/`                              | бэкенд на Go: `cmd/greprep` (запуск, миграции), `internal/*` (ниже, «Бэкенд») |
 | `compose.yaml`                         | локальный Postgres 18 на порту 55432; браузеры e2e (профиль `e2e`, порт 3556) |
@@ -262,7 +262,7 @@ go run ./cmd/greprep serve                        # API на 127.0.0.1:8090
 go generate ./...                                 # после правки api/openapi.yaml или SQL
 export TEST_DATABASE_URL='postgres://greprep:greprep@127.0.0.1:55432/greprep?sslmode=disable'
 go test -race ./...
-sh ../scripts/hooks/gate                          # всё, что проверит pre-push, и ещё сквозные тесты
+sh ../scripts/hooks/gate                          # весь гейт на Маке, со сквозными тестами (pre-push бэкенд и веб отдаёт Actions)
 ```
 
 | Пакет | Что |
@@ -674,6 +674,29 @@ sh ../scripts/hooks/gate                          # всё, что провер�
   Набор для разработки — `e.seed(t)` (`internal/app/trainings_test.go`), слова с карточками — `e.seedWords(t)`
   (`internal/app/learn_test.go`), часы, которые тест двигает, — `testClock` там же.
 
+### Пуш в main
+
+Решение Даши 13.12.2026: коммит проверяется в Actions до `main`, а на Маке остаются только приложения. Раньше пуш шёл
+~40 минут (Apple 23–31, из них 19 — сценарии UI на iPhone), e2e — только после пуша, и красный шард останавливал
+выкладку уже из `main` (12.12.2026 — на полтора дня).
+
+- `E2E_SLOT=<слот> fnm exec --using=24 git push origin HEAD:main > <журнал> 2>&1` — `pre-push` ищет прогон Deploy на
+  этом коммите (`scripts/hooks/ci-verified`). Нет — отправляет коммит веткой `ci/<12 знаков>` и запускает Deploy на ней
+  (гейт без Apple и Android и шесть шардов e2e, ~8 мин). Одновременно на Маке идёт `gate` с `GATE_CI_RUN`: бэкенд и
+  веб пропущены, остаются Apple и Android, если пуш их задевает. Пуск — когда обе проверки зелёные; ветка `ci/*`
+  зелёного прогона удаляется, красного — остаётся сутки для `gh run rerun <номер> --failed`. Красный прогон на коммите —
+  отказ сразу: чинить и новый коммит.
+- **Apple — два режима** (`apple-touched`): полный (сценарии UI против своего сервера и порог покрытия, ~28 мин) —
+  когда задето само приложение (`apps/apple`, кроме сгенерированного `Packages/GPAPI/Sources/GPAPI/Generated`) или
+  `gate-apple`, `sim-devices`, `remove-app-copies`; лёгкий (сборки, юнит-тесты и снимки на Mac, iPad и iPhone, ~8 мин) —
+  когда задеты только договор, токены, `native-contract.py` или общий гейт. Правка `server/` и `compose.yaml` Apple
+  не включает: сервер нужен лишь сценариям UI, его поведение держат тесты Go и e2e. Руками — `sh
+  scripts/hooks/gate-apple` (полный) или `GATE_APPLE_MODE=light sh scripts/hooks/gate-apple`.
+- После пуша Deploy на `main` находит тот же зелёный прогон (задание `verified`) и сразу выкладывает, ~3 мин.
+- **Без Actions** (GitHub лежит, нет `gh`) — `GATE_CI=local git push`: бэкенд, веб, Apple и Android на Маке, e2e — шардами
+  после пуша, Deploy на `main` проверяет коммит сам. Весь прогон с e2e на Маке — ещё `GATE_E2E=local`.
+- Нужен `gh` с входом (`gh auth status`). Node 24 для пуша больше не нужен: веб на Маке не идёт (нужен с `GATE_CI=local`).
+
 ### Сервер и выкладка
 
 Поднято 06.12.2026. Бой — https://tutorless.app, стенд — https://stage.tutorless.app (в поиск не
@@ -724,7 +747,10 @@ sh ../scripts/hooks/gate                          # всё, что провер�
   `GATE_E2E=shards sh scripts/hooks/gate`, без сквозных) и шесть шардов `e2e` (`sh scripts/hooks/gate-e2e
   --shard=N/6`); выкладка ждёт все. До шардов (08.12.2026) сквозные шли на одной машине 30–46 минут и
   упирались в лимит задания; шардами гейт — минуты (решение Даши 08.12.2026). Ветку до вливания можно проверить
-  тем же гейтом: `gh workflow run deploy.yml --ref <ветка>` — выкладка идёт только с `main`. Включается переменной `DEPLOY_ENABLED=true`; нужны `DEPLOY_HOST`,
+  тем же гейтом: `gh workflow run deploy.yml --ref <ветка>` — выкладка идёт только с `main`. Задание `verified`
+  (первое на `main`) ищет зелёный прогон Deploy не на `main` с тем же коммитом (`ci-verified state`): нашёлся — `gate`
+  и `e2e` пропускаются, сразу выкладка (~3 мин вместо ~11); нет (пуш с `GATE_CI=local`, из облака) — проверка как
+  раньше. Включается переменной `DEPLOY_ENABLED=true`; нужны `DEPLOY_HOST`,
   `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `STAGE_DEV_AUTH`. Включена с 07.12.2026 (проверочные
   прогоны 47680638513 и 47697883251 зелёные целиком). Красный гейт в CI ничего не выкладывает;
   выключить — `gh variable set DEPLOY_ENABLED --body false`, тогда выкладывают вручную
@@ -1411,7 +1437,7 @@ sh scripts/run-sim.sh iphone          # собрать и запустить н�
 sh scripts/run-sim.sh stop iphone     # посмотрел — выключить: сам симулятор не гаснет (~/.codex/AGENTS.md, «Виртуальные телефоны»)
 sh scripts/generate-api.sh            # после правки api/openapi.yaml: клиент в Packages/GPAPI, закоммитить
 sh scripts/generate-project.sh --update   # обновить версии пакетов (Package.resolved)
-sh ../../scripts/hooks/gate-apple     # всё, что проверит pre-push
+sh ../../scripts/hooks/gate-apple     # полный режим; лёгкий — GATE_APPLE_MODE=light
 ```
 
 В отладочной сборке сервер — `127.0.0.1:8090` (бэкенд выше, «Бэкенд»), вход — подменой: поле «Для

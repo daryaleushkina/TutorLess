@@ -1,0 +1,151 @@
+#!/bin/sh
+# Прогон Deploy в GitHub Actions на коммите — чтобы пуш в main не повторял бэкенд и веб на Маке, а выкладка не
+# проверяла коммит второй раз (решение Даши 13.12.2026). Deploy не на main гоняет тот же гейт (без Apple и Android) и
+# e2e шардами; коммит тот же — значит, и проверка та же. Зовут pre-push и задание verified в .github/workflows/deploy.yml.
+#
+#   sh scripts/hooks/ci-verified state <коммит>          — печатает «green <адрес>», «pending <адрес>», «red <адрес>»
+#                                                          или «none»; gh не ответил — код 2
+#   sh scripts/hooks/ci-verified wait <коммит> [секунд]  — ждёт итога (по умолчанию час): зелёный — адрес и код 0;
+#                                                          красный, нет прогона или не дождался — код 1
+#   sh scripts/hooks/ci-verified start <коммит> <remote> — коммит веткой ci/<12 знаков> на GitHub и Deploy на ней
+#   sh scripts/hooks/ci-verified drop <коммит> <remote>  — убрать эту ветку (прогон её больше не читает)
+#   sh scripts/hooks/ci-verified gc <remote> [коммит]    — убрать ветки ci/*, чьи прогоны закончились сутки назад
+#                                                          (кроме ветки этого коммита)
+#
+# Зелёный — прогон не на main, где задание gate и все задания e2e закончились успехом (не пропущены и не отменены).
+# Прогоны main не в счёт: Deploy на main для проверенного коммита сам ничего не проверяет. Нужен gh с доступом к
+# репозиторию: на Маке — gh auth login, в Actions — GH_TOKEN. Пауза между опросами — CI_VERIFIED_POLL (секунд, 20).
+#
+# Правка этой папки — только с согласия Даши (.claude/hooks/protect-gates.mjs).
+
+set -eu
+
+poll="${CI_VERIFIED_POLL:-20}"
+branch_of() { printf 'ci/%.12s' "$1"; }
+
+# Все ли нужные задания прогона зелёные: true или false.
+jobs_green() {
+  gh run view "$1" --json jobs --jq '[.jobs[] | select(.name == "gate" or (.name | startswith("e2e ")))]
+    | (map(select(.name == "gate")) | length) == 1
+      and (map(select(.name | startswith("e2e "))) | length) > 0
+      and all(.conclusion == "success")'
+}
+
+state() {
+  # Незаконченный прогон отдаёт пустой conclusion — на его месте «-», иначе read сдвинет поля.
+  runs="$(gh run list --workflow deploy.yml --commit "$1" -L 50 --json databaseId,status,conclusion,headBranch,url \
+    --jq '.[] | select(.headBranch != "main")
+      | "\(.databaseId) \(.status) \(if (.conclusion // "") == "" then "-" else .conclusion end) \(.url)"')" || return 2
+  green=""
+  pending=""
+  red=""
+  while read -r id status conclusion url; do
+    [ -n "$id" ] || continue
+    if [ "$status" != completed ]; then
+      pending="${pending:-$url}"
+    elif [ "$conclusion" = success ] && [ "$(jobs_green "$id")" = true ]; then
+      green="$url"
+      break
+    else
+      red="${red:-$url}"
+    fi
+  done <<EOF
+$runs
+EOF
+  if [ -n "$green" ]; then
+    echo "green $green"
+  elif [ -n "$pending" ]; then
+    echo "pending $pending"
+  elif [ -n "$red" ]; then
+    echo "red $red"
+  else
+    echo none
+  fi
+}
+
+wait_result() {
+  sha="$1"
+  limit="${2:-3600}"
+  started="$(date +%s)"
+  shown=""
+  # Только что запущенный прогон появляется в списке не сразу; gh иногда отвечает ошибкой сети — несколько опросов
+  # это терпится.
+  absent=8
+  errors=3
+  while :; do
+    if now_state="$(state "$sha")"; then errors=3; else now_state=error; fi
+    case "$now_state" in
+      green\ *)
+        echo "${now_state#green }"
+        return 0
+        ;;
+      red\ *)
+        echo "${now_state#red }"
+        return 1
+        ;;
+      pending\ *)
+        if [ "$shown" != "${now_state#pending }" ]; then
+          shown="${now_state#pending }"
+          echo "ci-verified: жду Actions — $shown" >&2
+        fi
+        ;;
+      none)
+        absent=$((absent - 1))
+        if [ "$absent" -le 0 ]; then
+          echo "ci-verified: прогона Deploy на коммите $sha нет" >&2
+          return 1
+        fi
+        ;;
+      *)
+        errors=$((errors - 1))
+        if [ "$errors" -le 0 ]; then
+          echo "ci-verified: gh не отвечает (gh auth status)" >&2
+          return 1
+        fi
+        ;;
+    esac
+    if [ $(($(date +%s) - started)) -ge "$limit" ]; then
+      echo "ci-verified: Actions не закончил за $((limit / 60)) мин${shown:+ — $shown}" >&2
+      return 1
+    fi
+    sleep "$poll"
+  done
+}
+
+start() {
+  ref="$(branch_of "$1")"
+  # Свою ветку на каждый коммит: обычная ветка задачи после перебазирования на main не отправилась бы без силы.
+  git push -q "$2" "$1:refs/heads/$ref"
+  gh workflow run deploy.yml --ref "$ref"
+}
+
+drop() {
+  ref="$(branch_of "$1")"
+  if [ -n "$(git ls-remote --heads "$2" "refs/heads/$ref")" ]; then git push -q "$2" --delete "$ref"; fi
+}
+
+# Красный прогон оставляет свою ветку: на ней перезапускают упавшие задания (gh run rerun --failed). Через сутки после
+# последнего прогона она никому не нужна. Ветка без прогонов не трогается: её прогон, может быть, ещё не появился в
+# списке (start только что отправил ветку), а без ветки он не получил бы коммит.
+gc() {
+  git ls-remote --heads "$1" 'refs/heads/ci/*' | while read -r sha ref; do
+    [ "$sha" = "${2:-}" ] && continue
+    stale="$(gh run list --workflow deploy.yml --commit "$sha" -L 50 --json status,updatedAt,headBranch \
+      --jq '[.[] | select(.headBranch != "main")] | length > 0 and all(.status == "completed")
+        and (map(.updatedAt | fromdateiso8601) | max) < now - 86400')" || continue
+    if [ "$stale" = true ]; then git push -q "$1" --delete "${ref#refs/heads/}" || true; fi
+  done
+}
+
+command="${1:-}"
+case "$command" in
+  state) state "$2" ;;
+  wait) wait_result "$2" "${3:-3600}" ;;
+  start) start "$2" "$3" ;;
+  drop) drop "$2" "$3" ;;
+  gc) gc "$2" "${3:-}" ;;
+  *)
+    echo "ci-verified: state|wait|start|drop|gc — см. начало файла" >&2
+    exit 2
+    ;;
+esac

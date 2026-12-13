@@ -3,11 +3,17 @@
 # Каждая часть включается, когда она есть в репозитории (каркас собирается частями, docs/ROADMAP.md §2).
 #
 #   бэкенд (server/go.mod): сгенерированное свежее → go vet → golangci-lint → go test -race → порог покрытия;
-#   приложение Apple (apps/apple/project.yml): gate-apple — только когда пуш задевает приложение, договор, токены,
-#   сервер или гейт (apple-touched; база — GATE_BASE, её даёт pre-push; решение Даши 06.10.2026);
+#   приложение Apple (apps/apple/project.yml): gate-apple — только когда пуш задевает приложение, договор, токены
+#   или гейт (apple-touched; база — GATE_BASE, её даёт pre-push; решение Даши 06.10.2026). Режим печатает
+#   apple-touched: полный — при правке самого приложения, лёгкий, без сценариев UI, — при правке договора, токенов или
+#   гейта (решение Даши 13.12.2026);
 #   приложение Android (apps/android): gate-android — когда пуш задевает приложение, договор, токены или гейт
 #   (android-touched), без эмулятора (решение Даши 06.10.2026);
 #   веб (package.json): gate-web — при каждом пуше (согласие Даши 07.10.2026).
+#
+# Бэкенд и веб на Маке не идут, когда pre-push нашёл прогон Actions на этом же коммите (GATE_CI_RUN — его адрес):
+# там тот же гейт и e2e шардами, их итог pre-push дожидается сам (решение Даши 13.12.2026). Тогда на Маке остаются
+# только Apple и Android — их в Actions нет.
 #
 # Порядок: Node 24 (до всего долгого: иначе веб падал на нём после получаса Apple и Android) → бэкенд → Apple,
 # Android и веб параллельно (решение Даши 10.12.2026). Бэкенд идёт первым и один: он быстрый, падает чаще
@@ -35,6 +41,7 @@ cd "$root"
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 ran=""
 skipped=""
+ci_run="${GATE_CI_RUN:-}"
 # Уборка при выходе с любым исходом: части гейта дописывают сюда свои команды (временные файлы, браузеры слота).
 cleanup=""
 trap 'eval "$cleanup"' EXIT
@@ -43,7 +50,11 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-if [ -f package.json ]; then
+if [ -n "$ci_run" ]; then
+  echo "gate: бэкенд, веб и e2e — в Actions на этом коммите ($ci_run), на Маке — только Apple и Android" >&2
+fi
+
+if [ -f package.json ] && [ -z "$ci_run" ]; then
   node_major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo нет)"
   if [ "$node_major" != "24" ]; then
     echo "gate: веб — нужен Node 24 (.node-version), сейчас: $node_major — fnm install 24 && fnm use 24" >&2
@@ -51,7 +62,7 @@ if [ -f package.json ]; then
   fi
 fi
 
-if [ -f server/go.mod ]; then
+if [ -f server/go.mod ] && [ -z "$ci_run" ]; then
   ran="$ran бэкенд"
   echo "gate: бэкенд — сгенерированный код свежий?" >&2
   (cd server && go generate ./...)
@@ -111,12 +122,16 @@ fi
 # Части после бэкенда: какие нужны в этом пуше.
 parts=""
 if [ -f apps/apple/project.yml ]; then
-  if sh "$hooks/apple-touched" "${GATE_BASE:-}"; then
+  if apple_mode="$(sh "$hooks/apple-touched" "${GATE_BASE:-}")"; then
     ran="$ran Apple"
     parts="$parts apple"
+    export GATE_APPLE_MODE="$apple_mode"
+    if [ "$apple_mode" = light ]; then
+      echo "gate: Apple — лёгкий режим: задеты договор, токены или гейт, а не приложение — без сценариев UI и порога покрытия" >&2
+    fi
   else
     skipped="$skipped Apple"
-    echo "gate: Apple — пропущен: в пуше нет правок приложения, договора, токенов, сервера и гейта" >&2
+    echo "gate: Apple — пропущен: в пуше нет правок приложения, договора, токенов и гейта" >&2
   fi
 fi
 if [ -f apps/android/settings.gradle.kts ]; then
@@ -128,7 +143,7 @@ if [ -f apps/android/settings.gradle.kts ]; then
     echo "gate: Android — пропущен: в пуше нет правок приложения, договора, токенов и гейта" >&2
   fi
 fi
-if [ -f package.json ]; then
+if [ -f package.json ] && [ -z "$ci_run" ]; then
   ran="$ran веб"
   parts="$parts web"
   # То же условие решает в gate-web, идут ли e2e.
@@ -224,10 +239,11 @@ elif [ "$count" -gt 1 ]; then
   fi
 fi
 
+in_ci="${ci_run:+ (в Actions: бэкенд, веб, e2e)}"
 if [ -n "$ran" ]; then
-  echo "gate: зелёный —$ran${skipped:+ (пропущено:$skipped)}" >&2
-elif [ -n "$skipped" ]; then
-  echo "gate: зелёный — проверять нечего (пропущено:$skipped)" >&2
+  echo "gate: зелёный —$ran$in_ci${skipped:+ (пропущено:$skipped)}" >&2
+elif [ -n "$skipped" ] || [ -n "$ci_run" ]; then
+  echo "gate: зелёный — на Маке проверять нечего$in_ci${skipped:+ (пропущено:$skipped)}" >&2
 else
   echo "gate: каркаса нет (ни server/go.mod, ни apps/apple, ни apps/android, ни package.json) — проверять нечего" >&2
 fi
