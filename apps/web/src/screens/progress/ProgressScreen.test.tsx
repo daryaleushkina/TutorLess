@@ -5,7 +5,7 @@ import { apiError, claimTrainingStorage, clickRecovering, fakeServer, json, rend
 import { givenAnswer, trainingOptions, trainingSession } from '../../test/training';
 import { storedTraining } from '../../training/model';
 import { trainingRepository } from '../../training/repository';
-import { mockCatalog } from '../../test/mock';
+import { FINISHED_ATTEMPTS, mockCatalog } from '../../test/mock';
 
 // «Сегодня» — пятница 4 декабря 2026 (пояс браузера тестов — Москва): текущая неделя началась 30 ноября.
 const NOW = new Date(2026, 11, 4, 18, 0);
@@ -126,22 +126,14 @@ test('тема, которой нет у типа, отбрасывается м
 });
 
 test('пробник (#65): последняя попытка с оценкой — карточка со строкой к итогу; без оценки и без попыток — карточки нет', async () => {
-  const ATTEMPTS = [
-  { id: '00000000-0000-4000-8000-0000000007a1', formId: 'dev-practice-1', title: 'Practice Test 1', scope: 'full', startedAt: new Date(2026, 11, 2, 10, 0).toISOString(), finishedAt: new Date(2026, 11, 2, 12, 0).toISOString(), abandoned: false, verbal: { point: 156, low: 152, high: 160 }, quant: { point: 158, low: 155, high: 162 } },
-  { id: '00000000-0000-4000-8000-0000000007a2', formId: 'dev-practice-2', title: 'Practice Test 2', scope: 'essay', startedAt: new Date(2026, 10, 20, 10, 0).toISOString(), finishedAt: new Date(2026, 10, 20, 10, 30).toISOString(), abandoned: false },
-];
-  fakeServer(handlers({ 'GET /api/mocks': () => json(mockCatalog({ attempts: [ATTEMPTS[1]!, ATTEMPTS[0]!] })) }));
+  fakeServer(handlers({ 'GET /api/mocks': () => json(mockCatalog({ attempts: [FINISHED_ATTEMPTS[1]!, FINISHED_ATTEMPTS[0]!] })) }));
   const { screen } = await renderApp({ path: '/progress' });
   const card = screen.getByRole('region', { name: 'Пробный экзамен' });
   await expect.element(card.getByRole('link', { name: /Пробный экзамен 1.*2 декабря.*V.152–160 · Q.155–162.*наша оценка/ }))
-    .toHaveAttribute('href', `/exam/mock/${ATTEMPTS[0]!.id}/result`);
+    .toHaveAttribute('href', `/exam/mock/${FINISHED_ATTEMPTS[0]!.id}/result`);
 });
 test('пробник без оценки — карточки нет', async () => {
-  const ATTEMPTS = [
-  { id: '00000000-0000-4000-8000-0000000007a1', formId: 'dev-practice-1', title: 'Practice Test 1', scope: 'full', startedAt: new Date(2026, 11, 2, 10, 0).toISOString(), finishedAt: new Date(2026, 11, 2, 12, 0).toISOString(), abandoned: false, verbal: { point: 156, low: 152, high: 160 }, quant: { point: 158, low: 155, high: 162 } },
-  { id: '00000000-0000-4000-8000-0000000007a2', formId: 'dev-practice-2', title: 'Practice Test 2', scope: 'essay', startedAt: new Date(2026, 10, 20, 10, 0).toISOString(), finishedAt: new Date(2026, 10, 20, 10, 30).toISOString(), abandoned: false },
-];
-  fakeServer(handlers({ 'GET /api/mocks': () => json(mockCatalog({ attempts: [ATTEMPTS[1]!] })) }));
+  fakeServer(handlers({ 'GET /api/mocks': () => json(mockCatalog({ attempts: [FINISHED_ATTEMPTS[1]!] })) }));
   const { screen } = await renderApp({ path: '/progress' });
   await expect.element(screen.getByRole('heading', { name: 'Декабрь' })).toBeVisible();
   await expect.element(screen.getByRole('region', { name: 'Пробный экзамен' })).not.toBeInTheDocument();

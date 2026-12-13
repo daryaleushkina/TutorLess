@@ -13,6 +13,17 @@ export function mockCatalog(over: Partial<MockCatalog> = {}): MockCatalog {
   return schemas.MockCatalog.parse({ forms: [{ id: FORM_ID, title: 'Practice Test 1', parts: formParts() }, { id: 'dev-practice-2', title: 'Practice Test 2', parts: formParts() }], attempts: [], ...over });
 }
 
+/**
+ * Законченные попытки для «Прогресса» и «Истории» (#65): полный пробник с оценкой (новее) и эссе без оценки баллов
+ * (старше). По порядку от новой к старой, как отдаёт сервер.
+ */
+export const FINISHED_ATTEMPTS: MockCatalog['attempts'] = [
+  { id: '00000000-0000-4000-8000-0000000007a1', formId: FORM_ID, title: 'Practice Test 1', scope: 'full', startedAt: new Date(2026, 11, 2, 10, 0).toISOString(),
+    finishedAt: new Date(2026, 11, 2, 12, 0).toISOString(), abandoned: false, verbal: { point: 156, low: 152, high: 160 }, quant: { point: 158, low: 155, high: 162 } },
+  { id: '00000000-0000-4000-8000-0000000007a2', formId: 'dev-practice-2', title: 'Practice Test 2', scope: 'essay', startedAt: new Date(2026, 10, 20, 10, 0).toISOString(),
+    finishedAt: new Date(2026, 10, 20, 10, 30).toISOString(), abandoned: false },
+];
+
 /** Задание секции: выбор одного варианта из трёх, верный — A (в review). Quant — сравнение величин. */
 export function examQuestion(position: number, part: MockPartName, over: Partial<ExamQuestion> = {}): ExamQuestion {
   const quant = part.startsWith('quant');

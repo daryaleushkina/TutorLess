@@ -6,7 +6,7 @@ import { apiError, claimTrainingStorage, clickRecovering, fakeServer, json, rend
 import { givenAnswer, trainingOptions, trainingSession } from '../../test/training';
 import { storedTraining, type StoredTraining } from '../../training/model';
 import { trainingRepository } from '../../training/repository';
-import { mockCatalog } from '../../test/mock';
+import { FINISHED_ATTEMPTS, mockCatalog } from '../../test/mock';
 
 // «Сегодня» — пятница 4 декабря 2026, 18:00 (пояс браузера тестов — Москва).
 const NOW = new Date(2026, 11, 4, 18, 0);
@@ -50,11 +50,7 @@ describe('G7 «Вся история»', () => {
   });
 
   test('пробники (#65): законченные попытки — отдельным блоком над тренировками; с фильтром раздела блока нет', async () => {
-    const ATTEMPTS = [
-  { id: '00000000-0000-4000-8000-0000000007a1', formId: 'dev-practice-1', title: 'Practice Test 1', scope: 'full', startedAt: new Date(2026, 11, 2, 10, 0).toISOString(), finishedAt: new Date(2026, 11, 2, 12, 0).toISOString(), abandoned: false, verbal: { point: 156, low: 152, high: 160 }, quant: { point: 158, low: 155, high: 162 } },
-  { id: '00000000-0000-4000-8000-0000000007a2', formId: 'dev-practice-2', title: 'Practice Test 2', scope: 'essay', startedAt: new Date(2026, 10, 20, 10, 0).toISOString(), finishedAt: new Date(2026, 10, 20, 10, 30).toISOString(), abandoned: false },
-];
-    fakeServer(handlers({ 'GET /api/mocks': () => json(mockCatalog({ attempts: ATTEMPTS })) }));
+    fakeServer(handlers({ 'GET /api/mocks': () => json(mockCatalog({ attempts: FINISHED_ATTEMPTS })) }));
     const { screen, router } = await renderApp({ path: '/progress/history' });
     const block = screen.getByRole('list', { name: 'Пробные экзамены' });
     await expect.element(block.getByRole('link', { name: /Пробный экзамен 1.*2 декабря.*V.152–160 · Q.155–162.*наша оценка/ })).toBeVisible();
