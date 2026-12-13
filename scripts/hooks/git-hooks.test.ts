@@ -25,11 +25,22 @@ function repo(email = 't@example.com') {
 // gh в тестах — заглушка, а выражения --jq считает настоящий jq: так проверяются и сами выражения ci-verified. Ответы
 // GitHub — JSON-файлы в папке GP_GH: runs-<коммит>.json — прогоны коммита; очередь runs-<коммит>.json.1, .2… — по
 // файлу на каждый опрос состояния (последний остаётся); after-start-<коммит>.json — прогоны после gh workflow run;
-// jobs-<номер>.json — задания прогона; файл broken — gh не отвечает. Вызовы — в calls.
+// jobs-<номер>.json — задания прогона; файл broken — gh не отвечает; broken-view-<n> — n следующих чтений заданий
+// падают (502). Вызовы — в calls.
 const GH_STUB = `#!/bin/sh
 echo "gh $*" >>"$GP_GH/calls"
 [ -f "$GP_GH/broken" ] && exit 1
 sub="$1 $2"
+if [ "$sub" = 'run view' ]; then
+  for f in "$GP_GH"/broken-view-*; do
+    [ -f "$f" ] || continue
+    n="\${f##*-}"
+    rm "$f"
+    [ "$n" -gt 1 ] && : >"$GP_GH/broken-view-$((n - 1))"
+    echo "HTTP 502" >&2
+    exit 1
+  done
+fi
 id="\${3:-}"
 expr=""
 sha=""
@@ -63,7 +74,9 @@ case "$sub" in
 esac`;
 
 type Run = { databaseId: number; status: string; conclusion: string; headBranch: string; url: string; updatedAt: string };
-const ghRun = (id: number, status: 'completed' | 'in_progress' | 'queued', conclusion = '', headBranch = 'ci/x', updatedAt = new Date().toISOString()): Run => ({
+// Время — как отдаёт GitHub: без долей секунды (fromdateiso8601 их не читает).
+const githubTime = (ms = Date.now()) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
+const ghRun = (id: number, status: 'completed' | 'in_progress' | 'queued', conclusion = '', headBranch = 'ci/x', updatedAt = githubTime()): Run => ({
   databaseId: id, status, conclusion, headBranch, url: `https://github.com/o/r/actions/runs/${id}`, updatedAt,
 });
 const ghJobs = (gate = 'success', e2e = gate) => ({
@@ -480,6 +493,29 @@ describe('ci-verified — прогон Deploy на коммите', () => {
     expect(state(c)).toBe('red https://github.com/o/r/actions/runs/2');
   });
 
+  // Внешнее ревью: 502 при чтении заданий объявлял зелёный прогон красным, и пуш проверенного коммита отменялся.
+  it('задания прогона не прочитались — «gh не ответил» (код 2), а не красный', () => {
+    const c = ciRepo();
+    c.json(`runs-${c.sha}.json`, [ghRun(6, 'completed', 'success')]);
+    c.json('jobs-6.json', ghJobs());
+    fs.writeFileSync(path.join(c.gh, 'broken-view-1'), '');
+    const r = spawnSync('sh', [path.join(HOOKS, 'ci-verified'), 'state', c.sha], { cwd: c.dir, encoding: 'utf8', env: c.env });
+    expect(r.status).toBe(2);
+    expect(r.stdout.trim()).toBe('');
+    expect(state(c)).toBe('green https://github.com/o/r/actions/runs/6');
+  });
+
+  it('pre-push: сбой чтения заданий во время ожидания — повторный опрос, пуск по зелёному', () => {
+    const c = ciRepo();
+    c.json(`runs-${c.sha}.json.1`, [ghRun(12, 'in_progress')]);
+    c.json(`runs-${c.sha}.json.2`, [ghRun(12, 'completed', 'success')]);
+    c.json('jobs-12.json', ghJobs());
+    fs.writeFileSync(path.join(c.gh, 'broken-view-2'), '');
+    const r = c.prePush();
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain('Actions зелёный — https://github.com/o/r/actions/runs/12');
+  });
+
   it('зелёный главнее идущего, идущий — красного', () => {
     const c = ciRepo();
     c.json(`runs-${c.sha}.json`, [ghRun(3, 'completed', 'failure'), ghRun(4, 'in_progress'), ghRun(5, 'completed', 'success')]);
@@ -491,7 +527,7 @@ describe('ci-verified — прогон Deploy на коммите', () => {
 
   it('gc убирает ветки ci/* с законченными прогонами суточной давности — и только их', () => {
     const c = ciRepo();
-    const day = new Date(Date.now() - 25 * 3600 * 1000).toISOString();
+    const day = githubTime(Date.now() - 25 * 3600 * 1000);
     const commits: Record<string, string> = {};
     for (const name of ['old', 'fresh', 'running', 'norun', 'current']) {
       c.write(`${name}.txt`);

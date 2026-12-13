@@ -43,12 +43,16 @@ state() {
     [ -n "$id" ] || continue
     if [ "$status" != completed ]; then
       pending="${pending:-$url}"
-    elif [ "$conclusion" = success ] && [ "$(jobs_green "$id")" = true ]; then
+      continue
+    fi
+    verdict=false
+    # Задания не прочитались (сеть, 502) — это «gh не ответил», а не красный прогон: wait спросит ещё раз.
+    if [ "$conclusion" = success ]; then verdict="$(jobs_green "$id")" || return 2; fi
+    if [ "$verdict" = true ]; then
       green="$url"
       break
-    else
-      red="${red:-$url}"
     fi
+    red="${red:-$url}"
   done <<EOF
 $runs
 EOF
