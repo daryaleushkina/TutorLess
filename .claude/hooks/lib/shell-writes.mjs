@@ -768,7 +768,8 @@ function classify(name, words, command, places, out, budget, depth, top) {
     // Пути со входа xargs (unknown) не выбрасываем никогда: xargs sed -i "" — первым придёт что угодно.
     const files = operands(args).filter((word) => word.value !== '' || word.dynamic || word.unknown);
     // -e/-f в связке или слитно (-es/94/1/, -ffile, -ie у GNU — тоже может быть так): выражение дано опцией.
-    const scripted = args.some((word) => /^-[A-Za-z]*[ef]/.test(word.value) || /^--(?:expression|file)(?:=|$)/.test(word.value));
+    // yq v4 берёт выражение и из файла: --from-file (обзор 14.12.2026) — тогда первый операнд уже YAML, а не выражение.
+    const scripted = args.some((word) => /^-[A-Za-z]*[ef]/.test(word.value) || /^--(?:expression|file|from-file)(?:=|$)/.test(word.value));
     const script = scripted ? -1 : files.findIndex((word) => !word.unknown);
     return targets(`${name} -i`, files.filter((_word, i) => i !== script));
   }

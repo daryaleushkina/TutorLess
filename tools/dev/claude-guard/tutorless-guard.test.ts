@@ -309,6 +309,29 @@ describe('install.sh', SLOW, () => {
     for (const e of entries) for (const h of e.hooks) expect(h.command).toContain(installed);
   });
 
+  // Обзор 14.12.2026: хук проекта в неперебазированном дереве диспетчер не перехватит — установщик называет такие деревья.
+  it('называет деревья репозитория со старой охраной, которая спрашивает разрешения', () => {
+    const home = fs.mkdtempSync(path.join(tmp, 'home-'));
+    const repo = path.join(tmp, 'install-repo', 'TutorLess');
+    const old = path.join(tmp, 'install-repo', 'TutorLess-old');
+    const env = { PATH: process.env.PATH ?? '', HOME: home, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
+    const run = (...args: string[]) => spawnSync('git', args, { encoding: 'utf8', env });
+    fs.mkdirSync(path.join(repo, 'tools/dev/claude-guard'), { recursive: true });
+    fs.mkdirSync(path.join(repo, '.claude/hooks'), { recursive: true });
+    for (const file of [INSTALL, GUARD]) fs.copyFileSync(file, path.join(repo, 'tools/dev/claude-guard', path.basename(file)));
+    fs.writeFileSync(path.join(repo, '.claude/hooks/protect-gates.mjs'), "import { writeJournal } from './lib/gate-journal.mjs';\n");
+    run('init', '-q', repo);
+    run('-C', repo, 'add', '-A');
+    run('-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init');
+    run('-C', repo, 'worktree', 'add', '-q', '--detach', old);
+    fs.writeFileSync(path.join(old, '.claude/hooks/protect-gates.mjs'), "process.stdout.write(JSON.stringify({ hookSpecificOutput: { permissionDecision: 'ask' } }));\n");
+    const r = spawnSync('sh', [path.join(repo, 'tools/dev/claude-guard/install.sh')], { encoding: 'utf8', env });
+    expect(r.status).toBe(0);
+    const warnings = r.stderr.split('\n').filter((line) => line.includes('старая охрана'));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain(fs.realpathSync.native(old));
+  });
+
   it('команда из фрагмента: с node — работает как диспетчер, без node — выход 0 и одна строка', () => {
     const home = fs.mkdtempSync(path.join(tmp, 'home-'));
     const r = spawnSync('sh', [INSTALL], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', HOME: home } });

@@ -49,3 +49,13 @@ cat <<EOF
 }
 EOF
 echo "install.sh: диспетчер — $guard; фрагмент выше добавить в hooks.PreToolUse файла ~/.claude/settings.json" >&2
+
+# Деревья со старой охраной (до 14.12.2026 protect-gates спрашивал разрешения). Сессия, запущенная из такого дерева,
+# берёт хук из его .claude/settings.json, и диспетчер этот вопрос не перехватит: хук проекта Claude Code зовёт сам, а
+# «спросить» одного хука сильнее «разрешить» другого (обзор 14.12.2026). Такие деревья нужно перебазировать на main.
+git -C "$here" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | while IFS= read -r tree; do
+  hook="$tree/.claude/hooks/protect-gates.mjs"
+  if [ -f "$hook" ] && grep -q permissionDecision "$hook"; then
+    echo "install.sh: в дереве $tree старая охрана — в сессиях, запущенных из него, она спрашивает разрешения; перебазировать на main" >&2
+  fi
+done

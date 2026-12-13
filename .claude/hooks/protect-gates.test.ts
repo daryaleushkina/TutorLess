@@ -588,7 +588,19 @@ describe('protect-gates как процесс: дыры ревью', SLOW, () =>
     [`ruby -e "system 'rm -rf scripts'"`, 'scripts'],
     [`perl -e "chmod 0600, 'scripts'"`, 'scripts'],
     [`perl -e "qx{rm -rf tools}"`, 'tools'],
+    // Четвёртый круг 14.12.2026: запуск оболочки, импортированный без префикса модуля.
+    [`python3 -c "from os import system; system('rm -rf scripts')"`, 'scripts'],
+    [`python3 -c "from os import popen; popen('rm -rf server').read()"`, 'server'],
+    [`python3 -c "from subprocess import check_output; check_output(['rm', '-rf', 'tools'])"`, 'tools'],
   ])('находка 5, код второго уровня — как оболочка: %s', (command, shown) => {
+    expect(hook(bash(command)).reason).toContain(shown);
+  });
+
+  // Четвёртый круг 14.12.2026: yq v4 берёт выражение из файла — единственный операнд и есть YAML.
+  it.each([
+    ['yq -i --from-file=/tmp/edit.yq .github/workflows/deploy.yml', '.github/workflows/deploy.yml'],
+    ['yq -i --from-file /tmp/edit.yq .github/workflows/deploy.yml', '.github/workflows/deploy.yml'],
+  ])('yq --from-file: %s', (command, shown) => {
     expect(hook(bash(command)).reason).toContain(shown);
   });
 
@@ -898,6 +910,22 @@ describe('protect-gates как процесс: дыры ревью', SLOW, () =>
     hook(bash(command(main, sibling)));
     const trees = fs.readFileSync(path.join(tmp, 'gate-edits.log'), 'utf8').trim().split('\n').map((line) => (JSON.parse(line) as { tree: string }).tree);
     expect(trees.sort()).toEqual(['TutorLess', 'TutorLess-fix-x']);
+  });
+
+  // Четвёртый круг 14.12.2026: вторая цель — ссылка на гейт соседа; строка соседу, как и при прямом пути.
+  it('журнал: вторая цель команды — ссылка на гейт соседнего дерева — строка и ему', () => {
+    const link = path.join(tmp, 'gate-of-sibling');
+    fs.symlinkSync(path.join(sibling, 'scripts/hooks/gate'), link);
+    try {
+      hook(bash(`cp /tmp/x scripts/hooks/gate; echo x > ${link}`));
+      const trees = fs.readFileSync(path.join(tmp, 'gate-edits.log'), 'utf8').trim().split('\n').map((line) => (JSON.parse(line) as { tree: string }).tree);
+      expect(trees.sort()).toEqual(['TutorLess', 'TutorLess-fix-x']);
+      // rm меняет саму ссылку, а не гейт за ней.
+      hook(bash(`cp /tmp/x scripts/hooks/gate; rm ${link}`));
+      expect(fs.readFileSync(path.join(tmp, 'gate-edits.log'), 'utf8').trim().split('\n')).toHaveLength(1);
+    } finally {
+      fs.rmSync(link, { force: true });
+    }
   });
 
   it('журнал: общая папка git своего checkout из него же — одна строка', () => {

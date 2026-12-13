@@ -65,7 +65,8 @@ const BROAD_CODE = new RegExp(
     // from shutil import rmtree (обзор 13.12.2026). Не после точки: regex.exec() — не запуск. Пробел перед скобкой — тоже
     // вызов: rmSync ('scripts') (обзор 14.12.2026); слова текста сюда не доходят — строки и комментарии уже вырезаны.
     // chmod и chown папки над гейтом закрывают к нему доступ, как и удаление (обзор 14.12.2026).
-    String.raw`(?:^|[^.\w])(?:exec|execSync|execFile\w*|spawn\w*|fork|rm|rmdir|cp|readdir|opendir|rmSync|rmdirSync|renameSync|cpSync|readdirSync|opendirSync|rmtree|removedirs|copytree|move|rename|renames|chdir|walk|scandir|listdir|l?chmod|l?chown|l?chmodSync|l?chownSync)\s*\(`,
+    // from os import system, popen; from subprocess import check_output — запуск оболочки (обзор 14.12.2026).
+    String.raw`(?:^|[^.\w])(?:exec\w*|system|popen\w*|getoutput|getstatusoutput|check_output|check_call|spawn\w*|fork|rm|rmdir|cp|readdir|opendir|rmSync|rmdirSync|renameSync|cpSync|readdirSync|opendirSync|rmtree|removedirs|copytree|move|rename|renames|chdir|walk|scandir|listdir|l?chmod|l?chown|l?chmodSync|l?chownSync)\s*\(`,
     // Метод: p.rename(…) у Path('scripts'), cp.execSync(…), dir.iterdir(), require('fs').rm(…) — те же операции, что и
     // вызовом без префикса (обзор 14.12.2026: require('fs').rm('scripts', …) шло как простая запись). str.replace() и
     // regex.exec() сюда не входят — это не перенос и не запуск.
@@ -852,19 +853,25 @@ export function gateWrites(input, options) {
   if (input?.tool_name !== 'Bash' || typeof input.tool_input?.command !== 'string') return [];
   /** @type {Location[]} */
   const found = [];
-  const add = (/** @type {string} */ abs, /** @type {Set<string>} */ ancestors) => {
-    let where;
-    try {
-      where = locate(abs);
-    } catch {
-      return;
+  const deps = { locate, readFile: readFileOrEmpty, cwd: options.cwd, projectDir: options.projectDir, found: null };
+  // Как в check(): запись через ссылку (символическую или жёсткую) правит файл за ней — echo x > /tmp/gate-B, где
+  // /tmp/gate-B → гейт дерева B (обзор 14.12.2026); rm, mv и ln меняют саму ссылку, ln и cp -s — ещё и то, на что она.
+  const add = (/** @type {string} */ abs, /** @type {Set<string>} */ ancestors, /** @type {boolean} */ follow) => {
+    for (const target of follow ? [abs, ...aliases(abs, deps)] : [abs]) {
+      let where;
+      try {
+        where = locate(target);
+      } catch {
+        continue;
+      }
+      if (where && bashReason(where.rel, ancestors)) found.push(where);
     }
-    if (where && bashReason(where.rel, ancestors)) found.push(where);
   };
   const scan = shellWrites(input.tool_input.command, options.cwd);
   for (const target of scan.targets) {
     if (target.role === 'read') continue;
-    for (const abs of expandTarget(target) ?? []) add(abs, ANCESTORS);
+    const follow = target.role === 'link' || !NO_FOLLOW.test(target.op);
+    for (const abs of expandTarget(target) ?? []) add(abs, ANCESTORS, follow);
   }
   // Код интерпретатора и конвейер в оболочку — с теми же папками над гейтом, что у его уровня кода.
   for (const { text, dir, code } of scan.opaque) {
@@ -872,8 +879,8 @@ export function gateWrites(input, options) {
     for (const token of [...pathTokens(text), ...(code ? joinedLiterals(text) : [])]) {
       if (/[$`\u0000*?[{]/.test(token)) continue;
       const value = expandTilde(token);
-      if (path.isAbsolute(value)) add(value, ancestors);
-      else if (dir !== null) add(path.resolve(dir, value), ancestors);
+      if (path.isAbsolute(value)) add(value, ancestors, true);
+      else if (dir !== null) add(path.resolve(dir, value), ancestors, true);
     }
   }
   return found;
