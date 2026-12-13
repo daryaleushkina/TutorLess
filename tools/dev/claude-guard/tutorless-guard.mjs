@@ -6,8 +6,9 @@
 // Что делает: читает вход хука PreToolUse, находит checkout TutorLess, к которому относится действие, и запускает хук
 // этого checkout (node <корень>/.claude/hooks/<хук>.mjs) с тем же входом и CLAUDE_PROJECT_DIR=<корень>; отдаёт его
 // stdout, stderr и код выхода. Checkout ищется:
-//   • Edit/Write/MultiEdit — по tool_input.file_path;
-//   • Bash — по cd <путь> в начале команды, git -C <путь>, путям в команде и cwd; cwd — папка-родитель деревьев
+//   • Edit/Write/MultiEdit — по tool_input.file_path и тому, куда ведёт ссылка; у файла с жёсткими ссылками — ещё и
+//     по cwd, как у Bash (какое из имён файла в TutorLess, по пути не видно);
+//   • Bash — по cd <путь> в начале команды, git -C <путь>, путям в команде (и тому, куда ведут ссылки) и cwd; cwd — папка-родитель деревьев
 //     (сама не репозиторий, как ~/work/tutorless) — берётся её дочерний checkout TutorLess.
 // TutorLess узнаётся по origin daryaleushkina/TutorLess (TutorLess-content — не он) и по самим хукам в .claude/hooks.
 // Не TutorLess — молча 0: в других проектах Даши диспетчер ничего не делает. Сессия запущена из checkout TutorLess, чей
@@ -112,10 +113,38 @@ function projectRunsHook(projectDir, hook, tool, isTutorLess) {
   return root !== null && isTutorLess(root);
 }
 
-/** Пути, по которым ищется checkout: для Bash — cd в начале, git -C, пути в команде; cwd — отдельно. */
+/** Куда ведёт цепочка символических ссылок (до 8 звеньев, висячая — тоже) или null. */
+function linkTarget(abs) {
+  let current = abs;
+  for (let hop = 0; hop < 8; hop++) {
+    try {
+      if (!fs.lstatSync(current).isSymbolicLink()) break;
+      current = path.resolve(path.dirname(current), fs.readlinkSync(current));
+    } catch {
+      break;
+    }
+  }
+  return current === abs ? null : current;
+}
+
+/** Путь и, если это символическая ссылка, — то, куда она ведёт: правка через ссылку правит файл за ней. */
+const withLink = (/** @type {string} */ abs) => {
+  const link = linkTarget(abs);
+  return link ? [abs, link] : [abs];
+};
+
+/**
+ * Пути, по которым ищется checkout: для Bash — cd в начале, git -C, пути в команде; cwd — отдельно. Ссылки — с тем,
+ * куда они ведут (обзор 11.12.2026, находка 10). shared — у файла правки несколько жёстких ссылок: какая из них в
+ * TutorLess, по пути не видно, и checkout ищется ещё и по папке сессии, как для Bash.
+ */
 function targets(input, cwd) {
   const tool = input.tool_input ?? {};
-  if (typeof tool.file_path === 'string' && tool.file_path) return { paths: [path.resolve(cwd, expandHome(tool.file_path))], lead: null, bash: false };
+  if (typeof tool.file_path === 'string' && tool.file_path) {
+    const file = path.resolve(cwd, expandHome(tool.file_path));
+    const stat = fs.statSync(file, { throwIfNoEntry: false });
+    return { paths: withLink(file), lead: null, bash: false, shared: Boolean(stat?.isFile() && stat.nlink > 1) };
+  }
   const command = typeof tool.command === 'string' ? tool.command : '';
   const paths = [];
   const leadMatch = /^\s*(?:cd|pushd)\s+(?:--\s+)?("[^"]*"|'[^']*'|[^\s;&|]+)/.exec(command);
@@ -126,15 +155,15 @@ function targets(input, cwd) {
   for (const token of command.split(/[\s"'`;|&<>()=:]+/)) {
     if (paths.length >= MAX_PATHS) break;
     if (!token || token.includes('$') || !(token.includes('/') || token.startsWith('~'))) continue;
-    paths.push(path.resolve(base, expandHome(token)));
+    paths.push(...withLink(path.resolve(base, expandHome(token))));
   }
-  return { paths, lead, bash: true };
+  return { paths, lead, bash: true, shared: false };
 }
 
 /** Корень checkout TutorLess, к которому относится действие, или null. */
 export function findCheckout(input, isTutorLess) {
   const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd();
-  const { paths, lead, bash } = targets(input, cwd);
+  const { paths, lead, bash, shared } = targets(input, cwd);
   let sawRepo = false;
   for (const p of paths) {
     const root = repoRoot(p);
@@ -142,7 +171,8 @@ export function findCheckout(input, isTutorLess) {
     if (isTutorLess(root)) return root;
     sawRepo = true;
   }
-  if (!bash) return null;
+  if (!bash && !shared) return null;
+  if (shared) sawRepo = false;
   // cd <репозиторий> в начале: команда идёт там, а не в cwd.
   if (!(lead && repoRoot(lead))) {
     const root = repoRoot(cwd);

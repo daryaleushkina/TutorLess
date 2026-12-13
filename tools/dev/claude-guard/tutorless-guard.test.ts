@@ -114,6 +114,27 @@ describe('tutorless-guard: находит checkout TutorLess и запускае
     const bare = checkout(path.join(tmp, 'bare', 'TutorLess'), ORIGIN, 'none');
     expect(guard('block-no-verify', bash(bare, 'git push --no-verify', 2))).toEqual({ status: 0, stdout: '', stderr: '' });
   });
+
+  // Обзор 11.12.2026, находка 10: правка через ссылку на файл гейта шла мимо охраны — по пути ссылки TutorLess не видно.
+  it('ссылки: символическая — checkout по тому, куда она ведёт; жёсткая — ещё и по папке сессии', () => {
+    const links = fs.mkdtempSync(path.join(tmp, 'links-'));
+    fs.mkdirSync(path.join(sibling, 'scripts/hooks'), { recursive: true });
+    fs.writeFileSync(path.join(sibling, 'scripts/hooks/gate'), 'GO_COVERAGE_MIN=94.0\n');
+    fs.symlinkSync(path.join(sibling, 'scripts/hooks/gate'), path.join(links, 'soft'));
+    fs.linkSync(path.join(sibling, 'scripts/hooks/gate'), path.join(links, 'hard'));
+    fs.writeFileSync(path.join(links, 'plain'), 'x\n');
+    try {
+      expect(fake(guard('protect-gates', edit(other, path.join(links, 'soft')))).dir).toBe(sibling);
+      expect(fake(guard('protect-gates', bash(other, `echo x > ${links}/soft`))).dir).toBe(sibling);
+      expect(fake(guard('protect-gates', edit(parent, path.join(links, 'hard')))).dir).toBe(main);
+      expect(fake(guard('protect-gates', edit(sibling, path.join(links, 'hard')))).dir).toBe(sibling);
+      // Обычный файл вне TutorLess — как раньше, хук не запускается.
+      expect(guard('protect-gates', edit(parent, path.join(links, 'plain')))).toEqual({ status: 0, stdout: '', stderr: '' });
+    } finally {
+      fs.rmSync(links, { recursive: true, force: true });
+      fs.rmSync(path.join(sibling, 'scripts'), { recursive: true, force: true });
+    }
+  });
 });
 
 describe('tutorless-guard: не срабатывает дважды', SLOW, () => {

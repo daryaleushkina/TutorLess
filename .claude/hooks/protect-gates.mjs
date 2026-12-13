@@ -10,9 +10,14 @@
 //   • package.json в корне — скрипты, которые зовёт гейт (coverage, test, lint, typecheck, build, generate, e2e*);
 //   • server/.golangci.yml и .oxlintrc.json — правило выключается или удаляется (строки исчезли, появились off,
 //     disable, none, exclude…);
-//   • Bash — команда пишет в охраняемый путь (lib/shell-writes.mjs): >, sed -i, tee, cp, mv, rm, chmod, git checkout --…
-//     Код интерпретатора (python3 - <<EOF, node -e) спрашивает, только если в нём назван путь гейта: * в нём не маска
-//     файлов, а слово server или имя дерева — не папка над гейтом (ложные вопросы ночи 11.12.2026, решение Даши).
+//   • Bash — команда пишет в охраняемый путь (lib/shell-writes.mjs): >, sed -i, tee, cp, mv, rm, chmod, git checkout --,
+//     git … --output, ln на файл гейта…
+//     Код интерпретатора (python3 - <<EOF, node -e) спрашивает, только если в нём назван путь гейта или .claude, .github,
+//     .git, или код сам узнаёт папку git (--git-dir, --git-common-dir) или пишет разрешение (gate-consent): * в нём не
+//     маска файлов, а слово server или имя дерева — не папка над гейтом (ложные вопросы ночи 11.12.2026). И для кода,
+//     который зовёт оболочку или удаляет папки, — так же мягко (решение Даши 13.12.2026, «всегда мягко»):
+//     shutil.rmtree('scripts') проходит без вопроса, это цена тишины на обычных правках скриптом.
+//   • правка через символическую или жёсткую ссылку — как правка файла за ней.
 // Разрешение Даши на дерево: файл <git-common-dir>/gate-consent/<имя дерева>, в первой строке — дата «до»
 // (ГГГГ-ММ-ДД включительно, по часам Мака). Пока оно действует, правка гейта в этом дереве идёт без вопросов — кроме
 // самой охраны (.claude/hooks, .claude/settings*, tools/dev/claude-guard) и .git. Ставит его только Даша командой `!`;
@@ -49,8 +54,17 @@ const ALWAYS = [
 ];
 // Папки, внутри которых лежит охраняемое: rm -rf .claude, chmod -R scripts, git checkout -- . задевают его целиком.
 const ANCESTORS = new Set(['', 'scripts', '.github', '.claude', 'tools', 'tools/dev', 'server', '.git']);
-// Для кода интерпретатора — только папки с точкой: «server», «scripts», «tools» и имя дерева там обычные слова.
+// Для кода интерпретатора — только папки с точкой: «server», «scripts», «tools» и имя дерева там обычные слова. Так и для
+// кода с rmtree, subprocess, os.system (решение Даши 13.12.2026: «всегда мягко», а не полный список для такого кода).
 const CODE_ANCESTORS = new Set(['.github', '.claude', '.git']);
+// Код, который сам узнаёт папку git или пишет разрешение Даши: куда он запишет, по словам не видно (обзор 11.12.2026,
+// находка 3: subprocess git rev-parse --git-common-dir + open(…/gate-consent/<дерево>) выдавал разрешение без вопроса).
+const CODE_MARKERS = ['gate-consent', 'git-common-dir', 'git-dir', 'git-path'];
+// Слово кода с неизвестной папкой: только пути охраняемых папок, а не package.json или vitest.config — apps/web/package.json
+// в коде — не гейт; сам package.json сверяется по имени (byName).
+const CODE_PATH_MARKERS = ['scripts/hooks', '.github/workflows', '.claude/hooks', '.claude/settings', 'tools/dev/claude-guard', '.git/hooks', '.git/config', 'gate-consent'];
+// Операции, которые меняют саму ссылку, а не файл за ней.
+const NO_FOLLOW = /^(?:rm|rmdir|unlink|shred|srm|trash|mv|gmv|ln|gln|find -delete|git (?:rm|mv|checkout|restore))\b/;
 // Что может найти find под своей папкой: охраняемое и папки над ним; у папок с хуками и CI — ещё и содержимое.
 const FIND_CANDIDATES = ['scripts', 'scripts/hooks', '.github', '.github/workflows', '.claude', '.claude/hooks', '.claude/hooks/lib', '.claude/settings.json', '.claude/settings.local.json', 'tools', 'tools/dev', 'tools/dev/claude-guard', 'server', 'server/.golangci.yml', '.git', '.git/hooks', '.git/config', '.git/gate-consent', 'vitest.config.ts', 'playwright.config.ts', 'package.json', '.oxlintrc.json'];
 const FIND_LISTED = new Set(['scripts/hooks', '.github/workflows', '.claude/hooks', '.claude/hooks/lib', 'tools/dev/claude-guard', '.git/hooks', '.git/gate-consent']);
@@ -399,10 +413,30 @@ export function consentUntil(root) {
   if (r.status === 0 && r.stdout.trim()) {
     const file = path.join(path.resolve(root, r.stdout.trim()), 'gate-consent', path.basename(root));
     // Первая строка: дата, после неё через пробел — пометка (за что разрешение).
-    until = /^\s*(\d{4}-\d{2}-\d{2})(?:\s|$)/.exec(readFileOrEmpty(file))?.[1] ?? null;
+    until = /^\s*(\d{4}-\d{2}-\d{2})(?:\s|$)/.exec(consentText(file))?.[1] ?? null;
   }
   consents.set(root, until);
   return until;
+}
+
+/**
+ * Начало файла разрешения, только если это обычный файл. Папка на его месте роняла хук (EISDIR), и он уходил в разбор
+ * по тексту, где правка гейта проходила без вопроса; канал (mkfifo) вешал чтение до тайм-аута хука; ссылка вела бы в
+ * чужой файл (обзор 11.12.2026, находка 4). Не файл или не читается — разрешения нет.
+ */
+function consentText(file) {
+  let fd = null;
+  try {
+    if (!fs.lstatSync(file).isFile()) return '';
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    if (!fs.fstatSync(fd).isFile()) return '';
+    const buffer = Buffer.alloc(256);
+    return buffer.toString('utf8', 0, fs.readSync(fd, buffer, 0, buffer.length, 0));
+  } catch {
+    return '';
+  } finally {
+    if (fd !== null) fs.closeSync(fd);
+  }
 }
 
 /** Сегодня по часам Мака: ГГГГ-ММ-ДД. */
@@ -432,22 +466,101 @@ function treeNote(root, projectDir) {
   return ` (дерево ${path.basename(root)})`;
 }
 
+// ─── Ссылки на охраняемое ───
+
+/** Охраняемое под папкой (сама папка — тоже кандидат), когда она внутри checkout: base — её путь от корня. */
+function protectedUnder(start, base) {
+  const found = fs.existsSync(start) ? [start] : [];
+  for (const rel of FIND_CANDIDATES) {
+    if (base && rel !== base && !rel.startsWith(`${base}/`)) continue;
+    const abs = path.join(start, rel.slice(base.length).replace(/^\//, ''));
+    if (!fs.existsSync(abs)) continue;
+    if (abs !== start) found.push(abs);
+    if (FIND_LISTED.has(rel)) found.push(...listDir(abs));
+  }
+  return found;
+}
+
+/** Куда ведёт цепочка символических ссылок (до 8 звеньев; висячая — тоже: запись создаст файл там) или null. */
+function linkTarget(abs) {
+  let current = abs;
+  for (let hop = 0; hop < 8; hop++) {
+    try {
+      if (!fs.lstatSync(current).isSymbolicLink()) break;
+      current = path.resolve(path.dirname(current), fs.readlinkSync(current));
+    } catch {
+      break;
+    }
+  }
+  return current === abs ? null : current;
+}
+
+/** Корни checkout, которые хук знает: папка команды и папка сессии. */
+function knownRoots(deps) {
+  const roots = new Set();
+  for (const dir of [deps.cwd, deps.projectDir]) {
+    const where = dir ? deps.locate(path.resolve(dir)) : null;
+    if (where) roots.add(where.root);
+  }
+  return [...roots];
+}
+
+/**
+ * Другие имена того же файла: куда ведёт символическая ссылка и охраняемые файлы известных checkout с тем же inode
+ * (жёсткая ссылка). Запись через них правит гейт (обзор 11.12.2026, находка 10). locate() последнее звено не
+ * разыменовывает намеренно — ссылка scripts/hooks/gate → /tmp/x остаётся scripts/hooks/gate, — поэтому смотрим обе стороны.
+ * @param {string} abs @param {Required<Deps>} deps
+ */
+function aliases(abs, deps) {
+  const out = [];
+  const target = linkTarget(abs);
+  if (target) out.push(target);
+  let stat;
+  try {
+    stat = fs.statSync(abs);
+  } catch {
+    return out;
+  }
+  if (!stat.isFile() || stat.nlink < 2) return out;
+  for (const candidate of knownRoots(deps).flatMap((root) => protectedUnder(root, ''))) {
+    const other = fs.statSync(candidate, { throwIfNoEntry: false });
+    if (other && other.ino === stat.ino && other.dev === stat.dev && candidate !== abs) out.push(candidate);
+  }
+  return out;
+}
+
 // ─── Решение ───
 
 function decideEdit(input, deps) {
   const file = input?.tool_input?.file_path;
   if (typeof file !== 'string' || !file) return null;
   const abs = path.resolve(deps.cwd ?? '/', expandTilde(file));
+  // Правка через ссылку пишет в файл за ней.
+  for (const target of [abs, ...aliases(abs, deps)]) {
+    const reason = editReason(target, input, deps);
+    if (reason) return reason;
+  }
+  return null;
+}
+
+/** Причина спросить про правку файла abs или null. */
+function editReason(abs, input, deps) {
   const where = deps.locate(abs);
-  if (!where || !where.rel || consented(where, deps)) return null;
+  if (!where || !where.rel) return null;
   const note = treeNote(where.root, deps.projectDir);
   const always = alwaysReason(where.rel);
-  if (always) return `${where.rel}${note} — ${always}${ASK}`;
-  const check = CONTENT[lower(where.rel)];
-  if (!check) return null;
-  const before = deps.readFile(abs);
-  const reason = check(before, applyEdit(before, input.tool_name, input.tool_input), lower(where.rel));
-  return reason ? `${reason.replace(/^([^:]+):/, `$1${note}:`)}${ASK}` : null;
+  let reason = always ? `${where.rel}${note} — ${always}${ASK}` : null;
+  if (!reason) {
+    const check = CONTENT[lower(where.rel)];
+    if (!check) return null;
+    const before = deps.readFile(abs);
+    const found = check(before, applyEdit(before, input.tool_name, input.tool_input), lower(where.rel));
+    if (!found) return null;
+    reason = `${found.replace(/^([^:]+):/, `$1${note}:`)}${ASK}`;
+  }
+  // Разрешение Даши смотрим, только когда правка охраняемая: git rev-parse на каждую правку — лишние 7–25 мс
+  // (обзор 11.12.2026, находка 7).
+  return consented(where, deps) ? null : reason;
 }
 
 /**
@@ -459,36 +572,55 @@ function bashReason(rel, ancestors = ANCESTORS) {
   return alwaysReason(r) ?? (CONTENT[r] ? 'часть гейта (порог, скрипты, линтер); что именно меняется, из терминала не видно.' : null) ?? (ancestors.has(r) ? 'папка, в которой лежит часть гейта.' : null);
 }
 
+/**
+ * Папки, под которыми лежит путь с неизвестной подстановкой, по известному началу: "$S/$f" → <S>; "out-$x" → папка
+ * команды. null — начала нет ($1, "$X/…" с неизвестным X) или папка команды не известна.
+ * @param {import('./lib/shell-writes.mjs').WriteTarget} target
+ */
+function knownStarts(target) {
+  if (!target.prefixes?.length) return null;
+  const starts = [];
+  for (const prefix of target.prefixes) {
+    if (!prefix) return null;
+    const value = expandTilde(prefix);
+    const dir = value.endsWith('/') ? value : value.includes('/') ? path.dirname(value) : '.';
+    if (path.isAbsolute(dir)) starts.push(path.resolve(dir));
+    else if (target.dir === null) return null;
+    else starts.push(path.resolve(target.dir, dir));
+  }
+  return [...new Set(starts)];
+}
+
 /** Слово кода похоже на маску пути: есть косая черта и хотя бы одна часть без * ? [ (scripts/*\/gate, а не * или *\/). */
 const codeGlob = (/** @type {string} */ token) => token.includes('/') && token.split('/').some((part) => part && !/[*?[]/.test(part));
 
 function decideBash(command, deps) {
   if (typeof command !== 'string' || !command.trim()) return null;
   const ask = (/** @type {string} */ op, /** @type {string} */ shown, /** @type {string} */ why) => `Команда пишет в ${shown} (${op}) — ${why}${ASK}`;
-  const check = (/** @type {string} */ abs, /** @type {string} */ op, ancestors = ANCESTORS) => {
-    const where = deps.locate(abs);
-    if (!where) return null;
-    // rm -rf всего checkout (уборка дерева задачи) — не правка гейта.
-    if (!where.rel && /^(?:rm|rmdir|trash)$/.test(op)) return null;
-    const why = bashReason(where.rel, ancestors);
-    if (!why || consented(where, deps)) return null;
-    return ask(op, `${where.rel || '.'}${treeNote(where.root, deps.projectDir)}`, why);
-  };
-  const byText = (/** @type {string} */ text, /** @type {string} */ op) => {
-    const found = marker(text);
-    return found ? ask(op, text, `путь не известен заранее, а в нём ${found}.`) : null;
-  };
-  // Охраняемое под папкой (сама папка — тоже кандидат), когда она внутри checkout.
-  const protectedUnder = (/** @type {string} */ start, /** @type {string} */ base) => {
-    const found = fs.existsSync(start) ? [start] : [];
-    for (const rel of FIND_CANDIDATES) {
-      if (base && rel !== base && !rel.startsWith(`${base}/`)) continue;
-      const abs = path.join(start, rel.slice(base.length).replace(/^\//, ''));
-      if (!fs.existsSync(abs)) continue;
-      if (abs !== start) found.push(abs);
-      if (FIND_LISTED.has(rel)) found.push(...listDir(abs));
+  /**
+   * @param {string} abs @param {string} op @param {Set<string>} [ancestors]
+   * @param {boolean} [link] — цель — то, на что ставится ссылка (ln, cp -l/-s)
+   */
+  const check = (abs, op, ancestors = ANCESTORS, link = false) => {
+    // Запись через ссылку правит файл за ней; rm, mv и ln меняют саму ссылку. На что ставится ссылка — смотрим и
+    // дальше по цепочке: ln -s /tmp/g2 /tmp/g, где /tmp/g2 → гейт.
+    const follow = link || !NO_FOLLOW.test(op);
+    for (const target of follow ? [abs, ...aliases(abs, deps)] : [abs]) {
+      const where = deps.locate(target);
+      if (!where) continue;
+      // rm -rf всего checkout (уборка дерева задачи) — не правка гейта.
+      if (!where.rel && /^(?:rm|rmdir|trash)$/.test(op)) continue;
+      const why = bashReason(where.rel, ancestors);
+      if (!why || consented(where, deps)) continue;
+      const shown = `${where.rel || '.'}${treeNote(where.root, deps.projectDir)}`;
+      return link ? `Команда ставит ссылку на ${shown} (${op}) — ${why} Через ссылку его можно править мимо охраны.${ASK}` : ask(op, shown, why);
     }
-    return found;
+    return null;
+  };
+  const byText = (/** @type {string} */ text, /** @type {string} */ op, markers = MARKERS) => {
+    const value = text.toLowerCase();
+    const found = markers.find((m) => value.includes(m));
+    return found ? ask(op, text, `путь не известен заранее, а в нём ${found}.`) : null;
   };
   // Что под папкой find (или шаблона xargs -I). Папка над деревьями (~/work/tutorless) — охраняемое каждого checkout
   // ниже; обход упёрся в предел — не знаем (null), спрашиваем.
@@ -504,18 +636,17 @@ function decideBash(command, deps) {
   const knownProtected = () => {
     if (known) return known;
     known = [];
-    for (const dir of [deps.cwd, deps.projectDir]) {
-      const where = dir ? deps.locate(path.resolve(dir)) : null;
-      if (!where) continue;
-      for (const abs of protectedUnder(where.root, '')) {
-        const rel = path.relative(where.root, abs).split(path.sep).join('/');
+    for (const root of knownRoots(deps)) {
+      for (const abs of protectedUnder(root, '')) {
+        const rel = path.relative(root, abs).split(path.sep).join('/');
         if (rel && bashReason(rel)) known.push(rel);
       }
     }
     return known;
   };
-  const byName = (/** @type {string} */ value, /** @type {string} */ op) => {
-    const hit = knownProtected().find((rel) => suffixMatch(value, rel));
+  /** code — слово из кода интерпретатора: * в нём не маска, а папки над гейтом — только с точкой (CODE_ANCESTORS). */
+  const byName = (/** @type {string} */ value, /** @type {string} */ op, code = false) => {
+    const hit = knownProtected().find((rel) => (!code || bashReason(rel, CODE_ANCESTORS)) && suffixMatch(value, rel, code));
     return hit ? ask(op, value, `папка команды не известна заранее (cd -, popd, cd "$X", незнакомая опция обёртки), а это может быть ${hit}.`) : null;
   };
   const scan = shellWrites(command, deps.cwd ?? null);
@@ -531,6 +662,20 @@ function decideBash(command, deps) {
       if (reason) return reason;
       if (target.under) return ask(target.op, target.value, 'папка find не известна заранее, а под ней может быть что угодно.');
       if (target.dynamic) {
+        // Известное начало пути ($S/$f, где S — папка в scratchpad): путь где-то под этой папкой — как у find, смотрим всё,
+        // что под ней охраняется (повтор вопросов ночи 11.12.2026: cp $f "$S/$f" в scratchpad спрашивал).
+        const starts = knownStarts(target);
+        if (starts) {
+          for (const start of starts) {
+            const found = underFind(start);
+            if (found === null) return ask(target.op, target.value, `путь под папкой ${start} не известен заранее, а под ней слишком много всего.`);
+            for (const candidate of found) {
+              const reason = check(candidate, target.op, ANCESTORS, target.role === 'link');
+              if (reason) return reason;
+            }
+          }
+          continue;
+        }
         // Литеральный хвост ($X/out.log) может доказать, что это не охраняемый файл; без хвоста — не доказать.
         if (!target.suffix) return ask(target.op, target.value, 'путь из подстановки ($…) не известен заранее.');
         const named = byName(target.suffix, target.op);
@@ -554,24 +699,33 @@ function decideBash(command, deps) {
     }
     for (const abs of paths) {
       if (abs.startsWith('/dev/')) continue;
-      const reason = check(abs, target.op);
+      const reason = check(abs, target.op, ANCESTORS, target.role === 'link');
       if (reason) return reason;
     }
   }
   for (const { text, dir, code } of opaque) {
+    if (code) {
+      const lowered = text.toLowerCase();
+      const found = CODE_MARKERS.find((m) => lowered.includes(m));
+      if (found) return `Код интерпретатора упоминает ${found}: он сам узнаёт папку git или пишет разрешение на гейт, и куда он запишет, заранее не видно.${ASK}`;
+    }
+    const op = code ? 'код интерпретатора' : 'запись неизвестно куда: xargs, конвейер в оболочку';
     for (const token of pathTokens(text)) {
       if (/[$`\u0000]/.test(token) || dir === null) {
-        const reason = byText(token, 'запись неизвестно куда') ?? (dir === null && !/[$`\u0000]/.test(token) ? byName(token, 'запись неизвестно куда') : null);
+        const plain = !/[$`\u0000]/.test(token);
+        const reason = code
+          ? (byText(token, op, CODE_PATH_MARKERS) ?? (dir === null && plain ? byName(token, op, true) : null))
+          : (byText(token, 'запись неизвестно куда') ?? (dir === null && plain ? byName(token, 'запись неизвестно куда') : null));
         if (reason) return reason;
         continue;
       }
       const abs = path.resolve(dir, expandTilde(token));
       // Код интерпретатора — не оболочка: {a,b} и * там не раскрываются (/** … *\/ в комментарии — не маска).
       const paths = code ? (codeGlob(token) ? expandGlob(abs) : [abs]) : expandBraces(abs).flatMap(expandGlob);
+      // root + '/scripts/hooks/gate', f"{root}/vitest.config.ts": слово с / в начале — ещё и хвост пути от папки команды.
+      if (code && token.startsWith('/')) paths.push(path.join(dir, token));
       for (const p of paths) {
-        const reason = code
-          ? check(p, 'код интерпретатора', CODE_ANCESTORS)
-          : check(p, 'запись неизвестно куда: xargs, конвейер в оболочку');
+        const reason = code ? check(p, op, CODE_ANCESTORS) : check(p, op);
         if (reason) return reason;
       }
     }

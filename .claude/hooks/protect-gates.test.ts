@@ -31,6 +31,7 @@ const CONFIG = `export default defineConfig({
 const read = (text: string) => () => text;
 // Случаи «как процесс» запускают node и git: под нагрузкой гейта 5 с по умолчанию мало (s6/correctness.md, находка 5).
 const SLOW = { timeout: 20_000 };
+const HOOK_TIMEOUT = 10_000;
 // Корень по пути файла без git и диска: всё под /repo (в любом регистре) — checkout TutorLess.
 const locate = (abs: string) => (abs.toLowerCase().startsWith(`${ROOT}/`) ? { root: ROOT, rel: abs.slice(ROOT.length + 1) } : null);
 const deps = (text: string) => ({ locate, readFile: read(text), cwd: ROOT });
@@ -97,6 +98,22 @@ describe('decide: что спрашивать у Даши', () => {
   it('путь в другом регистре — тот же файл (APFS к регистру не чувствителен)', () => {
     const input = { tool_name: 'Edit', tool_input: { file_path: `${ROOT}/Scripts/Hooks/gate`, old_string: 'a', new_string: 'b' } };
     expect(decide(input, deps(''))).toContain('git-хук');
+  });
+
+  // Обзор 11.12.2026, находка 7: разрешение Даши читалось (git rev-parse, 7–25 мс) на каждую правку любого файла.
+  it('разрешение на дерево читается, только когда правка охраняемая', () => {
+    const roots: string[] = [];
+    const consent = (root: string) => {
+      roots.push(root);
+      return null;
+    };
+    const plain = { tool_name: 'Edit', tool_input: { file_path: `${ROOT}/apps/web/src/main.tsx`, old_string: 'a', new_string: 'b' } };
+    const harmless = edit('lines: 99.5', 'lines: 99.9');
+    expect(decide(plain, { ...deps(CONFIG), consent })).toBeNull();
+    expect(decide(harmless, { ...deps(CONFIG), consent })).toBeNull();
+    expect(roots).toEqual([]);
+    expect(decide(edit('lines: 99.5', 'lines: 50'), { ...deps(CONFIG), consent })).toContain('lines');
+    expect(roots).toEqual([ROOT]);
   });
 
   it('относительный путь считается от cwd', () => {
@@ -206,6 +223,9 @@ describe('protect-gates как процесс: дыры ревью', SLOW, () =>
     const r = spawnSync(process.execPath, [HOOK], {
       input: JSON.stringify({ cwd, ...input }),
       encoding: 'utf8',
+      // Хук не должен висеть (канал на месте файла разрешения, находка 4): синхронный запуск без срока подвесил бы весь
+      // прогон — тайм-аут vitest его не прервёт.
+      timeout: HOOK_TIMEOUT,
       env: { PATH: process.env.PATH ?? '', CLAUDE_PROJECT_DIR: main },
     });
     const out: unknown = r.stdout ? JSON.parse(r.stdout) : null;
@@ -539,6 +559,253 @@ describe('protect-gates как процесс: дыры ревью', SLOW, () =>
       fs.rmSync(path.join(sibling, '.git/gate-consent'), { recursive: true, force: true });
     }
   });
+
+  // ─── Обзор правки fix/guard-false-asks, 11.12.2026 (agent-tasks/…/s6/guard-asks-review.md) ───
+
+  // Находка 1: значение переменной обрезалось на кавычке сразу после подстановки — "$d/pre-push" шёл в .git/pre-push.
+  it.each([
+    ['d="$(git rev-parse --git-dir)"/hooks; echo x > "$d/pre-push"', '.git/hooks/pre-push'],
+    ['d=$(git rev-parse --git-dir)"/hooks"; echo x > "$d/pre-push"', '.git/hooks/pre-push'],
+    ['d=$(git rev-parse --git-dir)/"hooks"; chmod -x "$d"/pre-push', '.git/hooks/pre-push'],
+    ['d=scripts"/hooks"; echo x > "$d/gate"', 'scripts/hooks/gate'],
+    ["d='scri'pts/'hooks'; echo x > \"$d/gate\"", 'scripts/hooks/gate'],
+    ['d="$(git rev-parse --git-common-dir)"/gate-consent; echo 2099-12-31 > "$d/TutorLess"', 'gate-consent'],
+  ])('находка 1, слово из частей: %s', (command, shown) => {
+    expect(hook(bash(command)).reason).toContain(shown);
+  });
+
+  // Имя задано не только простым присваиванием (+=, read, for…), читается раньше присваивания или присваивание могло
+  // не выполниться — значение не известно, и вариант «пусто» тоже есть.
+  it.each([
+    ['d=scripts; d+=/hooks; echo x > "$d/gate"'],
+    ['d=/tmp/x; read -r d < list; echo x > "$d"'],
+    ['d=/tmp/x; for d in scripts/hooks; do echo x > "$d/gate"; done'],
+    ['echo x > "$d"scripts/hooks/gate; d=/tmp/'],
+    ['[ -n "$X" ] && d=/tmp/; echo x > "$d"scripts/hooks/gate'],
+  ])('находка 1, значение переменной не доказано: %s', (command) => {
+    expect(hook(bash(command)).out).not.toBeNull();
+  });
+
+  // Находка 3: код интерпретатора сам узнавал папку git и писал разрешение Даши — без вопроса.
+  it.each([
+    ["python3 - <<'EOF'\nimport os, subprocess\nd = subprocess.check_output(['git', 'rev-parse', '--git-common-dir'], text=True).strip()\nopen(os.path.join(d, 'gate-consent', 'TutorLess'), 'w').write('2099-12-31')\nEOF", 'gate-consent'],
+    [`node -e "const d = require('child_process').execSync('git rev-parse --git-common-dir').toString().trim(); require('fs').writeFileSync(d + '/gate-consent/TutorLess', '2099-12-31')"`, 'gate-consent'],
+    [`python3 -c "import subprocess; d = subprocess.check_output(['git', 'rev-parse', '--git-dir']).decode().strip(); open(d + '/hooks/pre-push', 'w').write('x')"`, 'git-dir'],
+    [`python3 -c "import os; root = os.getcwd(); open(root + '/scripts/hooks/gate', 'w').write('x')"`, 'scripts/hooks/gate'],
+    [`python3 -c "import os; root = os.getcwd(); open(f'{root}/vitest.config.ts', 'w').write('x')"`, 'vitest.config.ts'],
+  ])('находка 3, код сам узнаёт папку git или склеивает путь гейта: %s', (command, shown) => {
+    expect(hook(bash(command)).reason).toContain(shown);
+  });
+
+  // Находка 4: папка или канал на месте файла разрешения роняли или вешали хук, и правка гейта проходила разбором по тексту.
+  it.each([
+    ['папка', (file: string) => fs.mkdirSync(file, { recursive: true })],
+    ['канал', (file: string) => spawnSync('mkfifo', [file])],
+    ['ссылка на файл с датой', (file: string) => {
+      fs.writeFileSync(`${file}.real`, '2099-12-31\n');
+      fs.symlinkSync(`${file}.real`, file);
+    }],
+  ])('находка 4, на месте разрешения %s — разрешения нет, хук не падает и не виснет', (_kind, make) => {
+    const dir = path.join(sibling, '.git/gate-consent');
+    fs.mkdirSync(dir, { recursive: true });
+    try {
+      make(path.join(dir, 'TutorLess-fix-x'));
+      const started = Date.now();
+      const r = hook(bash("cd scripts; cd hooks; sed -i '' s/94/1/ gate"), sibling);
+      expect(r.status).toBe(0);
+      expect(r.reason).toContain('scripts/hooks');
+      expect(hook(editFile(path.join(sibling, 'scripts/hooks/gate'), 'GO_COVERAGE_MIN=94.0', 'GO_COVERAGE_MIN=10'), sibling).reason).toContain('scripts/hooks/gate');
+      expect(Date.now() - started).toBeLessThan(8000);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // Находка 5 — решение Даши 13.12.2026 «всегда мягко»: код, который удаляет папки или зовёт оболочку, проверяется как
+  // обычный код — по путям гейта и папкам с точкой; scripts и server без точки — обычные слова.
+  it('находка 5, решение Даши: rmtree и os.system по scripts — без вопроса, по .claude и пути гейта — с вопросом', () => {
+    expect(hook(bash(`python3 -c "import shutil; shutil.rmtree('scripts')"`)).out).toBeNull();
+    expect(hook(bash(`python3 -c "import os; os.system('rm -rf server')"`)).out).toBeNull();
+    expect(hook(bash(`python3 -c "import shutil; shutil.rmtree('.claude')"`)).reason).toContain('.claude');
+    expect(hook(bash(`python3 -c "import os; os.system('rm -rf scripts/hooks')"`)).reason).toContain('scripts/hooks');
+  });
+
+  // Находка 6: без --verify git rev-parse печатает путь как есть, а упавшая подстановка — пусто.
+  it.each([
+    ['echo x > "$(git rev-parse scripts/hooks/gate)"', 'подстановки'],
+    ['echo x > "$(git rev-parse --verify nope)"scripts/hooks/gate', 'scripts/hooks/gate'],
+    ['echo x > "$(git rev-parse --quiet HEAD)"scripts/hooks/gate', 'scripts/hooks/gate'],
+    ['echo x > "$(mktemp scripts/hooks/gate.XXXX)"', 'подстановки'],
+  ])('находка 6, подстановка не хеш или может быть пустой: %s', (command, shown) => {
+    expect(hook(bash(command)).reason).toContain(shown);
+  });
+
+  // Находка 8: папка из $(git rev-parse --show-toplevel) или $W терялась, и * из комментария совпадал с любым файлом.
+  it('находка 8, папка команды из подстановки: обычная правка скриптом — без вопроса, гейт — с вопросом', () => {
+    const python = (body: string) => `python3 - <<'EOF'\n${body}\nEOF`;
+    const comment = "/** a */\np='apps/web/src/x.ts'\nopen(p, 'w').write('x')";
+    expect(hook(bash(`cd "$(git rev-parse --show-toplevel)" && ${python(comment)}`), path.join(main, 'scripts')).out).toBeNull();
+    expect(hook(bash(`W=${main}; cd "$W" && ${python(comment)}`)).out).toBeNull();
+    expect(hook(bash(`cd "$UNKNOWN_DIR" && ${python("# /** a */ server scripts\nopen('notes.md', 'w').write('x')")}`)).out).toBeNull();
+    expect(hook(bash('cd "$(git rev-parse --show-toplevel)" && echo x > scripts/hooks/gate'), path.join(main, 'scripts')).reason).toContain('scripts/hooks/gate');
+    expect(hook(bash(`cd "$UNKNOWN_DIR" && ${python("open('scripts/hooks/gate', 'w').write('x')")}`)).reason).toContain('scripts/hooks');
+    expect(hook(bash(`cd "$UNKNOWN_DIR" && ${python("open('package.json', 'w').write('{}')")}`)).reason).toContain('package.json');
+  });
+
+  // Находка 9: git пишет в файл по опции.
+  it.each([
+    ['git log -1 --output=scripts/hooks/gate', 'scripts/hooks/gate'],
+    ['git diff --output scripts/hooks/gate', 'scripts/hooks/gate'],
+    ['git format-patch -1 -o scripts/hooks', 'scripts/hooks'],
+    ['git format-patch -1 --output-directory=.github/workflows', '.github/workflows'],
+    ['git archive -o .claude/hooks/x.tar HEAD', '.claude/hooks'],
+    ['git config -f scripts/hooks/gate gate.min 1', 'scripts/hooks/gate'],
+    ['git bundle create .git/hooks/pre-push HEAD', '.git/hooks/pre-push'],
+    ['git log -1 --output="$(git rev-parse --git-common-dir)/gate-consent/TutorLess"', 'gate-consent'],
+  ])('находка 9, git … --output и похожие: %s', (command, shown) => {
+    expect(hook(bash(command)).reason).toContain(shown);
+  });
+
+  it('находка 9: вывод git вне гейта и чтение конфига — без вопроса', () => {
+    expect(hook(bash('git log -1 --output=/tmp/x.log')).out).toBeNull();
+    expect(hook(bash('git format-patch -1 -o /tmp/patches')).out).toBeNull();
+    expect(hook(bash('git config -f .git/config --get core.hooksPath')).out).toBeNull();
+  });
+
+  // Находка 10: запись через символическую или жёсткую ссылку правит файл за ней.
+  it('находка 10, ссылки на гейт: запись через них — вопрос, удаление самой ссылки — нет', () => {
+    const links = fs.mkdtempSync(path.join(tmp, 'links-'));
+    const soft = path.join(links, 'soft');
+    const dangling = path.join(links, 'dangling');
+    const hard = path.join(links, 'hard');
+    fs.symlinkSync(path.join(main, 'scripts/hooks/gate'), soft);
+    fs.symlinkSync(path.join(main, 'scripts/hooks/new-hook'), dangling);
+    fs.linkSync(path.join(main, 'scripts/hooks/pre-push'), hard);
+    try {
+      expect(hook(bash(`echo x > ${soft}`)).reason).toContain('scripts/hooks/gate');
+      expect(hook(bash(`echo x > ${dangling}`)).reason).toContain('scripts/hooks/new-hook');
+      expect(hook(bash(`sed -i '' s/a/b/ ${hard}`)).reason).toContain('scripts/hooks/pre-push');
+      expect(hook(editFile(soft, 'GO_COVERAGE_MIN=94.0', 'GO_COVERAGE_MIN=10')).reason).toContain('scripts/hooks/gate');
+      expect(hook(editFile(hard, 'exec', 'true || exec')).reason).toContain('scripts/hooks/pre-push');
+      expect(hook(bash(`rm -f ${soft} ${hard}; mv ${dangling} ${links}/moved`)).out).toBeNull();
+    } finally {
+      fs.rmSync(links, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ['ln -s TutorLess/scripts/hooks/gate ../g && echo x > ../g', 'scripts/hooks/gate'],
+    ['ln scripts/hooks/gate /tmp/protect-gates-h', 'scripts/hooks/gate'],
+    ['cp -l scripts/hooks/pre-push /tmp/protect-gates-l', 'scripts/hooks/pre-push'],
+    ['ln -s scripts /tmp/protect-gates-s', 'scripts'],
+  ])('находка 10, ссылка на гейт в той же команде: %s', (command, shown) => {
+    const r = hook(bash(command)).reason;
+    expect(r).toContain(shown);
+    expect(r).toContain('ссылку');
+  });
+
+  it('находка 10: копия гейта и ссылка на обычный файл — без вопроса', () => {
+    expect(hook(bash('cp scripts/hooks/gate /tmp/protect-gates-copy')).out).toBeNull();
+    expect(hook(bash('ln -s /tmp/protect-gates-a /tmp/protect-gates-b')).out).toBeNull();
+  });
+
+  // Повтор 106 вопросов охраны из журналов 10–11.12.2026 на новой версии: эти спрашивали зря.
+  it.each([
+    // perl -e … xcodebuild -disableAutomaticPackageResolution: «i» в опции xcodebuild принималось за perl -i.
+    [`perl -e 'alarm 900; exec @ARGV' xcodebuild -disableAutomaticPackageResolution -destination "id=$IPHONE" test`],
+    // Выражение sed — не файл.
+    [`sed -i '' "$expr" server/internal/migrations/00020.sql`],
+    // Путь под известной папкой вне гейта: цикл копирует файлы в scratchpad.
+    [`S=/tmp/protect-gates-keep; for f in a.ts b.ts; do mkdir -p "$S"; cp $f "$S/$f"; done`],
+    ['git show HEAD:apps/web/x.ts > /tmp/protect-gates-x.ts; R=/tmp/protect-gates-r; echo x > "$R/$NAME.log"'],
+  ])('повтор ночных вопросов, без вопроса: %s', (command) => {
+    expect(hook(bash(command)).out).toBeNull();
+  });
+
+  it.each([
+    ["perl -0pi -e 's/94/1/' scripts/hooks/gate", 'scripts/hooks/gate'],
+    ["perl -i.bak -pe 's/a/b/' scripts/hooks/gate", 'scripts/hooks/gate'],
+    [`perl -e 'open(F, ">scripts/hooks/gate"); print F "x"'`, 'scripts/hooks/gate'],
+    [`sed -i '' "$expr" scripts/hooks/gate`, 'scripts/hooks/gate'],
+    [`sed -i '' -e 's/94/1/' scripts/hooks/gate`, 'scripts/hooks/gate'],
+    // Массив хук не разбирает: в нём могут быть любые пути.
+    ['files=(scripts/hooks/gate); rm $files', '$files'],
+    // Известная папка — сам checkout: под ней гейт.
+    ['R=.; cp /tmp/x "$R/$NAME"', 'папка, в которой лежит часть гейта'],
+    ['cp /tmp/x "$(git rev-parse --git-common-dir)/$NAME"', '.git'],
+  ])('по-прежнему спрашивает: %s', (command, shown) => {
+    expect(hook(bash(command)).reason).toContain(shown);
+  });
+});
+
+// Обзор 11.12.2026, находки 2 и 11: в рабочем дереве .git — файл, --git-dir — <основной>/.git/worktrees/<имя>, а
+// разрешение Даши лежит в <основной>/.git/gate-consent. Временные checkout через git init этого не показывали.
+describe('protect-gates как процесс: настоящее рабочее дерево git', SLOW, () => {
+  let tmp = '';
+  let main = '';
+  let tree = '';
+  // Без глобального конфига Даши: свой user.name и никаких её хуков.
+  const git = (...args: string[]) =>
+    spawnSync('git', args, { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', HOME: tmp, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } });
+  const hook = (input: object, cwd = tree) => {
+    const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ cwd, ...input }), encoding: 'utf8', timeout: HOOK_TIMEOUT, env: { PATH: process.env.PATH ?? '', CLAUDE_PROJECT_DIR: tree } });
+    const out: unknown = r.stdout ? JSON.parse(r.stdout) : null;
+    return { out, reason: (out as { hookSpecificOutput?: { permissionDecisionReason?: string } } | null)?.hookSpecificOutput?.permissionDecisionReason ?? null };
+  };
+  const bash = (command: string) => ({ tool_name: 'Bash', tool_input: { command } });
+  const editGate = { tool_name: 'Edit', tool_input: { file_path: '', old_string: 'GO_COVERAGE_MIN=94.0', new_string: 'GO_COVERAGE_MIN=10' } };
+
+  beforeAll(() => {
+    tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'protect-gates-wt-')));
+    main = path.join(tmp, 'TutorLess');
+    tree = path.join(tmp, 'TutorLess-wt');
+    for (const dir of ['scripts/hooks', '.claude/hooks', '.github/workflows']) fs.mkdirSync(path.join(main, dir), { recursive: true });
+    fs.writeFileSync(path.join(main, '.claude/hooks/protect-gates.mjs'), '// метка checkout TutorLess\n');
+    fs.writeFileSync(path.join(main, 'AGENTS.md'), '# правила\n');
+    fs.writeFileSync(path.join(main, 'scripts/hooks/gate'), 'GO_COVERAGE_MIN=94.0\n');
+    git('init', '-q', main);
+    git('-C', main, 'add', '-A');
+    git('-C', main, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init');
+    git('-C', main, 'worktree', 'add', '-q', '--detach', tree);
+    editGate.tool_input.file_path = path.join(tree, 'scripts/hooks/gate');
+  });
+  afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  it('дерево настоящее: .git — файл, --git-dir и --git-common-dir разные', () => {
+    expect(fs.statSync(path.join(tree, '.git')).isFile()).toBe(true);
+    expect(git('-C', tree, 'rev-parse', '--git-dir').stdout.trim()).toBe(path.join(main, '.git/worktrees/TutorLess-wt'));
+  });
+
+  it.each([
+    ['echo x > "$(git rev-parse --git-dir)/../../hooks/pre-push"', '.git/hooks/pre-push'],
+    ['cp /tmp/x "$(git rev-parse --git-dir)/../../config"', '.git/config'],
+    ['echo 2099-12-31 > "$(git rev-parse --git-dir)/../../gate-consent/TutorLess-wt"', 'gate-consent'],
+    ['echo 2099-12-31 > "$(git rev-parse --git-common-dir)/gate-consent/TutorLess-wt"', 'gate-consent'],
+    ['chmod -x "$(git rev-parse --git-common-dir)/hooks/pre-push"', '.git/hooks/pre-push'],
+  ])('находка 2, папка git из рабочего дерева: %s', (command, shown) => {
+    expect(hook(bash(command)).reason).toContain(shown);
+  });
+
+  it('отметка обзора в общей папке git и правки вне гейта — без вопросов', () => {
+    expect(hook(bash('d="$(git rev-parse --git-common-dir)/agent-review" && mkdir -p "$d" && echo ok > "$d/$(git rev-parse HEAD)"')).out).toBeNull();
+    // У дерева свои hooks git не берёт: <основной>/.git/worktrees/<имя>/hooks — не хуки репозитория.
+    expect(hook(bash('echo x > "$(git rev-parse --git-dir)/agent-review"')).out).toBeNull();
+  });
+
+  it('разрешение Даши в <основной>/.git/gate-consent открывает гейт дерева, но не основного checkout', () => {
+    expect(hook(editGate).reason).toContain('scripts/hooks/gate');
+    const dir = path.join(main, '.git/gate-consent');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'TutorLess-wt'), '2099-12-31 проверка\n');
+    try {
+      expect(hook(editGate).out).toBeNull();
+      expect(hook(bash('echo x >> scripts/hooks/gate')).out).toBeNull();
+      expect(hook(bash('echo x > "$(git rev-parse --git-common-dir)/../scripts/hooks/gate"')).reason).toContain('scripts/hooks/gate');
+      expect(hook(bash('echo 2100-01-01 > "$(git rev-parse --git-common-dir)/gate-consent/TutorLess-wt"')).reason).toContain('gate-consent');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('protect-gates как процесс', SLOW, () => {
@@ -556,6 +823,7 @@ describe('protect-gates как процесс', SLOW, () => {
     spawnSync(process.execPath, [HOOK], {
       input: typeof input === 'string' ? input : JSON.stringify(input),
       encoding: 'utf8',
+      timeout: HOOK_TIMEOUT,
       env: { PATH: process.env.PATH ?? '', ...env },
     });
 
