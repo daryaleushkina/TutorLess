@@ -75,8 +75,16 @@ const BROAD_CODE = new RegExp(
 // Имена модулей в кавычках — по полному тексту (в коде без строк их нет): require('child_process'), 'node:fs/promises'.
 const BROAD_MODULES = /\bchild_process\b|\bfs\/promises\b|\bnode:fs\b/;
 // То же для perl и ruby — только для их кода: в python и node слова move, exec и обратные кавычки бывают в обычном тексте
-// (правка заметок скриптом), и ночные правки снова спрашивали бы (повтор вопросов 10–11.12.2026).
-const BROAD_SCRIPT = /(?:^|[^.\w])(?:system|exec|qx|rmtree|remove_tree|chdir|rename|move|unlink)\s*[(\s'"]|\x60|%x\{|\bFile::(?:Path|Copy)\b/;
+// (правка заметок скриптом), и ночные правки снова спрашивали бы (повтор вопросов 10–11.12.2026). Вызов через модуль —
+// Kernel.system, CORE::exec, IO.popen, Open3, Process.spawn — тот же запуск (обзор 14.12.2026); %x с любой скобкой.
+const BROAD_SCRIPT = new RegExp(
+  [
+    String.raw`(?:^|[^.\w])(?:system|exec|qx|rmtree|remove_tree|chdir|rename|move|unlink)\s*[(\s'"]`,
+    String.raw`\b(?:Kernel|CORE|POSIX)(?:\.|::)(?:system|exec|spawn|fork|chdir|rename|unlink)\b`,
+    String.raw`\bIO\.popen\b|\bOpen3\b|\b(?:Process|PTY)\.spawn\b|\bFile::(?:Path|Copy)\b`,
+    String.raw`\x60|%x[^\w\s]`,
+  ].join('|'),
+);
 // Код, который сам узнаёт папку git: куда он запишет, по словам не видно (обзор 11.12.2026, находка 3: subprocess git
 // rev-parse --git-common-dir + open(…/hooks/pre-push) шло мимо охраны).
 const CODE_MARKERS = ['git-common-dir', 'git-dir', 'git-path'];
@@ -561,7 +569,7 @@ function editReason(abs, input, deps) {
   if (!where || !where.rel) return null;
   const note = treeNote(where.root, deps.projectDir);
   const always = alwaysReason(where.rel);
-  deps.found = where.root;
+  deps.found = where;
   if (always) return `${where.rel}${note} — ${always}`;
   const check = CONTENT[lower(where.rel)];
   if (!check) return null;
@@ -601,7 +609,7 @@ function joinedLiterals(text) {
 /**
  * Пути гейта известных checkout (и сами корни), с которыми совпадает абсолютная маска; не совпала ни с одним — сама
  * маска как путь. * и ? — внутри одного сегмента, как в оболочке.
- * @param {string} pattern @param {Required<Deps> & { found: string | null }} deps
+ * @param {string} pattern @param {Required<Deps> & { found: Location | null }} deps
  */
 function globAgainstKnown(pattern, deps) {
   const segment = (/** @type {string} */ part) => part.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*+/g, '[^/]*').replace(/\?/g, '[^/]').replace(/\[!/g, '[^');
@@ -666,7 +674,7 @@ function decideBash(command, deps) {
       const why = bashReason(where.rel, ancestors);
       if (!why) continue;
       const shown = `${where.rel || '.'}${treeNote(where.root, deps.projectDir)}`;
-      deps.found = where.root;
+      deps.found = where;
       return link ? `Команда ставит ссылку на ${shown} (${op}) — ${why} Через ссылку его можно править мимо охраны.` : ask(op, shown, why);
     }
     return null;
@@ -772,7 +780,7 @@ function decideBash(command, deps) {
           try {
             const where = deps.locate(candidate);
             if (where?.rel) {
-              deps.found = where.root;
+              deps.found = where;
               break;
             }
           } catch {
@@ -866,25 +874,33 @@ export function otherGateRoots(input, first, options) {
 }
 
 /**
- * Решение и корень checkout, где найдена правка гейта (для журнала: строка должна быть у дерева изменённого файла, а не
- * у дерева сессии — обзор 13.12.2026); root null — правка найдена по тексту, без пути.
+ * Решение и место правки гейта: корень checkout изменённого файла (для журнала: строка должна быть у дерева изменённого
+ * файла, а не у дерева сессии — обзор 13.12.2026) и путь от корня; root null — правка найдена по тексту, без пути.
  * @param {unknown} input @param {Deps} [options]
- * @returns {{ reason: string | null, root: string | null }}
+ * @returns {{ reason: string | null, root: string | null, rel: string | null }}
  */
 export function decideEntry(input, options = {}) {
-  if (!input || typeof input !== 'object') return { reason: null, root: null };
+  if (!input || typeof input !== 'object') return { reason: null, root: null, rel: null };
   const data = /** @type {{ cwd?: unknown, tool_name?: unknown, tool_input?: { command?: unknown, file_path?: unknown } }} */ (input);
   const deps = {
     locate: options.locate ?? locate,
     readFile: options.readFile ?? readFileOrEmpty,
     cwd: options.cwd ?? (typeof data.cwd === 'string' ? data.cwd : null),
     projectDir: options.projectDir ?? null,
-    /** @type {string | null} */
+    /** @type {Location | null} */
     found: null,
   };
   const reason = data.tool_name === 'Bash' ? decideBash(data.tool_input?.command, deps) : decideEdit(data, deps);
-  return { reason, root: reason ? deps.found : null };
+  const found = reason ? deps.found : null;
+  return { reason, root: found?.root ?? null, rel: found?.rel ?? null };
 }
+
+/**
+ * Правка в общей папке git (конфиг, хуки, refs основного .git, сама .git), а не в служебной папке одного дерева: она
+ * действует на все деревья репозитория.
+ * @param {string | null} rel
+ */
+export const sharedGitPath = (rel) => rel !== null && /^\.git(?:\/|$)/.test(rel) && !/^\.git\/worktrees\//.test(rel);
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   let raw = '';
@@ -898,11 +914,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       process.exit(0);
     }
     const projectDir = process.env.CLAUDE_PROJECT_DIR || null;
+    const cwd = typeof input?.cwd === 'string' ? input.cwd : projectDir;
     let reason = null;
     /** @type {string | null} */
     let found = null;
+    /** @type {string | null} */
+    let rel = null;
     try {
-      ({ reason, root: found } = decideEntry(input, { cwd: typeof input?.cwd === 'string' ? input.cwd : projectDir, projectDir }));
+      ({ reason, root: found, rel } = decideEntry(input, { cwd, projectDir }));
     } catch (error) {
       const found = marker(JSON.stringify(input?.tool_input ?? ''));
       if (found) reason = `Хук protect-gates упал (${error instanceof Error ? error.message : String(error)}), а правка задевает ${found}.`;
@@ -917,9 +936,21 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         const where = found ? { root: found } : [file, typeof input?.cwd === 'string' ? input.cwd : null, projectDir, own].map((dir) => (dir ? locate(path.resolve(dir)) : null)).find(Boolean);
         if (where) {
           writeJournal(where.root, input, reason, 'protect-gates');
+          const written = new Set([where.root]);
           // Одна команда правит гейт нескольких деревьев — строка каждому, чтобы обзор любого из них её увидел.
-          for (const other of otherGateRoots(input, where.root, { cwd: typeof input?.cwd === 'string' ? input.cwd : projectDir, projectDir })) {
+          for (const other of otherGateRoots(input, where.root, { cwd, projectDir })) {
+            written.add(other);
             writeJournal(other, input, `${reason} Та же команда пишет и в гейт ${path.basename(other)}.`, 'protect-gates');
+          }
+          // Общая папка git лежит в основном checkout, но действует на все деревья: строка и дереву, откуда пришла
+          // правка (папка команды, папка сессии), — его обзор фильтрует журнал по своему имени (обзор 14.12.2026).
+          if (sharedGitPath(rel)) {
+            for (const dir of [cwd, projectDir]) {
+              const from = dir ? locate(path.resolve(dir)) : null;
+              if (!from || written.has(from.root)) continue;
+              written.add(from.root);
+              writeJournal(from.root, input, `${reason} Общая папка git — правка действует и на дерево ${path.basename(from.root)}.`, 'protect-gates');
+            }
           }
         }
         else process.stderr.write('protect-gates: checkout не найден — правка гейта не записана в журнал\n');

@@ -252,6 +252,46 @@ describe('tutorless-guard: вопрос protect-gates старой версии 
     // Блок block-no-verify остаётся блоком.
     expect(guard('block-no-verify', bash(root, 'git push --no-verify', 2)).status).toBe(2);
   });
+
+  // Обзор 14.12.2026: checkout находится по первому пути команды (источнику cp), а старый хук помечает правку другого
+  // дерева « (дерево <имя>)» — строка журнала этому дереву; общая папка git — ещё и дереву, откуда шла команда.
+  describe('чьему дереву строка', () => {
+    const OLD_ASK = `let raw = ''; process.stdin.on('data', (c) => (raw += c)); process.stdin.on('end', () => process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: JSON.parse(raw).tool_input.reason } })));\n`;
+    let home = '';
+    let first = '';
+    let second = '';
+    const journal = () => path.join(home, 'journal.log');
+    const trees = (cwd: string, command: string, reason: string) => {
+      fs.rmSync(journal(), { force: true });
+      const r = guard('protect-gates', { cwd, tool_name: 'Bash', tool_input: { command, reason } }, { GATE_EDITS_LOG: journal() });
+      expect(r).toMatchObject({ status: 0, stdout: '' });
+      return fs.readFileSync(journal(), 'utf8').trim().split('\n').map((line) => (JSON.parse(line) as { tree: string }).tree).sort();
+    };
+    beforeAll(() => {
+      home = path.join(tmp, 'old-trees');
+      for (const name of ['TutorLess', 'TutorLess-x']) {
+        const root = checkout(path.join(home, name), ORIGIN, 'none');
+        fs.writeFileSync(path.join(root, '.claude/hooks/protect-gates.mjs'), OLD_ASK);
+        if (name === 'TutorLess') first = root;
+        else second = root;
+      }
+    });
+
+    it('cp из одного дерева в гейт другого из папки над ними — строка дереву цели', () => {
+      expect(trees(home, 'cp TutorLess/scripts/hooks/gate TutorLess-x/scripts/hooks/gate', 'Команда пишет в scripts/hooks/gate (дерево TutorLess-x) (cp) — git-хук.')).toEqual(['TutorLess-x']);
+    });
+
+    it('общая папка git основного checkout из дерева — строка и основному, и дереву', () => {
+      expect(trees(second, 'git config alias.st status', 'Команда пишет в .git/config (дерево TutorLess) (git config) — конфиг git.')).toEqual(['TutorLess', 'TutorLess-x']);
+      expect(trees(second, 'echo x > ../TutorLess/.git/hooks/pre-push', 'Команда пишет в .git/hooks/pre-push (дерево TutorLess) (>) — git-хуки.')).toEqual(['TutorLess', 'TutorLess-x']);
+    });
+
+    it('служебная папка дерева в .git/worktrees — без строки дереву команды; без пометки или дерева нет — дерево хука', () => {
+      expect(trees(second, `echo x > ${first}/.git/worktrees/w/commondir`, 'Команда пишет в .git/worktrees/w/commondir (дерево TutorLess) (>) — устройство git.')).toEqual(['TutorLess']);
+      expect(trees(first, 'echo x > scripts/hooks/gate', 'Команда пишет в scripts/hooks/gate (>) — git-хук.')).toEqual(['TutorLess']);
+      expect(trees(first, 'echo x > scripts/hooks/gate', 'Команда пишет в scripts/hooks/gate (дерево TutorLess-gone) (>) — git-хук.')).toEqual(['TutorLess']);
+    });
+  });
 });
 
 describe('install.sh', SLOW, () => {

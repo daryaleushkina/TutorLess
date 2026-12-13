@@ -570,6 +570,13 @@ describe('protect-gates как процесс: дыры ревью', SLOW, () =>
     [`node -e "require('fs').rm('scripts', {recursive: true}, console.error)"`, 'scripts'],
     [`node -e "require('node:fs').cp('/tmp/x', 'scripts', {recursive: true}, () => {})"`, 'scripts'],
     [`python3 -c "import os as o; o.listdir('scripts'); o.removedirs('scripts/hooks')"`, 'scripts'],
+    // Второй круг 14.12.2026: запуск оболочки через модуль Ruby и Perl.
+    [`ruby -e "Kernel.system('rm -rf scripts')"`, 'scripts'],
+    [`ruby -e "Kernel.exec('rm', '-rf', 'scripts')"`, 'scripts'],
+    [`ruby -e "IO.popen('rm -rf server').read"`, 'server'],
+    [`ruby -e "require 'open3'; Open3.capture2('rm -rf tools')"`, 'tools'],
+    [`ruby -e "%x(rm -rf scripts)"`, 'scripts'],
+    [`perl -e "CORE::system('rm -rf scripts')"`, 'scripts'],
   ])('находка 5, код второго уровня — как оболочка: %s', (command, shown) => {
     expect(hook(bash(command)).reason).toContain(shown);
   });
@@ -882,6 +889,11 @@ describe('protect-gates как процесс: дыры ревью', SLOW, () =>
     expect(trees.sort()).toEqual(['TutorLess', 'TutorLess-fix-x']);
   });
 
+  it('журнал: общая папка git своего checkout из него же — одна строка', () => {
+    hook(bash('git config alias.st status'));
+    expect(fs.readFileSync(path.join(tmp, 'gate-edits.log'), 'utf8').trim().split('\n')).toHaveLength(1);
+  });
+
   it('журнал: простой код с папкой scripts соседа — не строка соседу (папки без точки — только у кода второго уровня)', () => {
     hook(bash(`python3 -c "open('${main}/scripts/hooks/gate', 'w').write('x'); print('${sibling}/scripts')"`));
     const trees = fs.readFileSync(path.join(tmp, 'gate-edits.log'), 'utf8').trim().split('\n').map((line) => (JSON.parse(line) as { tree: string }).tree);
@@ -983,6 +995,17 @@ describe('protect-gates как процесс: настоящее рабочее
     ['echo /tmp/fake > .git/worktrees/TutorLess-wt/commondir', 'main'],
   ])('журнал: служебный файл рабочего дерева — строка с именем дерева: %s', (command, from) => {
     expect(hook(bash(command), from === 'main' ? main : tree).out).toMatchObject({ tree: 'TutorLess-wt', reason: expect.stringContaining('.git/worktrees/TutorLess-wt/') });
+  });
+
+  // Второй круг 14.12.2026: общая папка git лежит в основном checkout, но действует и на дерево, откуда пришла правка.
+  it.each([
+    ['git config alias.st status'],
+    ['echo x > "$(git rev-parse --git-common-dir)/hooks/pre-push"'],
+  ])('журнал: общая папка git из рабочего дерева — строка основному checkout и дереву: %s', (command) => {
+    hook(bash(command));
+    const entries = fs.readFileSync(path.join(tmp, 'gate-edits.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { tree: string; reason: string });
+    expect(entries.map((e) => e.tree).sort()).toEqual(['TutorLess', 'TutorLess-wt']);
+    expect(entries.find((e) => e.tree === 'TutorLess-wt')?.reason).toContain('Общая папка git');
   });
 
   it('журнал: служебная папка удалённого дерева (gitdir ведёт в никуда) — строка основному checkout', () => {

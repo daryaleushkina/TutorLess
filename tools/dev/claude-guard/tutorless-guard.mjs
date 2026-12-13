@@ -244,6 +244,34 @@ export function findCheckout(input, isTutorLess) {
 }
 
 /**
+ * Чьему дереву строка журнала о вопросе старого хука. Хук запущен из checkout root (CLAUDE_PROJECT_DIR=root), и правку
+ * другого дерева он помечает « (дерево <имя>)»: cp TutorLess/… TutorLess-x/… из папки над деревьями — правка
+ * TutorLess-x, хотя checkout нашёлся по пути источника (обзор 14.12.2026). Общая папка git (.git/…, кроме
+ * .git/worktrees/…) действует на все деревья — строка и дереву, из которого шла команда.
+ * @param {string} reason @param {string} root @param {HookInput} input @param {(root: string) => boolean} isTutorLess
+ * @returns {string[]}
+ */
+export function journalRoots(reason, root, input, isTutorLess) {
+  const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd();
+  const roots = [root];
+  const name = /\s\(дерево ([^()\s/]+)\)/.exec(reason)?.[1];
+  if (name && name !== path.basename(root)) {
+    // Дерево с этим именем — среди путей команды, иначе рядом с root (деревья лежат в одной папке).
+    const candidates = [...targets(input, cwd).paths.map(repoRoot), path.join(path.dirname(root), name)];
+    const tree = candidates.find((c) => c !== null && path.basename(c) === name && isDir(c) && isTutorLess(fs.realpathSync.native(c)));
+    if (tree) roots[0] = fs.realpathSync.native(tree);
+  }
+  // Общая папка git: ещё checkout хука и папки команды — echo x > ../TutorLess/.git/hooks/pre-push из TutorLess-x
+  // находит checkout TutorLess по пути, а правка действует и на TutorLess-x.
+  if (/(?:^|\s)\.git(?:\/(?!worktrees\/)|\s|$)/.test(reason)) {
+    for (const from of [root, repoRoot(cwd)]) {
+      if (from && !roots.includes(from) && isTutorLess(from)) roots.push(from);
+    }
+  }
+  return roots;
+}
+
+/**
  * Одна проверка: хук, сырой вход хука, окружение → что вывести и с каким кодом выйти.
  * @param {string} hook
  * @param {string} raw
@@ -279,7 +307,7 @@ export function main(hook, raw, env = process.env) {
     const reason = hook === 'protect-gates' ? askReason(r.stdout) : null;
     if (reason !== null) {
       try {
-        writeJournal(root, input, reason, 'tutorless-guard', env);
+        for (const tree of journalRoots(reason, root, input, isTutorLess)) writeJournal(tree, input, reason, 'tutorless-guard', env);
       } catch (error) {
         return { status: 0, stdout: '', stderr: `tutorless-guard: журнал правок гейта не записан (${error instanceof Error ? error.message : String(error)})\n` };
       }
