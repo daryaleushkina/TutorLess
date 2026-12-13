@@ -23,6 +23,7 @@ import dev.greprepapp.app.core.session.SessionManager
 import dev.greprepapp.app.core.session.SessionState
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +35,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.time.Clock
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -70,6 +72,12 @@ enum class EssayProblem {
 
     /** 409 essay_evaluation_pending — оценка или проверка этого эссе уже идёт: ждать её, а не отправлять снова. */
     Pending,
+
+    /**
+     * 409 essay_evaluations_busy — у человека уже идут две оценки других эссе (#80): оценка этого не начата, ждать нечего —
+     * окончательный отказ со своим текстом, а не ожидание, как у Pending.
+     */
+    Busy,
 
     /** 422 essay_too_short — меньше 50 слов; лимит не тратится. */
     TooShort,
@@ -112,6 +120,7 @@ class EssayRepository
         private val drafts: EssayDraftStore,
         private val session: SessionManager,
         private val reporter: ClientErrorReporter,
+        private val clock: Clock,
         @param:AppScope private val scope: CoroutineScope,
         @param:IoDispatcher private val io: CoroutineDispatcher,
     ) {
@@ -126,6 +135,7 @@ class EssayRepository
         private val diskFailed = ConcurrentHashMap.newKeySet<String>()
         private val unreachable = ConcurrentHashMap.newKeySet<String>()
         private val unsafe = MutableStateFlow<Set<String>>(emptySet())
+        private val deleted = MutableStateFlow<Set<String>>(emptySet())
 
         /**
          * Эссе, чей последний текст есть только в памяти: на диск не записался, а сервер недоступен (последняя отправка
@@ -133,6 +143,12 @@ class EssayRepository
          * сервером отправка снимают пометку.
          */
         val unsafeDrafts: StateFlow<Set<String>> = unsafe.asStateFlow()
+
+        /**
+         * Эссе, удалённые с этого устройства (#78): «Мои эссе» убирают их сразу, не дожидаясь нового списка, и не возвращают,
+         * если список, запрошенный до удаления, пришёл после него.
+         */
+        val deletedEssays: StateFlow<Set<String>> = deleted.asStateFlow()
 
         /** Последний известный остаток оценок текущего входа; null — ещё не приходил. */
         val quota: Flow<EssayQuota?> =
@@ -150,9 +166,36 @@ class EssayRepository
                 list
             }
 
-        suspend fun essay(essayId: String): EssayResult<Essay> = call("get", { api.getEssay(essayId) }) { _, essay -> essay }
+        /** Эссе с сервера — по часам устройства в момент получения (#79, essayOnDevice): по нему идёт таймер 30 минут. */
+        suspend fun essay(essayId: String): EssayResult<Essay> =
+            call("get", { api.getEssay(essayId) }) { _, essay -> essayOnDevice(essay, clock.instant()) }
 
-        suspend fun start(request: EssayStart): EssayResult<Essay> = call("start", { api.startEssay(request) }) { _, essay -> essay }
+        suspend fun start(request: EssayStart): EssayResult<Essay> =
+            call("start", { api.startEssay(request) }) { _, essay -> essayOnDevice(essay, clock.instant()) }
+
+        /**
+         * Удалить эссе тренировки насовсем (#78, решение Даши 14.12.2026): на сервере, затем черновик на устройстве. 404 —
+         * эссе уже удалено (с другого устройства): тоже удалено. Отказ (нет сети, идёт оценка — Pending) — черновик на месте.
+         * Отправка черновика, которая в пути, после удаления получит 404 и черновик уже не вернёт (EssayDraftStore.markSent).
+         * Запрос и уборка идут в области приложения: ушли с экрана, пока удаление в пути (пустой черновик удаляется без
+         * окна), — черновик и «Мои эссе» всё равно узнают, чем кончилось.
+         */
+        suspend fun delete(essayId: String): EssayResult<Unit> = scope.async { deleteNow(essayId) }.await()
+
+        private suspend fun deleteNow(essayId: String): EssayResult<Unit> {
+            val sessionId = current() ?: return EssayResult.Failed(EssayProblem.Failed)
+            val result = apiCallNoContent { api.deleteEssay(essayId) }
+            if (result is ApiResult.Failed) {
+                val problem = problem(sessionId, result.failure, "delete")
+                if (problem != EssayProblem.Missing) return EssayResult.Failed(problem)
+            }
+            // Поздний ответ прошлого входа ничего не трогает: черновики и список — уже другого человека.
+            if (!session.isCurrent(sessionId)) return EssayResult.Failed(EssayProblem.Failed)
+            write(sessionId) { drafts.remove(essayId) }
+            forgetRisk(essayId)
+            deleted.update { it + essayId }
+            return EssayResult.Ok(Unit)
+        }
 
         /**
          * Черновик на устройстве: набранное, но, возможно, ещё не отправленное. Только если черновики — этого человека
@@ -400,6 +443,7 @@ class EssayRepository
                     "essay_read_only" to EssayProblem.ReadOnly,
                     "essay_not_scored" to EssayProblem.NotScored,
                     "essay_evaluation_pending" to EssayProblem.Pending,
+                    "essay_evaluations_busy" to EssayProblem.Busy,
                     "essay_too_short" to EssayProblem.TooShort,
                     "essay_meta_text" to EssayProblem.MetaText,
                     "essay_limit_reached" to EssayProblem.LimitReached,

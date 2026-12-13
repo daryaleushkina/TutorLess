@@ -204,6 +204,27 @@ class EssayTextTest {
         assertEquals("0:05", clockText(Duration.ofSeconds(5)))
     }
 
+    // Как веб (essay/rules.test.ts, #79): часы устройства спешат на 5 минут — сервер начал эссе в 10:00 по своим и ответил
+    // в 10:01, устройство получило ответ в 10:06 по своим: начало по часам устройства 10:05, на таймере 29 минут, а не 24.
+    @Test
+    fun essayStartMovesToTheDeviceClockByServerNowOnce() {
+        val server = EssayFixtures.writing.copy(startedAt = "2026-12-10T10:00:00Z", serverNow = "2026-12-10T10:01:00Z")
+        val received = Instant.parse("2026-12-10T10:06:00Z")
+        val device = essayOnDevice(server, received)
+        assertEquals("2026-12-10T10:05:00Z", device.startedAt)
+        assertNull(device.serverNow)
+        assertEquals(Duration.ofMinutes(29), timeLeft(parseTime(device.startedAt)!!, received))
+        // Отстающие часы — в другую сторону; доли секунды не теряются.
+        assertEquals(
+            "2026-12-10T09:55:00.250Z",
+            essayOnDevice(server.copy(serverNow = "2026-12-10T10:01:00.250Z"), Instant.parse("2026-12-10T09:56:00.500Z")).startedAt,
+        )
+        // Уже приведённое и эссе без serverNow — как есть; неразобранное время — начало как есть.
+        assertEquals(device, essayOnDevice(device, Instant.parse("2026-12-10T11:00:00Z")))
+        assertEquals(EssayFixtures.writing, essayOnDevice(EssayFixtures.writing, received))
+        assertEquals(server.copy(serverNow = null), essayOnDevice(server.copy(serverNow = "soon"), received))
+    }
+
     @Test
     fun timesParseWithZoneOrOffsetAndBadOnesAreNull() {
         assertEquals(Instant.parse("2026-12-10T09:00:00Z"), parseTime("2026-12-10T12:00:00+03:00"))

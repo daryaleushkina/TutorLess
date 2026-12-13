@@ -1,5 +1,6 @@
 package dev.greprepapp.app.feature.essay
 
+import dev.greprepapp.api.models.Essay
 import dev.greprepapp.api.models.EssayBand
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -386,6 +387,25 @@ fun writingMinutes(
 ): Int {
     val seconds = Duration.between(startedAt, now).seconds.coerceAtLeast(0)
     return ((seconds + SECONDS_IN_MINUTE - 1) / SECONDS_IN_MINUTE).coerceAtMost(MAX_MINUTES).toInt()
+}
+
+/**
+ * Эссе по часам устройства (#79): startedAt сервера с поправкой serverNow − время получения ответа по часам устройства,
+ * как веб (essay/rules.ts, essayOnDevice). Таймер 30 минут и минуты письма считает устройство, и спешащие или отстающие
+ * часы иначе съели бы или добавили время. Тренировка на Android берёт началом само время получения ответа
+ * (TrainingRepository.start, startedAtMillis) — для только что начатой это то же самое, а эссе открывают и через дни.
+ * Приводится каждый ответ сервера с эссе в момент получения; без serverNow (старый сервер) или с неразобранным временем —
+ * startedAt как есть. serverNow после приведения убирается: повторное приведение ничего не меняет.
+ */
+fun essayOnDevice(
+    essay: Essay,
+    receivedAt: Instant,
+): Essay {
+    val serverNow = essay.serverNow ?: return essay
+    val started = parseTime(essay.startedAt)
+    val server = parseTime(serverNow)
+    if (started == null || server == null) return essay.copy(serverNow = null)
+    return essay.copy(startedAt = started.minus(Duration.between(receivedAt, server)).toString(), serverNow = null)
 }
 
 /** Сколько осталось на таймере, не меньше нуля. */

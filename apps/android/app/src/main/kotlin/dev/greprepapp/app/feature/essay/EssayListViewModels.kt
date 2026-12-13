@@ -45,6 +45,10 @@ class EssayHomeViewModel
             viewModelScope.launch {
                 network.isOnline.filter { it }.collect { if (mutableState.value.problem == EssayProblem.Offline) load() }
             }
+            // Эссе удалили (#78) — из списка сразу, не дожидаясь нового с сервера (он придёт при возврате на вкладку).
+            viewModelScope.launch {
+                repository.deletedEssays.collect { gone -> mutableState.update { it.copy(list = it.list?.without(gone)) } }
+            }
         }
 
         fun load() {
@@ -53,10 +57,15 @@ class EssayHomeViewModel
             loading =
                 viewModelScope.launch {
                     when (val result = repository.list()) {
-                        is EssayResult.Ok -> mutableState.value = UiState(list = result.value, loading = false)
+                        // Список, запрошенный до удаления, мог прийти после него: удалённое в нём не показывается.
+                        is EssayResult.Ok -> {
+                            mutableState.value = UiState(list = result.value.without(repository.deletedEssays.value), loading = false)
+                        }
 
                         // Уже показанный список сбой не убирает: его только не удалось освежить.
-                        is EssayResult.Failed -> mutableState.update { it.copy(loading = false, problem = result.problem) }
+                        is EssayResult.Failed -> {
+                            mutableState.update { it.copy(loading = false, problem = result.problem) }
+                        }
                     }
                 }
         }
@@ -70,6 +79,9 @@ class EssayHomeViewModel
         fun left() {
             away = true
         }
+
+        private fun EssayList.without(gone: Set<String>): EssayList =
+            if (items.none { it.id in gone }) this else copy(items = items.filterNot { it.id in gone })
     }
 
 /**

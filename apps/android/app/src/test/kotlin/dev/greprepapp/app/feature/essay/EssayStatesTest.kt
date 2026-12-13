@@ -6,10 +6,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -147,6 +150,69 @@ class EssayStatesTest {
         compose.onAllNodesWithTag("essay.rewrite").assertCountEquals(0)
 
         assertEquals(listOf("retry", "close", "select 0", "show ${EssayFixtures.rewrite.id}"), calls)
+    }
+
+    // «Удалить эссе» (#78): корзина — у эссе тренировки на письме и на оценке; её нет у пробника, в ожидании оценки, в
+    // правке абзаца. Окно: текст — с оценкой или без, причина отказа — над кнопками, пока удаление в пути — кнопки заняты.
+    @Test fun deleteButtonAndDialogStates() {
+        var state by mutableStateOf(UiState(Content.Writing(EssayFixtures.writing)))
+        val calls = mutableListOf<String>()
+        val actions =
+            EssayActions(
+                onDelete = { calls += "delete" },
+                onConfirmDelete = { calls += "confirm" },
+                onDismissDelete = { calls += "dismiss" },
+            )
+        compose.setContent { GpTheme { EssayContent(state, EssayTexts(), null, actions) } }
+        compose
+            .onNodeWithTag("essay.delete")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Удалить эссе")))
+            .performClick()
+        compose.onAllNodesWithTag("essay.delete.dialog").assertCountEquals(0)
+
+        state = state.copy(deletion = EssayViewModel.Deletion(asking = true))
+        compose.onNodeWithText("Удалить эссе?").assertExists()
+        compose.onNodeWithTag("essay.delete.text").assertTextEquals("Текст эссе удалится насовсем.")
+        compose.onAllNodesWithTag("essay.delete.error").assertCountEquals(0)
+        compose.onNodeWithTag("essay.delete.cancel").assertTextEquals("Отмена").performClick()
+        compose.onNodeWithTag("essay.delete.confirm").assertTextEquals("Удалить").performClick()
+        for ((problem, text) in listOf(
+            EssayProblem.Offline to "Нет сети\u00A0— удалить эссе можно, когда сеть вернётся",
+            EssayProblem.Pending to "Эссе сейчас оценивается\u00A0— удалить его можно после оценки",
+            EssayProblem.Failed to "Не\u00A0получилось удалить. Попробуйте ещё раз.",
+        )) {
+            state = state.copy(deletion = EssayViewModel.Deletion(asking = true, problem = problem))
+            compose
+                .onNodeWithTag("essay.delete.error")
+                .assertTextEquals(text)
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        }
+        state = state.copy(deletion = EssayViewModel.Deletion(asking = true, busy = true))
+        compose.onNodeWithTag("essay.delete.confirm").assertIsNotEnabled()
+        compose.onNodeWithTag("essay.delete.cancel").assertIsNotEnabled()
+        compose.onNodeWithTag("essay.delete").assertIsNotEnabled()
+
+        // Оценённое: окно говорит, что оценка и советы уйдут, а потраченная не вернётся.
+        state = UiState(scored, deletion = EssayViewModel.Deletion(asking = true))
+        compose
+            .onNodeWithTag("essay.delete.text")
+            .assertTextEquals("Эссе, его оценка и\u00A0советы удалятся насовсем. Потраченная оценка не\u00A0вернётся.")
+        state = UiState(scored)
+        compose.onNodeWithTag("essay.delete").assertIsEnabled()
+
+        // Без корзины: правка абзаца, проверка абзаца, ожидание оценки, пробник с оценкой и без.
+        for (without in listOf(
+            UiState(scored, stage = Stage.Edit(1)),
+            UiState(scored, checking = true),
+            UiState(Content.Writing(EssayFixtures.writing), evaluating = true),
+            UiState(Content.Scored(EssayFixtures.scored.copy(kind = EssayKind.MOCK), EssayFixtures.evaluation)),
+            UiState(Content.ReadOnly(EssayFixtures.writing.copy(kind = EssayKind.MOCK))),
+        )) {
+            state = without
+            compose.waitForIdle()
+            assertEquals(without.toString(), 0, compose.onAllNodesWithTag("essay.delete").fetchSemanticsNodes().size)
+        }
+        assertEquals(listOf("delete", "dismiss", "confirm"), calls)
     }
 
     @Test fun topicsStates() {

@@ -49,6 +49,9 @@ class EssayRepositoryTest {
                     Reply.Error(409, "no_essay_topics") to EssayProblem.NoTopics,
                     Reply.Error(409, "essay_read_only") to EssayProblem.ReadOnly,
                     Reply.Error(409, "essay_not_scored") to EssayProblem.NotScored,
+                    Reply.Error(409, "essay_evaluation_pending") to EssayProblem.Pending,
+                    // Две оценки других эссе (#80) — свой отказ, не «оценка идёт» и не сбой для отчёта.
+                    Reply.Error(409, "essay_evaluations_busy") to EssayProblem.Busy,
                     Reply.Error(404, "not_found") to EssayProblem.Missing,
                     // Прокси без сервера (502–504 без нашего кода) и обрыв — «нет сети».
                     Reply.Error(503, "internal") to EssayProblem.Offline,
@@ -207,6 +210,62 @@ class EssayRepositoryTest {
             assertEquals(listOf("First.", "First. Second."), g.essaysApi.saves.map { it.second.body })
             assertEquals(listOf("1970-01-01T00:00:01Z", "1970-01-01T00:00:02Z"), g.essaysApi.saves.map { it.second.savedAt })
             assertEquals("First. Second.", EssayDraftStore(folder.root, g.reporter).get(id)?.body)
+        }
+
+    // Часы телефона спешат на 10 минут (#79): сервер начал эссе в 11:19:30 по своим и ответил в 11:20, телефон получил
+    // ответ в 11:30 по своим — начало по часам телефона 11:29:30. Так — каждый ответ с эссе: начало и открытие.
+    @Test fun everyEssayFromTheServerIsMovedToTheDeviceClock() =
+        runTest(main.dispatcher) {
+            val g = graph()
+            g.clock.now = java.time.Instant.parse("2026-12-10T11:30:00Z")
+            val server = EssayFixtures.writing.copy(startedAt = "2026-12-10T11:19:30Z", serverNow = "2026-12-10T11:20:00Z")
+            g.essaysApi.start = Reply.Ok(server)
+            g.essaysApi.essays[id] = Reply.Ok(server)
+            val device = server.copy(startedAt = "2026-12-10T11:29:30Z", serverNow = null)
+            assertEquals(EssayResult.Ok(device), g.essays.start(EssayStart(timed = true, random = true)))
+            assertEquals(EssayResult.Ok(device), g.essays.essay(id))
+            // Без serverNow (сервер до #79) — начало как есть.
+            g.essaysApi.essays[id] = Reply.Ok(EssayFixtures.writing)
+            assertEquals(EssayResult.Ok(EssayFixtures.writing), g.essays.essay(id))
+        }
+
+    // Удаление (#78): на сервере, потом черновик на устройстве и «Мои эссе»; 404 — уже удалено с другого устройства, тоже
+    // удалено; отказ (нет сети, идёт оценка, сбой) — черновик на месте.
+    @Test fun deleteRemovesTheDraftAndANotFoundCountsAsDeleted() =
+        runTest(main.dispatcher) {
+            val g = graph()
+            g.essays.keepDraft(id, "Text.", 1_000)
+            advanceUntilIdle()
+            val refusals =
+                listOf(
+                    Reply.NetworkDown to EssayProblem.Offline,
+                    Reply.Error(409, "essay_evaluation_pending") to EssayProblem.Pending,
+                    Reply.Error(500, "internal") to EssayProblem.Failed,
+                )
+            for ((reply, problem) in refusals) {
+                g.essaysApi.delete = reply
+                assertEquals(reply.toString(), EssayResult.Failed(problem), g.essays.delete(id))
+                assertEquals("Text.", g.essays.draft(id)?.body)
+            }
+            assertEquals(emptySet<String>(), g.essays.deletedEssays.value)
+            g.essaysApi.delete = Reply.Ok(Unit)
+            assertEquals(EssayResult.Ok(Unit), g.essays.delete(id))
+            assertNull(g.essays.draft(id))
+            assertNull(EssayDraftStore(folder.root, g.reporter).get(id))
+            assertEquals(setOf(id), g.essays.deletedEssays.value)
+            g.essaysApi.delete = Reply.Error(404, "not_found")
+            assertEquals(EssayResult.Ok(Unit), g.essays.delete("other"))
+            assertEquals(setOf(id, "other"), g.essays.deletedEssays.value)
+            assertEquals(listOf(id, id, id, id, "other"), g.essaysApi.deletes)
+            advanceUntilIdle()
+            // В отчёт — только сбой без своего текста (500); 404 и 409 — ответы договора.
+            assertEquals(1, g.publicApi.reports.size)
+            assertTrue(
+                g.publicApi.reports
+                    .single()
+                    .message
+                    .contains("essay delete"),
+            )
         }
 
     @Test fun draftThatCannotBeSavedAnyMoreIsDropped() =

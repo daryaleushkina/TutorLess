@@ -76,6 +76,40 @@ class EssayListViewModelsTest {
             assertEquals(EssayProblem.Failed, vm.state.value.problem)
         }
 
+    // Эссе удалили на его экране (#78): из «Моих эссе» оно уходит сразу, и список, запрошенный до удаления, его не вернёт.
+    @Test fun aDeletedEssayLeavesMyEssaysAtOnceAndAnOlderListDoesNotBringItBack() =
+        runTest(main.dispatcher) {
+            setup()
+            val vm = EssayHomeViewModel(graph.essays, graph.network)
+            advanceUntilIdle()
+            assertEquals(
+                3,
+                vm.state.value.list
+                    ?.items
+                    ?.size,
+            )
+            graph.essays.delete(EssayFixtures.ESSAY_ID)
+            advanceUntilIdle()
+            val left = EssayFixtures.list.items.drop(1)
+            assertEquals(
+                left,
+                vm.state.value.list
+                    ?.items,
+            )
+            vm.load()
+            advanceUntilIdle()
+            assertEquals(
+                left,
+                vm.state.value.list
+                    ?.items,
+            )
+            assertEquals(
+                EssayFixtures.list.quota,
+                vm.state.value.list
+                    ?.quota,
+            )
+        }
+
     @Test fun topicsStartEachWayWithTheTimerChoice() =
         runTest(main.dispatcher) {
             setup()

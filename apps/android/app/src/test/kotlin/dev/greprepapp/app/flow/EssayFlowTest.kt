@@ -225,6 +225,24 @@ class EssayFlowTest {
         compose.onNodeWithTag("essay.card").assertTextContains("15 из\u00A020", substring = true)
     }
 
+    // Часы телефона спешат на 10 минут относительно сервера (#79): таймер нового эссе всё равно начинается с 30:00, а
+    // открытое снова — идёт от того же начала.
+    @Test fun theTimerFollowsTheServerClock() {
+        server.essayClockSkew = java.time.Duration.ofMinutes(10)
+        openExam()
+        click("essay.card")
+        click("essay.topic.car-free-centers")
+        waitFor("essay.timer.left")
+        compose.onNodeWithTag("essay.timer.left").assertTextContains("Осталось 30:00")
+        later(90)
+        waitForText("essay.timer.left", "Осталось 28:30")
+        clickInPlace("essay.navigate")
+        val id = server.essays.keys.single()
+        click("essay.mine.$id")
+        waitFor("essay.timer.left")
+        compose.onNodeWithTag("essay.timer.left").assertTextContains("Осталось 28:30")
+    }
+
     @Test fun ownTopicStartsWithoutTimer() {
         openExam()
         click("essay.card")
@@ -267,6 +285,8 @@ class EssayFlowTest {
                 (503 to "essay_scoring_unavailable") to "Оценка сейчас недоступна\u00A0— текст сохранён, попробуйте позже",
                 (502 to "essay_scoring_failed") to "Не\u00A0удалось оценить\u00A0— оценка не\u00A0потрачена, попробуйте ещё раз",
                 (422 to "essay_meta_text") to "Уберите из\u00A0текста пометки об\u00A0оценке\u00A0— при проверке их\u00A0не\u00A0учитываем",
+                // Идут две оценки других эссе (#80): окончательный отказ со своим текстом, а не «Читаем эссе…».
+                (409 to "essay_evaluations_busy") to "Уже оцениваются два эссе\u00A0— дождитесь их, оценка не\u00A0потрачена",
             )
         for ((failure, text) in refusals) {
             server.essayFailure = failure
@@ -287,9 +307,9 @@ class EssayFlowTest {
         assertTrue(compose.onAllNodes(hasTestTag("essay.note")).fetchSemanticsNodes().isEmpty())
         compose.onNodeWithTag("essay.body").assertTextContains(EssayFixtures.paragraphs[0], substring = true)
         // Ни один отказ не потратил оценку: до лимита счётчик тот же, оценок нет, отправок — ровно по одной на отказ
-        // (короткий текст, три отказа сервера, лимит; без сети оценка не отправлялась).
+        // (короткий текст, четыре отказа сервера, лимит; без сети оценка не отправлялась).
         assertEquals(3, spent)
-        assertEquals(5, server.essayEvaluations.size)
+        assertEquals(6, server.essayEvaluations.size)
         assertTrue(
             server.essays.values
                 .single()
@@ -390,6 +410,60 @@ class EssayFlowTest {
         click("essay.mine.${draft.id}")
         waitFor("essay.body")
         compose.onNodeWithTag("essay.body").assertTextContains("A draft I left.", substring = true)
+    }
+
+    // Удалить эссе тренировки (#78): оценённое — после окна «Удалить эссе?» («Отмена» ничего не трогает), пустой черновик —
+    // сразу; удалённое уходит из «Моих эссе», экран возвращается к ним. У эссе пробника корзины нет.
+    @Test fun deletingTrainingEssaysFromTheirScreens() {
+        val scored = EssayFixtures.rewritten
+        val mock =
+            EssayFixtures.scored.copy(
+                id = "00000000-0000-0000-0000-0000000000e3",
+                kind = EssayKind.MOCK,
+                startedAt = "2026-12-02T11:20:00Z",
+            )
+        val empty =
+            EssayFixtures.writing.copy(
+                id = "00000000-0000-0000-0000-0000000000e2",
+                body = "",
+                words = 0,
+                startedAt = "2026-12-08T11:20:00Z",
+            )
+        listOf(scored, mock, empty).forEach { server.essays[it.id] = it }
+        openExam()
+
+        click("essay.mine.${scored.id}")
+        waitFor("essay.result")
+        clickInPlace("essay.delete")
+        waitFor("essay.delete.dialog")
+        compose.onNodeWithText("Удалить эссе?").assertExists()
+        compose
+            .onNodeWithTag("essay.delete.text")
+            .assertTextEquals("Эссе, его оценка и\u00A0советы удалятся насовсем. Потраченная оценка не\u00A0вернётся.")
+        clickInPlace("essay.delete.cancel")
+        compose.waitUntilDoesNotExist(hasTestTag("essay.delete.dialog"), TIMEOUT)
+        assertTrue(server.essayDeletes.isEmpty())
+        clickInPlace("essay.delete")
+        clickInPlace("essay.delete.confirm")
+        waitFor("essay.home")
+        compose.waitUntilDoesNotExist(hasTestTag("essay.mine.${scored.id}"), TIMEOUT)
+        assertEquals(listOf(scored.id), server.essayDeletes.toList())
+        assertNull(server.essays[scored.id])
+
+        // Пробник — только чтение и без корзины.
+        click("essay.mine.${mock.id}")
+        waitFor("essay.result")
+        assertTrue(compose.onAllNodes(hasTestTag("essay.delete")).fetchSemanticsNodes().isEmpty())
+        clickInPlace("essay.done")
+
+        // Пустой черновик — без окна.
+        click("essay.mine.${empty.id}")
+        waitFor("essay.body")
+        clickInPlace("essay.delete")
+        waitFor("essay.home")
+        compose.waitUntilDoesNotExist(hasTestTag("essay.mine.${empty.id}"), TIMEOUT)
+        assertEquals(listOf(scored.id, empty.id), server.essayDeletes.toList())
+        assertEquals(setOf(mock.id), server.essays.keys)
     }
 
     private companion object {

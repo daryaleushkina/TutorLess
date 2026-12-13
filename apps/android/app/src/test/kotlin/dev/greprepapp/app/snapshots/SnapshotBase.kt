@@ -17,6 +17,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import dev.greprepapp.app.core.session.SignOutReason
 import dev.greprepapp.app.feature.shell.AppTab
 import dev.greprepapp.app.feature.shell.MainScaffold
@@ -28,7 +29,7 @@ import dev.greprepapp.design.GpTheme
 import org.junit.Rule
 
 /** Общее для снимков: съёмка через правило Compose, экраны входа и оболочки с готовым состоянием. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, com.github.takahirom.roborazzi.ExperimentalRoborazziApi::class)
 abstract class SnapshotBase(
     private val theme: String,
 ) {
@@ -49,6 +50,12 @@ abstract class SnapshotBase(
         large: Boolean = false,
         systemFontScale: Float = 1f,
         beforeCapture: (() -> Unit)? = null,
+        /**
+         * Окно платформы поверх экрана (AlertDialog): кадр собирает Roborazzi из всех окон — по их gravity и с затемнением
+         * под окном (FLAG_DIM_BEHIND), как на устройстве. Кадр правила Compose клал окно диалога в левый верхний угол без
+         * затемнения. Шторки рисуют своё затемнение сами и на весь экран — им это не нужно.
+         */
+        dialog: Boolean = false,
         content: @Composable () -> Unit,
     ) {
         capturingLarge = large
@@ -90,7 +97,11 @@ abstract class SnapshotBase(
             redrawIfSeveralWindows()
             val frame = compose.onRoot().captureToImage().asAndroidBitmap()
             if (!frame.isSingleColor()) {
-                frame.captureRoboImage("src/test/snapshots/$name-$theme.png")
+                if (dialog) {
+                    captureScreenRoboImage("src/test/snapshots/$name-$theme.png")
+                } else {
+                    frame.captureRoboImage("src/test/snapshots/$name-$theme.png")
+                }
                 return
             }
             attempt++

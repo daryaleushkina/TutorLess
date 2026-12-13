@@ -38,6 +38,7 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import java.math.BigDecimal
+import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -131,6 +132,13 @@ class FakeServer(
     val essaySaves = CopyOnWriteArrayList<EssayBody>()
     val essayEvaluations = CopyOnWriteArrayList<EssayEvaluate>()
     val essayRewrites = CopyOnWriteArrayList<EssayRewriteRequest>()
+    val essayDeletes = CopyOnWriteArrayList<String>()
+
+    /**
+     * Часы сервера отстают от часов телефона на столько (#79): startedAt и serverNow эссе — по ним, а таймер на телефоне
+     * всё равно идёт от начала по своим часам.
+     */
+    @Volatile var essayClockSkew: Duration = Duration.ZERO
 
     /** Следующая оценка или проверка абзаца отвечает этой ошибкой (статус и код договора), дальше — как обычно. */
     @Volatile var essayFailure: Pair<Int, String>? = null
@@ -425,10 +433,10 @@ class FakeServer(
                         start.random == true -> essayTopics.topics.firstOrNull() ?: return error(409, "no_essay_topics")
                         else -> null
                     }
-                val now = clock().toString()
+                val now = serverClock().toString()
                 // Как сервер: начальная отметка сохранения — на нижней границе (сутки до начала), чтобы отстающие часы
                 // телефона не проиграли ей первые сохранения.
-                val lowest = clock().minusSeconds(SAVE_SKEW_SECONDS).toString()
+                val lowest = serverClock().minusSeconds(SAVE_SKEW_SECONDS).toString()
                 val essay =
                     Essay(
                         id = "00000000-0000-0000-0000-%012d".format(essayCounter.incrementAndGet()),
@@ -446,7 +454,17 @@ class FakeServer(
                         topicId = topic?.id,
                     )
                 essays[essay.id] = essay
-                json(201, ApiJson.encodeToString(Essay.serializer(), essay))
+                json(201, ApiJson.encodeToString(Essay.serializer(), essay.copy(serverNow = now)))
+            }
+
+            // Удалить эссе тренировки (#78): пробник не удаляется, во время оценки — нельзя, чужого или удалённого нет.
+            request.method == "DELETE" -> {
+                essayDeletes += id
+                val essay = essays[id] ?: return error(404, "not_found")
+                if (essay.kind == EssayKind.MOCK) return error(409, "essay_read_only")
+                if (essay.evaluating) return error(409, "essay_evaluation_pending")
+                essays.remove(id)
+                MockResponse.Builder().code(204).build()
             }
 
             path.endsWith("/body") -> {
@@ -532,10 +550,14 @@ class FakeServer(
             }
 
             else -> {
-                essays[id]?.let { json(200, ApiJson.encodeToString(Essay.serializer(), it)) } ?: error(404, "not_found")
+                // Как сервер: часы сервера в момент ответа — по ним телефон приводит начало эссе к своим часам (#79).
+                essays[id]?.let { json(200, ApiJson.encodeToString(Essay.serializer(), it.copy(serverNow = serverClock().toString()))) }
+                    ?: error(404, "not_found")
             }
         }
     }
+
+    private fun serverClock(): Instant = clock().minus(essayClockSkew)
 
     /** Ответ, который не доходит: соединение рвётся до первого байта, а результат на «сервере» уже записан. */
     private fun lost(response: MockResponse): MockResponse {

@@ -27,12 +27,17 @@ class FakeEssaysApi : EssaysApi {
         )
     var rewrite: Reply<EssayRewritten> =
         Reply.Ok(EssayRewritten(EssayFixtures.rewrite, EssayFixtures.rewritten.body, EssayFixtures.quota.copy(used = 5, remaining = 15)))
+    var delete: Reply<Unit> = Reply.Ok(Unit)
 
     val starts = mutableListOf<EssayStart>()
     val saves = mutableListOf<Pair<String, EssayBody>>()
     val evaluations = mutableListOf<Pair<String, EssayEvaluate>>()
     val rewrites = mutableListOf<Pair<String, EssayRewriteRequest>>()
+    val deletes = mutableListOf<String>()
     var gets = 0
+
+    /** Держит ответ удаления (запрос уже записан в deletes), пока тест не отпустит. */
+    var deleteGate: CompletableDeferred<Unit>? = null
 
     /** Держит ответ оценки, пока тест не отпустит. */
     var evaluateGate: CompletableDeferred<Unit>? = null
@@ -86,6 +91,12 @@ class FakeEssaysApi : EssaysApi {
         rewrites += essayId to essayRewriteRequest
         rewriteGate?.await()
         return rewrite.toResponse()
+    }
+
+    override suspend fun deleteEssay(essayId: String): Response<Unit> {
+        deletes += essayId
+        deleteGate?.await()
+        return delete.toResponse()
     }
 
     override suspend fun evaluateMockEssay(attemptId: String): Response<EssayEvaluated> = error("not used")

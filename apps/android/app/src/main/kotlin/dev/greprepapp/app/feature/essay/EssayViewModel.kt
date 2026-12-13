@@ -100,6 +100,18 @@ class EssayViewModel
             ) : Stage
         }
 
+        /**
+         * Удаление эссе тренировки (#78): окно «Удалить эссе?» открыто (asking), запрос в пути (busy), почему не удалилось —
+         * в окне над кнопками (problem: Offline, Pending — идёт оценка, остальное — «не получилось»), удалено (done) —
+         * экран закрывается.
+         */
+        data class Deletion(
+            val asking: Boolean = false,
+            val busy: Boolean = false,
+            val problem: EssayProblem? = null,
+            val done: Boolean = false,
+        )
+
         data class UiState(
             val content: Content = Content.Loading,
             val stage: Stage = Stage.Score,
@@ -112,7 +124,24 @@ class EssayViewModel
             val quota: EssayQuota? = null,
             /** Набранное не записалось на устройство, а сервер недоступен: надёжной копии пока нет. */
             val unsafe: Boolean = false,
-        )
+            val deletion: Deletion = Deletion(),
+        ) {
+            /**
+             * Корзина «Удалить эссе» в шапке (#78, решение Даши 14.12.2026): у эссе тренировки — на письме и на оценке; у
+             * эссе пробника её нет (оно принадлежит попытке, сервер ответил бы 409 essay_read_only), во время оценки и
+             * проверки абзаца — тоже (сервер ответил бы 409 essay_evaluation_pending).
+             */
+            val canDelete: Boolean
+                get() =
+                    !deletion.done &&
+                        !evaluating &&
+                        !checking &&
+                        when (content) {
+                            is Content.Writing -> true
+                            is Content.Scored -> !content.readOnly && stage == Stage.Score
+                            else -> false
+                        }
+        }
 
         /** Таймер 30 минут: сколько осталось; ноль — «время вышло», а писать можно дальше. */
         data class Timer(
@@ -180,10 +209,14 @@ class EssayViewModel
                 network.isOnline.filter { it }.collect {
                     val content = mutableState.value.content
                     if (content is Content.Unavailable && content.problem == EssayProblem.Offline) load()
-                    if (content is Content.Writing) repository.flush(essayId)
+                    if (writes()) repository.flush(essayId)
                 }
             }
         }
+
+        /** Письмо, чей текст ещё уходит на сервер: удаляемое и удалённое эссе ничего не отправляет. */
+        private fun writes(): Boolean =
+            mutableState.value.content is Content.Writing && mutableState.value.deletion.let { !it.busy && !it.done }
 
         fun load() {
             if (loading?.isActive == true) return
@@ -245,7 +278,8 @@ class EssayViewModel
         // ---------- Письмо (X9) ----------
 
         fun edit(text: String) {
-            if (mutableState.value.content !is Content.Writing) return
+            // Пока эссе удаляется, набранное некуда сохранить: черновик удалённого эссе остался бы на устройстве.
+            if (mutableState.value.content !is Content.Writing || mutableState.value.deletion.let { it.busy || it.done }) return
             val value = text.take(ESSAY_MAX_LENGTH)
             if (value == body) return
             showBody(value)
@@ -256,7 +290,7 @@ class EssayViewModel
 
         /** Свернули приложение или ушли с экрана: набранное уходит на сервер, не дожидаясь двух секунд. */
         fun flush() {
-            if (mutableState.value.content is Content.Writing) {
+            if (writes()) {
                 dirty = false
                 repository.flush(essayId)
             }
@@ -264,7 +298,7 @@ class EssayViewModel
 
         fun submit() {
             val writing = mutableState.value.content as? Content.Writing ?: return
-            if (mutableState.value.evaluating) return
+            if (mutableState.value.evaluating || mutableState.value.deletion.let { it.busy || it.done }) return
             mutableState.update { it.copy(evaluating = true, problem = null) }
             viewModelScope.launch {
                 if (unsure && !confirmed(Awaited.Score)) return@launch
@@ -633,9 +667,54 @@ class EssayViewModel
                 }
             }
 
+        // ---------- Удаление эссе тренировки (#78) ----------
+
+        /**
+         * Корзина в шапке: окно подтверждения; пустой черновик без оценки (текст пуст и на сервере, и на устройстве) —
+         * удаляется сразу, терять в нём нечего (решение Даши 14.12.2026).
+         */
+        fun requestDelete() {
+            val s = mutableState.value
+            if (!s.canDelete || s.deletion.busy) return
+            val writing = s.content as? Content.Writing
+            if (writing != null && body.isBlank() && writing.essay.body.isBlank()) {
+                confirmDelete()
+            } else {
+                mutableState.update { it.copy(deletion = Deletion(asking = true)) }
+            }
+        }
+
+        /** «Удалить» в окне (и повтор после отказа). Удалено или уже не было (404) — экран закрывается. */
+        fun confirmDelete() {
+            val s = mutableState.value
+            if (!s.canDelete || s.deletion.busy) return
+            mutableState.update { it.copy(deletion = it.deletion.copy(busy = true, problem = null)) }
+            viewModelScope.launch {
+                when (val result = repository.delete(essayId)) {
+                    is EssayResult.Ok -> {
+                        awaiting?.cancel()
+                        stopTicking()
+                        dirty = false
+                        mutableState.update { it.copy(deletion = Deletion(done = true)) }
+                    }
+
+                    // Не удалилось — причина в том же окне; у пустого черновика окно открывается только теперь.
+                    is EssayResult.Failed -> {
+                        mutableState.update { it.copy(deletion = Deletion(asking = true, problem = result.problem)) }
+                    }
+                }
+            }
+        }
+
+        /** «Отмена» или «Назад»: пока запрос в пути, окно не закрывается — ответ показал бы причину уже без него. */
+        fun dismissDelete() {
+            if (mutableState.value.deletion.busy) return
+            mutableState.update { it.copy(deletion = Deletion()) }
+        }
+
         override fun onCleared() {
             // Ушли с письма: последнее набранное уходит в фоне приложения.
-            if (mutableState.value.content is Content.Writing) repository.flush(essayId)
+            if (writes()) repository.flush(essayId)
         }
 
         private companion object {

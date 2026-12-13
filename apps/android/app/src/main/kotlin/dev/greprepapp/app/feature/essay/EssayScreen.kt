@@ -17,14 +17,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -46,6 +51,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.greprepapp.api.models.Essay
 import dev.greprepapp.app.R
 import dev.greprepapp.app.feature.essay.EssayViewModel.Content
+import dev.greprepapp.app.feature.essay.EssayViewModel.Deletion
 import dev.greprepapp.app.feature.essay.EssayViewModel.Stage
 import dev.greprepapp.app.feature.essay.EssayViewModel.Timer
 import dev.greprepapp.app.feature.essay.EssayViewModel.UiState
@@ -71,6 +77,9 @@ class EssayActions(
     val onCheck: () -> Unit = {},
     val onShowRewrite: (String) -> Unit = {},
     val onBackToScore: () -> Unit = {},
+    val onDelete: () -> Unit = {},
+    val onConfirmDelete: () -> Unit = {},
+    val onDismissDelete: () -> Unit = {},
 )
 
 /** Что поле ввода и таймер читают из модели: текст письма, слова и правка абзаца. */
@@ -99,6 +108,10 @@ fun EssayScreen(
     // Свернули приложение — набранное уходит на сервер сразу, не дожидаясь двух секунд.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.flush() }
     BackHandler(enabled = state.stage != Stage.Score) { viewModel.back() }
+    // Эссе удалено (#78) — назад, к «Моим эссе»: там его уже нет.
+    val deleted = state.deletion.done
+    val close by rememberUpdatedState(onClose)
+    LaunchedEffect(deleted) { if (deleted) close() }
     EssayContent(
         state = state,
         texts = EssayTexts(viewModel.body, viewModel.words, viewModel.editText, viewModel.canCheck()),
@@ -115,6 +128,9 @@ fun EssayScreen(
                 onCheck = viewModel::check,
                 onShowRewrite = viewModel::showRewrite,
                 onBackToScore = { viewModel.back() },
+                onDelete = viewModel::requestDelete,
+                onConfirmDelete = viewModel::confirmDelete,
+                onDismissDelete = viewModel::dismissDelete,
             ),
         modifier = modifier,
     )
@@ -162,6 +178,64 @@ fun EssayContent(
             }
         }
     }
+    if (state.deletion.asking && state.canDelete) {
+        DeleteEssayDialog(scored = state.content is Content.Scored, deletion = state.deletion, actions = actions)
+    }
+}
+
+/**
+ * «Удалить эссе?» (#78, решение Даши 14.12.2026): у оценённого — что оценка и советы уйдут, а потраченная оценка не
+ * вернётся. Не удалилось — причина в том же окне над кнопками (живая область — TalkBack её объявит), «Удалить» повторяет.
+ * «Удалить» — словом цвета destructive, без заливки (DESIGN.md, «Опасное действие»); окно — Material, как выход из
+ * «Проверки» (SessionScreen). Пока запрос в пути, кнопки заняты и окно не закрывается.
+ */
+@Composable
+private fun DeleteEssayDialog(
+    scored: Boolean,
+    deletion: Deletion,
+    actions: EssayActions,
+) {
+    AlertDialog(
+        onDismissRequest = actions.onDismissDelete,
+        title = { Text(stringResource(R.string.essay_delete_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(GpSpace.s12)) {
+                Text(
+                    stringResource(if (scored) R.string.essay_delete_text_scored else R.string.essay_delete_text),
+                    modifier = Modifier.testTag("essay.delete.text"),
+                )
+                deletion.problem?.let { problem ->
+                    Text(
+                        stringResource(
+                            when (problem) {
+                                EssayProblem.Offline -> R.string.essay_delete_offline
+                                EssayProblem.Pending -> R.string.essay_delete_evaluating
+                                else -> R.string.essay_delete_failed
+                            },
+                        ),
+                        color = Gp.colors.destructive,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("essay.delete.error"),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = actions.onConfirmDelete,
+                enabled = !deletion.busy,
+                colors = ButtonDefaults.textButtonColors(contentColor = Gp.colors.destructive),
+                modifier = Modifier.testTag("essay.delete.confirm"),
+            ) { Text(stringResource(R.string.essay_delete_confirm)) }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = actions.onDismissDelete,
+                enabled = !deletion.busy,
+                modifier = Modifier.testTag("essay.delete.cancel"),
+            ) { Text(stringResource(R.string.essay_delete_cancel)) }
+        },
+        modifier = Modifier.testTag("essay.delete.dialog"),
+    )
 }
 
 @Composable
@@ -230,6 +304,7 @@ private fun Writing(
                 modifier = Modifier.testTag("essay.words"),
             )
         },
+        action = if (state.canDelete) ({ DeleteEssayButton(state.deletion.busy, actions.onDelete) }) else null,
         bottomBar = {
             EssayBottomBar(
                 // Набранное нигде не сохранилось — это важнее прошлого отказа.

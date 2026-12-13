@@ -16,6 +16,7 @@ import dev.greprepapp.app.feature.essay.EssayTopicsActions
 import dev.greprepapp.app.feature.essay.EssayTopicsContent
 import dev.greprepapp.app.feature.essay.EssayTopicsViewModel
 import dev.greprepapp.app.feature.essay.EssayViewModel.Content
+import dev.greprepapp.app.feature.essay.EssayViewModel.Deletion
 import dev.greprepapp.app.feature.essay.EssayViewModel.Stage
 import dev.greprepapp.app.feature.essay.EssayViewModel.Timer
 import dev.greprepapp.app.feature.essay.EssayViewModel.UiState
@@ -60,6 +61,12 @@ object EssayScreens {
     val edit = score.copy(stage = Stage.Edit(3))
     val editTexts = EssayTexts(editText = EssayFixtures.REWRITTEN_PARAGRAPH, canCheck = true)
     val result = score.copy(stage = Stage.Result(EssayFixtures.rewrite.id), quota = EssayFixtures.quota.copy(used = 5, remaining = 15))
+
+    /** «Удалить эссе?» над письмом (#78): текст без оценки. */
+    val writingDelete = writing.copy(deletion = Deletion(asking = true))
+
+    /** «Удалить эссе?» над оценкой: оценка не вернётся; удалить не вышло без сети — причина над кнопками. */
+    val scoreDeleteOffline = score.copy(deletion = Deletion(asking = true, problem = EssayProblem.Offline))
 
     @Composable
     fun Topics(state: EssayTopicsViewModel.UiState = topics) = EssayTopicsContent(state, EssayTopicsActions())
@@ -111,6 +118,16 @@ class EssaySnapshotTest(
 
     @Test fun result() = snap("essay-x10-result$suffix", large = large) { EssayScreens.Essay(EssayScreens.result) }
 
+    @Test fun writingDelete() =
+        snap("essay-x9-delete$suffix", large = large, dialog = true) {
+            EssayScreens.Essay(EssayScreens.writingDelete, EssayScreens.writingTexts, EssayScreens.writingTimer)
+        }
+
+    @Test fun scoreDeleteOffline() =
+        snap("essay-x10-delete-offline$suffix", large = large, dialog = true) {
+            EssayScreens.Essay(EssayScreens.scoreDeleteOffline)
+        }
+
     companion object {
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}-large={1}")
@@ -140,6 +157,11 @@ class EssayTabletSnapshotTest(
     @Test fun edit() = snap("tablet-essay-x10-edit", large = false) { EssayScreens.Essay(EssayScreens.edit, EssayScreens.editTexts) }
 
     @Test fun result() = snap("tablet-essay-x10-result", large = false) { EssayScreens.Essay(EssayScreens.result) }
+
+    @Test fun scoreDeleteOffline() =
+        snap("tablet-essay-x10-delete-offline", large = false, dialog = true) {
+            EssayScreens.Essay(EssayScreens.scoreDeleteOffline)
+        }
 
     companion object {
         @JvmStatic

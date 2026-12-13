@@ -108,6 +108,7 @@ class TestGraph(
             drafts = essayStore,
             session = session,
             reporter = reporter,
+            clock = clock,
             scope = appScope,
             io = dispatcher,
         )

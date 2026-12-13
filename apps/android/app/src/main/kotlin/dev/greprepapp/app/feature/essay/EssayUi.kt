@@ -125,6 +125,10 @@ internal fun EssayProblem.message(quota: EssayQuota?): String =
             stringResource(R.string.essay_error_pending)
         }
 
+        EssayProblem.Busy -> {
+            stringResource(R.string.essay_error_busy)
+        }
+
         EssayProblem.TooShort -> {
             stringResource(R.string.essay_error_too_short)
         }
@@ -164,8 +168,8 @@ internal fun EssayErrorLine(
 }
 
 /**
- * Экран эссе поверх вкладок (X9, X10): «Закрыть» или «Назад» и короткий заголовок слева, справа — счётчик или таймер,
- * снизу — панель действий над клавиатурой.
+ * Экран эссе поверх вкладок (X9, X10): «Закрыть» или «Назад» и короткий заголовок слева, справа — счётчик или таймер и
+ * кнопка-значок (action: «Удалить эссе»), снизу — панель действий над клавиатурой.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -176,6 +180,7 @@ internal fun EssayScaffold(
     @DrawableRes navigationIcon: Int = R.drawable.ic_close,
     navigationLabel: String = stringResource(R.string.essay_close),
     trailing: @Composable RowScope.() -> Unit = {},
+    action: (@Composable () -> Unit)? = null,
     bottomBar: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
@@ -192,11 +197,14 @@ internal fun EssayScaffold(
                         }
                     },
                     actions = {
+                        // Кнопка-значок — у края панели, зеркально «Закрыть» слева (свой круг касания уже даёт отступ);
+                        // текст справа без неё держит отступ колонки.
                         Row(
-                            Modifier.padding(end = GpLayout.gutter),
+                            Modifier.padding(end = if (action == null) GpLayout.gutter else GpSpace.s4),
                             verticalAlignment = Alignment.CenterVertically,
                             content = trailing,
                         )
+                        action?.invoke()
                     },
                     colors =
                         TopAppBarDefaults.topAppBarColors(
@@ -210,6 +218,20 @@ internal fun EssayScaffold(
             },
             content = content,
         )
+    }
+}
+
+/**
+ * «Удалить эссе» в шапке эссе тренировки (#78): контурная корзина цвета второго текста, как остальные значки панели, —
+ * потеря данных подтверждается окном, а не цветом кнопки. Занята, пока удаление в пути.
+ */
+@Composable
+internal fun DeleteEssayButton(
+    busy: Boolean,
+    onClick: () -> Unit,
+) {
+    IconButton(onClick = onClick, enabled = !busy, modifier = Modifier.testTag("essay.delete")) {
+        Icon(painterResource(R.drawable.ic_delete), contentDescription = stringResource(R.string.essay_delete))
     }
 }
 

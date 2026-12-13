@@ -95,6 +95,33 @@ class EssayViewModelTest {
             assertEquals(7, vm.words)
         }
 
+    // Таймер — по часам сервера (#79): часы телефона спешат на 10 минут. Сервер начал эссе 30 секунд назад по своим часам
+    // (11:19:30) и ответил в 11:20 по своим, телефон получил ответ в 11:30 по своим: на таймере 29:30, а не 19:30, и минуты
+    // письма для оценки — от того же начала.
+    @Test fun theTimerFollowsTheServerClockWhenTheDeviceClockIsAhead() =
+        runTest(main.dispatcher) {
+            setup(Reply.Ok(blank.copy(startedAt = "2026-12-10T11:19:30Z", serverNow = "2026-12-10T11:20:00Z")))
+            val vm = model()
+            advanceUntilIdle()
+            assertEquals(EssayViewModel.Timer(Duration.ofSeconds(29 * 60 + 30)), vm.timer.value)
+            assertEquals(
+                "2026-12-10T11:29:30Z",
+                (vm.state.value.content as Content.Writing)
+                    .essay.startedAt,
+            )
+            later(5 * 60)
+            assertEquals(EssayViewModel.Timer(Duration.ofSeconds(24 * 60 + 30)), vm.timer.value)
+            vm.edit(EssayFixtures.body)
+            vm.submit()
+            advanceUntilIdle()
+            assertEquals(
+                6,
+                graph.essaysApi.evaluations
+                    .single()
+                    .second.minutes,
+            )
+        }
+
     @Test fun aDraftNewerThanTheServerTextIsShownAndSent() =
         runTest(main.dispatcher) {
             setup()
@@ -356,6 +383,44 @@ class EssayViewModelTest {
             advanceUntilIdle()
             assertEquals(EssayProblem.ReadOnly, vm.state.value.problem)
             assertEquals(1, graph.essaysApi.evaluations.size)
+        }
+
+    // Уже идут две оценки других эссе (#80): оценка этого не начата — окончательный отказ со своим текстом, без ожидания и
+    // опроса (как у essay_evaluation_pending), текст на месте; у правки абзаца — так же.
+    @Test fun twoOtherScoringsRefuseAtOnceWithoutWaiting() =
+        runTest(main.dispatcher) {
+            setup()
+            val vm = model()
+            advanceUntilIdle()
+            vm.edit(EssayFixtures.body)
+            graph.essaysApi.evaluate = Reply.Error(409, "essay_evaluations_busy")
+            val gets = graph.essaysApi.gets
+            vm.submit()
+            advanceUntilIdle()
+            later(3)
+            assertEquals(EssayProblem.Busy, vm.state.value.problem)
+            assertFalse(vm.state.value.evaluating)
+            assertEquals(gets, graph.essaysApi.gets)
+            assertEquals(EssayFixtures.body, vm.body)
+            // Те две закончились — следующая отправка оценивает сразу, без сверки с сервером.
+            graph.essaysApi.evaluate =
+                Reply.Ok(
+                    dev.greprepapp.api.models
+                        .EssayEvaluated(EssayFixtures.evaluation, EssayFixtures.quota),
+                )
+            vm.submit()
+            advanceUntilIdle()
+            assertEquals(gets, graph.essaysApi.gets)
+            assertTrue(vm.state.value.content is Content.Scored)
+
+            vm.startRewrite()
+            vm.editParagraph("A new paragraph.")
+            graph.essaysApi.rewrite = Reply.Error(409, "essay_evaluations_busy")
+            vm.check()
+            advanceUntilIdle()
+            assertEquals(EssayProblem.Busy, vm.state.value.problem)
+            assertFalse(vm.state.value.checking)
+            assertEquals("A new paragraph.", vm.editText)
         }
 
     // Ответ оценки потерялся, а сервер её доводит: «Читаем эссе…» и опрос getEssay, вторая оценка не уходит (не тратится).
@@ -825,5 +890,184 @@ class EssayViewModelTest {
                     .last()
                     .second.body,
             )
+        }
+
+    // ---------- Удаление эссе тренировки (#78) ----------
+
+    // Черновик с текстом: окно; «Отмена» ничего не удаляет; «Удалить» — на сервере и на устройстве, экран закрывается, а
+    // набранное после удаления никуда не уходит.
+    @Test fun deletingADraftWithTextAsksFirstAndThenDeletesEverywhere() =
+        runTest(main.dispatcher) {
+            setup()
+            val vm = model()
+            advanceUntilIdle()
+            vm.edit("Cars make noise.")
+            advanceUntilIdle()
+            assertTrue(vm.state.value.canDelete)
+            vm.requestDelete()
+            assertEquals(EssayViewModel.Deletion(asking = true), vm.state.value.deletion)
+            vm.dismissDelete()
+            assertEquals(EssayViewModel.Deletion(), vm.state.value.deletion)
+            assertTrue(graph.essaysApi.deletes.isEmpty())
+            vm.requestDelete()
+            vm.confirmDelete()
+            advanceUntilIdle()
+            assertEquals(listOf(id), graph.essaysApi.deletes)
+            assertTrue(vm.state.value.deletion.done)
+            assertFalse(vm.state.value.canDelete)
+            assertNull(graph.essays.draft(id))
+            assertEquals(setOf(id), graph.essays.deletedEssays.value)
+            val saves = graph.essaysApi.saves.size
+            vm.edit("After deletion.")
+            vm.flush()
+            later(3)
+            assertEquals("Cars make noise.", vm.body)
+            assertEquals(saves, graph.essaysApi.saves.size)
+            assertNull(graph.essays.draft(id))
+        }
+
+    // Пустой черновик без оценки (пусто и на сервере, и на устройстве) — сразу, без окна; не удалилось — окно с причиной.
+    @Test fun anEmptyDraftIsDeletedAtOnceAndAFailureOpensTheDialog() =
+        runTest(main.dispatcher) {
+            setup()
+            val vm = model()
+            advanceUntilIdle()
+            graph.essaysApi.delete = Reply.NetworkDown
+            vm.requestDelete()
+            advanceUntilIdle()
+            assertEquals(listOf(id), graph.essaysApi.deletes)
+            assertEquals(EssayViewModel.Deletion(asking = true, problem = EssayProblem.Offline), vm.state.value.deletion)
+            // Пока удаление в пути — повторного нажатия нет, кнопки окна заняты, «Отмена» окно не закрывает.
+            val gate = CompletableDeferred<Unit>()
+            graph.essaysApi.deleteGate = gate
+            graph.essaysApi.delete = Reply.Ok(Unit)
+            vm.confirmDelete()
+            advanceUntilIdle()
+            assertTrue(vm.state.value.deletion.busy)
+            vm.confirmDelete()
+            vm.dismissDelete()
+            vm.edit("Typed while deleting.")
+            assertTrue(vm.state.value.deletion.asking)
+            assertEquals("", vm.body)
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(listOf(id, id), graph.essaysApi.deletes)
+            assertTrue(vm.state.value.deletion.done)
+        }
+
+    // Закрыли экран, пока удаление в пути: запрос не обрывается, черновик и «Мои эссе» узнают, что эссе удалено.
+    @Test fun leavingTheScreenDuringDeletionStillFinishesIt() =
+        runTest(main.dispatcher) {
+            setup()
+            val store = ViewModelStore()
+            val vm =
+                ViewModelProvider.create(
+                    store,
+                    object : ViewModelProvider.Factory {
+                        override fun <T : ViewModel> create(
+                            modelClass: KClass<T>,
+                            extras: CreationExtras,
+                        ): T = modelClass.java.cast(model())!!
+                    },
+                )[EssayViewModel::class]
+            advanceUntilIdle()
+            graph.essayStore.remember(id, "", Instant.parse("2026-12-10T11:25:00Z").toEpochMilli())
+            val gate = CompletableDeferred<Unit>()
+            graph.essaysApi.deleteGate = gate
+            vm.requestDelete()
+            advanceUntilIdle()
+            assertEquals(listOf(id), graph.essaysApi.deletes)
+            store.clear()
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(setOf(id), graph.essays.deletedEssays.value)
+            assertNull(graph.essays.draft(id))
+            assertTrue(graph.essaysApi.saves.isEmpty())
+        }
+
+    // Только пробелы — тоже пусто; текст на сервере, а на экране пусто — не пусто: окно.
+    @Test fun aDraftIsEmptyOnlyWhenItIsBlankOnTheServerAndOnTheDevice() =
+        runTest(main.dispatcher) {
+            setup(Reply.Ok(blank.copy(body = " \n ")))
+            val spaces = model()
+            advanceUntilIdle()
+            spaces.requestDelete()
+            advanceUntilIdle()
+            assertTrue(spaces.state.value.deletion.done)
+            graph.essaysApi.essays[id] = Reply.Ok(blank.copy(body = "Server text."))
+            val cleared = model()
+            advanceUntilIdle()
+            cleared.edit("")
+            cleared.requestDelete()
+            assertEquals(EssayViewModel.Deletion(asking = true), cleared.state.value.deletion)
+            assertEquals(1, graph.essaysApi.deletes.size)
+        }
+
+    // Оценённое — на экране оценки, не в правке абзаца и не во время проверки. Идёт оценка (409) — причина в окне, повтор
+    // «Удалить»; уже удалено с другого устройства (404) — удалено.
+    @Test fun aScoredEssayShowsWhyItWasNotDeletedAndANotFoundCountsAsDeleted() =
+        runTest(main.dispatcher) {
+            setup(Reply.Ok(EssayFixtures.scored))
+            val vm = model()
+            advanceUntilIdle()
+            assertTrue(vm.state.value.canDelete)
+            vm.startRewrite()
+            assertFalse(vm.state.value.canDelete)
+            vm.requestDelete()
+            assertEquals(EssayViewModel.Deletion(), vm.state.value.deletion)
+            vm.back()
+            vm.requestDelete()
+            assertEquals(EssayViewModel.Deletion(asking = true), vm.state.value.deletion)
+            graph.essaysApi.delete = Reply.Error(409, "essay_evaluation_pending")
+            vm.confirmDelete()
+            advanceUntilIdle()
+            assertEquals(EssayViewModel.Deletion(asking = true, problem = EssayProblem.Pending), vm.state.value.deletion)
+            graph.essaysApi.delete = Reply.Error(500, "internal")
+            vm.confirmDelete()
+            advanceUntilIdle()
+            assertEquals(EssayProblem.Failed, vm.state.value.deletion.problem)
+            assertTrue(vm.state.value.content is Content.Scored)
+            graph.essaysApi.delete = Reply.Error(404, "not_found")
+            vm.confirmDelete()
+            advanceUntilIdle()
+            assertTrue(vm.state.value.deletion.done)
+            assertEquals(3, graph.essaysApi.deletes.size)
+        }
+
+    // Нет сети — причина в окне, эссе и набранное на месте.
+    @Test fun offlineDeletionKeepsTheEssay() =
+        runTest(main.dispatcher) {
+            setup(Reply.Ok(blank.copy(body = "Server text.")))
+            val vm = model()
+            advanceUntilIdle()
+            graph.essaysApi.delete = Reply.NetworkDown
+            vm.requestDelete()
+            vm.confirmDelete()
+            advanceUntilIdle()
+            assertEquals(EssayViewModel.Deletion(asking = true, problem = EssayProblem.Offline), vm.state.value.deletion)
+            assertEquals(Content.Writing(blank.copy(body = "Server text.")), vm.state.value.content)
+            assertEquals("Server text.", vm.body)
+            assertTrue(
+                graph.essays.deletedEssays.value
+                    .isEmpty(),
+            )
+        }
+
+    // Эссе пробника не удаляется (оно принадлежит попытке): ни без оценки, ни с ней; во время оценки — тоже нельзя.
+    @Test fun mockEssaysAndEssaysBeingScoredCannotBeDeleted() =
+        runTest(main.dispatcher) {
+            val mock = EssayFixtures.writing.copy(kind = EssayKind.MOCK)
+            setup(Reply.Ok(mock))
+            for (essay in listOf(mock, mock.copy(evaluation = EssayFixtures.evaluation), blank.copy(evaluating = true))) {
+                graph.essaysApi.essays[id] = Reply.Ok(essay)
+                val vm = model()
+                advanceUntilIdle()
+                assertFalse(essay.toString(), vm.state.value.canDelete)
+                vm.requestDelete()
+                vm.confirmDelete()
+                advanceUntilIdle()
+                assertEquals(EssayViewModel.Deletion(), vm.state.value.deletion)
+            }
+            assertTrue(graph.essaysApi.deletes.isEmpty())
         }
 }

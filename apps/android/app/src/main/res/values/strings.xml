@@ -408,6 +408,16 @@
     <string name="essay_error_pending">Эссе уже оценивается\u00A0— подождите немного</string>
     <string name="essay_retry">Попробовать снова</string>
     <string name="essay_close">Закрыть</string>
+    <!-- Удаление эссе тренировки (#78, решение Даши 14.12.2026): корзина в шапке и окно подтверждения. -->
+    <string name="essay_delete">Удалить эссе</string>
+    <string name="essay_delete_title">Удалить эссе?</string>
+    <string name="essay_delete_text">Текст эссе удалится насовсем.</string>
+    <string name="essay_delete_text_scored">Эссе, его оценка и\u00A0советы удалятся насовсем. Потраченная оценка не\u00A0вернётся.</string>
+    <string name="essay_delete_confirm">Удалить</string>
+    <string name="essay_delete_cancel">Отмена</string>
+    <string name="essay_delete_offline">Нет сети\u00A0— удалить эссе можно, когда сеть вернётся</string>
+    <string name="essay_delete_evaluating">Эссе сейчас оценивается\u00A0— удалить его можно после оценки</string>
+    <string name="essay_delete_failed">Не\u00A0получилось удалить. Попробуйте ещё раз.</string>
 
     <string name="essay_topics_title">Эссе</string>
     <string name="essay_topics_lead">Analyze an Issue · 30\u00A0минут</string>
@@ -452,6 +462,8 @@
     <string name="essay_error_limit_plain">Оценки на\u00A0этот месяц закончились</string>
     <string name="essay_error_unavailable">Оценка сейчас недоступна\u00A0— текст сохранён, попробуйте позже</string>
     <string name="essay_error_scoring_failed">Не\u00A0удалось оценить\u00A0— оценка не\u00A0потрачена, попробуйте ещё раз</string>
+    <!-- 409 essay_evaluations_busy (#80): идут две оценки других эссе — оценка этого не начата, окончательный отказ. -->
+    <string name="essay_error_busy">Уже оцениваются два эссе\u00A0— дождитесь их, оценка не\u00A0потрачена</string>
     <string name="essay_error_no_topics">Темы скоро появятся</string>
     <string name="essay_error_read_only">Эссе пробника можно только читать</string>
     <string name="essay_error_not_scored">Сначала отправьте эссе на\u00A0оценку</string>

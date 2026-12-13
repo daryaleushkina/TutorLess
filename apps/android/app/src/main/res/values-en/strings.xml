@@ -328,6 +328,15 @@
     <string name="essay_error_pending">This essay is already being scored — please wait a moment</string>
     <string name="essay_retry">Try again</string>
     <string name="essay_close">Close</string>
+    <string name="essay_delete">Delete essay</string>
+    <string name="essay_delete_title">Delete this essay?</string>
+    <string name="essay_delete_text">The essay text will be deleted for good.</string>
+    <string name="essay_delete_text_scored">The essay, its score and tips will be deleted for good. The score you used won’t come back.</string>
+    <string name="essay_delete_confirm">Delete</string>
+    <string name="essay_delete_cancel">Cancel</string>
+    <string name="essay_delete_offline">No connection\u00A0— you can delete the essay once you’re back online</string>
+    <string name="essay_delete_evaluating">This essay is being scored\u00A0— you can delete it once that’s done</string>
+    <string name="essay_delete_failed">Couldn’t delete it. Please try again.</string>
 
     <string name="essay_topics_title">Essay</string>
     <string name="essay_topics_lead">Analyze an Issue · 30 minutes</string>
@@ -368,6 +377,7 @@
     <string name="essay_error_limit_plain">You’ve used this month’s scores</string>
     <string name="essay_error_unavailable">Scoring is unavailable right now — your text is saved, try again later</string>
     <string name="essay_error_scoring_failed">Couldn’t score the essay — no score was used, try again</string>
+    <string name="essay_error_busy">Two essays are already being scored\u00A0— wait for them, no score was used</string>
     <string name="essay_error_no_topics">Topics are coming soon</string>
     <string name="essay_error_read_only">Practice test essays are read-only</string>
     <string name="essay_error_not_scored">Submit the essay for scoring first</string>
