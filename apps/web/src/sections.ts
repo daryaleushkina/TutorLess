@@ -1,5 +1,10 @@
 import { sectionsModuleUrl } from './sectionModuleUrl';
 
+// Компоненты, общие для пакета разделов и экранов вне его, — в первом экране: иначе сборка вынесла бы их в отдельный
+// кусок, статическую зависимость пакета разделов, и её отказ без сети отравил бы повтор import() (sections.build.test.ts).
+// Окно подтверждения нужно «Экзамену» и «Профилю» (разделы) и экрану эссе (#78).
+export { ConfirmSheet } from './components/ConfirmSheet';
+
 /** Пакет вне первого экрана (разделы или кусок экранов) не загрузился — нет сети: «Нет сети» с повтором, а не падение. */
 export class SectionLoadError extends Error {
   constructor(cause: unknown) {
