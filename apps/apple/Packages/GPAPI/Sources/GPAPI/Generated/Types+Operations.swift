@@ -6649,6 +6649,139 @@ public enum Operations {
             }
         }
     }
+    /// Удалить эссе тренировки из «Моих эссе» насовсем — с текстом, оценкой и советами
+    ///
+    /// Текст эссе — личные данные человека (#78). Удаляются эссе, его текст и всё, что модель о нём написала; потраченные оценки остаются в лимите периода, а их цена — в потолке трат. Эссе пробника принадлежит попытке и не удаляется — 409 essay_read_only; идёт оценка или проверка абзаца — 409 essay_evaluation_pending (удалить после неё). Чужого или уже удалённого эссе нет — 404: клиент считает его удалённым.
+    ///
+    /// - Remark: HTTP `DELETE /api/essays/{essayId}`.
+    /// - Remark: Generated from `#/paths//api/essays/{essayId}/delete(deleteEssay)`.
+    public enum DeleteEssay {
+        public static let id: Swift.String = "deleteEssay"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/essays/{essayId}/DELETE/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/essays/{essayId}/DELETE/path/essayId`.
+                public var essayId: Components.Parameters.EssayId
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - essayId:
+                public init(essayId: Components.Parameters.EssayId) {
+                    self.essayId = essayId
+                }
+            }
+            public var path: Operations.DeleteEssay.Input.Path
+            /// - Remark: Generated from `#/paths/api/essays/{essayId}/DELETE/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.DeleteEssay.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.DeleteEssay.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.DeleteEssay.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            public init(
+                path: Operations.DeleteEssay.Input.Path,
+                headers: Operations.DeleteEssay.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct NoContent: Sendable, Hashable {
+                /// Creates a new `NoContent`.
+                public init() {}
+            }
+            /// Удалено
+            ///
+            /// - Remark: Generated from `#/paths//api/essays/{essayId}/delete(deleteEssay)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            case noContent(Operations.DeleteEssay.Output.NoContent)
+            /// Удалено
+            ///
+            /// - Remark: Generated from `#/paths//api/essays/{essayId}/delete(deleteEssay)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            public static var noContent: Self {
+                .noContent(.init())
+            }
+            /// The associated value of the enum case if `self` is `.noContent`.
+            ///
+            /// - Throws: An error if `self` is not `.noContent`.
+            /// - SeeAlso: `.noContent`.
+            public var noContent: Operations.DeleteEssay.Output.NoContent {
+                get throws {
+                    switch self {
+                    case let .noContent(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "noContent",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Любая ошибка — машинный код, текст для журнала, id запроса
+            ///
+            /// - Remark: Generated from `#/paths//api/essays/{essayId}/delete(deleteEssay)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
     /// Автосохранение текста эссе тренировки
     ///
     /// С If-Match — правка той версии, что видел клиент (Essay.revision): другое устройство успело записать свою — 412 essay_revision_conflict, текст не записан; клиент берёт эссе заново и предлагает выбрать версию (решение Даши 10.12.2026). Сохранения одного устройства идут по одному: следующее — с версией из ответа предыдущего. Без If-Match остаётся самый поздний текст по savedAt. Эссе пробника здесь не правится — 409 essay_read_only.
@@ -6853,7 +6986,7 @@ public enum Operations {
     }
     /// Отправить эссе на оценку (макет X10) — идёт в лимит оценок
     ///
-    /// Модель ставит балл по рубрике, калибровка переводит его в полосу, отдельный вызов даёт три совета. Ответ — за 10–30 с. До модели: меньше 50 слов — 422 essay_too_short, служебные пометки об оценке в тексте — 422 essay_meta_text; лимит исчерпан — 403 essay_limit_reached; оценка выключена — 503 essay_scoring_unavailable; модель не ответила — 502 essay_scoring_failed; оценка этого эссе уже идёт — 409 essay_evaluation_pending (и когда у человека уже идут две оценки); пять неудач за сутки — 503 essay_scoring_unavailable до следующих суток. Ни один отказ лимит не тратит. Тот же текст, что уже оценён, — та же оценка, без модели и без списания. Оборвалось соединение — сервер доводит оценку, она видна в getEssay, а пока идёт — Essay.evaluating; повтор после потерянного ответа — не evaluate, а ожидание getEssay.
+    /// Модель ставит балл по рубрике, калибровка переводит его в полосу, отдельный вызов даёт три совета. Ответ — за 10–30 с. До модели: меньше 50 слов — 422 essay_too_short, служебные пометки об оценке в тексте — 422 essay_meta_text; лимит исчерпан — 403 essay_limit_reached; оценка выключена — 503 essay_scoring_unavailable; модель не ответила — 502 essay_scoring_failed; оценка этого эссе уже идёт — 409 essay_evaluation_pending; у человека уже идут две оценки других эссе — 409 essay_evaluations_busy (окончательный отказ: оценка этого эссе не начата, повторить после тех); пять неудач за сутки — 503 essay_scoring_unavailable до следующих суток. Ни один отказ лимит не тратит. Тот же текст, что уже оценён, — та же оценка, без модели и без списания. Оборвалось соединение — сервер доводит оценку, она видна в getEssay, а пока идёт — Essay.evaluating; повтор после потерянного ответа — не evaluate, а ожидание getEssay.
     ///
     /// - Remark: HTTP `POST /api/essays/{essayId}/evaluate`.
     /// - Remark: Generated from `#/paths//api/essays/{essayId}/evaluate/post(evaluateEssay)`.
@@ -7011,7 +7144,7 @@ public enum Operations {
     }
     /// Проверить переписанный абзац — «было — стало» и комментарий, без нового балла; идёт в лимит
     ///
-    /// Только после оценки (иначе 409 essay_not_scored). Абзац — номер в текущем тексте эссе (абзацы — непустые строки); тот же текст, что был, — 400. Новый абзац заменяет старый в тексте эссе. Отказы лимита и модели — как у evaluateEssay, проверка этого эссе уже идёт — 409 essay_evaluation_pending.
+    /// Только после оценки (иначе 409 essay_not_scored). Абзац — номер в текущем тексте эссе (абзацы — непустые строки); тот же текст, что был, — 400. Новый абзац заменяет старый в тексте эссе. Отказы лимита и модели — как у evaluateEssay, проверка этого эссе уже идёт — 409 essay_evaluation_pending, идут две оценки других эссе — 409 essay_evaluations_busy.
     ///
     /// - Remark: HTTP `POST /api/essays/{essayId}/rewrites`.
     /// - Remark: Generated from `#/paths//api/essays/{essayId}/rewrites/post(rewriteEssayParagraph)`.

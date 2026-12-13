@@ -47,6 +47,7 @@ import kotlinx.serialization.Contextual
  * @param rewrites Проверенные абзацы после последней оценки, от старых к новым
  * @param revision Версия текста — растёт с каждой записью нового текста; для If-Match у saveEssay. Присылается всегда; необязателен в схеме на один выпуск: новый клиент против откаченного сервера без него пишет по-старому, без If-Match
  * @param topicId 
+ * @param serverNow Часы сервера в момент ответа, как MockAttempt.serverNow: клиент приводит startedAt к своим часам (поправка — serverNow минус время получения ответа по часам устройства) и считает таймер 30 минут по ней, а не по startedAt против своих часов, которые могут спешить или отставать (#79). Сервер присылает всегда; необязательно только для эссе, сохранённых на устройстве раньше.
  * @param evaluation 
  */
 @Serializable
@@ -94,6 +95,10 @@ data class Essay (
 
     @SerialName(value = "topicId")
     val topicId: kotlin.String? = null,
+
+    /* Часы сервера в момент ответа, как MockAttempt.serverNow: клиент приводит startedAt к своим часам (поправка — serverNow минус время получения ответа по часам устройства) и считает таймер 30 минут по ней, а не по startedAt против своих часов, которые могут спешить или отставать (#79). Сервер присылает всегда; необязательно только для эссе, сохранённых на устройстве раньше. */
+    @SerialName(value = "serverNow")
+    val serverNow: kotlin.String? = null,
 
     @SerialName(value = "evaluation")
     val evaluation: EssayScore? = null

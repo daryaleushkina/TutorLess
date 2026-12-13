@@ -60,7 +60,7 @@ type EssayCalibration struct {
 
 type EssayEvaluation struct {
 	ID               uuid.UUID
-	EssayID          uuid.UUID
+	EssayID          *uuid.UUID
 	UserID           uuid.UUID
 	Kind             string
 	Status           string

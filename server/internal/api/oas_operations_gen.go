@@ -7,6 +7,7 @@ type OperationName = string
 
 const (
 	AbandonMockAttemptOperation          OperationName = "AbandonMockAttempt"
+	DeleteEssayOperation                 OperationName = "DeleteEssay"
 	EvaluateEssayOperation               OperationName = "EvaluateEssay"
 	EvaluateMockEssayOperation           OperationName = "EvaluateMockEssay"
 	FinishMockPartOperation              OperationName = "FinishMockPart"

@@ -187,7 +187,7 @@ func (s *Service) StartEssay(ctx context.Context, req *api.EssayStart, params ap
 		if err := idem.complete(tctx, q, p.user.ID, e.ID); err != nil {
 			return err
 		}
-		out, err = apiEssay(e, false, nil, nil)
+		out, err = apiEssay(e, false, nil, nil, s.now())
 		return err
 	})
 	if err != nil {
@@ -309,7 +309,7 @@ func (s *Service) essayView(ctx context.Context, q *db.Queries, userID, id uuid.
 	}
 	last, err := q.LatestEssayScore(ctx, e.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return apiEssay(e, evaluating, nil, nil)
+		return apiEssay(e, evaluating, nil, nil, s.now())
 	}
 	if err != nil {
 		return nil, fmt.Errorf("latest essay score: %w", err)
@@ -318,7 +318,59 @@ func (s *Service) essayView(ctx context.Context, q *db.Queries, userID, id uuid.
 	if err != nil {
 		return nil, fmt.Errorf("essay rewrites: %w", err)
 	}
-	return apiEssay(e, evaluating, &last, rewrites)
+	return apiEssay(e, evaluating, &last, rewrites, s.now())
+}
+
+// DeleteEssay — удалить эссе тренировки насовсем (#78, решение Даши 14.12.2026): эссе, его текст и всё, что модель о
+// нём написала. Оценки остаются без текстов и без ссылки на эссе: потраченная оценка не возвращается в лимит, её цена
+// остаётся в потолке трат. Под той же блокировкой человека, что резерв оценки: удаление не встанет между проверкой
+// «оценка не идёт» и записью новой оценки. Эссе пробника — часть попытки (409 essay_read_only); идёт оценка — 409
+// essay_evaluation_pending; чужого или уже удалённого нет — 404.
+func (s *Service) DeleteEssay(ctx context.Context, params api.DeleteEssayParams) error {
+	p, err := s.trainee(ctx)
+	if err != nil {
+		return err
+	}
+	tctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	err = pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		if err := q.LockUserScope(tctx, db.LockUserScopeParams{Scope: "essays", UserID: p.user.ID}); err != nil {
+			return fmt.Errorf("lock user essays: %w", err)
+		}
+		e, err := q.GetEssay(tctx, db.GetEssayParams{ID: params.EssayId, UserID: p.user.ID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return essayNotFound()
+		}
+		if err != nil {
+			return fmt.Errorf("get essay: %w", err)
+		}
+		if e.Kind != "training" {
+			return essayReadOnly()
+		}
+		evaluating, err := q.EssayEvaluating(tctx, db.EssayEvaluatingParams{EssayID: e.ID, PendingAfter: s.now().Add(-s.essays.limits.PendingTTL)})
+		if err != nil {
+			return fmt.Errorf("essay evaluating: %w", err)
+		}
+		if evaluating {
+			return apperr.New(apperr.EssayEvalPending, "this essay is being evaluated", nil)
+		}
+		if err := q.ScrubEssayEvaluations(tctx, e.ID); err != nil {
+			return fmt.Errorf("scrub essay evaluations: %w", err)
+		}
+		n, err := q.DeleteTrainingEssay(tctx, db.DeleteTrainingEssayParams{ID: e.ID, UserID: p.user.ID})
+		if err != nil {
+			return fmt.Errorf("delete essay: %w", err)
+		}
+		if n != 1 {
+			return essayNotFound()
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("delete essay: %w", err)
+	}
+	return nil
 }
 
 // EvaluateEssay — оценка эссе тренировки (X10).
@@ -811,8 +863,12 @@ func apiEvaluation(r db.EssayEvaluation) (api.EssayScore, error) {
 	if err := json.Unmarshal(r.Tips, &tips); err != nil {
 		return api.EssayScore{}, fmt.Errorf("essay evaluation %s tips: %w", r.ID, err)
 	}
+	if r.EssayID == nil {
+		// Оценка удалённого эссе (#78) наружу не отдаётся: её тексты стёрты, а эссе нет.
+		return api.EssayScore{}, fmt.Errorf("essay evaluation %s: the essay is deleted", r.ID)
+	}
 	out := api.EssayScore{
-		ID: r.ID, EssayId: r.EssayID, CreatedAt: r.CreatedAt, Body: r.EssayBody, Words: essay.CountWords(r.EssayBody),
+		ID: r.ID, EssayId: *r.EssayID, CreatedAt: r.CreatedAt, Body: r.EssayBody, Words: essay.CountWords(r.EssayBody),
 		Band: band, Tips: make([]api.EssayTip, 0, len(tips)),
 	}
 	// Поле — только у эссе пробника, из которого что-то вырезано: пустой список ничего не говорит человеку.
@@ -841,10 +897,12 @@ func apiRewrite(r db.EssayEvaluation) (api.EssayRewrite, error) {
 	}, nil
 }
 
-func apiEssay(e db.Essay, evaluating bool, last *db.EssayEvaluation, rewrites []db.EssayEvaluation) (*api.Essay, error) {
+// apiEssay — эссе для ответа; now — часы сервера в момент ответа (serverNow): по ним клиент ведёт таймер 30 минут (#79).
+func apiEssay(e db.Essay, evaluating bool, last *db.EssayEvaluation, rewrites []db.EssayEvaluation, now time.Time) (*api.Essay, error) {
 	out := &api.Essay{
 		ID: e.ID, Kind: api.EssayKind(e.Kind), Claim: e.Claim, Instructions: e.Instructions, Body: e.Body,
-		Revision: api.NewOptInt64(e.Revision), Timed: e.Timed, StartedAt: e.StartedAt, SavedAt: e.SavedAt, Words: essay.CountWords(e.Body), Evaluating: evaluating,
+		Revision: api.NewOptInt64(e.Revision), Timed: e.Timed, StartedAt: e.StartedAt, ServerNow: api.NewOptDateTime(now),
+		SavedAt: e.SavedAt, Words: essay.CountWords(e.Body), Evaluating: evaluating,
 		Rewrites: make([]api.EssayRewrite, 0, len(rewrites)),
 	}
 	if e.TopicID != nil {

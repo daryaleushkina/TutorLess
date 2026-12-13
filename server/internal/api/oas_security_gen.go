@@ -39,6 +39,7 @@ func findAuthorization(h http.Header, prefix string) (string, bool) {
 // operationRolesBearerAuth is a private map storing roles per operation.
 var operationRolesBearerAuth = map[string][]string{
 	AbandonMockAttemptOperation:    []string{},
+	DeleteEssayOperation:           []string{},
 	EvaluateEssayOperation:         []string{},
 	EvaluateMockEssayOperation:     []string{},
 	FinishMockPartOperation:        []string{},
@@ -109,6 +110,7 @@ func GetRolesForBearerAuth(operation string) []string {
 // operationRolesCookieAuth is a private map storing roles per operation.
 var operationRolesCookieAuth = map[string][]string{
 	AbandonMockAttemptOperation:    []string{},
+	DeleteEssayOperation:           []string{},
 	EvaluateEssayOperation:         []string{},
 	EvaluateMockEssayOperation:     []string{},
 	FinishMockPartOperation:        []string{},

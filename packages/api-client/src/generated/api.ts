@@ -4394,6 +4394,81 @@ export function useGetEssay<TData = Awaited<ReturnType<typeof getEssay>>, TError
 
 
 
+export const getDeleteEssayUrl = (essayId: string,) => {
+
+
+
+
+  return `/api/essays/${encodeURIComponent(String(essayId))}`
+}
+
+/**
+ * Текст эссе — личные данные человека (#78). Удаляются эссе, его текст и всё, что модель о нём написала; потраченные оценки остаются в лимите периода, а их цена — в потолке трат. Эссе пробника принадлежит попытке и не удаляется — 409 essay_read_only; идёт оценка или проверка абзаца — 409 essay_evaluation_pending (удалить после неё). Чужого или уже удалённого эссе нет — 404: клиент считает его удалённым.
+ * @summary Удалить эссе тренировки из «Моих эссе» насовсем — с текстом, оценкой и советами
+ */
+export const deleteEssay = async (essayId: string, options?: Parameters<typeof http>[1]): Promise<void> => {
+
+  return http<void>(getDeleteEssayUrl(essayId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteEssayMutationKey = () => ['deleteEssay'] as const;
+
+export const getDeleteEssayMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteEssay>>, TError,DeleteEssayMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteEssay>>, TError,DeleteEssayMutationVariables, TContext> => {
+
+const mutationKey = getDeleteEssayMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteEssay>>, DeleteEssayMutationVariables> = (props) => {
+          const {essayId} = props ?? {};
+
+          return  deleteEssay(essayId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteEssayMutationResult = NonNullable<Awaited<ReturnType<typeof deleteEssay>>>
+
+    export type DeleteEssayMutationError = ErrorType<Error>
+    export type DeleteEssayMutationVariables = {essayId: string}
+
+    /**
+ * @summary Удалить эссе тренировки из «Моих эссе» насовсем — с текстом, оценкой и советами
+ */
+export const useDeleteEssay = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteEssay>>, TError,DeleteEssayMutationVariables, TContext>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteEssay>>,
+        TError,
+        DeleteEssayMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteEssayMutationOptions(options), queryClient);
+    }
+
 export const getSaveEssayUrl = (essayId: string,) => {
 
 
@@ -4493,7 +4568,7 @@ export const getEvaluateEssayUrl = (essayId: string,) => {
 }
 
 /**
- * Модель ставит балл по рубрике, калибровка переводит его в полосу, отдельный вызов даёт три совета. Ответ — за 10–30 с. До модели: меньше 50 слов — 422 essay_too_short, служебные пометки об оценке в тексте — 422 essay_meta_text; лимит исчерпан — 403 essay_limit_reached; оценка выключена — 503 essay_scoring_unavailable; модель не ответила — 502 essay_scoring_failed; оценка этого эссе уже идёт — 409 essay_evaluation_pending (и когда у человека уже идут две оценки); пять неудач за сутки — 503 essay_scoring_unavailable до следующих суток. Ни один отказ лимит не тратит. Тот же текст, что уже оценён, — та же оценка, без модели и без списания. Оборвалось соединение — сервер доводит оценку, она видна в getEssay, а пока идёт — Essay.evaluating; повтор после потерянного ответа — не evaluate, а ожидание getEssay.
+ * Модель ставит балл по рубрике, калибровка переводит его в полосу, отдельный вызов даёт три совета. Ответ — за 10–30 с. До модели: меньше 50 слов — 422 essay_too_short, служебные пометки об оценке в тексте — 422 essay_meta_text; лимит исчерпан — 403 essay_limit_reached; оценка выключена — 503 essay_scoring_unavailable; модель не ответила — 502 essay_scoring_failed; оценка этого эссе уже идёт — 409 essay_evaluation_pending; у человека уже идут две оценки других эссе — 409 essay_evaluations_busy (окончательный отказ: оценка этого эссе не начата, повторить после тех); пять неудач за сутки — 503 essay_scoring_unavailable до следующих суток. Ни один отказ лимит не тратит. Тот же текст, что уже оценён, — та же оценка, без модели и без списания. Оборвалось соединение — сервер доводит оценку, она видна в getEssay, а пока идёт — Essay.evaluating; повтор после потерянного ответа — не evaluate, а ожидание getEssay.
  * @summary Отправить эссе на оценку (макет X10) — идёт в лимит оценок
  */
 export const evaluateEssay = async (essayId: string,
@@ -4584,7 +4659,7 @@ export const getRewriteEssayParagraphUrl = (essayId: string,) => {
 }
 
 /**
- * Только после оценки (иначе 409 essay_not_scored). Абзац — номер в текущем тексте эссе (абзацы — непустые строки); тот же текст, что был, — 400. Новый абзац заменяет старый в тексте эссе. Отказы лимита и модели — как у evaluateEssay, проверка этого эссе уже идёт — 409 essay_evaluation_pending.
+ * Только после оценки (иначе 409 essay_not_scored). Абзац — номер в текущем тексте эссе (абзацы — непустые строки); тот же текст, что был, — 400. Новый абзац заменяет старый в тексте эссе. Отказы лимита и модели — как у evaluateEssay, проверка этого эссе уже идёт — 409 essay_evaluation_pending, идут две оценки других эссе — 409 essay_evaluations_busy.
  * @summary Проверить переписанный абзац — «было — стало» и комментарий, без нового балла; идёт в лимит
  */
 export const rewriteEssayParagraph = async (essayId: string,

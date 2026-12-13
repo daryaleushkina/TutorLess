@@ -26,6 +26,12 @@ func encodeAbandonMockAttemptResponse(response *MockAttempt, w http.ResponseWrit
 	return nil
 }
 
+func encodeDeleteEssayResponse(response *DeleteEssayNoContent, w http.ResponseWriter) error {
+	w.WriteHeader(204)
+
+	return nil
+}
+
 func encodeEvaluateEssayResponse(response *EssayEvaluated, w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(200)

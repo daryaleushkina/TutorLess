@@ -594,6 +594,8 @@ func TestEssayMock(t *testing.T) {
 	wantError(t, e.essayCall(t, token, "PUT", "/api/essays/"+essayID+"/body", map[string]any{"body": "x", "savedAt": clock.Now().Format(time.RFC3339)}), http.StatusConflict, "essay_read_only")
 	wantError(t, e.essayCall(t, token, "POST", "/api/essays/"+essayID+"/evaluate", map[string]any{}), http.StatusConflict, "essay_read_only")
 	wantError(t, e.essayCall(t, token, "POST", "/api/essays/"+essayID+"/rewrites", map[string]any{"paragraph": 0, "text": "x"}), http.StatusConflict, "essay_read_only")
+	// Эссе пробника принадлежит попытке: из «Моих эссе» оно не удаляется (#78).
+	wantError(t, e.essayCall(t, token, "DELETE", "/api/essays/"+essayID, nil), http.StatusConflict, "essay_read_only")
 	wantError(t, e.essayCall(t, token, "POST", "/api/mocks/attempts/"+uuid.NewString()+"/essay/evaluate", nil), http.StatusNotFound, "not_found")
 
 	// Короткое эссе пробника не оценивается и в «Мои эссе» не попадает.
@@ -684,7 +686,7 @@ func TestEssayConcurrentEvaluationsPerUser(t *testing.T) {
 		}()
 	}
 	waitUntil(t, func() bool { return api.calls.Load() == 4 })
-	wantError(t, e.essayCall(t, token, "POST", "/api/essays/"+ids[2]+"/evaluate", map[string]any{}), http.StatusConflict, "essay_evaluation_pending")
+	wantError(t, e.essayCall(t, token, "POST", "/api/essays/"+ids[2]+"/evaluate", map[string]any{}), http.StatusConflict, "essay_evaluations_busy")
 	close(api.block)
 	for range 2 {
 		if status := <-done; status != http.StatusOK {
@@ -826,5 +828,68 @@ func TestEssaySaveMarksAreWholeSeconds(t *testing.T) {
 	got := e.essayCall(t, token, "GET", "/api/essays/"+id, nil)
 	if sent, err := time.Parse(time.RFC3339, got.body["savedAt"].(string)); err != nil || !sent.Equal(stored) {
 		t.Fatalf("savedAt %v (%v), stored %v", got.body["savedAt"], err, stored)
+	}
+}
+
+// Удаление эссе тренировки (#78): эссе и его тексты исчезают, а потраченные оценки остаются в лимите и в тратах — без
+// текстов и без ссылки на эссе. Чужое и уже удалённое — 404, идущая оценка не даёт удалить. serverNow — в каждом ответе
+// с эссе (#79).
+func TestEssayDelete(t *testing.T) {
+	t.Parallel()
+	api := newFakeClaude(t)
+	e, clock := newEssayEnv(t, api.config("claude-sonnet-5-5"))
+	token, userID := e.devSignIn(t, "essay-delete", "")
+	other, _ := e.devSignIn(t, "essay-delete-other", "")
+
+	draft := e.startEssay(t, token, map[string]any{"random": true, "timed": false})
+	if now, err := time.Parse(time.RFC3339, draft["serverNow"].(string)); err != nil || !now.Equal(clock.Now().Truncate(time.Second)) && !now.Equal(clock.Now()) {
+		t.Fatalf("serverNow of a new essay: %v (%v), clock %v", draft["serverNow"], err, clock.Now())
+	}
+	draftID := draft["id"].(string)
+	wantError(t, e.essayCall(t, other, "DELETE", "/api/essays/"+draftID, nil), http.StatusNotFound, "not_found")
+	if r := e.essayCall(t, token, "DELETE", "/api/essays/"+draftID, nil); r.status != http.StatusNoContent {
+		t.Fatalf("delete draft: %d %s", r.status, r.raw)
+	}
+	wantError(t, e.essayCall(t, token, "GET", "/api/essays/"+draftID, nil), http.StatusNotFound, "not_found")
+	wantError(t, e.essayCall(t, token, "DELETE", "/api/essays/"+draftID, nil), http.StatusNotFound, "not_found")
+
+	id := e.startEssay(t, token, map[string]any{"topicId": "cars", "timed": true})["id"].(string)
+	text := essayText(300)
+	e.writeEssay(t, token, id, text, clock.Now())
+	if got := e.essayCall(t, token, "GET", "/api/essays/"+id, nil); got.body["serverNow"] == nil {
+		t.Fatalf("serverNow of getEssay: %s", got.raw)
+	}
+	// Пока идёт оценка, эссе не удаляется: её результат лёг бы в удалённое эссе.
+	api.hold.Store(true)
+	done := make(chan resp, 1)
+	go func() { done <- e.essayCall(t, token, "POST", "/api/essays/"+id+"/evaluate", map[string]any{}) }()
+	waitUntil(t, func() bool { return api.calls.Load() >= 1 })
+	wantError(t, e.essayCall(t, token, "DELETE", "/api/essays/"+id, nil), http.StatusConflict, "essay_evaluation_pending")
+	close(api.release)
+	if r := <-done; r.status != http.StatusOK || quotaUsed(t, r) != 1 {
+		t.Fatalf("evaluate: %d %s", r.status, r.raw)
+	}
+	if rw := e.essayCall(t, token, "POST", "/api/essays/"+id+"/rewrites", map[string]any{"paragraph": 0, "text": "A sharper opening sentence about cars in cities."}); rw.status != http.StatusOK || quotaUsed(t, rw) != 2 {
+		t.Fatalf("rewrite: %d %s", rw.status, rw.raw)
+	}
+
+	if r := e.essayCall(t, token, "DELETE", "/api/essays/"+id, nil); r.status != http.StatusNoContent {
+		t.Fatalf("delete evaluated essay: %d %s", r.status, r.raw)
+	}
+	mine := e.essayCall(t, token, "GET", "/api/essays", nil)
+	if len(list(mine.body["items"])) != 0 || quotaUsed(t, mine) != 2 {
+		t.Fatalf("my essays after delete: %s", mine.raw)
+	}
+	// Оценки остались для лимита и трат, но без единого текста.
+	var n, texts int
+	if err := e.pool.QueryRow(t.Context(), `SELECT count(*), count(*) FILTER (WHERE essay_body <> '' OR details IS NOT NULL
+		OR (tips IS NOT NULL AND tips <> '[]'::jsonb) OR coalesce(before_text, '') <> '' OR coalesce(after_text, '') <> ''
+		OR coalesce(comment, '') <> '' OR cardinality(ignored_fragments) > 0)
+		FROM essay_evaluations WHERE user_id = $1 AND essay_id IS NULL AND status = 'done'`, userID).Scan(&n, &texts); err != nil || n != 2 || texts != 0 {
+		t.Fatalf("evaluations after delete: %d kept, %d with text, %v", n, texts, err)
+	}
+	var essays int
+	if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM essays WHERE user_id = $1`, userID).Scan(&essays); err != nil || essays != 0 {
+		t.Fatalf("essays left: %d, %v", essays, err)
 	}
 }

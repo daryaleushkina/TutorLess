@@ -43,7 +43,8 @@ var (
 		"GET": "Authorization",
 	}
 	rn6AllowedHeaders = map[string]string{
-		"GET": "Authorization",
+		"DELETE": "Authorization",
+		"GET":    "Authorization",
 	}
 	rn52AllowedHeaders = map[string]string{
 		"PUT": "Authorization,Content-Type,If-Match",
@@ -527,13 +528,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 						if len(elem) == 0 {
 							switch r.Method {
+							case "DELETE":
+								s.handleDeleteEssayRequest([1]string{
+									args[0],
+								}, elemIsEscaped, w, r)
 							case "GET":
 								s.handleGetEssayRequest([1]string{
 									args[0],
 								}, elemIsEscaped, w, r)
 							default:
 								s.notAllowed(w, r, notAllowedParams{
-									allowedMethods: "GET",
+									allowedMethods: "DELETE,GET",
 									allowedHeaders: rn6AllowedHeaders,
 									acceptPost:     "",
 									acceptPatch:    "",
@@ -2248,6 +2253,15 @@ func (s *Server) FindPath(method string, u *url.URL) (r Route, _ bool) {
 
 						if len(elem) == 0 {
 							switch method {
+							case "DELETE":
+								r.name = DeleteEssayOperation
+								r.summary = "Удалить эссе тренировки из «Моих эссе» насовсем — с текстом, оценкой и советами"
+								r.operationID = "deleteEssay"
+								r.operationGroup = ""
+								r.pathPattern = "/api/essays/{essayId}"
+								r.args = args
+								r.count = 1
+								return r, true
 							case "GET":
 								r.name = GetEssayOperation
 								r.summary = "Эссе с последней оценкой и проверенными после неё абзацами"

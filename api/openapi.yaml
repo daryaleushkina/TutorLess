@@ -1031,6 +1031,21 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Essay' }
         default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteEssay
+      summary: Удалить эссе тренировки из «Моих эссе» насовсем — с текстом, оценкой и советами
+      description: >-
+        Текст эссе — личные данные человека (#78). Удаляются эссе, его текст и всё, что модель о нём написала; потраченные
+        оценки остаются в лимите периода, а их цена — в потолке трат. Эссе пробника принадлежит попытке и не удаляется —
+        409 essay_read_only; идёт оценка или проверка абзаца — 409 essay_evaluation_pending (удалить после неё). Чужого
+        или уже удалённого эссе нет — 404: клиент считает его удалённым.
+      tags: [essays]
+      parameters:
+        - $ref: '#/components/parameters/EssayId'
+      responses:
+        '204':
+          description: Удалено
+        default: { $ref: '#/components/responses/Error' }
 
   /api/essays/{essayId}/body:
     put:
@@ -1070,7 +1085,8 @@ paths:
         за 10–30 с. До модели: меньше 50 слов — 422 essay_too_short, служебные пометки об оценке в тексте — 422
         essay_meta_text; лимит исчерпан — 403 essay_limit_reached; оценка выключена — 503
         essay_scoring_unavailable; модель не ответила — 502 essay_scoring_failed; оценка этого эссе уже идёт — 409
-        essay_evaluation_pending (и когда у человека уже идут две оценки); пять неудач за сутки — 503
+        essay_evaluation_pending; у человека уже идут две оценки других эссе — 409 essay_evaluations_busy (окончательный
+        отказ: оценка этого эссе не начата, повторить после тех); пять неудач за сутки — 503
         essay_scoring_unavailable до следующих суток. Ни один отказ лимит не тратит. Тот же текст, что уже оценён, —
         та же оценка, без модели и без списания. Оборвалось соединение — сервер доводит оценку, она
         видна в getEssay, а пока идёт — Essay.evaluating; повтор после потерянного ответа — не evaluate, а
@@ -1098,7 +1114,7 @@ paths:
       description: >-
         Только после оценки (иначе 409 essay_not_scored). Абзац — номер в текущем тексте эссе (абзацы — непустые
         строки); тот же текст, что был, — 400. Новый абзац заменяет старый в тексте эссе. Отказы лимита и модели — как у evaluateEssay, проверка
-        этого эссе уже идёт — 409 essay_evaluation_pending.
+        этого эссе уже идёт — 409 essay_evaluation_pending, идут две оценки других эссе — 409 essay_evaluations_busy.
       tags: [essays]
       parameters:
         - $ref: '#/components/parameters/EssayId'
@@ -2338,11 +2354,12 @@ components:
         init_data_expired, invalid_id_token; 403 forbidden, essay_limit_reached; 404 not_found; 405 method_not_allowed;
         409 no_questions, training_finished, unsupported_training, report_id_conflict, no_words, word_session_finished,
         no_active_exam, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics,
-        essay_read_only, essay_not_scored, essay_evaluation_pending; 412 essay_revision_conflict; 413 payload_too_large;
+        essay_read_only, essay_not_scored, essay_evaluation_pending, essay_evaluations_busy; 412 essay_revision_conflict;
+        413 payload_too_large;
         415 unsupported_media_type; 422 essay_too_short, essay_meta_text, idempotency_key_reused; 429 too_many_requests
         (Retry-After); 500 internal; 502 essay_scoring_failed; 503 unavailable (Retry-After), provider_unavailable,
         essay_scoring_unavailable. Сервер сверяет список тестом (internal/apperr).
-      enum: [bad_request, unauthorized, forbidden, not_found, method_not_allowed, payload_too_large, unsupported_media_type, too_many_requests, invalid_init_data, init_data_expired, invalid_id_token, provider_unavailable, no_questions, training_finished, unsupported_training, report_id_conflict, no_words, word_session_finished, no_active_exam, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_too_short, essay_meta_text, essay_limit_reached, essay_not_scored, essay_evaluation_pending, essay_scoring_unavailable, essay_scoring_failed, idempotency_key_reused, essay_revision_conflict, unavailable, internal]
+      enum: [bad_request, unauthorized, forbidden, not_found, method_not_allowed, payload_too_large, unsupported_media_type, too_many_requests, invalid_init_data, init_data_expired, invalid_id_token, provider_unavailable, no_questions, training_finished, unsupported_training, report_id_conflict, no_words, word_session_finished, no_active_exam, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_too_short, essay_meta_text, essay_limit_reached, essay_not_scored, essay_evaluation_pending, essay_evaluations_busy, essay_scoring_unavailable, essay_scoring_failed, idempotency_key_reused, essay_revision_conflict, unavailable, internal]
 
     TopicId:
       type: string
@@ -3443,6 +3460,14 @@ components:
         body: { type: string, maxLength: 20000 }
         timed: { type: boolean }
         startedAt: { type: string, format: date-time }
+        serverNow:
+          type: string
+          format: date-time
+          description: >-
+            Часы сервера в момент ответа, как MockAttempt.serverNow: клиент приводит startedAt к своим часам (поправка —
+            serverNow минус время получения ответа по часам устройства) и считает таймер 30 минут по ней, а не по
+            startedAt против своих часов, которые могут спешить или отставать (#79). Сервер присылает всегда;
+            необязательно только для эссе, сохранённых на устройстве раньше.
         savedAt: { type: string, format: date-time }
         words: { type: integer, minimum: 0 }
         evaluating:

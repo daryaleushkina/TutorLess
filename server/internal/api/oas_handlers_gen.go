@@ -193,6 +193,173 @@ func (s *Server) handleAbandonMockAttemptRequest(args [1]string, argsEscaped boo
 	}
 }
 
+// handleDeleteEssayRequest handles deleteEssay operation.
+//
+// Текст эссе — личные данные человека (#78). Удаляются
+// эссе, его текст и всё, что модель о нём написала;
+// потраченные оценки остаются в лимите периода, а их
+// цена — в потолке трат. Эссе пробника принадлежит
+// попытке и не удаляется — 409 essay_read_only; идёт оценка или
+// проверка абзаца — 409 essay_evaluation_pending (удалить после неё).
+// Чужого или уже удалённого эссе нет — 404: клиент считает
+// его удалённым.
+//
+// DELETE /api/essays/{essayId}
+func (s *Server) handleDeleteEssayRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	statusWriter := &codeRecorder{ResponseWriter: w}
+	w = statusWriter
+	ctx := r.Context()
+
+	var (
+		err          error
+		opErrContext = ogenerrors.OperationContext{
+			Name: DeleteEssayOperation,
+			ID:   "deleteEssay",
+		}
+	)
+	{
+		type bitset = [1]uint8
+		var satisfied bitset
+		{
+			sctx, ok, err := s.securityBearerAuth(ctx, DeleteEssayOperation, r)
+			if err != nil {
+				err = &ogenerrors.SecurityError{
+					OperationContext: opErrContext,
+					Security:         "BearerAuth",
+					Err:              err,
+				}
+				if encodeErr := encodeErrorResponse(s.h.NewError(ctx, err), w); encodeErr != nil {
+					defer recordError("Security:BearerAuth", err)
+				}
+				return
+			}
+			if ok {
+				satisfied[0] |= 1 << 0
+				ctx = sctx
+			}
+		}
+		{
+			sctx, ok, err := s.securityCookieAuth(ctx, DeleteEssayOperation, r)
+			if err != nil {
+				err = &ogenerrors.SecurityError{
+					OperationContext: opErrContext,
+					Security:         "CookieAuth",
+					Err:              err,
+				}
+				if encodeErr := encodeErrorResponse(s.h.NewError(ctx, err), w); encodeErr != nil {
+					defer recordError("Security:CookieAuth", err)
+				}
+				return
+			}
+			if ok {
+				satisfied[0] |= 1 << 1
+				ctx = sctx
+			}
+		}
+
+		if ok := func() bool {
+		nextRequirement:
+			for _, requirement := range []bitset{
+				{0b00000001},
+				{0b00000010},
+			} {
+				for i, mask := range requirement {
+					if satisfied[i]&mask != mask {
+						continue nextRequirement
+					}
+				}
+				return true
+			}
+			return false
+		}(); !ok {
+			err = &ogenerrors.SecurityError{
+				OperationContext: opErrContext,
+				Err:              ogenerrors.ErrSecurityRequirementIsNotSatisfied,
+			}
+			if encodeErr := encodeErrorResponse(s.h.NewError(ctx, err), w); encodeErr != nil {
+				defer recordError("Security", err)
+			}
+			return
+		}
+	}
+	params, err := decodeDeleteEssayParams(args, argsEscaped, r)
+	if err != nil {
+		err = &ogenerrors.DecodeParamsError{
+			OperationContext: opErrContext,
+			Err:              err,
+		}
+		defer recordError("DecodeParams", err)
+		s.cfg.ErrorHandler(ctx, w, r, err)
+		return
+	}
+
+	var rawBody []byte
+
+	var response *DeleteEssayNoContent
+	if m := s.cfg.Middleware; m != nil {
+		mreq := middleware.Request{
+			Context:          ctx,
+			OperationName:    DeleteEssayOperation,
+			OperationSummary: "Удалить эссе тренировки из «Моих эссе» насовсем — с текстом, оценкой и советами",
+			OperationID:      "deleteEssay",
+			Body:             nil,
+			RawBody:          rawBody,
+			Params: middleware.Parameters{
+				{
+					Name: "essayId",
+					In:   "path",
+				}: params.EssayId,
+			},
+			Raw: r,
+		}
+
+		type (
+			Request  = struct{}
+			Params   = DeleteEssayParams
+			Response = *DeleteEssayNoContent
+		)
+		response, err = middleware.HookMiddleware[
+			Request,
+			Params,
+			Response,
+		](
+			m,
+			mreq,
+			unpackDeleteEssayParams,
+			func(ctx context.Context, request Request, params Params) (response Response, err error) {
+				err = s.h.DeleteEssay(ctx, params)
+				return response, err
+			},
+		)
+	} else {
+		err = s.h.DeleteEssay(ctx, params)
+	}
+	if err != nil {
+		if errRes, ok := errors.Into[*ErrorStatusCodeWithHeaders](err); ok {
+			if err := encodeErrorResponse(errRes, w); err != nil {
+				defer recordError("Internal", err)
+			}
+			return
+		}
+		if errors.Is(err, ht.ErrNotImplemented) {
+			s.cfg.ErrorHandler(ctx, w, r, err)
+			return
+		}
+		if err := encodeErrorResponse(s.h.NewError(ctx, err), w); err != nil {
+			defer recordError("Internal", err)
+		}
+		return
+	}
+
+	if err := encodeDeleteEssayResponse(response, w); err != nil {
+		defer recordError("EncodeResponse", err)
+		if !errors.Is(err, ht.ErrInternalServerErrorResponse) {
+			s.cfg.ErrorHandler(ctx, w, r, err)
+		}
+		return
+	}
+}
+
 // handleEvaluateEssayRequest handles evaluateEssay operation.
 //
 // Модель ставит балл по рубрике, калибровка переводит
@@ -201,8 +368,10 @@ func (s *Server) handleAbandonMockAttemptRequest(args [1]string, argsEscaped boo
 // служебные пометки об оценке в тексте — 422 essay_meta_text;
 // лимит исчерпан — 403 essay_limit_reached; оценка выключена — 503
 // essay_scoring_unavailable; модель не ответила — 502 essay_scoring_failed;
-// оценка этого эссе уже идёт — 409 essay_evaluation_pending (и когда у
-// человека уже идут две оценки); пять неудач за сутки — 503
+// оценка этого эссе уже идёт — 409 essay_evaluation_pending; у
+// человека уже идут две оценки других эссе — 409
+// essay_evaluations_busy (окончательный отказ: оценка этого эссе не
+// начата, повторить после тех); пять неудач за сутки — 503
 // essay_scoring_unavailable до следующих суток. Ни один отказ лимит
 // не тратит. Тот же текст, что уже оценён, — та же оценка,
 // без модели и без списания. Оборвалось соединение —
@@ -5245,7 +5414,8 @@ func (s *Server) handleReportQuestionRequest(args [1]string, argsEscaped bool, w
 // текущем тексте эссе (абзацы — непустые строки); тот же
 // текст, что был, — 400. Новый абзац заменяет старый в
 // тексте эссе. Отказы лимита и модели — как у evaluateEssay,
-// проверка этого эссе уже идёт — 409 essay_evaluation_pending.
+// проверка этого эссе уже идёт — 409 essay_evaluation_pending, идут
+// две оценки других эссе — 409 essay_evaluations_busy.
 //
 // POST /api/essays/{essayId}/rewrites
 func (s *Server) handleRewriteEssayParagraphRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {

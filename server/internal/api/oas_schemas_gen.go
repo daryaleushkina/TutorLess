@@ -631,6 +631,9 @@ func (s *DataSeries) SetValues(val []float64) {
 	s.Values = val
 }
 
+// DeleteEssayNoContent is response for DeleteEssay operation.
+type DeleteEssayNoContent struct{}
+
 // Ref: #/components/schemas/DevSignIn
 type DevSignIn struct {
 	// Имя тестового пользователя; один и тот же name — один и
@@ -891,8 +894,16 @@ type Essay struct {
 	Body         string    `json:"body"`
 	Timed        bool      `json:"timed"`
 	StartedAt    time.Time `json:"startedAt"`
-	SavedAt      time.Time `json:"savedAt"`
-	Words        int       `json:"words"`
+	// Часы сервера в момент ответа, как MockAttempt.serverNow: клиент
+	// приводит startedAt к своим часам (поправка — serverNow минус
+	// время получения ответа по часам устройства) и считает
+	// таймер 30 минут по ней, а не по startedAt против своих часов,
+	// которые могут спешить или отставать (#79). Сервер
+	// присылает всегда; необязательно только для эссе,
+	// сохранённых на устройстве раньше.
+	ServerNow OptDateTime `json:"serverNow"`
+	SavedAt   time.Time   `json:"savedAt"`
+	Words     int         `json:"words"`
 	// Идёт оценка или проверка абзаца (до 3 минут): клиент
 	// показывает ожидание и перезапрашивает эссе, а не
 	// отправляет оценку заново.
@@ -946,6 +957,11 @@ func (s *Essay) GetTimed() bool {
 // GetStartedAt returns the value of StartedAt.
 func (s *Essay) GetStartedAt() time.Time {
 	return s.StartedAt
+}
+
+// GetServerNow returns the value of ServerNow.
+func (s *Essay) GetServerNow() OptDateTime {
+	return s.ServerNow
 }
 
 // GetSavedAt returns the value of SavedAt.
@@ -1016,6 +1032,11 @@ func (s *Essay) SetTimed(val bool) {
 // SetStartedAt sets the value of StartedAt.
 func (s *Essay) SetStartedAt(val time.Time) {
 	s.StartedAt = val
+}
+
+// SetServerNow sets the value of ServerNow.
+func (s *Essay) SetServerNow(val OptDateTime) {
+	s.ServerNow = val
 }
 
 // SetSavedAt sets the value of SavedAt.

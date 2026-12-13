@@ -50,8 +50,10 @@ const (
 	EssayLimitReached   Code = "essay_limit_reached"
 	EssayNotScored      Code = "essay_not_scored"
 	EssayEvalPending    Code = "essay_evaluation_pending"
-	EssayScoringOff     Code = "essay_scoring_unavailable"
-	EssayScoringFailed  Code = "essay_scoring_failed"
+	// У человека уже идут две оценки других эссе (#80): оценка этого не начата — окончательный отказ, а не «ждать».
+	EssayEvalBusy      Code = "essay_evaluations_busy"
+	EssayScoringOff    Code = "essay_scoring_unavailable"
+	EssayScoringFailed Code = "essay_scoring_failed"
 	// IdempotencyKeyReused — ключ Idempotency-Key уже занят запросом с другим телом: это не повтор, а ошибка клиента
 	// (IETF draft-ietf-httpapi-idempotency-key-header — 422).
 	IdempotencyKeyReused Code = "idempotency_key_reused"
@@ -98,6 +100,7 @@ var statuses = map[Code]int{
 	EssayLimitReached:     http.StatusForbidden,
 	EssayNotScored:        http.StatusConflict,
 	EssayEvalPending:      http.StatusConflict,
+	EssayEvalBusy:         http.StatusConflict,
 	EssayScoringOff:       http.StatusServiceUnavailable,
 	EssayScoringFailed:    http.StatusBadGateway,
 	IdempotencyKeyReused:  http.StatusUnprocessableEntity,

@@ -10,7 +10,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
 )
 
-// Платное (задания, слова, звук, занятия, главная) отдаётся только с правами тренировок, и права проверяются до
+// Платное (задания, слова, звук, занятия, главная, эссе) отдаётся только с правами тренировок, и права проверяются до
 // похода в базу: у сервиса нет пула, любой запрос к ней уронил бы тест. Без входа — 401, незнакомая роль — 403
 // (canTrain). Клиент с новыми типами заданий (заголовок возможностей) прав не получает. Новый обработчик с
 // s.trainee — строка здесь.
@@ -72,6 +72,30 @@ func TestTrainingRightsBeforeStorage(t *testing.T) {
 		},
 		"GetHome": func(ctx context.Context) error {
 			_, err := s.GetHome(ctx, api.GetHomeParams{XTrainingCapabilities: caps})
+			return err
+		},
+		"ListEssayTopics": func(ctx context.Context) error { _, err := s.ListEssayTopics(ctx); return err },
+		"StartEssay": func(ctx context.Context) error {
+			_, err := s.StartEssay(ctx, &api.EssayStart{Random: api.NewOptBool(true)}, api.StartEssayParams{})
+			return err
+		},
+		"SaveEssay": func(ctx context.Context) error {
+			_, err := s.SaveEssay(ctx, &api.EssayBody{}, api.SaveEssayParams{})
+			return err
+		},
+		"ListEssays":  func(ctx context.Context) error { _, err := s.ListEssays(ctx); return err },
+		"GetEssay":    func(ctx context.Context) error { _, err := s.GetEssay(ctx, api.GetEssayParams{}); return err },
+		"DeleteEssay": func(ctx context.Context) error { return s.DeleteEssay(ctx, api.DeleteEssayParams{}) },
+		"EvaluateEssay": func(ctx context.Context) error {
+			_, err := s.EvaluateEssay(ctx, &api.EssayEvaluate{}, api.EvaluateEssayParams{})
+			return err
+		},
+		"EvaluateMockEssay": func(ctx context.Context) error {
+			_, err := s.EvaluateMockEssay(ctx, api.EvaluateMockEssayParams{})
+			return err
+		},
+		"RewriteEssayParagraph": func(ctx context.Context) error {
+			_, err := s.RewriteEssayParagraph(ctx, &api.EssayRewriteRequest{}, api.RewriteEssayParagraphParams{})
 			return err
 		},
 	}

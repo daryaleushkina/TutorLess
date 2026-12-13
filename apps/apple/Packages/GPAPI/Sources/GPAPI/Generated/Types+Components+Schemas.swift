@@ -2039,7 +2039,7 @@ extension Components {
             case medium = "medium"
             case hard = "hard"
         }
-        /// Все машинные коды ошибок (Error.code) и их статусы: 400 bad_request; 401 unauthorized, invalid_init_data, init_data_expired, invalid_id_token; 403 forbidden, essay_limit_reached; 404 not_found; 405 method_not_allowed; 409 no_questions, training_finished, unsupported_training, report_id_conflict, no_words, word_session_finished, no_active_exam, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_not_scored, essay_evaluation_pending; 412 essay_revision_conflict; 413 payload_too_large; 415 unsupported_media_type; 422 essay_too_short, essay_meta_text, idempotency_key_reused; 429 too_many_requests (Retry-After); 500 internal; 502 essay_scoring_failed; 503 unavailable (Retry-After), provider_unavailable, essay_scoring_unavailable. Сервер сверяет список тестом (internal/apperr).
+        /// Все машинные коды ошибок (Error.code) и их статусы: 400 bad_request; 401 unauthorized, invalid_init_data, init_data_expired, invalid_id_token; 403 forbidden, essay_limit_reached; 404 not_found; 405 method_not_allowed; 409 no_questions, training_finished, unsupported_training, report_id_conflict, no_words, word_session_finished, no_active_exam, mock_part_order, mock_part_finished, mock_finished, mock_in_progress, no_essay_topics, essay_read_only, essay_not_scored, essay_evaluation_pending, essay_evaluations_busy; 412 essay_revision_conflict; 413 payload_too_large; 415 unsupported_media_type; 422 essay_too_short, essay_meta_text, idempotency_key_reused; 429 too_many_requests (Retry-After); 500 internal; 502 essay_scoring_failed; 503 unavailable (Retry-After), provider_unavailable, essay_scoring_unavailable. Сервер сверяет список тестом (internal/apperr).
         ///
         /// - Remark: Generated from `#/components/schemas/ErrorCode`.
         @frozen public enum ErrorCode: String, Codable, Hashable, Sendable, CaseIterable {
@@ -2073,6 +2073,7 @@ extension Components {
             case essayLimitReached = "essay_limit_reached"
             case essayNotScored = "essay_not_scored"
             case essayEvaluationPending = "essay_evaluation_pending"
+            case essayEvaluationsBusy = "essay_evaluations_busy"
             case essayScoringUnavailable = "essay_scoring_unavailable"
             case essayScoringFailed = "essay_scoring_failed"
             case idempotencyKeyReused = "idempotency_key_reused"
@@ -4715,6 +4716,10 @@ extension Components {
             public var timed: Swift.Bool
             /// - Remark: Generated from `#/components/schemas/Essay/startedAt`.
             public var startedAt: Foundation.Date
+            /// Часы сервера в момент ответа, как MockAttempt.serverNow: клиент приводит startedAt к своим часам (поправка — serverNow минус время получения ответа по часам устройства) и считает таймер 30 минут по ней, а не по startedAt против своих часов, которые могут спешить или отставать (#79). Сервер присылает всегда; необязательно только для эссе, сохранённых на устройстве раньше.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Essay/serverNow`.
+            public var serverNow: Foundation.Date?
             /// - Remark: Generated from `#/components/schemas/Essay/savedAt`.
             public var savedAt: Foundation.Date
             /// - Remark: Generated from `#/components/schemas/Essay/words`.
@@ -4741,6 +4746,7 @@ extension Components {
             ///   - body:
             ///   - timed:
             ///   - startedAt:
+            ///   - serverNow: Часы сервера в момент ответа, как MockAttempt.serverNow: клиент приводит startedAt к своим часам (поправка — serverNow минус время получения ответа по часам устройства) и считает таймер 30 минут по ней, а не по startedAt против своих часов, которые могут спешить или отставать (#79). Сервер присылает всегда; необязательно только для эссе, сохранённых на устройстве раньше.
             ///   - savedAt:
             ///   - words:
             ///   - evaluating: Идёт оценка или проверка абзаца (до 3 минут): клиент показывает ожидание и перезапрашивает эссе, а не отправляет оценку заново
@@ -4756,6 +4762,7 @@ extension Components {
                 body: Swift.String,
                 timed: Swift.Bool,
                 startedAt: Foundation.Date,
+                serverNow: Foundation.Date? = nil,
                 savedAt: Foundation.Date,
                 words: Swift.Int,
                 evaluating: Swift.Bool,
@@ -4771,6 +4778,7 @@ extension Components {
                 self.body = body
                 self.timed = timed
                 self.startedAt = startedAt
+                self.serverNow = serverNow
                 self.savedAt = savedAt
                 self.words = words
                 self.evaluating = evaluating
@@ -4787,6 +4795,7 @@ extension Components {
                 case body
                 case timed
                 case startedAt
+                case serverNow
                 case savedAt
                 case words
                 case evaluating

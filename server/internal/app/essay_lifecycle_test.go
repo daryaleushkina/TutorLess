@@ -428,8 +428,8 @@ func TestEssayModelPanicIsAFailure(t *testing.T) {
 	}
 }
 
-// Одновременных оценок у человека — не больше PendingPerUser: оценка второго эссе, пока идёт первая, — 409 до модели,
-// без записи и без лимита.
+// Одновременных оценок у человека — не больше PendingPerUser: оценка второго эссе, пока идёт первая, — 409
+// essay_evaluations_busy до модели, без записи и без лимита.
 func TestEssayPendingPerUser(t *testing.T) {
 	t.Parallel()
 	api := newFakeClaude(t)
@@ -447,7 +447,8 @@ func TestEssayPendingPerUser(t *testing.T) {
 	go func() { done <- e.essayCall(t, token, "POST", "/api/essays/"+first+"/evaluate", map[string]any{}) }()
 	waitUntil(t, func() bool { return api.calls.Load() >= 1 })
 	r := e.essayCall(t, token, "POST", "/api/essays/"+second+"/evaluate", map[string]any{})
-	wantError(t, r, http.StatusConflict, "essay_evaluation_pending")
+	// Свой код (#80): у этого эссе оценки нет, ждать нечего — человеку «уже оцениваются два эссе», а не «оценка идёт».
+	wantError(t, r, http.StatusConflict, "essay_evaluations_busy")
 	var n int
 	if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM essay_evaluations WHERE user_id = $1`, userID).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("evaluations: %d, %v; want only the running one", n, err)

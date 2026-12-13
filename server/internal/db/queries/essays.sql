@@ -88,14 +88,14 @@ WHERE user_id = @user_id AND created_at >= @since
 -- Идёт ли у эссе оценка этого вида: повтор после потерянного ответа не должен списать вторую.
 SELECT EXISTS (
   SELECT 1 FROM essay_evaluations
-  WHERE essay_id = @essay_id AND kind = @kind AND status = 'pending' AND created_at > @pending_after
+  WHERE essay_id = @essay_id::uuid AND kind = @kind AND status = 'pending' AND created_at > @pending_after
 )::boolean;
 
 -- name: EssayEvaluating :one
 -- Идёт ли у эссе любая оценка (балл или абзац) — одним запросом для getEssay.
 SELECT EXISTS (
   SELECT 1 FROM essay_evaluations
-  WHERE essay_id = @essay_id AND status = 'pending' AND created_at > @pending_after
+  WHERE essay_id = @essay_id::uuid AND status = 'pending' AND created_at > @pending_after
 )::boolean;
 
 -- name: CountUserEssayLoad :one
@@ -122,7 +122,7 @@ SELECT * FROM essay_calibrations WHERE active;
 -- name: CreateEssayEvaluation :one
 INSERT INTO essay_evaluations (essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, minutes,
                                paragraph, before_text, after_text, ignored_fragments, reserve_micros, created_at)
-VALUES (@essay_id, @user_id, @kind, 'pending', @model, @prompt_version, @locale, @essay_body, @minutes,
+VALUES (@essay_id::uuid, @user_id, @kind, 'pending', @model, @prompt_version, @locale, @essay_body, @minutes,
         @paragraph, @before_text, @after_text, @ignored_fragments, @reserve_micros, @created_at)
 RETURNING id, created_at;
 
@@ -165,14 +165,14 @@ WHERE status = 'pending' AND created_at < @before;
 
 -- name: LatestEssayScore :one
 SELECT * FROM essay_evaluations
-WHERE essay_id = $1 AND kind = 'score' AND status = 'done'
+WHERE essay_id = $1::uuid AND kind = 'score' AND status = 'done'
 ORDER BY created_at DESC
 LIMIT 1;
 
 -- name: ListEssayRewritesSince :many
 -- Проверки абзацев с момента последней оценки (не раньше: проверка идёт только после оценки).
 SELECT * FROM essay_evaluations
-WHERE essay_id = @essay_id AND kind = 'rewrite' AND status = 'done' AND created_at >= @since
+WHERE essay_id = @essay_id::uuid AND kind = 'rewrite' AND status = 'done' AND created_at >= @since
 ORDER BY created_at
 LIMIT 200;
 
@@ -209,3 +209,19 @@ SET exam_id = excluded.exam_id, claim = excluded.claim, instructions = excluded.
     position = excluded.position, status = excluded.status, updated_at = now()
 WHERE (essay_topics.exam_id, essay_topics.claim, essay_topics.instructions, essay_topics.position, essay_topics.status)
       IS DISTINCT FROM (excluded.exam_id, excluded.claim, excluded.instructions, excluded.position, excluded.status);
+
+-- name: ScrubEssayEvaluations :exec
+-- Перед удалением эссе (#78): у его оценок стираются все тексты — эссе, советы, абзацы, комментарий, ответ модели и
+-- вырезанные фрагменты. Остаются человек, вид, статус, время и цена: на них держатся лимит периода и потолок трат.
+-- Пустые значения вместо NULL там, где их требуют проверки таблицы (готовая оценка — советы, проверка абзаца — абзацы).
+UPDATE essay_evaluations
+SET essay_body = '', details = NULL, tips = CASE WHEN tips IS NULL THEN NULL ELSE '[]'::jsonb END,
+    before_text = CASE WHEN before_text IS NULL THEN NULL ELSE '' END,
+    after_text = CASE WHEN after_text IS NULL THEN NULL ELSE '' END,
+    comment = CASE WHEN comment IS NULL THEN NULL ELSE '' END,
+    ignored_fragments = '{}', error = NULL
+WHERE essay_id = @essay_id::uuid;
+
+-- name: DeleteTrainingEssay :execrows
+-- Эссе тренировки человека; оценки теряют ссылку на эссе (ON DELETE SET NULL), их тексты стёрты ScrubEssayEvaluations.
+DELETE FROM essays WHERE id = @id AND user_id = @user_id AND kind = 'training';

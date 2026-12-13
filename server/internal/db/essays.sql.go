@@ -117,7 +117,7 @@ func (q *Queries) CreateEssay(ctx context.Context, arg CreateEssayParams) (Essay
 const createEssayEvaluation = `-- name: CreateEssayEvaluation :one
 INSERT INTO essay_evaluations (essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, minutes,
                                paragraph, before_text, after_text, ignored_fragments, reserve_micros, created_at)
-VALUES ($1, $2, $3, 'pending', $4, $5, $6, $7, $8,
+VALUES ($1::uuid, $2, $3, 'pending', $4, $5, $6, $7, $8,
         $9, $10, $11, $12, $13, $14)
 RETURNING id, created_at
 `
@@ -166,10 +166,28 @@ func (q *Queries) CreateEssayEvaluation(ctx context.Context, arg CreateEssayEval
 	return i, err
 }
 
+const deleteTrainingEssay = `-- name: DeleteTrainingEssay :execrows
+DELETE FROM essays WHERE id = $1 AND user_id = $2 AND kind = 'training'
+`
+
+type DeleteTrainingEssayParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+// Эссе тренировки человека; оценки теряют ссылку на эссе (ON DELETE SET NULL), их тексты стёрты ScrubEssayEvaluations.
+func (q *Queries) DeleteTrainingEssay(ctx context.Context, arg DeleteTrainingEssayParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteTrainingEssay, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const essayEvaluating = `-- name: EssayEvaluating :one
 SELECT EXISTS (
   SELECT 1 FROM essay_evaluations
-  WHERE essay_id = $1 AND status = 'pending' AND created_at > $2
+  WHERE essay_id = $1::uuid AND status = 'pending' AND created_at > $2
 )::boolean
 `
 
@@ -189,7 +207,7 @@ func (q *Queries) EssayEvaluating(ctx context.Context, arg EssayEvaluatingParams
 const essayEvaluationPending = `-- name: EssayEvaluationPending :one
 SELECT EXISTS (
   SELECT 1 FROM essay_evaluations
-  WHERE essay_id = $1 AND kind = $2 AND status = 'pending' AND created_at > $3
+  WHERE essay_id = $1::uuid AND kind = $2 AND status = 'pending' AND created_at > $3
 )::boolean
 `
 
@@ -628,13 +646,13 @@ func (q *Queries) GetMockEssayForScoring(ctx context.Context, arg GetMockEssayFo
 
 const latestEssayScore = `-- name: LatestEssayScore :one
 SELECT id, essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, minutes, calibration_id, expected, raw_score, point, band_low, band_high, details, tips, paragraph, before_text, after_text, comment, applied, input_tokens, output_tokens, error, created_at, finished_at, cache_read_tokens, cache_write_tokens, cost_micros, reserve_micros, user_fault, ignored_fragments FROM essay_evaluations
-WHERE essay_id = $1 AND kind = 'score' AND status = 'done'
+WHERE essay_id = $1::uuid AND kind = 'score' AND status = 'done'
 ORDER BY created_at DESC
 LIMIT 1
 `
 
-func (q *Queries) LatestEssayScore(ctx context.Context, essayID uuid.UUID) (EssayEvaluation, error) {
-	row := q.db.QueryRow(ctx, latestEssayScore, essayID)
+func (q *Queries) LatestEssayScore(ctx context.Context, dollar_1 uuid.UUID) (EssayEvaluation, error) {
+	row := q.db.QueryRow(ctx, latestEssayScore, dollar_1)
 	var i EssayEvaluation
 	err := row.Scan(
 		&i.ID,
@@ -677,7 +695,7 @@ func (q *Queries) LatestEssayScore(ctx context.Context, essayID uuid.UUID) (Essa
 
 const listEssayRewritesSince = `-- name: ListEssayRewritesSince :many
 SELECT id, essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, minutes, calibration_id, expected, raw_score, point, band_low, band_high, details, tips, paragraph, before_text, after_text, comment, applied, input_tokens, output_tokens, error, created_at, finished_at, cache_read_tokens, cache_write_tokens, cost_micros, reserve_micros, user_fault, ignored_fragments FROM essay_evaluations
-WHERE essay_id = $1 AND kind = 'rewrite' AND status = 'done' AND created_at >= $2
+WHERE essay_id = $1::uuid AND kind = 'rewrite' AND status = 'done' AND created_at >= $2
 ORDER BY created_at
 LIMIT 200
 `
@@ -997,6 +1015,24 @@ func (q *Queries) SaveEssayBodyIfMatch(ctx context.Context, arg SaveEssayBodyIfM
 	var i SaveEssayBodyIfMatchRow
 	err := row.Scan(&i.Revision, &i.SavedAt)
 	return i, err
+}
+
+const scrubEssayEvaluations = `-- name: ScrubEssayEvaluations :exec
+UPDATE essay_evaluations
+SET essay_body = '', details = NULL, tips = CASE WHEN tips IS NULL THEN NULL ELSE '[]'::jsonb END,
+    before_text = CASE WHEN before_text IS NULL THEN NULL ELSE '' END,
+    after_text = CASE WHEN after_text IS NULL THEN NULL ELSE '' END,
+    comment = CASE WHEN comment IS NULL THEN NULL ELSE '' END,
+    ignored_fragments = '{}', error = NULL
+WHERE essay_id = $1::uuid
+`
+
+// Перед удалением эссе (#78): у его оценок стираются все тексты — эссе, советы, абзацы, комментарий, ответ модели и
+// вырезанные фрагменты. Остаются человек, вид, статус, время и цена: на них держатся лимит периода и потолок трат.
+// Пустые значения вместо NULL там, где их требуют проверки таблицы (готовая оценка — советы, проверка абзаца — абзацы).
+func (q *Queries) ScrubEssayEvaluations(ctx context.Context, essayID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, scrubEssayEvaluations, essayID)
+	return err
 }
 
 const setEssayBody = `-- name: SetEssayBody :one

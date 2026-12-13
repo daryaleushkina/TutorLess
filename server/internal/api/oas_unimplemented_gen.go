@@ -23,6 +23,22 @@ func (UnimplementedHandler) AbandonMockAttempt(ctx context.Context, params Aband
 	return r, ht.ErrNotImplemented
 }
 
+// DeleteEssay implements deleteEssay operation.
+//
+// Текст эссе — личные данные человека (#78). Удаляются
+// эссе, его текст и всё, что модель о нём написала;
+// потраченные оценки остаются в лимите периода, а их
+// цена — в потолке трат. Эссе пробника принадлежит
+// попытке и не удаляется — 409 essay_read_only; идёт оценка или
+// проверка абзаца — 409 essay_evaluation_pending (удалить после неё).
+// Чужого или уже удалённого эссе нет — 404: клиент считает
+// его удалённым.
+//
+// DELETE /api/essays/{essayId}
+func (UnimplementedHandler) DeleteEssay(ctx context.Context, params DeleteEssayParams) error {
+	return ht.ErrNotImplemented
+}
+
 // EvaluateEssay implements evaluateEssay operation.
 //
 // Модель ставит балл по рубрике, калибровка переводит
@@ -31,8 +47,10 @@ func (UnimplementedHandler) AbandonMockAttempt(ctx context.Context, params Aband
 // служебные пометки об оценке в тексте — 422 essay_meta_text;
 // лимит исчерпан — 403 essay_limit_reached; оценка выключена — 503
 // essay_scoring_unavailable; модель не ответила — 502 essay_scoring_failed;
-// оценка этого эссе уже идёт — 409 essay_evaluation_pending (и когда у
-// человека уже идут две оценки); пять неудач за сутки — 503
+// оценка этого эссе уже идёт — 409 essay_evaluation_pending; у
+// человека уже идут две оценки других эссе — 409
+// essay_evaluations_busy (окончательный отказ: оценка этого эссе не
+// начата, повторить после тех); пять неудач за сутки — 503
 // essay_scoring_unavailable до следующих суток. Ни один отказ лимит
 // не тратит. Тот же текст, что уже оценён, — та же оценка,
 // без модели и без списания. Оборвалось соединение —
@@ -453,7 +471,8 @@ func (UnimplementedHandler) ReportQuestion(ctx context.Context, req *QuestionRep
 // текущем тексте эссе (абзацы — непустые строки); тот же
 // текст, что был, — 400. Новый абзац заменяет старый в
 // тексте эссе. Отказы лимита и модели — как у evaluateEssay,
-// проверка этого эссе уже идёт — 409 essay_evaluation_pending.
+// проверка этого эссе уже идёт — 409 essay_evaluation_pending, идут
+// две оценки других эссе — 409 essay_evaluations_busy.
 //
 // POST /api/essays/{essayId}/rewrites
 func (UnimplementedHandler) RewriteEssayParagraph(ctx context.Context, req *EssayRewriteRequest, params RewriteEssayParagraphParams) (r *EssayRewritten, _ error) {

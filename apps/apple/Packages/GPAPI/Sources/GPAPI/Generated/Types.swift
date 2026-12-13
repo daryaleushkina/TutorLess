@@ -302,6 +302,13 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /api/essays/{essayId}`.
     /// - Remark: Generated from `#/paths//api/essays/{essayId}/get(getEssay)`.
     func getEssay(_ input: Operations.GetEssay.Input) async throws -> Operations.GetEssay.Output
+    /// Удалить эссе тренировки из «Моих эссе» насовсем — с текстом, оценкой и советами
+    ///
+    /// Текст эссе — личные данные человека (#78). Удаляются эссе, его текст и всё, что модель о нём написала; потраченные оценки остаются в лимите периода, а их цена — в потолке трат. Эссе пробника принадлежит попытке и не удаляется — 409 essay_read_only; идёт оценка или проверка абзаца — 409 essay_evaluation_pending (удалить после неё). Чужого или уже удалённого эссе нет — 404: клиент считает его удалённым.
+    ///
+    /// - Remark: HTTP `DELETE /api/essays/{essayId}`.
+    /// - Remark: Generated from `#/paths//api/essays/{essayId}/delete(deleteEssay)`.
+    func deleteEssay(_ input: Operations.DeleteEssay.Input) async throws -> Operations.DeleteEssay.Output
     /// Автосохранение текста эссе тренировки
     ///
     /// С If-Match — правка той версии, что видел клиент (Essay.revision): другое устройство успело записать свою — 412 essay_revision_conflict, текст не записан; клиент берёт эссе заново и предлагает выбрать версию (решение Даши 10.12.2026). Сохранения одного устройства идут по одному: следующее — с версией из ответа предыдущего. Без If-Match остаётся самый поздний текст по savedAt. Эссе пробника здесь не правится — 409 essay_read_only.
@@ -311,14 +318,14 @@ public protocol APIProtocol: Sendable {
     func saveEssay(_ input: Operations.SaveEssay.Input) async throws -> Operations.SaveEssay.Output
     /// Отправить эссе на оценку (макет X10) — идёт в лимит оценок
     ///
-    /// Модель ставит балл по рубрике, калибровка переводит его в полосу, отдельный вызов даёт три совета. Ответ — за 10–30 с. До модели: меньше 50 слов — 422 essay_too_short, служебные пометки об оценке в тексте — 422 essay_meta_text; лимит исчерпан — 403 essay_limit_reached; оценка выключена — 503 essay_scoring_unavailable; модель не ответила — 502 essay_scoring_failed; оценка этого эссе уже идёт — 409 essay_evaluation_pending (и когда у человека уже идут две оценки); пять неудач за сутки — 503 essay_scoring_unavailable до следующих суток. Ни один отказ лимит не тратит. Тот же текст, что уже оценён, — та же оценка, без модели и без списания. Оборвалось соединение — сервер доводит оценку, она видна в getEssay, а пока идёт — Essay.evaluating; повтор после потерянного ответа — не evaluate, а ожидание getEssay.
+    /// Модель ставит балл по рубрике, калибровка переводит его в полосу, отдельный вызов даёт три совета. Ответ — за 10–30 с. До модели: меньше 50 слов — 422 essay_too_short, служебные пометки об оценке в тексте — 422 essay_meta_text; лимит исчерпан — 403 essay_limit_reached; оценка выключена — 503 essay_scoring_unavailable; модель не ответила — 502 essay_scoring_failed; оценка этого эссе уже идёт — 409 essay_evaluation_pending; у человека уже идут две оценки других эссе — 409 essay_evaluations_busy (окончательный отказ: оценка этого эссе не начата, повторить после тех); пять неудач за сутки — 503 essay_scoring_unavailable до следующих суток. Ни один отказ лимит не тратит. Тот же текст, что уже оценён, — та же оценка, без модели и без списания. Оборвалось соединение — сервер доводит оценку, она видна в getEssay, а пока идёт — Essay.evaluating; повтор после потерянного ответа — не evaluate, а ожидание getEssay.
     ///
     /// - Remark: HTTP `POST /api/essays/{essayId}/evaluate`.
     /// - Remark: Generated from `#/paths//api/essays/{essayId}/evaluate/post(evaluateEssay)`.
     func evaluateEssay(_ input: Operations.EvaluateEssay.Input) async throws -> Operations.EvaluateEssay.Output
     /// Проверить переписанный абзац — «было — стало» и комментарий, без нового балла; идёт в лимит
     ///
-    /// Только после оценки (иначе 409 essay_not_scored). Абзац — номер в текущем тексте эссе (абзацы — непустые строки); тот же текст, что был, — 400. Новый абзац заменяет старый в тексте эссе. Отказы лимита и модели — как у evaluateEssay, проверка этого эссе уже идёт — 409 essay_evaluation_pending.
+    /// Только после оценки (иначе 409 essay_not_scored). Абзац — номер в текущем тексте эссе (абзацы — непустые строки); тот же текст, что был, — 400. Новый абзац заменяет старый в тексте эссе. Отказы лимита и модели — как у evaluateEssay, проверка этого эссе уже идёт — 409 essay_evaluation_pending, идут две оценки других эссе — 409 essay_evaluations_busy.
     ///
     /// - Remark: HTTP `POST /api/essays/{essayId}/rewrites`.
     /// - Remark: Generated from `#/paths//api/essays/{essayId}/rewrites/post(rewriteEssayParagraph)`.
@@ -972,6 +979,21 @@ extension APIProtocol {
             headers: headers
         ))
     }
+    /// Удалить эссе тренировки из «Моих эссе» насовсем — с текстом, оценкой и советами
+    ///
+    /// Текст эссе — личные данные человека (#78). Удаляются эссе, его текст и всё, что модель о нём написала; потраченные оценки остаются в лимите периода, а их цена — в потолке трат. Эссе пробника принадлежит попытке и не удаляется — 409 essay_read_only; идёт оценка или проверка абзаца — 409 essay_evaluation_pending (удалить после неё). Чужого или уже удалённого эссе нет — 404: клиент считает его удалённым.
+    ///
+    /// - Remark: HTTP `DELETE /api/essays/{essayId}`.
+    /// - Remark: Generated from `#/paths//api/essays/{essayId}/delete(deleteEssay)`.
+    public func deleteEssay(
+        path: Operations.DeleteEssay.Input.Path,
+        headers: Operations.DeleteEssay.Input.Headers = .init()
+    ) async throws -> Operations.DeleteEssay.Output {
+        try await deleteEssay(Operations.DeleteEssay.Input(
+            path: path,
+            headers: headers
+        ))
+    }
     /// Автосохранение текста эссе тренировки
     ///
     /// С If-Match — правка той версии, что видел клиент (Essay.revision): другое устройство успело записать свою — 412 essay_revision_conflict, текст не записан; клиент берёт эссе заново и предлагает выбрать версию (решение Даши 10.12.2026). Сохранения одного устройства идут по одному: следующее — с версией из ответа предыдущего. Без If-Match остаётся самый поздний текст по savedAt. Эссе пробника здесь не правится — 409 essay_read_only.
@@ -991,7 +1013,7 @@ extension APIProtocol {
     }
     /// Отправить эссе на оценку (макет X10) — идёт в лимит оценок
     ///
-    /// Модель ставит балл по рубрике, калибровка переводит его в полосу, отдельный вызов даёт три совета. Ответ — за 10–30 с. До модели: меньше 50 слов — 422 essay_too_short, служебные пометки об оценке в тексте — 422 essay_meta_text; лимит исчерпан — 403 essay_limit_reached; оценка выключена — 503 essay_scoring_unavailable; модель не ответила — 502 essay_scoring_failed; оценка этого эссе уже идёт — 409 essay_evaluation_pending (и когда у человека уже идут две оценки); пять неудач за сутки — 503 essay_scoring_unavailable до следующих суток. Ни один отказ лимит не тратит. Тот же текст, что уже оценён, — та же оценка, без модели и без списания. Оборвалось соединение — сервер доводит оценку, она видна в getEssay, а пока идёт — Essay.evaluating; повтор после потерянного ответа — не evaluate, а ожидание getEssay.
+    /// Модель ставит балл по рубрике, калибровка переводит его в полосу, отдельный вызов даёт три совета. Ответ — за 10–30 с. До модели: меньше 50 слов — 422 essay_too_short, служебные пометки об оценке в тексте — 422 essay_meta_text; лимит исчерпан — 403 essay_limit_reached; оценка выключена — 503 essay_scoring_unavailable; модель не ответила — 502 essay_scoring_failed; оценка этого эссе уже идёт — 409 essay_evaluation_pending; у человека уже идут две оценки других эссе — 409 essay_evaluations_busy (окончательный отказ: оценка этого эссе не начата, повторить после тех); пять неудач за сутки — 503 essay_scoring_unavailable до следующих суток. Ни один отказ лимит не тратит. Тот же текст, что уже оценён, — та же оценка, без модели и без списания. Оборвалось соединение — сервер доводит оценку, она видна в getEssay, а пока идёт — Essay.evaluating; повтор после потерянного ответа — не evaluate, а ожидание getEssay.
     ///
     /// - Remark: HTTP `POST /api/essays/{essayId}/evaluate`.
     /// - Remark: Generated from `#/paths//api/essays/{essayId}/evaluate/post(evaluateEssay)`.
@@ -1008,7 +1030,7 @@ extension APIProtocol {
     }
     /// Проверить переписанный абзац — «было — стало» и комментарий, без нового балла; идёт в лимит
     ///
-    /// Только после оценки (иначе 409 essay_not_scored). Абзац — номер в текущем тексте эссе (абзацы — непустые строки); тот же текст, что был, — 400. Новый абзац заменяет старый в тексте эссе. Отказы лимита и модели — как у evaluateEssay, проверка этого эссе уже идёт — 409 essay_evaluation_pending.
+    /// Только после оценки (иначе 409 essay_not_scored). Абзац — номер в текущем тексте эссе (абзацы — непустые строки); тот же текст, что был, — 400. Новый абзац заменяет старый в тексте эссе. Отказы лимита и модели — как у evaluateEssay, проверка этого эссе уже идёт — 409 essay_evaluation_pending, идут две оценки других эссе — 409 essay_evaluations_busy.
     ///
     /// - Remark: HTTP `POST /api/essays/{essayId}/rewrites`.
     /// - Remark: Generated from `#/paths//api/essays/{essayId}/rewrites/post(rewriteEssayParagraph)`.
